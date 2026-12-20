@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BEHIND_PRESETS, drawTextItem, freeTextRow, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, textAt, typedText, textKeyAt, textPlacedAt, setTextKey, hasTextKey } from './textOverlay.ts';
+import { BEHIND_PRESETS, drawTextItem, freeTextRow, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, textAt, typedText, textKeyAt, textPlacedAt, setTextKey, hasTextKey, shapeEm, textHasShapes, shapePose, motionAmountKeys } from './textOverlay.ts';
 
 test('newTextItem starts at the playhead, three seconds, inside the video', () => {
   const item = newTextItem(5, 60, 'a');
@@ -211,4 +211,68 @@ test('text keyframes: glide between keys, hold before and after, set and take aw
   const more = setTextKey(item.keys, 'y', 1, 0.3);
   assert.equal(hasTextKey(more, 'y', 1.01), true);
   assert.equal(setTextKey(more, 'y', 1, null)?.y, undefined);
+});
+
+test('shapes keep their own size once the text alone is resized', () => {
+  const [t] = normalizeTextItems([{ id: 'a', text: 'নাম', size: 12, shapeSize: 8 }]);
+  assert.equal(t.shapeSize, 8);
+  assert.equal(shapeEm(t, 120), 80);
+  const [plain] = normalizeTextItems([{ id: 'b', text: 'নাম', size: 12 }]);
+  assert.equal(plain.shapeSize, undefined);
+  assert.equal(shapeEm(plain, 120), 120);
+  assert.equal(textHasShapes(plain), false);
+  assert.equal(textHasShapes({ ...plain, shade: { box: { on: true } } } as never), true);
+});
+
+test('a letters\' effect (gold, outline, shadow…) keeps its own size when the text alone is resized', () => {
+  const [plain] = normalizeTextItems([{ id: 'p', text: 'Your title', size: 8 }]);
+  const [gold] = normalizeTextItems([{ id: 'g', text: 'Your title', size: 8, effect: 'gold' }]);
+  assert.equal(textHasShapes(plain), false);
+  assert.equal(textHasShapes(gold), true);
+  assert.equal(textHasShapes({ ...plain, shade: { stroke: { on: true } } } as never), true);
+  // Text size 16 with the effect left at 8: the outline and shadow are drawn half as thick for the letters' size.
+  assert.equal(shapeEm({ ...gold, size: 16, shapeSize: 8 }, 160), 80);
+});
+
+test('a motion\'s numbers set by hand: further, another way, bigger; and which numbers a motion has', () => {
+  const slide = inPose('slideleft', 0);
+  const far = shapePose(slide, { move: 2 });
+  assert.ok(Math.abs((far.dx ?? 0) - (slide.dx ?? 0) * 2) < 1e-9);
+  const down = shapePose(slide, { angle: 90 });
+  assert.ok(Math.abs(down.dx ?? 0) < 1e-9 && Math.abs((down.dy ?? 0) - (slide.dx ?? 0)) < 1e-9);
+  const punch = inPose('punch', 0);
+  assert.ok(Math.abs((shapePose(punch, { size: 0.5 }).scale ?? 1) - (1 + ((punch.scale ?? 1) - 1) * 0.5)) < 1e-9);
+  assert.deepEqual(motionAmountKeys('in', 'fade'), []);
+  assert.deepEqual(motionAmountKeys('in', 'slideleft'), ['move', 'angle']);
+  assert.ok(motionAmountKeys('in', 'cascade').includes('step'));
+  assert.ok(motionAmountKeys('loop', 'glow').includes('glow'));
+  const [t] = normalizeTextItems([{ id: 'a', text: 'x', amounts: { in: { move: 2, size: 1 }, out: { blur: 99 } } }]);
+  assert.deepEqual(t.amounts, { in: { move: 2 }, out: { blur: 5 } });
+});
+
+test('a ready-made title\'s parts set by hand are kept, and nothing set is kept as nothing', () => {
+  const [t] = normalizeTextItems([{ id: 'a', text: 'Name', title: 'lowerThird', titleTune: { padX: 2, bar: 1, tilt: 99, plate: '#7F1D1D', subColor: 'red', nope: 3 } }]);
+  assert.deepEqual(t.titleTune, { padX: 2, tilt: 4, plate: '#7f1d1d' });
+  const [plain] = normalizeTextItems([{ id: 'b', text: 'Name', title: 'lowerThird', titleTune: { padX: 1 } }]);
+  assert.equal(plain.titleTune, undefined);
+});
+
+test('a conjunct is one letter group, so letter animations never break it', () => {
+  assert.deepEqual(graphemes('ক্ষমতা'), ['ক্ষ', 'ম', 'তা']);
+  assert.deepEqual(graphemes('স্ক্রিপ্ট'), ['স্ক্রি', 'প্ট']);
+  assert.deepEqual(graphemes('स्त्री'), ['स्त्री']);
+  assert.deepEqual(graphemes('ab c'), ['a', 'b', ' ', 'c']);
+});
+
+test('the trending ways in and loops are listed, and each moves what it should', () => {
+  for (const id of ['stomp', 'elastic', 'scramble', 'glitchin', 'blurslide', 'neonin', 'strokein', 'slicein', 'shinein']) assert.ok(TEXT_INS.some((m) => m.id === id && m.family === 'Trending'), id);
+  for (const id of ['wordmark', 'marker', 'glitch', 'shine']) assert.ok(TEXT_LOOPS.some((m) => m.id === id && m.family === 'Trending'), id);
+  assert.equal(inPose('strokein', 0.3).draw, 0.3);
+  assert.ok((inPose('slicein', 0.2).slice ?? 1) < 1);
+  assert.ok(motionAmountKeys('in', 'glitchin').includes('split'));
+  assert.ok(motionAmountKeys('in', 'stomp').includes('size'));
+  assert.ok(motionAmountKeys('in', 'elastic').includes('move'));
+  const [t] = normalizeTextItems([{ id: 'a', text: 'x', animIn: 'stomp', loop: 'wordmark' }]);
+  assert.equal(t.animIn, 'stomp');
+  assert.equal(t.loop, 'wordmark');
 });

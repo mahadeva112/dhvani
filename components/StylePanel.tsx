@@ -307,7 +307,7 @@ export const StylePanel: React.FC<{
   });
 
   return (
-    <div className={`${bare ? '' : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar pr-0.5'} flex flex-col gap-3 [&>*]:shrink-0`}>
+    <div className={`${bare || part === 'settings' ? '' : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar pr-0.5'} flex flex-col gap-3 [&>*]:shrink-0`}>
       {/* Ready looks: the Program above plays them on the video itself */}
       {part !== 'settings' && (
       <>

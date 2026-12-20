@@ -22,7 +22,9 @@ import {
   type CaptionStyle,
 } from '../services/captionStyle';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
-import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textPlacedAt, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
+import { pickTextPart, useTextPart } from '../services/textPartPick';
+import type { TextPartKey, TextPartRect } from '../services/textDeco';
+import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textHasShapes, textPartsOf, textPlacedAt, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
@@ -131,12 +133,19 @@ export const CaptionOverlay: React.FC<{
   /** Where the picked text is drawn now, in px of the picture, for its frame and its drag. */
   const [pickedBox, setPickedBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   /** Every text on the picture now, and the caption, in px of the picture: what can be grabbed. */
-  const [hitBoxes, setHitBoxes] = useState<{ texts: { id: string; x: number; y: number; w: number; h: number }[]; caption: { x: number; y: number; w: number; h: number } | null }>({ texts: [], caption: null });
+  const [hitBoxes, setHitBoxes] = useState<{
+    texts: { id: string; x: number; y: number; w: number; h: number }[];
+    caption: { x: number; y: number; w: number; h: number } | null;
+    /** The picked text's parts (its box, shapes, picture) on screen, and its shapes' unit in screen px. */
+    parts: { em: number; list: (Omit<TextPartRect, 'rect'> & { x: number; y: number; w: number; h: number })[] } | null;
+  }>({ texts: [], caption: null, parts: null });
   const hitKey = useRef('');
   /** While dragging: the centre lines a text has snapped to. */
   const [snapped, setSnapped] = useState<{ x: boolean; y: boolean } | null>(null);
   /** The text being typed in on the picture (double-click), and what is typed so far. */
   const [typing, setTyping] = useState<{ id: string; text: string } | null>(null);
+  /** The picked text's part picked on its own (a bar, its box), if any. */
+  const pickedPart = useTextPart(selectedTextId);
   /** The last cut and the frame it was made from, so a frame is cut once; kept to draw while the next frame is not cut yet. */
   const lastCut = useRef<{ video: HTMLVideoElement; frame: string; mask: PersonMask | null } | null>(null);
   /** The frame the video shows now, by its own time, told by the video itself (requestVideoFrameCallback). */
@@ -329,7 +338,12 @@ export const CaptionOverlay: React.FC<{
       if (drawnBox) grabbable.push({ id: item.id, ...scaled(drawnBox) });
       if (item.id === selectedTextId && drawnBox) picked = scaled(drawnBox);
     }
-    const nextHit = { texts: grabbable, caption: captionBox };
+    const drawnParts = selectedTextId ? textPartsOf(selectedTextId) : undefined;
+    const nextHit = {
+      texts: grabbable,
+      caption: captionBox,
+      parts: drawnParts?.parts.length ? { em: drawnParts.em / ratio, list: drawnParts.parts.map(({ rect, ...p }) => ({ ...p, ...scaled(rect) })) } : null,
+    };
     const hk = JSON.stringify(nextHit, (_, v) => (typeof v === 'number' ? Math.round(v) : v));
     if (hk !== hitKey.current) {
       hitKey.current = hk;
@@ -455,6 +469,7 @@ export const CaptionOverlay: React.FC<{
             e.preventDefault();
             e.stopPropagation();
             if (!isPicked) onTextPick?.(item.id);
+            pickTextPart(item.id, null);
             const start = { cx: e.clientX, cy: e.clientY, x: item.x, y: item.y };
             const target = e.currentTarget;
             target.setPointerCapture(e.pointerId);
@@ -511,6 +526,8 @@ export const CaptionOverlay: React.FC<{
             const h0 = box.h;
             const size0 = item.size;
             const frame0 = item.frame;
+            const shapes0 = textHasShapes(item);
+            const shapeSize0 = item.shapeSize ?? item.size;
             const first = local(e);
             const d0 = Math.max(4, Math.hypot(first.u, first.v));
             const r4 = (v: number) => Math.round(v * 10000) / 10000;
@@ -527,7 +544,14 @@ export const CaptionOverlay: React.FC<{
               if (kind === 'nw' || kind === 'ne' || kind === 'sw' || kind === 'se') {
                 const size = Math.round(Math.min(30, Math.max(2, (size0 * Math.hypot(u, v)) / d0)) * 10) / 10;
                 const k = size / size0;
-                return { size, ...(frame0 ? { frame: { ...frame0, w: r4(frame0.w * k), ...(frame0.h ? { h: r4(frame0.h * k) } : {}) } } : {}) };
+                // A corner sizes the letters only: its box, shapes, picture (a title's own box, bars and icons too) keep their size.
+                if (!ev.shiftKey) return { size, ...(shapes0 ? { shapeSize: shapeSize0 } : {}) };
+                // Shift: the whole of it, letters, shapes and box together.
+                return {
+                  size,
+                  ...(item.shapeSize ? { shapeSize: Math.round(Math.min(60, Math.max(1, item.shapeSize * k)) * 10) / 10 } : {}),
+                  ...(frame0 ? { frame: { ...frame0, w: r4(frame0.w * k), ...(frame0.h ? { h: r4(frame0.h * k) } : {}) } } : {}),
+                };
               }
               // A side: the box's width or height, the far side staying put (Alt: both sides move).
               const across = kind === 'e' || kind === 'w';
@@ -555,6 +579,108 @@ export const CaptionOverlay: React.FC<{
             target.addEventListener('pointerup', up);
           };
           const isTyping = typing?.id === item.id;
+          // Its parts (box, shapes, picture), each picked on its own; under the text, so a click on the letters still picks the text.
+          const parts = isPicked && !titled && !isTyping && onTextChange ? hitBoxes.parts : null;
+          /** A part clicked: picked on its own (its rows open in the Inspector); a shape is also dragged to a new place. */
+          const startPart = (key: TextPartKey, movable: boolean) => (e: React.PointerEvent<HTMLSpanElement>) => {
+            if (e.button !== 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            pickTextPart(item.id, key);
+            const index = key.startsWith('deco:') ? Number(key.slice(5)) : -1;
+            const deco = item.shade?.deco?.[index];
+            if (!movable || !deco || !parts || !onTextChange) return;
+            const start = { cx: e.clientX, cy: e.clientY, dx: deco.dx ?? 0, dy: deco.dy ?? 0 };
+            const rad = (turn * Math.PI) / 180;
+            const em = Math.max(0.5, parts.em);
+            const target = e.currentTarget;
+            target.setPointerCapture(e.pointerId);
+            let moved = false;
+            const patchAt = (ev: PointerEvent): Partial<TextItem> => {
+              const mx = (ev.clientX - start.cx) / zoom;
+              const my = (ev.clientY - start.cy) / zoom;
+              // In the text's own turned frame, in its shapes' unit.
+              const ux = (mx * Math.cos(rad) + my * Math.sin(rad)) / em;
+              const uy = (-mx * Math.sin(rad) + my * Math.cos(rad)) / em;
+              const r2 = (v: number) => Math.round(Math.min(10, Math.max(-10, v)) * 100) / 100;
+              const dx = r2(start.dx + ux);
+              const dy = r2(start.dy + uy);
+              const decos = (item.shade?.deco ?? []).map((x, i) => (i === index ? { ...x, dx: dx || undefined, dy: dy || undefined } : x));
+              return { shade: { ...item.shade, deco: decos } };
+            };
+            const move = (ev: PointerEvent) => {
+              if (!moved && Math.hypot(ev.clientX - start.cx, ev.clientY - start.cy) < 3) return;
+              moved = true;
+              onTextChange(item.id, patchAt(ev), false);
+            };
+            const up = (ev: PointerEvent) => {
+              target.removeEventListener('pointermove', move);
+              target.removeEventListener('pointerup', up);
+              if (moved) onTextChange(item.id, patchAt(ev), true);
+            };
+            target.addEventListener('pointermove', move);
+            target.addEventListener('pointerup', up);
+          };
+          /**
+           * Its parts, drawn inside the text's own (turned) box, over its letters and under its handles. A part beside
+           * the text is grabbed anywhere on it (at least 12 px, so a thin bar can be caught); one round the text (its
+           * box, a panel) only by its edge outside the letters, so a click on the letters still picks the text.
+           */
+          const partsLayer =
+            parts &&
+            parts.list.map((p) => {
+              const on = pickedPart?.part === p.key;
+              const x = p.x - box.x;
+              const y = p.y - box.y;
+              const common = {
+                role: 'button' as const,
+                'aria-label': `${p.label}: pick it on its own${p.movable ? ', drag to move it' : ''}`,
+                'aria-pressed': on,
+                title: `${p.label}: click to change it alone${p.movable ? ' · drag to move it' : ''}`,
+                onPointerDown: startPart(p.key, p.movable),
+                onDoubleClick: (e: React.MouseEvent) => e.stopPropagation(),
+              };
+              const grab = `absolute touch-none ${p.movable ? 'cursor-move' : 'cursor-default'}`;
+              /** Where it is drawn: its outline when picked or pointed at. */
+              const outline = (
+                <span
+                  aria-hidden="true"
+                  className={`absolute pointer-events-none ${on ? 'outline outline-1 outline-indigo-400' : 'hidden group-hover/part:block outline outline-1 outline-dashed outline-indigo-300/80'}`}
+                  style={{ left: x, top: y, width: Math.max(1, p.w), height: Math.max(1, p.h) }}
+                >
+                  {on && <span className="absolute -top-[17px] left-0 h-[15px] px-1 rounded-[2px] bg-indigo-500 text-white text-[10px] leading-[15px] whitespace-nowrap">{p.label}</span>}
+                </span>
+              );
+              if (!p.round) {
+                const w = Math.max(12, p.w);
+                const h = Math.max(12, p.h);
+                return (
+                  <span key={p.key} className="group/part contents">
+                    {outline}
+                    <span {...common} className={grab} style={{ left: x - (w - p.w) / 2, top: y - (h - p.h) / 2, width: w, height: h }} />
+                  </span>
+                );
+              }
+              // Round the text: four strips outside the letters' box, each at least 7 px.
+              const l = Math.min(x, -7);
+              const t = Math.min(y, -7);
+              const r = Math.max(x + p.w, box.w + 7);
+              const btm = Math.max(y + p.h, box.h + 7);
+              const strips = [
+                { left: l, top: t, width: r - l, height: -t },
+                { left: l, top: box.h, width: r - l, height: btm - box.h },
+                { left: l, top: 0, width: -l, height: box.h },
+                { left: box.w, top: 0, width: r - box.w, height: box.h },
+              ];
+              return (
+                <span key={p.key} className="group/part contents">
+                  {outline}
+                  {strips.map((st, k) => (
+                    <span key={k} {...common} className={grab} style={st} />
+                  ))}
+                </span>
+              );
+            });
           const finishTyping = (keep: boolean) => {
             if (keep && typing && onTextChange && typing.text !== item.text) onTextChange(item.id, { text: typing.text }, true);
             setTyping(null);
@@ -567,7 +693,7 @@ export const CaptionOverlay: React.FC<{
               aria-label={isPicked ? 'The picked text: drag to move it, arrow keys nudge it, double-click to type' : `Pick and move the text: ${item.text}`}
               title={
                 isPicked
-                  ? `Drag to move · corners: size · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
+                  ? `Drag to move · corners: text size (Shift: all of it) · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
                   : 'Click to pick this text, drag to move it, double-click to type'
               }
               className={`pointer-events-auto absolute rounded-sm cursor-move touch-none focus:outline-none ${
@@ -598,6 +724,7 @@ export const CaptionOverlay: React.FC<{
               }}
             >
               {isPicked && item.frame && <span aria-hidden="true" className="absolute inset-0 border border-dashed border-violet-300/50 pointer-events-none" />}
+              {partsLayer}
               {isPicked && !isTyping && onTextChange && (
                 <>
                   {(titled ? CORNERS : HANDLES).map((h) => (

@@ -16,6 +16,8 @@ export interface SelectOption {
   disabled?: boolean;
   /** A heading the option is listed under (in the order the headings first come), while nothing is typed. */
   group?: string;
+  /** A small picture before the label in the list (a look drawn as it would be), and on the button when picked. */
+  preview?: React.ReactNode;
 }
 
 interface SelectProps {
@@ -343,6 +345,7 @@ export const Select: React.FC<SelectProps> = ({
                         }`}
                       >
                         {dot(o)}
+                        {o.preview && <span className="shrink-0 flex items-center">{o.preview}</span>}
                         <span className="flex-1 min-w-0">
                           <span className="block truncate">
                             {o.short && o.short !== o.label ? (
@@ -434,6 +437,7 @@ export const Select: React.FC<SelectProps> = ({
         ) : (
           <>
             {dot(current)}
+            {current?.preview && <span className="shrink-0 flex items-center">{current.preview}</span>}
             <span className={`flex-1 min-w-0 truncate ${current ? 'text-slate-100 font-medium' : 'text-slate-500'}`}>
               {current?.short && current.short !== current.label ? (
                 <>

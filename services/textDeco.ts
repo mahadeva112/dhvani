@@ -66,6 +66,8 @@ export interface ShadeDeco {
   /** When it starts coming in, and how long that takes (ms from the text's start). */
   delay?: number;
   ms?: number;
+  /** Kept but not drawn (the eye in the Inspector). */
+  hidden?: boolean;
 }
 
 export type BackdropMode = 'solid' | 'gradient' | 'image';
@@ -259,6 +261,7 @@ export const normalizeDecos = (raw: unknown): ShadeDeco[] | undefined => {
     const how = pick(d.in, ['none', 'fade', 'grow', 'wipe', 'pop', 'slide', 'draw'] as const);
     if (how) x.in = how;
     if (kind === 'particles') x.fx = pick(d.fx, PARTICLE_FX.map((f) => f.id)) ?? 'sparkle';
+    if (d.hidden === true) x.hidden = true;
     if (kind === 'path') {
       // Path data only: commands and numbers (no script can ride in on it). A ready shape's id alone brings its path.
       const ready = typeof d.path !== 'string' ? SHAPES.find((sh) => sh.id === d.shape) : undefined;
@@ -517,7 +520,7 @@ export const paintPicture = (ctx: CanvasRenderingContext2D, p: ShadePicture | un
 
 /** Cinema bars over the whole picture: they close in, and open again over the text's last 600 ms. */
 export const paintLetterbox = (ctx: CanvasRenderingContext2D, decos: ShadeDeco[] | undefined, ms: number, durMs: number, width: number, height: number) => {
-  const d = decos?.find((x) => x.kind === 'letterbox');
+  const d = decos?.find((x) => x.kind === 'letterbox' && !x.hidden);
   if (!d) return;
   const out = easeInOut(clamp01((durMs - ms) / 600));
   const h = (d.amount ?? 0.1) * height * Math.min(decoIn({ ...d, in: d.in === 'none' ? 'none' : 'grow' }, ms), out);
@@ -543,7 +546,7 @@ const hash = (i: number, k: number) => {
  */
 export const paintParticles = (ctx: CanvasRenderingContext2D, decos: ShadeDeco[] | undefined, ms: number, durMs: number, width: number, height: number) => {
   for (const d of decos ?? []) {
-    if (d.kind !== 'particles') continue;
+    if (d.kind !== 'particles' || d.hidden) continue;
     const fade = Math.min(decoIn(d, ms), easeInOut(clamp01((durMs - ms) / 500)));
     if (fade <= 0.001) continue;
     const fx = d.fx ?? 'sparkle';
@@ -631,6 +634,68 @@ export const paintParticles = (ctx: CanvasRenderingContext2D, decos: ShadeDeco[]
 };
 
 /** Shapes that sit round the block, under the letters (align: where a line starts). */
+/** Where a shape sits round the text's block (px), the point it grows or pops from, and which way a bar grows. */
+export const decoRect = (d: ShadeDeco, block: DecoBlock, em: number, align: 'left' | 'center' | 'right' = 'center') => {
+  const g = (d.gap ?? 0.35) * em;
+  const s = (d.size ?? 0.12) * em;
+  const right = d.side === 'right';
+  // The shape's own rectangle, and the point it grows or pops from.
+  let r = { x: 0, y: 0, w: 0, h: 0 };
+  let origin = { x: 0, y: 0 };
+  let axis: 'x' | 'y' = 'x';
+  switch (d.kind) {
+    case 'bar':
+      r = { x: right ? block.x + block.w + g : block.x - g - s, y: block.y, w: s, h: block.h };
+      origin = { x: r.x + s / 2, y: r.y + r.h };
+      axis = 'y';
+      break;
+    case 'line': {
+      const len = (d.amount ?? 1) * block.w;
+      const x = align === 'left' ? block.x : align === 'right' ? block.x + block.w - len : block.x + (block.w - len) / 2;
+      r = { x, y: d.side === 'above' ? block.y - g - s : block.y + block.h + g, w: len, h: s };
+      origin = { x: align === 'left' ? r.x : align === 'right' ? r.x + r.w : r.x + r.w / 2, y: r.y + s / 2 };
+      break;
+    }
+    case 'panel':
+    case 'frame': {
+      const gx = (d.gapX ?? (d.gap ?? 0.35) * 1.5) * em;
+      r = { x: block.x - gx, y: block.y - g, w: block.w + gx * 2, h: block.h + g * 2 };
+      origin = d.kind === 'frame' ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : { x: right ? r.x + r.w : r.x, y: r.y + r.h / 2 };
+      break;
+    }
+    case 'dot': {
+      const dia = (d.size ?? 0.5) * em;
+      r = { x: right ? block.x + block.w + g : block.x - g - dia, y: block.y + block.h / 2 - dia / 2, w: dia, h: dia };
+      origin = { x: r.x + dia / 2, y: r.y + dia / 2 };
+      break;
+    }
+    case 'meter':
+      r = { x: block.x, y: block.y + block.h + g, w: block.w, h: s };
+      origin = { x: r.x, y: r.y };
+      break;
+    case 'path': {
+      const h = (d.size ?? 0.8) * em;
+      const w = (h * (d.vw ?? 100)) / (d.vh ?? 100);
+      const cx = block.x + block.w / 2 - w / 2;
+      const cy = block.y + block.h / 2 - h / 2;
+      const side = d.side ?? 'right';
+      r =
+        side === 'right' ? { x: block.x + block.w + g, y: cy, w, h }
+        : side === 'left' ? { x: block.x - g - w, y: cy, w, h }
+        : side === 'above' ? { x: cx, y: block.y - g - h, w, h }
+        : side === 'below' ? { x: cx, y: block.y + block.h + g, w, h }
+        : { x: cx, y: cy, w, h };
+      origin = { x: side === 'right' ? r.x : side === 'left' ? r.x + w : r.x + w / 2, y: r.y + h / 2 };
+      break;
+    }
+  }
+  if (d.dx || d.dy) {
+    r = { ...r, x: r.x + (d.dx ?? 0) * em, y: r.y + (d.dy ?? 0) * em };
+    origin = { x: origin.x + (d.dx ?? 0) * em, y: origin.y + (d.dy ?? 0) * em };
+  }
+  return { r, origin, axis };
+};
+
 export const paintDecoBack = (
   ctx: CanvasRenderingContext2D,
   decos: ShadeDeco[] | undefined,
@@ -642,68 +707,14 @@ export const paintDecoBack = (
 ) => {
   if (!decos?.length) return;
   decos.forEach((d, i) => {
-    if (d.kind === 'sweep' || d.kind === 'letterbox' || d.kind === 'particles') return;
+    if (d.hidden || d.kind === 'sweep' || d.kind === 'letterbox' || d.kind === 'particles') return;
     const p = Math.min(decoIn(d, ms), decoLeave(i, decos.length, ms, durMs));
     if (p <= 0.001) return;
     const how = d.in ?? DECO_DEFAULT_IN[d.kind];
-    const g = (d.gap ?? 0.35) * em;
-    const s = (d.size ?? 0.12) * em;
     const right = d.side === 'right';
     const fill = rgba(d.color, d.opacity ?? 1);
-    // The shape's own rectangle, and the point it grows or pops from.
-    let r = { x: 0, y: 0, w: 0, h: 0 };
-    let origin = { x: 0, y: 0 };
-    let axis: 'x' | 'y' = 'x';
-    switch (d.kind) {
-      case 'bar':
-        r = { x: right ? block.x + block.w + g : block.x - g - s, y: block.y, w: s, h: block.h };
-        origin = { x: r.x + s / 2, y: r.y + r.h };
-        axis = 'y';
-        break;
-      case 'line': {
-        const len = (d.amount ?? 1) * block.w;
-        const x = align === 'left' ? block.x : align === 'right' ? block.x + block.w - len : block.x + (block.w - len) / 2;
-        r = { x, y: d.side === 'above' ? block.y - g - s : block.y + block.h + g, w: len, h: s };
-        origin = { x: align === 'left' ? r.x : align === 'right' ? r.x + r.w : r.x + r.w / 2, y: r.y + s / 2 };
-        break;
-      }
-      case 'panel':
-      case 'frame': {
-        const gx = (d.gapX ?? (d.gap ?? 0.35) * 1.5) * em;
-        r = { x: block.x - gx, y: block.y - g, w: block.w + gx * 2, h: block.h + g * 2 };
-        origin = d.kind === 'frame' ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : { x: right ? r.x + r.w : r.x, y: r.y + r.h / 2 };
-        break;
-      }
-      case 'dot': {
-        const dia = (d.size ?? 0.5) * em;
-        r = { x: right ? block.x + block.w + g : block.x - g - dia, y: block.y + block.h / 2 - dia / 2, w: dia, h: dia };
-        origin = { x: r.x + dia / 2, y: r.y + dia / 2 };
-        break;
-      }
-      case 'meter':
-        r = { x: block.x, y: block.y + block.h + g, w: block.w, h: s };
-        origin = { x: r.x, y: r.y };
-        break;
-      case 'path': {
-        const h = (d.size ?? 0.8) * em;
-        const w = (h * (d.vw ?? 100)) / (d.vh ?? 100);
-        const cx = block.x + block.w / 2 - w / 2;
-        const cy = block.y + block.h / 2 - h / 2;
-        const side = d.side ?? 'right';
-        r =
-          side === 'right' ? { x: block.x + block.w + g, y: cy, w, h }
-          : side === 'left' ? { x: block.x - g - w, y: cy, w, h }
-          : side === 'above' ? { x: cx, y: block.y - g - h, w, h }
-          : side === 'below' ? { x: cx, y: block.y + block.h + g, w, h }
-          : { x: cx, y: cy, w, h };
-        origin = { x: side === 'right' ? r.x : side === 'left' ? r.x + w : r.x + w / 2, y: r.y + h / 2 };
-        break;
-      }
-    }
-    if (d.dx || d.dy) {
-      r = { ...r, x: r.x + (d.dx ?? 0) * em, y: r.y + (d.dy ?? 0) * em };
-      origin = { x: origin.x + (d.dx ?? 0) * em, y: origin.y + (d.dy ?? 0) * em };
-    }
+    const { r, origin, axis } = decoRect(d, block, em, align);
+    const s = (d.size ?? 0.12) * em;
     ctx.save();
     // The way in.
     if (d.kind !== 'meter') {
@@ -878,7 +889,7 @@ const subPaths = (d: string): string[] => {
 
 /** The light running across the letters, drawn over them (only where something is already drawn in the block). */
 export const paintSweep = (ctx: CanvasRenderingContext2D, decos: ShadeDeco[] | undefined, block: DecoBlock, em: number, ms: number) => {
-  const d = decos?.find((x) => x.kind === 'sweep');
+  const d = decos?.find((x) => x.kind === 'sweep' && !x.hidden);
   if (!d) return;
   const from = d.delay ?? 500;
   const dur = d.ms ?? 900;
@@ -901,4 +912,58 @@ export const paintSweep = (ctx: CanvasRenderingContext2D, decos: ShadeDeco[] | u
   ctx.fillStyle = g;
   ctx.fillRect(mid - band, block.y - pad, band * 2, block.h + pad * 2);
   ctx.restore();
+};
+
+
+/** One part of a text that can be picked on its own on the Viewer: a shape (by its place in the list), its box, backdrop or picture. */
+export type TextPartKey = 'box' | 'backdrop' | 'picture' | `deco:${number}`;
+
+/** A part's place on the picture (px, before the text is turned), what it is called, and the unit its shapes are drawn in. */
+export interface TextPartRect {
+  key: TextPartKey;
+  label: string;
+  rect: DecoBlock;
+  /** Whether it lies round the text (a box, a panel): picked by its edge, so a click on the letters still picks the text. */
+  round: boolean;
+  /** Whether it can be dragged to a new place on the picture (its Move across and Move down). */
+  movable: boolean;
+}
+
+/** Where a text's parts are, from its block (where its letters are) and the unit its shapes are drawn in. */
+export const textPartRects = (
+  shade: { deco?: ShadeDeco[]; backdrop?: ShadeBackdrop; picture?: ShadePicture; box?: { on: boolean; padX: number; padY: number; cover?: string } } | undefined,
+  block: DecoBlock,
+  em: number,
+  width: number,
+  framed: boolean,
+  align: 'left' | 'center' | 'right' = 'center'
+): TextPartRect[] => {
+  if (!shade) return [];
+  const out: TextPartRect[] = [];
+  const b = shade.backdrop;
+  if (b?.on) out.push({ key: 'backdrop', label: 'Backdrop', round: true, movable: false, rect: { x: block.x - b.padX * em, y: block.y - b.padY * em, w: block.w + b.padX * em * 2, h: block.h + b.padY * em * 2 } });
+  const box = shade.box;
+  if (box?.on) {
+    const px = framed ? 0 : box.padX * em;
+    const py = framed ? 0 : box.padY * em;
+    const rect = box.cover === 'strip' ? { x: 0, y: block.y - py, w: width, h: block.h + py * 2 } : { x: block.x - px, y: block.y - py, w: block.w + px * 2, h: block.h + py * 2 };
+    out.push({ key: 'box', label: 'Box', round: true, movable: false, rect });
+  }
+  (shade.deco ?? []).forEach((d, i) => {
+    if (d.hidden || d.kind === 'sweep' || d.kind === 'letterbox' || d.kind === 'particles') return;
+    const { r } = decoRect(d, block, em, align);
+    const round = d.kind === 'panel' || d.kind === 'frame' || (d.kind === 'path' && d.side === 'over');
+    out.push({ key: `deco:${i}`, label: DECO_KINDS.find((k) => k.id === d.kind)?.label ?? d.kind, round, movable: true, rect: r });
+  });
+  const p = shade.picture;
+  if (p?.on && p.src) {
+    const img = pictureOf(p.src);
+    const h = p.size * em;
+    const w = p.round || !img ? h : (img.naturalWidth / Math.max(1, img.naturalHeight)) * h;
+    const gap = em * 0.35;
+    const x = p.place === 'left' ? block.x - gap - w : p.place === 'right' ? block.x + block.w + gap : block.x + block.w / 2 - w / 2;
+    const y = p.place === 'above' ? block.y - gap - h : block.y + block.h / 2 - h / 2;
+    out.push({ key: 'picture', label: 'Picture', round: false, movable: false, rect: { x, y, w, h } });
+  }
+  return out;
 };

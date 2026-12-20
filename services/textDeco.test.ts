@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decoFrameKey, decoIn, decoLeave, decoSpans, newDeco, normalizeBackdrop, normalizeDecos, normalizePicture, shapeDeco, shapeFromSvg, withAlpha } from './textDeco.ts';
+import { decoFrameKey, decoIn, decoLeave, decoSpans, newDeco, normalizeBackdrop, normalizeDecos, normalizePicture, shapeDeco, shapeFromSvg, textPartRects, withAlpha } from './textDeco.ts';
 import { normalizeShade } from './textShade.ts';
 import { normalizeTextItems } from './textOverlay.ts';
 import { TEMPLATES, templateText } from './motion/templateText.ts';
@@ -61,4 +61,20 @@ test('drawn shapes: a ready shape by id, an SVG file read, unsafe path data left
   assert.equal(bad, undefined);
   assert.equal(shapeFromSvg('<svg><rect/></svg>'), null);
   assert.equal(shapeDeco('speed').side, 'right');
+});
+
+test('a text\'s parts: box, shapes and picture each have their own place; a hidden shape has none', () => {
+  const block = { x: 100, y: 50, w: 200, h: 40 };
+  const parts = textPartRects(
+    { box: { on: true, padX: 0.5, padY: 0.25, cover: 'block' }, deco: [{ kind: 'bar', color: '#ffffff', side: 'left', size: 0.2, gap: 0.5 }, { kind: 'line', color: '#ffffff', hidden: true }] },
+    block,
+    20,
+    1000,
+    false
+  );
+  assert.deepEqual(parts.map((p) => p.key), ['box', 'deco:0']);
+  assert.deepEqual(parts[0].rect, { x: 90, y: 45, w: 220, h: 50 });
+  assert.deepEqual(parts[1].rect, { x: 86, y: 50, w: 4, h: 40 });
+  assert.equal(parts[1].movable, true);
+  assert.equal(normalizeDecos([{ kind: 'bar', color: '#ffffff', hidden: true }])?.[0].hidden, true);
 });

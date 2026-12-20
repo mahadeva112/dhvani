@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
 import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, ScanText, Check, Ellipsis, ZoomIn, Merge, Trash2, Lock, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, Star, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
@@ -3195,6 +3196,11 @@ export const VideoEditWindow: React.FC<{
   // The Inspector's tabs: by what is picked (the project with nothing picked); the Motion page and a dub line have their own.
   const tabKind: keyof typeof INSPECTOR_TABS | null = screenFind || (multi.length > 1 && groupIds.clips.size === multi.length) ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' || shown === 'main' ? shown : null;
   const tabNow = tabKind ? (inspectorTab[tabKind] ?? INSPECTOR_TABS[tabKind][0].id) : '';
+  // A part of the picked text clicked on the Viewer (a bar, its box): the Inspector shows the text's own look, where that part's rows are.
+  const pickedTextPart = useTextPart(selectedTextId);
+  useEffect(() => {
+    if (pickedTextPart) setInspectorTab((was) => (was.text === 'text' || !was.text ? was : { ...was, text: 'text' }));
+  }, [pickedTextPart?.n]);
   /** Each tab with how many are on it, or ◆ when it holds keyframes (Inspector, 2026-12-19). */
   const tabsShown = tabKind
     ? INSPECTOR_TABS[tabKind].map((tab) => {
@@ -5005,7 +5011,7 @@ export const VideoEditWindow: React.FC<{
                   className="px-1"
                 />
               )}
-              <div ref={inspectorBodyRef} className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${(shown === 'text' || (tabKind === 'project' && tabNow === 'captions') || (tabKind === 'caption' && tabNow === 'style')) && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
+              <div ref={inspectorBodyRef} className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${shown === 'text' && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
                 {multiClips ? (
                   // Several clips picked: one set of settings for all of them (2026-12-19)
                   <MultiClipPanel clips={multiClips} onChange={(changed) => {
@@ -5304,8 +5310,8 @@ export const VideoEditWindow: React.FC<{
                     {/* How every caption comes in and goes, Smart Auto and Take turns: once on the Effects page's own Inspector (2026-12-19) */}
                     <div className="shrink-0">
                       <InspectorCard icon={Orbit} title="Animation of every caption" value={captionStyle.smart.on ? 'Smart Auto' : presetById(captionStyle.motion)?.name ?? 'None'} open={motionOpen}>
-                        {/* Its own scroll: the looks below keep theirs, so nothing is cut off */}
-                        <div className="max-h-[45vh] -mx-2 px-2 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col gap-2 [&>*]:shrink-0">
+                        {/* Its parts under one line each, in the column's one scroll (2026-12-20: no scroll inside a scroll) */}
+                        <div className="flex flex-col gap-2 [&>*]:shrink-0">
                         <MotionInspector
                           style={captionStyle}
                           onStyleChange={onCaptionStyleChange}

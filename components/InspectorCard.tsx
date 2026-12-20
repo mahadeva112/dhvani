@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import { ColorPicker } from './ColorPicker';
 
@@ -81,6 +81,9 @@ export const InspectorIdentity: React.FC<{ icon: Icon; name: string; where: stri
  * folds when `foldable`. `icon` names the kind of section; the bar leaves it
  * out, as Resolve's does.
  */
+/** Inside a card: a card is drawn as a part of it (a thin line and its name), not a box in a box. */
+const InsideCard = createContext(false);
+
 export const InspectorCard: React.FC<{
   icon: Icon;
   title: string;
@@ -99,8 +102,24 @@ export const InspectorCard: React.FC<{
   resetDisabled?: boolean;
   /** What ↺ does, for its tip. */
   resetTip?: string;
-}> = ({ title, value, children, open: startOpen = true, foldable = true, on, onToggle, toggleDisabled, onReset, resetDisabled, resetTip }) => {
+  /** Changes when a part is picked on the Viewer that this card sets: the card opens, comes into view and lights briefly. */
+  focusKey?: number;
+}> = ({ title, value, children, open: startOpen = true, foldable = true, on, onToggle, toggleDisabled, onReset, resetDisabled, resetTip, focusKey }) => {
   const [open, setOpen] = useState(startOpen);
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [lit, setLit] = useState(false);
+  useEffect(() => {
+    if (!focusKey) return;
+    setOpen(true);
+    setLit(true);
+    const el = cardRef.current;
+    const raf = requestAnimationFrame(() => el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
+    const off = window.setTimeout(() => setLit(false), 900);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(off);
+    };
+  }, [focusKey]);
   const shown = (!foldable || open) && children && on !== false;
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const changed = useChangedCount(bodyRef);
@@ -111,10 +130,55 @@ export const InspectorCard: React.FC<{
       <span className="ve-small flex-1 min-w-0 text-right text-[11px] text-slate-400 truncate">{value}</span>
     </>
   );
+  const inside = useContext(InsideCard);
+  // A card inside a card: one part of it under a line, its name smaller, no box of its own (2026-12-20: no boxes in boxes).
+  if (inside) {
+    const partTitle = (
+      <>
+        <span className="text-[12px] font-semibold text-slate-300 truncate">{title}</span>
+        <ChangedNote count={shown ? changed : 0} />
+        <span className="ve-small flex-1 min-w-0 text-right text-[11px] text-slate-500 truncate">{value}</span>
+      </>
+    );
+    return (
+      <section ref={cardRef} data-inspector-part="" className={`flex flex-col border-t pt-1.5 mt-0.5 transition-colors ${lit ? 'border-indigo-400' : 'border-[#2a2c32]'} ${toggleDisabled ? 'opacity-60' : ''}`}>
+        <div className="flex items-center gap-1.5 h-6">
+          {on !== undefined && onToggle && <InspectorToggle label={title} on={on} onChange={onToggle} disabled={toggleDisabled} />}
+          {foldable && on === undefined ? (
+            <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1.5 h-full cursor-default">
+              <ChevronDown className={`w-3 h-3 text-slate-500 shrink-0 transition-transform ${open ? '' : '-rotate-90'}`} />
+              {partTitle}
+            </button>
+          ) : (
+            <span className="flex-1 min-w-0 flex items-center gap-1.5">{partTitle}</span>
+          )}
+          {onReset && (
+            <button
+              type="button"
+              onClick={onReset}
+              disabled={resetDisabled}
+              title={resetTip ?? `Reset ${title}`}
+              aria-label={`Reset ${title}`}
+              className="w-5 h-5 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-white/5 disabled:opacity-30 grid place-items-center cursor-default"
+            >
+              <RotateCcw className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+        <div ref={bodyRef} className={shown ? 'pt-1 pb-0.5 flex flex-col gap-1.5' : 'hidden'}>
+          {shown && children}
+        </div>
+      </section>
+    );
+  }
   // DaVinci's Inspector sizes (user, 2026-12-18): a 32 px header band with its switch at the left,
   // 13 px name, 26 px rows with an 11 px label set right and a 22 px value box.
   return (
-    <section data-inspector-section="" className={`group/section flex flex-col rounded-[2px] border border-black/70 bg-[#141518] ${toggleDisabled ? 'opacity-60' : ''}`}>
+    <section
+      ref={cardRef}
+      data-inspector-section=""
+      className={`group/section flex flex-col rounded-[2px] border bg-[#141518] transition-colors ${lit ? 'border-indigo-400' : 'border-black/70'} ${toggleDisabled ? 'opacity-60' : ''}`}
+    >
       <div className="flex items-center gap-2 h-[32px] pl-2 pr-1 bg-[#1b1c20] border-b border-black/70">
         {on !== undefined && onToggle && <InspectorToggle label={title} on={on} onChange={onToggle} disabled={toggleDisabled} />}
         {foldable && on === undefined ? (
@@ -139,7 +203,7 @@ export const InspectorCard: React.FC<{
         )}
       </div>
       <div ref={bodyRef} className={shown ? 'px-2 py-2 flex flex-col gap-1.5' : 'hidden'}>
-        {shown && children}
+        <InsideCard.Provider value={true}>{shown && children}</InsideCard.Provider>
       </div>
     </section>
   );

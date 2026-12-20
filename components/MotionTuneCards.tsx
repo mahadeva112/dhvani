@@ -2,8 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import { LogIn, LogOut, RefreshCw, Save } from 'lucide-react';
 import { PRESETS, presetById, presetInMs, presetOutMs, presetStepMs, type MotionOrder, type MotionOut, type MotionSettings } from '../services/motion/play';
 import { EASE, type Bezier } from '../services/motion/anim';
-import { InspectorCard as Card, InspectorRow as Row } from './InspectorCard';
-import { LookChoice, LookSlider } from './TextLookSections';
+import { InspectorCard as Card } from './InspectorCard';
+import { LookChoice, LookRow, LookSlider } from './TextLookSections';
 import { Select } from './Select';
 
 /*
@@ -223,10 +223,10 @@ export const MotionTuneCards: React.FC<{
   return (
     <>
       <Card icon={LogIn} title="Coming in" value={preset ? `${preset.name}${inMs ? ` · ${howLong(inMs / speed)}` : ''}` : 'None'} foldable={false}>
-        <Row label="Animation">
-          <div className="flex items-center gap-1 w-[220px]">
+        <LookRow label="Animation">
+          <div className="flex-1 min-w-0 flex items-center gap-1">
             <div className="flex-1 min-w-0">
-              <Select value={id} onChange={onApply} options={options} ariaLabel="Animation" size="sm" searchable />
+              <Select value={id} onChange={onApply} options={options} ariaLabel="Animation" size="sm" className="w-full" searchable />
             </div>
             <button
               type="button"
@@ -239,7 +239,7 @@ export const MotionTuneCards: React.FC<{
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
           </div>
-        </Row>
+        </LookRow>
         {preset && inMs > 0 && (
           <LookSlider
             label="Length"

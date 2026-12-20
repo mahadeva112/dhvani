@@ -71,8 +71,8 @@ export const PRESET_KINDS: KindSpec[] = [
   },
   {
     kind: 'textLooks',
-    label: 'Text looks',
-    hint: 'Your saved text looks (Video edit → Text)',
+    label: 'Text presets',
+    hint: 'Your text presets: look and animation (Video edit → Text)',
     storageKey: 'dhvani.textLooks.v1',
     nameField: 'label',
     valid: (p) => str(p.id) && str(p.label) && isObj(p.look),

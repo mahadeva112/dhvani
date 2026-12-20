@@ -1,4 +1,5 @@
 import { TextDecoSections } from './TextDecoSections';
+import { useTextPart } from '../services/textPartPick';
 import React, { useEffect, useRef, useState } from 'react';
 import { CaseSensitive, Droplet, Layers, PenLine, Ratio, Square, SunMedium, WrapText } from 'lucide-react';
 import { Select } from './Select';
@@ -113,6 +114,15 @@ const Label: React.FC<{ children: string }> = ({ children }) => (
   <span className="w-[78px] shrink-0 text-[12px] text-slate-400 truncate" title={children}>
     {children}
   </span>
+);
+
+/** Any control on one line as the sliders are: its name in the same column, the control filling the width, room for ↺. */
+export const LookRow: React.FC<{ label: string; children: React.ReactNode; tip?: string }> = ({ label, children, tip }) => (
+  <div className="flex items-center gap-1.5 min-w-0" title={tip}>
+    <Label>{label}</Label>
+    <div className="flex-1 min-w-0 flex items-center gap-1.5">{children}</div>
+    <span className="w-4 shrink-0" />
+  </div>
 );
 
 /** A slider on one line: label, slider, a number to drag or type, ↺. `scale` turns the stored value into the shown one. */
@@ -264,6 +274,8 @@ export const TextLookSections: React.FC<{
   onSize: (size: number) => void;
   sizeDirty?: boolean;
   onSizeReset?: () => void;
+  /** A text with a box, shapes or a picture: their own size, and the letters and them sized together. */
+  shapes?: { size: number; onSize: (size: number) => void; dirty: boolean; onReset: () => void; onAll: (size: number) => void; /** The row's name: Shape size, or Effect size when the letters' effect is all there is. */ label?: string };
   color: string;
   onColor: (color: string) => void;
   colorDirty?: boolean;
@@ -272,7 +284,10 @@ export const TextLookSections: React.FC<{
   accent?: { label: string; value: string; onChange: (c: string) => void };
   /** What a box can cover: a caption can also be a band across the picture. */
   boxCovers?: ('line' | 'block' | 'strip')[];
-}> = ({ shade, onShade, layers, baseLayers, base, font, onFont, sample, size, sizeRange, onSize, sizeDirty, onSizeReset, color, onColor, colorDirty, onColorReset, accent, boxCovers = ['line', 'block', 'strip'] }) => {
+  /** The text these are for (a text on the picture): a part of it picked on the Viewer opens its rows here. */
+  partOf?: string;
+}> = ({ shade, onShade, layers, baseLayers, base, font, onFont, sample, size, sizeRange, onSize, sizeDirty, onSizeReset, shapes, color, onColor, colorDirty, onColorReset, accent, boxCovers = ['line', 'block', 'strip'], partOf }) => {
+  const pickedPart = useTextPart(partOf);
   const s = shade ?? {};
   const put = (patch: Partial<TextShade>) => {
     const next: Record<string, unknown> = { ...s, ...patch };
@@ -370,7 +385,13 @@ export const TextLookSections: React.FC<{
       </InspectorCard>
 
       <InspectorCard icon={Ratio} title="Size and spacing" value={`${size.toFixed(1)} % · line ${(s.lineHeight ?? base.lineHeight).toFixed(2)}`} {...sectionReset(['tracking', 'lineHeight', 'wordSpacing'], 'Spacing as the look has it')}>
-        <LookSlider label="Size" value={size} min={sizeRange[0]} max={sizeRange[1]} step={0.1} digits={1} onChange={onSize} dirty={sizeDirty} onReset={onSizeReset} />
+        <LookSlider label={shapes ? 'Text size' : 'Size'} value={size} min={sizeRange[0]} max={sizeRange[1]} step={0.1} digits={1} onChange={onSize} dirty={sizeDirty} onReset={onSizeReset} />
+        {shapes && (
+          <>
+            <LookSlider label={shapes.label ?? 'Shape size'} value={shapes.size} min={1} max={60} step={0.1} digits={1} onChange={shapes.onSize} dirty={shapes.dirty} onReset={shapes.onReset} />
+            <LookSlider label="All" value={size} min={sizeRange[0]} max={sizeRange[1]} step={0.1} digits={1} onChange={shapes.onAll} />
+          </>
+        )}
         <LookSlider label="Letter space" value={s.tracking ?? 0} min={-10} max={60} step={1} scale={100} onChange={(tracking) => put({ tracking })} {...top('tracking')} />
         <LookSlider label="Line height" value={s.lineHeight ?? base.lineHeight} min={0.6} max={2.5} step={0.05} digits={2} onChange={(lineHeight) => put({ lineHeight })} {...top('lineHeight')} />
         <LookSlider label="Word space" value={s.wordSpacing ?? 0} min={-30} max={150} step={1} scale={100} onChange={(wordSpacing) => put({ wordSpacing })} {...top('wordSpacing')} />
@@ -442,6 +463,7 @@ export const TextLookSections: React.FC<{
       <InspectorCard
         icon={Square}
         title="Box behind text"
+        focusKey={pickedPart?.part === 'box' ? pickedPart.n : 0}
         value={L.box.on ? { line: 'each line', block: 'whole text', strip: 'full width' }[L.box.cover] : 'off'}
         on={L.box.on}
         onToggle={(on) => setLayer('box', { on })}
@@ -469,7 +491,7 @@ export const TextLookSections: React.FC<{
         {L.box.border > 0 && <LookColor label="Border colour" value={L.box.borderColor} colors={SWATCH} onChange={(c) => setLayer('box', { borderColor: c })} {...sub('box', 'borderColor')} />}
       </InspectorCard>
 
-      <TextDecoSections shade={s} put={put} color={color} />
+      <TextDecoSections shade={s} put={put} color={color} partOf={partOf} />
     </>
   );
 };

@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
-import { Frame, ImagePlus, Shapes, Trash2, UserSquare } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Eye, EyeOff, Frame, ImagePlus, Shapes, Trash2, UserSquare } from 'lucide-react';
+import { pickTextPart, useTextPart } from '../services/textPartPick';
 import { InspectorCard } from './InspectorCard';
 import { Select } from './Select';
 import { LookChoice, LookColor, LookSlider } from './TextLookSections';
@@ -114,9 +115,21 @@ const PictureButton: React.FC<{ src: string; onPick: (src: string) => void; labe
   );
 };
 
-export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial<TextShade>) => void; color: string }> = ({ shade, put, color }) => {
+export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial<TextShade>) => void; color: string; partOf?: string }> = ({ shade, put, color, partOf }) => {
   const decos = shade.deco ?? [];
-  const [picked, setPicked] = useState(0);
+  const [picked, setPickedHere] = useState(0);
+  const pickedPart = useTextPart(partOf);
+  /** A shape picked here is picked on the Viewer too. */
+  const setPicked = (i: number) => {
+    setPickedHere(i);
+    if (partOf && decos[i]) pickTextPart(partOf, `deco:${i}`);
+  };
+  // A shape picked on the Viewer: its rows here.
+  const viewerDeco = pickedPart?.part.startsWith('deco:') ? Number(pickedPart.part.slice(5)) : -1;
+  useEffect(() => {
+    if (viewerDeco >= 0) setPickedHere(viewerDeco);
+  }, [viewerDeco, pickedPart?.n]);
+  const focus = (part: string) => (pickedPart && (pickedPart.part === part || (part === 'deco' && viewerDeco >= 0)) ? pickedPart.n : 0);
   const svgPicker = useRef<HTMLInputElement>(null);
   const at = Math.min(picked, decos.length - 1);
   const d = decos[at];
@@ -144,6 +157,7 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
       <InspectorCard
         icon={Shapes}
         title="Decoration"
+        focusKey={focus('deco')}
         value={decos.length ? decos.map((x) => name(x.kind)).join(' · ') : 'none'}
         onReset={() => put({ deco: undefined })}
         resetDisabled={!decos.length}
@@ -177,8 +191,18 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
                 key={i}
                 className={`h-[22px] pl-2 pr-0.5 rounded-[3px] border text-[11px] flex items-center gap-1 ${i === at ? 'border-slate-400 bg-slate-700 text-white' : 'border-[#2a2c32] text-slate-300'}`}
               >
-                <button type="button" onClick={() => setPicked(i)} className="cursor-default">
+                <button type="button" onClick={() => setPicked(i)} className={`cursor-default ${x.hidden ? 'line-through text-slate-500' : ''}`}>
                   {name(x.kind)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => put({ deco: decos.map((y, n) => (n === i ? { ...y, hidden: y.hidden ? undefined : true } : y)) })}
+                  title={x.hidden ? 'Show it again' : 'Hide it (kept, not drawn)'}
+                  aria-label={x.hidden ? `Show the ${name(x.kind)}` : `Hide the ${name(x.kind)}`}
+                  aria-pressed={Boolean(x.hidden)}
+                  className="w-4 h-4 grid place-items-center text-slate-400 hover:text-white cursor-default"
+                >
+                  {x.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                 </button>
                 <button type="button" onClick={() => remove(i)} title="Take it away" aria-label={`Take the ${name(x.kind)} away`} className="w-4 h-4 grid place-items-center text-slate-400 hover:text-white cursor-default">
                   <Trash2 className="w-3 h-3" />
@@ -300,6 +324,7 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
       <InspectorCard
         icon={Frame}
         title="Backdrop"
+        focusKey={focus('backdrop')}
         value={back.on ? { solid: 'colour', gradient: 'gradient', image: 'picture' }[back.mode] : 'off'}
         on={back.on}
         onToggle={(on) => setBack({ on })}
@@ -349,6 +374,7 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
       <InspectorCard
         icon={UserSquare}
         title="Picture beside text"
+        focusKey={focus('picture')}
         value={pic.on ? (pic.src ? { left: 'left', right: 'right', above: 'above' }[pic.place] : 'pick a picture') : 'off'}
         on={pic.on}
         onToggle={(on) => setPic({ on })}

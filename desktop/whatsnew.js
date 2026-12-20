@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.216',
+    changes: [
+      'Every text can be set by hand: a corner on the picture sizes the letters only (Shift: all of it), with Text size, Shape size and Effect size apart; click a bar, box or picture on the picture to change it alone, hide a shape, and set every ready-made title\'s room, bars, corners, tails and colours (Title parts).',
+      'Every animation shows its own numbers (Distance, Direction, Grow, Turn, Blur, Letter gap…), and 13 new Trending ones: Stomp, Elastic, Scramble, Glitch, Motion-blur slide, Neon flicker, Stroke write-on, Slice reveal, Shine, Word highlight and Highlighter; Bangla and Hindi conjuncts always move as one letter.',
+      'Save as my preset keeps a text\'s look, its animation or both, for any text in any project; Effect is one dropdown in the Inspector, and Undo in an Edit video only project no longer shows a render error.',
+    ],
+  },
+  {
     version: '1.5.215',
     changes: [
       'Kinetic text from speech (Video edit, Text page): the captions\' words build up word by word as each is said, in any language, on lanes of their own (K1, K2); every word can have its own font, slant, glow, timing and keyframes (Inspector, Word by word). Texts can turn in 3D, and burn (Fire) or ripple (Water).',

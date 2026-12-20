@@ -12,7 +12,7 @@ import { TILT_DEPTH, tiltPoint } from '../server/lib/clipFx.js';
 import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
 import { normalizeBezier } from './captionStyle.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
-import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
+import { decoFrameKey, textPartRects, withAlpha, type TextPartRect, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
 export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box' | 'glow' | 'extrude' | 'gradient' | 'echo' | 'split' | 'deep' | 'fire' | 'water';
@@ -50,9 +50,18 @@ export type TextIn =
   | 'whipleft'
   | 'flip'
   | 'flipup'
-  | 'turn3d';
+  | 'turn3d'
+  | 'stomp'
+  | 'elastic'
+  | 'scramble'
+  | 'glitchin'
+  | 'blurslide'
+  | 'neonin'
+  | 'strokein'
+  | 'slicein'
+  | 'shinein';
 export type TextOut = 'none' | 'fade' | 'dropout' | 'riseout' | 'slideout' | 'slideoutleft' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout' | 'untype';
-export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle' | 'spin3d' | 'sway3d';
+export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle' | 'spin3d' | 'sway3d' | 'wordmark' | 'marker' | 'glitch' | 'shine';
 export type TextTitle =
   | 'none'
   | 'lowerThird'
@@ -98,6 +107,12 @@ export interface TextItem {
   y: number;
   /** Text height, in % of the picture's height. */
   size: number;
+  /**
+   * How big its shapes, box padding, backdrop, picture and Lottie are drawn: as
+   * for a text this tall (% of the picture's height). Absent: the text's own
+   * size, so they grow and shrink with it. Set when the text alone is resized.
+   */
+  shapeSize?: number;
   font: string;
   bold: boolean;
   color: string;
@@ -123,6 +138,10 @@ export interface TextItem {
   preset?: string;
   /** That animation's speed, way out, letter gap, order and curves, set by hand (the Inspector's Motion); absent: as made. */
   tune?: Partial<MotionSettings>;
+  /** How much its way in, way out and loop move, grow, turn and blur, set by hand (1 as made). A MotionCaption animation takes `in`. */
+  amounts?: MotionAmounts;
+  /** A ready-made title's own numbers (room, bars, corners, icons…) and colours, set by hand; absent: as it comes. */
+  titleTune?: TitleTune;
   /** Its words' own looks, by word index across its lines (a ready-made template's name and role). Plain texts only. */
   words?: Record<string, TextWordLook>;
   /** The fine look set in the Inspector (spacing, line breaks, stroke, shadow…); what it leaves out is drawn as before. Plain texts only. */
@@ -673,6 +692,15 @@ export const TEXT_INS: TextMotionDef<TextIn>[] = [
   { id: 'swing', label: 'Soft swing', family: 'Elegant' },
   { id: 'drift', label: 'Title drift', family: 'Elegant' },
   { id: 'mask', label: 'Mask rise', family: 'Elegant' },
+  { id: 'stomp', label: 'Stomp', family: 'Trending', by: 'words' },
+  { id: 'elastic', label: 'Elastic bounce', family: 'Trending', by: 'letters' },
+  { id: 'scramble', label: 'Scramble', family: 'Trending', by: 'letters' },
+  { id: 'glitchin', label: 'Glitch', family: 'Trending' },
+  { id: 'blurslide', label: 'Motion-blur slide', family: 'Trending' },
+  { id: 'neonin', label: 'Neon flicker', family: 'Trending' },
+  { id: 'strokein', label: 'Stroke write-on', family: 'Trending' },
+  { id: 'slicein', label: 'Slice reveal', family: 'Trending' },
+  { id: 'shinein', label: 'Shine', family: 'Trending' },
 ];
 
 export const TEXT_OUTS: TextMotionDef<TextOut>[] = [
@@ -702,10 +730,14 @@ export const TEXT_LOOPS: TextMotionDef<TextLoop>[] = [
   { id: 'wiggle', label: 'Wiggle', family: 'Lively' },
   { id: 'spin3d', label: '3D spin', family: '3D' },
   { id: 'sway3d', label: '3D sway', family: '3D' },
+  { id: 'wordmark', label: 'Word highlight', family: 'Trending', by: 'words' },
+  { id: 'marker', label: 'Highlighter', family: 'Trending', by: 'words' },
+  { id: 'glitch', label: 'Glitch', family: 'Trending' },
+  { id: 'shine', label: 'Shine', family: 'Trending' },
 ];
 
 /** One turn of each loop, in seconds at speed 1. */
-export const LOOP_PERIOD: Record<TextLoop, number> = { none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9, spin3d: 2.4, sway3d: 3 };
+export const LOOP_PERIOD: Record<TextLoop, number> = { none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9, spin3d: 2.4, sway3d: 3, wordmark: 1, marker: 1, glitch: 2.2, shine: 2.6 };
 
 export type TitleGroup = 'Titles' | 'Names' | 'Lower thirds' | 'Social' | 'Info' | 'Quotes' | 'News';
 
@@ -910,6 +942,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         x: num(r.x, 0, 1, 0.5),
         y: num(r.y, 0, 1, 0.2),
         size: num(r.size, 2, 30, 8),
+        ...(typeof r.shapeSize === 'number' && Number.isFinite(r.shapeSize) ? { shapeSize: num(r.shapeSize, 1, 60, 8) } : {}),
         font: typeof r.font === 'string' && r.font.trim() ? r.font : 'Nirmala UI',
         bold: typeof r.bold === 'boolean' ? r.bold : true,
         color: typeof r.color === 'string' && HEX.test(r.color) ? r.color : '#ffffff',
@@ -926,6 +959,8 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         grow: num(r.grow, -1, 1, 0),
         ...(typeof r.preset === 'string' && presetById(r.preset) ? { preset: presetById(r.preset)!.id } : {}),
         ...(normalizeTune(r.tune) ? { tune: normalizeTune(r.tune) } : {}),
+        ...(normalizeAmounts(r.amounts) ? { amounts: normalizeAmounts(r.amounts) } : {}),
+        ...(normalizeTitleTune(r.titleTune) ? { titleTune: normalizeTitleTune(r.titleTune) } : {}),
         ...(normalizeWordLooks(r.words) ? { words: normalizeWordLooks(r.words) } : {}),
         ...(normalizeShade(r.shade) ? { shade: normalizeShade(r.shade) } : {}),
         ...(typeof r.rotation === 'number' && Number.isFinite(r.rotation) && r.rotation !== 0 ? { rotation: Math.max(-180, Math.min(180, r.rotation)) } : {}),
@@ -1021,6 +1056,25 @@ export const hasShape = (item: Pick<TextItem, 'title' | 'shade'> & { lottie?: Te
   Boolean(item.lottie) || ((!item.title || item.title === 'none') && Boolean(item.shade?.backdrop?.on || item.shade?.deco?.length || item.shade?.picture?.on));
 
 /** A plain text's shapes (a ready-made title draws its own). */
+/** Where each text's parts were last drawn (px on the canvas it was drawn on), and its shapes' unit. */
+const DRAWN_PARTS = new Map<string, { em: number; parts: TextPartRect[] }>();
+/** A text's parts as last drawn: its box, backdrop, picture and each shape, to pick on the Viewer. */
+export const textPartsOf = (id: string) => DRAWN_PARTS.get(id);
+
+/** The unit its shapes and box padding are drawn in, for a text drawn `fontPx` tall: the text's own unless its shapes have a size of their own. */
+export const shapeEm = (item: Pick<TextItem, 'size' | 'shapeSize'>, fontPx: number) =>
+  item.shapeSize && item.size > 0 ? (fontPx * item.shapeSize) / item.size : fontPx;
+
+/** Whether a text's letters have an effect of their own (outline, shadow, glow, depth) that its shape size sizes. */
+export const textHasEffect = (item: Pick<TextItem, 'effect' | 'shade'>) =>
+  (Boolean(item.effect) && item.effect !== 'plain') || Boolean(item.shade?.stroke?.on || item.shade?.shadow?.on || item.shade?.glow?.on);
+
+/** Whether a text has anything drawn around it that its shape size sizes: shapes, a box, or its letters' effect. */
+export const textHasShapes = (item: TextItem) =>
+  (Boolean(item.title) && item.title !== 'none') ||
+  textHasEffect(item) ||
+  Boolean(item.lottie || item.frame?.pad || item.shade?.box?.on || item.shade?.deco?.length || item.shade?.backdrop?.on || item.shade?.picture?.on);
+
 export const textDecos = (item: TextItem) => (item.title && item.title !== 'none' ? undefined : item.shade?.deco?.length ? item.shade.deco : undefined);
 
 /** A text's MotionCaption animation timed to it, with its own tune; null on a ready-made title or with none. */
@@ -1051,8 +1105,15 @@ const normalizeTune = (raw: unknown): Partial<MotionSettings> | undefined => {
 /** Whole letters, so motion never splits a conjunct or a vowel sign from its letter. */
 export const graphemes = (text: string): string[] => {
   const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter;
-  if (Seg) return [...new Seg(undefined, { granularity: 'grapheme' }).segment(text)].map((s) => s.segment);
-  return Array.from(text);
+  const parts = Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(text)].map((s) => s.segment) : Array.from(text);
+  // Older text engines split a conjunct at its virama (ক্ + ষ): it is one letter on screen, so it moves as one.
+  const out: string[] = [];
+  for (const g of parts) {
+    const last = out[out.length - 1];
+    if (last !== undefined && g.trim() && /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u200D]$/.test(last)) out[out.length - 1] = last + g;
+    else out.push(g);
+  }
+  return out;
 };
 
 /** The text a typewriter shows at `share` of its coming in: whole letters, the rest still to come. */
@@ -1062,6 +1123,97 @@ export const typedText = (text: string, share: number) => {
 };
 
 /* ---------- motion: each motion is a pose at a share of its time ---------- */
+
+/**
+ * How much of each kind of movement a motion makes, against how it is made
+ * (1). Every motion (In, Out, Loop and MotionCaption's) is shaped by the same
+ * numbers, so each one can be set by hand in the Inspector.
+ */
+export interface MotionAmount {
+  /** How far it travels. */
+  move?: number;
+  /** The way it travels, turned by this many degrees (clockwise). */
+  angle?: number;
+  /** How much it grows or shrinks. */
+  size?: number;
+  /** How much it turns. */
+  turn?: number;
+  /** How far it turns in depth (a 3D flip). */
+  depth?: number;
+  /** How soft it gets. */
+  blur?: number;
+  /** How far its letters spread. */
+  spread?: number;
+  /** How much it glows. */
+  glow?: number;
+  /** How far a glitch pulls its red and cyan apart. */
+  split?: number;
+  /** The gap between one letter (or word) starting and the next. */
+  step?: number;
+}
+export interface MotionAmounts {
+  in?: MotionAmount;
+  out?: MotionAmount;
+  loop?: MotionAmount;
+}
+export const MOTION_AMOUNT_KEYS = ['move', 'angle', 'size', 'turn', 'depth', 'blur', 'spread', 'glow', 'split', 'step'] as const;
+export type MotionAmountKey = (typeof MOTION_AMOUNT_KEYS)[number];
+/** How each amount starts, and the range it may be set in. */
+export const MOTION_AMOUNT_RANGE: Record<MotionAmountKey, { def: number; min: number; max: number }> = {
+  move: { def: 1, min: 0, max: 5 },
+  angle: { def: 0, min: -180, max: 180 },
+  size: { def: 1, min: 0, max: 5 },
+  turn: { def: 1, min: -5, max: 5 },
+  depth: { def: 1, min: 0, max: 1 },
+  blur: { def: 1, min: 0, max: 5 },
+  spread: { def: 1, min: 0, max: 5 },
+  glow: { def: 1, min: 0, max: 5 },
+  split: { def: 1, min: 0, max: 5 },
+  step: { def: 1, min: 0, max: 3 },
+};
+
+/** A pose with its movement scaled by `a`: how far, which way, how much it grows, turns and blurs. */
+export const shapePose = (p: Partial<Pose>, a: MotionAmount | undefined): Partial<Pose> => {
+  if (!a) return p;
+  const out: Partial<Pose> = { ...p };
+  const move = a.move ?? 1;
+  if (p.dx !== undefined || p.dy !== undefined) {
+    const ang = ((a.angle ?? 0) * Math.PI) / 180;
+    const dx = (p.dx ?? 0) * move;
+    const dy = (p.dy ?? 0) * move;
+    out.dx = dx * Math.cos(ang) - dy * Math.sin(ang);
+    out.dy = dx * Math.sin(ang) + dy * Math.cos(ang);
+  }
+  if (p.smear !== undefined) out.smear = p.smear * move;
+  if (p.scale !== undefined) out.scale = Math.max(0.001, 1 + (p.scale - 1) * (a.size ?? 1));
+  if (p.squash !== undefined) out.squash = Math.max(0.001, 1 + (p.squash - 1) * (a.size ?? 1));
+  if (p.rot !== undefined) out.rot = p.rot * (a.turn ?? 1);
+  if (p.sx !== undefined) out.sx = Math.max(0.02, 1 - (1 - p.sx) * (a.depth ?? 1));
+  if (p.sy !== undefined) out.sy = Math.max(0.02, 1 - (1 - p.sy) * (a.depth ?? 1));
+  if (p.blur !== undefined) out.blur = p.blur * (a.blur ?? 1);
+  if (p.spacing !== undefined) out.spacing = p.spacing * (a.spread ?? 1);
+  if (p.glow !== undefined) out.glow = p.glow * (a.glow ?? 1);
+  if (p.rgb !== undefined) out.rgb = p.rgb * (a.split ?? 1);
+  return out;
+};
+
+/** Amounts made safe; undefined when they change nothing. */
+export const normalizeAmounts = (raw: unknown): MotionAmounts | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: MotionAmounts = {};
+  for (const part of ['in', 'out', 'loop'] as const) {
+    const r = (raw as Record<string, unknown>)[part];
+    if (!r || typeof r !== 'object') continue;
+    const a: MotionAmount = {};
+    for (const k of MOTION_AMOUNT_KEYS) {
+      const v = (r as Record<string, unknown>)[k];
+      const { def, min, max } = MOTION_AMOUNT_RANGE[k];
+      if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - def) > 1e-4) a[k] = Math.min(max, Math.max(min, v));
+    }
+    if (Object.keys(a).length) out[part] = a;
+  }
+  return Object.keys(out).length ? out : undefined;
+};
 
 /** How a block (or one letter) is moved: alpha, shift and blur in font heights, scale, turn in radians, letter spacing in ems, how much shows (from the left, from the bottom), and glow. */
 export interface Pose {
@@ -1082,6 +1234,20 @@ export interface Pose {
   /** A turn in depth, as a squash of its width (sx) or height (sy): cos of the turn, so a flip reads as 3D. */
   sx?: number;
   sy?: number;
+  /** A red and a cyan copy pulled apart (font heights), as a glitch. */
+  rgb?: number;
+  /** A light band running across it: where it is (0 left – 1 right); absent: none. */
+  shine?: number;
+  /** How much of its outline is drawn (0 none – 1 all, then filled); absent: drawn as usual. */
+  draw?: number;
+  /** In from three strips sliding in from both sides: how far in (1 together); absent: whole. */
+  slice?: number;
+  /** A letter's colour box behind it: how much of it shows, from the left (0–1). */
+  mark?: number;
+  /** A letter shown as another of its script for now (a scramble): which one (0–1). */
+  swap?: number;
+  /** Grown and moved about its word's middle, not its own (a word that lands whole). */
+  byWord?: boolean;
 }
 
 const still = (): Pose => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, glow: 0, squash: 1 });
@@ -1100,7 +1266,40 @@ const merge = (a: Pose, b: Partial<Pose>): Pose => ({
   smear: (a.smear ?? 0) + (b.smear ?? 0),
   sx: (a.sx ?? 1) * (b.sx ?? 1),
   sy: (a.sy ?? 1) * (b.sy ?? 1),
+  ...(a.rgb || b.rgb ? { rgb: (a.rgb ?? 0) + (b.rgb ?? 0) } : {}),
+  ...(b.shine !== undefined || a.shine !== undefined ? { shine: b.shine ?? a.shine } : {}),
+  ...(a.draw !== undefined || b.draw !== undefined ? { draw: Math.min(a.draw ?? 1, b.draw ?? 1) } : {}),
+  ...(a.slice !== undefined || b.slice !== undefined ? { slice: Math.min(a.slice ?? 1, b.slice ?? 1) } : {}),
+  ...(a.mark || b.mark ? { mark: Math.max(a.mark ?? 0, b.mark ?? 0) } : {}),
+  ...(b.swap !== undefined || a.swap !== undefined ? { swap: b.swap ?? a.swap } : {}),
+  ...(a.byWord || b.byWord ? { byWord: true } : {}),
 });
+
+/** Another letter of the same script as `g` (Bangla, Devanagari… or Latin), picked by `r` (0–1). */
+const SCRAMBLE_POOLS = new Map<number, string[]>();
+const scrambleLetter = (g: string, r: number) => {
+  const c = g.codePointAt(0) ?? 65;
+  // Indian scripts sit in blocks of 128 from U+0900; their consonants run from +0x15 to +0x39 (with gaps no font draws: left out).
+  if (c >= 0x0900 && c < 0x0d80) {
+    const base = c - ((c - 0x0900) % 128);
+    let pool = SCRAMBLE_POOLS.get(base);
+    if (!pool) {
+      pool = [];
+      for (let cp = base + 0x15; cp <= base + 0x39; cp++) if (/^\p{L}$/u.test(String.fromCodePoint(cp))) pool.push(String.fromCodePoint(cp));
+      SCRAMBLE_POOLS.set(base, pool);
+    }
+    if (pool.length) return pool[Math.min(pool.length - 1, Math.floor(r * pool.length))];
+  }
+  return String.fromCharCode(65 + Math.floor(r * 26));
+};
+
+/** A steady random number for a seed (the same every frame for the same seed). */
+const noise = (seed: number) => {
+  const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+/** Elastic: past its place and back, settling (0–1). */
+const elasticOut = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : 2 ** (-9 * x) * Math.sin((x * 10 - 0.75) * ((2 * Math.PI) / 3)) + 1);
 
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeIn = (x: number) => x * x;
@@ -1117,6 +1316,10 @@ const bounceOut = (x: number) => {
 
 const LETTER_INS = new Set<TextIn>(TEXT_INS.filter((m) => m.by).map((m) => m.id));
 const LETTER_OUTS = new Set<TextOut>(TEXT_OUTS.filter((m) => m.by).map((m) => m.id));
+/** Ways in that move whole words, one after another (not letters). */
+const WORD_INS = new Set<TextIn>(TEXT_INS.filter((m) => m.by === 'words').map((m) => m.id));
+/** Loops that move letters or words on their own. */
+const UNIT_LOOPS = new Set<TextLoop>(TEXT_LOOPS.filter((m) => m.by).map((m) => m.id));
 
 /** The whole block coming in, at `p` of its time (letter by letter ones move letters instead: see unitIn). */
 export const inPose = (id: TextIn, p: number): Partial<Pose> => {
@@ -1179,6 +1382,25 @@ export const inPose = (id: TextIn, p: number): Partial<Pose> => {
       return { sy: Math.max(0.02, Math.abs(Math.cos(((1 - easeOutBack(p)) * Math.PI) / 2))), alpha: Math.min(1, p * 3) };
     case 'turn3d':
       return { sx: Math.max(0.02, Math.cos(((1 - e) * Math.PI) / 2.2)), rot: -0.18 * (1 - e), scale: 0.8 + 0.2 * e, alpha: e };
+    // Trending: pulled apart in red and cyan and jolted, in bursts, then still.
+    case 'glitchin': {
+      const slot = Math.floor(p * 24);
+      const burst = p < 0.75 && noise(slot) > 0.35;
+      return { alpha: p < 0.06 ? 0 : burst && noise(slot + 9) > 0.7 ? 0.35 : 1, rgb: burst ? 0.12 * (1 - p) + 0.03 : 0, dx: burst ? (noise(slot + 3) - 0.5) * 0.18 * (1 - p) : 0 };
+    }
+    case 'blurslide':
+      return { dx: -(1 - e) * 2.2, blur: (1 - e) * 0.35, smear: (1 - p) ** 1.5 * 1.2, alpha: Math.min(1, p * 3) };
+    case 'neonin': {
+      const pattern = [0, 1, 0, 0, 1, 0.15, 1, 0, 1, 1, 0.3, 1];
+      const i = Math.floor(p * 14);
+      return { alpha: i < pattern.length ? pattern[i] : 1, glow: (1 - p) * 0.8 + 0.4 };
+    }
+    case 'strokein':
+      return { draw: p, alpha: Math.min(1, p * 6) };
+    case 'slicein':
+      return { slice: easeOut(p) ** 0.7, alpha: Math.min(1, p * 4) };
+    case 'shinein':
+      return { alpha: e, scale: 0.94 + 0.06 * e, shine: p < 0.35 ? undefined : (p - 0.35) / 0.65 };
     default:
       return {};
   }
@@ -1229,6 +1451,15 @@ export const loopPose = (id: TextLoop, phase: number): Partial<Pose> => {
       return { alpha: phase >= 0.08 && phase < 0.11 ? 0.2 : phase >= 0.43 && phase < 0.46 ? 0.35 : 1 };
     case 'wiggle':
       return { rot: 0.1 * s };
+    // Pulled apart in red and cyan in short bursts, still in between.
+    case 'glitch': {
+      const slot = Math.floor(phase * 30);
+      const burst = phase < 0.12 || (phase > 0.55 && phase < 0.6);
+      return burst ? { rgb: 0.06 + 0.05 * noise(slot), dx: (noise(slot + 5) - 0.5) * 0.08 } : {};
+    }
+    // A light band across it now and then.
+    case 'shine':
+      return phase < 0.45 ? { shine: phase / 0.45 } : {};
     // A full turn round its upright middle: it shows its back as a mirror, as a sign spinning on a pole does.
     case 'spin3d':
       return { sx: Math.cos(turn) || 0.0001 };
@@ -1240,31 +1471,55 @@ export const loopPose = (id: TextLoop, phase: number): Partial<Pose> => {
 };
 
 /** Letter (or word) `k` of `n` coming in, at `p` of the whole coming in: each starts in turn. */
-const unitIn = (id: TextIn, p: number, k: number, n: number): Partial<Pose> => {
+const unitIn = (id: TextIn, p: number, k: number, n: number, step = 1): Partial<Pose> => {
   if (id === 'typewriter' || id === 'words') return { alpha: k < Math.round(clamp01(p) * n) ? 1 : 0 };
-  const local = n <= 1 ? p : clamp01((p - (k / n) * 0.6) / 0.4);
+  // How much of the time goes on the letters starting one after another (the rest is each one's own move).
+  const spread = Math.min(0.92, 0.6 * step);
+  const local = n <= 1 ? p : clamp01((p - (k / n) * spread) / (1 - spread));
   const e = easeOut(local);
   if (id === 'cascade') return { dy: -(1 - e), alpha: e };
   if (id === 'lrise') return { dy: (1 - e) * 0.9, alpha: e };
   if (id === 'lzoom') return { scale: Math.max(0.001, easeOutBack(local)), alpha: Math.min(1, local * 3) };
+  // Trending: each word lands big and bounces down to its size; letters drop and spring; letters spin through others first.
+  if (id === 'stomp') return { scale: local <= 0 ? 0.001 : 1 + 1.6 * (1 - easeOutBack(local)), alpha: Math.min(1, local * 4), byWord: true };
+  if (id === 'elastic') return { dy: -(1 - elasticOut(local)) * 1.4, alpha: Math.min(1, local * 5) };
+  if (id === 'scramble') {
+    const reveal = n <= 1 ? 0.5 : 0.1 + (k / n) * 0.75 * step;
+    if (p >= reveal) return {};
+    return { alpha: p < (k / Math.max(1, n)) * 0.15 ? 0 : 0.75, swap: noise(k * 31 + Math.floor(p * 20)) };
+  }
   return {};
 };
 
 /** Letter (or word) `k` of `n` going, at `q` of the whole going. */
-const unitOut = (id: TextOut, q: number, k: number, n: number): Partial<Pose> => {
+const unitOut = (id: TextOut, q: number, k: number, n: number, step = 1): Partial<Pose> => {
   if (id === 'wordsout') return { alpha: k < Math.round(clamp01(q) * n) ? 0 : 1 };
   // Typed away from the end: the last letters go first.
   if (id === 'untype') return { alpha: k < n - Math.round(clamp01(q) * n) ? 1 : 0 };
   if (id === 'lettersout') {
-    const local = n <= 1 ? q : clamp01((q - (k / n) * 0.5) / 0.5);
+    const spread = Math.min(0.92, 0.5 * step);
+    const local = n <= 1 ? q : clamp01((q - (k / n) * spread) / (1 - spread));
     return { dy: -easeIn(local), alpha: 1 - local };
   }
   return {};
 };
 
 /** Letter `k` in a wave at `phase`. */
-const unitLoop = (id: TextLoop, phase: number, k: number): Partial<Pose> =>
-  id === 'wave' ? { dy: -0.22 * Math.max(0, Math.sin(2 * Math.PI * (phase - k * 0.08))) } : {};
+const unitLoop = (id: TextLoop, phase: number, k: number, step = 1, word = 0, words = 1, share = 0, wordK = 0, wordN = 1): Partial<Pose> => {
+  if (id === 'wave') return { dy: -0.22 * Math.max(0, Math.sin(2 * Math.PI * (phase - k * 0.08 * step))) };
+  // Word highlight: over its time, one word after another in a colour box; the ones to come still faint.
+  if (id === 'wordmark') {
+    const on = Math.min(words - 1, Math.floor(clamp01(share) * words));
+    return word === on ? { mark: 1 } : word > on ? { alpha: 0.55 } : {};
+  }
+  // Highlighter: a marker drawn across its last word, letter by letter, early in its time.
+  if (id === 'marker') {
+    if (word !== words - 1) return {};
+    const run = clamp01((share - 0.12) / 0.3);
+    return { mark: clamp01(run * wordN - wordK) };
+  }
+  return {};
+};
 
 /* ---------- drawing ---------- */
 
@@ -1353,10 +1608,35 @@ const ownLayers = (item: TextItem): ShadeLayers | null => {
 };
 
 /** One run of text with the item's effect, at x, y with the alignment already set. */
+/** How much of the letters' outline is drawn (a stroke write-on); 1: drawn as usual. Set by drawTextItem while it paints. */
+let DRAW_SHARE = 1;
+
 const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x: number, y: number, fontPx: number) => {
+  if (DRAW_SHARE < 1) {
+    // The outline drawn on as a pen would, then the letters filled in over the last part.
+    const len = Math.max(fontPx * 4, ctx.measureText(text).width * 6);
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1, fontPx * 0.035);
+    ctx.strokeStyle = item.color;
+    ctx.setLineDash([len * Math.min(1, DRAW_SHARE / 0.75), len]);
+    ctx.strokeText(text, x, y);
+    ctx.restore();
+    const drawn = DRAW_SHARE;
+    if (drawn < 0.6) return;
+    ctx.save();
+    ctx.globalAlpha *= (drawn - 0.6) / 0.4;
+    DRAW_SHARE = 1;
+    paintRun(ctx, item, text, x, y, fontPx);
+    DRAW_SHARE = drawn;
+    ctx.restore();
+    return;
+  }
+  /** The effect's own unit (outline, shadow, glow, depth): the letters' size unless the text alone was resized. */
+  const e = shapeEm(item, fontPx);
   ctx.save();
   const own = ownLayers(item);
-  if (own) paintUnder(ctx, text, x, y, fontPx, own);
+  if (own) paintUnder(ctx, text, x, y, e, own);
   // A fill running to a second colour, in place of the text colour.
   const face: string | CanvasGradient =
     own && own.gradient.on ? gradientFill(ctx, runBox(ctx, text, x, y, fontPx, 'middle'), item.color, own.gradient.color, own.gradient.angle) : item.color;
@@ -1368,10 +1648,10 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       g.addColorStop(0.55, '#f5b83d');
       g.addColorStop(1, '#b7741a');
       ctx.shadowColor = 'rgba(0,0,0,0.6)';
-      ctx.shadowBlur = fontPx * 0.15;
-      ctx.shadowOffsetY = fontPx * 0.05;
+      ctx.shadowBlur = e * 0.15;
+      ctx.shadowOffsetY = e * 0.05;
       ctx.lineJoin = 'round';
-      ctx.lineWidth = fontPx * 0.05;
+      ctx.lineWidth = e * 0.05;
       ctx.strokeStyle = item.accent;
       ctx.strokeText(text, x, y);
       ctx.shadowColor = 'transparent';
@@ -1383,35 +1663,35 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       ctx.fillStyle = face;
       ctx.shadowColor = item.accent;
       for (const blur of [0.9, 0.5, 0.2]) {
-        ctx.shadowBlur = fontPx * blur;
+        ctx.shadowBlur = e * blur;
         ctx.fillText(text, x, y);
       }
       break;
     }
     case 'outline': {
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(1.5, fontPx * 0.06);
+      ctx.lineWidth = Math.max(1.5, e * 0.06);
       ctx.strokeStyle = item.accent;
       ctx.strokeText(text, x, y);
       break;
     }
     case 'shadow': {
       ctx.fillStyle = item.accent;
-      ctx.fillText(text, x + fontPx * 0.07, y + fontPx * 0.07);
+      ctx.fillText(text, x + e * 0.07, y + e * 0.07);
       ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
     }
     case 'glow': {
       ctx.shadowColor = item.accent;
-      ctx.shadowBlur = fontPx * 0.4;
+      ctx.shadowBlur = e * 0.4;
       ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
     }
     case 'extrude': {
       ctx.fillStyle = item.accent;
-      const depth = Math.max(2, Math.round(fontPx * 0.07));
+      const depth = Math.max(2, Math.round(e * 0.07));
       for (let k = depth; k > 0; k--) ctx.fillText(text, x + k, y + k);
       ctx.fillStyle = face;
       ctx.fillText(text, x, y);
@@ -1420,8 +1700,8 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
     case 'gradient': {
       // The text colour at the top running into the effect colour at the bottom.
       ctx.shadowColor = 'rgba(0,0,0,0.5)';
-      ctx.shadowBlur = fontPx * 0.12;
-      ctx.shadowOffsetY = fontPx * 0.03;
+      ctx.shadowBlur = e * 0.12;
+      ctx.shadowOffsetY = e * 0.03;
       ctx.fillStyle = blend(ctx, 0, y - fontPx * 0.5, 0, y + fontPx * 0.5, [item.color, item.accent]);
       ctx.fillText(text, x, y);
       break;
@@ -1429,15 +1709,15 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
     case 'echo': {
       // Outlines of the word stacked above it, fainter each step, then the word itself.
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(1.2, fontPx * 0.025);
+      ctx.lineWidth = Math.max(1.2, e * 0.025);
       ctx.strokeStyle = item.accent;
       for (let k = 4; k >= 1; k--) {
         ctx.globalAlpha = 0.85 - k * 0.17;
-        ctx.strokeText(text, x, y - k * fontPx * 0.22);
+        ctx.strokeText(text, x, y - k * e * 0.22);
       }
       ctx.globalAlpha = 1;
       ctx.shadowColor = 'rgba(0,0,0,0.45)';
-      ctx.shadowBlur = fontPx * 0.1;
+      ctx.shadowBlur = e * 0.1;
       ctx.fillStyle = face;
       ctx.fillText(text, x, y);
       break;
@@ -1465,7 +1745,7 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       break;
     case 'deep': {
       // A long block going down and right, darker the deeper it goes, under the face.
-      const depth = Math.max(4, Math.round(fontPx * 0.16));
+      const depth = Math.max(4, Math.round(e * 0.16));
       const far = shiftColor(item.accent, 0, -0.25);
       for (let k = depth; k > 0; k--) {
         ctx.fillStyle = k > depth * 0.5 ? far : item.accent;
@@ -1478,14 +1758,14 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
     default: {
       if (keepShadow) {
         ctx.shadowColor = 'rgba(0,0,0,0.55)';
-        ctx.shadowBlur = fontPx * 0.12;
+        ctx.shadowBlur = e * 0.12;
       }
       ctx.fillStyle = face;
       ctx.fillText(text, x, y);
     }
   }
   ctx.shadowColor = 'transparent';
-  if (own) paintOver(ctx, text, x, y, fontPx, own);
+  if (own) paintOver(ctx, text, x, y, e, own);
   if (item.shade?.underline && text.trim()) {
     const b = runBox(ctx, text, x, y, fontPx, 'middle');
     paintUnderline(ctx, b.left, b.w, y + fontPx * 0.32, fontPx, face);
@@ -1505,7 +1785,7 @@ interface Layout {
   h: number;
   fontPx: number;
   /** Draws the block with its centre at cx, cy; units (letters) each get their own pose from `unit`. */
-  paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number) => Pose) | null) => void;
+  paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number, wordK: number, wordN: number) => Pose) | null) => void;
 }
 
 /** A plain text: its lines centred (or as its look aligns them), with the item's effect; in its own box when it has one. */
@@ -1536,7 +1816,7 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
   if (frame) {
     // Its own box: the lines wrap at the box's width (unless Line breaks says otherwise) and get smaller until they fit.
     boxW = frame.w * width;
-    pad = (frame.pad ?? 0) * basePx;
+    pad = (frame.pad ?? 0) * shapeEm(item, basePx);
     const innerW = Math.max(1, boxW - pad * 2);
     const innerH = frame.h ? Math.max(1, frame.h * height - pad * 2) : Infinity;
     const mode = sh.lines ?? 'auto';
@@ -1592,17 +1872,18 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
       const box = sh.box;
       if (box) {
         if (box.on) {
-          const px = box.padX * fontPx;
-          const py = box.padY * fontPx;
+          const em = shapeEm(item, fontPx);
+          const px = box.padX * em;
+          const py = box.padY * em;
           if (box.cover === 'line')
             widths.forEach((lw, n) => {
               if (!lines[n].trim()) return;
               const y = top + lineHeight * (n + 0.5);
-              paintBox(ctx, lineLeft(cx, lw) - px, y - fontPx / 2 - py, lw + px * 2, fontPx + py * 2, fontPx, box);
+              paintBox(ctx, lineLeft(cx, lw) - px, y - fontPx / 2 - py, lw + px * 2, fontPx + py * 2, em, box);
             });
-          else if (box.cover === 'strip') paintBox(ctx, 0, (frame?.h ? cy - boxH / 2 : top) - py, width, (frame?.h ? boxH : h) + py * 2, fontPx, { ...box, round: 0 });
-          else if (frame) paintBox(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, fontPx, box);
-          else paintBox(ctx, cx - w / 2 - px, top - py, w + px * 2, h + py * 2, fontPx, box);
+          else if (box.cover === 'strip') paintBox(ctx, 0, (frame?.h ? cy - boxH / 2 : top) - py, width, (frame?.h ? boxH : h) + py * 2, em, { ...box, round: 0 });
+          else if (frame) paintBox(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, em, box);
+          else paintBox(ctx, cx - w / 2 - px, top - py, w + px * 2, h + py * 2, em, box);
         }
       } else if (item.effect === 'box') {
         ctx.save();
@@ -1641,23 +1922,49 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
         const x = lineLeft(cx, widths[n]);
         let prefix = '';
         let wasSpace = true;
-        units.forEach((g) => {
+        // How many letters each word on this line has, and where in its word each letter is.
+        let wordK = 0;
+        let wordN = 0;
+        let wordMid = 0;
+        units.forEach((g, i) => {
           const at = x + ctx.measureText(prefix).width;
           prefix += g;
           if (!g.trim()) {
             wasSpace = true;
             return;
           }
-          if (wasSpace) word++;
+          if (wasSpace) {
+            word++;
+            wordK = 0;
+            wordN = 0;
+            for (let j = i; j < units.length && units[j].trim(); j++) wordN++;
+            wordMid = at + ctx.measureText(units.slice(i, i + wordN).join('')).width / 2;
+          }
           wasSpace = false;
-          const pose = unit(k++, letters, word, words);
+          const pose = unit(k++, letters, word, words, wordK++, wordN);
           if (pose.alpha <= 0.001) return;
           const gw = ctx.measureText(g).width;
           ctx.save();
           ctx.globalAlpha *= pose.alpha;
-          ctx.translate(at + gw / 2 + pose.dx * fontPx, y + pose.dy * fontPx);
+          // A colour box behind the letter (a word highlight, a marker): from its left, as far as `mark`, joined to its neighbours.
+          if (pose.mark && pose.mark > 0.001) {
+            const left = at - (wordK === 1 ? fontPx * 0.12 : 0);
+            const full = gw + (wordK === 1 ? fontPx * 0.12 : 0) + (wordK === wordN ? fontPx * 0.12 : 0);
+            ctx.save();
+            ctx.fillStyle = item.accent;
+            ctx.fillRect(left, y - fontPx * 0.58, full * Math.min(1, pose.mark) + 0.5, fontPx * 1.16);
+            ctx.restore();
+          }
+          // A word moving whole turns and grows about its middle; a letter about its own.
+          const pivot = pose.byWord ? wordMid : at + gw / 2;
+          ctx.translate(pivot + pose.dx * fontPx, y + pose.dy * fontPx);
+          if (pose.rot) ctx.rotate(pose.rot);
           ctx.scale(pose.scale, pose.scale * pose.squash);
-          paintRun(ctx, item, g, -gw / 2, 0, fontPx);
+          ctx.translate(at + gw / 2 - pivot, 0);
+          if (pose.blur > 0.005) ctx.filter = `blur(${(pose.blur * fontPx).toFixed(1)}px)`;
+          // A scramble: for now another letter of the same script, in the text's effect colour.
+          const shown = pose.swap !== undefined ? scrambleLetter(g, pose.swap) : g;
+          paintRun(ctx, item, shown, -ctx.measureText(shown).width / 2, 0, fontPx);
           ctx.restore();
         });
       });
@@ -1761,16 +2068,17 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
       let y0 = cy - h / 2;
       const box = sh.box;
       if (box?.on) {
-        const px = box.padX * fontPx;
-        const py = box.padY * fontPx;
+        const em = shapeEm(item, fontPx);
+        const px = box.padX * em;
+        const py = box.padY * em;
         if (box.cover === 'line') {
           let yy = y0;
           for (const l of laid) {
-            if (l.items.length) paintBox(ctx, lineLeft(cx, l.lw) - px, yy + (l.lh - l.lh / lineShare) / 2 - py, l.lw + px * 2, l.lh / lineShare + py * 2, fontPx, box);
+            if (l.items.length) paintBox(ctx, lineLeft(cx, l.lw) - px, yy + (l.lh - l.lh / lineShare) / 2 - py, l.lw + px * 2, l.lh / lineShare + py * 2, em, box);
             yy += l.lh;
           }
-        } else if (box.cover === 'strip') paintBox(ctx, 0, y0 - py, width, h + py * 2, fontPx, { ...box, round: 0 });
-        else paintBox(ctx, cx - w / 2 - px, y0 - py, w + px * 2, h + py * 2, fontPx, box);
+        } else if (box.cover === 'strip') paintBox(ctx, 0, y0 - py, width, h + py * 2, em, { ...box, round: 0 });
+        else paintBox(ctx, cx - w / 2 - px, y0 - py, w + px * 2, h + py * 2, em, box);
       } else if (!box && item.effect === 'box') {
         ctx.save();
         ctx.fillStyle = item.accent;
@@ -1848,17 +2156,31 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
             units.forEach((g, gi) => {
               const at = left + ctx.measureText(prefix).width;
               prefix += g;
-              let pose = unit ? unit(k, letters, it.index, total) : still();
+              let pose = unit ? unit(k, letters, it.index, total, gi, units.length) : still();
               k++;
               if (letterIn) pose = merge(pose, unitIn(letterIn, p, gi, units.length));
               if (pose.alpha <= 0.001) return;
               const gw = ctx.measureText(g).width;
               ctx.save();
               ctx.globalAlpha *= pose.alpha;
-              ctx.translate(at + gw / 2 + pose.dx * fontPx, pose.dy * fontPx);
+              if (pose.mark && pose.mark > 0.001) {
+                const pad = it.px * 0.12;
+                const left = at - (gi === 0 ? pad : 0);
+                const full = gw + (gi === 0 ? pad : 0) + (gi === units.length - 1 ? pad : 0);
+                ctx.save();
+                ctx.fillStyle = item.accent;
+                ctx.fillRect(left, -it.px * 0.58, full * Math.min(1, pose.mark) + 0.5, it.px * 1.16);
+                ctx.restore();
+              }
+              const pivot = pose.byWord ? left + it.width / 2 : at + gw / 2;
+              ctx.translate(pivot + pose.dx * fontPx, pose.dy * fontPx);
+              if (pose.rot) ctx.rotate(pose.rot);
               ctx.scale(pose.scale, pose.scale * pose.squash);
-              glowPass(g, -gw / 2);
-              paintRun(ctx, own, g, -gw / 2, 0, it.px);
+              ctx.translate(at + gw / 2 - pivot, 0);
+              const shown = pose.swap !== undefined ? scrambleLetter(g, pose.swap) : g;
+              const sw = shown === g ? gw : ctx.measureText(shown).width;
+              glowPass(shown, -sw / 2);
+              paintRun(ctx, own, shown, -sw / 2, 0, it.px);
               ctx.restore();
             });
           }
@@ -1873,6 +2195,24 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
 
 /** A ready-made title's shapes and text at a font height of `f`. */
 const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): Omit<Layout, 'fontPx'> => {
+  /** Letters' size (px); `u`, the size its boxes, bars, icons and room are drawn in: the same unless the text alone was resized. */
+  const t = f;
+  const u = shapeEm(item, f);
+  const tune = item.titleTune ?? {};
+  /** A number as made, times what the Inspector has for it (1 as made). */
+  const T = (key: TitleKnob, v: number) => {
+    if (TITLE_SEEN && !TITLE_SEEN.has(key)) TITLE_SEEN.set(key, 1);
+    const m = tune[key];
+    return v * (typeof m === 'number' ? m : 1);
+  };
+  /** A colour as made (#rrggbb at `alpha`), or the one the Inspector has; the box's see-through is set too. */
+  const P = (key: TitleColour, hex: string, alpha = 1) => {
+    if (TITLE_SEEN && !TITLE_SEEN.has(key)) TITLE_SEEN.set(key, hex);
+    const own = tune[key];
+    const a = key === 'plate' ? Math.min(1, T('plateOpacity', alpha)) : alpha;
+    const c = typeof own === 'string' && HEX.test(own) ? own : hex;
+    return a >= 1 || !HEX.test(c) ? c : withAlpha(c, a);
+  };
   const mw = (s: string, px: number, weight?: number, italic = false) => {
     ctx.font = fontOf(item, px, weight, italic);
     return ctx.measureText(s).width;
@@ -1889,21 +2229,28 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
   const shadowed = (draw: () => void, blur = 0.15) => {
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.6)';
-    ctx.shadowBlur = f * blur;
-    ctx.shadowOffsetY = f * 0.04;
+    ctx.shadowBlur = u * T('shadow', blur);
+    ctx.shadowOffsetY = T('shadow', 1) > 0 ? u * 0.04 : 0;
     draw();
     ctx.restore();
   };
+  /** A box's soft shadow under it. */
+  const plateShadow = (alpha: number, blur: number) => {
+    ctx.shadowColor = `rgba(0,0,0,${alpha})`;
+    ctx.shadowBlur = u * T('shadow', blur);
+  };
+  /** Corners, never rounder than half the side. */
+  const R = (v: number, h: number) => Math.min(h / 2, u * T('round', v));
   switch (item.title) {
     case 'lowerThird': {
-      const b = f * 0.58;
-      const bar = f * 0.32;
-      const padL = f * 0.55;
-      const padR = f * 0.7;
-      const padT = f * 0.35;
-      const gap = f * 0.15;
-      const tw = Math.max(mw(text, f), sub ? mw(sub, b, 600) : 0);
-      const h = padT + f * 1.05 + (sub ? gap + b * 1.1 : 0) + f * 0.4;
+      const b = t * T('sub', 0.58);
+      const bar = u * T('bar', 0.32);
+      const padL = u * T('padX', 0.55);
+      const padR = u * T('padX', 0.7);
+      const padT = u * T('padY', 0.35);
+      const gap = u * T('gap', 0.15);
+      const tw = Math.max(mw(text, t), sub ? mw(sub, b, 600) : 0);
+      const h = padT + t * 1.05 + (sub ? gap + b * 1.1 : 0) + u * T('padY', 0.4);
       const w = bar + padL + tw + padR;
       return {
         w,
@@ -1913,80 +2260,84 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const y0 = cy - h / 2;
           ctx.fillStyle = item.accent;
           ctx.fillRect(x0, y0, bar, h);
-          ctx.fillStyle = 'rgba(10,12,20,0.88)';
+          ctx.fillStyle = P('plate', '#0a0c14', 0.88);
           ctx.fillRect(x0 + bar, y0, w - bar, h);
-          write(text, x0 + bar + padL, y0 + padT + f * 0.52, f, item.color);
-          if (sub) write(sub, x0 + bar + padL, y0 + padT + f * 1.05 + gap + b * 0.55, b, item.accent, 'left', 600);
+          write(text, x0 + bar + padL, y0 + padT + t * 0.52, t, item.color);
+          if (sub) write(sub, x0 + bar + padL, y0 + padT + t * 1.05 + gap + b * 0.55, b, P('subColor', item.accent), 'left', 600);
         },
       };
     }
     case 'cleanName': {
-      const b = f * 0.55;
-      const tw = mw(text, f);
+      const b = t * T('sub', 0.55);
+      const tw = mw(text, t);
+      const gap = u * T('gap', 0.28);
       const w = Math.max(tw, sub ? mw(sub, b, 500) : 0);
-      const h = f * 1.1 + f * 0.3 + (sub ? b * 1.3 : 0);
+      const h = t * 1.12 + gap + (sub ? b * 1.3 : 0);
       return {
         w,
         h,
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           const y0 = cy - h / 2;
-          shadowed(() => write(text, x0, y0 + f * 0.55, f, item.color));
+          shadowed(() => write(text, x0, y0 + t * 0.55, t, item.color));
           ctx.fillStyle = item.accent;
-          ctx.fillRect(x0, y0 + f * 1.12, Math.max(f * 1.5, tw * 0.45), f * 0.08);
-          if (sub) shadowed(() => write(sub, x0, y0 + f * 1.4 + b * 0.65, b, '#e2e8f0', 'left', 500));
+          ctx.fillRect(x0, y0 + t * 1.12, Math.max(u * 1.5, tw * 0.45) * T('length', 1), u * T('bar', 0.08));
+          if (sub) shadowed(() => write(sub, x0, y0 + t * 1.12 + gap + b * 0.65, b, P('subColor', '#e2e8f0'), 'left', 500));
         },
       };
     }
     case 'nameTag': {
-      const dot = f * 0.2;
-      const padX = f * 0.65;
-      const tw = mw(text, f);
-      const h = f * 1.6;
-      const w = padX + dot * 2 + f * 0.4 + tw + padX;
+      const dot = u * T('icon', 0.2);
+      const padX = u * T('padX', 0.65);
+      const gap = u * T('gap', 0.4);
+      const tw = mw(text, t);
+      const h = t + u * T('padY', 0.6);
+      const w = padX + dot * 2 + gap + tw + padX;
       return {
         w,
         h,
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = item.accent;
-          roundRect(ctx, x0, cy - h / 2, w, h, h / 2);
+          plateShadow(0.35, 0.3);
+          ctx.fillStyle = P('plate', item.accent);
+          roundRect(ctx, x0, cy - h / 2, w, h, Math.min(h / 2, (h / 2) * T('round', 1)));
           ctx.restore();
-          ctx.fillStyle = '#7c3aed';
+          ctx.fillStyle = P('color2', '#7c3aed');
           ctx.beginPath();
           ctx.arc(x0 + padX + dot, cy, dot, 0, Math.PI * 2);
           ctx.fill();
-          write(text, x0 + padX + dot * 2 + f * 0.4, cy, f, item.color);
+          write(text, x0 + padX + dot * 2 + gap, cy, t, item.color);
         },
       };
     }
     case 'bigTitle': {
       const lines = item.text.split('\n');
-      const w = Math.max(1, ...lines.map((l) => mw(l, f, 900)));
-      const h = lines.length * f * 1.15 + f * 0.3;
+      const w = Math.max(1, ...lines.map((l) => mw(l, t, 900)));
+      const gap = u * T('gap', 0.12);
+      const bar = u * T('bar', 0.1);
+      const h = lines.length * t * 1.15 + gap + bar + u * 0.08;
       return {
         w,
         h,
         paint: (cx, cy) => {
           const y0 = cy - h / 2;
-          lines.forEach((line, n) => shadowed(() => write(line, cx, y0 + f * 1.15 * (n + 0.5), f, item.color, 'center', 900), 0.25));
+          lines.forEach((line, n) => shadowed(() => write(line, cx, y0 + t * 1.15 * (n + 0.5), t, item.color, 'center', 900), 0.25));
           ctx.fillStyle = item.accent;
-          const uw = Math.min(w, f * 2.4);
-          ctx.fillRect(cx - uw / 2, y0 + lines.length * f * 1.15 + f * 0.12, uw, f * 0.1);
+          const uw = Math.min(w, u * 2.4 * T('length', 1));
+          ctx.fillRect(cx - uw / 2, y0 + lines.length * t * 1.15 + gap, uw, bar);
         },
       };
     }
     case 'chapter': {
-      const b = f * 0.45;
+      const b = t * T('sub', 0.45);
       ctx.save();
       setSpacing(ctx, b * 0.3, sub);
       const sw = sub ? mw(sub, b, 700) : 0;
       ctx.restore();
-      const w = Math.max(mw(text, f), sw);
-      const h = (sub ? b * 1.6 : 0) + f * 1.15;
+      const w = Math.max(mw(text, t), sw);
+      const top = sub ? b * 1.2 + u * T('gap', 0.18) : 0;
+      const h = top + t * 1.15;
       return {
         w,
         h,
@@ -1996,56 +2347,57 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           if (sub) {
             ctx.save();
             setSpacing(ctx, b * 0.3, sub);
-            shadowed(() => write(sub, x0, y0 + b * 0.6, b, item.accent, 'left', 700));
+            shadowed(() => write(sub, x0, y0 + b * 0.6, b, P('subColor', item.accent), 'left', 700));
             ctx.restore();
           }
-          shadowed(() => write(text, x0, y0 + (sub ? b * 1.6 : 0) + f * 0.58, f, item.color), 0.2);
+          shadowed(() => write(text, x0, y0 + top + t * 0.58, t, item.color), 0.2);
         },
       };
     }
     case 'quote': {
-      const b = f * 0.55;
-      const mark = f * 2.2;
-      const w = Math.max(mw(text, f, 600, true), sub ? mw(`— ${sub}`, b, 500) : 0, f);
-      const h = mark * 0.55 + f * 1.2 + (sub ? b * 1.6 : 0);
+      const b = t * T('sub', 0.55);
+      const mark = t * T('icon', 2.2);
+      const w = Math.max(mw(text, t, 600, true), sub ? mw(`— ${sub}`, b, 500) : 0, t);
+      const h = mark * 0.55 + t * 1.2 + (sub ? b * 1.6 : 0);
       return {
         w,
         h,
         paint: (cx, cy) => {
           const y0 = cy - h / 2;
-          write('“', cx, y0 + mark * 0.42, mark, item.accent, 'center', 900);
-          shadowed(() => write(text, cx, y0 + mark * 0.55 + f * 0.6, f, item.color, 'center', 600, true));
-          if (sub) shadowed(() => write(`— ${sub}`, cx, y0 + mark * 0.55 + f * 1.2 + b * 0.8, b, '#e2e8f0', 'center', 500));
+          write('“', cx, y0 + mark * 0.42, mark, P('color2', item.accent), 'center', 900);
+          shadowed(() => write(text, cx, y0 + mark * 0.55 + t * 0.6, t, item.color, 'center', 600, true));
+          if (sub) shadowed(() => write(`— ${sub}`, cx, y0 + mark * 0.55 + t * 1.2 + b * 0.8, b, P('subColor', '#e2e8f0'), 'center', 500));
         },
       };
     }
     case 'location': {
-      const icon = f * 1.1;
-      const padX = f * 0.6;
-      const h = f * 1.65;
-      const w = padX + icon + f * 0.35 + mw(text, f, 700) + padX;
+      const icon = u * T('icon', 1.1);
+      const padX = u * T('padX', 0.6);
+      const gap = u * T('gap', 0.35);
+      const h = t + u * T('padY', 0.65);
+      const w = padX + icon + gap + mw(text, t, 700) + padX;
       return {
         w,
         h,
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
-          ctx.fillStyle = 'rgba(0,0,0,0.55)';
-          roundRect(ctx, x0, cy - h / 2, w, h, f * 0.35);
-          drawIcon(ctx, 'pin', x0 + padX, cy - icon / 2, icon, item.accent);
-          write(text, x0 + padX + icon + f * 0.35, cy, f, item.color, 'left', 700);
+          ctx.fillStyle = P('plate', '#000000', 0.55);
+          roundRect(ctx, x0, cy - h / 2, w, h, R(0.35, h));
+          drawIcon(ctx, 'pin', x0 + padX, cy - icon / 2, icon, P('iconColor', item.accent));
+          write(text, x0 + padX + icon + gap, cy, t, item.color, 'left', 700);
         },
       };
     }
     case 'breaking': {
-      const lb = f * 0.85;
+      const lb = t * T('sub', 0.85);
       ctx.save();
       setSpacing(ctx, lb * 0.08, sub);
       const lw = sub ? mw(sub, lb, 800) : 0;
       ctx.restore();
-      const pad = f * 0.7;
-      const h = f * 1.8;
+      const pad = u * T('padX', 0.7);
+      const h = t + u * T('padY', 0.8);
       const left = sub ? lw + pad * 2 : 0;
-      const w = left + pad + mw(text, f, 600) + pad;
+      const w = left + pad + mw(text, t, 600) + pad;
       return {
         w,
         h,
@@ -2057,64 +2409,64 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
             ctx.fillRect(x0, y0, left, h);
             ctx.save();
             setSpacing(ctx, lb * 0.08, sub);
-            write(sub, x0 + pad, cy, lb, '#ffffff', 'left', 800);
+            write(sub, x0 + pad, cy, lb, P('subColor', '#ffffff'), 'left', 800);
             ctx.restore();
           }
-          ctx.fillStyle = 'rgba(255,255,255,0.94)';
+          ctx.fillStyle = P('plate', '#ffffff', 0.94);
           ctx.fillRect(x0 + left, y0, w - left, h);
-          write(text, x0 + left + pad, cy, f, item.color, 'left', 600);
+          write(text, x0 + left + pad, cy, t, item.color, 'left', 600);
         },
       };
     }
     case 'subscribe': {
-      const padX = f * 0.85;
-      const bh = f * 1.75;
-      const bw = padX + mw(text, f, 800) + padX;
-      const icon = f * 1.35;
-      const w = bw + f * 0.4 + icon;
+      const padX = u * T('padX', 0.85);
+      const bh = t + u * T('padY', 0.75);
+      const bw = padX + mw(text, t, 800) + padX;
+      const icon = u * T('icon', 1.35);
+      const gap = u * T('gap', 0.4);
+      const w = bw + gap + icon;
       return {
         w,
-        h: bh,
+        h: Math.max(bh, icon),
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.4)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = item.accent;
-          roundRect(ctx, x0, cy - bh / 2, bw, bh, f * 0.35);
+          plateShadow(0.4, 0.3);
+          ctx.fillStyle = P('plate', item.accent);
+          roundRect(ctx, x0, cy - bh / 2, bw, bh, R(0.35, bh));
           ctx.restore();
-          write(text, x0 + bw / 2, cy, f, item.color, 'center', 800);
-          shadowed(() => drawIcon(ctx, 'bell', x0 + bw + f * 0.4, cy - icon / 2, icon, '#ffffff'));
+          write(text, x0 + bw / 2, cy, t, item.color, 'center', 800);
+          shadowed(() => drawIcon(ctx, 'bell', x0 + bw + gap, cy - icon / 2, icon, P('iconColor', '#ffffff')));
         },
       };
     }
     case 'likeShare': {
-      const d = f * 1.9;
-      const gap = f * 0.35;
-      const tw = text.trim() ? mw(text, f, 700) : 0;
+      const d = u * T('icon', 1.9);
+      const gap = u * T('gap', 0.35);
+      const tw = text.trim() ? mw(text, t, 700) : 0;
       const w = d * 2 + gap + (tw ? gap * 1.5 + tw : 0);
       return {
         w,
-        h: d,
+        h: Math.max(d, t * 1.2),
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
-          [item.accent, '#16a34a'].forEach((color, n) => {
+          [item.accent, P('color2', '#16a34a')].forEach((color, n) => {
             const ox = x0 + n * (d + gap);
             ctx.fillStyle = color;
             ctx.beginPath();
             ctx.arc(ox + d / 2, cy, d / 2, 0, Math.PI * 2);
             ctx.fill();
-            drawIcon(ctx, n ? 'share' : 'thumb', ox + d * 0.24, cy - d * 0.26, d * 0.52, '#ffffff');
+            drawIcon(ctx, n ? 'share' : 'thumb', ox + d * 0.24, cy - d * 0.26, d * 0.52, P('iconColor', '#ffffff'));
           });
-          if (tw) shadowed(() => write(text, x0 + d * 2 + gap * 2.5, cy, f, item.color, 'left', 700));
+          if (tw) shadowed(() => write(text, x0 + d * 2 + gap * 2.5, cy, t, item.color, 'left', 700));
         },
       };
     }
     case 'hook': {
       const lines = item.text.split('\n');
-      const padX = f * 0.4;
-      const lh = f * 1.35;
-      const w = Math.max(1, ...lines.map((l) => mw(l, f, 900))) + padX * 2;
+      const padX = u * T('padX', 0.4);
+      const lh = t + u * T('padY', 0.35);
+      const w = Math.max(1, ...lines.map((l) => mw(l, t, 900))) + padX * 2;
       const h = lines.length * lh;
       return {
         w,
@@ -2122,33 +2474,33 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
         paint: (cx, cy) => {
           const y0 = cy - h / 2;
           lines.forEach((line, n) => {
-            const lw = mw(line, f, 900) + padX * 2;
-            ctx.fillStyle = item.accent;
-            roundRect(ctx, cx - lw / 2, y0 + n * lh + f * 0.05, lw, lh - f * 0.1, f * 0.15);
-            write(line, cx, y0 + lh * (n + 0.5), f, item.color, 'center', 900);
+            const lw = mw(line, t, 900) + padX * 2;
+            ctx.fillStyle = P('plate', item.accent);
+            roundRect(ctx, cx - lw / 2, y0 + n * lh + u * 0.05, lw, lh - u * 0.1, R(0.15, lh));
+            write(line, cx, y0 + lh * (n + 0.5), t, item.color, 'center', 900);
           });
         },
       };
     }
     case 'keyword': {
-      const tw = mw(`${text} `, f, 800);
-      const w = tw + (sub ? mw(sub, f, 900) : 0);
-      const h = f * 1.25;
+      const tw = mw(`${text} `, t, 800);
+      const w = tw + (sub ? mw(sub, t * T('sub', 1), 900) : 0);
+      const h = t * 1.25;
       return {
         w,
         h,
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           shadowed(() => {
-            write(`${text} `, x0, cy, f, item.color, 'left', 800);
-            if (sub) write(sub, x0 + tw, cy, f, item.accent, 'left', 900);
+            write(`${text} `, x0, cy, t, item.color, 'left', 800);
+            if (sub) write(sub, x0 + tw, cy, t * T('sub', 1), P('subColor', item.accent), 'left', 900);
           }, 0.25);
         },
       };
     }
     case 'bigStat': {
-      const big = f * 2.3;
-      const b = f * 0.7;
+      const big = t * 2.3;
+      const b = t * T('sub', 0.7);
       const w = Math.max(mw(text, big, 900), sub ? mw(sub, b, 500) : 0);
       const h = big * 1.05 + (sub ? b * 1.4 : 0);
       return {
@@ -2158,78 +2510,80 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const x0 = cx - w / 2;
           const y0 = cy - h / 2;
           shadowed(() => write(text, x0, y0 + big * 0.52, big, item.accent, 'left', 900), 0.2);
-          if (sub) shadowed(() => write(sub, x0, y0 + big * 1.05 + b * 0.6, b, item.color, 'left', 500));
+          if (sub) shadowed(() => write(sub, x0, y0 + big * 1.05 + b * 0.6, b, P('subColor', item.color), 'left', 500));
         },
       };
     }
     case 'step': {
-      const d = f * 1.7;
-      const gap = f * 0.5;
-      const w = d + gap + mw(text, f, 700);
+      const d = u * T('icon', 1.7);
+      const gap = u * T('gap', 0.5);
+      const w = d + gap + mw(text, t, 700);
       return {
         w,
-        h: d,
+        h: Math.max(d, t * 1.2),
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           ctx.fillStyle = item.accent;
           ctx.beginPath();
           ctx.arc(x0 + d / 2, cy, d / 2, 0, Math.PI * 2);
           ctx.fill();
-          write(sub || '1', x0 + d / 2, cy, f * 0.85, '#ffffff', 'center', 800);
-          shadowed(() => write(text, x0 + d + gap, cy, f, item.color, 'left', 700));
+          write(sub || '1', x0 + d / 2, cy, d * 0.5, P('iconColor', '#ffffff'), 'center', 800);
+          shadowed(() => write(text, x0 + d + gap, cy, t, item.color, 'left', 700));
         },
       };
     }
     case 'tip': {
-      const icon = f * 1.15;
-      const padX = f * 0.7;
-      const h = f * 1.75;
-      const w = padX + icon + f * 0.4 + mw(text, f, 700) + padX;
+      const icon = u * T('icon', 1.15);
+      const padX = u * T('padX', 0.7);
+      const gap = u * T('gap', 0.4);
+      const h = t + u * T('padY', 0.75);
+      const w = padX + icon + gap + mw(text, t, 700) + padX;
       return {
         w,
         h,
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
-          ctx.fillStyle = item.accent;
-          roundRect(ctx, x0, cy - h / 2, w, h, f * 0.4);
-          drawIcon(ctx, 'bulb', x0 + padX, cy - icon / 2, icon, '#b45309');
-          write(text, x0 + padX + icon + f * 0.4, cy, f, item.color, 'left', 700);
+          ctx.fillStyle = P('plate', item.accent);
+          roundRect(ctx, x0, cy - h / 2, w, h, R(0.4, h));
+          drawIcon(ctx, 'bulb', x0 + padX, cy - icon / 2, icon, P('iconColor', '#b45309'));
+          write(text, x0 + padX + icon + gap, cy, t, item.color, 'left', 700);
         },
       };
     }
     case 'price': {
-      const big = f * 1.2;
-      const b = f * 0.5;
-      const padX = f * 0.7;
+      const big = t * 1.2;
+      const b = t * T('sub', 0.5);
+      const padX = u * T('padX', 0.7);
+      const top = u * T('padY', 0.4);
       const iw = Math.max(mw(text, big, 900), sub ? mw(sub, b, 600) : 0);
       const w = iw + padX * 2;
-      const h = f * 0.4 + big * 1.05 + (sub ? b * 1.3 : 0) + f * 0.3;
+      const h = top + big * 1.05 + (sub ? b * 1.3 : 0) + u * T('padY', 0.3);
       return {
         w,
         h,
         paint: (cx, cy) => {
           ctx.save();
           ctx.translate(cx, cy);
-          ctx.rotate(-0.07);
-          ctx.shadowColor = 'rgba(0,0,0,0.4)';
-          ctx.shadowBlur = f * 0.35;
-          ctx.fillStyle = item.accent;
-          roundRect(ctx, -w / 2, -h / 2, w, h, f * 0.3);
+          ctx.rotate(-T('tilt', 0.07));
+          plateShadow(0.4, 0.35);
+          ctx.fillStyle = P('plate', item.accent);
+          roundRect(ctx, -w / 2, -h / 2, w, h, R(0.3, h));
           ctx.shadowColor = 'transparent';
-          write(text, 0, -h / 2 + f * 0.4 + big * 0.52, big, item.color, 'center', 900);
-          if (sub) write(sub, 0, -h / 2 + f * 0.4 + big * 1.05 + b * 0.6, b, item.color, 'center', 600);
+          write(text, 0, -h / 2 + top + big * 0.52, big, item.color, 'center', 900);
+          if (sub) write(sub, 0, -h / 2 + top + big * 1.05 + b * 0.6, b, P('subColor', item.color), 'center', 600);
           ctx.restore();
         },
       };
     }
     case 'dateLine': {
-      const bar = f * 0.22;
+      const bar = u * T('bar', 0.22);
+      const gap = u * T('gap', 0.55);
       ctx.save();
-      setSpacing(ctx, f * 0.12, text);
-      const tw = mw(text, f, 600);
+      setSpacing(ctx, t * 0.12, text);
+      const tw = mw(text, t, 600);
       ctx.restore();
-      const w = bar + f * 0.55 + tw;
-      const h = f * 1.3;
+      const w = bar + gap + tw;
+      const h = t * 1.3;
       return {
         w,
         h,
@@ -2238,19 +2592,19 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           ctx.fillStyle = item.accent;
           ctx.fillRect(x0, cy - h / 2, bar, h);
           ctx.save();
-          setSpacing(ctx, f * 0.12, text);
-          shadowed(() => write(text, x0 + bar + f * 0.55, cy, f, item.color, 'left', 600));
+          setSpacing(ctx, t * 0.12, text);
+          shadowed(() => write(text, x0 + bar + gap, cy, t, item.color, 'left', 600));
           ctx.restore();
         },
       };
     }
     case 'ltGradient': {
       // A bar running from the title colour into its neighbour on the wheel; the second line on a dark strip under it.
-      const b = f * 0.55;
-      const padX = f * 0.6;
-      const nh = f * 1.5;
-      const sh = sub ? b * 1.75 : 0;
-      const nw = mw(text, f, 800) + padX * 2;
+      const b = t * T('sub', 0.55);
+      const padX = u * T('padX', 0.6);
+      const nh = t + u * T('padY', 0.5);
+      const sh = sub ? b + u * T('padY', 0.4125) : 0;
+      const nw = mw(text, t, 800) + padX * 2;
       const sw = sub ? mw(sub, b, 600) + padX * 2 : 0;
       const w = Math.max(nw, sw);
       const h = nh + sh;
@@ -2261,32 +2615,31 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const x0 = cx - w / 2;
           const y0 = cy - h / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.4)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = blend(ctx, x0, 0, x0 + nw, 0, [item.accent, shiftColor(item.accent, 55)]);
-          roundRect(ctx, x0, y0, nw, nh, f * 0.16);
+          plateShadow(0.4, 0.3);
+          ctx.fillStyle = blend(ctx, x0, 0, x0 + nw, 0, [item.accent, P('color2', shiftColor(item.accent, 55))]);
+          roundRect(ctx, x0, y0, nw, nh, R(0.16, nh));
           ctx.restore();
           ctx.fillStyle = 'rgba(255,255,255,0.22)';
-          ctx.fillRect(x0 + f * 0.16, y0 + f * 0.08, nw - f * 0.32, f * 0.05);
-          write(text, x0 + padX, y0 + nh / 2, f, item.color, 'left', 800);
+          ctx.fillRect(x0 + u * 0.16, y0 + u * 0.08, nw - u * 0.32, u * 0.05);
+          write(text, x0 + padX, y0 + nh / 2, t, item.color, 'left', 800);
           if (sub) {
-            ctx.fillStyle = 'rgba(12,12,20,0.88)';
-            roundRect(ctx, x0, y0 + nh, sw, sh, f * 0.1);
-            write(sub, x0 + padX, y0 + nh + sh / 2, b, '#f1f5f9', 'left', 600);
+            ctx.fillStyle = P('plate', '#0c0c14', 0.88);
+            roundRect(ctx, x0, y0 + nh, sw, sh, R(0.1, sh));
+            write(sub, x0 + padX, y0 + nh + sh / 2, b, P('subColor', '#f1f5f9'), 'left', 600);
           }
         },
       };
     }
     case 'ltRibbon': {
       // Two slanted blocks: the name on the title colour, the second line on a darker turn of it, set in.
-      const b = f * 0.55;
-      const k = f * 0.4;
-      const padX = f * 0.55;
-      const nw = mw(text, f, 800) + padX * 2 + k;
-      const nh = f * 1.45;
+      const b = t * T('sub', 0.55);
+      const k = u * T('slant', 0.4);
+      const padX = u * T('padX', 0.55);
+      const nw = mw(text, t, 800) + padX * 2 + k;
+      const nh = t + u * T('padY', 0.45);
       const sw = sub ? mw(sub, b, 600) + padX * 2 + k : 0;
-      const sh = sub ? b * 1.8 : 0;
-      const off = f * 0.7;
+      const sh = sub ? b + u * T('padY', 0.44) : 0;
+      const off = u * T('gap', 0.7);
       const w = Math.max(nw, sub ? off + sw : 0);
       const h = nh + sh;
       return {
@@ -2297,28 +2650,28 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const y0 = cy - h / 2;
           if (sub) {
             const sx = x0 + off;
-            const sy = y0 + nh - f * 0.02;
+            const sy = y0 + nh - u * 0.02;
             const kk = k * (sh / nh);
-            poly(ctx, [[sx + kk, sy], [sx + sw, sy], [sx + sw - kk, sy + sh], [sx, sy + sh]], shiftColor(item.accent, -40, -0.14));
-            write(sub, sx + sw / 2, sy + sh / 2, b, '#ffffff', 'center', 600);
+            poly(ctx, [[sx + kk, sy], [sx + sw, sy], [sx + sw - kk, sy + sh], [sx, sy + sh]], P('color2', shiftColor(item.accent, -40, -0.14)));
+            write(sub, sx + sw / 2, sy + sh / 2, b, P('subColor', '#ffffff'), 'center', 600);
           }
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur = f * 0.25;
+          plateShadow(0.35, 0.25);
           poly(ctx, [[x0 + k, y0], [x0 + nw, y0], [x0 + nw - k, y0 + nh], [x0, y0 + nh]], blend(ctx, x0, 0, x0 + nw, 0, [item.accent, shiftColor(item.accent, 25, 0.06)]));
           ctx.restore();
-          write(text, x0 + nw / 2, y0 + nh / 2, f, item.color, 'center', 800);
+          write(text, x0 + nw / 2, y0 + nh / 2, t, item.color, 'center', 800);
         },
       };
     }
     case 'ltPill': {
       // A round pill in a colour blend, the name's first letter in a white circle at its start.
-      const b = f * 0.5;
-      const h = f * (sub ? 2.3 : 1.8);
-      const pad = f * 0.2;
-      const d = h - pad * 2;
-      const tw = Math.max(mw(text, f, 800), sub ? mw(sub, b, 500) : 0);
-      const w = pad + d + f * 0.45 + tw + f * 0.85;
+      const b = t * T('sub', 0.5);
+      const h = t + (sub ? b : 0) + u * T('padY', 0.8);
+      const pad = u * 0.2;
+      const d = Math.max(u * 0.2, h - pad * 2);
+      const gap = u * T('gap', 0.45);
+      const tw = Math.max(mw(text, t, 800), sub ? mw(sub, b, 500) : 0);
+      const w = pad + d + gap + tw + u * T('padX', 0.85);
       const first = graphemes(text.trim())[0] ?? '';
       return {
         w,
@@ -2326,30 +2679,31 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [item.accent, shiftColor(item.accent, 40, 0.05)]);
-          roundRect(ctx, x0, cy - h / 2, w, h, h / 2);
+          plateShadow(0.35, 0.3);
+          ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [item.accent, P('color2', shiftColor(item.accent, 40, 0.05))]);
+          roundRect(ctx, x0, cy - h / 2, w, h, Math.min(h / 2, (h / 2) * T('round', 1)));
           ctx.restore();
-          ctx.fillStyle = 'rgba(255,255,255,0.96)';
+          ctx.fillStyle = P('iconColor', '#ffffff', 0.96);
           ctx.beginPath();
           ctx.arc(x0 + pad + d / 2, cy, d / 2, 0, Math.PI * 2);
           ctx.fill();
           if (first) write(first, x0 + pad + d / 2, cy, d * 0.5, item.accent, 'center', 900);
-          const tx = x0 + pad + d + f * 0.45;
-          write(text, tx, sub ? cy - f * 0.32 : cy, f, item.color, 'left', 800);
-          if (sub) write(sub, tx, cy + f * 0.55, b, 'rgba(255,255,255,0.88)', 'left', 500);
+          const tx = x0 + pad + d + gap;
+          write(text, tx, sub ? cy - t * 0.32 : cy, t, item.color, 'left', 800);
+          if (sub) write(sub, tx, cy + t * 0.55, b, P('subColor', '#ffffff', 0.88), 'left', 500);
         },
       };
     }
     case 'ltGlass': {
       // A see-through dark card with a thin light edge and a glowing colour stripe.
-      const b = f * 0.55;
-      const padX = f * 0.65;
-      const stripe = f * 0.16;
-      const tw = Math.max(mw(text, f, 700), sub ? mw(sub, b, 600) : 0);
-      const w = f * 0.3 + stripe + padX + tw + padX;
-      const h = f * 0.4 + f * 1.15 + (sub ? b * 1.5 : 0) + f * 0.35;
+      const b = t * T('sub', 0.55);
+      const padX = u * T('padX', 0.65);
+      const stripe = u * T('bar', 0.16);
+      const edge = u * 0.3;
+      const top = u * T('padY', 0.4);
+      const tw = Math.max(mw(text, t, 700), sub ? mw(sub, b, 600) : 0);
+      const w = edge + stripe + padX + tw + padX;
+      const h = top + t * 1.15 + (sub ? b * 1.5 : 0) + u * T('padY', 0.35);
       return {
         w,
         h,
@@ -2357,35 +2711,34 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const x0 = cx - w / 2;
           const y0 = cy - h / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.45)';
-          ctx.shadowBlur = f * 0.4;
-          ctx.fillStyle = 'rgba(15,23,42,0.6)';
-          roundRect(ctx, x0, y0, w, h, f * 0.3);
+          plateShadow(0.45, 0.4);
+          ctx.fillStyle = P('plate', '#0f172a', 0.6);
+          roundRect(ctx, x0, y0, w, h, R(0.3, h));
           ctx.restore();
           ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-          ctx.lineWidth = Math.max(1, f * 0.03);
-          roundPath(ctx, x0, y0, w, h, f * 0.3);
+          ctx.lineWidth = Math.max(1, u * 0.03);
+          roundPath(ctx, x0, y0, w, h, R(0.3, h));
           ctx.stroke();
           ctx.save();
           ctx.shadowColor = item.accent;
-          ctx.shadowBlur = f * 0.35;
-          ctx.fillStyle = blend(ctx, 0, y0, 0, y0 + h, [item.accent, shiftColor(item.accent, 60)]);
-          roundRect(ctx, x0 + f * 0.3, y0 + f * 0.32, stripe, h - f * 0.64, stripe / 2);
+          ctx.shadowBlur = u * 0.35;
+          ctx.fillStyle = blend(ctx, 0, y0, 0, y0 + h, [item.accent, P('color2', shiftColor(item.accent, 60))]);
+          roundRect(ctx, x0 + edge, y0 + u * 0.32, stripe, Math.max(stripe, h - u * 0.64), stripe / 2);
           ctx.restore();
-          const tx = x0 + f * 0.3 + stripe + padX;
-          write(text, tx, y0 + f * 0.4 + f * 0.57, f, item.color, 'left', 700);
-          if (sub) write(sub, tx, y0 + f * 0.4 + f * 1.15 + b * 0.7, b, shiftColor(item.accent, 0, 0.12), 'left', 600);
+          const tx = x0 + edge + stripe + padX;
+          write(text, tx, y0 + top + t * 0.57, t, item.color, 'left', 700);
+          if (sub) write(sub, tx, y0 + top + t * 1.15 + b * 0.7, b, P('subColor', shiftColor(item.accent, 0, 0.12)), 'left', 600);
         },
       };
     }
     case 'ltStripes': {
       // Three colour stripes (the colour and two turns of it), then the name with no box.
-      const b = f * 0.55;
-      const s = f * 0.14;
-      const gap = f * 0.09;
-      const lead = s * 3 + gap * 2 + f * 0.45;
-      const tw = Math.max(mw(text, f, 900), sub ? mw(sub, b, 600) : 0);
-      const h = f * 1.15 + (sub ? b * 1.5 : 0);
+      const b = t * T('sub', 0.55);
+      const s = u * T('bar', 0.14);
+      const gap = u * T('gap', 0.09);
+      const lead = s * 3 + gap * 2 + u * 0.45;
+      const tw = Math.max(mw(text, t, 900), sub ? mw(sub, b, 600) : 0);
+      const h = t * 1.15 + (sub ? b * 1.5 : 0);
       const w = lead + tw;
       return {
         w,
@@ -2395,20 +2748,20 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const y0 = cy - h / 2;
           [0, 35, 70].forEach((deg, n) => {
             ctx.fillStyle = shiftColor(item.accent, deg);
-            roundRect(ctx, x0 + n * (s + gap), y0 + f * 0.08 * n, s, h - f * 0.08 * n, s / 2);
+            roundRect(ctx, x0 + n * (s + gap), y0 + u * 0.08 * n, s, h - u * 0.08 * n, s / 2);
           });
-          shadowed(() => write(text, x0 + lead, y0 + f * 0.58, f, item.color, 'left', 900), 0.25);
-          if (sub) shadowed(() => write(sub, x0 + lead, y0 + f * 1.15 + b * 0.7, b, item.accent, 'left', 600), 0.25);
+          shadowed(() => write(text, x0 + lead, y0 + t * 0.58, t, item.color, 'left', 900), 0.25);
+          if (sub) shadowed(() => write(sub, x0 + lead, y0 + t * 1.15 + b * 0.7, b, P('subColor', item.accent), 'left', 600), 0.25);
         },
       };
     }
     case 'ltBand': {
       // A wide colour band with the name, a dark band under it with the second line spaced out, a colour square to end it.
-      const b = f * 0.5;
-      const padX = f * 0.7;
-      const nh = f * 1.5;
-      const sh = sub ? b * 1.9 : 0;
-      const nw = mw(text, f, 800) + padX * 2;
+      const b = t * T('sub', 0.5);
+      const padX = u * T('padX', 0.7);
+      const nh = t + u * T('padY', 0.5);
+      const sh = sub ? b + u * T('padY', 0.45) : 0;
+      const nw = mw(text, t, 800) + padX * 2;
       ctx.save();
       setSpacing(ctx, b * 0.16, sub);
       const sw = sub ? mw(sub, b, 700) + padX * 2 : 0;
@@ -2425,16 +2778,16 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [shiftColor(item.accent, -20, -0.08), item.accent, shiftColor(item.accent, 30, 0.08)]);
           ctx.fillRect(x0, y0, w, nh);
           ctx.fillStyle = 'rgba(255,255,255,0.3)';
-          ctx.fillRect(x0, y0, w, Math.max(1, f * 0.05));
-          write(text, x0 + padX, y0 + nh / 2, f, item.color, 'left', 800);
+          ctx.fillRect(x0, y0, w, Math.max(1, u * 0.05));
+          write(text, x0 + padX, y0 + nh / 2, t, item.color, 'left', 800);
           if (sub) {
-            ctx.fillStyle = '#0b0f19';
+            ctx.fillStyle = P('plate', '#0b0f19');
             ctx.fillRect(x0, y0 + nh, sw, sh);
-            ctx.fillStyle = shiftColor(item.accent, 30, 0.1);
+            ctx.fillStyle = P('color2', shiftColor(item.accent, 30, 0.1));
             ctx.fillRect(x0 + sw, y0 + nh, cap, sh);
             ctx.save();
             setSpacing(ctx, b * 0.16, sub);
-            write(sub, x0 + padX, y0 + nh + sh / 2, b, '#ffffff', 'left', 700);
+            write(sub, x0 + padX, y0 + nh + sh / 2, b, P('subColor', '#ffffff'), 'left', 700);
             ctx.restore();
           }
         },
@@ -2442,45 +2795,45 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
     }
     case 'ltSocial': {
       // A white pill with a round colour-blend badge and an @, the handle and a line under it.
-      const b = f * 0.5;
-      const h = f * (sub ? 2.2 : 1.7);
-      const pad = f * 0.2;
-      const d = h - pad * 2;
-      const tw = Math.max(mw(text, f, 800), sub ? mw(sub, b, 500) : 0);
-      const w = pad + d + f * 0.4 + tw + f * 0.8;
+      const b = t * T('sub', 0.5);
+      const h = t + (sub ? b : 0) + u * T('padY', 0.7);
+      const pad = u * 0.2;
+      const d = Math.max(u * 0.2, h - pad * 2);
+      const gap = u * T('gap', 0.4);
+      const tw = Math.max(mw(text, t, 800), sub ? mw(sub, b, 500) : 0);
+      const w = pad + d + gap + tw + u * T('padX', 0.8);
       return {
         w,
         h,
         paint: (cx, cy) => {
           const x0 = cx - w / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = '#ffffff';
-          roundRect(ctx, x0, cy - h / 2, w, h, h / 2);
+          plateShadow(0.35, 0.3);
+          ctx.fillStyle = P('plate', '#ffffff');
+          roundRect(ctx, x0, cy - h / 2, w, h, Math.min(h / 2, (h / 2) * T('round', 1)));
           ctx.restore();
           const bx = x0 + pad;
           ctx.fillStyle = blend(ctx, bx, cy + d / 2, bx + d, cy - d / 2, [shiftColor(item.accent, -50, 0.08), item.accent, shiftColor(item.accent, 50)]);
           ctx.beginPath();
           ctx.arc(bx + d / 2, cy, d / 2, 0, Math.PI * 2);
           ctx.fill();
-          write('@', bx + d / 2, cy - d * 0.03, d * 0.55, '#ffffff', 'center', 800);
-          const tx = bx + d + f * 0.4;
-          write(text, tx, sub ? cy - f * 0.3 : cy, f, item.color, 'left', 800);
-          if (sub) write(sub, tx, cy + f * 0.52, b, '#64748b', 'left', 500);
+          write('@', bx + d / 2, cy - d * 0.03, d * 0.55, P('iconColor', '#ffffff'), 'center', 800);
+          const tx = bx + d + gap;
+          write(text, tx, sub ? cy - t * 0.3 : cy, t, item.color, 'left', 800);
+          if (sub) write(sub, tx, cy + t * 0.52, b, P('subColor', '#64748b'), 'left', 500);
         },
       };
     }
     case 'ltTwoLang': {
       // The name in two languages side by side on a dark box, a colour bar between, a colour line under.
-      const b = f * 0.9;
-      const padX = f * 0.6;
-      const bar = f * 0.12;
-      const gap = f * 0.5;
-      const nw = mw(text, f, 800);
+      const b = t * T('sub', 0.9);
+      const padX = u * T('padX', 0.6);
+      const bar = u * T('bar', 0.12);
+      const gap = u * T('gap', 0.5);
+      const nw = mw(text, t, 800);
       const sw = sub ? mw(sub, b, 700) : 0;
       const w = padX + nw + (sub ? gap + bar + gap + sw : 0) + padX;
-      const h = f * 1.75;
+      const h = Math.max(t, b) + u * T('padY', 0.75);
       return {
         w,
         h,
@@ -2488,31 +2841,31 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const x0 = cx - w / 2;
           const y0 = cy - h / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.4)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = 'rgba(14,12,26,0.88)';
-          roundRect(ctx, x0, y0, w, h, f * 0.18);
+          plateShadow(0.4, 0.3);
+          ctx.fillStyle = P('plate', '#0e0c1a', 0.88);
+          roundRect(ctx, x0, y0, w, h, R(0.18, h));
           ctx.restore();
           ctx.fillStyle = blend(ctx, x0, 0, x0 + w, 0, [item.accent, shiftColor(item.accent, 45), shiftColor(item.accent, 90)]);
-          ctx.fillRect(x0 + f * 0.18, y0 + h - f * 0.1, w - f * 0.36, f * 0.1);
-          write(text, x0 + padX, cy - f * 0.03, f, item.color, 'left', 800);
+          ctx.fillRect(x0 + u * 0.18, y0 + h - u * 0.1, w - u * 0.36, u * 0.1);
+          write(text, x0 + padX, cy - t * 0.03, t, item.color, 'left', 800);
           if (sub) {
             const bx = x0 + padX + nw + gap;
-            ctx.fillStyle = blend(ctx, 0, y0 + f * 0.35, 0, y0 + h - f * 0.35, [item.accent, shiftColor(item.accent, 45)]);
-            ctx.fillRect(bx, y0 + f * 0.35, bar, h - f * 0.7);
-            write(sub, bx + bar + gap, cy - f * 0.03, b, shiftColor(item.accent, 0, 0.18), 'left', 700);
+            ctx.fillStyle = blend(ctx, 0, y0 + u * 0.35, 0, y0 + h - u * 0.35, [item.accent, P('color2', shiftColor(item.accent, 45))]);
+            ctx.fillRect(bx, y0 + u * 0.35, bar, Math.max(1, h - u * 0.7));
+            write(sub, bx + bar + gap, cy - t * 0.03, b, P('subColor', shiftColor(item.accent, 0, 0.18)), 'left', 700);
           }
         },
       };
     }
     case 'ltCorner': {
       // A white card with colour corners cut in at top left and bottom right.
-      const b = f * 0.55;
-      const padX = f * 0.75;
-      const tri = f * 1.05;
-      const tw = Math.max(mw(text, f, 800), sub ? mw(sub, b, 600) : 0);
+      const b = t * T('sub', 0.55);
+      const padX = u * T('padX', 0.75);
+      const tri = u * T('cut', 1.05);
+      const top = u * T('padY', 0.4);
+      const tw = Math.max(mw(text, t, 800), sub ? mw(sub, b, 600) : 0);
       const w = tw + padX * 2;
-      const h = f * 0.4 + f * 1.1 + (sub ? b * 1.45 : 0) + f * 0.4;
+      const h = top + t * 1.1 + (sub ? b * 1.45 : 0) + u * T('padY', 0.4);
       return {
         w,
         h,
@@ -2520,30 +2873,29 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const x0 = cx - w / 2;
           const y0 = cy - h / 2;
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur = f * 0.3;
-          ctx.fillStyle = 'rgba(255,255,255,0.97)';
+          plateShadow(0.35, 0.3);
+          ctx.fillStyle = P('plate', '#ffffff', 0.97);
           ctx.fillRect(x0, y0, w, h);
           ctx.restore();
           poly(ctx, [[x0, y0], [x0 + tri, y0], [x0, y0 + tri]], item.accent);
-          poly(ctx, [[x0 + w, y0 + h], [x0 + w - tri, y0 + h], [x0 + w, y0 + h - tri]], shiftColor(item.accent, 45));
-          write(text, x0 + padX, y0 + f * 0.4 + f * 0.55, f, item.color, 'left', 800);
-          if (sub) write(sub, x0 + padX, y0 + f * 0.4 + f * 1.1 + b * 0.7, b, shiftColor(item.accent, 0, -0.1), 'left', 600);
+          poly(ctx, [[x0 + w, y0 + h], [x0 + w - tri, y0 + h], [x0 + w, y0 + h - tri]], P('color2', shiftColor(item.accent, 45)));
+          write(text, x0 + padX, y0 + top + t * 0.55, t, item.color, 'left', 800);
+          if (sub) write(sub, x0 + padX, y0 + top + t * 1.1 + b * 0.7, b, P('subColor', shiftColor(item.accent, 0, -0.1)), 'left', 600);
         },
       };
     }
     case 'ltBanner': {
       // A ribbon banner: the name on a colour band with folded tails behind both ends, the second line on a dark tab under it.
-      const b = f * 0.52;
-      const padX = f * 0.8;
-      const nh = f * 1.5;
-      const drop = f * 0.3;
-      const tail = f * 0.85;
-      const nw = mw(text, f, 800) + padX * 2;
+      const b = t * T('sub', 0.52);
+      const padX = u * T('padX', 0.8);
+      const nh = t + u * T('padY', 0.5);
+      const drop = u * T('drop', 0.3);
+      const tail = u * T('tail', 0.85);
+      const nw = mw(text, t, 800) + padX * 2;
       const sw = sub ? mw(sub, b, 600) + padX * 1.4 : 0;
-      const sh = sub ? b * 1.7 : 0;
+      const sh = sub ? b + u * T('padY', 0.364) : 0;
       const w = Math.max(nw + tail * 2, sw);
-      const h = nh + drop + (sub ? f * 0.15 + sh : 0);
+      const h = nh + drop + (sub ? u * 0.15 + sh : 0);
       return {
         w,
         h,
@@ -2551,24 +2903,23 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
           const y0 = cy - h / 2;
           const mx = cx - nw / 2;
           const ex = cx + nw / 2;
-          const back = shiftColor(item.accent, 0, -0.2);
+          const back = P('color2', shiftColor(item.accent, 0, -0.2));
           const fold = shiftColor(item.accent, 0, -0.35);
           const ty = y0 + drop;
-          poly(ctx, [[mx - tail, ty], [mx + f * 0.2, ty], [mx + f * 0.2, ty + nh], [mx - tail, ty + nh], [mx - tail + f * 0.35, ty + nh / 2]], back);
-          poly(ctx, [[ex + tail, ty], [ex - f * 0.2, ty], [ex - f * 0.2, ty + nh], [ex + tail, ty + nh], [ex + tail - f * 0.35, ty + nh / 2]], back);
-          poly(ctx, [[mx, y0 + nh], [mx + f * 0.2, y0 + nh], [mx + f * 0.2, ty + nh]], fold);
-          poly(ctx, [[ex, y0 + nh], [ex - f * 0.2, y0 + nh], [ex - f * 0.2, ty + nh]], fold);
+          poly(ctx, [[mx - tail, ty], [mx + u * 0.2, ty], [mx + u * 0.2, ty + nh], [mx - tail, ty + nh], [mx - tail + u * 0.35, ty + nh / 2]], back);
+          poly(ctx, [[ex + tail, ty], [ex - u * 0.2, ty], [ex - u * 0.2, ty + nh], [ex + tail, ty + nh], [ex + tail - u * 0.35, ty + nh / 2]], back);
+          poly(ctx, [[mx, y0 + nh], [mx + u * 0.2, y0 + nh], [mx + u * 0.2, ty + nh]], fold);
+          poly(ctx, [[ex, y0 + nh], [ex - u * 0.2, y0 + nh], [ex - u * 0.2, ty + nh]], fold);
           ctx.save();
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur = f * 0.25;
+          plateShadow(0.35, 0.25);
           ctx.fillStyle = blend(ctx, 0, y0, 0, y0 + nh, [shiftColor(item.accent, 15, 0.08), item.accent]);
           ctx.fillRect(mx, y0, nw, nh);
           ctx.restore();
-          write(text, cx, y0 + nh / 2, f, item.color, 'center', 800);
+          write(text, cx, y0 + nh / 2, t, item.color, 'center', 800);
           if (sub) {
-            ctx.fillStyle = 'rgba(12,12,20,0.88)';
-            roundRect(ctx, cx - sw / 2, y0 + nh + drop + f * 0.15, sw, sh, f * 0.12);
-            write(sub, cx, y0 + nh + drop + f * 0.15 + sh / 2, b, '#ffffff', 'center', 600);
+            ctx.fillStyle = P('plate', '#0c0c14', 0.88);
+            roundRect(ctx, cx - sw / 2, y0 + nh + drop + u * 0.15, sw, sh, R(0.12, sh));
+            write(sub, cx, y0 + nh + drop + u * 0.15 + sh / 2, b, P('subColor', '#ffffff'), 'center', 600);
           }
         },
       };
@@ -2576,6 +2927,77 @@ const titleShape = (ctx: CanvasRenderingContext2D, item: TextItem, f: number): O
     default:
       return { w: 1, h: 1, paint: () => undefined };
   }
+};
+
+/** Every number a ready-made title has to set by hand, in the order the Inspector shows them, with its name there and its range (1 as made). */
+export const TITLE_KNOBS = [
+  { id: 'sub', label: 'Line 2 size', min: 0.3, max: 3 },
+  { id: 'padX', label: 'Side room', min: 0, max: 4 },
+  { id: 'padY', label: 'Height room', min: 0, max: 4 },
+  { id: 'gap', label: 'Gap', min: 0, max: 5 },
+  { id: 'bar', label: 'Bar thickness', min: 0, max: 5 },
+  { id: 'length', label: 'Line length', min: 0, max: 5 },
+  { id: 'round', label: 'Corners', min: 0, max: 4 },
+  { id: 'icon', label: 'Icon size', min: 0.2, max: 4 },
+  { id: 'slant', label: 'Slant', min: 0, max: 4 },
+  { id: 'cut', label: 'Corner cut', min: 0, max: 4 },
+  { id: 'tail', label: 'Tail length', min: 0, max: 4 },
+  { id: 'drop', label: 'Fold depth', min: 0, max: 4 },
+  { id: 'tilt', label: 'Tilt', min: -4, max: 4 },
+  { id: 'shadow', label: 'Shadow', min: 0, max: 4 },
+  { id: 'plateOpacity', label: 'Box opacity', min: 0, max: 2 },
+] as const;
+export type TitleKnob = (typeof TITLE_KNOBS)[number]['id'];
+/** Every colour a ready-made title has to set by hand. */
+export const TITLE_COLOURS = [
+  { id: 'plate', label: 'Box colour' },
+  { id: 'subColor', label: 'Line 2 colour' },
+  { id: 'color2', label: 'Second colour' },
+  { id: 'iconColor', label: 'Icon colour' },
+] as const;
+export type TitleColour = (typeof TITLE_COLOURS)[number]['id'];
+/** A title's numbers (× as made) and colours (#rrggbb) set by hand. */
+export type TitleTune = Partial<Record<TitleKnob, number> & Record<TitleColour, string>>;
+
+/** While asking which knobs a title has: the ones it reads. */
+let TITLE_SEEN: Map<string, number | string> | null = null;
+
+/** The numbers and colours a ready-made title has to set by hand (found by drawing it once off screen), in the Inspector's order. */
+export const titleTuneKeys = (item: TextItem): { knobs: TitleKnob[]; colours: { id: TitleColour; made: string }[] } => {
+  if (!item.title || item.title === 'none' || typeof document === 'undefined') return { knobs: [], colours: [] };
+  const canvas = document.createElement('canvas');
+  canvas.width = 400;
+  canvas.height = 200;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { knobs: [], colours: [] };
+  TITLE_SEEN = new Map();
+  try {
+    // Drawn as it comes (its own colours, so each colour's "as made" is found), with a second line so its rows show too.
+    titleShape(ctx, { ...item, titleTune: undefined, sub: item.sub || 'Second line' }, 30).paint(200, 100, 0, null);
+    const seen = TITLE_SEEN;
+    return {
+      knobs: TITLE_KNOBS.filter((k) => seen.has(k.id)).map((k) => k.id),
+      colours: TITLE_COLOURS.filter((c) => seen.has(c.id)).map((c) => ({ id: c.id, made: String(seen.get(c.id)) })),
+    };
+  } finally {
+    TITLE_SEEN = null;
+  }
+};
+
+/** A title's tune made safe; undefined when it changes nothing. */
+export const normalizeTitleTune = (raw: unknown): TitleTune | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: Record<string, number | string> = {};
+  for (const k of TITLE_KNOBS) {
+    const v = r[k.id];
+    if (typeof v === 'number' && Number.isFinite(v) && Math.abs(v - 1) > 1e-4) out[k.id] = Math.min(k.max, Math.max(k.min, v));
+  }
+  for (const c of TITLE_COLOURS) {
+    const v = r[c.id];
+    if (typeof v === 'string' && HEX.test(v)) out[c.id] = v.toLowerCase();
+  }
+  return Object.keys(out).length ? (out as TitleTune) : undefined;
 };
 
 /** A ready-made title, made smaller when it would not fit across the picture. */
@@ -2696,22 +3118,25 @@ const drawFlat = (
   const phase = motion.loopPhase ?? 0;
   // A MotionCaption animation takes the place of In, Out and Loop (not on a ready-made title, which is drawn whole).
   const played = textPlay(item);
-  let pose = merge(still(), inPose(animIn, motion.inShare));
-  if (animOut !== 'none') pose = merge(pose, outPose(animOut, motion.outShare));
-  if (loop !== 'none') pose = merge(pose, loopPose(loop, phase));
+  const am = item.amounts;
+  let pose = merge(still(), shapePose(inPose(animIn, motion.inShare), am?.in));
+  if (animOut !== 'none') pose = merge(pose, shapePose(outPose(animOut, motion.outShare), am?.out));
+  if (loop !== 'none') pose = merge(pose, shapePose(loopPose(loop, phase), am?.loop));
   if (keyed?.scale || keyed?.opacity) pose = merge(pose, { scale: textKeyAt(keyed.scale, keyT, 1), alpha: textKeyAt(keyed.opacity, keyT, 1) });
   // Softened and lit over its time (a block pushed back out of focus as the next comes in).
   if (keyed?.blur || keyed?.glow) pose = merge(pose, { blur: textKeyAt(keyed.blur, keyT, 0), glow: textKeyAt(keyed.glow, keyT, 0) });
   if (swapped && swapped.index >= 0 && swapped.share < 1) pose = merge(pose, { scale: 1.12 - 0.12 * easeOut(swapped.share), alpha: 0.35 + 0.65 * swapped.share, glow: (1 - swapped.share) * 0.6 });
-  const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || loop === 'wave';
-  const wordsIn = animIn === 'words';
+  const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || UNIT_LOOPS.has(loop);
+  const wordsIn = WORD_INS.has(animIn);
   const wordsOut = animOut === 'wordsout';
+  /** How far through its time it is (0–1): word highlights run over the whole of it, not in turns. */
+  const share = motion.ms !== undefined ? clamp01(motion.ms / Math.max(1, (item.end - item.start) * 1000)) : 0.35;
   let unit = byUnit
-    ? (k: number, n: number, word: number, words: number) => {
+    ? (k: number, n: number, word: number, words: number, wordK = 0, wordN = 1) => {
         let p = still();
-        if (LETTER_INS.has(animIn)) p = merge(p, wordsIn ? unitIn(animIn, motion.inShare, word, words) : unitIn(animIn, motion.inShare, k, n));
-        if (LETTER_OUTS.has(animOut)) p = merge(p, wordsOut ? unitOut(animOut, motion.outShare, word, words) : unitOut(animOut, motion.outShare, k, n));
-        if (loop === 'wave') p = merge(p, unitLoop(loop, phase, k));
+        if (LETTER_INS.has(animIn)) p = merge(p, shapePose(wordsIn ? unitIn(animIn, motion.inShare, word, words, am?.in?.step) : unitIn(animIn, motion.inShare, k, n, am?.in?.step), am?.in));
+        if (LETTER_OUTS.has(animOut)) p = merge(p, shapePose(wordsOut ? unitOut(animOut, motion.outShare, word, words, am?.out?.step) : unitOut(animOut, motion.outShare, k, n, am?.out?.step), am?.out));
+        if (UNIT_LOOPS.has(loop)) p = merge(p, shapePose(unitLoop(loop, phase, k, am?.loop?.step, word, words, share, wordK, wordN), am?.loop));
         return p;
       }
     : null;
@@ -2727,12 +3152,12 @@ const drawFlat = (
     // Shown still (a card, a paused frame before it plays): as it is once it has come in.
     const ms = motion.ms ?? Math.min(played.durMs * 0.5, 2000);
     const whole = wholeAt(played, ms);
-    pose = { ...still(), alpha: whole.opacity, dx: (whole.dx * width) / f, dy: (whole.dy * height) / f, scale: whole.scale, rot: (whole.angle * Math.PI) / 180, blur: (whole.blur * width) / f, spacing: whole.spread };
+    pose = merge(still(), shapePose({ alpha: whole.opacity, dx: (whole.dx * width) / f, dy: (whole.dy * height) / f, scale: whole.scale, rot: (whole.angle * Math.PI) / 180, blur: (whole.blur * width) / f, spacing: whole.spread }, am?.in));
     const n = Math.max(1, graphemes(item.text).length);
     unit = lettersMoveAt(played, ms, n)
       ? (k: number) => {
           const l = letterAt(played, ms, k, n);
-          return { ...still(), alpha: l.opacity, dx: (l.ox * width) / f, dy: (l.oy * width) / f, scale: l.sx, squash: l.sx ? l.sy / l.sx : 1 };
+          return merge(still(), shapePose({ alpha: l.opacity, dx: (l.ox * width) / f, dy: (l.oy * width) / f, scale: l.sx, squash: l.sx ? l.sy / l.sx : 1 }, am?.in));
         }
       : null;
   }
@@ -2750,7 +3175,13 @@ const drawFlat = (
   if (pose.rot) ctx.rotate(pose.rot);
   if (pose.scale !== 1 || (pose.sx ?? 1) !== 1 || (pose.sy ?? 1) !== 1) ctx.scale(pose.scale * (pose.sx ?? 1), pose.scale * (pose.sy ?? 1));
   ctx.translate(-cx, -cy);
-  if (pose.blur > 0.005) ctx.filter = `blur(${(pose.blur * f).toFixed(1)}px)`;
+  // A glitch: a red and a cyan copy pulled apart (as shadows of the letters, so any look keeps its own colours).
+  const split = (pose.rgb ?? 0) * f;
+  const filters = [
+    ...(pose.blur > 0.005 ? [`blur(${(pose.blur * f).toFixed(1)}px)`] : []),
+    ...(Math.abs(split) > 0.3 ? [`drop-shadow(${split.toFixed(1)}px 0 0 rgba(255,40,90,0.85))`, `drop-shadow(${(-split).toFixed(1)}px 0 0 rgba(30,220,255,0.85))`] : []),
+  ];
+  if (filters.length) ctx.filter = filters.join(' ');
   if (pose.revealX < 1 || pose.revealY < 1) {
     const pad = f * 0.6;
     const fullH = layout.h + pad * 2;
@@ -2762,13 +3193,18 @@ const drawFlat = (
   const wordGap = titled ? 0 : item.shade?.wordSpacing ?? 0;
   // The block's own size, from its middle (a text with a box of its own: where its lines are).
   const block = look && (look.deco?.length || look.backdrop?.on || look.picture?.on) ? { x: box.x, y: box.y, w: box.w, h: box.h } : null;
+  /** Its shapes' unit: the text's own, or their own size when the text alone was resized. */
+  const sf = titled ? f : shapeEm(item, f);
+  // Where its parts are, for the Viewer to pick one on its own.
+  if (titled) DRAWN_PARTS.delete(item.id);
+  else DRAWN_PARTS.set(item.id, { em: sf, parts: textPartRects(item.shade, box, sf, width, Boolean(item.frame), item.shade?.align ?? 'center') });
   if (block) {
-    paintBackdrop(ctx, look!.backdrop, block, f);
-    paintDecoBack(ctx, look!.deco, block, f, decoMs, decoDur, look!.align ?? 'center');
-    paintPicture(ctx, look!.picture, block, f);
+    paintBackdrop(ctx, look!.backdrop, block, sf);
+    paintDecoBack(ctx, look!.deco, block, sf, decoMs, decoDur, look!.align ?? 'center');
+    paintPicture(ctx, look!.picture, block, sf);
   }
   // A Lottie: drawn at its place and size, moved, grown and turned with the text's own animation and keyframes.
-  if (item.lottie) drawLottie(ctx, item.id, item.lottie, cx, cy, (item.size / 100) * height * 3, motion.ms ?? 0);
+  if (item.lottie) drawLottie(ctx, item.id, item.lottie, cx, cy, ((item.shapeSize ?? item.size) / 100) * height * 3, motion.ms ?? 0);
   if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(ctx, (pose.spacing + tracking) * f, wordGap * f, item.text);
   // A smear: fainter copies trailing behind it, as a fast move blurs one way only.
   const smear = (pose.smear ?? 0) * f;
@@ -2783,8 +3219,68 @@ const drawFlat = (
       ctx.restore();
     }
   }
-  layout.paint(cx, cy, pose.glow, unit);
-  if (block) paintSweep(ctx, look!.deco, block, f, decoMs);
+  // A stroke write-on: the outline drawn on first, then filled (read by paintRun while it paints).
+  DRAW_SHARE = pose.draw !== undefined && pose.draw < 1 ? pose.draw : 1;
+  if (pose.slice !== undefined && pose.slice < 0.999) {
+    // A slice reveal: three strips slide in from alternate sides and meet.
+    const strips = 3;
+    const pad = f * 0.8;
+    for (let i = 0; i < strips; i++) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(box.x - width, box.y - pad + ((layout.h + pad * 2) * i) / strips, width * 3, (layout.h + pad * 2) / strips + 0.5);
+      ctx.clip();
+      ctx.translate((i % 2 ? 1 : -1) * (1 - pose.slice) * (layout.w + f * 2), 0);
+      layout.paint(cx, cy, pose.glow, unit);
+      ctx.restore();
+    }
+  } else layout.paint(cx, cy, pose.glow, unit);
+  DRAW_SHARE = 1;
+  // A shine: a slanted light band across the letters (drawn again in white inside the band).
+  if (pose.shine !== undefined && pose.shine > 0 && pose.shine < 1 && !titled) {
+    const bandW = f * 0.9;
+    const run = layout.w + bandW * 4;
+    const bx = box.x - bandW * 2 + run * pose.shine;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(bx, box.y - f);
+    ctx.lineTo(bx + bandW, box.y - f);
+    ctx.lineTo(bx + bandW - f * 0.6, box.y + layout.h + f);
+    ctx.lineTo(bx - f * 0.6, box.y + layout.h + f);
+    ctx.closePath();
+    ctx.clip();
+    ctx.globalAlpha *= 0.85;
+    const lit = { ...item, color: '#ffffff', effect: 'plain' as TextEffect, shade: item.shade ? { ...item.shade, box: undefined, gradient: undefined, stroke: undefined, shadow: undefined, glow: undefined } : undefined };
+    const shineLayout = item.words && Object.keys(item.words).length && !item.frame ? richTextLayout(ctx, lit, width, height, motion.ms) : textLayout(ctx, lit, width, height);
+    shineLayout.paint(cx, cy, 0, unit);
+    ctx.restore();
+  }
+  if (block) paintSweep(ctx, look!.deco, block, sf, decoMs);
   ctx.restore();
   return box;
+};
+
+/** Which amounts a motion has anything to set for (a fade has none; a slide has Move and its way), found by trying it. */
+export const motionAmountKeys = (kind: 'in' | 'out' | 'loop', id: string): MotionAmountKey[] => {
+  if (id === 'none') return [];
+  const poses: Partial<Pose>[] = [];
+  const shares = [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85];
+  for (const p of shares) {
+    if (kind === 'in') poses.push(inPose(id as TextIn, p), ...[0, 1, 2, 3].map((k) => unitIn(id as TextIn, p, k, 4)));
+    else if (kind === 'out') poses.push(outPose(id as TextOut, p), ...[0, 1, 2, 3].map((k) => unitOut(id as TextOut, p, k, 4)));
+    else poses.push(loopPose(id as TextLoop, p), ...[0, 1, 2, 3].map((k) => unitLoop(id as TextLoop, p, k)));
+  }
+  const has = (f: (p: Partial<Pose>) => boolean) => poses.some(f);
+  const keys: MotionAmountKey[] = [];
+  if (has((p) => Math.abs(p.dx ?? 0) > 1e-3 || Math.abs(p.dy ?? 0) > 1e-3 || Math.abs(p.smear ?? 0) > 1e-3)) keys.push('move', 'angle');
+  if (has((p) => Math.abs((p.scale ?? 1) - 1) > 1e-3 || Math.abs((p.squash ?? 1) - 1) > 1e-3)) keys.push('size');
+  if (has((p) => Math.abs(p.rot ?? 0) > 1e-4)) keys.push('turn');
+  if (has((p) => Math.abs((p.sx ?? 1) - 1) > 1e-3 || Math.abs((p.sy ?? 1) - 1) > 1e-3)) keys.push('depth');
+  if (has((p) => (p.blur ?? 0) > 1e-3)) keys.push('blur');
+  if (has((p) => Math.abs(p.spacing ?? 0) > 1e-3)) keys.push('spread');
+  if (has((p) => (p.glow ?? 0) > 1e-3)) keys.push('glow');
+  if (has((p) => (p.rgb ?? 0) > 1e-3)) keys.push('split');
+  const stepped = kind === 'in' ? LETTER_INS.has(id as TextIn) && id !== 'typewriter' && id !== 'words' : kind === 'out' ? id === 'lettersout' : id === 'wave';
+  if (stepped) keys.push('step');
+  return keys;
 };

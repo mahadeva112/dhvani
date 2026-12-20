@@ -7,7 +7,8 @@ import type { CaptionStyle } from '../services/captionStyle';
 import { newTextItem, type TextItem } from '../services/textOverlay';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
-import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, Segmented } from './InspectorCard';
+import { InspectorCard as Card, InspectorRow as Row } from './InspectorCard';
+import { LookChoice, LookSlider } from './TextLookSections';
 import { Select } from './Select';
 import { dropMine, MotionTuneCards, readMine, type MineMotion, type MotionTune } from './MotionTuneCards';
 
@@ -395,7 +396,7 @@ export const MotionInspector: React.FC<{
         </Row>
       )}
       <Card icon={Gauge} title="Smart Auto" value={style.smart.on ? `On · all ${captionCount}` : 'Off'} foldable={false}>
-        <Segmented label="Mood" value={style.smart.mood} options={MOODS} onChange={(mood) => set({ smart: { ...style.smart, mood } })} />
+        <LookChoice<Mood> label="Mood" value={style.smart.mood} options={MOODS} onChange={(mood) => set({ smart: { ...style.smart, mood } })} />
         <p className="text-[11px] text-slate-500 leading-snug">Every caption gets one that suits it: the first line hooks, short lines hit hard, numbers pop, long lines come in gently. Never the same twice in a row. Hand picks stay.</p>
         <div className="flex items-center gap-1.5">
           <button
@@ -447,18 +448,16 @@ export const MotionInspector: React.FC<{
                 </span>
               ))}
             </div>
-            <Range label="Captions in a row" value={style.pattern.every} min={1} max={5} step={1} shown={String(style.pattern.every)} onChange={(every) => set({ pattern: { ...style.pattern, every } })} />
-            <Row label="Order">
-              <Segmented
-                label="Order"
-                value={style.pattern.order}
-                options={[
-                  ['seq', 'In order'],
-                  ['random', 'Random'],
-                ]}
-                onChange={(order) => set({ pattern: { ...style.pattern, order, seed: order === 'random' ? style.pattern.seed + 1 : style.pattern.seed } })}
-              />
-            </Row>
+            <LookSlider label="In a row" value={style.pattern.every} min={1} max={5} step={1} onChange={(every) => set({ pattern: { ...style.pattern, every: Math.round(every) } })} />
+            <LookChoice<'seq' | 'random'>
+              label="Order"
+              value={style.pattern.order}
+              options={[
+                ['seq', 'In order'],
+                ['random', 'Random'],
+              ]}
+              onChange={(order) => set({ pattern: { ...style.pattern, order, seed: order === 'random' ? style.pattern.seed + 1 : style.pattern.seed } })}
+            />
             <div className="flex">
               <button type="button" onClick={() => set({ pattern: EMPTY_PATTERN })} className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default">
                 Stop taking turns

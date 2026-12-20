@@ -6,12 +6,14 @@ import { Select } from './Select';
 import type { TextTracker } from './AutoTools';
 import { readLottie, type TextLottie } from '../services/lottieLayer';
 import { textScript } from '../services/fontScript';
-import { PRESETS_IMPORTED_EVENT } from '../services/presetShare';
 import { MotionTuneCards } from './MotionTuneCards';
 import { KeyedRange, type KeyControl } from './KeyedRange';
 import { startCardDrag } from './LibraryMarks';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
+import { TitlePartsCard } from './TitlePartsCard';
+import { MyTextPresets } from './MyTextPresets';
+import { MotionAmountRows } from './MotionAmountRows';
 import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
 import {
   TEXT_EFFECTS,
@@ -28,6 +30,8 @@ import {
   hasTextKey,
   normalizeTextKeys,
   setTextKey,
+  textHasShapes,
+  motionAmountKeys,
   textKeyAt,
   type TextKeyParam,
   type TextIn,
@@ -169,102 +173,21 @@ const MotionSlot: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; secon
   );
 };
 
-/** A text's look as it is saved to pick again: font, size, colours, effect and the fine look. */
-type TextLook = Pick<TextItem, 'font' | 'size' | 'bold' | 'color' | 'accent' | 'effect'> & { shade?: TextItem['shade'] };
-type SavedTextLook = { id: string; label: string; look: TextLook };
-const TEXT_LOOKS_KEY = 'dhvani.textLooks.v1';
-const loadTextLooks = (): SavedTextLook[] => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(TEXT_LOOKS_KEY) || '[]');
-    return Array.isArray(raw) ? raw.filter((p) => p && typeof p.id === 'string' && typeof p.label === 'string' && p.look) : [];
-  } catch {
-    return [];
-  }
-};
-
-/** Your own text looks, kept on this computer for any project: click one to use it, Save keeps the picked text's look. */
-const MyTextLooks: React.FC<{ item: TextItem; onPick: (look: Partial<TextItem>) => void }> = ({ item, onPick }) => {
-  const [saved, setSaved] = useState<SavedTextLook[]>(loadTextLooks);
+/** A look in small ("Aa"), for the Effect dropdown: drawn by the very drawing the preview and the MP4 use. */
+const EffectSwatch: React.FC<{ effect: TextItem['effect']; color: string; accent: string; font: string }> = ({ effect, color, accent, font }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const reload = () => setSaved(loadTextLooks());
-    window.addEventListener(PRESETS_IMPORTED_EVENT, reload);
-    return () => window.removeEventListener(PRESETS_IMPORTED_EVENT, reload);
-  }, []);
-  const [naming, setNaming] = useState<string | null>(null);
-  const keep = (next: SavedTextLook[]) => {
-    setSaved(next);
-    try {
-      localStorage.setItem(TEXT_LOOKS_KEY, JSON.stringify(next));
-    } catch {
-      /* the looks stay for this session */
-    }
-  };
-  const save = () => {
-    const label = (naming ?? '').trim().slice(0, 40);
-    if (!label) return;
-    const look: TextLook = { font: item.font, size: item.size, bold: item.bold, color: item.color, accent: item.accent, effect: item.effect, ...(item.shade ? { shade: item.shade } : {}) };
-    keep([...saved, { id: `tl${Date.now().toString(36)}`, label, look }]);
-    setNaming(null);
-  };
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Your looks</span>
-      <div className="flex flex-wrap gap-1.5 items-center">
-        {saved.map((p) => (
-          <span key={p.id} className="group relative">
-            <button
-              type="button"
-              onClick={() => onPick({ ...p.look, shade: p.look.shade })}
-              title="Use this look on the picked text"
-              className="h-6 max-w-[150px] truncate pl-2.5 pr-5 rounded-full border border-edge bg-[#16171b] text-[11.5px] text-slate-200 hover:border-violet-400/60 cursor-default"
-            >
-              {p.label}
-            </button>
-            <button
-              type="button"
-              onClick={() => keep(saved.filter((x) => x.id !== p.id))}
-              aria-label={`Remove ${p.label}`}
-              title="Remove this look"
-              className="absolute right-1 top-1 w-4 h-4 rounded-full text-slate-500 hover:text-rose-300 grid place-items-center cursor-default"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
-        {naming === null ? (
-          <button
-            type="button"
-            onClick={() => setNaming('')}
-            title="Keep this text's look (font, colours, effect, stroke, shadow…) to use again in any project"
-            className="h-6 px-2.5 rounded-full border border-dashed border-slate-600 text-[11.5px] text-slate-400 hover:text-violet-200 hover:border-violet-400 flex items-center gap-1 cursor-default"
-          >
-            <Plus className="w-3 h-3" /> Save look
-          </button>
-        ) : (
-          <span className="flex items-center gap-1">
-            <input
-              autoFocus
-              value={naming}
-              placeholder="Name"
-              aria-label="Name of the look"
-              onChange={(e) => setNaming(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') save();
-                if (e.key === 'Escape') setNaming(null);
-              }}
-              className="h-6 w-[120px] rounded-md border border-edge bg-[#0b0c0e] px-2 text-[11.5px] text-white focus:outline-none focus:border-violet-400/60"
-            />
-            <button type="button" onClick={save} disabled={!naming.trim()} className="h-6 px-2 rounded-md bg-violet-600 text-[11px] text-white disabled:opacity-40 cursor-default">
-              Save
-            </button>
-            <button type="button" onClick={() => setNaming(null)} className="h-6 px-2 rounded-md text-[11px] text-slate-400 hover:text-slate-200 cursor-default">
-              Cancel
-            </button>
-          </span>
-        )}
-      </div>
-    </div>
-  );
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = 44 * ratio;
+    canvas.height = 20 * ratio;
+    ctx.fillStyle = '#121316';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawTextItem(ctx, { ...newTextItem(0, 3, 'swatch'), text: 'Aa', effect, color, accent, font, size: 62, x: 0.5, y: 0.54, animIn: 'none', animOut: 'none' }, canvas.width, canvas.height);
+  }, [effect, color, accent, font]);
+  return <canvas ref={ref} aria-hidden="true" className="block w-[44px] h-[20px] rounded-[2px] border border-black/60" />;
 };
 
 /** A text of one look, as it would be added: drawn by the very drawing the preview and the MP4 use. */
@@ -394,8 +317,12 @@ export const TextPanel: React.FC<{
     const id = !item ? 'none' : k === 'in' ? item.animIn : k === 'out' ? item.animOut : item.loop;
     return MOTIONS[k].find((m) => m.id === id) ?? MOTIONS[k][0];
   };
-  const pickMotion = (k: MotionKind, id: string) =>
-    update(k === 'in' ? { animIn: id as TextIn } : k === 'out' ? { animOut: id as TextOut } : { loop: id as TextLoop });
+  const pickMotion = (k: MotionKind, id: string) => {
+    // A new motion starts as it is made: the numbers set for the last one do not carry over.
+    const amounts = item?.amounts?.[k] ? { ...item.amounts, [k]: undefined } : item?.amounts;
+    const kept = amounts && (amounts.in || amounts.out || amounts.loop) ? amounts : undefined;
+    update({ ...(k === 'in' ? { animIn: id as TextIn } : k === 'out' ? { animOut: id as TextOut } : { loop: id as TextLoop }), amounts: kept });
+  };
   const families = [...new Set(MOTIONS[kind].map((m) => m.family))];
   const listed = MOTIONS[kind].filter((m) => family === 'All' || m.family === family);
 
@@ -485,6 +412,26 @@ export const TextPanel: React.FC<{
                 </button>
               </div>
             ) : (
+            part === 'editor' ? (
+              // In the Inspector one row, as Resolve's: the looks to browse are in the Library (Texts), which adds a new text in one.
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="ve-small w-[78px] shrink-0 text-[11px] text-slate-400 truncate">Effect</span>
+                <span className="flex-1 min-w-0">
+                  <Select
+                    value={item.effect}
+                    onChange={(v) => {
+                      const e = TEXT_EFFECTS.find((x) => x.id === v);
+                      if (e) update({ effect: e.id, color: e.color, accent: e.accent });
+                    }}
+                    options={TEXT_EFFECTS.map((e) => ({ value: e.id, label: e.label, preview: <EffectSwatch effect={e.id} color={e.color} accent={e.accent} font={item.font} /> }))}
+                    ariaLabel="The text's effect"
+                    size="sm"
+                    searchable={false}
+                    className="w-full"
+                  />
+                </span>
+              </div>
+            ) : (
             <>
             <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">Effect</span>
             <div className="grid grid-cols-4 gap-2">
@@ -501,14 +448,16 @@ export const TextPanel: React.FC<{
                 />
               ))}
             </div>
-            <MyTextLooks item={item} onPick={(look) => update(look)} />
+            <MyTextPresets item={item} onApply={(next) => update(next)} />
             </>
+            )
             )}
           </div>
           )}
 
           {show('animation') && (
           <>
+          {part === 'editor' && <MyTextPresets card item={item} onApply={(next) => update(next)} keep={{ look: false, motion: true }} />}
           {item.preset && !titleDef && (
             <MotionTuneCards
               id={item.preset}
@@ -518,10 +467,26 @@ export const TextPanel: React.FC<{
               onApply={(id) => update({ preset: id || undefined })}
             />
           )}
+          {item.preset && !titleDef && (
+            <InspectorCard
+              icon={Waves}
+              title="Movement"
+              value={item.amounts?.in ? 'set by hand' : 'as made'}
+              onReset={() => update({ amounts: undefined })}
+              resetDisabled={!item.amounts?.in}
+              resetTip="Movement as the animation is made"
+            >
+              <MotionAmountRows
+                keys={['move', 'angle', 'size', 'turn', 'blur', 'spread']}
+                value={item.amounts?.in}
+                onChange={(a) => update({ amounts: a ? { in: a } : undefined })}
+              />
+            </InspectorCard>
+          )}
           <InspectorCard
             icon={Waves}
             title="Animation"
-            {...resetOf(['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed'], titleDef ? 'As the title comes' : 'As a new text comes in and goes')}
+            {...resetOf(['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'amounts'], titleDef ? 'As the title comes' : 'As a new text comes in and goes')}
             value={`${motionOf('in').label} · ${motionOf('loop').id === 'none' ? 'no loop' : motionOf('loop').label} · ${motionOf('out').label}`}
           >
             <div className="grid grid-cols-3 gap-2">
@@ -574,6 +539,15 @@ export const TextPanel: React.FC<{
             {kind === 'loop' && item.loop !== 'none' && (
               <InspectorRange label="Speed" value={item.loopSpeed} min={0.25} max={3} step={0.25} shown={`${item.loopSpeed}×`} onChange={(loopSpeed) => update({ loopSpeed })} def={1} />
             )}
+            <MotionAmountRows
+              keys={motionAmountKeys(kind, motionOf(kind).id)}
+              value={item.amounts?.[kind]}
+              onChange={(a) => {
+                const next = { ...item.amounts, [kind]: a };
+                if (!a) delete next[kind];
+                update({ amounts: Object.keys(next).length ? next : undefined });
+              }}
+            />
             <div className="grid grid-cols-[repeat(auto-fill,minmax(80px,1fr))] gap-2">
               {listed.map((m) => (
                 <MotionTile key={m.id} kind={kind} def={m} on={motionOf(kind).id === m.id} onPick={() => pickMotion(kind, m.id)} />
@@ -587,7 +561,7 @@ export const TextPanel: React.FC<{
                     texts.map((t) =>
                       t.id === item.id
                         ? t
-                        : { ...t, animIn: item.animIn, animOut: item.animOut, loop: item.loop, animSeconds: item.animSeconds, outSeconds: item.outSeconds, loopSpeed: item.loopSpeed }
+                        : { ...t, animIn: item.animIn, animOut: item.animOut, loop: item.loop, animSeconds: item.animSeconds, outSeconds: item.outSeconds, loopSpeed: item.loopSpeed, amounts: item.amounts }
                     )
                   )
                 }
@@ -669,12 +643,28 @@ export const TextPanel: React.FC<{
               sample={item.text}
               size={item.size}
               sizeRange={[2, 30]}
-              onSize={(size) => update({ size })}
+              onSize={(size) => update({ size, ...(textHasShapes(item) && item.shapeSize === undefined ? { shapeSize: item.size } : {}) })}
               sizeDirty={Boolean(fresh && item.size !== fresh.size)}
               onSizeReset={() => fresh && update({ size: fresh.size })}
+              shapes={
+                textHasShapes(item)
+                  ? {
+                      size: item.shapeSize ?? item.size,
+                      onSize: (shapeSize) => update({ shapeSize }),
+                      dirty: item.shapeSize !== undefined && Math.abs(item.shapeSize - item.size) > 0.05,
+                      onReset: () => update({ shapeSize: undefined }),
+                      label: textHasShapes({ ...item, effect: 'plain', shade: item.shade && { ...item.shade, stroke: undefined, shadow: undefined, glow: undefined } }) ? 'Shape size' : 'Effect size',
+                      onAll: (size) => {
+                        const k = size / item.size;
+                        update({ size, ...(item.shapeSize ? { shapeSize: Math.round(Math.min(60, Math.max(1, item.shapeSize * k)) * 10) / 10 } : {}) });
+                      },
+                    }
+                  : undefined
+              }
               color={item.color}
               onColor={(color) => update({ color })}
               accent={{ label: 'Effect colour', value: item.accent, onChange: (accent) => update({ accent }) }}
+              partOf={item.id}
             />
           )}
 
@@ -685,7 +675,7 @@ export const TextPanel: React.FC<{
             icon={CaseSensitive}
             title="Font and colour"
             value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}
-            {...resetOf(['font', 'bold', 'size', 'color', 'accent'], titleDef ? 'Font, size and colours as the title comes' : 'Font, size and colours of a new text')}
+            {...resetOf(['font', 'bold', 'size', 'shapeSize', 'color', 'accent'], titleDef ? 'Font, size and colours as the title comes' : 'Font, size and colours of a new text')}
           >
             <InspectorRow label="Font">
               <FontSelect value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" className="w-[210px]" sample={item.text} />
@@ -693,7 +683,34 @@ export const TextPanel: React.FC<{
             <InspectorRow label="Bold">
               <InspectorToggle label="Bold" on={item.bold} onChange={(bold) => update({ bold })} />
             </InspectorRow>
-            <InspectorRange label="Size" value={item.size} min={2} max={30} step={0.5} shown={`${item.size.toFixed(1)} %`} onChange={(size) => update({ size })} />
+            <InspectorRange
+              label="Text size"
+              value={item.size}
+              min={2}
+              max={30}
+              step={0.5}
+              shown={`${item.size.toFixed(1)} %`}
+              onChange={(size) => update({ size, ...(item.shapeSize === undefined ? { shapeSize: item.size } : {}) })}
+            />
+            <InspectorRange
+              label="Shape size"
+              value={item.shapeSize ?? item.size}
+              min={1}
+              max={60}
+              step={0.5}
+              def={item.size}
+              shown={`${(item.shapeSize ?? item.size).toFixed(1)} %`}
+              onChange={(shapeSize) => update({ shapeSize: Math.abs(shapeSize - item.size) < 0.05 ? undefined : shapeSize })}
+            />
+            <InspectorRange
+              label="All"
+              value={item.size}
+              min={2}
+              max={30}
+              step={0.5}
+              shown={`${item.size.toFixed(1)} %`}
+              onChange={(size) => update({ size, ...(item.shapeSize ? { shapeSize: Math.round(Math.min(60, Math.max(1, (item.shapeSize * size) / item.size)) * 10) / 10 } : {}) })}
+            />
             <InspectorRow label="Colour">
               <Swatches label="Text colour" value={item.color} colors={['#ffffff', '#fde047', '#f472b6', '#38bdf8', '#111111']} onChange={(color) => update({ color })} />
             </InspectorRow>
@@ -702,6 +719,10 @@ export const TextPanel: React.FC<{
             </InspectorRow>
           </InspectorCard>
           )}
+
+          {show('text') && titleDef && <TitlePartsCard item={item} onTune={(titleTune) => update({ titleTune })} />}
+
+          {part === 'editor' && show('text') && <MyTextPresets card item={item} onApply={(next) => update(next)} keep={{ look: true, motion: true }} />}
 
           {show('position') && (
           <InspectorCard
@@ -836,7 +857,7 @@ export const TextPanel: React.FC<{
               </>
             )}
             <p className="text-[11px] text-slate-500">
-              On the picture: drag to move, corners to size, {titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.
+              On the picture: drag to move, corners to size the text (Shift: all of it), {titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.
             </p>
           </InspectorCard>
           )}
