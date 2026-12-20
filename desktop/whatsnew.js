@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.3',
+    changes: [
+      'Edit timing and Video edit: during play, the timeline turns to the next page when the playhead runs off the right edge, as in DaVinci Resolve. This now happens even after you scroll or zoom by hand.',
+    ],
+  },
+  {
     version: '1.6.0',
     changes: [
       'Text behind a person in Video Edit fits them more closely: the cut-out now follows the real edges of hair, shoulders and fingers instead of a soft blur.',

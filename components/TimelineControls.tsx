@@ -757,6 +757,7 @@ export const useWindowPlayheads = ({
 }) => {
   const heads = useRef<(HTMLElement | null)[]>([]);
   const live = useRef(reportedTime);
+  const wasInside = useRef(false);
   const apply = (t: number) => {
     live.current = t;
     const following = view ? view.followNow() : follow;
@@ -764,7 +765,11 @@ export const useWindowPlayheads = ({
     const start = glideTo ? glideTo(t, gliding) : view ? view.viewStart() : windowStart;
     const f = (t - start) / windowSeconds;
     heads.current.forEach((el) => placePlayheadAt(el, f, hidden));
-    if (!hidden && following && !(glideTo && gliding) && (t < start || t > start + windowSeconds)) onFollow(t);
+    const outside = t < start || t > start + windowSeconds;
+    if (!hidden && following && !(glideTo && gliding) && outside) onFollow(t);
+    // As in DaVinci Resolve: a playhead that runs off the right edge pages the timeline on, even after a scroll by hand.
+    else if (!hidden && !following && wasInside.current && t > start + windowSeconds && t <= start + windowSeconds * 1.5) onFollow(t);
+    wasInside.current = !outside || (!following && wasInside.current && t > start + windowSeconds && t <= start + windowSeconds * 1.5);
   };
   useLiveFrame(reportedTime, isPlaying, getLiveTime, apply);
   // A wheel scroll slides the lanes without a new render: the playheads go with them.

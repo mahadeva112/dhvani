@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Timeline
+
+- **The timeline follows the playhead off the edge.** During play, a playhead that runs off the right edge turns the page, as in DaVinci Resolve. This now happens even after a scroll or zoom by hand.
+
 ### Video edit
 
 - **Video and audio tracks scroll separately.** Drag the divider to give either side more room. Double-click it to restore an even split. Video tracks grow upward and audio tracks grow downward.
