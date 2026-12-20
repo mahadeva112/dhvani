@@ -40,3 +40,21 @@ test('Edit only: a video with no transcript opens every step once it has its sil
   assert.deepEqual([patch.syncReport?.units.length, patch.syncReport?.duration, patch.videoMix?.original, patch.videoMix?.duck], [0, 3, true, false]);
   assert.equal(silentWav(1).size, 44 + 48000 * 4);
 });
+
+test('Edit only: undoing a text or a cut renders no dub, and its bank is mono', async () => {
+  const { editOnlyUpdates, dubHasAudioToRender } = await import('./editOnly.ts');
+  const patch = editOnlyUpdates({ videoMix: null }, 3);
+  // Nothing in the silent dub to render: no lines, no edits, or only audio clips on tracks.
+  assert.equal(dubHasAudioToRender(patch.syncBank, null), false);
+  assert.equal(dubHasAudioToRender(patch.syncBank, {}), false);
+  const clip = { 'audio:music-1': { parts: [], locked: false, audio: { file: 'music-1', track: 'A2' } } };
+  assert.equal(dubHasAudioToRender(patch.syncBank, clip), false);
+  // A dub with lines, or an edit of the dub itself, still renders.
+  const line = { key: 'l1', bankStart: 0, length: 4800, gain: 1, speaker: 'A' } as unknown as NonNullable<typeof patch.syncBank>['lines'][number];
+  assert.equal(dubHasAudioToRender({ lines: [line] }, null), true);
+  assert.equal(dubHasAudioToRender(patch.syncBank, { l1: { parts: [], locked: false } }), true);
+  assert.equal(dubHasAudioToRender(null, null), false);
+  // The bank is sent to the server as a sync's is: a mono WAV.
+  const head = new DataView(await patch.syncBankBlob!.slice(0, 44).arrayBuffer());
+  assert.equal(head.getUint16(22, true), 1);
+});

@@ -1,5 +1,6 @@
 import type { BatchJob } from '../types';
-import type { SyncBank } from './syncEditModel';
+import type { SyncBank, SyncEdits } from './syncEditModel';
+import { withoutAudioClips } from './syncEditModel.ts';
 import type { SyncReport } from './syncService';
 import { SYNC_JOIN_PRESETS } from './syncPresets.ts';
 
@@ -67,6 +68,15 @@ export const isEditOnly = (job: Pick<BatchJob, 'editOnly' | 'syncReport'> | null
   Boolean(job?.editOnly && job.syncReport && job.syncReport.units.length === 0);
 
 /**
+ * Whether the synced dub has anything to render from its bank: a line of its
+ * own, or an edit that is not an audio clip on a track (those play beside
+ * the dub's file, never in it). An Edit only project has neither, so its
+ * silent dub stays as it is: undoing a text or a cut renders nothing.
+ */
+export const dubHasAudioToRender = (bank: Pick<SyncBank, 'lines'> | null | undefined, edits: SyncEdits | null | undefined) =>
+  Boolean(bank && (bank.lines.length > 0 || Object.keys(withoutAudioClips(edits)).length > 0));
+
+/**
  * What turns a project into Edit only: the silent dub, its empty bank and
  * report, and the picture's own sound at full level in Video edit's mix.
  * `duration` is the video's length in seconds.
@@ -84,7 +94,8 @@ export const editOnlyUpdates = (job: Pick<BatchJob, 'videoMix'>, duration: numbe
     syncReport: report,
     syncBaseReport: report,
     syncBank: bank,
-    syncBankBlob: silentWav(0.1),
+    // The bank is read as a sync's is: mono, as the server reads banks.
+    syncBankBlob: silentWav(0.1, SILENT_RATE, 1),
     syncEdits: null,
     syncTakes: null,
     syncEpoch: newId(),

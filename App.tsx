@@ -404,7 +404,7 @@ import { addSignoffs, signoffsForJob } from './services/signoffService';
 import { speakerSyllableRates, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
 import { learnedPace, voicePaceKey } from './services/voicePace';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
-import { editOnlyUpdates, isEditOnly } from './services/editOnly';
+import { dubHasAudioToRender, editOnlyUpdates, isEditOnly } from './services/editOnly';
 import { CUT_FX, isCutFxKind, normalizeCutFx, setCutFx, type CutFxKind } from './services/cutFx';
 import { setDubLanguage } from './services/dubLanguage';
 import {
@@ -3608,6 +3608,11 @@ export default function App() {
     delay = SYNC_EDIT_RENDER_DELAY_MS
   ) => {
     cancelSyncEditRender(jobId);
+    // No line and no dub edit (Edit only's silent dub): its file is already right, and its empty bank is nothing to render.
+    if (!dubHasAudioToRender(input.bank, input.edits)) {
+      setSyncEditStatus(jobId, { state: 'ready' });
+      return;
+    }
     setSyncEditStatus(jobId, { state: 'pending' });
     const timer = window.setTimeout(async () => {
       const controller = new AbortController();
