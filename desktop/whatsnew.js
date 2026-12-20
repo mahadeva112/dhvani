@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.213',
+    changes: [
+      'Big files (beta, in Tools and settings): a big video is read where it is instead of being uploaded or copied each time, its sound is kept for next time, and it is never read whole into memory; a 4K video is offered a smaller copy too.',
+      'A dubbed line given to another speaker is marked "Old voice" in Review, with Retake N lines; the retake window says whose voice it reads, and Check the dub warns about lines still in the old voice.',
+    ],
+  },
+  {
     version: '1.5.211',
     changes: [
       'Video edit has Suggestions: it reads the dub and offers pictures (each with a slow zoom or pan and a soft fade) and titles on its key lines, in the dub\'s own words with their animation; Accept or Skip each, or Make all.',
