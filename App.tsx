@@ -145,6 +145,8 @@ const VOICE_SETTINGS_STORAGE_KEY = 'elVoiceSettingsV2';
 const VOICE_ENGINE_STORAGE_KEY = 'dhvani_voice_engine';
 /** Off when the user turned off sizing the translation for the voice's speaking rate. */
 const FIT_TRANSLATION_STORAGE_KEY = 'dhvani_fit_translation_to_voice';
+/** 'meaning' or 'time' (the default): what a translation gives way to when a line is tight. */
+const TRANSLATION_PRIORITY_STORAGE_KEY = 'dhvani_translation_priority';
 const LAST_VOICE_STORAGE_KEY = 'dhvani_voice_by_engine';
 // The last voice library fetched, so the picker opens full instead of filling in later.
 const VOICE_LIBRARY_CACHE_KEY = 'dhvani_voice_library';
@@ -1195,6 +1197,22 @@ export default function App() {
       return true;
     }
   });
+  // Time first unless the user picked Meaning first: a tight line is kept in its time, as before 13 Dec.
+  const [translationMeaningFirst, setTranslationMeaningFirst] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(TRANSLATION_PRIORITY_STORAGE_KEY) === 'meaning';
+    } catch {
+      return false;
+    }
+  });
+  const handleTranslationMeaningFirstChange = useCallback((on: boolean) => {
+    setTranslationMeaningFirst(on);
+    try {
+      localStorage.setItem(TRANSLATION_PRIORITY_STORAGE_KEY, on ? 'meaning' : 'time');
+    } catch {
+      /* Storage off: the choice lasts until the app closes. */
+    }
+  }, []);
   const handleFitTranslationToVoiceChange = useCallback((on: boolean) => {
     setFitTranslationToVoice(on);
     try {
@@ -1630,6 +1648,7 @@ export default function App() {
             customPrompt: promptToUse,
             ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
             ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
+            ...(fitTranslationToVoice && translationMeaningFirst && { meaningFirst: true }),
             speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
             savedTerms,
             fast,
@@ -1688,7 +1707,7 @@ export default function App() {
         stopTranslating(activeJob.id, signal);
       }
     },
-    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationRates]
+    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationMeaningFirst, translationRates]
   );
 
   /**
@@ -1717,6 +1736,7 @@ export default function App() {
         customPrompt: activeJob.customPrompt || customPrompt,
         ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
         ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
+        ...(fitTranslationToVoice && translationMeaningFirst && { meaningFirst: true }),
         speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
         savedTerms: kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null,
         signal,
@@ -1751,7 +1771,7 @@ export default function App() {
     } finally {
       stopTranslating(activeJob.id, signal);
     }
-  }, [activeJob, customPrompt, selectedLanguage, updateJob, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]);
+  }, [activeJob, customPrompt, selectedLanguage, updateJob, fitTranslationToVoice, translationMeaningFirst, voiceRate.rate, voiceRates.speakers]);
 
   /**
    * The transcript's "Translate" choice. The only place a waiting transcript
@@ -8377,6 +8397,8 @@ export default function App() {
           speakerVoiceRates={voiceRates.speakers}
           fitTranslationToVoice={fitTranslationToVoice}
           onFitTranslationToVoiceChange={handleFitTranslationToVoiceChange}
+          translationMeaningFirst={translationMeaningFirst}
+          onTranslationMeaningFirstChange={handleTranslationMeaningFirstChange}
           onTargetSourceChange={handleTargetSourceChange}
           onReviewHistory={handleReviewHistory}
           projectHistory={projectHistoryView}

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Translate: Time first / Meaning first (mock)</title>
+<style>
+  :root{--bg:#0b1020;--card:#111827;--panel:#0f172a;--edge:#1f2a3d;--t1:#f1f5f9;--t2:#cbd5e1;--t3:#64748b;--ind:#6366f1;--green:#22c55e;--amber:#f59e0b;}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--t2);font:13px/1.45 "Segoe UI",system-ui,sans-serif;padding:28px;display:flex;gap:28px;flex-wrap:wrap;justify-content:center}
+  h1{width:100%;text-align:center;color:var(--t1);font-size:17px;margin:0 0 4px}
+  .sub{width:100%;text-align:center;color:var(--t3);margin:0 0 10px}
+  .col{width:380px}
+  .tag{display:inline-block;font-size:11px;font-weight:600;color:#a5b4fc;background:#6366f11f;border:1px solid #6366f155;border-radius:999px;padding:2px 9px;margin-bottom:8px}
+  .card{background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:11px}
+  .title{color:var(--t1);font-weight:600;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+  .chip{font-size:10.5px;font-weight:600;border-radius:999px;padding:2px 8px;color:#fcd34d;background:#f59e0b1a;border:1px solid #f59e0b40}
+  .row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:var(--panel);border:1px solid var(--edge)}
+  .lbl{font-size:11.5px;color:var(--t3)}
+  .grow{flex:1;min-width:0}
+  .b{display:block}.v{color:var(--t1);font-weight:600;font-size:12.5px}.s{font-size:11px;color:var(--t3)}
+  .btn{border:1px solid var(--edge);background:transparent;color:var(--t2);border-radius:6px;padding:2px 9px;font-size:11.5px}
+  .sw{display:flex;gap:10px;align-items:flex-start;cursor:pointer;user-select:none}
+  .tog{position:relative;width:30px;height:17px;border-radius:999px;background:var(--ind);flex-shrink:0;margin-top:2px}
+  .tog::after{content:"";position:absolute;top:2px;left:15px;width:13px;height:13px;border-radius:50%;background:#f1f5f9}
+  .tog.off{background:#334155}.tog.off::after{left:2px}
+  .seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--edge);border-radius:9px;padding:3px;gap:3px}
+  .seg button{border:0;background:transparent;color:var(--t2);border-radius:7px;padding:7px 6px;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .seg button.on{background:var(--ind);color:#fff}
+  .hint{font-size:11.5px;color:var(--t3);line-height:1.45;margin:0}
+  .ex{border:1px dashed var(--edge);border-radius:9px;padding:9px 10px;display:flex;flex-direction:column;gap:6px}
+  .ex .en{font-size:11px;color:var(--t3)}
+  .ex .kn{font-size:13px;color:var(--t1)}
+  .fit{font-size:11px;font-weight:600}
+  .ok{color:var(--green)}.over{color:var(--amber)}
+  .opt{display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid var(--edge);border-radius:10px;background:var(--panel);cursor:pointer}
+  .opt.on{border-color:var(--ind);background:#6366f114}
+  .radio{width:15px;height:15px;border-radius:50%;border:2px solid #475569;flex-shrink:0;margin-top:2px}
+  .opt.on .radio{border-color:var(--ind);box-shadow:inset 0 0 0 3px var(--panel);background:var(--ind)}
+  .badge{font-size:10px;font-weight:700;color:#86efac;background:#22c55e1a;border:1px solid #22c55e44;border-radius:999px;padding:1px 7px;margin-left:6px}
+  .go{background:var(--ind);color:#fff;border:0;border-radius:9px;padding:9px;font-weight:600;font-size:13px}
+  .note{width:100%;max-width:800px;color:var(--t3);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<h1>Translate step: “Time first / Meaning first”</h1>
+<p class="sub">Shown under “Fit to the voice's speed”. Default: Time first, the way translation worked before 13 Dec.</p>
+
+<!-- Mock A: segmented control -->
+<div class="col">
+  <span class="tag">Mock A · two-way switch</span>
+  <div class="card">
+    <div class="title">Translate to Kannada <span class="chip">Uses credits</span></div>
+    <div class="row"><span class="lbl">Style</span><span class="grow"><span class="b v">Sadhguru · Natural Spoken</span><span class="b s">Everyday words, one respect form</span></span><button class="btn">Change</button></div>
+    <div class="sw"><span class="tog"></span><span class="grow"><span class="b" style="color:var(--t1);font-size:12.5px;font-weight:500">Fit to the voice's speed</span><span class="b s">Your voice speaks Kannada at 12.7 syllables/s</span></span></div>
+
+    <div>
+      <div class="lbl" style="margin-bottom:5px">When a line is tight</div>
+      <div class="seg" id="segA">
+        <button class="on" data-m="time">Time first</button>
+        <button data-m="meaning">Meaning first</button>
+      </div>
+    </div>
+    <p class="hint" id="hintA"></p>
+    <div class="ex">
+      <span class="en">“Only because you're attached to this body, you're entangled with this body, you get entangled with every body.” · 5.3 s</span>
+      <span class="kn" id="knA"></span>
+      <span class="fit" id="fitA"></span>
+    </div>
+    <button class="go">Translate</button>
+  </div>
+</div>
+
+<!-- Mock B: radio cards -->
+<div class="col">
+  <span class="tag">Mock B · two cards</span>
+  <div class="card">
+    <div class="title">Translate to Kannada <span class="chip">Uses credits</span></div>
+    <div class="row"><span class="lbl">Style</span><span class="grow"><span class="b v">Sadhguru · Natural Spoken</span><span class="b s">Everyday words, one respect form</span></span><button class="btn">Change</button></div>
+    <div class="sw"><span class="tog"></span><span class="grow"><span class="b" style="color:var(--t1);font-size:12.5px;font-weight:500">Fit to the voice's speed</span><span class="b s">Your voice speaks Kannada at 12.7 syllables/s</span></span></div>
+
+    <div class="opt on" data-m="time">
+      <span class="radio"></span>
+      <span class="grow"><span class="b v">Time first<span class="badge">As before</span></span>
+      <span class="b s">A little short beats a little long. Lines stay in their time; a filler or repeat may go. “Not” is never dropped.</span></span>
+    </div>
+    <div class="opt" data-m="meaning">
+      <span class="radio"></span>
+      <span class="grow"><span class="b v">Meaning first</span>
+      <span class="b s">Every idea kept, even a syllable or two over. Lines may run long on a fast speaker and need rewording.</span></span>
+    </div>
+    <p class="hint">Fast speaker, or a long language such as Kannada or Tamil: use Time first.</p>
+    <button class="go">Translate</button>
+  </div>
+</div>
+
+<p class="note">Click the options to switch. The choice is kept per project and remembered as the default for the next one. Works for every dub language.</p>
+
+<script>
+  const text = {
+    time: {kn:'ಈ ದೇಹಕ್ಕೆ ಅಂಟಿಕೊಂಡಿರೋದ್ರಿಂದಲೇ, ಎಲ್ಲಾ ದೇಹಗಳಲ್ಲೂ ಸಿಕ್ಕಿಬೀಳ್ತೀರಿ.', fit:'✓ Fits · 5.1 s', cls:'ok',
+      hint:'A little short beats a little long. Lines stay in their time, as before 13 Dec; a filler or repeat may go. “Not” is never dropped.'},
+    meaning: {kn:'ನೀವು ಈ ದೇಹಕ್ಕೆ ಅಂಟಿಕೊಂಡಿರೋದ್ರಿಂದ, ಸಿಕ್ಕಿಹಾಕಿಕೊಂಡಿರೋದ್ರಿಂದ ಮಾತ್ರ, ನೀವು ಪ್ರತಿಯೊಂದು ದೇಹದಲ್ಲೂ ಸಿಕ್ಕಿಬೀಳ್ತೀರಿ.', fit:'⚠ Runs 1.3 s over · 7.4 s', cls:'over',
+      hint:'Every idea kept, even a syllable or two over. On a fast speaker, lines may run long and push the next ones late.'}
+  };
+  function setA(m){
+    document.querySelectorAll('#segA button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+    knA.textContent=text[m].kn; fitA.textContent=text[m].fit; fitA.className='fit '+text[m].cls; hintA.textContent=text[m].hint;
+  }
+  document.querySelectorAll('#segA button').forEach(b=>b.onclick=()=>setA(b.dataset.m));
+  setA('time');
+  document.querySelectorAll('.opt').forEach(o=>o.onclick=()=>document.querySelectorAll('.opt').forEach(x=>x.classList.toggle('on',x===o)));
+</script>
+</body>
+</html>

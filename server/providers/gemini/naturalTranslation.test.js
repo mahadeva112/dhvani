@@ -457,7 +457,7 @@ test('thorough (Full translate) checks at full effort, puts spoken words before 
     }
     return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
   };
-  const out = await translateNatural(talk, { targetLanguage: 'Bengali', voiceRate: 5.8, generate, thorough: true });
+  const out = await translateNatural(talk, { targetLanguage: 'Bengali', voiceRate: 5.8, generate, thorough: true, meaningFirst: true });
   const write = calls.find((c) => c.kind === 'write');
   assert.ok(write.prompt.includes('the meaning comes first and spoken words second'));
   assert.ok(!write.prompt.includes('a little under is better than over'));
@@ -686,4 +686,18 @@ test('a sentence is sized for the silence after it that Sync lets a line run int
   const units = cues.map((c, i) => ({ id: `n-${i + 1}`, cues: [c], syllables: c.syllables }));
   const out = withRoomAfter(units, cues, () => 5);
   assert.deepEqual(out.map((u) => u.syllables), [10, 12, 7], 'a 0.08 s gap adds nothing at 5/s, a long gap and the end add 0.3 s');
+});
+
+test('time first (the default) asks for a little under, meaning first for every idea even a syllable over', async () => {
+  const { buildNaturalPrompt } = await import('./naturalTranslation.js');
+  const { buildNaturalUnits } = await import('./naturalTranslation.js');
+  const batch = buildNaturalUnits([{ id: '1', text: 'Only because you are attached to this body.', startTime: 0, endTime: 3, speaker: 'A', syllables: 14 }]);
+  const time = buildNaturalPrompt({ batch, targetLanguage: 'Kannada' });
+  assert.ok(time.includes('a little under is better than over'));
+  assert.ok(!time.includes('syllable or two over'));
+  const meaning = buildNaturalPrompt({ batch, targetLanguage: 'Kannada', meaningFirst: true });
+  assert.ok(meaning.includes('the meaning comes first'));
+  assert.ok(!meaning.includes('a little under is better than over'));
+  const spokenTime = buildNaturalPrompt({ batch, targetLanguage: 'Kannada', spokenFirst: true });
+  assert.ok(spokenTime.includes('a little under is better than over, in everyday words'));
 });

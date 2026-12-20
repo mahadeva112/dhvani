@@ -40,6 +40,9 @@ interface TargetScriptChoiceProps {
   /** Translation sizes each cue for that rate. */
   fitToVoice?: boolean;
   onFitToVoiceChange?: (on: boolean) => void;
+  /** When a line is tight: keep every idea (true) or keep it in its time (false, the default, as before 13 Dec). */
+  meaningFirst?: boolean;
+  onMeaningFirstChange?: (on: boolean) => void;
   /** Runs the selected mode when the user presses Translate. */
   /** Opens the 3-Step Script window on its language notes. */
   onOpenThreeStepNotes?: () => void;
@@ -95,6 +98,8 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   ownVoiceRates = 0,
   fitToVoice = true,
   onFitToVoiceChange,
+  meaningFirst = false,
+  onMeaningFirstChange,
   onTranslate,
   onOpenThreeStepNotes,
   onUseOwnScript,
@@ -307,6 +312,37 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                   Once your voice has read its sample in step 1, the translation can be sized for its speed.
                 </p>
               )
+            )}
+
+            {!sameLanguage && voiceRate && fitToVoice && onMeaningFirstChange && (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11.5px] text-slate-500">When a line is tight</span>
+                <div role="radiogroup" aria-label="When a line is tight" className="grid grid-cols-2 gap-[3px] p-[3px] rounded-lg bg-slate-900 border border-edge">
+                  {([
+                    [false, 'Time first'],
+                    [true, 'Meaning first'],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={meaningFirst === value}
+                      disabled={busy}
+                      onClick={() => onMeaningFirstChange(value)}
+                      className={`py-1.5 rounded-md text-[12px] font-semibold transition-colors disabled:opacity-60 cursor-default ${
+                        meaningFirst === value ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-slate-500 leading-snug">
+                  {meaningFirst
+                    ? 'Every idea kept, even a syllable or two over. On a fast speaker, lines may run long and push the next ones late.'
+                    : 'A little short beats a little long: lines stay in their time, as before. A filler or repeat may go; "not" is never dropped.'}
+                </p>
+              </div>
             )}
 
             {translateBlocked && (

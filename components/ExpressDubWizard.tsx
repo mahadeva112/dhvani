@@ -779,6 +779,9 @@ interface ExpressDubWizardProps {
   /** Translation sizes each cue for the voice's rate. */
   fitTranslationToVoice?: boolean;
   onFitTranslationToVoiceChange?: (on: boolean) => void;
+  /** A tight line keeps every idea (true) or stays in its time (false, the default). */
+  translationMeaningFirst?: boolean;
+  onTranslationMeaningFirstChange?: (on: boolean) => void;
   /** Records where the target lines came from, e.g. 'custom' once a pasted script is applied. */
   onTargetSourceChange?: (source: TargetSource) => void;
   /** Steps the script's history: back, forward, or back to where it starts. */
@@ -962,6 +965,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   speakerVoiceRates,
   fitTranslationToVoice = true,
   onFitTranslationToVoiceChange,
+  translationMeaningFirst = false,
+  onTranslationMeaningFirstChange,
   onTargetSourceChange,
   onReviewHistory,
   projectHistory,
@@ -4647,6 +4652,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               ownVoiceRates={multiSpeaker ? Object.values(speakerVoiceRates || {}).filter((state) => state.rate).length : 0}
               fitToVoice={fitTranslationToVoice}
               onFitToVoiceChange={onFitTranslationToVoiceChange}
+              meaningFirst={translationMeaningFirst}
+              onMeaningFirstChange={onTranslationMeaningFirstChange}
               onOpenThreeStepNotes={() => setThreeStepWindow('notes')}
               onTranslate={async (mode) => {
                 const options = translationModeOptions(mode);
