@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.220',
+    changes: [
+      'While Claude or another AI app works in Dhvani, its chip in the header glows and says what it is doing and for how long, with Stop beside it. It no longer vanishes in the middle of a long step.',
+    ],
+  },
+  {
     version: '1.5.219',
     changes: [
       'Translate has “When a line is tight: Time first | Meaning first” under Fit to the voice\'s speed. Time first, the new default, keeps each line in its time again, as before 13 Dec, so fast speakers and long languages such as Kannada and Tamil sync as they used to.',
