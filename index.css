@@ -449,3 +449,17 @@
 .line-menu-sub { position: absolute; top: -5px; left: 100%; padding-left: 6px; display: none; }
 .line-menu-subwrap:hover > .line-menu-sub, .line-menu-subwrap:focus-within > .line-menu-sub { display: block; }
 .line-menu[data-sub-left] .line-menu-sub { left: auto; right: 100%; padding-left: 0; padding-right: 6px; }
+
+/* AI app working chip (AiEditChip): rotating glow border */
+@property --ai-glow-a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes ai-glow-spin { to { --ai-glow-a: 360deg; } }
+@keyframes ai-spark { 50% { transform: rotate(180deg) scale(0.8); } }
+.ai-glow {
+  padding: 1.5px;
+  border-radius: 9999px;
+  background: conic-gradient(from var(--ai-glow-a), #d97757, #7c8cff, transparent 60%, #d97757);
+  animation: ai-glow-spin 2.4s linear infinite;
+  box-shadow: 0 0 14px rgba(217, 119, 87, 0.2);
+}
+.ai-spark { animation: ai-spark 3s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ai-glow, .ai-spark { animation: none; } }

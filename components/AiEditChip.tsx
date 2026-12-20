@@ -87,11 +87,13 @@ export const AiEditChip: React.FC<{
   onUndo: (projectId: string, undoKey: string | null) => void;
   onShow: (projectId: string, cueId: string) => void;
 }> = ({ run, onUndo, onShow }) => {
-  const [working, setWorking] = useState<{ client: string; doing: string; at: number; count: number } | null>(null);
+  const [working, setWorking] = useState<{ client: string; doing: string; at: number; since: number; count: number } | null>(null);
   const [stopped, setStopped] = useState(false);
   const [notice, setNotice] = useState<(EditAnswer & { client: string }) | null>(null);
   const stoppedRef = useRef(false);
   stoppedRef.current = stopped;
+  /** Calls still running: the chip never goes while one is. */
+  const busyRef = useRef(0);
   const runRef = useRef(run);
   runRef.current = run;
 
@@ -102,7 +104,8 @@ export const AiEditChip: React.FC<{
       if (refusal) throw new Error(refusal);
       if (stoppedRef.current) throw new Error('The user pressed Stop on AI edits in Dhvani. Ask them to allow AI edits again before going on.');
       const doing = DOING[command.tool] || 'working';
-      setWorking((w) => ({ client: command.client, doing, at: Date.now(), count: w?.count ?? 0 }));
+      setWorking((w) => ({ client: command.client, doing, at: Date.now(), since: w?.since ?? Date.now(), count: w?.count ?? 0 }));
+      busyRef.current++;
       try {
         const result = await runRef.current(command);
         if (command.tool === 'edit_lines') {
@@ -114,6 +117,7 @@ export const AiEditChip: React.FC<{
         }
         return result;
       } finally {
+        busyRef.current--;
         setWorking((w) => (w ? { ...w, at: Date.now() } : w));
       }
     };
@@ -124,7 +128,10 @@ export const AiEditChip: React.FC<{
   // The chip goes once the AI app has been quiet a while.
   useEffect(() => {
     if (!working) return;
-    const timer = window.setTimeout(() => setWorking(null), LINGER_MS);
+    const timer = window.setTimeout(() => {
+      if (busyRef.current > 0) setWorking((w) => (w ? { ...w } : w)); // still running: wait again
+      else setWorking(null);
+    }, LINGER_MS);
     return () => window.clearTimeout(timer);
   }, [working]);
 
@@ -143,24 +150,30 @@ export const AiEditChip: React.FC<{
         working && (
           <div
             title={`${working.client} is ${working.doing} in Dhvani${working.count ? ` · ${working.count} lines changed` : ''}`}
-            className="flex items-center gap-1 h-[34px] pl-3 pr-1 rounded-full border border-indigo-900/70 bg-indigo-950/30 text-xs text-indigo-100 whitespace-nowrap max-w-[13rem] shrink-0"
+            className="ai-glow min-w-0 max-w-[22rem]"
           >
-            <span className="w-3 h-3 rounded-full border-2 border-slate-600 border-t-indigo-300 animate-spin shrink-0" />
-            <span className="truncate ml-1">
-              {working.client}
-              {working.count > 0 && <span className="text-indigo-300/80 tabular-nums"> · {working.count}</span>}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setStopped(true);
-                setWorking(null);
-              }}
-              title="Stop the AI app changing anything here"
-              className="h-[26px] px-2.5 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
-            >
-              Stop
-            </button>
+            <div className="flex items-center gap-2 h-[31px] pl-2.5 pr-1 rounded-full bg-[#11142a] text-xs text-slate-100 whitespace-nowrap">
+              <svg className="ai-spark w-3.5 h-3.5 shrink-0 text-[#d97757]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" />
+              </svg>
+              <span className="truncate min-w-0">
+                <span className="font-medium">{working.client}</span>
+                <span className="text-slate-400"> · {working.doing}…</span>
+                {working.count > 0 && <span className="text-slate-400 tabular-nums"> · {working.count} lines</span>}
+              </span>
+              <Elapsed since={working.since} />
+              <button
+                type="button"
+                onClick={() => {
+                  setStopped(true);
+                  setWorking(null);
+                }}
+                title="Stop the AI app changing anything here"
+                className="h-[25px] px-2.5 rounded-full bg-white/[0.06] text-slate-200 hover:bg-red-500/25 hover:text-white cursor-default"
+              >
+                Stop
+              </button>
+            </div>
           </div>
         )
       )}
@@ -200,4 +213,15 @@ export const AiEditChip: React.FC<{
         )}
     </>
   );
+};
+
+/** How long the AI app has been working in this run, as m:ss. */
+const Elapsed: React.FC<{ since: number }> = ({ since }) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  return <span className="text-slate-400 tabular-nums shrink-0">{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</span>;
 };
