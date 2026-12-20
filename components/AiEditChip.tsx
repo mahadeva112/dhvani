@@ -1,4 +1,4 @@
-import React, { createContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { accessRefusal, loadAiAccess, runBridgeLoop, type BridgeCommand } from '../services/appBridge';
@@ -80,6 +80,8 @@ const DOING: Record<string, string> = {
 
 /** The chip stays this long after the last call, so a run of calls reads as one. */
 const LINGER_MS = 6000;
+/** Quiet this long before the panel says "finished". */
+const SETTLE_MS = 2500;
 
 /** One call in the run, as the panel lists it. */
 interface Step {
@@ -171,7 +173,18 @@ export const AiEditChip: React.FC<{
     return () => controller.abort();
   }, []);
 
-  const working = !!current && current.steps.some((s) => !s.done);
+  const running = !!current && current.steps.some((s) => !s.done);
+  // Between two calls nothing runs for a moment: wait before showing "finished",
+  // so the panel does not flip glow, icon and buttons on every call.
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    if (running) {
+      setWorking(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setWorking(false), SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [running]);
   const keep = !!current && current.steps.some((s) => s.edit && !s.undone);
 
   // The panel goes once the AI app has been quiet a while, unless it changed lines the user has not dismissed.
@@ -246,6 +259,7 @@ export const AiEditChip: React.FC<{
       </>
     );
     chip = (
+      <Smooth>
       <div className={`ai-in ${working ? 'ai-glow' : 'ai-edge'}`} title={`${current.client} in Dhvani`}>
         <div className="rounded-[15px] bg-[#0f1224]/95 backdrop-blur-xl text-[13px] text-slate-100 overflow-hidden">
           {small ? (
@@ -307,6 +321,7 @@ export const AiEditChip: React.FC<{
           )}
         </div>
       </div>
+      </Smooth>
     );
   }
 
@@ -317,6 +332,29 @@ export const AiEditChip: React.FC<{
         document.body
       )
     : null;
+};
+
+/**
+ * Grows and shrinks to its content with a short ease instead of jumping: new
+ * steps, the small/large switch and the last lines all glide.
+ */
+const Smooth: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const inner = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return;
+    const read = () => setSize({ w: el.offsetWidth, h: el.offsetHeight });
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="ai-smooth" style={size ? { width: size.w, height: size.h } : undefined}>
+      <div ref={inner} className="w-max">{children}</div>
+    </div>
+  );
 };
 
 /** The time now, once a second while `on`. */

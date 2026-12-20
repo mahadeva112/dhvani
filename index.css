@@ -472,3 +472,7 @@
 @keyframes ai-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
 .ai-dots::after { content: ''; animation: ai-dots 1.4s steps(1) infinite; }
 @media (prefers-reduced-motion: reduce) { .ai-in, .ai-dots::after { animation: none; } }
+.ai-smooth { position: relative; display: flex; justify-content: flex-end; align-items: flex-end; transition: width .28s cubic-bezier(.2,.8,.2,1), height .28s cubic-bezier(.2,.8,.2,1); }
+.ai-glow, .ai-edge { transition: background .6s ease, box-shadow .6s ease; }
+@media (prefers-reduced-motion: reduce) { .ai-smooth { transition: none; } }
+.ai-smooth { overflow: hidden; border-radius: 16.5px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 22px rgba(224,138,106,.18); }
