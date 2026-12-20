@@ -100,6 +100,8 @@ export interface SyncTake {
   voice?: string;
   /** Its id: what tells a take already in a speaker's changed voice from one to change. */
   voiceId?: string;
+  /** The speaker whose voice reads it: the line's then, or another the line was given to since (services/speakerChange.ts). */
+  speaker?: string;
   /** What the line said when the take was voiced. */
   text: string;
   /** What the voice read, when that was new words, pause marks ([pause 0.4s]) or typed tags ([sighs]): `text` is the words without them. */
@@ -164,6 +166,7 @@ export const syncTakeOf = (line: SyncBankLine, text: string, words?: [number, nu
   ...(line.maxStartShift !== undefined && { maxStartShift: line.maxStartShift }),
   ...(line.chunks?.length && { chunks: line.chunks }),
   ...(words?.length && { words }),
+  ...(line.speaker && { speaker: line.speaker }),
   text,
 });
 
@@ -553,6 +556,8 @@ export const putTake = ({
     crossfade: take.crossfade,
     dropped: take.dropped,
     locked: false,
+    // The line is voiced as the speaker the take was read as: a take in a new speaker's voice moves it to their stem.
+    ...(take.speaker && { speaker: take.speaker }),
     // Sync's own take keeps the edge limit Sync gave it, where it still starts where Sync put it.
     ...(take.maxStartShift !== undefined && startSample === old.startSample && { maxStartShift: take.maxStartShift }),
   };
@@ -575,7 +580,11 @@ export const putTake = ({
     nextEdits[key] = { locked: before.locked, parts: [{ ...basePart(line, rate), gainDb }, ...copies] };
   }
   const cleanEdits = Object.keys(nextEdits).length > 0 ? nextEdits : null;
-  return { bank: nextBank, edits: cleanEdits, baseReport: measureTake(baseReport, nextBank, key, take) };
+  const measured = measureTake(baseReport, nextBank, key, take);
+  const voicedAs = take.speaker && take.speaker !== old.speaker
+    ? { ...measured, units: measured.units.map((unit) => (unit.key === key ? { ...unit, speaker: take.speaker } : unit)) }
+    : measured;
+  return { bank: nextBank, edits: cleanEdits, baseReport: voicedAs };
 };
 
 /** The report as Sync made it, measured again for line `key` now playing `take` as it sits in `bank`. */

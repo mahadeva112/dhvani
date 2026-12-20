@@ -167,6 +167,8 @@ import { TimingLineCard } from './TimingLineCard';
 import { describeChange, joinPresetLabel, pickLengthByHand, presetName } from './SyncJoinSettings';
 import { presetSuggestion, type SyncJoinPreset } from '../services/syncPresets';
 import { lineTextNow } from '../services/syncPending';
+import { canVoiceAs, lineSpeakerNow, speakerChangedLines, type SpeakerChange } from '../services/speakerChange';
+import { SpeakerChangeNotice, OldVoiceMark } from './SpeakerChangeNotice';
 import {
   distributeLineText,
   expertPreview,
@@ -195,7 +197,7 @@ import { autoFitForSync, canUndoAutoFit, refitRequestFor, undoAutoFit, withRefit
 import { AutoFitPanel } from './AutoFitPanel';
 import { AutoFixButton, type AutoDirectorPanelProps } from './AutoDirectorPanel';
 import { autoFixLimitsOf, lineBadness, type AutoFixLimits, type AutoFixOutcome } from '../services/autoDirector';
-import { autoRetakeLimitsOf, type AutoRetakeLimits } from '../services/autoRetake';
+import { autoRetakeLimitsOf, creditsFor, type AutoRetakeLimits } from '../services/autoRetake';
 import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } from '../services/dubAudioQuality';
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
@@ -691,6 +693,11 @@ interface ExpressDubWizardProps {
   onKeepOfferedTake?: (unit: SyncUnitReport) => void;
   /** Voices new takes of a synced line now, of the whole line or of some of its words (TakesPanel). */
   onVoiceSyncTakes?: (unit: SyncUnitReport, options: TakeAsk) => void;
+  /** Retakes lines given to another speaker since the dub, each in the new speaker's voice, and uses the new takes (services/speakerChange.ts). */
+  onRetakeSpeakerLines?: (keys: string[]) => void;
+  /** How far that retake is, while it runs. */
+  speakerRetake?: { done: number; of: number } | null;
+  onStopSpeakerRetake?: () => void;
   /** Puts one of a line's takes in the dub. */
   /** `copy`: put the take on that Alt + drag copy of the line only; the line keeps its take. */
   onUseSyncTake?: (key: string, takeId: string, copy?: string) => void;
@@ -901,6 +908,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onUseOfferedTake,
   onKeepOfferedTake,
   onVoiceSyncTakes,
+  onRetakeSpeakerLines,
+  speakerRetake = null,
+  onStopSpeakerRetake,
   onUseSyncTake,
   autoFix,
   autoFixCanUndo = false,
@@ -1602,6 +1612,50 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     onUpdateJobFields?.({ translationDoubts: rest.length ? rest : null });
   };
   const cueIndexById = useMemo(() => new Map(segments.map((seg, i) => [String(seg.id), i])), [segments]);
+  // Lines given to another speaker since the dub (services/speakerChange.ts): their dub is still in the old voice.
+  const syncBankNow = activeJob?.syncBank;
+  const syncBaseNow = activeJob?.syncBaseReport;
+  const speakerChanges = useMemo(() => speakerChangedLines(segments, syncBankNow, syncBaseNow), [segments, syncBankNow, syncBaseNow]);
+  const speakerChangeByCue = useMemo(() => {
+    const byCue = new Map<string, SpeakerChange>();
+    if (!speakerChanges.length || !syncBaseNow) return byCue;
+    const units = new Map(syncBaseNow.units.map((unit) => [unit.key, unit]));
+    for (const change of speakerChanges) for (const id of units.get(change.key)?.cueIds ?? []) byCue.set(String(id), change);
+    return byCue;
+  }, [speakerChanges, syncBaseNow]);
+  /** For a line's retake window: who the dub plays it as, who reads a retake, and in which voice (null: none picked yet). */
+  const newSpeakerOf = (key: string) => {
+    const change = speakerChanges.find((c) => c.key === key);
+    if (!change?.to) return null;
+    const voiceId = activeJob?.cast?.[change.to]?.voiceId;
+    const voiceName = voiceId
+      ? availableVoices.find((v) => v.voice_id === voiceId)?.name || 'their voice'
+      : canVoiceAs(change.to, activeJob?.cast, syncBankNow)
+        ? 'the main voice'
+        : null;
+    return { from: change.from, to: change.to, voiceName };
+  };
+  /** Each changed line's key, and who the dub still plays it as (Check the dub). */
+  const oldVoiceByKey = useMemo(() => Object.fromEntries(speakerChanges.map((change) => [change.key, change.from])), [speakerChanges]);
+  const speakerRetakePlan = useMemo(() => {
+    const units = new Map((syncBaseNow?.units ?? []).map((unit) => [unit.key, unit]));
+    const firstCue = (key: string) => (cueIndexById.get(String(units.get(key)?.cueIds[0])) ?? 0) + 1;
+    // A line changed otherwise too (cut, joined, retimed) is not where its dub is: only Sync again voices it. One only reworded is retaken in its new words.
+    const inPlace = (key: string) => !syncPendingLines.includes(key) || syncPendingWords.includes(key);
+    const retake = speakerChanges.filter((change) => change.to !== null && inPlace(change.key));
+    const sync = speakerChanges.filter((change) => change.to === null || !inPlace(change.key));
+    const factor = elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1;
+    const credits = retake.reduce((sum, change) => sum + creditsFor(units.get(change.key)?.pausedText || units.get(change.key)?.text || '', factor), 0);
+    // A new speaker has no voice of their own until one is picked; the main voice would read them, likely the voice of someone else in the dub.
+    const noVoice = [...new Set(retake.map((change) => change.to as string))].filter((name) => !canVoiceAs(name, activeJob?.cast, syncBankNow));
+    return {
+      keys: retake.map((change) => change.key),
+      retakeLines: retake.map((change) => firstCue(change.key)),
+      syncLines: sync.map((change) => firstCue(change.key)),
+      credits,
+      noVoice,
+    };
+  }, [speakerChanges, syncBaseNow, syncBankNow, cueIndexById, syncPendingLines, syncPendingWords, elModels, elModelId, activeJob?.cast]);
   // A filter on a speaker who was renamed or merged away no longer applies.
   useEffect(() => {
     setSpeakerFilter((filter) => {
@@ -4493,6 +4547,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             />
           )}
 
+          {/* Lines given to another speaker since the dub: retake just them in the new voice. */}
+          {onRetakeSpeakerLines && (
+            <SpeakerChangeNotice
+              retakeLines={speakerRetakePlan.retakeLines}
+              noVoice={speakerRetakePlan.noVoice}
+              syncLines={speakerRetakePlan.syncLines}
+              credits={speakerRetakePlan.credits}
+              running={speakerRetake}
+              busy={Boolean(isSyncing || syncTakesBusy)}
+              onRetake={() => onRetakeSpeakerLines(speakerRetakePlan.keys)}
+              onStop={() => onStopSpeakerRetake?.()}
+              onPickVoice={(speaker) => {
+                setCastPickFor(speaker);
+                setIsVoicePickerOpen(true);
+              }}
+            />
+          )}
+
           {/*
             Transcribed but no script yet: the user chooses automatic
             translation or their own script before the editor opens.
@@ -5061,6 +5133,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           newSpeaker={nextSpeakerName}
                           chip
                         />
+                        {speakerChangeByCue.has(String(seg.id)) && <OldVoiceMark from={speakerChangeByCue.get(String(seg.id))!.from} />}
                       </span>
                     ) : (
                       seg.speaker && (
@@ -5139,13 +5212,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     >
                     {cuesStacked &&
                       (speakersEditable ? (
-                        <SpeakerPicker
-                          value={speakerOf(seg)}
-                          speakers={speakers}
-                          onChange={(speaker) => onUpdateSegment(seg.id, { speaker })}
-                          newSpeaker={nextSpeakerName}
-                          chip
-                        />
+                        <span className="inline-flex items-center max-w-full">
+                          <SpeakerPicker
+                            value={speakerOf(seg)}
+                            speakers={speakers}
+                            onChange={(speaker) => onUpdateSegment(seg.id, { speaker })}
+                            newSpeaker={nextSpeakerName}
+                            chip
+                          />
+                          {speakerChangeByCue.has(String(seg.id)) && <OldVoiceMark from={speakerChangeByCue.get(String(seg.id))!.from} />}
+                        </span>
                       ) : (
                         seg.speaker && (
                           <span className="max-w-full truncate text-[13px] text-slate-300" title={seg.speaker}>
@@ -5750,6 +5826,33 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     busy={syncTakesBusy === unit.key}
                     anyBusy={Boolean(syncTakesBusy)}
                     pending={syncPendingLines.includes(unit.key)}
+                    newSpeaker={newSpeakerOf(unit.key)}
+                    onPickVoice={() => {
+                      const now = lineSpeakerNow(segments, unit.cueIds);
+                      if (!now) return;
+                      setCastPickFor(now);
+                      setIsVoicePickerOpen(true);
+                    }}
+                    speakerPick={(() => {
+                      // Who says the line now; a line whose cues are said by different speakers is changed cue by cue on Review.
+                      const now = lineSpeakerNow(segments, unit.cueIds);
+                      if (!now) return null;
+                      const voiceId = activeJob.cast?.[now]?.voiceId;
+                      const inDub = Boolean(syncBankNow?.lines.some((l) => (l.speaker || 'Speaker') === now));
+                      return {
+                        value: now,
+                        speakers,
+                        newSpeaker: nextSpeakerName,
+                        onChange: (speaker: string) => assignSpeaker(new Set(unit.cueIds.map(String)), speaker),
+                        voiceName: voiceId
+                          ? availableVoices.find((v) => v.voice_id === voiceId)?.name || 'their voice'
+                          : canVoiceAs(now, activeJob.cast, syncBankNow)
+                            ? 'main voice'
+                            : null,
+                        // A speaker already in the dub keeps their voice for every line: that is changed in Voice and delivery.
+                        canPickVoice: !inDub && Boolean(onCastChange),
+                      };
+                    })()}
                     scriptText={
                       syncPendingLines.includes(unit.key) && syncPendingWords.includes(unit.key) ? lineTextNow(segments, unit.cueIds) || null : null
                     }
@@ -5907,6 +6010,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   }
                 : undefined,
               exportVideoBlocked: !activeJob.syncBank ? 'Sync again to make a video of this dub.' : !reviewVideo.video ? 'Add the video first (Add video, by the player).' : null,
+              oldVoiceLines: [...speakerRetakePlan.retakeLines, ...speakerRetakePlan.syncLines].sort((a, b) => a - b),
               extras: (
                 <>
                 <button
@@ -6566,6 +6670,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               targetLanguage={targetLanguage}
               speakerColorOf={speakerColorOf}
               pendingKeys={syncPendingLines}
+              oldVoice={oldVoiceByKey}
               video={reviewVideo.video}
               onAddVideo={() => reviewVideo.pick()}
               {...reviewClock}

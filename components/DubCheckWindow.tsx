@@ -71,6 +71,8 @@ export const DubCheckWindow: React.FC<
     speakerColorOf: Map<string, string>;
     /** Lines whose words changed since the sync: voiced again by Sync again → changed only. */
     pendingKeys: string[];
+    /** Lines given to another speaker since the dub, by key: who the dub still plays them as (services/speakerChange.ts). */
+    oldVoice?: Record<string, string>;
     video: ReviewVideo | null;
     onAddVideo: () => void;
     /** The track the player plays. */
@@ -95,6 +97,7 @@ export const DubCheckWindow: React.FC<
   targetLanguage,
   speakerColorOf,
   pendingKeys,
+  oldVoice = {},
   video,
   onAddVideo,
   trackMode,
@@ -110,7 +113,10 @@ export const DubCheckWindow: React.FC<
   const { currentTime, isPlaying, getLiveTime } = playClock;
   const units = report.units;
   const cueById = useMemo(() => new Map(segments.map((seg) => [String(seg.id), seg])), [segments]);
-  const toCheck = useMemo(() => units.filter((u) => lineNote(u) !== null), [units]);
+  // A line still in the voice of the speaker it had is one to check too.
+  const needsCheck = (u: SyncUnitReport) => lineNote(u) !== null || u.key in oldVoice;
+  const oldVoiceCount = Object.keys(oldVoice).length;
+  const toCheck = useMemo(() => units.filter(needsCheck), [units, oldVoice]); // eslint-disable-line react-hooks/exhaustive-deps
   const speakers = useMemo(() => [...new Set(units.map((u) => u.speaker || '').filter(Boolean))], [units]);
 
   const [query, setQuery] = useState('');
@@ -143,7 +149,7 @@ export const DubCheckWindow: React.FC<
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return units.filter((u) => {
-      if (onlyCheck && lineNote(u) === null) return false;
+      if (onlyCheck && !needsCheck(u)) return false;
       if (speaker && (u.speaker || '') !== speaker) return false;
       if (!q) return true;
       const words = [u.sourceText, ...u.cueIds.map((id) => cueById.get(String(id))?.textTarget || '')].join(' ').toLowerCase();
@@ -347,6 +353,11 @@ export const DubCheckWindow: React.FC<
                       />
                     ))}
                     {changed && <span className="text-[11px] text-indigo-300">Changed · voiced again by Sync again</span>}
+                    {unit.key in oldVoice && (
+                      <span className="text-[11px] text-amber-300" title="Its speaker changed since the dub. Takes → Retake voices it in the new speaker's voice, in the same words.">
+                        Old voice · still {oldVoice[unit.key]}'s · retake it
+                      </span>
+                    )}
                   </div>
                   <div className="col-start-2 md:col-start-auto flex md:flex-col items-center md:items-end gap-1.5 text-[11.5px] text-slate-500">
                     <span className="font-mono">
@@ -451,7 +462,9 @@ export const DubCheckWindow: React.FC<
 
       <footer className="flex items-center gap-2 px-5 py-3 border-t border-edge shrink-0">
         <p className="flex-1 min-w-0 text-[12px] text-slate-400">
-          {pendingKeys.length > 0
+          {oldVoiceCount > 0
+            ? `${oldVoiceCount} line${oldVoiceCount === 1 ? '' : 's'} still in the old voice since ${oldVoiceCount === 1 ? 'its' : 'their'} speaker changed: retake ${oldVoiceCount === 1 ? 'it' : 'them'} (Takes, or Retake on Review) before saving.`
+            : pendingKeys.length > 0
             ? `${pendingKeys.length} changed line${pendingKeys.length === 1 ? '' : 's'}: Sync again → changed only voices ${pendingKeys.length === 1 ? 'it' : 'them'} again.`
             : 'Words changed here show on the Dub page at once.'}
         </p>

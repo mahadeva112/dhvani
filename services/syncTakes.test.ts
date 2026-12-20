@@ -194,6 +194,22 @@ test("a take plays whole at its own length, not cut at the old take's chunks; Sy
   );
 });
 
+test("a take in another speaker's voice moves the line to that speaker; Sync's own take moves it back", () => {
+  const synced = line('1', { speaker: 'Speaker 2' });
+  const bank: SyncBank = { bankId: 'b', sampleRate: RATE, float: false, lines: [synced], speakerGains: {} };
+  const base = { tolerance: 0.15, join: { maxLateStart: 1, flagJoin: 0.05 }, units: [unit('1', 2.1, 3, { speaker: 'Speaker 2' })], summary: {} } as unknown as SyncReport;
+  const own = takesOf(null, synced, base.units[0]).takes[0];
+  assert.equal(own.speaker, 'Speaker 2', "Sync's own take is in the voice the line was synced in");
+  const out = putTake({ bank, edits: null, baseReport: base, key: '1', take: take({ speaker: 'Speaker 3' }) });
+  assert.equal(out.bank.lines[0].speaker, 'Speaker 3', 'so it renders on their stem');
+  assert.equal(out.baseReport.units[0].speaker, 'Speaker 3');
+  assert.equal(renderPayload(out.bank, out.edits).lines[0].speaker, 'Speaker 3');
+  const back = putTake({ bank: out.bank, edits: out.edits, baseReport: out.baseReport, key: '1', take: own });
+  assert.equal(back.bank.lines[0].speaker, 'Speaker 2');
+  // An older take that never said whose voice it is leaves the line's speaker as it is.
+  assert.equal(putTake({ bank, edits: null, baseReport: base, key: '1', take: take({}) }).bank.lines[0].speaker, 'Speaker 2');
+});
+
 test('retaking a line leaves its Alt + drag copy playing what it played', () => {
   const bank: SyncBank = { bankId: 'b', sampleRate: RATE, float: false, lines: [line('1')], speakerGains: {} };
   const base = { tolerance: 0.15, join: { maxLateStart: 1, flagJoin: 0.05 }, units: [unit('1', 2.1, 3)], summary: {} } as unknown as SyncReport;

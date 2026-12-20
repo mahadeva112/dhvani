@@ -810,7 +810,13 @@ server.registerTool(
           z.object({
             line: z.number().int().min(1).describe('Line number as dhvani_app_read_lines gives it.'),
             text: z.string().optional().describe('The new dub words for the line.'),
-            speaker: z.string().optional().describe('A speaker name already in the project.'),
+            speaker: z
+              .string()
+              .optional()
+              .describe(
+                'A speaker name in the project, or a new one ("Speaker 3") for someone the transcript missed. A dubbed line given to ' +
+                  'another speaker keeps its old voice until dhvani_app_retake_lines (after dhvani_app_set_voices for a new speaker, the user picks).'
+              ),
           })
         )
         .min(1)
@@ -930,7 +936,8 @@ server.registerTool(
     title: 'Retake lines in Dhvani',
     description:
       'Voices chosen lines of a dubbed project again and puts each new take in the dub, as Retake does. Use after dhvani_app_edit_lines ' +
-      'changed the words of dubbed lines, or when the user asks. Spends ElevenLabs credits for those lines: ask first. Returns at once; ' +
+      'changed the words or the speaker of dubbed lines, or when the user asks. A line given to another speaker (sync report: speaker_changed) ' +
+      'is voiced in that speaker\'s voice, in the same words. Spends ElevenLabs credits for those lines: ask first. Returns at once; ' +
       'follow dhvani_app_project_status until task.state is done.',
     inputSchema: {
       projectId: z.string().optional(),

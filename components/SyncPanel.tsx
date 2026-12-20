@@ -587,6 +587,8 @@ export interface SyncSettingsPanelProps {
   /** Save the dub's MP4 row: the video with the dub and its captions (opens Video edit's Export MP4); why it can't be, when it can't. */
   onExportVideo?: () => void;
   exportVideoBlocked?: string | null;
+  /** Lines given to another speaker since the dub, by number: they would be saved in the old voice (services/speakerChange.ts). */
+  oldVoiceLines?: number[];
   summary?: React.ReactNode;
   /** 'bar': the Dub settings button, just before Dub & sync. */
   settingsButton?: React.ReactNode;
@@ -1221,6 +1223,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   saveExtras,
   onExportVideo,
   exportVideoBlocked,
+  oldVoiceLines = [],
   summary,
   settingsButton,
 }) => {
@@ -1586,6 +1589,13 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
           <X className="w-4 h-4" />
         </button>
       </header>
+      {oldVoiceLines.length > 0 && (
+        <p role="alert" className="mx-5 mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
+          {oldVoiceLines.length === 1 ? 'Line' : 'Lines'} {oldVoiceLines.slice(0, 8).join(', ')}
+          {oldVoiceLines.length > 8 ? ` and ${oldVoiceLines.length - 8} more` : ''} {oldVoiceLines.length === 1 ? 'has' : 'have'} another speaker since the dub and{' '}
+          {oldVoiceLines.length === 1 ? 'is' : 'are'} still in the old voice. Retake {oldVoiceLines.length === 1 ? 'it' : 'them'} on Review first, or the files keep the old voice.
+        </p>
+      )}
       {body}
     </CenteredPanel>
       </>

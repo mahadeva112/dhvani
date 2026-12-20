@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Review — new speaker after dub (mock, live)</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+Devanagari:wght@400;600&display=swap');
+  :root{--s950:#111214;--s900:#18191c;--s800:#232529;--s700:#34363c;--s600:#5a5d66;--s500:#8b8e98;--s400:#abadb5;--s300:#c6c8ce;--s100:#ececef;--edge:#27292d;--acc:#5866e0;--accl:#7c86f0;--warn:#e0a83a;--ok:#3fb27f;
+        --c1:#4f9cf0;--c2:#e0679b;--c3:#e0a83a}
+  *{box-sizing:border-box}
+  body{margin:0;background:#08090a;color:var(--s100);font:12px/1.4 Inter,system-ui,"Noto Sans Bengali","Nirmala UI",sans-serif}
+  header.page{padding:16px 24px 10px;max-width:1340px;margin:auto}
+  header.page h1{font-size:16px;margin:0 0 4px;font-weight:600}
+  header.page p{margin:0;color:var(--s400);max-width:1100px}
+  .wrap{max-width:1340px;margin:0 auto 30px;padding:0 24px;overflow-x:auto}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .hi{font-family:"Noto Sans Devanagari","Nirmala UI",Inter,sans-serif}
+  svg.i{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  button{font:inherit;color:inherit;background:none;border:0;cursor:default;padding:0}
+
+  /* steps strip */
+  .steps{display:flex;gap:8px;margin:10px 0 12px}
+  .step{flex:1;display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--edge);border-radius:6px;background:var(--s950);color:var(--s400)}
+  .step b{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--s800);color:var(--s300);font-size:11px;flex:none}
+  .step.on{border-color:var(--accl);color:#fff}
+  .step.on b{background:var(--acc);color:#fff}
+  .step.done b{background:var(--ok);color:#06140d}
+
+  /* app frame */
+  .f{width:1290px;height:720px;border:1px solid #000;background:#0b0c0d;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6);position:relative}
+  .top{height:40px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--s900);border-bottom:1px solid #000;flex:none}
+  .ttl{font-size:11px;font-weight:600;color:var(--s300);margin-right:10px}
+  .pill{height:26px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:5px;color:var(--s300)}
+  .pill.on{background:rgba(255,255,255,.07);color:#fff}
+  .sp{flex:1}
+  .btn{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;border-radius:4px;border:1px solid var(--s700);background:var(--s800);color:#fff;font-weight:500}
+  .btn.pri{background:var(--acc);border-color:var(--acc)}
+  .btn[disabled]{opacity:.45}
+  .mid{flex:1;display:flex;min-height:0;gap:6px;padding:6px}
+  .panel{background:var(--s950);border:1px solid #000;border-radius:4px;display:flex;flex-direction:column;min-height:0;position:relative}
+  .phead{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-bottom:1px solid var(--edge);font-size:11px;font-weight:600;color:var(--s300);flex:none}
+  .phead .sub{font-weight:400;color:var(--s500)}
+
+  /* lines */
+  .lines{flex:1}
+  .rows{flex:1;overflow:auto}
+  .row{display:grid;grid-template-columns:28px 30px 92px 104px 1fr 1.15fr 150px;align-items:center;gap:8px;padding:0 10px;height:46px;border-bottom:1px solid #16171a}
+  .row:hover{background:#141518}
+  .row.sel{background:rgba(88,102,224,.10)}
+  .row.head{height:28px;color:var(--s500);font-size:11px;background:var(--s950);position:sticky;top:0;z-index:1;border-bottom:1px solid var(--edge)}
+  .row .n{color:var(--s500)}
+  .row .tm{color:var(--s400);font-size:11px}
+  .row .orig{color:var(--s400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .dub{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ck{width:14px;height:14px;border:1px solid var(--s600);border-radius:3px;display:grid;place-items:center}
+  .ck.on{background:var(--acc);border-color:var(--acc)}
+  .ck.on::after{content:"";width:7px;height:4px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(1px,-1px)}
+  .chip{white-space:nowrap;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px 0 6px;border-radius:11px;border:1px solid var(--edge);background:var(--s900);font-size:11px;color:var(--s100)}
+  .chip:hover{border-color:var(--s600)}
+  .chip i{width:8px;height:8px;border-radius:50%;flex:none}
+  .chip .car{color:var(--s500);font-size:9px}
+  .chip.flash{animation:flash 1s}
+  @keyframes flash{0%{box-shadow:0 0 0 3px rgba(224,168,58,.6)}100%{box-shadow:0 0 0 0 transparent}}
+  .st{display:inline-flex;align-items:center;gap:5px;font-size:11px;padding:2px 7px;border-radius:4px;border:1px solid}
+  .st.ok{color:#8fd8b4;border-color:#22533d;background:#0f1f18}
+  .st.pend{color:#f0c977;border-color:#5a4417;background:#1f190d}
+  .st.run{color:#aab2ff;border-color:#363c7a;background:#14162a}
+  .st.new{color:#8fd8b4;border-color:#22533d;background:#0f1f18}
+  .st .dot{width:6px;height:6px;border-radius:50%;background:currentColor}
+  .spin{width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:sp .7s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+
+  /* set speaker bar */
+  .bulk{display:none;align-items:center;gap:8px;padding:0 10px;height:38px;border-bottom:1px solid var(--edge);background:#15172a;flex:none}
+  .bulk.show{display:flex}
+  .bulk .lab{color:var(--s400)}
+  .newsp{height:22px;padding:0 9px;border-radius:11px;border:1px dashed var(--s600);color:var(--s300);font-size:11px}
+  .newsp:hover{border-color:var(--s400);color:#fff}
+
+  /* retake bar */
+  .rbar{display:none;align-items:center;gap:10px;padding:0 12px;height:48px;border-top:1px solid var(--edge);background:#17150f;flex:none}
+  .rbar.show{display:flex}
+  .rbar .msg{flex:1;color:var(--s300)}
+  .rbar .msg b{color:#fff;font-weight:600}
+  .rbar .cost{color:var(--s400)}
+  .rbar.ok{background:#0f1a15}
+
+  /* speakers panel */
+  .spk{width:330px}
+  .cards{padding:10px;display:flex;flex-direction:column;gap:8px;overflow:auto}
+  .card{border:1px solid var(--edge);border-radius:6px;background:var(--s900);padding:10px}
+  .card.need{border-color:#7a5a1c;box-shadow:0 0 0 1px rgba(224,168,58,.25) inset}
+  .card .h{display:flex;align-items:center;gap:8px}
+  .card .h i{width:10px;height:10px;border-radius:50%}
+  .card .h b{font-weight:600}
+  .card .h .cnt{margin-left:auto;color:var(--s500);font-size:11px}
+  .card .v{margin-top:8px;display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:4px;background:var(--s950);border:1px solid var(--edge)}
+  .card .v .nm{flex:1}
+  .card .v .meta{color:var(--s500);font-size:11px}
+  .play{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--s800);color:#fff}
+  .play:hover{background:var(--s700)}
+  .link{color:var(--accl);font-size:11px}
+  .pick{margin-top:8px;width:100%;height:32px;border-radius:4px;border:1px dashed #a07a2a;color:#f0c977;display:flex;align-items:center;justify-content:center;gap:6px}
+  .pick:hover{background:#1f190d}
+  .hint{color:var(--s500);font-size:11px;margin-top:6px}
+  .note{margin:auto 10px 10px;padding:9px 10px;border-radius:6px;background:var(--s900);border:1px solid var(--edge);color:var(--s400);font-size:11px}
+
+  /* menus */
+  .menu{position:absolute;z-index:20;min-width:200px;background:var(--s900);border:1px solid var(--s700);border-radius:6px;box-shadow:0 12px 30px rgba(0,0,0,.6);padding:4px;display:none}
+  .menu.show{display:block}
+  .menu .mi{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border-radius:4px;text-align:left}
+  .menu .mi:hover{background:rgba(255,255,255,.06)}
+  .menu .mi i{width:8px;height:8px;border-radius:50%}
+  .menu .mi .r{margin-left:auto;color:var(--s500);font-size:11px}
+  .menu .mi.cur{color:#fff}
+  .menu .sep{height:1px;background:var(--edge);margin:4px 0}
+  .menu .mi.new{color:#f0c977}
+  .menu .ttlm{padding:6px 8px 4px;color:var(--s500);font-size:11px}
+  .voices{width:300px}
+  .voices .srch{margin:4px;height:28px;border:1px solid var(--edge);border-radius:4px;display:flex;align-items:center;gap:6px;padding:0 8px;color:var(--s500)}
+  .voices .mi .meta{color:var(--s500);font-size:11px}
+
+  .toast{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);background:var(--s800);border:1px solid var(--s700);border-radius:6px;padding:8px 12px;display:none;gap:12px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:30}
+  .toast.show{display:flex}
+
+  .legend{margin-top:14px;color:var(--s400);display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .legend div{padding:10px 12px;border:1px solid var(--edge);border-radius:6px;background:var(--s950)}
+  .legend b{color:#fff;display:block;margin-bottom:3px}
+  .reset{color:var(--accl);margin-left:8px}
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>Dub-er por notun speaker — mock (click kore dekhun)</h1>
+  <p>Dub 2 ta voice-e hoyeche (Speaker 1, Speaker 2). Review-e dekha gelo line 4, 6, 7 asole tritiyo ekjon manush bolchen, kintu Speaker 2-er voice-e dub hoye geche.
+     Line-er speaker chip-e click → <b>+ New speaker</b> → Speakers panel-e Speaker 3-er voice bachun → <b>Retake</b>. Shudhu oi line-gulo abar dub hobe; kotha ekdom eki thake.
+     <button class="reset" onclick="reset()">Reset mock</button></p>
+</header>
+
+<div class="wrap">
+  <div class="steps">
+    <div class="step" id="st1"><b>1</b><span>Line-er speaker bodlan — chip-e click, ba line select kore “Set speaker to”</span></div>
+    <div class="step" id="st2"><b>2</b><span>Speaker 3-er jonno voice bachun (Speakers panel)</span></div>
+    <div class="step" id="st3"><b>3</b><span>Retake — shudhu bodlano line-gulo, oi line-gulor credit</span></div>
+  </div>
+
+  <div class="f" id="frame">
+    <div class="top">
+      <span class="ttl">Dhvani</span>
+      <span class="pill">Library</span>
+      <span class="pill on">Review</span>
+      <span class="pill">Video edit</span>
+      <span class="sp"></span>
+      <span class="pill mono" style="color:var(--s500)">market-scene.mp4 · Hindi</span>
+      <button class="btn"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>Sync again</button>
+      <button class="btn pri">Export</button>
+    </div>
+
+    <div class="mid">
+      <div class="panel lines">
+        <div class="phead">Lines <span class="sub" id="linecount"></span><span class="sp"></span><span class="sub">Click a speaker chip to change who says a line</span></div>
+        <div class="bulk" id="bulk"></div>
+        <div class="rows" id="rows"></div>
+        <div class="rbar" id="rbar"></div>
+      </div>
+
+      <div class="panel spk">
+        <div class="phead">Speakers <span class="sub">voice per speaker</span></div>
+        <div class="cards" id="cards"></div>
+        <div class="note">Voice bodlale line-er kotha bodlay na. Retake-e shudhu je line-gulor speaker ba voice bodleche segulo voice hoy; baki dub jemon chilo temon thake. Undo diye fherano jay.</div>
+      </div>
+    </div>
+
+    <div class="menu" id="spMenu"></div>
+    <div class="menu voices" id="vMenu"></div>
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <div class="legend">
+    <div><b>Kon line-e kaj lagbe</b>Speaker bodlano line-e amber “Voice changed · retake” dekhay, jate bojha jay oi line-er audio ekhono puron voice-e.</div>
+    <div><b>Voice na thakle retake bondho</b>Speaker 3-er voice na bacha porjonto Retake button bondho thake, aar Speakers panel-e card-ta amber hoye thake.</div>
+    <div><b>Credit age-i dekhay</b>Retake button-e line-gulor characters theke anumanik credit lekha thake; baki project-er kono credit lagbe na.</div>
+  </div>
+</div>
+
+<script>
+const VOICES = [
+  { id:'aarav',  name:'Aarav',  meta:'deep, calm' },
+  { id:'meera',  name:'Meera',  meta:'warm, soft' },
+  { id:'kabir',  name:'Kabir',  meta:'gravelly, older' },
+  { id:'rohan',  name:'Rohan',  meta:'bright, quick' },
+  { id:'ananya', name:'Ananya', meta:'clear, young' },
+  { id:'diya',   name:'Diya',   meta:'husky, low' },
+  { id:'vikram', name:'Vikram', meta:'bold, loud' },
+];
+const COLORS = { 'Speaker 1':'var(--c1)', 'Speaker 2':'var(--c2)', 'Speaker 3':'var(--c3)' };
+const START = () => ({
+  segs: [
+    { t:'00:00:01.2', sp:'Speaker 1', orig:'How much for the mangoes today?', dub:'आज आम कितने के हैं?', take:'ok' },
+    { t:'00:00:03.8', sp:'Speaker 2', orig:'Don\'t buy here, they\'re always expensive.', dub:'यहाँ से मत लो, ये हमेशा महंगे होते हैं।', take:'ok' },
+    { t:'00:00:06.5', sp:'Speaker 1', orig:'Let me just ask.', dub:'एक बार पूछ तो लूँ।', take:'ok' },
+    { t:'00:00:08.1', sp:'Speaker 2', orig:'Eighty rupees a kilo, sir. Fresh from the farm.', dub:'अस्सी रुपये किलो, साहब। सीधे खेत से।', take:'ok' },
+    { t:'00:00:11.4', sp:'Speaker 2', orig:'See? I told you.', dub:'देखा? मैंने कहा था।', take:'ok' },
+    { t:'00:00:13.0', sp:'Speaker 2', orig:'For you, seventy. Final price.', dub:'आपके लिए सत्तर। आख़िरी दाम।', take:'ok' },
+    { t:'00:00:15.9', sp:'Speaker 2', orig:'Take two kilos, I\'ll add a free lemon.', dub:'दो किलो ले लो, एक नींबू मुफ़्त दूँगा।', take:'ok' },
+    { t:'00:00:19.2', sp:'Speaker 1', orig:'Okay, two kilos then.', dub:'ठीक है, फिर दो किलो।', take:'ok' },
+  ],
+  speakers: ['Speaker 1','Speaker 2'],
+  cast: { 'Speaker 1':'aarav', 'Speaker 2':'meera' },
+  sel: new Set(),
+  undo: null,
+  busy: false,
+});
+let S = START();
+
+const $ = (id) => document.getElementById(id);
+const voice = (id) => VOICES.find((v) => v.id === id);
+const nextSpeaker = () => `Speaker ${S.speakers.length + 1}`;
+const pending = () => S.segs.map((s, i) => i).filter((i) => S.segs[i].take === 'pend');
+const credits = (idx) => idx.reduce((n, i) => n + S.segs[i].dub.length, 0);
+const ICON_PLAY = '<svg class="i" viewBox="0 0 24 24" style="width:10px;height:10px;fill:currentColor;stroke:none"><path d="M7 4l13 8-13 8z"/></svg>';
+
+function chip(sp, i) {
+  return `<button class="chip" data-row="${i}" onclick="openSpMenu(event, ${i})"><i style="background:${COLORS[sp]}"></i>${sp}<span class="car">▾</span></button>`;
+}
+function status(s) {
+  if (s.take === 'pend') return `<span class="st pend"><span class="dot"></span>Voice changed · retake</span>`;
+  if (s.take === 'run')  return `<span class="st run"><span class="spin"></span>Voicing…</span>`;
+  if (s.take === 'new')  return `<span class="st new">New take · fits</span>`;
+  return `<span class="st ok">Fits</span>`;
+}
+
+function render() {
+  $('linecount').textContent = `${S.segs.length} lines · ${S.speakers.length} speakers`;
+  $('rows').innerHTML =
+    `<div class="row head"><span></span><span>#</span><span>Time</span><span>Speaker</span><span>Original</span><span>Dub (Hindi)</span><span>Take</span></div>` +
+    S.segs.map((s, i) => `
+      <div class="row ${S.sel.has(i) ? 'sel' : ''}">
+        <button class="ck ${S.sel.has(i) ? 'on' : ''}" onclick="toggle(${i})" aria-label="Select line ${i + 1}"></button>
+        <span class="n mono">${i + 1}</span>
+        <span class="tm mono">${s.t}</span>
+        <span>${chip(s.sp, i)}</span>
+        <span class="orig" title="${s.orig}">${s.orig}</span>
+        <span class="dub hi" title="${s.dub}">${s.dub}</span>
+        <span>${status(s)}</span>
+      </div>`).join('');
+
+  // bulk bar
+  const n = S.sel.size;
+  $('bulk').classList.toggle('show', n > 0);
+  $('bulk').innerHTML = n ? `
+    <span class="lab">${n} line${n > 1 ? 's' : ''} selected · Set speaker to</span>
+    ${S.speakers.map((sp) => `<button class="chip" onclick="assign([...S.sel], '${sp}')"><i style="background:${COLORS[sp]}"></i>${sp}</button>`).join('')}
+    <button class="newsp" onclick="assign([...S.sel], nextSpeaker())">+ New speaker</button>
+    <span class="sp"></span>
+    <button class="link" onclick="S.sel.clear(); render()">Clear</button>` : '';
+
+  // speakers
+  $('cards').innerHTML = S.speakers.map((sp) => {
+    const count = S.segs.filter((s) => s.sp === sp).length;
+    const v = voice(S.cast[sp]);
+    return `<div class="card ${v ? '' : 'need'}">
+      <div class="h"><i style="background:${COLORS[sp]}"></i><b>${sp}</b>${v ? '' : '<span class="st pend" style="margin-left:6px">new</span>'}<span class="cnt">${count} line${count === 1 ? '' : 's'}</span></div>
+      ${v
+        ? `<div class="v"><button class="play" title="Hear ${v.name}">${ICON_PLAY}</button><span class="nm">${v.name}</span><span class="meta">${v.meta}</span><button class="link" onclick="openVoices(event, '${sp}')">Change</button></div>`
+        : `<button class="pick" onclick="openVoices(event, '${sp}')">Pick a voice for ${sp}</button><div class="hint">Retake waits until this speaker has a voice.</div>`}
+    </div>`;
+  }).join('');
+
+  // retake bar
+  const p = pending();
+  const missing = [...new Set(p.map((i) => S.segs[i].sp))].filter((sp) => !S.cast[sp]);
+  const rb = $('rbar');
+  rb.className = 'rbar' + (p.length || S.busy ? ' show' : '');
+  if (S.busy) {
+    const done = S.segs.filter((s) => s.take === 'new').length, all = S.busy;
+    rb.innerHTML = `<span class="msg">Voicing <b>${Math.min(done + 1, all)} of ${all}</b> lines with their new voice…</span><button class="btn" onclick="">Stop</button>`;
+  } else if (p.length) {
+    rb.innerHTML = `<span class="msg"><b>${p.length} line${p.length > 1 ? 's' : ''}</b> changed speaker (${p.map((i) => i + 1).join(', ')}).
+      ${missing.length ? ` ${missing.join(', ')} needs a voice first.` : ' Their audio is still the old voice.'}</span>
+      <span class="cost mono">about ${credits(p)} credits</span>
+      <button class="btn pri" ${missing.length ? 'disabled' : ''} onclick="retake()">Retake ${p.length} line${p.length > 1 ? 's' : ''}</button>`;
+  }
+
+  // steps
+  const hasNew = S.speakers.length > 2;
+  const voiced = hasNew && S.speakers.every((sp) => S.cast[sp]);
+  const taken = S.segs.some((s) => s.take === 'new') && !p.length && !S.busy;
+  $('st1').className = 'step ' + (hasNew ? 'done' : 'on');
+  $('st2').className = 'step ' + (voiced ? 'done' : hasNew ? 'on' : '');
+  $('st3').className = 'step ' + (taken ? 'done' : voiced ? 'on' : '');
+}
+
+function toggle(i) { S.sel.has(i) ? S.sel.delete(i) : S.sel.add(i); render(); }
+
+function assign(idx, sp) {
+  if (!idx.length) return;
+  snapshot();
+  if (!S.speakers.includes(sp)) { S.speakers.push(sp); S.cast[sp] = null; }
+  idx.forEach((i) => { if (S.segs[i].sp !== sp) { S.segs[i].sp = sp; S.segs[i].take = 'pend'; } });
+  // A speaker left with no line goes away.
+  S.speakers = S.speakers.filter((name) => S.segs.some((s) => s.sp === name));
+  S.sel.clear();
+  closeMenus();
+  render();
+  idx.forEach((i) => document.querySelector(`.chip[data-row="${i}"]`)?.classList.add('flash'));
+  toast(`${idx.length === 1 ? `Line ${idx[0] + 1}` : `${idx.length} lines`} → ${sp}. Words unchanged.`);
+}
+
+function frameXY(el) {
+  const f = $('frame').getBoundingClientRect(), r = el.getBoundingClientRect();
+  return { x: r.left - f.left, y: r.bottom - f.top + 4, right: f.right - r.right };
+}
+
+function openSpMenu(e, i) {
+  e.stopPropagation();
+  const m = $('spMenu'), cur = S.segs[i].sp, ns = nextSpeaker();
+  m.innerHTML = `<div class="ttlm">Who says line ${i + 1}</div>` +
+    S.speakers.map((sp) => `<button class="mi ${sp === cur ? 'cur' : ''}" onclick="assign([${i}], '${sp}')"><i style="background:${COLORS[sp]}"></i>${sp}<span class="r">${sp === cur ? '✓' : voice(S.cast[sp])?.name || 'no voice'}</span></button>`).join('') +
+    `<div class="sep"></div><button class="mi new" onclick="assign([${i}], '${ns}')">+ New speaker<span class="r">${ns}</span></button>`;
+  const p = frameXY(e.currentTarget);
+  Object.assign(m.style, { left: p.x + 'px', top: p.y + 'px', right: 'auto' });
+  $('vMenu').classList.remove('show');
+  m.classList.add('show');
+}
+
+function openVoices(e, sp) {
+  e.stopPropagation();
+  const m = $('vMenu');
+  const used = Object.entries(S.cast).filter(([k, v]) => k !== sp && v).map(([, v]) => v);
+  m.innerHTML = `<div class="ttlm">Voice for ${sp}</div>
+    <div class="srch"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>Search voices</div>` +
+    VOICES.map((v) => `<div class="mi" onclick="setVoice('${sp}', '${v.id}')">
+      <button class="play" onclick="event.stopPropagation()" title="Hear ${v.name}">${ICON_PLAY}</button>
+      <span>${v.name}</span><span class="meta">${v.meta}</span>
+      <span class="r">${S.cast[sp] === v.id ? '✓' : used.includes(v.id) ? 'in use' : ''}</span></div>`).join('');
+  const p = frameXY(e.currentTarget);
+  Object.assign(m.style, { right: Math.max(8, p.right) + 'px', left: 'auto', top: p.y + 'px' });
+  $('spMenu').classList.remove('show');
+  m.classList.add('show');
+}
+
+function setVoice(sp, id) {
+  snapshot();
+  const was = S.cast[sp];
+  S.cast[sp] = id;
+  // Changing an existing speaker's voice marks all its dubbed lines for retake.
+  if (was && was !== id) S.segs.forEach((s) => { if (s.sp === sp) s.take = 'pend'; });
+  closeMenus();
+  render();
+  toast(`${sp}: ${voice(id).name}.`);
+}
+
+function retake() {
+  const p = pending();
+  if (!p.length) return;
+  snapshot();
+  S.busy = p.length;
+  p.forEach((i) => (S.segs[i].take = 'run'));
+  render();
+  p.forEach((i, k) => setTimeout(() => {
+    S.segs[i].take = 'new';
+    if (k === p.length - 1) { S.busy = false; toast(`${p.length} lines retaken with their new voice. Nothing else was voiced.`, true); }
+    render();
+  }, 900 * (k + 1)));
+}
+
+function snapshot() { S.undo = JSON.stringify({ segs: S.segs, speakers: S.speakers, cast: S.cast }); }
+function undo() {
+  if (!S.undo) return;
+  const u = JSON.parse(S.undo);
+  Object.assign(S, u, { undo: null, busy: false });
+  $('toast').classList.remove('show');
+  render();
+}
+
+let toastTimer;
+function toast(msg, withUndo = true) {
+  const t = $('toast');
+  t.innerHTML = `<span>${msg}</span>${withUndo ? '<button class="link" onclick="undo()">Undo</button>' : ''}`;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 4000);
+}
+
+function closeMenus() { $('spMenu').classList.remove('show'); $('vMenu').classList.remove('show'); }
+function reset() { S = START(); closeMenus(); $('toast').classList.remove('show'); render(); }
+document.addEventListener('click', (e) => { if (!e.target.closest('.menu')) closeMenus(); });
+render();
+</script>
+</body>
+</html>

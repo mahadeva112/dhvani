@@ -125,7 +125,7 @@ import { expressionLineKey, expressionOf, fetchTagRules, tagsOffOf, handTaggedSe
 import { keepCurrentEdits, measureLines, pacedVoiceTexts, voiceTextsKey, withPaceEdit, type PaceEdit } from './services/linePace';
 import type { PaceView } from './components/review/PaceTags';
 import type { ExpressionPrepView } from './components/ExpressionPrep';
-import { castForVoicing, isMultiSpeaker, renameCast, renameSpeaker, speakerGendersOf } from './services/speakers';
+import { castForVoicing, isMultiSpeaker, renameCast, renameSpeaker, speakerGendersOf, speakerOf as speakerNameOf } from './services/speakers';
 import {
   getCartesiaVoices,
   isCartesiaVoice,
@@ -312,6 +312,7 @@ import {
   type DubAudioQuality,
 } from './services/dubAudioQuality';
 import { lineTextNow, notPending, pendingForSync, rewordedOnly, syncPendingAfter } from './services/syncPending';
+import { canVoiceAs, lineSpeakerNow, renameVoicedSpeaker, speakerChangedLines } from './services/speakerChange';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
   catchUpProject,
@@ -4908,7 +4909,22 @@ export default function App() {
     // The script keeps the words alone: no pause marks, and no tags typed for the voice.
     const words = spoken ? stripTags(stripPauses(spoken)) : resaid ? stripTags(stripPauses(resaid)) : unit.text;
     const typedTags = Boolean((spoken && tagsOf(spoken).length > 0) || (say && tagsOf(say).length > 0));
-    const changedVoice = changedVoiceOf(job, line.speaker);
+    // Read by whoever says the line now: a line given to another speaker since Sync is retaken in their voice (services/speakerChange.ts).
+    const speakerNow = lineSpeakerNow(job.segments, unit.cueIds);
+    // Its cues now said by different speakers: only Sync again can split it.
+    if (speakerNow === null) return;
+    const speaker = speakerNow ?? line.speaker;
+    // Some words in the new voice and the rest in the old one would be two voices in one line.
+    if (speaker !== line.speaker && phrase) return;
+    // A new speaker with no voice of their own would be read by the main voice, likely someone else's in the dub.
+    if (speaker !== line.speaker && isMultiSpeaker(job.segments) && !canVoiceAs(speaker, job.cast, bank)) {
+      reportError(new Error(`${speaker} has no voice of their own yet.`), {
+        title: `Pick a voice for ${speaker} first`,
+        safe: 'Nothing was voiced; the line keeps the take it has.',
+      });
+      return;
+    }
+    const changedVoice = changedVoiceOf(job, speaker);
     const showStage = (stage: RetakeVoiceProgress['stage'], bankId = bank.bankId) => {
       if (changedVoice) setRetakeProgress(previous => ({
         ...previous, [job.id]: { key: unit.key, bankId, targetId: changedVoice.voiceId, stage },
@@ -4990,6 +5006,7 @@ export default function App() {
           stability,
           multiSpeaker: several,
           cast: castForVoicing(job.cast, job.speakerProfiles, elVoiceId),
+          ...(speaker !== line.speaker && { speaker }),
         },
         { apiKey: elApiKey, signal: controller.signal }
       );
@@ -5056,6 +5073,44 @@ export default function App() {
       reportError(err, { title: 'The takes could not be voiced', safe: 'The takes this line already had are kept.' });
     } finally {
       setSyncTakesBusy((busy) => (busy?.jobId === job.id ? null : busy));
+    }
+  };
+
+  /**
+   * Review's "Retake N lines" for lines given to another speaker since Sync
+   * (services/speakerChange.ts): one new take each, in the new speaker's
+   * voice, used in the dub where the line is. Nothing else is voiced. Stops at
+   * the first line no take came back for (the app has said why).
+   */
+  const [speakerRetake, setSpeakerRetake] = useState<{ jobId: string; done: number; of: number } | null>(null);
+  const speakerRetakeStopRef = useRef(false);
+  const handleRetakeSpeakerLines = async (keys: string[]) => {
+    const jobId = activeJob?.id;
+    if (!jobId || keys.length === 0 || speakerRetake) return;
+    // As Auto-fix's retakes wait: no take in flight, and the handlers see the project as the queue has it.
+    const settled = () => {
+      const now = queueRef.current.find((j) => j.id === jobId);
+      const live = aiLiveRef.current;
+      return !live.syncTakesBusy && live.activeId === jobId && live.activeBankId === (now?.syncBank?.bankId ?? null);
+    };
+    speakerRetakeStopRef.current = false;
+    setSpeakerRetake({ jobId, done: 0, of: keys.length });
+    try {
+      for (const [i, key] of keys.entries()) {
+        if (speakerRetakeStopRef.current) break;
+        await waitFor(settled, 15000);
+        const job = queueRef.current.find((j) => j.id === jobId);
+        const unit = job?.syncBaseReport?.units.find((u) => u.key === key);
+        if (!job || !unit || aiLiveRef.current.activeId !== jobId) break;
+        const had = job.syncTakes?.[key]?.takes.length ?? 1;
+        await aiLiveRef.current.handleVoiceSyncTakes(unit, { direction: 'same', count: 1 }, { use: true });
+        await waitFor(settled, 15000);
+        const has = queueRef.current.find((j) => j.id === jobId)?.syncTakes?.[key]?.takes.length ?? 1;
+        if (has <= had) break;
+        setSpeakerRetake({ jobId, done: i + 1, of: keys.length });
+      }
+    } finally {
+      setSpeakerRetake(null);
     }
   };
 
@@ -5859,10 +5914,13 @@ export default function App() {
   const handleRenameSpeaker = useCallback(
     (from: string, to: string) => {
       if (!activeJob || !to.trim() || from === to.trim()) return;
+      // A new name only: the dub is voiced as the same person, so it is renamed too. A merge leaves it, so the merged lines show for a retake in the other voice.
+      const merges = activeJob.segments.some((seg) => speakerNameOf(seg) === to.trim());
       updateJob(activeJob.id, {
         segments: renameSpeaker(activeJob.segments, from, to),
         cast: renameCast(activeJob.cast, from, to),
         speakerProfiles: renameCast(activeJob.speakerProfiles, from, to),
+        ...(!merges && renameVoicedSpeaker(activeJob, from, to.trim())),
       });
     },
     [activeJob, updateJob]
@@ -6678,6 +6736,16 @@ export default function App() {
         const job = projectFor(args.projectId);
         const units = unitsForLines(job, args.lines);
         if (!units.length) throw new Error('Those lines are not in the dub.');
+        // Lines given to a new speaker are read in that speaker's voice: one must be picked first.
+        const asked = new Set(units.map((u) => u.key));
+        const voiceless = [
+          ...new Set(
+            speakerChangedLines(job.segments, job.syncBank, job.syncBaseReport)
+              .filter((c) => asked.has(c.key) && c.to && !canVoiceAs(c.to, job.cast, job.syncBank))
+              .map((c) => c.to as string)
+          ),
+        ];
+        if (voiceless.length) throw new Error(`${voiceless.join(', ')} ${voiceless.length === 1 ? 'has' : 'have'} no voice yet: ask the user for one, then dhvani_app_set_voices, then retake.`);
         const direction = (['same', 'faster', 'slower', 'calmer', 'energy'] as const).find((d) => d === args.direction) ?? 'same';
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
@@ -8142,6 +8210,11 @@ export default function App() {
           onUseOfferedTake={handleUseOfferedTake}
           onKeepOfferedTake={handleKeepOfferedTake}
           onVoiceSyncTakes={handleVoiceSyncTakes}
+          onRetakeSpeakerLines={handleRetakeSpeakerLines}
+          speakerRetake={activeJob && speakerRetake?.jobId === activeJob.id ? speakerRetake : null}
+          onStopSpeakerRetake={() => {
+            speakerRetakeStopRef.current = true;
+          }}
           onUseSyncTake={handleUseSyncTake}
           autoFix={activeJob && autoFixRuns[activeJob.id]?.epoch === (activeJob.syncEpoch ?? null) ? autoFixRuns[activeJob.id] : null}
           autoFixCanUndo={canUndoAutoFix(activeJob)}

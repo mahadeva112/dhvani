@@ -130,6 +130,8 @@ export interface TakesRequest {
   stability?: number;
   multiSpeaker?: boolean;
   cast?: Record<string, SpeakerVoice>;
+  /** Who reads the takes, when the line was given to another speaker since Sync (services/speakerChange.ts); the line's own speaker otherwise. */
+  speaker?: string;
 }
 
 const randomSeed = () => Math.floor(Math.random() * 2 ** 31);
@@ -168,7 +170,7 @@ export const voiceTakes = async (
           gain: line.gain,
           text: unit.text,
           ...(request.voiceText && request.voiceText !== unit.text && { voiceText: request.voiceText }),
-          speaker: line.speaker,
+          speaker: request.speaker || line.speaker,
           previousText: request.previousText,
           nextText: request.nextText,
           readCount: request.readCount,
@@ -230,6 +232,7 @@ export const voiceTakes = async (
       ...(words && { phrase: say ?? words.words }),
       ...(around && { continuous: true }),
       ...(take.words?.length && { words: take.words, ...(take.gaps && { gaps: take.gaps }) }),
+      ...((request.speaker || line.speaker) && { speaker: request.speaker || line.speaker }),
       text: unit.text,
     })),
   };

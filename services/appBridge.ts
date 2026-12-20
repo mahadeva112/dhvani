@@ -4,6 +4,7 @@ import type { QaReport } from './qaService.ts';
 import type { GlossaryTerm } from './glossaryService.ts';
 import { expressionLineKey, handTagsOf, heardOf, lineText, PERFORMANCE_TAGS, wordsOf, type ExpressionTags } from './expressionTags.ts';
 import { firstWordAt, takeFit, takesOf } from './syncTakes.ts';
+import { speakerChangedLines } from './speakerChange.ts';
 import type { AutoFixOutcome } from './autoDirector.ts';
 
 /**
@@ -227,7 +228,7 @@ export const qaForAi = (job: BatchJob, report: QaReport, limit = 200) => {
   };
 };
 
-export type SyncProblem = 'silent' | 'cut_off' | 'too_long' | 'too_short' | 'late' | 'off_sync' | 'tight_join' | 'timing_conflict' | 'changed_since_dub';
+export type SyncProblem = 'silent' | 'cut_off' | 'too_long' | 'too_short' | 'late' | 'off_sync' | 'tight_join' | 'timing_conflict' | 'changed_since_dub' | 'speaker_changed';
 
 /**
  * Every dubbed line that needs a look, with the line numbers Review uses and
@@ -239,6 +240,8 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
   const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
   const pending = new Set((job.syncPendingLines || []).map(String));
   const pendingWords = new Set((job.syncPendingWords || []).map(String));
+  // Lines given to another speaker since they were voiced: the dub still plays them in the old voice.
+  const speakerChanged = new Map(speakerChangedLines(job.segments || [], job.syncBank, job.syncBaseReport).map((c) => [String(c.key), c]));
   const lines = report.units.map((u) => {
     const numbers = u.cueIds.map((id) => lineOf.get(String(id))).filter((n): n is number => n !== undefined);
     const problems: SyncProblem[] = [];
@@ -251,7 +254,14 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
     if (u.tightJoin) problems.push('tight_join');
     if (u.timingConflict) problems.push('timing_conflict');
     if (pending.has(String(u.key))) problems.push('changed_since_dub');
-    const action = u.silent || u.cutOff
+    const moved = speakerChanged.get(String(u.key));
+    if (moved) problems.push('speaker_changed');
+    const inPlace = !pending.has(String(u.key)) || pendingWords.has(String(u.key));
+    const action = moved && (moved.to === null || !inPlace)
+      ? 'dub & sync (line changed)'
+      : moved
+        ? `retake (now said by ${moved.to}; the dub is still in ${moved.from}'s voice${pendingWords.has(String(u.key)) ? ', and its words changed' : ''})`
+      : u.silent || u.cutOff
       ? 'retake'
       : pending.has(String(u.key))
         ? pendingWords.has(String(u.key)) ? 'retake (words changed)' : 'dub & sync (line changed)'
@@ -295,6 +305,7 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
       cutOff: s.cutOff ?? 0,
       tightJoins: s.tightJoins,
       changedSinceDub: pending.size,
+      speakerChanged: speakerChanged.size,
       medianError: round(s.medianError),
       maxError: round(s.maxError),
     },

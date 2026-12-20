@@ -13,6 +13,8 @@ import type { TakeWord } from '../services/takeRange';
 import { takeIsIn } from '../services/voiceChangeService';
 import type { RetakeVoiceProgress } from '../services/changedVoices';
 import { readRetakePlacement, writeRetakePlacement } from '../services/retakePlacement';
+import { SpeakerPicker } from './SpeakerPanel';
+import type { SpeakerSummary } from '../services/speakers';
 import {
   phraseLine,
   phraseOf,
@@ -181,6 +183,26 @@ export const TakesPanel: React.FC<{
   scriptText?: string | null;
   /** Locked in Edit timing: it can still be retaken, and a take used keeps the lock. */
   locked?: boolean;
+  /**
+   * The line was given to another speaker since the dub (services/speakerChange.ts): the dub
+   * plays it as `from`, a retake reads it as `to`, in `voiceName` (null: `to` has no voice yet).
+   */
+  newSpeaker?: { from: string; to: string; voiceName: string | null } | null;
+  /** Opens the voice picker for the new speaker. */
+  onPickVoice?: () => void;
+  /**
+   * Who says the line, to change here (+ New speaker included): a retake then reads it
+   * in that speaker's voice. `voiceName` null: they have no voice yet; `canPickVoice`:
+   * a voice can be picked here (a speaker new since the dub; others' voices are in Voice and delivery).
+   */
+  speakerPick?: {
+    value: string;
+    speakers: SpeakerSummary[];
+    newSpeaker: string;
+    onChange: (speaker: string) => void;
+    voiceName: string | null;
+    canPickVoice: boolean;
+  } | null;
   initialPhrase?: { from: number; to: number } | null;
   /** With `text`, the whole line is voiced in those words; the script takes them only when one of the takes is used. */
   onVoice: (options: TakeAsk) => void;
@@ -229,6 +251,9 @@ export const TakesPanel: React.FC<{
   pending,
   scriptText = null,
   locked = false,
+  newSpeaker = null,
+  onPickVoice,
+  speakerPick = null,
   initialPhrase,
   onVoice,
   onSuggestWording,
@@ -369,7 +394,9 @@ export const TakesPanel: React.FC<{
 
   // Only the words changed since Sync: the line can be retaken whole, in the words the script has now.
   const rewordedSince = pending && scriptText !== null && scriptText.trim() !== '';
-  const blocked = pending && !rewordedSince;
+  // A new speaker with no voice: a retake would be read by the main voice, likely someone else's in the dub.
+  const noVoice = Boolean(newSpeaker && !newSpeaker.voiceName);
+  const blocked = (pending && !rewordedSince) || noVoice;
   // What the line says now: the script's new words, or Sync's.
   const lineNow = rewordedSince ? stripTags(stripPauses(scriptText!.trim())) : unit.text;
   const startText = rewordedSince ? scriptText!.trim() : unit.text;
@@ -558,6 +585,26 @@ export const TakesPanel: React.FC<{
         <span className="font-mono text-[11px] text-slate-500 tabular-nums">
           {nextStart !== null ? `slot ${Math.max(0, nextStart - firstWord).toFixed(1)} s · ` : ''}original speech {Math.max(0, unit.srcEnd - unit.srcStart).toFixed(1)} s
         </span>
+        {speakerPick && (
+          <span className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
+            <span>Said by</span>
+            <SpeakerPicker value={speakerPick.value} speakers={speakerPick.speakers} onChange={speakerPick.onChange} newSpeaker={speakerPick.newSpeaker} chip />
+            <span className={speakerPick.voiceName ? 'text-slate-300' : 'text-amber-300'} title="The voice a retake reads this line in">
+              {speakerPick.voiceName ?? 'no voice yet'}
+            </span>
+            {speakerPick.canPickVoice && onPickVoice && (
+              <button
+                type="button"
+                onClick={onPickVoice}
+                className={`h-6 px-2 rounded-md text-[11.5px] font-medium cursor-default ${
+                  speakerPick.voiceName ? 'text-indigo-300 hover:bg-slate-800' : 'border border-dashed border-amber-500/60 text-amber-200 hover:bg-amber-500/10'
+                }`}
+              >
+                {speakerPick.voiceName ? 'Change voice' : 'Pick a voice'}
+              </button>
+            )}
+          </span>
+        )}
         {locked && (
           <span className="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-400/12 text-amber-300" title="Retaking does not unlock it: the take you use stays locked">
             <Lock className="w-3 h-3" /> Locked · a retake keeps the lock
@@ -996,9 +1043,11 @@ export const TakesPanel: React.FC<{
             <button
               type="button"
               onClick={() => ask({ direction, phrase: { from: pick.from, to: pick.to, ...(resay && { say: sayMarked }) } })}
-              disabled={anyBusy || pending || !saySaid || sayProblems.unclosed}
+              disabled={anyBusy || pending || Boolean(newSpeaker) || !saySaid || sayProblems.unclosed}
               title={
-                pending
+                newSpeaker
+                  ? `This line is ${newSpeaker.to}'s now: retake the whole line, so all of it is in one voice`
+                  : pending
                   ? "This line's words changed since Sync: Sync again, then take it again"
                   : !saySaid
                     ? 'Type the words to say in place of the picked ones'
@@ -1032,7 +1081,9 @@ export const TakesPanel: React.FC<{
             disabled={anyBusy || blocked || !said || problems.unclosed}
             className="min-h-8 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:bg-slate-800 disabled:text-slate-500 cursor-default"
             title={
-              blocked
+              noVoice
+                ? `Pick a voice for ${newSpeaker!.to} first`
+                : blocked
                 ? "This line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again, then take it again"
                 : problems.unclosed
                   ? 'Close the tag with ] first'
@@ -1048,7 +1099,25 @@ export const TakesPanel: React.FC<{
           </button>
         )}
         <span className="text-[11.5px] text-slate-500">Character counts are estimates. Retaking picked words also uses forced alignment.</span>
-        {blocked && <span className="text-[11.5px] text-amber-300">The line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again first.</span>}
+        {blocked && !noVoice && <span className="text-[11.5px] text-amber-300">The line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again first.</span>}
+        {newSpeaker && (
+          <span className="w-full flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11.5px] text-amber-100">
+            <span className="min-w-0 flex-1">
+              {newSpeaker.voiceName
+                ? `The dub plays this line in ${newSpeaker.from}'s voice. A retake reads it as ${newSpeaker.to}, in ${newSpeaker.voiceName}, the same words; picked words alone can't be retaken, so the line stays in one voice.`
+                : `This line is ${newSpeaker.to}'s now, and the dub still plays it in ${newSpeaker.from}'s voice. ${newSpeaker.to} has no voice yet: pick one, then retake.`}
+            </span>
+            {!newSpeaker.voiceName && onPickVoice && !speakerPick && (
+              <button
+                type="button"
+                onClick={onPickVoice}
+                className="h-7 px-2.5 rounded-md border border-dashed border-amber-500/60 text-amber-200 hover:bg-amber-500/10 font-medium cursor-default"
+              >
+                Pick a voice for {newSpeaker.to}
+              </button>
+            )}
+          </span>
+        )}
         {rewordedSince && (
           <span className="text-[11.5px] text-sky-200">
             The words changed since Sync: takes are voiced in the new words and go where the line is. The lines around it stay where they are.
@@ -1189,7 +1258,7 @@ export const TakesPanel: React.FC<{
                     stop();
                     onUse(take.id);
                   }}
-                  disabled={anyBusy || blocked || (rewordedSince && take.text === unit.text && unit.text !== lineNow)}
+                  disabled={anyBusy || (pending && !rewordedSince) || (rewordedSince && take.text === unit.text && unit.text !== lineNow)}
                   title={`${rewordedSince && take.text === unit.text && unit.text !== lineNow ? 'This take says the words from before your change. Retake the line to voice the new words' : take.text !== lineNow ? 'Put this take in the dub, and its words in the script' : 'Put this take in the dub, where the line is now'}${take.kind === 'sync' ? '' : placement === 'old' ? ', then cut where the old parts were' : canPlaceLikeSync ? ', then cut and placed as Sync places a line' : ''}`}
                   className="h-7 px-2.5 rounded-lg border border-slate-700 text-xs text-slate-100 hover:bg-slate-800 cursor-default disabled:opacity-40"
                 >

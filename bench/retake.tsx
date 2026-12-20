@@ -69,8 +69,14 @@ const unit = {
   speech: 2.95,
 } as unknown as SyncUnitReport;
 
+const COLORS: Record<string, string> = { 'Speaker 1': '#4f9cf0', 'Speaker 2': '#e0679b', 'Speaker 3': '#e0a83a' };
+
 const Bench = () => {
   const params = new URLSearchParams(location.search);
+  // ?pick: who says the line, changed in the window; the dub has it as Speaker 2.
+  const [said, setSaid] = useState('Speaker 2');
+  const [voices, setVoices] = useState<Record<string, string>>({ 'Speaker 1': 'Aarav', 'Speaker 2': 'Meera' });
+  const pickSpeakers = [...new Set(['Speaker 1', 'Speaker 2', said])].map((name) => ({ name, color: COLORS[name] ?? '#888', count: 0, seconds: 0 }));
   const [lineTakes, setLineTakes] = useState<LineTakes>({
     active: 'sync',
     takes: [
@@ -104,6 +110,25 @@ const Bench = () => {
             anyBusy={busy}
             pending={params.has('pending')}
             locked={params.has('lock')}
+            // ?speaker: the line was given to Speaker 3 after the dub; ?speaker=novoice: Speaker 3 has no voice yet.
+            newSpeaker={
+              params.has('pick')
+                ? said !== 'Speaker 2' ? { from: 'Speaker 2', to: said, voiceName: voices[said] ?? null } : null
+                : params.has('speaker') ? { from: 'Speaker 2', to: 'Speaker 3', voiceName: params.get('speaker') === 'novoice' ? null : 'Kabir' } : null
+            }
+            onPickVoice={() => setVoices((v) => ({ ...v, [said]: 'Kabir' }))}
+            speakerPick={
+              params.has('pick')
+                ? {
+                    value: said,
+                    speakers: pickSpeakers as never,
+                    newSpeaker: `Speaker ${pickSpeakers.length + 1}`,
+                    onChange: setSaid,
+                    voiceName: voices[said] ?? null,
+                    canPickVoice: said !== 'Speaker 1' && said !== 'Speaker 2',
+                  }
+                : null
+            }
             onVoice={() => {
               setBusy(true);
               setTimeout(() => setBusy(false), 1200);

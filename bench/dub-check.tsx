@@ -88,6 +88,8 @@ const Bench = () => {
         targetLanguage="Hindi"
         speakerColorOf={new Map([['Speaker 1', '#a78bfa'], ['Speaker 2', '#2dd4bf']])}
         pendingKeys={segs.filter((s, i) => s.textTarget !== segments[i].textTarget).map((s) => String(s.id))}
+        // ?speaker: the second line was given to another speaker after the dub.
+        oldVoice={new URLSearchParams(location.search).has('speaker') ? { c2: 'Speaker 1' } : undefined}
         video={null}
         onAddVideo={() => say('add video')}
         currentTime={time}
