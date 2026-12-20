@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { ApiError } from '../errors.js';
 import { extractOriginalWav } from './media.js';
 import { logger } from '../logger.js';
+import { diskSpace } from './diskSpace.js';
 
 /**
  * The originals of open projects, as WAVs the app reads a stretch at a time
@@ -90,6 +91,62 @@ export const storeOriginal = async (stream, { signal, dir = DIR, extract = extra
   }
 };
 
+/**
+ * The sound of files read where they are, kept after their project closes so
+ * opening it again does not read a 9 GB video through once more: a hard link
+ * to the original's WAV, so it takes no room while that is open. At most
+ * CACHE_MAX_BYTES in all, the least recently opened going first, and only
+ * while the drive keeps CACHE_MIN_FREE_BYTES free after it.
+ */
+const CACHE_DIR = path.join(os.tmpdir(), 'dhvani-originals-cache');
+export const CACHE_MAX_BYTES = 3 * 1024 ** 3;
+export const CACHE_MIN_FREE_BYTES = 20 * 1024 ** 3;
+
+/** The same file at the same size and modified time is the same sound. */
+const cacheName = (sourcePath, stats) => {
+  const where = process.platform === 'win32' ? path.resolve(sourcePath).toLowerCase() : path.resolve(sourcePath);
+  return `${createHash('sha1').update(`${where}|${stats.size}|${Math.round(stats.mtimeMs)}`).digest('hex')}.wav`;
+};
+
+/** The cached sound linked in as `output`; false when there is none (or links cannot be made here). */
+const fromCache = async (cached, output) => {
+  try {
+    await fs.promises.link(cached, output);
+    const now = new Date();
+    await fs.promises.utimes(cached, now, now).catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Keeps `output` in the cache when there is room, then lets the least recently opened go past `maxBytes`. */
+const keepInCache = async (output, cached, { cacheDir, maxBytes, minFreeBytes, space }) => {
+  try {
+    await fs.promises.mkdir(cacheDir, { recursive: true });
+    const { size } = await fs.promises.stat(output);
+    const free = await space(cacheDir);
+    if (!free || free.freeBytes - size < minFreeBytes || size > maxBytes) return;
+    await fs.promises.link(output, cached);
+    const kept = [];
+    for (const name of await fs.promises.readdir(cacheDir)) {
+      if (!name.endsWith('.wav')) continue;
+      const file = path.join(cacheDir, name);
+      const stats = await fs.promises.stat(file).catch(() => null);
+      if (stats) kept.push({ file, size: stats.size, at: stats.mtimeMs });
+    }
+    kept.sort((a, b) => b.at - a.at);
+    let total = 0;
+    for (const entry of kept) {
+      total += entry.size;
+      if (total > maxBytes) await fs.promises.rm(entry.file, { force: true }).catch(() => {});
+    }
+  } catch (err) {
+    // A cache that cannot be kept only means reading the file again next time.
+    logger.warn(`The sound of a file read where it is was not kept for next time: ${err.message}`);
+  }
+};
+
 /** How far a file's modified time may be from the page's (File.lastModified) and still be the same file. */
 const SAME_TIME_MS = 2000;
 
@@ -101,7 +158,20 @@ const SAME_TIME_MS = 2000;
  * user picked is ever opened. The file is opened read-only and never changed.
  * Its sound is kept as storeOriginal keeps it.
  */
-export const storeOriginalFromPath = async (sourcePath, { size, lastModified, signal, dir = DIR, extract = extractOriginalWav } = {}) => {
+export const storeOriginalFromPath = async (
+  sourcePath,
+  {
+    size,
+    lastModified,
+    signal,
+    dir = DIR,
+    extract = extractOriginalWav,
+    cacheDir = CACHE_DIR,
+    cacheMaxBytes = CACHE_MAX_BYTES,
+    cacheMinFreeBytes = CACHE_MIN_FREE_BYTES,
+    space = diskSpace,
+  } = {}
+) => {
   const notThere = () => new ApiError('That file is not where it was, or it changed.', { status: 404, code: 'source_missing' });
   if (typeof sourcePath !== 'string' || !path.isAbsolute(sourcePath)) throw notThere();
   let stats;
@@ -119,8 +189,13 @@ export const storeOriginalFromPath = async (sourcePath, { size, lastModified, si
       // The page reads a plain WAV itself; should one be sent here, a copy is kept, as an upload would be.
       await fs.promises.copyFile(sourcePath, output);
     } else {
-      const made = await extract(sourcePath, output, { signal });
-      if (!made) throw new ApiError('Reading a long video a little at a time needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+      const cached = path.join(cacheDir, cacheName(sourcePath, stats));
+      if (!(await fromCache(cached, output))) {
+        const made = await extract(sourcePath, output, { signal });
+        if (!made) throw new ApiError('Reading a long video a little at a time needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+        const { size: made64 } = await fs.promises.stat(output);
+        if (made64 >= 64) await keepInCache(output, cached, { cacheDir, maxBytes: cacheMaxBytes, minFreeBytes: cacheMinFreeBytes, space });
+      }
     }
     const { size: bytes } = await fs.promises.stat(output);
     if (bytes < 64) throw new ApiError('The media has no audio track.', { status: 422, code: 'no_audio' });

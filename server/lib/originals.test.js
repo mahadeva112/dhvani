@@ -163,10 +163,13 @@ test('an original read where it is: its sound is kept, the file itself is only r
   fs.writeFileSync(video, 'a video, as far as this test cares');
   const { size, mtimeMs } = fs.statSync(video);
   let readFrom = null;
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-from-path-cache-'));
   const { id, bytes } = await storeOriginalFromPath(video, {
     size,
     lastModified: mtimeMs,
     dir,
+    cacheDir,
+    space: async () => ({ freeBytes: 100 * 1024 ** 3 }),
     extract: async (input, output) => {
       readFrom = input;
       fs.writeFileSync(output, wavHead());
@@ -179,6 +182,124 @@ test('an original read where it is: its sound is kept, the file itself is only r
   assert.equal(fs.readFileSync(video, 'utf8'), 'a video, as far as this test cares', 'the file is unchanged');
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${id}.wav`, 'talk.mp4'].sort(), 'nothing else is left behind');
   fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(cacheDir, { recursive: true, force: true });
+});
+
+/** A video read where it is, its sound cached in a folder of its own; `free` is the room the drive has. */
+const cacheCase = (free = 100 * 1024 ** 3) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-cache-'));
+  const cacheDir = path.join(dir, 'cache');
+  const video = path.join(dir, 'talk.mp4');
+  fs.writeFileSync(video, 'a video');
+  let reads = 0;
+  const open = (more = {}) => {
+    const { size, mtimeMs } = fs.statSync(video);
+    return storeOriginalFromPath(video, {
+      size,
+      lastModified: mtimeMs,
+      dir,
+      cacheDir,
+      space: async () => ({ freeBytes: free }),
+      extract: async (input, output) => {
+        reads++;
+        fs.writeFileSync(output, wavHead());
+        return true;
+      },
+      ...more,
+    });
+  };
+  return { dir, cacheDir, video, open, reads: () => reads, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
+};
+
+test('a project opened again takes its sound from the cache: the video is not read through twice', async () => {
+  const c = cacheCase();
+  try {
+    const first = await c.open();
+    await dropOriginal(first.id, c.dir); // the project closed
+    const again = await c.open();
+    assert.equal(c.reads(), 1, 'read once');
+    assert.equal(again.bytes, wavHead().length);
+    assert.deepEqual([...fs.readFileSync(originalPath(again.id, c.dir))], [...wavHead()]);
+    // Changed since: its sound is read again.
+    fs.writeFileSync(c.video, 'the same video, edited');
+    await c.open();
+    assert.equal(c.reads(), 2);
+  } finally {
+    c.done();
+  }
+});
+
+test('nothing is cached on a drive short of room, or past the most the cache keeps', async () => {
+  const low = cacheCase(5 * 1024 ** 3);
+  try {
+    await low.open();
+    assert.equal(fs.existsSync(low.cacheDir) ? fs.readdirSync(low.cacheDir).length : 0, 0, 'a drive with 5 GB free keeps no cache');
+    await low.open();
+    assert.equal(low.reads(), 2);
+  } finally {
+    low.done();
+  }
+  const small = cacheCase();
+  try {
+    await small.open({ cacheMaxBytes: 100 });
+    assert.equal(fs.readdirSync(small.cacheDir).length, 0, 'a sound bigger than the cache is not kept');
+  } finally {
+    small.done();
+  }
+});
+
+test('the cache lets the least recently opened go first', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-cache-lru-'));
+  const cacheDir = path.join(dir, 'cache');
+  try {
+    const one = wavHead().length;
+    const opened = [];
+    for (const name of ['a.mp4', 'b.mp4', 'c.mp4']) {
+      const video = path.join(dir, name);
+      fs.writeFileSync(video, name);
+      const { size, mtimeMs } = fs.statSync(video);
+      const { id } = await storeOriginalFromPath(video, {
+        size,
+        lastModified: mtimeMs,
+        dir,
+        cacheDir,
+        cacheMaxBytes: one * 2,
+        space: async () => ({ freeBytes: 100 * 1024 ** 3 }),
+        extract: async (input, output) => {
+          fs.writeFileSync(output, wavHead());
+          return true;
+        },
+      });
+      opened.push(id);
+      // Opened one after another, each later than the last.
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    assert.equal(fs.readdirSync(cacheDir).length, 2, 'two fit');
+    const readsOf = async (name) => {
+      let reads = 0;
+      const video = path.join(dir, name);
+      const { size, mtimeMs } = fs.statSync(video);
+      await storeOriginalFromPath(video, {
+        size,
+        lastModified: mtimeMs,
+        dir,
+        cacheDir,
+        cacheMaxBytes: one * 2,
+        space: async () => ({ freeBytes: 100 * 1024 ** 3 }),
+        extract: async (input, output) => {
+          reads++;
+          fs.writeFileSync(output, wavHead());
+          return true;
+        },
+      });
+      return reads;
+    };
+    assert.equal(await readsOf('c.mp4'), 0, 'the last opened is in the cache');
+    assert.equal(await readsOf('a.mp4'), 1, 'the first opened went');
+    assert.ok(fs.existsSync(originalPath(opened[0], dir)), 'an original still open is not touched by the cache letting go');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('only the very file the page picked is read: another size, time or a relative path is refused', async () => {

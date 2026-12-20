@@ -72,6 +72,10 @@ export const BigFilesWindow: React.FC = () => {
         {desktop ? (
           <>
             <p>Your file is only read, never changed. If it has moved or changed since you added it, Dhvani copies it as before.</p>
+            <p>
+              Its sound is kept for next time, so opening the project again is quick: at most 3 GB in all, the oldest going first, and only while the
+              drive keeps 20 GB free.
+            </p>
             <p>A video added as a smaller copy is still copied once, as the copy is made from it.</p>
           </>
         ) : (
