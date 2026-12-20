@@ -539,13 +539,35 @@ export interface ElevenDubState {
  */
 export const startElevenTranslate = async (
   file: Blob & { name?: string },
-  { sourceLanguage, targetLanguage, apiKey, signal }: { sourceLanguage?: string; targetLanguage: string; apiKey?: string; signal?: AbortSignal }
+  {
+    sourceLanguage,
+    targetLanguage,
+    apiKey,
+    signal,
+    originalId,
+  }: { sourceLanguage?: string; targetLanguage: string; apiKey?: string; signal?: AbortSignal; originalId?: string }
 ): Promise<{ dubbingId: string; expectedSeconds: number | null; targetCode: string }> => {
-  const form = new FormData();
-  form.append('file', file, file.name || 'source');
-  if (sourceLanguage) form.append('sourceLanguage', sourceLanguage);
-  form.append('targetLanguage', targetLanguage);
-  return apiUpload('/elevenlabs/dub-translate', form, { ...keys(apiKey), signal, retry: false });
+  const send = (fromOriginal: boolean) => {
+    const form = new FormData();
+    if (fromOriginal && originalId) {
+      form.append('originalId', originalId);
+      form.append('fileName', file.name || 'source');
+      form.append('fileType', file.type);
+    } else form.append('file', file, file.name || 'source');
+    if (sourceLanguage) form.append('sourceLanguage', sourceLanguage);
+    form.append('targetLanguage', targetLanguage);
+    return apiUpload<{ dubbingId: string; expectedSeconds: number | null; targetCode: string }>('/elevenlabs/dub-translate', form, { ...keys(apiKey), signal, retry: false });
+  };
+  // Only a video: its sound kept on the server is what the server would take from it anyway, so it
+  // is not uploaded again. One the server no longer keeps is refused before anything reaches ElevenLabs.
+  if (originalId && file.type.startsWith('video/')) {
+    try {
+      return await send(true);
+    } catch (err) {
+      if (!(err instanceof DhvaniApiError) || err.code !== 'original_missing') throw err;
+    }
+  }
+  return send(false);
 };
 
 export const getElevenTranslate = (dubbingId: string, lang: string, apiKey?: string, signal?: AbortSignal) =>

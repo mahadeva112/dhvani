@@ -8,6 +8,7 @@ import {
 } from '../services/elevenLabsService';
 import { DEFAULT_CREDITS_PER_MINUTE, estimateDubCredits, parseSrt, placeElevenLines, type ElevenPlacement } from '../services/elevenTranslation';
 import { recordReviewStep } from '../services/reviewHistory';
+import { isStreamedAudio } from '../services/waveform';
 import { syncPendingAfter } from '../services/syncPending';
 
 /** How often a running ElevenLabs dub is asked about. */
@@ -215,6 +216,8 @@ export function useElevenTranslation({
           targetLanguage,
           apiKey: keyRef.current,
           signal: controller.signal,
+          // A big video's sound the server already keeps: not uploaded again.
+          originalId: isStreamedAudio(job.audioBuffer) ? job.audioBuffer.serverOriginal : undefined,
         });
         started = {
           ...run,

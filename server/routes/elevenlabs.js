@@ -15,6 +15,7 @@ import {
 } from '../providers/elevenlabs/speech.js';
 import { startDubbing, dubbingStatus, dubbingTranscript, deleteDubbing } from '../providers/elevenlabs/dubbing.js';
 import { assertSupportedMedia, cleanupFiles, extractMusicTrack, isVideoFile } from '../lib/media.js';
+import { borrowOriginal } from '../lib/originals.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob } from '../lib/dubJobs.js';
 
 export const elevenLabsRouter = Router();
@@ -263,10 +264,23 @@ elevenLabsRouter.post(
   cleanupUploads,
   upload.single('file'),
   asyncHandler(async (req, res) => {
-    if (!req.file) throw new ApiError('No file was sent.', { status: 400, code: 'no_file' });
-    assertSupportedMedia(req.file);
+    // `originalId` (no file): a video whose sound this server already keeps as the project's original,
+    // so a big video is not uploaded again. Named as the video, its sound is taken out as from the video.
+    let file = req.file;
+    if (!file && req.body?.originalId) {
+      const lent = await borrowOriginal(String(req.body.originalId));
+      res.on('close', () => void cleanupFiles(lent.path));
+      file = {
+        path: lent.path,
+        size: lent.size,
+        originalname: String(req.body.fileName || 'original.mp4'),
+        mimetype: String(req.body.fileType || 'video/mp4'),
+      };
+    }
+    if (!file) throw new ApiError('No file was sent.', { status: 400, code: 'no_file' });
+    assertSupportedMedia(file);
     const { sourceLanguage, targetLanguage } = req.body || {};
-    res.json(await startDubbing(req.file, { sourceLanguage, targetLanguage, apiKey: apiKey(req) }));
+    res.json(await startDubbing(file, { sourceLanguage, targetLanguage, apiKey: apiKey(req) }));
   })
 );
 
