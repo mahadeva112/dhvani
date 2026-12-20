@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.5.219',
+    changes: [
+      'Translate has “When a line is tight: Time first | Meaning first” under Fit to the voice\'s speed. Time first, the new default, keeps each line in its time again, as before 13 Dec, so fast speakers and long languages such as Kannada and Tamil sync as they used to.',
+      'Meaning first keeps every idea even when a line runs a syllable or two over. The choice is remembered for the next translation, in every dub language.',
+    ],
+  },
+  {
     version: '1.5.218',
     changes: [
       'The sync fit no longer asks the same thing over and over, so "Too many requests to the local Dhvani backend" stops popping up while you review the script.',
