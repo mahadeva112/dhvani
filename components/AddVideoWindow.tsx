@@ -9,6 +9,7 @@ import {
   SMALLER_HEIGHTS,
   type SmallerHeight,
 } from '../services/smallerVideo';
+import { canLink } from '../services/fileLinks';
 
 export type AddVideoChoice = SmallerHeight | 'keep';
 
@@ -143,7 +144,9 @@ export const AddVideoWindow: React.FC<{
       </div>
       {choice === 'keep' && (
         <p className="mt-2 text-[11.5px] text-amber-300/90 leading-relaxed">
-          Dhvani saves and plays all {formatBytes(file.size)} of the original. On a slower computer it can freeze while it does.
+          {canLink()
+            ? `Dhvani keeps a link to it, not a copy, but plays all ${formatBytes(file.size)} at full size. On a slower computer it can freeze while it does.`
+            : `Dhvani saves and plays all ${formatBytes(file.size)} of the original. On a slower computer it can freeze while it does.`}
         </p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px]">

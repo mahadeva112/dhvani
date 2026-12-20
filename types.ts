@@ -4,6 +4,7 @@ import type { SyncTakes } from './services/syncTakes';
 import type { ReviewHistory } from './services/reviewHistory';
 import type { ProjectHistory } from './services/projectHistory';
 import type { ChangedVoices } from './services/voiceChangeService';
+import type { FileLink } from './services/fileLinks';
 
 /**
  * One word as measured by ElevenLabs. These are the authoritative timings for
@@ -294,6 +295,12 @@ export interface BatchJob {
   /** The step the user last picked on this project, so opening it again lands there. */
   lastStep?: number;
   file: File;
+  /**
+   * A big video kept as a link to the user's file instead of a copy (Big
+   * files on; services/fileLinks.ts). Saved in place of `file`, which is
+   * opened from it again after a restart.
+   */
+  fileLink?: FileLink | null;
   /** A smaller copy of the video, being made or made. */
   smallerVideo?: SmallerVideo;
   status: ProcessingStatus;

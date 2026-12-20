@@ -76,6 +76,10 @@ export const BigFilesWindow: React.FC = () => {
               Its sound is kept for next time, so opening the project again is quick: at most 3 GB in all, the oldest going first, and only while the
               drive keeps 20 GB free.
             </p>
+            <p>
+              A big video you keep at full size is kept as a link to your file, not a copy, when you add it by dropping it or with browse files.
+              After a restart Dhvani may ask you once to open it (Open video). If it has moved, add it again; the project keeps its work.
+            </p>
             <p>A video added as a smaller copy is still copied once, as the copy is made from it.</p>
           </>
         ) : (

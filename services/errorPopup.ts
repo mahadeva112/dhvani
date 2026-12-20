@@ -154,6 +154,16 @@ const stepsFor = (code: string, provider: string, details: unknown): string[] =>
         'If it happens again, reinstall Dhvani from the in-app download.',
         'Or save just the sound of the video as an MP3 or WAV in your video editor, and add that file instead.',
       ];
+    case 'link_moved':
+      return [
+        'Add the video again above, by dropping it or with browse files: the project keeps all its work and takes the video back.',
+        'If you edited or exported the video again since, add the new file the same way.',
+      ];
+    case 'link_denied':
+      return [
+        'Press Open video again, and allow Dhvani to read the file if it asks.',
+        'Or add the video again above, by dropping it or with browse files: the project keeps all its work.',
+      ];
     case 'cancelled':
       return [];
     default:
@@ -189,7 +199,8 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
     typeof err === 'string' ? err : (err as { message?: string } | null)?.message || 'Something went wrong.';
   const storageFull = !api && isStorageFullError(err);
   const tooBig = (err as { name?: string } | null)?.name === 'TooBigToDecodeError';
-  const code = api?.code || (tooBig ? 'too_big_to_decode' : storageFull ? 'disk_full' : 'unknown_error');
+  const linkCode = (err as { name?: string } | null)?.name === 'LinkError' ? String((err as { code?: string }).code) : null;
+  const code = api?.code || (tooBig ? 'too_big_to_decode' : linkCode || (storageFull ? 'disk_full' : 'unknown_error'));
   const provider = providerName(api?.provider);
   const split = splitMessage(rawMessage);
   // The browser's own words ("Failed to write blobs (IOError)") stay, under what the server said.
@@ -198,7 +209,7 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
   const details = [
     options.title || 'Error',
     stripMarkup(rawMessage),
-    api ? `code: ${code}${api.status ? `, status: ${api.status}` : ''}${api.provider ? `, provider: ${api.provider}` : ''}` : storageFull || tooBig ? `code: ${code}` : null,
+    api ? `code: ${code}${api.status ? `, status: ${api.status}` : ''}${api.provider ? `, provider: ${api.provider}` : ''}` : storageFull || tooBig || linkCode ? `code: ${code}` : null,
     `time: ${new Date().toISOString()}`,
   ]
     .filter(Boolean)

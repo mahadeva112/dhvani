@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Upload, Film, Music, Play, RefreshCw } from 'lucide-react';
 import { computeWave, drawWave } from '../services/waveform';
+import { canLink, pickWithLink, rememberDropped } from '../services/fileLinks';
 
 interface MediaStripProps {
   file: File | null;
@@ -145,6 +146,24 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
 
+  // With Big files on, the system's picker in place of the input: a big video is then kept as a link to the file, not a copy.
+  const browse = () => {
+    // Big files off: the file input, at once, exactly as before.
+    if (!canLink()) {
+      inputRef.current?.click();
+      return;
+    }
+    pickWithLink()
+      .then((picked) => {
+        if (picked === undefined) inputRef.current?.click();
+        else if (picked) onFileSelect([picked]);
+      })
+      .catch((err) => {
+        console.warn('The file picker could not open; using the file input instead:', err);
+        inputRef.current?.click();
+      });
+  };
+
   const dropHandlers = {
     onDragOver: (e: React.DragEvent) => {
       e.preventDefault();
@@ -154,7 +173,10 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
     onDrop: (e: React.DragEvent) => {
       e.preventDefault();
       setIsDragOver(false);
-      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) onFileSelect(e.dataTransfer.files);
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        rememberDropped(e.dataTransfer);
+        onFileSelect(e.dataTransfer.files);
+      }
     },
   };
 
@@ -217,7 +239,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
         {extra}
         <button
           type="button"
-          onClick={() => inputRef.current?.click()}
+          onClick={browse}
           className="shrink-0 px-3 py-1.5 rounded-lg border border-edge bg-slate-950 hover:bg-slate-800 text-xs font-semibold text-slate-200 transition-colors cursor-default"
         >
           Replace
@@ -238,7 +260,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
       <section
         {...dropHandlers}
         aria-label="Add media"
-        onClick={() => inputRef.current?.click()}
+        onClick={browse}
         className={`relative flex flex-col items-center justify-center ${heroLarge ? 'gap-3 px-8 py-12' : 'gap-2.5 px-6 py-9'} rounded-2xl border-[1.5px] border-dashed text-center cursor-default transition-colors ${
           isDragOver
             ? 'border-indigo-400 bg-indigo-950/30'
@@ -260,7 +282,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  inputRef.current?.click();
+                  browse();
                 }}
                 className="text-indigo-400 border-b border-indigo-400/50 hover:text-indigo-300 cursor-default"
               >
@@ -300,7 +322,7 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
     >
       <button
         type="button"
-        onClick={() => inputRef.current?.click()}
+        onClick={browse}
         className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1 text-left cursor-default group"
       >
         <span className="w-11 h-11 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center shrink-0 group-hover:bg-indigo-500/25 transition-colors">

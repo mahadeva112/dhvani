@@ -1,6 +1,7 @@
 import { BatchJob } from "../types";
 import { trackSave } from "./pendingSaves";
 import { fromStoredHistory, isStoredHistory, toStoredHistory } from "./projectHistory";
+import { openLinked, savedVideo } from "./fileLinks";
 
 const DB_NAME = "DhvaniDB";
 const STORE_NAME = "jobs";
@@ -63,6 +64,9 @@ const writeJob = async (job: BatchJob): Promise<void> => {
     const transaction = db.transaction([STORE_NAME], "readwrite");
     const store = transaction.objectStore(STORE_NAME);
 
+    // A big video kept as a link (fileLinks.ts) is saved as the link only, while the project's file is
+    // still that very file; a file put in its place since (a smaller copy, a changed voice) is saved as before.
+    const video = savedVideo(job);
     // Create a clone that only contains serializable data (File, Blob, strings, numbers, objects)
     // We EXCLUDE: audioBuffer, synthAudioBuffer, syncedAudioBuffer, synthesizedAudioUrl, syncedAudioUrl, srtUrl
     const serializableJob = {
@@ -73,7 +77,8 @@ const writeJob = async (job: BatchJob): Promise<void> => {
        * which is what the copy is for. Should Dhvani close before it is ready,
        * the project opens without its video (smallerVideo says so).
        */
-      file: isAddingSmaller(job) ? null : job.file,
+      file: isAddingSmaller(job) ? null : video.file,
+      fileLink: video.fileLink,
       audioBuffer: null, // Cannot store
       synthAudioBuffer: null, // Cannot store
       syncedAudioBuffer: null, // Cannot store
@@ -133,7 +138,7 @@ export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
       request.onerror = () => reject(request.error);
     });
   try {
-    return { jobs: (await read((store) => store.getAll() as IDBRequest<BatchJob[]>)).map(fromDisk), unreadable: [] };
+    return { jobs: await withLinkedFiles((await read((store) => store.getAll() as IDBRequest<BatchJob[]>)).map(fromDisk)), unreadable: [] };
   } catch (err) {
     console.warn("Projects could not be read together; reading them one at a time:", err);
   }
@@ -149,8 +154,22 @@ export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
       unreadable.push(String(key));
     }
   }
-  return { jobs, unreadable };
+  return { jobs: await withLinkedFiles(jobs), unreadable };
 };
+
+/**
+ * Projects whose video is kept as a link get the file back from it where this
+ * browser already allows reading it; the others open without it until the
+ * user opens it (Open video), as a project with no video does.
+ */
+const withLinkedFiles = (jobs: BatchJob[]) =>
+  Promise.all(
+    jobs.map(async (job) => {
+      if (job.file || !job.fileLink) return job;
+      const file = await openLinked(job.fileLink).catch(() => 'denied' as const);
+      return file instanceof File ? { ...job, file } : job;
+    })
+  );
 
 /**
  * Deletes a specific job by ID, the banks its history kept and its review video.

@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertCircle, Check, Cpu, HardDrive, Lock, X } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { formatBytes, type SmallerProgress } from '../services/smallerVideo';
+import { requestOpenLinked } from '../services/fileLinks';
 
 /** A smaller copy's progress as the page tracks it: the server's report and when its encoding started. */
 export type SmallerRun = SmallerProgress & { encodeStartedAt?: number };
@@ -47,6 +48,26 @@ export const smallerVideoParts = ({
   onSeen?: () => void;
   onAskAgain?: () => void;
 }): { meta?: React.ReactNode; extra?: React.ReactNode; below?: React.ReactNode } => {
+  // A video kept as a link (Big files) that is not open yet: one click opens it from the link.
+  if (job?.fileLink && !job.file) {
+    return {
+      below: (
+        <p className="-mt-2 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-indigo-500/30 bg-indigo-500/[.07] text-[12.5px]" role="status">
+          <HardDrive className="w-4 h-4 shrink-0 text-indigo-300" />
+          <span className="min-w-0 text-slate-200">
+            This project keeps a link to its video, not a copy: <span className="font-medium">{job.fileLink.name}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => requestOpenLinked(job.id)}
+            className="px-2.5 py-1 rounded-lg bg-indigo-500/80 hover:bg-indigo-500 text-white text-[12px] font-semibold cursor-default"
+          >
+            Open video
+          </button>
+        </p>
+      ),
+    };
+  }
   const copy = job?.smallerVideo;
   if (!job || !copy) return {};
 

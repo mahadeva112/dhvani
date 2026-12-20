@@ -93,6 +93,7 @@ import { RenderQueueWindow } from './components/RenderQueueWindow';
 import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
 import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
 import { isHeavyPicture } from './services/heavyVideo';
+import { linkFor, onOpenLinked, openLinked, rememberHandle } from './services/fileLinks';
 import {
   synthesizeSpeech,
   getDubProgress,
@@ -2994,11 +2995,35 @@ export default function App() {
    * from now on" answers it without asking. A project whose copy was cut
    * short by Dhvani closing takes the video again in place of a new project.
    */
+  /**
+   * Open video, on a project whose video is kept as a link (Big files): the
+   * file is read from the link, asking first where it must, and taken back
+   * into the project. Moved, changed or not allowed: the popup says what to do.
+   */
+  const openLinkedVideo = async (jobId: string) => {
+    const job = queueRef.current.find((j) => j.id === jobId);
+    if (!job?.fileLink || job.file) return;
+    const got = await openLinked(job.fileLink, { ask: true });
+    if (got instanceof File) {
+      rememberHandle(got, job.fileLink.handle);
+      return addProject(got, { attachTo: jobId });
+    }
+    const why = got === 'denied' ? `Dhvani was not allowed to open ${job.fileLink.name}.` : `${job.fileLink.name} has moved or changed since it was added.`;
+    reportError(Object.assign(new Error(why), { name: 'LinkError', code: got === 'denied' ? 'link_denied' : 'link_moved' }), {
+      title: 'The video could not be opened',
+      safe: 'The project keeps all its work.',
+    });
+  };
+  const openLinkedRef = useRef(openLinkedVideo);
+  openLinkedRef.current = openLinkedVideo;
+  useEffect(() => onOpenLinked((jobId) => void openLinkedRef.current(jobId)), []);
+
   const handleFilesUpload = async (files: FileList | File[]) => {
     const file = Array.from(files)[0];
     if (!file) return;
     const current = queueRef.current.find((job) => job.id === activeJobId);
-    const attachTo = current && !current.file && current.smallerVideo?.state === 'interrupted' ? current.id : undefined;
+    // A project with no video yet takes this one back: a smaller copy cut short, or a video kept as a link that could not be opened.
+    const attachTo = current && !current.file && (current.smallerVideo?.state === 'interrupted' || current.fileLink) ? current.id : undefined;
     if (!isVideoFile(file)) return addProject(file, { attachTo });
     // A smaller video is asked about too when its picture is heavy to play (4K): its header is read first, briefly.
     if (file.size <= SMALLER_ASK_BYTES && !isHeavyPicture(await readVideoInfo(file, 2000))) return addProject(file, { attachTo });
@@ -3054,6 +3079,9 @@ export default function App() {
       extra,
     }: { attachTo?: string; height?: SmallerHeight; auto?: boolean; kept?: { auto: boolean }; extra?: Partial<BatchJob> } = {}
   ) => {
+    // A big video kept at full size, with Big files on, is kept as a link to the file instead of a copy (fileLinks.ts).
+    // Not one added as a smaller copy: the copy takes its place.
+    const fileLink = height ? null : await linkFor(file);
     const smallerVideo: SmallerVideo | undefined = height
       ? { mode: 'adding', state: 'running', height, fromBytes: file.size, auto }
       : kept
@@ -3074,7 +3102,7 @@ export default function App() {
 
     if (attachTo) {
       // The project keeps its work; only its video comes back.
-      updateJob(attachTo, { file, smallerVideo, audioBuffer: null });
+      updateJob(attachTo, { file, smallerVideo, audioBuffer: null, fileLink });
     } else {
       const newJob: BatchJob = {
         id: jobId,
@@ -3105,6 +3133,7 @@ export default function App() {
         // Nothing is translated on upload; the user chooses once the transcript is in.
         targetSource: 'pending',
         ...(smallerVideo ? { smallerVideo } : {}),
+        ...(fileLink ? { fileLink } : {}),
         ...(extra ?? {}),
       };
       // While a smaller copy is made, this saves the project without its video (storageService isAddingSmaller).
