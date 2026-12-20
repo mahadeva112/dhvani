@@ -463,3 +463,12 @@
 }
 .ai-spark { animation: ai-spark 3s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ai-glow, .ai-spark { animation: none; } }
+
+/* AI panel (AiEditChip, Mock C): still edge once done, entry, live dots */
+.ai-glow, .ai-edge { border-radius: 16.5px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 22px rgba(224,138,106,.18); }
+.ai-edge { padding: 1.5px; background: linear-gradient(120deg, #e08a6a, #8b93ff); }
+@keyframes ai-in { from { opacity: 0; transform: translateY(6px); } }
+.ai-in { animation: ai-in .22s ease-out; }
+@keyframes ai-dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
+.ai-dots::after { content: ''; animation: ai-dots 1.4s steps(1) infinite; }
+@media (prefers-reduced-motion: reduce) { .ai-in, .ai-dots::after { animation: none; } }

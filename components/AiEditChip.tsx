@@ -1,6 +1,6 @@
 import React, { createContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, X } from 'lucide-react';
 import { accessRefusal, loadAiAccess, runBridgeLoop, type BridgeCommand } from '../services/appBridge';
 
 /**
@@ -81,147 +81,251 @@ const DOING: Record<string, string> = {
 /** The chip stays this long after the last call, so a run of calls reads as one. */
 const LINGER_MS = 6000;
 
+/** One call in the run, as the panel lists it. */
+interface Step {
+  id: number;
+  doing: string;
+  at: number;
+  done: boolean;
+  failed?: boolean;
+  /** An edit_lines call that changed lines: what Show and Undo act on. */
+  edit?: EditAnswer;
+  undone?: boolean;
+}
+
+interface Run {
+  client: string;
+  since: number;
+  /** Last call started or finished: the panel goes LINGER_MS after it. */
+  at: number;
+  steps: Step[];
+}
+
+const Spark: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <svg className={`ai-spark shrink-0 text-[#e08a6a] ${className}`} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" />
+  </svg>
+);
+
+const Done: React.FC = () => (
+  <span className="grid place-items-center w-[18px] h-[18px] shrink-0 rounded-full bg-gradient-to-br from-[#e08a6a] to-[#8b93ff] text-[#0b0d17]">
+    <Check className="w-3 h-3" strokeWidth={3} />
+  </span>
+);
+
+const clock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+let stepId = 0;
+
 export const AiEditChip: React.FC<{
   run: (command: BridgeCommand) => Promise<unknown>;
   /** Takes back the call's change; `undoKey` names its undo step. */
   onUndo: (projectId: string, undoKey: string | null) => void;
   onShow: (projectId: string, cueId: string) => void;
 }> = ({ run, onUndo, onShow }) => {
-  const [working, setWorking] = useState<{ client: string; doing: string; at: number; since: number; count: number } | null>(null);
+  const [current, setCurrent] = useState<Run | null>(null);
   const [stopped, setStopped] = useState(false);
-  const [notice, setNotice] = useState<(EditAnswer & { client: string }) | null>(null);
+  const [small, setSmall] = useState(false);
   const stoppedRef = useRef(false);
   stoppedRef.current = stopped;
-  /** Calls still running: the chip never goes while one is. */
+  /** Calls still running: the panel never goes while one is. */
   const busyRef = useRef(0);
   const runRef = useRef(run);
   runRef.current = run;
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    const patch = (id: number, change: Partial<Step>) =>
+      setCurrent((r) => (r ? { ...r, at: Date.now(), steps: r.steps.map((s) => (s.id === id ? { ...s, ...change } : s)) } : r));
     const take = async (command: BridgeCommand) => {
       const refusal = accessRefusal(loadAiAccess(), command.tool, (command.args ?? {}) as Record<string, unknown>);
       if (refusal) throw new Error(refusal);
       if (stoppedRef.current) throw new Error('The user pressed Stop on AI edits in Dhvani. Ask them to allow AI edits again before going on.');
-      const doing = DOING[command.tool] || 'working';
-      setWorking((w) => ({ client: command.client, doing, at: Date.now(), since: w?.since ?? Date.now(), count: w?.count ?? 0 }));
+      const id = ++stepId;
+      const step: Step = { id, doing: DOING[command.tool] || 'working', at: Date.now(), done: false };
+      setCurrent((r) => {
+        const now = Date.now();
+        // A new run once the last one has finished and gone quiet.
+        const fresh = !r || (busyRef.current === 0 && now - r.at > LINGER_MS && !r.steps.some((s) => s.edit && !s.undone));
+        const base: Run = fresh ? { client: command.client, since: now, at: now, steps: [] } : { ...r!, client: command.client, at: now };
+        return { ...base, steps: [...base.steps, step].slice(-40) };
+      });
       busyRef.current++;
       try {
         const result = await runRef.current(command);
-        if (command.tool === 'edit_lines') {
-          const answer = result as EditAnswer;
-          if (answer?.changed?.length) {
-            setNotice({ ...answer, client: command.client });
-            setWorking((w) => (w ? { ...w, count: w.count + answer.changed.length } : w));
-          }
-        }
+        const answer = command.tool === 'edit_lines' ? (result as EditAnswer) : null;
+        patch(id, { done: true, edit: answer?.changed?.length ? answer : undefined });
         return result;
+      } catch (e) {
+        patch(id, { done: true, failed: true });
+        throw e;
       } finally {
         busyRef.current--;
-        setWorking((w) => (w ? { ...w, at: Date.now() } : w));
       }
     };
     void runBridgeLoop(take, () => true, controller.signal);
     return () => controller.abort();
   }, []);
 
-  // The chip goes once the AI app has been quiet a while.
-  useEffect(() => {
-    if (!working) return;
-    const timer = window.setTimeout(() => {
-      if (busyRef.current > 0) setWorking((w) => (w ? { ...w } : w)); // still running: wait again
-      else setWorking(null);
-    }, LINGER_MS);
-    return () => window.clearTimeout(timer);
-  }, [working]);
+  const working = !!current && current.steps.some((s) => !s.done);
+  const keep = !!current && current.steps.some((s) => s.edit && !s.undone);
 
-  return (
-    <>
-      {stopped ? (
+  // The panel goes once the AI app has been quiet a while, unless it changed lines the user has not dismissed.
+  useEffect(() => {
+    if (!current || working || keep) return;
+    const timer = window.setTimeout(() => setCurrent(null), LINGER_MS);
+    return () => window.clearTimeout(timer);
+  }, [current, working, keep]);
+
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [current?.steps.length, small]);
+
+  const now = useNow(!!current);
+
+  const stop = () => {
+    setStopped(true);
+    setCurrent(null);
+  };
+
+  let chip: React.ReactNode = null;
+  if (stopped) {
+    chip = (
+      <button
+        type="button"
+        onClick={() => setStopped(false)}
+        title="AI apps cannot change anything here until you allow them again."
+        className="ai-in flex items-center gap-2 h-10 px-4 rounded-2xl border border-amber-700/60 bg-[#1c1408]/95 backdrop-blur text-[13px] text-amber-200 whitespace-nowrap shadow-2xl cursor-default hover:bg-amber-900/40"
+      >
+        Claude stopped · <span className="font-medium text-amber-100">Allow again</span>
+      </button>
+    );
+  } else if (current) {
+    const live = [...current.steps].reverse().find((s) => !s.done);
+    const changed = current.steps.reduce((n, s) => n + (s.edit && !s.undone ? s.edit.changed.length : 0), 0);
+    const elapsed = clock((working ? now : current.at) - current.since);
+    const head = (
+      <>
+        {working ? <Spark className="w-4 h-4" /> : <Done />}
+        <span className="min-w-0 flex-1 whitespace-nowrap">
+          <span className="font-semibold text-white">{current.client}</span>
+          <span className="text-slate-400">
+            {' · '}
+            {small ? (live ? <span className="ai-dots">{live.doing}</span> : 'done') : working ? 'working in Dhvani' : 'finished'}
+          </span>
+          {small && changed > 0 && <span className="text-slate-400 tabular-nums"> · {changed} lines changed</span>}
+        </span>
+        <span className="text-slate-400 tabular-nums text-[12px]">{elapsed}</span>
         <button
           type="button"
-          onClick={() => setStopped(false)}
-          title="AI apps cannot change anything here until you allow them again."
-          className="flex items-center gap-2 h-[34px] px-3 rounded-full border border-amber-800/70 bg-amber-950/30 text-xs text-amber-200 whitespace-nowrap cursor-default hover:bg-amber-900/30"
+          onClick={() => setSmall(!small)}
+          title={small ? 'Show every step' : 'Make smaller'}
+          className="grid place-items-center w-7 h-7 rounded-lg text-slate-300 hover:bg-white/10 cursor-default"
         >
-          AI stopped · Allow again
+          {small ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
         </button>
-      ) : (
-        working && (
-          <div
-            title={`${working.client} is ${working.doing} in Dhvani${working.count ? ` · ${working.count} lines changed` : ''}`}
-            className="ai-glow min-w-0 max-w-[22rem]"
+        {working ? (
+          <button
+            type="button"
+            onClick={stop}
+            title="Stop Claude changing anything here"
+            className="h-7 px-3 rounded-lg bg-white/[0.07] text-[12px] text-slate-100 hover:bg-red-500/30 hover:text-white cursor-default"
           >
-            <div className="flex items-center gap-2 h-[31px] pl-2.5 pr-1 rounded-full bg-[#11142a] text-xs text-slate-100 whitespace-nowrap">
-              <svg className="ai-spark w-3.5 h-3.5 shrink-0 text-[#d97757]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" />
-              </svg>
-              <span className="truncate min-w-0">
-                <span className="font-medium">{working.client}</span>
-                <span className="text-slate-400"> · {working.doing}…</span>
-                {working.count > 0 && <span className="text-slate-400 tabular-nums"> · {working.count} lines</span>}
-              </span>
-              <Elapsed since={working.since} />
-              <button
-                type="button"
-                onClick={() => {
-                  setStopped(true);
-                  setWorking(null);
-                }}
-                title="Stop the AI app changing anything here"
-                className="h-[25px] px-2.5 rounded-full bg-white/[0.06] text-slate-200 hover:bg-red-500/25 hover:text-white cursor-default"
-              >
-                Stop
-              </button>
-            </div>
-          </div>
-        )
-      )}
-      {notice &&
-        createPortal(
-          <div
-            role="status"
-            className="fixed bottom-5 right-5 z-[60] flex items-center gap-3 rounded-xl border border-indigo-900/70 bg-[#141a2b] px-3.5 py-2.5 text-[12.5px] text-indigo-100 shadow-2xl"
-          >
-            <span>
-              {notice.client} changed {notice.changed.length === 1 ? `line ${notice.changed[0].line}` : `${notice.changed.length} lines`} in {notice.projectName}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                onShow(notice.projectId, notice.changed[0].id);
-              }}
-              className="h-7 px-3 rounded-lg border border-indigo-800 text-[12px] text-indigo-100 hover:bg-indigo-900/40 cursor-default"
-            >
-              Show
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onUndo(notice.projectId, notice.undoKey);
-                setNotice(null);
-              }}
-              className="h-7 px-3 rounded-lg bg-indigo-600/80 hover:bg-indigo-600 text-white text-[12px] font-medium cursor-default"
-            >
-              Undo
-            </button>
-            <button type="button" aria-label="Close" onClick={() => setNotice(null)} className="text-slate-400 hover:text-slate-100 cursor-default">
-              <X className="w-4 h-4" />
-            </button>
-          </div>,
-          document.body
+            Stop
+          </button>
+        ) : (
+          <button type="button" aria-label="Close" onClick={() => setCurrent(null)} className="grid place-items-center w-7 h-7 rounded-lg text-slate-400 hover:bg-white/10 hover:text-white cursor-default">
+            <X className="w-4 h-4" />
+          </button>
         )}
-    </>
-  );
+      </>
+    );
+    chip = (
+      <div className={`ai-in ${working ? 'ai-glow' : 'ai-edge'}`} title={`${current.client} in Dhvani`}>
+        <div className="rounded-[15px] bg-[#0f1224]/95 backdrop-blur-xl text-[13px] text-slate-100 overflow-hidden">
+          {small ? (
+            <div className="flex items-center gap-2.5 h-10 pl-3 pr-1.5">{head}</div>
+          ) : (
+            <div className="w-[380px]">
+              <div className="flex items-center gap-2.5 h-12 pl-3.5 pr-2 border-b border-white/[0.06] bg-gradient-to-r from-[#e08a6a]/[0.07] to-[#8b93ff]/[0.07]">{head}</div>
+              <div ref={listRef} className="max-h-[220px] overflow-y-auto px-3.5 py-2.5 space-y-2">
+                {current.steps.map((s) => (
+                  <div key={s.id} className="ai-in flex items-start gap-2.5 text-[12.5px] leading-[18px]">
+                    <span className="w-4 shrink-0 grid place-items-center h-[18px]">
+                      {!s.done ? (
+                        <span className="w-2 h-2 rounded-full bg-[#e08a6a] shadow-[0_0_8px_#e08a6a] animate-pulse" />
+                      ) : s.failed ? (
+                        <X className="w-3.5 h-3.5 text-red-400" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5 text-slate-500" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      {s.edit ? (
+                        <>
+                          <div className={s.undone ? 'text-slate-500 line-through' : 'text-indigo-100'}>
+                            Changed {s.edit.changed.length === 1 ? `line ${s.edit.changed[0].line}` : `${s.edit.changed.length} lines`} in {s.edit.projectName}
+                          </div>
+                          {!s.undone && (
+                            <div className="flex gap-1.5 mt-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onShow(s.edit!.projectId, s.edit!.changed[0].id)}
+                                className="h-7 px-3 rounded-lg bg-white/[0.07] text-[12px] text-slate-100 hover:bg-white/[0.14] cursor-default"
+                              >
+                                Show
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUndo(s.edit!.projectId, s.edit!.undoKey);
+                                  setCurrent((r) => (r ? { ...r, steps: r.steps.map((x) => (x.id === s.id ? { ...x, undone: true } : x)) } : r));
+                                }}
+                                className="h-7 px-3 rounded-lg bg-gradient-to-r from-[#e08a6a] to-[#c9806f] text-[12px] font-semibold text-[#160d09] hover:brightness-110 cursor-default"
+                              >
+                                Undo
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      ) : s.done ? (
+                        <span className={s.failed ? 'text-red-300/80' : 'text-slate-400'}>{s.doing[0].toUpperCase() + s.doing.slice(1)}</span>
+                      ) : (
+                        <span className="ai-dots text-slate-100">{s.doing[0].toUpperCase() + s.doing.slice(1)}</span>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-[11px] text-slate-600 tabular-nums">{clock(s.at - current.since)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return chip
+    ? createPortal(
+        // Bottom-right, out of the header, so it never covers tabs or buttons.
+        <div className="fixed bottom-5 right-5 z-[61]">{chip}</div>,
+        document.body
+      )
+    : null;
 };
 
-/** How long the AI app has been working in this run, as m:ss. */
-const Elapsed: React.FC<{ since: number }> = ({ since }) => {
+/** The time now, once a second while `on`. */
+function useNow(on: boolean) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
+    if (!on) return;
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
-  }, []);
-  const s = Math.max(0, Math.floor((now - since) / 1000));
-  return <span className="text-slate-400 tabular-nums shrink-0">{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</span>;
-};
+  }, [on]);
+  return now;
+}
