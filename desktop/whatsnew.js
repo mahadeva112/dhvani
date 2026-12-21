@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.11',
+    changes: [
+      'A retake of several lines from an AI app now voices every line, and a longer take moves clear of the next line instead of playing over it.',
+      'AI apps can copy a text animation from a reference video onto your video, in your own words.',
+    ],
+  },
+  {
     version: '1.6.10',
     changes: [
       'Auto cast: after the transcript, Sadhguru always gets the Sadhguru voice, and everyone else a voice of who they are: a man\'s, a woman\'s, a child\'s or a crowd\'s. Voices you pick stay. Auto cast in the Cast runs it again.',
