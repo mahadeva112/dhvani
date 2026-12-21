@@ -1,0 +1,469 @@
+/**
+ * The motion comp model: a composition of layers, each with a tree of
+ * properties that can be still, keyframed or driven by an expression — the
+ * After Effects way of building motion, stored as plain JSON in the project.
+ * See docs/motion-comp-engine.md.
+ */
+
+export type Vec = number[];
+/** '#rrggbb' or '#rrggbbaa'. */
+export type Color = string;
+/** A bezier path: vertices, in- and out-tangents (relative to their vertex), closed or not (as Lottie stores it). */
+export interface PathData {
+  v: [number, number][];
+  i: [number, number][];
+  o: [number, number][];
+  c: boolean;
+}
+
+/** How a key eases to the next one: straight, held, or a CSS-style cubic bezier [x1, y1, x2, y2]. */
+export type Ease = 'linear' | 'hold' | [number, number, number, number];
+export interface Key<T> {
+  /** Seconds from the layer's start. */
+  t: number;
+  v: T;
+  e?: Ease;
+}
+export interface Keyed<T> {
+  k: Key<T>[];
+}
+export interface Expr<T> {
+  /** An expression (services/comp/expression.ts); `value` in it is `v`. */
+  x: string;
+  v?: T;
+}
+export type Prop<T> = T | Keyed<T> | Expr<T>;
+
+export type BlendMode =
+  | 'normal'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'colorDodge'
+  | 'colorBurn'
+  | 'hardLight'
+  | 'softLight'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity'
+  | 'add';
+
+export const BLEND_MODES: BlendMode[] = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'colorDodge',
+  'colorBurn',
+  'hardLight',
+  'softLight',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+  'add',
+];
+
+export interface Transform {
+  anchor?: Prop<Vec>;
+  position?: Prop<Vec>;
+  /** Percent, per axis. */
+  scale?: Prop<Vec>;
+  /** Degrees (Z). */
+  rotation?: Prop<number>;
+  rotationX?: Prop<number>;
+  rotationY?: Prop<number>;
+  /** 0-100. */
+  opacity?: Prop<number>;
+  /** Degrees. */
+  skew?: Prop<number>;
+  skewAxis?: Prop<number>;
+}
+
+export type MaskMode = 'add' | 'subtract' | 'intersect' | 'lighten' | 'darken' | 'difference' | 'none';
+export interface Mask {
+  name?: string;
+  mode?: MaskMode;
+  path: Prop<PathData>;
+  /** Pixels; a pair feathers each axis on its own. */
+  feather?: Prop<number>;
+  opacity?: Prop<number>;
+  expansion?: Prop<number>;
+  inverted?: boolean;
+}
+
+export type MatteMode = 'alpha' | 'alphaInv' | 'luma' | 'lumaInv';
+
+export interface Effect {
+  type: EffectType;
+  name?: string;
+  enabled?: boolean;
+  /** The effect's own settings, each a property (see services/comp/effects.ts for each type's). */
+  p?: Record<string, Prop<unknown>>;
+}
+export type EffectType =
+  | 'gaussianBlur'
+  | 'directionalBlur'
+  | 'radialBlur'
+  | 'glow'
+  | 'dropShadow'
+  | 'fill'
+  | 'tint'
+  | 'brightnessContrast'
+  | 'hueSaturation'
+  | 'invert'
+  | 'gradientRamp'
+  | 'fractalNoise'
+  | 'turbulentDisplace'
+  | 'linearWipe'
+  | 'radialWipe'
+  | 'venetianBlinds'
+  | 'mosaic'
+  | 'echo'
+  | 'posterizeTime'
+  | 'chromaticAberration'
+  | 'stroke';
+
+export const EFFECT_TYPES: EffectType[] = [
+  'gaussianBlur',
+  'directionalBlur',
+  'radialBlur',
+  'glow',
+  'dropShadow',
+  'fill',
+  'tint',
+  'brightnessContrast',
+  'hueSaturation',
+  'invert',
+  'gradientRamp',
+  'fractalNoise',
+  'turbulentDisplace',
+  'linearWipe',
+  'radialWipe',
+  'venetianBlinds',
+  'mosaic',
+  'echo',
+  'posterizeTime',
+  'chromaticAberration',
+  'stroke',
+];
+
+// ---- Text ------------------------------------------------------------------
+
+export type TextUnit = 'chars' | 'charsNoSpaces' | 'words' | 'lines';
+export type SelectorMode = 'add' | 'subtract' | 'intersect' | 'min' | 'max' | 'difference';
+export type RangeShape = 'square' | 'rampUp' | 'rampDown' | 'triangle' | 'round' | 'smooth';
+
+export interface RangeSelector {
+  type: 'range';
+  mode?: SelectorMode;
+  basedOn?: TextUnit;
+  /** 'percent' (0-100) or 'index' (units counted from 0). */
+  units?: 'percent' | 'index';
+  start?: Prop<number>;
+  end?: Prop<number>;
+  offset?: Prop<number>;
+  /** -100..100. */
+  amount?: Prop<number>;
+  shape?: RangeShape;
+  /** 0-100, square shape only. */
+  smoothness?: Prop<number>;
+  easeHigh?: Prop<number>;
+  easeLow?: Prop<number>;
+  randomize?: boolean;
+  seed?: number;
+}
+export interface WigglySelector {
+  type: 'wiggly';
+  mode?: SelectorMode;
+  basedOn?: TextUnit;
+  maxAmount?: Prop<number>;
+  minAmount?: Prop<number>;
+  wigglesPerSecond?: Prop<number>;
+  /** 0-100: how much the units move together. */
+  correlation?: Prop<number>;
+  temporalPhase?: Prop<number>;
+  spatialPhase?: Prop<number>;
+  lockDimensions?: boolean;
+  seed?: number;
+}
+export interface ExpressionSelector {
+  type: 'expression';
+  mode?: SelectorMode;
+  basedOn?: TextUnit;
+  /** An expression giving 0-100 per unit; it sees textIndex (from 1), textTotal and selectorValue. */
+  amount: string;
+}
+export type TextSelector = RangeSelector | WigglySelector | ExpressionSelector;
+
+export interface TextAnimatorProps {
+  anchor?: Prop<Vec>;
+  position?: Prop<Vec>;
+  scale?: Prop<Vec>;
+  skew?: Prop<number>;
+  skewAxis?: Prop<number>;
+  rotation?: Prop<number>;
+  rotationX?: Prop<number>;
+  rotationY?: Prop<number>;
+  opacity?: Prop<number>;
+  fill?: Prop<Color>;
+  fillOpacity?: Prop<number>;
+  stroke?: Prop<Color>;
+  strokeWidth?: Prop<number>;
+  /** Extra space after each unit, in 1/1000 em (as After Effects counts tracking). */
+  tracking?: Prop<number>;
+  blur?: Prop<Vec>;
+  lineSpacing?: Prop<Vec>;
+  /** Swaps each unit for a random character while selected (a scramble). */
+  characterOffset?: Prop<number>;
+}
+export interface TextAnimator {
+  name?: string;
+  props: TextAnimatorProps;
+  selectors: TextSelector[];
+}
+
+export interface TextDoc {
+  text: Prop<string>;
+  font?: string;
+  size?: Prop<number>;
+  weight?: number;
+  italic?: boolean;
+  fill?: Prop<Color>;
+  stroke?: Prop<Color>;
+  strokeWidth?: Prop<number>;
+  /** Stroke over the fill (default) or under it. */
+  strokeOver?: boolean;
+  tracking?: Prop<number>;
+  leading?: Prop<number>;
+  justify?: 'left' | 'center' | 'right';
+  caps?: 'none' | 'all' | 'small';
+  /** A paragraph box: lines wrap at its width; its top-left is the layer origin. */
+  box?: { w: number; h: number };
+  /** What each unit turns and grows about. */
+  anchorGrouping?: 'chars' | 'words' | 'lines' | 'all';
+  /** Where in its unit (percent of the font size, x and y) it turns about. */
+  groupAlign?: Prop<Vec>;
+  animators?: TextAnimator[];
+  /** Text along a path: one of the layer's masks, or a path of its own. */
+  path?: { mask?: number; path?: Prop<PathData>; first?: Prop<number>; last?: Prop<number>; perpendicular?: boolean; reverse?: boolean; forceAlign?: boolean };
+  /** Shadow behind every unit. */
+  shadow?: { color: Color; blur: number; x: number; y: number };
+}
+
+// ---- Shapes ----------------------------------------------------------------
+
+export interface ShapeTransform {
+  anchor?: Prop<Vec>;
+  position?: Prop<Vec>;
+  scale?: Prop<Vec>;
+  rotation?: Prop<number>;
+  opacity?: Prop<number>;
+  skew?: Prop<number>;
+  skewAxis?: Prop<number>;
+}
+export type ShapeItem =
+  | { ty: 'group'; name?: string; items: ShapeItem[]; transform?: ShapeTransform; hidden?: boolean; blend?: BlendMode }
+  | { ty: 'rect'; size: Prop<Vec>; position?: Prop<Vec>; roundness?: Prop<number>; reverse?: boolean }
+  | { ty: 'ellipse'; size: Prop<Vec>; position?: Prop<Vec>; reverse?: boolean }
+  | {
+      ty: 'star';
+      kind?: 'star' | 'polygon';
+      points: Prop<number>;
+      position?: Prop<Vec>;
+      rotation?: Prop<number>;
+      innerRadius?: Prop<number>;
+      outerRadius: Prop<number>;
+      innerRoundness?: Prop<number>;
+      outerRoundness?: Prop<number>;
+    }
+  | { ty: 'path'; path: Prop<PathData> }
+  | { ty: 'fill'; color: Prop<Color>; opacity?: Prop<number>; rule?: 'nonzero' | 'evenodd'; blend?: BlendMode }
+  | {
+      ty: 'stroke';
+      color: Prop<Color>;
+      width: Prop<number>;
+      opacity?: Prop<number>;
+      cap?: 'butt' | 'round' | 'square';
+      join?: 'miter' | 'round' | 'bevel';
+      miter?: number;
+      dashes?: Prop<number>[];
+      dashOffset?: Prop<number>;
+      blend?: BlendMode;
+    }
+  | {
+      ty: 'gfill' | 'gstroke';
+      kind?: 'linear' | 'radial';
+      start: Prop<Vec>;
+      end: Prop<Vec>;
+      /** [offset 0-1, colour] pairs. */
+      stops: Prop<[number, Color][]>;
+      opacity?: Prop<number>;
+      width?: Prop<number>;
+      cap?: 'butt' | 'round' | 'square';
+      join?: 'miter' | 'round' | 'bevel';
+      rule?: 'nonzero' | 'evenodd';
+    }
+  | { ty: 'trim'; start?: Prop<number>; end?: Prop<number>; offset?: Prop<number>; mode?: 'together' | 'individual' }
+  | {
+      ty: 'repeater';
+      copies: Prop<number>;
+      offset?: Prop<number>;
+      composite?: 'above' | 'below';
+      transform?: { anchor?: Prop<Vec>; position?: Prop<Vec>; scale?: Prop<Vec>; rotation?: Prop<number>; startOpacity?: Prop<number>; endOpacity?: Prop<number> };
+    }
+  | { ty: 'round'; radius: Prop<number> }
+  | { ty: 'offset'; amount: Prop<number>; join?: 'miter' | 'round' | 'bevel' }
+  | { ty: 'merge'; mode?: 'add' | 'subtract' | 'intersect' | 'exclude' }
+  | { ty: 'zigzag'; size: Prop<number>; ridges: Prop<number>; smooth?: boolean }
+  | { ty: 'pucker'; amount: Prop<number> }
+  | { ty: 'wiggle'; size: Prop<number>; detail: Prop<number>; speed?: Prop<number>; seed?: number }
+  | { ty: 'twist'; angle: Prop<number>; center?: Prop<Vec> };
+
+// ---- Layers ----------------------------------------------------------------
+
+export type LayerType = 'text' | 'shape' | 'solid' | 'image' | 'null' | 'precomp' | 'camera' | 'adjustment';
+export const LAYER_TYPES: LayerType[] = ['text', 'shape', 'solid', 'image', 'null', 'precomp', 'camera', 'adjustment'];
+
+export interface Layer {
+  id: string;
+  name?: string;
+  type: LayerType;
+  /** Comp seconds it shows from and to. */
+  in?: number;
+  out?: number;
+  /** Comp second its own time (and its keys) starts at. */
+  start?: number;
+  /** Time stretch: 2 plays its own time at half speed. */
+  stretch?: number;
+  parent?: string;
+  hidden?: boolean;
+  solo?: boolean;
+  threeD?: boolean;
+  motionBlur?: boolean;
+  blend?: BlendMode;
+  matte?: { layer: string; mode: MatteMode };
+  /** Shows a layer used as a matte too (After Effects hides it). */
+  showMatte?: boolean;
+  transform?: Transform;
+  masks?: Mask[];
+  effects?: Effect[];
+  text?: TextDoc;
+  shapes?: ShapeItem[];
+  solid?: { color: Prop<Color>; w: number; h: number };
+  image?: { src: string; w: number; h: number };
+  precomp?: { comp: string; timeRemap?: Prop<number> };
+  camera?: { zoom?: Prop<number>; poi?: Prop<Vec>; oneNode?: boolean; dof?: boolean; focus?: Prop<number>; aperture?: Prop<number> };
+}
+
+export interface Comp {
+  w: number;
+  h: number;
+  fps: number;
+  duration: number;
+  /** Plays again from its start after its end. */
+  loop?: boolean;
+  bg?: Color;
+  layers: Layer[];
+  /** Other comps its precomp layers show. */
+  assets?: Record<string, Omit<Comp, 'assets'>>;
+  /** 0-720 degrees (180 by default). */
+  shutterAngle?: number;
+  /** Degrees, -360..360 (-90 by default). */
+  shutterPhase?: number;
+  /** Sub-frames per frame for motion blur (2-32, 8 by default). */
+  blurSamples?: number;
+  /** Turns motion blur off for the whole comp. */
+  motionBlur?: boolean;
+  name?: string;
+}
+
+// ---- Normalising (untrusted JSON in, a safe comp out) ----------------------
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const num = (v: unknown, lo: number, hi: number, d: number) => {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+};
+const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : undefined);
+
+/** Bounded copy of untrusted JSON: no functions, no prototypes, limited depth and size. */
+const plain = (v: unknown, depth = 0, budget = { n: 0 }): unknown => {
+  if (++budget.n > 400_000 || depth > 40) return undefined;
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if (typeof v === 'string') return v.length > 200_000 ? v.slice(0, 200_000) : v;
+  if (Array.isArray(v)) return v.slice(0, 20_000).map((x) => plain(x, depth + 1, budget));
+  if (isObj(v)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const c = plain(x, depth + 1, budget);
+      if (c !== undefined) out[k] = c;
+    }
+    return out;
+  }
+  return undefined;
+};
+
+const normalizeLayer = (raw: unknown, k: number): Layer | null => {
+  if (!isObj(raw)) return null;
+  const type = (LAYER_TYPES as string[]).includes(String(raw.type)) ? (raw.type as LayerType) : null;
+  if (!type) return null;
+  const p = plain(raw) as Record<string, unknown>;
+  const layer: Layer = { ...(p as unknown as Layer), id: str(raw.id, 80) || `l${k + 1}`, type };
+  if (layer.blend && !BLEND_MODES.includes(layer.blend)) delete layer.blend;
+  if (layer.effects) layer.effects = layer.effects.filter((e) => isObj(e) && (EFFECT_TYPES as string[]).includes(String(e.type)));
+  if (layer.stretch !== undefined) layer.stretch = num(layer.stretch, -100, 100, 1) || 1;
+  return layer;
+};
+
+/** A comp from untrusted JSON, or undefined when it is not one. */
+export const normalizeComp = (raw: unknown): Comp | undefined => {
+  if (!isObj(raw) || !Array.isArray(raw.layers)) return undefined;
+  const layers = raw.layers.slice(0, 500).map(normalizeLayer).filter((l): l is Layer => Boolean(l));
+  // Unique ids: a matte or parent names one layer.
+  const seen = new Set<string>();
+  for (const l of layers) {
+    while (seen.has(l.id)) l.id = `${l.id}_`;
+    seen.add(l.id);
+  }
+  const assets: Record<string, Omit<Comp, 'assets'>> = {};
+  if (isObj(raw.assets))
+    for (const [id, a] of Object.entries(raw.assets).slice(0, 100)) {
+      const c = normalizeComp(isObj(a) ? { ...a, assets: undefined } : a);
+      if (c) {
+        const { assets: _a, ...rest } = c;
+        assets[id.slice(0, 80)] = rest;
+      }
+    }
+  return {
+    w: Math.round(num(raw.w, 16, 8192, 1920)),
+    h: Math.round(num(raw.h, 16, 8192, 1080)),
+    fps: num(raw.fps, 1, 120, 30),
+    duration: num(raw.duration, 0.04, 3600, 5),
+    ...(raw.loop === true ? { loop: true } : {}),
+    ...(str(raw.bg, 9) ? { bg: str(raw.bg, 9) } : {}),
+    layers,
+    ...(Object.keys(assets).length ? { assets } : {}),
+    ...(raw.shutterAngle !== undefined ? { shutterAngle: num(raw.shutterAngle, 0, 720, 180) } : {}),
+    ...(raw.shutterPhase !== undefined ? { shutterPhase: num(raw.shutterPhase, -360, 360, -90) } : {}),
+    ...(raw.blurSamples !== undefined ? { blurSamples: Math.round(num(raw.blurSamples, 2, 32, 8)) } : {}),
+    ...(raw.motionBlur === false ? { motionBlur: false } : {}),
+    ...(str(raw.name, 120) ? { name: str(raw.name, 120) } : {}),
+  };
+};
+
+export const newComp = (w = 1920, h = 1080, duration = 5, fps = 30): Comp => ({ w, h, fps, duration, layers: [] });
+
+let idSeq = 0;
+export const layerId = () => `l${Date.now().toString(36)}${(idSeq++).toString(36)}`;

@@ -74,7 +74,7 @@ export const textOptions = (list?: string, search?: string) => {
 const CHANGEABLE = [
   'text', 'sub', 'title', 'start', 'end', 'x', 'y', 'size', 'font', 'bold', 'color', 'accent', 'effect',
   'animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'behind', 'edge', 'grow',
-  'preset', 'tune', 'words', 'shade', 'rotation', 'frame', 'swaps', 'keys', 'lottie', 'scriptFont',
+  'preset', 'tune', 'words', 'shade', 'rotation', 'frame', 'swaps', 'keys', 'lottie', 'comp', 'scriptFont',
 ] as const;
 
 /**

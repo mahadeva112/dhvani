@@ -8,6 +8,7 @@ import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOv
 import { looksForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
 import { lottieReady } from './lottieLayer';
+import { compsReady } from './comp/item';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
@@ -200,6 +201,7 @@ export const exportVideoMp4 = async ({
       // Draw with the font itself, not a stand-in while it loads.
       // Lotties: the player loaded before the first frame is drawn.
       await lottieReady(texts);
+      await compsReady(texts);
       await document.fonts?.load(captionFont(style, 32), [...run.frames.slice(1, 40).map((f) => f.caption?.text ?? ''), ...texts.map((t) => t.text)].join(' ') || 'Aa').catch(() => undefined);
       await loadCovers(texts);
       // Pictures the looks draw (a backdrop picture, a logo beside a text).

@@ -12,6 +12,8 @@ import { TILT_DEPTH, tiltPoint } from '../server/lib/clipFx.js';
 import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
 import { normalizeBezier } from './captionStyle.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
+import { drawCompItem, normalizeComp } from './comp/item.ts';
+import type { Comp } from './comp/model.ts';
 import { decoFrameKey, textPartRects, withAlpha, type TextPartRect, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
 
@@ -168,6 +170,8 @@ export interface TextItem {
   tracked?: 'person' | 'face' | 'thing';
   /** A Lottie animation drawn at its place, `size` × 3 % of the picture tall (services/lottieLayer.ts). */
   lottie?: TextLottie;
+  /** A motion comp (After Effects-style layers, services/comp/): drawn fitted to the picture with its middle at the text's place, from the text's start. */
+  comp?: Comp;
   /** The font its Indian letters (Bangla, Hindi…) are drawn in when `font` has none: a display font has only Latin letters. */
   scriptFont?: string;
   /** Turned in depth (3D), degrees: tipped forward or back (x), turned sideways (y); its keys tiltX and tiltY move it. */
@@ -977,6 +981,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
         ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
         ...(normalizeLottie(r.lottie) ? { lottie: normalizeLottie(r.lottie) } : {}),
+        ...(normalizeComp(r.comp) ? { comp: normalizeComp(r.comp) } : {}),
         ...(typeof r.scriptFont === 'string' && r.scriptFont.trim() && r.scriptFont.length <= 120 ? { scriptFont: r.scriptFont.trim() } : {}),
         ...(r.tilt && typeof r.tilt === 'object' && (Number((r.tilt as { x?: unknown }).x) || Number((r.tilt as { y?: unknown }).y))
           ? { tilt: { x: num((r.tilt as { x?: unknown }).x, -80, 80, 0), y: num((r.tilt as { y?: unknown }).y, -80, 80, 0) } }
@@ -1052,8 +1057,8 @@ export const textFrameKey = (item: TextItem, ms: number): string => {
 };
 
 /** A plain text with a plate or shapes of its own: drawn even with no words (a shade band, a bar). */
-export const hasShape = (item: Pick<TextItem, 'title' | 'shade'> & { lottie?: TextLottie }) =>
-  Boolean(item.lottie) || ((!item.title || item.title === 'none') && Boolean(item.shade?.backdrop?.on || item.shade?.deco?.length || item.shade?.picture?.on));
+export const hasShape = (item: Pick<TextItem, 'title' | 'shade'> & { lottie?: TextLottie; comp?: Comp }) =>
+  Boolean(item.lottie || item.comp) || ((!item.title || item.title === 'none') && Boolean(item.shade?.backdrop?.on || item.shade?.deco?.length || item.shade?.picture?.on));
 
 /** A plain text's shapes (a ready-made title draws its own). */
 /** Where each text's parts were last drawn (px on the canvas it was drawn on), and its shapes' unit. */
@@ -1073,7 +1078,7 @@ export const textHasEffect = (item: Pick<TextItem, 'effect' | 'shade'>) =>
 export const textHasShapes = (item: TextItem) =>
   (Boolean(item.title) && item.title !== 'none') ||
   textHasEffect(item) ||
-  Boolean(item.lottie || item.frame?.pad || item.shade?.box?.on || item.shade?.deco?.length || item.shade?.backdrop?.on || item.shade?.picture?.on);
+  Boolean(item.lottie || item.comp || item.frame?.pad || item.shade?.box?.on || item.shade?.deco?.length || item.shade?.backdrop?.on || item.shade?.picture?.on);
 
 export const textDecos = (item: TextItem) => (item.title && item.title !== 'none' ? undefined : item.shade?.deco?.length ? item.shade.deco : undefined);
 
@@ -3042,6 +3047,11 @@ export const drawTextItem = (
   motion: TextMotion = { inShare: 1, outShare: 0 }
 ): { x: number; y: number; w: number; h: number } | null => {
   const kt = (motion.ms ?? 0) / 1000;
+  // A motion comp draws itself whole: its own layers carry every look and move.
+  if (item.comp) {
+    const at = textPlacedAt(item, item.start + kt);
+    return drawCompItem(ctx, item.comp, width, height, motion.ms ?? 0, at.x, at.y, textKeyAt(item.keys?.scale, kt, 1));
+  }
   const tx = textKeyAt(item.keys?.tiltX, kt, item.tilt?.x ?? 0);
   const ty = textKeyAt(item.keys?.tiltY, kt, item.tilt?.y ?? 0);
   if (Math.abs(tx) < 0.05 && Math.abs(ty) < 0.05) return drawFlat(ctx, item, width, height, motion);

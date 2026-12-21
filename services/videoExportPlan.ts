@@ -142,7 +142,7 @@ export const overlayRun = (
       points.add(Math.round(Math.min(t.end, at0 + SWAP_SECONDS) * 1e6) / 1e6);
     }
     // A loop (or keyframes, words coming one at a time, or a drawn shape following them) moves the whole time it shows.
-    if (t.keys || t.lottie || textKinetic(t) || (t.loop && t.loop !== 'none')) for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
+    if (t.keys || t.lottie || t.comp || textKinetic(t) || (t.loop && t.loop !== 'none')) for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
     // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
     if (cutFps > 0 && t.behind) {
       const until = Math.min(t.end, trim.end);
@@ -184,7 +184,7 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) || item.swaps?.length || item.keys || item.lottie || textKinetic(item) ? { ms: m.ms } : {}) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) || item.swaps?.length || item.keys || item.lottie || item.comp || textKinetic(item) ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
@@ -193,7 +193,7 @@ export const overlayRun = (
         .map((x) => {
           const item = shown.find((i) => i.id === x.id)!;
           const swap = item.swaps?.length && x.ms !== undefined ? textAt(item, x.ms) : null;
-          return `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(item, x.ms)}${swap ? `:s${swap.index}:${quantize(swap.share)}` : ''}${(item.keys || item.lottie) && x.ms !== undefined ? `:k${Math.round(x.ms / (1000 / MOTION_FPS))}` : ''}`;
+          return `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(item, x.ms)}${swap ? `:s${swap.index}:${quantize(swap.share)}` : ''}${(item.keys || item.lottie || item.comp) && x.ms !== undefined ? `:k${Math.round(x.ms / (1000 / MOTION_FPS))}` : ''}`;
         })
         .join('') +
       (person === null ? '' : `|p${person}`);

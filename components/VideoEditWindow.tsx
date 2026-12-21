@@ -5373,7 +5373,7 @@ export const VideoEditWindow: React.FC<{
                   copyTip="Copy its look and animation: font, size, colours, effect, how it comes in, moves and goes (not its words, place or time)"
                   onCopy={() => {
                     // Everything but what makes it this text: its words, place, time, lane and keyframes.
-                    const { id: _id, text: _text, sub: _sub, start: _start, end: _end, x: _x, y: _y, behind: _behind, screen: _screen, copy: _copy, keys: _keys, tracked: _tracked, lottie: _lottie, words: _words, swaps: _swaps, ...look } = pickedText;
+                    const { id: _id, text: _text, sub: _sub, start: _start, end: _end, x: _x, y: _y, behind: _behind, screen: _screen, copy: _copy, keys: _keys, tracked: _tracked, lottie: _lottie, comp: _comp, words: _words, swaps: _swaps, ...look } = pickedText;
                     setCopiedTextLook(look);
                   }}
                   onPaste={copiedTextLook ? () => onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? { ...t, ...copiedTextLook } : t))) : null}

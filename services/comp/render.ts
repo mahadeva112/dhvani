@@ -1,0 +1,711 @@
+/**
+ * Draws a comp at a time: layers from the bottom up, each on a canvas of its
+ * own — content in its space (parents' transforms chained), then its masks,
+ * effects, motion blur and echo, then its track matte, then blended onto the
+ * comp. 3D layers are seen through the comp's camera (or a default one) and
+ * sorted by depth. Adjustment layers apply their effects to all below them.
+ */
+import type { Comp, Layer, Mask, MatteMode, PathData } from './model.ts';
+import { numAt, propAt, vecAt, cssColor, type PropCtx } from './value.ts';
+import { tracePath, pathBounds } from './path.ts';
+import { apply as applyM, affine, identity, mul, transformMatrix, type M4 } from './mat.ts';
+import { drawShapes, shapePaths } from './shapes.ts';
+import { drawText, layoutText } from './text.ts';
+import { applyEffect, fxNum, fxStr } from './effects.ts';
+import { CanvasPool, canvasBlend, makeCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
+import type { EObject, EValue, Env } from './expression.ts';
+
+type Pic = { canvas: AnyCanvas; ctx: Ctx2D };
+type Asset = Omit<Comp, 'assets'>;
+
+export interface RenderOpts {
+  /** Expression errors land here (the editor shows them). */
+  errors?: Set<string>;
+  /** Precomps reachable by id (the top comp's assets). */
+  assets?: Comp['assets'];
+  /** How deep in precomps this is (stops loops). */
+  depth?: number;
+  /** Draw nothing but this layer (and what it needs). */
+  only?: string;
+}
+
+const hashStr = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) % 100000;
+};
+
+// ---- Images (loaded once, drawn when ready) ---------------------------------
+
+const images = new Map<string, HTMLImageElement | ImageBitmap | 'loading' | 'failed'>();
+export const COMP_LOADED = 'dhvani:plate-loaded';
+const loadImage = (src: string): Promise<void> => {
+  const have = images.get(src);
+  if (have && have !== 'loading') return Promise.resolve();
+  if (typeof Image === 'undefined') return Promise.resolve();
+  images.set(src, 'loading');
+  return new Promise((done) => {
+    const img = new Image();
+    img.onload = () => {
+      images.set(src, img);
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(COMP_LOADED));
+      done();
+    };
+    img.onerror = () => {
+      images.set(src, 'failed');
+      done();
+    };
+    img.src = src;
+  });
+};
+
+const fontsOf = (c: Asset, out: Set<string>) => {
+  for (const l of c.layers) if (l.text) out.add(`${l.text.italic ? 'italic ' : ''}${l.text.weight ?? 700} 40px "${(l.text.font ?? 'Montserrat').replace(/"/g, '')}"`);
+};
+
+/** Loads every image and font a comp needs, before frames are drawn for an MP4. */
+export const compReady = async (comp: Comp): Promise<void> => {
+  const all: Asset[] = [comp, ...Object.values(comp.assets ?? {})];
+  const srcs = all.flatMap((c) => c.layers.filter((l) => l.image?.src).map((l) => l.image!.src));
+  const fonts = new Set<string>();
+  all.forEach((c) => fontsOf(c, fonts));
+  await Promise.all([
+    ...srcs.map(loadImage),
+    ...(typeof document !== 'undefined' && document.fonts ? [...fonts].map((f) => document.fonts.load(f).catch(() => undefined)) : []),
+  ]);
+};
+
+// ---- Time ------------------------------------------------------------------
+
+const layerIn = (l: Layer) => l.in ?? 0;
+const layerOut = (l: Layer, c: Asset) => l.out ?? c.duration;
+const localTime = (l: Layer, t: number) => (t - (l.start ?? 0)) / (l.stretch || 1);
+const compTime = (l: Layer, lt: number) => lt * (l.stretch || 1) + (l.start ?? 0);
+
+// ---- Expressions: what a layer looks like to them ---------------------------
+
+let exprDepth = 0;
+
+interface Scene {
+  comp: Asset;
+  t: number;
+  opts: RenderOpts;
+  byId: Map<string, Layer>;
+}
+
+const propCtx = (sc: Scene, l: Layer, lt: number, extra?: Env): PropCtx => ({
+  t: lt,
+  toComp: (x) => compTime(l, x),
+  toLocal: (x) => localTime(l, x),
+  seed: hashStr(l.id),
+  errors: sc.opts.errors,
+  fps: sc.comp.fps,
+  env: { ...layerEnv(sc, l), ...(extra ?? {}) },
+});
+
+const obj = (o: Record<string, EValue>): EObject => Object.assign(Object.create(null), o);
+
+const transformAt = (sc: Scene, l: Layer, lt: number, pc?: PropCtx) => {
+  const p = pc ?? { t: lt, toComp: (x: number) => compTime(l, x), toLocal: (x: number) => localTime(l, x), seed: hashStr(l.id), fps: sc.comp.fps, errors: sc.opts.errors, env: layerEnv(sc, l) };
+  const tr = l.transform ?? {};
+  const size = contentSize(l, sc);
+  const defAnchor = size ? [size.w / 2, size.h / 2, 0] : [0, 0, 0];
+  return {
+    anchor: vecAt(tr.anchor, defAnchor, p),
+    position: vecAt(tr.position, [sc.comp.w / 2, sc.comp.h / 2, 0], p),
+    scale: vecAt(tr.scale, [100, 100, 100], p),
+    rotation: numAt(tr.rotation, 0, p),
+    rotationX: numAt(tr.rotationX, 0, p),
+    rotationY: numAt(tr.rotationY, 0, p),
+    opacity: numAt(tr.opacity, 100, p),
+    skew: numAt(tr.skew, 0, p),
+    skewAxis: numAt(tr.skewAxis, 0, p),
+  };
+};
+
+const contentSize = (l: Layer, sc: Scene): { w: number; h: number } | null => {
+  if (l.solid) return { w: l.solid.w, h: l.solid.h };
+  if (l.image) return { w: l.image.w, h: l.image.h };
+  if (l.precomp) {
+    const a = (sc.opts.assets ?? {})[l.precomp.comp];
+    return a ? { w: a.w, h: a.h } : null;
+  }
+  if (l.type === 'adjustment') return { w: sc.comp.w, h: sc.comp.h };
+  return null;
+};
+
+/** The layer's matrix to comp space at comp time t (its parents' chained). */
+const worldMatrix = (sc: Scene, l: Layer, t: number, seen = new Set<string>()): M4 => {
+  const lt = localTime(l, t);
+  const tr = exprDepth > 6 ? null : (() => {
+    exprDepth++;
+    try {
+      return transformAt(sc, l, lt);
+    } finally {
+      exprDepth--;
+    }
+  })();
+  const own = tr
+    ? transformMatrix({ ...tr, position: l.threeD ? tr.position : [tr.position[0], tr.position[1], 0], rotationX: l.threeD ? tr.rotationX : 0, rotationY: l.threeD ? tr.rotationY : 0 })
+    : identity();
+  const parent = l.parent ? sc.byId.get(l.parent) : undefined;
+  if (!parent || seen.has(parent.id) || parent.id === l.id) return own;
+  seen.add(l.id);
+  return mul(worldMatrix(sc, parent, t, seen), own);
+};
+
+const layerEnv = (sc: Scene, l: Layer): Env => {
+  const index = sc.comp.layers.indexOf(l) + 1;
+  const layerObj = (x: Layer): EObject => {
+    const lt = localTime(x, sc.t);
+    const get = () => {
+      if (exprDepth > 6) return null;
+      exprDepth++;
+      try {
+        return transformAt(sc, x, lt);
+      } finally {
+        exprDepth--;
+      }
+    };
+    const tr = get();
+    const transform = obj({
+      position: tr?.position ?? [0, 0],
+      anchorPoint: tr?.anchor ?? [0, 0],
+      scale: tr?.scale ?? [100, 100],
+      rotation: tr?.rotation ?? 0,
+      xRotation: tr?.rotationX ?? 0,
+      yRotation: tr?.rotationY ?? 0,
+      opacity: tr?.opacity ?? 100,
+    });
+    const size = contentSize(x, sc);
+    return obj({
+      name: x.name ?? x.id,
+      index: sc.comp.layers.indexOf(x) + 1,
+      inPoint: layerIn(x),
+      outPoint: layerOut(x, sc.comp),
+      startTime: x.start ?? 0,
+      width: size?.w ?? sc.comp.w,
+      height: size?.h ?? sc.comp.h,
+      transform,
+      position: transform.position,
+      scale: transform.scale,
+      rotation: transform.rotation,
+      opacity: transform.opacity,
+      anchorPoint: transform.anchorPoint,
+      text: obj({ sourceText: x.text ? String(propAt(x.text.text, '', lt) ?? '') : '' }),
+      toComp: (p: EValue) => {
+        const m = worldMatrix(sc, x, sc.t);
+        const v = Array.isArray(p) ? p.map(Number) : [0, 0];
+        const r = applyM(m, v[0] ?? 0, v[1] ?? 0, v[2] ?? 0);
+        return Array.isArray(p) && p.length > 2 ? r : [r[0], r[1]];
+      },
+      effect: (name: EValue) => (param: EValue) => {
+        const e = (x.effects ?? []).find((f) => f.name === name || f.type === name);
+        if (!e) return undefined;
+        const k = String(param);
+        const v = e.p?.[k];
+        return v === undefined ? undefined : (propAt(v as never, 0 as never, lt) as EValue);
+      },
+    });
+  };
+  const thisComp = obj({
+    name: sc.comp.name ?? 'Comp',
+    width: sc.comp.w,
+    height: sc.comp.h,
+    duration: sc.comp.duration,
+    frameDuration: 1 / sc.comp.fps,
+    numLayers: sc.comp.layers.length,
+    layer: (key: EValue) => {
+      const x = typeof key === 'number' ? sc.comp.layers[key - 1] : sc.comp.layers.find((y) => (y.name ?? y.id) === key || y.id === key);
+      return x ? layerObj(x) : undefined;
+    },
+  });
+  // thisLayer without its own transform (an expression on it would read itself).
+  const self = obj({
+    name: l.name ?? l.id,
+    index,
+    inPoint: layerIn(l),
+    outPoint: layerOut(l, sc.comp),
+    startTime: l.start ?? 0,
+    width: contentSize(l, sc)?.w ?? sc.comp.w,
+    height: contentSize(l, sc)?.h ?? sc.comp.h,
+  });
+  return {
+    thisComp,
+    thisLayer: self,
+    index,
+    inPoint: layerIn(l),
+    outPoint: layerOut(l, sc.comp),
+    comp: (name: EValue) => {
+      const a = sc.opts.assets?.[String(name)];
+      return a ? obj({ name: String(name), width: a.w, height: a.h, duration: a.duration }) : undefined;
+    },
+    parent: l.parent && sc.byId.get(l.parent) ? layerObj(sc.byId.get(l.parent)!) : undefined,
+  };
+};
+
+// ---- Camera ----------------------------------------------------------------
+
+interface Cam {
+  pos: number[];
+  r: number[];
+  d: number[];
+  f: number[];
+  zoom: number;
+}
+const norm = (v: number[]) => {
+  const l = Math.hypot(v[0], v[1], v[2]) || 1;
+  return [v[0] / l, v[1] / l, v[2] / l];
+};
+const cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const rotAbout = (v: number[], axis: number[], deg: number) => {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const k = norm(axis);
+  const kv = cross(k, v);
+  const kd = dot(k, v);
+  return [0, 1, 2].map((i) => v[i] * c + kv[i] * s + k[i] * kd * (1 - c));
+};
+
+const cameraAt = (sc: Scene): Cam => {
+  const comp = sc.comp;
+  const zoomDef = comp.w * 1.38889;
+  const cam = sc.comp.layers.find((l) => l.type === 'camera' && !l.hidden && sc.t >= layerIn(l) && sc.t < layerOut(l, comp));
+  if (!cam) return { pos: [comp.w / 2, comp.h / 2, -zoomDef], r: [1, 0, 0], d: [0, 1, 0], f: [0, 0, 1], zoom: zoomDef };
+  const lt = localTime(cam, sc.t);
+  const pc = propCtx(sc, cam, lt);
+  const zoom = numAt(cam.camera?.zoom, zoomDef, pc);
+  const tr = cam.transform ?? {};
+  let pos = vecAt(tr.position, [comp.w / 2, comp.h / 2, -zoom], pc);
+  if (cam.parent && sc.byId.get(cam.parent)) pos = applyM(worldMatrix(sc, sc.byId.get(cam.parent)!, sc.t), pos[0], pos[1], pos[2] ?? 0);
+  let f: number[];
+  if (cam.camera?.oneNode) f = [0, 0, 1];
+  else {
+    const poi = vecAt(cam.camera?.poi, [comp.w / 2, comp.h / 2, 0], pc);
+    f = norm([poi[0] - pos[0], poi[1] - pos[1], (poi[2] ?? 0) - (pos[2] ?? 0)]);
+  }
+  let r = norm(cross([0, 1, 0], f));
+  if (!Number.isFinite(r[0]) || Math.hypot(r[0], r[1], r[2]) < 1e-6) r = [1, 0, 0];
+  let d = cross(f, r);
+  const rx = numAt(tr.rotationX, 0, pc);
+  const ry = numAt(tr.rotationY, 0, pc);
+  const rz = numAt(tr.rotation, 0, pc);
+  if (rx) {
+    f = rotAbout(f, r, -rx);
+    d = rotAbout(d, r, -rx);
+  }
+  if (ry) {
+    f = rotAbout(f, d, ry);
+    r = rotAbout(r, d, ry);
+  }
+  if (rz) {
+    r = rotAbout(r, f, rz);
+    d = rotAbout(d, f, rz);
+  }
+  return { pos: [pos[0], pos[1], pos[2] ?? 0], r, d, f, zoom };
+};
+
+const project = (cam: Cam, comp: Asset, p: number[]): [number, number, number] => {
+  const v = [p[0] - cam.pos[0], p[1] - cam.pos[1], (p[2] ?? 0) - cam.pos[2]];
+  const Z = dot(v, cam.f);
+  const X = dot(v, cam.r);
+  const Y = dot(v, cam.d);
+  const z = Math.max(1e-3, Z);
+  return [comp.w / 2 + (cam.zoom * X) / z, comp.h / 2 + (cam.zoom * Y) / z, Z];
+};
+
+// ---- A layer's picture -----------------------------------------------------
+
+/** The box of a layer's content in its own space (3D layers are drawn flat into it first). */
+const contentBox = (sc: Scene, l: Layer, pc: PropCtx, measure: Ctx2D): { x: number; y: number; w: number; h: number } => {
+  const size = contentSize(l, sc);
+  if (size) return { x: 0, y: 0, ...size };
+  if (l.text) {
+    const lay = layoutText(measure, l.text, pc);
+    const m = lay.size * 1.5;
+    return { x: lay.box.x - m, y: lay.box.y - m, w: lay.box.w + 2 * m, h: lay.box.h + 2 * m };
+  }
+  if (l.shapes) {
+    const b = pathBounds(shapePaths(l.shapes, pc));
+    const m = Math.max(40, Math.max(b.w, b.h) * 0.25);
+    return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m };
+  }
+  return { x: 0, y: 0, w: sc.comp.w, h: sc.comp.h };
+};
+
+const maskPath = (l: Layer, i: number, pc: PropCtx): PathData | null => {
+  const m = l.masks?.[i];
+  return m ? propAt(m.path, { v: [], i: [], o: [], c: true }, pc) : null;
+};
+
+/** The layer's masks as an alpha picture, drawn with the transform `setT` puts on a canvas. */
+const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c: Ctx2D) => void, blurScale: number): Pic | null => {
+  const used = masks.filter((m) => m.mode !== 'none');
+  if (!used.length) return null;
+  const acc = makeCanvas(w, h);
+  if (!acc) return null;
+  const first = used[0].mode ?? 'add';
+  if (first === 'subtract' || first === 'intersect' || first === 'darken') {
+    acc.ctx.fillStyle = '#000';
+    acc.ctx.fillRect(0, 0, w, h);
+  }
+  for (const m of used) {
+    const one = makeCanvas(w, h);
+    if (!one) continue;
+    const c = one.ctx;
+    const feather = Math.max(0, numAt(m.feather, 0, pc)) * blurScale;
+    const expansion = numAt(m.expansion, 0, pc);
+    const opacity = Math.max(0, Math.min(1, numAt(m.opacity, 100, pc) / 100));
+    const path = propAt(m.path, { v: [], i: [], o: [], c: true }, pc);
+    if (feather > 0.05) c.filter = `blur(${(feather / 2).toFixed(2)}px)`;
+    setT(c);
+    c.beginPath();
+    tracePath(c, path);
+    c.fillStyle = '#000';
+    c.fill();
+    if (expansion > 0) {
+      c.lineWidth = expansion * 2;
+      c.lineJoin = 'round';
+      c.strokeStyle = '#000';
+      c.stroke();
+    } else if (expansion < 0) {
+      c.globalCompositeOperation = 'destination-out';
+      c.lineWidth = -expansion * 2;
+      c.lineJoin = 'round';
+      c.stroke();
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.filter = 'none';
+    if (m.inverted) {
+      c.globalCompositeOperation = 'xor';
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, w, h);
+    }
+    const mode = m.mode ?? 'add';
+    acc.ctx.globalAlpha = opacity;
+    acc.ctx.globalCompositeOperation =
+      mode === 'subtract' ? 'destination-out' : mode === 'intersect' || mode === 'darken' ? 'destination-in' : mode === 'difference' ? 'xor' : 'source-over';
+    acc.ctx.drawImage(one.canvas as CanvasImageSource, 0, 0);
+    acc.ctx.globalAlpha = 1;
+    acc.ctx.globalCompositeOperation = 'source-over';
+  }
+  return acc;
+};
+
+const applyMask = (pic: Pic, mask: Pic | null) => {
+  if (!mask) return;
+  pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  pic.ctx.globalCompositeOperation = 'destination-in';
+  pic.ctx.drawImage(mask.canvas as CanvasImageSource, 0, 0);
+  pic.ctx.globalCompositeOperation = 'source-over';
+};
+
+/** Draws a layer's own content in its own space on ctx (transform already set). */
+const drawContent = (sc: Scene, l: Layer, pc: PropCtx, ctx: Ctx2D, pxScale: number, w: number, h: number) => {
+  if (l.solid) {
+    ctx.fillStyle = cssColor(propAt(l.solid.color, '#808080', pc));
+    ctx.fillRect(0, 0, l.solid.w, l.solid.h);
+  } else if (l.image) {
+    const img = images.get(l.image.src);
+    if (img && img !== 'loading' && img !== 'failed') ctx.drawImage(img as CanvasImageSource, 0, 0, l.image.w, l.image.h);
+    else if (!img) void loadImage(l.image.src);
+  } else if (l.text) {
+    drawText(ctx, l.text, pc, pxScale, () => {
+      const p = l.text?.path;
+      if (!p) return null;
+      if (p.path) return propAt(p.path, { v: [], i: [], o: [], c: false }, pc);
+      return maskPath(l, p.mask ?? 0, pc);
+    }, hashStr(l.id));
+  } else if (l.shapes) drawShapes(ctx, l.shapes, pc, w, h, hashStr(l.id));
+  else if (l.precomp) {
+    const a = sc.opts.assets?.[l.precomp.comp];
+    if (!a || (sc.opts.depth ?? 0) > 6) return;
+    const nt = l.precomp.timeRemap !== undefined ? numAt(l.precomp.timeRemap, pc.t, pc) : pc.t;
+    const res = Math.max(0.05, pxScale);
+    const sub = makeCanvas(a.w * res, a.h * res);
+    if (!sub) return;
+    renderComp(sub.ctx, { ...a, assets: sc.opts.assets }, nt, a.w * res, a.h * res, { ...sc.opts, depth: (sc.opts.depth ?? 0) + 1, only: undefined });
+    ctx.drawImage(sub.canvas as CanvasImageSource, 0, 0, a.w, a.h);
+  }
+};
+
+const fxCtx = (sc: Scene, pc: PropCtx, w: number, h: number, s: number) => ({ w, h, s, pc });
+
+/**
+ * One sample of a layer at comp time t, on a comp-sized canvas (`s` device
+ * pixels per comp pixel), with its masks and effects; opacity not yet applied.
+ */
+const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null): Pic | null => {
+  const pic = pool.take();
+  if (!pic) return null;
+  const lt = localTime(l, t);
+  const scene = { ...sc, t };
+  const pc = propCtx(scene, l, lt);
+  const M = worldMatrix(scene, l, t);
+  const ctx = pic.ctx;
+  if (l.threeD && cam) {
+    // Drawn flat into its own box, then laid on the picture through the camera in strips.
+    const box = contentBox(scene, l, pc, ctx);
+    const sx = Math.abs(M[0]) + Math.abs(M[4]);
+    const res = Math.min(4, Math.max(0.1, s * Math.max(0.2, sx)));
+    const flat = makeCanvas(box.w * res, box.h * res);
+    if (!flat) return pic;
+    const setLocal = (c: Ctx2D) => c.setTransform(res, 0, 0, res, -box.x * res, -box.y * res);
+    setLocal(flat.ctx);
+    drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height);
+    if (l.masks?.length) applyMask(flat, maskPicture(l.masks, pc, flat.canvas.width, flat.canvas.height, setLocal, res));
+    const P = (x: number, y: number) => {
+      const wp = applyM(M, x, y, 0);
+      const p = project(cam, sc.comp, wp);
+      return { x: p[0] * s, y: p[1] * s, z: p[2] };
+    };
+    const n = 48;
+    const corners = [P(box.x, box.y), P(box.x + box.w, box.y), P(box.x, box.y + box.h), P(box.x + box.w, box.y + box.h)];
+    const across = Math.abs(corners[1].x - corners[0].x) + Math.abs(corners[3].x - corners[2].x) >= Math.abs(corners[2].y - corners[0].y) + Math.abs(corners[3].y - corners[1].y);
+    for (let k = 0; k < n; k++) {
+      const a = k / n;
+      const b = (k + 1) / n;
+      const x0 = across ? box.x + box.w * a : box.x;
+      const y0 = across ? box.y : box.y + box.h * a;
+      const sw = across ? box.w * (b - a) : box.w;
+      const sh = across ? box.h : box.h * (b - a);
+      const p0 = P(x0, y0);
+      const p1 = P(x0 + sw, y0);
+      const p2 = P(x0, y0 + sh);
+      if (p0.z <= 1 || p1.z <= 1 || p2.z <= 1) continue;
+      const m = [(p1.x - p0.x) / (sw * res), (p1.y - p0.y) / (sw * res), (p2.x - p0.x) / (sh * res), (p2.y - p0.y) / (sh * res)];
+      ctx.setTransform(m[0], m[1], m[2], m[3], p0.x - m[0] * (x0 - box.x) * res - m[2] * (y0 - box.y) * res, p0.y - m[1] * (x0 - box.x) * res - m[3] * (y0 - box.y) * res);
+      const fx = (x0 - box.x) * res;
+      const fy = (y0 - box.y) * res;
+      const ow = across ? Math.min(0.75, flat.canvas.width - fx - sw * res) : 0;
+      const oh = across ? 0 : Math.min(0.75, flat.canvas.height - fy - sh * res);
+      ctx.drawImage(flat.canvas as CanvasImageSource, fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh), fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh));
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else {
+    const [a, b, c, d, e, f] = affine(M);
+    const setT = (x: Ctx2D) => x.setTransform(a * s, b * s, c * s, d * s, e * s, f * s);
+    setT(ctx);
+    const pxScale = s * Math.sqrt(Math.abs(a * d - b * c));
+    drawContent(scene, l, pc, ctx, pxScale, w, h);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (l.masks?.length) applyMask(pic, maskPicture(l.masks, pc, w, h, setT, pxScale));
+  }
+  for (const e of l.effects ?? []) {
+    if (e.type === 'echo' || e.type === 'posterizeTime') continue;
+    applyEffect(pic, e, fxCtx(scene, pc, w, h, s));
+  }
+  return pic;
+};
+
+/** A layer's picture with motion blur and echo: samples over time, averaged or stacked. */
+const layerPicture = (sc: Scene, l: Layer, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null): Pic | null => {
+  let t = sc.t;
+  const post = (l.effects ?? []).find((e) => e.type === 'posterizeTime' && e.enabled !== false);
+  if (post) {
+    const fps = Math.max(0.1, fxNum(post, 'fps', propCtx(sc, l, localTime(l, t))));
+    t = Math.floor(t * fps + 1e-6) / fps;
+  }
+  const one = (at: number): Pic | null => {
+    const blur = l.motionBlur && sc.comp.motionBlur !== false;
+    if (!blur) return layerSample(sc, l, at, w, h, s, pool, cam);
+    const n = sc.comp.blurSamples ?? 8;
+    const angle = (sc.comp.shutterAngle ?? 180) / 360;
+    const phase = (sc.comp.shutterPhase ?? -90) / 360;
+    const fd = 1 / sc.comp.fps;
+    const acc = pool.take();
+    if (!acc) return null;
+    acc.ctx.globalCompositeOperation = 'lighter';
+    acc.ctx.globalAlpha = 1 / n;
+    for (let k = 0; k < n; k++) {
+      const st = at + (phase + (angle * (k + 0.5)) / n) * fd;
+      const p = layerSample(sc, l, st, w, h, s, pool, cam);
+      if (!p) continue;
+      acc.ctx.drawImage(p.canvas as CanvasImageSource, 0, 0);
+      pool.give(p);
+    }
+    acc.ctx.globalCompositeOperation = 'source-over';
+    acc.ctx.globalAlpha = 1;
+    return acc;
+  };
+  const echo = (l.effects ?? []).find((e) => e.type === 'echo' && e.enabled !== false);
+  if (!echo) return one(t);
+  const pc = propCtx(sc, l, localTime(l, t));
+  const dt = fxNum(echo, 'time', pc);
+  const count = Math.max(0, Math.min(30, Math.round(fxNum(echo, 'count', pc))));
+  const start = fxNum(echo, 'startIntensity', pc);
+  const decay = fxNum(echo, 'decay', pc);
+  const op = fxStr(echo, 'operator', pc);
+  const acc = pool.take();
+  if (!acc) return null;
+  // Furthest echo first, the layer itself on top.
+  for (let k = count; k >= 0; k--) {
+    const p = one(t + dt * k);
+    if (!p) continue;
+    acc.ctx.globalAlpha = Math.max(0, Math.min(1, k === 0 ? start : start * Math.pow(decay, k)));
+    acc.ctx.globalCompositeOperation = op === 'add' ? 'lighter' : op === 'behind' ? 'destination-over' : 'source-over';
+    acc.ctx.drawImage(p.canvas as CanvasImageSource, 0, 0);
+    pool.give(p);
+  }
+  acc.ctx.globalAlpha = 1;
+  acc.ctx.globalCompositeOperation = 'source-over';
+  return acc;
+};
+
+const lumaToAlpha = (pic: Pic, w: number, h: number) => {
+  const img = pic.ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let k = 0; k < d.length; k += 4) {
+    const a = d[k + 3] / 255;
+    const l = (0.2126 * d[k] + 0.7152 * d[k + 1] + 0.0722 * d[k + 2]) / (a || 1);
+    d[k] = d[k + 1] = d[k + 2] = 0;
+    d[k + 3] = Math.min(255, l * a);
+  }
+  pic.ctx.putImageData(img, 0, 0);
+};
+
+const applyMatte = (pic: Pic, matte: Pic, mode: MatteMode, w: number, h: number) => {
+  if (mode === 'luma' || mode === 'lumaInv') lumaToAlpha(matte, w, h);
+  pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  pic.ctx.globalCompositeOperation = mode === 'alphaInv' || mode === 'lumaInv' ? 'destination-out' : 'destination-in';
+  pic.ctx.drawImage(matte.canvas as CanvasImageSource, 0, 0);
+  pic.ctx.globalCompositeOperation = 'source-over';
+};
+
+const visible = (l: Layer, c: Asset, t: number) => !l.hidden && t >= layerIn(l) && t < layerOut(l, c);
+
+// ---- The comp ---------------------------------------------------------------
+
+/**
+ * Draws `comp` at comp time `t` on ctx, filling 0,0..w,h (the comp's shape;
+ * the caller fits it to the picture).
+ */
+export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: number, h: number, opts: RenderOpts = {}) => {
+  const W = Math.max(1, Math.round(w));
+  const H = Math.max(1, Math.round(h));
+  const assets = opts.assets ?? (comp as Comp).assets;
+  const o: RenderOpts = { ...opts, assets };
+  const t = comp.loop && comp.duration > 0 ? ((tIn % comp.duration) + comp.duration) % comp.duration : tIn;
+  const s = W / comp.w;
+  const pool = new CanvasPool(W, H);
+  const main = pool.take();
+  if (!main) return;
+  const byId = new Map(comp.layers.map((l) => [l.id, l]));
+  const sc: Scene = { comp, t, opts: o, byId };
+  if (comp.bg) {
+    main.ctx.fillStyle = cssColor(comp.bg);
+    main.ctx.fillRect(0, 0, W, H);
+  }
+  const matteSources = new Set(comp.layers.filter((l) => l.matte).map((l) => l.matte!.layer));
+  const soloed = comp.layers.some((l) => l.solo);
+  const any3D = comp.layers.some((l) => l.threeD);
+  const cam = any3D ? cameraAt(sc) : null;
+  // Bottom up; runs of 3D layers sorted far to near.
+  const order: Layer[] = [];
+  const list = [...comp.layers].reverse();
+  for (let i = 0; i < list.length; ) {
+    if (list[i].threeD && cam) {
+      const run: Layer[] = [];
+      while (i < list.length && list[i].threeD) run.push(list[i++]);
+      const depth = (l: Layer) => {
+        const m = worldMatrix(sc, l, t);
+        const c = applyM(m, 0, 0, 0);
+        return dot([c[0] - cam.pos[0], c[1] - cam.pos[1], c[2] - cam.pos[2]], cam.f);
+      };
+      run.sort((a, b) => depth(b) - depth(a));
+      order.push(...run);
+    } else order.push(list[i++]);
+  }
+  for (const l of order) {
+    if (l.type === 'camera' || l.type === 'null') continue;
+    if (!visible(l, comp, t)) continue;
+    if (soloed && !l.solo) continue;
+    if (o.only && l.id !== o.only) continue;
+    if (matteSources.has(l.id) && !l.showMatte && !o.only) continue;
+    const lt = localTime(l, t);
+    const pc = propCtx(sc, l, lt);
+    const opacity = Math.max(0, Math.min(1, numAt(l.transform?.opacity, 100, pc) / 100));
+    if (l.type === 'adjustment') {
+      // Its effects on everything below it, inside its masks, at its opacity.
+      const under = pool.take();
+      if (!under) continue;
+      under.ctx.drawImage(main.canvas as CanvasImageSource, 0, 0);
+      for (const e of l.effects ?? []) applyEffect(under, e, fxCtx(sc, pc, W, H, s));
+      const M = worldMatrix(sc, l, t);
+      const [a, b, c, d, e, f] = affine(M);
+      const area = pool.take();
+      if (!area) continue;
+      area.ctx.setTransform(a * s, b * s, c * s, d * s, e * s, f * s);
+      area.ctx.fillStyle = '#000';
+      area.ctx.fillRect(0, 0, comp.w, comp.h);
+      area.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (l.masks?.length) applyMask(area, maskPicture(l.masks, pc, W, H, (x) => x.setTransform(a * s, b * s, c * s, d * s, e * s, f * s), s));
+      under.ctx.globalCompositeOperation = 'destination-in';
+      under.ctx.drawImage(area.canvas as CanvasImageSource, 0, 0);
+      main.ctx.globalAlpha = opacity;
+      main.ctx.globalCompositeOperation = 'destination-out';
+      main.ctx.drawImage(area.canvas as CanvasImageSource, 0, 0);
+      main.ctx.globalCompositeOperation = 'source-over';
+      main.ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+      main.ctx.globalAlpha = 1;
+      pool.give(under);
+      pool.give(area);
+      continue;
+    }
+    if (opacity <= 0) continue;
+    const pic = layerPicture(sc, l, W, H, s, pool, l.threeD ? cam : null);
+    if (!pic) continue;
+    if (l.matte && byId.get(l.matte.layer)) {
+      const src = byId.get(l.matte.layer)!;
+      const msc = { ...sc };
+      const mpc = propCtx(msc, src, localTime(src, t));
+      const mopacity = Math.max(0, Math.min(1, numAt(src.transform?.opacity, 100, mpc) / 100));
+      let matte = visible(src, comp, t) ? layerPicture(msc, src, W, H, s, pool, src.threeD ? cam : null) : pool.take();
+      if (matte && mopacity < 1) {
+        const faded = pool.take();
+        if (faded) {
+          faded.ctx.globalAlpha = mopacity;
+          faded.ctx.drawImage(matte.canvas as CanvasImageSource, 0, 0);
+          pool.give(matte);
+          matte = faded;
+        }
+      }
+      if (matte) {
+        applyMatte(pic, matte, l.matte.mode, W, H);
+        pool.give(matte);
+      }
+    }
+    main.ctx.globalAlpha = opacity;
+    main.ctx.globalCompositeOperation = canvasBlend(l.blend);
+    main.ctx.drawImage(pic.canvas as CanvasImageSource, 0, 0);
+    main.ctx.globalAlpha = 1;
+    main.ctx.globalCompositeOperation = 'source-over';
+    pool.give(pic);
+  }
+  ctx.drawImage(main.canvas as CanvasImageSource, 0, 0, W, H);
+  pool.give(main);
+};
+
+/** Where a layer's anchor is on the comp at t, and its box corners (for the editor's handles). */
+export const layerHandles = (comp: Comp, id: string, t: number) => {
+  const l = comp.layers.find((x) => x.id === id);
+  if (!l) return null;
+  const sc: Scene = { comp, t, opts: { assets: comp.assets }, byId: new Map(comp.layers.map((x) => [x.id, x])) };
+  const M = worldMatrix(sc, l, t);
+  const lt = localTime(l, t);
+  const tr = transformAt(sc, l, lt);
+  const anchor = applyM(M, tr.anchor[0], tr.anchor[1], tr.anchor[2] ?? 0);
+  const measure = makeCanvas(4, 4)?.ctx;
+  const box = measure ? contentBox(sc, l, propCtx(sc, l, lt), measure) : contentSize(l, sc) ? { x: 0, y: 0, ...contentSize(l, sc)! } : { x: -50, y: -50, w: 100, h: 100 };
+  const corners = [
+    [box.x, box.y],
+    [box.x + box.w, box.y],
+    [box.x + box.w, box.y + box.h],
+    [box.x, box.y + box.h],
+  ].map(([x, y]) => applyM(M, x, y, 0));
+  return { anchor: [anchor[0], anchor[1]], corners: corners.map((c) => [c[0], c[1]]), matrix: M };
+};
+
+export { localTime, compTime };
