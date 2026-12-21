@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Ear, Play, RotateCcw, Trash2 } from 'lucide-react';
 import type { SpeakerGender, SpeakerOwnSettings, SpeakerProfile, SpeakerVoice } from '../types';
 import type { Voice } from '../services/elevenLabsService';
+import type { HeardVoice } from '../services/speakerVoice';
 import { applySavedCast, castEntries, deleteSavedCast, loadSavedCasts, saveCast, type SavedCast } from '../services/savedCasts';
 
 /**
@@ -31,7 +32,7 @@ const GENDERS: { id: SpeakerGender; label: string }[] = [
 /** What listening to a speaker found: their voice, too little to hear, or an error. */
 export type HeardState =
   | { state: 'listening' }
-  | { state: 'heard'; voice: SpeakerGender | null; sure: number }
+  | ({ state: 'heard' } & HeardVoice)
   | { state: 'short' }
   | { state: 'failed'; message: string };
 
@@ -143,7 +144,11 @@ export const SpeakerCastCard: React.FC<{
               ? `${speaker} has no line long enough to judge the voice.`
               : unclear.state === 'failed'
                 ? `Couldn't listen: ${unclear.message}`
-                : "Couldn't tell from the voice."}
+                : unclear.state === 'heard' && unclear.kind === 'crowd'
+                  ? 'Sounds like a crowd: several people at once.'
+                  : unclear.state === 'heard' && unclear.kind === 'child'
+                    ? 'Sounds like a child.'
+                    : "Couldn't tell from the voice."}
             {showGender && !profile?.gender && unclear.state !== 'failed' ? ' Pick Man or Woman yourself.' : ''}
           </span>
           {unclear.state === 'failed' && onListen && (

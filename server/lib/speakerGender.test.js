@@ -60,10 +60,14 @@ test('the meaning reviewer and the grammar check read the speaker too', () => {
 
 test('a heard voice is a suggestion only when the model is sure enough', async () => {
   const { readHeardVoice } = await import('./speakerGender.js');
-  assert.deepEqual(readHeardVoice({ voice: 'woman', sure: 0.92 }), { voice: 'woman', sure: 0.92 });
-  assert.deepEqual(readHeardVoice({ voice: 'Male', sure: 85 }), { voice: 'man', sure: 0.85 });
-  assert.deepEqual(readHeardVoice({ voice: 'man', sure: 0.4 }), { voice: null, sure: 0.4 });
-  assert.deepEqual(readHeardVoice({ voice: 'unsure', sure: 0.9 }), { voice: null, sure: 0.9 });
-  assert.deepEqual(readHeardVoice({ voice: 'woman' }), { voice: 'woman', sure: 0.6 });
-  assert.deepEqual(readHeardVoice(null), { voice: null, sure: 0 });
+  assert.deepEqual(readHeardVoice({ voice: 'woman', sure: 0.92 }), { voice: 'woman', kind: 'woman', sure: 0.92, sadhguru: 0 });
+  assert.deepEqual(readHeardVoice({ voice: 'Male', sure: 85, sadhguru: 95 }), { voice: 'man', kind: 'man', sure: 0.85, sadhguru: 0.95 });
+  assert.deepEqual(readHeardVoice({ voice: 'man', sure: 0.4 }), { voice: null, kind: null, sure: 0.4, sadhguru: 0 });
+  assert.deepEqual(readHeardVoice({ voice: 'unsure', sure: 0.9 }), { voice: null, kind: null, sure: 0.9, sadhguru: 0 });
+  assert.deepEqual(readHeardVoice({ voice: 'woman' }), { voice: 'woman', kind: 'woman', sure: 0.6, sadhguru: 0 });
+  assert.deepEqual(readHeardVoice(null), { voice: null, kind: null, sure: 0, sadhguru: 0 });
+  // A boy or girl is a child, and still gives the translation a gender.
+  assert.deepEqual(readHeardVoice({ voice: 'girl', sure: 0.8 }), { voice: 'woman', kind: 'child', sure: 0.8, sadhguru: 0 });
+  assert.deepEqual(readHeardVoice({ voice: 'child', sure: 0.8 }), { voice: null, kind: 'child', sure: 0.8, sadhguru: 0 });
+  assert.deepEqual(readHeardVoice({ voice: 'crowd', sure: 0.7 }), { voice: null, kind: 'crowd', sure: 0.7, sadhguru: 0 });
 });

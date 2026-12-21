@@ -50,28 +50,55 @@ export const speakerGenderReview = (cues) =>
 /** Below this the model's answer is shown as "not sure", never as a pick. */
 export const HEARD_SURE_ENOUGH = 0.6;
 
-/**
- * The prompt for hearing one speaker's clip: a man's voice or a woman's. A
- * child, a voice that could be either, or noise is "unsure"; the answer is
- * only ever a suggestion the user accepts in the Cast.
- */
-export const HEAR_SPEAKER_PROMPT = `Listen to this clip. It is one person speaking (a few of their lines joined).
+/** Below this a heard "it is Sadhguru" is not acted on: his voice is fixed only when the model is this sure. */
+export const SADHGURU_SURE_ENOUGH = 0.8;
 
-Does this voice sound like an adult man's or an adult woman's?
-- Answer "unsure" for a child, a voice that could be either, music or noise over the voice, or more than one person.
-- Judge only the voice, never the words.
+/**
+ * The prompt for hearing one speaker's clip: who the voice is (a man, a
+ * woman, a boy, a girl, a child, or a crowd of several people) and whether it
+ * is Sadhguru. The Cast picks a matching voice from it on its own; the user
+ * can change any of it.
+ */
+export const HEAR_SPEAKER_PROMPT = `Listen to this clip. It is meant to be one speaker (a few of their lines joined).
+
+Whose voice is it?
+- "man" or "woman" for one adult.
+- "boy" or "girl" for one child; "child" when it is a child but you can't tell which.
+- "crowd" when several people speak or chant together (an audience, a chorus, a group answering).
+- "unsure" when it could be either, or music or noise covers the voice.
+Judge only the voice, never the words.
+
+Also say how sure you are that this is Sadhguru (Jaggi Vasudev) himself speaking: 0 when it is clearly someone else.
 
 Respond with ONLY this JSON:
-{"voice":"man" | "woman" | "unsure","sure":<0 to 1, how sure you are>}`;
+{"voice":"man" | "woman" | "boy" | "girl" | "child" | "crowd" | "unsure","sure":<0 to 1, how sure you are of voice>,"sadhguru":<0 to 1>}`;
+
+const clamp01 = (value, fallback) => {
+  const raw = Number(value);
+  return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw > 1 && raw <= 100 ? raw / 100 : raw)) : fallback;
+};
 
 /**
- * The model's answer as `{ voice: 'man' | 'woman' | null, sure }`. Anything
- * it could not decide, or decided below HEARD_SURE_ENOUGH, is `voice: null`.
+ * The model's answer as `{ voice, kind, sure, sadhguru }`: `kind` is who the
+ * voice is ('man' | 'woman' | 'child' | 'crowd'), `voice` the gender the
+ * translation can use ('man' | 'woman', a boy or girl included). Anything it
+ * could not decide, or decided below HEARD_SURE_ENOUGH, is null.
  */
 export const readHeardVoice = (answer) => {
   const said = String(answer?.voice ?? answer?.gender ?? '').trim().toLowerCase();
-  const voice = ['man', 'male'].includes(said) ? 'man' : ['woman', 'female'].includes(said) ? 'woman' : null;
-  const raw = Number(answer?.sure ?? answer?.confidence);
-  const sure = Number.isFinite(raw) ? Math.min(1, Math.max(0, raw > 1 && raw <= 100 ? raw / 100 : raw)) : voice ? HEARD_SURE_ENOUGH : 0;
-  return { voice: voice && sure >= HEARD_SURE_ENOUGH ? voice : null, sure: Math.round(sure * 100) / 100 };
+  const kinds = {
+    man: ['man', 'male'],
+    woman: ['woman', 'female'],
+    boy: ['boy'],
+    girl: ['girl'],
+    child: ['child', 'kid'],
+    crowd: ['crowd', 'group', 'chorus', 'audience'],
+  };
+  const heard = Object.keys(kinds).find((k) => kinds[k].includes(said)) ?? null;
+  const sure = clamp01(answer?.sure ?? answer?.confidence, heard ? HEARD_SURE_ENOUGH : 0);
+  const sadhguru = Math.round(clamp01(answer?.sadhguru, 0) * 100) / 100;
+  const ok = heard && sure >= HEARD_SURE_ENOUGH ? heard : null;
+  const kind = ok === 'boy' || ok === 'girl' ? 'child' : ok;
+  const voice = ok === 'man' || ok === 'boy' ? 'man' : ok === 'woman' || ok === 'girl' ? 'woman' : null;
+  return { voice, kind, sure: Math.round(sure * 100) / 100, sadhguru };
 };

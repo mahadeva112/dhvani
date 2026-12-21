@@ -76,3 +76,53 @@ test('speakers with no voice get different ones: preferred first, then the dub l
   assert.deepEqual(ids(pickDistinctVoices(voices, 5, { language: 'Hindi', engine: 'cartesia', taken: [] })), ['k']);
   assert.deepEqual(pickDistinctVoices(voices, 0, { language: 'Hindi', engine: 'elevenlabs', taken: [] }), []);
 });
+
+test('Auto cast: Sadhguru always gets the Sadhguru voice, others a voice of their kind, all different', async () => {
+  const { autoCastPlan, voiceKind } = await import('./speakerVoice.ts');
+  const v = (voice_id: string, name: string, labels: Record<string, string> = {}) => ({ voice_id, name, category: 'cloned', labels }) as Voice;
+  const voices = [
+    v('sg-en', 'Sadhguru English'),
+    v('sg-hi', 'Sadhguru Hindi'),
+    v('m1', 'Arjun', { gender: 'male' }),
+    v('m2', 'Ravi', { gender: 'male' }),
+    v('w1', 'Meera', { gender: 'female' }),
+    v('c1', 'Chotu', { gender: 'male', description: 'young boy, playful' }),
+    v('g1', 'Pari', { gender: 'female', age: 'child' }),
+    v('crowd', 'Temple crowd', { use_case: 'chorus' }),
+  ];
+  assert.equal(voiceKind(voices[5]), 'child');
+  assert.equal(voiceKind(voices[6]), 'child');
+  assert.equal(voiceKind(voices[7]), 'crowd');
+  const heard = (kind: 'man' | 'woman' | 'child' | 'crowd' | null, voice: 'man' | 'woman' | null = null, sadhguru = 0) => ({ kind, voice, sure: 0.9, sadhguru });
+  const plan = autoCastPlan(
+    [
+      { name: 'Speaker 1', heard: heard('man', 'man', 0.95), voiceId: 'm1' },
+      { name: 'Speaker 2', heard: heard('man', 'man') },
+      { name: 'Speaker 3', heard: heard('woman', 'woman') },
+      { name: 'Speaker 4', heard: heard('child', 'woman') },
+      { name: 'Speaker 5', heard: heard('crowd') },
+      { name: 'Speaker 6', heard: heard(null) },
+    ],
+    voices,
+    { language: 'Hindi', engine: 'elevenlabs' }
+  );
+  assert.deepEqual(plan.voices, { 'Speaker 1': 'sg-hi', 'Speaker 2': 'm1', 'Speaker 3': 'w1', 'Speaker 4': 'g1', 'Speaker 5': 'crowd' });
+  assert.deepEqual(plan.sadhguru, ['Speaker 1']);
+  assert.deepEqual(plan.missing, []);
+
+  // A named Sadhguru is fixed even over a voice picked by hand; other picks stay.
+  const named = autoCastPlan(
+    [
+      { name: 'Sadhguru', voiceId: 'm2', picked: true },
+      { name: 'Host', heard: heard('man', 'man'), voiceId: 'm2', picked: true },
+      { name: 'Guest', heard: heard('man', 'man') },
+    ],
+    voices,
+    { language: 'English', engine: 'elevenlabs' }
+  );
+  assert.deepEqual(named.voices, { Sadhguru: 'sg-en', Guest: 'm1' });
+
+  // Nothing of a kind on the account: said, not guessed.
+  const none = autoCastPlan([{ name: 'A', heard: heard('crowd') }], voices.slice(0, 5), { language: 'Hindi', engine: 'elevenlabs' });
+  assert.deepEqual(none.missing, [{ name: 'A', kind: 'crowd' }]);
+});

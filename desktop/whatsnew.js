@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.10',
+    changes: [
+      'Auto cast: after the transcript, Sadhguru always gets the Sadhguru voice, and everyone else a voice of who they are: a man\'s, a woman\'s, a child\'s or a crowd\'s. Voices you pick stay. Auto cast in the Cast runs it again.',
+    ],
+  },
+  {
     version: '1.6.9',
     changes: [
       'Detach the Library or Inspector, save layouts, optimize media and switch multicam angles with number keys.',

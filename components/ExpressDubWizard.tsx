@@ -92,7 +92,7 @@ import {
 } from '../services/elevenLabsService';
 import { cartesiaTakesControls, isCartesiaVoice, MIN_CARTESIA_SPEED, MAX_CARTESIA_SPEED, type CartesiaVoicePrefs } from '../services/cartesiaService';
 import { SpeakerCastCard, SavedCastMenu, genderShort, type OwnSettingControl, type HeardState } from './SpeakerCastCard';
-import { hearSpeakerVoice, suggestSpeakerVoices } from '../services/speakerVoice';
+import { autoCastPlan, hearSpeakerVoice, speakerIsSadhguru, suggestSpeakerVoices, type AutoCastSpeaker } from '../services/speakerVoice';
 import { samplePassage } from '../services/samplePassages';
 import { VoiceTryLine } from './VoiceTryLine';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
@@ -1570,11 +1570,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const listenToSpeakers = useCallback(
     async (names: string[]) => {
       const buffer = activeJob?.audioBuffer;
-      if (!buffer || names.length === 0) return;
+      if (!buffer || names.length === 0) return {} as Record<string, HeardState>;
       listenAbort.current?.abort();
       const controller = new AbortController();
       listenAbort.current = controller;
       setHeardVoices((prev) => ({ ...prev, ...Object.fromEntries(names.map((n) => [n, { state: 'listening' } as HeardState])) }));
+      const results: Record<string, HeardState> = {};
       const queue = [...names];
       const worker = async () => {
         for (let name = queue.shift(); name !== undefined; name = queue.shift()) {
@@ -1588,11 +1589,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             result = { state: 'failed', message: err instanceof Error ? err.message : String(err) };
           }
           if (controller.signal.aborted) return;
+          results[speaker] = result;
           setHeardVoices((prev) => ({ ...prev, [speaker]: result }));
         }
       };
       // A few speakers at a time: quick, without a burst of calls on a big cast.
       await Promise.all(Array.from({ length: Math.min(3, names.length) }, worker));
+      return controller.signal.aborted ? null : results;
     },
     [activeJob?.audioBuffer]
   );
@@ -3547,6 +3550,76 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const taken = [elVoiceId, ...Object.entries(activeJob?.cast || {}).filter(([who]) => who !== name).map(([, c]) => c.voiceId)];
     return { gender, voices: suggestSpeakerVoices(availableVoices, gender, { language: targetLanguage, engine: voiceEngine, taken }) };
   };
+  // Auto cast: Sadhguru always gets the Sadhguru voice; everyone else a voice of who they are
+  // (a man's, a woman's, a child's, a crowd's), heard in the original. A voice picked by hand stays.
+  const [autoCasting, setAutoCasting] = useState(false);
+  const [autoCastNote, setAutoCastNote] = useState<string | null>(null);
+  useEffect(() => setAutoCastNote(null), [activeJob?.id]);
+  const applyAutoCast = (heardNow: Record<string, HeardState>) => {
+    if (!activeJob || !onApplySavedCast) return;
+    const heardVoice = (name: string) => {
+      const h = heardNow[name];
+      return h?.state === 'heard' ? h : null;
+    };
+    const list: AutoCastSpeaker[] = setupSpeakers.map((s) => {
+      const isMain = s.name === leadSpeaker && !leadOwnVoice;
+      const own = activeJob.cast?.[s.name]?.voiceId;
+      return {
+        name: s.name,
+        heard: heardVoice(s.name),
+        gender: activeJob.speakerProfiles?.[s.name]?.gender,
+        voiceId: isMain ? elVoiceId : own,
+        picked: !isMain && Boolean(own),
+      };
+    });
+    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine });
+    const cast = { ...(activeJob.cast || {}) };
+    for (const [name, voiceId] of Object.entries(plan.voices)) {
+      if (name === leadSpeaker && !leadOwnVoice) onElVoiceIdChange(voiceId);
+      else cast[name] = { voiceId };
+    }
+    // The gender heard goes to the translation too, where none was set.
+    const speakerProfiles = { ...(activeJob.speakerProfiles || {}) };
+    for (const s of list) {
+      if (!speakerProfiles[s.name]?.gender && s.heard?.voice) speakerProfiles[s.name] = { ...speakerProfiles[s.name], gender: s.heard.voice };
+    }
+    onApplySavedCast({ cast, speakerProfiles });
+    const kindWord = { sadhguru: 'Sadhguru', man: "man's", woman: "woman's", child: "child's", crowd: 'crowd' } as const;
+    const parts = [
+      plan.sadhguru.length ? `Sadhguru voice for ${plan.sadhguru.join(', ')}` : '',
+      Object.keys(plan.voices).filter((n) => !plan.sadhguru.includes(n)).length
+        ? `${Object.keys(plan.voices).filter((n) => !plan.sadhguru.includes(n)).length} voice${Object.keys(plan.voices).length === 1 ? '' : 's'} picked by who speaks`
+        : '',
+      ...plan.missing.map((m) => `no ${kindWord[m.kind]} voice in your library for ${m.name}`),
+      ...list.filter((s) => !s.heard?.kind && !s.gender && !speakerIsSadhguru(s.name, s.heard)).map((s) => `${s.name} not heard clearly, left as is`),
+    ].filter(Boolean);
+    setAutoCastNote(parts.length ? parts.join(' · ') : 'Every voice already fits');
+  };
+  const autoCastRef = useRef(applyAutoCast);
+  autoCastRef.current = applyAutoCast;
+  const runAutoCast = useCallback(
+    async (names: string[]) => {
+      setAutoCasting(true);
+      try {
+        const known = Object.fromEntries(Object.entries(heardVoices).filter(([, h]) => h.state === 'heard'));
+        const fresh = await listenToSpeakers(names.filter((n) => !known[n]));
+        if (fresh) autoCastRef.current({ ...known, ...fresh });
+      } finally {
+        setAutoCasting(false);
+      }
+    },
+    [heardVoices, listenToSpeakers]
+  );
+  // On its own once a file is transcribed here: the Cast comes filled in.
+  const wasTranscribed = useRef<{ job: string | undefined; done: boolean }>({ job: undefined, done: false });
+  useEffect(() => {
+    const jobId = activeJob?.id;
+    const before = wasTranscribed.current;
+    wasTranscribed.current = { job: jobId, done: transcribed };
+    if (before.job !== jobId || before.done || !transcribed) return;
+    if (!activeJob?.audioBuffer || !onApplySavedCast || setupSpeakers.length === 0) return;
+    void runAutoCast(setupSpeakers.map((s) => s.name));
+  }, [activeJob?.id, transcribed]); // eslint-disable-line react-hooks/exhaustive-deps
   // A voice row's read of a line of the dub and its speed: a speaker's own voice
   // (their first translated line), or the main voice (anyone's line), else a sample.
   const tryFor = (speaker: string | null) => {
@@ -3937,6 +4010,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       <Check className="w-3 h-3" /> Use what was heard ({heardToUse.length})
                     </button>
                   ) : null}
+                  {onApplySavedCast && listening === 0 && activeJob.audioBuffer && (
+                    <button
+                      type="button"
+                      onClick={() => void runAutoCast(setupSpeakers.map((s) => s.name))}
+                      disabled={autoCasting}
+                      title="Listen to each speaker and give them a voice of who they are: Sadhguru the Sadhguru voice, a man a man's, a woman a woman's, a child a child's, a crowd a crowd's. Voices you picked stay."
+                      className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default disabled:opacity-50"
+                    >
+                      <Users className="w-3 h-3" /> Auto cast
+                    </button>
+                  )}
                   {onApplySavedCast && unheard.length > 0 && listening === 0 && activeJob.audioBuffer && (
                     <button
                       type="button"
@@ -3958,6 +4042,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </span>
               </div>
 
+              {autoCastNote && (
+                <div role="status" className="px-4 py-1.5 border-b border-edge text-[11px] text-slate-400 flex items-center gap-1.5">
+                  <Users className="w-3 h-3 shrink-0" />
+                  <span className="truncate" title={autoCastNote}>Auto cast: {autoCastNote}</span>
+                </div>
+              )}
               <div role="list">
                 {setupSpeakers.map((s, i) => {
                   // The lead's row is the main voice itself (unless an older project gave them their own).
@@ -3975,8 +4065,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         <div className="min-w-0 flex items-center gap-2.5">
                           <span className="w-3 h-3 rounded-full shrink-0 ring-2 ring-black/30" style={{ backgroundColor: s.color }} />
                           <div className="min-w-0">
-                            <div className="truncate text-[13.5px] font-semibold text-slate-100" title={s.name}>
-                              <SpeakerName name={s.name} />
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate text-[13.5px] font-semibold text-slate-100" title={s.name}>
+                                <SpeakerName name={s.name} />
+                              </span>
+                              {(() => {
+                                const h = heardOf(s.name);
+                                const heardNow = h?.state === 'heard' ? h : null;
+                                const label = speakerIsSadhguru(s.name, heardNow) ? 'Sadhguru' : heardNow?.kind === 'child' ? 'Child' : heardNow?.kind === 'crowd' ? 'Crowd' : null;
+                                return label ? (
+                                  <span className="shrink-0 px-1.5 rounded bg-slate-800 text-[10.5px] text-slate-300" title={`Heard as ${label.toLowerCase()} in the original`}>
+                                    {label}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                             <div className="flex items-center gap-1.5" title={`${s.name} says ${Math.round(s.share * 100)}% of the speech`}>
                               <span className="w-14 h-1 rounded-full bg-slate-800 overflow-hidden">
