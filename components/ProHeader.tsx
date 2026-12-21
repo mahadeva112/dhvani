@@ -16,7 +16,7 @@ import {
   Music,
   Speech,
   Download,
-  RefreshCw, ListVideo } from 'lucide-react';
+  RefreshCw, ListVideo, ChevronDown } from 'lucide-react';
 import { queueLeft } from '../services/renderQueue';
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
@@ -132,8 +132,10 @@ export interface ProHeaderProps {
   onResetSession?: () => void;
   /** Opens Your projects, the full list (the header's Projects button). */
   onOpenQueue?: () => void;
-  /** Every saved project, for the count on the Projects button. */
+  /** Every saved project, for the project list under the name. */
   projects?: BatchJob[];
+  /** Opens another project from the list under the project name. */
+  onSelectProject?: (id: string) => void;
 }
 
 const formatClock = (seconds: number) => {
@@ -267,6 +269,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   onResetSession,
   onOpenQueue,
   projects = [],
+  onSelectProject,
 }) => {
   const [toolsOpen, setToolsOpen] = React.useState(false);
   const [servicesOpen, setServicesOpen] = React.useState(false);
@@ -551,9 +554,6 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     if (servicesOpen) onRefreshUsage?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [servicesOpen]);
-  const isVideo = activeJob?.file
-    ? activeJob.file.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi)$/i.test(activeJob.file.name)
-    : false;
 
   const statusPill = (() => {
     if (!activeJob) return null;
@@ -563,7 +563,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         <span
           role="status"
           title={[activity.detail ?? activity.label, activity.fraction !== null && activity.fraction > 0 ? `${Math.round(activity.fraction * 100)}%` : null].filter(Boolean).join(' · ')}
-          className="inline-flex items-center gap-1.5 text-indigo-300/90 text-[11px] font-medium whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 text-indigo-300/90 text-[12px] font-medium whitespace-nowrap"
         >
           <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-current border-r-transparent animate-spin" />
           {activity.label}
@@ -572,15 +572,15 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     }
     if (activeJob.status === ProcessingStatus.ERROR) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 text-[11px] font-semibold" title={activeJob.errorMsg || undefined}>
-          <AlertCircle className="w-3 h-3" /> Error
+        <span className="inline-flex items-center gap-1.5 text-rose-300 text-[12px] font-medium whitespace-nowrap" title={activeJob.errorMsg || undefined}>
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-400" /> Error
         </span>
       );
     }
     if (hasDub) {
       return (
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">
-          <Check className="w-3 h-3" /> Dub ready
+        <span className="inline-flex items-center gap-1.5 text-emerald-300/90 text-[12px] font-medium whitespace-nowrap">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Dub ready
         </span>
       );
     }
@@ -594,111 +594,200 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     { n: 2, label: 'Review', enabled: openUpTo >= 2 },
     { n: 3, label: 'Dub', enabled: openUpTo >= 3 },
   ];
-  const stepDone = (n: number) => (n === 1 ? hasCues : n === 2 ? hasDub : hasSync);
+
+  // Ctrl + 1, 2, 3 open a step, as the tabs do; not while a window is open over the page.
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !/^[123]$/.test(e.key)) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const n = Number(e.key);
+      if (n > openUpTo) return;
+      e.preventDefault();
+      onStepChange(n);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openUpTo, onStepChange]);
+
+  // The project name opens a short list of projects; All projects opens the full window.
+  const [projectMenuOpen, setProjectMenuOpen] = React.useState(false);
+  const projectMenuRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!projectMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!projectMenuRef.current?.contains(e.target as Node)) setProjectMenuOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setProjectMenuOpen(false);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [projectMenuOpen]);
+  const recentProjects = React.useMemo(
+    () =>
+      [...projects]
+        .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))
+        .slice(0, 6),
+    [projects]
+  );
+  const isVideoFile = (f?: File | null) => Boolean(f && (f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi)$/i.test(f.name)));
+  const ageOf = (at?: number) => {
+    if (!at) return '';
+    const min = Math.floor((Date.now() - at) / 60000);
+    if (min < 1) return 'now';
+    if (min < 60) return `${min} min`;
+    if (min < 60 * 24) return `${Math.floor(min / 60)} h`;
+    return shortDate(at);
+  };
+  const ghostIcon =
+    'w-[30px] h-[30px] flex items-center justify-center rounded-[7px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors cursor-default shrink-0';
+  const balanceShare = pillBars.length > 0 ? Math.min(...pillBars.map((b) => b.share)) : null;
+  const balanceText = !servicesOk
+    ? 'Needs setup'
+    : onExtraCredit
+      ? 'Extra credit'
+      : elevenLabsReady && quotaLeft !== null
+        ? `${compact(quotaLeft)} left`
+        : 'Online';
 
   return (
-    <header id="app-header" className="relative z-20 w-full bg-slate-950/95 border-b border-edge/80 backdrop-blur-md select-none">
-      <div className="min-h-[60px] py-2.5 px-4 sm:px-6 lg:px-8 grid grid-cols-[minmax(0,1fr)_auto] xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
-        {/* Left: brand and the project in hand */}
-        <div className="flex items-center gap-3.5 min-w-0">
-          <div className="flex items-center gap-2.5 shrink-0">
-            <UpdateLogo busy={Boolean(activity)} />
-            <div className="leading-tight">
-              <span className="block text-[17px] font-semibold text-slate-100 font-['Poppins',var(--font-sans)]">Dhvani</span>
-              <span className="hidden sm:block text-[10.5px] text-slate-500">Dubbing studio</span>
-            </div>
-          </div>
-          <span className="hidden sm:block w-px h-7 bg-slate-800 shrink-0" />
+    <header id="app-header" className="relative z-20 w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none">
+      <div className="h-11 pl-3 pr-2.5 sm:pl-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3">
+        {/* Left: the logo, then the project in hand (its name opens the project list) */}
+        <div className="flex items-center gap-1.5 min-w-0">
+          <UpdateLogo busy={Boolean(activity)} />
 
           {activeJob?.file ? (
-            <div className="hidden sm:flex items-center gap-2.5 min-w-0" title={activeJob.file.name}>
-              <span className="w-8 h-8 rounded-lg bg-slate-900 border border-edge text-slate-400 flex items-center justify-center shrink-0">
-                {isVideo ? <Film className="w-4 h-4" /> : <Music className="w-4 h-4" />}
+            <>
+              <div className="relative min-w-0" ref={projectMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setProjectMenuOpen((o) => !o)}
+                  aria-haspopup="menu"
+                  aria-expanded={projectMenuOpen}
+                  title={`${activeJob.file.name} · open another project`}
+                  className={`h-[30px] max-w-full px-2 flex items-center gap-1.5 rounded-[7px] min-w-0 transition-colors cursor-default ${
+                    projectMenuOpen ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
+                  }`}
+                >
+                  <span className="text-[13px] font-semibold text-slate-100 truncate max-w-[15rem]">{projectName(activeJob)}</span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${projectMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {projectMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute left-0 top-[calc(100%+6px)] w-[19rem] p-1.5 rounded-[10px] border border-slate-700/70 bg-[#12151c] shadow-2xl shadow-black/50 animate-in fade-in zoom-in-95 duration-100 origin-top-left"
+                  >
+                    <div className="px-2 pt-1 pb-1.5 text-[11px] text-slate-500">
+                      Projects{projects.length > 0 ? ` · ${projects.length}` : ''}
+                    </div>
+                    {recentProjects.map((p) => {
+                      const current = p.id === activeJob.id;
+                      const Icon = isVideoFile(p.file) ? Film : Music;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setProjectMenuOpen(false);
+                            if (!current) onSelectProject?.(p.id);
+                          }}
+                          className={`w-full h-8 px-2 flex items-center gap-2 rounded-md text-left text-[12.5px] cursor-default ${
+                            current ? 'bg-white/[0.07] text-slate-100' : 'text-slate-300 hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <Icon className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <span className="truncate flex-1">{projectName(p)}</span>
+                          {current ? (
+                            <Check className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                          ) : (
+                            <span className="text-[11px] text-slate-500 shrink-0">{ageOf(p.updatedAt ?? p.createdAt)}</span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    {onOpenQueue && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          setToolsOpen(false);
+                          setServicesOpen(false);
+                          onOpenQueue();
+                        }}
+                        className="w-full h-8 mt-1 px-2 flex items-center gap-2 rounded-md border-t border-slate-800 text-[12.5px] text-indigo-300 hover:bg-white/[0.05] cursor-default"
+                      >
+                        <FolderOpen className="w-3.5 h-3.5 shrink-0" />
+                        All projects
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <span className="hidden lg:flex items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap">
+                {sourceLanguage || 'Auto'}
+                <FlowArrow />
+                {targetLanguage || DEFAULT_TARGET_LANGUAGE}
+                {mediaDuration ? <span>· {formatClock(mediaDuration)}</span> : null}
               </span>
-              <span className="min-w-0">
-                <span className="block text-[13px] font-semibold text-slate-100 truncate max-w-[16rem]">{projectName(activeJob)}</span>
-                <span className="flex items-center gap-1.5 text-[11.5px] text-slate-400 whitespace-nowrap">
-                  <span className="hidden sm:inline-flex items-center gap-1 min-w-0 truncate">
-                    {sourceLanguage || 'Auto'}
-                    <FlowArrow />
-                    {targetLanguage || DEFAULT_TARGET_LANGUAGE}
-                    {mediaDuration ? <span className="text-slate-500">· {formatClock(mediaDuration)}</span> : null}
-                  </span>
-                  {statusPill}
-                </span>
-              </span>
-            </div>
+              {statusPill && (
+                <>
+                  <span className="hidden md:block w-px h-[18px] bg-slate-800 mx-1.5 shrink-0" />
+                  <span className="hidden md:inline-flex">{statusPill}</span>
+                </>
+              )}
+            </>
           ) : (
-            <span className="hidden sm:block text-[12.5px] text-slate-500 truncate">No media yet. Drop a file to start.</span>
+            <span className="hidden sm:block ml-2 text-[12.5px] text-slate-500 truncate">No media yet. Drop a file to start.</span>
           )}
           {aiChip}
         </div>
 
-        {/* Centre: the three steps; under 1280 px wide they take a row of their own, so they never run into the right side (2026-12-19) */}
-        <nav
-          aria-label="Dubbing steps"
-          className="col-span-2 xl:col-span-1 row-start-2 xl:row-start-auto justify-self-center flex items-center gap-0.5 p-[3px] rounded-full bg-slate-900 border border-edge max-w-full overflow-x-auto [scrollbar-width:none]"
-        >
-          {/* Every step shows as it always has; one not reached yet just can't be opened. */}
+        {/* Centre: the three steps as flat tabs; the one on screen is underlined */}
+        <nav aria-label="Dubbing steps" className="h-11 flex items-stretch justify-self-center">
           {steps.map((s) => {
             const on = activeStep === s.n;
-            const done = !on && s.enabled && stepDone(s.n);
-            const next = !on && s.enabled && !done && s.n === activeStep + 1;
             return (
               <button
                 key={s.n}
                 type="button"
+                role="tab"
                 onClick={() => s.enabled && onStepChange(s.n)}
                 disabled={!s.enabled}
+                aria-selected={on}
                 aria-current={on ? 'step' : undefined}
                 aria-label={s.enabled ? undefined : `${s.label}, not available yet. ${lockedWhy(s.n)}.`}
-                title={s.enabled ? (next ? `Next: ${s.label}` : s.label) : lockedWhy(s.n)}
-                className={`flex items-center gap-2 pl-1 pr-3 lg:pr-3.5 py-1 rounded-full text-[12.5px] font-medium whitespace-nowrap transition-colors ${
-                  on
-                    ? 'bg-slate-800 text-slate-100 shadow-sm'
-                    : next
-                      ? 'text-slate-200 hover:text-white cursor-default'
-                      : s.enabled
-                        ? 'text-slate-400 hover:text-slate-200 cursor-default'
-                        : 'text-slate-400 cursor-default'
+                title={s.enabled ? `${s.label}  (Ctrl ${s.n})` : lockedWhy(s.n)}
+                className={`relative flex items-center gap-1.5 px-2.5 lg:px-3.5 text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-default ${
+                  on ? 'text-slate-50' : s.enabled ? 'text-slate-400 hover:text-slate-200' : 'text-slate-600'
                 }`}
               >
-                <span
-                  className={`w-5 h-5 rounded-full flex items-center justify-center text-[10.5px] font-mono border ${
-                    on
-                      ? 'bg-indigo-500 border-indigo-500 text-white'
-                      : done
-                        ? 'bg-emerald-500/15 border-transparent text-emerald-300'
-                        : next
-                          ? 'border-indigo-500 text-indigo-300'
-                          : s.enabled
-                            ? 'border-slate-700'
-                            : 'border-slate-700'
-                  }`}
-                >
-                  {done ? <Check className="w-3 h-3" /> : s.n}
-                </span>
-                <span className="hidden sm:inline">{s.label}</span>
+                {s.label}
                 {s.n === 2 && hasCues && s.enabled && (
-                  <span className="hidden lg:inline font-mono text-[10px] text-cyan-300 tabular-nums">
-                    {activeJob!.segments.length} cues
-                  </span>
+                  <span className="hidden lg:inline font-mono text-[11px] text-slate-500 tabular-nums">{activeJob!.segments.length}</span>
                 )}
                 {s.n === 3 && hasSync && syncPendingCount > 0 && (
                   <span
-                    className="hidden lg:inline font-mono text-[10px] text-amber-300 tabular-nums"
+                    className="hidden lg:inline font-mono text-[11px] text-amber-300 tabular-nums"
                     title="Lines changed since the last sync. Sync again to hear them."
                   >
                     {syncPendingCount} changed
                   </span>
                 )}
+                {on && <span className="absolute left-2.5 right-2.5 lg:left-3.5 lg:right-3.5 -bottom-px h-[2px] rounded-full bg-indigo-400" aria-hidden="true" />}
               </button>
             );
           })}
         </nav>
 
         {/* Right: update, services, queue, tools, new dub */}
-        <div className="flex items-center justify-end gap-2 min-w-0">
+        <div className="flex items-center justify-end gap-1 min-w-0">
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {agentChip}
@@ -718,20 +807,18 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               }}
               aria-haspopup="dialog"
               aria-expanded={servicesOpen}
-              className="flex items-center gap-2 h-[34px] px-2.5 rounded-full border border-edge hover:bg-slate-800/60 text-xs text-slate-400 whitespace-nowrap transition-colors cursor-default"
+              className={`flex items-center gap-2 h-[30px] px-2.5 rounded-[7px] text-[12px] whitespace-nowrap transition-colors cursor-default ${
+                servicesOpen ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
+              }`}
               title={servicesOk ? 'Services connected. Open to see what each has left.' : 'Something needs setting up'}
             >
-              <span
-                className={`w-[7px] h-[7px] rounded-full ${
-                  servicesOk ? 'bg-emerald-400 shadow-[0_0_0_3px_rgba(52,211,153,0.2)]' : 'bg-amber-400 shadow-[0_0_0_3px_rgba(251,191,36,0.2)]'
-                }`}
-              />
-              <span className="hidden md:inline text-slate-200">{servicesOk ? 'Online' : 'Needs setup'}</span>
-              {pillBars.length > 0 && (
-                <span className="hidden xl:flex items-center gap-[3px]" aria-hidden="true">
-                  {pillBars.map((bar) => (
-                    <span key={bar.key} className={`w-3.5 h-1 rounded-full ${shareTone(bar.share).bar}`} />
-                  ))}
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${servicesOk ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+              <span className={`hidden md:inline tabular-nums ${balanceText.endsWith(' left') ? 'font-mono' : ''} ${!servicesOk ? 'text-amber-300' : balanceShare !== null ? shareTone(balanceShare).text : 'text-slate-300'}`}>
+                {balanceText}
+              </span>
+              {balanceShare !== null && (
+                <span className="hidden xl:block w-11 h-1 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                  <span className={`block h-full rounded-full ${shareTone(balanceShare).bar}`} style={{ width: `${Math.max(4, Math.min(1, balanceShare) * 100)}%` }} />
                 </span>
               )}
             </button>
@@ -861,11 +948,13 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             </CenteredPanel>
           </div>
 
-          {/* Archive and ClickUp, two icons beside Projects (Mock A). */}
+          <span className="hidden sm:block w-px h-[18px] bg-slate-800 mx-1 shrink-0" aria-hidden="true" />
+
+          {/* Archive and ClickUp, quiet icons. */}
           {activeJob?.file && <TaskIcons job={activeJob} />}
 
-          {/* On Pro's first page with no file the Projects button sits under the drop area instead. */}
-          {onOpenQueue && !(activeJob === null && activeStep === 1) && (
+          {/* With a project open its name opens the projects; without one (and not on the first page, where the button sits under the drop area) a Projects button does. */}
+          {onOpenQueue && !activeJob?.file && !(activeJob === null && activeStep === 1) && (
             <button
               type="button"
               onClick={() => {
@@ -874,14 +963,14 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                 onOpenQueue();
               }}
               aria-haspopup="dialog"
-              className="relative h-[34px] px-2.5 flex items-center gap-1.5 rounded-[9px] border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-default"
+              className="relative h-[30px] px-2.5 flex items-center gap-1.5 rounded-[7px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.05] text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-default"
               title="Your projects"
               aria-label={projects.length > 0 ? `Your projects, ${projects.length}` : 'Your projects'}
             >
               <FolderOpen className="w-4 h-4" />
               <span className="hidden lg:inline">Projects</span>
               {projects.length > 0 && (
-                <span className="min-w-[17px] h-[17px] px-1 rounded-full bg-indigo-500 text-white text-[10px] font-mono font-semibold flex items-center justify-center">
+                <span className="font-mono text-[11px] text-slate-500 tabular-nums">
                   {projects.length}
                 </span>
               )}
@@ -897,11 +986,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               }}
               aria-haspopup="dialog"
               aria-expanded={toolsOpen}
-              className={`w-[34px] h-[34px] flex items-center justify-center rounded-[9px] border transition-colors cursor-default ${
-                toolsOpen
-                  ? 'bg-slate-800 border-slate-700 text-slate-100'
-                  : 'border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
-              }`}
+              className={`${ghostIcon} ${toolsOpen ? '!bg-white/[0.08] !text-slate-100' : ''}`}
               title="Tools and settings (Ctrl K)"
               aria-label="Tools and settings"
             >
@@ -915,7 +1000,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             <button
               type="button"
               onClick={onResetSession}
-              className="flex items-center gap-1.5 h-[34px] px-3 rounded-[9px] bg-slate-100 hover:bg-white text-slate-950 text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-default"
+              className="ml-1.5 flex items-center gap-1.5 h-[30px] px-3 rounded-[7px] bg-slate-100 hover:bg-white text-slate-950 text-[12.5px] font-semibold whitespace-nowrap transition-colors cursor-default"
               title="Start a new dub"
             >
               <Plus className="w-3.5 h-3.5" strokeWidth={2.5} />

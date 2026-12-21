@@ -4284,7 +4284,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             (() => {
               const inBar = Boolean(stepHeaderSlot);
               const button = inBar
-                ? 'h-[34px] min-w-0 px-3 rounded-full border border-edge hover:bg-slate-800/60 text-[12.5px] text-slate-200 flex items-center gap-1.5 whitespace-nowrap cursor-default'
+                ? 'h-[30px] min-w-0 px-2.5 rounded-[7px] hover:bg-white/[0.05] text-[12.5px] text-slate-300 hover:text-slate-100 flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-default'
                 : 'h-9 px-3 rounded-xl border border-edge bg-slate-900 hover:bg-slate-800 text-[13px] text-slate-200 flex items-center gap-2 cursor-default';
               const setup = (
                 <>
@@ -4320,7 +4320,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       </>
                     )}
                   </button>
-                  {inBar && <span className="w-px h-6 bg-slate-800 mx-0.5" aria-hidden="true" />}
+                  
                 </>
               );
               return stepHeaderSlot ? createPortal(setup, stepHeaderSlot) : <div className="flex flex-wrap items-center gap-2">{setup}</div>;

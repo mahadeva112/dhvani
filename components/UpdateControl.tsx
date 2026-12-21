@@ -384,7 +384,7 @@ export const UpdateLogo: React.FC<{ busy?: boolean }> = ({ busy = false }) => {
 
   const version = state?.version ?? null;
   const ready = Boolean(api && version && state?.sideBySide && state.status === 'downloaded');
-  const logo = <img src="./icon-192.png" alt="" aria-hidden="true" draggable={false} className="w-8 h-8 shrink-0" />;
+  const logo = <img src="./icon-192.png" alt="" aria-hidden="true" draggable={false} className="w-7 h-7 shrink-0" />;
   if (!ready || !api || !version) return logo;
 
   const showDot = later !== version;

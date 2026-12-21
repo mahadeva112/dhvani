@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.6',
+    changes: [
+      'A calmer top bar in one slim row. Click the project\'s name to open another project; the steps are plain tabs, and Ctrl + 1, 2 and 3 open them.',
+      'The top bar shows how many ElevenLabs characters you have left, with a small meter that turns amber, then red, as they run low.',
+    ],
+  },
+  {
     version: '1.6.5',
     changes: [
       'Video edit: the Library and the Inspector can run full height, down beside the timeline, as in DaVinci Resolve. Click the button in the panel\'s head; click it again to put it back above the timeline.',
