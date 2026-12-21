@@ -47,6 +47,28 @@ export class CanvasPool {
   }
 }
 
+// One pool per size, kept between frames: a frame then makes no new canvases at all.
+const pools = new Map<string, CanvasPool>();
+/** The pool of canvases of w×h, shared by every frame and every comp. */
+export const sharedPool = (w: number, h: number) => {
+  const W = Math.max(1, Math.round(w));
+  const H = Math.max(1, Math.round(h));
+  const key = `${W}x${H}`;
+  let p = pools.get(key);
+  if (!p) {
+    // Sizes come and go as the preview resizes: keep the latest few.
+    if (pools.size > 12) pools.delete(pools.keys().next().value as string);
+    p = new CanvasPool(W, H);
+    pools.set(key, p);
+  }
+  return p;
+};
+/** A clear canvas of w×h from its pool; give it back with returnCanvas once done. */
+export const borrowCanvas = (w: number, h: number) => sharedPool(w, h).take();
+export const returnCanvas = (c: { canvas: AnyCanvas; ctx: Ctx2D } | null | undefined) => {
+  if (c) sharedPool(c.canvas.width, c.canvas.height).give(c);
+};
+
 const BLEND: Record<BlendMode, GlobalCompositeOperation> = {
   normal: 'source-over',
   multiply: 'multiply',

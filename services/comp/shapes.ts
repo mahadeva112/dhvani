@@ -7,7 +7,7 @@
 import type { BlendMode, PathData, ShapeItem, ShapeTransform } from './model.ts';
 import { cssColor, numAt, propAt, vecAt, type PropCtx } from './value.ts';
 import { ellipsePath, mapPath, pucker, rectPath, roundCorners, starPath, tracePath, trimPaths, twistPath, wigglePath, zigzag } from './path.ts';
-import { canvasBlend, makeCanvas, type Ctx2D } from './canvas.ts';
+import { borrowCanvas as makeCanvas, canvasBlend, returnCanvas, type Ctx2D } from './canvas.ts';
 
 type Aff = [number, number, number, number, number, number];
 const ID: Aff = [1, 0, 0, 1, 0, 0];
@@ -254,6 +254,7 @@ const paintMerged = (ctx: Ctx2D, g: Geo, paint: (c: Ctx2D) => void, w: number, h
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(tmp.canvas as CanvasImageSource, 0, 0);
   ctx.restore();
+  returnCanvas(tmp);
 };
 
 /**
@@ -332,6 +333,7 @@ export const drawShapes = (ctx: Ctx2D, items: ShapeItem[], pc: PropCtx, w: numbe
           ctx.setTransform(1, 0, 0, 1, 0, 0);
           ctx.drawImage(tmp.canvas as CanvasImageSource, 0, 0);
           ctx.restore();
+          returnCanvas(tmp);
         }
       }
       for (const g of op.geos) if (g.merge) paintMerged(ctx, g, (c) => {

@@ -6,13 +6,14 @@
  * sorted by depth. Adjustment layers apply their effects to all below them.
  */
 import type { Comp, Layer, Mask, MatteMode, PathData } from './model.ts';
-import { numAt, propAt, vecAt, cssColor, type PropCtx } from './value.ts';
+import { numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
 import { tracePath, pathBounds } from './path.ts';
 import { apply as applyM, affine, identity, mul, transformMatrix, type M4 } from './mat.ts';
 import { drawShapes, shapePaths } from './shapes.ts';
 import { drawText, layoutText } from './text.ts';
+import { runGpu } from './gpu.ts';
 import { applyEffect, fxNum, fxStr } from './effects.ts';
-import { CanvasPool, canvasBlend, makeCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
+import { CanvasPool, borrowCanvas, canvasBlend, makeCanvas, returnCanvas, sharedPool, type AnyCanvas, type Ctx2D } from './canvas.ts';
 import type { EObject, EValue, Env } from './expression.ts';
 
 type Pic = { canvas: AnyCanvas; ctx: Ctx2D };
@@ -344,7 +345,7 @@ const maskPath = (l: Layer, i: number, pc: PropCtx): PathData | null => {
 const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c: Ctx2D) => void, blurScale: number): Pic | null => {
   const used = masks.filter((m) => m.mode !== 'none');
   if (!used.length) return null;
-  const acc = makeCanvas(w, h);
+  const acc = borrowCanvas(w, h);
   if (!acc) return null;
   const first = used[0].mode ?? 'add';
   if (first === 'subtract' || first === 'intersect' || first === 'darken') {
@@ -352,7 +353,7 @@ const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c:
     acc.ctx.fillRect(0, 0, w, h);
   }
   for (const m of used) {
-    const one = makeCanvas(w, h);
+    const one = borrowCanvas(w, h);
     if (!one) continue;
     const c = one.ctx;
     const feather = Math.max(0, numAt(m.feather, 0, pc)) * blurScale;
@@ -390,6 +391,7 @@ const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c:
     acc.ctx.drawImage(one.canvas as CanvasImageSource, 0, 0);
     acc.ctx.globalAlpha = 1;
     acc.ctx.globalCompositeOperation = 'source-over';
+    returnCanvas(one);
   }
   return acc;
 };
@@ -400,6 +402,7 @@ const applyMask = (pic: Pic, mask: Pic | null) => {
   pic.ctx.globalCompositeOperation = 'destination-in';
   pic.ctx.drawImage(mask.canvas as CanvasImageSource, 0, 0);
   pic.ctx.globalCompositeOperation = 'source-over';
+  returnCanvas(mask);
 };
 
 /** Draws a layer's own content in its own space on ctx (transform already set). */
@@ -424,10 +427,11 @@ const drawContent = (sc: Scene, l: Layer, pc: PropCtx, ctx: Ctx2D, pxScale: numb
     if (!a || (sc.opts.depth ?? 0) > 6) return;
     const nt = l.precomp.timeRemap !== undefined ? numAt(l.precomp.timeRemap, pc.t, pc) : pc.t;
     const res = Math.max(0.05, pxScale);
-    const sub = makeCanvas(a.w * res, a.h * res);
+    const sub = borrowCanvas(a.w * res, a.h * res);
     if (!sub) return;
     renderComp(sub.ctx, { ...a, assets: sc.opts.assets }, nt, a.w * res, a.h * res, { ...sc.opts, depth: (sc.opts.depth ?? 0) + 1, only: undefined });
     ctx.drawImage(sub.canvas as CanvasImageSource, 0, 0, a.w, a.h);
+    returnCanvas(sub);
   }
 };
 
@@ -450,7 +454,7 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
     const box = contentBox(scene, l, pc, ctx);
     const sx = Math.abs(M[0]) + Math.abs(M[4]);
     const res = Math.min(4, Math.max(0.1, s * Math.max(0.2, sx)));
-    const flat = makeCanvas(box.w * res, box.h * res);
+    const flat = borrowCanvas(box.w * res, box.h * res);
     if (!flat) return pic;
     const setLocal = (c: Ctx2D) => c.setTransform(res, 0, 0, res, -box.x * res, -box.y * res);
     setLocal(flat.ctx);
@@ -484,6 +488,7 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
       ctx.drawImage(flat.canvas as CanvasImageSource, fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh), fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh));
     }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    returnCanvas(flat);
   } else {
     const [a, b, c, d, e, f] = affine(M);
     const setT = (x: Ctx2D) => x.setTransform(a * s, b * s, c * s, d * s, e * s, f * s);
@@ -501,7 +506,144 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
 };
 
 /** A layer's picture with motion blur and echo: samples over time, averaged or stacked. */
+// ---- Still layers, drawn once ------------------------------------------------
+
+/** Whether anything in `o` changes with time: keys, expressions, wiggles, time effects. */
+const timeBound = (o: unknown): boolean => {
+  if (!o || typeof o !== 'object') return false;
+  if (isKeyed(o as never)) return (o as { k: unknown[] }).k.length > 1;
+  if (isExpr(o as never)) return true;
+  const r = o as { ty?: unknown; type?: unknown };
+  if (r.ty === 'wiggle' || r.type === 'wiggly' || r.type === 'expression' || r.type === 'echo' || r.type === 'posterizeTime') return true;
+  for (const v of Object.values(o)) if (timeBound(v)) return true;
+  return false;
+};
+const stillMemo = new WeakMap<Layer, boolean>();
+/** A layer whose picture is the same at every time: it and all its parents hold still. */
+const isStill = (sc: Scene, l: Layer, depth = 0): boolean => {
+  const memo = stillMemo.get(l);
+  if (memo !== undefined) return memo;
+  let still = depth < 20 && l.type !== 'precomp' && l.type !== 'adjustment' && !l.threeD && !timeBound(l);
+  if (still && l.parent) {
+    const p = sc.byId.get(l.parent);
+    still = !p || isStill(sc, p, depth + 1);
+  }
+  stillMemo.set(l, still);
+  return still;
+};
+/** Whatever it needs to look right is here: its image loaded, its font ready (else it is drawn again next frame). */
+const ready = (l: Layer) => {
+  if (l.image) {
+    const img = images.get(l.image.src);
+    if (!img || img === 'loading' || img === 'failed') return false;
+  }
+  if (l.text && typeof document !== 'undefined' && document.fonts) {
+    try {
+      if (!document.fonts.check(`${l.text.italic ? 'italic ' : ''}${l.text.weight ?? 700} 40px "${(l.text.font ?? 'Montserrat').replace(/"/g, '')}"`)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+};
+
+const compIds = new WeakMap<object, number>();
+let nextCompId = 1;
+/** A still layer's picture: only the part that shows, and where it goes. */
+interface Still {
+  pic: Pic | null;
+  x: number;
+  y: number;
+  bytes: number;
+}
+const stillCache = new Map<string, Still>();
+let stillBytes = 0;
+const STILL_BUDGET = 400e6;
+
+/** Keeps the part of `pic` that is not clear (read once, when it is made). */
+const cacheStill = (key: string, pic: Pic, w: number, h: number) => {
+  let x0 = w;
+  let y0 = h;
+  let x1 = -1;
+  let y1 = -1;
+  try {
+    const d = pic.ctx.getImageData(0, 0, w, h).data;
+    for (let y = 0; y < h; y++) {
+      const row = y * w * 4;
+      for (let x = 0; x < w; x++)
+        if (d[row + x * 4 + 3]) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          y1 = y;
+        }
+    }
+  } catch {
+    return;
+  }
+  let still: Still;
+  if (x1 < 0) still = { pic: null, x: 0, y: 0, bytes: 0 };
+  else {
+    const cw = x1 - x0 + 1;
+    const ch = y1 - y0 + 1;
+    const crop = makeCanvas(cw, ch);
+    if (!crop) return;
+    crop.ctx.drawImage(pic.canvas as CanvasImageSource, x0, y0, cw, ch, 0, 0, cw, ch);
+    still = { pic: crop, x: x0, y: y0, bytes: cw * ch * 4 };
+  }
+  stillCache.set(key, still);
+  stillBytes += still.bytes;
+  while (stillBytes > STILL_BUDGET && stillCache.size > 1) {
+    const [k, old] = stillCache.entries().next().value as [string, Still];
+    stillCache.delete(k);
+    stillBytes -= old.bytes;
+  }
+};
+/** Whether a layer of `comp` is drawn once and kept (for tests and the editor's badge). */
+export const layerIsStill = (comp: Comp, id: string) => {
+  const l = comp.layers.find((x) => x.id === id);
+  return l ? isStill({ comp, t: 0, opts: {}, byId: new Map(comp.layers.map((x) => [x.id, x])) }, l) : false;
+};
+/** Forgets every still layer (the editor calls it if a font or image changes under a comp). */
+export const clearStillCache = () => {
+  stillCache.clear();
+  stillBytes = 0;
+};
+
+const stillKey = (sc: Scene, l: Layer, w: number, h: number) => {
+  if (!isStill(sc, l)) return null;
+  let id = compIds.get(sc.comp);
+  if (!id) {
+    id = nextCompId++;
+    compIds.set(sc.comp, id);
+  }
+  return `${id}|${l.id}|${w}x${h}`;
+};
+/** A still layer already drawn: drawn straight from the cache, no canvas of its own needed. */
+const cachedStill = (sc: Scene, l: Layer, w: number, h: number): Still | null => {
+  const key = stillKey(sc, l, w, h);
+  const hit = key ? stillCache.get(key) : undefined;
+  if (!hit || !key) return null;
+  stillCache.delete(key);
+  stillCache.set(key, hit);
+  return hit;
+};
+
 const layerPicture = (sc: Scene, l: Layer, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null): Pic | null => {
+  const key = stillKey(sc, l, w, h);
+  if (!key) return layerPictureAt(sc, l, w, h, s, pool, cam);
+  const hit = cachedStill(sc, l, w, h);
+  if (hit) {
+    const pic = pool.take();
+    if (pic && hit.pic) pic.ctx.drawImage(hit.pic.canvas as CanvasImageSource, hit.x, hit.y);
+    return pic;
+  }
+  const pic = layerPictureAt(sc, l, w, h, s, pool, cam);
+  if (pic && ready(l)) cacheStill(key, pic, w, h);
+  return pic;
+};
+
+const layerPictureAt = (sc: Scene, l: Layer, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null): Pic | null => {
   let t = sc.t;
   const post = (l.effects ?? []).find((e) => e.type === 'posterizeTime' && e.enabled !== false);
   if (post) {
@@ -567,7 +709,8 @@ const lumaToAlpha = (pic: Pic, w: number, h: number) => {
 };
 
 const applyMatte = (pic: Pic, matte: Pic, mode: MatteMode, w: number, h: number) => {
-  if (mode === 'luma' || mode === 'lumaInv') lumaToAlpha(matte, w, h);
+  // Brightness to alpha on the GPU; reading the pixels on the CPU only where it cannot.
+  if ((mode === 'luma' || mode === 'lumaInv') && !runGpu(matte, { passes: [{ shader: 'luma' }] }, w, h)) lumaToAlpha(matte, w, h);
   pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
   pic.ctx.globalCompositeOperation = mode === 'alphaInv' || mode === 'lumaInv' ? 'destination-out' : 'destination-in';
   pic.ctx.drawImage(matte.canvas as CanvasImageSource, 0, 0);
@@ -589,7 +732,7 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
   const o: RenderOpts = { ...opts, assets };
   const t = comp.loop && comp.duration > 0 ? ((tIn % comp.duration) + comp.duration) % comp.duration : tIn;
   const s = W / comp.w;
-  const pool = new CanvasPool(W, H);
+  const pool = sharedPool(W, H);
   const main = pool.take();
   if (!main) return;
   const byId = new Map(comp.layers.map((l) => [l.id, l]));
@@ -655,6 +798,18 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
       continue;
     }
     if (opacity <= 0) continue;
+    // A still layer drawn before, with no matte to cut it: only its own part goes on, straight from the cache.
+    const still = l.matte ? null : cachedStill(sc, l, W, H);
+    if (still) {
+      if (still.pic) {
+        main.ctx.globalAlpha = opacity;
+        main.ctx.globalCompositeOperation = canvasBlend(l.blend);
+        main.ctx.drawImage(still.pic.canvas as CanvasImageSource, still.x, still.y);
+        main.ctx.globalAlpha = 1;
+        main.ctx.globalCompositeOperation = 'source-over';
+      }
+      continue;
+    }
     const pic = layerPicture(sc, l, W, H, s, pool, l.threeD ? cam : null);
     if (!pic) continue;
     if (l.matte && byId.get(l.matte.layer)) {

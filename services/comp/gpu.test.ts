@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GPU_SHADERS, gpuAvailable, runGpu, setGpuEnabled } from './gpu.ts';
 import { EFFECT_PARAMS, GPU_FASTER, fbm, gpuJobFor } from './effects.ts';
-import type { EffectType } from './model.ts';
+import type { Comp, EffectType, Layer } from './model.ts';
+import { layerIsStill } from './render.ts';
 
 const fx = { w: 1920, h: 1080, s: 1, pc: { t: 0 } };
 
@@ -51,4 +52,27 @@ test('noise: the same picture every time, smooth from pixel to pixel, within 0-1
     hi = Math.max(hi, v);
   }
   assert.ok(lo >= 0 && hi <= 1 && hi - lo > 0.3);
+});
+
+test('still layers: drawn once only when nothing on them (or their parents) changes with time', () => {
+  const text = (id: string, extra: Partial<Layer> = {}): Layer => ({ id, type: 'text', text: { text: 'A' }, ...extra });
+  const comp: Comp = {
+    w: 100,
+    h: 100,
+    fps: 30,
+    duration: 2,
+    layers: [
+      text('plain'),
+      text('oneKey', { transform: { opacity: { k: [{ t: 0, v: 50 }] } } }),
+      text('keyed', { transform: { opacity: { k: [{ t: 0, v: 0 }, { t: 1, v: 100 }] } } }),
+      text('expr', { transform: { rotation: { x: 'time * 10' } } }),
+      text('child', { parent: 'keyed' }),
+      text('wiggly', { text: { text: 'A', animators: [{ props: { opacity: 0 }, selectors: [{ type: 'wiggly' }] }] } }),
+      text('echo', { effects: [{ type: 'echo' }] }),
+      { id: 'pre', type: 'precomp', precomp: { comp: 'x' } },
+      text('deep', { threeD: true }),
+    ],
+  };
+  const still = Object.fromEntries(comp.layers.map((l) => [l.id, layerIsStill(comp, l.id)]));
+  assert.deepEqual(still, { plain: true, oneKey: true, keyed: false, expr: false, child: false, wiggly: false, echo: false, pre: false, deep: false });
 });

@@ -80,6 +80,8 @@ float fbm(vec3 p, int oct) {
 /** The shaders, by name. Pixel positions are in canvas pixels with y down (as the CPU path has them). */
 const FRAGS = {
   copy: `void main() { o = texture(u_src, v_uv); }`,
+  // A luma matte: how bright each pixel is becomes how much shows (premultiplied, so its own alpha is already in).
+  luma: `void main() { vec4 c = texture(u_src, v_uv); o = vec4(0.0, 0.0, 0.0, clamp(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0)); }`,
   // One direction of a gaussian blur; sigma in pixels.
   blur: `uniform vec2 u_dir; uniform float u_sigma;
   void main() {

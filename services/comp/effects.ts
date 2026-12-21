@@ -5,7 +5,7 @@
  */
 import type { Effect, EffectType } from './model.ts';
 import { cssColor, numAt, parseColor, propAt, vecAt, type PropCtx } from './value.ts';
-import { makeCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
+import { borrowCanvas, returnCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
 import { runGpu, type GpuJob, type GpuPass } from './gpu.ts';
 
 export interface FxTarget {
@@ -48,6 +48,14 @@ export const EFFECT_PARAMS: Record<EffectType, Record<string, unknown>> = {
 export const fxNum = (e: Effect, k: string, pc: PropCtx) => numAt(e.p?.[k] as never, Number(EFFECT_PARAMS[e.type][k] ?? 0), pc);
 export const fxVec = (e: Effect, k: string, pc: PropCtx) => vecAt(e.p?.[k] as never, (EFFECT_PARAMS[e.type][k] as number[]) ?? [0, 0], pc);
 export const fxStr = (e: Effect, k: string, pc: PropCtx) => String(propAt(e.p?.[k] as never, String(EFFECT_PARAMS[e.type][k] ?? '')) ?? '');
+
+// Canvases an effect borrows while it runs; all go back to their pool when it ends.
+const borrowed: { canvas: AnyCanvas; ctx: Ctx2D }[] = [];
+const makeCanvas = (w: number, h: number) => {
+  const c = borrowCanvas(w, h);
+  if (c) borrowed.push(c);
+  return c;
+};
 
 const copyOf = (t: FxTarget, w: number, h: number) => {
   const c = makeCanvas(w, h);
@@ -340,6 +348,15 @@ export const applyEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
   if (e.enabled === false || NOOP.has(e.type)) return;
   const job = GPU_FASTER.has(e.type) ? gpuJobFor(e, fx) : null;
   if (job && runGpu(t, job, fx.w, fx.h)) return;
+  try {
+    cpuEffect(t, e, fx);
+  } finally {
+    for (const b of borrowed.splice(0)) returnCanvas(b);
+  }
+};
+
+/** The effect drawn by the canvas itself (no GPU, or an effect the canvas runs best). */
+const cpuEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
   const { w, h, s, pc } = fx;
   const ctx = t.ctx;
   switch (e.type) {
