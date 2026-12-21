@@ -32,7 +32,7 @@ const useArchiveDone = () => {
   return done;
 };
 
-const iconButton = 'relative w-[34px] h-[34px] flex items-center justify-center rounded-[9px] border transition-colors cursor-default shrink-0';
+const iconButton = 'relative w-[30px] h-[30px] flex items-center justify-center rounded-[7px] border border-transparent transition-colors cursor-default shrink-0';
 
 export const TaskIcons: React.FC<{ job: BatchJob }> = ({ job }) => {
   const { archive, plan } = useArchive();
@@ -60,16 +60,16 @@ export const TaskIcons: React.FC<{ job: BatchJob }> = ({ job }) => {
         aria-label={archiveTip}
         className={`${iconButton} ${
           on
-            ? 'border-emerald-500/40 bg-emerald-500/[0.08] text-emerald-300 hover:bg-emerald-500/15'
+            ? 'text-emerald-300 hover:bg-emerald-500/10'
             : archive?.on
-              ? 'border-amber-500/40 text-amber-300 hover:bg-amber-500/10'
-              : 'border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+              ? 'text-amber-300 hover:bg-amber-500/10'
+              : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'
         }`}
       >
         <Archive className="w-4 h-4" aria-hidden="true" />
         {(on || archive?.on) && (
           <span
-            className={`absolute -top-1 -right-1 min-w-[15px] h-[15px] px-[3px] rounded-full text-[9px] font-bold leading-[15px] text-center tabular-nums ring-2 ring-[#0f1013] ${
+            className={`absolute -top-1 -right-1 min-w-[15px] h-[15px] px-[3px] rounded-full text-[9px] font-bold leading-[15px] text-center tabular-nums ring-2 ring-[#0d0f14] ${
               !on ? 'bg-amber-400 text-amber-950' : all ? 'bg-emerald-400 text-emerald-950' : 'bg-slate-700 text-slate-200'
             }`}
             aria-hidden="true"
@@ -93,7 +93,7 @@ export const TaskIcons: React.FC<{ job: BatchJob }> = ({ job }) => {
             }`}
           >
             <ListChecks className="w-4 h-4" aria-hidden="true" />
-            <span className="absolute -top-1 -right-1 w-[11px] h-[11px] rounded-full ring-2 ring-[#0f1013]" style={{ background: statusColor }} aria-hidden="true" />
+            <span className="absolute -top-1 -right-1 w-[11px] h-[11px] rounded-full ring-2 ring-[#0d0f14]" style={{ background: statusColor }} aria-hidden="true" />
           </button>
           {clickupOpen && <ClickupPanel job={job} anchor={clickupButton.current} onClose={() => setClickupOpen(false)} />}
         </>
