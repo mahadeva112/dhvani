@@ -7,6 +7,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.8] - 2026-12-21
+
+### Video Edit and Motion Studio
+
+- Edit with source and timeline viewers, media bins, relinking, multicam picture cuts and a compound clip timeline.
+- Build 3D titles with lighting, particles, masks and keyframes. Connect and merge effect branches in Fusion.
+- Use GPU effects on supported devices and cache motion frames during preview.
+- Stack colour grades and isolate hues. Monitor dub gain, EQ and compression, then apply gain automation on export.
+- Open Deliver from Video Edit to select an export preset or queue a render.
+
 ### Video edit
 
 - **Library and Inspector run full height, as in DaVinci Resolve.** A button in each panel's head runs it down beside the timeline, or back above it; the choice is kept.

@@ -4,19 +4,12 @@
  * versions newer than the running app are not shown.
  */
 window.WHATS_NEW = [
-  { version:'1.6.8-motion.3', changes:['Video Edit adds dual viewers, bins, multicam cuts and a compound timeline.','Fusion graphs, serial colour grades and master audio processing are available in Video Edit.'] },
   {
-    version: '1.6.8-motion.2',
+    version: '1.6.8',
     changes: [
-      'Motion now has a resizable timeline, Inspector, effect nodes, color controls and an editable Horizon sample.',
-      'Add a soundtrack and export a PNG frame, a WebM video or a ProRes clip.',
-    ],
-  },
-  {
-    version: '1.6.8-motion.1',
-    changes: [
-      'Motion editor adds 3D titles, camera controls, particles, keyframes, masks and tracking.',
-      'Measure title movement from a local video, animate to audio and export PNG sequences or transparent clips.',
+      'Edit with dual viewers, custom bins, multicam cuts and a compound timeline. Open Deliver to export or queue a render.',
+      'Create 3D titles and animations with keyframes, masks, tracking and Fusion effect nodes.',
+      'Stack colour grades, isolate hues and adjust dub gain, EQ and compression.',
     ],
   },
   {
