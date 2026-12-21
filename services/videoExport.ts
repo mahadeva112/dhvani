@@ -8,6 +8,7 @@ import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOv
 import { looksForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
 import { lottieReady } from './lottieLayer';
+import { hasClip, prepareClips } from './comp/stream.ts';
 import { compsReady } from './comp/item';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
@@ -102,7 +103,7 @@ export const exportVideoMp4 = async ({
   replace = false,
   tracks = [],
   duck = false,
-  duckDb = -9,
+  duckDb = -9,master,
   originalDb = null,
   crop = null,
   looks = [],
@@ -130,6 +131,7 @@ export const exportVideoMp4 = async ({
   /** Turn the tracks (and the video's own sound) down while the dub speaks, by about `duckDb`. */
   duck?: boolean;
   duckDb?: number;
+  master?:import('./videoEdit').MasterMix;
   /** The video's own sound under the dub at this level (dB), or null to leave it out. */
   originalDb?: number | null;
   /** The Frame's window: its size in the video's pixels and its corner along the kept stretch. */
@@ -209,7 +211,12 @@ export const exportVideoMp4 = async ({
       let drawn = 0;
       onProgress?.({ phase: 'captions', share: 0, encoder: null });
       // Drawing is quick; sending is the slow part, so a few go at once.
-      await eachLimited(run.frames, 4, async (frame, index) => {
+      const linked=texts.some(item=>item.comp && hasClip(item.comp));
+      await eachLimited(run.frames, linked?1:4, async (frame, index) => {
+        if(linked) for(const shown of frame.texts){
+          const c=textById.get(shown.id)?.comp;
+          if(c&&hasClip(c))await prepareClips(c,(shown.ms??0)/1000);
+        }
         if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
         const mask = frame.person !== null ? await maskAt(frame.person) : null;
         const blob = await new Promise<Blob>((resolve, reject) => {
@@ -317,7 +324,7 @@ export const exportVideoMp4 = async ({
       quality,
       captions: entries,
       duck,
-      duckDb,
+      duckDb,master,
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),

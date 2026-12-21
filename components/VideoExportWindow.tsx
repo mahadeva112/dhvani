@@ -304,6 +304,7 @@ export const VideoExportWindow: React.FC<{
         crop: framed && frame && videoSize ? { width: framed.width, height: framed.height, path: cropPath(frame, videoSize, framed, kept) } : null,
         duck,
         duckDb: mix.duckDb,
+        master:mix.master,
         originalDb: mix.original ? mix.originalDb : null,
         signal: abort.signal,
         onProgress: (p) => {
@@ -379,8 +380,8 @@ export const VideoExportWindow: React.FC<{
         stop();
         onClose();
       }}
-      title="Export video"
-      subtitle="The video with the dub and the captions, in one file"
+      title="Deliver · Export video"
+      subtitle={mix.master?'Video, captions and dub · Custom master processing enabled':'Video, dub and captions'}
       icon={Film}
       tone="violet"
       widthClassName="max-w-[34rem]"

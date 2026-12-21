@@ -40,7 +40,9 @@ const versionParts = (v) =>
 const isNewer = (candidate, current) => {
   const [a, b] = [versionParts(candidate), versionParts(current)];
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
+  const motion = v => /-motion\.(\d+)$/.exec(String(v));
+  if(motion(candidate)&&motion(current))return Number(motion(candidate)[1])>Number(motion(current)[1]);
+  return /-motion\.\d+$/.test(String(current)) && /^v?\d+\.\d+\.\d+$/.test(String(candidate));
 };
 
 /** Windows paths compare without regard to case or slashes. */

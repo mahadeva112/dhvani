@@ -15,7 +15,8 @@ const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, 
 export type SourceMarks = { in: number; out: number | null };
 
 export const SourceViewer: React.FC<{
-  file: File;
+  file?: File;
+  sourceUrl?: string;
   marks: SourceMarks;
   onMarks: (marks: SourceMarks) => void;
   /** The track Insert and Overwrite go to. */
@@ -26,7 +27,7 @@ export const SourceViewer: React.FC<{
   active?: boolean;
   /** The file's name is shown above the viewer already (Turbo's dual viewer), so not on the picture. */
   named?: boolean;
-}> = ({ file, marks, onMarks, track, busy, onPlace, active = true, named = false }) => {
+}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, active = true, named = false }) => {
   const [url, setUrl] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -34,12 +35,13 @@ export const SourceViewer: React.FC<{
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
-    const made = URL.createObjectURL(file);
+    const made = file ? URL.createObjectURL(file) : sourceUrl ?? null;
     setUrl(made);
     setTime(0);
     setPlaying(false);
-    return () => URL.revokeObjectURL(made);
-  }, [file]);
+    return () => { if(file&&made) URL.revokeObjectURL(made); };
+  }, [file,sourceUrl]);
+  useEffect(()=>{if(!active)video.current?.pause()},[active]);
   const out = marks.out ?? duration;
   const seek = (t: number) => {
     const v = video.current;
@@ -61,6 +63,7 @@ export const SourceViewer: React.FC<{
   useEffect(() => {
     if (!active) return;
     const onKey = (e: KeyboardEvent) => {
+      if(document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])'))return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -121,7 +124,7 @@ export const SourceViewer: React.FC<{
         )}
         {!named && (
           <span className="absolute left-2.5 top-2.5 max-w-[50%] truncate rounded-md bg-black/60 px-2 py-1 text-[11px] text-slate-200">
-            Source · {file.name}
+            Source · {file?.name??'Original'}
           </span>
         )}
       </div>

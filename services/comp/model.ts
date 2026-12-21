@@ -335,6 +335,8 @@ export type LayerType = 'text' | 'shape' | 'solid' | 'image' | 'null' | 'precomp
 export const LAYER_TYPES: LayerType[] = ['text', 'shape', 'solid', 'image', 'null', 'precomp', 'camera', 'adjustment'];
 
 export interface Layer {
+  locked?: boolean;
+  skipTransform?: boolean;
   id: string;
   name?: string;
   type: LayerType;
@@ -349,6 +351,22 @@ export interface Layer {
   hidden?: boolean;
   solo?: boolean;
   threeD?: boolean;
+  extrusion?: Prop<number>;
+  lighting?: Prop<number>;
+  lightType?: 'directional' | 'point' | 'spot';
+  lightPosition?: Prop<Vec>;
+  spotAngle?: Prop<number>;
+  gloss?: Prop<number>;
+  bevel?: Prop<number>;
+  metallic?: Prop<number>;
+  roughness?: Prop<number>;
+  reflection?: Prop<number>;
+  castShadow?: Prop<number>;
+  particles?: { rate?: number; life?: number; speed?: Prop<number>; gravity?: Prop<number>; wind?: Prop<number>;
+    size?: Prop<number>; floor?: Prop<number>; text?: string; bounce?: number; turbulence?: Prop<number>; spread?: Prop<number>; shape?: 'circle' | 'confetti' | 'fire' | 'water' | 'smoke' | 'sparks' };
+  pin?: { joints?: {point: Vec; offset?: Prop<Vec>; radius?: number}[]; grid?: Prop<Vec>[]; tl?: Prop<Vec>; tr?: Prop<Vec>; br?: Prop<Vec>; bl?: Prop<Vec>; point?: Prop<Vec>; offset?: Prop<Vec>; radius?: Prop<number> };
+  beat?: Keyed<number>;
+  audioLevel?: Keyed<number>;
   motionBlur?: boolean;
   blend?: BlendMode;
   matte?: { layer: string; mode: MatteMode };
@@ -360,12 +378,48 @@ export interface Layer {
   text?: TextDoc;
   shapes?: ShapeItem[];
   solid?: { color: Prop<Color>; w: number; h: number };
-  image?: { src: string; w: number; h: number };
+  image?: { clip?: string; src: string; w: number; h: number; frames?: string[]; fps?: number };
   precomp?: { comp: string; timeRemap?: Prop<number> };
-  camera?: { zoom?: Prop<number>; poi?: Prop<Vec>; oneNode?: boolean; dof?: boolean; focus?: Prop<number>; aperture?: Prop<number> };
+  camera?: { orbit?: Prop<number>; elevation?: Prop<number>; dolly?: Prop<number>; zoom?: Prop<number>; poi?: Prop<Vec>; oneNode?: boolean; dof?: boolean; focus?: Prop<number>; aperture?: Prop<number> };
 }
 
+export interface FlowNode {
+ id:string; kind:'scene'|'layer'|'merge'|'effect'; layer?:string; a?:string; b?:string;
+ blend?:BlendMode; effect?:Effect; disabled?:boolean; x:number; y:number
+}
+export interface Flow {nodes:FlowNode[];out:string}
+export function flowOrder(flow:Flow):FlowNode[]|undefined{
+ if(!flow||!Array.isArray(flow.nodes)||flow.nodes.length>16)return
+ const map=new Map<string,FlowNode>()
+ for(const n of flow.nodes){
+  if(!n||typeof n.id!=='string'||!n.id||map.has(n.id)||!Number.isFinite(n.x)||!Number.isFinite(n.y))return
+  if(!['scene','layer','merge','effect'].includes(n.kind))return
+  if(n.kind==='layer'&&(!n.layer||typeof n.layer!=='string'))return
+  if(n.kind==='effect'&&(!n.effect||!EFFECT_TYPES.includes(n.effect.type)))return
+  if(n.blend&&!BLEND_MODES.includes(n.blend))return
+  if((n.kind!=='merge'&&n.b)||(n.kind!=='merge'&&n.kind!=='effect'&&n.a))return
+  map.set(n.id,n)
+ }
+ const done=new Set<string>(),active=new Set<string>(),order:FlowNode[]=[]
+ function visit(id?:string):boolean{
+  if(!id||active.has(id))return false
+  if(done.has(id))return true
+  const n=map.get(id)
+  if(!n)return false
+  active.add(id)
+  if((n.kind==='merge'||n.kind==='effect')&&!visit(n.a))return false
+  if(n.kind==='merge'&&!visit(n.b))return false
+  active.delete(id);done.add(id);order.push(n)
+  return true
+ }
+ if(!visit(flow.out))return
+ const result=order.slice()
+ if(flow.nodes.every(n=>visit(n.id)))return result
+}
 export interface Comp {
+  flow?:Flow;
+  soundtrack?: {id:string;name:string;levels:number[];fps:number;muted?:boolean};
+  markers?:number[];
   w: number;
   h: number;
   fps: number;
@@ -382,6 +436,7 @@ export interface Comp {
   shutterPhase?: number;
   /** Sub-frames per frame for motion blur (2-32, 8 by default). */
   blurSamples?: number;
+  gpuComposite?: boolean;
   /** Turns motion blur off for the whole comp. */
   motionBlur?: boolean;
   name?: string;
@@ -420,6 +475,16 @@ const normalizeLayer = (raw: unknown, k: number): Layer | null => {
   const type = (LAYER_TYPES as string[]).includes(String(raw.type)) ? (raw.type as LayerType) : null;
   if (!type) return null;
   const p = plain(raw) as Record<string, unknown>;
+  // Only the bounded WebP payload from the footage importer can exceed
+  // the general string cap. Do not truncate an embedded frame mid-base64.
+  if (type === 'image' && isObj(raw.image) && isObj(p.image) && Array.isArray(raw.image.frames)) {
+    const srcs = [raw.image.src, ...raw.image.frames.slice(0, 600)];
+    if (srcs.every(s => typeof s === 'string' && s.startsWith('data:image/webp;base64,')) &&
+        srcs.reduce((n, s) => n + s.length, 0) <= 16000000) {
+      p.image.src = srcs[0];
+      p.image.frames = srcs.slice(1);
+    } else delete p.image.frames;
+  }
   const layer: Layer = { ...(p as unknown as Layer), id: str(raw.id, 80) || `l${k + 1}`, type };
   if (layer.blend && !BLEND_MODES.includes(layer.blend)) delete layer.blend;
   if (layer.effects) layer.effects = layer.effects.filter((e) => isObj(e) && (EFFECT_TYPES as string[]).includes(String(e.type)));
@@ -447,10 +512,15 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
       }
     }
   return {
+    ...(raw.flow&&flowOrder(raw.flow as Flow)?{flow:plain(raw.flow) as Flow}:{}),
     w: Math.round(num(raw.w, 16, 8192, 1920)),
     h: Math.round(num(raw.h, 16, 8192, 1080)),
     fps: num(raw.fps, 1, 120, 30),
     duration: num(raw.duration, 0.04, 3600, 5),
+    ...(Array.isArray(raw.markers)?{markers:raw.markers.slice(0,1000).map(t=>num(t,0,3600,0))}:{}),
+    ...(isObj(raw.soundtrack)&&typeof raw.soundtrack.id==='string'&&/^(audio-[a-f0-9-]{36}|tone:(Atmosphere|Low Pulse|Deep Space|Shimmer))$/.test(raw.soundtrack.id)&&Array.isArray(raw.soundtrack.levels)?{soundtrack:{
+     id:raw.soundtrack.id,name:str(raw.soundtrack.name)||'Music',levels:raw.soundtrack.levels.slice(0,20001).map(x=>num(x,0,100,0)),fps:num(raw.soundtrack.fps,1,120,30),muted:raw.soundtrack.muted===true
+    }}:{}),
     ...(raw.loop === true ? { loop: true } : {}),
     ...(str(raw.bg, 9) ? { bg: str(raw.bg, 9) } : {}),
     layers,
@@ -458,6 +528,7 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
     ...(raw.shutterAngle !== undefined ? { shutterAngle: num(raw.shutterAngle, 0, 720, 180) } : {}),
     ...(raw.shutterPhase !== undefined ? { shutterPhase: num(raw.shutterPhase, -360, 360, -90) } : {}),
     ...(raw.blurSamples !== undefined ? { blurSamples: Math.round(num(raw.blurSamples, 2, 32, 8)) } : {}),
+    ...(raw.gpuComposite === true ? { gpuComposite:true } : {}),
     ...(raw.motionBlur === false ? { motionBlur: false } : {}),
     ...(str(raw.name, 120) ? { name: str(raw.name, 120) } : {}),
   };

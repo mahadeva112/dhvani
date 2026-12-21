@@ -976,7 +976,7 @@ export const keptParts = (duration, removed = []) => {
   return out;
 };
 
-export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks = [], cutFx = [], mainBlur = 0, transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
+export const buildExportArgs = ({ video, dub, master, tracks = [], inserts = [], looks = [], cutFx = [], mainBlur = 0, transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...seek, '-i', video, ...seek, '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
@@ -1066,7 +1066,11 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
     }
     videoOut = '[v]';
   }
-  let audioOut = '1:a:0';
+  const gain=(key,min=-12,max=12)=>Number.isFinite(master?.[key])?Math.max(min,Math.min(max,master[key])):0;
+  const voice=gain('voice',-60);
+  if(voice)filters.push('[1:a]volume='+voice+'dB[voice]');
+  const speech=voice?'[voice]':'[1:a]';
+  let audioOut = voice?'[voice]':'1:a:0';
   // The bed under the dub: the tracks, and the video's own sound (its ambience) at `original` dB when asked.
   const bed = tracks.map((_, n) => `[${2 + n}:a]`);
   if (original !== null && Number.isFinite(Number(original))) {
@@ -1076,9 +1080,9 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
   if (bed.length > 0) {
     filters.push(bed.length === 1 ? `${bed[0]}anull[tr]` : `${bed.join('')}amix=inputs=${bed.length}:normalize=0:duration=longest[tr]`);
     if (duck) {
-      filters.push('[1:a]asplit=2[dub][key]', `[tr][key]sidechaincompress=threshold=0.02:ratio=${duckRatio(duckDb).toFixed(2)}:attack=40:release=450[trd]`, '[dub][trd]amix=inputs=2:normalize=0:duration=first[a]');
+      filters.push(speech+'asplit=2[dub][key]', `[tr][key]sidechaincompress=threshold=0.02:ratio=${duckRatio(duckDb).toFixed(2)}:attack=40:release=450[trd]`, '[dub][trd]amix=inputs=2:normalize=0:duration=first[a]');
     } else {
-      filters.push('[1:a][tr]amix=inputs=2:normalize=0:duration=first[a]');
+      filters.push(speech+'[tr]amix=inputs=2:normalize=0:duration=first[a]');
     }
     audioOut = '[a]';
   }
@@ -1087,7 +1091,7 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
   let total = duration;
   if (keep && keep.length > 0 && !copyVideo) {
     const v = videoOut === '[v]' ? '[v]' : `[${videoOut}]`;
-    const a = audioOut === '[a]' ? '[a]' : `[${audioOut}]`;
+    const a = audioOut.startsWith('[') ? audioOut : `[${audioOut}]`;
     const n = keep.length;
     const vs = keep.map((_, i) => `[cv${i}]`);
     const as = keep.map((_, i) => `[ca${i}]`);
@@ -1119,6 +1123,21 @@ export const buildExportArgs = ({ video, dub, tracks = [], inserts = [], looks =
   if (outFps && !copyVideo) {
     filters.push(`${videoOut.startsWith('[') ? videoOut : `[${videoOut}]`}fps=${outFps}[vr]`);
     videoOut = '[vr]';
+  }
+  const chain=[];
+  if(gain('bass'))chain.push('bass=f=120:g='+gain('bass'));
+  if(gain('mid'))chain.push('equalizer=f=1000:t=q:w=1:g='+gain('mid'));
+  if(gain('treble'))chain.push('treble=f=8000:g='+gain('treble'));
+  const threshold=gain('threshold',-48,0);
+  if(threshold)chain.push('acompressor=threshold='+(10**(threshold/20)).toFixed(6)+':ratio=3:attack=15:release=180');
+  const a0=gain('startDb',-60),a1=gain('endDb',-60);
+  if(a0||a1){
+    const seconds=Math.max(.01,Number(total)+Number(lead)||.01);
+    chain.push("volume='pow(10,("+a0+"+("+ (a1-a0) +")*min(1,t/"+seconds+"))/20)':eval=frame");
+  }
+  if(chain.length){
+    filters.push((audioOut.startsWith('[')?audioOut:'['+audioOut+']')+chain.join(',')+'[master]');
+    audioOut='[master]';
   }
   // A loudness target (pack 6, only when asked): loudnorm last, linear from the measure pass's numbers, back to the output's rate.
   if (loudness) {
@@ -1314,7 +1333,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   if (copyVideo) {
     onEncoder?.('Copied');
-    await runWithProgress(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, output }), { signal, onTime });
+    await runWithProgress(binary, buildExportArgs({ video, dub, master:request.master, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, output }), { signal, onTime });
     return finish('Copied');
   }
 
@@ -1342,7 +1361,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const target = LOUDNESS_TARGETS[request.loudness] ?? null;
   if (target) {
     onEncoder?.('Measuring loudness');
-    const log = await runForLog(binary, buildExportArgs({ video, dub, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, loudness: target, measureOnly: true, output: '-' }), signal);
+    const log = await runForLog(binary, buildExportArgs({ video, dub, master:request.master, tracks, duck, duckDb, original: originalDb, start, duration, width, height, copyVideo: true, audioArgs, loudness: target, measureOnly: true, output: '-' }), signal);
     const measured = loudnormReport(log);
     loudness = measured ? { ...target, measured } : null;
     if (!measured) logger.warn('Loudness could not be measured (silent?); the MP4 keeps its own level.');
@@ -1359,7 +1378,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, dub, tracks, inserts, looks, cutFx, mainBlur, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
+        buildExportArgs({ video, dub, master:request.master, tracks, inserts, looks, cutFx, mainBlur, transform, blank, transformKeys, fps, duck, duckDb, original: originalDb, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
         { signal, onTime }
       );
       return await finish(encoder.label);

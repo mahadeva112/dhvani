@@ -1,11 +1,13 @@
 /**
  * Expressions, as After Effects has them (`wiggle(2, 30)`, `loopOut()`,
  * `value + [0, 10*Math.sin(time*4)]`), run by a small interpreter of their own:
- * nothing in a project file is ever run as JavaScript. It knows numbers,
+ * js: bodies instead run in a separate, bounded QuickJS VM. The default interpreter knows numbers,
  * strings, arrays (added, subtracted and scaled element by element, as in
  * After Effects), variables, if/else, the ternary, calls to the functions it
  * is given and reading their own fields. No loops, so every expression ends.
  */
+
+import { runSandbox } from './sandbox.ts';
 
 export type EValue = number | string | boolean | null | undefined | EValue[] | EFunc | EObject;
 export type EFunc = (...args: EValue[]) => EValue;
@@ -474,6 +476,7 @@ const cache = new Map<string, Stmt[] | ExprError>();
 
 /** Checks an expression; returns its error message, or null when it reads. */
 export const checkExpression = (src: string): string | null => {
+  if (src.startsWith('js:')) return src.length > 12000 ? 'JavaScript expression too long.' : null;
   try {
     parse(src);
     return null;
@@ -484,6 +487,7 @@ export const checkExpression = (src: string): string | null => {
 
 /** Runs `src` with the names in `env`; throws ExprError when it cannot. */
 export const evaluate = (src: string, env: Env): EValue => {
+  if (src.startsWith('js:')) return runSandbox(src, env);
   let prog = cache.get(src);
   if (!prog) {
     try {

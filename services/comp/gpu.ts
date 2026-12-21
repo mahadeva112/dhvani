@@ -11,6 +11,7 @@ type GL = WebGL2RenderingContext;
 export interface GpuJob {
   /** Shader passes, in order; each reads the picture so far (`src`) and may read the original (`orig`) or a saved one. */
   passes: GpuPass[];
+  overlay?: AnyCanvas;
 }
 export interface GpuPass {
   shader: keyof typeof FRAGS;
@@ -79,6 +80,49 @@ float fbm(vec3 p, int oct) {
 
 /** The shaders, by name. Pixel positions are in canvas pixels with y down (as the CPU path has them). */
 const FRAGS = {
+  bend: `uniform vec2 center,shift;
+uniform float radius;
+void main(){
+  vec2 p=vec2(v_uv.x,1.-v_uv.y)*u_size;
+  p-=shift*(1.-smoothstep(0.,radius,distance(p,center+shift)));
+  vec2 q=p/u_size;
+  o=all(greaterThanEqual(q,vec2(0.)))&&all(lessThan(q,vec2(1.)))?texture(u_src,vec2(q.x,1.-q.y)):vec4(0.);
+}`,
+  composite: `uniform float blendKind, opacity;
+void main() {
+  vec4 bottom = texture(u_src,v_uv);
+  vec4 top = texture(u_saved,v_uv)*opacity;
+  if (blendKind == 6.) { o = bottom + top; return; }
+  if (blendKind == 7.) { o = bottom*top.a; return; }
+  if (blendKind == 8.) { o = bottom*(1.-top.a); return; }
+  vec3 a = unpm(bottom), b = unpm(top);
+  vec3 rgb = b;
+  if (blendKind == 1.) rgb = a*b;
+  if (blendKind == 2.) rgb = a+b-a*b;
+  if (blendKind == 3.) rgb = mix(2.*a*b,1.-2.*(1.-a)*(1.-b),step(vec3(.5),a));
+  if (blendKind == 4.) rgb = min(a,b);
+  if (blendKind == 5.) rgb = max(a,b);
+  if (blendKind == 9.) rgb = abs(a-b);
+  if (blendKind == 10.) rgb = a+b-2.*a*b;
+  o = vec4((1.-top.a)*bottom.rgb+(1.-bottom.a)*top.rgb+bottom.a*top.a*rgb,top.a+bottom.a*(1.-top.a));
+}`,
+  pin: `uniform vec3 rowA,rowB,rowC;
+uniform vec2 center,shift;
+uniform vec2 g0,g1,g2,g3,g4,g5,g6,g7,g8;
+vec2 row(vec2 a, vec2 b, vec2 c, float t) {
+  return t < 1. ? mix(a,b,t) : mix(b,c,t-1.);
+}
+uniform float radius;
+void main() {
+  vec2 p = vec2(v_uv.x,1.-v_uv.y)*u_size;
+  vec2 grid = p / u_size * 2.;
+  p -= row(row(g0,g1,g2,grid.x),row(g3,g4,g5,grid.x),row(g6,g7,g8,grid.x),grid.y);
+  p -= shift*(1.-smoothstep(0.,radius,length(p-center)));
+  vec3 q = vec3(p,1.);
+  vec2 uv = vec2(dot(rowA,q),dot(rowB,q))/dot(rowC,q);
+  o = all(greaterThanEqual(uv,vec2(0.))) && all(lessThan(uv,vec2(1.))) ?
+      texture(u_src,vec2(uv.x,1.-uv.y)) : vec4(0.);
+}`,
   copy: `void main() { o = texture(u_src, v_uv); }`,
   // A luma matte: how bright each pixel is becomes how much shows (premultiplied, so its own alpha is already in).
   luma: `void main() { vec4 c = texture(u_src, v_uv); o = vec4(0.0, 0.0, 0.0, clamp(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0)); }`,
@@ -327,6 +371,10 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.bindTexture(gl.TEXTURE_2D, st.orig);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, t.canvas as TexImageSource);
+    if (job.overlay) {
+      gl.bindTexture(gl.TEXTURE_2D, st.src);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,job.overlay);
+    }
     let read: WebGLTexture = st.orig;
     let ping = 0;
     job.passes.forEach((pass, k) => {
@@ -344,7 +392,8 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
       };
       bindTex(0, read, 'u_src');
       bindTex(1, st.orig, 'u_orig');
-      if (pass.read && st.saved.get(pass.read)) bindTex(2, st.saved.get(pass.read)!.tex, 'u_saved');
+      if (job.overlay) bindTex(2,st.src,'u_saved');
+      else if (pass.read && st.saved.get(pass.read)) bindTex(2, st.saved.get(pass.read)!.tex, 'u_saved');
       gl.uniform2f(loc('u_size'), w, h);
       for (const [n, v] of Object.entries(pass.uniforms ?? {})) {
         const l = loc(n);
@@ -402,6 +451,13 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
     return false;
   }
 };
+
+const modes = ['normal','multiply','screen','overlay','darken','lighten','add','mask','inverse','difference','exclusion'];
+export function gpuComposite(target: {canvas:AnyCanvas;ctx:Ctx2D}, overlay:AnyCanvas, mode:string, opacity:number) {
+  const blendKind = modes.indexOf(mode);
+  if (blendKind < 0) return false;
+  return runGpu(target,{overlay,passes:[{shader:'composite',uniforms:{blendKind,opacity}}]},target.canvas.width,target.canvas.height);
+}
 
 /** Shader names (for tests and the bench). */
 export const GPU_SHADERS = Object.keys(FRAGS) as (keyof typeof FRAGS)[];

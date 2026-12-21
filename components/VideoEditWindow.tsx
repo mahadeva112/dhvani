@@ -1,3 +1,9 @@
+
+import {AudioWaveform,Undo2,Redo2,Sparkles,Languages,PanelTop,Folder,Settings2} from 'lucide-react'
+import {Angles,CompoundTimeline} from './StudioTimeline'
+import {StudioBar,StudioMixer,type Workspace,type StudioMonitor} from './VideoStudio'
+import {CompEditor} from './CompEditor'
+import {buildPreset} from '../services/comp/presets'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
@@ -30,6 +36,8 @@ import { snapshotName, snapshotPng } from '../services/videoSnapshot';
 import { saveFileAs } from '../services/saveFile';
 import { SourceViewer, type SourceMarks } from './SourceViewer';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
+import { flatMaster } from '../services/videoEdit'
+import { clearPreviewCache } from '../services/comp/item'
 import { newTextItem, setTextKey, TEXT_EFFECTS, TEXT_TITLES, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
@@ -412,8 +420,8 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main', I
 };
 
 /** The Effects Library: one width for every kind (drag its edge), kept on this computer; the picture takes the rest. */
-const PAGE_WIDTH = 480;
-const PAGE_MIN = 400;
+const PAGE_WIDTH = 304;
+const PAGE_MIN = 245;
 const PAGE_MAX = 720;
 const PAGE_WIDTH_KEY = 'dhvani.videoEdit.libraryWidth';
 /** How captions hold between them, kept on this computer when there are no subtitle settings to keep it in; hold unless changed. */
@@ -477,7 +485,7 @@ const readInspectorWidth = (): number | null => {
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
 type PanelsShown = { library: boolean; captions: boolean; screen: boolean; suggest: boolean; inspector: boolean; mix: boolean };
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: false, captions: false, screen: false, suggest: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, captions: false, screen: false, suggest: false, inspector: true, mix: true };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -486,6 +494,33 @@ const readPanels = (): PanelsShown => {
     return PANELS_START;
   }
 };
+/** As DaVinci's: the Library (left) and the Inspector (right) may run full height, down beside the timeline (user, 2026-12-21). */
+type TallPanels = { library: boolean; inspector: boolean };
+const TALL_KEY = 'dhvani.videoEdit.tallPanels';
+const readTall = (): TallPanels => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(TALL_KEY) ?? 'null') as Partial<TallPanels> | null;
+    return { library: kept?.library === true, inspector: kept?.inspector === true };
+  } catch {
+    return { library: false, inspector: false };
+  }
+};
+/** DaVinci's own two marks for it: a box with a chevron down (run it full height), a screen over a caret (back up). */
+const TallIcon = ({ tall, className }: { tall: boolean; className?: string }) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    {tall ? (
+      <>
+        <rect x="2.5" y="2" width="11" height="7" rx="1" />
+        <path d="M5.5 14 8 11.5 10.5 14" />
+      </>
+    ) : (
+      <>
+        <rect x="2" y="2" width="12" height="12" rx="2" />
+        <path d="M5.5 6.75 8 9.25 10.5 6.75" />
+      </>
+    )}
+  </svg>
+);
 /** V1 as it always was: filling the frame. */
 const MAIN_FILL: ClipTransform = { zoom: 1, x: 0, y: 0, rotation: 0 };
 /** The inspector beside the rail takes what the picture leaves, between these. */
@@ -631,9 +666,11 @@ export const VideoEditWindow: React.FC<{
   projectId?: string;
   /** The project's video file itself (the review video or the upload), for the proxy and Scene detect. */
   videoFile?: () => Promise<Blob | null>;
+  monitor?: StudioMonitor;
+  onDeliver?: ()=>void;
 }> = ({
   projectId,
-  videoFile,
+  videoFile,monitor,onDeliver,
   screenText,
   onScreenTextChange,
   generations,
@@ -718,7 +755,31 @@ export const VideoEditWindow: React.FC<{
   const [viewer, setViewer] = useState<'program' | 'source'>('program');
   const [sourceMarks, setSourceMarks] = useState<Record<string, SourceMarks>>({});
   /** Keys go to the Source viewer: the one picked of the two, or the one on screen with a single viewer. */
-  const sourceShown = viewer === 'source' && source !== null;
+  const [workspace, setWorkspace] = useState<Workspace>('Edit')
+  const [dual,setDual]=useState(()=>localStorage.getItem('dhvani.edit.dual')!=='off')
+  const [angles,setAngles]=useState(false)
+  useEffect(()=>{
+    window.dispatchEvent(new CustomEvent('dhvani:monitor-master',{detail:mix.master}))
+  },[mix.master])
+  useEffect(()=>()=>{clearPreviewCache();window.dispatchEvent(new CustomEvent('dhvani:monitor-master'))},[])
+  const [fusionId,setFusionId]=useState<string|null>(null)
+  const sourceShown = !angles && viewer === 'source' && (dual || !!source)
+  const useDual=(next:boolean)=>{
+    setDual(next);setViewer('program')
+    try{localStorage.setItem('dhvani.edit.dual',next?'on':'off')}catch{}
+  }
+  const focusSource=()=>{if(clock.isPlaying)onTogglePlay();setViewer('source')}
+  const showProgram=()=>setViewer('program')
+  const sourceId=source?.id??'__original'
+  const placeSource=async(mode:'insert'|'overwrite'|'top',from:number,to:number)=>{
+    try{
+      const blob=source?.file??await videoFile?.()
+      if(!blob)throw new Error('The original file is unavailable')
+      await insertLane.placeFromSource(blob instanceof File?blob:new File([blob],video.name,{type:blob.type}),from,to,mode)
+      showProgram()
+    }catch(error){setEditNote(String(error))}
+  }
+
   const frameChipRef = useRef<HTMLButtonElement>(null);
   const framePopRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -731,6 +792,7 @@ export const VideoEditWindow: React.FC<{
       setFrameOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -987,6 +1049,7 @@ export const VideoEditWindow: React.FC<{
   useEffect(() => {
     if (fullscreenBlocked) return;
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       const escape = e.key === 'Escape' && document.fullscreenElement === stageRef.current;
       const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
       if (!escape && !shortcut) return;
@@ -1025,6 +1088,7 @@ export const VideoEditWindow: React.FC<{
   viewRef.current = view;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       if (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'z') return;
       if (!overStage.current || isFit(viewRef.current)) return;
       const t = e.target as HTMLElement | null;
@@ -1345,7 +1409,7 @@ export const VideoEditWindow: React.FC<{
     seek: onSeek,
     at: () => clock.getLiveTime?.() ?? clock.currentTime,
     sourceShown,
-    flipViewer: () => source && setViewer((v) => (v === 'source' ? 'program' : 'source')),
+    flipViewer: () => {if(source||dual){if(sourceShown)showProgram();else focusSource()}},
     dropLook: () => {
       if (!selectedLookId || !looks.some((l) => l.id === selectedLookId)) return false;
       changeLooks(looks.filter((l) => l.id !== selectedLookId));
@@ -1356,6 +1420,7 @@ export const VideoEditWindow: React.FC<{
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
@@ -1519,7 +1584,7 @@ export const VideoEditWindow: React.FC<{
   const [maxCps] = useState(loadMaxCps);
   const editorListRef = useRef<HTMLDivElement | null>(null);
   /** The Effects Library kind open, and whether the Library is open (a click on the lit kind folds it to its list). */
-  const [panel, setPanel] = useState<PanelId>('style');
+  const [panel, setPanel] = useState<PanelId>('media');
   const [pageOpen, setPageOpenState] = useState(true);
   const [panels, setPanels] = useState<PanelsShown>(readPanels);
   /** The Inspector's settings, and how many of them differ from how they start (its foot says it). */
@@ -1656,8 +1721,38 @@ export const VideoEditWindow: React.FC<{
   const [inspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
   /** The window's width for the three columns: on a narrow one the Library and the Inspector give way so the picture keeps room. */
   const [bodyWidth, setBodyWidth] = useState(() => window.innerWidth);
+  /** The whole row under the top bar: its width is what the three columns share, wherever the side panels stand. */
+  const outerRef = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState(readTall);
+  const flipTall = (name: keyof TallPanels) =>
+    setTall((was) => {
+      const next = { ...was, [name]: !was[name] };
+      try {
+        localStorage.setItem(TALL_KEY, JSON.stringify(next));
+      } catch {
+        // Kept for this window only.
+      }
+      return next;
+    });
+  /** The button in a panel's head that runs it full height, beside the timeline, or back above it. */
+  const tallButton = (name: keyof TallPanels) => {
+    const on = tall[name];
+    const what = name === 'library' ? 'Library' : 'Inspector';
+    return (
+      <button
+        type="button"
+        aria-pressed={on}
+        onClick={() => flipTall(name)}
+        title={on ? `${what} back above the timeline` : `${what} full height, down beside the timeline`}
+        aria-label={`${what} full height`}
+        className={`w-6 h-6 shrink-0 rounded flex items-center justify-center cursor-default ${on ? 'text-violet-300 bg-violet-500/15' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+      >
+        <TallIcon tall={on} className="w-4 h-4" />
+      </button>
+    );
+  };
   useEffect(() => {
-    const el = bodyRef.current;
+    const el = outerRef.current;
     if (!el) return;
     const measure = () => setBodyWidth(el.clientWidth);
     measure();
@@ -1676,7 +1771,7 @@ export const VideoEditWindow: React.FC<{
     keepInspectorWidth(null);
   };
   const rightShown = panels.inspector ? inspectorShown : 0;
-  const libraryShown = Math.round(Math.min(pageOpen || panels.captions || panels.screen || panels.suggest ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
+  const libraryShown = Math.round(Math.min(workspace==='Media'&&panel==='media'?Math.max(pageWidth,bodyWidth*.36):pageOpen || panels.captions || panels.screen || panels.suggest ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
       if (w === null) localStorage.removeItem(INSPECTOR_WIDTH_KEY);
@@ -1839,6 +1934,7 @@ export const VideoEditWindow: React.FC<{
       if (!moreRef.current?.contains(e.target as Node)) setMoreOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1909,6 +2005,7 @@ export const VideoEditWindow: React.FC<{
   rateKeys.current = { rate: playbackRate, set: onPlaybackRateChange };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key !== '[' && e.key !== ']' && e.key !== '\\') return;
       const t = e.target as HTMLElement | null;
@@ -1929,6 +2026,7 @@ export const VideoEditWindow: React.FC<{
   const textKeys = useRef({ focus: null as Focus, selectedTextId, remove: (_id: string) => {} });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('.ms-root')) return;
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const { focus: now, selectedTextId: id, remove } = textKeys.current;
@@ -2830,6 +2928,7 @@ export const VideoEditWindow: React.FC<{
     const members = compoundMembers(inserts, first.id);
     return members.length === clips.length ? { id: first.id, name: first.name, members } : null;
   })();
+  const nestedClips=openCompound?compoundMembers(inserts,openCompound):[]
   const compoundCount = new Set(inserts.flatMap((c) => (c.compound ? [c.compound.id] : []))).size;
   /** Picks the thing a key names, as a click on it would. */
   const pickKey = (key: string) => {
@@ -3619,12 +3718,22 @@ export const VideoEditWindow: React.FC<{
           <MediaBin
             items={media}
             onChange={(items) => onMediaChange?.(items)}
+            onOriginal={()=>{setSource(null);setAngles(false);useDual(true)}}
+            onRelink={(old,next)=>{
+              const ids=inserts.filter(c=>mediaKey(c.file)===mediaKey(old.file))
+              if(ids.some(c=>videoTracks?.locked?.includes(insertTrack(c))))throw new Error('Unlock all tracks using this media first.')
+              if(ids.length&&old.kind==='video'&&next.duration<old.duration-.01)throw new Error('The replacement is shorter than the original.')
+              if(ids.length)onInsertsChange(inserts.map(c=>ids.includes(c)?{...c,file:next.file,duration:c.still?c.duration:next.duration}:c),insertLimit,undefined,{linked:true})
+              onMediaChange?.(media.map(m=>m.id===old.id?next:m))
+              if(source?.id===old.id)setSource(next)
+              setEditNote('Relinked '+ids.length+' picture clips. Existing audio stays in place.')
+            }}
             inserts={inserts}
             source={{ name: video.name, duration: duration || total, thumb: thumbs[Math.min(1, thumbs.length - 1)]?.src ?? null, size: videoSize }}
             onAddVideo={(file) => void insertLane.importFiles([file], clock.currentTime)}
             onOpen={(item) => {
-              setSource(item);
-              setViewer('source');
+              setAngles(false);setSource(item);
+              focusSource();
               setFrameOpen(false);
             }}
             only={id === 'audio' ? 'audio' : undefined}
@@ -4123,13 +4232,61 @@ export const VideoEditWindow: React.FC<{
   );
   // Share the app's stacking context so project dialogs can cover the editor.
   /** The top bar's panel buttons (Mock C): names, icons and what each opens. */
+
+  const [draftFusion,setDraftFusion]=useState<TextItem|null>(null)
+  const fusionItem=texts.find(x=>x.id===fusionId)??draftFusion
+  const goLibrary=(id:PanelId)=>{
+    setLibraryQuery('');setSearchKind(null);setPanel(id);showPanel('library',true);setPageOpen(true)
+  }
+  const openWorkspace=(name:Workspace)=>{
+    if(name==='Deliver'){
+      if(clock.isPlaying)onTogglePlay()
+      if(onDeliver)onDeliver()
+      else exportRef.current?.querySelector<HTMLButtonElement>('button:last-of-type')?.click()
+      return
+    }
+    if(name==='Fusion'){
+      if(clock.isPlaying)onTogglePlay()
+      let item=pickedText??texts.find(x=>x.comp&&x.start<=clock.currentTime&&x.end>clock.currentTime)
+      if(!item?.comp){
+        const made=newTextItem(Math.min(clock.currentTime,Math.max(0,length-.2)),length)
+        const sub=item?.sub||'TITLE'
+        const comp=buildPreset('studio-metal',{text:sub,duration:Math.max(.2,made.end-made.start)})
+        if(!comp)return
+        item={...made,sub,comp}
+        setDraftFusion(item);setFusionId(item.id);return
+      }
+      pickTextBar(item.id);setFusionId(item.id);return
+    }
+    setWorkspace(name);setAngles(false);showProgram();setMulti([]);setScopesOpen(name==='Color')
+    setFocus(null);showPanel('inspector',name!=='Media')
+    if(name==='Audio'){
+      showPanel('mix',true);goLibrary('audio');setTrackView('audio')
+      setInspectorTab(old=>({...old,project:'mix'}))
+    }else if(name==='AI Dub'){
+      showPanel('captions',true);setTrackView('captions')
+      setInspectorTab(old=>({...old,project:'captions'}))
+    }else if(name==='Color'){
+      goLibrary('filters');setTrackView('video')
+      if(insertLane.picked&&shown==='clip'){setFocus('clip');setInspectorTab(old=>({...old,clip:'effects'}))}
+      else {
+        const at=lookAt(looks,clock.currentTime)
+        if(at)pickLook(at.id)
+        else setEditNote('Choose a look or add a grade to start correcting V1.')
+      }
+    }else{
+      goLibrary('media');setTrackView('all');setInspectorTab(old=>({...old,project:'mp4'}))
+      if(name==='Media')useDual(true)
+    }
+  }
+  const exportRef=useRef<HTMLSpanElement>(null)
   const PANEL_BUTTONS = {
     library: ['Library', PanelLeft, 'The Effects Library: media, caption styles, titles, texts, effects'],
     captions: ['Captions', Subtitles, 'Every caption as a list: type, retime, split and join (Shift + C)'],
     screen: ['Screen text', ScanText, 'Find English words burned into the video and put your translation in their place'],
     suggest: ['Suggestions', ListChecks, 'Suggest visuals: pictures, titles on key lines and motion where they help, from what is said'],
     inspector: ['Inspector', PanelRight, 'The Inspector: what is picked, or the MP4 with nothing picked'],
-    mix: ['Meters', SlidersVertical, 'The level meters beside the timeline (how loud each part sits: Inspector › Mix)'],
+    mix: ['Mixer', SlidersVertical, 'The level meters beside the timeline (how loud each part sits: Inspector › Mix)'],
   } as const;
   const panelButtons = (names: (keyof typeof PANEL_BUTTONS)[]) =>
     names.map((name) => {
@@ -4152,84 +4309,10 @@ export const VideoEditWindow: React.FC<{
       );
     });
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Video edit"
-      className="ve-pro fixed inset-0 z-[45] flex flex-col bg-[#0b0c0d] text-slate-100"
-    >
-      <PageScrollLock />
-      {/* Mock A (2026-12-17): one thin flat bar, as Resolve's; whether the dub is saved sits in the status bar at the foot */}
-      {/* As DaVinci's top bar (2026-12-18, docs/video-edit-davinci-replica-mock.html): the panels on the left, the project in the middle, export and close on the right */}
-      <header className="@container h-10 shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2.5 pl-2 pr-2 bg-slate-950 border-b border-black">
-        {/* Each panel's button on the side it opens, as DaVinci's bar: the Library on the left; Mix and the Inspector on the right */}
-        <div role="group" aria-label="Left panels" className="flex min-w-0 items-center gap-0.5">
-          {panelButtons(['library', 'captions', 'screen', 'suggest'])}
-        </div>
-        <div className="flex min-w-0 items-center justify-center gap-2.5">
-        <Film className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
-        <span className="text-[13px] font-semibold text-slate-100 shrink-0">Video edit</span>
-        <span className="text-[11.5px] text-slate-500 truncate min-w-0">
-          {projectName} <span className="text-slate-600">·</span> {targetLanguage} dub
-        </span>
-        {trimmed && (
-          <span className="ml-1 flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[12px] text-amber-100 whitespace-nowrap">
-            <Scissors className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-            <span className="font-mono tabular-nums">
-              {trimNow.start > 0.001 || trimNow.end < length - 0.001 ? `${formatCaptionTime(trimNow.start)} – ${formatCaptionTime(trimNow.end)}` : 'V1'}
-              {trimNow.removed?.length ? ` · ${trimNow.removed.length} cut out` : trimNow.splits?.length ? ` · ${trimNow.splits.length} cut${trimNow.splits.length === 1 ? '' : 's'}` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => onTrimChange(null)}
-              title={trimNow.splits?.length ? 'Keep the whole video again: the ends, and every V1 cut and cut-out piece' : 'Keep the whole video again'}
-              aria-label="Keep the whole video"
-              className="w-5 h-5 rounded flex items-center justify-center text-amber-200/80 hover:text-white hover:bg-amber-400/20 cursor-default"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        )}
-        {trimmed &&
-          (() => {
-            const { out, cut } = captionsOutsideTrim(heldCues, trimNow);
-            if (out === 0 && cut === 0) return null;
-            return (
-              <span className="flex items-center gap-1.5 text-[11.5px] text-amber-300 whitespace-nowrap" title="Captions outside the kept stretch are left out of the MP4; ones across its edge are cut there.">
-                <TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                {out > 0 && `${out} caption${out === 1 ? '' : 's'} left out`}
-                {out > 0 && cut > 0 && ' · '}
-                {cut > 0 && `${cut} cut at the edge`}
-              </span>
-            );
-          })()}
-        </div>
-        <div className="flex min-w-0 items-center justify-end gap-2.5">
-        <span role="group" aria-label="Right panels" className="flex items-center gap-0.5">{panelButtons(['mix', 'inspector'])}</span>
-        <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
-        {/* DaVinci and Export MP4 right of the Inspector, next to close (user, 2026-12-18) */}
-        <span className="flex shrink-0 items-center gap-2">{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}</span>
-        <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close Video edit and go back to the Dub step"
-              aria-label="Close"
-              className="w-7 h-7 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-            >
-              <X className="w-4 h-4" />
-            </button>
-        </div>
-      </header>
-
-      <div className="flex-1 min-h-0 flex">
-        <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
-          {/* The panels side by side with no line between them (user, 2026-12-18); their edges still drag */}
-          <div className="flex-1 min-h-0 flex">
-            {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
+  /** The Library and the Inspector: beside the picture, or as DaVinci's full height, down beside the timeline too. */
+  const libraryAside = (
             <aside
-              aria-label="Effects Library"
+              aria-label="Effects Library" data-pool={panels.library&&pageOpen&&panel==='media'&&!libraryQuery}
               className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library || panels.captions || panels.screen || panels.suggest ? 'flex' : 'hidden'}`}
               style={{ width: libraryShown }}
             >
@@ -4271,11 +4354,12 @@ export const VideoEditWindow: React.FC<{
               <div className={`vphead h-7 shrink-0 flex items-center gap-2 bg-slate-950/60 border-b border-black min-w-0 ${pageOpen ? 'pl-2.5 pr-1' : 'justify-center'}`}>
                 {pageOpen && (
                   <>
-                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Effects Library</span>
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{panel==='media'?'Media Pool':'Effects Library'}</span>
                     <span className="flex-1" />
                   </>
                 )}
                 {/* No fold button here (user, 2026-12-18): a click on the lit kind in the rail folds or opens the list */}
+                {tallButton('library')}
               </div>
               {pageOpen && (
                 <div className="shrink-0 p-2 border-b border-edge">
@@ -4438,418 +4522,8 @@ export const VideoEditWindow: React.FC<{
               </>
               )}
             </aside>
-
-            {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
-            <section
-              aria-label="Program"
-              className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden`}
-            >
-              <div className="order-2 relative flex-1 min-h-0">
-              <div
-                ref={stageRef}
-                className={`absolute inset-0 overflow-hidden bg-[#0b0c0d] fullscreen:bg-black ${view.z !== 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
-                onPointerDown={(e) => {
-                  // A click on the picture off every text lets go of the picked one (a text or its handles keep the click).
-                  if (e.button === 0 && !e.defaultPrevented && shown === 'text' && selectedTextId) unpick();
-                  startPan(e);
-                }}
-                onPointerEnter={() => {
-                  overStage.current = true;
-                }}
-                onPointerLeave={() => {
-                  overStage.current = false;
-                }}
-                onDoubleClick={(e) => {
-                  if ((e.target as HTMLElement).closest('[role="button"]')) return;
-                  setView(FIT);
-                }}
-              >
-                <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
-                <FramedPicture
-                  video={programVideo}
-                  clock={clock}
-                  frame={frame}
-                  videoSize={videoSize}
-                  onAspect={setAspect}
-                  insert={
-                    inserts.length > 0 ? (
-                      <VideoInsertPicture
-                        clips={preview?.inserts ?? inserts}
-                        limit={insertLimit}
-                        clock={clock}
-                        tracks={videoTracks}
-                        picked={focus === 'clip' && insertLane.picked ? { id: insertLane.picked.id, onChange: insertLane.updateClip } : null}
-                      />
-                    ) : undefined
-                  }
-                  looks={preview?.look ? [...looks, preview.look] : looks}
-                  cutFx={preview?.cutFx ?? cutFx}
-                  move={v1}
-                  moveKeys={v1Keys}
-                  pictureOff={v1Off}
-                  compare={compare}
-                >
-                  <CaptionOverlay
-                    captions={pictureCaptions}
-                    words={captionSaidWords}
-                    style={styleDraft ?? preview?.style ?? captionStyle}
-                    clock={clock}
-                    aspect={framed ? framed.width / framed.height : aspect}
-                    guides={safe}
-                    platform={platform}
-                    thirds={thirds}
-                    texts={(() => {
-                      const own = (screen.before ? textsNow.filter((t) => !t.screen) : textsNow).filter((t) => t.id !== preview?.hideText);
-                      return preview?.text ? [...own, preview.text] : own;
-                    })()}
-                    selectedTextId={shown === 'text' ? selectedTextId : null}
-                    onTextDrag={onTextDrag}
-                    onTextPick={(id) => {
-                      setSelectedTextId(id);
-                      setFocus('text');
-                    }}
-                    onTextChange={onTextChange}
-                    onCaptionMove={onCaptionMove}
-                    zoom={view.z}
-                    person={personCut}
-                  />
-                  {/* An effect pointed at in the Library: the picked text (or a caption's words) doing it, over and over */}
-                  {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
-                  {screenOpen && !framed && !refItem && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
-                </FramedPicture>
-                </div>
-                {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
-                {clock.currentTime < -0.001 && <div aria-hidden="true" className="absolute inset-0 bg-black pointer-events-none" />}
-                {/* What the pointer rests on in the Library: shown, not added (a click adds it) */}
-                {preview && (
-                  <span
-                    role="status"
-                    className="absolute left-2 top-2 z-20 max-w-[60%] truncate px-1.5 h-5 leading-5 rounded-[2px] border border-white/25 bg-black/60 text-[10px] font-semibold uppercase tracking-[0.06em] text-white pointer-events-none"
-                  >
-                    Preview · {preview.label}
-                  </span>
-                )}
-                {fullscreen && (
-                  <button
-                    type="button"
-                    title="Exit full screen (Ctrl+F or Esc)"
-                    aria-label="Exit full screen"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                    onClick={() => void toggleFullscreen()}
-                    className="absolute top-3 right-3 z-30 w-9 h-9 grid place-items-center rounded-md bg-black/60 text-white hover:bg-slate-800 focus-visible:outline-white"
-                  >
-                    <Minimize className="w-4 h-4" />
-                  </button>
-                )}
-                {fullscreenError && (
-                  <span role="status" className="absolute bottom-2 left-2 rounded bg-slate-900 px-2 py-1 text-xs text-amber-200">
-                    Full screen is unavailable in this window.
-                  </span>
-                )}
-                {view.z > 1 && (
-                  // Where the zoomed view is on the whole picture; click or drag on it to look elsewhere.
-                  <div
-                    className="absolute right-2 bottom-2 w-[132px] rounded-md overflow-hidden border border-white/20 bg-black/70 shadow-lg shadow-black/60 cursor-default"
-                    style={{ aspectRatio: `${stageRef.current ? stageRef.current.clientWidth / Math.max(1, stageRef.current.clientHeight) : 16 / 9}` }}
-                    title="The whole picture: click or drag to look elsewhere"
-                    onPointerDown={(e) => {
-                      e.stopPropagation();
-                      const box = e.currentTarget.getBoundingClientRect();
-                      const go = (cx: number, cy: number) => {
-                        const u = (cx - box.left) / box.width;
-                        const v = (cy - box.top) / box.height;
-                        setView((now) => clampView({ ...now, x: (0.5 - u) * now.z, y: (0.5 - v) * now.z }));
-                      };
-                      go(e.clientX, e.clientY);
-                      const target = e.currentTarget;
-                      target.setPointerCapture(e.pointerId);
-                      const move = (ev: PointerEvent) => go(ev.clientX, ev.clientY);
-                      const up = () => {
-                        target.removeEventListener('pointermove', move);
-                        target.removeEventListener('pointerup', up);
-                      };
-                      target.addEventListener('pointermove', move);
-                      target.addEventListener('pointerup', up);
-                    }}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                  >
-                    {stillNow && <img src={stillNow} alt="" className="absolute inset-0 w-full h-full object-contain opacity-80" draggable={false} />}
-                    <span
-                      className="absolute border-2 border-amber-300 rounded-[2px] shadow-[0_0_0_999px_rgba(0,0,0,0.35)]"
-                      style={{
-                        width: `${100 / view.z}%`,
-                        height: `${100 / view.z}%`,
-                        left: `${(0.5 - view.x / view.z - 0.5 / view.z) * 100}%`,
-                        top: `${(0.5 - view.y / view.z - 0.5 / view.z) * 100}%`,
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-              {scopesOpen && (
-                <ColourScopes
-                  video={scopeVideo}
-                  looks={looks}
-                  time={scopeTime}
-                  onClose={() => setScopesOpen(false)}
-                />
-              )}
-              </div>
-              <ViewerBar clock={clock} length={length} leadIn={leadIn} trim={trimmed ? trimNow : null} onSeek={onSeek} onTogglePlay={onTogglePlay} />
-              <div
-                className="vphead order-1 shrink-0 h-7 pl-2.5 pr-1 relative z-20 flex items-center gap-0.5 min-w-0 bg-slate-950/60 border-b border-black text-[11px]"
-                onDoubleClick={(e) => e.stopPropagation()}
-              >
-                {/* Mock D (2026-12-18): every panel's head the same, its name at the left as the Library's and the Inspector's */}
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">Viewer</span>
-                {/* What plays, in the middle of the head, as DaVinci's viewer names its timeline (2026-12-18) */}
-                <span className="flex-1 min-w-0 px-2 text-center truncate text-[11px] font-semibold text-slate-200">{targetLanguage} dub</span>
-                <button
-                  ref={frameChipRef}
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-expanded={frameOpen}
-                  onClick={() => setFrameOpen((v) => !v)}
-                  title="Frame: the MP4's shape (9:16, 1:1, 4:5), where the window sits, keyframes"
-                  className={`${chip} gap-1 pl-2 pr-1 ${frameOpen || framed ? 'text-white bg-white/10' : ''}`}
-                >
-                  <Crop className="w-3.5 h-3.5" />
-                  <span className="font-mono">{shape}</span>
-                  <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
-                </button>
-                {view.z !== 1 && (
-                  <button type="button" onClick={() => setView(FIT)} title="Back to the whole picture (double-click it, or Shift + Z)" className={`${chip} px-1.5 font-mono tabular-nums text-slate-300`}>
-                    {Math.round(view.z * 100)}%
-                  </button>
-                )}
-                <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
-                {anyBehind && (
-                  <button
-                    type="button"
-                    aria-pressed={showCut}
-                    aria-label="Show the cut-out"
-                    onClick={() => setShowCut((v) => !v)}
-                    title={showCut ? 'Hide where the person is cut out' : 'Show where the person is cut out for texts on T2'}
-                    className={`${chip} w-6 ${showCut ? 'text-violet-100 bg-violet-500/50' : ''}`}
-                  >
-                    <PersonStanding className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {/* Mock C: a picture tool shows here only while it is on; each is in ⋯ to turn on */}
-                {platform && (
-                  <button
-                    type="button"
-                    aria-pressed
-                    onClick={nextPlatform}
-                    title={`Safe area: ${SAFE_PLATFORMS.find((p) => p.id === platform)?.label} · click for ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off: where the app's buttons cover the picture (preview only)`}
-                    className={`${chip} gap-1 px-1.5`}
-                  >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    <span>{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}</span>
-                  </button>
-                )}
-                {proxy.state !== 'none' && <ProxyChip proxy={proxy} className={chip} />}
-                {compare && (
-                  <button type="button" aria-pressed onClick={() => setCompare(false)} title="A|B on: the left half as it was, the right half with its look. Click to turn off" className={`${chip} px-1.5 text-[11px] font-bold`}>
-                    A|B
-                  </button>
-                )}
-                {scopesOpen && (
-                  <button type="button" aria-pressed onClick={() => setScopesOpen(false)} title="Scopes are open: click to close them" aria-label="Scopes" className={`${chip} w-6`}>
-                    <Activity className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-pressed={showCaptions}
-                  onClick={() => setShowCaptions((v) => !v)}
-                  title={showCaptions ? 'Hide the captions in the preview (the MP4 is set in Export)' : 'Show the captions in the preview'}
-                  className={`${chip} px-1.5 text-[11px] font-bold ${showCaptions ? 'text-white' : 'text-slate-500'}`}
-                >
-                  CC
-                </button>
-                <button type="button" title="Full screen (Ctrl+F)" aria-label="Full screen" aria-keyshortcuts="Control+F Meta+F" onClick={() => void toggleFullscreen()} className={`${chip} w-6`}>
-                  <Maximize className="w-3.5 h-3.5" />
-                </button>
-                <div ref={moreRef} className="relative">
-                  <button
-                    type="button"
-                    aria-haspopup="menu"
-                    aria-expanded={moreOpen}
-                    aria-label="More for the picture"
-                    onClick={() => setMoreOpen((v) => !v)}
-                    title="More: zoom the picture, snapshot, safe area, thirds grid"
-                    className={`${chip} w-6 ${moreOpen || safe || thirds ? 'text-white bg-white/15' : ''}`}
-                  >
-                    <Ellipsis className="w-3.5 h-3.5" />
-                  </button>
-                  {moreOpen && (
-                    <div role="menu" aria-label="Picture" className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-[#17181e] p-1 shadow-2xl shadow-black/70 text-[12px]">
-                      <div className="h-8 px-2 flex items-center gap-2 text-slate-200 whitespace-nowrap" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
-                        <ZoomIn className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">Picture zoom</span>
-                        <button type="button" role="menuitem" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= MIN_ZOOM} aria-label="Zoom out" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <button type="button" role="menuitem" onClick={() => setView(FIT)} disabled={isFit(view)} title="Fit the whole picture" className="w-11 h-6 rounded-md font-mono tabular-nums text-white hover:bg-white/10 disabled:opacity-100 cursor-default">
-                          {view.z === 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
-                        </button>
-                        <button type="button" role="menuitem" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-                      <div aria-hidden="true" className="my-1 border-t border-white/10" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => void takeSnapshot()}
-                        title="Save the video's picture at the playhead as a PNG, with its look, its V1 Transform and through the Frame. Clips on V2 and up, captions and texts are left out."
-                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
-                      >
-                        <Camera className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">Snapshot (PNG)</span>
-                      </button>
-                      {snapNote && <p className={`px-2 pb-1 text-[11px] leading-snug break-words ${snapNote.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{snapNote.text}</p>}
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={safe}
-                        onClick={() => setSafe((v) => !v)}
-                        title="Keep captions inside the inner frame so no screen cuts them"
-                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
-                      >
-                        <SquareDashed className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">Safe area</span>
-                        <span className={`w-4 h-4 rounded grid place-items-center border ${safe ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{safe && <Check className="w-3 h-3" />}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={thirds}
-                        onClick={toggleThirds}
-                        title="Lines at a third of the way across and down, to place the speaker and texts by"
-                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
-                      >
-                        <Grid3x3 className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">Thirds grid</span>
-                        <span className={`w-4 h-4 rounded grid place-items-center border ${thirds ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{thirds && <Check className="w-3 h-3" />}</span>
-                      </button>
-                      {/* Mock C: what sat in the bar all the time; each shows in the bar again while it is on */}
-                      <div aria-hidden="true" className="my-1 border-t border-white/10" />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={nextPlatform}
-                        title={`Where a phone app's buttons cover the picture (preview only): ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off`}
-                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
-                      >
-                        <Smartphone className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">App buttons</span>
-                        <span className="text-slate-400">{platform ? SAFE_PLATFORMS.find((p) => p.id === platform)?.label : 'Off'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={compare}
-                        onClick={() => setCompare((v) => !v)}
-                        title="A|B: the left half as it was, the right half with its look (preview only)"
-                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
-                      >
-                        <Columns2 className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">Compare the look (A|B)</span>
-                        <span className={`w-4 h-4 rounded grid place-items-center border ${compare ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{compare && <Check className="w-3 h-3" />}</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={scopesOpen}
-                        onClick={() => setScopesOpen((v) => !v)}
-                        title="Waveform, vectorscope and histogram of the picture at the playhead, through its look"
-                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
-                      >
-                        <Activity className="w-3.5 h-3.5 text-slate-400" />
-                        <span className="flex-1">Scopes</span>
-                        <span className={`w-4 h-4 rounded grid place-items-center border ${scopesOpen ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{scopesOpen && <Check className="w-3 h-3" />}</span>
-                      </button>
-                      {proxy.state === 'none' && (
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setMoreOpen(false);
-                            proxy.make();
-                          }}
-                          disabled={proxy.smallAlready !== null}
-                          title={
-                            proxy.error
-                              ? `The proxy could not be made: ${proxy.error} · click to try again`
-                              : proxy.smallAlready !== null
-                                ? `This video is ${proxy.smallAlready}p: light enough to edit as it is`
-                                : 'A light copy to edit with, so a big video plays and scrubs smoothly. Exports still use the original.'
-                          }
-                          className={`w-full h-8 px-2 rounded-md flex items-center gap-2 text-left hover:bg-white/5 disabled:opacity-40 disabled:hover:bg-transparent cursor-default ${proxy.error ? 'text-rose-200' : 'text-slate-200'}`}
-                        >
-                          <Film className="w-3.5 h-3.5 text-slate-400" />
-                          <span className="flex-1">Make a proxy</span>
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-              {screenOpen && refItem && !sourceShown && (
-                <div className="absolute inset-0 z-[24]">
-                  <ReferenceViewer url={refUrl} name={refItem.file.name} screen={refScreen} aspect={refItem.width && refItem.height ? refItem.width / refItem.height : 16 / 9} seekRef={refSeek} />
-                </div>
-              )}
-              {sourceShown && source && (
-                <div className="absolute inset-0 z-[25]">
-                  <SourceViewer
-                    file={source.file}
-                    marks={sourceMarks[source.id] ?? { in: 0, out: null }}
-                    onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
-                    track={insertLane.picked ? insertTrack(insertLane.picked) : 2}
-                    busy={insertLane.status === 'Reading video and audio…'}
-                    onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode)}
-                  />
-                </div>
-              )}
-              {source && (
-                // Source | Program, as Resolve's single viewer: Q flips between them.
-                <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg bg-black/70 backdrop-blur-sm border border-white/10 text-[11px]" role="group" aria-label="Viewer">
-                  {(['source', 'program'] as const).map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      aria-pressed={viewer === v}
-                      onClick={() => setViewer(v)}
-                      title={v === 'source' ? `Source: ${source.file.name} from the Media bin, to mark In and Out (Q)` : 'Program: the video as the MP4 will show it (Q)'}
-                      className={`h-6 px-2.5 rounded-md cursor-default ${viewer === v ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'}`}
-                    >
-                      {v === 'source' ? 'Source' : 'Program'}
-                    </button>
-                  ))}
-                  <button type="button" onClick={() => { setSource(null); setViewer('program'); }} aria-label="Close the Source viewer" title="Close the Source viewer" className="h-6 w-6 rounded-md grid place-items-center text-slate-400 hover:text-white cursor-default">
-                    <X className="w-3 h-3" />
-                  </button>
-                </div>
-              )}
-              {frameOpen && !sourceShown && (
-                // The Frame, dropped down from the shape chip over the picture; it scrolls when the picture is short.
-                <div
-                  ref={framePopRef}
-                  role="dialog"
-                  aria-label="Frame"
-                  className="absolute top-11 right-2.5 z-30 w-[400px] max-w-[calc(100%-1.25rem)] max-h-[calc(100%-3.5rem)] overflow-y-auto custom-scrollbar rounded-xl border border-white/10 bg-[#14151a]/95 backdrop-blur-md shadow-2xl shadow-black/70"
-                  onDoubleClick={(e) => e.stopPropagation()}
-                >
-                  <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} follow={reframer} />
-                </div>
-              )}
-            </section>
-
-            {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
+  );
+  const inspectorAside = (
             <aside
               aria-label="Inspector"
               className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.inspector ? 'flex' : 'hidden'}`}
@@ -4898,6 +4572,7 @@ export const VideoEditWindow: React.FC<{
                               : 'Nothing picked: what the MP4 will have'}
                 </span>
                 <span className="flex-1" />
+                {tallButton('inspector')}
                 {inspectorWidth !== null && Math.abs(inspectorWidth - inspectorDefault(bodyWidth)) > 2 && (
                   <button
                     type="button"
@@ -4937,6 +4612,7 @@ export const VideoEditWindow: React.FC<{
                         className="w-28 min-w-0 h-6 rounded bg-black/30 border border-sky-400/30 px-1.5 text-[11.5px] font-semibold text-sky-50 focus:outline-none focus:border-sky-300"
                       />
                       <span className="text-sky-200/70 whitespace-nowrap shrink-0">{compoundPicked.members.length} clips</span>
+                      <button type="button" onClick={()=>{setOpenCompound(compoundPicked.id);setMulti([]);insertLane.pick(compoundPicked.members[0].id)}}>Open timeline</button>
                       <Select
                         value=""
                         placeholder="Open one"
@@ -5408,6 +5084,525 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
             </aside>
+  );
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Video edit"
+      data-workspace={workspace} className="ve-pro vs-studio fixed inset-0 z-[45] flex flex-col bg-[#0b0c0d] text-slate-100"
+    >
+      <PageScrollLock />
+
+      {fusionItem?.comp&&<CompEditor initialMode="Fusion" comp={fusionItem.comp} words={fusionItem.sub} title={fusionItem.sub}
+        onChange={comp=>{
+         if(draftFusion&&!textsRef.current.some(t=>t.id===fusionItem.id)){
+          onTextsChange([...textsRef.current,{...fusionItem,comp}].sort((a,b)=>a.start-b.start))
+          setDraftFusion(null);pickTextBar(fusionItem.id)
+         }else onTextChange(fusionItem.id,{comp},true)
+        }} onClose={()=>{setFusionId(null);setDraftFusion(null)}}/>}
+      <header className="vs-header @container">
+        <div className="vs-brand"><AudioWaveform/>DHVANI</div>
+        <button type="button" title="Undo" onClick={onUndo}><Undo2/></button>
+        <button type="button" title="Redo" onClick={onRedo}><Redo2/></button>
+        <div className="vs-project"><strong>{projectName}</strong><span>{targetLanguage} dub</span>
+        {trimmed && (
+          <span className="ml-1 flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[12px] text-amber-100 whitespace-nowrap">
+            <Scissors className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+            <span className="font-mono tabular-nums">
+              {trimNow.start > 0.001 || trimNow.end < length - 0.001 ? `${formatCaptionTime(trimNow.start)} – ${formatCaptionTime(trimNow.end)}` : 'V1'}
+              {trimNow.removed?.length ? ` · ${trimNow.removed.length} cut out` : trimNow.splits?.length ? ` · ${trimNow.splits.length} cut${trimNow.splits.length === 1 ? '' : 's'}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => onTrimChange(null)}
+              title={trimNow.splits?.length ? 'Keep the whole video again: the ends, and every V1 cut and cut-out piece' : 'Keep the whole video again'}
+              aria-label="Keep the whole video"
+              className="w-5 h-5 rounded flex items-center justify-center text-amber-200/80 hover:text-white hover:bg-amber-400/20 cursor-default"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        )}
+        {trimmed &&
+          (() => {
+            const { out, cut } = captionsOutsideTrim(heldCues, trimNow);
+            if (out === 0 && cut === 0) return null;
+            return (
+              <span className="flex items-center gap-1.5 text-[11.5px] text-amber-300 whitespace-nowrap" title="Captions outside the kept stretch are left out of the MP4; ones across its edge are cut there.">
+                <TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" />
+                {out > 0 && `${out} caption${out === 1 ? '' : 's'} left out`}
+                {out > 0 && cut > 0 && ' · '}
+                {cut > 0 && `${cut} cut at the edge`}
+              </span>
+            );
+          })()}
+        </div>
+        <div className="flex min-w-0 items-center justify-end gap-2.5">
+        <button type="button" title="Project settings" onClick={()=>{setFocus(null);setMulti([]);showPanel('inspector',true);setInspectorTab(old=>({...old,project:'mp4'}))}}><Settings2/></button>
+        <span className="vs-export flex shrink-0 items-center gap-2" ref={exportRef}>{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}</span>
+        <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
+            <button
+              type="button"
+              onClick={onClose}
+              title="Close Video edit and go back to the Dub step"
+              aria-label="Close"
+              className="w-7 h-7 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
+            >
+              <X className="w-4 h-4" />
+            </button>
+        </div>
+      </header>
+
+
+      <div className="vs-panels @container">
+        {(['media','motion','titles'] as const).map((id,i)=>{
+          const Icon=[Folder,Sparkles,Type][i],label=['Media Pool','Effects','Titles'][i]
+          const active=panels.library&&panel===id&&pageOpen
+          return <button type="button" key={id} title={label} aria-pressed={active} onClick={()=>active?showPanel('library',false):goLibrary(id)}><Icon/>{label}</button>
+        })}
+        {panelButtons(['captions','screen','suggest'])}
+        <div className="flex-1"/>
+        {workspace==='Color'&&<button type="button" onClick={()=>{const grade=newLook('grade',clock.currentTime,length);changeLooks([...looks,grade]);pickLook(grade.id);showPanel('inspector',true)}}><Plus/>Grade</button>}
+        <button type="button" title="Multicam · switch video angles" aria-pressed={angles} onClick={()=>{setAngles(!angles);if(!angles)goLibrary('media');showProgram()}}><Camera/>Multicam</button>
+        <button type="button" aria-pressed={dual&&!angles} title="Dual viewer"  onClick={()=>{setAngles(false);useDual(angles||!dual)}}><Columns2/></button>
+        <button type="button" title={proxy.error??'Use a lighter preview copy. Export uses original media.'} disabled={proxy.state==='none'&&proxy.smallAlready!==null} aria-pressed={!!proxy.url} onClick={()=>proxy.state==='making'?proxy.stop():proxy.state==='ready'?proxy.setOn(!proxy.on):proxy.make()}><PanelTop/>{proxy.state==='making'?'Cancel proxy':'Proxy'}</button>
+        <button type="button" aria-pressed={workspace==='AI Dub'} onClick={()=>openWorkspace('AI Dub')}><Languages/>AI Dub</button>
+        {panelButtons(['mix','inspector'])}
+      </div>
+      <div ref={outerRef} className="flex-1 min-h-0 flex" onPointerDownCapture={e=>{
+        if(!(e.target as Element).closest('.vs-source,[aria-label="Viewer"]')&&dual)showProgram()
+      }}>
+        {tall.library && libraryAside}
+        <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
+          {/* The panels side by side with no line between them (user, 2026-12-18); their edges still drag */}
+          <div className="flex-1 min-h-0 flex">
+            {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
+            {!tall.library && libraryAside}
+
+
+             {angles&&<Angles items={media} live={clock.getLiveTime} time={clock.currentTime} play={clock.isPlaying} limit={insertLimit} inserts={inserts} tracks={videoTracks} close={()=>setAngles(false)}
+              save={cuts=>{onInsertsChange([...inserts,...cuts],insertLimit,undefined,{linked:true});setEditNote(cuts.length+' camera cuts added on V'+insertTrack(cuts[0]))}}/>}
+            {dual&&!angles&&<section aria-label="Source monitor"  className="vs-source" data-active={sourceShown} onPointerDownCapture={focusSource}>
+              <div className="vs-source-title"><b>Source</b><span>{source?.file.name??video.name}</span>
+              {source&&<button type="button" title="Return to original" onClick={()=>setSource(null)}><X/></button>}</div>
+              <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!fusionItem} named file={source?.file} sourceUrl={programVideo.url}
+                marks={sourceMarks[sourceId]??{in:0,out:null}} onMarks={value=>setSourceMarks(m=>({...m,[sourceId]:value}))}
+                track={insertLane.picked?insertTrack(insertLane.picked):2} busy={insertLane.status==='Reading video and audio…'}
+                onPlace={placeSource}/></div>
+            </section>}
+            {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
+            <section
+              aria-label="Program"
+              className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden`}
+            >
+              <div className="order-2 relative flex-1 min-h-0">
+              <div
+                ref={stageRef}
+                className={`absolute inset-0 overflow-hidden bg-[#0b0c0d] fullscreen:bg-black ${view.z !== 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}
+                onPointerDown={(e) => {
+                  // A click on the picture off every text lets go of the picked one (a text or its handles keep the click).
+                  if (e.button === 0 && !e.defaultPrevented && shown === 'text' && selectedTextId) unpick();
+                  startPan(e);
+                }}
+                onPointerEnter={() => {
+                  overStage.current = true;
+                }}
+                onPointerLeave={() => {
+                  overStage.current = false;
+                }}
+                onDoubleClick={(e) => {
+                  if ((e.target as HTMLElement).closest('[role="button"]')) return;
+                  setView(FIT);
+                }}
+              >
+                <div className="absolute inset-0" style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.z})` }}>
+                <FramedPicture
+                  video={programVideo}
+                  clock={clock}
+                  frame={frame}
+                  videoSize={videoSize}
+                  onAspect={setAspect}
+                  insert={
+                    inserts.length > 0 ? (
+                      <VideoInsertPicture
+                        clips={preview?.inserts ?? inserts}
+                        limit={insertLimit}
+                        clock={clock}
+                        tracks={videoTracks}
+                        picked={focus === 'clip' && insertLane.picked ? { id: insertLane.picked.id, onChange: insertLane.updateClip } : null}
+                      />
+                    ) : undefined
+                  }
+                  looks={preview?.look ? [...looks, preview.look] : looks}
+                  cutFx={preview?.cutFx ?? cutFx}
+                  move={v1}
+                  moveKeys={v1Keys}
+                  pictureOff={v1Off}
+                  compare={compare}
+                >
+                  <CaptionOverlay
+                    captions={pictureCaptions}
+                    words={captionSaidWords}
+                    style={styleDraft ?? preview?.style ?? captionStyle}
+                    clock={clock}
+                    aspect={framed ? framed.width / framed.height : aspect}
+                    guides={safe}
+                    platform={platform}
+                    thirds={thirds}
+                    texts={(() => {
+                      const own = (screen.before ? textsNow.filter((t) => !t.screen) : textsNow).filter((t) => t.id !== preview?.hideText);
+                      return preview?.text ? [...own, preview.text] : own;
+                    })()}
+                    selectedTextId={shown === 'text' ? selectedTextId : null}
+                    onTextDrag={onTextDrag}
+                    onTextPick={(id) => {
+                      setSelectedTextId(id);
+                      setFocus('text');
+                    }}
+                    onTextChange={onTextChange}
+                    onCaptionMove={onCaptionMove}
+                    zoom={view.z}
+                    person={personCut}
+                  />
+                  {/* An effect pointed at in the Library: the picked text (or a caption's words) doing it, over and over */}
+                  {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
+                  {screenOpen && !framed && !refItem && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
+                </FramedPicture>
+                </div>
+                {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
+                {clock.currentTime < -0.001 && <div aria-hidden="true" className="absolute inset-0 bg-black pointer-events-none" />}
+                {/* What the pointer rests on in the Library: shown, not added (a click adds it) */}
+                {preview && (
+                  <span
+                    role="status"
+                    className="absolute left-2 top-2 z-20 max-w-[60%] truncate px-1.5 h-5 leading-5 rounded-[2px] border border-white/25 bg-black/60 text-[10px] font-semibold uppercase tracking-[0.06em] text-white pointer-events-none"
+                  >
+                    Preview · {preview.label}
+                  </span>
+                )}
+                {fullscreen && (
+                  <button
+                    type="button"
+                    title="Exit full screen (Ctrl+F or Esc)"
+                    aria-label="Exit full screen"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    onClick={() => void toggleFullscreen()}
+                    className="absolute top-3 right-3 z-30 w-9 h-9 grid place-items-center rounded-md bg-black/60 text-white hover:bg-slate-800 focus-visible:outline-white"
+                  >
+                    <Minimize className="w-4 h-4" />
+                  </button>
+                )}
+                {fullscreenError && (
+                  <span role="status" className="absolute bottom-2 left-2 rounded bg-slate-900 px-2 py-1 text-xs text-amber-200">
+                    Full screen is unavailable in this window.
+                  </span>
+                )}
+                {view.z > 1 && (
+                  // Where the zoomed view is on the whole picture; click or drag on it to look elsewhere.
+                  <div
+                    className="absolute right-2 bottom-2 w-[132px] rounded-md overflow-hidden border border-white/20 bg-black/70 shadow-lg shadow-black/60 cursor-default"
+                    style={{ aspectRatio: `${stageRef.current ? stageRef.current.clientWidth / Math.max(1, stageRef.current.clientHeight) : 16 / 9}` }}
+                    title="The whole picture: click or drag to look elsewhere"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      const box = e.currentTarget.getBoundingClientRect();
+                      const go = (cx: number, cy: number) => {
+                        const u = (cx - box.left) / box.width;
+                        const v = (cy - box.top) / box.height;
+                        setView((now) => clampView({ ...now, x: (0.5 - u) * now.z, y: (0.5 - v) * now.z }));
+                      };
+                      go(e.clientX, e.clientY);
+                      const target = e.currentTarget;
+                      target.setPointerCapture(e.pointerId);
+                      const move = (ev: PointerEvent) => go(ev.clientX, ev.clientY);
+                      const up = () => {
+                        target.removeEventListener('pointermove', move);
+                        target.removeEventListener('pointerup', up);
+                      };
+                      target.addEventListener('pointermove', move);
+                      target.addEventListener('pointerup', up);
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                  >
+                    {stillNow && <img src={stillNow} alt="" className="absolute inset-0 w-full h-full object-contain opacity-80" draggable={false} />}
+                    <span
+                      className="absolute border-2 border-amber-300 rounded-[2px] shadow-[0_0_0_999px_rgba(0,0,0,0.35)]"
+                      style={{
+                        width: `${100 / view.z}%`,
+                        height: `${100 / view.z}%`,
+                        left: `${(0.5 - view.x / view.z - 0.5 / view.z) * 100}%`,
+                        top: `${(0.5 - view.y / view.z - 0.5 / view.z) * 100}%`,
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+              {scopesOpen && (
+                <ColourScopes
+                  video={scopeVideo}
+                  looks={looks}
+                  time={scopeTime}
+                  onClose={() => setScopesOpen(false)}
+                />
+              )}
+              </div>
+              <ViewerBar clock={clock} length={length} leadIn={leadIn} trim={trimmed ? trimNow : null} onSeek={onSeek} onTogglePlay={onTogglePlay} />
+              <div
+                className="vphead order-1 shrink-0 h-7 pl-2.5 pr-1 relative z-20 flex items-center gap-0.5 min-w-0 bg-slate-950/60 border-b border-black text-[11px]"
+                onDoubleClick={(e) => e.stopPropagation()}
+              >
+                {/* Mock D (2026-12-18): every panel's head the same, its name at the left as the Library's and the Inspector's */}
+                <span className="vs-timeline-title">Timeline</span>
+                {/* What plays, in the middle of the head, as DaVinci's viewer names its timeline (2026-12-18) */}
+                <span className="flex-1 min-w-0 px-2 text-center truncate text-[11px] font-semibold text-slate-200">{targetLanguage} dub</span>
+                <button
+                  ref={frameChipRef}
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={frameOpen}
+                  onClick={() => setFrameOpen((v) => !v)}
+                  title="Frame: the MP4's shape (9:16, 1:1, 4:5), where the window sits, keyframes"
+                  className={`${chip} gap-1 pl-2 pr-1 ${frameOpen || framed ? 'text-white bg-white/10' : ''}`}
+                >
+                  <Crop className="w-3.5 h-3.5" />
+                  <span className="font-mono">{shape}</span>
+                  <ChevronDown className={`w-3 h-3 opacity-70 transition-transform ${frameOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {view.z !== 1 && (
+                  <button type="button" onClick={() => setView(FIT)} title="Back to the whole picture (double-click it, or Shift + Z)" className={`${chip} px-1.5 font-mono tabular-nums text-slate-300`}>
+                    {Math.round(view.z * 100)}%
+                  </button>
+                )}
+                <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
+                {anyBehind && (
+                  <button
+                    type="button"
+                    aria-pressed={showCut}
+                    aria-label="Show the cut-out"
+                    onClick={() => setShowCut((v) => !v)}
+                    title={showCut ? 'Hide where the person is cut out' : 'Show where the person is cut out for texts on T2'}
+                    className={`${chip} w-6 ${showCut ? 'text-violet-100 bg-violet-500/50' : ''}`}
+                  >
+                    <PersonStanding className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                {/* Mock C: a picture tool shows here only while it is on; each is in ⋯ to turn on */}
+                {platform && (
+                  <button
+                    type="button"
+                    aria-pressed
+                    onClick={nextPlatform}
+                    title={`Safe area: ${SAFE_PLATFORMS.find((p) => p.id === platform)?.label} · click for ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off: where the app's buttons cover the picture (preview only)`}
+                    className={`${chip} gap-1 px-1.5`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>{SAFE_PLATFORMS.find((p) => p.id === platform)?.label}</span>
+                  </button>
+                )}
+                {proxy.state !== 'none' && <ProxyChip proxy={proxy} className={chip} />}
+                {compare && (
+                  <button type="button" aria-pressed onClick={() => setCompare(false)} title="A|B on: the left half as it was, the right half with its look. Click to turn off" className={`${chip} px-1.5 text-[11px] font-bold`}>
+                    A|B
+                  </button>
+                )}
+                {scopesOpen && (
+                  <button type="button" aria-pressed onClick={() => setScopesOpen(false)} title="Scopes are open: click to close them" aria-label="Scopes" className={`${chip} w-6`}>
+                    <Activity className="w-3.5 h-3.5" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={showCaptions}
+                  onClick={() => setShowCaptions((v) => !v)}
+                  title={showCaptions ? 'Hide the captions in the preview (the MP4 is set in Export)' : 'Show the captions in the preview'}
+                  className={`${chip} px-1.5 text-[11px] font-bold ${showCaptions ? 'text-white' : 'text-slate-500'}`}
+                >
+                  CC
+                </button>
+                <button type="button" title="Full screen (Ctrl+F)" aria-label="Full screen" aria-keyshortcuts="Control+F Meta+F" onClick={() => void toggleFullscreen()} className={`${chip} w-6`}>
+                  <Maximize className="w-3.5 h-3.5" />
+                </button>
+                <div ref={moreRef} className="relative">
+                  <button
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={moreOpen}
+                    aria-label="More for the picture"
+                    onClick={() => setMoreOpen((v) => !v)}
+                    title="More: zoom the picture, snapshot, safe area, thirds grid"
+                    className={`${chip} w-6 ${moreOpen || safe || thirds ? 'text-white bg-white/15' : ''}`}
+                  >
+                    <Ellipsis className="w-3.5 h-3.5" />
+                  </button>
+                  {moreOpen && (
+                    <div role="menu" aria-label="Picture" className="absolute right-0 top-full mt-2 w-60 rounded-xl border border-white/10 bg-[#17181e] p-1 shadow-2xl shadow-black/70 text-[12px]">
+                      <div className="h-8 px-2 flex items-center gap-2 text-slate-200 whitespace-nowrap" title="Scroll on the picture to zoom · drag to move it · double-click or Shift + Z to fit">
+                        <ZoomIn className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Picture zoom</span>
+                        <button type="button" role="menuitem" onClick={() => zoomBy(1 / 1.5)} disabled={view.z <= MIN_ZOOM} aria-label="Zoom out" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <button type="button" role="menuitem" onClick={() => setView(FIT)} disabled={isFit(view)} title="Fit the whole picture" className="w-11 h-6 rounded-md font-mono tabular-nums text-white hover:bg-white/10 disabled:opacity-100 cursor-default">
+                          {view.z === 1 ? 'Fit' : `${Math.round(view.z * 100)}%`}
+                        </button>
+                        <button type="button" role="menuitem" onClick={() => zoomBy(1.5)} disabled={view.z >= MAX_ZOOM} aria-label="Zoom in" className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/10 grid place-items-center disabled:opacity-40 cursor-default">
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <div aria-hidden="true" className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => void takeSnapshot()}
+                        title="Save the video's picture at the playhead as a PNG, with its look, its V1 Transform and through the Frame. Clips on V2 and up, captions and texts are left out."
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Snapshot (PNG)</span>
+                      </button>
+                      {snapNote && <p className={`px-2 pb-1 text-[11px] leading-snug break-words ${snapNote.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{snapNote.text}</p>}
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={safe}
+                        onClick={() => setSafe((v) => !v)}
+                        title="Keep captions inside the inner frame so no screen cuts them"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <SquareDashed className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Safe area</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${safe ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{safe && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={thirds}
+                        onClick={toggleThirds}
+                        title="Lines at a third of the way across and down, to place the speaker and texts by"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Grid3x3 className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Thirds grid</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${thirds ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{thirds && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      {/* Mock C: what sat in the bar all the time; each shows in the bar again while it is on */}
+                      <div aria-hidden="true" className="my-1 border-t border-white/10" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={nextPlatform}
+                        title={`Where a phone app's buttons cover the picture (preview only): ${SAFE_PLATFORMS.map((p) => p.label).join(', ')} or Off`}
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Smartphone className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">App buttons</span>
+                        <span className="text-slate-400">{platform ? SAFE_PLATFORMS.find((p) => p.id === platform)?.label : 'Off'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={compare}
+                        onClick={() => setCompare((v) => !v)}
+                        title="A|B: the left half as it was, the right half with its look (preview only)"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Columns2 className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Compare the look (A|B)</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${compare ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{compare && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitemcheckbox"
+                        aria-checked={scopesOpen}
+                        onClick={() => setScopesOpen((v) => !v)}
+                        title="Waveform, vectorscope and histogram of the picture at the playhead, through its look"
+                        className="w-full h-8 px-2 rounded-md flex items-center gap-2 text-left text-slate-200 hover:bg-white/5 cursor-default"
+                      >
+                        <Activity className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="flex-1">Scopes</span>
+                        <span className={`w-4 h-4 rounded grid place-items-center border ${scopesOpen ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{scopesOpen && <Check className="w-3 h-3" />}</span>
+                      </button>
+                      {proxy.state === 'none' && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            proxy.make();
+                          }}
+                          disabled={proxy.smallAlready !== null}
+                          title={
+                            proxy.error
+                              ? `The proxy could not be made: ${proxy.error} · click to try again`
+                              : proxy.smallAlready !== null
+                                ? `This video is ${proxy.smallAlready}p: light enough to edit as it is`
+                                : 'A light copy to edit with, so a big video plays and scrubs smoothly. Exports still use the original.'
+                          }
+                          className={`w-full h-8 px-2 rounded-md flex items-center gap-2 text-left hover:bg-white/5 disabled:opacity-40 disabled:hover:bg-transparent cursor-default ${proxy.error ? 'text-rose-200' : 'text-slate-200'}`}
+                        >
+                          <Film className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="flex-1">Make a proxy</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+              {screenOpen && refItem && !sourceShown && (
+                <div className="absolute inset-0 z-[24]">
+                  <ReferenceViewer url={refUrl} name={refItem.file.name} screen={refScreen} aspect={refItem.width && refItem.height ? refItem.width / refItem.height : 16 / 9} seekRef={refSeek} />
+                </div>
+              )}
+              {!dual && sourceShown && source && (
+                <div className="absolute inset-0 z-[25]">
+                  <SourceViewer
+                    file={source.file}
+                    marks={sourceMarks[source.id] ?? { in: 0, out: null }}
+                    onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
+                    track={insertLane.picked ? insertTrack(insertLane.picked) : 2}
+                    busy={insertLane.status === 'Reading video and audio…'}
+                    onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode)}
+                  />
+                </div>
+              )}
+              {!dual && source && (
+                // Source | Program, as Resolve's single viewer: Q flips between them.
+                <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg bg-black/70 backdrop-blur-sm border border-white/10 text-[11px]" role="group" aria-label="Viewer">
+                  {(['source', 'program'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={viewer === v}
+                      onClick={() => setViewer(v)}
+                      title={v === 'source' ? `Source: ${source.file.name} from the Media bin, to mark In and Out (Q)` : 'Program: the video as the MP4 will show it (Q)'}
+                      className={`h-6 px-2.5 rounded-md cursor-default ${viewer === v ? 'bg-white/15 text-white' : 'text-slate-400 hover:text-white'}`}
+                    >
+                      {v === 'source' ? 'Source' : 'Program'}
+                    </button>
+                  ))}
+                  <button type="button" onClick={() => { setSource(null); setViewer('program'); }} aria-label="Close the Source viewer" title="Close the Source viewer" className="h-6 w-6 rounded-md grid place-items-center text-slate-400 hover:text-white cursor-default">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              )}
+              {frameOpen && !sourceShown && (
+                // The Frame, dropped down from the shape chip over the picture; it scrolls when the picture is short.
+                <div
+                  ref={framePopRef}
+                  role="dialog"
+                  aria-label="Frame"
+                  className="absolute top-11 right-2.5 z-30 w-[400px] max-w-[calc(100%-1.25rem)] max-h-[calc(100%-3.5rem)] overflow-y-auto custom-scrollbar rounded-xl border border-white/10 bg-[#14151a]/95 backdrop-blur-md shadow-2xl shadow-black/70"
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
+                  <FramePanel frame={frame} onChange={onFrameChange} videoSize={videoSize} playhead={clock.currentTime} total={total} still={stillNow} onSeek={onSeek} follow={reframer} />
+                </div>
+              )}
+            </section>
+
+            {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
+            {!tall.inspector && inspectorAside}
           </div>
 
           {/* The border between the top and the timeline: drag it to give either more room */}
@@ -5435,6 +5630,9 @@ export const VideoEditWindow: React.FC<{
           >
             <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
             <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
+            {nestedClips.length>0&&<CompoundTimeline clips={nestedClips} all={inserts} time={clock.currentTime} limit={insertLimit} tracks={videoTracks} selected={insertLane.picked}
+              pick={id=>{setMulti([]);insertLane.pick(id)}} seek={onSeek} close={()=>{setOpenCompound(null);setMulti(nestedClips.map(x=>'c:'+x.id))}}
+              split={()=>insertLane.splitPicked()} change={next=>onInsertsChange(next,insertLimit,undefined,{linked:true})}/>}
             {renderTimeline(
               [...insertLane.lanes, ...lanes]
                 .map((lane, n) => ({ lane, n }))
@@ -5549,10 +5747,12 @@ export const VideoEditWindow: React.FC<{
               />
             )}
             </div>
-            {panels.mix && <MixMeters source={trackPeaks?.source} synth={trackPeaks?.synth} isPlaying={clock.isPlaying} />}
+            {panels.mix && <StudioMixer monitor={monitor} mix={mix} setMix={onMixChange}><MixMeters source={trackPeaks?.source} synth={trackPeaks?.synth} isPlaying={clock.isPlaying} /></StudioMixer>}
           </section>
         </div>
+        {tall.inspector && inspectorAside}
       </div>
+      <StudioBar active={workspace} open={openWorkspace}/>
       <StatusBar
         name={projectName}
         language={targetLanguage}
@@ -6103,6 +6303,18 @@ const MixPanel: React.FC<{ mix: VideoMix; onChange: (mix: VideoMix) => void; tra
   const bed = (mix.tracks && tracks.length > 0) || mix.original;
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
+      <details className="p-2 rounded border border-edge text-xs" open>
+       <summary className="cursor-pointer mb-2">Export mix · Voice → Master</summary>
+       {(Object.keys(flatMaster) as (keyof typeof flatMaster)[]).map((k,i)=>{
+        const v=mix.master?.[k]??0
+        return <label className="flex gap-1 items-center py-1" key={k}>
+        {['Dub bus','120 Hz','1 kHz','8 kHz','Comp 3∶1','Start gain','End gain'][i]}
+        <input type="range" className="min-w-0 flex-1" min={i===4?-48:i===0||i>4?-60:-12} max={i===4?0:12} step={.5} value={v} onChange={e=>set({master:{...flatMaster,...mix.master,[k]:Number(e.target.value)}})}/>
+        {i===4&&!v?'Off':db(v)}</label>
+       })}
+       <div>Monitor previews Dub gain, EQ and compression. Start and end gain apply on export.</div>
+       <button className="text-orange-300" onClick={()=>set({master:undefined})}>Reset export mix</button>
+      </details>
       <div className="rounded-xl border border-edge p-3 flex items-center gap-3 bg-[linear-gradient(135deg,rgba(139,92,246,.14),#0f1013_60%)]">
         <span className="w-9 h-9 rounded-xl bg-violet-500/20 text-violet-200 flex items-center justify-center shrink-0">
           <AudioLines className="w-4 h-4" />

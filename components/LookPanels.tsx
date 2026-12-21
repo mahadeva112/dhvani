@@ -339,11 +339,26 @@ export const LookInspector: React.FC<{
   onDelete: () => void;
 }> = ({ look, still, playhead, length, onChange, onDelete }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
+  const nodes=look.nodes??[]
   const canStart = playhead < look.end - MIN_LOOK_SECONDS;
   const canEnd = playhead > look.start + MIN_LOOK_SECONDS && playhead <= length;
   return (
     <>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength, grade: look.grade }) }))} />
+      <details className="rounded border border-edge p-2 text-xs" open={nodes.length>0}>
+       <summary className="cursor-pointer">Serial nodes · {nodes.length} / 8</summary>
+       {nodes.map((n,i)=>{
+        const update=(p:Partial<typeof n>)=>onChange({...look,nodes:nodes.map((v,j)=>j===i?{...v,...p}:v)})
+        return <div className="py-2 border-b border-edge" key={i}>
+          <div className="flex gap-2">{i+1}<select className="bg-zinc-800" value={n.look} onChange={e=>update({look:e.target.value as LookId})}>{LOOKS.slice(1).map(l=><option key={l.id} value={l.id}>{l.label}</option>)}</select>
+          <button onClick={()=>update({bypass:!n.bypass})}>{n.bypass?'Enable':'Bypass'}</button>
+          {i>0&&<button title="Move earlier" onClick={()=>{const next=nodes.slice();next.splice(i,1);next.splice(i-1,0,n);onChange({...look,nodes:next})}}>↑</button>}
+          <button title="Remove" onClick={()=>onChange({...look,nodes:nodes.filter((_,j)=>i!==j)})}>×</button></div>
+          {(['strength','hue','range'] as const).map(k=><label className="flex gap-2 items-center" key={k}>{k}<input className="min-w-0 flex-1" type="range" min={k==='range'?1:0} max={k==='strength'?1:k==='hue'?360:180} step={k==='strength'?.01:1} value={n[k]} onChange={e=>update({[k]:Number(e.target.value)})}/>{k==='strength'?Math.round(n[k]*100)+'%':k==='range'&&n.range===180?'All':n[k]+'°'}</label>)}
+        </div>
+       })}
+       <button disabled={nodes.length>=8} className="py-2 text-orange-300" onClick={()=>onChange({...look,nodes:[...nodes,{look:'warm',strength:1,hue:30,range:180}]})}>+ Serial grade</button>
+      </details>
       <InspectorCard
         icon={Contrast}
         title="Look"

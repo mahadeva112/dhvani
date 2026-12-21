@@ -111,6 +111,28 @@ const extent = (o: Required<PresetOptions>, tracking = 0) => ({ hw: measureText(
 
 export const COMP_PRESETS: CompPreset[] = [
   {
+    id: 'studio-metal',
+    name: 'Studio Metal',
+    group: 'Titles',
+    description: 'A beveled metal title lit by moving studio reflections.',
+    build: o => comp(o,[textLayer(o,'text',{
+      threeD:true,extrusion:o.size*.22,bevel:o.size*.042,metallic:92,reflection:55,roughness:18,lighting:100,gloss:65,castShadow:65,
+      transform:{position:[o.w/2,o.h/2+o.size*.35,0],rotationX:{k:[{t:0,v:-32,e:EASES.outCubic},{t:1.5,v:12}]},
+      rotationY:{k:[{t:0,v:-42,e:EASES.outCubic},{t:1.5,v:22}]}}
+    })]),
+  },
+  {
+    id: 'extruded',
+    name: '3D Turn',
+    group: 'Titles',
+    description: 'A solid title turns into the light.',
+    build: (o) => comp(o, [textLayer(o, 'text', {
+      threeD: true, extrusion: o.size * 0.24, lighting: 85, gloss: 30, castShadow: 60,
+      transform: { position: [o.w / 2, o.h / 2 + o.size * 0.35, 0], rotationX: -10,
+        rotationY: { k: [{ t: 0, v: -70, e: EASES.outExpo }, { t: 1.2, v: 22 }] } },
+    })]),
+  },
+  {
     id: 'accordion',
     name: 'Accordion',
     group: 'Essential',

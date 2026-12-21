@@ -1,3 +1,25 @@
+import type {MasterMix} from '../services/videoEdit'
+export function studioOutput(ctx:BaseAudioContext){
+ const input=ctx.createGain(),voice=ctx.createGain()
+ const band=(type:BiquadFilterType,hz:number)=>{
+  const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=hz;b.Q.value=1;return b
+ }
+ const bass=band('lowshelf',120),mid=band('peaking',1000),treble=band('highshelf',8000)
+ const compressor=ctx.createDynamicsCompressor()
+ compressor.knee.value=0;compressor.ratio.value=3;compressor.attack.value=.015;compressor.release.value=.18
+ voice.connect(input);input.connect(bass).connect(mid).connect(treble).connect(ctx.destination)
+ let compressed=false
+ return {input,voice,apply:(m?:MasterMix)=>{
+  const set=(p:AudioParam,v:number)=>p.setTargetAtTime(v,ctx.currentTime,.015)
+  set(voice.gain,10**((m?.voice??0)/20));set(bass.gain,m?.bass??0);set(mid.gain,m?.mid??0);set(treble.gain,m?.treble??0)
+  set(compressor.threshold,m?.threshold??0)
+  if(compressed!==Boolean(m?.threshold)){
+   compressed=!compressed;treble.disconnect();compressor.disconnect()
+   if(compressed)treble.connect(compressor).connect(ctx.destination)
+   else treble.connect(ctx.destination)
+  }
+ }}
+}
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
@@ -57,6 +79,16 @@ export const useTrackMixer = (
 ) => {
   const [levels, setLevels] = useState<MixerLevels>(readLevels);
   const ctxRef = useRef<AudioContext | null>(null);
+  const output=useRef<ReturnType<typeof studioOutput>|null>(null)
+  const master=useRef<MasterMix|undefined>(undefined)
+  useEffect(()=>{
+    const handle=(event:Event)=>{
+      master.current=(event as CustomEvent<MasterMix|undefined>).detail
+      output.current?.apply(master.current)
+    }
+    window.addEventListener('dhvani:monitor-master',handle)
+    return ()=>window.removeEventListener('dhvani:monitor-master',handle)
+  },[])
   const routes = useRef(new Map<HTMLAudioElement, Route>());
   const buffers = useRef<Float32Array | null>(null);
   const levelsRef = useRef(levels);
@@ -117,6 +149,8 @@ export const useTrackMixer = (
     if (!ctxRef.current) {
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
       ctx.addEventListener('statechange', wake);
+      output.current=studioOutput(ctx)
+      output.current.apply(master.current)
       ctxRef.current = ctx;
     }
     return ctxRef.current;
@@ -140,7 +174,7 @@ export const useTrackMixer = (
           analyser.fftSize = 1024;
           ctx.createMediaElementSource(el).connect(gain);
           gain.connect(analyser);
-          analyser.connect(ctx.destination);
+          analyser.connect(el===elements.synth.current?output.current!.voice:output.current!.input);
           routes.current.set(el, { gain, analyser });
         });
         if (ctx.state === 'suspended') ctx.resume().catch(() => {});
@@ -175,7 +209,7 @@ export const useTrackMixer = (
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 1024;
         gain.connect(analyser);
-        analyser.connect(ctx.destination);
+        analyser.connect(output.current!.voice);
         live.current.route = { gain, analyser };
         apply();
       }

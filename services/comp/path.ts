@@ -439,6 +439,7 @@ export const svgPath = (d: string): PathData[] => {
           y = first[1];
         }
         cur = null;
+        cmd = '';
         lastC = null;
         break;
       }

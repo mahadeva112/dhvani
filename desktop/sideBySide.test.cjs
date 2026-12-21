@@ -93,5 +93,7 @@ test('cleanup keeps current, previous, the running copy and busy downloads', () 
 test('versions compare by number', () => {
   assert.ok(sbs.isNewer('1.5.113', '1.5.112'));
   assert.ok(sbs.isNewer('v1.10.0', '1.9.99'));
+  assert.ok(sbs.isNewer('1.6.8','1.6.8-motion.1'));
+  assert.ok(!sbs.isNewer('1.6.8-motion.1','1.6.8'));
   assert.ok(!sbs.isNewer('1.5.112', '1.5.112'));
 });

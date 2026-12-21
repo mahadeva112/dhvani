@@ -330,6 +330,16 @@ const layersOf = (list: J[], fr: number, assets: Map<string, J>, fonts: Map<stri
     };
     const bm = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'colorDodge', 'colorBurn', 'hardLight', 'softLight', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'add'][Number(l.bm) || 0] as Layer['blend'];
     if (bm && bm !== 'normal') base.blend = bm;
+    if (Array.isArray(l.ef)) for (const fx of l.ef) {
+      if (!isObj(fx) || !Array.isArray(fx.ef)) continue;
+      const param = (i: number) => fx.ef[i]?.v;
+      const shared = { name: fx.nm, enabled: fx.en !== 0 };
+      const effects = base.effects ??= [];
+      if (/^ADBE Gaussian Blur/.test(fx.mn)) effects.push({ ...shared, type:'gaussianBlur', p:{ blurriness:prop(param(0), c, num1, 10) } });
+      if (fx.mn === 'ADBE Tint' || fx.ty === 20) effects.push({ ...shared, type:'tint', p:{
+        black:prop(param(0),c,col,'#000000'), white:prop(param(1),c,col,'#ffffff'), amount:prop(param(2),c,num1,100) } });
+      if (fx.mn === 'ADBE Fill' || fx.ty === 21) effects.push({ ...shared, type:'fill', p:{color:prop(param(2),c,col,'#ff0000')} });
+    }
     if (Array.isArray(l.masksProperties) && l.hasMask !== false) {
       base.masks = l.masksProperties.map(
         (m: J): Mask => ({ name: m.nm, mode: MASK_MODES[m.mode] ?? 'add', path: prop(m.pt, c, pathOf)!, opacity: prop(m.o, c, num1, 100), expansion: prop(m.x, c, num1, 0), inverted: Boolean(m.inv) })

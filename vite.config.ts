@@ -34,6 +34,7 @@ export default defineConfig(({ mode, command }) => {
     // Relative asset URLs let the built app work when served from a subpath
     // or loaded by the desktop shell.
     base: './',
+    worker: { format: 'es' },
 
     server: {
       port: clientPort,

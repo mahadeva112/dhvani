@@ -4,6 +4,41 @@
  * versions newer than the running app are not shown.
  */
 window.WHATS_NEW = [
+  { version:'1.6.8-motion.3', changes:['Video Edit adds dual viewers, bins, multicam cuts and a compound timeline.','Fusion graphs, serial colour grades and master audio processing are available in Video Edit.'] },
+  {
+    version: '1.6.8-motion.2',
+    changes: [
+      'Motion now has a resizable timeline, Inspector, effect nodes, color controls and an editable Horizon sample.',
+      'Add a soundtrack and export a PNG frame, a WebM video or a ProRes clip.',
+    ],
+  },
+  {
+    version: '1.6.8-motion.1',
+    changes: [
+      'Motion editor adds 3D titles, camera controls, particles, keyframes, masks and tracking.',
+      'Measure title movement from a local video, animate to audio and export PNG sequences or transparent clips.',
+    ],
+  },
+  {
+    version: '1.6.7',
+    changes: [
+      'From ClickUp: pick your name to see all your tasks, grouped by status, with your part on each and Start on the first. Names come from the task\'s Dubbing, Proofing and Editing fields.',
+      'A task that already has a project offers Go to project, and the ClickUp list is no longer read again every time you come back to the Upload page.',
+    ],
+  },
+  {
+    version: '1.6.6',
+    changes: [
+      'A calmer top bar in one slim row. Click the project\'s name to open another project; the steps are plain tabs, and Ctrl + 1, 2 and 3 open them.',
+      'The top bar shows how many ElevenLabs characters you have left, with a small meter that turns amber, then red, as they run low.',
+    ],
+  },
+  {
+    version: '1.6.5',
+    changes: [
+      'Video edit: the Library and the Inspector can run full height, down beside the timeline, as in DaVinci Resolve. Click the button in the panel\'s head; click it again to put it back above the timeline.',
+    ],
+  },
   {
     version: '1.6.3',
     changes: [

@@ -8,10 +8,15 @@
 import type { Comp, Layer, Mask, MatteMode, PathData } from './model.ts';
 import { numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
 import { tracePath, pathBounds } from './path.ts';
-import { apply as applyM, affine, identity, mul, transformMatrix, type M4 } from './mat.ts';
+import { apply as applyM, affine, identity, mul, translate, rotateX, rotateY, transformMatrix, type M4 } from './mat.ts';
 import { drawShapes, shapePaths } from './shapes.ts';
 import { drawText, layoutText } from './text.ts';
-import { runGpu } from './gpu.ts';
+import { drawParticles, warp } from './dynamics.ts';
+import { usesSandbox, loadSandbox } from './sandbox.ts';
+import { previewClip, prepareClips, hasClip } from './stream.ts';
+import { frameAt } from './media.ts';
+import { drawMesh, clearGeometry } from './mesh.ts';
+import { runGpu, gpuComposite, gpuAvailable } from './gpu.ts';
 import { applyEffect, fxNum, fxStr } from './effects.ts';
 import { CanvasPool, borrowCanvas, canvasBlend, makeCanvas, returnCanvas, sharedPool, type AnyCanvas, type Ctx2D } from './canvas.ts';
 import type { EObject, EValue, Env } from './expression.ts';
@@ -38,17 +43,26 @@ const hashStr = (s: string) => {
 
 // ---- Images (loaded once, drawn when ready) ---------------------------------
 
+type Decoded = HTMLImageElement | ImageBitmap;
+const plates = new WeakMap<NonNullable<Layer['image']>, Map<string, Decoded>>();
 const images = new Map<string, HTMLImageElement | ImageBitmap | 'loading' | 'failed'>();
 export const COMP_LOADED = 'dhvani:plate-loaded';
+const pendingImages = new Map<string, Promise<void>>();
 const loadImage = (src: string): Promise<void> => {
   const have = images.get(src);
-  if (have && have !== 'loading') return Promise.resolve();
+  if (have) return pendingImages.get(src) ?? Promise.resolve();
   if (typeof Image === 'undefined') return Promise.resolve();
   images.set(src, 'loading');
-  return new Promise((done) => {
+  const loading = new Promise<void>((done) => {
     const img = new Image();
     img.onload = () => {
       images.set(src, img);
+      if (images.size > 1200) {
+        for (const [key, value] of images) {
+          if (value !== 'loading' && key !== src) images.delete(key);
+          if (images.size <= 900) break;
+        }
+      }
       if (typeof window !== 'undefined') window.dispatchEvent(new Event(COMP_LOADED));
       done();
     };
@@ -57,7 +71,9 @@ const loadImage = (src: string): Promise<void> => {
       done();
     };
     img.src = src;
-  });
+  }).finally(() => pendingImages.delete(src));
+  pendingImages.set(src, loading);
+  return loading;
 };
 
 const fontsOf = (c: Asset, out: Set<string>) => {
@@ -67,11 +83,22 @@ const fontsOf = (c: Asset, out: Set<string>) => {
 /** Loads every image and font a comp needs, before frames are drawn for an MP4. */
 export const compReady = async (comp: Comp): Promise<void> => {
   const all: Asset[] = [comp, ...Object.values(comp.assets ?? {})];
-  const srcs = all.flatMap((c) => c.layers.filter((l) => l.image?.src).map((l) => l.image!.src));
+  const sources = all.flatMap(c => c.layers.flatMap(l => l.image?.src ? [l.image] : []));
   const fonts = new Set<string>();
   all.forEach((c) => fontsOf(c, fonts));
   await Promise.all([
-    ...srcs.map(loadImage),
+    ...(hasClip(comp) ? [prepareClips(comp,0)] : []),
+    ...(usesSandbox(comp) ? [loadSandbox()] : []),
+    ...sources.map(async source => {
+      const decoded = plates.get(source) ?? new Map<string, Decoded>();
+      plates.set(source, decoded);
+      await Promise.all([source.src,...(source.frames ?? [])].map(async src => {
+        if (decoded.has(src)) return;
+        await loadImage(src);
+        const img = images.get(src);
+        if (img && typeof img !== 'string') decoded.set(src, img);
+      }));
+    }),
     ...(typeof document !== 'undefined' && document.fonts ? [...fonts].map((f) => document.fonts.load(f).catch(() => undefined)) : []),
   ]);
 };
@@ -92,6 +119,7 @@ interface Scene {
   t: number;
   opts: RenderOpts;
   byId: Map<string, Layer>;
+  batch?: {first:boolean;finish:boolean;failed:boolean;caster?:Parameters<typeof drawMesh>[6]['caster']};
 }
 
 const propCtx = (sc: Scene, l: Layer, lt: number, extra?: Env): PropCtx => ({
@@ -108,7 +136,7 @@ const obj = (o: Record<string, EValue>): EObject => Object.assign(Object.create(
 
 const transformAt = (sc: Scene, l: Layer, lt: number, pc?: PropCtx) => {
   const p = pc ?? { t: lt, toComp: (x: number) => compTime(l, x), toLocal: (x: number) => localTime(l, x), seed: hashStr(l.id), fps: sc.comp.fps, errors: sc.opts.errors, env: layerEnv(sc, l) };
-  const tr = l.transform ?? {};
+  const tr = l.skipTransform ? {} : l.transform ?? {};
   const size = contentSize(l, sc);
   const defAnchor = size ? [size.w / 2, size.h / 2, 0] : [0, 0, 0];
   return {
@@ -234,6 +262,8 @@ const layerEnv = (sc: Scene, l: Layer): Env => {
   return {
     thisComp,
     thisLayer: self,
+    beat: numAt(l.beat, 0, { t: localTime(l, sc.t) }),
+    audioLevel: numAt(l.audioLevel, 0, { t: localTime(l, sc.t) }),
     index,
     inPoint: layerIn(l),
     outPoint: layerOut(l, sc.comp),
@@ -253,6 +283,8 @@ interface Cam {
   d: number[];
   f: number[];
   zoom: number;
+  focus?: number;
+  aperture?: number;
 }
 const norm = (v: number[]) => {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -285,6 +317,16 @@ const cameraAt = (sc: Scene): Cam => {
   if (cam.camera?.oneNode) f = [0, 0, 1];
   else {
     const poi = vecAt(cam.camera?.poi, [comp.w / 2, comp.h / 2, 0], pc);
+    const orbit = numAt(cam.camera?.orbit,0,pc);
+    const elevation = numAt(cam.camera?.elevation,0,pc);
+    const dolly = numAt(cam.camera?.dolly,0,pc);
+    if (orbit || elevation || dolly) {
+      const delta = pos.map((v,i) => v-poi[i]);
+      const radius = Math.max(1,Math.hypot(...delta)-dolly);
+      const axis = norm(cross([0,1,0],delta));
+      const pitched = rotAbout(norm(delta),axis,elevation);
+      pos = rotAbout(pitched,[0,1,0],orbit).map((v,i) => poi[i]+radius*v);
+    }
     f = norm([poi[0] - pos[0], poi[1] - pos[1], (poi[2] ?? 0) - (pos[2] ?? 0)]);
   }
   let r = norm(cross([0, 1, 0], f));
@@ -305,7 +347,9 @@ const cameraAt = (sc: Scene): Cam => {
     r = rotAbout(r, f, rz);
     d = rotAbout(d, f, rz);
   }
-  return { pos: [pos[0], pos[1], pos[2] ?? 0], r, d, f, zoom };
+  return { pos: [pos[0], pos[1], pos[2] ?? 0], r, d, f, zoom,
+    focus: numAt(cam.camera?.focus, zoom, pc),
+    aperture: cam.camera?.dof ? numAt(cam.camera.aperture, 30, pc) : 0 };
 };
 
 const project = (cam: Cam, comp: Asset, p: number[]): [number, number, number] => {
@@ -396,9 +440,10 @@ const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c:
   return acc;
 };
 
-const applyMask = (pic: Pic, mask: Pic | null) => {
+const applyMask = (pic: Pic, mask: Pic | null, gpu=false) => {
   if (!mask) return;
   pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (gpu && gpuComposite(pic,mask.canvas,'mask',1)) {returnCanvas(mask); return;}
   pic.ctx.globalCompositeOperation = 'destination-in';
   pic.ctx.drawImage(mask.canvas as CanvasImageSource, 0, 0);
   pic.ctx.globalCompositeOperation = 'source-over';
@@ -406,22 +451,29 @@ const applyMask = (pic: Pic, mask: Pic | null) => {
 };
 
 /** Draws a layer's own content in its own space on ctx (transform already set). */
-const drawContent = (sc: Scene, l: Layer, pc: PropCtx, ctx: Ctx2D, pxScale: number, w: number, h: number) => {
+const drawContent = (sc: Scene, l: Layer, pc: PropCtx, ctx: Ctx2D, pxScale: number, w: number, h: number, glyph?: Parameters<typeof drawText>[6]) => {
   if (l.solid) {
     ctx.fillStyle = cssColor(propAt(l.solid.color, '#808080', pc));
     ctx.fillRect(0, 0, l.solid.w, l.solid.h);
   } else if (l.image) {
-    const img = images.get(l.image.src);
+    if(l.image.clip){
+      const video=previewClip(l,pc.t);
+      if(video)ctx.drawImage(video,0,0,l.image.w,l.image.h);
+      return;
+    }
+    const src = frameAt(l.image, pc.t);
+    const img = plates.get(l.image)?.get(src) ?? images.get(src);
     if (img && img !== 'loading' && img !== 'failed') ctx.drawImage(img as CanvasImageSource, 0, 0, l.image.w, l.image.h);
-    else if (!img) void loadImage(l.image.src);
+    else if (!img) void loadImage(src);
   } else if (l.text) {
     drawText(ctx, l.text, pc, pxScale, () => {
       const p = l.text?.path;
       if (!p) return null;
       if (p.path) return propAt(p.path, { v: [], i: [], o: [], c: false }, pc);
       return maskPath(l, p.mask ?? 0, pc);
-    }, hashStr(l.id));
-  } else if (l.shapes) drawShapes(ctx, l.shapes, pc, w, h, hashStr(l.id));
+    }, hashStr(l.id), glyph);
+  } else if (l.particles) drawParticles(ctx, l.particles, pc, hashStr(l.id));
+  else if (l.shapes) drawShapes(ctx, l.shapes, pc, w, h, hashStr(l.id));
   else if (l.precomp) {
     const a = sc.opts.assets?.[l.precomp.comp];
     if (!a || (sc.opts.depth ?? 0) > 6) return;
@@ -441,53 +493,105 @@ const fxCtx = (sc: Scene, pc: PropCtx, w: number, h: number, s: number) => ({ w,
  * One sample of a layer at comp time t, on a comp-sized canvas (`s` device
  * pixels per comp pixel), with its masks and effects; opacity not yet applied.
  */
-const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null): Pic | null => {
+const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null, pose?: M4): Pic | null => {
   const pic = pool.take();
   if (!pic) return null;
   const lt = localTime(l, t);
   const scene = { ...sc, t };
   const pc = propCtx(scene, l, lt);
-  const M = worldMatrix(scene, l, t);
+  const M = pose ?? worldMatrix(scene, l, t);
   const ctx = pic.ctx;
   if (l.threeD && cam) {
-    // Drawn flat into its own box, then laid on the picture through the camera in strips.
+    // Rasterize once in local space, including masks, before projecting the material.
     const box = contentBox(scene, l, pc, ctx);
-    const sx = Math.abs(M[0]) + Math.abs(M[4]);
-    const res = Math.min(4, Math.max(0.1, s * Math.max(0.2, sx)));
+    const sx = Math.max(Math.hypot(...M.slice(0, 3)), Math.hypot(...M.slice(4, 7)));
+    if (!(box.w > 0 && box.h > 0)) {
+      if(sc.batch) sc.batch.failed=true;
+      return pic;
+    }
+    const res = Math.min(4, 8192 / Math.max(box.w, box.h), Math.sqrt(15900000 / (box.w * box.h)),
+      Math.max(0.1, s * Math.max(0.2, sx)));
     const flat = borrowCanvas(box.w * res, box.h * res);
-    if (!flat) return pic;
+    if (!flat) { if(sc.batch) sc.batch.failed=true; return pic; }
     const setLocal = (c: Ctx2D) => c.setTransform(res, 0, 0, res, -box.x * res, -box.y * res);
     setLocal(flat.ctx);
-    drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height);
-    if (l.masks?.length) applyMask(flat, maskPicture(l.masks, pc, flat.canvas.width, flat.canvas.height, setLocal, res));
-    const P = (x: number, y: number) => {
-      const wp = applyM(M, x, y, 0);
-      const p = project(cam, sc.comp, wp);
-      return { x: p[0] * s, y: p[1] * s, z: p[2] };
+    const mask = () => {
+      if (l.masks?.length) applyMask(flat, maskPicture(l.masks, pc, flat.canvas.width, flat.canvas.height, setLocal, res));
     };
-    const n = 48;
-    const corners = [P(box.x, box.y), P(box.x + box.w, box.y), P(box.x, box.y + box.h), P(box.x + box.w, box.y + box.h)];
-    const across = Math.abs(corners[1].x - corners[0].x) + Math.abs(corners[3].x - corners[2].x) >= Math.abs(corners[2].y - corners[0].y) + Math.abs(corners[3].y - corners[1].y);
-    for (let k = 0; k < n; k++) {
-      const a = k / n;
-      const b = (k + 1) / n;
-      const x0 = across ? box.x + box.w * a : box.x;
-      const y0 = across ? box.y : box.y + box.h * a;
-      const sw = across ? box.w * (b - a) : box.w;
-      const sh = across ? box.h : box.h * (b - a);
-      const p0 = P(x0, y0);
-      const p1 = P(x0 + sw, y0);
-      const p2 = P(x0, y0 + sh);
-      if (p0.z <= 1 || p1.z <= 1 || p2.z <= 1) continue;
-      const m = [(p1.x - p0.x) / (sw * res), (p1.y - p0.y) / (sw * res), (p2.x - p0.x) / (sh * res), (p2.y - p0.y) / (sh * res)];
-      ctx.setTransform(m[0], m[1], m[2], m[3], p0.x - m[0] * (x0 - box.x) * res - m[2] * (y0 - box.y) * res, p0.y - m[1] * (x0 - box.x) * res - m[3] * (y0 - box.y) * res);
-      const fx = (x0 - box.x) * res;
-      const fy = (y0 - box.y) * res;
-      const ow = across ? Math.min(0.75, flat.canvas.width - fx - sw * res) : 0;
-      const oh = across ? 0 : Math.min(0.75, flat.canvas.height - fy - sh * res);
-      ctx.drawImage(flat.canvas as CanvasImageSource, fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh), fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh));
+    const depth = Math.max(0, Math.min(4096, numAt(l.extrusion, 0, pc)));
+    const light = Math.max(0, Math.min(1, numAt(l.lighting, 0, pc) / 100));
+    const shadow = Math.max(0, Math.min(1, numAt(l.castShadow, 0, pc) / 100));
+    const target = applyM(M, box.x + box.w / 2, box.y + box.h / 2, 0);
+    const distance = Math.max(1, project(cam, sc.comp, target)[2]);
+    const material = {
+      depth, light, shadow: sc.batch ? 0 : shadow, target,
+      caster: sc.batch?.caster,
+      finish:[Math.min(64,Math.max(0,numAt(l.bevel,0,pc))),
+        ...[l.metallic,l.roughness,l.reflection].map((p,i)=>Math.max(0,Math.min(1,numAt(p,i===1?35:0,pc)/100)))],
+      cacheKey: depth && !l.precomp && !l.image?.clip && !l.image?.frames?.length && ready(l) &&
+        !timeBound([l.text,l.shapes,l.masks,l.solid]) && !l.particles ? l : undefined,
+      source: vecAt(l.lightPosition, [0, 0, -sc.comp.w], pc).slice(0, 3),
+      kind: l.lightType === 'spot' ? 2 : l.lightType === 'point' ? 1 : 0,
+      cone: Math.cos(Math.max(1, Math.min(179, numAt(l.spotAngle, 45, pc))) * Math.PI / 360),
+      gloss: Math.max(0, Math.min(1, numAt(l.gloss, 0, pc) / 100)),
+      blur: Math.min(80, Math.abs(distance - (cam.focus ?? distance)) / distance * (cam.aperture ?? 0) * s),
+    };
+    if (material.source.length < 3) material.source[2] = -sc.comp.w;
+    let rendered = false;
+    if (l.text?.animators?.some(a => a.props.rotationX != null || a.props.rotationY != null || a.props.position != null)) {
+      // Keep one depth buffer across glyphs. Flush the final transparent
+      // canvas to present even when trailing whitespace was skipped.
+      const batch = { first: true, finish: false };
+      let ok = true;
+      drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height, (x, y, z, rx, ry) => {
+        mask();
+        const turn = mul(translate(x, y, z), mul(rotateX(rx), mul(rotateY(ry), translate(-x, -y))));
+        ok = ok && drawMesh(ctx, flat, box, mul(M, turn), cam, s, material, batch);
+        batch.first = false;
+        flat.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        flat.ctx.clearRect(0, 0, flat.canvas.width, flat.canvas.height);
+        setLocal(flat.ctx);
+      });
+      batch.finish = true;
+      rendered = ok && drawMesh(ctx, flat, box, M, cam, s, { ...material, depth: 0 }, batch);
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (!rendered) {
+      drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height);
+      mask();
+      rendered = drawMesh(ctx, flat, box, M, cam, s, material, sc.batch);
+      if (sc.batch && !rendered) sc.batch.failed = true;
+    }
+    if (!rendered) {
+      // Canvas fallback for devices without WebGL2.
+      const P = (x: number, y: number) => {
+        const wp = applyM(M, x, y, 0);
+        const p = project(cam, sc.comp, wp);
+        return { x: p[0] * s, y: p[1] * s, z: p[2] };
+      };
+      const n = 48;
+      const corners = [P(box.x, box.y), P(box.x + box.w, box.y), P(box.x, box.y + box.h), P(box.x + box.w, box.y + box.h)];
+      const across = Math.abs(corners[1].x - corners[0].x) + Math.abs(corners[3].x - corners[2].x) >= Math.abs(corners[2].y - corners[0].y) + Math.abs(corners[3].y - corners[1].y);
+      for (let k = 0; k < n; k++) {
+        const a = k / n;
+        const b = (k + 1) / n;
+        const x0 = across ? box.x + box.w * a : box.x;
+        const y0 = across ? box.y : box.y + box.h * a;
+        const sw = across ? box.w * (b - a) : box.w;
+        const sh = across ? box.h : box.h * (b - a);
+        const p0 = P(x0, y0);
+        const p1 = P(x0 + sw, y0);
+        const p2 = P(x0, y0 + sh);
+        if (p0.z <= 1 || p1.z <= 1 || p2.z <= 1) continue;
+        const m = [(p1.x - p0.x) / (sw * res), (p1.y - p0.y) / (sw * res), (p2.x - p0.x) / (sh * res), (p2.y - p0.y) / (sh * res)];
+        ctx.setTransform(m[0], m[1], m[2], m[3], p0.x - m[0] * (x0 - box.x) * res - m[2] * (y0 - box.y) * res, p0.y - m[1] * (x0 - box.x) * res - m[3] * (y0 - box.y) * res);
+        const fx = (x0 - box.x) * res;
+        const fy = (y0 - box.y) * res;
+        const ow = across ? Math.min(0.75, flat.canvas.width - fx - sw * res) : 0;
+        const oh = across ? 0 : Math.min(0.75, flat.canvas.height - fy - sh * res);
+        ctx.drawImage(flat.canvas as CanvasImageSource, fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh), fx, fy, sw * res + Math.max(0, ow), sh * res + Math.max(0, oh));
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
     returnCanvas(flat);
   } else {
     const [a, b, c, d, e, f] = affine(M);
@@ -496,8 +600,9 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
     const pxScale = s * Math.sqrt(Math.abs(a * d - b * c));
     drawContent(scene, l, pc, ctx, pxScale, w, h);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (l.masks?.length) applyMask(pic, maskPicture(l.masks, pc, w, h, setT, pxScale));
+    if (l.masks?.length) applyMask(pic, maskPicture(l.masks, pc, w, h, setT, pxScale),sc.comp.gpuComposite);
   }
+  if (l.pin) warp(pic, l.pin, pc, w, h, s);
   for (const e of l.effects ?? []) {
     if (e.type === 'echo' || e.type === 'posterizeTime') continue;
     applyEffect(pic, e, fxCtx(scene, pc, w, h, s));
@@ -511,8 +616,8 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
 /** Whether anything in `o` changes with time: keys, expressions, wiggles, time effects. */
 const timeBound = (o: unknown): boolean => {
   if (!o || typeof o !== 'object') return false;
-  if (isKeyed(o as never)) return (o as { k: unknown[] }).k.length > 1;
   if (isExpr(o as never)) return true;
+  if (isKeyed(o as never)) return (o as { k: unknown[] }).k.length > 1;
   const r = o as { ty?: unknown; type?: unknown };
   if (r.ty === 'wiggle' || r.type === 'wiggly' || r.type === 'expression' || r.type === 'echo' || r.type === 'posterizeTime') return true;
   for (const v of Object.values(o)) if (timeBound(v)) return true;
@@ -523,7 +628,7 @@ const stillMemo = new WeakMap<Layer, boolean>();
 const isStill = (sc: Scene, l: Layer, depth = 0): boolean => {
   const memo = stillMemo.get(l);
   if (memo !== undefined) return memo;
-  let still = depth < 20 && l.type !== 'precomp' && l.type !== 'adjustment' && !l.threeD && !timeBound(l);
+  let still = depth < 20 && l.type !== 'precomp' && l.type !== 'adjustment' && !l.threeD && !l.particles && !l.image?.clip && !l.image?.frames?.length && !timeBound(l);
   if (still && l.parent) {
     const p = sc.byId.get(l.parent);
     still = !p || isStill(sc, p, depth + 1);
@@ -534,7 +639,7 @@ const isStill = (sc: Scene, l: Layer, depth = 0): boolean => {
 /** Whatever it needs to look right is here: its image loaded, its font ready (else it is drawn again next frame). */
 const ready = (l: Layer) => {
   if (l.image) {
-    const img = images.get(l.image.src);
+    const img = plates.get(l.image)?.get(l.image.src) ?? images.get(l.image.src);
     if (!img || img === 'loading' || img === 'failed') return false;
   }
   if (l.text && typeof document !== 'undefined' && document.fonts) {
@@ -558,7 +663,7 @@ interface Still {
 }
 const stillCache = new Map<string, Still>();
 let stillBytes = 0;
-const STILL_BUDGET = 400e6;
+const STILL_BUDGET = 192 * 1024 * 1024;
 
 /** Keeps the part of `pic` that is not clear (read once, when it is made). */
 const cacheStill = (key: string, pic: Pic, w: number, h: number) => {
@@ -586,6 +691,7 @@ const cacheStill = (key: string, pic: Pic, w: number, h: number) => {
   else {
     const cw = x1 - x0 + 1;
     const ch = y1 - y0 + 1;
+    if (cw * ch * 4 > STILL_BUDGET) return;
     const crop = makeCanvas(cw, ch);
     if (!crop) return;
     crop.ctx.drawImage(pic.canvas as CanvasImageSource, x0, y0, cw, ch, 0, 0, cw, ch);
@@ -593,7 +699,7 @@ const cacheStill = (key: string, pic: Pic, w: number, h: number) => {
   }
   stillCache.set(key, still);
   stillBytes += still.bytes;
-  while (stillBytes > STILL_BUDGET && stillCache.size > 1) {
+  while (stillBytes > STILL_BUDGET || stillCache.size > 512) {
     const [k, old] = stillCache.entries().next().value as [string, Still];
     stillCache.delete(k);
     stillBytes -= old.bytes;
@@ -606,6 +712,7 @@ export const layerIsStill = (comp: Comp, id: string) => {
 };
 /** Forgets every still layer (the editor calls it if a font or image changes under a comp). */
 export const clearStillCache = () => {
+  clearGeometry();
   stillCache.clear();
   stillBytes = 0;
 };
@@ -653,7 +760,7 @@ const layerPictureAt = (sc: Scene, l: Layer, w: number, h: number, s: number, po
   const one = (at: number): Pic | null => {
     const blur = l.motionBlur && sc.comp.motionBlur !== false;
     if (!blur) return layerSample(sc, l, at, w, h, s, pool, cam);
-    const n = sc.comp.blurSamples ?? 8;
+    const n = Math.max(1, Math.min(64, Math.round(sc.comp.blurSamples ?? 8)));
     const angle = (sc.comp.shutterAngle ?? 180) / 360;
     const phase = (sc.comp.shutterPhase ?? -90) / 360;
     const fd = 1 / sc.comp.fps;
@@ -661,13 +768,23 @@ const layerPictureAt = (sc: Scene, l: Layer, w: number, h: number, s: number, po
     if (!acc) return null;
     acc.ctx.globalCompositeOperation = 'lighter';
     acc.ctx.globalAlpha = 1 / n;
+    // Reuse identical poses during holds without changing per-sample alpha rounding.
+    const content = { ...l, transform: undefined };
+    const reusable = !l.threeD && !l.particles && !l.precomp && !l.image?.clip && !l.image?.frames?.length && !timeBound(content);
+    let previous: M4 | undefined;
+    let sample: Pic | null = null;
     for (let k = 0; k < n; k++) {
       const st = at + (phase + (angle * (k + 0.5)) / n) * fd;
-      const p = layerSample(sc, l, st, w, h, s, pool, cam);
-      if (!p) continue;
-      acc.ctx.drawImage(p.canvas as CanvasImageSource, 0, 0);
-      pool.give(p);
+      const pose = reusable ? worldMatrix({ ...sc, t: st }, l, st) : undefined;
+      if (!sample || !pose || !previous || !pose.every((v, i) => v === previous![i])) {
+        pool.give(sample);
+        sample = layerSample(sc, l, st, w, h, s, pool, cam ? cameraAt({ ...sc, t: st }) : null, pose);
+        previous = pose;
+      }
+      if (sample && sc.comp.gpuComposite && gpuComposite(acc,sample.canvas,'add',1/n)) continue;
+      if (sample) acc.ctx.drawImage(sample.canvas as CanvasImageSource, 0, 0);
     }
+    pool.give(sample);
     acc.ctx.globalCompositeOperation = 'source-over';
     acc.ctx.globalAlpha = 1;
     return acc;
@@ -708,10 +825,11 @@ const lumaToAlpha = (pic: Pic, w: number, h: number) => {
   pic.ctx.putImageData(img, 0, 0);
 };
 
-const applyMatte = (pic: Pic, matte: Pic, mode: MatteMode, w: number, h: number) => {
+const applyMatte = (pic: Pic, matte: Pic, mode: MatteMode, w: number, h: number, gpu=false) => {
   // Brightness to alpha on the GPU; reading the pixels on the CPU only where it cannot.
   if ((mode === 'luma' || mode === 'lumaInv') && !runGpu(matte, { passes: [{ shader: 'luma' }] }, w, h)) lumaToAlpha(matte, w, h);
   pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (gpu && gpuComposite(pic,matte.canvas,mode==='alphaInv'||mode==='lumaInv' ? 'inverse':'mask',1)) return;
   pic.ctx.globalCompositeOperation = mode === 'alphaInv' || mode === 'lumaInv' ? 'destination-out' : 'destination-in';
   pic.ctx.drawImage(matte.canvas as CanvasImageSource, 0, 0);
   pic.ctx.globalCompositeOperation = 'source-over';
@@ -725,6 +843,7 @@ const visible = (l: Layer, c: Asset, t: number) => !l.hidden && t >= layerIn(l) 
  * Draws `comp` at comp time `t` on ctx, filling 0,0..w,h (the comp's shape;
  * the caller fits it to the picture).
  */
+import { flowOrder } from './model.ts'
 export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: number, h: number, opts: RenderOpts = {}) => {
   const W = Math.max(1, Math.round(w));
   const H = Math.max(1, Math.round(h));
@@ -733,6 +852,35 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
   const t = comp.loop && comp.duration > 0 ? ((tIn % comp.duration) + comp.duration) % comp.duration : tIn;
   const s = W / comp.w;
   const pool = sharedPool(W, H);
+  const graph = !o.only && comp.flow ? flowOrder(comp.flow) : undefined
+  if(graph && comp.flow){
+    const images=new Map<string,NonNullable<ReturnType<typeof pool.take>>>()
+    const uses=new Map<string,number>()
+    for(const n of graph) for(const id of [n.a,n.b]) if(id)uses.set(id,(uses.get(id)??0)+1)
+    try{
+      for(const n of graph){
+        const pic=pool.take()
+        if(!pic)return
+        images.set(n.id,pic)
+        if(n.kind==='scene'||n.kind==='layer'){
+          renderComp(pic.ctx,{...comp,flow:undefined,bg:n.kind==='scene'?comp.bg:undefined},t,W,H,{...o,only:n.kind==='layer'?n.layer:undefined})
+        }else{
+          pic.ctx.drawImage(images.get(n.a!)!.canvas,0,0)
+          if(!n.disabled && n.kind==='effect')applyEffect(pic,n.effect!,{w:W,h:H,s,pc:{t}})
+          if(!n.disabled && n.kind==='merge'){
+            pic.ctx.globalCompositeOperation=canvasBlend(n.blend)
+            pic.ctx.drawImage(images.get(n.b!)!.canvas,0,0)
+          }
+        }
+        for(const id of [n.a,n.b]) if(id){
+          uses.set(id,uses.get(id)!-1)
+          if(!uses.get(id)&&images.has(id)){pool.give(images.get(id)!);images.delete(id)}
+        }
+      }
+      ctx.drawImage(images.get(comp.flow.out)!.canvas,0,0)
+    }finally{for(const pic of images.values())pool.give(pic)}
+    return
+  }
   const main = pool.take();
   if (!main) return;
   const byId = new Map(comp.layers.map((l) => [l.id, l]));
@@ -761,7 +909,54 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
       order.push(...run);
     } else order.push(list[i++]);
   }
-  for (const l of order) {
+  // Consecutive opaque meshes share a depth buffer. Draw the nearest
+  // caster first so its alpha can be projected onto the remaining surfaces.
+  const batchable = (l:Layer) => l.threeD && visible(l,comp,t) && !o.only && !soloed &&
+    !l.precomp && !l.text?.animators?.length && !l.motionBlur && !l.pin && !l.matte &&
+    !matteSources.has(l.id) && !l.effects?.length && (!l.blend || l.blend==='normal') &&
+    (l.type==='text'||l.type==='shape'||l.type==='solid') &&
+    (l.transform?.opacity===undefined || l.transform.opacity===100);
+  for (let index=0;index<order.length;index++) {
+    const l=order[index];
+    if (cam && batchable(l) && !cam.aperture && gpuAvailable()) {
+      let end=index+1;
+      while (end<order.length && batchable(order[end])) end++;
+      if (end-index>1) {
+        const batch: NonNullable<Scene['batch']> = {first:true,finish:false,failed:false};
+        let casterPic: Pic | null = null;
+        for (let j=end-1;j>=index;j--) {
+          const item=order[j];
+          batch.finish = j===index;
+          const pic=layerSample({...sc,batch},item,t,W,H,s,pool,cam);
+          if (!pic || batch.failed) { pool.give(pic); batch.failed=true; break; }
+          if (batch.finish) main.ctx.drawImage(pic.canvas,0,0);
+          else if (!casterPic) {
+            const pc=propCtx(sc,item,localTime(item,t));
+            const strength=Math.min(1,numAt(item.castShadow,0,pc)/100);
+            if (strength>0 && typeof DOMMatrix!=='undefined') {
+              const inverse=Array.from(new DOMMatrix(worldMatrix(sc,item,t)).inverse().toFloat64Array());
+              const box=contentBox(sc,item,pc,pic.ctx);
+              const res=Math.min(s,2048/Math.max(box.w,box.h));
+              if (inverse.every(Number.isFinite) && box.w>0 && box.h>0) {
+                casterPic=borrowCanvas(box.w*res,box.h*res);
+                if (casterPic) {
+                  const set=(c:Ctx2D)=>c.setTransform(res,0,0,res,-box.x*res,-box.y*res);
+                  set(casterPic.ctx);
+                  const {width,height}=casterPic.canvas;
+                  drawContent(sc,item,pc,casterPic.ctx,res,width,height);
+                  if (item.masks?.length) applyMask(casterPic,maskPicture(item.masks,pc,width,height,set,res));
+                  batch.caster={canvas:casterPic.canvas,inverse,box,strength};
+                }
+              }
+            }
+          }
+          pool.give(pic);
+          batch.first=false;
+        }
+        returnCanvas(casterPic);
+        if (!batch.failed) {index=end-1;continue;}
+      }
+    }
     if (l.type === 'camera' || l.type === 'null') continue;
     if (!visible(l, comp, t)) continue;
     if (soloed && !l.solo) continue;
@@ -828,9 +1023,13 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
         }
       }
       if (matte) {
-        applyMatte(pic, matte, l.matte.mode, W, H);
+        applyMatte(pic, matte, l.matte.mode, W, H, comp.gpuComposite);
         pool.give(matte);
       }
+    }
+    if (comp.gpuComposite && gpuComposite(main,pic.canvas,l.blend ?? 'normal',opacity)) {
+      pool.give(pic);
+      continue;
     }
     main.ctx.globalAlpha = opacity;
     main.ctx.globalCompositeOperation = canvasBlend(l.blend);
@@ -860,7 +1059,10 @@ export const layerHandles = (comp: Comp, id: string, t: number) => {
     [box.x + box.w, box.y + box.h],
     [box.x, box.y + box.h],
   ].map(([x, y]) => applyM(M, x, y, 0));
-  return { anchor: [anchor[0], anchor[1]], corners: corners.map((c) => [c[0], c[1]]), matrix: M };
+  const cam = l.threeD ? cameraAt(sc) : null;
+  const screen = (p: number[]) => (cam ? project(cam, comp, p) : p).slice(0, 2);
+  const axes = cam ? [[1,0,0],[0,1,0],[0,0,1]].map(axis => screen(anchor.map((v,i)=>v+axis[i]*comp.w*.09))) : null;
+  return { axes, anchor: screen(anchor), corners: corners.map(screen), matrix: M };
 };
 
 export { localTime, compTime };

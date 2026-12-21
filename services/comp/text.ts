@@ -419,7 +419,8 @@ const placeGlyphs = (doc: TextDoc, lay: Layout, poses: GlyphPose[]) => {
  * Draws the text on ctx (in layer space). `pxScale` is device pixels per
  * layer pixel (for blur). `pathOf` gives the path to set the text on, if any.
  */
-export const drawText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx, pxScale: number, pathOf?: () => PathData | null, seed = 1) => {
+export const drawText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx, pxScale: number, pathOf?: () => PathData | null, seed = 1,
+  projectGlyph?: (x: number, y: number, z: number, rx: number, ry: number) => void) => {
   const lay = layoutText(ctx, doc, pc);
   if (!lay.glyphs.length) return lay;
   const poses = glyphPoses(doc, lay, pc, seed);
@@ -485,8 +486,8 @@ export const drawText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx, pxScale: number,
       ctx.rotate(-axr);
     }
     // A turn in depth, seen flat: it narrows as it turns.
-    const sx = p.sx * Math.cos((p.rotY * Math.PI) / 180);
-    const sy = p.sy * Math.cos((p.rotX * Math.PI) / 180);
+    const sx = p.sx * (projectGlyph ? 1 : Math.cos((p.rotY * Math.PI) / 180));
+    const sy = p.sy * (projectGlyph ? 1 : Math.cos((p.rotX * Math.PI) / 180));
     ctx.scale(Math.abs(sx) < 1e-4 ? 1e-4 : sx, Math.abs(sy) < 1e-4 ? 1e-4 : sy);
     ctx.globalAlpha *= Math.min(1, p.opacity);
     const blur = Math.max(p.blurX, p.blurY);
@@ -512,6 +513,7 @@ export const drawText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx, pxScale: number,
       fillIt();
     }
     ctx.restore();
+    projectGlyph?.(ax + p.dx + p.lineDx * g.line, ay + p.dy + p.lineDy * g.line, p.dz, p.rotX, p.rotY);
   });
   return lay;
 };

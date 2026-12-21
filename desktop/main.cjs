@@ -338,7 +338,9 @@ const isNewer = (candidate, current) => {
   const parts = (v) => String(v).replace(/^v/, '').split(/[.-]/).slice(0, 3).map((n) => Number(n) || 0);
   const [a, b] = [parts(candidate), parts(current)];
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
-  return false;
+  const motion = v => /-motion\.(\d+)$/.exec(String(v));
+  if(motion(candidate)&&motion(current))return Number(motion(candidate)[1])>Number(motion(current)[1]);
+  return /-motion\.\d+$/.test(String(current)) && /^v?\d+\.\d+\.\d+$/.test(String(candidate));
 };
 
 /** Builds that cannot install still deserve to hear about a new version. */

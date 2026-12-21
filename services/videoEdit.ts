@@ -471,6 +471,7 @@ export const insertSpeed = (clip: Pick<VideoInsert, 'speed' | 'freeze'>) => (cli
  * it; what plays is the clip placed from it.
  */
 export interface MediaItem {
+  bin?:string;
   id: string;
   file: File;
   kind: 'video' | 'audio' | 'image';
@@ -1714,7 +1715,10 @@ export const captionsOutsideTrim = (cues: { start: number; end: number }[], trim
  * `original`, and both of those dipped by about `duckDb` while the dub
  * speaks when `duck`. The dub itself is never changed.
  */
+export type MasterMix=Record<'voice'|'bass'|'mid'|'treble'|'threshold'|'startDb'|'endDb',number>
+export const flatMaster:MasterMix={voice:0,bass:0,mid:0,treble:0,threshold:0,startDb:0,endDb:0}
 export interface VideoMix {
+  master?:MasterMix;
   tracks: boolean;
   original: boolean;
   originalDb: number;
@@ -1730,6 +1734,7 @@ export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): Vi
   const r = raw || {};
   const db = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
+    ...(r.master?{master:Object.fromEntries(Object.keys(flatMaster).map(k=>[k,db(r.master![k as keyof MasterMix],k==='threshold'?-48:k==='voice'||k.endsWith('Db')?-60:-12,k==='threshold'?0:12,0)])) as MasterMix}:{}),
     tracks: typeof r.tracks === 'boolean' ? r.tracks : d.tracks,
     original: typeof r.original === 'boolean' ? r.original : d.original,
     originalDb: db(r.originalDb, -40, 0, d.originalDb),

@@ -175,10 +175,20 @@ export const MediaBin: React.FC<{
   /** The Effects Library's one search: files by name. */
   query?: string;
   /** Makes a solid colour or a blur box at the playhead. */
+  onOriginal?:()=>void;
+  onRelink?:(old:MediaItem,next:MediaItem)=>void;
   onAddMade?: (kind: 'solid' | 'blur') => void;
-}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query, onAddMade }) => {
+}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query, onAddMade,onOriginal,onRelink }) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [bin,pickBin]=useState('All')
+  const [list,setList]=useState(false)
+  const [sort,setSort]=useState('Added')
+  const [newFolder,folder]=useState<string|null>(null)
+  const [moveItem,move]=useState<string|null>(null)
+  const files=Array.from(new Set(items.map(x=>x.bin).filter((x):x is string=>!!x)))
+  const replacement=useRef<HTMLInputElement>(null)
+  const relinking=useRef<MediaItem|null>(null)
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -222,7 +232,7 @@ export const MediaBin: React.FC<{
         continue;
       }
       held.add(mediaKey(file));
-      added.push({ id: crypto.randomUUID(), file, kind, ...read });
+      added.push({ id: crypto.randomUUID(), file, kind, ...read,...(bin.startsWith('bin:')?{bin:bin.slice(4)}:{}) });
     }
     if (added.length > 0) onChange([...items, ...added]);
     setMessage(notes.length > 0 ? notes.join(' ') : null);
@@ -245,7 +255,14 @@ export const MediaBin: React.FC<{
   const q = (query ?? '').trim().toLowerCase();
   const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || item.file.name.toLowerCase().includes(q)));
   // The dub's own video: in the whole bin only.
-  const showSource = !only && !q;
+  const showSource = !only && !q && (bin==='All'||bin==='video'||bin==='Used');
+  const filtered=all.filter(x=>bin==='All'||x.kind===bin||(bin==='Used'&&used.has(mediaKey(x.file)))||(bin==='Unused'&&!used.has(mediaKey(x.file)))||(bin==='4K'&&(x.width??0)>=3840)||bin==='bin:'+x.bin)
+  if(sort==='Name')filtered.sort((a,b)=>a.file.name.localeCompare(b.file.name))
+  if(sort==='Duration')filtered.sort((a,b)=>b.duration-a.duration)
+  const moveTo=(id:string|null,name:string)=>{
+    if(id)onChange(items.map(m=>m.id===id?{...m,bin:name||undefined}:m))
+    pickBin(name?'bin:'+name:'All');folder(null);move(null)
+  }
   return (
     <div
       className={`relative flex-1 min-h-0 flex flex-col gap-3 rounded-xl ${over ? 'outline outline-2 outline-dashed outline-violet-400/70 outline-offset-2' : ''}`}
@@ -296,6 +313,26 @@ export const MediaBin: React.FC<{
           <Upload className="w-3.5 h-3.5" /> Import
         </button>
       </div>
+      {!only&&<div className="vs-bins">
+        <select aria-label="Media bin" value={bin} onChange={e=>pickBin(e.target.value)}>
+          {['All','video','image','audio','Used','Unused','4K'].map(b=><option key={b} value={b}>{b==='All'?'All media':b}</option>)}
+          {Array.from(new Set([...files,...(bin.startsWith('bin:')?[bin.slice(4)]:[])])).map(n=><option key={n} value={'bin:'+n}>▸ {n}</option>)}
+        </select>
+        <select aria-label="Sort media" value={sort} onChange={e=>setSort(e.target.value)}>{['Added','Name','Duration'].map(n=><option key={n}>{n}</option>)}</select>
+        <button title="Create bin" onClick={()=>{move(null);folder('')}}>+ Bin</button>
+        <button onClick={()=>setList(!list)}>{list?'Grid':'List'}</button>
+        {newFolder!==null&&<div><input autoFocus value={newFolder} placeholder="Bin name" onChange={e=>folder(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&newFolder.trim())moveTo(moveItem,newFolder.trim());if(e.key==='Escape')folder(null)}}/>
+          <button disabled={!newFolder.trim()} onClick={()=>moveTo(moveItem,newFolder.trim())}>OK</button><button onClick={()=>folder(null)}>×</button></div>}
+        <input ref={replacement} hidden type="file" onChange={async e=>{
+          const file=e.target.files?.[0],old=relinking.current;e.target.value=''
+          if(!file||!old)return
+          try{if(kindOf(file)!==old.kind)throw new Error('Choose the same media type.')
+            const info=await readMedia(file,old.kind)
+            if(!info)throw new Error('Cannot decode replacement.')
+            onRelink?.(old,{...old,...info,file});setMessage(null)
+          }catch(error){setMessage(String(error))}
+        }}/>
+      </div>}
       {onAddMade && !only && (
         <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Make at the playhead">
           <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mr-1">Make</span>
@@ -324,10 +361,10 @@ export const MediaBin: React.FC<{
       )}
 
       <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-1 pr-1">
-        <ul className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+        <ul className={'grid gap-2 '+(list?'vs-list':'')} style={{ gridTemplateColumns: list?'1fr':'repeat(auto-fill, minmax(114px, 1fr))' }}>
           {/* The dub's own video: always on V1, so it can't be placed or removed. */}
           {showSource && (
-          <li className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden" title={`${source.name} · the dub's own video, always on V1`}>
+          <li onClick={onOriginal} className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden cursor-pointer" title={`${source.name} · the dub's own video, always on V1`}>
             <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
               {source.thumb ? <img src={source.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" /> : <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />}
               <span className="absolute left-1.5 top-1.5 h-5 px-1.5 rounded bg-sky-500/80 text-[10px] font-mono font-semibold text-white flex items-center">V1</span>
@@ -339,7 +376,7 @@ export const MediaBin: React.FC<{
             </div>
           </li>
           )}
-          {all.map((item) => {
+          {filtered.map((item) => {
             const n = used.get(mediaKey(item.file)) ?? 0;
             const inBin = !item.id.startsWith('on:');
             const video = item.kind === 'video';
@@ -348,6 +385,7 @@ export const MediaBin: React.FC<{
               <li
                 key={item.id}
                 draggable
+                onClick={e=>{if(video&&!(e.target as HTMLElement).closest('button,select,input'))onOpen?.(item)}}
                 onDragStart={(e) => startDrag(e, item)}
                 onDoubleClick={() => (picture ? onAddVideo(item.file) : video && (onOpen ? onOpen(item) : onAddVideo(item.file)))}
                 title={`${item.file.name} · Drag onto the timeline${picture ? ' (a video track), or double-click to put it at the playhead' : video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane, or empty space for a new track)'}`}
@@ -399,6 +437,9 @@ export const MediaBin: React.FC<{
                 </div>
                 <div className="px-2 py-1.5 flex flex-col">
                   <span className="text-[12px] text-slate-100 truncate">{item.file.name}</span>
+                  {inBin&&!only&&<div className="vs-file"><select aria-label={'Move '+item.file.name+' to bin'} value={item.bin??''} onDoubleClick={e=>e.stopPropagation()} onChange={e=>{if(e.target.value==='__new'){move(item.id);folder('')}else moveTo(item.id,e.target.value)}}>
+                    <option value="">Root</option>{files.map(n=><option key={n}>{n}</option>)}<option value="__new">+ Bin</option></select>
+                    {onRelink&&item.kind!=='audio'&&<button title="Replace pictures in the pool and timeline. Linked audio stays unchanged." onDoubleClick={e=>e.stopPropagation()} onClick={()=>{relinking.current=item;replacement.current?.click()}}>Relink</button>}</div>}
                   <span className="text-[10.5px] text-slate-500 truncate">
                     {picture ? (item.width && item.height ? `Picture · ${item.width}×${item.height}` : 'Picture') : video ? (item.width && item.height ? `${item.width}×${item.height}` : 'Video') : 'Sound'}
                     {!inBin ? ' · on the timeline' : ''}

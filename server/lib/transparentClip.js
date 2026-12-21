@@ -34,20 +34,22 @@ export const freeName = (folder, name, ext = '.mov', exists = fs.existsSync) => 
 export const rateArg = (fps) => ({ 23.976: '24000/1001', 29.97: '30000/1001', 59.94: '60000/1001' })[fps] ?? String(fps);
 
 /** ffmpeg's arguments: the frames list in, ProRes 4444 with alpha out, `frames` frames at `fps`. */
-export const clipArgs = ({ list, fps, frames, width, height, out }) => [
+export const clipArgs = ({ list, fps, frames, width, height, out, music, webm = false }) => [
   '-hide_banner',
   '-y',
   '-f', 'concat',
   '-safe', '0',
   '-i', list,
-  '-vf', `scale=${width}:${height}:flags=lanczos,fps=${rateArg(fps)},format=yuva444p10le`,
+  ...(music ? ['-f','wav','-i',music,'-map','0:v:0','-map','1:a:0','-af','apad','-t',String(frames/fps)] : []),
+  '-vf', `scale=${width}:${height}:flags=lanczos,fps=${rateArg(fps)},format=${webm ? 'yuva420p' : 'yuva444p10le'}`,
   '-frames:v', String(frames),
+  ...(webm ? ['-c:v','libvpx-vp9','-auto-alt-ref','0','-b:v','0','-crf','18'] : [
   '-c:v', 'prores_ks',
   '-profile:v', '4444',
   '-alpha_bits', '16',
-  '-vendor', 'apl0',
+  '-vendor', 'apl0']),
   '-r', rateArg(fps),
-  '-an',
+  ...(music ? ['-c:a',webm?'libopus':'pcm_s16le','-ar','48000'] : ['-an']),
   out,
 ];
 
@@ -57,7 +59,7 @@ const FPS = new Set([23.976, 24, 25, 29.97, 30, 50, 59.94, 60]);
  * Makes one clip from job `id`'s pictures. `frames`: [{ file: 'c_00001.png', seconds }] in order.
  * Answers { path, bytes }.
  */
-export const renderTransparentClip = async (id, { name, fps, width, height, frames, folder, replace = false }, { signal } = {}) => {
+export const renderTransparentClip = async (id, { name, fps, width, height, frames, folder, format, music, replace = false }, { signal } = {}) => {
   const dir = jobDir(id);
   if (!dir || !fs.existsSync(dir)) throw new ApiError('That clip is not there any more: make it again.', { status: 404, code: 'export_gone' });
   const rate = Number(fps);
@@ -82,10 +84,11 @@ export const renderTransparentClip = async (id, { name, fps, width, height, fram
   const where = folder || clipsFolder();
   await fs.promises.mkdir(where, { recursive: true });
   // A DaVinci export made again writes over its own clip; anything else gets a free name.
-  const out = replace === true ? path.join(where, `${safeFileName(name, 'Screen text')}.mov`) : freeName(where, name);
-  const part = `${out.slice(0, -4)}.part.mov`;
+  const webm = format === 'webm';
+  const out = webm ? freeName(where, name, '.webm') : replace === true ? path.join(where, `${safeFileName(name, 'Screen text')}.mov`) : freeName(where, name);
+  const part = webm ? `${out.slice(0, -5)}.part.webm` : `${out.slice(0, -4)}.part.mov`;
   await new Promise((resolve, reject) => {
-    const child = execFile(binary, clipArgs({ list, fps: rate, frames: count, width: w, height: h, out: part }), { cwd: dir, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, _stdout, stderr) => {
+    const child = execFile(binary, clipArgs({ list, fps: rate, frames: count, width: w, height: h, out: part, webm, music: music===true ? jobFile(id,"dub.wav") : undefined }), { cwd: dir, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, _stdout, stderr) => {
       if (signal?.aborted) return reject(new ApiError('Stopped.', { status: 499, code: 'cancelled' }));
       if (err) return reject(new ApiError(`ffmpeg could not make the clip: ${String(stderr || err.message).trim().split('\n').slice(-2).join(' ')}`, { status: 500, code: 'clip_failed' }));
       resolve();

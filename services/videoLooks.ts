@@ -12,7 +12,7 @@
  * power per channel after the straight line (feFuncX type gamma; pow in lutrgb).
  */
 
-import { cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
+import { lookPixel, packLut, cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
 
 export type LookId = 'grade' | 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
 
@@ -77,7 +77,9 @@ export interface LookDef {
 }
 
 /** A look on the Look lane: from `start` to `end` (seconds on the dub's clock), at `strength` (0..1). */
+export interface GradeNode {look:LookId; strength:number; hue:number; range:number; bypass?:boolean}
 export interface VideoLook {
+  nodes?:GradeNode[];
   id: string;
   start: number;
   end: number;
@@ -217,7 +219,7 @@ export const gradeMath = (raw: LookGrade): LookMath => {
 };
 
 /** The look at its strength: its sums mixed with no change. */
-export const lookMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'strength'> & { grade?: LookGrade }): LookMath => {
+const baseMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'strength'> & { grade?: LookGrade }): LookMath => {
   const def = lookDef(look);
   const full: LookMath = look === 'grade' ? gradeMath(grade ?? NEUTRAL_GRADE) : { matrix: def.matrix, slope: def.slope, intercept: def.intercept, gamma: [1, 1, 1] };
   const s = Math.min(1, Math.max(0, strength));
@@ -233,6 +235,31 @@ export const lookMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'st
 };
 
 /** The look showing at `t`: the last one on the lane that covers it. */
+const bakedGrades=new WeakMap<VideoLook['nodes'] & object,{base:string;math:LookMath}>()
+export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'>):LookMath{
+ const base=baseMath(v)
+ if(!v.nodes?.some(n=>!n.bypass&&n.strength)||!v.strength)return base
+ const key=JSON.stringify(base),old=bakedGrades.get(v.nodes)
+ if(old?.base===key)return old.math
+ const first=lookPixel(base),steps=v.nodes.filter(n=>!n.bypass).map(n=>({...n,apply:lookPixel(baseMath({...n,strength:n.strength*v.strength}))}))
+ const size=17,data=new Float32Array(size**3*3)
+ let i=0
+ for(let b=0;b<size;b++)for(let g=0;g<size;g++)for(let r=0;r<size;r++){
+   let rgb=first(r/16,g/16,b/16)
+   for(const n of steps){
+     const [x,y,z]=rgb,hi=Math.max(...rgb),d=hi-Math.min(...rgb)
+     const hue=d===0?0:(360+60*(x===hi?(y-z)/d:y===hi?2+(z-x)/d:4+(x-y)/d))%360
+     const dist=Math.abs(hue-n.hue)
+     const weight=n.range===180?1:Math.min(1,d*20,Math.max(0,(n.range-Math.min(dist,360-dist))/Math.min(12,n.range)))
+     const next=n.apply(x,y,z)
+     for(let c=0;c<3;c++)rgb[c]+=weight*(next[c]-rgb[c])
+   }
+   data.set(rgb,i);i+=3
+ }
+ const math={...baseMath({look:'grade',strength:0}),lut:{...packLut({name:'Serial grade',size,data}),strength:1}}
+ bakedGrades.set(v.nodes,{base:key,math})
+ return math
+}
 export const lookAt = (looks: VideoLook[], t: number): VideoLook | null => {
   for (let n = looks.length - 1; n >= 0; n--) if (t >= looks[n].start && t < looks[n].end) return looks[n];
   return null;
@@ -249,7 +276,10 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     const end = Number(l.end);
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < MIN_LOOK_SECONDS) continue;
     const strength = Number.isFinite(Number(l.strength)) ? Math.min(1, Math.max(0, Number(l.strength))) : 1;
-    out.push({ id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }) });
+    const nodes=Array.isArray(l.nodes)?l.nodes.slice(0,8).filter(n=>n&&IDS.has(n.look)&&n.look!=='grade').map(n=>({
+      look:n.look,strength:Math.min(1,Math.max(0,Number(n.strength)||0)),hue:Math.max(0,Math.min(360,Number(n.hue)||0)),range:Math.max(1,Math.min(180,Number(n.range)||180)),bypass:!!n.bypass
+    })):[]
+    out.push({ ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }) });
   }
   return out.sort((a, b) => a.start - b.start);
 };

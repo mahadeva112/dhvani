@@ -6594,6 +6594,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               key={activeJob.id}
               projectId={activeJob.id}
               videoFile={async () => (await getReviewVideo(activeJob.id).catch(() => null)) ?? (activeJob.file && isVideoFile(activeJob.file) ? activeJob.file : null)}
+              monitor={mixerLevels && onMixerLevelChange && hasDubAudio ? {levels:mixerLevels,set:onMixerLevelChange,solo:trackMode,hear:switchTrack}:undefined}
+              onDeliver={()=>setVideoExportOpen(true)}
               trackPeaks={trackPeaks}
               lineTexts={(ids) =>
                 ids.flatMap((id) => {

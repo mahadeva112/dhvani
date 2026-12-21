@@ -90,3 +90,21 @@ test('a saved Colour is made safe', () => {
   assert.equal(g.hue, 180);
   assert.equal(colorLean('#808080').every((v) => Math.abs(v) < 1e-9), true);
 });
+
+import {lookPixel} from './colourTools.ts'
+import {angleSequence} from './editWorkspace.ts'
+test('serial grades isolate hues, survive reload and bypass',()=>{
+ const l=normalizeLooks([{...newLook('grade',0,10),nodes:[{look:'mono',strength:1,hue:0,range:35}]}])[0]
+ const sample=lookPixel(lookMath(l))
+ const [r,g]=sample(1,0,0)
+ assert.ok(Math.abs(r-g)<.001)
+ assert.deepEqual(sample(0,1,0),[0,1,0])
+ assert.equal(lookMath({...l,nodes:[{...l.nodes![0],bypass:true}]}).lut,undefined)
+})
+test('multicam aligns offsets on an unused track without changing the audio',()=>{
+ const angle={id:'a',file:new File([],'camera.mp4'),kind:'video' as const,duration:8}
+ const cuts=angleSequence([{at:3,angle,offset:1},{at:0,angle,offset:0}],6,[])
+ assert.deepEqual(cuts.map(c=>[c.track,c.from,c.start,c.length]),[[2,0,0,3],[2,4,3,3]])
+ assert.ok(cuts[0].compound?.id===cuts[1].compound?.id)
+ assert.throws(()=>angleSequence([{at:0,angle,offset:-1}],6,[]))
+})

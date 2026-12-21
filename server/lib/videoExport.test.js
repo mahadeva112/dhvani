@@ -538,3 +538,9 @@ test('a clip file is known for a picture by its own first bytes, whatever its na
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('dub bus feeds ducking and the master is processed before loudness',()=>{
+ const args=buildExportArgs({video:'v.mp4',dub:'d.wav',output:'a.mp4',copyVideo:true,original:-10,duration:5,duck:true,master:{voice:4,bass:18,mid:-3,treble:2,threshold:-18,startDb:-12,endDb:0},loudness:{I:-16,TP:-1,LRA:11}})
+ const graph=args[args.indexOf('-filter_complex')+1]
+ assert.match(graph,/volume=4dB.*voice.*asplit.*bass=f=120:g=12.*equalizer.*treble.*acompressor.*pow.*loudnorm/)
+})

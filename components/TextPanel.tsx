@@ -1,3 +1,4 @@
+import {createPortal} from 'react-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
@@ -398,7 +399,7 @@ export const TextPanel: React.FC<{
           <button type="button" onClick={() => update({ end: item.start + item.comp!.duration })} className="text-[11px] text-violet-300 hover:text-violet-200 cursor-default text-left">
             Show for the comp's length ({item.comp.duration.toFixed(1)} s)
           </button>
-          {compOpen && <CompEditor comp={item.comp} words={item.sub} title={item.sub || 'Motion comp'} onChange={(comp) => update({ comp })} onClose={() => setCompOpen(false)} />}
+          {compOpen && createPortal(<CompEditor comp={item.comp} words={item.sub} title={item.sub || 'Motion comp'} onChange={(comp) => update({ comp })} onClose={() => setCompOpen(false)} />, document.body)}
         </div>
       )}
 
