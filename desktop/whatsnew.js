@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.7',
+    changes: [
+      'From ClickUp: pick your name to see all your tasks, grouped by status, with your part on each and Start on the first. Names come from the task\'s Dubbing, Proofing and Editing fields.',
+      'A task that already has a project offers Go to project, and the ClickUp list is no longer read again every time you come back to the Upload page.',
+    ],
+  },
+  {
     version: '1.6.6',
     changes: [
       'A calmer top bar in one slim row. Click the project\'s name to open another project; the steps are plain tabs, and Ctrl + 1, 2 and 3 open them.',
