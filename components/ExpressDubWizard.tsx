@@ -4252,7 +4252,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             <ProjectsStrip projects={projects} onOpenProject={onOpenProject} onOpenAll={onOpenProjects} />
           )}
           {/* The team's ClickUp tasks still to dub (Mock A): Open brings in the video and the archive name. */}
-          {!activeJob && onOpenClickupTask && <ClickupTasks onOpenTask={onOpenClickupTask} />}
+          {!activeJob && onOpenClickupTask && <ClickupTasks onOpenTask={onOpenClickupTask} projects={projects} onOpenProject={onOpenProject} />}
           {transcriptionCancelled && !isTranscribing && (
             <p className="-mt-2 px-1 text-xs text-amber-300" role="status">
               Transcription cancelled. {transcribed ? 'The transcript you had is kept.' : 'Press Transcribe audio to start again.'}

@@ -10,6 +10,7 @@ import {
   addTaskComment,
   hasScript,
   isDoneStatus,
+  keptClickupListAt,
   listClickupTasks,
   logToClickup,
   openOutside,
@@ -173,14 +174,14 @@ export const ClickupExpertWindow: React.FC<{
     localStorage.setItem('dhvani.clickupExpert.panel', panel ? '1' : '0');
   }, [panel]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (fresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const data = await listClickupTasks();
+      const data = await listClickupTasks({ fresh });
       setTasks(data.tasks);
       setStatuses(data.statuses);
-      setReadAt(Date.now());
+      setReadAt(keptClickupListAt() || Date.now());
     } catch (e: any) {
       setError(e?.message || 'ClickUp could not be read.');
     } finally {
@@ -417,7 +418,7 @@ export const ClickupExpertWindow: React.FC<{
           </button>
           <button
             type="button"
-            onClick={() => void load()}
+            onClick={() => void load(true)}
             disabled={loading}
             title="Read ClickUp again"
             aria-label="Read ClickUp again"

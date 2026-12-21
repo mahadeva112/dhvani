@@ -97,16 +97,83 @@ export interface ProjectClickup {
 
 export const clickupSetup = () => apiJson<{ connected: boolean; viewId: string }>('/clickup/setup', { method: 'GET' });
 export const connectClickup = (token: string, viewId?: string) =>
-  apiJson<{ connected: boolean; viewId: string; user: string | null }>('/clickup/setup', { body: { token, viewId } });
-export const disconnectClickup = () => apiJson<{ connected: boolean }>('/clickup/setup', { method: 'DELETE' });
-export const listClickupTasks = () => apiJson<{ tasks: ClickupTask[]; statuses: ClickupStatus[]; viewId: string }>('/clickup/tasks', { method: 'GET' });
+  apiJson<{ connected: boolean; viewId: string; user: string | null }>('/clickup/setup', { body: { token, viewId } }).then((r) => {
+    forgetClickupList(r.connected);
+    return r;
+  });
+export const disconnectClickup = () =>
+  apiJson<{ connected: boolean }>('/clickup/setup', { method: 'DELETE' }).then((r) => {
+    forgetClickupList(r.connected);
+    return r;
+  });
+export type ClickupList = { tasks: ClickupTask[]; statuses: ClickupStatus[]; viewId: string };
+const fetchClickupList = () => apiJson<ClickupList>('/clickup/tasks', { method: 'GET' });
+
+/*
+ * The task list is read once and kept for this run of the app. Before, every
+ * visit to the Upload page (and every Expert view) read the whole ClickUp view
+ * again, page by page. Now a visit shows the kept list at once; it is read
+ * again only by the refresh button, after a change made here, or when it is
+ * older than LIST_FRESH_MS. Two readers at the same moment share one request.
+ */
+const LIST_FRESH_MS = 10 * 60 * 1000;
+let keptList: { data: ClickupList; at: number } | null = null;
+let listInFlight: Promise<ClickupList> | null = null;
+let keptConnected: boolean | null = null;
+
+/** The kept list, if any, without asking ClickUp. */
+export const keptClickupList = () => keptList?.data ?? null;
+/** When the kept list was read, or 0. */
+export const keptClickupListAt = () => keptList?.at ?? 0;
+/** Whether ClickUp was connected when last asked this run, or null. */
+export const keptClickupConnected = () => keptConnected;
+
+/** The task list: the kept one while it is fresh, read from ClickUp when `fresh` or old. */
+export const listClickupTasks = (opts: { fresh?: boolean } = {}): Promise<ClickupList> => {
+  if (!opts.fresh && keptList && Date.now() - keptList.at < LIST_FRESH_MS) return Promise.resolve(keptList.data);
+  if (listInFlight) return listInFlight;
+  listInFlight = fetchClickupList()
+    .then((data) => {
+      keptList = { data, at: Date.now() };
+      keptConnected = true;
+      return data;
+    })
+    .finally(() => {
+      listInFlight = null;
+    });
+  return listInFlight;
+};
+
+/** A task changed here (field, log, status): the kept list takes the new copy. */
+export const keepClickupTask = (task: ClickupTask) => {
+  if (!keptList) return;
+  keptList = { ...keptList, data: { ...keptList.data, tasks: keptList.data.tasks.map((t) => (t.id === task.id ? task : t)) } };
+};
+
+/** Connected or not, asked once a run (connecting or disconnecting here updates it). */
+export const clickupConnected = async (): Promise<boolean> => {
+  if (keptConnected !== null) return keptConnected;
+  const s = await clickupSetup();
+  keptConnected = s.connected;
+  return s.connected;
+};
+export const forgetClickupList = (connected: boolean | null = null) => {
+  keptList = null;
+  keptConnected = connected;
+};
 export const readClickupTask = (id: string) => apiJson<{ task: ClickupTask; statuses: ClickupStatus[] }>(`/clickup/task/${encodeURIComponent(id)}`, { method: 'GET' });
 export const logToClickup = (id: string, text: string, status?: string) =>
-  apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/log`, { body: { text, status: status || undefined } });
+  apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/log`, { body: { text, status: status || undefined } }).then((r) => {
+    keepClickupTask(r.task);
+    return r;
+  });
 
 /* Expert view: fields, comments and time on one task. */
 export const setTaskField = (id: string, fieldId: string, value: string) =>
-  apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/field`, { body: { fieldId, value } });
+  apiJson<{ task: ClickupTask }>(`/clickup/task/${encodeURIComponent(id)}/field`, { body: { fieldId, value } }).then((r) => {
+    keepClickupTask(r.task);
+    return r;
+  });
 export const readTaskComments = (id: string) =>
   apiJson<{ comments: ClickupComment[] }>(`/clickup/task/${encodeURIComponent(id)}/comments`, { method: 'GET' });
 export const addTaskComment = (id: string, text: string) =>
