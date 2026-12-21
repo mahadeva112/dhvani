@@ -92,3 +92,5 @@ after the user agrees.
 | voice-caster | step 4 |
 | sync-expert | step 6 (and after each retake round) |
 | qc-listen-back | step 8 |
+| caption-designer | step 7, when the user wants the MP4 with burned-in captions (or any video + .srt) |
+| motion-copy | when the user gives a reference video whose text animation they want; ask them for the words first |

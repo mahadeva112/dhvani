@@ -6,8 +6,9 @@
  */
 
 import { LOOKS, newLook, normalizeLooks, type LookId, type VideoLook } from './videoLooks.ts';
-import { coverFor, findState, normalizeScreenText, replacementText, type ScreenTextState } from './screenText.ts';
-import type { TextItem } from './textOverlay.ts';
+import { boxOf, coverFor, findState, normalizeScreenText, replacementText, textInFor, type ScreenFind, type ScreenTextState } from './screenText.ts';
+import { graphemes, type TextItem } from './textOverlay.ts';
+import { copiedText, exactMatch, matchMotion, type MotionMatch } from './motionCopy.ts';
 
 /** The looks on offer: ids and names. */
 export const lookOptions = () => LOOKS.map((l) => ({ id: l.id, label: l.label }));
@@ -133,4 +134,149 @@ export const applyFinds = (
     applied: made.length,
     banded,
   };
+};
+
+/*
+ * Copy animation for AI apps (MCP tool dhvani_app_copy_animation), the same
+ * helpers Video edit's Copy animation card uses (components/CopyAnimationCard.tsx):
+ * a text found on this video or on a reference video from the Media bin is
+ * watched as it comes in, matched to the animations Video edit can draw (or
+ * copied frame by frame as keyframes), and put on a lane of its own in the
+ * user's words. The words are never translated here: they are given.
+ */
+
+const DEFAULT_LOOK = { textColor: '#ffffff', bandColor: '#000000', in: { kind: 'cut' as const, seconds: 0.1 }, out: { kind: 'fade' as const, seconds: 0.3 } };
+const lookOfFind = (f: ScreenFind) => f.look ?? { box: boxOf(f), ...DEFAULT_LOOK };
+
+/** The animations most like how `f` comes in, best first, and its own motion as keyframes when it was watched; as the card lists them. */
+export const matchesOfFind = (f: ScreenFind): MotionMatch[] => {
+  if (f.trace) {
+    const exact = exactMatch(f.trace);
+    return [...matchMotion(f.trace, 4), ...(exact ? [exact] : [])];
+  }
+  const kind = f.look?.in;
+  if (!kind || kind.kind === 'cut') return [];
+  const id = textInFor(kind);
+  return [{ key: `in:${id}`, kind: 'in', id, name: `As found (${kind.kind})`, family: 'Measured', score: 0, seconds: kind.seconds }];
+};
+
+/** The Screen page's state for this video ('') or for a reference (its Media bin key), and the references looked at so far. */
+const sourceState = (raw: unknown, ref: string) => {
+  const all = normalizeScreenText(raw);
+  const references = Object.keys(all?.refs ?? {}).map((key) => ({ ref: key, name: key.split('|')[0] }));
+  const state = ref ? (all?.refs?.[ref] ?? null) : all;
+  return { state, references };
+};
+
+/** A reference given by its key or its file name, as the tool takes it. */
+export const refKeyOf = (raw: unknown, ref: unknown): string => {
+  if (typeof ref !== 'string' || !ref.trim()) return '';
+  const keys = Object.keys(normalizeScreenText(raw)?.refs ?? {});
+  return keys.find((k) => k === ref) ?? keys.find((k) => k.split('|')[0].toLowerCase() === ref.trim().toLowerCase()) ?? ref;
+};
+
+/** What Copy animation can copy from this video or a reference: each text, when, whether it was watched, and its matches. */
+export const copyState = (raw: unknown, ref = '') => {
+  const { state, references } = sourceState(raw, ref);
+  const finds = (state?.finds ?? []).filter((f) => !f.skipped && f.text.trim());
+  if (!finds.length)
+    return {
+      ref,
+      references,
+      finds: [],
+      note: ref
+        ? 'Nothing found on that reference yet: action "look" with its name finds and watches its texts.'
+        : 'Nothing found on this video yet: action "look" finds and watches its texts.',
+    };
+  return {
+    ref,
+    references,
+    finds: finds.map((f) => ({
+      id: f.id,
+      text: f.text,
+      start: f.start,
+      end: f.end,
+      box: boxOf(f),
+      watched: Boolean(f.trace),
+      matches: matchesOfFind(f).map((m) => ({ key: m.key, name: m.name, family: m.family, score: m.score, ...(m.seconds ? { seconds: m.seconds } : {}) })),
+    })),
+  };
+};
+
+export interface CopyAsk {
+  /** A find's id (from copyState), the words to show in its place, and optionally which match to use (best when left out). */
+  findId: string;
+  text: string;
+  match?: string;
+}
+
+/**
+ * The project's texts with each asked find copied in `lang`'s words, as the
+ * card's Copy (and Copy all) puts them: on the lane of that language, one
+ * text per find and language (copying again updates it). `at`: "same" keeps
+ * each where the reference has it; a number starts the first one there and
+ * keeps the others' spacing. `hide` (this video only) covers its old words.
+ */
+export const copyAnimations = (
+  raw: unknown,
+  texts: TextItem[],
+  opts: { ref?: string; lang: string; asks: CopyAsk[]; at?: 'same' | number; hide?: boolean; length: number; newId: () => string }
+): { texts: TextItem[]; made: { findId: string; textId: string; match: string; start: number; end: number }[]; skipped: { findId: string; why: string }[] } => {
+  const ref = opts.ref ?? '';
+  const { state } = sourceState(raw, ref);
+  if (!state?.finds.length) throw new Error(ref ? 'Nothing found on that reference yet: look at it first.' : 'Nothing found on this video yet: look at it first.');
+  const refName = ref ? ref.split('|')[0] : '';
+  const asked = opts.asks.map((a) => ({ ask: a, find: state.finds.find((f) => f.id === a.findId) ?? null }));
+  const first = Math.min(...asked.filter((a) => a.find).map((a) => a.find!.start));
+  const made: TextItem[] = [];
+  const done: { findId: string; textId: string; match: string; start: number; end: number }[] = [];
+  const skipped: { findId: string; why: string }[] = [];
+  for (const { ask, find: f } of asked) {
+    if (!f) {
+      skipped.push({ findId: ask.findId, why: 'no such find' });
+      continue;
+    }
+    const words = ask.text.trim();
+    if (!words) {
+      skipped.push({ findId: f.id, why: 'no words given' });
+      continue;
+    }
+    const matches = matchesOfFind(f);
+    // Asked for by key, else its own motion as keyframes (how it really moved), else the animation most like it.
+    const match = ask.match ? (matches.find((m) => m.key === ask.match) ?? null) : (matches.find((m) => m.kind === 'exact') ?? matches[0] ?? null);
+    if (!match) {
+      skipped.push({ findId: f.id, why: ask.match ? `no match ${ask.match}` : 'not watched yet, and no motion was measured: look at it again' });
+      continue;
+    }
+    const span = Math.max(0.5, f.end - f.start);
+    const at = opts.at === undefined || opts.at === 'same' ? f.start : Math.max(0, opts.at + (f.start - first));
+    const end = Math.min(opts.length || at + span, at + span);
+    if (!(end > at)) {
+      skipped.push({ findId: f.id, why: 'it would start after the video ends' });
+      continue;
+    }
+    const was = texts.find((t) => t.copy?.find === f.id && t.copy.lane === opts.lang && (t.copy.ref ?? '') === refName);
+    const item = copiedText({
+      id: was?.id ?? opts.newId(),
+      text: words,
+      lane: opts.lang,
+      match,
+      look: lookOfFind(f),
+      from: f.text,
+      refLetters: Math.max(1, graphemes(f.text.replace(/\s+/g, '')).length),
+      refLines: Math.max(1, f.text.split('\n').length),
+      start: at,
+      end,
+      find: f.id,
+      ...(refName ? { ref: refName } : {}),
+      auto: false,
+      hide: !ref && Boolean(opts.hide),
+      ...(f.trace ? { trace: f.trace } : {}),
+    });
+    made.push(item);
+    done.push({ findId: f.id, textId: item.id, match: match.name, start: item.start, end: item.end });
+  }
+  const byId = new Map(made.map((t) => [t.id, t]));
+  const next = [...texts.map((t) => byId.get(t.id) ?? t), ...made.filter((t) => !texts.some((x) => x.id === t.id))].sort((a, b) => a.start - b.start);
+  return { texts: next, made: done, skipped };
 };

@@ -76,6 +76,7 @@ const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
   if (tool === 'clips' || tool === 'looks' || tool === 'dub_lines' || tool === 'markers') return args.change !== undefined && args.change !== null;
   if (tool === 'screen_text' || tool === 'captions') return (args.action !== undefined && args.action !== 'read') || args.linked !== undefined;
   if (tool === 'caption_looks') return args.action !== undefined && args.action !== 'list';
+  if (tool === 'copy_animation') return args.action === 'look' || args.action === 'copy';
   return false;
 };
 

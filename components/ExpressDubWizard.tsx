@@ -1154,6 +1154,23 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return () => window.removeEventListener('dhvani:ai-export-mp4', onAsk);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeJob, trackMode]);
+  /** An AI app's Copy animation look (dhvani_app_copy_animation, action look): Video edit opens and its Screen page reads the picture. */
+  const [aiCopyLook, setAiCopyLook] = useState<{ requestId: string; ref: string; watch: boolean } | null>(null);
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const ask = (event as CustomEvent).detail;
+      if (!ask?.requestId) return;
+      if (!activeJob || ask.jobId !== activeJob.id) {
+        settleAiExport(ask.requestId, { error: 'The project was not open when the looking was to start.' });
+        return;
+      }
+      setAiCopyLook({ requestId: ask.requestId, ref: String(ask.ref ?? ''), watch: ask.watch !== false });
+      setEditingTiming(true);
+      setVideoEditOpen(true);
+    };
+    window.addEventListener('dhvani:ai-copy-look', onAsk);
+    return () => window.removeEventListener('dhvani:ai-copy-look', onAsk);
+  }, [activeJob]);
   // An AI export with no video to make it from never starts: say so.
   useEffect(() => {
     if (!aiExport || reviewVideo.video) return;
@@ -1163,6 +1180,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     }, 15000);
     return () => window.clearTimeout(timer);
   }, [aiExport, reviewVideo.video]);
+  // The same for an AI app's Copy animation look: no video, no Video edit to read the picture in.
+  useEffect(() => {
+    if (!aiCopyLook || reviewVideo.video) return;
+    const timer = window.setTimeout(() => {
+      settleAiExport(aiCopyLook.requestId, { error: 'Video edit has no video to read the texts from.' });
+      setAiCopyLook(null);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [aiCopyLook, reviewVideo.video]);
   // After the transcript's Edit is saved, a short notice with Undo: the transcript screens have no Undo of their own.
   const [transcriptSaved, setTranscriptSaved] = useState(0);
   useEffect(() => {
@@ -6698,6 +6724,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               videoFile={async () => (await getReviewVideo(activeJob.id).catch(() => null)) ?? (activeJob.file && isVideoFile(activeJob.file) ? activeJob.file : null)}
               monitor={mixerLevels && onMixerLevelChange && hasDubAudio ? {levels:mixerLevels,set:onMixerLevelChange,solo:trackMode,hear:switchTrack}:undefined}
               onDeliver={()=>setVideoExportOpen(true)}
+              aiCopyLook={aiCopyLook}
+              onAiCopyLookDone={(requestId, outcome) => {
+                settleAiExport(requestId, outcome);
+                setAiCopyLook((was) => (was?.requestId === requestId ? null : was));
+              }}
               trackPeaks={trackPeaks}
               lineTexts={(ids) =>
                 ids.flatMap((id) => {

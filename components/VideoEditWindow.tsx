@@ -670,9 +670,12 @@ export const VideoEditWindow: React.FC<{
   videoFile?: () => Promise<Blob | null>;
   monitor?: StudioMonitor;
   onDeliver?: ()=>void;
+  /** An AI app's Copy animation look (dhvani_app_copy_animation): find and watch the texts on this video or a reference from the Media bin. */
+  aiCopyLook?: { requestId: string; ref: string; watch: boolean } | null;
+  onAiCopyLookDone?: (requestId: string, outcome: { result?: unknown; error?: string }) => void;
 }> = ({
   projectId,
-  videoFile,monitor,onDeliver,
+  videoFile,monitor,onDeliver,aiCopyLook,onAiCopyLookDone,
   screenText,
   onScreenTextChange,
   generations,
@@ -1178,6 +1181,58 @@ export const VideoEditWindow: React.FC<{
   });
   /** The Screen page's video now: this one, or the reference. */
   const shownScreen = refItem ? refScreen : screen;
+  /**
+   * An AI app's Copy animation look: the reference picked (by its file name or key), its texts found
+   * as the Screen page's Find does, measured, and each watched coming in (traceFind), as the card does.
+   * Read through refs: the hooks are new each render, and the reference's only once its video is in.
+   */
+  const lookLive = useRef({ screen, refScreen, refKey });
+  lookLive.current = { screen, refScreen, refKey };
+  useEffect(() => {
+    if (!aiCopyLook || !onAiCopyLookDone) return;
+    const { requestId, ref, watch } = aiCopyLook;
+    let gone = false;
+    const until = async (ready: () => boolean, ms: number) => {
+      const end = Date.now() + ms;
+      while (!gone && !ready() && Date.now() < end) await new Promise((r) => setTimeout(r, 100));
+      return ready();
+    };
+    void (async () => {
+      try {
+        const want = ref.trim().toLowerCase();
+        const hit = want ? refVideos.find((m) => mediaKey(m.file).toLowerCase() === want || m.file.name.toLowerCase() === want) : null;
+        if (want && !hit) throw new Error(`No video "${ref}" in the Media bin. Add it there first (dhvani_app_add_media), or leave ref out for this video.`);
+        const key = hit ? mediaKey(hit.file) : '';
+        setRefKey(key);
+        const live = () => (key ? lookLive.current.refScreen : lookLive.current.screen);
+        if (!(await until(() => lookLive.current.refKey === key && Boolean(live().videoUrl) && live().duration > 0, 20000)))
+          throw new Error('The video did not open in Video edit to be read.');
+        if (!live().state.done) await live().find();
+        if (gone) return;
+        const open = () => live().state.finds.filter((f) => !f.skipped && f.text.trim());
+        await until(() => !live().running && open().every((f) => f.measured), 10 * 60_000);
+        let watched = 0;
+        if (watch)
+          for (const f of open()) {
+            if (gone) return;
+            const now = live().latestFind(f.id) ?? f;
+            if (!now.trace) await live().traceFind(now);
+            if (live().latestFind(f.id)?.trace) watched += 1;
+          }
+        const finds = open();
+        onAiCopyLookDone(requestId, {
+          result: { ref: key, name: hit?.file.name ?? 'this video', found: finds.length, watched: watch ? watched : finds.filter((f) => f.trace).length, next: 'action list gives each text and its matches.' },
+        });
+      } catch (err) {
+        if (!gone) onAiCopyLookDone(requestId, { error: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+    // Once per ask.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aiCopyLook?.requestId]);
   /** Blade (B): a click on any clip, line or caption cuts it there; Select (A) is the usual pointer. One for every track. */
   const [blade, setBlade] = useState(false);
   /** What a cut, join or blade click could not do, said under the toolbar for a moment. */

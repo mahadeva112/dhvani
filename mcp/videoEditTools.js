@@ -147,6 +147,31 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     (a) => inApp('screen_text', a)
   );
   reg(
+    'dhvani_app_copy_animation',
+    'Copy a text animation from a reference',
+    'Copies how a text comes in on a reference video (a video in the Media bin, brought in with dhvani_app_add_media) or on this video, onto your ' +
+      'own texts, as Video edit\'s Copy animation does. action look {ref?: the reference file name, or leave out for this video; watch?: true by ' +
+      'default} finds the texts in that video and watches each one come in, frame by frame (it reads the picture in Video edit; returns at once, follow ' +
+      'dhvani_app_project_status until task.state is done). action list {ref?} gives each text found (id, words, when, box) and the animations most like ' +
+      'it (key, name, score 0-100; kind exact = its own motion copied as keyframes). action copy {ref?, lang, items: [{findId, text, match?}], at?, hide?} ' +
+      'puts each one on a lane of its own language with your words, moving as the reference does: match is a key from list (left out: its own exact ' +
+      'motion, else the best match); at "same" (default) keeps the reference\'s times, a number starts the first there and keeps the spacing; hide covers ' +
+      'the old words (this video only). The words are never translated here: give them. Copying the same text again in the same language updates it. ' +
+      'One undo step. Free.',
+    {
+      projectId,
+      action: z.enum(['look', 'list', 'copy']).optional(),
+      ref: z.string().optional().describe('The reference video\'s file name (or key from list); leave out for this video.'),
+      watch: z.boolean().optional(),
+      lang: z.string().optional().describe('The language the words are in: the lane they go on.'),
+      items: z.array(z.object({ findId: z.string(), text: z.string(), match: z.string().optional() })).optional(),
+      at: z.union([z.literal('same'), z.number().min(0)]).optional(),
+      hide: z.boolean().optional(),
+    },
+    CHANGE,
+    (a) => inApp('copy_animation', a)
+  );
+  reg(
     'dhvani_app_dub_lines',
     'Dub lines in Edit timing',
     'Reads or changes where dub lines play, as Edit timing does. Without change: each line\'s pieces (start, end, rate, gainDb, fades, muted), the audio tracks ' +

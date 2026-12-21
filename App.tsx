@@ -15,7 +15,7 @@ import { aspectOfRatio, changeText, newAgentText, textOptions } from './services
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
 import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
-import { applyFinds, changeFind, changeLooks, lookOptions, screenState, type LookChange } from './services/agentScreen';
+import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
 import { kindOf as mediaKindOf, readMedia } from './components/MediaBin';
 import { loadSaved as loadSavedCaptionLooks, storeSaved as storeSavedCaptionLooks } from './components/StylePanel';
@@ -7176,6 +7176,46 @@ export default function App() {
           };
         }
         throw new Error('action is read, set or apply.');
+      }
+      case 'copy_animation': {
+        const job = projectFor(args.projectId);
+        const action = String(args.action || 'list');
+        const ref = refKeyOf(job.screenText, args.ref);
+        if (action === 'list') return copyState(job.screenText, ref);
+        if (action === 'copy') {
+          const lang = typeof args.lang === 'string' && args.lang.trim() ? args.lang.trim() : job.language || selectedLanguage;
+          const items = Array.isArray(args.items) ? (args.items as { findId?: unknown; text?: unknown; match?: unknown }[]) : [];
+          if (!items.length) throw new Error('Give items: [{findId, text}] (action list gives the finds).');
+          const asks = items.map((i) => ({ findId: String(i.findId ?? ''), text: String(i.text ?? ''), ...(typeof i.match === 'string' && i.match ? { match: i.match } : {}) }));
+          const at = typeof args.at === 'number' && Number.isFinite(args.at) ? args.at : 'same';
+          const done = copyAnimations(job.screenText, job.videoTexts ?? [], {
+            ref,
+            lang,
+            asks,
+            at,
+            hide: args.hide === true,
+            length: videoLimitOf(job),
+            newId: () => `t${crypto.randomUUID().slice(0, 8)}`,
+          });
+          if (done.made.length) updateJobWith(job.id, () => ({ videoTexts: done.texts }), { label: `${client}: copied animation`, key: `ai-copy-${Date.now()}` });
+          return { lang, made: done.made, ...(done.skipped.length ? { skipped: done.skipped } : {}), note: 'Each is an ordinary text on its language\'s lane: dhvani_app_edit_text changes it.' };
+        }
+        if (action === 'look') {
+          const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+          if (!hasPicture) throw new Error('This project has no video, so Video edit cannot open to read the picture.');
+          await openForAi(job);
+          await waitFor(() => aiLiveRef.current.activeId === job.id);
+          handleStepChange(3);
+          const requestId = `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+          const refName = typeof args.ref === 'string' ? args.ref.trim() : '';
+          runAiTask(job.id, 'looking at texts', async () => {
+            const answer = waitAiExport(requestId);
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('dhvani:ai-copy-look', { detail: { requestId, jobId: job.id, ref: refName, watch: args.watch !== false } })), 400);
+            return answer;
+          });
+          return { ...summaryOf(job), next: 'Finding and watching the texts in Video edit. Ask dhvani_app_project_status until task.state is done, then action list.' };
+        }
+        throw new Error('action is look, list or copy.');
       }
       case 'dub_lines': {
         const job = projectFor(args.projectId);
