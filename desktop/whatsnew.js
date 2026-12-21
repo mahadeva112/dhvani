@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.5',
+    changes: [
+      'Video edit: the Library and the Inspector can run full height, down beside the timeline, as in DaVinci Resolve. Click the button in the panel\'s head; click it again to put it back above the timeline.',
+    ],
+  },
+  {
     version: '1.6.3',
     changes: [
       'Edit timing and Video edit: during play, the timeline turns to the next page when the playhead runs off the right edge, as in DaVinci Resolve. This now happens even after you scroll or zoom by hand.',

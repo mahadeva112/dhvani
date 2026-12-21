@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit
+
+- **Library and Inspector run full height, as in DaVinci Resolve.** A button in each panel's head runs it down beside the timeline, or back above it; the choice is kept.
+
 ### Timeline
 
 - **The timeline follows the playhead off the edge.** During play, a playhead that runs off the right edge turns the page, as in DaVinci Resolve. This now happens even after a scroll or zoom by hand.
