@@ -205,7 +205,26 @@ const selectorAmounts = (sel: TextSelector, lay: Layout, pc: PropCtx, seed: numb
       return min + (max - min) * z;
     });
   }
-  const env = { ...baseLibrary(), ...(pc.env ?? {}), time: pc.toComp ? pc.toComp(pc.t) : pc.t, textTotal: n, selectorValue: [100, 100, 100] };
+  const time = pc.toComp ? pc.toComp(pc.t) : pc.t;
+  const frame = Math.floor(time * (pc.fps ?? 30));
+  let rnd = seeded(seed * 9973 + frame);
+  const env = {
+    ...baseLibrary(),
+    ...(pc.env ?? {}),
+    time,
+    textTotal: n,
+    selectorValue: [100, 100, 100],
+    random: (a?: unknown, b?: unknown) => {
+      const r = rnd();
+      if (a === undefined) return r;
+      if (b === undefined) return toNumber(a as never) * r;
+      return toNumber(a as never) + (toNumber(b as never) - toNumber(a as never)) * r;
+    },
+    seedRandom: (s: unknown, timeless?: unknown) => {
+      rnd = seeded(toNumber(s as never) * 7919 + 1 + (timeless ? 0 : frame));
+      return undefined;
+    },
+  };
   return lay.glyphs.map((g) => {
     const u = unitOf(g, by);
     if (u < 0) return 0;

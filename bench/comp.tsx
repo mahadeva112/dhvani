@@ -2,6 +2,7 @@
 import { renderComp } from '../services/comp/render.ts';
 import { compReady } from '../services/comp/item.ts';
 import { DEMOS } from './comp-demos.ts';
+import { COMP_PRESETS, buildPreset } from '../services/comp/presets.ts';
 
 const root = document.getElementById('root')!;
 const params = new URLSearchParams(location.search);
@@ -10,8 +11,12 @@ const frames = Number(params.get('frames') ?? 8);
 const tw = 160;
 const th = 90;
 
+const all: Record<string, import('../services/comp/model.ts').Comp> = params.get('presets')
+  ? Object.fromEntries(COMP_PRESETS.map((p) => [p.id, buildPreset(p.id, { text: params.get('text') ?? p.name.toUpperCase() })!]))
+  : DEMOS;
+
 const run = async () => {
-  for (const [name, comp] of Object.entries(DEMOS)) {
+  for (const [name, comp] of Object.entries(all)) {
     if (only && name !== only) continue;
     await compReady(comp);
     const row = document.createElement('div');

@@ -5,6 +5,9 @@ import { WordMotionCard } from './WordMotionCard';
 import { Select } from './Select';
 import type { TextTracker } from './AutoTools';
 import { readLottie, type TextLottie } from '../services/lottieLayer';
+import { MotionPresetGallery } from './MotionPresetGallery';
+import { CompEditor } from './CompEditor';
+import type { Comp } from '../services/comp/model';
 import { textScript } from '../services/fontScript';
 import { MotionTuneCards } from './MotionTuneCards';
 import { KeyedRange, type KeyControl } from './KeyedRange';
@@ -277,6 +280,14 @@ export const TextPanel: React.FC<{
     onChange([...texts, made].sort((a, b) => a.start - b.start));
     onSelect(made.id);
   };
+  /** A motion comp (a preset, a blank one or a Lottie opened as layers) as a text with no words, at the playhead for its own length. */
+  const addComp = (comp: Comp, words: string) => {
+    const fresh = newTextItem(playhead, total);
+    const made: TextItem = { ...fresh, text: ' ', sub: words, x: 0.5, y: 0.5, end: Math.min(total || Infinity, fresh.start + comp.duration), animIn: 'none', animOut: 'none', comp };
+    onChange([...texts, made].sort((a, b) => a.start - b.start));
+    onSelect(made.id);
+  };
+  const [compOpen, setCompOpen] = useState(false);
   const nudgeTime = (edge: 'start' | 'end', delta: number) => {
     if (!item) return;
     if (edge === 'start') update({ start: Math.max(0, Math.min(item.end - 0.2, item.start + delta)) });
@@ -364,6 +375,8 @@ export const TextPanel: React.FC<{
       </div>
       {lottieNote && <p className="text-[11px] text-amber-300">{lottieNote}</p>}
 
+      <MotionPresetGallery onAdd={addComp} />
+
       {/* The Library holds things to add, not the project's own texts (2026-12-19): a text of each look; the texts themselves are on the T lanes */}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
         {TEXT_EFFECTS.map((e) => (
@@ -373,7 +386,23 @@ export const TextPanel: React.FC<{
       </>
       )}
 
-      {part !== 'list' && item && (
+      {part !== 'list' && item && item.comp && (
+        <div className="rounded-xl border border-violet-400/40 p-3 flex flex-col gap-2 bg-[linear-gradient(180deg,rgba(139,92,246,.1),#0f1013_60%)]">
+          <span className="text-[12.5px] font-semibold text-violet-100">Motion comp</span>
+          <span className="text-[11px] text-slate-400">
+            {item.comp.layers.length} layers · {item.comp.duration.toFixed(1)} s · {item.comp.w}×{item.comp.h}
+          </span>
+          <button type="button" onClick={() => setCompOpen(true)} className="h-8 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white cursor-default">
+            Open comp editor
+          </button>
+          <button type="button" onClick={() => update({ end: item.start + item.comp!.duration })} className="text-[11px] text-violet-300 hover:text-violet-200 cursor-default text-left">
+            Show for the comp's length ({item.comp.duration.toFixed(1)} s)
+          </button>
+          {compOpen && <CompEditor comp={item.comp} words={item.sub} title={item.sub || 'Motion comp'} onChange={(comp) => update({ comp })} onClose={() => setCompOpen(false)} />}
+        </div>
+      )}
+
+      {part !== 'list' && item && !item.comp && (
         <>
           {show('text') && (
           <div className="rounded-xl border border-fuchsia-400/30 p-3 flex flex-col gap-3 bg-[linear-gradient(180deg,rgba(217,70,239,.08),#0f1013_50%)]">
