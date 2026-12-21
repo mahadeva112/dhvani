@@ -8,6 +8,10 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
  * already owns. Browser and Docker builds have no preload, so
  * `window.dhvaniUpdates` is simply absent there and the UI hides itself.
  */
+if(process.platform==='win32')contextBridge.exposeInMainWorld('dhvaniVst',{
+ choose:()=>ipcRenderer.invoke('audio:choose-vst3'),
+ render:(id,bytes,wet)=>ipcRenderer.invoke('audio:render-vst3',id,bytes,wet)
+})
 contextBridge.exposeInMainWorld('dhvaniUpdates', {
   getState: () => ipcRenderer.invoke('updates:get-state'),
   check: () => ipcRenderer.invoke('updates:check'),

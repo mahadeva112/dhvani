@@ -952,7 +952,10 @@ export const lookSettings = (raw, start, end) => {
       if (bytes.length !== size ** 3 * 6) throw bad();
       lut = { size, bytes, strength: Math.min(1, Math.max(0, Number(look.lut.strength) || 1)) };
     }
-    if (e > start && s < end) out.push({ start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }) });
+    const w=look.window
+    const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.w<=1&&w.h>0&&w.h<=1?{x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.slice(0,32).filter(p=>p&&[p.t,p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)):[]}:null
+    const denoise=Number.isFinite(look.denoise)?Math.max(0,Math.min(10,look.denoise)):0
+    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }) });
   }
   return out;
 };
@@ -1012,7 +1015,8 @@ export const buildExportArgs = ({ video, dub, master, tracks = [], inserts = [],
     const scaled = `[0:v]${cut}scale=${width}:${height}:flags=lanczos,setsar=1${v1Blur}${blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
-    const labelled = Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0 || Boolean(v1Blur);
+    const regional=looks.some(l=>l.window||l.denoise)
+    const labelled = regional || Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0 || Boolean(v1Blur);
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
     let picture = '[base]';
@@ -1046,7 +1050,20 @@ export const buildExportArgs = ({ video, dub, master, tracks = [], inserts = [],
     }
     // Looks over the whole picture (clips included), under the captions.
     const graded = looks.map((look) => lookFilter(look, start)).join(',');
-    if (graded && labelled) {
+    if(regional){
+      looks.forEach((l,i)=>{
+        const on="enable='between(t,"+Math.max(0,l.start-start)+","+(l.end-start)+")'"
+        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+lookFilter(l,start)
+        const next='[region'+i+']',w=l.window
+        if(!w)filters.push(picture+grade+next)
+        else{
+          const center=k=>w.points.length?'('+pathExpr(w.points.map(p=>({t:p.t-start,v:p[k]*10000}))).replace(/\bt\b/g,'T')+')/10000':String(w[k])
+          const inside='lte(abs(X/W-('+center('x')+')),'+w.w/2+')*lte(abs(Y/H-('+center('y')+')),'+w.h/2+')'
+          filters.push(picture+'split[raw'+i+'][fx'+i+']','[fx'+i+']'+grade+'[processed'+i+']',"[raw"+i+"][processed"+i+"]blend=all_expr='if("+inside+",B,A)'"+next)
+        }
+        picture=next
+      })
+    }else if (graded && labelled) {
       filters.push(`${picture}${graded}[graded]`);
       picture = '[graded]';
     }
@@ -1079,12 +1096,22 @@ export const buildExportArgs = ({ video, dub, master, tracks = [], inserts = [],
   }
   if (bed.length > 0) {
     filters.push(bed.length === 1 ? `${bed[0]}anull[tr]` : `${bed.join('')}amix=inputs=${bed.length}:normalize=0:duration=longest[tr]`);
+    const bedDb=gain('bed',-60)
+    const bedInput=bedDb?'[bed_bus]':'[tr]'
+    if(bedDb)filters.push('[tr]volume='+bedDb+'dB[bed_bus]')
     if (duck) {
-      filters.push(speech+'asplit=2[dub][key]', `[tr][key]sidechaincompress=threshold=0.02:ratio=${duckRatio(duckDb).toFixed(2)}:attack=40:release=450[trd]`, '[dub][trd]amix=inputs=2:normalize=0:duration=first[a]');
+      filters.push(speech+'asplit=2[dub][key]', `${bedInput}[key]sidechaincompress=threshold=0.02:ratio=${duckRatio(duckDb).toFixed(2)}:attack=40:release=450[trd]`, '[dub][trd]amix=inputs=2:normalize=0:duration=first[a]');
     } else {
-      filters.push(speech+'[tr]amix=inputs=2:normalize=0:duration=first[a]');
+      filters.push(speech+bedInput+'amix=inputs=2:normalize=0:duration=first[a]');
     }
     audioOut = '[a]';
+  }
+  if(Array.isArray(master?.automation)){
+    const pts=master.automation.filter(p=>p&&Number.isFinite(p.t)&&Number.isFinite(p.v)).slice(0,48).map(p=>({t:p.t-start,v:Math.round(Math.max(-60,Math.min(12,p.v))*10)}))
+    if(pts.length){
+      filters.push((audioOut.startsWith('[')?audioOut:'['+audioOut+']')+"volume='pow(10,("+pathExpr(pts)+")/200)':eval=frame[automated]")
+      audioOut='[automated]'
+    }
   }
   // V1 pieces left out (`keep`: the stretches kept, on the MP4's clock): each kept stretch of picture and sound, joined.
   // Done after everything above, so captions, clips and looks keep the trim's clock and go with their picture.
@@ -1123,6 +1150,18 @@ export const buildExportArgs = ({ video, dub, master, tracks = [], inserts = [],
   if (outFps && !copyVideo) {
     filters.push(`${videoOut.startsWith('[') ? videoOut : `[${videoOut}]`}fps=${outFps}[vr]`);
     videoOut = '[vr]';
+  }
+  if(Array.isArray(master?.bands)&&master.bands.some(v=>Number.isFinite(v)&&v<0)){
+    const input=audioOut.startsWith('[')?audioOut:'['+audioOut+']'
+    filters.push(input+'acrossover=split=200 4000:order=4th[low][mid][high]')
+    const bands=['low','mid','high'].map((name,i)=>{
+      const threshold=master.bands[i]
+      if(!Number.isFinite(threshold)||threshold>=0)return '['+name+']'
+      filters.push('['+name+']acompressor=threshold='+(10**(Math.max(-48,threshold)/20)).toFixed(6)+':ratio=3:attack=12:release=150[mb'+i+']')
+      return '[mb'+i+']'
+    })
+    filters.push(bands.join('')+'amix=inputs=3:normalize=0[bandmix]')
+    audioOut='[bandmix]'
   }
   const chain=[];
   if(gain('bass'))chain.push('bass=f=120:g='+gain('bass'));

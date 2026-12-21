@@ -362,7 +362,7 @@ export interface Layer {
   roughness?: Prop<number>;
   reflection?: Prop<number>;
   castShadow?: Prop<number>;
-  particles?: { rate?: number; life?: number; speed?: Prop<number>; gravity?: Prop<number>; wind?: Prop<number>;
+  particles?: { rate?: number; life?: number; speed?: Prop<number>; gravity?: Prop<number>; drag?: Prop<number>; wind?: Prop<number>;
     size?: Prop<number>; floor?: Prop<number>; text?: string; bounce?: number; turbulence?: Prop<number>; spread?: Prop<number>; shape?: 'circle' | 'confetti' | 'fire' | 'water' | 'smoke' | 'sparks' };
   pin?: { joints?: {point: Vec; offset?: Prop<Vec>; radius?: number}[]; grid?: Prop<Vec>[]; tl?: Prop<Vec>; tr?: Prop<Vec>; br?: Prop<Vec>; bl?: Prop<Vec>; point?: Prop<Vec>; offset?: Prop<Vec>; radius?: Prop<number> };
   beat?: Keyed<number>;
@@ -385,7 +385,7 @@ export interface Layer {
 
 export interface FlowNode {
  id:string; kind:'scene'|'layer'|'merge'|'effect'; layer?:string; a?:string; b?:string;
- blend?:BlendMode; effect?:Effect; disabled?:boolean; x:number; y:number
+ blend?:BlendMode; opacity?:number; effect?:Effect; disabled?:boolean; x:number; y:number
 }
 export interface Flow {nodes:FlowNode[];out:string}
 export function flowOrder(flow:Flow):FlowNode[]|undefined{
@@ -396,6 +396,7 @@ export function flowOrder(flow:Flow):FlowNode[]|undefined{
   if(!['scene','layer','merge','effect'].includes(n.kind))return
   if(n.kind==='layer'&&(!n.layer||typeof n.layer!=='string'))return
   if(n.kind==='effect'&&(!n.effect||!EFFECT_TYPES.includes(n.effect.type)))return
+  if(n.opacity!==undefined&&(!Number.isFinite(n.opacity)||n.opacity<0||n.opacity>1))return
   if(n.blend&&!BLEND_MODES.includes(n.blend))return
   if((n.kind!=='merge'&&n.b)||(n.kind!=='merge'&&n.kind!=='effect'&&n.a))return
   map.set(n.id,n)

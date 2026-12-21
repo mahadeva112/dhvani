@@ -43,6 +43,7 @@ export function drawParticles(c: Ctx2D, p: NonNullable<Layer['particles']>, pc: 
   const life = Math.min(30, Math.max(0.01, p.life ?? 3));
   const speed = numAt(p.speed, 600, pc);
   const gravity = numAt(p.gravity, 800, pc);
+  const drag=Math.max(0,Math.min(50,numAt(p.drag,0,pc)))
   const wind = numAt(p.wind, 0, pc);
   const size = Math.min(500, Math.max(0.1, numAt(p.size, 18, pc)));
   const floor = numAt(p.floor, 450, pc);
@@ -61,7 +62,9 @@ export function drawParticles(c: Ctx2D, p: NonNullable<Layer['particles']>, pc: 
     const vx = speed * (random() - 0.5) * 1.8 * spread;
     const vy = -speed * (0.25 + random() * 0.8);
     const phase = i * 1.734;
-    const x = vx * age + (wind * age * age) / 2 + curl * (Math.sin(age * 5 + phase) - Math.sin(phase)) * Math.min(1, age * 3);
+    // Linear horizontal drag under constant wind acceleration.
+    const travel=drag>1e-5?-Math.expm1(-drag*age)/drag:age
+    const x = vx * travel + wind*(drag>1e-5?(age-travel)/drag:age*age/2) + curl * (Math.sin(age * 5 + phase) - Math.sin(phase)) * Math.min(1, age * 3);
     const y = bounceY(vy, gravity, age, floor, (p.bounce ?? 55) / 100);
     const u = age / life;
     c.save();

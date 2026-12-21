@@ -117,6 +117,7 @@ const PROXY_BITRATE = { 720: 2_500_000, 540: 1_500_000, 360: 800_000 };
 /** The ffmpeg arguments for a proxy: picture only, small, a keyframe every half second so seeking is quick. */
 export const proxyArgs = (input, output, height, encoder) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
+  ...(encoder.name==='libx264'?[]:['-hwaccel','auto']),
   '-i', input,
   '-map', '0:v:0', '-an', '-sn', '-dn',
   '-vf', `scale=-2:${height},format=${encoder.pix}`,

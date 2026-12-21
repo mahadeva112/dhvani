@@ -35,3 +35,45 @@ export function nestedBounds(clips: VideoInsert[], limit: number) {
     end = Math.max(...clips.map((c) => videoInsertEnd(c, limit)));
   return { start, end, span: Math.max(0.1, end - start) };
 }
+
+import { v1Pieces, insertFrom, insertSpeed, type VideoTrim } from './videoEdit.ts';
+import { formatTimecodeAt } from './timecode.ts';
+/** Single-track CMX picture conform. Reel names link back to the original media. */
+export function pictureEdl(title: string, original: string, trim: VideoTrim, inserts: VideoInsert[], track: number, rate: number) {
+  const clean = (s: string) => s.replace(/[\r\n]/g, ' ');
+  const lines = ['TITLE: ' + clean(title) + ' V' + track, 'FCM: NON-DROP FRAME', ''];
+  const tc = (s: number) => formatTimecodeAt(Math.round(s * rate) / rate, rate);
+  const files = new Map<string, string>();
+  let cursor = 0,
+    count = 0;
+  function emit(file: string, from: number, at: number, duration: number) {
+    if (duration <= 0 || tc(at) === tc(at + duration)) return;
+    if (++count > 999) throw Error('CMX supports up to 999 events per list.');
+    if (!files.has(file)) files.set(file, 'R' + String(files.size + 1).padStart(7, '0'));
+    const frames = Math.round((at + duration) * rate) - Math.round(at * rate);
+    lines.push(
+      [String(count).padStart(3, '0'), files.get(file), 'V', 'C', tc(from), tc(from + frames / rate), tc(at), tc(at + duration)].join('  '),
+      '* FROM CLIP NAME: ' + clean(file),
+      '',
+    );
+  }
+  const splits = [...new Set([...(trim.splits ?? []), ...(trim.removed ?? []).flatMap((p) => [p.start, p.end])])]
+    .filter((t) => t > trim.start && t < trim.end)
+    .sort((a, b) => a - b);
+  for (const part of v1Pieces({ ...trim, splits })) {
+    if (part.removed) continue;
+    if (track === 1) emit(original, part.start, cursor, part.end - part.start);
+    else
+      for (const c of inserts.filter((c) => insertTrack(c) === track).sort((a, b) => a.start - b.start)) {
+        const start = Math.max(c.start, part.start),
+          end = videoInsertEnd(c, part.end);
+        if (end <= start) continue;
+        if (c.still || c.freeze || c.ramp?.length || insertSpeed(c) !== 1)
+          throw Error('EDL supports normal-speed video cuts only. Use DaVinci export for this track.');
+        emit(c.file.name, insertFrom(c) + start - c.start, cursor + start - part.start, end - start);
+      }
+    cursor += part.end - part.start;
+  }
+  if (!count) throw Error('No video cuts in this range.');
+  return lines.join('\r\n');
+}

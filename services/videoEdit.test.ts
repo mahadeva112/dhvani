@@ -654,3 +654,17 @@ test('pack 5: stills, blur boxes, blend modes and stabilise reach the layers', a
   assert.equal(byId.v.blend, 'multiply');
   assert.equal(byId.v.stabilise, true);
 });
+
+import {makeCompound,breakCompound} from './videoEdit.ts'
+import {pictureEdl} from './editWorkspace.ts'
+test('a nested compound restores child groups after unpacking',()=>{
+ const clips=['a','b','c'].map((id,i)=>({id,start:i,duration:1,file:new File([],id)}))
+ const first=makeCompound(clips,new Set(['a','b']),'child','First')
+ const nested=makeCompound(first,new Set(['a','b','c']),'parent','Outer')
+ assert.equal(nested[0].compound?.children?.[0].id,'child')
+ assert.deepEqual(breakCompound(nested,'parent'),first)
+})
+test('CMX drops removed ranges and retains source time',()=>{
+ const edl=pictureEdl('test','sample.mp4',{start:0,end:5,removed:[{start:1,end:3}]},[],1,25)
+ assert.ok(edl.includes('00:00:03:00  00:00:05:00  00:00:01:00  00:00:03:00'))
+})

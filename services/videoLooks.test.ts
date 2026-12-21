@@ -108,3 +108,12 @@ test('multicam aligns offsets on an unused track without changing the audio',()=
  assert.ok(cuts[0].compound?.id===cuts[1].compound?.id)
  assert.throws(()=>angleSequence([{at:0,angle,offset:-1}],6,[]))
 })
+
+test('parallel correction samples the original grade and survives a project reload',()=>{
+ const input={...newLook('grade',0,10),nodes:[{look:'mono',strength:1,hue:0,range:180},{look:'warm',strength:1,hue:0,range:35}]}
+ const serial=normalizeLooks([input])[0]
+ const parallel=normalizeLooks([{...input,nodes:[input.nodes[0],{...input.nodes[1],parallel:true}]}])[0]
+ const px=(grade:VideoLook)=>lookPixel(lookMath(grade))(.75,.125,.125)
+ assert.notDeepEqual(px(serial),px(parallel))
+ assert.deepEqual(px(parallel),px(normalizeLooks([parallel])[0]))
+})

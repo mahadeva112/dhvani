@@ -88,6 +88,18 @@ export const BUILT_IN_PRESETS: ExportPreset[] = [
     settings: { codec: 'h264', fps: 30, bitrateMbps: 2, audioKbps: 128, sampleRate: 48000, height: 720, quality: 'small', burn: true },
   },
   {
+    id:'uhd-hevc',name:'UHD HEVC',note:'Up to 2160p · 45 Mbps · source frame rate',
+    settings:{...DEFAULT_SETTINGS,codec:'h265',height:2160,bitrateMbps:45,quality:'high',sampleRate:48000,audioKbps:320,burn:false}
+  },
+  {
+    id:'review-720',name:'Review 720p',note:'Small H.264 review copy with captions',
+    settings:{...DEFAULT_SETTINGS,codec:'h264',height:720,quality:'small',bitrateMbps:3,audioKbps:128,burn:true}
+  },
+  {
+    id:'broadcast-25',name:'Broadcast 25p',note:'1080p · 25 fps · broadcast loudness',
+    settings:{...DEFAULT_SETTINGS,codec:'h264',height:1080,fps:25,bitrateMbps:20,sampleRate:48000,loudness:'broadcast',burn:false}
+  },
+  {
     id: 'prores-master',
     name: 'Master ProRes',
     note: 'ProRes 422 HQ in a MOV with 24-bit sound, the video’s size, no captions on it',

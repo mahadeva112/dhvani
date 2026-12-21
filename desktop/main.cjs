@@ -624,6 +624,32 @@ const stepAppZoom = (direction) => {
   const next = direction > 0 ? APP_SIZES.find((size) => size > now + 0.001) : [...APP_SIZES].reverse().find((size) => size < now - 0.001);
   return setAppZoom(next ?? now);
 };
+const audioHostExe=path.join(process.env.LOCALAPPDATA||app.getPath('userData'),'DHVANI','audio-host','Scripts','python.exe')
+const chosenEffects=new Map()
+ipcMain.handle('audio:choose-vst3',async event=>{
+  if(event.senderFrame!==mainWindow?.webContents.mainFrame)throw Error('Open from the main window.')
+  if(!fs.existsSync(audioHostExe))throw Error('Install the optional Windows audio host first.')
+  const selection=await dialog.showOpenDialog(mainWindow,{title:'Choose a trusted VST3 effect to run on export',properties:['openFile'],filters:[{name:'VST3',extensions:['vst3']}]})
+  const file=selection.filePaths[0]
+  if(!file||path.extname(file).toLowerCase()!=='.vst3')return null
+  const id=require('node:crypto').randomUUID()
+  chosenEffects.clear()
+  chosenEffects.set(id,file)
+  return {id,name:path.basename(file)}
+})
+ipcMain.handle('audio:render-vst3',async(event,id,data,wet)=>{
+  const plugin=chosenEffects.get(id)
+  if(!plugin||event.senderFrame!==mainWindow?.webContents.mainFrame||!(data instanceof Uint8Array)||data.length>268435456||!Number.isFinite(wet)||wet<0||wet>1)throw Error('Invalid effect or input larger than 256 MiB.')
+  const dir=await fs.promises.mkdtemp(path.join(os.tmpdir(),'dhvani-vst-'))
+  const input=path.join(dir,'input.wav'),output=path.join(dir,'output.wav')
+  try{
+    await fs.promises.writeFile(input,data)
+    await new Promise((resolve,reject)=>execFile(audioHostExe,['-I',path.join(__dirname,'audioHost.py'),plugin,input,output,String(wet)],{windowsHide:true,timeout:300000},(error,stdout,stderr)=>error?reject(Error(stderr.slice(-500)||'VST3 processing failed')):resolve()))
+    if((await fs.promises.stat(output)).size>536870912)throw Error('Effect output exceeds 512 MiB.')
+    return await fs.promises.readFile(output)
+  }finally{await fs.promises.rm(dir,{recursive:true,force:true})}
+})
+
 ipcMain.handle('view:get-zoom', () => mainWindow?.webContents.getZoomFactor() ?? readAppZoom());
 ipcMain.handle('view:set-zoom', (_event, factor) => setAppZoom(factor));
 

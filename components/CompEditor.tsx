@@ -149,7 +149,7 @@ const particleDefs: PropDef[] = [
   { path: 'bounce', label: 'Bounce (%)', kind: 'num', def: 55 },
   { path: 'rate', label: 'Births / sec', kind: 'num', def: 85 },
   { path: 'life', label: 'Life (s)', kind: 'num', def: 3 },
-  ...Object.entries({ speed: 600, gravity: 800, wind: 0, size: 18, floor: 450, turbulence: 0, spread: 100 }).map(([path, def]) => ({
+  ...Object.entries({ speed: 600, gravity: 800, drag: 0, wind: 0, size: 18, floor: 450, turbulence: 0, spread: 100 }).map(([path, def]) => ({
     path,
     label: path[0].toUpperCase() + path.slice(1),
     kind: 'num' as Kind,
@@ -849,6 +849,21 @@ export const CompEditor: React.FC<{
   useEffect(() => () => exporting?.abort(), [exporting]);
   const [loaded, setLoaded] = useState(0);
   const [proxy, setProxy] = useState(1);
+  const [warm,setWarm]=useState(false)
+  const cacheStatus=useRef<HTMLSpanElement>(null)
+  const tile=useRef<HTMLCanvasElement|null>(null)
+  function paintGrid(ctx:CanvasRenderingContext2D,w:number,h:number){
+    if(!tile.current){
+      const grid=document.createElement('canvas')
+      grid.width=grid.height=32
+      const brush=grid.getContext('2d')!
+      brush.fillStyle='#141518';brush.fillRect(0,0,32,32)
+      brush.fillStyle='#1a1b1f';brush.fillRect(16,0,16,16);brush.fillRect(0,16,16,16)
+      tile.current=grid
+    }
+    ctx.fillStyle=ctx.createPattern(tile.current,'repeat')!
+    ctx.fillRect(0,0,w,h)
+  }
   const ram = useRef(new Map<number, HTMLCanvasElement>());
   useEffect(() => {
     ram.current.clear();
@@ -986,13 +1001,13 @@ export const CompEditor: React.FC<{
     if (!c || (linked && exporting)) return;
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, c.width, c.height);
-    // A checkerboard: what is clear shows the video under it.
-    const cs = 16;
-    for (let y = 0; y < c.height; y += cs)
-      for (let x = 0; x < c.width; x += cs) {
-        ctx.fillStyle = ((x + y) / cs) % 2 ? '#1a1b1f' : '#141518';
-        ctx.fillRect(x, y, cs, cs);
-      }
+    const frame = Math.floor(t * comp.fps);
+    const cached = playing && !linked && ram.current.get(frame);
+    if(cached && cached.width===c.width && cached.height===c.height){
+      ctx.drawImage(cached,0,0)
+      return
+    }
+    paintGrid(ctx,c.width,c.height)
     errors.current = new Set();
     if (onion && !playing && !linked) {
       ctx.globalAlpha = 0.23;
@@ -1001,10 +1016,7 @@ export const CompEditor: React.FC<{
       }
       ctx.globalAlpha = 1;
     }
-    const frame = Math.floor(t * comp.fps);
-    const cached = playing && !linked && ram.current.get(frame);
-    if (cached) ctx.drawImage(cached, 0, 0);
-    else {
+    {
       renderComp(ctx, comp, playing ? frame / comp.fps : t, c.width, c.height, { errors: errors.current });
       if (playing && !linked && !errors.current.size && c.width * c.height <= 16000000) {
         const copy = document.createElement('canvas');
@@ -1016,6 +1028,34 @@ export const CompEditor: React.FC<{
       }
     }
   }, [comp, t, loaded, onion, playing, proxy, space.w, space.h, decoded, linked, nested, exporting, zoom]);
+  useEffect(()=>{
+    const screen=canvas.current
+    if(!warm||!screen||playing||linked||exporting||!window.requestIdleCallback)return
+    const {width:w,height:h}=screen
+    if(!w||!h)return
+    const capacity=Math.min(180,Math.floor(64*1024*1024/(4*w*h)))
+    let frame=Math.floor(t*comp.fps)
+    const end=Math.min(frame+capacity,Math.ceil(comp.duration*comp.fps))
+    let request=0
+    const next=()=>{
+      if(document.hidden||screen.width!==w||screen.height!==h)return
+      while(frame<end&&ram.current.has(frame))frame++
+      if(frame>=end)return
+      const copy=document.createElement('canvas')
+      copy.width=w;copy.height=h
+      const ctx=copy.getContext('2d')!
+      paintGrid(ctx,w,h)
+      const issues=new Set<string>()
+      renderComp(ctx,comp,frame/comp.fps,w,h,{errors:issues})
+      if(issues.size)return
+      ram.current.set(frame++,copy)
+      while(ram.current.size>capacity)ram.current.delete(ram.current.keys().next().value!)
+      if(cacheStatus.current)cacheStatus.current.textContent=ram.current.size+' frames'
+      if(frame<end)request=window.requestIdleCallback(next)
+    }
+    const timer=setTimeout(()=>{request=window.requestIdleCallback(next)},350)
+    return ()=>{clearTimeout(timer);window.cancelIdleCallback(request)}
+  },[warm,comp,t,loaded,playing,proxy,space.w,space.h,linked,nested,exporting,zoom])
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
@@ -1604,9 +1644,9 @@ export const CompEditor: React.FC<{
               {layer.pin ? 'Remove pin' : 'Corner pin'}
             </button>
           )}
-          {layer && !layer.parent && !layer.threeD && comp.layers.some((x) => (x.image?.clip || x.image?.frames?.length) && x !== layer) && (
+          {layer && !layer.parent && (!layer.threeD||layer.type==="camera") && comp.layers.some((x) => (x.image?.clip || x.image?.frames?.length) && x !== layer) && (
             <button
-              title="Place the anchor or all four pins on distinct features in the first frame. Replaces the corresponding keys."
+              title="Camera tracking replaces camera position, zoom and rotation from a flat scene. For other layers, place the anchor or pins on distinct features."
               onClick={async () => {
                 try {
                   const source = comp.layers.find((x) => (x.image?.clip || x.image?.frames?.length) && x !== layer)!;
@@ -1619,7 +1659,7 @@ export const CompEditor: React.FC<{
                 }
               }}
             >
-              {layer.pin ? 'Track corners' : 'Track video'}
+              {layer.type==='camera'?'Track camera · planar':layer.pin ? 'Track corners' : 'Track video'}
             </button>
           )}
           <button onClick={() => setSnap(!snap)} className={snap ? 'text-violet-300' : ''}>
@@ -2009,6 +2049,7 @@ export const CompEditor: React.FC<{
               <i />
               <b>{comp.name || 'Main Composition'}</b>
               <i />
+              {!linked&&<button className={warm?'ms-on':''} title="Prepare upcoming frames while paused, up to 64 MiB" onClick={()=>setWarm(!warm)}>Cache {warm&&<span ref={cacheStatus}>{ram.current.size} frames</span>}</button>}
               <select className="bg-slate-900" value={proxy} onChange={(ev) => setProxy(Number(ev.target.value))}>
                 <option value={1}>Full</option>
                 <option value={0.5}>Half</option>

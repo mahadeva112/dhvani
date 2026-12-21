@@ -245,6 +245,9 @@ export const VideoExportWindow: React.FC<{
   const running = progress !== null && !done && !failed;
   const blocked = !dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Edit timing is still saving your last edit into the dub. Export once it says Saved.' : !size ? 'Reading the video…' : null;
 
+  const host=(window as Window & {dhvaniVst?:{choose:()=>Promise<{id:string;name:string}|null>;render:(id:string,data:Uint8Array,wet:number)=>Promise<Uint8Array>}}).dhvaniVst
+  const [plugin,selectPlugin]=useState<{id:string;name:string}|null>(null)
+  const [wet,setWet]=useState(1)
   const start = async () => {
     if (blocked || !dub || !size) return;
     const abort = new AbortController();
@@ -275,13 +278,20 @@ export const VideoExportWindow: React.FC<{
       }
       keepSettings(settings);
       const video = await loadVideo();
+      let soundtrack=dub
+      if(!auto&&plugin&&host&&wet){
+        if(dub.size>268435456)throw Error('The VST3 input limit is 256 MiB.')
+        const processed=await host.render(plugin.id,new Uint8Array(await dub.arrayBuffer()),wet)
+        abort.signal.throwIfAborted()
+        soundtrack=new Blob([new Uint8Array(processed)],{type:'audio/wav'})
+      }
       const result = await exportVideoMp4({
         video,
         videoName,
         inserts,
         videoTracks,
         insertLimit,
-        dub,
+        dub:soundtrack,
         autoDialogue, pauseOnly,
         captions,
         words,
@@ -351,6 +361,13 @@ export const VideoExportWindow: React.FC<{
     window.addEventListener('dhvani:queue-stop', onStop);
     return () => window.removeEventListener('dhvani:queue-stop', onStop);
   }, [auto?.queueItemId]);
+  const [batch,setBatch]=useState<string[]>([])
+  const queueBatch=()=>{
+    if(!queueInfo)return
+    const chosen=presets.filter(p=>batch.includes(p.id))
+    for(const p of chosen)addToQueue({...queueInfo,presetName:p.name,settings:cleanSettings({...p.settings,burn:p.settings.burn&&captions.length>0}),autoDialogue,name:(name.trim()||defaultName)+' - '+p.id.replace(/[^a-zA-Z0-9_-]/g,'_'),folder:folder.trim()})
+    setQueued(chosen.length+' outputs added to the queue.');setBatch([])
+  }
   const queueThis = () => {
     if (!queueInfo) return;
     const added = addToQueue({
@@ -684,7 +701,16 @@ export const VideoExportWindow: React.FC<{
             <ArchiveSaveTo role="output" />
             {!archived && (
             <div className={grid}>
-              <label htmlFor="video-export-name" className={label}>
+              {host&&!auto&&<section className="col-span-2 text-xs flex flex-wrap gap-2 items-center">
+                <button type="button" disabled={running} className={toolSecondaryButton} onClick={async()=>{try{const p=await host.choose();if(p)selectPlugin(p)}catch(err){onError(err)}}}>{plugin?.name??'Choose VST3'}</button>
+                {plugin&&<><label>Wet <input type="range" min={0} max={1} step={.01} value={wet} onChange={e=>setWet(+e.target.value)}/>{Math.round(wet*100)}%</label><button type="button" onClick={()=>selectPlugin(null)}>Remove</button></>}
+                <span>Dub only · plugin defaults · direct export only</span></section>}
+              {queueInfo&&!auto&&<details className="col-span-2 text-xs p-2 border border-edge rounded">
+                <summary className="cursor-pointer">Batch delivery · {batch.length} formats</summary>
+                {presets.map(p=><label className="flex gap-2 py-1" key={p.id}><input type="checkbox" checked={batch.includes(p.id)} onChange={e=>setBatch(e.target.checked?[...batch,p.id]:batch.filter(id=>id!==p.id))}/>{p.name}</label>)}
+                <button disabled={!dub||!batch.length||running} onClick={queueBatch} type="button" className={toolSecondaryButton}>Queue selected formats</button>
+              </details>}
+              <label htmlFor="video-export-name"  className={label}>
                 File name
               </label>
               <span className="flex items-center gap-1.5">

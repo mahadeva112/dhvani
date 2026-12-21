@@ -175,10 +175,11 @@ export const MediaBin: React.FC<{
   /** The Effects Library's one search: files by name. */
   query?: string;
   /** Makes a solid colour or a blur box at the playhead. */
+  optimize?:React.ReactNode;
   onOriginal?:()=>void;
-  onRelink?:(old:MediaItem,next:MediaItem)=>void;
+  onRelink?:(pairs:{old:MediaItem;next:MediaItem}[])=>void;
   onAddMade?: (kind: 'solid' | 'blur') => void;
-}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query, onAddMade,onOriginal,onRelink }) => {
+}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query, onAddMade,onOriginal,onRelink,optimize }) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [bin,pickBin]=useState('All')
@@ -253,7 +254,7 @@ export const MediaBin: React.FC<{
   };
 
   const q = (query ?? '').trim().toLowerCase();
-  const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || item.file.name.toLowerCase().includes(q)));
+  const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || [item.file.name,item.keywords,item.bin,item.kind,item.width&&item.height?item.width+'x'+item.height:''].join(' ').toLowerCase().includes(q)));
   // The dub's own video: in the whole bin only.
   const showSource = !only && !q && (bin==='All'||bin==='video'||bin==='Used');
   const filtered=all.filter(x=>bin==='All'||x.kind===bin||(bin==='Used'&&used.has(mediaKey(x.file)))||(bin==='Unused'&&!used.has(mediaKey(x.file)))||(bin==='4K'&&(x.width??0)>=3840)||bin==='bin:'+x.bin)
@@ -313,6 +314,7 @@ export const MediaBin: React.FC<{
           <Upload className="w-3.5 h-3.5" /> Import
         </button>
       </div>
+      {!only&&optimize}
       {!only&&<div className="vs-bins">
         <select aria-label="Media bin" value={bin} onChange={e=>pickBin(e.target.value)}>
           {['All','video','image','audio','Used','Unused','4K'].map(b=><option key={b} value={b}>{b==='All'?'All media':b}</option>)}
@@ -323,13 +325,36 @@ export const MediaBin: React.FC<{
         <button onClick={()=>setList(!list)}>{list?'Grid':'List'}</button>
         {newFolder!==null&&<div><input autoFocus value={newFolder} placeholder="Bin name" onChange={e=>folder(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&newFolder.trim())moveTo(moveItem,newFolder.trim());if(e.key==='Escape')folder(null)}}/>
           <button disabled={!newFolder.trim()} onClick={()=>moveTo(moveItem,newFolder.trim())}>OK</button><button onClick={()=>folder(null)}>×</button></div>}
+        {onRelink&&<label title="Select replacements for picture clips by filename. Audio is unchanged." className="cursor-pointer text-xs">Auto relink
+          <input hidden multiple type="file" accept="image/*,video/*" disabled={busy} onChange={async e=>{
+            const selected=Array.from(e.target.files??[])
+            e.target.value=''
+            setBusy(true)
+            try{
+              const pairs:{old:MediaItem;next:MediaItem}[]=[]
+              for(const file of selected){
+                const same=(f:File)=>f.name.toLowerCase()===file.name.toLowerCase()
+                const matches=items.filter(m=>m.kind!=='audio'&&same(m.file))
+                if(!matches.length)continue
+                if(matches.length!==1||selected.filter(same).length!==1)throw new Error('Ambiguous filename. Relink separately: '+file.name)
+                const old=matches[0]
+                const info=kindOf(file)===old.kind&&await readMedia(file,old.kind)
+                if(!info)throw new Error('Cannot decode '+file.name)
+                pairs.push({old,next:{...old,...info,file}})
+              }
+              if(!pairs.length)throw new Error('No matching picture filenames.')
+              onRelink(pairs)
+              setMessage('Relinked '+pairs.length+' files. Skipped '+(selected.length-pairs.length)+'.')
+            }catch(err){setMessage(String(err))}finally{setBusy(false)}
+          }}/>
+        </label>}
         <input ref={replacement} hidden type="file" onChange={async e=>{
           const file=e.target.files?.[0],old=relinking.current;e.target.value=''
           if(!file||!old)return
           try{if(kindOf(file)!==old.kind)throw new Error('Choose the same media type.')
             const info=await readMedia(file,old.kind)
             if(!info)throw new Error('Cannot decode replacement.')
-            onRelink?.(old,{...old,...info,file});setMessage(null)
+            onRelink?.([{old,next:{...old,...info,file}}]);setMessage(null)
           }catch(error){setMessage(String(error))}
         }}/>
       </div>}
@@ -437,6 +462,7 @@ export const MediaBin: React.FC<{
                 </div>
                 <div className="px-2 py-1.5 flex flex-col">
                   <span className="text-[12px] text-slate-100 truncate">{item.file.name}</span>
+                  {inBin&&!only&&<input className="w-full min-w-0 bg-zinc-900 text-xs px-1" placeholder="Keywords" aria-label={'Keywords for '+item.file.name} key={item.id+'-'+item.keywords} defaultValue={item.keywords??''} maxLength={200} onDoubleClick={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const keywords=e.target.value.trim();if(keywords!==(item.keywords??''))onChange(items.map(m=>m.id===item.id?{...m,keywords}:m))}}/>}
                   {inBin&&!only&&<div className="vs-file"><select aria-label={'Move '+item.file.name+' to bin'} value={item.bin??''} onDoubleClick={e=>e.stopPropagation()} onChange={e=>{if(e.target.value==='__new'){move(item.id);folder('')}else moveTo(item.id,e.target.value)}}>
                     <option value="">Root</option>{files.map(n=><option key={n}>{n}</option>)}<option value="__new">+ Bin</option></select>
                     {onRelink&&item.kind!=='audio'&&<button title="Replace pictures in the pool and timeline. Linked audio stays unchanged." onDoubleClick={e=>e.stopPropagation()} onClick={()=>{relinking.current=item;replacement.current?.click()}}>Relink</button>}</div>}

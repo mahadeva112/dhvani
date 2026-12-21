@@ -114,10 +114,10 @@ const tableValues = (t: number[]) => t.map((v) => v.toFixed(4)).join(' ');
  * the matrix, the straight line, gamma, then the curves. `split` (A|B) keeps
  * the left half as it was, to compare.
  */
-export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[]; split?: boolean }> = ({ defs, split = false }) => (
+export const LookFilters: React.FC<{ defs: { id: string; math: LookMath;window?:VideoLook["window"] }[]; split?: boolean }> = ({ defs, split = false }) => (
   <svg width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
     <defs>
-      {defs.map(({ id, math }) => {
+      {defs.map(({ id, math,window:win }) => {
         const lut = math.lut ? previewLut(math.lut) : null;
         const curves = math.curves ? curveTables(math.curves) : null;
         return (
@@ -152,6 +152,10 @@ export const LookFilters: React.FC<{ defs: { id: string; math: LookMath }[]; spl
                 <feFuncB type="table" tableValues={tableValues(curves.b)} />
               </feComponentTransfer>
             )}
+            {win&&<>
+              <feOffset id={id+'-window'} dx="0" dy="0" x={win.x-win.w/2} y={win.y-win.h/2} width={win.w} height={win.h} result="inside"/>
+              <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="inside"/></feMerge>
+            </>}
             {split && (
               <>
                 {/* A|B: the graded picture on the right half only, over the picture as it was. */}
@@ -331,13 +335,14 @@ export const LookLaneBody: React.FC<{
 
 /** The Look inspector: which look, how strong, where it starts and ends. */
 export const LookInspector: React.FC<{
+  tracking?:React.ReactNode;
   look: VideoLook;
   still: string | null;
   playhead: number;
   length: number;
   onChange: (look: VideoLook) => void;
   onDelete: () => void;
-}> = ({ look, still, playhead, length, onChange, onDelete }) => {
+}> = ({ look, still, playhead, length, onChange, onDelete,tracking }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
   const nodes=look.nodes??[]
   const canStart = playhead < look.end - MIN_LOOK_SECONDS;
@@ -345,8 +350,14 @@ export const LookInspector: React.FC<{
   return (
     <>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength, grade: look.grade }) }))} />
+      <div className="rounded border border-edge p-2 text-xs">
+      <button onClick={()=>onChange({...look,window:look.window?undefined:{x:.5,y:.5,w:.45,h:.45}})}>{look.window?'Remove window':'+ Power Window · rectangle'}</button>
+      {look.window&&<>
+       {(['x','y','w','h'] as const).map(k=><label key={k} className="flex gap-2 items-center">{k}<input type="range" min={k==='w'||k==='h'?.02:0} max="1" step=".01" value={look.window![k]} onChange={e=>onChange({...look,window:{...look.window!,[k]:+e.target.value,...(k==='x'||k==='y'?{points:undefined}:{})}})}/>{Math.round(100*look.window![k])}%</label>)}
+       {tracking}</>}
+      <label className="flex gap-1">Denoise · export<input className="min-w-0 flex-1" type="range" min="0" max="10" value={look.denoise??0} onChange={e=>onChange({...look,denoise:+e.target.value})}/>{look.denoise??0}</label></div>
       <details className="rounded border border-edge p-2 text-xs" open={nodes.length>0}>
-       <summary className="cursor-pointer">Serial nodes · {nodes.length} / 8</summary>
+       <summary className="cursor-pointer">Grade nodes · {nodes.length} / 8</summary>
        {nodes.map((n,i)=>{
         const update=(p:Partial<typeof n>)=>onChange({...look,nodes:nodes.map((v,j)=>j===i?{...v,...p}:v)})
         return <div className="py-2 border-b border-edge" key={i}>
@@ -354,6 +365,7 @@ export const LookInspector: React.FC<{
           <button onClick={()=>update({bypass:!n.bypass})}>{n.bypass?'Enable':'Bypass'}</button>
           {i>0&&<button title="Move earlier" onClick={()=>{const next=nodes.slice();next.splice(i,1);next.splice(i-1,0,n);onChange({...look,nodes:next})}}>↑</button>}
           <button title="Remove" onClick={()=>onChange({...look,nodes:nodes.filter((_,j)=>i!==j)})}>×</button></div>
+          {i>0&&<label className="flex gap-2"><input type="checkbox" checked={!!n.parallel} onChange={e=>update({parallel:e.target.checked})}/>Parallel · add correction from base</label>}
           {(['strength','hue','range'] as const).map(k=><label className="flex gap-2 items-center" key={k}>{k}<input className="min-w-0 flex-1" type="range" min={k==='range'?1:0} max={k==='strength'?1:k==='hue'?360:180} step={k==='strength'?.01:1} value={n[k]} onChange={e=>update({[k]:Number(e.target.value)})}/>{k==='strength'?Math.round(n[k]*100)+'%':k==='range'&&n.range===180?'All':n[k]+'°'}</label>)}
         </div>
        })}

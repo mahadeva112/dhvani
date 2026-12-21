@@ -1,0 +1,110 @@
+import React, { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { makeProxy, proxyHeightFor } from '../services/videoAnalyse';
+import type { MediaItem, VideoInsert } from '../services/videoEdit';
+
+export function useOptimizedMedia(items: MediaItem[]) {
+  const [files, set] = useState(new Map<File, File>()),
+    [enabled, enable] = useState(true),
+    [status, report] = useState('');
+  const work = useRef<AbortController | null>(null);
+  useEffect(() => () => work.current?.abort(), []);
+  useEffect(() => {
+    set((old) => {
+      const active = new Set(items.map((m) => m.file));
+      const next = new Map([...old].filter(([file]) => active.has(file)));
+      return old.size === next.size ? old : next;
+    });
+  }, [items]);
+  const pending = items.filter((m) => m.kind === 'video' && proxyHeightFor(m.height ?? 0) && !files.has(m.file));
+  async function run() {
+    if (work.current) {
+      work.current.abort();
+      return;
+    }
+    const controller = (work.current = new AbortController());
+    try {
+      for (const [i, m] of pending.entries()) {
+        report('Optimizing ' + (i + 1) + '/' + pending.length);
+        const copy = await makeProxy(m.file, m.file.name, proxyHeightFor(m.height!)!, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        set((prev) => new Map(prev).set(m.file, copy));
+      }
+      enable(true);
+      report('');
+    } catch (e) {
+      report(controller.signal.aborted ? '' : String(e));
+    } finally {
+      work.current = null;
+    }
+  }
+  return {
+    playback: (clips: VideoInsert[]) =>
+      !enabled || !files.size ? clips : clips.map((c) => (files.has(c.file) ? { ...c, file: files.get(c.file)! } : c)),
+    controls: (
+      <div className="flex flex-wrap gap-2 text-xs">
+        <button
+          disabled={!pending.length && !work.current}
+          title="Create session proxies for pool videos above 540p. Exports use originals."
+          onClick={run}
+        >
+          {work.current ? 'Cancel' : 'Optimize pool (' + pending.length + ')'}
+        </button>
+        {!!files.size && (
+          <button onClick={() => enable(!enabled)}>
+            {enabled ? 'Use originals' : 'Use optimized'} · {files.size}
+          </button>
+        )}
+        {status && <span>{status}</span>}
+      </div>
+    ),
+  };
+}
+
+export function useDetachedPanel(name: string) {
+  const [win, set] = useState<Window | null>(null);
+  useEffect(() => {
+    if (!win) return;
+    const dock = () => set(null);
+    win.addEventListener('pagehide', dock);
+    return () => {
+      win.removeEventListener('pagehide', dock);
+      if (!win.closed) win.close();
+    };
+  }, [win]);
+  function toggle() {
+    if (win) {
+      set(null);
+      return;
+    }
+    const w = window.open('about:blank', 'dhvani-review-video-panel-' + name, 'popup,width=420,height=760');
+    if (!w) return;
+    w.document.title = 'Dhvani · ' + name;
+    w.document.head.replaceChildren(...Array.from(document.querySelectorAll('style,link[rel="stylesheet"]'), (n) => n.cloneNode(true)));
+    w.document.body.className = document.body.className;
+    w.document.body.style.cssText = 'margin:0;background:#141518;color:#eee';
+    set(w);
+  }
+  return {
+    detached: !!win,
+    toggle,
+    render: (panel: React.ReactNode) =>
+      !win
+        ? panel
+        : createPortal(
+            <div className="ve-pro vs-studio flex flex-col h-screen">
+              <div
+                className="flex justify-between items-center p-2 bg-zinc-800 text-xs"
+                style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+              >
+                {name}
+                <button style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties} onClick={toggle}>
+                  Dock ↙
+                </button>
+              </div>
+              {panel}
+            </div>,
+            win.document.body,
+          ),
+  };
+}

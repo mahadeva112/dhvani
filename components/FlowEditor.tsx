@@ -162,6 +162,7 @@ export function FlowEditor({
                     ))}
                   </select>
                 )}
+                {n.kind==='merge'&&<label style={{display:'flex'}}>Mix <input style={{width:85}} type="range" min="0" max="1" step=".01" value={n.opacity??1} onChange={e=>set({opacity:Number(e.target.value)})}/>{Math.round((n.opacity??1)*100)}%</label>}
                 {n.effect &&
                   Object.entries(EFFECT_PARAMS[n.effect.type]).map(
                     ([k, v]) =>

@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.9',
+    changes: [
+      'Detach the Library or Inspector, save layouts, optimize media and switch multicam angles with number keys.',
+      'Track rectangular colour windows and planar camera motion, record gain changes and queue multiple export formats.',
+    ],
+  },
+  {
     version: '1.6.8',
     changes: [
       'Edit with dual viewers, custom bins, multicam cuts and a compound timeline. Open Deliver to export or queue a render.',

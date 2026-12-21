@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, ChevronLeft, Check, X, Scissors, Undo2 } from 'lucide-react';
 import { angleSequence, nestedBounds, type AngleCut } from '../services/editWorkspace.ts';
 import {
+  rollVideoInserts,
+  clipAfter,
   insertTrack,
   videoInsertEnd,
   trimVideoInsert,
@@ -84,6 +86,28 @@ export function Angles({
   save: (v: VideoInsert[]) => void;
   close: () => void;
 }) {
+  const grid = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const switchAngle = (ev: KeyboardEvent) => {
+      if (
+        ev.repeat ||
+        ev.altKey ||
+        ev.ctrlKey ||
+        ev.metaKey ||
+        ev.shiftKey ||
+        !/^Digit[1-9]$/.test(ev.code) ||
+        (ev.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable]')
+      )
+        return;
+      const button = grid.current?.querySelectorAll('button')[Number(ev.key) - 1];
+      if (!button || button.disabled) return;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      button.click();
+    };
+    window.addEventListener('keydown', switchAngle, true);
+    return () => window.removeEventListener('keydown', switchAngle, true);
+  }, []);
   const [playTime, tick] = useState(reported);
   useLiveFrame(reported, play, live, (t) => tick((prev) => (Math.abs(t - prev) > 0.05 ? t : prev)));
   const time = play && live ? playTime : reported;
@@ -94,12 +118,12 @@ export function Angles({
     <section className="vs-source vs-angles">
       <div className="vs-source-title">
         <b>Multicam</b>
-        <span>{cuts.length} cuts · picture only</span>
+        <span>{cuts.length} cuts · 1–9 switch · picture only</span>
         <button onClick={close}>
           <X />
         </button>
       </div>
-      <div className="vs-grid">
+      <div className="vs-grid" ref={grid}>
         {items
           .filter((x) => x.kind === 'video')
           .map((item) => (
@@ -178,8 +202,23 @@ export function CompoundTimeline({
   close: () => void;
   split: () => void;
 }) {
+  const [path, openPath] = useState<string[]>([]);
+  const root = clips;
+  for (const [level, id] of path.entries()) {
+    const inner = clips.filter((c) => c.compound?.children?.[level]?.id === id);
+    if (inner.length) clips = inner;
+    else break;
+  }
+  const groups = new Map(
+    clips.flatMap((c) => {
+      const child = c.compound?.children?.[path.length];
+      return child ? [[child.id, child.name] as const] : [];
+    }),
+  );
   const { start, span } = nestedBounds(clips, limit);
   const c = clips.find((x) => x.id === selected?.id);
+  const right = c && clipAfter(c, all, limit);
+  const canRoll = c && right && clips.includes(right) && Math.abs(videoInsertEnd(c, limit) - right.start) < 0.002;
   const locked = c && tracks?.locked?.includes(insertTrack(c));
   const apply = (next: VideoInsert | null) => {
     if (next && c && !locked) change(all.map((x) => (x === c ? next : x)));
@@ -192,13 +231,32 @@ export function CompoundTimeline({
           Timeline
         </button>
         <ChevronRight />
-        {clips[0].compound?.name} · {(time - start).toFixed(2)} s
+        {root[0].compound?.name}
+        {path.map((id, i) => (
+          <button key={id} onClick={() => openPath(path.slice(0, i))}>
+            ↑ {clips[0].compound?.children?.[i]?.name}
+          </button>
+        ))}
+        {[...groups].map(([id, name]) => (
+          <button key={id} onClick={() => openPath([...path, id])}>
+            Open {name}
+          </button>
+        ))}{' '}
+        · {(time - start).toFixed(2)} s
         <span />
         {c && !locked && (
           <>
             <button title="Trim in to playhead" onClick={() => apply(trimVideoInsert(c, 'start', time, all, limit))}>
               Trim in
             </button>
+            {canRoll && (
+              <button
+                title="Move the cut between these two shots without moving the outer edges"
+                onClick={() => change(rollVideoInserts(c, right, time - right.start, all))}
+              >
+                Roll to head
+              </button>
+            )}
             <button onClick={split}>
               <Scissors />
               Split

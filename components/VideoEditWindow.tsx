@@ -54,6 +54,8 @@ import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode'
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { easeAt, keyTimes, moveKeyTime, withEase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
+import {pictureEdl} from '../services/editWorkspace'
+import { useDetachedPanel,useOptimizedMedia } from './EditTools'
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import { DEFAULT_VIDEO_MIX, insertFrom, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
@@ -1011,6 +1013,9 @@ export const VideoEditWindow: React.FC<{
   };
   const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
   /** Pack 8: the proxy the Program plays in place of a big video (exports read the original). */
+  const poolTools=useOptimizedMedia(media)
+  const detachedInspector=useDetachedPanel('Inspector')
+  const detachedLibrary=useDetachedPanel('Library')
   const proxy = useVideoProxy(projectId, videoFile, videoSize?.height ?? null);
   const programVideo = useMemo(() => (proxy.url ? { url: proxy.url, name: video.name } : video), [proxy.url, video]);
   // The Program's zoom, like a grading viewer's: z times the fitted picture, moved x/y (shares of the stage) from the middle.
@@ -1770,7 +1775,7 @@ export const VideoEditWindow: React.FC<{
     setInspectorWidth(null);
     keepInspectorWidth(null);
   };
-  const rightShown = panels.inspector ? inspectorShown : 0;
+  const rightShown = panels.inspector && !detachedInspector.detached ? inspectorShown : 0;
   const libraryShown = Math.round(Math.min(workspace==='Media'&&panel==='media'?Math.max(pageWidth,bodyWidth*.36):pageOpen || panels.captions || panels.screen || panels.suggest ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
@@ -1844,6 +1849,7 @@ export const VideoEditWindow: React.FC<{
     }
   );
   /** Track: a text follows the person in the picture. */
+  const gradeTracker=useTextTracker()
   const textTracker = useTextTracker();
   /** Pack 8: Auto reframe sets the Frame's keyframes so its window follows the speaker; V1's cuts are where it may jump. */
   const reframer = useReframer(
@@ -3716,17 +3722,27 @@ export const VideoEditWindow: React.FC<{
       case 'audio':
         return (
           <MediaBin
+            optimize={poolTools.controls}
             items={media}
             onChange={(items) => onMediaChange?.(items)}
             onOriginal={()=>{setSource(null);setAngles(false);useDual(true)}}
-            onRelink={(old,next)=>{
-              const ids=inserts.filter(c=>mediaKey(c.file)===mediaKey(old.file))
-              if(ids.some(c=>videoTracks?.locked?.includes(insertTrack(c))))throw new Error('Unlock all tracks using this media first.')
-              if(ids.length&&old.kind==='video'&&next.duration<old.duration-.01)throw new Error('The replacement is shorter than the original.')
-              if(ids.length)onInsertsChange(inserts.map(c=>ids.includes(c)?{...c,file:next.file,duration:c.still?c.duration:next.duration}:c),insertLimit,undefined,{linked:true})
-              onMediaChange?.(media.map(m=>m.id===old.id?next:m))
-              if(source?.id===old.id)setSource(next)
-              setEditNote('Relinked '+ids.length+' picture clips. Existing audio stays in place.')
+            onRelink={pairs=>{
+              const byKey=new Map(pairs.map(({old,next})=>[mediaKey(old.file),{old,next}]))
+              const byId=new Map(pairs.map(({old,next})=>[old.id,next]))
+              let count=0
+              const updated=inserts.map(c=>{
+                const pair=byKey.get(mediaKey(c.file))
+                if(!pair)return c
+                if(videoTracks?.locked?.includes(insertTrack(c)))throw new Error('Unlock all tracks using this media first.')
+                const {old,next}=pair
+                if(old.kind==='video'&&next.duration<old.duration-.01)throw new Error('Shorter replacement: '+next.file.name)
+                count++
+                return {...c,file:next.file,duration:c.still?c.duration:next.duration}
+              })
+              if(count)onInsertsChange(updated,insertLimit,undefined,{linked:true})
+              onMediaChange?.(media.map(m=>byId.get(m.id)??m))
+              if(source&&byId.has(source.id))setSource(byId.get(source.id)!)
+              setEditNote('Relinked '+count+' picture clips. Existing audio stays in place.')
             }}
             inserts={inserts}
             source={{ name: video.name, duration: duration || total, thumb: thumbs[Math.min(1, thumbs.length - 1)]?.src ?? null, size: videoSize }}
@@ -4314,7 +4330,7 @@ export const VideoEditWindow: React.FC<{
             <aside
               aria-label="Effects Library" data-pool={panels.library&&pageOpen&&panel==='media'&&!libraryQuery}
               className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.library || panels.captions || panels.screen || panels.suggest ? 'flex' : 'hidden'}`}
-              style={{ width: libraryShown }}
+              style={detachedLibrary.detached?{width:"100%",flex:1}:{ width: libraryShown }}
             >
               {(pageOpen || panels.captions || panels.screen) && (
               <div
@@ -4527,7 +4543,7 @@ export const VideoEditWindow: React.FC<{
             <aside
               aria-label="Inspector"
               className={`${PANEL} relative shrink-0 min-h-0 flex-col ${panels.inspector ? 'flex' : 'hidden'}`}
-              style={{ width: inspectorShown }}
+              style={detachedInspector.detached?{width:"100%",flex:1}:{ width: inspectorShown }}
             >
               <div
                 role="separator"
@@ -4644,7 +4660,7 @@ export const VideoEditWindow: React.FC<{
                       type="button"
                       onClick={() => {
                         onInsertsChange(breakCompound(inserts, compoundPicked.id), insertLimit, undefined, { linked: true });
-                        setEditNote(`"${compoundPicked.name}" broken apart: ${compoundPicked.members.length} single clips again.`);
+                        setEditNote(`"${compoundPicked.name}" broken apart: ${compoundPicked.members.length} clips restored to the previous level.`);
                       }}
                       title="Make these single clips again, where they are"
                       className="shrink-0 h-6 px-2 rounded-md text-amber-100 hover:bg-amber-500/15 cursor-default inline-flex items-center gap-1"
@@ -4952,6 +4968,18 @@ export const VideoEditWindow: React.FC<{
                   </>
                 ) : shown === 'look' && pickedLook ? (
                   <LookInspector
+                    tracking={pickedLook.window&&<div><button onClick={()=>{
+                      if(gradeTracker.progress!==null){gradeTracker.stop();return}
+                      const win=pickedLook.window!
+                      gradeTracker.run({url:proxy.url??video.url,start:pickedLook.start,end:pickedLook.end,x:win.x,y:win.y,mode:'spot'},keys=>{
+                        const count=Math.min(32,keys.x.length,keys.y.length)
+                        const points=Array.from({length:count},(_,i)=>{
+                          const j=Math.round(i*(keys.x.length-1)/Math.max(1,count-1))
+                          return {t:keys.x[j].t,x:keys.x[j].v,y:keys.y[j].v}
+                        })
+                        changeLooks(looksRef.current.looks.map(l=>l.id===pickedLook.id&&l.window?{...l,window:{...l.window,points}}:l))
+                      })
+                    }}>{gradeTracker.progress!==null?'Stop tracking':'Track centre on V1'} · {pickedLook.window.points?.length??0} keys</button>{gradeTracker.note}</div>}
                     look={pickedLook}
                     still={stillNow}
                     playhead={clock.currentTime}
@@ -4964,7 +4992,7 @@ export const VideoEditWindow: React.FC<{
                     }}
                   />
                 ) : tabNow === 'mix' ? (
-                  <MixPanel mix={mix} onChange={onMixChange} tracks={audioTracks} />
+                  <MixPanel clock={clock} mix={mix} onChange={onMixChange} tracks={audioTracks} />
                 ) : tabNow === 'captions' ? (
                   <>
                     {/* How every caption is cut sits with how they look (2026-12-19): the Captions panel holds only the captions */}
@@ -5105,6 +5133,19 @@ export const VideoEditWindow: React.FC<{
         <div className="vs-brand"><AudioWaveform/>DHVANI</div>
         <button type="button" title="Undo" onClick={onUndo}><Undo2/></button>
         <button type="button" title="Redo" onClick={onRedo}><Redo2/></button>
+        <select className="bg-zinc-900 text-xs" aria-label="External panels" value="" onChange={e=>{
+          if(e.target.value==='library'){goLibrary('media');detachedLibrary.toggle()}
+          else{showPanel('inspector',true);detachedInspector.toggle()}
+        }}><option value="" disabled>Panels</option><option value="library">{detachedLibrary.detached?'Dock':'Detach'} library</option><option value="inspector">{detachedInspector.detached?'Dock':'Detach'} inspector</option></select>
+        <select className="bg-zinc-900 text-xs" aria-label="Workspace layouts"  value="" onChange={e=>{
+          const [op,id]=e.target.value.split('-'),key='dhvani.layout.'+id
+          try{
+            if(op==='save'){localStorage.setItem(key,JSON.stringify({panels,pageWidth,inspectorWidth,dual,pageOpen}));setEditNote('Saved layout '+id);return}
+            const layout=JSON.parse(localStorage.getItem(key)??'null')
+            if(!layout){setEditNote('Save layout '+id+' first');return}
+            setPanels(layout.panels);setPageWidth(layout.pageWidth);setInspectorWidth(layout.inspectorWidth);useDual(layout.dual);setPageOpen(layout.pageOpen)
+          }catch{setEditNote('Layout storage unavailable')}
+        }}><option disabled value="">Layout</option>{[1,2,3].map(id=><optgroup key={id} label={'Layout '+id}><option value={'load-'+id}>Recall {id}</option><option value={'save-'+id}>Save {id}</option></optgroup>)}</select>
         <div className="vs-project"><strong>{projectName}</strong><span>{targetLanguage} dub</span>
         {trimmed && (
           <span className="ml-1 flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[12px] text-amber-100 whitespace-nowrap">
@@ -5139,7 +5180,14 @@ export const VideoEditWindow: React.FC<{
           })()}
         </div>
         <div className="flex min-w-0 items-center justify-end gap-2.5">
-        <button type="button" title="Project settings" onClick={()=>{setFocus(null);setMulti([]);showPanel('inspector',true);setInspectorTab(old=>({...old,project:'mp4'}))}}><Settings2/></button>
+        <select aria-label="Export CMX edit list" title="CMX 3600 · picture cuts only, before lead-in" className="bg-zinc-900 text-xs" value="" onChange={async e=>{
+          const track=+e.target.value
+          try{
+            const text=pictureEdl(projectName,video.name,trimNow,inserts,track,timecodeFps())
+            await saveFileAs(new Blob([text],{type:'text/plain'}), 'V'+track+'.edl',{description:'CMX 3600 picture cuts',mime:'text/plain',extension:'.edl'})
+          }catch(err){setEditNote(String(err))}
+        }}><option disabled value="">EDL</option>{[...new Set([1,...inserts.map(insertTrack)])].map(n=><option key={n} value={n}>V{n}</option>)}</select>
+        <button type="button" title="Project settings"  onClick={()=>{setFocus(null);setMulti([]);showPanel('inspector',true);setInspectorTab(old=>({...old,project:'mp4'}))}}><Settings2/></button>
         <span className="vs-export flex shrink-0 items-center gap-2" ref={exportRef}>{renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}</span>
         <span aria-hidden="true" className="w-px h-6 bg-slate-800 mx-0.5" />
             <button
@@ -5173,12 +5221,12 @@ export const VideoEditWindow: React.FC<{
       <div ref={outerRef} className="flex-1 min-h-0 flex" onPointerDownCapture={e=>{
         if(!(e.target as Element).closest('.vs-source,[aria-label="Viewer"]')&&dual)showProgram()
       }}>
-        {tall.library && libraryAside}
+        {tall.library && detachedLibrary.render(libraryAside)}
         <div ref={bodyRef} className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* The panels side by side with no line between them (user, 2026-12-18); their edges still drag */}
           <div className="flex-1 min-h-0 flex">
             {/* Effects Library, as Resolve's: the kinds down the left, what the picked one holds beside them; a click on the lit kind folds it to the list */}
-            {!tall.library && libraryAside}
+            {!tall.library && detachedLibrary.render(libraryAside)}
 
 
              {angles&&<Angles items={media} live={clock.getLiveTime} time={clock.currentTime} play={clock.isPlaying} limit={insertLimit} inserts={inserts} tracks={videoTracks} close={()=>setAngles(false)}
@@ -5226,7 +5274,7 @@ export const VideoEditWindow: React.FC<{
                   insert={
                     inserts.length > 0 ? (
                       <VideoInsertPicture
-                        clips={preview?.inserts ?? inserts}
+                        clips={poolTools.playback(preview?.inserts ?? inserts)}
                         limit={insertLimit}
                         clock={clock}
                         tracks={videoTracks}
@@ -5602,7 +5650,7 @@ export const VideoEditWindow: React.FC<{
             </section>
 
             {/* Inspector: what was picked last (a video clip, a text, a caption); with nothing picked, the project and what the MP4 will have */}
-            {!tall.inspector && inspectorAside}
+            {!tall.inspector && detachedInspector.render(inspectorAside)}
           </div>
 
           {/* The border between the top and the timeline: drag it to give either more room */}
@@ -5630,7 +5678,7 @@ export const VideoEditWindow: React.FC<{
           >
             <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
             <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
-            {nestedClips.length>0&&<CompoundTimeline clips={nestedClips} all={inserts} time={clock.currentTime} limit={insertLimit} tracks={videoTracks} selected={insertLane.picked}
+            {nestedClips.length>0&&<CompoundTimeline key={openCompound} clips={nestedClips} all={inserts} time={clock.currentTime} limit={insertLimit} tracks={videoTracks} selected={insertLane.picked}
               pick={id=>{setMulti([]);insertLane.pick(id)}} seek={onSeek} close={()=>{setOpenCompound(null);setMulti(nestedClips.map(x=>'c:'+x.id))}}
               split={()=>insertLane.splitPicked()} change={next=>onInsertsChange(next,insertLimit,undefined,{linked:true})}/>}
             {renderTimeline(
@@ -5750,7 +5798,7 @@ export const VideoEditWindow: React.FC<{
             {panels.mix && <StudioMixer monitor={monitor} mix={mix} setMix={onMixChange}><MixMeters source={trackPeaks?.source} synth={trackPeaks?.synth} isPlaying={clock.isPlaying} /></StudioMixer>}
           </section>
         </div>
-        {tall.inspector && inspectorAside}
+        {tall.inspector && detachedInspector.render(inspectorAside)}
       </div>
       <StudioBar active={workspace} open={openWorkspace}/>
       <StatusBar
@@ -6295,7 +6343,15 @@ const CaptionCard: React.FC<{
 };
 
 /** The Mix tab: what the MP4's sound is made of, and how loud each part sits under the dub. */
-const MixPanel: React.FC<{ mix: VideoMix; onChange: (mix: VideoMix) => void; tracks: { name: string; gainDb: number; color: string }[] }> = ({ mix, onChange, tracks }) => {
+const MixPanel: React.FC<{ clock:ReviewClock;mix: VideoMix; onChange: (mix: VideoMix) => void; tracks: { name: string; gainDb: number; color: string }[] }> = ({ clock,mix, onChange, tracks }) => {
+  const [armed,arm]=useState(false)
+  const points=mix.master?.automation??[]
+  const bands=mix.master?.bands??[0,0,0]
+  const writeGain=(v:number)=>{
+    const t=Math.round((clock.getLiveTime?.()??clock.currentTime)*10)/10
+    const next=points.filter(p=>Math.abs(p.t-t)>.05)
+    if(next.length<48)set({master:{...flatMaster,...mix.master,automation:[...next,{t,v}].sort((a,b)=>a.t-b.t)}})
+  }
   const set = (patch: Partial<VideoMix>) => onChange({ ...mix, ...patch });
   const db = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
   // A track's level as a bar: -30 dB and below empty, +6 dB full.
@@ -6308,10 +6364,16 @@ const MixPanel: React.FC<{ mix: VideoMix; onChange: (mix: VideoMix) => void; tra
        {(Object.keys(flatMaster) as (keyof typeof flatMaster)[]).map((k,i)=>{
         const v=mix.master?.[k]??0
         return <label className="flex gap-1 items-center py-1" key={k}>
-        {['Dub bus','120 Hz','1 kHz','8 kHz','Comp 3∶1','Start gain','End gain'][i]}
+        {['Dub bus','120 Hz','1 kHz','8 kHz','Comp 3∶1','Start gain','End gain','Bed bus · export'][i]}
         <input type="range" className="min-w-0 flex-1" min={i===4?-48:i===0||i>4?-60:-12} max={i===4?0:12} step={.5} value={v} onChange={e=>set({master:{...flatMaster,...mix.master,[k]:Number(e.target.value)}})}/>
         {i===4&&!v?'Off':db(v)}</label>
        })}
+       <details><summary>Multiband compression · export</summary>
+       {['Below 200 Hz','200–4000 Hz','Above 4 kHz'].map((label,i)=><label key={label} className="flex gap-1">{label}
+       <input className="min-w-0 flex-1" type="range" min="-48" max="0" value={bands[i]??0} onChange={e=>{const b=[...bands];b[i]=+e.target.value;set({master:{...flatMaster,...mix.master,bands:b}})}}/>{bands[i]?bands[i]+' dB':'Off'}</label>)}</details>
+       <div className="flex gap-2"><button onClick={()=>arm(!armed)} className={armed?'text-orange-400':''}>{armed?'Stop writing':'Write gain'}</button>{points.length}/48
+       <button onClick={()=>set({master:{...flatMaster,...mix.master,automation:[]}})}>Clear</button></div>
+       {armed&&<label>Export automation · move during playback<input className="w-full" type="range" defaultValue="0" min="-60" max="12" step=".5" onChange={e=>writeGain(+e.target.value)}/></label>}
        <div>Monitor previews Dub gain, EQ and compression. Start and end gain apply on export.</div>
        <button className="text-orange-300" onClick={()=>set({master:undefined})}>Reset export mix</button>
       </details>

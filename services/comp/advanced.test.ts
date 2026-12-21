@@ -97,3 +97,10 @@ test('Fusion shares branches and rejects cycles and missing inputs on reload',()
  assert.equal(normalizeComp({layers:[],flow})?.flow?.out,'m')
  for(const id of ['m','missing']){flow.nodes[1].a=id;assert.equal(normalizeComp({layers:[],flow})?.flow,undefined)}
 })
+
+test('merge mix accepts zero and rejects invalid opacity',()=>{
+ const flow:Flow={out:'m',nodes:[{id:'a',kind:'scene',x:0,y:0},{id:'m',kind:'merge',a:'a',b:'a',opacity:0,x:1,y:1}]}
+ assert.equal(normalizeComp({layers:[],flow})?.flow?.nodes[1].opacity,0)
+ flow.nodes[1].opacity=2
+ assert.equal(normalizeComp({layers:[],flow})?.flow,undefined)
+})

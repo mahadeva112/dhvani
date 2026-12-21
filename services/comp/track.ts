@@ -9,7 +9,7 @@ import type { Comp, Layer } from './model.ts';
 export async function trackFootage(comp: Comp, source: Layer, target: Layer, progress: (s: string) => void) {
   const plate = { ...comp, layers: comp.layers.map((l) => ({ ...l, solo: false })), bg: '#000000' };
   const start = Math.max(0, source.in ?? 0);
-  const anchor = layerHandles(comp, target.id, start)!.anchor;
+  const anchor = target.type === 'camera' ? [0, 0] : layerHandles(comp, target.id, start)!.anchor;
   const canvas = document.createElement('canvas');
   const scale = Math.min(1, 512 / Math.max(comp.w, comp.h));
   canvas.width = Math.round(comp.w * scale);
@@ -36,12 +36,54 @@ export async function trackFootage(comp: Comp, source: Layer, target: Layer, pro
     const keys = samples.flatMap((p) =>
       p.x == null || p.y == null
         ? []
-        : [{ t: (p.t - (target.start ?? 0)) / (target.stretch || 1), v: [p.x * comp.w + offset[0], p.y * comp.h + offset[1]] }]
+        : [{ t: (p.t - (target.start ?? 0)) / (target.stretch || 1), v: [p.x * comp.w + offset[0], p.y * comp.h + offset[1]] }],
     );
     if (keys.length < 2) throw new Error('Choose distinct features away from the video edge. Lost ' + path);
     return { op: 'set', layer: target.id, path, value: { k: keys } };
   };
   if (!frames.length) throw new Error('The video layer has no visible frames.');
+  if (target.type === 'camera') {
+    const samples = await trackBoard(
+      frames,
+      [
+        [0.1, 0.1],
+        [0.9, 0.1],
+        [0.9, 0.9],
+        [0.1, 0.9],
+      ],
+      progress,
+    );
+    const zoom = comp.w * 1.38889;
+    const poses = samples.map(({ t, points }) => {
+      const p = points!,
+        x = p.reduce((a, v) => a + v[0], 0) / 4,
+        y = p.reduce((a, v) => a + v[1], 0) / 4;
+      const dx = (p[1][0] - p[0][0] + p[2][0] - p[3][0]) / 2;
+      const dy = ((p[1][1] - p[0][1] + p[2][1] - p[3][1]) * comp.h) / comp.w / 2;
+      const scale = Math.max(0.05, Math.hypot(dx, dy) / 0.8);
+      const theta = Math.atan2(dy, dx);
+      const u = ((x - 0.5) * comp.w) / scale,
+        v = ((y - 0.5) * comp.h) / scale;
+      return {
+        t: (t - (target.start ?? 0)) / (target.stretch || 1),
+        position: [
+          comp.w / 2 - u * Math.cos(theta) - v * Math.sin(theta),
+          comp.h / 2 + u * Math.sin(theta) - v * Math.cos(theta),
+          -zoom / scale,
+        ],
+        rotation: (-theta * 180) / Math.PI,
+      };
+    });
+    const set = (path: string, value: unknown): CompOp => ({ op: 'set', layer: target.id, path, value });
+    return [
+      set('camera.oneNode', true),
+      set('camera.zoom', zoom),
+      set('transform.rotationX', 0),
+      set('transform.rotationY', 0),
+      set('transform.position', { k: poses.map(({ t, position: v }) => ({ t, v })) }),
+      set('transform.rotation', { k: poses.map(({ t, rotation: v }) => ({ t, v })) }),
+    ];
+  }
   if (!target.pin) {
     const x = anchor[0] / comp.w,
       y = anchor[1] / comp.h;
@@ -66,7 +108,7 @@ export async function trackFootage(comp: Comp, source: Layer, target: Layer, pro
         [comp.w, comp.h],
         [0, comp.h],
       ][i],
-      { t: at }
+      { t: at },
     );
     return [x / comp.w, y / comp.h];
   });
@@ -82,6 +124,6 @@ export async function trackFootage(comp: Comp, source: Layer, target: Layer, pro
           v: [points![i][0] * comp.w, points![i][1] * comp.h],
         })),
       },
-    })
+    }),
   );
 }

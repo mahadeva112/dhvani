@@ -868,8 +868,12 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
           pic.ctx.drawImage(images.get(n.a!)!.canvas,0,0)
           if(!n.disabled && n.kind==='effect')applyEffect(pic,n.effect!,{w:W,h:H,s,pc:{t}})
           if(!n.disabled && n.kind==='merge'){
-            pic.ctx.globalCompositeOperation=canvasBlend(n.blend)
-            pic.ctx.drawImage(images.get(n.b!)!.canvas,0,0)
+            const above=images.get(n.b!)!.canvas, opacity=n.opacity??1
+            if(!comp.gpuComposite||!gpuComposite(pic,above,n.blend??'normal',opacity)){
+              pic.ctx.globalAlpha=opacity
+              pic.ctx.globalCompositeOperation=canvasBlend(n.blend)
+              pic.ctx.drawImage(above,0,0)
+            }
           }
         }
         for(const id of [n.a,n.b]) if(id){

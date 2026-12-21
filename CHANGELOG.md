@@ -7,6 +7,29 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.9] - 2026-12-21
+
+### Video Edit and Motion Studio
+
+- Save three workspace layouts, move the Library and Inspector to another display, search keywords and relink media in batches.
+- Generate session proxies, cache upcoming motion frames while paused and use hardware decoding for supported proxy jobs.
+- Nest compound clips, roll edits and switch multicam angles with number keys.
+- Track planar camera motion and rectangular colour windows, mix Fusion branches and apply parallel colour corrections.
+- Export with noise reduction, multiband compression and recorded gain automation. Queue multiple presets or export single-track CMX edit lists.
+- Windows direct exports can process the dub with one trusted VST3 effect at its default settings. This optional feature requires a separate Python environment with Pedalboard.
+
+### Optional Windows audio host
+
+Run these commands in PowerShell with Python installed to set up the optional host.
+
+```powershell
+$hostDir = Join-Path $env:LOCALAPPDATA 'DHVANI\audio-host'
+python -m venv $hostDir
+& "$hostDir\Scripts\python.exe" -m pip install --only-binary=:all: pedalboard==0.9.26
+```
+
+Only load plug-ins you trust. Effects run as native code under your Windows account.
+
 ## [1.6.8] - 2026-12-21
 
 ### Video Edit and Motion Studio

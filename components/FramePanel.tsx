@@ -4,7 +4,7 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
-import { lookAt, lookMath, type VideoLook } from '../services/videoLooks';
+import { windowAt, lookAt, lookMath, type VideoLook } from '../services/videoLooks';
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
@@ -49,7 +49,7 @@ export const FramedPicture: React.FC<{
   const inner = useRef<HTMLDivElement>(null);
   const graded = useRef<HTMLDivElement>(null);
   const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
-  const defs = useMemo(() => looks.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l) })), [looks, prefix]);
+  const defs = useMemo(() => looks.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix]);
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
   const lastTime = useRef(clock.currentTime);
@@ -58,6 +58,11 @@ export const FramedPicture: React.FC<{
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
     if (graded.current) {
       const look = lookAt(looks, t);
+      if(look?.window){
+        const mask=document.getElementById(prefix+'-'+look.id+'-window')
+        const p=windowAt(look.window,t-look.start)
+        mask?.setAttribute('x',String(p.x-look.window.w/2));mask?.setAttribute('y',String(p.y-look.window.h/2))
+      }
       const fx = cutFx.length ? cutFxCss(cutFx, t, graded.current.offsetWidth || undefined) : null;
       // A glitch cut: its colour split, red one way and blue the other.
       if (fx?.split) {

@@ -77,8 +77,19 @@ export interface LookDef {
 }
 
 /** A look on the Look lane: from `start` to `end` (seconds on the dub's clock), at `strength` (0..1). */
-export interface GradeNode {look:LookId; strength:number; hue:number; range:number; bypass?:boolean}
+export interface GradeNode {look:LookId; strength:number; hue:number; range:number; parallel?:boolean; bypass?:boolean}
+export type GradeWindow={x:number;y:number;w:number;h:number;points?:{t:number;x:number;y:number}[]}
+export function windowAt(win:GradeWindow,t:number){
+ const pts=win.points
+ if(!pts?.length)return win
+ const i=pts.findIndex(p=>p.t>=t)
+ if(i<=0)return pts[i===0?0:pts.length-1]
+ const a=pts[i-1],b=pts[i],f=(t-a.t)/Math.max(.0001,b.t-a.t)
+ return {x:a.x+f*(b.x-a.x),y:a.y+f*(b.y-a.y)}
+}
 export interface VideoLook {
+  window?:GradeWindow
+  denoise?:number
   nodes?:GradeNode[];
   id: string;
   start: number;
@@ -246,13 +257,14 @@ export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'>):Lo
  let i=0
  for(let b=0;b<size;b++)for(let g=0;g<size;g++)for(let r=0;r<size;r++){
    let rgb=first(r/16,g/16,b/16)
+   const source=[...rgb] as [number,number,number]
    for(const n of steps){
-     const [x,y,z]=rgb,hi=Math.max(...rgb),d=hi-Math.min(...rgb)
+     const input=n.parallel?source:rgb,[x,y,z]=input,hi=Math.max(...input),d=hi-Math.min(...input)
      const hue=d===0?0:(360+60*(x===hi?(y-z)/d:y===hi?2+(z-x)/d:4+(x-y)/d))%360
      const dist=Math.abs(hue-n.hue)
      const weight=n.range===180?1:Math.min(1,d*20,Math.max(0,(n.range-Math.min(dist,360-dist))/Math.min(12,n.range)))
      const next=n.apply(x,y,z)
-     for(let c=0;c<3;c++)rgb[c]+=weight*(next[c]-rgb[c])
+     for(let c=0;c<3;c++)rgb[c]=Math.min(1,Math.max(0,rgb[c]+weight*(next[c]-input[c])))
    }
    data.set(rgb,i);i+=3
  }
@@ -277,9 +289,11 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end - start < MIN_LOOK_SECONDS) continue;
     const strength = Number.isFinite(Number(l.strength)) ? Math.min(1, Math.max(0, Number(l.strength))) : 1;
     const nodes=Array.isArray(l.nodes)?l.nodes.slice(0,8).filter(n=>n&&IDS.has(n.look)&&n.look!=='grade').map(n=>({
-      look:n.look,strength:Math.min(1,Math.max(0,Number(n.strength)||0)),hue:Math.max(0,Math.min(360,Number(n.hue)||0)),range:Math.max(1,Math.min(180,Number(n.range)||180)),bypass:!!n.bypass
+      look:n.look,strength:Math.min(1,Math.max(0,Number(n.strength)||0)),hue:Math.max(0,Math.min(360,Number(n.hue)||0)),range:Math.max(1,Math.min(180,Number(n.range)||180)),bypass:!!n.bypass,parallel:!!n.parallel
     })):[]
-    out.push({ ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }) });
+    const w=l.window
+    const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.h>0?{x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.filter(p=>p&&[p.t,p.x,p.y].every(Number.isFinite)).slice(0,32).sort((a,b)=>a.t-b.t):undefined}:null
+    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }) });
   }
   return out.sort((a, b) => a.start - b.start);
 };
@@ -301,4 +315,4 @@ export const svgMatrixValues = ({ matrix: m }: LookMath) =>
 export const looksForExport = (looks: VideoLook[], from: number, to: number) =>
   looks
     .filter((l) => l.end > from && l.start < to && l.strength > 0)
-    .map((l) => ({ start: Math.max(l.start, from), end: Math.min(l.end, to), ...lookMath(l) }));
+    .map((l) => ({ start: Math.max(l.start, from), end: Math.min(l.end, to), ...(l.window?{window:{...l.window,points:l.window.points?.map(p=>({...p,t:p.t+l.start}))}}:{}),...(l.denoise?{denoise:l.denoise}:{}), ...lookMath(l) }));

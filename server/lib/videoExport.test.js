@@ -544,3 +544,10 @@ test('dub bus feeds ducking and the master is processed before loudness',()=>{
  const graph=args[args.indexOf('-filter_complex')+1]
  assert.match(graph,/volume=4dB.*voice.*asplit.*bass=f=120:g=12.*equalizer.*treble.*acompressor.*pow.*loudnorm/)
 })
+
+test('bed gain is applied after summing the bed and before sidechain compression',()=>{
+ const args=buildExportArgs({video:'v.mp4',dub:'d.wav',output:'a.mp4',copyVideo:true,original:-10,duration:5,duck:true,master:{bed:-8}})
+ const chain=args[args.indexOf('-filter_complex')+1]
+ assert.ok(chain.includes('[tr]volume=-8dB[bed_bus]'))
+ assert.ok(chain.includes('[bed_bus][key]sidechaincompress'))
+})

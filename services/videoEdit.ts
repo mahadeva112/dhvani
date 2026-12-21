@@ -78,7 +78,7 @@ export interface VideoInsert {
    * Part of a compound clip (pack 8): clips made one on the timeline, picked, moved, copied and deleted together,
    * under one name. Each still plays and exports as itself; Break apart makes them single clips again.
    */
-  compound?: { id: string; name: string };
+  compound?: { id: string; name: string; children?: {id:string;name:string}[] };
   /** A speed ramp: its speed changing over its time, points {t: seconds into the clip, v: speed 0.1–8} (server/lib/clipFx.js); its own sound is silent then. */
   ramp?: { t: number; v: number }[] | null;
   /** Green screen: this colour made see-through, its spill greyed (server/lib/clipFx.js chromaMatrix). */
@@ -94,14 +94,20 @@ export const compoundMembers = (clips: VideoInsert[], id: string) => clips.filte
 
 /** The clips `ids` made one compound clip named `name` (a clip already in another compound leaves it). */
 export const makeCompound = (clips: VideoInsert[], ids: ReadonlySet<string>, compoundId: string, name: string): VideoInsert[] =>
-  ids.size < 2 ? clips : clips.map((c) => (ids.has(c.id) ? { ...c, compound: { id: compoundId, name: name.trim() || 'Compound clip' } } : c));
+  ids.size < 2 ? clips : clips.map(c=>{
+    if(!ids.has(c.id))return c
+    const old=c.compound
+    const nested=old&&clips.filter(x=>x.compound?.id===old.id).every(x=>ids.has(x.id))
+    return {...c,compound:{id:compoundId,name:name.trim()||'Compound clip',...(nested?{children:[{id:old.id,name:old.name},...old.children??[]]}:{})}}
+  });
 
 /** The compound `id` broken apart: its clips single again, where they are. */
 export const breakCompound = (clips: VideoInsert[], id: string): VideoInsert[] =>
   clips.map((c) => {
     if (c.compound?.id !== id) return c;
     const { compound: _c, ...single } = c;
-    return single;
+    const [first,...rest]=_c.children??[]
+    return first?{...single,compound:{...first,...(rest.length?{children:rest}:{})}}:single;
   });
 
 /** A compound left with one clip is no compound: that clip goes single. */
@@ -472,6 +478,7 @@ export const insertSpeed = (clip: Pick<VideoInsert, 'speed' | 'freeze'>) => (cli
  */
 export interface MediaItem {
   bin?:string;
+  keywords?:string;
   id: string;
   file: File;
   kind: 'video' | 'audio' | 'image';
@@ -743,7 +750,11 @@ export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: Vid
   for (const source of sources) if (source.compound && !fresh.has(source.compound.id)) fresh.set(source.compound.id, makeId());
   for (const source of [...sources].sort((a, b) => a.start - b.start)) {
     const own = source.compound && sources.filter((c) => c.compound?.id === source.compound!.id).length > 1 ? { id: fresh.get(source.compound.id)!, name: source.compound.name } : undefined;
-    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined, wipe: undefined, compound: own };
+    const children=source.compound?.children?.map(group=>{
+      if(!fresh.has(group.id))fresh.set(group.id,makeId())
+      return {...group,id:fresh.get(group.id)!}
+    })
+    const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined, wipe: undefined, compound: own&&children?{...own,children}:own };
     const start = ms(Math.max(0, at + source.start - first));
     const taken = [...clips, ...placed];
     const here = placeVideoInsert(copy, start, taken, limit);
@@ -1715,8 +1726,9 @@ export const captionsOutsideTrim = (cues: { start: number; end: number }[], trim
  * `original`, and both of those dipped by about `duckDb` while the dub
  * speaks when `duck`. The dub itself is never changed.
  */
-export type MasterMix=Record<'voice'|'bass'|'mid'|'treble'|'threshold'|'startDb'|'endDb',number>
-export const flatMaster:MasterMix={voice:0,bass:0,mid:0,treble:0,threshold:0,startDb:0,endDb:0}
+export type MasterLevels=Record<'voice'|'bass'|'mid'|'treble'|'threshold'|'startDb'|'endDb'|'bed',number>
+export type MasterMix=MasterLevels & {bands?:number[];automation?:{t:number;v:number}[]}
+export const flatMaster:MasterLevels={voice:0,bass:0,mid:0,treble:0,threshold:0,startDb:0,endDb:0,bed:0}
 export interface VideoMix {
   master?:MasterMix;
   tracks: boolean;
@@ -1734,7 +1746,10 @@ export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): Vi
   const r = raw || {};
   const db = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
-    ...(r.master?{master:Object.fromEntries(Object.keys(flatMaster).map(k=>[k,db(r.master![k as keyof MasterMix],k==='threshold'?-48:k==='voice'||k.endsWith('Db')?-60:-12,k==='threshold'?0:12,0)])) as MasterMix}:{}),
+    ...(r.master?{master:{
+      ...(Array.isArray(r.master.bands)?{bands:r.master.bands.slice(0,3).map(v=>db(v,-48,0,0))}:{}),
+      ...(Array.isArray(r.master.automation)?{automation:r.master.automation.filter(p=>p&&Number.isFinite(p.t)&&Number.isFinite(p.v)).slice(0,48).map(p=>({t:p.t,v:db(p.v,-60,12,0)}))}:{}),
+      ...Object.fromEntries(Object.keys(flatMaster).map(k=>[k,db(r.master![k as keyof MasterMix],k==='threshold'?-48:k==='voice'||k==='bed'||k.endsWith('Db')?-60:-12,k==='threshold'?0:12,0)])) as MasterLevels}}:{}),
     tracks: typeof r.tracks === 'boolean' ? r.tracks : d.tracks,
     original: typeof r.original === 'boolean' ? r.original : d.original,
     originalDb: db(r.originalDb, -40, 0, d.originalDb),
