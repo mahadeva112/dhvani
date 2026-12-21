@@ -335,7 +335,7 @@ import {
 } from './services/projectHistory';
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { isTrackLane } from './services/syncEditModel';
-import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { alignTakeWords, carryCopyAudio, carryTakes, clearOfNext, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
 import { stripTags, tagsOf } from './server/lib/lineTags.js';
@@ -5327,9 +5327,43 @@ export default function App() {
       }
       return;
     }
+    /**
+     * A take that stays whole, its first word where the line's was, can be longer than the old one and run into
+     * the next line of the same speaker: two lines heard over each other. It moves earlier into the room after
+     * the line before it (services/syncTakes.ts clearOfNext, as fitTakeToParts does for parts), as its own Undo
+     * step; what still runs over is told, never cut or sped up.
+     */
+    const keepWholeTakeClear = async () => {
+      await waitFor(() => Boolean(stillAsPut()), 3000);
+      const now = stillAsPut();
+      if (!now?.syncBank || !now.syncBaseReport) return;
+      const units = now.syncBaseReport.units;
+      const i = units.findIndex((u) => u.key === key);
+      const span = i === -1 ? null : lineSpanIn(now.syncBank, now.syncEdits, key);
+      if (!span) return;
+      const neighbour = (j: number) => (units[j] && units[j].speaker === units[i].speaker ? lineSpanIn(now.syncBank!, now.syncEdits, units[j].key) : null);
+      const { shift, over } = clearOfNext({ span, prev: neighbour(i - 1), next: neighbour(i + 1) });
+      if (shift > 0) {
+        const ctx = { bank: now.syncBank, report: now.syncBaseReport, edits: now.syncEdits ?? {}, sourceSeconds: sourceDurationOf(now) };
+        const { edits } = changeLine(ctx, { op: 'move', line: i + 1, by: -shift });
+        updateJob(jobId, { syncEdits: edits, syncReport: measureEdits(now.syncBaseReport, now.syncBank, edits) }, { label: `Line ${i + 1}: moved ${shift.toFixed(2)} s earlier, clear of the next line` });
+        scheduleSyncEditRender(
+          jobId,
+          { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
+          0
+        );
+      }
+      if (over > 0)
+        reportError(new Error(`The new take of line ${i + 1} runs ${over.toFixed(2)} s into line ${i + 2}.`), {
+          title: 'The new take overlaps the next line',
+          safe: 'Nothing was cut or sped up. Move or trim it in Edit timing, retake it faster, or Undo to put the old take back.',
+        });
+    };
     // A line that was one part stays whole, its first word where it was; Like Sync is for when asked, or the words don't pair up.
-    if (placement === 'old' && pairs) return;
-    if (!base.join?.chunkSync || job.syncEdits?.[key]?.locked) return;
+    if ((placement === 'old' && pairs) || !base.join?.chunkSync || job.syncEdits?.[key]?.locked) {
+      await keepWholeTakeClear();
+      return;
+    }
     try {
       const placed = await placeTakeLikeSync(
         {
@@ -5362,6 +5396,12 @@ export default function App() {
         { bank: placedLine.bank, bankBlob: now.syncBankBlob, baseReport: placedLine.baseReport, edits: placedLine.edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
         0
       );
+      // Placed as well as it can be between lines that don't move: one that still doesn't fit is told, not hidden.
+      if (!placed.fits)
+        reportError(new Error(`The new take of line ${n + 1} does not fit between the lines either side.`), {
+          title: 'The new take overlaps a line beside it',
+          safe: 'Nothing was cut or sped up. Move or trim it in Edit timing, retake it faster, or Undo to put the old take back.',
+        });
     } catch (err: any) {
       if (err?.code === 'cancelled') return;
       reportError(err, { title: 'The take could not be cut and placed like Sync', safe: 'It plays whole, where the line was. Undo or Sync again as usual.' });

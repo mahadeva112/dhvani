@@ -773,6 +773,35 @@ export interface SpokenWord {
  * before it; one that still doesn't fit is left as it is, to be fixed by hand
  * (`over` says by how much). Null when the words don't pair up.
  */
+/**
+ * A take put in whole (one part, or a line locked by hand) that runs into
+ * the next line: how far to move the line earlier, into the room after the
+ * line before it, and how much still runs over when that room is not enough.
+ * The same rule fitTakeToParts keeps for each part, for a line in one piece:
+ * never a word cut, never a speed change, and an overrun left is told, not hidden.
+ * `span` is where the line plays now, `prev`/`next` where the lines either
+ * side do (null when there is none, or another speaker says it).
+ */
+export const clearOfNext = ({
+  span,
+  prev,
+  next,
+  gap = PART_GAP_SECONDS,
+}: {
+  span: { start: number; end: number };
+  prev: { start: number; end: number } | null;
+  next: { start: number; end: number } | null;
+  gap?: number;
+}): { shift: number; over: number } => {
+  if (!next) return { shift: 0, over: 0 };
+  const runs = span.end - (next.start - gap);
+  if (!(runs > 1e-3)) return { shift: 0, over: 0 };
+  const earliest = Math.max(0, prev ? prev.end + gap : 0);
+  const shift = Math.max(0, Math.min(runs, span.start - earliest));
+  const over = runs - shift;
+  return { shift, over: over > 1e-3 ? over : 0 };
+};
+
 export const fitTakeToParts = ({
   key,
   oldParts,
