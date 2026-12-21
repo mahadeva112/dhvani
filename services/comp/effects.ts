@@ -29,6 +29,7 @@ export const EFFECT_PARAMS: Record<EffectType, Record<string, unknown>> = {
   dropShadow: { color: '#000000', opacity: 50, direction: 135, distance: 5, softness: 10 },
   fill: { color: '#ff0000', opacity: 100 },
   tint: { black: '#000000', white: '#ffffff', amount: 100 },
+  primaryGrade: { lift: 0, gamma: 0, gain: 0, temperature: 0, tint: 0, shadows: 0, highlights: 0, vibrance: 0 },
   brightnessContrast: { brightness: 0, contrast: 0 },
   hueSaturation: { hue: 0, saturation: 0, lightness: 0 },
   invert: { amount: 100 },
@@ -355,11 +356,40 @@ export const applyEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
   }
 };
 
-/** The effect drawn by the canvas itself (no GPU, or an effect the canvas runs best). */
+/** Keyframed primary adjustments on unpremultiplied RGBA pixels. */
+export function gradePixels(data: Uint8ClampedArray, e: Effect, pc: PropCtx) {
+  const control = (key: string) => Math.min(1, Math.max(-1, fxNum(e, key, pc) / 100));
+  const lift = control('lift') * .25, power = 2 ** -control('gamma'), gain = 2 ** control('gain');
+  const warm = control('temperature') * .2, tint = control('tint') * .15;
+  const shadows = control('shadows') * .35, highlights = control('highlights') * .35, vibrance = control('vibrance');
+  const table = new Float64Array(256);
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255;
+    table[i] = Math.max(0, (x + lift * (1 - x)) * gain) ** power;
+  }
+  for (let i = 0; i < data.length; i += 4) {
+    if (!data[i + 3]) continue;
+    const r = table[data[i]], g = table[data[i+1]], b = table[data[i+2]];
+    const y = .2126*r + .7152*g + .0722*b;
+    const light = Math.min(1, y);
+    const offset = shadows * (1-light)**2 + highlights * light**2;
+    const sat = vibrance * Math.max(0, 1 - Math.max(r,g,b) + Math.min(r,g,b));
+    data[i] = 255 * (r + (r-y)*sat + offset + (warm+tint)*y);
+    data[i+1] = 255 * (g + (g-y)*sat + offset - tint*y);
+    data[i+2] = 255 * (b + (b-y)*sat + offset + (tint-warm)*y);
+  }
+}
+
 const cpuEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
   const { w, h, s, pc } = fx;
   const ctx = t.ctx;
   switch (e.type) {
+    case 'primaryGrade': {
+      const frame = ctx.getImageData(0, 0, w, h);
+      gradePixels(frame.data, e, pc);
+      ctx.putImageData(frame, 0, 0);
+      return;
+    }
     case 'gaussianBlur': {
       const b = fxNum(e, 'blurriness', pc) * s;
       if (b <= 0.05) return;

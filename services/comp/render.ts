@@ -867,6 +867,15 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
         }else{
           pic.ctx.drawImage(images.get(n.a!)!.canvas,0,0)
           if(!n.disabled && n.kind==='effect')applyEffect(pic,n.effect!,{w:W,h:H,s,pc:{t}})
+          if (!n.disabled && n.kind === 'matte') {
+            // Luma conversion writes to its input. Preserve the shared branch.
+            const mask = pool.take();
+            if (!mask) throw new Error('Not enough canvas memory for the matte.');
+            try {
+              mask.ctx.drawImage(images.get(n.b!)!.canvas, 0, 0);
+              applyMatte(pic, mask, n.matteMode ?? 'alpha', W, H, comp.gpuComposite);
+            } finally { pool.give(mask); }
+          }
           if(!n.disabled && n.kind==='merge'){
             const above=images.get(n.b!)!.canvas, opacity=n.opacity??1
             if(!comp.gpuComposite||!gpuComposite(pic,above,n.blend??'normal',opacity)){

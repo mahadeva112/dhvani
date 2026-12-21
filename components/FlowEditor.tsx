@@ -38,6 +38,11 @@ export function FlowEditor({
       n.effect = { type: fx };
     }
     if (kind === 'layer') n.layer = layer.id;
+    if (kind === 'matte') {
+      n.a = f.out;
+      n.b = nodes.find(x => x.id !== f.out)?.id ?? f.out;
+      n.matteMode = 'alpha';
+    }
     if (kind === 'merge') {
       n.a = nodes.find((x) => x.id !== f.out)?.id ?? f.out;
       n.b = f.out;
@@ -60,7 +65,7 @@ export function FlowEditor({
               + Layer
             </button>
             <select value={fx} onChange={(e) => setFx(e.target.value as EffectType)}>
-              {EFFECT_TYPES.map((t) => (
+              {EFFECT_TYPES.filter(t => t !== 'echo' && t !== 'posterizeTime').map((t) => (
                 <option key={t}>{t}</option>
               ))}
             </select>
@@ -70,6 +75,7 @@ export function FlowEditor({
             <button disabled={nodes.length >= 16} onClick={() => add('merge')}>
               + Merge
             </button>
+            <button disabled={nodes.length >= 16} onClick={() => add('matte')} title="A is the picture, B supplies the mask">+ Matte</button>
             <button onClick={() => save(undefined)}>Reset graph</button>
           </>
         )}
@@ -155,6 +161,13 @@ export function FlowEditor({
                       </div>
                     ),
                 )}
+                {n.kind === 'matte' && (
+                  <select aria-label="Matte channel" value={n.matteMode ?? 'alpha'} onChange={e => set({ matteMode: e.target.value as FlowNode['matteMode'] })}>
+                    <option value="alpha">Alpha</option><option value="alphaInv">Inverse alpha</option>
+                    <option value="luma">Luminance</option><option value="lumaInv">Inverse luminance</option>
+                  </select>
+                )}
+                {(n.kind === 'merge' || n.kind === 'matte') && <button onClick={() => set({ a: n.b, b: n.a })}>Swap A/B</button>}
                 {n.kind === 'merge' && (
                   <select value={n.blend} onChange={(e) => set({ blend: e.target.value as FlowNode['blend'] })}>
                     {BLEND_MODES.map((b) => (

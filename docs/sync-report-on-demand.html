@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dhvani · Sync report preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e0f12;color:#f1f2f7;font:14px "Segoe UI",sans-serif}main{width:min(1200px,94%);margin:5vh auto}header,.row,.btn,.controls,.cap,.report-title,.mix{display:flex;align-items:center}header,.cap{justify-content:space-between}header{margin-bottom:32px}.brand{font-weight:650;font-size:18px;letter-spacing:.4px}.mark{color:#ad9aff;margin-right:9px}small,.muted,.cap{color:#a1a5b4}small{font-size:13px}.cap{margin:0 0 10px;font-size:12px;font-weight:600;letter-spacing:1.4px;text-transform:uppercase}.player{border:1px solid #303139;border-radius:15px;background:#18191f;position:relative;padding:0 18px 11px}.row{min-height:62px;gap:9px;flex-wrap:wrap;padding:9px 0}.row strong{font-size:16px}.spacer{flex:1}.btn{gap:7px;border:1px solid #373941;border-radius:8px;padding:8px 11px;background:#222329;color:#d7d9e1;font:600 13px "Segoe UI",sans-serif;white-space:nowrap}button{cursor:pointer}button:hover,.reporting{background:#2c2741;border-color:#8071bc;color:#ded5ff}button:focus-visible{outline:2px solid #beacff;outline-offset:3px}svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;flex:none}.btn[aria-expanded=true],.btn[aria-expanded=false]:hover{background:#332c50;border-color:#806ebe;color:#e2dafe}.dot{background:#fac45f;border-radius:50%;width:6px;height:6px}.btn[aria-expanded=true] .dot{display:none}.btn[aria-expanded=true] .arrow{transform:rotate(180deg)}.tracks{border-radius:9px;background:#101116;border:1px solid #2a2c34;overflow:hidden;display:grid;grid-template-columns:112px 1fr;position:relative}.tracknames{display:grid;grid-template-rows:24px 54px 54px;background:#1d1f26;border-right:1px solid #34353f}.tracknames b{padding-left:13px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:500;border-top:1px solid #30313b}.tracknames b:before{content:'';width:3px;height:16px;background:currentColor;border-radius:3px}.canvas{height:132px;position:relative}.canvas canvas{width:100%;height:100%}.controls{gap:17px;padding:13px 1px 3px;font-variant-numeric:tabular-nums;font-size:13px}.play{display:grid;place-items:center;height:30px;width:30px;border-radius:50%;background:#a596fa;color:#11121a}.play svg{fill:currentColor}.panel{position:absolute;z-index:3;top:54px;right:17px;max-width:calc(100% - 34px);width:570px;border-radius:13px;padding:17px 19px 15px;background:#202128;box-shadow:0 15px 45px #03040999;border:1px solid #454550}.panel[hidden]{display:none}.report-title{gap:8px;font-size:15px}.close{border:0;background:transparent;color:#b5b8c6;padding:4px;display:flex;border-radius:5px}.panel p{margin:6px 0 14px;color:#bec1ce;font-size:13px;line-height:1.5}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px;padding:14px 0;border-block:1px solid #373942}.stats span{display:block;font-size:12px;color:#b3b7c6;margin-bottom:3px}.stats b{font-size:16px;font-weight:600}.warm{color:#ffcd75}.mix{gap:9px;font-size:12.5px;line-height:1.55;margin-top:13px;color:#ffd891}.hint{margin-top:17px;line-height:1.6;color:#999eaf;font-size:13px}.hint b{color:#cec3ff}.second{margin-top:31px}.compare main{margin:22px auto}.compare header{margin-bottom:24px}.compare .hint{display:none}.compare .second{padding-bottom:100px}.player:has(aside:not([hidden]))+.hint{visibility:hidden}kbd{border:1px solid #454854;border-radius:4px;padding:1px 4px;font-size:11px}@media(max-width:690px){.row{gap:6px}.row .opt,.brand+small,.row .muted{display:none}.player{padding-inline:10px}.btn{padding:7px 8px}.tracks{grid-template-columns:85px 1fr}.tracknames b{padding-left:7px}.stats{grid-template-columns:repeat(2,1fr)}.panel{right:6px;max-width:calc(100% - 12px);padding:13px;top:54px}.controls{gap:9px}.row strong{font-size:14px}.controls .opt{display:none}.report-title{font-size:14px}}
+</style>
+<main>
+<header><div class="brand"><span class="mark">❚ı❚ı</span> DHVANI <span class="muted" style="font-weight:400;font-size:14px"> / Dub</span></div><small>Interactive mock · Sync report</small></header>
+<section><div class="cap">Default view</div>
+<div class="player">
+<div class="row"><strong>Dub playback</strong><span class="muted">· 11 lines</span><div class="spacer"></div>
+<span class="btn opt"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>Sync again</span>
+<span class="btn opt"><svg viewBox="0 0 24 24"><path d="M4 7h6m4 0h6M4 17h9m4 0h3M10 4v6h4V4zM13 14v6h4v-6z"/></svg>Edit timing</span>
+<button class="btn toggle" type="button" aria-expanded="false" aria-controls="report" title="Show sync details and mix warning"><svg viewBox="0 0 24 24"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V8"/></svg>Sync report<span class="dot"></span><svg class="arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+</div>
+<div class="tracks"><div class="tracknames"><i></i><b style="color:#84baff">Original</b><b style="color:#ae9afb">Dub</b></div><div class="canvas"><canvas></canvas></div></div>
+<div class="controls"><svg viewBox="0 0 24 24"><path d="M5 5v14m14-14L8 12l11 7z"/></svg><span class="play"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></svg></span><svg viewBox="0 0 24 24"><path d="M19 5v14M5 5l11 7-11 7z"/></svg>01:19.6 <span class="muted">/ 02:36.0</span><div class="spacer"></div><span class="opt">1×</span><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q6 7 0 14"/></svg></div>
+<aside class="panel" id="report" aria-label="Sync report" hidden>
+<div class="report-title"><strong>The dub runs 11% longer than the original</strong><div class="spacer"></div><button type="button" class="close" aria-label="Close sync report"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+<p>Long lines delay the next lines by up to 0.77 s. Shorten them in Retake, then sync again using the Long dub, fitted preset.</p>
+<div class="stats"><div><span>In sync</span><b>3 / 11</b></div><div><span>90% start within</span><b>0.91 s</b></div><div><span>Worst line</span><b class="warm">1.18 s</b></div><div><span>Too long</span><b class="warm">1</b></div><div><span>Hand edits</span><b>11</b></div><div><span>Precision</span><b>Phrase ±150 ms</b></div></div>
+<div class="mix"><svg viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 10v4m0 3v.3"/></svg><span>The mix peaks at +0.0 dB at 1:19.6 where voices overlap. The 32-bit float recording preserved the peak without clipping.</span></div>
+</aside></div>
+<div class="hint">Click <b>Sync report</b> to see timing and mix details. Click outside or press <kbd>Esc</kbd> to close.</div>
+</section></main>
+<script>
+const demo=location.search.includes('compare'),first=document.querySelector('section')
+if(demo){document.body.classList.add('compare');let copy=first.cloneNode(true);first.after(copy);copy.className='second';copy.querySelector('.cap').textContent='After clicking Sync report';copy.querySelector('aside').id='open-report';copy.querySelector('.toggle').setAttribute('aria-controls','open-report');document.querySelector('header small').textContent='Sync report · Interaction preview'}
+for(let s of document.querySelectorAll('section')){
+const btn=s.querySelector('.toggle'),box=s.querySelector('aside'),exit=s.querySelector('.close')
+function show(open,focus=false){box.hidden=!open;btn.setAttribute('aria-expanded',String(open));btn.title=open?'Hide sync report':'Show sync details and mix warning';if(focus)(open?exit:btn).focus({preventScroll:true})}
+show(s.classList.contains('second'))
+btn.onclick=()=>show(box.hidden,true);exit.onclick=()=>show(false,true)
+document.addEventListener('pointerdown',e=>{if(!box.hidden&&!box.contains(e.target)&&!btn.contains(e.target))show(false)})
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)show(false,true)})
+const c=s.querySelector('canvas'),ctx=c.getContext('2d')
+function draw(){let w=c.clientWidth,h=c.clientHeight,d=devicePixelRatio;c.width=w*d;c.height=h*d;ctx.scale(d,d);let rh=(h-24)/2;ctx.font='11px Segoe UI'
+for(let t=0;t<156;t+=w<600?40:20){let x=t*w/156;ctx.fillStyle='#818696';ctx.fillText('0'+Math.floor(t/60)+':'+String(t%60).padStart(2,'0'),x+6,16);ctx.fillStyle='#272934';ctx.fillRect(x,24,1,h)}
+let seed=99;function rnd(){seed=(seed*16807)%2147483647;return seed/2147483647}
+for(let i=0;i<2;i++){let y=24+rh*i;ctx.fillStyle='#282a32';ctx.fillRect(0,y,w,1);for(let [a,b] of [[1,12],[14,24],[26,42],[45,54],[56,69],[72,81],[84,93],[96,110],[113,128],[132,141],[143,155]]){let x=(a+i*(a%4)*.55)*w/156,l=(b-a+i*.9)*w/156;ctx.fillStyle=i?'#28233d':'#192940';ctx.beginPath();ctx.roundRect(x,y+5,l,rh-10,4);ctx.fill();ctx.fillStyle=i?'#aa96f5':'#77adf1';for(let k=2;k<l-2;k+=2){let amp=(rh-13)*(.1+.9*rnd())*(.4+.6*Math.abs(Math.sin(k/10+a)))*Math.min(1,k/7,(l-k)/7);ctx.fillRect(x+k,y+(rh-amp)/2,1.3,amp)}}}
+let x=w*79.6/156;ctx.fillStyle='#fd7f82';ctx.fillRect(x,18,1.5,h);ctx.beginPath();ctx.moveTo(x-5,13);ctx.lineTo(x+6,13);ctx.lineTo(x+.5,22);ctx.fill()}
+new ResizeObserver(draw).observe(c);draw()
+}
+</script>
+</html>

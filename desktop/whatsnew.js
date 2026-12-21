@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.12',
+    changes: [
+      'Append video and audio beyond the original, drop several clips at once and open Sync report only when you need it.',
+      'Use Fusion mattes and new colour controls, export surround mixes and channel WAVs, or send a rendered master to Resolve.',
+    ],
+  },
+  {
     version: '1.6.11',
     changes: [
       'A retake of several lines from an AI app now voices every line, and a longer take moves clear of the next line instead of playing over it.',

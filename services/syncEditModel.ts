@@ -232,15 +232,15 @@ export const audioLines = (edits: SyncEdits | null | undefined, files: Record<st
  * seconds of its file; a clip on a track that is gone, or of a file that is
  * gone, plays nothing.
  */
-export const audioParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, files: Record<string, AudioFileInfo>) => {
-  const trackIds = new Set((tracks ?? []).filter((track) => !track.muted).map((track) => track.id));
+export const audioParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, files: Record<string, AudioFileInfo>, includeMuted = false) => {
+  const trackIds = new Set((tracks ?? []).filter((track) => includeMuted || !track.muted).map((track) => track.id));
   return Object.entries(edits ?? {}).flatMap(([key, edit]) => {
     if (!isAudioClip(key) || !edit.audio || !trackIds.has(edit.audio.track)) return [];
     const file = files[edit.audio.file];
     if (!file) return [];
     const { track } = edit.audio;
     return edit.parts
-      .filter((part) => !part.muted)
+      .filter((part) => includeMuted || !part.muted)
       .map((part) => {
         const from = clamp(part.from, 0, file.duration);
         return { part: { ...part, from, to: clamp(part.to, from, file.duration) }, file: file.id, track };
@@ -345,6 +345,20 @@ export const moveCopyAudio = (
 /** Seconds a part takes on the timeline. */
 export const partLength = (part: SyncEditPart) => (part.to - part.from) / part.rate;
 export const partEnd = (part: SyncEditPart) => part.start + partLength(part);
+
+/** Mute and solo change the mix, never the placement of the next append. */
+export const audioTimelineEnd = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, files: Record<string, AudioFileInfo>) =>
+  audioParts(edits, tracks, files, true).reduce((end, { part }) => Math.max(end, partEnd(part)), 0);
+
+export function newAudioPlacement(file: AudioFileInfo, start: number, id: string, from = 0, length = file.duration) {
+  const to = Math.min(file.duration, from + length);
+  if (!(from >= 0 && to > from && start >= 0 && Number.isFinite(start))) throw new Error('Choose a valid audio range.');
+  const key = AUDIO_CLIP_PREFIX + id;
+  const track: AudioTrack = { id, name: file.name.replace(/\.[^.]+$/, '').trim() || 'Track', color: '#34d399', gainDb: 0 };
+  const part: SyncEditPart = { id: key + ':1', start, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
+  const edit: SyncLineEdit = { audio: { file: file.id, track: id }, parts: [part], locked: true };
+  return { key, track, part, edit };
+}
 
 /** Timeline seconds of a moment `t` inside the line, as this part plays it. */
 export const partTime = (part: SyncEditPart, t: number) => part.start + (t - part.from) / part.rate;

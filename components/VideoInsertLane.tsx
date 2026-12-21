@@ -1,4 +1,5 @@
 import { maskCss } from '../services/clipMask';
+import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Languages, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
@@ -15,6 +16,7 @@ import {
   clipAfter,
   clipBefore,
   freeVideoTrack,
+  videoTimelineEnd,
   freezeAt,
   insertFileTime,
   insertFrom,
@@ -102,10 +104,8 @@ export const readDuration = (file: File, signal: AbortSignal) =>
     video.src = url;
   });
 
-/** The longest stretch of a clip's sound read in, seconds; trimming past it is silent. */
-const MAX_SOUND_SECONDS = 3600;
 export const readInsertAudio = async ({ id, file, duration }: VideoInsert, signal: AbortSignal): Promise<VideoInsertAudio | null> => {
-  const extracted = await loadTimelineAudio(file, Math.min(duration, MAX_SOUND_SECONDS), signal);
+  const extracted = await loadTimelineAudio(file, duration, signal);
   if (!extracted) return null;
   const { buffer, blob } = extracted;
   return { buffer, record: { id, name: file.name, blob, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels } };
@@ -254,14 +254,24 @@ export const useVideoInsertLanes = (
   const trackName = (track: number) => tracks?.names?.[track]?.trim() || `Video ${track}`;
   const now = () => clock.getLiveTime?.() ?? clock.currentTime;
   const change = (next: VideoInsert[], extra?: { splitFrom?: Record<string, string> }, audio?: VideoInsertAudio[]) =>
-    onChange(next, limit, audio, { linked, ...extra });
+    onChange(next, videoTimelineEnd(next, limit), audio, { linked, ...extra });
   const pick = (id: string) => {
     setPicked(id);
     onPick?.(id);
   };
 
+  const pendingDrops = useRef<{ files: File[]; at: number; track?: number }[]>([]);
+  useEffect(() => {
+    if (importing || importTask.current) return;
+    const next = pendingDrops.current.shift();
+    if (next) void importFiles(next.files, next.at, next.track);
+  }, [importing]);
   const importFiles = async (files: File[], at: number, track?: number) => {
-    if (files.length === 0 || importTask.current) return;
+    if (!files.length) return;
+    if (importTask.current) {
+      pendingDrops.current.push({ files, at, track });
+      return;
+    }
     const task = new AbortController();
     importTask.current = task;
     setImporting(true);
@@ -273,15 +283,16 @@ export const useVideoInsertLanes = (
       for (const file of files) {
         if (isImageFile(file)) {
           // A picture (logo, watermark, poster): held for a few seconds, no sound; drag its edge for longer.
-          const { clips: current, limit: end } = latest.current;
+          const { clips: current } = latest.current;
           const taken = [...current, ...ready.map(({ clip }) => clip)];
           const fresh = stillClip(crypto.randomUUID(), file, at, track ?? 2, 'image');
+          const end = videoTimelineEnd([fresh], latest.current.limit);
           if (!(videoInsertEnd(fresh, end) > fresh.start)) {
             errors.push(`No room for ${file.name}: the playhead is at the end of the video.`);
             continue;
           }
-          const onTrack = freeVideoTrack(fresh, taken, end, track ?? 2);
-          if (track !== undefined && onTrack !== track) notes.push(`${file.name} went on V${onTrack}: V${track} has a clip there.`);
+          const onTrack = freeVideoTrack(fresh, taken, end, track ?? 2, latest.current.tracks?.locked);
+          if (track !== undefined && onTrack !== track) notes.push(`${file.name} went on V${onTrack}: V${track} is occupied or locked.`);
           const clip = { ...fresh, track: onTrack };
           ready.push({ clip, audio: null });
           at = videoInsertEnd(clip, end);
@@ -294,16 +305,17 @@ export const useVideoInsertLanes = (
           errors.push(`${file.name} cannot play here. Try an H.264 MP4 or WebM.`);
           continue;
         }
-        const { clips: current, limit: end } = latest.current;
+        const { clips: current } = latest.current;
         const taken = [...current, ...ready.map(({ clip }) => clip)];
         const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: Math.max(0, Math.round(at * 1000) / 1000), track: track ?? 2 };
+        const end = videoTimelineEnd([fresh], latest.current.limit);
         if (!(videoInsertEnd(fresh, end) > fresh.start)) {
           errors.push(`No room for ${file.name}: the playhead is at the end of the video.`);
           continue;
         }
         // Where it was dropped when there is room; else the first track above with room, as a new one if need be.
-        const onTrack = freeVideoTrack(fresh, taken, end, track ?? 2);
-        if (track !== undefined && onTrack !== track) notes.push(`${file.name} went on V${onTrack}: V${track} has a clip there.`);
+        const onTrack = freeVideoTrack(fresh, taken, end, track ?? 2, latest.current.tracks?.locked);
+        if (track !== undefined && onTrack !== track) notes.push(`${file.name} went on V${onTrack}: V${track} is occupied or locked.`);
         const clip = { ...fresh, track: onTrack };
         let audio: VideoInsertAudio | null = null;
         try {
@@ -319,10 +331,11 @@ export const useVideoInsertLanes = (
         track = onTrack;
       }
       const current = latest.current;
+      const end = videoTimelineEnd(ready.map(({ clip }) => clip), current.limit);
       const next = [...current.clips];
       const importedAudio: VideoInsertAudio[] = [];
       for (const { clip, audio } of ready) {
-        const placed = placeVideoInsert(clip, clip.start, next, current.limit) ?? placeVideoInsert(clip, clip.start, next, current.limit, freeVideoTrack(clip, next, current.limit));
+        const placed = placeVideoInsert(clip, clip.start, next, end, freeVideoTrack(clip, next, end, insertTrack(clip), current.tracks?.locked));
         if (!placed) {
           errors.push(`No room for ${clip.file.name} here.`);
           continue;
@@ -331,7 +344,7 @@ export const useVideoInsertLanes = (
         if (audio) importedAudio.push(audio);
       }
       if (next.length > current.clips.length) {
-        current.onChange(next, current.limit, importedAudio, { linked: true });
+        current.onChange(next, end, importedAudio, { linked: true });
         pick(next[next.length - 1].id);
         onSeek(next[current.clips.length].start);
       }
@@ -346,16 +359,16 @@ export const useVideoInsertLanes = (
   const addMade = async (kind: 'solid' | 'blur') => {
     const size = generation?.pictureSize;
     const file = kind === 'solid' ? await solidFile('#101014', size && size.height > 0 ? size.width / size.height : 16 / 9) : await blurBoxFile();
-    const { clips: current, limit: end } = latest.current;
+    const { clips: current } = latest.current;
     const chosen = current.find((c) => c.id === picked);
     const at = ms(now());
     const fresh = stillClip(crypto.randomUUID(), file, at, chosen ? insertTrack(chosen) : 2, kind, STILL_SECONDS, kind === 'solid' ? { color: '#101014' } : {});
+    const end = videoTimelineEnd([fresh], latest.current.limit);
     if (!(videoInsertEnd(fresh, end) > fresh.start)) {
       setMessage('No room: the playhead is at the end of the video.');
       return;
     }
-    let track = freeVideoTrack(fresh, current, end, insertTrack(fresh));
-    while (locked.has(track) && track < 64) track = freeVideoTrack(fresh, current, end, track + 1);
+    const track = freeVideoTrack(fresh, current, end, insertTrack(fresh), latest.current.tracks?.locked);
     const placed = placeVideoInsert({ ...fresh, track }, at, current, end, track);
     if (!placed) {
       setMessage('No room for it at the playhead.');
@@ -425,7 +438,8 @@ export const useVideoInsertLanes = (
       const at = ms(now());
       const inPoint = Math.max(0, Math.min(from, duration - 0.1));
       const length = Math.max(0.1, Math.min(to, duration) - inPoint);
-      const { clips: current, limit: end } = latest.current;
+      const { clips: current } = latest.current;
+      const end = Math.max(latest.current.limit, ms(at + length));
       const chosen = current.find((c) => c.id === picked);
       let track = chosen ? insertTrack(chosen) : 2;
       if (locked.has(track) && mode !== 'top') {
@@ -440,9 +454,7 @@ export const useVideoInsertLanes = (
       let list: VideoInsert[];
       let splitFrom: Record<string, string> = {};
       if (mode === 'top') {
-        const busy = (t: number) => locked.has(t) || !placeVideoInsert({ ...fresh, track: t }, at, current, end, t);
-        track = freeVideoTrack(fresh, current, end, 2);
-        while (busy(track) && track < 64) track++;
+        track = freeVideoTrack(fresh, current, end, 2, latest.current.tracks?.locked);
         list = [...current, { ...fresh, track }];
       } else {
         const made = (mode === 'insert' ? insertVideoInsertRipple : overwriteVideoInsert)(fresh, current, end, () => crypto.randomUUID());
@@ -458,7 +470,11 @@ export const useVideoInsertLanes = (
         console.warn(`Could not read the audio of ${file.name}:`, err);
       }
       if (task.signal.aborted) return;
-      latest.current.onChange(list, latest.current.limit, audio, { linked: true, splitFrom });
+      if (latest.current.clips !== current && (current.length || latest.current.clips.length)) {
+        setMessage('The timeline changed while reading the clip. Place it again.');
+        return;
+      }
+      latest.current.onChange(list, videoTimelineEnd(list, end), audio, { linked: true, splitFrom });
       pick(fresh.id);
     } finally {
       importTask.current = null;
@@ -642,7 +658,7 @@ export const useVideoInsertLanes = (
   };
   /** Copies of `sources` laid from `at`, gaps kept, each with its own copy of the sound; returns the copies' ids. */
   const pasteClips = (sources: VideoInsert[], at: number): string[] => {
-    const made = pasteVideoInserts(sources, at, clips, limit, () => crypto.randomUUID());
+    const made = pasteVideoInserts(sources, at, clips, Infinity, () => crypto.randomUUID(), tracks?.locked);
     if (made.length === 0) {
       if (sources.length > 0) setMessage('No room to paste the clips at the playhead.');
       return [];
@@ -673,9 +689,9 @@ export const useVideoInsertLanes = (
     const copy: VideoInsert = { ...clip, id: crypto.randomUUID(), dissolve: undefined, dip: undefined, wipe: undefined };
     const after = videoInsertEnd(clip, limit);
     const placed =
-      (!isLocked(clip) && after < limit - 0.05 ? placeVideoInsert(copy, after, clips, limit) : null) ??
-      placeVideoInsert(copy, clip.start, clips, limit, freeVideoTrack(copy, clips, limit, insertTrack(clip) + 1));
-    if (!placed || !(videoInsertEnd(placed, limit) > placed.start)) {
+      (!isLocked(clip) ? placeVideoInsert(copy, after, clips, Infinity) : null) ??
+      placeVideoInsert(copy, clip.start, clips, Infinity, freeVideoTrack(copy, clips, Infinity, insertTrack(clip) + 1, tracks?.locked));
+    if (!placed || !(videoInsertEnd(placed, Infinity) > placed.start)) {
       setMessage(`No room for a copy of ${clip.file.name}.`);
       return;
     }
@@ -736,7 +752,7 @@ export const useVideoInsertLanes = (
       let audio: VideoInsertAudio[] = [];
       try {
         // A silent clip (a regenerated shot) keeps no sound of its own.
-        const extracted = silent ? null : await loadTimelineAudio(file, Math.min(duration, MAX_SOUND_SECONDS), task.signal);
+        const extracted = silent ? null : await loadTimelineAudio(file, duration, task.signal);
         if (extracted) {
           const { buffer, blob } = extracted;
           audio = [{ buffer, record: { id: fresh.id, name: file.name, blob, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels } }];
@@ -1534,7 +1550,7 @@ export const useVideoInsertLanes = (
         ref={replacer}
         type="file"
         hidden
-        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi,image/png,image/jpeg,image/webp"
+        accept={VIDEO_ACCEPT}
         onChange={(e) => {
           const file = e.currentTarget.files?.[0];
           e.currentTarget.value = '';
@@ -1547,7 +1563,7 @@ export const useVideoInsertLanes = (
         ref={picker}
         type="file"
         hidden
-        accept="video/*,.mkv,.m4v,.mov,.mxf,.mts,.m2ts,.avi,image/png,image/jpeg,image/webp"
+        accept={VIDEO_ACCEPT}
         multiple
         onChange={(e) => {
           const files = [...(e.currentTarget.files ?? [])];
@@ -1690,6 +1706,7 @@ export const useVideoInsertLanes = (
     /** Visual Director, for the Suggestions panel. */
     director: gen.director,
     placeFromSource,
+    importing,
     status: importing ? 'Reading video and audio…' : message,
     picked: clips.find((c) => c.id === picked) ?? null,
     pick,

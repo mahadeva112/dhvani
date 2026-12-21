@@ -668,3 +668,77 @@ test('CMX drops removed ranges and retains source time',()=>{
  const edl=pictureEdl('test','sample.mp4',{start:0,end:5,removed:[{start:1,end:3}]},[],1,25)
  assert.ok(edl.includes('00:00:03:00  00:00:05:00  00:00:01:00  00:00:03:00'))
 })
+
+test('timeline and bin classify external files with generic types and distinguish audio WebM', async () => {
+  const { kindOf, AUDIO_ACCEPT, VIDEO_ACCEPT } = await import('./timelineMedia.ts');
+  for (const type of ['', 'application/octet-stream']) {
+    assert.equal(kindOf({ name: 'mix.WAV', type }), 'audio');
+    assert.equal(kindOf({ name: 'music.M4A', type }), 'audio');
+    assert.equal(kindOf({ name: 'camera.MXF', type }), 'video');
+    assert.equal(kindOf({ name: 'logo.PNG', type }), 'image');
+    assert.equal(kindOf({ name: 'notes.txt', type }), null);
+  }
+  assert.equal(kindOf({ name: 'sound.webm', type: 'audio/webm' }), 'audio');
+  assert.equal(kindOf({ name: 'clip.webm', type: 'video/webm' }), 'video');
+  assert.ok(AUDIO_ACCEPT.includes('.m4a'));
+  assert.ok(VIDEO_ACCEPT.includes('.mxf'));
+});
+
+test('timeline resolves bin IDs and preserves multi-file desktop drops without duplicates', async () => {
+  const { droppedFiles, MEDIA_DRAG_TYPE } = await import('./timelineMedia.ts');
+  const sound = new File([], 'mix.wav');
+  const clip = new File([], 'clip.mp4');
+  const data = (files: File[], id = '') => ({
+    files, getData: (type: string) => type === MEDIA_DRAG_TYPE ? id : '',
+    items: files.map(file => ({ kind: 'file', getAsFile: () => file })),
+  }) as unknown as DataTransfer;
+  const resolve = (id: string) => id === 'music' ? sound : undefined;
+  assert.equal(droppedFiles(data([], 'music'), resolve)[0], sound);
+  assert.equal(droppedFiles(data([sound], 'music'), resolve).length, 1);
+  assert.deepEqual(droppedFiles(data([clip, sound]), resolve).map(f => f.name), ['clip.mp4', 'mix.wav']);
+  assert.equal(droppedFiles(data([clip], 'missing'), resolve)[0], clip);
+  const itemsOnly = { ...data([clip]), files: data([]).files };
+  assert.equal(droppedFiles(itemsOnly)[0], clip);
+});
+
+test('video imports skip locked and occupied tracks above V64', () => {
+  const file = new File([], 'video.mp4');
+  const clip = { id: 'new', file, duration: 8, start: 1 };
+  const busy = Array.from({ length: 80 }, (_, i) => ({ ...clip, id: String(i), track: i + 2 }));
+  assert.equal(freeVideoTrack(clip, busy, 9, 2, [82, 83]), 84);
+  assert.equal(freeVideoTrack({ ...clip, start: 9 }, busy, 17, 2, [2]), 3);
+});
+
+test('the timeline extends through silent video, stills, trims and speed changes', async () => {
+  const { videoTimelineEnd, stillClip } = await import('./videoEdit.ts');
+  const file = new File([], 'insert.mp4');
+  const clip = { id: 'first', file, start: 10, duration: 12, from: 2, speed: 2 };
+  assert.equal(videoTimelineEnd([clip], 10), 15);
+  assert.equal(videoTimelineEnd([clip], 18), 18);
+  const second = { ...clip, id: 'second', start: 15, length: 2 };
+  assert.equal(videoTimelineEnd([clip, second], 10), 17);
+  const still = stillClip('still', file, 17, 3, 'image', 4);
+  assert.equal(videoTimelineEnd([still, second, clip], 10), 21);
+  assert.equal(videoTimelineEnd([]), 0);
+});
+
+test('paste at the original end keeps the copied interval clear of locked video tracks', async () => {
+  const { videoTimelineEnd } = await import('./videoEdit.ts');
+  const file = new File([], 'shot.mp4');
+  const source = { id:'a', start:0, duration:12, track:2, file };
+  const copies = pasteVideoInserts([source],12,[source],Infinity,()=>'b',[2,3]);
+  assert.equal(copies[0].clip.track,4);
+  assert.equal(copies[0].clip.start,12);
+  assert.equal(videoTimelineEnd(copies.map(c=>c.clip)),24);
+});
+
+test('the master remembers surround sends and clamps invalid signal controls', async () => {
+  const { normalizeVideoMix, flatMaster } = await import('./videoEdit.ts');
+  const master = normalizeVideoMix({master:{...flatMaster, layout:'7.1.4', rearDb:6, heightDb:-18, highPass:500, ceilingDb:-1, gateDb:-95}}).master!;
+  assert.equal(master.layout,'7.1.4');
+  assert.equal(master.rearDb,0);
+  assert.equal(master.heightDb,-18);
+  assert.equal(master.highPass,300);
+  assert.equal(master.ceilingDb,-1);
+  assert.equal(master.gateDb,-80);
+});

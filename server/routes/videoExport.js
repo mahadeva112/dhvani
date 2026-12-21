@@ -6,7 +6,9 @@ import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError, badRequest } from '../errors.js';
 import { dropJob, jobDir, jobFile, renderVideoExport, startJob, videosFolder } from '../lib/videoExport.js';
-import { safeFileName } from '../lib/davinciExport.js';
+import { runWithProgress } from '../lib/smallerVideo.js';
+import { ffmpegBinary, mediaReport } from '../lib/media.js';
+import { renderedTimeline, parseMediaInfo, safeFileName } from '../lib/davinciExport.js';
 import { clipsFolder, renderTransparentClip } from '../lib/transparentClip.js';
 
 /**
@@ -236,6 +238,67 @@ videoExportRouter.delete(
     localOnly(req);
     await dropJob(req.params.id);
     res.json({ ok: true });
+  })
+);
+
+// Discrete PCM handoff for Fairlight and other channel-based mixers.
+videoExportRouter.post(
+  '/video-export/channel-wavs',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const file = typeof req.body?.path === 'string' ? path.resolve(req.body.path) : '';
+    if (!madeHere.has(file) || !fs.existsSync(file)) throw badRequest('Export the movie first.');
+    const report = await mediaReport(file);
+    const info = parseMediaInfo(report);
+    const description = String(report).split(/\r?\n/).find(line => line.includes('Audio:')) || '';
+    const channels = info.channels === 12 && /\b7\.1\.4\b/.test(description)
+      ? ['FL','FR','FC','LFE','BL','BR','SL','SR','TFL','TFR','TBL','TBR']
+      : info.channels === 6 && /\b5\.1\b/.test(description)
+        ? ['FL','FR','FC','LFE',...(description.includes('5.1(side)') ? ['SL','SR'] : ['BL','BR'])]
+        : info.channels === 2 ? ['L','R'] : info.channels === 1 ? ['Mono'] : null;
+    if (!channels) throw badRequest('Choose mono, stereo, 5.1 or 7.1.4 for channel export.');
+    const binary = await ffmpegBinary();
+    if (!binary) throw badRequest('Channel export needs FFmpeg.');
+    const folder = await fs.promises.mkdtemp(file + '.channels-');
+    const files = channels.map((label, i) => path.join(folder, String(i + 1).padStart(2,'0') + '-' + label + '.wav'));
+    const outputs = files.flatMap((target, i) => [
+      '-map', '0:a:0', '-af', 'pan=mono|c0=c' + i, '-ar', '48000', '-c:a', 'pcm_s24le', '-rf64', 'auto', target,
+    ]);
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableFinished) controller.abort(); });
+    try {
+      await runWithProgress(binary, ['-hide_banner','-loglevel','error','-nostats','-progress','pipe:1','-n','-i',file,...outputs], {signal: controller.signal});
+      madeHere.add(files[0]);
+      res.json({folder, files});
+    } catch (error) {
+      await Promise.allSettled(files.map(target => fs.promises.unlink(target)));
+      await fs.promises.rmdir(folder).catch(() => {});
+      throw error;
+    }
+  })
+);
+
+videoExportRouter.post(
+  '/video-export/resolve-master',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const file = typeof req.body?.path === 'string' ? path.resolve(req.body.path) : '';
+    if (!madeHere.has(file) || !fs.existsSync(file)) throw badRequest('Export the video first.');
+    if (!/\.(mp4|mov)$/i.test(file)) throw badRequest('Choose an MP4 or MOV for Resolve.');
+    const info = parseMediaInfo(await mediaReport(file));
+    if (!info.rate || !info.hasVideo) throw badRequest('Export with a supported Resolve frame rate.');
+    const text = renderedTimeline(file, info);
+    for (let n = 1; n <= 1000; n++) {
+      const timeline = file + (n === 1 ? '' : '.' + n) + '.fcpxml';
+      try {
+        await fs.promises.writeFile(timeline, text, { flag: 'wx' });
+        madeHere.add(timeline);
+        return res.json({ timeline, fps: info.rate });
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    }
+    throw badRequest('Choose a new export name.');
   })
 );
 

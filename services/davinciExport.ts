@@ -295,12 +295,20 @@ export const openResolve = () => apiJson<{ opened: boolean; running: boolean }>(
  * project, imports the exported timeline and subtitles, and opens the Edit
  * page. `subtitles` says where the subtitles ended up.
  */
-export const openInResolveStudio = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
-  apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; folder?: string; newFolder?: string }>('/davinci/open-in-studio', { body });
+export const RESOLVE_PAGES = ['edit', 'fusion', 'color', 'fairlight', 'deliver'] as const;
+export type ResolvePage = typeof RESOLVE_PAGES[number];
+export const exportChannelWavs = (path: string) =>
+  apiJson<{ folder: string; files: string[] }>('/video-export/channel-wavs', { body: { path }, retry: false });
+
+export const makeRenderedTimeline = (path: string) =>
+  apiJson<{ timeline: string; fps: DavinciFps }>('/video-export/resolve-master', { body: { path }, retry: false });
+
+export const openInResolveStudio = (body: { timeline: string; page?: ResolvePage; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
+  apiJson<{ project: string; page?: string | null; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; folder?: string; newFolder?: string }>('/davinci/open-in-studio', { body });
 
 /** Free Resolve: the Dhvani script in Workspace › Scripts makes a new project and imports the timeline and subtitles. */
-export const openInResolveFree = (body: { timeline: string; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
-  apiJson<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved: boolean; folder?: string; newFolder?: string }>('/davinci/open-in-free', { body });
+export const openInResolveFree = (body: { timeline: string; page?: ResolvePage; srt?: string | null; name: string; fps: DavinciFps; folder?: string[] }) =>
+  apiJson<{ project: string; page?: string | null; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved: boolean; folder?: string; newFolder?: string }>('/davinci/open-in-free', { body });
 
 const VIDEO_EXT = /\.(mp4|mov|mkv|m4v|mxf|avi|webm|mts|m2ts|mpe?g|ts|wmv|3gp|flv)$/i;
 

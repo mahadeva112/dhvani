@@ -66,8 +66,7 @@ import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, is
 import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readWaveAudio } from '../services/audioService';
 import { alignTakeWords } from '../services/syncTakesService';
-import { isVideoFile } from '../services/davinciExport';
-import { isImageFile } from '../services/videoEdit';
+import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
 import { wordsInTakeRange, type TakeWord } from '../services/takeRange';
 import { tightenPart, tightenLevelDb, quietSpans, closeUpParts, markExtraCuts, DEFAULT_TIGHTEN, DEFAULT_SPLIT, type MorePauses, type TightenSettings } from '../services/tightenEdit';
@@ -402,6 +401,7 @@ const HeightGrip: React.FC<{
 
 /** Edit timing's tracks of outside audio: their files, and each track's mute and solo, for listening. */
 export interface AudioTrackLanes {
+  timelineEnd?: number;
   tracks: AudioTrack[];
   files: Record<string, AudioFileInfo>;
   /** Each file decoded, to draw; a file still decoding draws without its wave. */
@@ -426,11 +426,6 @@ const PLACE_WORDS: Record<TrackPlace, string> = { top: 'above the Original', abo
 
 /** Colours a new track takes in turn: away from the dub's indigo and the original's cyan. */
 const TRACK_COLORS = ['#34d399', '#a3e635', '#fbbf24', '#fb7185', '#f472b6', '#2dd4bf', '#facc15', '#c084fc'];
-
-/** Files taken as audio by their name when the browser gives no type. */
-const AUDIO_FILE_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|webm|weba|mka)$/i;
-// A picture (PNG, JPEG, WebP) goes on a video track too, as Video edit's image clip.
-const isDroppedVideo = (file: File) => !/^audio\//i.test(file.type) && (isVideoFile(file) || isImageFile(file));
 
 const newTrackId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
@@ -1715,6 +1710,7 @@ export interface PickedDubLine {
 
 /** What Video edit's keys and Inspector do to the picked dub line. */
 export interface DubLineActions {
+  addAudio: (file: File, at?: number) => Promise<void>;
   split: () => void;
   /** Moves the line so its first word starts with the original's (A). */
   align: () => void;
@@ -1747,6 +1743,7 @@ export interface DubLineActions {
 
 /** Video edit's hold on the dub's lanes: one Blade for every track, and the picked line for its Inspector. */
 export interface VideoTimelineBridge {
+  mediaFile?: (id: string) => File | undefined;
   blade: boolean;
   setBlade: (on: boolean) => void;
   onPicked: (line: PickedDubLine | null) => void;
@@ -4234,7 +4231,7 @@ export const SyncEditTimeline: React.FC<{
     commit(committed, `Set the level of ${track.name}`, tracks.map((t) => (t.id === id ? { ...t, gainDb: clamp(db, MIN_SPEAKER_DB, MAX_SPEAKER_DB) } : t)));
   };
 
-  const isAudioFile = (file: File) => file.type.startsWith('audio/') || AUDIO_FILE_NAME.test(file.name);
+  const isAudioFile = (file: File) => kindOf(file) === 'audio' || /\.webm$/i.test(file.name);
   const baseName = (name: string) => name.replace(/\.[^.]+$/, '').trim() || 'Track';
 
   /** Puts `files` on track `trackId` (null: a new track at `index`) from `at`, end to end. */
@@ -4249,6 +4246,9 @@ export const SyncEditTimeline: React.FC<{
     let infos: AudioFileInfo[] = [];
     try {
       infos = await audio.onImport(wanted);
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'Could not read the audio.');
+      return;
     } finally {
       setImporting(null);
     }
@@ -4274,6 +4274,7 @@ export const SyncEditTimeline: React.FC<{
     }
     const name = list.find((track) => track.id === id)?.name ?? 'the track';
     const what = infos.length === 1 ? infos[0].name : `${infos.length} files`;
+    latest.current = { committed: next, tracks: list };
     commit(next, `Add ${what} to ${name}`, list === nowTracks ? undefined : list);
     setSelectedIds(ids);
     // Said plainly when the file's rate or channels differ from the dub's: that is how the mixed file will have it.
@@ -4294,7 +4295,8 @@ export const SyncEditTimeline: React.FC<{
     const hit = inside ? snapNear([{ t: raw, kinds: ['playhead', 'edge', 'start'] }], new Set()) : null;
     return { track, at: Math.max(0, raw + (hit?.delta ?? 0)), snapped: inside ? hit?.label ?? null : 'playhead' };
   };
-  const draggingFiles = (e: React.DragEvent) => [...e.dataTransfer.types].includes('Files');
+  const draggingFiles = (e: React.DragEvent) =>
+    e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(MEDIA_DRAG_TYPE);
   const droppedVideoTrack = (e: React.DragEvent) => {
     const track = Number((e.target as HTMLElement).closest('[data-video-track]')?.getAttribute('data-video-track'));
     return Number.isFinite(track) && track >= 2 ? track : undefined;
@@ -4320,10 +4322,11 @@ export const SyncEditTimeline: React.FC<{
     e.preventDefault();
     const target = dropTarget(e.clientX, e.clientY);
     setFileDrop(null);
-    const files = [...e.dataTransfer.files];
-    const videos = onDropVideo ? files.filter(isDroppedVideo) : [];
+    const files = droppedFiles(e.dataTransfer, videoBridge?.mediaFile);
+    if (!files.length) return say('Could not read the dropped file. Try Import or the + button in the media bin.');
+    const videos = onDropVideo ? files.filter((file) => ['image', 'video'].includes(kindOf(file) ?? '')) : [];
     if (videos.length > 0) onDropVideo?.(videos, target.at, droppedVideoTrack(e));
-    const other = videos.length > 0 ? files.filter((file) => !isDroppedVideo(file) && isAudioFile(file)) : files;
+    const other = videos.length > 0 ? files.filter((file) => kindOf(file) === 'audio') : files;
     if (audio && other.length > 0) void addAudio(other, target.at, target.track);
   };
   /** Opens the file picker for audio to go on `track` (null: a new one at `index`) at the playhead. */
@@ -4972,6 +4975,7 @@ export const SyncEditTimeline: React.FC<{
   }, [pickedForVideoKey]);
   if (videoBridge) {
     videoBridge.actions.current = {
+      addAudio: (file, at = currentTime) => addAudio([file], at, null),
       split: act.split,
       align: act.align,
       playFrom: () => {
@@ -7066,7 +7070,7 @@ export const SyncEditTimeline: React.FC<{
         <input
           ref={fileInput}
           type="file"
-          accept="audio/*,.wav,.mp3,.flac,.ogg,.opus,.m4a,.aac,.aif,.aiff"
+          accept={AUDIO_ACCEPT}
           multiple
           hidden
           onChange={(e) => {

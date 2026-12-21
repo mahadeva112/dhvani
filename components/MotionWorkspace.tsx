@@ -130,6 +130,14 @@ export function Nodes({ l, commit }: Panel) {
   );
 }
 const controls = [
+  ['primaryGrade', 'lift', 'Lift', 100],
+  ['primaryGrade', 'gamma', 'Gamma', 100],
+  ['primaryGrade', 'gain', 'Gain', 100],
+  ['primaryGrade', 'temperature', 'Temperature', 100],
+  ['primaryGrade', 'tint', 'Tint', 100],
+  ['primaryGrade', 'shadows', 'Shadows', 100],
+  ['primaryGrade', 'highlights', 'Highlights', 100],
+  ['primaryGrade', 'vibrance', 'Vibrance', 100],
   ['brightnessContrast', 'brightness', 'Exposure', 100],
   ['brightnessContrast', 'contrast', 'Contrast', 100],
   ['hueSaturation', 'saturation', 'Saturation', 100],

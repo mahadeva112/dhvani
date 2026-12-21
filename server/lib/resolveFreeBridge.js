@@ -21,7 +21,8 @@ import { spawn } from 'node:child_process';
  */
 
 export const SCRIPT_NAME = 'Dhvani';
-export const SCRIPT_VERSION = 3;
+import { resolvePage } from './resolveStudio.js';
+export const SCRIPT_VERSION = 4;
 
 /**
  * A Lua string literal for any text: printable ASCII as is, every other byte as
@@ -304,10 +305,10 @@ local ok, err = pcall(function()
     end
   end
 
-  try(function() return rv:OpenPage("edit") end)
+  try(function() return rv:OpenPage(job.page or "edit") end)
   local saved = try(function() return pm:SaveProject() end)
   write({
-    { "id", job.id }, { "status", "ok" }, { "project", name }, { "timeline", try(function() return timeline:GetName() end) },
+    { "id", job.id }, { "status", "ok" }, { "page", try(function() return rv:GetCurrentPage() end) or "" }, { "project", name }, { "timeline", try(function() return timeline:GetName() end) },
     { "fps", try(function() return timeline:GetSetting("timelineFrameRate") end) },
     { "video", try(function() return timeline:GetTrackCount("video") end) }, { "audio", try(function() return timeline:GetTrackCount("audio") end) },
     { "subtitles", subtitles }, { "subtitleOffset", subtitleOffset }, { "saved", saved and "yes" or "no" },
@@ -616,7 +617,7 @@ let busy = false;
  * Writes the job, installs the script and (on Windows) runs it in Resolve.
  * Resolves with { ok, project?, subtitles?, ... } or { ok: false, code, message }.
  */
-export const openInResolveFree = async ({ configDir, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 30 }) => {
+export const openInResolveFree = async ({ configDir, page, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 30 }) => {
   if (busy) return { ok: false, code: 'busy', message: 'Dhvani is already bringing an export into Resolve.' };
   busy = true;
   try {
@@ -631,11 +632,11 @@ export const openInResolveFree = async ({ configDir, timeline, srt, name, timeli
     await installScript({ jobPath, resultPath });
 
     if (process.platform !== 'win32') {
-      await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, timelineName, fps, width, height, folder: folderPath }), 'utf8');
+      await fs.promises.writeFile(jobPath, buildJob({ id, timeline, page: resolvePage(page), srt, project: name, timelineName, fps, width, height, folder: folderPath }), 'utf8');
       return { ok: false, code: 'windows_only', message: FREE_MESSAGES.windows_only };
     }
     // The job names the project Dhvani may make in the Project Manager, so the script uses that one.
-    await fs.promises.writeFile(jobPath, buildJob({ id, timeline, srt, project: name, madeProject: projectName, timelineName, fps, width, height, folder: folderPath }), 'utf8');
+    await fs.promises.writeFile(jobPath, buildJob({ id, timeline, page: resolvePage(page), srt, project: name, madeProject: projectName, timelineName, fps, width, height, folder: folderPath }), 'utf8');
     const pressed = await runPowerShell(TRIGGER_SCRIPT, { projectName, scriptName: SCRIPT_NAME, wait, resultPath, jobId: id }, (wait + 120) * 1000);
     if (!pressed.ok) return { ok: false, code: 'click_needed', message: `${FREE_MESSAGES.click_needed} (${pressed.message || pressed.code})` };
 
@@ -647,6 +648,7 @@ export const openInResolveFree = async ({ configDir, timeline, srt, name, timeli
       ok: true,
       project: result.project,
       timeline: result.timeline,
+      page: result.page || null,
       subtitles: result.subtitles || 'none',
       saved: result.saved === 'yes',
       folder: result.folder || '',

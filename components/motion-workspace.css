@@ -550,6 +550,9 @@
   padding: 8px;
 }
 .ms-grade {
+  flex-wrap: wrap;
+  overflow: auto;
+  align-content: flex-start;
   justify-content: space-evenly;
   text-align: center;
   gap: 10px;

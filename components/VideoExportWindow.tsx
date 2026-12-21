@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { exportChannelWavs, makeRenderedTimeline, openInResolveFree, openInResolveStudio, resolveStatus, RESOLVE_PAGES, type ResolvePage } from '../services/davinciExport';
 import { createPortal } from 'react-dom';
 import { Captions, Check, Film, FolderOpen, Image, ListPlus, ListVideo, Loader2, Save, SlidersHorizontal, TriangleAlert, Volume2, X, type LucideIcon } from 'lucide-react';
 
@@ -91,6 +92,62 @@ const PHASE: Record<VideoExportProgress['phase'], string> = {
   upload: 'Reading the video and the dub',
   encode: 'Making the MP4',
 };
+
+function RenderedTimeline({ file }: { file: string }) {
+  const [made, setMade] = useState<Awaited<ReturnType<typeof makeRenderedTimeline>>>();
+  const [wavs, setWavs] = useState<Awaited<ReturnType<typeof exportChannelWavs>>>();
+  async function channels() {
+    setBusy(true);
+    setNote('');
+    try {
+      if (wavs) await revealExportedVideo(wavs.files[0]);
+      else setWavs(await exportChannelWavs(file));
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : String(error));
+    } finally { setBusy(false); }
+  }
+  const [page, setPage] = useState<ResolvePage>('edit');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  async function run() {
+    setBusy(true);
+    setNote('');
+    try {
+      if (!made) {
+        setMade(await makeRenderedTimeline(file));
+        return;
+      }
+      const status = await resolveStatus();
+      if (!status.installed) throw new Error('Import the FCPXML in Resolve on the editing computer.');
+      const open = status.studio === false ? openInResolveFree : openInResolveStudio;
+      const result = await open({ ...made, page, name: splitVideoPath(file).name + ' Master' });
+      setNote('Imported into ' + result.project + (result.page === page ? '.' : '. Select ' + page + ' in Resolve.'));
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : String(error));
+    } finally { setBusy(false); }
+  }
+  if (!/\.(mp4|mov)$/i.test(file)) return null;
+  return <div className="flex flex-col gap-2 border-t border-emerald-500/30 mt-2 pt-2 text-xs">
+    <p>Resolve master · One clip with the rendered effects and mix. Keep the video beside its FCPXML. For separate tracks use the editable Resolve export.</p>
+    {made && <>
+      <button type="button" className="break-all text-left text-emerald-300 underline" onClick={() => revealExportedVideo(made.timeline).catch(e => setNote(String(e)))}>{made.timeline}</button>
+      <p>Opening a new project can save the current Resolve project.</p>
+    </>}
+    <div className="flex flex-wrap gap-2">
+      {made && <select aria-label="Resolve page" className="bg-slate-900 rounded px-2" disabled={busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
+        {RESOLVE_PAGES.map(p => <option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}
+      </select>}
+      <button type="button" className={toolSecondaryButton} disabled={busy} onClick={() => void run()}>{busy ? 'Working…' : made ? 'Open as new Resolve project' : 'Create master FCPXML'}</button>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+      <button className={toolSecondaryButton} type="button" disabled={busy} onClick={() => void channels()}>
+        {wavs ? 'Show ' + wavs.files.length + ' channel WAVs' : 'Export channel WAVs'}
+      </button>
+      <span>48 kHz · 24-bit · one file per channel</span>
+    </div>
+    {note && <p role="status">{note}</p>}
+  </div>;
+}
 
 export const VideoExportWindow: React.FC<{
   onClose: () => void;
@@ -243,7 +300,8 @@ export const VideoExportWindow: React.FC<{
     [videoSize]
   );
   const running = progress !== null && !done && !failed;
-  const blocked = !dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Edit timing is still saving your last edit into the dub. Export once it says Saved.' : !size ? 'Reading the video…' : null;
+  const layoutError = mix.master?.layout === '7.1.4' && settings.codec !== 'prores' ? 'Choose ProRes MOV for 7.1.4 PCM, or change the layout in Mix.' : null;
+  const blocked = layoutError ?? (!dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Edit timing is still saving your last edit into the dub. Export once it says Saved.' : !size ? 'Reading the video…' : null);
 
   const host=(window as Window & {dhvaniVst?:{choose:()=>Promise<{id:string;name:string}|null>;render:(id:string,data:Uint8Array,wet:number)=>Promise<Uint8Array>}}).dhvaniVst
   const [plugin,selectPlugin]=useState<{id:string;name:string}|null>(null)
@@ -344,11 +402,17 @@ export const VideoExportWindow: React.FC<{
   // An AI app's export starts once the dub and the video are ready, once.
   const autoStarted = useRef(false);
   useEffect(() => {
-    if (!auto || autoStarted.current || blocked) return;
+    if (!auto || autoStarted.current) return;
+    if (layoutError) {
+      autoStarted.current = true;
+      auto.onDone({ error: layoutError });
+      return;
+    }
+    if (blocked) return;
     autoStarted.current = true;
     void start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auto, blocked]);
+  }, [auto, blocked, layoutError]);
 
   const stop = () => {
     controller.current?.abort();
@@ -480,6 +544,7 @@ export const VideoExportWindow: React.FC<{
             <span className="text-[11.5px] text-slate-400">
               {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height}{done.format ? ` · ${done.format}` : ''}{done.loudness ? ` · ${done.loudness.target} LUFS (was ${done.loudness.measured.toFixed(1)})` : ''} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
             </span>
+            <RenderedTimeline key={done.path} file={done.path} />
           </div>
         ) : running && progress ? (
           <div className="flex flex-col gap-2" aria-live="polite">
@@ -610,7 +675,7 @@ export const VideoExportWindow: React.FC<{
               </span>
             </div>
             </ExportGroup>
-            <ExportGroup icon={Volume2} title="Sound" note={settings.codec === 'prores' ? 'PCM 24-bit · set in Mix' : `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${settings.audioKbps}k · set in Mix`}>
+            <ExportGroup icon={Volume2} title={mix.master?.layout ? "Sound · " + mix.master.layout : "Sound"} note={settings.codec === 'prores' ? 'PCM 24-bit · set in Mix' : `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${settings.audioKbps}k · set in Mix`}>
             <div className={grid}>
               <span className={label}>Sound</span>
               <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
@@ -634,12 +699,12 @@ export const VideoExportWindow: React.FC<{
                   />
                 )}
                 <Select
-                  value={String(settings.codec === 'vp9' ? 48000 : settings.sampleRate)}
+                  value={String(settings.codec === 'vp9' || mix.master?.layout === '7.1.4' ? 48000 : settings.sampleRate)}
                   onChange={(v) => change({ sampleRate: Number(v) })}
                   ariaLabel="Sample rate"
                   size="sm"
                   className="w-36 shrink-0"
-                  options={settings.codec === 'vp9' ? [{ value: '48000', label: '48 kHz (Opus)' }] : [{ value: '0', label: 'Dub’s own rate' }, { value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]}
+                  options={mix.master?.layout === '7.1.4' ? [{ value: '48000', label: '48 kHz (PCM)' }] : settings.codec === 'vp9' ? [{ value: '48000', label: '48 kHz (Opus)' }] : [{ value: '0', label: 'Dub’s own rate' }, { value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]}
                 />
               </span>
               <span className={label} title="A loudness target for the file: off unless you pick one">Loudness</span>

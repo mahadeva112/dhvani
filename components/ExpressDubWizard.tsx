@@ -6388,6 +6388,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         }
 
         /** Once synced, on the row over the timeline, at its right: Edit (opens Edit timing). Undo stays on Ctrl + Z here; the history list lives in Edit timing. */
+        const syncReport = report && !isSyncing ? (
+          <SyncStatusBar
+            key={activeJob.id}
+            report={report}
+            handEdits={editedLineCount}
+            presetNow={joinPresetLabel(syncOptions)}
+            presetSuggestion={lengthSuggestion}
+            onUsePreset={syncWithPreset}
+            onGoTo={seekSource}
+            mixWarnings={multiSpeaker && activeJob.syncMix ? mixWarnings(activeJob.syncMix) : undefined}
+            part="popover"
+          />
+        ) : null;
         const syncTools = canEditTiming ? (
           <>
             {!activeJob.syncBank && activeJob.syncBeforeVoiceChange && onUndoVoiceChange && (
@@ -6433,8 +6446,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             >
               <Film className="w-3.5 h-3.5" /> Video edit
             </button>
+            {syncReport}
           </>
-        ) : null;
+        ) : syncReport;
 
         /** Edit timing: in the player, or with `extraLanes` (the video, the captions) inside Video edit. */
         const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode, trackView?: { value: TrackView; onChange: (view: TrackView) => void }, videoBridge?: VideoTimelineBridge, onDropTitle?: (id: string, time: number) => void) => {
@@ -6465,7 +6479,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onDragEdits={videoEditOpen ? dubDrag.set : undefined}
                   onRetry={() => onRetrySyncEditRender?.()}
                   sourceBuffer={activeJob.audioBuffer}
-                  total={sourceLength || syncedLength}
+                  total={Math.max(sourceLength || syncedLength, syncAudio?.timelineEnd ?? 0)}
                   targetLanguage={targetLanguage}
                   currentTime={currentTime}
                   isPlaying={isPlaying}
@@ -6560,19 +6574,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
         return (
         <div className="flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
-          {report && !isSyncing && (
-            <SyncStatusBar
-              report={report}
-              handEdits={editedLineCount}
-              presetNow={joinPresetLabel(syncOptions)}
-              presetSuggestion={lengthSuggestion}
-              onUsePreset={syncWithPreset}
-              onGoTo={seekSource}
-              mixWarnings={multiSpeaker && activeJob.syncMix ? mixWarnings(activeJob.syncMix) : undefined}
-              // How the sync went, in a bar of its own over the player; while Edit timing is open, only what needs saying.
-              part={timingOpen ? 'notices' : undefined}
-            />
-          )}
+          {!hasDub && syncReport && <div className="flex justify-end">{syncReport}</div>}
           {report && !isSyncing && autoFitPanel}
           {/* Transport: the lines worth a listen play through it; once synced, the original over the synced dub */}
           {hasDub && (
@@ -6711,6 +6713,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               {report && !isSyncing && (
                 <div className={timingOpen && !videoEditOpen ? 'flex flex-wrap items-center gap-2 px-3 py-2 border-t border-black/50 bg-slate-900' : 'flex flex-wrap items-center gap-2 pt-3 border-t border-edge'}>
                   {syncActions}
+                  {timingOpen && syncReport}
                   <span className="flex-1 min-w-[1rem]" />
                   {saveActions}
                 </div>
@@ -6788,7 +6791,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               wordTiming={{ status: voice.status, retry: voice.retry }}
               onSeek={seekSource}
               onTogglePlay={onTogglePlay}
-              total={sourceLength || syncedLength}
+              total={Math.max(sourceLength || syncedLength, syncAudio?.timelineEnd ?? 0)}
               snap={!activeJob.syncSnapOff}
               leadIn={activeJob.leadIn ?? 0}
               onLeadInChange={(seconds, trim) => onUpdateJobFields?.({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null, ...(trim !== undefined && { videoTrim: trim }) })}
@@ -7402,7 +7405,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             fileStem: projectFileStem(activeJob),
             inserts: activeJob.videoInserts,
             videoTracks: activeJob.videoTracks,
-            limit: activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0,
+            limit: Math.max(syncAudio?.timelineEnd ?? 0, activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0),
             edits: activeJob.syncEdits,
             audioTracks: activeJob.syncAudioTracks,
             audioFiles: activeJob.syncAudioFiles,

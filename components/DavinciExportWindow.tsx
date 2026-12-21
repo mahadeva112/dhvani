@@ -24,6 +24,7 @@ import {
   isVideoFile,
   lineNote,
   loadDavinciPrefs,
+  RESOLVE_PAGES, type ResolvePage,
   openInResolveFree,
   openInResolveStudio,
   openResolve,
@@ -181,7 +182,8 @@ export const DavinciExportWindow: React.FC<{
   /** Where a one-click export is: writing the files, then Resolve making the project. */
   const [phase, setPhase] = useState<'idle' | 'files' | 'resolve'>('idle');
   /** What Resolve made, once a one-click export is done. */
-  const [opened, setOpened] = useState<{ project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved?: boolean; folder?: string; newFolder?: string } | null>(null);
+  const [page, setPage] = useState<ResolvePage>('edit');
+  const [opened, setOpened] = useState<{ page?: string | null; project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved?: boolean; folder?: string; newFolder?: string } | null>(null);
   /** After a one-click export, its steps opened under the green line. */
   const [stepsOpen, setStepsOpen] = useState(false);
   const [resolve, setResolve] = useState<ResolveStatus | null>(null);
@@ -378,13 +380,14 @@ export const DavinciExportWindow: React.FC<{
         setPhase('resolve');
         try {
           const opened = await openInResolveStudio({
-            timeline: result.timeline,
+            timeline: result.timeline, page,
             srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
             name: resolveName.trim(),
             fps: result.fps,
             folder: resolveFolder,
           });
           setOpened(opened);
+          if (opened.page !== page) notes.push('Select ' + page + ' in Resolve to continue.');
           notes.push(
             `Opened in Resolve as "${opened.project}"${opened.folder ? ` in ${opened.folder.split('/').join(' › ')}` : ''}`,
             opened.subtitles === 'timeline' ? 'subtitles on ST1' : opened.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : opened.subtitles === 'failed' ? 'subtitles not imported' : ''
@@ -402,13 +405,14 @@ export const DavinciExportWindow: React.FC<{
         setPhase('resolve');
         try {
           const opened = await openInResolveFree({
-            timeline: result.timeline,
+            timeline: result.timeline, page,
             srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
             name: resolveName.trim(),
             fps: result.fps,
             folder: resolveFolder,
           });
           setOpened(opened);
+          if (opened.page !== page) notes.push('Select ' + page + ' in Resolve to continue.');
           notes.push(
             `Opened in Resolve as "${opened.project}"${opened.folder ? ` in ${opened.folder.split('/').join(' › ')}` : ''}`,
             opened.subtitles === 'timeline' ? 'subtitles on ST1' : opened.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : opened.subtitles === 'failed' ? 'subtitles not imported' : '',
@@ -938,6 +942,12 @@ export const DavinciExportWindow: React.FC<{
       </div>
       {afterMode === 'project' && (
         <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-xs">Open page
+            <select className="rounded border border-edge bg-slate-900 p-1 capitalize" disabled={!!busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
+              {RESOLVE_PAGES.map(p => <option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}
+            </select>
+          </label>
+          {page === 'fairlight' && <span className="text-xs text-slate-400">Use separate tracks for mixing. Dolby Atmos mastering requires Resolve Studio.</span>}
           <span className={sectionLabel}>Folder in Resolve</span>
           {typedFolder !== null || (pmFolders && !pmFolders.found) ? (
             <>
@@ -1042,7 +1052,7 @@ export const DavinciExportWindow: React.FC<{
           },
         ]
       : []),
-    { name: opened && opened.saved === false ? 'Save the project in Resolve' : 'Edit page open, project saved', state: opened ? (opened.saved === false ? 'off' : 'done') : 'wait' },
+    { name: opened && opened.saved === false ? 'Save the project in Resolve' : opened?.page ? opened.page + ' page open, project saved' : 'Project saved', state: opened ? (opened.saved === false ? 'off' : 'done') : 'wait' },
   ];
   const stepList = (
     <div className="rounded-xl border border-edge bg-slate-950/40 px-3 py-2 grid grid-cols-1 md:grid-cols-2 gap-x-4">

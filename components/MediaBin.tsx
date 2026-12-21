@@ -1,21 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Droplets, Film, Image as ImageIcon, Loader2, Plus, Square, Trash2, Upload } from 'lucide-react';
-import { STILL_SECONDS, isImageFile, mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
+import { ListEnd, AudioLines, Droplets, Film, Image as ImageIcon, Loader2, Plus, Square, Trash2, Upload } from 'lucide-react';
+import { STILL_SECONDS, mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
+
+import { AUDIO_ACCEPT, VIDEO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
+export { MEDIA_DRAG_TYPE, kindOf };
 
 /*
  * Video edit's Media bin: the videos and sound brought into the project,
  * each once. Drag one onto the timeline (a V track for a video, an audio lane
- * or empty space for sound) or double-click a video to put it at the
+ * or empty space for sound) or use the + button to put it at the
  * playhead. The bin only holds files; nothing in it plays until it is placed.
  */
-
-/** What a dragged bin item carries besides the file itself, so the bin ignores its own drags. */
-export const MEDIA_DRAG_TYPE = 'application/x-dhvani-media';
-
-const AUDIO_NAME = /\.(wav|wave|mp3|flac|ogg|oga|opus|m4a|aac|aif|aiff|caf|weba|mka)$/i;
-const VIDEO_NAME = /\.(mp4|m4v|mov|webm|mkv|avi|mpe?g|ts|mts|m2ts|3gp|wmv|ogv)$/i;
-export const kindOf = (file: File): MediaItem['kind'] | null =>
-  isImageFile(file) ? 'image' : /^audio\//i.test(file.type) || (!file.type && AUDIO_NAME.test(file.name)) ? 'audio' : /^video\//i.test(file.type) || VIDEO_NAME.test(file.name) ? 'video' : null;
 
 /** 62.4 -> "1:02", 3725 -> "1:02:05" */
 const length = (seconds: number) => {
@@ -168,6 +163,8 @@ export const MediaBin: React.FC<{
   source: { name: string; duration: number; thumb: string | null; size: { width: number; height: number } | null };
   /** Puts a video at the playhead, on the first video track with room. */
   onAddVideo: (file: File) => void;
+  onAppend: (item: MediaItem) => void;
+  onAddAudio: (file: File) => void;
   /** Opens a video in the Source viewer, to mark In and Out (double-click). */
   onOpen?: (item: MediaItem) => void;
   /** Only the music and sounds (the Effects Library's Music & sound). */
@@ -179,7 +176,7 @@ export const MediaBin: React.FC<{
   onOriginal?:()=>void;
   onRelink?:(pairs:{old:MediaItem;next:MediaItem}[])=>void;
   onAddMade?: (kind: 'solid' | 'blur') => void;
-}> = ({ items, onChange, inserts, source, onAddVideo, onOpen, only, query, onAddMade,onOriginal,onRelink,optimize }) => {
+}> = ({ items, onChange, inserts, source, onAddVideo, onAddAudio, onAppend, onOpen, only, query, onAddMade,onOriginal,onRelink,optimize }) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [bin,pickBin]=useState('All')
@@ -210,8 +207,21 @@ export const MediaBin: React.FC<{
     return { used: count, loose: extra };
   }, [inserts, items]);
 
-  const bringIn = async (files: File[]) => {
-    if (files.length === 0 || busy) return;
+  const waiting = useRef<{ files: File[]; bin: string }[]>([]);
+  const currentItems = useRef(items);
+  currentItems.current = items;
+  useEffect(() => {
+    if (busy) return;
+    const next = waiting.current.shift();
+    if (next) void bringIn(next.files, next.bin);
+  }, [busy]);
+
+  const bringIn = async (files: File[], destination = bin) => {
+    if (!files.length) return;
+    if (busy) {
+      waiting.current.push({ files, bin: destination });
+      return;
+    }
     setBusy(true);
     setMessage(null);
     const held = new Set(items.map((item) => mediaKey(item.file)));
@@ -227,15 +237,15 @@ export const MediaBin: React.FC<{
         notes.push(`${file.name} is in the bin already.`);
         continue;
       }
-      const read = await readMedia(file, kind);
+      const read = await readMedia(file, kind).catch(() => null);
       if (!read) {
         notes.push(`${file.name} cannot play here.${kind === 'video' ? ' Try an H.264 MP4 or WebM.' : ''}`);
         continue;
       }
       held.add(mediaKey(file));
-      added.push({ id: crypto.randomUUID(), file, kind, ...read,...(bin.startsWith('bin:')?{bin:bin.slice(4)}:{}) });
+      added.push({ id: crypto.randomUUID(), file, kind, ...read,...(destination.startsWith('bin:')?{bin:destination.slice(4)}:{}) });
     }
-    if (added.length > 0) onChange([...items, ...added]);
+    if (added.length > 0) onChange([...currentItems.current, ...added]);
     setMessage(notes.length > 0 ? notes.join(' ') : null);
     setBusy(false);
   };
@@ -247,7 +257,7 @@ export const MediaBin: React.FC<{
     try {
       e.dataTransfer.items.add(item.file);
     } catch {
-      // Without it the drag carries nothing the timeline can use; double-click still works for videos.
+      // The timeline can also resolve the bin ID below.
     }
     e.dataTransfer.setData(MEDIA_DRAG_TYPE, item.id);
     e.dataTransfer.effectAllowed = 'copy';
@@ -280,7 +290,7 @@ export const MediaBin: React.FC<{
         if (!fromOutside(e)) return;
         e.preventDefault();
         setOver(false);
-        void bringIn([...e.dataTransfer.files]);
+        void bringIn(droppedFiles(e.dataTransfer));
       }}
     >
       <div className="flex items-center gap-2">
@@ -296,7 +306,7 @@ export const MediaBin: React.FC<{
           ref={input}
           type="file"
           multiple
-          accept={only === 'audio' ? 'audio/*' : 'video/*,audio/*,image/png,image/jpeg,image/webp'}
+          accept={only === 'audio' ? AUDIO_ACCEPT : VIDEO_ACCEPT + "," + AUDIO_ACCEPT}
           className="hidden"
           onChange={(e) => {
             const files = [...(e.currentTarget.files ?? [])];
@@ -412,8 +422,13 @@ export const MediaBin: React.FC<{
                 draggable
                 onClick={e=>{if(video&&!(e.target as HTMLElement).closest('button,select,input'))onOpen?.(item)}}
                 onDragStart={(e) => startDrag(e, item)}
-                onDoubleClick={() => (picture ? onAddVideo(item.file) : video && (onOpen ? onOpen(item) : onAddVideo(item.file)))}
-                title={`${item.file.name} · Drag onto the timeline${picture ? ' (a video track), or double-click to put it at the playhead' : video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane, or empty space for a new track)'}`}
+                onDoubleClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button,select,input')) return;
+                  if (item.kind === 'audio') onAddAudio(item.file);
+                  else if (video && onOpen) onOpen(item);
+                  else onAddVideo(item.file);
+                }}
+                title={`${item.file.name} · Drag onto the timeline${picture ? ' (a video track), or double-click to put it at the playhead' : video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane), or double-click to add a new track at the playhead'}`}
                 className="group rounded-xl border border-edge bg-[#0f1013] hover:border-violet-400/60 overflow-hidden cursor-grab active:cursor-grabbing select-none"
               >
                 <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
@@ -436,17 +451,24 @@ export const MediaBin: React.FC<{
                   )}
                   {!picture && <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(item.duration)}</span>}
                   <span className="absolute right-1 top-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                    {(video || picture) && (
-                      <button
-                        type="button"
-                        onClick={() => onAddVideo(item.file)}
-                        aria-label={`Put ${item.file.name} at the playhead`}
-                        title="Put it at the playhead, on the first video track with room"
-                        className="w-6 h-6 rounded-md bg-black/70 text-slate-100 hover:bg-violet-500 grid place-items-center cursor-default"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => item.kind === 'audio' ? onAddAudio(item.file) : onAddVideo(item.file)}
+                      aria-label={`Put ${item.file.name} at the playhead`}
+                      title={item.kind === 'audio' ? 'Add a new audio track at the playhead' : 'Put it at the playhead, on the first video track with room'}
+                      className="w-6 h-6 rounded-md bg-black/70 text-slate-100 hover:bg-violet-500 grid place-items-center cursor-default"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAppend(item)}
+                      aria-label={`Append ${item.file.name} to timeline`}
+                      title="Append to end of timeline"
+                      className="w-6 h-6 rounded-md bg-black/70 text-slate-100 hover:bg-violet-500 grid place-items-center cursor-default"
+                    >
+                      <ListEnd className="w-3.5 h-3.5" />
+                    </button>
                     {inBin && (
                       <button
                         type="button"
@@ -485,7 +507,7 @@ export const MediaBin: React.FC<{
             <Upload className="w-5 h-5 text-slate-500" />
             <span className="text-[12.5px] text-slate-200">{only === 'audio' ? 'Import music or sounds, or drop them here' : 'Import videos or sound, or drop them here'}</span>
             <span className="text-[11px] text-slate-500">
-              {only === 'audio' ? 'Then drag one onto an audio lane, or onto empty space for a new track' : 'Then drag one onto the timeline, or double-click a video to open it in Source'}
+              {only === 'audio' ? 'Drag onto an audio lane or use + for a new track at the playhead' : 'Then drag one onto the timeline, or double-click a video to open it in Source'}
             </span>
           </button>
         )}

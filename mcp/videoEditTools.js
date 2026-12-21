@@ -33,14 +33,14 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
   );
   reg(
     'dhvani_app_add_clip',
-    'Put a clip on the video',
-    'Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
+    'Put a clip on the timeline',
+    'Audio files go on a new track in a synced project. Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
       'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 2 is V2 (the first free one above it is used when ' +
-      'it is taken). from and length pick the part of a video; seconds sets how long a picture shows (5 by default). A video\'s own sound goes on a track of its own. Free.',
+      'it is taken). from and length select part of a video or audio file; seconds sets how long a picture shows (5 by default). A video\'s own sound goes on a track of its own. Free.',
     {
       projectId,
       start: z.number().min(0),
-      filePath: z.string().optional().describe('Absolute path of a video or picture.'),
+      filePath: z.string().optional().describe('Absolute path of a video, audio file or picture.'),
       mediaId: z.string().optional(),
       still: z.enum(['solid', 'blur']).optional(),
       color: z.string().optional(),

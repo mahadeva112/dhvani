@@ -118,6 +118,7 @@ export type EffectType =
   | 'dropShadow'
   | 'fill'
   | 'tint'
+  | 'primaryGrade'
   | 'brightnessContrast'
   | 'hueSaturation'
   | 'invert'
@@ -141,6 +142,7 @@ export const EFFECT_TYPES: EffectType[] = [
   'dropShadow',
   'fill',
   'tint',
+  'primaryGrade',
   'brightnessContrast',
   'hueSaturation',
   'invert',
@@ -384,7 +386,7 @@ export interface Layer {
 }
 
 export interface FlowNode {
- id:string; kind:'scene'|'layer'|'merge'|'effect'; layer?:string; a?:string; b?:string;
+ id:string; kind:'scene'|'layer'|'merge'|'effect'|'matte'; matteMode?:MatteMode; layer?:string; a?:string; b?:string;
  blend?:BlendMode; opacity?:number; effect?:Effect; disabled?:boolean; x:number; y:number
 }
 export interface Flow {nodes:FlowNode[];out:string}
@@ -393,12 +395,13 @@ export function flowOrder(flow:Flow):FlowNode[]|undefined{
  const map=new Map<string,FlowNode>()
  for(const n of flow.nodes){
   if(!n||typeof n.id!=='string'||!n.id||map.has(n.id)||!Number.isFinite(n.x)||!Number.isFinite(n.y))return
-  if(!['scene','layer','merge','effect'].includes(n.kind))return
+  if(!['scene','layer','merge','effect','matte'].includes(n.kind))return
+  if(n.matteMode!==undefined&&!['alpha','alphaInv','luma','lumaInv'].includes(n.matteMode))return
   if(n.kind==='layer'&&(!n.layer||typeof n.layer!=='string'))return
   if(n.kind==='effect'&&(!n.effect||!EFFECT_TYPES.includes(n.effect.type)))return
   if(n.opacity!==undefined&&(!Number.isFinite(n.opacity)||n.opacity<0||n.opacity>1))return
   if(n.blend&&!BLEND_MODES.includes(n.blend))return
-  if((n.kind!=='merge'&&n.b)||(n.kind!=='merge'&&n.kind!=='effect'&&n.a))return
+  if(n.kind!=='merge'&&n.kind!=='matte'&&(n.b||(n.kind!=='effect'&&n.a)))return
   map.set(n.id,n)
  }
  const done=new Set<string>(),active=new Set<string>(),order:FlowNode[]=[]
@@ -408,8 +411,8 @@ export function flowOrder(flow:Flow):FlowNode[]|undefined{
   const n=map.get(id)
   if(!n)return false
   active.add(id)
-  if((n.kind==='merge'||n.kind==='effect')&&!visit(n.a))return false
-  if(n.kind==='merge'&&!visit(n.b))return false
+  if((n.kind==='merge'||n.kind==='matte'||n.kind==='effect')&&!visit(n.a))return false
+  if((n.kind==='merge'||n.kind==='matte')&&!visit(n.b))return false
   active.delete(id);done.add(id);order.push(n)
   return true
  }

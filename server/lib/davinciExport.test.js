@@ -777,3 +777,20 @@ test('a Frame window that glides moves every picture with keyframes at its keys 
   assert.match(out, /<keyframe time="150\/25s" value="-38\.8889 0"\/>/);
   assert.match(out, /<keyframe time="250\/25s" value="-38\.8889 0"\/>/);
 });
+
+test('rendered Resolve timeline links one finished movie and preserves the mixed channels', async () => {
+  const { parseMediaInfo, renderedTimeline } = await import('./davinciExport.js');
+  const { resolvePage } = await import('./resolveStudio.js');
+  for (const page of ['edit','color','fusion','fairlight','deliver']) assert.equal(resolvePage(page),page);
+  assert.equal(resolvePage('invalid'),'edit');
+  for (const [layout, count] of [['stereo',2],['5.1',6],['7.1.4',12]]) {
+    const info = parseMediaInfo('Duration: 00:00:01.00\n Stream #0:0: Video: prores, 1920x1080, 25 fps\n Stream #0:1: Audio: pcm_s24le, 48000 Hz, '+layout+', s32');
+    const text = renderedTimeline('Mix & master.mov', info);
+    assert.ok(text.includes('audioChannels="'+count+'"'));
+    assert.match(text, /Mix &amp; master.mov/);
+    assert.match(text, /duration="25\/25s"/);
+    assert.equal(text.match(/<asset-clip /g).length, 1);
+    assert.match(text, /file:\/\//);
+  }
+  assert.throws(() => renderedTimeline('empty.mov',{}));
+});

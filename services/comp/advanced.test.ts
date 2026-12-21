@@ -104,3 +104,31 @@ test('merge mix accepts zero and rejects invalid opacity',()=>{
  flow.nodes[1].opacity=2
  assert.equal(normalizeComp({layers:[],flow})?.flow,undefined)
 })
+
+test('Fusion mattes require two valid inputs, retain shared branches and reject invalid modes', () => {
+  const flow: Flow = { out: 'key', nodes: [
+    { id: 'a', kind: 'scene', x: 0, y: 0 },
+    { id: 'b', kind: 'effect', a: 'a', effect: { type: 'primaryGrade' }, x: 10, y: 0 },
+    { id: 'key', kind: 'matte', a: 'a', b: 'b', matteMode: 'lumaInv', x: 20, y: 0 },
+  ] };
+  assert.deepEqual(flowOrder(flow)?.map(node => node.id), ['a', 'b', 'key']);
+  assert.equal(normalizeComp({ layers: [], flow })?.flow?.nodes[2].matteMode, 'lumaInv');
+  assert.equal(normalizeComp({ layers: [], flow: { ...flow, nodes: [...flow.nodes.slice(0,2), { ...flow.nodes[2], matteMode:'bad' }] } })?.flow, undefined);
+  flow.nodes[2].b = 'key';
+  assert.equal(flowOrder(flow), undefined);
+  delete flow.nodes[2].b;
+  assert.equal(flowOrder(flow), undefined);
+});
+
+test('primary grade respects neutral values, transparency and tone ranges', async () => {
+  const { gradePixels } = await import('./effects.ts');
+  const pixels = new Uint8ClampedArray([0,0,0,255, 100,100,100,140, 255,255,255,255, 10,20,30,0]);
+  const original = pixels.slice();
+  gradePixels(pixels, { type:'primaryGrade' }, { t:0 });
+  assert.deepEqual(pixels, original);
+  gradePixels(pixels, { type:'primaryGrade', p:{ shadows:50, temperature:25 } }, { t:0 });
+  assert.ok(pixels[0] > 0);
+  assert.ok(pixels[4] > pixels[6]);
+  assert.equal(pixels[7], 140);
+  assert.deepEqual(pixels.slice(12), original.slice(12));
+});

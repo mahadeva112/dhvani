@@ -1135,12 +1135,13 @@ export const VideoEditWindow: React.FC<{
     setLaneViewState(view);
     localStorage.setItem(LANE_VIEW_KEY, view);
   };
-  /** The video's own length once read, else the dub's: what the trim is kept inside. */
-  const length = duration || total;
-  const insertLimit = Math.min(length, total || length);
+  const length = Math.max(duration, total);
+  const insertLimit = length;
+  const [appendQueue, setAppendQueue] = useState<MediaItem[]>([]);
+  const appending = useRef(false);
   const screen = useScreenText({
     videoUrl: video.url,
-    duration: length,
+    duration: duration || total,
     aspect: videoSize ? videoSize.width / videoSize.height : 16 / 9,
     videoSize,
     projectName,
@@ -1320,6 +1321,19 @@ export const VideoEditWindow: React.FC<{
     change(Object.keys(next).length > 0 ? next : null);
   }, []);
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation);
+  // Re-read the timeline end between appends, even for rapid clicks across audio and video.
+  useEffect(() => {
+    const item = appendQueue[0];
+    if (!item || appending.current || insertLane.importing) return;
+    appending.current = true;
+    const pending = item.kind === 'audio'
+      ? dubActions.current?.addAudio(item.file, length)
+      : insertLane.importFiles([item.file], length);
+    Promise.resolve(pending).catch((error) => setEditNote(String(error))).finally(() => {
+      appending.current = false;
+      setAppendQueue(queue => queue.slice(1));
+    });
+  }, [appendQueue, length, insertLane.importing]);
   /*
    * Resolve's keys for the video clips, never while typing: Ctrl + B cuts,
    * Ctrl + T dissolves, Shift + R freezes, Ctrl + R puts the picked clip back
@@ -3087,7 +3101,7 @@ export const VideoEditWindow: React.FC<{
     if (c.texts.length > 0) {
       const fresh = c.texts.map((t) => {
         const len = t.end - t.start;
-        const start = msOf(Math.max(0, Math.min(length - len, at + t.start - first)));
+        const start = msOf(Math.max(0, at + t.start - first));
         return { ...t, id: crypto.randomUUID(), start, end: msOf(start + len) };
       });
       onTextsChange([...textsRef.current, ...fresh].sort((a, b) => a.start - b.start));
@@ -3096,7 +3110,7 @@ export const VideoEditWindow: React.FC<{
     if (c.looks.length > 0) {
       const fresh = c.looks.map((l) => {
         const len = l.end - l.start;
-        const start = msOf(Math.max(0, Math.min(length - len, at + l.start - first)));
+        const start = msOf(Math.max(0, at + l.start - first));
         return { ...l, id: crypto.randomUUID(), start, end: msOf(start + len) };
       });
       changeLooks([...looks, ...fresh]);
@@ -3801,6 +3815,8 @@ export const VideoEditWindow: React.FC<{
             }}
             inserts={inserts}
             source={{ name: video.name, duration: duration || total, thumb: thumbs[Math.min(1, thumbs.length - 1)]?.src ?? null, size: videoSize }}
+            onAppend={(item) => setAppendQueue(queue => [...queue, item])}
+            onAddAudio={(file) => dubActions.current?.addAudio(file)}
             onAddVideo={(file) => void insertLane.importFiles([file], clock.currentTime)}
             onOpen={(item) => {
               setAngles(false);setSource(item);
@@ -5786,7 +5802,10 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: pickTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, corner: { length: total, rate: playbackRate, back: shuttleShown?.dir === -1 ? shuttleShown.speed : 0 }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions,
+                mediaFile: (id) => media.find((item) => item.id === id)?.file ??
+                  inserts.find((clip) => 'on:' + mediaKey(clip.file) === id)?.file,
+                corner: { length: total, rate: playbackRate, back: shuttleShown?.dir === -1 ? shuttleShown.speed : 0 }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),
                 wholePicked,
                 cutStart: {
                   at: () => clampTrim(trim, length).start,
@@ -6412,8 +6431,36 @@ const MixPanel: React.FC<{ clock:ReviewClock;mix: VideoMix; onChange: (mix: Vide
   // A track's level as a bar: -30 dB and below empty, +6 dB full.
   const share = (v: number) => Math.min(100, Math.max(4, ((v + 30) / 36) * 100));
   const bed = (mix.tracks && tracks.length > 0) || mix.original;
+  const layout = mix.master?.layout;
+  const busRange = (key: 'voicePan' | 'bedPan' | 'rearDb' | 'heightDb' | 'highPass' | 'gateDb' | 'ceilingDb', label: string, min: number, max: number, fallback: number, unit: string) => {
+    const value = mix.master?.[key] ?? fallback;
+    return <label className="flex items-center gap-2 py-1">{label}
+      <input className="min-w-0 flex-1" type="range" min={min} max={max} step={key === 'highPass' ? 20 : 1}
+        value={value} onChange={e => set({master:{...flatMaster,...mix.master,[key]: Number(e.target.value)}})} />
+      <span className="tabular-nums">{(max === 0 && min === -60 && value === -60) || (value === 0 && !key.endsWith('Pan')) ? 'Off' : value + unit}</span>
+    </label>;
+  };
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
+      <details className="p-2 rounded border border-edge text-xs" open>
+       <summary className="cursor-pointer mb-2">Output routing · Export</summary>
+       <select aria-label="Output layout" className="w-full rounded bg-slate-900 p-1 mb-1" value={layout ?? ''} onChange={e => {
+         const mode = e.target.value;
+         set({master:{...flatMaster,...mix.master, layout: mode === '5.1' || mode === '7.1.4' || mode === 'stereo' ? mode : undefined}});
+       }}>
+         <option value="">Original mix layout</option><option value="stereo">Stereo balance</option>
+         <option value="5.1">5.1 surround</option><option value="7.1.4">7.1.4 PCM · ProRes MOV</option>
+       </select>
+       {layout === 'stereo' && <>{busRange('voicePan','Dub L/R',-100,100,0,'%')}{busRange('bedPan','Bed L/R',-100,100,0,'%')}</>}
+       {(layout === '5.1' || layout === '7.1.4') && <>
+         <p className="text-slate-400">Dub in centre. Stereo bed in front with copies sent to surrounds. LFE silent.</p>
+         {busRange('rearDb','Surround send',-60,0,-12,' dB')}
+         {layout === '7.1.4' && <>{busRange('heightDb','Height send',-60,0,-18,' dB')}<p>12 PCM channels at 48 kHz. No Atmos object metadata.</p></>}
+       </>}
+       {busRange('highPass','Voice high-pass',0,300,0,' Hz')}
+       {busRange('gateDb','Voice gate',-80,0,0,' dB')}
+       {busRange('ceilingDb','Limiter before loudness',-18,0,0,' dB')}
+      </details>
       <details className="p-2 rounded border border-edge text-xs" open>
        <summary className="cursor-pointer mb-2">Export mix · Voice → Master</summary>
        {(Object.keys(flatMaster) as (keyof typeof flatMaster)[]).map((k,i)=>{

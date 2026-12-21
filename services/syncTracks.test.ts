@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUDIO_CLIP_PREFIX,
+  audioTimelineEnd,
+  newAudioPlacement,
   audioClipsOf,
   audioLines,
   audioParts,
@@ -214,4 +216,20 @@ test('a full project keeps its tracks and their files; a light one leaves both o
   assert.equal(light.syncAudioTracks, null);
   assert.equal(light.syncAudioFiles, null);
   assert.deepEqual(Object.keys(light.syncEdits ?? {}), ['l1']);
+});
+
+test('audio range placement extends the timeline even when muted, without changing the audible mix', () => {
+  const file = { id: 'f', name: 'room.wav', duration: 10, channels: 2, sampleRate: 48000 };
+  const { key, track, edit } = newAudioPlacement(file, 22, 'test', 7, 8);
+  const edits = { [key]: edit };
+  const files = { f: file };
+  assert.equal(audioTimelineEnd(edits, [track], files), 25);
+  track.muted = true;
+  assert.equal(audioParts(edits, [track], files).length, 0);
+  assert.equal(audioTimelineEnd(edits, [track], files), 25);
+  track.muted = false;
+  edit.parts[0].muted = true;
+  assert.equal(audioTimelineEnd(edits, [track], files), 25);
+  assert.equal(audioTimelineEnd(edits, [], files), 0);
+  assert.throws(() => newAudioPlacement(file, 22, 'bad', 11));
 });

@@ -110,8 +110,13 @@ if args.get('srt'):
             pass
 
 pm.SaveProject()
-resolve.OpenPage('edit')
-out(True, project=name, subtitles=subtitles, folder='/'.join(folder), newFolder='/'.join(new_folders))
+page = args.get('page', 'edit')
+try:
+    resolve.OpenPage(page)
+    actual = resolve.GetCurrentPage()
+except Exception:
+    actual = None
+out(True, page=actual, project=name, subtitles=subtitles, folder='/'.join(folder), newFolder='/'.join(new_folders))
 `;
 
 /** Where Resolve keeps its own Python and its scripting files, for the app at `app` (Resolve.exe or the .app). */
@@ -200,7 +205,9 @@ let busy = false;
  * Runs the open script; resolves with { ok, project?, subtitles?, code? }.
  * `wait` is how long it waits for Resolve to answer (it may still be starting).
  */
-export const openInResolveStudio = async ({ app, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 90 }) => {
+export const resolvePage = value => ['edit', 'fusion', 'color', 'fairlight', 'deliver'].includes(value) ? value : 'edit';
+
+export const openInResolveStudio = async ({ app, page, timeline, srt, name, timelineName, fps, width, height, folder = [], wait = 90 }) => {
   if (busy) return { ok: false, code: 'busy' };
   busy = true;
   const script = path.join(os.tmpdir(), `dhvani-resolve-open-${process.pid}.py`);
@@ -208,7 +215,7 @@ export const openInResolveStudio = async ({ app, timeline, srt, name, timelineNa
     await fs.promises.writeFile(script, OPEN_SCRIPT, 'utf8');
     const scripting = resolveScripting(app);
     for (const interpreter of interpreters(scripting)) {
-      const input = { timeline, srt: srt || null, name, timelineName, fps, width, height, folder, wait, ...(interpreter.own ? {} : { api: scripting.api, lib: scripting.lib }) };
+      const input = { timeline, page: resolvePage(page), srt: srt || null, name, timelineName, fps, width, height, folder, wait, ...(interpreter.own ? {} : { api: scripting.api, lib: scripting.lib }) };
       const run = await runOnce(interpreter, script, input, (wait + 60) * 1000);
       if (!run.started) continue;
       if (run.result) return run.result;

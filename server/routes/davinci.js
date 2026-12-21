@@ -571,12 +571,12 @@ davinciRouter.post(
       // Resolve takes a while to start and open its project library.
       wait = 150;
     }
-    const result = await openInResolveStudio({ app, timeline, srt, name, timelineName: name, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
+    const result = await openInResolveStudio({ app, timeline, srt, name, timelineName: name, page: req.body?.page, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
     if (!result.ok) {
       if (result.code === 'busy') throw new ApiError('Resolve is already being opened: wait for it to finish.', { status: 409, code: 'resolve_busy' });
       throw new ApiError(STUDIO_ERRORS[result.code] || STUDIO_ERRORS.failed, { status: 424, code: `resolve_${result.code || 'failed'}` });
     }
-    res.json({ project: result.project, subtitles: result.subtitles, folder: result.folder || '', newFolder: result.newFolder || '' });
+    res.json({ project: result.project, page: result.page, subtitles: result.subtitles, folder: result.folder || '', newFolder: result.newFolder || '' });
   })
 );
 
@@ -614,11 +614,11 @@ davinciRouter.post(
       // Resolve takes a while to start and open its project library.
       wait = 150;
     }
-    const result = await openInResolveFree({ configDir: CONFIG_DIR, timeline, srt, name, timelineName: name, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
+    const result = await openInResolveFree({ configDir: CONFIG_DIR, timeline, srt, name, timelineName: name, page: req.body?.page, fps, width, height, folder: resolveFolderParts(req.body?.folder), wait });
     if (!result.ok) {
       if (result.code === 'busy') throw new ApiError(result.message, { status: 409, code: 'resolve_busy' });
       throw new ApiError(result.message || 'The Dhvani script in Resolve stopped.', { status: 424, code: `resolve_free_${result.code || 'failed'}` });
     }
-    res.json({ project: result.project, subtitles: result.subtitles, saved: result.saved, folder: result.folder, newFolder: result.newFolder });
+    res.json({ project: result.project, page: result.page, subtitles: result.subtitles, saved: result.saved, folder: result.folder, newFolder: result.newFolder });
   })
 );

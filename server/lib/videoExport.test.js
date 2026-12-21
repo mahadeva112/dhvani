@@ -551,3 +551,27 @@ test('bed gain is applied after summing the bed and before sidechain compression
  assert.ok(chain.includes('[tr]volume=-8dB[bed_bus]'))
  assert.ok(chain.includes('[bed_bus][key]sidechaincompress'))
 })
+
+test('export includes three-digit audio track numbers and pads the original under appended media', () => {
+  const id = '12345678-1234-1234-1234-123456789abc';
+  assert.ok(jobFile(id, 'track_100.wav'));
+  assert.equal(jobFile(id, 'track_1.wav'), null);
+  const options = { video: 'src.mp4', sourceDuration: 1, dub: 'dub.wav', tracks: ['music.wav'], width: 160, height: 90, encoder: X264, output: 'out.mp4' };
+  const args = buildExportArgs({ ...options, start: 0, duration: 3 }).join(' ');
+  assert.match(args, /tpad=stop_mode=clone:stop_duration=3.000/);
+  assert.match(args, /apad=whole_dur=3.000,atrim=duration=3.000/);
+  const tail = buildExportArgs({ ...options, start: 2, duration: 1, original: 0 }).join(' ');
+  assert.match(tail, /-sseof -1 -i src.mp4 -ss 2.000 -i dub.wav/);
+  assert.doesNotMatch(tail, /\[0:a\]/);
+});
+
+test('surround export keeps the voice centred and controls rear and height sends independently', () => {
+  const options = { video:'base.mp4', dub:'dub.wav', start:0, duration:4, width:160, height:90, encoder:X264, tracks:['bed.wav'], output:'out.mov' };
+  const args = buildExportArgs({ ...options, master:{ layout:'7.1.4', gateDb:-42, highPass:80, ceilingDb:-2, heightDb:-60 } }).join(' ');
+  assert.match(args, /pan=7\.1\.4\|FC=c0/);
+  assert.match(args, /TFL=0\*FL/);
+  assert.match(args, /BL=0\.251189\*FL/);
+  assert.match(args, /highpass=f=80,agate/);
+  assert.match(args, /alimiter=limit=0\.794328/);
+  assert.doesNotMatch(buildExportArgs(options).join(' '), /pan=|alimiter|agate/);
+});

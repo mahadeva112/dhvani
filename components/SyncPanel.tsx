@@ -1,7 +1,9 @@
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
+import { AnchoredPopover } from './AnchoredPopover';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  ChartColumn,
   AudioWaveform,
   Bookmark,
   Check,
@@ -300,9 +302,10 @@ export const SyncStatusBar: React.FC<{
   /** At the right end: subtitles, the script, Save the dub. */
   actions?: React.ReactNode;
   /** One part alone: the badge and counts with no bar around them, or the bar with only its notices. */
-  part?: 'status' | 'notices';
+  part?: 'status' | 'notices' | 'popover';
 }> = ({ report, handEdits = 0, presetNow, presetSuggestion, onUsePreset, onGoTo, mixWarnings = [], actions, part }) => {
   // Lines the voice returned no audio for: they have no clip on the lanes, so this bar is where they show.
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const silentLines = useMemo(() => report.units.filter((unit) => unit.silent), [report]);
   const stepAt = useRef<Record<string, number>>({});
   const { inSync, lines, exceeded, maxError, p90Error } = report.summary;
@@ -414,7 +417,7 @@ export const SyncStatusBar: React.FC<{
         <h2 className={`text-[13.5px] font-semibold leading-snug ${allInSync ? 'text-slate-100' : 'text-amber-50'}`}>{headline}</h2>
         {detail && <p className="text-[11px] text-slate-400 leading-snug">{detail}</p>}
       </div>
-      <dl className="flex flex-wrap gap-y-1.5">
+      <dl className={part === 'popover' ? 'grid w-full grid-cols-2 sm:grid-cols-3 gap-y-3' : 'flex flex-wrap gap-y-1.5'}>
         {stats.map((s) => (
           <div key={s.label} className="flex flex-col px-3 border-l border-edge">
             <dt className="text-[10.5px] text-slate-400 whitespace-nowrap">{s.label}</dt>
@@ -427,10 +430,10 @@ export const SyncStatusBar: React.FC<{
   if (part === 'status') return status;
   // 'notices': a bar only while there is something to say: a length that suits another preset, or the mix.
   if (part === 'notices' && !offerPreset && mixWarnings.length === 0) return null;
-  return (
+  const content = (
     <section
       aria-label="Sync result"
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-edge bg-slate-900/90 px-4 py-2"
+      className={part === 'popover' ? 'flex flex-wrap items-center gap-3 px-4 pb-4' : 'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-edge bg-slate-900/90 px-4 py-2'}
     >
       {part !== 'notices' && status}
       {part === 'notices' && offerPreset && (
@@ -449,7 +452,7 @@ export const SyncStatusBar: React.FC<{
         </ul>
       )}
       {offerPreset && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setKept(true)}
@@ -470,6 +473,36 @@ export const SyncStatusBar: React.FC<{
       )}
       {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
     </section>
+  );
+  if (part !== 'popover') return content;
+  const warning = !allInSync || silentLines.length > 0 || mixWarnings.length > 0 || Boolean(offerPreset);
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={Boolean(anchor)}
+        aria-haspopup="dialog"
+        title={warning ? 'Sync report with warnings' : 'Sync report'}
+        className="h-8 px-3 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:text-white hover:bg-slate-800 aria-expanded:bg-slate-800 cursor-default flex items-center gap-1.5"
+        onClick={e => setAnchor(anchor ? null : e.currentTarget)}
+      >
+        <ChartColumn className="w-3.5 h-3.5" /> Sync report
+        {warning && !anchor && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-300" />}
+        <ChevronDown className={`w-3.5 h-3.5 ${anchor ? 'rotate-180' : ''}`} />
+      </button>
+      {anchor && (
+        <AnchoredPopover anchor={anchor} onClose={() => setAnchor(null)} label="Sync report" width={570} height={460} fitContent>
+          <div className="flex items-center justify-between px-4 py-2">
+            <span className="text-xs font-semibold text-slate-300">Sync report</span>
+            <button type="button" autoFocus aria-label="Close sync report" className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+              onClick={() => { setAnchor(null); anchor.focus(); }}>
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="min-h-0 overflow-y-auto custom-scrollbar">{content}</div>
+        </AnchoredPopover>
+      )}
+    </>
   );
 };
 

@@ -133,7 +133,7 @@ export const STILL_FILE_SECONDS = 24 * 3600;
 export const DEFAULT_BLUR_BOX = { w: 0.25, h: 0.34 };
 const IMAGE_NAME = /\.(png|jpe?g|webp|gif|bmp)$/i;
 /** Whether a file is a picture Video edit can place (PNG, JPEG, WebP; a GIF's first frame). */
-export const isImageFile = (file: Pick<File, 'name' | 'type'>) => /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type) || (!file.type && IMAGE_NAME.test(file.name));
+export const isImageFile = (file: Pick<File, 'name' | 'type'>) => /^image\/(png|jpe?g|webp|gif|bmp)$/i.test(file.type) || ((!file.type || file.type === 'application/octet-stream') && IMAGE_NAME.test(file.name));
 /** A still's clip at `start` on `track`, `seconds` long. */
 export const stillClip = (id: string, file: File, start: number, track: number, still: StillKind, seconds = STILL_SECONDS, extra: Partial<VideoInsert> = {}): VideoInsert => ({
   id,
@@ -740,7 +740,7 @@ export const shiftVideoInserts = (clips: VideoInsert[], ids: ReadonlySet<string>
 };
 
 /** Copies of `sources` laid from `at`, their gaps kept: each on its own track when it has room there, else on the first track above with room. `from`: the clip each copies. */
-export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: VideoInsert[], limit: number, makeId: () => string): { clip: VideoInsert; from: string }[] => {
+export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: VideoInsert[], limit: number, makeId: () => string, locked: readonly number[] = []): { clip: VideoInsert; from: string }[] => {
   if (sources.length === 0) return [];
   const first = Math.min(...sources.map((c) => c.start));
   const placed: VideoInsert[] = [];
@@ -757,8 +757,8 @@ export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: Vid
     const copy: VideoInsert = { ...source, id: makeId(), dissolve: undefined, dip: undefined, wipe: undefined, compound: own&&children?{...own,children}:own };
     const start = ms(Math.max(0, at + source.start - first));
     const taken = [...clips, ...placed];
-    const here = placeVideoInsert(copy, start, taken, limit);
-    const landed = here ?? placeVideoInsert(copy, start, taken, limit, freeVideoTrack({ ...copy, start }, taken, limit, insertTrack(source) + 1));
+    const track = freeVideoTrack({ ...copy, start }, taken, limit, insertTrack(source), locked);
+    const landed = placeVideoInsert(copy, start, taken, limit, track);
     if (landed && videoInsertEnd(landed, limit) > landed.start) {
       placed.push(landed);
       out.push({ clip: landed, from: source.id });
@@ -768,12 +768,23 @@ export const pasteVideoInserts = (sources: VideoInsert[], at: number, clips: Vid
 };
 
 /** The lowest track from `from` up with room for the clip at its time; a new one above the top when none has. */
-export const freeVideoTrack = (clip: VideoInsert, clips: VideoInsert[], limit: number, from = 2): number => {
-  for (let track = Math.max(2, from); ; track++) {
-    if (fits({ ...clip, track }, clips, limit)) return track;
-    if (track > 64) return track;
+export const freeVideoTrack = (clip: VideoInsert, clips: VideoInsert[], limit: number, from = 2, locked: readonly number[] = []): number => {
+  const occupied = new Set(locked);
+  const end = videoInsertEnd(clip, limit);
+  for (const other of clips) {
+    if (other.id !== clip.id && other.start < end && videoInsertEnd(other, limit) > clip.start) occupied.add(insertTrack(other));
   }
+  let track = Number.isFinite(from) ? Math.max(2, Math.round(from)) : 2;
+  while (occupied.has(track)) track++;
+  return track;
 };
+
+/** Includes silent picture clips, trimmed sources, stills and speed changes. */
+export const videoTimelineEnd = (clips: readonly VideoInsert[] = [], base = 0) =>
+  clips.reduce((end, clip) => {
+    const tail = videoInsertEnd(clip, Infinity);
+    return Number.isFinite(tail) && tail > clip.start ? Math.max(end, tail) : end;
+  }, base);
 
 /**
  * Trims a clip's head (`edge` 'start') or tail ('end') to `at` on the timeline:
@@ -1727,7 +1738,16 @@ export const captionsOutsideTrim = (cues: { start: number; end: number }[], trim
  * speaks when `duck`. The dub itself is never changed.
  */
 export type MasterLevels=Record<'voice'|'bass'|'mid'|'treble'|'threshold'|'startDb'|'endDb'|'bed',number>
-export type MasterMix=MasterLevels & {bands?:number[];automation?:{t:number;v:number}[]}
+export type MasterMix=MasterLevels & {
+  layout?: 'stereo' | '5.1' | '7.1.4';
+  voicePan?: number;
+  bedPan?: number;
+  rearDb?: number;
+  heightDb?: number;
+  highPass?: number;
+  gateDb?: number;
+  ceilingDb?: number;
+  bands?:number[];automation?:{t:number;v:number}[]}
 export const flatMaster:MasterLevels={voice:0,bass:0,mid:0,treble:0,threshold:0,startDb:0,endDb:0,bed:0}
 export interface VideoMix {
   master?:MasterMix;
@@ -1747,6 +1767,12 @@ export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): Vi
   const db = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
     ...(r.master?{master:{
+      ...(r.master.layout === 'stereo' || r.master.layout === '5.1' || r.master.layout === '7.1.4' ? {layout: r.master.layout} : {}),
+      ...(r.master.layout === 'stereo' ? {voicePan: db(r.master.voicePan,-100,100,0), bedPan: db(r.master.bedPan,-100,100,0)} : {}),
+      ...(r.master.layout === '5.1' || r.master.layout === '7.1.4' ? {rearDb: db(r.master.rearDb,-60,0,-12), heightDb: db(r.master.heightDb,-60,0,-18)} : {}),
+      ...(r.master.highPass ? {highPass: db(r.master.highPass,20,300,80)} : {}),
+      ...(r.master.gateDb ? {gateDb: db(r.master.gateDb,-80,0,0)} : {}),
+      ...(r.master.ceilingDb ? {ceilingDb: db(r.master.ceilingDb,-18,0,0)} : {}),
       ...(Array.isArray(r.master.bands)?{bands:r.master.bands.slice(0,3).map(v=>db(v,-48,0,0))}:{}),
       ...(Array.isArray(r.master.automation)?{automation:r.master.automation.filter(p=>p&&Number.isFinite(p.t)&&Number.isFinite(p.v)).slice(0,48).map(p=>({t:p.t,v:db(p.v,-60,12,0)}))}:{}),
       ...Object.fromEntries(Object.keys(flatMaster).map(k=>[k,db(r.master![k as keyof MasterMix],k==='threshold'?-48:k==='voice'||k==='bed'||k.endsWith('Db')?-60:-12,k==='threshold'?0:12,0)])) as MasterLevels}}:{}),

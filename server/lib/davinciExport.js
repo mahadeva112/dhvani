@@ -133,6 +133,9 @@ export const parseMediaInfo = (text) => {
       ? 1
       : /\bstereo\b/.test(audioLine)
         ? 2
+        : /\b7\.1\.4\b/.test(audioLine) ? 12
+        : /\b7\.1\.2\b|\b5\.1\.4\b/.test(audioLine) ? 10
+        : /\b7\.1\b|\b5\.1\.2\b/.test(audioLine) ? 8
         : /\b5\.1\b/.test(audioLine)
           ? 6
           : Number(/(\d+) channels/.exec(audioLine)?.[1]) || 2
@@ -151,6 +154,32 @@ export const parseMediaInfo = (text) => {
     timecode: tc ? tc[1] : null,
   };
 };
+
+// A single linked picture and mix for effects that editable FCPXML cannot express.
+export function renderedTimeline(file, info) {
+  if (!info.hasVideo || !info.rate || !info.width || !info.height || !(info.duration > 0))
+    throw new Error('Choose a supported Resolve frame rate and export again.');
+  const { num, den } = rateOf(info.rate);
+  const duration = fcpTime(Math.max(1, Math.round(info.duration * den / num)), info.rate);
+  const start = fcpTime(timecodeFrames(info.timecode, info.rate) ?? 0, info.rate);
+  const name = xml(path.basename(file));
+  const audio = info.hasAudio ? ` hasAudio="1" audioSources="1" audioChannels="${info.channels}" audioRate="${info.sampleRate}"` : '';
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.9">
+  <resources>
+    <format id="r1" name="Dhvani ${info.height}p${info.rate}" frameDuration="${fcpTime(1, info.rate)}" width="${info.width}" height="${info.height}"/>
+    <asset id="r2" name="${name}" start="${start}" duration="${duration}" format="r1" hasVideo="1"${audio}>
+      <media-rep kind="original-media" src="${xml(pathToFileURL(file).href)}"/>
+    </asset>
+  </resources>
+  <library><event name="Dhvani"><project name="${name}">
+    <sequence format="r1" duration="${duration}" tcStart="0s" tcFormat="NDF">
+      <spine><asset-clip ref="r2" name="${name}" offset="0s" start="${start}" duration="${duration}"/></spine>
+    </sequence>
+  </project></event></library>
+</fcpxml>`;
+}
 
 /** An FCPXML time for a frame count that may have a fraction (a sped-up clip's source end): to a hundredth of a frame. */
 export const fcpTimeFraction = (frames, fps) => {

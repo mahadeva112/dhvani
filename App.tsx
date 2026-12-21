@@ -19,7 +19,7 @@ import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOpt
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
 import { kindOf as mediaKindOf, readMedia } from './components/MediaBin';
 import { loadSaved as loadSavedCaptionLooks, storeSaved as storeSavedCaptionLooks } from './components/StylePanel';
-import { stillClip } from './services/videoEdit';
+import { stillClip, videoTimelineEnd } from './services/videoEdit';
 import { blurBoxFile, solidFile } from './services/stillFiles';
 import { generateTimelineClip } from './services/mediaGeneration';
 import { CAPTION_PRESETS } from './services/captionStyle';
@@ -334,7 +334,7 @@ import {
   type ProjectHistory,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
-import { isTrackLane } from './services/syncEditModel';
+import { audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
 import { alignTakeWords, carryCopyAudio, carryTakes, clearOfNext, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
@@ -2028,7 +2028,9 @@ export default function App() {
   const [editTimingAudio, setEditTimingAudio] = useState<WaveAudio | null>(null);
   const timelinePlaying = playsSynced && Boolean(editTimingAudio && activeJob?.syncBank);
   const liveDub = timelinePlaying && playbackRate === 1;
-  const liveInsertAudio = timelinePlaying && Boolean(activeJob?.syncAudioTracks?.some((track) => track.videoInsertId));
+  const liveInsertAudio = timelinePlaying && Boolean(activeJob?.syncAudioTracks?.length);
+  const timelineModeRef = useRef(timelinePlaying);
+  timelineModeRef.current = timelinePlaying;
   const liveDubRef = useRef(liveDub);
   liveDubRef.current = liveDub;
   /*
@@ -2104,10 +2106,10 @@ export default function App() {
     return silencedSpeakers(tracks.map((track) => track.id), trackMonitor, speakerSoloed);
   }, [activeJob?.syncAudioTracks, trackMonitor, speakerSoloed]);
   const liveTrackParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, silenced: Set<string>) =>
-    audioParts(edits, liveDub ? tracks : tracks?.filter((track) => track.videoInsertId), trackFiles)
+    audioParts(edits, tracks, trackFiles)
       .filter(({ track }) => !silenced.has(track))
       .map(({ part, file, track }) => ({ part, file, gain: 10 ** ((tracks?.find((t) => t.id === track)?.gainDb ?? 0) / 20) }));
-  // At other speeds the synced dub's player keeps its pitch and the insert tracks follow it.
+  // At other speeds the synced dub's player keeps its pitch and all imported tracks follow it.
   const liveDubClips = useMemo(
     () =>
       (liveDub || liveInsertAudio) && liveBank
@@ -2130,11 +2132,14 @@ export default function App() {
   const liveEnd = useMemo(
     () =>
       Math.max(
+        videoTimelineEnd(activeJob?.videoInserts ?? []),
+        ...(activeJob?.videoTexts ?? []).map(item => item.end),
+        ...(activeJob?.videoLooks ?? []).map(item => item.end),
         clipsEnd(liveDubClips),
-        ...audioParts(activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles).map(({ part }) => partEnd(part)),
+        audioTimelineEnd(activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles),
         0
       ),
-    [liveDubClips, activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles]
+    [liveDubClips, activeJob?.videoInserts, activeJob?.videoTexts, activeJob?.videoLooks, activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles]
   );
   const liveEndRef = useRef(liveEnd);
   liveEndRef.current = liveEnd;
@@ -2333,20 +2338,35 @@ export default function App() {
    */
   // `at` null: stopped there. `stopAt`: where playing stops by itself (the end of the last clip).
   const overrunRef = useRef<{ t0: number; at: number | null; stopAt: number | null } | null>(null);
+  const overrunRate = useRef(playbackRate);
   const overrunTime = useCallback(() => {
     const run = overrunRef.current;
     if (!run) return null;
-    return run.at === null ? run.t0 : run.t0 + (performance.now() - run.at) / 1000;
+    return run.at === null ? run.t0 : run.t0 + (performance.now() - run.at) * overrunRate.current / 1000;
   }, []);
   const startOverrun = useCallback((t: number) => {
+    overrunRate.current = playbackRateRef.current;
     const end = liveEndRef.current;
     // In the lead-in the page clock runs to 0, where the original takes over (see the tick).
-    overrunRef.current = { t0: t, at: performance.now(), stopAt: t < 0 ? 0 : t < end - 0.01 ? end : null };
+    overrunRef.current = { t0: t, at: performance.now(), stopAt: t < 0 ? 0 : t <= end + 0.01 ? end : null };
   }, []);
+  useEffect(() => {
+    const run = overrunRef.current;
+    if (run?.at != null && run.t0 >= 0) {
+      const now = overrunTime()!;
+      run.t0 = now;
+      run.at = performance.now();
+      if (run.stopAt !== null) run.stopAt = liveEnd;
+    }
+    overrunRate.current = playbackRate;
+  }, [playbackRate, liveEnd, overrunTime]);
   /** Where the original's element ends, the furthest its clock can go. */
   const sourceEnd = () => {
-    const d = sourceAudioRef.current?.duration;
-    return d !== undefined && isFinite(d) ? d : Infinity;
+    const mode = playModeRef.current;
+    const source = sourceAudioRef.current?.duration || 0;
+    const synth = synthAudioRef.current?.duration || 0;
+    const end = liveDubRef.current || mode === 'source' ? source : mode === 'synth' ? synth : Math.max(source, synth);
+    return end || Infinity;
   };
 
   const setPlaying = useCallback((playing: boolean) => {
@@ -2376,7 +2396,7 @@ export default function App() {
     setPlaying(false);
     sourceAudioRef.current?.pause();
     synthAudioRef.current?.pause();
-    const past = liveDubRef.current ? overrunTime() : null;
+    const past = timelineModeRef.current ? overrunTime() : null;
     if (past !== null) {
       // Stopped past the end of the original: the playhead stays where the page clock was.
       overrunRef.current = { t0: past, at: null, stopAt: null };
@@ -2393,7 +2413,9 @@ export default function App() {
     // The lead-in is before 0, only on Edit timing's and Video edit's timeline (the live dub).
     const t = Math.max(liveDubRef.current ? -leadInRef.current : 0, time);
     // Edit timing's timeline goes on past the original: the elements stop at their end, the playhead doesn't.
-    overrunRef.current = liveDubRef.current && (t > sourceEnd() + 0.001 || t < 0) ? { t0: t, at: null, stopAt: null } : null;
+    const end = sourceEnd();
+    const past = t > end || (t === end && liveEndRef.current > end);
+    overrunRef.current = timelineModeRef.current && (past || t < 0) ? { t0: t, at: null, stopAt: null } : null;
     [sourceAudioRef.current, synthAudioRef.current].forEach((el) => {
       if (el) el.currentTime = Math.max(0, t);
     });
@@ -2432,7 +2454,7 @@ export default function App() {
         if (seekTime === undefined) return;
         stopAtRef.current = null;
         // Playing, a seek across the end of the original changes which clock runs: start again there.
-        if (isPlayingRef.current && liveDubRef.current && (overrunRef.current || seekTime > sourceEnd() + 0.001 || seekTime < 0)) {
+        if (isPlayingRef.current && timelineModeRef.current && (overrunRef.current || seekTime >= sourceEnd() || seekTime < 0)) {
           startPlayback(playModeRef.current, seekTime);
           return;
         }
@@ -2442,7 +2464,7 @@ export default function App() {
       if (action === 'play') {
         // Resume from where the audio actually is: React's currentTime trails it by up to a quarter-second.
         const heard = heardElement();
-        const past = liveDubRef.current ? overrunTime() : null;
+        const past = timelineModeRef.current ? overrunTime() : null;
         const at = seekTime ?? past ?? (heard ? heard.currentTime : currentTimeRef.current);
         startPlayback(playModeRef.current, at);
       } else {
@@ -2477,7 +2499,7 @@ export default function App() {
     (mode: AudioTrackMode, options: TrackSwitchOptions = {}) => {
       const next: AudioTrackMode = currentSynthUrlRef.current ? mode : 'source';
       const heard = heardElement();
-      const past = liveDubRef.current ? overrunTime() : null;
+      const past = timelineModeRef.current ? overrunTime() : null;
       const at = options.seek ?? past ?? (heard ? heard.currentTime : currentTimeRef.current);
       const play = options.play ?? isPlayingRef.current;
       stopAtRef.current = null;
@@ -2516,7 +2538,7 @@ export default function App() {
   const liveClockRef = useRef<{ el: HTMLMediaElement; media: number; at: number; rate: number } | null>(null);
   const getLiveTime = useCallback(() => {
     // Past the end of the original the page clock is the time already.
-    const past = liveDubRef.current ? overrunTime() : null;
+    const past = timelineModeRef.current ? overrunTime() : null;
     if (past !== null) {
       liveClockRef.current = null;
       return past;
@@ -2568,7 +2590,7 @@ export default function App() {
       // A transition: the re-render this sets off (the whole page, on a long script) yields to the
       // animation frames that move the playheads, instead of blocking them four times a second.
       // Past the end of the original the element sits at its end; the page clock has the time.
-      if (el === heardElement() && !(liveDubRef.current && overrunRef.current)) {
+      if (el === heardElement() && !(timelineModeRef.current && overrunRef.current)) {
         const t = el.currentTime;
         startTransition(() => setCurrentTime(t));
       }
@@ -2583,7 +2605,7 @@ export default function App() {
       const el = e.currentTarget as HTMLAudioElement;
       if (!isPlayingRef.current || !inMode(el) || overrunRef.current) return;
       // Edit timing with clips past the end of the original: the timeline plays on to the last of them.
-      if (liveDubRef.current && el === sourceAudioRef.current && liveEndRef.current > el.currentTime + 0.05) {
+      if (timelineModeRef.current && elementsFor(playModeRef.current).every(x => x.ended || x.paused) && liveEndRef.current > el.currentTime + 0.001) {
         // From where the live dub is heard, so the music past the end carries on without a skip.
         const heardAt = liveEngineRef.current?.now();
         startOverrun(heardAt !== null && heardAt !== undefined && Math.abs(heardAt - el.currentTime) < 0.25 ? heardAt : el.currentTime);
@@ -2697,7 +2719,7 @@ export default function App() {
         lastWake = now;
         wakeMixer();
       }
-      const run = liveDubRef.current ? overrunRef.current : null;
+      const run = timelineModeRef.current ? overrunRef.current : null;
       if (run && run.at !== null) {
         // Past the end of the original: the page clock moves the playhead, and stops at the last clip.
         const t = overrunTime() as number;
@@ -2758,15 +2780,15 @@ export default function App() {
    * the same place on the other player. While on, it follows the original's
    * clock every few frames, and edits reach it the moment they are made.
    */
-  const lastLiveRef = useRef(liveDub);
+  const lastLiveRef = useRef({ liveDub, timelinePlaying });
   useEffect(() => {
     // The original is only the clock with the dub soloed in the player, or with anything soloed in Edit timing.
     mixer.setLive(liveDub, () => playModeRef.current === 'synth' || soloingRef.current);
-    if (lastLiveRef.current === liveDub) return;
-    lastLiveRef.current = liveDub;
+    if (lastLiveRef.current.liveDub === liveDub && lastLiveRef.current.timelinePlaying === timelinePlaying) return;
+    lastLiveRef.current = { liveDub, timelinePlaying };
     const past = overrunTime();
     // Edit timing closed: the playhead comes back within the original, where the other players can go.
-    if (!liveDub && past !== null) {
+    if (!timelinePlaying && past !== null) {
       overrunRef.current = null;
       if (!isPlayingRef.current) {
         seekAll(past);
@@ -2787,7 +2809,7 @@ export default function App() {
     const at = past ?? wasHeard?.currentTime ?? currentTimeRef.current;
     pauseAll();
     startPlayback(mode, at);
-  }, [liveDub, soloing, mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
+  }, [liveDub, timelinePlaying, soloing, mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
 
   useEffect(() => {
     if (!(liveDub || liveInsertAudio) || !editTimingAudio) return;
@@ -2795,7 +2817,7 @@ export default function App() {
     const tick = () => {
       const el = heardElement();
       // Past the end of the original the live dub runs on the page clock.
-      const past = liveDubRef.current && overrunRef.current?.at != null ? overrunTime() : null;
+      const past = timelineModeRef.current && overrunRef.current?.at != null ? overrunTime() : null;
       const on = isPlayingRef.current && playModeRef.current !== 'source' && (past !== null || (el && !el.paused && !el.seeking && el.readyState >= 3));
       if (!on || !el) {
         engine?.stop();
@@ -2810,7 +2832,7 @@ export default function App() {
         engine.setClips(liveDubClipsRef.current);
         liveEngineRef.current = engine;
       }
-      if (past !== null) engine.follow(past, 1);
+      if (past !== null) engine.follow(past, overrunRate.current);
       else engine.follow(el.currentTime, el.playbackRate);
     };
     tick();
@@ -6555,7 +6577,10 @@ export default function App() {
   };
 
   /** How long Video edit's timeline is for clips and V1's cuts: the video's (the source's) length, as Video edit and the DaVinci export take it. */
-  const videoLimitOf = (job: BatchJob) => job.audioBuffer?.duration || job.audioMetadata?.duration || job.syncReport?.duration || 0;
+  const videoLimitOf = (job: BatchJob) => Math.max(
+    videoTimelineEnd(job.videoInserts ?? [], job.audioBuffer?.duration || job.audioMetadata?.duration || job.syncReport?.duration || 0),
+    audioTimelineEnd(job.syncEdits, job.syncAudioTracks, Object.fromEntries((job.syncAudioFiles ?? []).map(file => [file.id, file])))
+  );
   const projectFor = (projectId: unknown): BatchJob => {
     const id = typeof projectId === 'string' && projectId ? projectId : activeJobIdRef.current;
     const job = id ? queueRef.current.find((j) => j.id === id) : undefined;
@@ -7033,7 +7058,6 @@ export default function App() {
       }
       case 'add_clip': {
         const job = projectFor(args.projectId);
-        const limit = videoLimitOf(job);
         const start = Math.max(0, Number(args.start) || 0);
         const track = Math.max(2, Math.round(Number(args.track) || 2));
         const id = crypto.randomUUID();
@@ -7054,7 +7078,19 @@ export default function App() {
             file = new File([data], offered.name, { type: data.type || '' });
           } else throw new Error('Give filePath, mediaId, or still "solid" / "blur".');
           const kind = mediaKindOf(file);
-          if (kind === 'audio') throw new Error('That is a sound file: it goes on an audio track (dhvani_app_add_music), not a video track.');
+          if (kind === 'audio') {
+            if (!job.syncBank) throw new Error('Sync the project before adding an audio track.');
+            await openForAi(job);
+            await waitFor(() => aiLiveRef.current.activeId === job.id);
+            const [info] = await aiLiveRef.current.handleImportTrackAudio([file]);
+            if (!info) throw new Error('Could not decode the audio file.');
+            const { key, track: lane, edit, part } = newAudioPlacement(info, start, id, Number(args.from) || 0, Number(args.length) || info.duration);
+            updateJobWith(job.id, current => ({
+              syncAudioTracks: [...(current.syncAudioTracks ?? []), lane],
+              syncEdits: { ...current.syncEdits, [key]: edit },
+            }), { label: 'Add audio clip' });
+            return { added: { id: key, trackId: lane.id, name: info.name, start, end: partEnd(part), kind } };
+          }
           if (kind === 'image') fresh = stillClip(id, file, start, track, 'image', Number(args.seconds) || undefined);
           else {
             const duration = await readDuration(file, new AbortController().signal);
@@ -7066,6 +7102,7 @@ export default function App() {
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
         const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        const limit = videoTimelineEnd([fresh], videoLimitOf(now));
         const placed = placeNewClip(now.videoInserts ?? [], fresh, limit, now.videoTracks);
         const audio = file && !placed.still ? await readInsertAudio(placed, new AbortController().signal).catch(() => null) : null;
         aiLiveRef.current.handleVideoInsertsChange([...(now.videoInserts ?? []), placed], limit, audio ? [audio] : [], { linked: true });
@@ -7139,7 +7176,6 @@ export default function App() {
         const start = Math.max(0, Number(args.start) || 0);
         const seconds = Math.max(0.5, Math.min(30, Number(args.seconds) || 4));
         const track = Math.max(2, Math.round(Number(args.track) || 2));
-        const limit = videoLimitOf(job);
         runAiTask(job.id, `making a ${kind} clip`, async () => {
           const model = typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined;
           const file = await generateTimelineClip({ kind, prompt, seconds, model }, new AbortController().signal, () => {});
@@ -7148,6 +7184,7 @@ export default function App() {
           await waitFor(() => aiLiveRef.current.activeId === job.id);
           const now = queueRef.current.find((j) => j.id === job.id) ?? job;
           const fresh = { id: crypto.randomUUID(), file, duration, start, track, ...(duration > seconds ? { length: seconds } : {}) };
+          const limit = videoTimelineEnd([fresh], videoLimitOf(now));
           const placed = placeNewClip(now.videoInserts ?? [], fresh, limit, now.videoTracks);
           const audio = kind === 'video' ? await readInsertAudio(placed, new AbortController().signal).catch(() => null) : null;
           aiLiveRef.current.handleVideoInsertsChange([...(now.videoInserts ?? []), placed], limit, audio ? [audio] : [], { linked: true });
@@ -8358,6 +8395,7 @@ export default function App() {
           syncAudio={
             activeJob?.syncBank
               ? {
+                  timelineEnd: liveEnd,
                   tracks: activeJob.syncAudioTracks || [],
                   files: trackFiles,
                   buffers: trackBuffers,
