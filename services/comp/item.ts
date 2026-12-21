@@ -4,6 +4,8 @@ import { renderComp, compReady } from './render.ts';
 import type { Ctx2D } from './canvas.ts';
 
 export { normalizeComp, compReady };
+/** The GPU path for effects: on where WebGL2 works; the app can turn it off (Settings) to draw on the CPU only. */
+export { setGpuEnabled, gpuAvailable } from './gpu.ts';
 
 /**
  * Draws `comp` at `ms` from its start, fitted inside width×height with its

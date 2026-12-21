@@ -6,6 +6,7 @@
 import type { Effect, EffectType } from './model.ts';
 import { cssColor, numAt, parseColor, propAt, vecAt, type PropCtx } from './value.ts';
 import { makeCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
+import { runGpu, type GpuJob, type GpuPass } from './gpu.ts';
 
 export interface FxTarget {
   canvas: AnyCanvas;
@@ -79,44 +80,51 @@ const smearCopies = (t: FxTarget, w: number, h: number, offsets: [number, number
   reset(t.ctx);
 };
 
-// A 2D value noise, smooth and repeatable, for Fractal Noise and Turbulent Displace.
-const hash2 = (x: number, y: number, z: number) => {
-  let h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+// Value noise for Fractal Noise and Turbulent Displace: the very same steps as
+// the GPU shader's h21 / vnoise / fbm (services/comp/gpu.ts), in 32-bit floats
+// as the GPU counts, so a machine without a GPU draws the same picture.
+const f32 = Math.fround;
+const fract = (x: number) => f32(x - Math.floor(x));
+const h21 = (x: number, y: number, z: number) => {
+  let px = fract(f32(x * f32(0.1031)));
+  let py = fract(f32(y * f32(0.103)));
+  let pz = fract(f32(z * f32(0.0973)));
+  const d = f32(f32(px * f32(py + f32(33.33))) + f32(py * f32(pz + f32(33.33))) + f32(pz * f32(px + f32(33.33))));
+  px = f32(px + d);
+  py = f32(py + d);
+  pz = f32(pz + d);
+  return fract(f32(f32(px + py) * pz));
 };
-const noise2 = (x: number, y: number, z = 0) => {
+const vnoise = (x: number, y: number, z: number) => {
   const xi = Math.floor(x);
   const yi = Math.floor(y);
   const zi = Math.floor(z);
-  const xf = x - xi;
-  const yf = y - yi;
-  const zf = z - zi;
-  const u = xf * xf * (3 - 2 * xf);
-  const v = yf * yf * (3 - 2 * yf);
-  const w = zf * zf * (3 - 2 * zf);
-  const at = (zz: number) => {
-    const a = hash2(xi, yi, zz);
-    const b = hash2(xi + 1, yi, zz);
-    const c = hash2(xi, yi + 1, zz);
-    const d = hash2(xi + 1, yi + 1, zz);
-    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
-  };
-  const z0 = at(zi);
-  return z0 + (at(zi + 1) - z0) * w;
+  const fx = x - xi;
+  const fy = y - yi;
+  const fz = z - zi;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const w = fz * fz * (3 - 2 * fz);
+  const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+  const layer = (zz: number) => mix(mix(h21(xi, yi, zz), h21(xi + 1, yi, zz), u), mix(h21(xi, yi + 1, zz), h21(xi + 1, yi + 1, zz), u), v);
+  return mix(layer(zi), layer(zi + 1), w);
 };
 export const fbm = (x: number, y: number, z: number, octaves: number) => {
   let s = 0;
   let amp = 0.5;
-  let f = 1;
-  let norm = 0;
-  for (let o = 0; o < octaves; o++) {
-    s += noise2(x * f + o * 17.1, y * f - o * 9.3, z * f) * amp;
-    norm += amp;
+  let n = 0;
+  let px = x;
+  let py = y;
+  let pz = z;
+  for (let o = 0; o < Math.min(8, octaves); o++) {
+    s += vnoise(px, py, pz) * amp;
+    n += amp;
     amp *= 0.5;
-    f *= 2;
+    px = px * 2 + 17.1;
+    py = py * 2 - 9.3;
+    pz = pz * 2;
   }
-  return s / (norm || 1);
+  return s / Math.max(n, 1e-4);
 };
 
 const wipeMask = (t: FxTarget, w: number, h: number, draw: (m: Ctx2D) => void) => {
@@ -130,8 +138,208 @@ const wipeMask = (t: FxTarget, w: number, h: number, draw: (m: Ctx2D) => void) =
 };
 
 /** Applies one effect to the layer picture `t`. */
+/**
+ * The same effect as GPU shader passes, or null where it has none (or does
+ * nothing at these settings). Positions are turned to the GPU's y-up.
+ */
+export const gpuJobFor = (e: Effect, fx: FxCtx): GpuJob | null => {
+  const { h, s, pc } = fx;
+  const fy = (y: number) => h - y;
+  const rgba = (c: string, a = 1) => {
+    const [r, g, b, al] = parseColor(c);
+    return [r, g, b, al * a];
+  };
+  const blur2 = (sigma: number): GpuPass[] => [
+    { shader: 'blur', uniforms: { u_dir: [1, 0], u_sigma: sigma } },
+    { shader: 'blur', uniforms: { u_dir: [0, 1], u_sigma: sigma } },
+  ];
+  switch (e.type) {
+    case 'gaussianBlur': {
+      const b = fxNum(e, 'blurriness', pc) * s;
+      if (b <= 0.05) return null;
+      const dim = fxStr(e, 'dimensions', pc);
+      if (dim === 'horizontal') return { passes: [{ shader: 'blur', uniforms: { u_dir: [1, 0], u_sigma: b } }] };
+      if (dim === 'vertical') return { passes: [{ shader: 'blur', uniforms: { u_dir: [0, 1], u_sigma: b } }] };
+      return { passes: blur2(b) };
+    }
+    case 'directionalBlur': {
+      const len = fxNum(e, 'length', pc) * s;
+      if (len <= 0.5) return null;
+      const a = ((fxNum(e, 'direction', pc) - 90) * Math.PI) / 180;
+      return { passes: [{ shader: 'smear', uniforms: { u_dir: [Math.cos(a), -Math.sin(a)], u_len: len } }] };
+    }
+    case 'radialBlur': {
+      const amount = fxNum(e, 'amount', pc);
+      if (amount <= 0.1) return null;
+      const [cx, cy] = fxVec(e, 'center', pc).map((v) => v * s);
+      // The CPU path turns clockwise on screen; y-up turns the other way.
+      return { passes: [{ shader: 'radial', uniforms: { u_center: [cx, fy(cy)], u_amount: fxStr(e, 'type', pc) === 'spin' ? -amount : amount, u_spin: fxStr(e, 'type', pc) === 'spin' ? 1 : 0 } }] };
+    }
+    case 'glow': {
+      const color = fxStr(e, 'color', pc);
+      return {
+        passes: [
+          ...blur2(Math.max(0.1, fxNum(e, 'radius', pc) * s)),
+          { shader: 'glowAdd', uniforms: { u_intensity: fxNum(e, 'intensity', pc), u_color: color ? rgba(color) : [1, 1, 1, 1], u_useColor: color ? 1 : 0 } },
+        ],
+      };
+    }
+    case 'dropShadow': {
+      const dir = ((fxNum(e, 'direction', pc) - 90) * Math.PI) / 180;
+      const dist = fxNum(e, 'distance', pc) * s;
+      return {
+        passes: [
+          { shader: 'offset', uniforms: { u_off: [Math.cos(dir) * dist, -Math.sin(dir) * dist] } },
+          ...blur2(Math.max(0, fxNum(e, 'softness', pc) * s * 0.5)),
+          { shader: 'shadowUnder', uniforms: { u_color: rgba(fxStr(e, 'color', pc), Math.min(1, Math.max(0, fxNum(e, 'opacity', pc) / 100))) } },
+        ],
+      };
+    }
+    case 'fill':
+      return { passes: [{ shader: 'fill', uniforms: { u_color: rgba(fxStr(e, 'color', pc)), u_amount: Math.min(1, Math.max(0, fxNum(e, 'opacity', pc) / 100)) } }] };
+    case 'tint': {
+      const amount = Math.min(1, Math.max(0, fxNum(e, 'amount', pc) / 100));
+      if (!amount) return null;
+      return { passes: [{ shader: 'tint', uniforms: { u_black: rgba(fxStr(e, 'black', pc)).slice(0, 3), u_white: rgba(fxStr(e, 'white', pc)).slice(0, 3), u_amount: amount } }] };
+    }
+    case 'brightnessContrast':
+      return { passes: [{ shader: 'color', uniforms: { u_bright: 1 + fxNum(e, 'brightness', pc) / 100, u_contrast: 1 + fxNum(e, 'contrast', pc) / 100, u_hue: 0, u_sat: 1, u_invert: 0 } }] };
+    case 'hueSaturation':
+      return {
+        passes: [{ shader: 'color', uniforms: { u_bright: 1 + fxNum(e, 'lightness', pc) / 100, u_contrast: 1, u_hue: fxNum(e, 'hue', pc), u_sat: Math.max(0, 1 + fxNum(e, 'saturation', pc) / 100), u_invert: 0 } }],
+      };
+    case 'invert':
+      return { passes: [{ shader: 'color', uniforms: { u_bright: 1, u_contrast: 1, u_hue: 0, u_sat: 1, u_invert: Math.min(1, Math.max(0, fxNum(e, 'amount', pc) / 100)) } }] };
+    case 'gradientRamp': {
+      const [sx, sy] = fxVec(e, 'start', pc).map((v) => v * s);
+      const [ex, ey] = fxVec(e, 'end', pc).map((v) => v * s);
+      return {
+        passes: [
+          {
+            shader: 'ramp',
+            uniforms: {
+              u_a: [sx, fy(sy)],
+              u_b: [ex, fy(ey)],
+              u_ca: rgba(fxStr(e, 'startColor', pc)),
+              u_cb: rgba(fxStr(e, 'endColor', pc)),
+              u_radial: fxStr(e, 'shape', pc) === 'radial' ? 1 : 0,
+              u_keep: Math.min(1, Math.max(0, fxNum(e, 'blend', pc) / 100)),
+            },
+          },
+        ],
+      };
+    }
+    case 'fractalNoise': {
+      const [ox, oy] = fxVec(e, 'offset', pc);
+      return {
+        passes: [
+          {
+            shader: 'noise',
+            uniforms: {
+              u_scale: Math.max(1, fxNum(e, 'scale', pc)) * s,
+              u_evo: fxNum(e, 'evolution', pc) / 360,
+              u_off: [ox * s, oy * s],
+              u_contrast: fxNum(e, 'contrast', pc) / 100,
+              u_bright: fxNum(e, 'brightness', pc) / 100,
+              u_opacity: Math.min(1, Math.max(0, fxNum(e, 'opacity', pc) / 100)),
+              u_oct: Math.max(1, Math.min(8, Math.round(fxNum(e, 'complexity', pc)))),
+            },
+          },
+        ],
+      };
+    }
+    case 'turbulentDisplace': {
+      const amount = fxNum(e, 'amount', pc) * s * 0.5;
+      if (Math.abs(amount) < 0.1) return null;
+      const [ox, oy] = fxVec(e, 'offset', pc);
+      return {
+        passes: [
+          {
+            shader: 'displace',
+            uniforms: {
+              u_amount: amount,
+              u_size2: Math.max(1, fxNum(e, 'size', pc)) * s,
+              u_evo: fxNum(e, 'evolution', pc) / 360,
+              u_off: [ox * s, oy * s],
+              u_oct: Math.max(1, Math.min(6, Math.round(fxNum(e, 'complexity', pc)))),
+            },
+          },
+        ],
+      };
+    }
+    case 'linearWipe': {
+      const c = Math.min(100, Math.max(0, fxNum(e, 'completion', pc))) / 100;
+      if (c <= 0) return null;
+      const feather = fxNum(e, 'feather', pc) * s;
+      const a = ((fxNum(e, 'angle', pc) - 90) * Math.PI) / 180;
+      const ux = Math.cos(a);
+      const uy = Math.sin(a);
+      const half = (Math.abs(ux) * fx.w + Math.abs(uy) * h) / 2;
+      const from = -half - feather;
+      const at = from + (2 * half + 2 * feather) * c;
+      return { passes: [{ shader: 'linearWipe', uniforms: { u_dir: [ux, -uy], u_at: at, u_feather: feather } }] };
+    }
+    case 'radialWipe': {
+      const c = Math.min(100, Math.max(0, fxNum(e, 'completion', pc))) / 100;
+      if (c <= 0) return null;
+      const [cx, cy] = fxVec(e, 'center', pc).map((v) => v * s);
+      const dir = fxStr(e, 'direction', pc);
+      // Clockwise on screen is counter-clockwise with y up: the start mirrors and the sweep runs the other way.
+      const start = -(((fxNum(e, 'startAngle', pc) - 90) * Math.PI) / 180);
+      return { passes: [{ shader: 'radialWipe', uniforms: { u_center: [cx, fy(cy)], u_start: start, u_sweep: c * Math.PI * 2, u_mode: dir === 'both' ? 2 : dir === 'ccw' ? 0 : 1 } }] };
+    }
+    case 'venetianBlinds': {
+      const c = Math.min(100, Math.max(0, fxNum(e, 'completion', pc))) / 100;
+      if (c <= 0) return null;
+      return { passes: [{ shader: 'blinds', uniforms: { u_angle: (fxNum(e, 'direction', pc) * Math.PI) / 180, u_width: Math.max(1, fxNum(e, 'width', pc) * s), u_c: c, u_phase: Math.hypot(fx.w, h) } }] };
+    }
+    case 'mosaic':
+      return { passes: [{ shader: 'mosaic', uniforms: { u_blocks: [Math.max(1, Math.round(fxNum(e, 'horizontal', pc))), Math.max(1, Math.round(fxNum(e, 'vertical', pc)))] } }] };
+    case 'chromaticAberration': {
+      const amount = fxNum(e, 'amount', pc) * s;
+      if (Math.abs(amount) < 0.3) return null;
+      const a = (fxNum(e, 'angle', pc) * Math.PI) / 180;
+      return { passes: [{ shader: 'chroma', uniforms: { u_off: [Math.cos(a) * amount, -Math.sin(a) * amount] } }] };
+    }
+    case 'stroke': {
+      const size = fxNum(e, 'size', pc) * s;
+      if (size <= 0.2) return null;
+      return { passes: [{ shader: 'outline', uniforms: { u_r: size, u_color: rgba(fxStr(e, 'color', pc)) } }] };
+    }
+    default:
+      return null;
+  }
+};
+
+/**
+ * Effects the GPU path runs faster than the canvas does (measured at 1080p,
+ * bench/comp.html). Glow, drop shadow, fill, invert and mosaic are canvas
+ * filters the browser already runs on the GPU, and a gradient ramp or blinds
+ * are a single fill: sending the picture across costs more than it saves, so
+ * they stay on the canvas. Their shaders stay for the full GPU compositor.
+ */
+export const GPU_FASTER = new Set<EffectType>([
+  'gaussianBlur',
+  'directionalBlur',
+  'radialBlur',
+  'tint',
+  'brightnessContrast',
+  'hueSaturation',
+  'fractalNoise',
+  'turbulentDisplace',
+  'linearWipe',
+  'radialWipe',
+  'chromaticAberration',
+  'stroke',
+]);
+
+/** Effects that leave the picture as it is at these settings: nothing to run, on either path. */
+const NOOP = new Set<EffectType>(['echo', 'posterizeTime']);
+
 export const applyEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
-  if (e.enabled === false) return;
+  if (e.enabled === false || NOOP.has(e.type)) return;
+  const job = GPU_FASTER.has(e.type) ? gpuJobFor(e, fx) : null;
+  if (job && runGpu(t, job, fx.w, fx.h)) return;
   const { w, h, s, pc } = fx;
   const ctx = t.ctx;
   switch (e.type) {

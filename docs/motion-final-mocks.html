@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dhvani Motion — final mocks</title>
+<style>
+  :root {
+    --black:#0b0c0d; --panel:#18191c; --bar:#141518; --edge:#2a2b30; --hair:#232429;
+    --ink:#e4e5e9; --dim:#9a9ca5; --faint:#6b6d75; --accent:#818cf8; --red:#e5484d;
+    --motion:#7c4dbe; --key:#f0b429; --ok:#34d399; --sug:#38bdf8; --track:#22d3ee; --gpu:#4ade80;
+  }
+  * { box-sizing:border-box; margin:0; }
+  html, body { height:100%; }
+  body { background:var(--black); color:var(--ink); font:12px/1.4 "Segoe UI", system-ui, sans-serif; display:flex; flex-direction:column; min-width:1360px; overflow:hidden; }
+  button { font:inherit; color:inherit; background:none; border:0; cursor:default; }
+  .mono { font-family:Consolas, ui-monospace, monospace; }
+
+  .switch { height:34px; flex:none; display:flex; align-items:center; gap:6px; padding:0 10px; background:#26214a; border-bottom:1px solid #000; }
+  .switch b { margin-right:8px; color:#c4b5fd; }
+  .switch button { height:24px; padding:0 10px; border-radius:4px; background:rgba(255,255,255,.06); color:#ddd; }
+  .switch button.on { background:#7c5cff; color:#fff; }
+  .switch .note { margin-left:auto; color:#a5a3c8; font-size:11px; }
+  .mock { display:none; flex:1; min-height:0; flex-direction:column; }
+  .mock.on { display:flex; }
+
+  header { height:38px; flex:none; display:flex; align-items:center; gap:6px; padding:0 10px; background:var(--bar); border-bottom:1px solid #000; }
+  .logo { width:22px; height:22px; border-radius:6px; background:linear-gradient(135deg,#7c5cff,#e5484d); }
+  .title { flex:1; text-align:center; font-weight:600; }
+  .title span { color:var(--faint); font-weight:400; margin-left:8px; }
+  .pill { height:24px; padding:0 10px; border-radius:12px; display:inline-flex; align-items:center; gap:6px; background:rgba(255,255,255,.06); color:var(--dim); font-size:11px; white-space:nowrap; }
+  .pill.on { background:rgba(124,77,190,.35); color:#fff; }
+  .pill.gpu { background:rgba(74,222,128,.12); color:var(--gpu); }
+  .pill.gpu::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--gpu); }
+  .export { height:26px; padding:0 12px; border-radius:4px; background:var(--accent); color:#0b0c0d; font-weight:600; display:flex; align-items:center; }
+
+  .main { flex:1; min-height:0; display:flex; gap:3px; background:#000; }
+  .panel { background:var(--panel); display:flex; flex-direction:column; min-width:0; }
+  .phead { height:32px; flex:none; display:flex; align-items:center; gap:8px; padding:0 12px; background:#151619; border-bottom:1px solid #000; font-size:11px; color:var(--dim); }
+  .phead b { color:var(--ink); font-weight:600; letter-spacing:.06em; text-transform:uppercase; font-size:11px; }
+  .phead .r { margin-left:auto; display:flex; gap:6px; align-items:center; }
+  .chip { height:20px; padding:0 7px; border-radius:3px; background:rgba(255,255,255,.06); color:var(--dim); font-size:10.5px; display:inline-flex; align-items:center; white-space:nowrap; }
+  .chip.on { background:rgba(129,140,248,.25); color:#fff; }
+
+  /* Library */
+  .library { width:300px; flex:none; }
+  .lib { flex:1; min-height:0; display:flex; }
+  .rail { width:58px; flex:none; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0; border-right:1px solid var(--hair); }
+  .rail div { width:52px; padding:6px 0 4px; text-align:center; border-radius:4px; color:var(--dim); font-size:9.5px; }
+  .rail div.on { color:#fff; background:rgba(124,77,190,.35); }
+  .rail div::before { content:""; display:block; width:15px; height:13px; margin:0 auto 3px; border:1.5px solid currentColor; border-radius:3px; }
+  .bins { flex:1; min-width:0; display:flex; flex-direction:column; padding:8px; gap:6px; overflow:hidden; }
+  .search { height:26px; border-radius:4px; background:#0f1013; border:1px solid var(--edge); color:var(--ink); padding:0 8px; display:flex; align-items:center; font-size:11.5px; }
+  .filters { display:flex; gap:4px; flex-wrap:wrap; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .tile { border-radius:4px; background:#0d0e10; border:1px solid var(--hair); overflow:hidden; }
+  .tile .thumb { aspect-ratio:16/10; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; background:radial-gradient(circle at 50% 40%,#1d1f25,#0b0c0e); font-weight:800; font-size:12px; }
+  .tile .n { display:flex; justify-content:space-between; padding:3px 6px; font-size:10px; color:#cfd0d6; }
+  .tile .n span { color:var(--faint); }
+  .tag3d { position:absolute; right:4px; top:4px; font-size:9px; padding:0 4px; border-radius:3px; background:#5a3b1f; color:#ffd7a8; }
+
+  /* Script */
+  .script { width:360px; flex:none; }
+  .ln { display:grid; grid-template-columns:46px 1fr; gap:8px; padding:8px 12px; border-bottom:1px solid var(--hair); }
+  .ln.on { background:rgba(124,77,190,.10); }
+  .ln .t { color:var(--faint); font-size:10.5px; padding-top:2px; }
+  .ln .w { font-size:14.5px; line-height:1.7; }
+  .word.anim { border-bottom:2px solid var(--motion); }
+  .word.sel { background:rgba(129,140,248,.35); outline:1px solid var(--accent); border-radius:3px; padding:0 2px; }
+  .badge { display:inline-flex; align-items:center; gap:4px; margin-left:4px; height:17px; padding:0 6px; border-radius:9px; font-size:9.5px; vertical-align:middle; background:rgba(124,77,190,.3); color:#e3d6ff; }
+
+  /* Viewer */
+  .viewer { flex:1; }
+  .screen { flex:1; min-height:0; background:#08090a; display:flex; align-items:center; justify-content:center; position:relative; overflow:hidden; }
+  .frame { height:88%; aspect-ratio:16/9; position:relative; overflow:hidden; background:linear-gradient(160deg,#2a3340,#131820 55%,#0b0d10); border-radius:3px; }
+  .frame.v { aspect-ratio:9/16; background:linear-gradient(170deg,#3a2f2a,#1a1513 50%,#0d0b0a); }
+  .person { position:absolute; right:12%; bottom:0; width:28%; height:80%; border-radius:45% 45% 8% 8%; background:linear-gradient(#3a3330,#1a1716 35%,#101010); }
+  .frame.v .person { left:22%; right:22%; width:auto; top:26%; height:auto; }
+  .checker { background:repeating-conic-gradient(#1a1b1f 0 25%,#141518 0 50%) 0 0/20px 20px !important; }
+  .transport { height:34px; flex:none; display:flex; align-items:center; gap:10px; padding:0 12px; background:#151619; border-top:1px solid #000; }
+  .tc { color:#e8c66b; font-size:13px; }
+  .tri { width:0; height:0; border-left:9px solid #fff; border-top:6px solid transparent; border-bottom:6px solid transparent; }
+  .vtools { position:absolute; left:10px; top:10px; display:flex; flex-direction:column; gap:3px; padding:4px; border-radius:6px; background:rgba(20,21,24,.9); border:1px solid var(--edge); z-index:3; }
+  .vtools i { width:28px; height:26px; border-radius:4px; display:flex; align-items:center; justify-content:center; font-style:normal; font-size:13px; color:var(--dim); }
+  .vtools i.on { background:var(--motion); color:#fff; }
+  .hud { position:absolute; right:10px; top:10px; display:flex; gap:6px; z-index:3; }
+
+  /* Inspector */
+  .insp { width:340px; flex:none; }
+  .tabs { display:flex; height:30px; border-bottom:1px solid #000; background:#151619; }
+  .tabs div { flex:1; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:11px; border-bottom:2px solid transparent; white-space:nowrap; }
+  .tabs div.on { color:#fff; border-color:var(--motion); }
+  .ibody { flex:1; min-height:0; overflow:hidden; padding:6px 0; }
+  .sect { margin:0 6px 6px; border-radius:4px; background:#141518; border:1px solid var(--hair); }
+  .sect h4 { display:flex; align-items:center; gap:6px; height:28px; padding:0 8px; font-size:11.5px; font-weight:600; }
+  .sect h4 small { margin-left:auto; color:var(--faint); font-weight:400; font-size:10.5px; }
+  .sect h4::before { content:"▾"; color:var(--dim); font-size:9px; }
+  .sect.c h4::before { content:"▸"; }
+  .row { display:grid; grid-template-columns:104px 1fr 16px; gap:6px; align-items:center; height:25px; padding:0 8px; }
+  .row label { color:var(--dim); font-size:11px; }
+  .row .v { display:flex; gap:5px; align-items:center; min-width:0; }
+  .num { color:#7cc4ff; font-family:Consolas, monospace; font-size:11px; min-width:40px; padding:2px 4px; border-radius:3px; background:#0e0f12; border:1px solid var(--hair); }
+  .slider { flex:1; height:3px; border-radius:2px; background:#33343b; position:relative; }
+  .slider i { position:absolute; left:0; top:0; bottom:0; border-radius:2px; background:var(--accent); }
+  .slider b { position:absolute; top:-4px; width:11px; height:11px; border-radius:50%; background:#e7e7ee; }
+  .sel-box { flex:1; padding:2px 6px; border-radius:3px; background:#0e0f12; border:1px solid var(--hair); color:#ddd; font-size:11px; display:flex; justify-content:space-between; white-space:nowrap; overflow:hidden; }
+  .sw { display:inline-block; width:16px; height:16px; border-radius:3px; border:1px solid #444; }
+  .kd { width:9px; height:9px; transform:rotate(45deg); border:1.5px solid var(--faint); justify-self:center; }
+  .kd.on { background:var(--key); border-color:var(--key); }
+  .kd.has { border-color:var(--key); }
+  .link { color:var(--sug); font-size:10px; }
+  .btn { height:28px; border-radius:5px; background:var(--motion); color:#fff; font-weight:600; display:flex; align-items:center; justify-content:center; gap:6px; margin:6px 8px; }
+  .btn.g { background:#24252b; color:#ddd; font-weight:500; }
+
+  /* Timeline */
+  .tl { flex:none; height:230px; background:var(--panel); display:flex; flex-direction:column; margin-top:3px; }
+  .tlbar { height:30px; flex:none; display:flex; align-items:center; gap:6px; padding:0 10px; background:#151619; border-bottom:1px solid #000; font-size:11px; color:var(--dim); }
+  .tlbody { flex:1; display:flex; min-height:0; }
+  .heads { width:220px; flex:none; border-right:1px solid #000; }
+  .head { height:28px; display:flex; align-items:center; gap:6px; padding:0 8px; border-bottom:1px solid var(--hair); font-size:11px; color:#cfd0d6; white-space:nowrap; overflow:hidden; }
+  .head.sub { padding-left:24px; color:var(--dim); font-size:10.5px; height:22px; }
+  .tag { height:18px; min-width:26px; padding:0 5px; border-radius:3px; display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; }
+  .tag.m { background:#3a2758; color:#d7c3ff; } .tag.v { background:#22344d; color:#a8c4ec; } .tag.a { background:#1c3a2b; color:#9fd8b8; }
+  .ty { width:15px; height:15px; border-radius:3px; display:inline-flex; align-items:center; justify-content:center; font-size:9px; font-weight:800; }
+  .ty.T { background:#4a3a72; color:#e6dbff; } .ty.S { background:#225046; color:#bdf3e4; } .ty.P { background:#6b2c2c; color:#ffc9c9; } .ty.L { background:#5a4a1f; color:#ffe9a8; } .ty.C { background:#5a3b1f; color:#ffd7a8; } .ty.V { background:#22344d; color:#a8c4ec; } .ty.K { background:#0e4b55; color:#a5f3fc; }
+  .lanes { flex:1; position:relative; overflow:hidden; }
+  .lane { height:28px; border-bottom:1px solid var(--hair); position:relative; }
+  .lane.sub { height:22px; background:rgba(124,77,190,.04); }
+  .clip { position:absolute; top:4px; bottom:4px; border-radius:3px; padding:0 6px; display:flex; align-items:center; gap:5px; font-size:10px; color:#fff; white-space:nowrap; overflow:hidden; }
+  .clip.v { background:#2d4c72; } .clip.a { background:#24543c; } .clip.m { background:linear-gradient(180deg,#8f63d6,#6a43ad); border:1px solid #b79cf0; }
+  .bar { position:absolute; top:5px; bottom:5px; border-radius:2px; background:#4b3d68; }
+  .k { position:absolute; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px; transform:rotate(45deg); background:var(--key); }
+  .k.sel { box-shadow:0 0 0 2px #fff; }
+  .wave { position:absolute; inset:4px 0; background:repeating-linear-gradient(90deg,rgba(255,255,255,.2) 0 2px,transparent 2px 5px); -webkit-mask:linear-gradient(transparent 15%,#000 50%,transparent 85%); }
+  .beat { position:absolute; top:0; bottom:0; width:2px; background:rgba(240,180,41,.5); }
+  .ph { position:absolute; top:0; bottom:0; width:1px; background:var(--red); z-index:2; }
+  .cache { position:absolute; left:0; top:0; height:3px; background:var(--gpu); }
+
+  .callout { position:absolute; background:#facc15; color:#1a1300; font-size:11px; font-weight:600; padding:5px 8px; border-radius:4px; box-shadow:0 4px 14px rgba(0,0,0,.5); z-index:6; max-width:250px; line-height:1.3; }
+  .callout::before { content:attr(data-n); display:inline-flex; width:16px; height:16px; border-radius:50%; background:#1a1300; color:#facc15; align-items:center; justify-content:center; font-size:10px; margin-right:6px; }
+
+  /* scene bits */
+  .hl { position:absolute; padding:2px 10px; font-weight:900; color:#0b0c0d; background:#fde047; transform:rotate(-4deg); }
+  .t3d { position:absolute; left:14%; top:30%; font-size:46px; font-weight:900; color:#f5d0fe; letter-spacing:.02em; transform:perspective(500px) rotateY(-24deg) rotateX(8deg); text-shadow:1px 1px 0 #a855f7,2px 2px 0 #9333ea,3px 3px 0 #7e22ce,4px 4px 0 #6b21a8,5px 5px 0 #581c87,6px 6px 0 #3b0764,10px 14px 18px rgba(0,0,0,.6); }
+  .light { position:absolute; width:26px; height:26px; border-radius:50%; background:radial-gradient(#fff7cc,#f59e0b 60%,transparent 62%); box-shadow:0 0 40px 14px rgba(251,191,36,.35); }
+  .gizmo { position:absolute; width:64px; height:64px; }
+  .gizmo i { position:absolute; left:32px; top:32px; height:2px; transform-origin:0 50%; }
+  .path { position:absolute; inset:0; }
+  .part { position:absolute; width:5px; height:5px; border-radius:50%; }
+  .board { position:absolute; left:9%; top:16%; width:34%; height:40%; background:#2c2f36; transform:perspective(600px) rotateY(28deg) rotateX(-4deg); border:6px solid #1d1f24; box-shadow:0 10px 30px rgba(0,0,0,.6); }
+  .board .ad { position:absolute; inset:8%; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg,#7c5cff,#e5484d); color:#fff; font-weight:900; font-size:22px; }
+  .pin { position:absolute; width:12px; height:12px; border:2px solid var(--track); border-radius:2px; background:rgba(34,211,238,.2); }
+  .trk { position:absolute; border:1px dashed var(--track); }
+
+  /* Export */
+  .q { display:grid; grid-template-columns:26px 1fr 130px 110px 120px 90px; gap:8px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--hair); font-size:11.5px; }
+  .q.h { color:var(--faint); font-size:10.5px; background:#151619; }
+  .prog { height:6px; border-radius:3px; background:#2a2b31; position:relative; overflow:hidden; }
+  .prog i { position:absolute; left:0; top:0; bottom:0; background:var(--gpu); }
+  .stat { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:8px; }
+  .stat div { border-radius:6px; background:#141518; border:1px solid var(--hair); padding:8px; }
+  .stat b { display:block; font-size:18px; color:#fff; }
+  .stat span { color:var(--faint); font-size:10.5px; }
+  .fmt { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:0 8px; }
+  .fmt div { border-radius:6px; border:1px solid var(--hair); background:#0f1013; padding:8px; font-size:11px; }
+  .fmt div.on { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .fmt small { display:block; color:var(--faint); font-size:10px; margin-top:2px; }
+</style>
+</head>
+<body>
+
+<div class="switch">
+  <b>Dhvani Motion · final</b>
+  <button class="on" data-m="a">1 · Dub page: motion from words</button>
+  <button data-m="b">2 · Motion editor: 3D, light, pen, particles</button>
+  <button data-m="c">3 · Track & pin to the video</button>
+  <button data-m="d">4 · Move to the voice & beat</button>
+  <button data-m="e">5 · Export & speed</button>
+  <span class="note">Yellow notes explain; not part of the design.</span>
+</div>
+
+<!-- =================== 1 · Dub page =================== -->
+<section class="mock on" id="a">
+  <header><span class="logo"></span><span class="pill">Source</span><span class="pill">Review</span><span class="pill on">Dub</span><span class="pill">Motion</span><div class="title">Reel 14 <span>Bangla · Hindi · English</span></div><span class="pill gpu">GPU · 60 fps</span><span class="pill">Kit: Bold Bazaar ▾</span><span class="export">Export</span></header>
+  <div class="main">
+    <div class="panel library">
+      <div class="phead"><b>Library</b></div>
+      <div class="lib">
+        <div class="rail"><div>Media</div><div>Titles</div><div class="on">Motion</div><div>3D</div><div>Particles</div><div>Effects</div><div>Kits</div></div>
+        <div class="bins">
+          <div class="search">অফার শেষ আজ</div>
+          <div class="filters"><span class="chip on">Essential</span><span class="chip">3D</span><span class="chip">Particles</span><span class="chip">Beat</span><span class="chip">Mine</span></div>
+          <div class="grid">
+            <div class="tile"><div class="thumb">অফার শেষ আজ</div><div class="n">Accordion<span>2D</span></div></div>
+            <div class="tile"><div class="thumb"><span style="background:#fff;color:#000;padding:1px 5px;transform:rotate(-5deg)">অফার শেষ আজ</span></div><div class="n">Boxed<span>2D</span></div></div>
+            <div class="tile"><div class="thumb" style="color:#f5d0fe;text-shadow:2px 2px 0 #7e22ce,4px 4px 0 #3b0764">অফার শেষ আজ<span class="tag3d">3D</span></div><div class="n">Extrude spin<span>3D</span></div></div>
+            <div class="tile"><div class="thumb">অফার শেষ আজ<span class="part" style="left:20%;top:30%;background:#fde047"></span><span class="part" style="left:70%;top:25%;background:#f472b6"></span><span class="part" style="left:60%;top:70%;background:#38bdf8"></span><span class="part" style="left:30%;top:72%;background:#4ade80"></span></div><div class="n">Confetti burst<span>FX</span></div></div>
+            <div class="tile"><div class="thumb" style="letter-spacing:.06em">অফার <span style="color:#fde047;transform:scale(1.3);display:inline-block;margin:0 4px">শেষ</span> আজ</div><div class="n">Beat pop<span>♪</span></div></div>
+            <div class="tile"><div class="thumb" style="color:#fda4af;text-shadow:0 0 8px #f43f5e">অফার শেষ আজ</div><div class="n">Neon spark<span>FX</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="panel script">
+      <div class="phead"><b>Script</b><span class="r"><span class="chip on">Bangla</span><span class="chip">Hindi</span><span class="chip">English</span></span></div>
+      <div style="flex:1;overflow:hidden;position:relative">
+        <div class="ln"><span class="t mono">0:01.2</span><div class="w">আমি <span class="word anim">রাহুল দাস</span> <span class="badge">Lower third</span></div></div>
+        <div class="ln on"><span class="t mono">0:03.4</span><div class="w">এই সপ্তাহে সব কিছুতে <span class="word sel">৫০% ছাড়</span> <span class="badge">3D extrude</span></div></div>
+        <div class="ln"><span class="t mono">0:06.0</span><div class="w">কিন্তু <span class="word anim">অফার শেষ আজ</span> রাতেই <span class="badge">Beat pop ♪</span></div></div>
+        <div class="ln"><span class="t mono">0:08.9</span><div class="w"><span class="word anim">লিংক নিচে</span> দেওয়া আছে <span class="badge">Button · confetti</span></div></div>
+        <div style="margin:10px 12px;border-radius:8px;border:1px solid #4c3a7a;background:linear-gradient(180deg,rgba(124,77,190,.18),#141518);padding:8px">
+          <div style="color:#d8ccff;font-size:11px;margin-bottom:6px">✦ Describe motion for “৫০% ছাড়”</div>
+          <div style="background:#0f1013;border:1px solid var(--edge);border-radius:5px;padding:6px;font-size:12px">৩ডি তে ঘুরে এসে আলো পড়ুক, পেছনে কনফেটি</div>
+          <div style="display:flex;gap:6px;margin-top:6px"><span class="chip on">Make 4</span><span class="chip">🎙 Speak</span></div>
+        </div>
+        <div class="callout" data-n="1" style="left:12px;bottom:12px">Still word-first: every motion is tied to the words in each dub. New kinds (3D, particles, beat) come from the same menu or from a sentence.</div>
+      </div>
+    </div>
+    <div class="panel viewer">
+      <div class="phead"><b>Viewer</b><span class="r"><span class="chip">Fit</span><span class="chip on">Full res</span></span></div>
+      <div class="screen">
+        <div class="frame v" style="height:92%"><div class="person"></div>
+          <div class="t3d" style="font-size:34px;left:10%;top:18%">৫০% ছাড়</div>
+          <div class="light" style="left:68%;top:8%"></div>
+          <span class="part" style="left:20%;top:14%;background:#fde047"></span><span class="part" style="left:76%;top:30%;background:#f472b6"></span><span class="part" style="left:14%;top:40%;background:#38bdf8"></span><span class="part" style="left:60%;top:12%;background:#4ade80"></span>
+        </div>
+      </div>
+      <div class="transport"><span class="tc mono">00:00:04:02</span><span style="flex:1"></span><span class="tri"></span><span style="flex:1"></span><span class="mono" style="color:var(--faint)">0:31</span></div>
+    </div>
+    <div class="panel insp">
+      <div class="tabs"><div class="on">Motion</div><div>Video</div><div>Sound</div></div>
+      <div class="ibody">
+        <div class="sect"><h4>3D extrude <small>🔗 “৫০% ছাড়” · 0:04.0–0:04.9</small></h4>
+          <div class="row"><label>Text</label><div class="v"><span class="sel-box">৫০% ছাড়</span></div><span></span></div>
+          <div class="row"><label>Depth</label><div class="v"><div class="slider"><i style="width:40%"></i><b style="left:38%"></b></div><span class="num">40</span></div><span class="kd"></span></div>
+          <div class="row"><label>Spin</label><div class="v"><div class="slider"><i style="width:60%"></i><b style="left:58%"></b></div><span class="num">-24°</span></div><span class="kd on"></span></div>
+          <div class="row"><label>Light</label><div class="v"><span class="sw" style="background:#fbbf24"></span><span class="sel-box">Warm top-right ▾</span></div><span></span></div>
+          <div class="row"><label>Material</label><div class="v"><span class="sel-box">Glossy plastic ▾</span></div><span></span></div>
+          <div class="row"><label>Confetti</label><div class="v"><div class="slider"><i style="width:30%"></i><b style="left:28%"></b></div><span class="num">30</span></div><span class="kd"></span></div>
+          <div class="row"><label>Energy</label><div class="v"><div class="slider"><i style="width:75%"></i><b style="left:73%"></b></div></div><span></span></div>
+        </div>
+        <div class="btn">⧉ Open in Motion editor</div>
+      </div>
+    </div>
+  </div>
+  <div class="tl">
+    <div class="tlbar">TIMELINE <span class="chip">🔗 tied to words</span><span style="margin-left:auto" class="chip">Keyframes</span><span class="chip">Curves</span></div>
+    <div class="tlbody">
+      <div class="heads"><div class="head"><span class="tag m">M</span>Motion</div><div class="head"><span class="tag v">V1</span>Video</div><div class="head"><span class="tag a">A1</span>Bangla dub</div><div class="head"><span class="tag a">A2</span>Music</div></div>
+      <div class="lanes">
+        <div class="cache" style="width:42%"></div>
+        <div class="lane"><div class="clip m" style="left:3%;width:9%">🔗 Lower third</div><div class="clip m" style="left:12.5%;width:5%">🔗 3D ৫০%</div><div class="clip m" style="left:19.5%;width:8%">🔗 ♪ অফার</div><div class="clip m" style="left:29%;width:9%">🔗 Button</div></div>
+        <div class="lane"><div class="clip v" style="left:0;width:96%">reel_14.mp4</div></div>
+        <div class="lane"><div class="clip a" style="left:1%;width:90%"><div class="wave"></div></div></div>
+        <div class="lane"><div class="clip a" style="left:0;width:96%;background:#1f4a5a"><div class="wave"></div></div><span class="beat" style="left:8%"></span><span class="beat" style="left:16%"></span><span class="beat" style="left:24%"></span><span class="beat" style="left:32%"></span></div>
+        <div class="ph" style="left:13%"></div>
+        <div class="callout" data-n="2" style="left:46%;top:4px">Green line on top: frames already rendered on the GPU, so playback stays smooth.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =================== 2 · Motion editor =================== -->
+<section class="mock" id="b">
+  <header><span class="logo"></span><span class="pill">Source</span><span class="pill">Review</span><span class="pill">Dub</span><span class="pill on">Motion</span><div class="title">3D ৫০% ছাড় <span>in Reel 14 at 0:04.0</span></div><span class="pill gpu">GPU · RAM preview 100%</span><span class="pill">Save as preset</span><span class="export">Back to Dub</span></header>
+  <div class="main">
+    <div class="panel viewer">
+      <div class="phead"><b>Viewer</b><span class="r"><span class="chip on">Camera</span><span class="chip">Top</span><span class="chip">Left</span><span class="chip">Onion skin</span><span class="chip">Motion paths</span></span></div>
+      <div class="screen">
+        <div class="vtools"><i>↖</i><i class="on">✒</i><i>▭</i><i>◯</i><i>T</i><i>✋</i><i>🎥</i><i>✦</i></div>
+        <div class="frame checker" style="height:90%">
+          <div class="t3d">৫০% ছাড়</div>
+          <div class="t3d" style="opacity:.15;transform:perspective(500px) rotateY(-60deg) rotateX(8deg) translateX(-30px)">৫০% ছাড়</div>
+          <div class="light" style="left:72%;top:12%"></div>
+          <div class="gizmo" style="left:30%;top:42%"><i style="width:44px;background:#ef4444"></i><i style="width:44px;background:#22c55e;transform:rotate(-90deg)"></i><i style="width:30px;background:#3b82f6;transform:rotate(-140deg)"></i></div>
+          <svg class="path" viewBox="0 0 100 56" preserveAspectRatio="none"><path d="M6 48 C 20 20, 40 46, 60 26 S 86 10, 94 18" fill="none" stroke="#a78bfa" stroke-width=".4" stroke-dasharray="1.2 .8"/><g fill="#f0b429"><rect x="5.3" y="47.3" width="1.4" height="1.4"/><rect x="59.3" y="25.3" width="1.4" height="1.4"/><rect x="93.3" y="17.3" width="1.4" height="1.4"/></g><g stroke="#fff" stroke-width=".25"><line x1="60" y1="26" x2="52" y2="34"/><line x1="60" y1="26" x2="68" y2="18"/></g><g fill="#fff"><circle cx="52" cy="34" r=".9"/><circle cx="68" cy="18" r=".9"/></g></svg>
+          <span class="part" style="left:22%;top:20%;background:#fde047"></span><span class="part" style="left:80%;top:40%;background:#f472b6"></span><span class="part" style="left:14%;top:70%;background:#38bdf8"></span><span class="part" style="left:56%;top:76%;background:#4ade80"></span><span class="part" style="left:40%;top:12%;background:#f472b6"></span>
+        </div>
+        <div class="callout" data-n="1" style="left:56px;bottom:14px">Pen tool draws paths and motion paths on the picture; drag the handles. 3D gizmo turns layers; light and camera are objects you move.</div>
+      </div>
+      <div class="transport"><span class="tc mono">00:00:00:18</span><span style="flex:1"></span><span class="tri"></span><span style="flex:1"></span><span class="chip">Loop</span><span class="chip">1/2 res</span></div>
+    </div>
+    <div class="panel insp">
+      <div class="tabs"><div class="on">Layer</div><div>3D</div><div>Effects</div><div>Expr</div></div>
+      <div class="ibody">
+        <div class="sect"><h4>Text · ৫০% ছাড় <small>3D</small></h4>
+          <div class="row"><label>Extrude depth</label><div class="v"><span class="num">40</span></div><span class="kd"></span></div>
+          <div class="row"><label>Bevel</label><div class="v"><span class="num">3</span><span class="sel-box">Round ▾</span></div><span class="kd"></span></div>
+          <div class="row"><label>Material</label><div class="v"><span class="sw" style="background:#f5d0fe"></span><span class="sel-box">Glossy ▾</span></div><span></span></div>
+          <div class="row"><label>Per letter 3D</label><div class="v"><span class="sel-box">On · rotate Y ▾</span></div><span></span></div>
+        </div>
+        <div class="sect"><h4>Light · Warm key</h4>
+          <div class="row"><label>Intensity</label><div class="v"><span class="num">120%</span></div><span class="kd"></span></div>
+          <div class="row"><label>Shadows</label><div class="v"><span class="sel-box">Soft · 40% ▾</span></div><span></span></div>
+        </div>
+        <div class="sect"><h4>Particles · Confetti</h4>
+          <div class="row"><label>Birth rate</label><div class="v"><span class="num">60/s</span></div><span class="kd has"></span></div>
+          <div class="row"><label>Gravity / wind</label><div class="v"><span class="num">9.8</span><span class="num">2</span></div><span class="kd"></span></div>
+          <div class="row"><label>Shape</label><div class="v"><span class="sel-box">Paper · 4 colours ▾</span></div><span></span></div>
+        </div>
+        <div class="sect c"><h4>Expression · Position <small>JavaScript, sandboxed</small></h4></div>
+        <div class="sect c"><h4>Effects <small>Glow · Light rays</small></h4></div>
+      </div>
+    </div>
+  </div>
+  <div class="tl" style="height:250px">
+    <div class="tlbar">LAYERS <span class="chip">+ Text</span><span class="chip">+ Shape</span><span class="chip">+ 3D</span><span class="chip">+ Light</span><span class="chip">+ Camera</span><span class="chip">+ Particles</span><span class="chip">+ Video</span><span style="margin-left:auto" class="chip on">Keyframes</span><span class="chip">Curves</span><span class="chip">Easy ease F9</span></div>
+    <div class="tlbody">
+      <div class="heads" style="width:260px">
+        <div class="head"><span class="ty T">T</span>৫০% ছাড় <span style="margin-left:auto" class="chip">3D</span></div>
+        <div class="head sub">Rotation Y</div>
+        <div class="head sub">Position (path)</div>
+        <div class="head"><span class="ty L">☀</span>Warm key light</div>
+        <div class="head"><span class="ty P">✦</span>Confetti</div>
+        <div class="head"><span class="ty C">◉</span>Camera · dolly</div>
+        <div class="head"><span class="ty V">▶</span>Glow video (alpha)</div>
+      </div>
+      <div class="lanes">
+        <div class="cache" style="width:100%"></div>
+        <div class="lane"><div class="bar" style="left:0;width:100%"></div></div>
+        <div class="lane sub"><span class="k" style="left:4%"></span><span class="k sel" style="left:34%"></span><span class="k" style="left:60%"></span></div>
+        <div class="lane sub"><span class="k" style="left:4%"></span><span class="k" style="left:46%"></span><span class="k" style="left:88%"></span></div>
+        <div class="lane"><div class="bar" style="left:0;width:100%;background:#5a4a1f"></div></div>
+        <div class="lane"><div class="bar" style="left:20%;width:80%;background:#6b2c2c"></div><span class="k" style="left:20%"></span><span class="k" style="left:50%"></span></div>
+        <div class="lane"><div class="bar" style="left:0;width:100%;background:#5a3b1f"></div><span class="k" style="left:0%"></span><span class="k" style="left:96%"></span></div>
+        <div class="lane"><div class="bar" style="left:10%;width:60%;background:#22344d"></div></div>
+        <div class="ph" style="left:30%"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =================== 3 · Track & pin =================== -->
+<section class="mock" id="c">
+  <header><span class="logo"></span><span class="pill">Source</span><span class="pill">Review</span><span class="pill on">Dub</span><span class="pill">Motion</span><div class="title">Reel 14 <span>Track</span></div><span class="pill gpu">GPU</span><span class="export">Export</span></header>
+  <div class="main">
+    <div class="panel viewer">
+      <div class="phead"><b>Viewer · tracking</b><span class="r"><span class="chip on">Planar</span><span class="chip">Point</span><span class="chip">Face</span><span class="chip">Person</span></span></div>
+      <div class="screen">
+        <div class="frame" style="height:90%">
+          <div class="person"></div>
+          <div class="board"><div class="ad">অফার শেষ আজ</div></div>
+          <span class="pin" style="left:8.2%;top:13%"></span><span class="pin" style="left:41%;top:20%"></span><span class="pin" style="left:41%;top:52%"></span><span class="pin" style="left:8.2%;top:58%"></span>
+          <div class="trk" style="left:8.6%;top:14%;width:33%;height:44%;transform:skewY(6deg)"></div>
+          <div class="hl" style="right:15%;top:18%;font-size:16px;background:#fff">রাহুল দাস</div>
+          <div class="trk" style="right:15%;top:30%;width:16%;height:16%;border-radius:50%"></div>
+        </div>
+        <div class="callout" data-n="1" style="left:12px;top:12px">Planar track: the sign in the shot is followed frame by frame; the motion title is pinned on it with corner pin, turning with the camera.</div>
+        <div class="callout" data-n="2" style="right:12px;bottom:14px">Face/person track (Dhvani already finds people): a name label that follows the speaker.</div>
+      </div>
+      <div class="transport"><span class="tc mono">00:00:02:14</span><span style="flex:1"></span><span class="chip">◀ Track back</span><span class="tri"></span><span class="chip on">Track forward ▶</span><span style="flex:1"></span></div>
+    </div>
+    <div class="panel insp">
+      <div class="tabs"><div class="on">Track</div><div>Pin</div></div>
+      <div class="ibody">
+        <div class="sect"><h4>Sign (planar) <small>0:00–0:09 · 270 frames</small></h4>
+          <div class="row"><label>Confidence</label><div class="v"><div class="slider"><i style="width:92%;background:var(--ok)"></i></div><span class="num">92%</span></div><span></span></div>
+          <div class="row"><label>Attach</label><div class="v"><span class="sel-box">Motion · অফার শেষ আজ ▾</span></div><span></span></div>
+          <div class="row"><label>Fit</label><div class="v"><span class="sel-box">Corner pin, fill ▾</span></div><span></span></div>
+          <div class="row"><label>Behind hands</label><div class="v"><span class="sel-box">Cut out person ✓</span></div><span></span></div>
+        </div>
+        <div class="sect"><h4>Speaker face <small>auto</small></h4>
+          <div class="row"><label>Attach</label><div class="v"><span class="sel-box">Lower third · রাহুল দাস ▾</span></div><span></span></div>
+          <div class="row"><label>Offset</label><div class="v"><span class="num">40</span><span class="num">-120</span></div><span class="kd"></span></div>
+          <div class="row"><label>Smooth</label><div class="v"><div class="slider"><i style="width:55%"></i><b style="left:53%"></b></div></div><span></span></div>
+        </div>
+        <div class="sect c"><h4>Mesh warp · Puppet pins</h4></div>
+        <div class="btn g">⚠ 6 frames weak: fix by hand</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =================== 4 · Voice & beat =================== -->
+<section class="mock" id="d">
+  <header><span class="logo"></span><span class="pill">Source</span><span class="pill">Review</span><span class="pill on">Dub</span><span class="pill">Motion</span><div class="title">Reel 14 <span>Sound-driven motion</span></div><span class="pill gpu">GPU</span><span class="export">Export</span></header>
+  <div class="main">
+    <div class="panel viewer">
+      <div class="phead"><b>Viewer</b></div>
+      <div class="screen">
+        <div class="frame v" style="height:92%"><div class="person"></div>
+          <div class="hl" style="left:12%;top:24%;font-size:30px;transform:rotate(-4deg) scale(1.18)">অফার শেষ আজ</div>
+          <div style="position:absolute;left:10%;right:10%;bottom:8%;height:36px;display:flex;align-items:flex-end;gap:3px">
+            <i style="flex:1;height:30%;background:#fde047"></i><i style="flex:1;height:60%;background:#fde047"></i><i style="flex:1;height:90%;background:#fde047"></i><i style="flex:1;height:50%;background:#fde047"></i><i style="flex:1;height:75%;background:#fde047"></i><i style="flex:1;height:40%;background:#fde047"></i><i style="flex:1;height:85%;background:#fde047"></i><i style="flex:1;height:35%;background:#fde047"></i><i style="flex:1;height:65%;background:#fde047"></i><i style="flex:1;height:20%;background:#fde047"></i>
+          </div>
+        </div>
+        <div class="callout" data-n="1" style="left:12px;top:12px">The highlight grows on each beat of the music; the bars at the bottom move with the dub's voice.</div>
+      </div>
+      <div class="transport"><span class="tc mono">00:00:06:10</span><span style="flex:1"></span><span class="tri"></span><span style="flex:1"></span></div>
+    </div>
+    <div class="panel insp" style="width:380px">
+      <div class="tabs"><div class="on">Sound link</div><div>Motion</div></div>
+      <div class="ibody">
+        <div class="sect"><h4>Scale ← Music beat <small>A2 · 112 BPM</small></h4>
+          <div class="row"><label>Source</label><div class="v"><span class="sel-box">A2 Music · beats ▾</span></div><span></span></div>
+          <div class="row"><label>Amount</label><div class="v"><span class="num">100</span>→<span class="num">118%</span></div><span></span></div>
+          <div class="row"><label>Attack / release</label><div class="v"><span class="num">0.03s</span><span class="num">0.25s</span></div><span></span></div>
+          <div class="row"><label>Only on</label><div class="v"><span class="sel-box">Every 2nd beat ▾</span></div><span></span></div>
+        </div>
+        <div class="sect"><h4>Bars ← Dub voice <small>A1 · loudness</small></h4>
+          <div class="row"><label>Source</label><div class="v"><span class="sel-box">A1 Bangla dub · bands ▾</span></div><span></span></div>
+          <div class="row"><label>Bands</label><div class="v"><span class="num">10</span></div><span></span></div>
+          <div class="row"><label>Smooth</label><div class="v"><div class="slider"><i style="width:40%"></i><b style="left:38%"></b></div></div><span></span></div>
+        </div>
+        <div class="sect"><h4>Any property, any sound</h4>
+          <div style="padding:0 8px 8px;color:var(--faint);font-size:10.5px">Right-click a property → Link to sound. Loudness, beat, a band (bass, voice, treble) or a word being said. In expressions: <span class="mono" style="color:#9be7c4">sound("A2").beat</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="tl">
+    <div class="tlbar">TIMELINE <span class="chip">♪ beats found: 112 BPM</span></div>
+    <div class="tlbody">
+      <div class="heads"><div class="head"><span class="tag m">M</span>Motion</div><div class="head sub">Scale ← beat</div><div class="head"><span class="tag a">A1</span>Bangla dub</div><div class="head"><span class="tag a">A2</span>Music</div></div>
+      <div class="lanes">
+        <div class="lane"><div class="clip m" style="left:19.5%;width:30%">🔗 ♪ অফার শেষ আজ</div></div>
+        <div class="lane sub"><svg viewBox="0 0 100 10" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%"><path d="M19.5 9 L22 2 L24 9 L27 2 L29 9 L32 2 L34 9 L37 2 L39 9 L42 2 L44 9 L47 2 L49.5 9" fill="none" stroke="#f0b429" stroke-width=".4"/></svg></div>
+        <div class="lane"><div class="clip a" style="left:1%;width:90%"><div class="wave"></div></div></div>
+        <div class="lane"><div class="clip a" style="left:0;width:96%;background:#1f4a5a"><div class="wave"></div></div><span class="beat" style="left:22%"></span><span class="beat" style="left:27%"></span><span class="beat" style="left:32%"></span><span class="beat" style="left:37%"></span><span class="beat" style="left:42%"></span><span class="beat" style="left:47%"></span></div>
+        <div class="ph" style="left:24%"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =================== 5 · Export & speed =================== -->
+<section class="mock" id="e">
+  <header><span class="logo"></span><span class="pill">Source</span><span class="pill">Review</span><span class="pill">Dub</span><span class="pill">Motion</span><div class="title">Export <span>Reel 14 · 3 languages</span></div><span class="pill gpu">GPU · RTX 3060</span><span class="export">Start all</span></header>
+  <div class="main">
+    <div class="panel" style="flex:1">
+      <div class="phead"><b>Render queue</b></div>
+      <div class="q h"><span></span><span>Item</span><span>Format</span><span>Size</span><span>Progress</span><span>Time</span></div>
+      <div class="q"><span>✓</span><span>Reel 14 · Bangla</span><span>MP4 H.264</span><span>1080×1920</span><div class="prog"><i style="width:100%"></i></div><span class="mono">0:41</span></div>
+      <div class="q"><span>⟳</span><span>Reel 14 · Hindi</span><span>MP4 H.264</span><span>1080×1920</span><div class="prog"><i style="width:58%"></i></div><span class="mono">0:24 left</span></div>
+      <div class="q"><span>·</span><span>Reel 14 · English</span><span>MP4 H.264</span><span>1080×1920</span><div class="prog"><i style="width:0"></i></div><span class="mono">—</span></div>
+      <div class="q"><span>·</span><span>“৫০% ছাড়” 3D title alone</span><span>ProRes 4444 + alpha</span><span>1920×1080</span><div class="prog"><i style="width:0"></i></div><span class="mono">—</span></div>
+      <div class="q"><span>·</span><span>Motion pack (4 titles)</span><span>Template .dhvmotion</span><span>—</span><div class="prog"><i style="width:0"></i></div><span class="mono">—</span></div>
+      <div style="position:relative;flex:1">
+        <div class="callout" data-n="1" style="left:14px;top:14px">Every language renders with its own motion in place. A title can go out alone with a clear background for other editors, or as a template to share.</div>
+      </div>
+    </div>
+    <div class="panel insp" style="width:400px">
+      <div class="tabs"><div class="on">Format</div><div>Check</div><div>Speed</div></div>
+      <div class="ibody">
+        <div class="fmt">
+          <div class="on">MP4 H.264<small>with dub, captions, motion</small></div>
+          <div>MOV ProRes 4444<small>clear background (alpha)</small></div>
+          <div>WebM VP9 alpha<small>for websites, clear background</small></div>
+          <div>PNG sequence<small>frame by frame, alpha</small></div>
+          <div>Lottie .json<small>apps & web (2D layers)</small></div>
+          <div>GIF / sticker<small>short loops</small></div>
+        </div>
+        <div class="sect" style="margin-top:8px"><h4>Before export <small>all passed</small></h4>
+          <div style="padding:0 8px 8px;font-size:11px;color:#bbf7d0">✓ Fonts in the project (Noto Sans Bengali, Hind)<br>✓ Matches golden frames of v1.7 (no motion changed)<br>✓ Every motion placed in all 3 dubs<br>✓ No expression errors</div>
+        </div>
+        <div class="stat">
+          <div><b>4.2 ms</b><span>per frame on GPU (1080p)</span></div>
+          <div><b>62×</b><span>faster than CPU drawing</span></div>
+          <div><b>1.1 GB</b><span>preview cache in RAM</span></div>
+          <div><b>10-bit</b><span>colour, linear blending</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  for (const b of document.querySelectorAll('.switch button')) b.onclick = () => {
+    document.querySelectorAll('.switch button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.mock').forEach((m) => m.classList.toggle('on', m.id === b.dataset.m));
+  };
+</script>
+</body>
+</html>
