@@ -6801,14 +6801,41 @@ export default function App() {
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
         runAiTask(job.id, 'retaking lines', async () => {
+          // As Auto retake waits between takes: no take in flight, and the handlers see the project as the queue
+          // has it. Without this the second line met the first one's busy flag and was skipped, and the count
+          // was read before the new take reached the queue.
+          const settled = () => {
+            const now = queueRef.current.find((j) => j.id === job.id);
+            const live = aiLiveRef.current;
+            return !live.syncTakesBusy && live.activeId === job.id && live.activeBankId === (now?.syncBank?.bankId ?? null);
+          };
+          const takesOfKey = (key: string) => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[key]?.takes.length ?? 0;
           const done: string[] = [];
-          for (const unit of units) {
-            const takesBefore = queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[unit.key]?.takes.length ?? 0;
+          const skipped: string[] = [];
+          for (const asked of units) {
+            await waitFor(settled, 15000);
+            if (aiLiveRef.current.activeId !== job.id) break;
+            // The unit as the project has it now (its words may have changed since the call came in).
+            const unit = queueRef.current.find((j) => j.id === job.id)?.syncBaseReport?.units.find((u) => u.key === asked.key) ?? asked;
+            const takesBefore = takesOfKey(unit.key);
             await aiLiveRef.current.handleVoiceSyncTakes(unit, { direction, count: 1 }, { use: true });
-            const takesAfter = queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[unit.key]?.takes.length ?? 0;
-            if (takesAfter > takesBefore) done.push(unit.key);
+            await waitFor(() => settled() && takesOfKey(unit.key) > takesBefore, 15000);
+            if (takesOfKey(unit.key) > takesBefore) done.push(unit.key);
+            else skipped.push(unit.key);
           }
-          return { retaken: done.length, of: units.length, note: done.length < units.length ? 'Some lines were not retaken: a line changed since the dub waits for Dub & sync.' : 'Each new take is in the dub.' };
+          const lineNumbers = (keys: string[]) =>
+            keys.flatMap((key) => {
+              const cueIds = units.find((u) => u.key === key)?.cueIds ?? [];
+              return job.segments.flatMap((seg, i) => (cueIds.some((id) => String(id) === String(seg.id)) ? [i + 1] : []));
+            });
+          return {
+            retaken: done.length,
+            of: units.length,
+            ...(skipped.length ? { notRetakenLines: lineNumbers(skipped) } : {}),
+            note: skipped.length
+              ? 'Some lines were not retaken (nothing was voiced for them): a line whose cues changed since the dub, or that is now said by more than one speaker, waits for Dub & sync. The app shows why.'
+              : 'Each new take is in the dub.',
+          };
         });
         return { ...summaryOf(job), next: `Retaking ${units.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
       }
