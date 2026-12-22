@@ -139,7 +139,8 @@ export const ReviewVideoDock: React.FC<
         video={video}
         duration={total}
         compact={compact}
-        line={lineUnder ? line : null}
+        // Before the first line it waits there, dimmed.
+        line={lineUnder ? (line ?? lines[0] ?? null) : null}
         inside={inside}
         onPrevious={prevLine}
         onNext={nextLine}

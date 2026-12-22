@@ -243,8 +243,7 @@
     max-height: 10rem;
     overflow: auto;
     scrollbar-width: thin;
-    position: relative;
-    padding: 10px 14px 11px 21px;
+    padding: 10px 14px 11px 10px;
     background: #18191c;
     color: #f6f6f7;
     font:
@@ -253,12 +252,16 @@
     overflow-wrap: anywhere;
     user-select: text;
   }
-  .live-sub:before {
+  .said {
+    position: relative;
+    padding-left: 11px;
+  }
+  .said:before {
     content: '';
     position: absolute;
-    left: 10px;
-    top: 13px;
-    bottom: 13px;
+    left: 0;
+    top: 3px;
+    bottom: 2px;
     width: 2px;
     border-radius: 3px;
     background: #818cf8;
@@ -272,10 +275,61 @@
     margin-top: 3px;
   }
 
-  &.small .live-sub:before {
-    left: 8px;
-    top: 10px;
-    bottom: 10px;
+  &.small .live-sub {
+    padding-left: 8px;
+  }
+  &.small .said {
+    padding-left: 13px;
+  }
+  &.small .said:before {
+    top: 0;
+    bottom: -1px;
+  }
+
+  /*
+   * Beside Review's script (Mock A of docs/review-player-bigger-mocks.html):
+   * the frame has the video's own shape, and the line being said has a room of
+   * its own under it, which never changes size: the picture stays still as the
+   * lines change. Room left under a wide video makes the line larger.
+   */
+  &.beside .film-frame {
+    aspect-ratio: var(--video-shape, 16/9);
+    max-height: 70vh;
+  }
+  &.beside .live-sub {
+    min-height: var(--line-room);
+  }
+  @media (min-width: 1024px) {
+    &.beside {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    &.beside .film-frame {
+      flex: 0 1 auto;
+      min-height: 0;
+      max-height: none;
+    }
+    &.beside.no-line .film-frame {
+      flex: 1;
+      aspect-ratio: auto;
+    }
+    &.beside .live-sub {
+      container-type: size;
+      flex: 1 0 var(--line-room);
+      padding-inline: clamp(10px, 2.6cqw, 24px);
+      max-height: none;
+      display: flex;
+      flex-direction: column;
+    }
+    &.beside .said {
+      margin-block: auto;
+      font-size: clamp(15px, min(3cqw, 9cqh), 27px);
+    }
+    &.beside .said small {
+      font-size: max(12.5px, 0.64em);
+    }
   }
   &:fullscreen {
     display: flex;
@@ -284,17 +338,26 @@
   &:fullscreen .film-frame {
     flex: 1;
     min-height: 0;
+    max-height: none;
     aspect-ratio: auto;
   }
   &:fullscreen .live-sub {
+    display: grid;
+    align-content: center;
+    flex: none;
+    container-type: normal;
     text-align: center;
     font-size: clamp(18px, 1.6vw, 28px);
     padding: 12px;
   }
-  &:fullscreen .live-sub:before {
+  &:fullscreen .said {
+    padding: 0;
+    font-size: inherit;
+  }
+  &:fullscreen .said:before {
     display: none;
   }
-  &:fullscreen .live-sub small {
+  &:fullscreen .said small {
     font-size: 0.74em;
   }
 }

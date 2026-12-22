@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Play,
   Pause,
@@ -17,6 +17,7 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from '../ReviewVide
 import { useLiveFrame } from '../useLiveTime';
 import type { ReviewDockLine } from './ReviewVideoDock';
 import { reportError } from '../../services/errorPopup';
+import { LINE_ROOM, PLAYER_MIN, playerWidth } from './playerWidth';
 import './VideoControls.css';
 
 type Props = ReviewClock & {
@@ -74,6 +75,32 @@ export function VideoControls(p: Props) {
     el.value = String(t);
     el.style.setProperty('--elapsed', Math.min(100, (100 * t) / p.duration) + '%');
   });
+  /** The picture's width over its height, once the file says. */
+  const [aspect, setAspect] = useState<number | null>(null);
+  const linesOff = cc === 0;
+  // Beside the script, the column is as wide as the picture is at its full height.
+  useLayoutEffect(() => {
+    const player = box.current;
+    const grid = player?.closest<HTMLElement>('[data-player-grid]');
+    if (p.compact || !aspect || !player || !grid) return;
+    const fit = () => {
+      // Full screen has a size of its own; the column keeps the one it had.
+      if (document.fullscreenElement === player) return;
+      const { width, max } = playerWidth({
+        aspect,
+        height: player.clientHeight,
+        room: grid.clientWidth,
+        lineRoom: linesOff ? 0 : LINE_ROOM,
+      });
+      grid.style.setProperty('--review-fit', width + 'px');
+      grid.style.setProperty('--review-max', max + 'px');
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(player);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [p.compact, aspect, linesOff]);
   function resize(w?: number) {
     const grid = box.current?.closest<HTMLElement>('[data-player-grid]');
     const key = p.compact ? '--transcript-width' : '--review-width';
@@ -82,8 +109,10 @@ export function VideoControls(p: Props) {
       grid.style.removeProperty(key);
       return;
     }
-    const max = p.compact ? Math.min(480, innerWidth - 780) : Math.min(880, innerWidth * 0.56);
-    grid.style.setProperty(key, Math.round(Math.max(p.compact ? 224 : 300, Math.min(w, max))) + 'px');
+    const max = p.compact
+      ? Math.min(480, innerWidth - 780)
+      : parseFloat(grid.style.getPropertyValue('--review-max')) || innerWidth * 0.56;
+    grid.style.setProperty(key, Math.round(Math.max(p.compact ? 224 : PLAYER_MIN, Math.min(w, max))) + 'px');
   }
   const btn = (label: string, Icon: LucideIcon, fn: () => void, cls = '') => (
     <button type="button" title={label} aria-label={label} onClick={fn} className={cls}>
@@ -103,7 +132,12 @@ export function VideoControls(p: Props) {
           reveal();
         }
       }}
-      className={'review-video-player ' + (p.compact ? 'small ' : '') + (hidden && p.isPlaying ? 'quiet ' : '')}
+      className={
+        'review-video-player ' +
+        (p.compact ? 'small ' : linesOff ? 'beside no-line ' : 'beside ') +
+        (hidden && p.isPlaying ? 'quiet ' : '')
+      }
+      style={{ '--video-shape': aspect ?? undefined, '--line-room': LINE_ROOM + 'px' } as React.CSSProperties}
       onPointerMove={(e) => {
         if (e.pointerType === 'mouse') reveal();
       }}
@@ -134,6 +168,7 @@ export function VideoControls(p: Props) {
             playbackRate={p.playbackRate}
             getLiveTime={p.getLiveTime}
             isPlaying={p.isPlaying}
+            onAspect={setAspect}
             className="w-full h-full"
           />
         </div>
@@ -270,9 +305,11 @@ export function VideoControls(p: Props) {
         )}
       </div>
       {cc > 0 && line && (
-        <div key={line.id} className="live-sub" aria-live="polite" style={{ opacity: p.inside ? 1 : 0.65 }}>
-          <span>{line.text || '—'}</span>
-          {cc === 2 && line.source && <small>{line.source}</small>}
+        <div key={line.id} className="live-sub" aria-live="polite">
+          <div className="said" style={{ opacity: p.inside ? 1 : 0.65 }}>
+            <span>{line.text || '—'}</span>
+            {cc === 2 && line.source && <small>{line.source}</small>}
+          </div>
         </div>
       )}
     </section>

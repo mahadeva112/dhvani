@@ -5034,7 +5034,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             style={
               {
                 // The list and one column beside it: the video (Grammar as a tab in it), or without it the Grammar panel.
-                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? (reviewVideo.video && shownTab === 'video' ? 'clamp(300px,var(--review-width,32vw),56vw)' : 'clamp(24rem,40vw,52rem)') : null, sidePanelOpen && !reviewVideoDocked ? 'clamp(22rem,22vw,28rem)' : null]
+                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? (reviewVideo.video && shownTab === 'video' ? 'clamp(260px,var(--review-width,var(--review-fit,32vw)),var(--review-max,56vw))' : 'clamp(24rem,40vw,52rem)') : null, sidePanelOpen && !reviewVideoDocked ? 'clamp(22rem,22vw,28rem)' : null]
                   .filter(Boolean)
                   .join(' '),
               } as React.CSSProperties

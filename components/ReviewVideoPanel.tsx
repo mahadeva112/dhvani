@@ -194,7 +194,9 @@ export const ReviewPicture: React.FC<
     setError(null);
     // A file read already (from the cache) said its size before this ran: it does not say it again.
     const v = ref.current;
-    setSize(v && v.readyState >= 1 && v.videoWidth ? { width: v.videoWidth, height: v.videoHeight } : null);
+    const known = v && v.readyState >= 1 && v.videoWidth ? { width: v.videoWidth, height: v.videoHeight } : null;
+    setSize(known);
+    if (known) onAspect?.(known.width / known.height);
     followState.current = createFollowState();
   }, [video.url]);
 

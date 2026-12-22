@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review
+
+- **A large player.** The video beside the script takes its own shape: an upright one fills the column from top to bottom with no black sides, and the script gets the width it does not need; a wide one gets about half the page. The line being said has a place of its own under the picture, in both languages, larger where there is room, and the picture stays still as the lines change. Drag ↔ to resize it, double-click to go back.
+
 ### Dub & sync
 
 - **Subtitles no longer lose words a copied piece says.** When part of a line was copied (Alt + drag or paste) and its own piece taken away, its words were missing from the .srt, the captions and the DaVinci export. They are there now, at the copy's time; a copy that only repeats the line still adds nothing.
