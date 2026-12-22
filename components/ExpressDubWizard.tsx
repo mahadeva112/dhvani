@@ -747,6 +747,7 @@ interface ExpressDubWizardProps {
   onMixerLevelChange?: (track: MixerTrack, patch: Partial<TrackLevel>) => void;
   /** A track's peak level right now, 0 to 1, for its meter. */
   getTrackPeak?: (track: MixerTrack) => number;
+  onReviewMute?: (muted: boolean) => void;
   playbackRate?: number;
   onPlaybackRateChange?: (rate: number) => void;
   onResetSession?: () => void;
@@ -945,6 +946,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   mixerLevels,
   onMixerLevelChange,
   getTrackPeak,
+  onReviewMute,
   playbackRate = 1.0,
   onPlaybackRateChange,
   onResetSession,
@@ -4487,7 +4489,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             script it sits at the bottom, under the list and the video, like a
             video editor's timeline, and its lanes can be put away (Mock C).
           */}
-          <div className={awaitingScript ? 'contents' : 'order-last shrink-0'}>
+          <div className={awaitingScript ? (reviewVideo.video ? 'hidden' : 'contents') : 'order-last shrink-0'}>
           <ReviewWaveformPlayer
             timelineOptional={!awaitingScript}
             docked={!awaitingScript}
@@ -4515,7 +4517,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </button>
               )
             }
-            audioBuffer={heardBuffer}
+            // Keep cue-loop timing and keyboard shortcuts mounted without decoding hidden peaks.
+            audioBuffer={awaitingScript && reviewVideo.video ? null : heardBuffer}
             segments={heardCues}
             currentTime={currentTime}
             getLiveTime={getLiveTime}
@@ -4805,6 +4808,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 reviewVideo.video ? (
                   <ReviewVideoDock
                     compact
+                    onPlaybackRateChange={onPlaybackRateChange}
                     video={reviewVideo.video}
                     currentTime={sourceClockTime}
                     isPlaying={isPlaying}
@@ -4823,6 +4827,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     onSeek={seekSource}
                     onTogglePlay={onTogglePlay}
                     loop={reviewLoop}
+                    onReviewMute={onReviewMute}
                     onLoopChange={setReviewLoop}
                     onReplace={() => reviewVideo.pick()}
                   />
@@ -4833,11 +4838,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           ) : (
           /* Workspace: cue editor and review panel share one height, so neither leaves a gap */
           <div
+            data-player-grid
             className={`grid grid-cols-1 lg:grid-cols-[var(--review-cols)] gap-4 ${reviewFitHeight ? 'flex-1 min-h-0' : 'lg:h-[calc(100vh-7rem)] lg:min-h-[600px]'}`}
             style={
               {
                 // The list and one column beside it: the video (Grammar as a tab in it), or without it the Grammar panel.
-                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? 'clamp(24rem,40vw,52rem)' : null, sidePanelOpen && !reviewVideoDocked ? 'clamp(22rem,22vw,28rem)' : null]
+                '--review-cols': ['minmax(0,1fr)', reviewVideoDocked ? (reviewVideo.video && shownTab === 'video' ? 'clamp(300px,var(--review-width,32vw),56vw)' : 'clamp(24rem,40vw,52rem)') : null, sidePanelOpen && !reviewVideoDocked ? 'clamp(22rem,22vw,28rem)' : null]
                   .filter(Boolean)
                   .join(' '),
               } as React.CSSProperties
@@ -5891,6 +5897,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     onSeek={seekSource}
                     onTogglePlay={onTogglePlay}
                     loop={reviewLoop}
+                    onReviewMute={onReviewMute}
                     onLoopChange={setReviewLoop}
                     onPlaybackRateChange={onPlaybackRateChange}
                     track={hasDubAudio ? { dub: hearingDub, onChange: (dub) => switchTrack(dub ? 'synth' : 'source', { play: isPlaying }) } : null}

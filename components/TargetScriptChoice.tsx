@@ -182,10 +182,11 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
 
   return (
     <div
+      data-player-grid
       className={`grid grid-cols-1 gap-4 lg:h-[calc(100vh-7rem)] lg:min-h-[560px] ${
         video
           ? // Three columns from lg, narrower on a small screen, so the script panel's buttons keep their full height.
-            'lg:grid-cols-[14rem_minmax(0,1fr)_22rem] xl:grid-cols-[17rem_minmax(0,1fr)_24rem] 2xl:grid-cols-[19rem_minmax(0,1fr)_27rem]'
+            'lg:grid-cols-[clamp(224px,var(--transcript-width,14rem),calc(100vw_-_780px))_minmax(0,1fr)_22rem] xl:grid-cols-[clamp(224px,var(--transcript-width,17rem),480px)_minmax(0,1fr)_24rem] 2xl:grid-cols-[clamp(224px,var(--transcript-width,19rem),480px)_minmax(0,1fr)_27rem]'
           : 'lg:grid-cols-[minmax(0,1fr)_24rem] 2xl:grid-cols-[minmax(0,1fr)_27rem]'
       }`}
     >

@@ -1128,6 +1128,7 @@ export default function App() {
   // Audio HTML Elements
   const sourceAudioRef = useRef<HTMLAudioElement | null>(null);
   const synthAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [reviewMuted, setReviewMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1.0);
 
   // Active Job helper
@@ -8006,8 +8007,8 @@ export default function App() {
     >
       {/* Hidden Audio Elements for Reference & Synth */}
       {/* Keyed by URL: a new file is a new element, so no stale position or pending play carries over. */}
-      {sourceAudioUrl && <audio key={sourceAudioUrl} ref={sourceAudioRef} src={sourceAudioUrl} preload="auto" />}
-      {synthAudioUrl && <audio key={synthAudioUrl} ref={synthAudioRef} src={synthAudioUrl} preload="auto" />}
+      {sourceAudioUrl && <audio key={sourceAudioUrl} ref={sourceAudioRef} muted={activeStep === 2 && reviewMuted} src={sourceAudioUrl} preload="auto" />}
+      {synthAudioUrl && <audio key={synthAudioUrl} ref={synthAudioRef} muted={activeStep === 2 && reviewMuted} src={synthAudioUrl} preload="auto" />}
 
       <ErrorPopup />
       <ArchiveNotice />
@@ -8500,6 +8501,7 @@ export default function App() {
           onDubAudioQualityChange={handleDubAudioQualityChange}
           dubQualityNotice={(activeJob && dubQualityNotices[activeJob.id]) || null}
           playbackRate={playbackRate}
+          onReviewMute={setReviewMuted}
           onPlaybackRateChange={setPlaybackRate}
           onResetSession={handleResetSession}
           onDownloadWav={handleDownloadMasterWav}

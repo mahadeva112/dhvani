@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { VideoControls } from './VideoControls';
 import { Film, Music, Pause, Play, RefreshCw, Repeat, RotateCcw, SkipBack, SkipForward, X } from 'lucide-react';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from '../ReviewVideoPanel';
 import { useLiveTime } from '../useLiveTime';
@@ -77,6 +78,7 @@ export const ReviewVideoDock: React.FC<
     /** Loop the current cue: shared with the player at the bottom. */
     loop: boolean;
     onLoopChange: (on: boolean) => void;
+    onReviewMute?: (muted: boolean) => void;
     onPlaybackRateChange?: (rate: number) => void;
     /** Original or the dub, once there is a dub to hear. */
     track?: { dub: boolean; onChange: (dub: boolean) => void } | null;
@@ -101,7 +103,7 @@ export const ReviewVideoDock: React.FC<
     mini?: boolean;
     className?: string;
   }
-> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, compact = false, mini = false, onAdd, onDropFile, className = '', ...clock }) => {
+> = ({ video, duration, lines, onSeek, onTogglePlay, loop, onLoopChange, onReviewMute, onPlaybackRateChange, track, onHide, onReplace, lineUnder = true, compact = false, mini = false, onAdd, onDropFile, className = '', ...clock }) => {
   // The mini strip keeps only what compact keeps: play and the line buttons.
   const small = compact || mini;
   const [dragOver, setDragOver] = useState(false);
@@ -130,6 +132,22 @@ export const ReviewVideoDock: React.FC<
 
   // The seek bar: press or drag anywhere on it.
   const seekRef = useRef<HTMLDivElement>(null);
+  if (video && !mini) {
+    return (
+      <VideoControls
+        {...clock}
+        video={video}
+        duration={total}
+        compact={compact}
+        line={lineUnder ? line : null}
+        inside={inside}
+        onPrevious={prevLine}
+        onNext={nextLine}
+        onReplay={again}
+        {...{ onSeek, onTogglePlay, loop, onLoopChange, onPlaybackRateChange, onReviewMute, track, onHide, onReplace }}
+      />
+    );
+  }
   const seekAt = (clientX: number) => {
     const box = seekRef.current?.getBoundingClientRect();
     if (box && box.width > 0) onSeek(Math.min(1, Math.max(0, (clientX - box.left) / box.width)) * total);
