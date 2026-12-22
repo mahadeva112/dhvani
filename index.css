@@ -261,6 +261,13 @@
  * One accent in Video edit (2026-12-19, docs/library-inspector-polish-mock.html): the app's indigo. Every
  * violet utility inside it draws in indigo, so the Library, the Inspector and their pages need no per-class edits.
  */
+/* Plain grey scroll bars, as Resolve's (2026-12-22): the indigo is for what is picked. The standard properties
+   are let go so the thin bar below draws, without Windows' arrows. */
+.ve-pro .custom-scrollbar { scrollbar-width: auto; scrollbar-color: auto; }
+.ve-pro .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+.ve-pro .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.ve-pro .custom-scrollbar::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-slate-500) 55%, transparent); background-clip: padding-box; border: 2px solid transparent; }
+.ve-pro .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--color-slate-400); background-clip: padding-box; }
 .ve-pro {
   --color-violet-50: var(--color-indigo-50);
   --color-violet-100: var(--color-indigo-100);

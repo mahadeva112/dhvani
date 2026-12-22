@@ -88,7 +88,7 @@ export const TileHead: React.FC<{ label: string; count: number; onOnly?: () => v
         type="button"
         onClick={onOnly}
         title={`Only ${label}`}
-        className="shrink-0 font-normal text-[11px] text-indigo-300 hover:text-indigo-200 cursor-default opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100"
+        className="shrink-0 max-w-0 -ml-2 overflow-hidden whitespace-nowrap font-normal text-[11px] text-indigo-300 hover:text-indigo-200 cursor-default group-hover/head:max-w-none group-hover/head:ml-0 focus-visible:max-w-none focus-visible:ml-0"
       >
         Only these
       </button>

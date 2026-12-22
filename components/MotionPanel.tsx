@@ -63,45 +63,59 @@ const sampleOf = (id: string, tune?: MotionTune, small = false): TextItem => ({
 });
 
 /**
- * The moment a still card shows, seconds: the one where the animation looks least like the plain word, with
- * most of the word still there, so no two cards look the same. Found once for each, the first time it shows.
+ * The moment a still card shows, seconds: the one whose shape looks least like the plain word, bright enough
+ * to read and all inside its picture, so no two cards look the same. Shapes are compared at one brightness:
+ * a half-faded word is not a different shape. An animation that only fades shows itself partly faded.
+ * Found once for each, the first time it shows.
  */
 const tellingAt = new Map<string, number>();
-const TRY_AT = [0.05, 0.1, 0.16, 0.24, 0.34, 0.48, 0.7, 1.1];
+const TRY_AT = [0.05, 0.1, 0.16, 0.24, 0.34, 0.48, 0.7, 1.1, 1.5, 1.95, 2.03, 2.1];
+const [PROBE_W, PROBE_H] = [64, 36];
 let probe: CanvasRenderingContext2D | null = null;
 const tellingMoment = (id: string): number => {
   const known = tellingAt.get(id);
   if (known !== undefined) return known;
   if (!probe) {
     const canvas = document.createElement('canvas');
-    canvas.width = 64;
-    canvas.height = 36;
+    canvas.width = PROBE_W;
+    canvas.height = PROBE_H;
     probe = canvas.getContext('2d', { willReadFrequently: true });
   }
   const ctx = probe;
-  let best = 0.16;
+  let best = 0.24;
   if (ctx) {
     const item = sampleOf(id, undefined, true);
     const ink = (motion: Parameters<typeof drawTextItem>[4]) => {
       ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, 64, 36);
-      drawTextItem(ctx, item, 64, 36, motion);
-      const data = ctx.getImageData(0, 0, 64, 36).data;
-      return Uint8Array.from({ length: 64 * 36 }, (_, i) => data[i * 4]);
+      ctx.fillRect(0, 0, PROBE_W, PROBE_H);
+      drawTextItem(ctx, item, PROBE_W, PROBE_H, motion);
+      const data = ctx.getImageData(0, 0, PROBE_W, PROBE_H).data;
+      const px = Uint8Array.from({ length: PROBE_W * PROBE_H }, (_, i) => data[i * 4]);
+      let sum = 0;
+      let peak = 0;
+      let cut = false;
+      px.forEach((v, i) => {
+        sum += v;
+        if (v > peak) peak = v;
+        const x = i % PROBE_W;
+        const y = Math.floor(i / PROBE_W);
+        if (v > 60 && (x === 0 || y === 0 || x === PROBE_W - 1 || y === PROBE_H - 1)) cut = true;
+      });
+      return { px, sum, peak, cut };
     };
     const plain = ink({ inShare: 1, outShare: 0, loopPhase: 0 });
-    const whole = plain.reduce((n, v) => n + v, 0);
-    let most = 0;
+    let most = -1;
     for (const t of TRY_AT) {
       const now = ink(textMotion(item, t));
-      let sum = 0;
-      let diff = 0;
-      for (let i = 0; i < now.length; i++) {
-        sum += now[i];
-        diff += Math.abs(now[i] - plain[i]);
-      }
-      if (sum >= whole * 0.4 && diff > most * 1.05) {
-        most = diff;
+      if (now.cut || now.peak < plain.peak * 0.55 || now.sum < plain.sum * 0.3) continue;
+      const lift = plain.peak / now.peak;
+      let shape = 0;
+      for (let i = 0; i < now.px.length; i++) shape += Math.abs(now.px[i] * lift - plain.px[i]);
+      // How faded it is counts a little: it is all a plain fade has to show
+      const score = shape / plain.sum + 0.15 * (1 - now.peak / plain.peak);
+      // The way out only where it plainly tells more than coming in (Fall Off, Blast Out)
+      if (score > most * (t > 1.9 && best <= 1.9 ? 1.25 : 1.05)) {
+        most = score;
         best = t;
       }
     }

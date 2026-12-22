@@ -28,7 +28,7 @@ import { CaptionWordsCard } from './CaptionWordsCard';
 import { captionTune, MotionTuneCards, withCaptionTune, type MotionTune } from './MotionTuneCards';
 import { presetById } from '../services/motion/play';
 import { FramePanel, FramedPicture } from './FramePanel';
-import { MediaBin, readMedia } from './MediaBin';
+import { MediaBin, mediaWords, readMedia } from './MediaBin';
 import { TimelineImportWindow } from './TimelineImportWindow';
 import { TimelineName, type TimelineControls } from './TimelineName';
 import { SoundEffectsPage } from './SoundEffectsPage';
@@ -3585,7 +3585,7 @@ export const VideoEditWindow: React.FC<{
               at: pickedText.start,
             }
           : shown === 'caption' && cues[picked]
-            ? { icon: Subtitles, name: cues[picked].text.replace(/\n/g, ' / ') || 'Empty', where: `ST1 · ${picked + 1} of ${cues.length} · ${span(cues[picked].start, cues[picked].end)}`, at: cues[picked].start }
+            ? { icon: Subtitles, name: cues[picked].text.replace(/\n/g, ' / ') || 'Empty', where: `${picked + 1} of ${cues.length} · ${span(cues[picked].start, cues[picked].end)}`, at: cues[picked].start }
             : shown === 'look' && pickedLook
               ? { icon: Contrast, name: lookDef(pickedLook.look).label, where: `Look · ${span(pickedLook.start, pickedLook.end)}`, at: pickedLook.start }
               : shown === 'main'
@@ -3676,8 +3676,8 @@ export const VideoEditWindow: React.FC<{
   const named = (name: string) => name.toLowerCase().includes(libraryWords);
   const libCount: Partial<Record<PanelId, number>> = searching
     ? {
-        media: media.filter((m) => named(m.file.name)).length,
-        audio: audioItems.filter((m) => named(m.file.name)).length,
+        media: media.filter((m) => named(mediaWords(m))).length,
+        audio: audioItems.filter((m) => named(mediaWords(m))).length,
         captions: cues.filter((c) => named(c.text)).length,
         style: findCaptionLooks(libraryWords).length,
         titles: findTitles(libraryWords).length,
@@ -4077,7 +4077,7 @@ export const VideoEditWindow: React.FC<{
       case 'audio':
         return (
           <MediaBin
-            optimize={poolTools.controls}
+            optimize={poolTools.optimize}
             items={media}
             onChange={(items) => onMediaChange?.(items)}
             onOriginal={()=>{setSource(null);setAngles(false);useDual(true)}}

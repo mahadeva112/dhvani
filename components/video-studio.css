@@ -233,21 +233,6 @@
     width: 47px;
   }
 }
-.vs-bins,
-.vs-bins > div,
-.vs-file {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  color: var(--color-slate-300);
-  font-size: 11px;
-}
-.vs-bins input,
-.vs-bins > button,
-.vs-bins > div > button,
-.vs-bins > label,
-.vs-file > button,
 .vs-options button {
   background: var(--color-slate-800);
   height: 26px;
@@ -255,32 +240,6 @@
   border-radius: 3px;
   max-width: 100%;
   min-width: 0;
-}
-
-.vs-bins > label {
-  display: flex;
-  align-items: center;
-}
-.vs-bins > .plain-select,
-.vs-file > .plain-select {
-  flex: 1 1 84px;
-}
-.vs-bins > button:hover,
-.vs-file > button:hover,
-.vs-bins > label:hover {
-  background: var(--color-slate-700);
-  color: #fff;
-}
-.vs-list > li {
-  display: grid;
-  grid-template-columns: 36% 1fr;
-  align-items: center;
-}
-.vs-studio [data-pool='true'] ul > li > div:last-child {
-  padding: 5px;
-}
-.vs-studio [data-pool='true'] ul > li > div:last-child > span:last-child {
-  font-size: 10px;
 }
 .vs-studio [data-pool='true'] button.bg-violet-500 {
   background: var(--accent-fill);

@@ -2322,7 +2322,7 @@ export const SyncEditTimeline: React.FC<{
   const [dragReach, setDragReach] = useState(0);
   // The lead-in while everything is dragged: shown at once, saved on the drop.
   const [leadDraft, setLeadDraft] = useState<number | null>(null);
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: !compactVideo, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, lead: leadDraft ?? leadIn });
+  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: !compactVideo, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, playing: isPlaying, lead: leadDraft ?? leadIn });
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const [videoShare, setVideoShare] = useState(0.5);
   const splitDrag = useRef<{ y: number; share: number; height: number } | null>(null);

@@ -124,7 +124,7 @@ export const MyTextPresets: React.FC<{
   );
   if (!card) return body;
   return (
-    <InspectorCard icon={Bookmark} title="My presets" value={saved.length ? `${saved.length} kept` : 'none yet'}>
+    <InspectorCard icon={Bookmark} title="My presets" value={saved.length ? `${saved.length} kept` : 'none yet'} open={saved.length > 0}>
       {body}
     </InspectorCard>
   );

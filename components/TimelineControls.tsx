@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DEFAULT_TIMECODE_FPS, formatTimecodeAt, fpsLabel, parseTimecode, subscribeTimecodeFps, timecodeBase, timecodeFps } from '../services/timecode';
 import { ChevronsLeft, ChevronsRight, Maximize2, Pause, Play, ZoomIn, ZoomOut } from 'lucide-react';
+import { ranOffRight, zoomHold } from '../services/playheadFollow';
 import { withAlpha } from './lineColors';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
 
@@ -262,7 +263,7 @@ export const useEdgeAutoScroll = (opts: { box: () => DOMRect | null | undefined;
  * given the `strip` ref, and only those are moved, on the GPU, each frame;
  * the timeline is drawn again only once it has moved that far.
  */
-type ZoomOptions = { wheelScrollsTime?: boolean; glide?: boolean; endGutter?: number; runway?: number; reach?: number; smoothScroll?: boolean; zoomOutPast?: number };
+type ZoomOptions = { wheelScrollsTime?: boolean; glide?: boolean; endGutter?: number; runway?: number; reach?: number; smoothScroll?: boolean; zoomOutPast?: number; /** Playing now: a zoom by the wheel keeps the playhead where it is. */ playing?: boolean };
 
 /**
  * `lead` is the project's lead-in: seconds of black and silence before the
@@ -292,7 +293,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { lead = 0, 
   };
 };
 
-const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1 }: ZoomOptions = {}) => {
+const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1, playing = false }: ZoomOptions = {}) => {
   const contentShare = 1 - endGutter;
   const fullSpan = Math.max(MIN_FULL_SECONDS, total / contentShare);
   /** The farthest zoom out: the whole timeline, or with `zoomOutPast` more than it. */
@@ -504,8 +505,10 @@ const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime 
     const { dy, at } = zoomWheel.current;
     zoomWheel.current.dy = 0;
     if (dy === 0) return;
-    setFollow(false);
-    zoomTo(windowSeconds * Math.exp(dy * 0.0025), view.current + at * windowSeconds, at);
+    const hold = zoomHold(playing, currentTime, at, view.current, windowSeconds);
+    // Held on the playhead, the timeline goes on following it
+    if (hold.at === at) setFollow(false);
+    zoomTo(windowSeconds * Math.exp(dy * 0.0025), hold.time, hold.at);
   };
   useEffect(() => {
     const el = lanesRef.current;
@@ -757,8 +760,8 @@ export const useWindowPlayheads = ({
 }) => {
   const heads = useRef<(HTMLElement | null)[]>([]);
   const live = useRef(reportedTime);
-  const wasInside = useRef(false);
   const apply = (t: number) => {
+    const before = live.current;
     live.current = t;
     const following = view ? view.followNow() : follow;
     const gliding = !hidden && following && isPlaying;
@@ -768,8 +771,7 @@ export const useWindowPlayheads = ({
     const outside = t < start || t > start + windowSeconds;
     if (!hidden && following && !(glideTo && gliding) && outside) onFollow(t);
     // As in DaVinci Resolve: a playhead that runs off the right edge pages the timeline on, even after a scroll by hand.
-    else if (!hidden && !following && wasInside.current && t > start + windowSeconds && t <= start + windowSeconds * 1.5) onFollow(t);
-    wasInside.current = !outside || (!following && wasInside.current && t > start + windowSeconds && t <= start + windowSeconds * 1.5);
+    else if (!hidden && !following && ranOffRight(before, t, start, windowSeconds)) onFollow(t);
   };
   useLiveFrame(reportedTime, isPlaying, getLiveTime, apply);
   // A wheel scroll slides the lanes without a new render: the playheads go with them.

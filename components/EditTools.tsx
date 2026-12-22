@@ -3,10 +3,26 @@ import { createPortal } from 'react-dom';
 import { makeProxy, proxyHeightFor } from '../services/videoAnalyse';
 import type { MediaItem, VideoInsert } from '../services/videoEdit';
 
+/** Lighter copies of the bin's big videos, as the Media bin's menu offers them. */
+export interface PoolOptimize {
+  /** Big videos with no copy yet. */
+  pending: number;
+  /** Videos that have one. */
+  ready: number;
+  /** The copies play in place of the originals. */
+  enabled: boolean;
+  running: boolean;
+  status: string;
+  /** Makes the copies; stops while they are being made. */
+  run: () => void;
+  toggle: () => void;
+}
+
 export function useOptimizedMedia(items: MediaItem[]) {
   const [files, set] = useState(new Map<File, File>()),
     [enabled, enable] = useState(true),
-    [status, report] = useState('');
+    [status, report] = useState(''),
+    [running, setRunning] = useState(false);
   const work = useRef<AbortController | null>(null);
   useEffect(() => () => work.current?.abort(), []);
   useEffect(() => {
@@ -23,6 +39,7 @@ export function useOptimizedMedia(items: MediaItem[]) {
       return;
     }
     const controller = (work.current = new AbortController());
+    setRunning(true);
     try {
       for (const [i, m] of pending.entries()) {
         report('Optimizing ' + (i + 1) + '/' + pending.length);
@@ -36,28 +53,13 @@ export function useOptimizedMedia(items: MediaItem[]) {
       report(controller.signal.aborted ? '' : String(e));
     } finally {
       work.current = null;
+      setRunning(false);
     }
   }
   return {
     playback: (clips: VideoInsert[]) =>
       !enabled || !files.size ? clips : clips.map((c) => (files.has(c.file) ? { ...c, file: files.get(c.file)! } : c)),
-    controls: (
-      <div className="flex flex-wrap gap-2 text-xs">
-        <button
-          disabled={!pending.length && !work.current}
-          title="Create session proxies for pool videos above 540p. Exports use originals."
-          onClick={run}
-        >
-          {work.current ? 'Cancel' : 'Optimize pool (' + pending.length + ')'}
-        </button>
-        {!!files.size && (
-          <button onClick={() => enable(!enabled)}>
-            {enabled ? 'Use originals' : 'Use optimized'} · {files.size}
-          </button>
-        )}
-        {status && <span>{status}</span>}
-      </div>
-    ),
+    optimize: { pending: pending.length, ready: files.size, enabled, running, status, run: () => void run(), toggle: () => enable(!enabled) } satisfies PoolOptimize,
   };
 }
 

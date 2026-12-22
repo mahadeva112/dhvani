@@ -1,6 +1,9 @@
-import { PlainSelect } from './PlainSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ListEnd, AudioLines, Film, Image as ImageIcon, Loader2, Plus, Square, Trash2, Upload } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ArrowDownUp, AudioLines, Check, Film, FolderInput, FolderPlus, Gauge, Image as ImageIcon, LayoutGrid, List, ListEnd, Loader2, MoreHorizontal, Plus, RefreshCw, Square, SquarePlay, Tag, Trash2, Upload, X } from 'lucide-react';
+import { Select } from './Select';
+import { PopupMenu, type MenuItem } from './VideoInsertLane';
+import type { PoolOptimize } from './EditTools';
 import { STILL_SECONDS, mediaKey, mediaLength, mediaName, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
 import { AUDIO_ACCEPT, VIDEO_ACCEPT, MEDIA_DRAG_TYPE, draggedMedia, droppedFiles, kindOf } from '../services/timelineMedia';
@@ -11,7 +14,41 @@ export { MEDIA_DRAG_TYPE, kindOf };
  * each once. Drag one onto the timeline (a V track for a video, an audio lane
  * or empty space for sound) or use the + button to put it at the
  * playhead. The bin only holds files; nothing in it plays until it is placed.
+ *
+ * As Resolve's Media Pool (user, 2026-12-22): one bar over the files, and a
+ * file is its picture, its name and one quiet line. Everything else a file can
+ * do is in its menu (right-click, or its ⋯).
  */
+
+const VIEW_KEY = 'dhvani.videoEdit.mediaView';
+const readView = () => {
+  try {
+    return localStorage.getItem(VIEW_KEY) === 'list';
+  } catch {
+    return false;
+  }
+};
+
+const KINDS: [string, string][] = [
+  ['All', 'All media'],
+  ['video', 'Videos'],
+  ['image', 'Pictures'],
+  ['audio', 'Sounds'],
+  ['Used', 'On the timeline'],
+  ['Unused', 'Not used yet'],
+  ['4K', '4K'],
+];
+const SORTS: [string, string][] = [
+  ['Added', 'As added'],
+  ['Name', 'Name'],
+  ['Duration', 'Longest first'],
+];
+
+/** What a search finds a file by: its name, keywords, bin, kind and size. */
+export const mediaWords = (item: MediaItem) => [item.name, item.file.name, item.keywords, item.bin, item.kind, item.width && item.height ? `${item.width}x${item.height}` : ''].join(' ').toLowerCase();
+
+/** A small square button of the bin's bar. */
+const tool = 'w-[26px] h-[26px] shrink-0 rounded-[3px] grid place-items-center text-slate-400 hover:text-slate-100 hover:bg-white/[0.07] disabled:opacity-40 cursor-default outline-none focus-visible:ring-1 focus-visible:ring-slate-400';
 
 /** 62.4 -> "1:02", 3725 -> "1:02:05" */
 const length = (seconds: number) => {
@@ -173,15 +210,31 @@ export const MediaBin: React.FC<{
   /** The Effects Library's one search: files by name. */
   query?: string;
   /** Makes a solid colour at the playhead. */
-  optimize?:React.ReactNode;
+  onAddMade?: (kind: 'solid') => void;
+  /** Lighter copies of the big videos, for smooth playing. */
+  optimize?: PoolOptimize;
   onOriginal?:()=>void;
   onRelink?:(pairs:{old:MediaItem;next:MediaItem}[])=>void;
-  onAddMade?: (kind: 'solid') => void;
 }> = ({ items, onChange, inserts, source, onAddVideo, onAddAudio, onAppend, onOpen, only, query, onAddMade,onOriginal,onRelink,optimize }) => {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [bin,pickBin]=useState('All')
-  const [list,setList]=useState(false)
+  const [list, setList] = useState(readView);
+  const showAs = (asList: boolean) => {
+    setList(asList);
+    try {
+      localStorage.setItem(VIEW_KEY, asList ? 'list' : 'cards');
+    } catch {
+      // Kept for this window only.
+    }
+  };
+  /** The file last clicked, lit. */
+  const [picked, setPicked] = useState<string | null>(null);
+  /** The file whose keywords are being typed. */
+  const [tagging, setTagging] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; of: MediaItem | 'bin' | 'sort' } | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const relinkMany = useRef<HTMLInputElement>(null);
   const [sort,setSort]=useState('Added')
   const [newFolder,folder]=useState<string|null>(null)
   const [moveItem,move]=useState<string|null>(null)
@@ -266,19 +319,169 @@ export const MediaBin: React.FC<{
   };
 
   const q = (query ?? '').trim().toLowerCase();
-  const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || [item.name,item.file.name,item.keywords,item.bin,item.kind,item.width&&item.height?item.width+'x'+item.height:''].join(' ').toLowerCase().includes(q)));
+  const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || mediaWords(item).includes(q)));
   // The dub's own video: in the whole bin only.
   const showSource = !only && !q && (bin==='All'||bin==='video'||bin==='Used');
-  const filtered=all.filter(x=>bin==='All'||x.kind===bin||(bin==='Used'&&used.has(mediaKey(x.file)))||(bin==='Unused'&&!used.has(mediaKey(x.file)))||(bin==='4K'&&(x.width??0)>=3840)||bin==='bin:'+x.bin)
+  const inKind = (x: MediaItem, kind: string) => kind === 'All' || x.kind === kind || (kind === 'Used' && used.has(mediaKey(x.file))) || (kind === 'Unused' && !used.has(mediaKey(x.file))) || (kind === '4K' && (x.width ?? 0) >= 3840) || kind === `bin:${x.bin}`;
+  const filtered = all.filter((x) => inKind(x, bin));
+  // The dub's own video counts where it shows
+  const countOf = (kind: string) => all.filter((x) => inKind(x, kind)).length + (!only && !q && (kind === 'All' || kind === 'video' || kind === 'Used') ? 1 : 0);
+  const binNames = [...new Set([...files, ...(bin.startsWith('bin:') ? [bin.slice(4)] : [])])];
   if(sort==='Name')filtered.sort((a,b)=>mediaName(a).localeCompare(mediaName(b)))
   if(sort==='Duration')filtered.sort((a,b)=>mediaLength(b)-mediaLength(a))
   const moveTo=(id:string|null,name:string)=>{
+    // A file put in a bin leaves the view where it is, so the next one can follow; a new empty bin opens
     if(id)onChange(items.map(m=>m.id===id?{...m,bin:name||undefined}:m))
-    pickBin(name?'bin:'+name:'All');folder(null);move(null)
+    else pickBin(name?'bin:'+name:'All')
+    folder(null);move(null)
   }
+  const relinkFiles = async (selected: File[]) => {
+    if (!selected.length || !onRelink) return;
+    setBusy(true);
+    try {
+      const pairs: { old: MediaItem; next: MediaItem }[] = [];
+      for (const file of selected) {
+        const same = (f: File) => f.name.toLowerCase() === file.name.toLowerCase();
+        const matches = items.filter((m) => m.kind !== 'audio' && same(m.file));
+        if (!matches.length) continue;
+        if (matches.length !== 1 || selected.filter(same).length !== 1) throw new Error(`More than one file is called ${file.name}. Relink it by itself.`);
+        const old = matches[0];
+        const info = kindOf(file) === old.kind && (await readMedia(file, old.kind));
+        if (!info) throw new Error(`${file.name} cannot play here.`);
+        pairs.push({ old, next: { ...old, ...info, file } });
+      }
+      if (!pairs.length) throw new Error('None of these files has the name of one in the bin.');
+      onRelink(pairs);
+      const skipped = selected.length - pairs.length;
+      setMessage(`${pairs.length} relinked${skipped ? `, ${skipped} skipped` : ''}.`);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const relinkOne = async (file: File | undefined) => {
+    const old = relinking.current;
+    if (!file || !old) return;
+    try {
+      if (kindOf(file) !== old.kind) throw new Error('Choose the same kind of file.');
+      const info = await readMedia(file, old.kind);
+      if (!info) throw new Error(`${file.name} cannot play here.`);
+      onRelink?.([{ old, next: { ...old, ...info, file } }]);
+      setMessage(null);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const place = (item: MediaItem) => (item.kind === 'audio' ? onAddAudio(item.file) : onAddVideo(item.file, item.sub));
+  const heldHere = (item: MediaItem) => !item.id.startsWith('on:');
+  const openMenu = (e: React.MouseEvent, of: MediaItem | 'bin' | 'sort') => {
+    e.preventDefault();
+    e.stopPropagation();
+    // From a button: under it; from a right-click: at the pointer
+    const box = e.type === 'contextmenu' ? null : e.currentTarget.getBoundingClientRect();
+    setMenu({ x: box ? box.left : e.clientX, y: box ? box.bottom + 4 : e.clientY, of });
+  };
+  const fileMenu = (item: MediaItem): { groups: MenuItem[][]; headings: (string | undefined)[] } => {
+    const groups: MenuItem[][] = [
+      [
+        { label: 'Put at the playhead', icon: Plus, on: () => place(item) },
+        { label: 'Add to the end', icon: ListEnd, on: () => onAppend(item) },
+        ...(item.kind === 'video' && onOpen ? [{ label: 'Open in Source', icon: SquarePlay, on: () => onOpen(item) }] : []),
+      ],
+    ];
+    const headings: (string | undefined)[] = [undefined];
+    if (heldHere(item)) {
+      if (!only) {
+        groups.push([
+          { label: 'No bin', checked: !item.bin, on: () => moveTo(item.id, '') },
+          ...files.map((name) => ({ label: name, checked: item.bin === name, on: () => moveTo(item.id, name) })),
+          { label: 'New bin…', icon: FolderInput, on: () => { move(item.id); folder(''); } },
+        ]);
+        headings.push('Move to bin');
+        groups.push([
+          { label: 'Keywords…', icon: Tag, on: () => setTagging(item.id) },
+          ...(onRelink && item.kind !== 'audio' ? [{ label: 'Relink to another file…', icon: RefreshCw, on: () => { relinking.current = item; replacement.current?.click(); } }] : []),
+        ]);
+        headings.push(undefined);
+      }
+      groups.push([{ label: 'Remove from the bin', icon: Trash2, danger: true, on: () => onChange(items.filter((x) => x.id !== item.id)) }]);
+      headings.push(undefined);
+    }
+    return { groups, headings };
+  };
+  const binMenu: MenuItem[][] = [
+    [
+      { label: 'New bin…', icon: FolderPlus, on: () => { move(null); folder(''); } },
+      ...(onAddMade ? [{ label: 'Solid colour at the playhead', icon: Square, on: () => onAddMade('solid') }] : []),
+    ],
+    [
+      ...(onRelink ? [{ label: 'Relink files by name…', icon: RefreshCw, on: () => relinkMany.current?.click(), disabled: busy }] : []),
+      ...(optimize
+        ? [
+            { label: optimize.running ? 'Stop making light copies' : optimize.pending ? `Make light copies of ${optimize.pending} big video${optimize.pending === 1 ? '' : 's'}` : 'Make light copies of big videos', icon: Gauge, on: optimize.run, disabled: !optimize.running && !optimize.pending },
+            ...(optimize.ready ? [{ label: `Play the light copies (${optimize.ready})`, checked: optimize.enabled, on: optimize.toggle }] : []),
+          ]
+        : []),
+    ],
+  ];
+
+  /** A file's one quiet line: what it is, and its size. */
+  const about = (item: MediaItem) => {
+    const size = item.width && item.height ? `${item.width}×${item.height}` : '';
+    const what = item.sub ? `Part of ${item.file.name}` : item.kind === 'audio' ? 'Sound' : size || (item.kind === 'image' ? 'Picture' : 'Video');
+    return `${what}${heldHere(item) ? '' : ' · on the timeline'}`;
+  };
+  const badge = 'h-4 px-1 rounded-[2px] bg-black/75 text-[10px] leading-4 text-slate-100 tabular-nums flex items-center gap-0.5';
+
+  /** One file, as a card or a row. */
+  const entry = (e: {
+    key: string;
+    name: string;
+    line: string;
+    seconds: number | null;
+    title: string;
+    picture: React.ReactNode;
+    mark?: React.ReactNode;
+    on?: boolean;
+    keywords?: React.ReactNode;
+    actions?: React.ReactNode;
+    li: React.LiHTMLAttributes<HTMLLIElement> & { 'data-media-id'?: string };
+  }) =>
+    list ? (
+      <li key={e.key} {...e.li} title={e.title} className={`group h-[34px] min-w-0 px-1.5 flex items-center gap-2 rounded-[3px] select-none cursor-default ${e.on ? 'bg-indigo-500/25' : 'hover:bg-white/[0.06]'}`}>
+        <span className="relative shrink-0 w-[46px] h-[26px] rounded-[2px] border border-white/[0.08] bg-black overflow-hidden">{e.picture}</span>
+        {e.keywords ?? (
+          <>
+            <span className={`flex-1 min-w-0 truncate text-[11px] ${e.on ? 'text-white' : 'text-slate-200'}`}>{e.name}</span>
+            {e.mark}
+            <span className="ve-small max-w-[34%] shrink truncate text-[10px] text-slate-500 tabular-nums">{e.line}</span>
+            {e.seconds !== null && <span className="ve-small shrink-0 min-w-[30px] text-right text-[10px] text-slate-400 tabular-nums">{length(e.seconds)}</span>}
+          </>
+        )}
+        {e.actions && <span className="hidden group-hover:flex group-focus-within:flex shrink-0 gap-0.5">{e.actions}</span>}
+      </li>
+    ) : (
+      <li key={e.key} {...e.li} title={e.title} className="group min-w-0 select-none cursor-default">
+        <div className={`relative aspect-video rounded-[3px] border bg-black overflow-hidden ${e.on ? 'border-indigo-400' : 'border-white/[0.08] group-hover:border-slate-500'}`}>
+          {e.picture}
+          {e.mark && <span className="absolute left-1 top-1 pointer-events-none">{e.mark}</span>}
+          {e.seconds !== null && <span className={`absolute right-1 bottom-1 pointer-events-none ${badge}`}>{length(e.seconds)}</span>}
+          {e.actions && <span className="absolute right-1 top-1 flex gap-0.5 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">{e.actions}</span>}
+        </div>
+        <div className="px-0.5 pt-1 flex flex-col min-w-0">
+          <span className={`truncate text-[11px] ${e.on ? 'text-white' : 'text-slate-200'}`}>{e.name}</span>
+          {e.keywords ?? <span className="ve-small truncate text-[10px] text-slate-500 tabular-nums">{e.line}</span>}
+        </div>
+      </li>
+    );
+  const cardButton = 'w-5 h-5 rounded-[2px] bg-black/75 text-slate-200 hover:text-white hover:bg-slate-600 grid place-items-center cursor-default';
+
   return (
     <div
-      className={`relative flex-1 min-h-0 flex flex-col gap-3 rounded-xl ${over ? 'outline outline-2 outline-dashed outline-violet-400/70 outline-offset-2' : ''}`}
+      ref={root}
+      className={`relative flex-1 min-h-0 flex flex-col gap-2.5 rounded-[3px] ${over ? 'outline outline-1 outline-dashed outline-indigo-400/80 outline-offset-4' : ''}`}
       onDragOver={(e) => {
         if (!fromOutside(e)) return;
         e.preventDefault();
@@ -295,221 +498,273 @@ export const MediaBin: React.FC<{
         void bringIn(droppedFiles(e.dataTransfer));
       }}
     >
-      <div className="flex items-center gap-2">
-        <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold">{only === 'audio' ? 'Music & sound' : 'In the bin'}</span>
-        <span className="h-6 px-2 rounded-md border border-[#2a2c32] bg-[#16171b] flex items-center text-[11px] text-slate-300 tabular-nums">{all.length + (showSource ? 1 : 0)}</span>
-        {busy && (
-          <span className="flex items-center gap-1.5 text-[11px] text-violet-200">
-            <Loader2 className="w-3 h-3 animate-spin" /> Reading…
-          </span>
-        )}
-        <span className="flex-1" />
-        <input
-          ref={input}
-          type="file"
-          multiple
-          accept={only === 'audio' ? AUDIO_ACCEPT : VIDEO_ACCEPT + "," + AUDIO_ACCEPT}
-          className="hidden"
-          onChange={(e) => {
-            const files = [...(e.currentTarget.files ?? [])];
-            e.currentTarget.value = '';
-            void bringIn(files);
-          }}
-        />
-        <button
-          type="button"
-          onClick={() => input.current?.click()}
-          disabled={busy}
-          title={only === 'audio' ? 'Bring music or sounds into the bin. You can also drop files here.' : 'Bring videos, pictures (PNG, JPEG: a logo, a watermark) or sound into the bin. You can also drop files here.'}
-          className="h-7 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white text-[12px] font-medium flex items-center gap-1.5 cursor-default"
-        >
-          <Upload className="w-3.5 h-3.5" /> Import
-        </button>
-      </div>
-      {!only&&optimize}
-      {!only&&<div className="vs-bins">
-        <PlainSelect aria-label="Media bin" value={bin} onChange={e=>pickBin(e.target.value)}>
-          {['All','video','image','audio','Used','Unused','4K'].map(b=><option key={b} value={b}>{b==='All'?'All media':b}</option>)}
-          {Array.from(new Set([...files,...(bin.startsWith('bin:')?[bin.slice(4)]:[])])).map(n=><option key={n} value={'bin:'+n}>▸ {n}</option>)}
-        </PlainSelect>
-        <PlainSelect aria-label="Sort media" value={sort} onChange={e=>setSort(e.target.value)}>{['Added','Name','Duration'].map(n=><option key={n}>{n}</option>)}</PlainSelect>
-        <button title="Create bin" onClick={()=>{move(null);folder('')}}>+ Bin</button>
-        <button onClick={()=>setList(!list)}>{list?'Grid':'List'}</button>
-        {newFolder!==null&&<div><input autoFocus value={newFolder} placeholder="Bin name" onChange={e=>folder(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'&&newFolder.trim())moveTo(moveItem,newFolder.trim());if(e.key==='Escape')folder(null)}}/>
-          <button disabled={!newFolder.trim()} onClick={()=>moveTo(moveItem,newFolder.trim())}>OK</button><button onClick={()=>folder(null)}>×</button></div>}
-        {onRelink&&<label title="Select replacements for picture clips by filename. Audio is unchanged." className="cursor-pointer text-xs">Auto relink
-          <input hidden multiple type="file" accept="image/*,video/*" disabled={busy} onChange={async e=>{
-            const selected=Array.from(e.target.files??[])
-            e.target.value=''
-            setBusy(true)
-            try{
-              const pairs:{old:MediaItem;next:MediaItem}[]=[]
-              for(const file of selected){
-                const same=(f:File)=>f.name.toLowerCase()===file.name.toLowerCase()
-                const matches=items.filter(m=>m.kind!=='audio'&&same(m.file))
-                if(!matches.length)continue
-                if(matches.length!==1||selected.filter(same).length!==1)throw new Error('Ambiguous filename. Relink separately: '+file.name)
-                const old=matches[0]
-                const info=kindOf(file)===old.kind&&await readMedia(file,old.kind)
-                if(!info)throw new Error('Cannot decode '+file.name)
-                pairs.push({old,next:{...old,...info,file}})
-              }
-              if(!pairs.length)throw new Error('No matching picture filenames.')
-              onRelink(pairs)
-              setMessage('Relinked '+pairs.length+' files. Skipped '+(selected.length-pairs.length)+'.')
-            }catch(err){setMessage(String(err))}finally{setBusy(false)}
-          }}/>
-        </label>}
-        <input ref={replacement} hidden type="file" onChange={async e=>{
-          const file=e.target.files?.[0],old=relinking.current;e.target.value=''
-          if(!file||!old)return
-          try{if(kindOf(file)!==old.kind)throw new Error('Choose the same media type.')
-            const info=await readMedia(file,old.kind)
-            if(!info)throw new Error('Cannot decode replacement.')
-            onRelink?.([{old,next:{...old,...info,file}}]);setMessage(null)
-          }catch(error){setMessage(String(error))}
-        }}/>
-      </div>}
-      {onAddMade && !only && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Make at the playhead">
-          <span className="text-[10.5px] uppercase tracking-wide text-slate-500 font-semibold mr-1">Make</span>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={only === 'audio' ? AUDIO_ACCEPT : VIDEO_ACCEPT + ',' + AUDIO_ACCEPT}
+        className="hidden"
+        onChange={(e) => {
+          const chosen = [...(e.currentTarget.files ?? [])];
+          e.currentTarget.value = '';
+          void bringIn(chosen);
+        }}
+      />
+      <input
+        ref={relinkMany}
+        hidden
+        multiple
+        type="file"
+        accept="image/*,video/*"
+        onChange={(e) => {
+          const chosen = [...(e.currentTarget.files ?? [])];
+          e.currentTarget.value = '';
+          void relinkFiles(chosen);
+        }}
+      />
+      <input
+        ref={replacement}
+        hidden
+        type="file"
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
+          void relinkOne(file);
+        }}
+      />
+
+      {/* A search has its own words over it: only the files it finds show */}
+      {!q && (
+        // Narrow, Import is its icon; narrower still, the buttons go under the name
+        <div className="@container shrink-0">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+          {only ? (
+            <span className="flex-[1_1_120px] min-w-0 truncate text-[11px] font-semibold text-slate-200">
+              Music and sounds <span className="ml-1 font-normal text-slate-500 tabular-nums">{all.length}</span>
+            </span>
+          ) : (
+            <Select
+              value={bin}
+              onChange={pickBin}
+              options={[
+                ...KINDS.map(([value, label]) => ({ value, label, hint: String(countOf(value)) })),
+                ...binNames.map((name) => ({ value: `bin:${name}`, label: name, hint: String(countOf(`bin:${name}`)), group: 'Bins' })),
+              ]}
+              ariaLabel="Media bin"
+              title="What shows: a kind of file, or a bin"
+              size="sm"
+              searchable={false}
+              menuWidth={190}
+              className="flex-[1_1_120px] min-w-0"
+            />
+          )}
+          <span className="flex-[0_1_auto] ml-auto flex items-center gap-1">
+          <button type="button" onClick={(e) => openMenu(e, 'sort')} aria-haspopup="menu" title={`Sorted: ${SORTS.find(([id]) => id === sort)?.[1]}`} aria-label="Sort" className={tool}>
+            <ArrowDownUp className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={() => showAs(!list)} title={list ? 'Show as cards' : 'Show as a list'} aria-label={list ? 'Show as cards' : 'Show as a list'} className={tool}>
+            {list ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
+          </button>
+          {!only && (
+            <button type="button" onClick={(e) => openMenu(e, 'bin')} aria-haspopup="menu" title="New bin, solid colour, relink, light copies" aria-label="More for the bin" className={tool}>
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => onAddMade('solid')}
-            title="A solid colour clip at the playhead, on the first video track with room: pick its colour in the Inspector"
-            className="h-7 px-2 rounded-lg border border-[#2a2c32] bg-[#16171b] hover:border-violet-400/60 text-[11.5px] text-slate-200 flex items-center gap-1.5 cursor-default whitespace-nowrap"
+            onClick={() => input.current?.click()}
+            disabled={busy}
+            aria-label="Import"
+            title={only === 'audio' ? 'Import: bring music or sounds into the bin. You can also drop files here.' : 'Import: bring videos, pictures (PNG, JPEG: a logo, a watermark) or sound into the bin. You can also drop files here.'}
+            className="ml-1 h-[26px] px-1.5 @[300px]:px-2.5 shrink-0 rounded-[3px] bg-violet-500 hover:bg-violet-400 disabled:opacity-60 text-white text-[11px] font-medium flex items-center gap-1.5 cursor-default"
           >
-            <Square className="w-3.5 h-3.5 fill-slate-300 text-slate-300" /> Solid colour
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} <span className="hidden @[300px]:inline">{busy ? 'Reading…' : 'Import'}</span>
+          </button>
+          </span>
+        </div>
+        </div>
+      )}
+      {newFolder !== null && (
+        <div className="shrink-0 flex items-center gap-1">
+          <input
+            autoFocus
+            value={newFolder}
+            maxLength={40}
+            placeholder="Name of the new bin"
+            aria-label="Name of the new bin"
+            onChange={(e) => folder(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter' && newFolder.trim()) moveTo(moveItem, newFolder.trim());
+              if (e.key === 'Escape') folder(null);
+            }}
+            className="flex-1 min-w-0 h-[26px] px-2 rounded-[3px] border border-edge bg-[#0b0c0e] text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400/70"
+          />
+          <button type="button" disabled={!newFolder.trim()} onClick={() => moveTo(moveItem, newFolder.trim())} title="Make the bin" aria-label="Make the bin" className={tool}>
+            <Check className="w-4 h-4" />
+          </button>
+          <button type="button" onClick={() => folder(null)} title="Cancel" aria-label="Cancel" className={tool}>
+            <X className="w-4 h-4" />
           </button>
         </div>
       )}
+      {!only && !q && optimize?.status && (
+        <p role="status" className="shrink-0 flex items-center gap-1.5 text-[11px] text-slate-300">
+          {optimize.running && <Loader2 className="w-3 h-3 shrink-0 animate-spin" />}
+          <span className="flex-1 min-w-0 truncate" title={optimize.status}>{optimize.status}</span>
+          {optimize.running && <button type="button" onClick={optimize.run} className="shrink-0 text-slate-400 hover:text-white cursor-default">Stop</button>}
+        </p>
+      )}
       {message && (
-        <p role="status" className="text-[11.5px] text-amber-200">
-          {message}
+        <p role="status" className="shrink-0 flex items-start gap-1.5 text-[11px] text-amber-200">
+          <span className="flex-1 min-w-0 break-words">{message}</span>
+          <button type="button" onClick={() => setMessage(null)} title="Close" aria-label="Close this note" className="shrink-0 text-amber-200/70 hover:text-amber-100 cursor-default">
+            <X className="w-3.5 h-3.5" />
+          </button>
         </p>
       )}
 
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-1 pr-1">
-        <ul className={'grid gap-2 '+(list?'vs-list':'')} style={{ gridTemplateColumns: list?'1fr':'repeat(auto-fill, minmax(114px, 1fr))' }}>
+      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-2 pr-2">
+        <ul className={list ? 'flex flex-col -mx-1.5' : 'grid gap-x-2 gap-y-2.5'} style={list ? undefined : { gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))' }}>
           {/* The dub's own video: always on V1, so it can't be placed or removed. */}
-          {showSource && (
-          <li onClick={onOriginal} className="rounded-xl border border-edge bg-[#0f1013] overflow-hidden cursor-pointer" title={`${source.name} · the dub's own video, always on V1`}>
-            <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
-              {source.thumb ? <img src={source.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" /> : <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />}
-              <span className="absolute left-1.5 top-1.5 h-5 px-1.5 rounded bg-sky-500/80 text-[10px] font-mono font-semibold text-white flex items-center">V1</span>
-              <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(source.duration)}</span>
-            </div>
-            <div className="px-2 py-1.5 flex flex-col">
-              <span className="text-[12px] text-slate-100 truncate">{source.name}</span>
-              <span className="text-[10.5px] text-slate-500">{source.size ? `${source.size.width}×${source.size.height} · ` : ''}the dub's video</span>
-            </div>
-          </li>
-          )}
+          {showSource &&
+            entry({
+              key: 'source',
+              name: source.name,
+              line: source.size ? `${source.size.width}×${source.size.height}` : "The dub's video",
+              seconds: source.duration,
+              title: `${source.name} · the dub's own video, always on V1`,
+              picture: source.thumb ? <img src={source.thumb} alt="" draggable={false} className="absolute inset-0 w-full h-full object-contain" /> : <Film className="absolute inset-0 m-auto w-5 h-5 text-slate-600" />,
+              mark: <span className={`${badge} font-mono font-semibold text-sky-300`}>V1</span>,
+              on: picked === 'source',
+              li: {
+                onClick: () => {
+                  setPicked('source');
+                  onOriginal?.();
+                },
+              },
+            })}
           {filtered.map((item) => {
             const n = used.get(mediaKey(item.file)) ?? 0;
-            const inBin = !item.id.startsWith('on:');
             const video = item.kind === 'video';
             const picture = item.kind === 'image';
-            return (
-              <li
-                key={item.id}
-                data-media-id={item.id}
-                draggable
-                onClick={e=>{if(video&&!(e.target as HTMLElement).closest('button,select,input'))onOpen?.(item)}}
-                onDragStart={(e) => startDrag(e, item)}
-                onDragEnd={() => {
-                  draggedMedia.current = null;
-                }}
-                onDoubleClick={(e) => {
-                  if ((e.target as HTMLElement).closest('button,select,input')) return;
-                  if (item.kind === 'audio') onAddAudio(item.file);
-                  else if (video && onOpen) onOpen(item);
-                  else onAddVideo(item.file, item.sub);
-                }}
-                title={`${mediaName(item)} · Drag onto the timeline${picture ? ' (a video track), or double-click to put it at the playhead' : video ? onOpen ? ', or double-click to open it in Source and mark In and Out' : ', or double-click to put it at the playhead' : ' (an audio lane), or double-click to add a new track at the playhead'}`}
-                className="group rounded-xl border border-edge bg-[#0f1013] hover:border-violet-400/60 overflow-hidden cursor-grab active:cursor-grabbing select-none"
-              >
-                <div className="relative bg-black" style={{ aspectRatio: '16 / 9' }}>
-                  {(video || picture) && item.thumb ? (
-                    <img src={item.thumb} alt="" draggable={false} className={`absolute inset-0 w-full h-full object-contain ${picture ? 'bg-[repeating-conic-gradient(#222_0_25%,#2c2c2c_0_50%)] [background-size:12px_12px]' : ''}`} />
-                  ) : picture ? (
-                    <ImageIcon className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />
-                  ) : video ? (
-                    <Film className="absolute inset-0 m-auto w-6 h-6 text-slate-600" />
+            const how = picture ? 'Drag onto a video track, or double-click to put it at the playhead' : video ? (onOpen ? 'Drag onto the timeline, or click to open it in Source and mark In and Out' : 'Drag onto the timeline, or double-click to put it at the playhead') : 'Drag onto an audio lane, or double-click for a new track at the playhead';
+            const KindIcon = picture ? ImageIcon : video ? Film : AudioLines;
+            return entry({
+              key: item.id,
+              name: mediaName(item),
+              line: about(item),
+              seconds: picture ? null : mediaLength(item),
+              title: `${mediaName(item)}${item.keywords ? `\nKeywords: ${item.keywords}` : ''}\n${how}. Right-click for more.`,
+              on: picked === item.id,
+              picture: (
+                <>
+                  {item.kind !== 'audio' && item.thumb ? (
+                    <img src={item.thumb} alt="" draggable={false} className={`absolute inset-0 w-full h-full object-contain ${picture ? 'bg-[repeating-conic-gradient(#131416_0_25%,#1a1b1e_0_50%)] [background-size:10px_10px]' : ''}`} />
                   ) : (
-                    <span className="absolute inset-0 grid place-items-center bg-gradient-to-br from-emerald-500/15 to-transparent">
-                      <AudioLines className="w-7 h-7 text-emerald-300/80" />
+                    <span className={`absolute inset-0 grid place-items-center ${item.kind === 'audio' ? 'bg-[#14251c] text-emerald-300/80' : 'text-slate-600'}`}>
+                      <KindIcon className={list ? 'w-4 h-4' : 'w-6 h-6'} />
                     </span>
                   )}
                   {video && <MediaSkim file={item.file} duration={mediaLength(item)} from={item.sub?.from ?? 0} />}
-                  {n > 0 && (
-                    <span className="absolute left-1.5 top-1.5 h-5 px-1.5 rounded bg-violet-500/85 text-[10px] font-semibold text-white flex items-center" title={`On the timeline ${n} time${n === 1 ? '' : 's'}`}>
-                      Used{n > 1 ? ` ×${n}` : ''}
-                    </span>
-                  )}
-                  {!picture && <span className="absolute right-1.5 bottom-1.5 h-5 px-1.5 rounded bg-black/70 text-[10.5px] font-mono text-slate-100 flex items-center tabular-nums">{length(mediaLength(item))}</span>}
-                  <span className="absolute right-1 top-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                    <button
-                      type="button"
-                      onClick={() => item.kind === 'audio' ? onAddAudio(item.file) : onAddVideo(item.file, item.sub)}
-                      aria-label={`Put ${item.file.name} at the playhead`}
-                      title={item.kind === 'audio' ? 'Add a new audio track at the playhead' : 'Put it at the playhead, on the first video track with room'}
-                      className="w-6 h-6 rounded-md bg-black/70 text-slate-100 hover:bg-violet-500 grid place-items-center cursor-default"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onAppend(item)}
-                      aria-label={`Append ${item.file.name} to timeline`}
-                      title="Append to end of timeline"
-                      className="w-6 h-6 rounded-md bg-black/70 text-slate-100 hover:bg-violet-500 grid place-items-center cursor-default"
-                    >
-                      <ListEnd className="w-3.5 h-3.5" />
-                    </button>
-                    {inBin && (
-                      <button
-                        type="button"
-                        onClick={() => onChange(items.filter((x) => x.id !== item.id))}
-                        aria-label={`Remove ${item.file.name} from the bin`}
-                        title={n > 0 ? 'Remove from the bin: its clips on the timeline stay' : 'Remove from the bin'}
-                        className="w-6 h-6 rounded-md bg-black/70 text-slate-300 hover:text-rose-200 hover:bg-rose-500/60 grid place-items-center cursor-default"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                </>
+              ),
+              mark:
+                n > 0 ? (
+                  <span className={badge} title={`On the timeline ${n} time${n === 1 ? '' : 's'}`}>
+                    <Check className="w-3 h-3 text-emerald-300" />
+                    {n > 1 ? n : ''}
                   </span>
-                </div>
-                <div className="px-2 py-1.5 flex flex-col">
-                  <span className="text-[12px] text-slate-100 truncate">{mediaName(item)}</span>
-                  {inBin&&!only&&<input className="w-full min-w-0 bg-slate-950 text-xs px-1" placeholder="Keywords" aria-label={'Keywords for '+item.file.name} key={item.id+'-'+item.keywords} defaultValue={item.keywords??''} maxLength={200} onDoubleClick={e=>e.stopPropagation()} onClick={e=>e.stopPropagation()} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const keywords=e.target.value.trim();if(keywords!==(item.keywords??''))onChange(items.map(m=>m.id===item.id?{...m,keywords}:m))}}/>}
-                  {inBin&&!only&&<div className="vs-file"><PlainSelect aria-label={'Move '+item.file.name+' to bin'} value={item.bin??''} onChange={e=>{if(e.target.value==='__new'){move(item.id);folder('')}else moveTo(item.id,e.target.value)}}>
-                    <option value="">Root</option>{files.map(n=><option key={n}>{n}</option>)}<option value="__new">+ Bin</option></PlainSelect>
-                    {onRelink&&item.kind!=='audio'&&<button title="Replace pictures in the pool and timeline. Linked audio stays unchanged." onDoubleClick={e=>e.stopPropagation()} onClick={()=>{relinking.current=item;replacement.current?.click()}}>Relink</button>}</div>}
-                  <span className="text-[10.5px] text-slate-500 truncate">
-                    {picture ? (item.width && item.height ? `Picture · ${item.width}×${item.height}` : 'Picture') : video ? item.sub ? `Part of ${item.file.name}` : (item.width && item.height ? `${item.width}×${item.height}` : 'Video') : 'Sound'}
-                    {!inBin ? ' · on the timeline' : ''}
-                  </span>
-                </div>
-              </li>
-            );
+                ) : undefined,
+              keywords:
+                tagging === item.id ? (
+                  <input
+                    autoFocus
+                    defaultValue={item.keywords ?? ''}
+                    maxLength={200}
+                    placeholder="Keywords"
+                    aria-label={`Keywords for ${item.file.name}`}
+                    onClick={(e) => e.stopPropagation()}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Escape') e.currentTarget.value = item.keywords ?? '';
+                      if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      const keywords = e.target.value.trim();
+                      setTagging(null);
+                      if (keywords !== (item.keywords ?? '')) onChange(items.map((m) => (m.id === item.id ? { ...m, keywords } : m)));
+                    }}
+                    className="flex-1 w-full min-w-0 h-[20px] px-1 rounded-[2px] border border-indigo-400/70 bg-[#0b0c0e] text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                  />
+                ) : undefined,
+              actions: (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => place(item)}
+                    aria-label={`Put ${item.file.name} at the playhead`}
+                    title={item.kind === 'audio' ? 'Add a new audio track at the playhead' : 'Put it at the playhead, on the first video track with room'}
+                    className={cardButton}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                  <button type="button" onClick={(e) => openMenu(e, item)} aria-haspopup="menu" aria-label={`More for ${item.file.name}`} title="More" className={cardButton}>
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              ),
+              li: {
+                'data-media-id': item.id,
+                draggable: tagging !== item.id,
+                onClick: (e) => {
+                  if ((e.target as HTMLElement).closest('button,input')) return;
+                  setPicked(item.id);
+                  if (video) onOpen?.(item);
+                },
+                onDragStart: (e) => startDrag(e, item),
+                onDragEnd: () => {
+                  draggedMedia.current = null;
+                },
+                onDoubleClick: (e) => {
+                  if ((e.target as HTMLElement).closest('button,input')) return;
+                  if (video && onOpen) onOpen(item);
+                  else place(item);
+                },
+                onContextMenu: (e) => {
+                  setPicked(item.id);
+                  openMenu(e, item);
+                },
+              },
+            });
           })}
         </ul>
-        {all.length === 0 && q && <p className="mt-3 text-[12px] text-slate-500">No file by that name.</p>}
+        {all.length === 0 && q && <p className="mt-1 text-[11px] text-slate-500">No file by that name.</p>}
+        {all.length > 0 && !q && filtered.length === 0 && !showSource && <p className="mt-1 text-[11px] text-slate-500">Nothing here yet.</p>}
         {all.length === 0 && !q && (
           <button
             type="button"
             onClick={() => input.current?.click()}
-            className="mt-3 w-full rounded-xl border border-dashed border-slate-700 hover:border-violet-400/60 px-4 py-6 flex flex-col items-center gap-1.5 text-center cursor-default"
+            className="mt-3 w-full rounded-[3px] border border-dashed border-slate-700 hover:border-slate-500 px-4 py-5 flex flex-col items-center gap-1 text-center cursor-default"
           >
-            <Upload className="w-5 h-5 text-slate-500" />
-            <span className="text-[12.5px] text-slate-200">{only === 'audio' ? 'Import music or sounds, or drop them here' : 'Import videos or sound, or drop them here'}</span>
-            <span className="text-[11px] text-slate-500">
-              {only === 'audio' ? 'Drag onto an audio lane or use + for a new track at the playhead' : 'Then drag one onto the timeline, or double-click a video to open it in Source'}
-            </span>
+            <Upload className="w-4 h-4 text-slate-500" />
+            <span className="text-[11px] text-slate-200">{only === 'audio' ? 'Drop music or sounds here' : 'Drop videos, pictures or sounds here'}</span>
+            <span className="ve-small text-[10px] text-slate-500">or click to choose files</span>
           </button>
         )}
       </div>
+      {menu &&
+        createPortal(
+          menu.of === 'sort' ? (
+            <PopupMenu x={menu.x} y={menu.y} title="Sort" label="Sort the bin" groups={[SORTS.map(([id, label]) => ({ label, checked: sort === id, on: () => setSort(id) }))]} onClose={() => setMenu(null)} />
+          ) : menu.of === 'bin' ? (
+            <PopupMenu x={menu.x} y={menu.y} title="Media bin" label="Media bin: menu" groups={binMenu.filter((g) => g.length > 0)} onClose={() => setMenu(null)} />
+          ) : (
+            <PopupMenu x={menu.x} y={menu.y} title={mediaName(menu.of)} label={`${mediaName(menu.of)}: menu`} {...fileMenu(menu.of)} onClose={() => setMenu(null)} />
+          ),
+          // Over the whole window, in whichever window the Library is
+          root.current?.closest<HTMLElement>('.ve-pro') ?? root.current?.ownerDocument.body ?? document.body
+        )}
     </div>
   );
 };

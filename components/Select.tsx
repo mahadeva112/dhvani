@@ -13,6 +13,8 @@ export interface SelectOption {
   color?: string;
   /** What a `chip` button shows in place of the label, e.g. "S1" for Speaker 1; also the label on a small screen (narrower than xl). */
   short?: string;
+  /** More words that typing finds it by, not shown. */
+  find?: string;
   disabled?: boolean;
   /** A heading the option is listed under (in the order the headings first come), while nothing is typed. */
   group?: string;
@@ -135,7 +137,7 @@ export const Select: React.FC<SelectProps> = ({
   // Recent first (while nothing is typed), then everything that matches.
   const rows = useMemo(() => {
     const q = norm(query.trim());
-    const match = (o: SelectOption) => !q || norm(`${o.label} ${o.hint ?? ''} ${o.description ?? ''}`).includes(q);
+    const match = (o: SelectOption) => !q || norm(`${o.label} ${o.hint ?? ''} ${o.description ?? ''} ${o.find ?? ''}`).includes(q);
     const all = options.filter(match);
     const groups: { title: string | null; items: SelectOption[] }[] = [];
     const recentItems = !q && recent ? recent.map((v) => options.find((o) => o.value === v)).filter((o): o is SelectOption => Boolean(o)) : [];

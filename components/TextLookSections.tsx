@@ -146,7 +146,7 @@ export const LookSlider: React.FC<{
   </div>
 );
 
-/** A row of choices that shares the width and never runs past it. */
+/** A row of choices that shares the width by how long each name is; too narrow for all, they go on to a second line and are never cut. */
 export function LookChoice<T extends string | number>({
   label,
   value,
@@ -165,7 +165,7 @@ export function LookChoice<T extends string | number>({
   return (
     <div className="flex items-center gap-1.5 min-w-0">
       <Label>{label}</Label>
-      <span role="group" aria-label={label} className="flex-1 min-w-0 flex rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
+      <span role="group" aria-label={label} className="flex-1 min-w-0 flex flex-wrap rounded-lg border border-[#2a2c32] bg-[#16171b] p-0.5 text-[11px]">
         {options.map(([id, text, tip]) => (
           <button
             key={String(id)}
@@ -173,7 +173,7 @@ export function LookChoice<T extends string | number>({
             aria-pressed={value === id}
             title={tip}
             onClick={() => onChange(id)}
-            className={`flex-1 min-w-0 truncate px-1 py-0.5 rounded-md cursor-default ${value === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+            className={`flex-auto max-w-full truncate px-1 py-0.5 rounded-md cursor-default ${value === id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
           >
             {text}
           </button>

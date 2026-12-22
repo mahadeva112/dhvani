@@ -1849,6 +1849,20 @@ export const PopupMenu: React.FC<{
     setAt({ left: Math.max(4, Math.min(x, window.innerWidth - width - 4)), top: Math.max(4, Math.min(y, window.innerHeight - height - 4)) });
     el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   }, [x, y]);
+  // Esc closes the menu and nothing under it, wherever the focus is
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const win = box.current?.ownerDocument.defaultView ?? window;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      close.current();
+    };
+    win.addEventListener('keydown', key, true);
+    return () => win.removeEventListener('keydown', key, true);
+  }, []);
   return (
     <div className="fixed inset-0 z-[80]" onPointerDown={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }}>
       <div

@@ -201,7 +201,7 @@ export const MotionTuneCards: React.FC<{
   /** Every caption gets this one, as set here. */
   onApplyAll?: () => void;
 }> = ({ id, where, tune, onTune, onApply, onApplyAll }) => {
-  const options = useMemo(() => [{ value: '', label: 'None' }, ...PRESETS.map((p) => ({ value: p.id, label: p.name, hint: p.family }))], []);
+  const options = useMemo(() => [{ value: '', label: 'None' }, ...PRESETS.map((p) => ({ value: p.id, label: p.name, group: p.family, find: p.family }))], []);
   const [naming, setNaming] = useState<string | null>(null);
   const preset = presetById(id);
   const speed = tune.speed && tune.speed > 0 ? tune.speed : 1;
