@@ -1,5 +1,5 @@
 
-import { Box, PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Zap, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
+import { PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Zap, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
 import {Angles,CompoundTimeline} from './StudioTimeline'
 import type { StudioMonitor } from './VideoStudio';
 import './video-studio.css';
@@ -16,7 +16,7 @@ import {buildPreset} from '../services/comp/presets'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
-import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil, Clapperboard } from 'lucide-react';
+import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil, Clapperboard } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
@@ -51,7 +51,12 @@ import { saveFileAs } from '../services/saveFile';
 import { SourceViewer, type SourceMarks } from './SourceViewer';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 import { clearPreviewCache } from '../services/comp/item'
-import { newTextItem, setTextKey, TEXT_EFFECTS, TEXT_TITLES, type TextItem } from '../services/textOverlay';
+import { IconMark, IconsPage, useIcons } from './IconsPage';
+import { TEXT_MINE, TextsPage, findTextCards, textCard, textKindCounts } from './TextsPage';
+import { findIcons, libraryIcon } from '../services/iconLibrary';
+import { pickTextPart } from '../services/textPartPick';
+import { iconDeco, type TextIcon } from '../services/iconItem';
+import { freeTextRow, motionIdsOf, newIconItem, newTextItem, setTextKey, TEXT_TITLES, withMotion, type TextItem } from '../services/textOverlay';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
@@ -95,7 +100,7 @@ import type { ScreenTextState, ScriptPair } from '../services/screenText';
 import { StylePanel, findCaptionLooks } from './StylePanel';
 import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, InspectorTabs, Segmented, useChangedCount } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
-import { CAPTION_PRESETS, captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
+import { CAPTION_PRESETS, captionPresets, lookPatch, OWN_MOTION, styleForCue, withCaptionMotion, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord, SoundTrack, TrackSound, VideoGenerations } from '../services/videoEdit';
 import { KineticFromSpeech } from './KineticFromSpeech';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
@@ -346,7 +351,7 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 /** A caption being dragged on its lane. */
 type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
-type PanelId = 'sfx' | 'media' | 'captions' | 'style' | 'text' | 'speech' | 'motion' | 'clipfx' | 'titles' | 'filters' | 'transitions' | 'mix' | 'audio' | 'generate';
+type PanelId = 'icons' | 'sfx' | 'media' | 'captions' | 'style' | 'text' | 'speech' | 'motion' | 'clipfx' | 'titles' | 'filters' | 'transitions' | 'mix' | 'audio' | 'generate';
 /** Top to bottom on the timeline: captions, then texts, then the video tracks, as titles sit over pictures in Resolve. */
 const KIND_RANK: Record<string, number> = { captions: 0, text: 1, video: 2 };
 /** What the right-hand inspector shows: the thing picked last, or the project when nothing is. */
@@ -364,10 +369,11 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     id: 'titles',
     label: 'Titles',
     icon: Type,
-    hint: 'Ready titles, names and lower thirds, texts of your own, and words from the speech',
+    hint: 'Ready titles, names and lower thirds, texts of your own, icons, and words from the speech',
     pages: [
       { id: 'titles', label: 'Titles' },
       { id: 'text', label: 'Texts' },
+      { id: 'icons', label: 'Icons' },
       { id: 'speech', label: 'From speech' },
     ],
   },
@@ -425,12 +431,12 @@ const CLIP_FX_SUBS: LibrarySub[] = clipFxKinds().map((k) => ({ ...k, label: k.id
 const TRANSITION_SUBS: LibrarySub[] = transitionKinds(true).map((k) => ({ ...k, label: k.id }));
 const TRANSITION_SUBS_NO_V1: LibrarySub[] = transitionKinds(false).map((k) => ({ ...k, label: k.id }));
 /** The kinds whose own kinds list beside the rail (Mock D). */
-type TreeParent = 'titles' | EffectsPageId;
+type TreeParent = 'titles' | 'text' | EffectsPageId;
 /** The three under Effects, in one tree. */
 type EffectsPageId = 'motion' | 'clipfx' | 'transitions';
 const isEffectsPage = (page: string): page is EffectsPageId => page === 'motion' || page === 'clipfx' || page === 'transitions';
 /** What the one search lists, top to bottom (Music & sound is in Media; the tree narrows to it). */
-const SEARCH_ORDER: PanelId[] = ['media', 'captions', 'style', 'titles', 'text', 'motion', 'clipfx', 'transitions', 'filters'];
+const SEARCH_ORDER: PanelId[] = ['media', 'captions', 'style', 'titles', 'text', 'icons', 'motion', 'clipfx', 'transitions', 'filters'];
 /** No script lines given (a project without a translation). */
 const NO_PAIRS: ScriptPair[] = [];
 const NO_TEXTS: TextItem[] = [];
@@ -1903,7 +1909,7 @@ export const VideoEditWindow: React.FC<{
       return next;
     });
   /** The kind picked under Titles and under Text effects in the tree (null: all of them), and which of the two are opened out. */
-  const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; motion: MotionKind | null; clipfx: string | null; transitions: string | null }>({ titles: null, motion: null, clipfx: null, transitions: null });
+  const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; text: string | null; motion: MotionKind | null; clipfx: string | null; transitions: string | null }>({ titles: null, text: null, motion: null, clipfx: null, transitions: null });
   /** Effects as thin rows, as DaVinci's, or as cards. */
   const [effectsView, setEffectsView] = useState<LibraryView>(readLibraryView);
   /*
@@ -2658,7 +2664,7 @@ export const VideoEditWindow: React.FC<{
                 <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
                 {/* Mock C: grey boxes as DaVinci's subtitles; the words only where a box has room for them (the tip always has them) */}
                 <span className="@max-[72px]:invisible">{cue.text.replace(/\n/g, ' ')}</span>
-                {moving && <span className="block truncate text-[9.5px] leading-[12px] text-violet-200/90">{presetById(names.get(cue) ?? '')?.name ?? ''}</span>}
+                {moving && <span className="block truncate text-[9.5px] leading-[12px] text-violet-200/90">{names.get(cue) === OWN_MOTION ? 'Own animation' : (presetById(names.get(cue) ?? '')?.name ?? '')}</span>}
                 <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
                 {off !== null && (
                   <span
@@ -2794,6 +2800,7 @@ export const VideoEditWindow: React.FC<{
               <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
               {lift && lift.behind !== item.behind && <span className="mr-1 font-semibold">{lift.behind ? '→ T2 · behind the person ·' : '→ T1 · in front ·'}</span>}
               {item.title !== 'none' && <span className="mr-1 opacity-70">{TEXT_TITLES.find((d) => d.id === item.title)?.label} ·</span>}
+              {item.icon && <IconMark icon={item.icon} className="inline-block w-3 h-3 mr-1 align-[-2px]" />}
               {item.text.replace(/\n/g, ' ') || 'Empty'}
               <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
             </div>
@@ -3697,7 +3704,9 @@ export const VideoEditWindow: React.FC<{
           const n = Object.keys(cues[picked]?.words ?? {}).length;
           if (n) badge = String(n);
         }
-        return badge ? { ...tab, badge } : tab;
+        // An icon's first tab is the icon itself.
+        const named = tabKind === 'text' && tab.id === 'text' && pickedText?.icon ? { ...tab, label: 'Icon', icon: Shapes, hint: 'Which icon, its lines, size and colours' } : tab;
+        return badge ? { ...named, badge } : named;
       })
     : [];
   /** Several clips picked, and nothing else: the Inspector sets them all at once. */
@@ -3715,7 +3724,7 @@ export const VideoEditWindow: React.FC<{
           })()
         : shown === 'text' && pickedText
           ? {
-              icon: Type,
+              icon: pickedText.icon ? Shapes : Type,
               name: pickedText.text.replace(/\n/g, ' / ') || 'Empty',
               where: `${pickedText.copy ? 'Copy' : pickedText.screen ? 'Screen' : pickedText.behind ? 'T2' : 'T1'} · ${span(pickedText.start, pickedText.end)}`,
               at: pickedText.start,
@@ -3756,12 +3765,12 @@ export const VideoEditWindow: React.FC<{
   const handPicked = captions.filter((c) => c.motion).length;
   const applyMotion = (id: string) => {
     if (motionWhere === 'text' && pickedText) {
-      onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? { ...t, preset: id || undefined } : t)));
+      onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? withMotion(t, id) : t)));
     } else if (motionWhere === 'caption' && motionCaption) {
       saveCaptions(captions.map((c, n) => (n === selected ? { ...c, motion: id || undefined } : c)));
     } else {
       // Every caption: the one for all, with hand picks, Smart Auto and Take turns let go.
-      onCaptionStyleChange({ ...captionStyle, motion: id, smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
+      onCaptionStyleChange({ ...withCaptionMotion(captionStyle, id), smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
       if (handPicked) saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)));
     }
   };
@@ -3772,18 +3781,18 @@ export const VideoEditWindow: React.FC<{
   };
   /** Every caption gets this animation: hand picks, Smart Auto and Take turns let go. */
   const applyMotionToAll = (id: string) => {
-    onCaptionStyleChange({ ...captionStyle, motion: id, smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
+    onCaptionStyleChange({ ...withCaptionMotion(captionStyle, id), smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
     if (captions.some((c) => c.motion)) saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)));
   };
   // The Effects Library: counts by each kind in the tree (the matches while searching), and what each kind shows.
   const libraryWords = libraryQuery.trim().toLowerCase();
   const searching = libraryWords.length > 0;
   /** Titles or Effects open, not searching: their kinds show beside the rail, or as a dropdown when there is no room. */
-  const subPage: TreeParent | null = pageOpen && (!searching || searchKind === panel) && (panel === 'titles' || isEffectsPage(panel)) ? panel : null;
+  const subPage: TreeParent | null = pageOpen && (!searching || searchKind === panel) && (panel === 'titles' || panel === 'text' || isEffectsPage(panel)) ? panel : null;
   /** Effects, not searching: its three kinds in one tree. */
-  const effectsTree = !searching && subPage !== null && subPage !== 'titles';
+  const effectsTree = !searching && subPage !== null && isEffectsPage(subPage);
   /** Room for the list beside the rail and still two cards across (a title card is 128 px at least, an effect 96). */
-  const listFits = effectsTree ? libraryShown - railWidth - EFFECTS_TREE_WIDTH >= 180 : libraryShown - railWidth - SUB_LIST_WIDTH >= (panel === 'titles' ? 290 : 226);
+  const listFits = effectsTree ? libraryShown - railWidth - EFFECTS_TREE_WIDTH >= 180 : libraryShown - railWidth - SUB_LIST_WIDTH >= (panel === 'titles' || panel === 'text' ? 290 : 226);
   const subsShown: 'list' | 'bar' = !subFolded && listFits ? 'list' : 'bar';
   const transitionSubs = onCutFxChange ? TRANSITION_SUBS : TRANSITION_SUBS_NO_V1;
   const effectsPages = [
@@ -3792,10 +3801,12 @@ export const VideoEditWindow: React.FC<{
     { id: 'transitions', label: 'Transitions', subs: transitionSubs, total: transitionSubs.reduce((n, s) => n + s.count, 0) },
   ];
   const effectsPage = effectsPages.find((p) => p.id === subPage) ?? effectsPages[0];
+  /** The Texts page's kinds; Mine as kept on this computer now. */
+  const textSubs: LibrarySub[] = subPage === 'text' ? textKindCounts(searching ? libraryQuery : '').map(({ id, count }) => ({ id, label: id, count, gapBefore: id === TEXT_MINE })) : [];
   const subProps = {
-    title: subPage === 'titles' ? 'Titles' : effectsPage.label,
-    subs: subPage === 'titles' ? titleSubs : effectsPage.subs,
-    total: subPage === 'titles' ? titleSubs.reduce((n, s) => n + s.count, 0) : effectsPage.total,
+    title: subPage === 'titles' ? 'Titles' : subPage === 'text' ? 'Texts' : effectsPage.label,
+    subs: subPage === 'titles' ? titleSubs : subPage === 'text' ? textSubs : effectsPage.subs,
+    total: subPage === 'titles' || subPage === 'text' ? (subPage === 'text' ? textSubs : titleSubs).reduce((n, s) => n + s.count, 0) : effectsPage.total,
     scrollRef: libScrollRef,
     only: subPage && !searching ? (librarySub[subPage] as string | null) : null,
     onAll: () => {
@@ -3809,6 +3820,8 @@ export const VideoEditWindow: React.FC<{
     },
   };
   const audioItems = media.filter((m) => m.kind === 'audio');
+  // Read when the search or the Icons page first needs them.
+  const { icons } = useIcons(searching || panel === 'icons' || draggingCard()?.startsWith('icon:') === true);
   const named = (name: string) => name.toLowerCase().includes(libraryWords);
   const libCount: Partial<Record<PanelId, number>> = searching
     ? {
@@ -3817,7 +3830,8 @@ export const VideoEditWindow: React.FC<{
         captions: cues.filter((c) => named(c.text)).length,
         style: findCaptionLooks(libraryWords).length,
         titles: findTitles(libraryWords).length,
-        text: textsNow.filter((t) => named(t.text)).length,
+        text: textsNow.filter((t) => named(t.text)).length + findTextCards(libraryWords),
+        icons: icons ? findIcons(icons, libraryWords).length : 0,
         motion: findMotions(libraryWords).length,
         clipfx: findClipFx(libraryWords).length,
         transitions: findTransitions(libraryWords).length,
@@ -3843,7 +3857,7 @@ export const VideoEditWindow: React.FC<{
     } else {
       setPanel(page);
       showPanel('library', true);
-      if (page === 'titles' || isEffectsPage(page)) setLibrarySub((was) => ({ ...was, [page]: null }));
+      if (page === 'titles' || page === 'text' || isEffectsPage(page)) setLibrarySub((was) => ({ ...was, [page]: null }));
     }
     if (page === 'captions') return; // The effect below brings every caption's settings.
     if (to === 'captions' && shown !== 'caption') showAllCaptions();
@@ -4005,7 +4019,7 @@ export const VideoEditWindow: React.FC<{
           ok: true,
           el: row,
           apply: () => {
-            onTextsChange(textsRef.current.map((t) => (t.id === textHere.id ? { ...t, preset: id } : t)));
+            onTextsChange(textsRef.current.map((t) => (t.id === textHere.id ? withMotion(t, id) : t)));
             setSelectedTextId(textHere.id);
             setFocus('text');
           },
@@ -4079,19 +4093,24 @@ export const VideoEditWindow: React.FC<{
       if (V1_FX.includes(fx.id) && onMainTransformChange && !v1Off && time < length) return { label: `${fx.label} on V1 at ${formatTimecode(time)}`, ok: true, el: row, apply: () => addV1Fx(fx.id, time) };
       return none('Drop it on a clip of V2 or above.');
     }
-    if (kind === 'textlook') {
-      const look = TEXT_EFFECTS.find((e) => e.id === id);
-      if (!look) return none('');
+    if (kind === 'icon') {
+      const [iconId, look] = id.split(':');
+      const found = icons?.find((i) => i.id === iconId);
+      if (!found) return none('');
+      const icon = libraryIcon(found, look === 'filled' ? 'filled' : 'line');
+      const beside = textHere && !textHere.icon && !textHere.comp && !textHere.lottie && textHere.title === 'none' && textHere.text.trim() ? textHere : null;
+      return beside
+        ? { label: `${icon.name} beside ${name(beside)}`, ok: true, el: row, apply: () => addIcon(icon, time, beside) }
+        : { label: `${icon.name} at ${formatTimecode(time)}`, ok: true, el: row, apply: () => addIcon(icon, time) };
+    }
+    if (kind === 'textcard') {
+      const title = textCard(id);
+      if (!title) return none('');
       return {
-        label: `A ${look.label} text at ${formatTimecode(time)}`,
+        label: `${title.label} at ${formatTimecode(time)}`,
         ok: true,
         el: row,
-        apply: () => {
-          const made = { ...newTextItem(time, length), effect: look.id, color: look.color, accent: look.accent };
-          onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
-          setSelectedTextId(made.id);
-          setFocus('text');
-        },
+        apply: () => addTextCard(title.make, time),
       };
     }
     return none('');
@@ -4154,7 +4173,7 @@ export const VideoEditWindow: React.FC<{
     if (!id) return showLibPreview(null);
     const label = presetById(id)?.name ?? id;
     const base = shown === 'text' && pickedText ? pickedText : null;
-    if (base) return showLibPreview({ label, motionText: { ...base, id: 'library-preview-motion', preset: id, start: 0, end: Math.max(1.6, base.end - base.start) }, hideText: base.id });
+    if (base) return showLibPreview({ label, motionText: { ...withMotion(base, id), id: 'library-preview-motion', start: 0, end: Math.max(1.6, base.end - base.start) }, hideText: base.id });
     const words = cues[picked]?.text ?? cues.find((c) => c.start <= clock.currentTime && clock.currentTime < c.end)?.text ?? cues.find((c) => c.start >= clock.currentTime)?.text ?? 'Motion';
     showLibPreview({
       label,
@@ -4204,7 +4223,34 @@ export const VideoEditWindow: React.FC<{
     onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
     setSelectedTextId(made.id);
     setFocus('text');
-    setPanel('text');
+  };
+  /** A card of the Texts page at `at`: a text goes below the ones already shown then, not on top of them; a Lottie keeps its place. */
+  const addTextCard = (make: MakeText, at = clock.currentTime) => {
+    const made = make(at, length, pictureShape());
+    addTitle(() => (made.lottie ? made : { ...made, y: freeTextRow(textsRef.current, made.start, made.end) }));
+  };
+  /** An icon on the picture at `at`, on its own; or beside a text, as a shape that comes in with it. */
+  const addIcon = (icon: TextIcon, at: number, beside: TextItem | null = null) => {
+    if (beside) {
+      const deco = [...(beside.shade?.deco ?? []), iconDeco(icon, beside.color)].slice(0, 8);
+      onTextsChange(textsRef.current.map((t) => (t.id === beside.id ? { ...t, shade: { ...t.shade, deco } } : t)));
+      setSelectedTextId(beside.id);
+      setInspectorTab((was) => ({ ...was, text: 'style' }));
+      // Its rows open in Decoration, as a click on it in the Viewer does.
+      pickTextPart(beside.id, `deco:${deco.length - 1}`);
+    } else {
+      const made = newIconItem(icon, at, length, textsRef.current);
+      onTextsChange([...textsRef.current, made].sort((a, b) => a.start - b.start));
+      setSelectedTextId(made.id);
+    }
+    setFocus('text');
+  };
+  /** The text an icon can go beside: a picked plain one with words of its own. */
+  const besideText = shown === 'text' && pickedText && !pickedText.icon && !pickedText.comp && !pickedText.lottie && pickedText.title === 'none' && pickedText.text.trim() ? pickedText : null;
+  const previewIcon = (icon: TextIcon | null) => {
+    if (!icon) return showLibPreview(null);
+    const at = clock.currentTime;
+    showLibPreview({ label: icon.name, text: { ...newIconItem(icon, at, length, textsRef.current), id: 'library-preview', start: at - 1, end: at + 2 } });
   };
   /** A kind's page; with `extra`, only its tiles: those a search finds, or those in Favourites or Recently used. */
   const libraryPage = (id: PanelId, extra?: { query?: string; only?: string[]; sectioned?: boolean }): React.ReactNode => {
@@ -4312,7 +4358,7 @@ export const VideoEditWindow: React.FC<{
             target={motionWhere}
             captionCount={cues.length}
             caption={motionCaption ? { label: `caption ${selected + 1}`, motion: motionCaption.motion ?? '' } : null}
-            text={pickedText ? { label: pickedText.text || 'Empty', preset: pickedText.preset ?? '' } : null}
+            text={pickedText ? { label: pickedText.text || 'Empty', presets: motionIdsOf(pickedText) } : null}
             onApply={applyMotion}
             kind={extra?.sectioned ? 'all' : extra ? undefined : kind === 'Recent' ? 'recent' : kind === 'Mine' ? 'mine' : (kind ?? 'all')}
             onApplyTune={applyTune}
@@ -4324,6 +4370,10 @@ export const VideoEditWindow: React.FC<{
           />
         );
       }
+      case 'text':
+        return <TextsPage onAdd={addTextCard} onPreview={previewTitle} kind={extra ? null : librarySub.text} onOnly={extra ? undefined : (k) => setLibrarySub((was) => ({ ...was, text: k }))} query={extra?.query} playhead={clock.currentTime} />;
+      case 'icons':
+        return <IconsPage query={extra ? extra.query ?? '' : ''} few={Boolean(extra) && searchKind !== 'icons'} beside={besideText ? besideText.text.replace(/\n/g, ' / ') : null} onAdd={(icon, beside) => addIcon(icon, clock.currentTime, beside ? besideText : null)} onPreview={previewIcon} />;
       case 'titles':
         return <TitlesPanel onAdd={addTitle} onPreview={previewTitle} onOnly={extra ? undefined : (g) => setLibrarySub((was) => ({ ...was, titles: g }))} group={extra?.sectioned ? 'All' : extra ? undefined : (librarySub.titles ?? 'All')} query={extra ? extra.query : ''} only={extra?.only} />;
       case 'style':
@@ -4439,6 +4489,7 @@ export const VideoEditWindow: React.FC<{
                       <span className="shrink-0 font-mono text-[11px] text-slate-500 tabular-nums">{formatTimecode(t.start)}</span>
                     </button>
                   ))}
+                {libraryPage('text', { query: libraryWords })}
               </div>
             ) : (
               libraryPage(id, { query: libraryWords })
@@ -4931,7 +4982,8 @@ export const VideoEditWindow: React.FC<{
                     <input
                       value={libraryQuery}
                       onChange={(e) => {
-                        if (!libraryQuery) setSearchKind(null);
+                        // Typing on the Icons page looks for an icon; anywhere else, for everything.
+                        if (!libraryQuery) setSearchKind(panel === 'icons' && !panels.captions ? 'icons' : null);
                         setLibraryQuery(e.target.value);
                       }}
                       onKeyDown={(e) => {
@@ -4940,7 +4992,7 @@ export const VideoEditWindow: React.FC<{
                           setLibraryQuery('');
                         }
                       }}
-                      placeholder="Search titles, effects, looks, files"
+                      placeholder={panel === 'icons' && !searching ? 'Find an icon: phone, heart, ফুল…' : 'Search titles, effects, looks, files'}
                       aria-label="Search the Library"
                       className="flex-1 min-w-0 bg-transparent text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none"
                     />
@@ -5032,34 +5084,6 @@ export const VideoEditWindow: React.FC<{
                       setFocus('text');
                     }}
                   />
-                ) : panel === 'text' ? (
-                  <>
-                  <button
-                    type="button"
-                    onClick={openMotion}
-                    title="A 3D title at the playhead (or from the picked text), opened in the motion editor"
-                    className="h-8 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-white/5 flex items-center justify-center gap-1.5 cursor-default"
-                  >
-                    <Box className="w-3.5 h-3.5" /> New 3D title
-                  </button>
-                  <TextPanel
-                    part="list"
-                    texts={textsNow}
-                    selectedId={selectedTextId}
-                    onSelect={(id) => {
-                      setSelectedTextId(id);
-                      setFocus(id ? 'text' : null);
-                    }}
-                    onChange={onTextsChange}
-                    playhead={clock.currentTime}
-                    total={length}
-                    onSeek={onSeek}
-                    onPlayFrom={(t) => {
-                      onSeek(t);
-                      if (!clock.isPlaying) onTogglePlay();
-                    }}
-                  />
-                  </>
                 ) : panel === 'generate' ? (
                   <GeneratePage onAdd={() => insertLane.generateAtPlayhead()} making={insertLane.generating} director={director} playhead={clock.currentTime} />
                 ) : panel === 'mix' ? (
@@ -5197,7 +5221,7 @@ export const VideoEditWindow: React.FC<{
               />
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 {/* Mock D: no coloured kind icon; the name says what is picked */}
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{copyOpen ? 'Copy animation' : screenFind ? 'Screen text' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{copyOpen ? 'Copy animation' : screenFind ? 'Screen text' : shown === 'clip' ? 'Clip' : shown === 'text' ? (pickedText?.icon ? 'Icon' : 'Text') : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className={`text-[11px] text-slate-500 truncate ${identity ? 'hidden' : ''}`}>
                   {copyOpen
                     ? copyG.graphic?.name
@@ -5694,7 +5718,7 @@ export const VideoEditWindow: React.FC<{
                     )}
                     {/* How every caption comes in and goes, Smart Auto and Take turns: once on the Effects page's own Inspector (2026-12-19) */}
                     <div className="shrink-0">
-                      <InspectorCard icon={Orbit} title="Animation of every caption" value={captionStyle.smart.on ? 'Smart Auto' : presetById(captionStyle.motion)?.name ?? 'None'} open={motionOpen}>
+                      <InspectorCard icon={Orbit} title="Animation of every caption" value={captionStyle.smart.on ? 'Smart Auto' : captionStyle.motion === OWN_MOTION ? 'Your own' : presetById(captionStyle.motion)?.name ?? 'None'} open={motionOpen}>
                         {/* Its parts under one line each, in the column's one scroll (2026-12-20: no scroll inside a scroll) */}
                         <div className="flex flex-col gap-2 [&>*]:shrink-0">
                         <MotionInspector
@@ -5827,7 +5851,7 @@ export const VideoEditWindow: React.FC<{
     >
       <PageScrollLock />
 
-      {motionItem?.comp&&createPortal(<CompEditor backdrop={motionBackdrop(motionItem)} comp={motionItem.comp} words={motionItem.sub} title={motionItem.sub}
+      {motionItem?.comp&&createPortal(<CompEditor fresh={motionItem===draftMotion} backdrop={motionBackdrop(motionItem)} comp={motionItem.comp} words={motionItem.sub} title={motionItem.sub}
         onChange={comp=>{
          if(draftMotion&&!textsRef.current.some(t=>t.id===motionItem.id)){
           onTextsChange([...textsRef.current,{...motionItem,comp}].sort((a,b)=>a.start-b.start))
@@ -6581,6 +6605,11 @@ export const VideoEditWindow: React.FC<{
                         : { label: 'Add at the playhead', icon: Plus, on: () => el.click() };
               const more: MenuItem[] = [
                 ...(kind === 'motion' && target ? [{ label: `Add to all ${cues.length} captions`, icon: Subtitles, on: () => applyMotionToAll(id), disabled: cues.length === 0 }] : []),
+                ...(kind === 'icon' && besideText ? [{ label: `Add beside “${besideText.text.replace(/\n/g, ' / ')}”`, icon: Type, on: () => {
+                  const [iconId, look] = id.split(':');
+                  const found = icons?.find((i) => i.id === iconId);
+                  if (found) addIcon(libraryIcon(found, look === 'filled' ? 'filled' : 'line'), clock.currentTime, besideText);
+                } }] : []),
                 ...(kind === 'cutfx' ? [{ label: 'Add on every V1 cut', icon: Scissors, on: () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })) }] : []),
               ];
               const groups: MenuItem[][] = [[add, ...more]];

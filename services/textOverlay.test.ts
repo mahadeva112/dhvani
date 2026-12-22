@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { advancedIns, advancedOuts, advancedLoops, advancedPose, cyclePose, entryForExit } from './advancedText.ts';
 import { BEHIND_PRESETS, drawTextItem, freeTextRow, normalizeFrame, TEXT_INS, TEXT_LOOPS, TEXT_OUTS, TEXT_TITLES, graphemes, inPose, loopPhaseAt, newTextItem, newBehindItem, newTitleItem, normalizeTextItems, outPose, textMotion, shiftColor, textAt, typedText, textKeyAt, textPlacedAt, setTextKey, hasTextKey, shapeEm, textHasShapes, shapePose, motionAmountKeys } from './textOverlay.ts';
 
 test('newTextItem starts at the playhead, three seconds, inside the video', () => {
@@ -140,6 +141,55 @@ const measuringCtx = () => {
   }) as unknown as CanvasRenderingContext2D;
   return { ctx, written };
 };
+
+test('advanced entrances, exits and loops survive save/load and draw with Bengali text', () => {
+  assert.equal(advancedIns.length, 20);
+  assert.equal(advancedOuts.length, 20);
+  assert.equal(advancedLoops.length, 10);
+  for (const [i, entry] of advancedIns.entries()) {
+    const animOut = advancedOuts[i].id;
+    const loop = advancedLoops[i % advancedLoops.length].id;
+    assert.equal(entryForExit(animOut), entry.id);
+    const [item] = normalizeTextItems([{ ...newTextItem(0, 3, 'advanced'), text: 'শক্তি আছে', effect: 'plain', animIn: entry.id, animOut, loop }]);
+    assert.deepEqual([item.animIn, item.animOut, item.loop], [entry.id, animOut, loop]);
+    for (const words of [undefined, { 0: { color: '#aa88ff' } }]) {
+      for (const t of [0, 0.24, 1, 2.76, 3]) {
+        const { ctx, written } = measuringCtx();
+        drawTextItem(ctx, { ...item, words }, 1280, 720, textMotion(item, t));
+        if (t === 0 || t === 3) assert.equal(written.length, 0, entry.id);
+        if (t === 1) assert.equal(written.map((w) => w.text).join('').replace(/\s/g, ''), 'শক্তিআছে', entry.id);
+      }
+    }
+    if (entry.by) {
+      assert.ok(motionAmountKeys('in', entry.id).includes('step'));
+      assert.ok(motionAmountKeys('out', animOut).includes('step'));
+    }
+    for (const n of [1, 2, 9]) for (let k = 0; k < n; k++) {
+      assert.equal(advancedPose(entry.id, 0, k, n).alpha, 0);
+      assert.deepEqual(advancedPose(entry.id, 1, k, n), {});
+      for (const v of Object.values(advancedPose(entry.id, 0.65, k, n, 1.4))) {
+        if (typeof v === 'number') assert.ok(Number.isFinite(v), entry.id);
+      }
+    }
+  }
+});
+
+test('advanced cycles close seamlessly and word motion preserves whole runs', () => {
+  for (const loop of advancedLoops) {
+    const first = cyclePose(loop.id, 0, 3);
+    const last = cyclePose(loop.id, 1, 3);
+    assert.notDeepEqual(first, cyclePose(loop.id, 0.35, 3));
+    for (const k of Object.keys(first) as (keyof typeof first)[]) {
+      assert.ok(Math.abs(Number(first[k]) - Number(last[k])) < 1e-8, loop.id);
+    }
+  }
+  const item = { ...newTextItem(0, 3, 'word'), text: 'প্রথম শব্দ', effect: 'plain' as const, animIn: 'vault' as const, loop: 'bounceBeat' as const };
+  for (const words of [undefined, { 0: { color: '#aa88ff' } }]) {
+    const { ctx, written } = measuringCtx();
+    drawTextItem(ctx, { ...item, words }, 1280, 720, textMotion(item, 1));
+    assert.deepEqual(written.map((w) => w.text), ['প্রথম', 'শব্দ']);
+  }
+});
 
 test('a text without a box of its own is drawn as before: its box is its lines', () => {
   const item = { ...newTextItem(0, 10, 'a'), text: 'one two', size: 10, x: 0.5, y: 0.5 };
@@ -282,4 +332,18 @@ test('a motion comp is a new picture each of its frames: the preview and the cli
   const item = { ...newTextItem(0, 10), comp: { w: 100, h: 100, fps: 30, duration: 2, layers: [] } };
   assert.notEqual(textFrameKey(item, 0), textFrameKey(item, 500));
   assert.equal(textFrameKey(item, 500), textFrameKey(item, 510));
+});
+
+test('a picked motion title shows once it is in while paused, not its empty first frame, then follows the playhead', async () => {
+  const { pickedMotion, newTextItem } = await import('./textOverlay.ts');
+  const comp = { w: 100, h: 100, fps: 30, duration: 3, layers: [] };
+  const title = { ...newTextItem(0, 10), start: 2, end: 5, comp };
+  assert.equal(pickedMotion(title, 2).ms, 1600);
+  assert.equal(pickedMotion(title, 4.5).ms, 2500);
+  // Cut short on the timeline, it shows inside what is left of it.
+  assert.ok(Math.abs(pickedMotion({ ...title, end: 3 }, 2).ms! - 600) < 1e-6);
+  // Keys of its own are set at the playhead, so it shows there.
+  assert.equal(pickedMotion({ ...title, keys: { scale: [{ t: 0, v: 1 }] } } as typeof title, 2).ms, 0);
+  // A plain text shows whole, as before.
+  assert.equal(pickedMotion({ ...newTextItem(0, 10), start: 2, end: 5 }, 2).ms, undefined);
 });

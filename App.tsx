@@ -12,7 +12,8 @@ import { cleanPastedScript } from './services/scriptAlignService';
 import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './services/captionStyle';
 import { fontInstalled } from './services/fontScript';
 import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
-import { aspectOfRatio, changeText, newAgentText, textOptions } from './services/agentText';
+import { asksForIcon, aspectOfRatio, changeCaptionStyle, changeText, iconOptions, newAgentText, textOptions, withAgentIcon } from './services/agentText';
+import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
 import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
@@ -7070,8 +7071,9 @@ export default function App() {
       }
       case 'set_caption_style': {
         const job = projectFor(args.projectId);
-        const patch = (args.style && typeof args.style === 'object' ? args.style : {}) as Record<string, unknown>;
-        const style = normalizeCaptionStyle({ ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...patch });
+        let patch = (args.style && typeof args.style === 'object' ? args.style : {}) as Record<string, unknown>;
+        if (asksForIcon(patch)) patch = withAgentIcon(patch, await loadIcons());
+        const style = changeCaptionStyle(normalizeCaptionStyle(job.captionStyle ?? DEFAULT_CAPTION_STYLE), patch);
         updateJobWith(job.id, () => ({ captionStyle: style }), { label: `${client}: caption look`, key: `ai-captions-${Date.now()}` });
         return {
           captionStyle: style,
@@ -7099,7 +7101,12 @@ export default function App() {
         const plain: Record<string, unknown> = {};
         for (const k of ['end', 'x', 'y', 'size', 'font', 'color', 'bold'] as const) if (args[k] !== undefined && args[k] !== null) plain[k] = args[k];
         if (typeof plain.end === 'number') plain.end = Math.max(start + 0.2, plain.end);
-        const look = args.look && typeof args.look === 'object' ? (args.look as Record<string, unknown>) : {};
+        let look = args.look && typeof args.look === 'object' ? (args.look as Record<string, unknown>) : {};
+        if (asksForIcon(look)) look = withAgentIcon(look, await loadIcons());
+        // An icon in place of words: plain white in the middle unless the look says otherwise.
+        if (look.icon) {
+          look = { text: (look.icon as { name: string }).name, effect: 'plain', color: '#ffffff', size: 12, y: 0.5, ...plain, ...look };
+        }
         const { item: clean, ignored } = changeText(base, { ...plain, ...look });
         updateJobWith(job.id, (j) => ({ videoTexts: [...(j.videoTexts || []), clean] }), { label: `${client}: text`, key: `ai-text-${Date.now()}` });
         return {
@@ -7113,8 +7120,9 @@ export default function App() {
         const id = String(args.textId || '');
         const was = (job.videoTexts || []).find((t) => t.id === id);
         if (!was) throw new Error(`No text ${id}; dhvani_app_project_status lists them.`);
-        const change = args.change && typeof args.change === 'object' ? (args.change as Record<string, unknown>) : {};
+        let change = args.change && typeof args.change === 'object' ? (args.change as Record<string, unknown>) : {};
         if (!Object.keys(change).length) throw new Error('Give change: the fields to set.');
+        if (asksForIcon(change)) change = withAgentIcon(change, await loadIcons());
         const { item, ignored } = changeText(was, change);
         updateJobWith(job.id, (j) => ({ videoTexts: (j.videoTexts || []).map((t) => (t.id === id ? item : t)).sort((a, b) => a.start - b.start) }), {
           label: `${client}: text changed`,
@@ -7146,6 +7154,7 @@ export default function App() {
         };
       }
       case 'text_options':
+        if (args.list === 'icons') return iconOptions(await loadIcons(), typeof args.search === 'string' ? args.search : undefined);
         return textOptions(typeof args.list === 'string' ? args.list : undefined, typeof args.search === 'string' ? args.search : undefined);
       case 'clips': {
         const job = projectFor(args.projectId);

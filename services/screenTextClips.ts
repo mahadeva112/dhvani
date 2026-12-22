@@ -24,7 +24,7 @@ export const CLIP_RATES = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60] as const;
 const lookKey = (item: TextItem, t: number) => {
   const m = textMotion(item, t);
   const loop = item.loop && item.loop !== 'none' ? m.loopPhase.toFixed(4) : '';
-  return `${m.inShare.toFixed(4)}|${m.outShare.toFixed(4)}|${loop}|${textFrameKey(item, m.ms)}${item.preset ? `|${Math.round(m.ms)}` : ''}`;
+  return `${m.inShare.toFixed(4)}|${m.outShare.toFixed(4)}|${loop}|${textFrameKey(item, m.ms)}${item.preset || item.build ? `|${Math.round(m.ms)}` : ''}`;
 };
 
 /**

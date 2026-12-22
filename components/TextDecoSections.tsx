@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Frame, ImagePlus, Shapes, Trash2, UserSquare } from 'lucide-react';
+import { Eye, EyeOff, Frame, ImagePlus, Phone, Shapes, Trash2, UserSquare } from 'lucide-react';
 import { pickTextPart, useTextPart } from '../services/textPartPick';
 import { InspectorCard } from './InspectorCard';
 import { Select } from './Select';
 import { LookChoice, LookColor, LookSlider } from './TextLookSections';
+import { IconMark, IconPicker } from './IconsPage';
+import { decoIconName, iconDeco, type TextIcon } from '../services/iconItem';
 import { DECO_KINDS, DEFAULT_BACKDROP, DEFAULT_PICTURE, newDeco, PARTICLE_FX, SHAPES, shapeFromSvg, type DecoIn, type ParticleFx, type DecoKind, type ShadeBackdrop, type ShadeDeco, type ShadePicture } from '../services/textDeco';
 import type { TextShade } from '../services/textShade';
 
@@ -151,14 +153,27 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
   const setBack = (patch: Partial<ShadeBackdrop>) => put({ backdrop: { ...back, ...patch } });
   const pic: ShadePicture = shade.picture ?? { ...DEFAULT_PICTURE, on: false };
   const setPic = (patch: Partial<ShadePicture>) => put({ picture: { ...pic, ...patch } });
-  const name = (k: DecoKind) => DECO_KINDS.find((x) => x.id === k)?.label ?? k;
+  const name = (x: Pick<ShadeDeco, 'kind' | 'shape'>) => decoIconName(x) ?? DECO_KINDS.find((k) => k.id === x.kind)?.label ?? x.kind;
+  /** The icon window: a new icon beside the text, or another in place of the one picked. */
+  const [picking, setPicking] = useState<'new' | 'change' | null>(null);
+  const isIcon = Boolean(d && decoIconName(d));
+  const takeIcon = (icon: TextIcon) => {
+    const made = iconDeco(icon, color, d?.side === 'right' ? 'right' : 'left');
+    if (picking === 'change' && d) {
+      const size = d.size ?? made.size!;
+      return setDeco({ shape: made.shape, path: made.path, vw: made.vw, vh: made.vh, fill: made.fill || undefined, line: made.fill ? 0 : (made.line! * size) / made.size! });
+    }
+    const next = [...decos, made].slice(0, 8);
+    put({ deco: next });
+    setPicked(next.length - 1);
+  };
   return (
     <>
       <InspectorCard
         icon={Shapes}
         title="Decoration"
         focusKey={focus('deco')}
-        value={decos.length ? decos.map((x) => name(x.kind)).join(' · ') : 'none'}
+        value={decos.length ? decos.map(name).join(' · ') : 'none'}
         onReset={() => put({ deco: undefined })}
         resetDisabled={!decos.length}
         resetTip="No shapes"
@@ -183,7 +198,21 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={() => setPicking('new')}
+            title="An icon beside the text (a phone, a pin, a heart…): it comes in with the text"
+            className={`h-[44px] rounded-[3px] border flex flex-col items-center justify-center gap-1 text-[10px] cursor-default ${
+              decos.some((x) => decoIconName(x)) ? 'border-indigo-400/60 bg-indigo-500/10 text-indigo-100' : 'border-[#2a2c32] bg-[#0b0c0e] text-slate-400 hover:text-slate-200 hover:border-slate-500'
+            }`}
+          >
+            <span className="h-4 flex items-center text-indigo-200">
+              <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            Icon
+          </button>
         </div>
+        {picking && <IconPicker title={picking === 'change' ? 'Another icon' : 'An icon beside the text'} current={picking === 'change' && d?.shape ? d.shape.slice(5) : undefined} look={picking === 'change' && d ? (d.fill ? 'filled' : 'line') : undefined} onPick={takeIcon} onClose={() => setPicking(null)} />}
         {decos.length > 0 && (
           <div className="flex flex-wrap gap-1" role="group" aria-label="Shapes on this text">
             {decos.map((x, i) => (
@@ -192,19 +221,19 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
                 className={`h-[22px] pl-2 pr-0.5 rounded-[3px] border text-[11px] flex items-center gap-1 ${i === at ? 'border-slate-400 bg-slate-700 text-white' : 'border-[#2a2c32] text-slate-300'}`}
               >
                 <button type="button" onClick={() => setPicked(i)} className={`cursor-default ${x.hidden ? 'line-through text-slate-500' : ''}`}>
-                  {name(x.kind)}
+                  {name(x)}
                 </button>
                 <button
                   type="button"
                   onClick={() => put({ deco: decos.map((y, n) => (n === i ? { ...y, hidden: y.hidden ? undefined : true } : y)) })}
                   title={x.hidden ? 'Show it again' : 'Hide it (kept, not drawn)'}
-                  aria-label={x.hidden ? `Show the ${name(x.kind)}` : `Hide the ${name(x.kind)}`}
+                  aria-label={x.hidden ? `Show the ${name(x)}` : `Hide the ${name(x)}`}
                   aria-pressed={Boolean(x.hidden)}
                   className="w-4 h-4 grid place-items-center text-slate-400 hover:text-white cursor-default"
                 >
                   {x.hidden ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                 </button>
-                <button type="button" onClick={() => remove(i)} title="Take it away" aria-label={`Take the ${name(x.kind)} away`} className="w-4 h-4 grid place-items-center text-slate-400 hover:text-white cursor-default">
+                <button type="button" onClick={() => remove(i)} title="Take it away" aria-label={`Take the ${name(x)} away`} className="w-4 h-4 grid place-items-center text-slate-400 hover:text-white cursor-default">
                   <Trash2 className="w-3 h-3" />
                 </button>
               </span>
@@ -235,6 +264,17 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
             )}
             {d.kind === 'path' && (
               <>
+                {isIcon ? (
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-[78px] shrink-0 text-[12px] text-slate-400 truncate">Icon</span>
+                    <button type="button" onClick={() => setPicking('change')} title="Pick another icon" className="flex-1 min-w-0 h-[26px] rounded-[3px] border border-[#2a2c32] bg-[#0b0c0e] px-2 text-[11px] text-slate-200 hover:border-slate-500 flex items-center gap-2 cursor-default">
+                      <IconMark icon={{ line: d.fill ? undefined : d.path, solid: d.fill ? d.path : undefined, vw: d.vw ?? 24, vh: d.vh ?? 24, stroke: 2 }} className="w-4 h-4 shrink-0" />
+                      <span className="flex-1 min-w-0 truncate text-left">{decoIconName(d)}</span>
+                      <span className="text-slate-500">Change…</span>
+                    </button>
+                    <span className="w-4 shrink-0" />
+                  </div>
+                ) : (
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span className="w-[78px] shrink-0 text-[12px] text-slate-400 truncate">Shape</span>
                   <span className="flex-1 min-w-0">
@@ -273,15 +313,16 @@ export const TextDecoSections: React.FC<{ shade: TextShade; put: (patch: Partial
                     }}
                   />
                 </div>
+                )}
                 <LookChoice
                   label="Place"
                   value={d.side ?? 'right'}
                   options={[['left', 'Left'], ['right', 'Right'], ['above', 'Above'], ['below', 'Below'], ['over', 'Over']]}
                   onChange={(side) => setDeco({ side })}
                 />
-                <LookSlider label="Size" value={d.size ?? 0.8} min={10} max={2000} step={5} scale={100} onChange={(size) => setDeco({ size })} />
+                <LookSlider label="Size" value={d.size ?? 0.8} min={10} max={2000} step={5} scale={100} onChange={(size) => setDeco({ size, ...(isIcon && d.line && d.size ? { line: (d.line * size) / d.size } : {}) })} />
                 <LookSlider label="Line" value={d.line ?? 0.08} min={0} max={60} step={1} scale={100} onChange={(line) => setDeco({ line })} />
-                <LookChoice label="Fill" value={d.fill ? 'on' : 'off'} options={[['off', 'Line only'], ['on', 'Filled']]} onChange={(v) => setDeco({ fill: v === 'on' })} />
+                {!isIcon && <LookChoice label="Fill" value={d.fill ? 'on' : 'off'} options={[['off', 'Line only'], ['on', 'Filled']]} onChange={(v) => setDeco({ fill: v === 'on' })} />}
                 <LookSlider label="Move across" value={d.dx ?? 0} min={-1000} max={1000} step={5} scale={100} onChange={(dx) => setDeco({ dx: dx || undefined })} />
                 <LookSlider label="Move down" value={d.dy ?? 0} min={-1000} max={1000} step={5} scale={100} onChange={(dy) => setDeco({ dy: dy || undefined })} />
               </>

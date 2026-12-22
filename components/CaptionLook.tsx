@@ -24,7 +24,7 @@ import {
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
 import { pickTextPart, useTextPart } from '../services/textPartPick';
 import type { TextPartKey, TextPartRect } from '../services/textDeco';
-import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textHasShapes, textPartsOf, textPlacedAt, textMotion, type TextItem, type TextMotion } from '../services/textOverlay';
+import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textHasShapes, textPartsOf, textPlacedAt, textMotion, pickedMotion, type TextItem } from '../services/textOverlay';
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
@@ -258,7 +258,7 @@ export const CaptionOverlay: React.FC<{
     // While paused, the picked text shows whole, so it can be seen as it is edited; playing, it moves as in the MP4.
     const onScreen = texts
       .filter((item) => item.start <= t && t < item.end)
-      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? ({ inShare: 1, outShare: 0, loopPhase: 0 } as TextMotion & { loopPhase: number }) : textMotion(item, t) }));
+      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? pickedMotion(item, t) : textMotion(item, t) }));
     const behind = onScreen.filter(({ item }) => item.behind);
     // The frame the person is cut from: the one the video shows now.
     let cutFrom: HTMLVideoElement | null = null;
@@ -693,7 +693,9 @@ export const CaptionOverlay: React.FC<{
               aria-label={isPicked ? 'The picked text: drag to move it, arrow keys nudge it, double-click to type' : `Pick and move the text: ${item.text}`}
               title={
                 isPicked
-                  ? `Drag to move · corners: text size (Shift: all of it) · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
+                  ? item.icon
+                    ? 'Drag to move · corners: size · knob: turn (Shift: 15°) · arrow keys nudge (Shift: more) · Alt: no snapping'
+                    : `Drag to move · corners: text size (Shift: all of it) · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
                   : 'Click to pick this text, drag to move it, double-click to type'
               }
               className={`pointer-events-auto absolute rounded-sm cursor-move touch-none focus:outline-none ${
@@ -702,14 +704,15 @@ export const CaptionOverlay: React.FC<{
               style={{ left: pic.x + box.x, top: pic.y + box.y, width: box.w, height: box.h, zIndex: isPicked ? 3 : 2, ...(turn ? { transform: `rotate(${turn}deg)` } : {}) }}
               onPointerDown={isTyping ? undefined : startMove}
               onDoubleClick={(e) => {
-                if (!onTextChange) return;
+                // An icon has no words to type.
+                if (!onTextChange || item.icon) return;
                 e.stopPropagation();
                 if (!isPicked) onTextPick?.(item.id);
                 setTyping({ id: item.id, text: item.text });
               }}
               onKeyDown={(e) => {
                 if (isTyping) return;
-                if (e.key === 'Enter' && onTextChange) {
+                if (e.key === 'Enter' && onTextChange && !item.icon) {
                   e.preventDefault();
                   e.stopPropagation();
                   setTyping({ id: item.id, text: item.text });
@@ -727,7 +730,7 @@ export const CaptionOverlay: React.FC<{
               {partsLayer}
               {isPicked && !isTyping && onTextChange && (
                 <>
-                  {(titled ? CORNERS : HANDLES).map((h) => (
+                  {(titled || item.icon ? CORNERS : HANDLES).map((h) => (
                     <span
                       key={h.kind}
                       aria-hidden="true"

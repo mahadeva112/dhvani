@@ -14,6 +14,7 @@
 
 import { EASE, type Bezier, type Key, type Target, type Track, type Value } from './anim.ts';
 import { PRESETS, presetById, type Family, type Preset } from './presets.ts';
+import { buildSpans, buildUnitMs, tuneBuild, type TextBuild, type UnitCounts } from './build.ts';
 
 export { PRESETS, presetById, type Family, type Preset };
 export { FAMILIES } from './presets.ts';
@@ -54,12 +55,17 @@ export interface Played {
   tracks: TimedTrack[];
   letters?: { order: MotionOrder; stepMs: number };
   durMs: number;
+  /** Made of layers (build.ts): drawn by those, with no tracks of its own. */
+  build?: TextBuild;
+  /** How many letters, words and lines its text has, at most (a wrapped line is only known once drawn). */
+  counts?: UnitCounts;
 }
 
 /** How long an animation takes to come in, as made (ms); 0 when it has no way in. */
 export const presetInMs = (id: string): number => {
   const preset = presetById(id);
   if (!preset) return 0;
+  if (preset.build) return Math.round(buildUnitMs(preset.build.in ?? preset.build.loop));
   let most = 0;
   for (const t of preset.tracks) for (const k of t.keys) if ((k.from ?? 'start') === 'start') most = Math.max(most, k.at);
   return most;
@@ -69,13 +75,17 @@ export const presetInMs = (id: string): number => {
 export const presetOutMs = (id: string): number => {
   const preset = presetById(id);
   if (!preset) return 0;
+  if (preset.build) return Math.round(buildUnitMs(preset.build.out));
   let most = 0;
   for (const t of preset.tracks) for (const k of t.keys) if ((k.from ?? 'start') === 'end') most = Math.max(most, -k.at);
   return most;
 };
 
 /** The animation's own gap between letters (ms, as made), or 0 when it moves no letters one by one. */
-export const presetStepMs = (id: string): number => presetById(id)?.letters?.stepMs ?? 0;
+export const presetStepMs = (id: string): number => {
+  const p = presetById(id);
+  return p?.letters?.stepMs ?? (p?.build?.in ?? p?.build?.loop ?? p?.build?.out)?.gap ?? 0;
+};
 
 /** Longest part of a caption that coming in and going may take together. */
 const MAX_ANIM_SHARE = 0.9;
@@ -189,6 +199,12 @@ export const playFor = (id: string, text: string, durMs: number, s: MotionSettin
   const key = `${preset.id}|${dur}|${s.speed}|${s.out}|${s.outMs}|${s.stepMs ?? ''}|${s.order ?? ''}|${s.easeIn ?? ''}|${s.easeOut ?? ''}|${text}`;
   const known = cache.get(key);
   if (known) return known;
+  if (preset.build) {
+    const made = playBuild(tuneBuild(preset.build, s), text, dur, preset.id);
+    if (cache.size > 2000) cache.clear();
+    cache.set(key, made);
+    return made;
+  }
   const tracks = timeTracks(withSettings(preset.tracks, s), dur);
   // A joined script's top line stays whole: its letters never spread.
   if (JOINED.test(text))
@@ -209,6 +225,12 @@ export const playFor = (id: string, text: string, durMs: number, s: MotionSettin
   if (cache.size > 2000) cache.clear();
   cache.set(key, played);
   return played;
+};
+
+/** An own animation (its layers) timed to a caption or text. */
+export const playBuild = (build: TextBuild, text: string, durMs: number, id = 'own'): Played => {
+  const words = text.split(/\s+/).filter(Boolean);
+  return { id, tracks: [], durMs: Math.max(1, Math.round(durMs)), build, counts: { letters: Math.max(1, words.reduce((n, w) => n + graphemeCount(w), 0)), words: Math.max(1, words.length), lines: Math.max(1, Math.min(6, words.length)) } };
 };
 
 /** The whole block at a moment. */
@@ -320,6 +342,7 @@ export const lettersMoveAt = (p: Played, ms: number, n: number): boolean => {
  * MP4 a frame at a time there and once for each still stretch between.
  */
 export const movingSpans = (p: Played, n: number): [number, number][] => {
+  if (p.build && p.counts) return buildSpans(p.build, p.durMs, p.counts);
   const spans: [number, number][] = [];
   for (const t of p.tracks) {
     for (let i = 0; i + 1 < t.keys.length; i++) {
@@ -344,6 +367,12 @@ export const movingSpans = (p: Played, n: number): [number, number][] => {
 
 /** How often an MP4 draws a moving animation. */
 export const MOTION_STEP_MS = 1000 / 30;
+/**
+ * Which step `ms` falls in. Pictures are taken in the middle of their step, so
+ * it is counted down, never to the nearest: rounding put some neighbours in
+ * one step, and an MP4 then held a picture twice as long (a judder).
+ */
+export const motionStep = (ms: number) => Math.floor(ms / MOTION_STEP_MS + 1e-3);
 
 /**
  * The moment an MP4 draws for `ms`: inside a moving stretch, the nearest step;
@@ -354,7 +383,7 @@ export const frameMs = (p: Played, ms: number, n: number): number => {
   let still = 0;
   for (const [a, b] of spans) {
     if (ms < a) break;
-    if (ms <= b) return Math.round(ms / MOTION_STEP_MS) * MOTION_STEP_MS;
+    if (ms <= b) return motionStep(ms) * MOTION_STEP_MS;
     still = b;
   }
   return still;

@@ -3,9 +3,25 @@ import assert from 'node:assert/strict';
 import { frameMs, graphemeCount, letterAt, letterTurn, presetInMs, lettersMoveAt, MOTION_STEP_MS, movingSpans, playFor, PRESETS, presetById, timeTracks, valueAt, wholeAt, wordFxAt } from './play.ts';
 
 test('the library has every MotionCaption animation, each with a unique id', () => {
-  assert.equal(PRESETS.length, 156);
+  assert.equal(PRESETS.filter((p) => !p.build).length, 164);
+  assert.equal(PRESETS.filter((p) => p.build).length, 243);
   assert.equal(new Set(PRESETS.map((p) => p.id)).size, PRESETS.length);
   assert.equal(presetById('fade')?.name, 'Fade');
+});
+
+test('advanced captions play through short and long cues with finite transforms', () => {
+  const library = PRESETS.filter((p) => p.family === 'Advanced');
+  assert.equal(library.length, 8);
+  for (const preset of library) for (const duration of [320, 3000]) {
+    const clip = playFor(preset.id, 'শব্দ', duration)!;
+    const n = graphemeCount('শব্দ');
+    for (const ms of [0, duration / 4, duration / 2, duration]) {
+      const pose = wholeAt(clip, ms);
+      assert.ok(Object.values(pose).every(Number.isFinite), preset.id);
+      if (clip.letters) assert.ok(Object.values(letterAt(clip, ms, 0, n)).every(Number.isFinite), preset.id);
+    }
+    assert.ok(wholeAt(clip, duration).opacity < 0.01, preset.id);
+  }
 });
 
 test('valueAt holds before the first key and after the last, and eases between', () => {

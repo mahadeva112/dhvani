@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captionRun, exportSize, overlayRun } from './videoExportPlan.ts';
 import { newTextItem } from './textOverlay.ts';
+import { DEFAULT_CAPTION_STYLE } from './captionStyle.ts';
 
 const sum = (entries: { duration: number }[]) => entries.reduce((s, e) => s + e.duration, 0);
 
@@ -155,4 +156,13 @@ test('overlayRun draws a caption with an animation a frame at a time while it mo
   assert.ok(moving.frames.length > plain.frames.length + 10, `${moving.frames.length} vs ${plain.frames.length}`);
   assert.ok(moving.frames.some((f) => f.caption?.anim?.play));
   assert.ok(Math.abs(sum(moving.entries) - 5) < 1e-6);
+});
+
+test('an animated text and caption get a new picture every step while they move, none held twice', () => {
+  const text = { ...newTextItem(0, 10, 't'), text: 'Hello', start: 1.37, end: 5.37, animIn: 'none' as const, animOut: 'none' as const, preset: 'rise' };
+  const steps = (entries: { duration: number }[]) => entries.map((e) => Math.round(e.duration * 30));
+  const run = overlayRun([], [], DEFAULT_CAPTION_STYLE, [text], { start: 0, end: 7 });
+  assert.equal(steps(run.entries.slice(1, -1)).filter((n) => n === 2).length, 0);
+  const captions = overlayRun([{ start: 1, end: 5, text: 'Hello there' }], [], { ...DEFAULT_CAPTION_STYLE, motion: 'rise' }, [], { start: 0, end: 7 });
+  assert.equal(steps(captions.entries.slice(1, -1)).filter((n) => n === 2).length, 0);
 });

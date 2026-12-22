@@ -16,17 +16,23 @@ import {
   newBehindItem,
   newTextItem,
   newTitleItem,
+  motionIdsOf,
   normalizeTextItems,
+  withMotion,
   type TextItem,
 } from './textOverlay.ts';
 import { DECO_KINDS } from './textDeco.ts';
-import { PRESETS } from './motion/presets.ts';
+import { PRESETS, presetById } from './motion/presets.ts';
+import { BUILD_PROPS, normalizeBuild } from './motion/build.ts';
+import { captionBuild, normalizeCaptionStyle, OWN_MOTION, withCaptionBuild, withCaptionMotion, type CaptionStyle } from './captionStyle.ts';
+import { iconDeco, normalizeIcon, type TextIcon } from './iconItem.ts';
+import { findIcons, libraryIcon, type LibraryIcon } from './iconLibrary.ts';
 import { TEMPLATES, templateText } from './motion/templateText.ts';
 import { KINETIC_STYLES } from './kineticText.ts';
 import { FONT_KINDS, faceFor } from './fontKinds.ts';
 
 /** The lists dhvani_app_text_options can give. */
-export const TEXT_OPTION_LISTS = ['effects', 'animIn', 'animOut', 'loops', 'titles', 'templates', 'motionPresets', 'behindPresets', 'decorations', 'kineticStyles', 'fontKinds'] as const;
+export const TEXT_OPTION_LISTS = ['effects', 'animIn', 'animOut', 'loops', 'titles', 'templates', 'motionPresets', 'behindPresets', 'decorations', 'kineticStyles', 'fontKinds', 'buildLayers'] as const;
 export type TextOptionList = (typeof TEXT_OPTION_LISTS)[number];
 
 const matches = (search: string | undefined, ...fields: (string | undefined)[]) => {
@@ -45,6 +51,8 @@ export const textOptions = (list?: string, search?: string) => {
     titles: () => TEXT_TITLES.map(({ id, label, group }) => ({ id, label, group })),
     templates: () => TEMPLATES.map(({ id, name, group, level, desc, text }) => ({ id, name, group, level, desc, sample: text })),
     motionPresets: () => PRESETS.map(({ id, name, family, desc }) => ({ id, name, family, desc })),
+    // What a layer of an own animation (build) may move, and its curves.
+    buildLayers: () => BUILD_PROPS.map(({ id, label, hint, rest, unit }) => ({ id, label, hint, rest, unit: unit === '°' ? 'degrees' : id === 'x' || id === 'y' || id === 'z' || id === 'blur' ? 'letter heights' : 'share (1 = 100 %)' })),
     behindPresets: () => BEHIND_PRESETS.map(({ id, label, text, effect, animIn }) => ({ id, label, sample: text, effect, animIn })),
     decorations: () => DECO_KINDS.map(({ id, label, hint }) => ({ id, label, hint })),
     kineticStyles: () => KINETIC_STYLES.map(({ id, label, hint }) => ({ id, label, hint })),
@@ -70,11 +78,84 @@ export const textOptions = (list?: string, search?: string) => {
   return { list, count: items.length, items };
 };
 
+/**
+ * A change whose `icon` is only asked for ("phone", or {name, look}) with the
+ * icon itself in its place; `icons` is the library. Null takes an icon off.
+ */
+export const withAgentIcon = (change: Record<string, unknown>, icons: LibraryIcon[]): Record<string, unknown> => {
+  const next = { ...change };
+  if (change.icon !== undefined && change.icon !== null) {
+    const icon = agentIcon(change.icon, icons);
+    next.icon = icon;
+    // An icon's words are only its name on the timeline: another icon, another name.
+    if (change.text === undefined) next.text = icon.name;
+  }
+  // An icon beside the words: a shape of the look asked for by the icon's name.
+  const shade = change.shade as { deco?: unknown } | null | undefined;
+  if (shade && Array.isArray(shade.deco))
+    next.shade = {
+      ...shade,
+      deco: shade.deco.map((d) => {
+        if (!d || typeof d !== 'object' || !(d as { icon?: unknown }).icon) return d;
+        const { icon: asked, kind: _kind, ...own } = d as Record<string, unknown>;
+        const made = iconDeco(agentIcon(asked, icons), typeof own.color === 'string' ? own.color : '#ffffff', own.side === 'right' || own.side === 'above' || own.side === 'below' || own.side === 'over' ? own.side : 'left');
+        // A size of its own thickens the lines with it.
+        const size = typeof own.size === 'number' ? own.size : made.size!;
+        return { ...made, ...(made.line ? { line: (made.line * size) / made.size! } : {}), ...own };
+      }),
+    };
+  return next;
+};
+/** Does a change ask for an icon by name (itself, or beside its words)? Then the library is read first. */
+export const asksForIcon = (change: Record<string, unknown>): boolean => {
+  const deco = (change.shade as { deco?: unknown } | null | undefined)?.deco;
+  return Boolean(change.icon) || (Array.isArray(deco) && deco.some((d) => Boolean((d as { icon?: unknown } | null)?.icon)));
+};
+const agentIcon = (asked: unknown, icons: LibraryIcon[]): TextIcon => {
+  const o = typeof asked === 'string' ? { name: asked } : (asked as { name?: unknown; id?: unknown; look?: unknown; line?: unknown; solid?: unknown; stroke?: unknown });
+  if ('line' in o || 'solid' in o) {
+    const own = normalizeIcon(o);
+    if (!own) throw new Error('That icon has no path data to draw.');
+    return own;
+  }
+  const name = String(('id' in o ? o.id : undefined) ?? o.name ?? '').trim();
+  const look = 'look' in o && o.look === 'filled' ? 'filled' : 'line';
+  const found = icons.find((i) => i.id === name.toLowerCase()) ?? findIcons(icons, name, look)[0] ?? findIcons(icons, name)[0];
+  if (!name || !found) throw new Error(`No icon ${name || 'was named'}. Look for one: dhvani_app_text_options list "icons" with search.`);
+  return { ...libraryIcon(found, look), ...('stroke' in o && typeof o.stroke === 'number' ? { stroke: o.stroke } : {}) };
+};
+/**
+ * The captions' look with an AI app's `patch` over it. An animation made of
+ * layers joins the ones on already (a way out keeps the way in), as in the
+ * Library; motionBuild sets in, loop and out apart, null takes one off.
+ */
+export const changeCaptionStyle = (style: CaptionStyle, patch: Record<string, unknown>): CaptionStyle => {
+  const { motion, motionBuild, ...rest } = patch;
+  let next = normalizeCaptionStyle({ ...style, ...(rest as Partial<CaptionStyle>) });
+  if (typeof motion === 'string' && motion !== OWN_MOTION) next = normalizeCaptionStyle(withCaptionMotion(next, motion));
+  if (motionBuild === null) next = withCaptionBuild(next, undefined);
+  else if (motionBuild && typeof motionBuild === 'object') {
+    const build: Record<string, unknown> = { ...captionBuild(next) };
+    for (const [part, anim] of Object.entries(motionBuild)) {
+      if (anim === null) delete build[part];
+      else build[part] = anim;
+    }
+    next = withCaptionBuild(next, normalizeBuild(build));
+  }
+  return next;
+};
+
+/** The icons a search finds, for an AI app (5,654 are too many to send unasked). */
+export const iconOptions = (icons: LibraryIcon[], search?: string) => {
+  const found = findIcons(icons, search ?? '');
+  return { list: 'icons', count: found.length, items: found.slice(0, 60).map((i) => ({ id: i.id, name: i.name, kind: i.kind, filled: Boolean(i.filled) })), ...(found.length > 60 ? { note: 'The nearest 60. Search with other words for more.' } : {}) };
+};
+
 /** What a text's change may set: everything the Inspector sets, but not its id, the Screen page's cover or a copy's lane. */
 const CHANGEABLE = [
   'text', 'sub', 'title', 'start', 'end', 'x', 'y', 'size', 'font', 'bold', 'color', 'accent', 'effect',
   'animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'behind', 'edge', 'grow',
-  'preset', 'tune', 'words', 'shade', 'rotation', 'frame', 'swaps', 'keys', 'lottie', 'comp', 'scriptFont',
+  'preset', 'tune', 'build', 'words', 'shade', 'rotation', 'frame', 'swaps', 'keys', 'lottie', 'comp', 'icon', 'scriptFont',
 ] as const;
 
 /**
@@ -92,10 +173,28 @@ export const changeText = (item: TextItem, change: Record<string, unknown>): { i
     if (k === 'shade' || k === 'tune') {
       if (v === null) delete next[k];
       else if (v && typeof v === 'object') next[k] = { ...((item as unknown as Record<string, Record<string, unknown> | undefined>)[k] ?? {}), ...(v as Record<string, unknown>) };
+    } else if (k === 'build' && v && typeof v === 'object') {
+      // A way in, a movement and a way out are set apart: only the ones given change, null takes one off.
+      const build: Record<string, unknown> = { ...(next.build as object | undefined) };
+      for (const [part, anim] of Object.entries(v)) {
+        if (anim === null) delete build[part];
+        else build[part] = anim;
+      }
+      next.build = build;
     } else if (k === 'preset' && (v === null || v === '')) delete next.preset;
+    else if (k === 'preset' && typeof v === 'string' && presetById(v)) {
+      const { preset, tune, build } = withMotion(next as unknown as TextItem, presetById(v)!.id);
+      Object.assign(next, { preset, tune: preset ? next.tune : tune, build });
+    }
     else if (v === null) delete next[k];
     else next[k] = v;
   }
+  // An In, Loop or Out named by hand takes the place of an own animation there.
+  for (const [field, part] of [['animIn', 'in'], ['loop', 'loop'], ['animOut', 'out']] as const)
+    if (typeof change[field] === 'string' && !(change.build as Record<string, unknown> | undefined)?.[part] && next.build) {
+      const { [part]: _was, ...rest } = next.build as Record<string, unknown>;
+      next.build = rest;
+    }
   // A whole new length when only the start moves: it keeps its length.
   if (typeof change.start === 'number' && change.end === undefined) next.end = (change.start as number) + (item.end - item.start);
   const [clean] = normalizeTextItems([next]);
@@ -103,6 +202,8 @@ export const changeText = (item: TextItem, change: Record<string, unknown>): { i
   const ignored = Object.entries(change)
     .filter(([k, v]) => {
       if (v === null || v === '' || typeof v === 'object') return false;
+      // A ready animation made of layers is opened into the text's own.
+      if (k === 'preset' && motionIdsOf(clean).includes(v as string)) return false;
       const got = (clean as unknown as Record<string, unknown>)[k];
       return typeof v === 'string' ? got !== v && got !== v.toLowerCase() : typeof v === 'boolean' ? got !== v : false;
     })

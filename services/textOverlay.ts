@@ -9,9 +9,12 @@
  */
 
 import { TILT_DEPTH, tiltPoint } from '../server/lib/clipFx.js';
-import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
+import { advancedIns, advancedOuts, advancedLoops, advancedPeriods, advancedPose, cyclePose, entryForExit, isAdvancedIn, type AdvancedIn, type AdvancedOut, type AdvancedLoop } from './advancedText.ts';
+import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, motionStep, playBuild, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
+import { BUILD_PARTS, buildMoves, buildPose, buildSpans, buildWholeView, matMul, mixColor, normalizeBuild, wholeBuild, type BuildPart, type PieceAt, type TextBuild, type UnitCounts } from './motion/build.ts';
 import { normalizeBezier } from './captionStyle.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
+import { iconBox, normalizeIcon, paintIcon, type TextIcon } from './iconItem.ts';
 import { drawCompItem, normalizeComp } from './comp/item.ts';
 import type { Comp } from './comp/model.ts';
 import { decoFrameKey, textPartRects, withAlpha, type TextPartRect, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
@@ -21,6 +24,7 @@ export type TextEffect = 'plain' | 'gold' | 'neon' | 'outline' | 'shadow' | 'box
 /** Effects that move by themselves (flames, running water): drawn afresh every frame. */
 export const LIVE_EFFECTS = new Set<TextEffect>(['fire', 'water']);
 export type TextIn =
+  | AdvancedIn
   | 'none'
   | 'fade'
   | 'pop'
@@ -62,8 +66,8 @@ export type TextIn =
   | 'strokein'
   | 'slicein'
   | 'shinein';
-export type TextOut = 'none' | 'fade' | 'dropout' | 'riseout' | 'slideout' | 'slideoutleft' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout' | 'untype';
-export type TextLoop = 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle' | 'spin3d' | 'sway3d' | 'wordmark' | 'marker' | 'glitch' | 'shine';
+export type TextOut = AdvancedOut | 'none' | 'fade' | 'dropout' | 'riseout' | 'slideout' | 'slideoutleft' | 'zoomout' | 'blurout' | 'punchout' | 'lettersout' | 'wordsout' | 'untype';
+export type TextLoop = AdvancedLoop | 'none' | 'pulse' | 'float' | 'glow' | 'breathe' | 'shake' | 'wave' | 'flicker' | 'wiggle' | 'spin3d' | 'sway3d' | 'wordmark' | 'marker' | 'glitch' | 'shine';
 export type TextTitle =
   | 'none'
   | 'lowerThird'
@@ -140,6 +144,12 @@ export interface TextItem {
   preset?: string;
   /** That animation's speed, way out, letter gap, order and curves, set by hand (the Inspector's Motion); absent: as made. */
   tune?: Partial<MotionSettings>;
+  /**
+   * Own animations made of layers (services/motion/build.ts): a way in, a
+   * movement while it shows, a way out. Each takes the place of animIn, loop
+   * or animOut (then 'none'); a way in or out also of the MotionCaption one.
+   */
+  build?: TextBuild;
   /** How much its way in, way out and loop move, grow, turn and blur, set by hand (1 as made). A MotionCaption animation takes `in`. */
   amounts?: MotionAmounts;
   /** A ready-made title's own numbers (room, bars, corners, icons…) and colours, set by hand; absent: as it comes. */
@@ -168,6 +178,8 @@ export interface TextItem {
   keys?: TextKeys;
   /** Set when its keys follow something in the picture (Track): what, for the Inspector to say. */
   tracked?: 'person' | 'face' | 'thing';
+  /** An icon drawn in place of its letters, as one letter is (services/iconItem.ts); its text is only its name. */
+  icon?: TextIcon;
   /** A Lottie animation drawn at its place, `size` × 3 % of the picture tall (services/lottieLayer.ts). */
   lottie?: TextLottie;
   /** A motion comp (After Effects-style layers, services/comp/): drawn fitted to the picture with its middle at the text's place, from the text's start. */
@@ -715,6 +727,7 @@ export const TEXT_INS: TextMotionDef<TextIn>[] = [
   { id: 'strokein', label: 'Stroke write-on', family: 'Trending' },
   { id: 'slicein', label: 'Slice reveal', family: 'Trending' },
   { id: 'shinein', label: 'Shine', family: 'Trending' },
+  ...advancedIns,
 ];
 
 export const TEXT_OUTS: TextMotionDef<TextOut>[] = [
@@ -730,6 +743,7 @@ export const TEXT_OUTS: TextMotionDef<TextOut>[] = [
   { id: 'lettersout', label: 'Letters away', family: 'Letters', by: 'letters' },
   { id: 'wordsout', label: 'Word by word', family: 'Letters', by: 'words' },
   { id: 'untype', label: 'Typewriter back', family: 'Letters', by: 'letters' },
+  ...advancedOuts,
 ];
 
 export const TEXT_LOOPS: TextMotionDef<TextLoop>[] = [
@@ -748,10 +762,11 @@ export const TEXT_LOOPS: TextMotionDef<TextLoop>[] = [
   { id: 'marker', label: 'Highlighter', family: 'Trending', by: 'words' },
   { id: 'glitch', label: 'Glitch', family: 'Trending' },
   { id: 'shine', label: 'Shine', family: 'Trending' },
+  ...advancedLoops,
 ];
 
 /** One turn of each loop, in seconds at speed 1. */
-export const LOOP_PERIOD: Record<TextLoop, number> = { none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9, spin3d: 2.4, sway3d: 3, wordmark: 1, marker: 1, glitch: 2.2, shine: 2.6 };
+export const LOOP_PERIOD: Record<TextLoop, number> = { ...advancedPeriods, none: 1, pulse: 1.3, float: 2, glow: 1.6, breathe: 2.6, shake: 0.5, wave: 1.2, flicker: 1.8, wiggle: 0.9, spin3d: 2.4, sway3d: 3, wordmark: 1, marker: 1, glitch: 2.2, shine: 2.6 };
 
 export type TitleGroup = 'Titles' | 'Names' | 'Lower thirds' | 'Social' | 'Info' | 'Quotes' | 'News';
 
@@ -853,6 +868,13 @@ export const freeTextRow = (texts: Pick<TextItem, 'start' | 'end' | 'y' | 'behin
   return NEW_TEXT_ROWS.find((y) => shownWith.every((t) => Math.abs(t.y - y) >= 0.1)) ?? NEW_TEXT_ROWS[0];
 };
 
+/** A new icon at `at`: in the middle, or below what already shows there; it pops in and fades away. */
+export const newIconItem = (icon: TextIcon, at: number, total: number, texts: TextItem[] = [], id = makeId()): TextItem => {
+  const fresh = newTextItem(at, total, id);
+  const busy = texts.some((t) => !t.behind && t.start < fresh.end && fresh.start < t.end && Math.abs(t.y - 0.5) < 0.2);
+  return { ...fresh, icon, text: icon.name, size: 12, x: 0.5, y: busy ? freeTextRow(texts, fresh.start, fresh.end) : 0.5, effect: 'plain', color: '#ffffff', accent: '#7c3aed', animIn: 'pop', animOut: 'fade', loop: 'none' };
+};
+
 /** A ready-made title at `at`, four seconds long, as the title starts. */
 export const newTitleItem = (def: TextTitleDef, at: number, total: number, id = makeId()): TextItem => {
   const base = newTextItem(at, total, id);
@@ -946,6 +968,8 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
     .map((r) => {
       const start = num(r.start, 0, 1e6, 0);
       const animSeconds = num(r.animSeconds, 0.1, 1.5, 0.4);
+      // Its own animations; a ready one made of layers named as its preset (an AI app does) is opened into them.
+      const build = normalizeBuild({ ...(typeof r.preset === 'string' ? presetById(r.preset)?.build : undefined), ...(r.build && typeof r.build === 'object' ? r.build : {}) });
       return {
         id: String(r.id),
         text: typeof r.text === 'string' ? r.text : '',
@@ -962,16 +986,17 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         color: typeof r.color === 'string' && HEX.test(r.color) ? r.color : '#ffffff',
         accent: typeof r.accent === 'string' && HEX.test(r.accent) ? r.accent : '#000000',
         effect: effects.has(r.effect as TextEffect) ? (r.effect as TextEffect) : 'plain',
-        animIn: ins.has(r.animIn as TextIn) ? (r.animIn as TextIn) : 'none',
-        animOut: outs.has(r.animOut as TextOut) ? (r.animOut as TextOut) : 'none',
-        loop: loops.has(r.loop as TextLoop) ? (r.loop as TextLoop) : 'none',
+        animIn: !build?.in && ins.has(r.animIn as TextIn) ? (r.animIn as TextIn) : 'none',
+        animOut: !build?.out && outs.has(r.animOut as TextOut) ? (r.animOut as TextOut) : 'none',
+        loop: !build?.loop && loops.has(r.loop as TextLoop) ? (r.loop as TextLoop) : 'none',
         animSeconds,
         outSeconds: num(r.outSeconds, 0.1, 1.5, animSeconds),
         loopSpeed: num(r.loopSpeed, 0.25, 3, 1),
         behind: r.behind === true,
         edge: num(r.edge, 0, 1, 0.3),
         grow: num(r.grow, -1, 1, 0),
-        ...(typeof r.preset === 'string' && presetById(r.preset) ? { preset: presetById(r.preset)!.id } : {}),
+        ...(typeof r.preset === 'string' && presetById(r.preset) && !presetById(r.preset)!.build && !build?.in && !build?.out ? { preset: presetById(r.preset)!.id } : {}),
+        ...(build ? { build } : {}),
         ...(normalizeTune(r.tune) ? { tune: normalizeTune(r.tune) } : {}),
         ...(normalizeAmounts(r.amounts) ? { amounts: normalizeAmounts(r.amounts) } : {}),
         ...(normalizeTitleTune(r.titleTune) ? { titleTune: normalizeTitleTune(r.titleTune) } : {}),
@@ -990,6 +1015,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
           : {}),
         ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
         ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
+        ...(normalizeIcon(r.icon) ? { icon: normalizeIcon(r.icon) } : {}),
         ...(normalizeLottie(r.lottie) ? { lottie: normalizeLottie(r.lottie) } : {}),
         ...(normalizeComp(r.comp) ? { comp: normalizeComp(r.comp) } : {}),
         ...(typeof r.scriptFont === 'string' && r.scriptFont.trim() && r.scriptFont.length <= 120 ? { scriptFont: r.scriptFont.trim() } : {}),
@@ -1052,6 +1078,21 @@ export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
 };
 
 /**
+ * How a picked text shows while paused: whole, so it can be seen as it is
+ * edited. A motion title or Lottie has its way in inside it (its first frame
+ * is often empty), so it shows from the moment it is in, then follows the
+ * playhead; one with keys of its own shows at the playhead, where they are set.
+ */
+export const pickedMotion = (item: TextItem, t: number): TextMotion & { loopPhase: number } => {
+  const whole = { inShare: 1, outShare: 0, loopPhase: 0 };
+  if (!item.comp && !item.lottie) return whole;
+  const { ms } = textMotion(item, t);
+  const shown = item.end - item.start;
+  const inBy = item.keys ? 0 : Math.min(Math.min(item.comp?.duration ?? shown, shown) * 0.6, 1.6) * 1000;
+  return { ...whole, ms: Math.max(ms, inBy) };
+};
+
+/**
  * What a text with a MotionCaption animation looks like at `ms`, as a key: the
  * same key, the same picture. In a still stretch it is that stretch's start.
  */
@@ -1059,18 +1100,19 @@ export const textFrameKey = (item: TextItem, ms: number): string => {
   const played = textPlay(item);
   const decos = textDecos(item);
   return (
-    (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '') +
+    (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(saidBy(item)).length)))}` : '') +
+    buildFrameKey(item, ms) +
     (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '') +
     // Words coming one at a time, or keyframes: a new picture every frame (30 a second).
-    (textKinetic(item) || item.keys ? `k${Math.round(ms / (1000 / 30))}` : '') +
+    (textKinetic(item) || item.keys ? `k${motionStep(ms)}` : '') +
     // A motion comp (or a Lottie) moves by itself: a new picture for each of its frames.
     (item.comp || item.lottie ? `c${Math.floor((ms * (item.comp?.fps ?? 30)) / 1000 + 1e-6)}` : '')
   );
 };
 
 /** A plain text with a plate or shapes of its own: drawn even with no words (a shade band, a bar). */
-export const hasShape = (item: Pick<TextItem, 'title' | 'shade'> & { lottie?: TextLottie; comp?: Comp }) =>
-  Boolean(item.lottie || item.comp) || ((!item.title || item.title === 'none') && Boolean(item.shade?.backdrop?.on || item.shade?.deco?.length || item.shade?.picture?.on));
+export const hasShape = (item: Pick<TextItem, 'title' | 'shade'> & { lottie?: TextLottie; comp?: Comp; icon?: TextIcon }) =>
+  Boolean(item.lottie || item.comp || item.icon) || ((!item.title || item.title === 'none') && Boolean(item.shade?.backdrop?.on || item.shade?.deco?.length || item.shade?.picture?.on));
 
 /** A plain text's shapes (a ready-made title draws its own). */
 /** Where each text's parts were last drawn (px on the canvas it was drawn on), and its shapes' unit. */
@@ -1094,9 +1136,73 @@ export const textHasShapes = (item: TextItem) =>
 
 export const textDecos = (item: TextItem) => (item.title && item.title !== 'none' ? undefined : item.shade?.deco?.length ? item.shade.deco : undefined);
 
+/** The letters an item's animations move: its words, or an icon as one letter. */
+const saidBy = (item: Pick<TextItem, 'text' | 'icon'>) => (item.icon ? 'x' : item.text);
+
 /** A text's MotionCaption animation timed to it, with its own tune; null on a ready-made title or with none. */
 export const textPlay = (item: TextItem): Played | null =>
-  item.preset && (!item.title || item.title === 'none') ? playFor(item.preset, item.text, (item.end - item.start) * 1000, { ...DEFAULT_MOTION_SETTINGS, ...item.tune }) : null;
+  item.preset && !item.build?.in && !item.build?.out && !presetById(item.preset)?.build && (!item.title || item.title === 'none') ? playFor(item.preset, saidBy(item), (item.end - item.start) * 1000, { ...DEFAULT_MOTION_SETTINGS, ...item.tune }) : null;
+
+/**
+ * A text's own animations timed to it (a ready-made title's move it whole);
+ * null with none. A ready one made of layers may also be named by `preset`,
+ * with its quick settings (the Library's cards do).
+ */
+export const textBuilt = (item: TextItem): { build: TextBuild; durMs: number; counts: UnitCounts } | null => {
+  const durMs = (item.end - item.start) * 1000;
+  const played = item.build
+    ? playBuild(item.build, saidBy(item), durMs)
+    : item.preset && presetById(item.preset)?.build
+      ? playFor(item.preset, saidBy(item), durMs, { ...DEFAULT_MOTION_SETTINGS, ...item.tune })
+      : null;
+  if (!played?.build || !played.counts) return null;
+  return { build: item.title && item.title !== 'none' ? wholeBuild(played.build) : played.build, durMs, counts: played.counts };
+};
+/** The stretches (ms) in which a text's own animations move it. */
+export const textBuildSpans = (item: TextItem): [number, number][] => {
+  const b = textBuilt(item);
+  return b ? buildSpans(b.build, b.durMs, b.counts) : [];
+};
+const buildFrameKey = (item: TextItem, ms: number): string => {
+  const spans = textBuildSpans(item);
+  if (!spans.length) return '';
+  const n = spans.findIndex(([, end]) => ms <= end);
+  if (n < 0) return 'b+';
+  return ms >= spans[n][0] ? `b${motionStep(ms)}` : `b-${n}`;
+};
+
+/** Which of In, Loop and Out an own animation takes the place of. */
+const PART_FIELD = { in: 'animIn', loop: 'loop', out: 'animOut' } as const;
+/** A text with `part` animated by `anim` (null: not at all), in place of what it had there. */
+export const withBuild = (item: TextItem, part: BuildPart, anim: TextBuild[BuildPart] | null): TextItem => {
+  const build: TextBuild = { ...item.build };
+  if (anim) build[part] = anim;
+  else delete build[part];
+  const next: TextItem = { ...item, build: Object.keys(build).length ? build : undefined, ...(anim ? { [PART_FIELD[part]]: 'none' } : {}) };
+  if (anim && part !== 'loop') {
+    next.preset = undefined;
+    next.tune = undefined;
+  }
+  if (anim && next.amounts?.[part]) {
+    const { [part]: _was, ...rest } = next.amounts;
+    next.amounts = Object.keys(rest).length ? rest : undefined;
+  }
+  return next;
+};
+/**
+ * A text with the Library's animation `id`: one made of layers goes in its own
+ * place (a way out leaves the way in), any other takes over the way in and
+ * out; '' takes the Library's animations off.
+ */
+export const withMotion = (item: TextItem, id: string): TextItem => {
+  const made = id ? presetById(id)?.build : undefined;
+  if (made) return BUILD_PARTS.reduce((t, p) => (made[p] ? withBuild(t, p, made[p]!) : t), item);
+  if (!id) return { ...item, preset: undefined, tune: undefined, build: undefined };
+  const loop = item.build?.loop;
+  return { ...item, preset: id, build: loop ? { loop } : undefined };
+};
+/** The Library's animations a text has now, by id. */
+export const motionIdsOf = (item: TextItem): string[] => [item.preset, ...BUILD_PARTS.map((p) => item.build?.[p]?.preset)].filter((id): id is string => Boolean(id));
 
 /** A saved tune made safe; undefined when it changes nothing. */
 const normalizeTune = (raw: unknown): Partial<MotionSettings> | undefined => {
@@ -1265,6 +1371,10 @@ export interface Pose {
   swap?: number;
   /** Grown and moved about its word's middle, not its own (a word that lands whole). */
   byWord?: boolean;
+  /** Its shape changed (slanted, turned in depth) about its own middle: a canvas transform's a, b, c, d. */
+  m?: [number, number, number, number];
+  /** Coloured for now: how much of its own colour is this one. */
+  tint?: { color: string; share: number };
 }
 
 const still = (): Pose => ({ alpha: 1, dx: 0, dy: 0, scale: 1, rot: 0, blur: 0, spacing: 0, revealX: 1, revealY: 1, glow: 0, squash: 1 });
@@ -1290,7 +1400,12 @@ const merge = (a: Pose, b: Partial<Pose>): Pose => ({
   ...(a.mark || b.mark ? { mark: Math.max(a.mark ?? 0, b.mark ?? 0) } : {}),
   ...(b.swap !== undefined || a.swap !== undefined ? { swap: b.swap ?? a.swap } : {}),
   ...(a.byWord || b.byWord ? { byWord: true } : {}),
+  ...(a.m || b.m ? { m: matMul(b.m, a.m) } : {}),
+  ...(a.tint || b.tint ? { tint: b.tint ?? a.tint } : {}),
 });
+/** A text in the colour its letter has for now. */
+const tinted = (item: TextItem, tint: Pose['tint']): TextItem =>
+  tint && tint.share > 0.002 ? { ...item, color: mixColor(item.color, tint.color, tint.share), ...(item.effect === 'gradient' || item.effect === 'split' ? { accent: mixColor(item.accent, tint.color, tint.share) } : {}) } : item;
 
 /** Another letter of the same script as `g` (Bangla, Devanagari… or Latin), picked by `r` (0–1). */
 const SCRAMBLE_POOLS = new Map<number, string[]>();
@@ -1335,11 +1450,14 @@ const LETTER_INS = new Set<TextIn>(TEXT_INS.filter((m) => m.by).map((m) => m.id)
 const LETTER_OUTS = new Set<TextOut>(TEXT_OUTS.filter((m) => m.by).map((m) => m.id));
 /** Ways in that move whole words, one after another (not letters). */
 const WORD_INS = new Set<TextIn>(TEXT_INS.filter((m) => m.by === 'words').map((m) => m.id));
+const WORD_OUTS = new Set<TextOut>(TEXT_OUTS.filter((m) => m.by === 'words').map((m) => m.id));
+const WORD_LOOPS = new Set<TextLoop>(TEXT_LOOPS.filter((m) => m.by === 'words').map((m) => m.id));
 /** Loops that move letters or words on their own. */
 const UNIT_LOOPS = new Set<TextLoop>(TEXT_LOOPS.filter((m) => m.by).map((m) => m.id));
 
 /** The whole block coming in, at `p` of its time (letter by letter ones move letters instead: see unitIn). */
 export const inPose = (id: TextIn, p: number): Partial<Pose> => {
+  if (isAdvancedIn(id) && !LETTER_INS.has(id)) return advancedPose(id, p);
   const e = easeOut(p);
   switch (id) {
     case 'fade':
@@ -1425,6 +1543,8 @@ export const inPose = (id: TextIn, p: number): Partial<Pose> => {
 
 /** The whole block going, at `q` of its time. */
 export const outPose = (id: TextOut, q: number): Partial<Pose> => {
+  const entry = entryForExit(id);
+  if (entry && !LETTER_OUTS.has(id)) return advancedPose(entry, 1 - q);
   const e = easeIn(q);
   switch (id) {
     case 'fade':
@@ -1483,12 +1603,13 @@ export const loopPose = (id: TextLoop, phase: number): Partial<Pose> => {
     case 'sway3d':
       return { sx: 0.82 + 0.18 * Math.cos(turn), rot: 0.03 * s };
     default:
-      return {};
+      return UNIT_LOOPS.has(id) ? {} : cyclePose(id, phase);
   }
 };
 
 /** Letter (or word) `k` of `n` coming in, at `p` of the whole coming in: each starts in turn. */
 const unitIn = (id: TextIn, p: number, k: number, n: number, step = 1): Partial<Pose> => {
+  if (isAdvancedIn(id)) return advancedPose(id, p, k, n, step);
   if (id === 'typewriter' || id === 'words') return { alpha: k < Math.round(clamp01(p) * n) ? 1 : 0 };
   // How much of the time goes on the letters starting one after another (the rest is each one's own move).
   const spread = Math.min(0.92, 0.6 * step);
@@ -1510,6 +1631,8 @@ const unitIn = (id: TextIn, p: number, k: number, n: number, step = 1): Partial<
 
 /** Letter (or word) `k` of `n` going, at `q` of the whole going. */
 const unitOut = (id: TextOut, q: number, k: number, n: number, step = 1): Partial<Pose> => {
+  const entry = entryForExit(id);
+  if (entry) return advancedPose(entry, 1 - q, k, n, step);
   if (id === 'wordsout') return { alpha: k < Math.round(clamp01(q) * n) ? 0 : 1 };
   // Typed away from the end: the last letters go first.
   if (id === 'untype') return { alpha: k < n - Math.round(clamp01(q) * n) ? 1 : 0 };
@@ -1535,7 +1658,7 @@ const unitLoop = (id: TextLoop, phase: number, k: number, step = 1, word = 0, wo
     const run = clamp01((share - 0.12) / 0.3);
     return { mark: clamp01(run * wordN - wordK) };
   }
-  return {};
+  return cyclePose(id, phase, WORD_LOOPS.has(id) ? word : k, step);
 };
 
 /* ---------- drawing ---------- */
@@ -1598,6 +1721,8 @@ const drawIcon = (ctx: CanvasRenderingContext2D, name: keyof typeof ICON_PATHS, 
 /** A plain text's layers: its own, else what its effect draws (a plain text's soft shadow, a box effect's box). */
 export const textLayers = (item: TextItem): ShadeLayers => {
   const s = item.shade ?? {};
+  // Behind an icon, the same room on every side.
+  const plate = item.icon ? { round: 0.35, padX: 0.32, padY: 0.32 } : {};
   return {
     gradient: s.gradient ?? { on: false, color: item.accent, angle: 180 },
     stroke: s.stroke ?? { on: false, width: 0.06, color: '#000000', outside: true, opacity: 1, soft: 0, second: false, width2: 0.05, color2: '#ffffff' },
@@ -1610,8 +1735,8 @@ export const textLayers = (item: TextItem): ShadeLayers => {
     box:
       s.box ??
       (item.effect === 'box'
-        ? { on: true, color: item.accent, opacity: 1, round: 0.15, padX: 0.35, padY: 0.12, cover: 'block', border: 0, borderColor: '#ffffff' }
-        : { on: false, color: '#000000', opacity: 0.6, round: 0.15, padX: 0.35, padY: 0.12, cover: 'block', border: 0, borderColor: '#ffffff' }),
+        ? { on: true, color: item.accent, opacity: 1, round: 0.15, padX: 0.35, padY: 0.12, cover: 'block', border: 0, borderColor: '#ffffff', ...plate }
+        : { on: false, color: '#000000', opacity: 0.6, round: 0.15, padX: 0.35, padY: 0.12, cover: 'block', border: 0, borderColor: '#ffffff', ...plate }),
   };
 };
 
@@ -1801,8 +1926,10 @@ interface Layout {
   w: number;
   h: number;
   fontPx: number;
-  /** Draws the block with its centre at cx, cy; units (letters) each get their own pose from `unit`. */
-  paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number, wordK: number, wordN: number) => Pose) | null) => void;
+  /** How many lines it has. */
+  lines?: number;
+  /** Draws the block with its centre at cx, cy; units (letters) each get their own pose from `unit`, told where the piece sits. */
+  paint: (cx: number, cy: number, glow: number, unit: ((k: number, n: number, word: number, words: number, wordK: number, wordN: number, piece?: PieceAt) => Pose) | null, wholeWords?: boolean) => void;
 }
 
 /** A plain text: its lines centred (or as its look aligns them), with the item's effect; in its own box when it has one. */
@@ -1882,7 +2009,8 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
     w: boxW,
     h: boxH,
     fontPx,
-    paint: (cx, cy, glow, unit) => {
+    lines: lines.length,
+    paint: (cx, cy, glow, unit, wholeWords) => {
       ctx.font = fontOf(item, fontPx);
       ctx.textBaseline = 'middle';
       const top = textTop(cy);
@@ -1929,7 +2057,8 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
       }
       // Letter by letter: each whole letter at its own place in the line, moved on its own.
       ctx.textAlign = 'left';
-      const all = lines.map((line) => graphemes(line));
+      // Keep contextual shaping and kerning when the word moves as one.
+      const all = lines.map((line) => wholeWords ? line.match(/\S+|\s+/gu) ?? [] : graphemes(line));
       const letters = all.reduce((n, l) => n + l.filter((g) => g.trim()).length, 0);
       const words = lines.reduce((n, l) => n + l.split(/\s+/).filter(Boolean).length, 0);
       let k = 0;
@@ -1943,6 +2072,7 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
         let wordK = 0;
         let wordN = 0;
         let wordMid = 0;
+        let wordWide = 0;
         units.forEach((g, i) => {
           const at = x + ctx.measureText(prefix).width;
           prefix += g;
@@ -1955,12 +2085,26 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
             wordK = 0;
             wordN = 0;
             for (let j = i; j < units.length && units[j].trim(); j++) wordN++;
-            wordMid = at + ctx.measureText(units.slice(i, i + wordN).join('')).width / 2;
+            wordWide = ctx.measureText(units.slice(i, i + wordN).join('')).width;
+            wordMid = at + wordWide / 2;
           }
           wasSpace = false;
-          const pose = unit(k++, letters, word, words, wordK++, wordN);
-          if (pose.alpha <= 0.001) return;
           const gw = ctx.measureText(g).width;
+          const pose = unit(k, letters, word, words, wordK++, wordN, {
+            letter: k++,
+            word,
+            line: n,
+            x: (at + gw / 2 - cx) / fontPx,
+            y: (y - cy) / fontPx,
+            w: gw / fontPx,
+            wordX: (wordMid - cx) / fontPx,
+            wordW: wordWide / fontPx,
+            lineX: (x + widths[n] / 2 - cx) / fontPx,
+            lineW: widths[n] / fontPx,
+            blockW: boxW / fontPx,
+            blockH: boxH / fontPx,
+          });
+          if (pose.alpha <= 0.001) return;
           ctx.save();
           ctx.globalAlpha *= pose.alpha;
           // A colour box behind the letter (a word highlight, a marker): from its left, as far as `mark`, joined to its neighbours.
@@ -1969,19 +2113,37 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
             const full = gw + (wordK === 1 ? fontPx * 0.12 : 0) + (wordK === wordN ? fontPx * 0.12 : 0);
             ctx.save();
             ctx.fillStyle = item.accent;
-            ctx.fillRect(left, y - fontPx * 0.58, full * Math.min(1, pose.mark) + 0.5, fontPx * 1.16);
+            // Spotlight fades a full-width band, even when the letters move individually.
+            if (item.loop === 'spotlight') ctx.globalAlpha *= pose.mark;
+            ctx.fillRect(left, y - fontPx * 0.58, full * (item.loop === 'spotlight' ? 1 : Math.min(1, pose.mark)) + 0.5, fontPx * 1.16);
             ctx.restore();
           }
           // A word moving whole turns and grows about its middle; a letter about its own.
           const pivot = pose.byWord ? wordMid : at + gw / 2;
           ctx.translate(pivot + pose.dx * fontPx, y + pose.dy * fontPx);
           if (pose.rot) ctx.rotate(pose.rot);
-          ctx.scale(pose.scale, pose.scale * pose.squash);
+          ctx.scale(pose.scale * (pose.sx ?? 1), pose.scale * pose.squash * (pose.sy ?? 1));
           ctx.translate(at + gw / 2 - pivot, 0);
-          if (pose.blur > 0.005) ctx.filter = `blur(${(pose.blur * fontPx).toFixed(1)}px)`;
+          if (pose.m) ctx.transform(pose.m[0], pose.m[1], pose.m[2], pose.m[3], 0, 0);
+          if (pose.blur > 0.005) {
+            const base = ctx.filter === 'none' ? '' : ctx.filter;
+            ctx.filter = `${base} blur(${(pose.blur * fontPx).toFixed(1)}px)`.trim();
+          }
           // A scramble: for now another letter of the same script, in the text's effect colour.
           const shown = pose.swap !== undefined ? scrambleLetter(g, pose.swap) : g;
-          paintRun(ctx, item, shown, -ctx.measureText(shown).width / 2, 0, fontPx);
+          const own = tinted(item, pose.tint);
+          if (pose.glow > 0.01) {
+            ctx.save();
+            ctx.shadowColor = pose.tint ? pose.tint.color : glowColor(item);
+            ctx.shadowBlur = fontPx * 0.9 * Math.min(3, pose.glow);
+            ctx.fillStyle = own.color;
+            ctx.fillText(shown, -ctx.measureText(shown).width / 2, 0);
+            ctx.restore();
+          }
+          const pen = DRAW_SHARE;
+          DRAW_SHARE = Math.min(pen, pose.draw ?? 1);
+          paintRun(ctx, own, shown, -ctx.measureText(shown).width / 2, 0, fontPx);
+          DRAW_SHARE = pen;
           ctx.restore();
         });
       });
@@ -2079,7 +2241,8 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
     w,
     h,
     fontPx,
-    paint: (cx, cy, glow, unit) => {
+    lines: laid.length,
+    paint: (cx, cy, glow, unit, wholeWords) => {
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       let y0 = cy - h / 2;
@@ -2105,7 +2268,7 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
       let k = 0;
       const letters = lines.reduce((n, l) => n + l.reduce((m, w) => m + graphemes(w.word).length, 0), 0);
       const outerFilter = ctx.filter && ctx.filter !== 'none' ? ctx.filter : '';
-      for (const l of laid) {
+      for (const [lineAt, l] of laid.entries()) {
         const y = y0 + l.lh / 2;
         let x = lineLeft(cx, l.lw);
         for (const it of l.items) {
@@ -2117,7 +2280,8 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
             effect: look.effect ?? item.effect,
             ...(look.font ? { font: look.font } : {}),
           };
-          const units = graphemes(it.word);
+          const splitWord = look.in && LETTER_INS.has(look.in) && !WORD_INS.has(look.in);
+          const units = wholeWords && !splitWord ? [it.word] : graphemes(it.word);
           const wp = wordPoseAt(look, ms);
           if (wp && wp.alpha <= 0.001) {
             k += units.length;
@@ -2173,9 +2337,26 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
             units.forEach((g, gi) => {
               const at = left + ctx.measureText(prefix).width;
               prefix += g;
-              let pose = unit ? unit(k, letters, it.index, total, gi, units.length) : still();
+              const pieceW = ctx.measureText(g).width;
+              const wide = wideOf(it.index);
+              let pose = unit
+                ? unit(k, letters, it.index, total, gi, units.length, {
+                    letter: k,
+                    word: it.index,
+                    line: lineAt,
+                    x: (x + it.width / 2 + (at + pieceW / 2) * wide - cx) / fontPx,
+                    y: (wy - cy) / fontPx,
+                    w: (pieceW * wide) / fontPx,
+                    wordX: (x + it.width / 2 - cx) / fontPx,
+                    wordW: it.width / fontPx,
+                    lineX: (lineLeft(cx, l.lw) + l.lw / 2 - cx) / fontPx,
+                    lineW: l.lw / fontPx,
+                    blockW: w / fontPx,
+                    blockH: h / fontPx,
+                  })
+                : still();
               k++;
-              if (letterIn) pose = merge(pose, unitIn(letterIn, p, gi, units.length));
+              if (letterIn) pose = merge(pose, WORD_INS.has(letterIn) ? unitIn(letterIn, p, 0, 1) : unitIn(letterIn, p, gi, units.length));
               if (pose.alpha <= 0.001) return;
               const gw = ctx.measureText(g).width;
               ctx.save();
@@ -2186,18 +2367,35 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
                 const full = gw + (gi === 0 ? pad : 0) + (gi === units.length - 1 ? pad : 0);
                 ctx.save();
                 ctx.fillStyle = item.accent;
-                ctx.fillRect(left, -it.px * 0.58, full * Math.min(1, pose.mark) + 0.5, it.px * 1.16);
+                if (item.loop === 'spotlight') ctx.globalAlpha *= pose.mark;
+                ctx.fillRect(left, -it.px * 0.58, full * (item.loop === 'spotlight' ? 1 : Math.min(1, pose.mark)) + 0.5, it.px * 1.16);
                 ctx.restore();
               }
-              const pivot = pose.byWord ? left + it.width / 2 : at + gw / 2;
+              const pivot = pose.byWord ? left + it.raw / 2 : at + gw / 2;
               ctx.translate(pivot + pose.dx * fontPx, pose.dy * fontPx);
               if (pose.rot) ctx.rotate(pose.rot);
-              ctx.scale(pose.scale, pose.scale * pose.squash);
+              ctx.scale(pose.scale * (pose.sx ?? 1), pose.scale * pose.squash * (pose.sy ?? 1));
+              if (pose.blur > 0.005) {
+                const base = ctx.filter === 'none' ? '' : ctx.filter;
+                ctx.filter = `${base} blur(${(pose.blur * it.px).toFixed(1)}px)`.trim();
+              }
               ctx.translate(at + gw / 2 - pivot, 0);
+              if (pose.m) ctx.transform(pose.m[0], pose.m[1], pose.m[2], pose.m[3], 0, 0);
               const shown = pose.swap !== undefined ? scrambleLetter(g, pose.swap) : g;
               const sw = shown === g ? gw : ctx.measureText(shown).width;
               glowPass(shown, -sw / 2);
-              paintRun(ctx, own, shown, -sw / 2, 0, it.px);
+              if (pose.glow > 0.01) {
+                ctx.save();
+                ctx.shadowColor = pose.tint ? pose.tint.color : glowColor(own);
+                ctx.shadowBlur = it.px * 0.9 * Math.min(3, pose.glow);
+                ctx.fillStyle = tinted(own, pose.tint).color;
+                ctx.fillText(shown, -sw / 2, 0);
+                ctx.restore();
+              }
+              const pen = DRAW_SHARE;
+              DRAW_SHARE = Math.min(pen, pose.draw ?? 1);
+              paintRun(ctx, tinted(own, pose.tint), shown, -sw / 2, 0, it.px);
+              DRAW_SHARE = pen;
               ctx.restore();
             });
           }
@@ -2207,6 +2405,18 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
         y0 += l.lh;
       }
     },
+  };
+};
+
+/** An icon in place of the letters: drawn as one letter whose line is as tall as it is. */
+const iconLayout = (ctx: CanvasRenderingContext2D, item: TextItem, height: number): Layout => {
+  const box = iconBox(item.icon!, item.size, height);
+  return {
+    w: box.w,
+    h: box.h,
+    fontPx: box.em,
+    lines: 1,
+    paint: (cx, cy, glow) => paintIcon(ctx, item.icon!, { color: item.color, accent: item.accent, effect: item.effect, layers: textLayers(item), glow, glowColor: glowColor(item) }, cx, cy, box, DRAW_SHARE),
   };
 };
 
@@ -3066,29 +3276,41 @@ export const drawTextItem = (
   }
   const tx = textKeyAt(item.keys?.tiltX, kt, item.tilt?.x ?? 0);
   const ty = textKeyAt(item.keys?.tiltY, kt, item.tilt?.y ?? 0);
-  if (Math.abs(tx) < 0.05 && Math.abs(ty) < 0.05) return drawFlat(ctx, item, width, height, motion);
+  // An own animation that turns the whole text in depth is laid down in perspective the same way.
+  const built = textBuilt(item);
+  const deep = built && buildWholeView(built.build, motion.ms, built.durMs, built.counts, 1, 1) !== null;
+  if (!deep && Math.abs(tx) < 0.05 && Math.abs(ty) < 0.05) return drawFlat(ctx, item, width, height, motion);
   const layer = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width, height }) : null;
   const lctx = layer?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
   if (!layer || !lctx) return drawFlat(ctx, item, width, height, motion);
-  const box = drawFlat(lctx, item, width, height, motion);
+  const box = drawFlat(lctx, item, width, height, motion, Boolean(deep));
   if (!box) return box;
+  const em = DRAWN.em;
+  const view = deep ? buildWholeView(built!.build, motion.ms, built!.durMs, { ...built!.counts, lines: DRAWN.lines }, box.w / em, box.h / em) : null;
   const at = textPlacedAt(item, item.start + kt);
   const cx = at.x * width;
   const cy = at.y * height;
-  const pad = Math.max(box.w, box.h) * 0.25 + height * 0.02;
+  // Letters of an own animation may be far from the block: then the whole frame is laid down.
+  const pad = built && BUILD_PARTS.some((p) => built.build[p] && built.build[p]!.by !== 'whole') ? Math.max(width, height) : Math.max(box.w, box.h) * 0.25 + height * 0.02;
   const x0 = Math.max(0, box.x - pad);
   const y0 = Math.max(0, box.y - pad);
   const x1 = Math.min(width, box.x + box.w + pad);
   const y1 = Math.min(height, box.y + box.h + pad);
   const depth = TILT_DEPTH * height;
   const P = (x: number, y: number) => {
-    const p = tiltPoint(x - cx, y - cy, tx, ty, depth);
+    const [vx, vy] = view ? view((x - cx) / em, (y - cy) / em) : [0, 0];
+    const p = view ? tiltPoint(vx * em, vy * em, tx, ty, depth) : tiltPoint(x - cx, y - cy, tx, ty, depth);
     return { x: cx + p.x, y: cy + p.y };
   };
-  // Thin strips across the way it turns most: each mapped by its own three corners.
-  const across = Math.abs(ty) >= Math.abs(tx);
-  const n = 64;
+  // Thin strips across the way it turns most (where one end comes out bigger than the other).
+  const long = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  const [tl, tr, bl, br] = [P(x0, y0), P(x1, y0), P(x0, y1), P(x1, y1)];
+  const across = Math.abs(long(tl, bl) - long(tr, br)) / Math.max(1, y1 - y0) >= Math.abs(long(tl, tr) - long(bl, br)) / Math.max(1, x1 - x0);
   const span = across ? x1 - x0 : y1 - y0;
+  const n = Math.max(64, Math.min(360, Math.ceil(span / 3)));
+  // Each strip lies as it does at the text's own middle: taken at the frame's edge its slope was wrong there, and letters came out saw-toothed.
+  const mx = Math.min(x1, Math.max(x0, cx));
+  const my = Math.min(y1, Math.max(y0, cy));
   ctx.save();
   const base = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
   for (let k = 0; k < n; k++) {
@@ -3099,13 +3321,17 @@ export const drawTextItem = (
     const sw = across ? b - a : x1 - x0;
     const sh = across ? y1 - y0 : b - a;
     if (sw <= 0 || sh <= 0) continue;
-    const p0 = P(sx, sy);
-    const p1 = P(sx + sw, sy);
-    const p2 = P(sx, sy + sh);
-    const m = [(p1.x - p0.x) / sw, (p1.y - p0.y) / sw, (p2.x - p0.x) / sh, (p2.y - p0.y) / sh];
+    // Along the strip from end to end; across it at the middle of the text.
+    const o = across ? P(sx, my) : P(mx, sy);
+    const p1 = across ? P(sx + sw, my) : P(sx + sw, sy);
+    const p0 = across ? o : P(sx, sy);
+    const q1 = across ? P(sx, sy + sh) : P(mx, sy + sh);
+    const q0 = across ? P(sx, sy) : o;
+    const m = [(p1.x - p0.x) / sw, (p1.y - p0.y) / sw, (q1.x - q0.x) / sh, (q1.y - q0.y) / sh];
+    const [ox, oy] = across ? [sx, my] : [mx, sy];
     // On top of whatever the picture's own transform is (a scaled preview canvas).
     if (base) ctx.setTransform(base);
-    ctx.transform(m[0], m[1], m[2], m[3], p0.x - m[0] * sx - m[2] * sy, p0.y - m[1] * sx - m[3] * sy);
+    ctx.transform(m[0], m[1], m[2], m[3], o.x - m[0] * ox - m[2] * oy, o.y - m[1] * ox - m[3] * oy);
     // A hair of overlap so no seam shows between strips.
     const ow = across ? Math.min(0.6, width - sx - sw) : 0;
     const oh = across ? 0 : Math.min(0.6, height - sy - sh);
@@ -3115,12 +3341,17 @@ export const drawTextItem = (
   return box;
 };
 
+/** The font height and lines of the text drawn last (for laying it down in perspective). */
+const DRAWN = { em: 1, lines: 1 };
+
 const drawFlat = (
   ctx: CanvasRenderingContext2D,
   item: TextItem,
   width: number,
   height: number,
-  motion: TextMotion = { inShare: 1, outShare: 0 }
+  motion: TextMotion = { inShare: 1, outShare: 0 },
+  /** The whole block's own move is left out: the caller lays the picture down by it. */
+  layFlat = false
 ): { x: number; y: number; w: number; h: number } | null => {
   // Keyframes: its place and turn at this moment; its size and opacity go on the pose below.
   const keyT = (motion.ms ?? 0) / 1000;
@@ -3130,13 +3361,14 @@ const drawFlat = (
     item = { ...item, x: textKeyAt(keyed.x, keyT, item.x), y: textKeyAt(keyed.y, keyT, item.y), rotation: (item.rotation ?? 0) + textKeyAt(keyed.rotation, keyT, 0) };
   }
   // A word change: its words at this moment, with a quick flash as they change.
-  const swapped = item.swaps?.length ? textAt(item, motion.ms ?? 0) : null;
+  const swapped = item.swaps?.length && !item.icon ? textAt(item, motion.ms ?? 0) : null;
   if (swapped && swapped.index >= 0) item = { ...item, text: swapped.text, words: undefined };
   const titled = Boolean(item.title) && item.title !== 'none';
   // A title is drawn whole: letter by letter motion becomes a wipe in, a fade out, a float.
-  const animIn: TextIn = titled && LETTER_INS.has(item.animIn) ? 'swipe' : item.animIn;
-  const animOut: TextOut = titled && LETTER_OUTS.has(item.animOut) ? 'fade' : item.animOut;
-  const loop: TextLoop = titled && item.loop === 'wave' ? 'float' : item.loop ?? 'none';
+  const built = textBuilt(item);
+  const animIn: TextIn = built?.build.in ? 'none' : titled && LETTER_INS.has(item.animIn) ? 'swipe' : item.animIn;
+  const animOut: TextOut = built?.build.out ? 'none' : titled && LETTER_OUTS.has(item.animOut) ? 'fade' : item.animOut;
+  const loop: TextLoop = built?.build.loop ? 'none' : titled && item.loop === 'wave' ? 'float' : item.loop ?? 'none';
   const phase = motion.loopPhase ?? 0;
   // A MotionCaption animation takes the place of In, Out and Loop (not on a ready-made title, which is drawn whole).
   const played = textPlay(item);
@@ -3150,11 +3382,14 @@ const drawFlat = (
   if (swapped && swapped.index >= 0 && swapped.share < 1) pose = merge(pose, { scale: 1.12 - 0.12 * easeOut(swapped.share), alpha: 0.35 + 0.65 * swapped.share, glow: (1 - swapped.share) * 0.6 });
   const byUnit = LETTER_INS.has(animIn) || LETTER_OUTS.has(animOut) || UNIT_LOOPS.has(loop);
   const wordsIn = WORD_INS.has(animIn);
-  const wordsOut = animOut === 'wordsout';
+  const wordsOut = WORD_OUTS.has(animOut);
+  const wholeWords = !played && (wordsIn || wordsOut || WORD_LOOPS.has(loop))
+    && (!LETTER_INS.has(animIn) || wordsIn || motion.inShare === 1) && (!LETTER_OUTS.has(animOut) || wordsOut || motion.outShare === 0)
+    && (!UNIT_LOOPS.has(loop) || (WORD_LOOPS.has(loop) && loop !== 'marker'));
   /** How far through its time it is (0–1): word highlights run over the whole of it, not in turns. */
   const share = motion.ms !== undefined ? clamp01(motion.ms / Math.max(1, (item.end - item.start) * 1000)) : 0.35;
   let unit = byUnit
-    ? (k: number, n: number, word: number, words: number, wordK = 0, wordN = 1) => {
+    ? (k: number, n: number, word: number, words: number, wordK = 0, wordN = 1, _piece?: PieceAt) => {
         let p = still();
         if (LETTER_INS.has(animIn)) p = merge(p, shapePose(wordsIn ? unitIn(animIn, motion.inShare, word, words, am?.in?.step) : unitIn(animIn, motion.inShare, k, n, am?.in?.step), am?.in));
         if (LETTER_OUTS.has(animOut)) p = merge(p, shapePose(wordsOut ? unitOut(animOut, motion.outShare, word, words, am?.out?.step) : unitOut(animOut, motion.outShare, k, n, am?.out?.step), am?.out));
@@ -3164,7 +3399,9 @@ const drawFlat = (
     : null;
 
   ctx.save();
-  const layout = titled ? titleLayout(ctx, item, width, height) : item.words && Object.keys(item.words).length && !item.frame ? richTextLayout(ctx, item, width, height, motion.ms) : textLayout(ctx, item, width, height);
+  const layoutOf = (it: TextItem): Layout =>
+    titled ? titleLayout(ctx, it, width, height) : it.icon ? iconLayout(ctx, it, height) : it.words && Object.keys(it.words).length && !it.frame ? richTextLayout(ctx, it, width, height, motion.ms) : textLayout(ctx, it, width, height);
+  let layout = layoutOf(item);
   ctx.restore();
   const cx = item.x * width;
   const cy = item.y * height;
@@ -3175,7 +3412,7 @@ const drawFlat = (
     const ms = motion.ms ?? Math.min(played.durMs * 0.5, 2000);
     const whole = wholeAt(played, ms);
     pose = merge(still(), shapePose({ alpha: whole.opacity, dx: (whole.dx * width) / f, dy: (whole.dy * height) / f, scale: whole.scale, rot: (whole.angle * Math.PI) / 180, blur: (whole.blur * width) / f, spacing: whole.spread }, am?.in));
-    const n = Math.max(1, graphemes(item.text).length);
+    const n = Math.max(1, graphemes(saidBy(item)).length);
     unit = lettersMoveAt(played, ms, n)
       ? (k: number) => {
           const l = letterAt(played, ms, k, n);
@@ -3183,7 +3420,30 @@ const drawFlat = (
         }
       : null;
   }
+  DRAWN.em = f;
+  DRAWN.lines = layout.lines ?? 1;
+  /** Words drawn whole, not letter by letter: only when nothing moves letters. */
+  let inWords = wholeWords;
+  if (built) {
+    const { build, durMs } = built;
+    const counts = { ...built.counts, lines: DRAWN.lines };
+    const block: PieceAt = { letter: 0, word: 0, line: 0, x: 0, y: 0, w: layout.w / f, wordX: 0, wordW: layout.w / f, lineX: 0, lineW: layout.w / f, blockW: layout.w / f, blockH: layout.h / f };
+    pose = merge(pose, buildPose(build, motion.ms, durMs, counts, block, true, !layFlat));
+    const byLetter = BUILD_PARTS.map((p) => build[p]?.by).filter((by) => by && by !== 'whole');
+    if (byLetter.length && buildMoves(build, motion.ms, durMs, counts)) {
+      const under = unit;
+      inWords = (under ? wholeWords : true) && !byLetter.includes('letters');
+      unit = (k, n, word, words, wordK = 0, wordN = 1, piece) => merge(under ? under(k, n, word, words, wordK, wordN) : still(), piece ? buildPose(build, motion.ms, durMs, counts, piece, false) : {});
+    }
+  }
+  // An icon is one letter: what would move that letter moves it.
+  if (item.icon && !titled && unit) {
+    const whole: PieceAt = { letter: 0, word: 0, line: 0, x: 0, y: 0, w: layout.w / f, wordX: 0, wordW: layout.w / f, lineX: 0, lineW: layout.w / f, blockW: layout.w / f, blockH: layout.h / f };
+    pose = merge(pose, unit(0, 1, 0, 1, 0, 1, whole));
+  }
   if (pose.alpha <= 0.001 || (!item.text.trim() && !titled && !hasShape(item))) return box;
+  // The whole text coloured for now (a layer that colours it whole).
+  if (pose.tint && !titled) layout = layoutOf(tinted(item, pose.tint));
   // Shapes, a backdrop and a picture (plain texts): timed from its start; as they sit once in when shown still.
   const look = titled ? undefined : item.shade;
   const decoDur = (item.end - item.start) * 1000;
@@ -3196,6 +3456,7 @@ const drawFlat = (
   if (item.rotation) ctx.rotate((item.rotation * Math.PI) / 180);
   if (pose.rot) ctx.rotate(pose.rot);
   if (pose.scale !== 1 || (pose.sx ?? 1) !== 1 || (pose.sy ?? 1) !== 1) ctx.scale(pose.scale * (pose.sx ?? 1), pose.scale * (pose.sy ?? 1));
+  if (pose.m) ctx.transform(pose.m[0], pose.m[1], pose.m[2], pose.m[3], 0, 0);
   ctx.translate(-cx, -cy);
   // A glitch: a red and a cyan copy pulled apart (as shadows of the letters, so any look keeps its own colours).
   const split = (pose.rgb ?? 0) * f;
@@ -3237,7 +3498,7 @@ const drawFlat = (
       ctx.save();
       ctx.globalAlpha = base * 0.32 * (1 - k / (copies + 1));
       ctx.translate((smear * k) / copies, 0);
-      layout.paint(cx, cy, pose.glow, unit);
+      layout.paint(cx, cy, pose.glow, unit, inWords);
       ctx.restore();
     }
   }
@@ -3253,10 +3514,10 @@ const drawFlat = (
       ctx.rect(box.x - width, box.y - pad + ((layout.h + pad * 2) * i) / strips, width * 3, (layout.h + pad * 2) / strips + 0.5);
       ctx.clip();
       ctx.translate((i % 2 ? 1 : -1) * (1 - pose.slice) * (layout.w + f * 2), 0);
-      layout.paint(cx, cy, pose.glow, unit);
+      layout.paint(cx, cy, pose.glow, unit, inWords);
       ctx.restore();
     }
-  } else layout.paint(cx, cy, pose.glow, unit);
+  } else layout.paint(cx, cy, pose.glow, unit, inWords);
   DRAW_SHARE = 1;
   // A shine: a slanted light band across the letters (drawn again in white inside the band).
   if (pose.shine !== undefined && pose.shine > 0 && pose.shine < 1 && !titled) {
@@ -3273,8 +3534,8 @@ const drawFlat = (
     ctx.clip();
     ctx.globalAlpha *= 0.85;
     const lit = { ...item, color: '#ffffff', effect: 'plain' as TextEffect, shade: item.shade ? { ...item.shade, box: undefined, gradient: undefined, stroke: undefined, shadow: undefined, glow: undefined } : undefined };
-    const shineLayout = item.words && Object.keys(item.words).length && !item.frame ? richTextLayout(ctx, lit, width, height, motion.ms) : textLayout(ctx, lit, width, height);
-    shineLayout.paint(cx, cy, 0, unit);
+    const shineLayout = layoutOf(lit);
+    shineLayout.paint(cx, cy, 0, unit, inWords);
     ctx.restore();
   }
   if (block) paintSweep(ctx, look!.deco, block, sf, decoMs);
@@ -3302,7 +3563,9 @@ export const motionAmountKeys = (kind: 'in' | 'out' | 'loop', id: string): Motio
   if (has((p) => Math.abs(p.spacing ?? 0) > 1e-3)) keys.push('spread');
   if (has((p) => (p.glow ?? 0) > 1e-3)) keys.push('glow');
   if (has((p) => (p.rgb ?? 0) > 1e-3)) keys.push('split');
-  const stepped = kind === 'in' ? LETTER_INS.has(id as TextIn) && id !== 'typewriter' && id !== 'words' : kind === 'out' ? id === 'lettersout' : id === 'wave';
+  const stepped = kind === 'in' ? LETTER_INS.has(id as TextIn) && id !== 'typewriter' && id !== 'words'
+    : kind === 'out' ? LETTER_OUTS.has(id as TextOut) && id !== 'wordsout' && id !== 'untype'
+    : UNIT_LOOPS.has(id as TextLoop) && id !== 'wordmark' && id !== 'marker';
   if (stepped) keys.push('step');
   return keys;
 };

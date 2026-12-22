@@ -1,6 +1,6 @@
 import { captionAnimAt, captionFrameKey, chunkCaptions, styleForCue, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
-import { graphemeCount, MOTION_STEP_MS, movingSpans, WORD_FX_SPAN, type Played } from './motion/play.ts';
-import { hasShape, LOOP_PERIOD, SWAP_SECONDS, textAt, textDecos, textFrameKey, textKinetic, textMotion, textPlay, type TextItem } from './textOverlay.ts';
+import { graphemeCount, MOTION_STEP_MS, motionStep, movingSpans, WORD_FX_SPAN, type Played } from './motion/play.ts';
+import { hasShape, LOOP_PERIOD, SWAP_SECONDS, textAt, textBuildSpans, textDecos, textFrameKey, textKinetic, textMotion, textPlay, type TextItem } from './textOverlay.ts';
 import { decoSpans } from './textDeco.ts';
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord, type VideoTrim } from './videoEdit.ts';
 
@@ -128,6 +128,7 @@ export const overlayRun = (
     points.add(t.end);
     const played = textPlay(t);
     if (played) spanPoints(t.start, movingSpans(played, Math.max(1, graphemeCount(t.text))), points);
+    spanPoints(t.start, textBuildSpans(t), points);
     if (textDecos(t)) spanPoints(t.start, decoSpans(textDecos(t), (t.end - t.start) * 1000), points);
     else {
       motionPoints({ start: t.start, end: t.end }, t.animSeconds, t.animIn !== 'none', false, points);
@@ -184,7 +185,7 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || textDecos(item) || item.swaps?.length || item.keys || item.lottie || item.comp || textKinetic(item) ? { ms: m.ms } : {}) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || item.build || textDecos(item) || item.swaps?.length || item.keys || item.lottie || item.comp || textKinetic(item) ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =
@@ -193,7 +194,7 @@ export const overlayRun = (
         .map((x) => {
           const item = shown.find((i) => i.id === x.id)!;
           const swap = item.swaps?.length && x.ms !== undefined ? textAt(item, x.ms) : null;
-          return `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(item, x.ms)}${swap ? `:s${swap.index}:${quantize(swap.share)}` : ''}${(item.keys || item.lottie || item.comp) && x.ms !== undefined ? `:k${Math.round(x.ms / (1000 / MOTION_FPS))}` : ''}`;
+          return `|${x.id}:${x.inShare}:${x.outShare}:${x.loopPhase}:${x.ms === undefined ? '' : textFrameKey(item, x.ms)}${swap ? `:s${swap.index}:${quantize(swap.share)}` : ''}${(item.keys || item.lottie || item.comp) && x.ms !== undefined ? `:k${motionStep(x.ms)}` : ''}`;
         })
         .join('') +
       (person === null ? '' : `|p${person}`);

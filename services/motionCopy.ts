@@ -250,7 +250,8 @@ export const matchMotion = (trace: MotionTrace, top = 4): MotionMatch[] => {
   const count = Math.max(ref.length + 6, Math.round(2.5 / step));
   const found: MotionMatch[] = [];
   for (const p of PRESETS) {
-    if (p.family === 'Continuous') continue;
+    // One made of layers scatters by chance, in ways a stand-in of plain letters cannot tell apart.
+    if (p.family === 'Continuous' || p.build) continue;
     let best: { err: number; speed: number; stepMs?: number } | null = null;
     for (const speed of SPEEDS) {
       const err = traceError(ref, presetTrace(p.id, { ...DEFAULT_MOTION_SETTINGS, speed }, trace, step, count));

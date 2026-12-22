@@ -3,7 +3,7 @@ import { Ban, Gauge, ListOrdered, Search, Shuffle, Trash2, X } from 'lucide-reac
 import { FAMILIES, PRESETS, presetById, type Family } from '../services/motion/play';
 import type { Mood } from '../services/motion/smart';
 import { EMPTY_PATTERN } from '../services/motion/pattern';
-import type { CaptionStyle } from '../services/captionStyle';
+import { captionBuild, OWN_MOTION, withCaptionBuild, type CaptionStyle } from '../services/captionStyle';
 import { drawTextItem, newTextItem, textMotion, type TextItem } from '../services/textOverlay';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { startCardDrag } from './LibraryMarks';
@@ -11,6 +11,8 @@ import { AddsTo, LibraryTile, TileGrid, TileHead, TileIcon, useLibraryView } fro
 import { InspectorCard as Card, InspectorRow as Row } from './InspectorCard';
 import { LookChoice, LookSlider } from './TextLookSections';
 import { Select } from './Select';
+import { AnimBuilderCard } from './AnimBuilderCard';
+import { BUILD_PARTS } from '../services/motion/build';
 import { dropMine, MotionTuneCards, readMine, type MineMotion, type MotionTune } from './MotionTuneCards';
 
 /*
@@ -72,7 +74,9 @@ const tellingAt = new Map<string, number>();
 const TRY_AT = [0.05, 0.1, 0.16, 0.24, 0.34, 0.48, 0.7, 1.1, 1.5, 1.95, 2.03, 2.1];
 const [PROBE_W, PROBE_H] = [64, 36];
 let probe: CanvasRenderingContext2D | null = null;
-const tellingMoment = (id: string): number => {
+const tellingMoment = (id: string): number => tellingMomentOf(id, () => sampleOf(id, undefined, true));
+/** The same for any animated text: `plainAt`, a moment (seconds) it is all in and still; left out, as a text shown still. */
+export const tellingMomentOf = (id: string, sample: () => TextItem, plainAt?: number): number => {
   const known = tellingAt.get(id);
   if (known !== undefined) return known;
   if (!probe) {
@@ -84,7 +88,7 @@ const tellingMoment = (id: string): number => {
   const ctx = probe;
   let best = 0.24;
   if (ctx) {
-    const item = sampleOf(id, undefined, true);
+    const item = sample();
     const ink = (motion: Parameters<typeof drawTextItem>[4]) => {
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, PROBE_W, PROBE_H);
@@ -103,7 +107,7 @@ const tellingMoment = (id: string): number => {
       });
       return { px, sum, peak, cut };
     };
-    const plain = ink({ inShare: 1, outShare: 0, loopPhase: 0 });
+    const plain = ink(plainAt === undefined ? { inShare: 1, outShare: 0, loopPhase: 0 } : textMotion(item, plainAt));
     let most = -1;
     for (const t of TRY_AT) {
       const now = ink(textMotion(item, t));
@@ -208,7 +212,7 @@ export const MotionLibrary: React.FC<{
   /** The caption "This one" changes, and its own animation ('' for none). */
   caption: { label: string; motion: string } | null;
   /** The text picked, for "Text". */
-  text: { label: string; preset: string } | null;
+  text: { label: string; presets: string[] } | null;
   /** Puts an animation ('' for none) where `target` says. */
   onApply: (id: string) => void;
   /** A Mine card: its settings go with it. */
@@ -240,7 +244,9 @@ export const MotionLibrary: React.FC<{
   const q = query.trim().toLowerCase();
   const pool = only ?? (family === 'recent' ? recent : family === 'mine' ? [] : null);
   const list = (pool ? pool.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => family === 'all' || p.family === family)).filter((p) => motionMatches(p, q));
-  const current = target === 'all' ? style.motion : target === 'caption' ? (caption?.motion ?? '') : (text?.preset ?? '');
+  // More than one can be on at once: a way in, a movement and a way out.
+  const current = target === 'all' ? (style.motion === OWN_MOTION ? BUILD_PARTS.map((p) => style.motionBuild?.[p]?.preset ?? OWN_MOTION) : [style.motion]) : target === 'caption' ? [caption?.motion ?? ''] : (text?.presets ?? []);
+  const bareNow = current.every((id) => id === '');
   const turns = style.pattern.ids;
   const pick = (id: string, toTurns: boolean) => {
     if (toTurns && id) {
@@ -312,7 +318,7 @@ export const MotionLibrary: React.FC<{
           <div className="flex flex-col gap-2">
             {!q && (
               <TileGrid>
-                <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />
+                <MotionCard id="" name="None" desc="" on={bareNow} turn={0} onPick={() => pick('', false)} />
               </TileGrid>
             )}
             {(
@@ -345,7 +351,7 @@ export const MotionLibrary: React.FC<{
                           />
                         ))
                       : (k === 'Recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => p.family === k)).filter((p) => motionMatches(p, q)).map((p) => (
-                          <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
+                          <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current.includes(p.id)} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
                         ))}
                   </TileGrid>
                 </section>
@@ -380,9 +386,9 @@ export const MotionLibrary: React.FC<{
           <p className="text-[12px] text-slate-500 px-1 py-4">{family === 'recent' && !q ? 'Animations you use show here.' : 'No animation by that name.'}</p>
         ) : (
           <TileGrid>
-            {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
+            {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={bareNow} turn={0} onPick={() => pick('', false)} />}
             {list.map((p) => (
-              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
+              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current.includes(p.id)} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
             ))}
           </TileGrid>
         )}
@@ -418,6 +424,12 @@ export const MotionInspector: React.FC<{
 }> = ({ style, onStyleChange, target, captionCount, onApply, handPicked, onClearHand, current, tune, onTune, onApplyAll }) => {
   const set = (patch: Partial<CaptionStyle>) => onStyleChange({ ...style, ...patch });
   const turns = style.pattern.ids;
+  const build = useMemo(() => captionBuild(style), [style]);
+  /** The captions' letters, for the builder's small picture. */
+  const sample = useMemo<TextItem>(
+    () => ({ ...newTextItem(0, 10, 'caption-sample'), text: 'Your captions', effect: 'plain', color: style.color, font: style.font, bold: style.weight !== 'regular', end: 3.2, animIn: 'none', animOut: 'none', loop: 'none' }),
+    [style.color, style.font, style.weight]
+  );
   return (
     <>
       <MotionTuneCards
@@ -428,6 +440,18 @@ export const MotionInspector: React.FC<{
         onApply={onApply}
         onApplyAll={target === 'caption' && current ? () => onApplyAll(current) : undefined}
       />
+      {target === 'all' && (
+        <AnimBuilderCard
+          build={build}
+          sample={sample}
+          open={style.motion === OWN_MOTION}
+          onChange={(part, anim) => {
+            const next = { ...build, [part]: anim ?? undefined };
+            if (!anim) delete next[part];
+            onStyleChange({ ...withCaptionBuild(style, next), smart: { ...style.smart, on: false }, pattern: { ...style.pattern, ids: [] } });
+          }}
+        />
+      )}
       {target === 'all' && handPicked > 0 && (
         <Row label={`${handPicked} caption${handPicked === 1 ? ' has' : 's have'} its own`}>
           <button type="button" onClick={onClearHand} title="Every caption follows the one for all again" className="h-7 px-2.5 rounded-lg border border-[#2a2c32] bg-[#16171b] text-[11.5px] text-slate-200 hover:border-slate-500 cursor-default">

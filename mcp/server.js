@@ -1259,7 +1259,8 @@ server.registerTool(
       'highlightColor, highlightPop, weight (regular/bold/black), shadow (none/soft/hard/glow), background (none/box/strip), offsetX. ' +
       'Motion for every caption: animIn (none/fade/pop/slide/words), animOut (none/fade), animSeconds, or motion (a MotionCaption animation id from ' +
       'dhvani_app_text_options list "motionPresets"; "" for animIn/animOut) with motionSpeed, motionOut (preset/none/fade/slide/zoom), motionOutMs, ' +
-      'motionStepMs, motionOrder (ltr/rtl/center/random). smart {on, mood: calm/energetic/cinematic} picks an animation per caption. ' +
+      'motionStepMs, motionOrder (ltr/rtl/center/random). The ones made of layers (v-enter-…, v-exit-…, v-emphasis-…) join each other: set motion once for a way in and again for a way out. ' +
+      'motionBuild {in, loop, out}: animations of your own for every caption, made of layers as a text\'s build (see dhvani_app_edit_text); null takes one off. smart {on, mood: calm/energetic/cinematic} picks an animation per caption. ' +
       'autoWord (off/last/longest/numbers) lights words. stack true: big words (lit ones, drawn stackScale 1.2-3 times, default 1.8) on lines of their own, ' +
       'the small words on theirs ("If you" small over "DON\'T MAKE" big). Words at a time: chunk (all, 1, 2, 3 or "auto") with chunkBy (speech/even). ' +
       'shade takes the same fine look as a text\'s. Only the keys given change. Free.',
@@ -1297,6 +1298,13 @@ const TEXT_LOOK_HELP =
   'Li Alinur Projapoti Unicode), bold, color, accent (hex), rotation (degrees), effect, animIn, animOut, loop, animSeconds, outSeconds (0.1-1.5), loopSpeed (0.25-3), ' +
   'preset (a MotionCaption animation id, which plays instead of animIn/animOut/loop; "" takes it off), ' +
   'tune {speed, out: preset|none|fade|slide|zoom, outMs, stepMs, order: ltr|rtl|center|random, easeIn, easeOut [x1,y1,x2,y2]}, ' +
+  'build {in, loop, out}: animations of your own made of layers, each in place of animIn, loop or animOut (only the parts given change; null takes one off): ' +
+  '{by: letters|words|lines|whole, gap (ms between one starting and the next), order: start|end|center|edges|random, speed, pivot [x, y] (0-1, what it turns about), ' +
+  'lens (camera distance in letter heights, 3-30: needed for 3D turns and z to show depth), rest and times (loop only: ms between turns, how many; absent: all the time), seed, ' +
+  'layers [{prop (list "buildLayers": opacity, x, y, z, scale, scaleX, scaleY, turn, tiltX, tiltY, skewX, skewY, blur, glow, draw, tint), from, to (a number, or [low, high] for a different one per letter by chance; ' +
+  'x, y, z, blur in letter heights, turns in degrees), ms, delay, ease (sine|quad|cubic|quart|quint|circ|expo|back|elastic|bounce|anticipate + .in|.out|.inOut, "linear", or [x1,y1,x2,y2]), jitter (ms late by chance), color (tint)}]}; ' +
+  'a way in ends where the text rests (opacity 1, scale 1, the others 0), a way out starts there; two layers on one prop follow each other by delay. ' +
+  'The 243 ready ones (motionPresets v-enter-…, v-exit-…, v-emphasis-…) can be given as preset and are opened into build, so a way in, a movement and a way out can be on together, ' +
   'behind (true: on T2 behind the person, cut out of each frame), edge (0-1, the cut\'s softness), grow (-1..1), ' +
   'words {"<word index>": {color, scale 0.3-3, box (hex), raise (em), font, italic, weight 100-900, wide 0.4-2 (narrower <1: a condensed headline word), ' +
   'effect, accent, glow (hex: a glow of that colour round it), glowSize 0.05-3, blur (font heights), opacity, ' +
@@ -1318,6 +1326,9 @@ const TEXT_LOOK_HELP =
   'backdrop {on, mode: solid|gradient|image, color, color2 (#rrggbbaa or "transparent" sets that end clear), angle (180: top to bottom), opacity, ' +
   'opacity1, opacity2 (0-1: how much the gradient\'s first and second colour show, so a shade melts to nothing), padX, padY, round}, picture {on, size, place: left|right|above, round}}. ' +
   'All sizes in em are shares of the text\'s own height. ' +
+  'icon: an icon in place of the words ("phone", or {name, look: line|filled, stroke 0.5-6}; dhvani_app_text_options list "icons" with search finds one of 5,654): it takes size (24 % of the picture at 12), color, effect ' +
+  '(plain|gold|neon|shadow|box|glow|extrude|gradient), shade, keys and every animation; the draw layer of build (or animIn strokein) draws it on like a pen. ' +
+  'An icon beside the words instead (a phone by its number): shade {deco: [{icon: "phone", side: left|right|above|below, color, size (em, 1.1), gap, in: pop|draw|fade…}]}; it comes in with them. ' +
   'Ids for effect, animIn, animOut, loop, preset and deco kinds: dhvani_app_text_options.';
 
 server.registerTool(
@@ -1326,7 +1337,7 @@ server.registerTool(
     title: 'What a text can be',
     description:
       'The choices for texts on the picture: list is one of effects, animIn, animOut, loops, titles (preset), templates (181 ready supers, MotionCaption\'s), ' +
-      'motionPresets (MotionCaption animations: a text\'s preset, or a caption style\'s motion), behindPresets, decorations. Leave list out for how many each has; ' +
+      'motionPresets (MotionCaption animations and 243 made of layers: a text\'s preset, or a caption style\'s motion), buildLayers (what a layer of build moves), icons (give search), behindPresets, decorations. Leave list out for how many each has; ' +
       'search filters by id, name, group or description. Free.',
     inputSchema: { list: z.string().optional(), search: z.string().optional() },
     annotations: FREE,

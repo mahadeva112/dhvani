@@ -8,8 +8,9 @@
  * have its own colour, size and effect.
  */
 
-import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, MOTION_STEP_MS, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOrder, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
+import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, motionStep, playBuild, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOrder, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
 import type { Bezier } from './motion/anim.ts';
+import { BUILD_PARTS, buildMoves, buildPose, mixColor, normalizeBuild, tuneBuild, type TextBuild } from './motion/build.ts';
 import { smartList, type Mood } from './motion/smart.ts';
 import { decoFrameKey, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { EMPTY_PATTERN, patternList, type Pattern } from './motion/pattern.ts';
@@ -59,8 +60,10 @@ export interface CaptionStyle {
   animOut: CaptionOut;
   /** How long coming in and going take, in seconds (never more than half the caption). */
   animSeconds: number;
-  /** A MotionCaption animation for every caption ('' for the In and Out above). */
+  /** A MotionCaption animation for every caption ('' for the In and Out above, OWN_MOTION for the one below). */
   motion: string;
+  /** Every caption's own animation, made of layers (services/motion/build.ts); used when `motion` is OWN_MOTION. */
+  motionBuild?: TextBuild;
   /** The animations' speed: 1 as made, 2 twice as fast. */
   motionSpeed: number;
   /** How the animations leave: as made, or a chosen way. */
@@ -255,7 +258,8 @@ export const normalizeCaptionStyle = (raw: Partial<CaptionStyle> | null | undefi
     animIn: (['none', 'fade', 'pop', 'slide', 'words'] as const).includes(r.animIn as CaptionIn) ? (r.animIn as CaptionIn) : d.animIn,
     animOut: r.animOut === 'fade' || r.animOut === 'none' ? r.animOut : d.animOut,
     animSeconds: clampNum(r.animSeconds, 0.1, 1, d.animSeconds),
-    motion: typeof r.motion === 'string' && presetById(r.motion) ? presetById(r.motion)!.id : '',
+    motion: r.motion === OWN_MOTION && normalizeBuild(r.motionBuild) ? OWN_MOTION : typeof r.motion === 'string' && presetById(r.motion) ? presetById(r.motion)!.id : '',
+    ...(r.motion === OWN_MOTION && normalizeBuild(r.motionBuild) ? { motionBuild: normalizeBuild(r.motionBuild) } : {}),
     motionSpeed: clampNum(r.motionSpeed, 0.25, 3, d.motionSpeed),
     motionOut: (['preset', 'none', 'fade', 'slide', 'zoom'] as const).includes(r.motionOut as MotionOut) ? (r.motionOut as MotionOut) : d.motionOut,
     motionOutMs: clampNum(r.motionOutMs, 80, 1500, d.motionOutMs),
@@ -313,6 +317,34 @@ export const captionLayers = (style: CaptionStyle): ShadeLayers => {
       borderColor: '#ffffff',
     },
   };
+};
+
+/** `motion` of captions with an animation of their own (motionBuild). */
+export const OWN_MOTION = 'own';
+/** The layers every caption's animation is made of, as set now (a ready one's quick settings worked in); undefined for one with no layers. */
+export const captionBuild = (style: CaptionStyle): TextBuild | undefined => {
+  if (style.motion === OWN_MOTION) return style.motionBuild;
+  const made = presetById(style.motion)?.build;
+  return made && tuneBuild(made, motionSettings(style));
+};
+/** The style with its captions animated by these layers (none: not at all); the quick settings are in them already. */
+export const withCaptionBuild = (style: CaptionStyle, build: TextBuild | undefined): CaptionStyle => {
+  const { motionBuild: _b, motionStepMs: _s, motionOrder: _o, motionEaseIn: _i, motionEaseOut: _e, ...rest } = style;
+  const next: CaptionStyle = { ...rest, motion: '', motionSpeed: 1, motionOut: 'preset', motionOutMs: 250 };
+  return build && Object.keys(build).length ? { ...next, motion: OWN_MOTION, motionBuild: build } : next;
+};
+/**
+ * The style with the Library's animation `id` on every caption. One made of
+ * layers joins the ones there already (a way out leaves the way in); any
+ * other takes their place.
+ */
+export const withCaptionMotion = (style: CaptionStyle, id: string): CaptionStyle => {
+  if (id === OWN_MOTION) return style;
+  const made = presetById(id)?.build;
+  const now = made && captionBuild(style);
+  if (made && now && Object.keys(now).some((p) => !(p in made))) return withCaptionBuild(style, { ...now, ...made });
+  const { motionBuild: _b, ...rest } = style;
+  return { ...rest, motion: id };
 };
 
 /** The Motion page's speed and way out, for playing an animation. */
@@ -451,7 +483,8 @@ export interface CaptionAnim {
 
 export const captionAnimAt = (style: CaptionStyle, cues: CaptionCue[], cue: CaptionCue, t: number): CaptionAnim => {
   const id = captionPresets(style, cues).get(cue) ?? '';
-  return { play: playFor(id, cue.text, (cue.end - cue.start) * 1000, motionSettings(style)), ms: (t - cue.start) * 1000, words: cue.words, durMs: (cue.end - cue.start) * 1000 };
+  const durMs = (cue.end - cue.start) * 1000;
+  return { play: id === OWN_MOTION ? (style.motionBuild ? playBuild(style.motionBuild, cue.text, durMs) : null) : playFor(id, cue.text, durMs, motionSettings(style)), ms: (t - cue.start) * 1000, words: cue.words, durMs: (cue.end - cue.start) * 1000 };
 };
 
 /**
@@ -465,7 +498,7 @@ export const captionFrameKey = (anim: CaptionAnim | null, text: string, style?: 
 };
 const captionMotionKey = (anim: CaptionAnim, text: string): string => {
   const n = Math.max(1, graphemeCount(text));
-  const step = (ms: number) => Math.round(ms / MOTION_STEP_MS);
+  const step = motionStep;
   let key = anim.play ? `m${Math.round(frameMs(anim.play, anim.ms, n))}` : '';
   // A word's own effect moves for a moment after its letters are in.
   const moving = Object.values(anim.words ?? {}).some((w) => w.effect && w.effect !== 'none' && w.effect !== 'glow');
@@ -736,6 +769,37 @@ export const drawCaption = (
     ctx.translate(-blockCx, -blockCy);
     if (whole.blur * width > 0.3) ctx.filter = `blur(${(whole.blur * width).toFixed(2)}px)`;
   }
+  // An animation made of layers: what it does to the whole caption now (its letters, further down).
+  const built = play?.build && play.counts && layout.words.length
+    ? (() => {
+        const ys = [...new Set(layout.words.map((w) => w.y))];
+        const x0 = Math.min(...layout.words.map((w) => w.x));
+        const x1 = Math.max(...layout.words.map((w) => w.x + w.width));
+        const lines = new Map(
+          ys.map((y, line) => {
+            const on = layout.words.filter((w) => w.y === y);
+            const from = Math.min(...on.map((w) => w.x));
+            const to = Math.max(...on.map((w) => w.x + w.width));
+            return [y, { line, x: ((from + to) / 2 - blockCx) / fontPx, w: (to - from) / fontPx }] as const;
+          })
+        );
+        return { build: play.build, durMs: play.durMs, counts: { ...play.counts, lines: ys.length }, lines, w: (x1 - x0) / fontPx, h: last ? (last.y + last.height - top) / fontPx : 1.2 };
+      })()
+    : null;
+  const wholePose = built
+    ? buildPose(built.build, ms, built.durMs, built.counts, { letter: 0, word: 0, line: 0, x: 0, y: 0, w: built.w, wordX: 0, wordW: built.w, lineX: 0, lineW: built.w, blockW: built.w, blockH: built.h }, true)
+    : null;
+  if (wholePose) {
+    if (wholePose.alpha <= 0.001) {
+      ctx.restore();
+      return null;
+    }
+    ctx.globalAlpha *= wholePose.alpha;
+    ctx.translate(blockCx + wholePose.dx * fontPx, blockCy + wholePose.dy * fontPx);
+    if (wholePose.m) ctx.transform(wholePose.m[0], wholePose.m[1], wholePose.m[2], wholePose.m[3], 0, 0);
+    ctx.translate(-blockCx, -blockCy);
+    if (wholePose.blur * fontPx > 0.3) ctx.filter = `blur(${(wholePose.blur * fontPx).toFixed(2)}px)`;
+  }
   // A word at a time: only those the dub has begun to say.
   const shownUpTo = style.animIn === 'words' ? sayingIndex : Infinity;
   // The letters' own block, for the backdrop, the shapes and the picture beside them.
@@ -782,8 +846,29 @@ export const drawCaption = (
   const outline = (style.outline / 1080) * height;
   // A look of its own draws the stroke, shadow and glow (and a gradient) with the shared layers.
   const own: ShadeLayers | null = ownsLetterLayers(sh) || sh.gradient?.on ? captionLayers(style) : null;
+  /** How much of the letters' outline is drawn now (a layer that draws them on like a pen). */
+  let pen = wholePose?.draw ?? 1;
   /** One run of letters with the caption's shadow, outline and colour, at x, y (its baseline). */
   const paint = (s: string, x: number, y: number, fill: string, glow: string | null) => {
+    if (pen < 1) {
+      const len = Math.max(fontPx * 4, ctx.measureText(s).width * 6);
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(1, fontPx * 0.035);
+      ctx.strokeStyle = fill;
+      ctx.setLineDash([len * Math.min(1, pen / 0.75), len]);
+      ctx.strokeText(s, x, y);
+      ctx.restore();
+      if (pen < 0.6) return;
+      const drawn = pen;
+      ctx.save();
+      ctx.globalAlpha *= (drawn - 0.6) / 0.4;
+      pen = 1;
+      paint(s, x, y, fill, glow);
+      pen = drawn;
+      ctx.restore();
+      return;
+    }
     if (own) {
       ctx.save();
       paintUnder(ctx, s, x, y, fontPx, glow ? { ...own, glow: { on: true, size: 1, strength: 1, color: glow } } : own);
@@ -835,7 +920,19 @@ export const drawCaption = (
     count += graphemeCount(word.text) + 1;
   }
   const n = Math.max(1, count - 1);
-  const oneByOne = play ? lettersMoveAt(play, ms, n) : false;
+  const oneByOne = built ? BUILD_PARTS.some((p) => built.build[p] && built.build[p]!.by !== 'whole') && buildMoves(built.build, ms, built.durMs, built.counts) : play ? lettersMoveAt(play, ms, n) : false;
+  /** Nothing moves letters one by one: each word is drawn as one, so its letters stay joined. */
+  const asWords = built ? BUILD_PARTS.every((p) => built.build[p]?.by !== 'letters') : false;
+  /** A run lit up for now, under its own drawing. */
+  const light = (s: string, x: number, y: number, fill: string, glow: number) => {
+    if (glow <= 0.01) return;
+    ctx.save();
+    ctx.shadowColor = fill;
+    ctx.shadowBlur = fontPx * 0.9 * Math.min(3, glow);
+    ctx.fillStyle = fill;
+    ctx.fillText(s, x, y);
+    ctx.restore();
+  };
   // Each line's letters, for spreading them about the line's middle as the space between them changes.
   const lineOf = new Map<number, { from: number; len: number }>();
   if (whole && whole.spread) {
@@ -852,7 +949,8 @@ export const drawCaption = (
   for (const word of layout.words) {
     if (word.index > shownUpTo) continue;
     const look = looks[word.index];
-    const fill = look?.color && HEX.test(look.color) ? look.color : lit(word.index) ? style.highlightColor : style.color;
+    const plain = look?.color && HEX.test(look.color) ? look.color : lit(word.index) ? style.highlightColor : style.color;
+    const fill = wholePose?.tint ? mixColor(plain, wholePose.tint.color, wholePose.tint.share) : plain;
     const room = roomOf(word.index);
     const grown = grownOf(word.index);
     const shift = play?.letters ? firsts[word.index] * play.letters.stepMs : 0;
@@ -869,8 +967,48 @@ export const drawCaption = (
     ctx.translate(-cx, -cy);
     // The letters start where the word's own (unscaled) width starts, about its middle.
     const x0 = cx - word.width / room / 2;
-    if (!oneByOne || !play) paint(word.text, x0, word.y, fill, glow);
-    else {
+    if (!oneByOne || !play) {
+      if (wholePose) light(word.text, x0, word.y, wholePose.tint?.color ?? fill, wholePose.glow);
+      paint(word.text, x0, word.y, fill, glow);
+    } else if (built) {
+      const line = built.lines.get(word.y)!;
+      let prefix = '';
+      // Letters are counted without the spaces between words.
+      let letter = firsts[word.index] - layout.words.filter((w) => w.index < word.index).length;
+      const wide = word.width / room;
+      for (const g of asWords ? [word.text] : [...segmenter.segment(word.text)].map((x) => x.segment)) {
+        const gx = x0 + ctx.measureText(prefix).width;
+        const gw = ctx.measureText(g).width;
+        prefix += g;
+        const pose = buildPose(built.build, ms, built.durMs, built.counts, {
+          letter: letter++,
+          word: word.index,
+          line: line.line,
+          x: (gx + gw / 2 - blockCx) / fontPx,
+          y: (cy - blockCy) / fontPx,
+          w: gw / fontPx,
+          wordX: (cx - blockCx) / fontPx,
+          wordW: wide / fontPx,
+          lineX: line.x,
+          lineW: line.w,
+          blockW: built.w,
+          blockH: built.h,
+        }, false);
+        if (pose.alpha <= 0.001) continue;
+        ctx.save();
+        ctx.globalAlpha *= pose.alpha;
+        ctx.translate(gx + gw / 2 + pose.dx * fontPx, cy + pose.dy * fontPx);
+        if (pose.m) ctx.transform(pose.m[0], pose.m[1], pose.m[2], pose.m[3], 0, 0);
+        if (pose.blur * fontPx > 0.3) ctx.filter = `${ctx.filter && ctx.filter !== 'none' ? ctx.filter : ''} blur(${(pose.blur * fontPx).toFixed(1)}px)`.trim();
+        const own = pose.tint ? mixColor(fill, pose.tint.color, pose.tint.share) : fill;
+        light(g, -gw / 2, word.y - cy, pose.tint?.color ?? own, pose.glow + (wholePose?.glow ?? 0));
+        const was = pen;
+        pen = Math.min(was, pose.draw ?? 1);
+        paint(g, -gw / 2, word.y - cy, own, glow);
+        pen = was;
+        ctx.restore();
+      }
+    } else {
       const line = lineOf.get(word.index);
       let prefix = '';
       let k = firsts[word.index];

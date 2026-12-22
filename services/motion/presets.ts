@@ -2,11 +2,14 @@
 import { EASE, type Fixed, type Letters, type Track } from './anim.ts'
 import { blur, fadeBoth, SOFT_FILL } from './presetKit.ts'
 import { MORE_PRESETS } from './presetsMore.ts'
+import { ADVANCED_PRESETS } from './advancedPresets.ts'
+import { buildSays, type BuildPart, type TextBuild } from './build.ts'
+import { VYSMO } from './vysmoPresets.ts'
 
 // Status is honest: 'verified' only after the look was checked in Resolve output.
 export type PresetStatus = 'verified' | 'testing'
 
-export const FAMILIES = ['Cinematic', 'Social', 'Elegant', 'Basic', 'Letters', 'Continuous'] as const
+export const FAMILIES = ['Cinematic', 'Social', 'Elegant', 'Basic', 'Letters', 'Continuous', 'Advanced', 'Ways in', 'Ways out', 'Emphasis'] as const
 export type Family = (typeof FAMILIES)[number]
 
 export interface Preset {
@@ -17,6 +20,8 @@ export interface Preset {
   tracks: Track[]
   fixed?: Fixed[]
   letters?: Letters
+  /** Made of layers that can each be opened and changed (services/motion/build.ts), in place of tracks. */
+  build?: TextBuild
   status: PresetStatus
 }
 
@@ -240,7 +245,15 @@ const FIRST_PRESETS: Preset[] = [
   },
 ]
 
-export const PRESETS: Preset[] = [...FIRST_PRESETS, ...MORE_PRESETS]
+const VYSMO_PART = { enter: ['in', 'Ways in'], exit: ['out', 'Ways out'], emphasis: ['loop', 'Emphasis'] } as const satisfies Record<string, readonly [BuildPart, Family]>
+/** The 243 made of layers: each a way in, a way out or a movement, to use alone or together. */
+const VYSMO_PRESETS: Preset[] = VYSMO.map(([kind, id, name, anim]) => {
+  const [part, family] = VYSMO_PART[kind]
+  const own = { ...anim, preset: `v-${kind}-${id}` }
+  return { id: own.preset, name, family, status: 'testing', desc: buildSays(anim), tracks: [], build: { [part]: own } }
+})
+
+export const PRESETS: Preset[] = [...FIRST_PRESETS, ...MORE_PRESETS, ...ADVANCED_PRESETS, ...VYSMO_PRESETS]
 
 /** Effects for selected words (Super Select). Colour comes from the word's own setting. */
 export interface WordFx {
@@ -293,5 +306,6 @@ const RETIRED = new Set([
   'lightLeak', 'epicScaleDown', 'shadowDrop', 'filmBurn',
 ])
 
-export const presetById = (id: string) => PRESETS.find((p) => p.id === id) ?? (RETIRED.has(id) ? PRESETS.find((p) => p.id === 'fade') : undefined)
+const BY_ID = new Map(PRESETS.map((p) => [p.id, p]))
+export const presetById = (id: string) => BY_ID.get(id) ?? (RETIRED.has(id) ? PRESETS.find((p) => p.id === 'fade') : undefined)
 export const wordFxById = (id: string) => WORD_FX.find((w) => w.id === id)

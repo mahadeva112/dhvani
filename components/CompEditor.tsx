@@ -19,7 +19,7 @@ import { EFFECT_PARAMS } from '../services/comp/effects.ts';
 import { EASES, bezierEase, easeOf, isExpr, isKeyed, keyedAt, propAt, sortKeys } from '../services/comp/value.ts';
 import { checkExpression } from '../services/comp/expression.ts';
 import { compToLottie, lottieToComp } from '../services/comp/lottie.ts';
-import { COMP_PRESETS, buildPreset, toUserPreset } from '../services/comp/presets.ts';
+import { COMP_PRESETS, buildPreset, fromUserPreset, toUserPreset } from '../services/comp/presets.ts';
 import { affine, invertAffine } from '../services/comp/mat.ts';
 import { ellipsePath, rectPath } from '../services/comp/path.ts';
 
@@ -913,10 +913,11 @@ const NodeView: React.FC<{ comp: Comp; t: number; name: string; onClose: () => v
 type LeftView = 'Nodes' | 'Color';
 type RightView = 'Keyframes' | 'Spline';
 type Tab = 'Text' | 'Layer' | '3D' | 'Effects' | 'Motion';
-type Kinds = '3D' | 'Titles' | 'Particles' | 'Lighting' | 'Effects' | 'Audio' | 'Media';
+type Kinds = '3D' | 'Titles' | 'Mine' | 'Particles' | 'Lighting' | 'Effects' | 'Audio' | 'Media';
 const KINDS: { id: Kinds; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
   { id: '3D', label: '3D text', icon: Box, hint: 'gold, glass, marble, wood and other finishes for the picked text' },
-  { id: 'Titles', label: 'Titles', icon: Type, hint: 'ready 3D and animated titles' },
+  { id: 'Titles', label: 'Titles', icon: Type, hint: 'ready 3D, animated and glitch titles' },
+  { id: 'Mine', label: 'Mine', icon: Bookmark, hint: 'titles you kept in My animations' },
   { id: 'Particles', label: 'Particles', icon: Droplet, hint: 'confetti, fire, smoke, sparks, water' },
   { id: 'Lighting', label: 'Lighting', icon: Sun, hint: 'a light on the picked layer' },
   { id: 'Effects', label: 'Effects', icon: Orbit, hint: 'blur, glow, wipes and more, for the picked layer' },
@@ -942,7 +943,9 @@ export const CompEditor: React.FC<{
   back?: string;
   /** The video this title stands over, shown behind it: its place round the comp's picture, in shares of it. */
   backdrop?: Backdrop;
-}> = ({ comp, onChange, onClose, words, title, back = 'Video edit', backdrop }) => {
+  /** A new title, nothing made in it yet: opens on the ready titles, and one clicked takes its place. */
+  fresh?: boolean;
+}> = ({ comp, onChange, onClose, words, title, back = 'Video edit', backdrop, fresh = false }) => {
   const [behind, setBehind] = useState(true);
   const shownBehind = behind && backdrop ? backdrop : null;
   const [t, setT] = useState(0);
@@ -1581,7 +1584,7 @@ export const CompEditor: React.FC<{
   const lottieInput = useRef<HTMLInputElement>(null);
   const [selection, setSelection] = useState<string[]>([]);
 
-  const [library, setLibrary] = useState<Kinds>('3D');
+  const [library, setLibrary] = useState<Kinds>(fresh ? 'Titles' : '3D');
   const [search, setSearch] = useState('');
   const selected = comp.layers.filter((l) => l.id === sel || selection.includes(l.id));
   const addEffect = (type: (typeof EFFECT_TYPES)[number], targets = selected) => {
@@ -1592,7 +1595,7 @@ export const CompEditor: React.FC<{
   /** The Library's cards as one-line rows. */
   const [list, setList] = useState(false);
   /** A ready title clicked: beside what is here, or in its place. */
-  const [replacing, setReplacing] = useState(false);
+  const [replacing, setReplacing] = useState(fresh);
 
   const split = () => {
     if (!layer) return;
@@ -1719,25 +1722,29 @@ export const CompEditor: React.FC<{
     );
 
   // ---- What the menus do ----
-  const pickPreset = (p: (typeof COMP_PRESETS)[number]) => {
-    // In this picture's own shape, 9:16 too, and as big as a new title comes.
-    const size = Math.round(Math.min(comp.w * (p.group === '3D' ? 0.13 : 0.08), comp.h * 0.2));
+  /** A ready title or one of your own, made with these words: in the place of what is here, or as one more layer. */
+  const placeTitle = (name: string, make: (text: string) => Comp | null) => {
     if (replacing) {
-      const whole = buildPreset(p.id, { text: words?.trim() || 'TEXT', duration: comp.duration, w: comp.w, h: comp.h, size });
+      const whole = make(words?.trim() || 'TEXT');
       if (!whole) return;
       remember();
       onChange(whole);
       selectLayer(whole.layers[0]?.id ?? null);
       return;
     }
-    const made = buildPreset(p.id, { text: words || 'TITLE', duration: comp.duration, w: comp.w, h: comp.h, size });
+    const made = make(words || 'TITLE');
     if (!made) return;
     const id = 'title' + Date.now();
     commit([
       { op: 'asset', id, comp: made },
-      { op: 'addLayer', layer: { type: 'precomp', id, name: p.name, precomp: { comp: id } } },
+      { op: 'addLayer', layer: { type: 'precomp', id, name, precomp: { comp: id } } },
     ]);
     selectLayer(id);
+  };
+  const pickPreset = (p: (typeof COMP_PRESETS)[number]) => {
+    // In this picture's own shape, 9:16 too, and as big as a new title comes.
+    const size = Math.round(Math.min(comp.w * (p.group === '3D' ? 0.13 : 0.08), comp.h * 0.2));
+    placeTitle(p.name, (text) => buildPreset(p.id, { text, duration: comp.duration, w: comp.w, h: comp.h, size }) ?? null);
   };
   const lightWith = (light: string) => {
     if (!layer) return;
@@ -1890,6 +1897,19 @@ export const CompEditor: React.FC<{
         onPick={() => pickPreset(p)}
       />
     ));
+  const mineCards = () =>
+    loadUserPresets()
+      .filter((p) => found(p.name))
+      .map((p) => (
+        <LiveCard
+          key={p.name}
+          label={p.name}
+          title={`${p.name}: kept in My animations`}
+          still={1.5}
+          make={() => fromUserPreset(p.comp, p.words || 'TYPE')}
+          onPick={() => placeTitle(p.name, (text) => fromUserPreset(p.comp, text))}
+        />
+      ));
   const cardsOf = (kind: Kinds): React.ReactNode[] =>
     kind === '3D'
       ? [
@@ -1899,7 +1919,9 @@ export const CompEditor: React.FC<{
         ]
       : kind === 'Titles'
         ? [...presetCards(true), ...presetCards(false)]
-        : kind === 'Particles'
+        : kind === 'Mine'
+          ? mineCards()
+          : kind === 'Particles'
           ? ['confetti', 'circle', 'fire', 'smoke', 'sparks', 'water'].filter((k) => found(nice(k))).map((k) => <LiveCard key={k} label={nice(k)} still={1.6} make={() => particleSample(k)} onPick={() => addEmitter(k)} />)
           : kind === 'Lighting'
             ? (['directional', 'point', 'spot'] as const).filter((k) => found(nice(k))).map((k) => (
@@ -2164,7 +2186,7 @@ export const CompEditor: React.FC<{
                     </button>
                   )}
                 </label>
-                {(library === 'Titles' || searching) && (
+                {(library === 'Titles' || library === 'Mine' || searching) && (
                   <div role="group" aria-label="A ready title" className="flex gap-0.5">
                     {[false, true].map((v) => (
                       <button key={String(v)} type="button" aria-pressed={replacing === v} onClick={() => setReplacing(v)} title={v ? 'A ready title takes the place of everything here' : 'A ready title comes in as one more layer'} className="ms-tab">
@@ -2220,6 +2242,7 @@ export const CompEditor: React.FC<{
                     )}
                     {listed(library) && <h4>{library === 'Media' ? 'Layers here' : 'Made here'}</h4>}
                     <div className={listed(library) ? 'ms-rows' : 'ms-cards'}>{cardsOf(library)}</div>
+                    {library === 'Mine' && loadUserPresets().length === 0 && <p>Titles you keep show here: Save, then Keep in My animations.</p>}
                     {library === 'Audio' && <p>Mute A1 on the timeline to export without the sound.</p>}
                   </>
                 )}

@@ -34,6 +34,7 @@ export type TextPresetLook = Partial<
     | 'amounts'
     | 'preset'
     | 'tune'
+    | 'build'
   >
 >;
 export interface SavedTextPreset {
@@ -48,7 +49,7 @@ export const TEXT_PRESETS_EVENT = 'dhvani:text-presets';
 
 const LOOK_KEYS = ['font', 'size', 'bold', 'color', 'accent', 'effect', 'shade', 'shapeSize'] as const;
 const TITLE_KEYS = ['title', 'titleTune'] as const;
-const MOTION_KEYS = ['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'amounts', 'preset', 'tune'] as const;
+const MOTION_KEYS = ['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'amounts', 'preset', 'tune', 'build'] as const;
 
 /** What to keep from a text: its look, its animation, or both. */
 export interface PresetParts {
@@ -82,7 +83,7 @@ export const applyTextPreset = (item: TextItem, look: TextPresetLook): TextItem 
   const holds = presetHolds(look);
   const next: Record<string, unknown> = { ...item };
   if (holds.motion) {
-    for (const k of ['amounts', 'preset', 'tune'] as const) next[k] = undefined;
+    for (const k of ['amounts', 'preset', 'tune', 'build'] as const) next[k] = undefined;
   }
   for (const [k, v] of Object.entries(look)) {
     if ((LOOK_KEYS as readonly string[]).includes(k) || (TITLE_KEYS as readonly string[]).includes(k) || (MOTION_KEYS as readonly string[]).includes(k)) next[k] = v;

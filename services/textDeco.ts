@@ -274,7 +274,7 @@ export const normalizeDecos = (raw: unknown): ShadeDeco[] | undefined => {
       const line = num(d.line, 0, 1);
       if (line !== undefined) x.line = line;
       if (d.fill === true) x.fill = true;
-      if (typeof d.shape === 'string' && d.shape.length <= 40) x.shape = d.shape;
+      if (typeof d.shape === 'string' && d.shape.length <= 80) x.shape = d.shape;
     }
     out.push(x);
   }
@@ -390,7 +390,7 @@ export const decoFrameKey = (decos: ShadeDeco[] | undefined, ms: number, durMs: 
   const spans = decoSpans(decos, durMs);
   let still = 0;
   for (const [a, b] of spans.sort((x, y) => x[0] - y[0])) {
-    if (ms >= a && ms <= b) return `d${Math.round(ms / (1000 / 30))}`;
+    if (ms >= a && ms <= b) return `d${Math.floor(ms / (1000 / 30) + 1e-3)}`;
     if (ms > b) still++;
   }
   return `ds${still}`;
@@ -809,7 +809,7 @@ export const paintDecoBack = (
 
 /** A path's length in its own units (the browser measures it), kept; null where nothing can measure (tests). */
 const pathLengths = new Map<string, number | null>();
-const pathLength = (d: string): number | null => {
+export const pathLength = (d: string): number | null => {
   if (pathLengths.has(d)) return pathLengths.get(d)!;
   let length: number | null = null;
   try {
@@ -882,7 +882,7 @@ const paintPath = (ctx: CanvasRenderingContext2D, d: ShadeDeco, r: { x: number; 
 };
 
 /** A path's strokes (each from a move-to). A relative move-to after the first keeps the path whole: it needs the stroke before it. */
-const subPaths = (d: string): string[] => {
+export const subPaths = (d: string): string[] => {
   const parts = d.trim().split(/(?=M)/).map((x) => x.trim()).filter(Boolean);
   return parts.length > 1 && !/m/.test(d.slice(1)) ? parts : [d];
 };
@@ -953,7 +953,7 @@ export const textPartRects = (
     if (d.hidden || d.kind === 'sweep' || d.kind === 'letterbox' || d.kind === 'particles') return;
     const { r } = decoRect(d, block, em, align);
     const round = d.kind === 'panel' || d.kind === 'frame' || (d.kind === 'path' && d.side === 'over');
-    out.push({ key: `deco:${i}`, label: DECO_KINDS.find((k) => k.id === d.kind)?.label ?? d.kind, round, movable: true, rect: r });
+    out.push({ key: `deco:${i}`, label: d.shape?.startsWith('icon:') ? 'Icon' : DECO_KINDS.find((k) => k.id === d.kind)?.label ?? d.kind, round, movable: true, rect: r });
   });
   const p = shade.picture;
   if (p?.on && p.src) {

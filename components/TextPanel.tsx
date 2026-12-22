@@ -4,18 +4,19 @@ import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented
 import { WordMotionCard } from './WordMotionCard';
 import { Select } from './Select';
 import type { TextTracker } from './AutoTools';
-import { readLottie, type TextLottie } from '../services/lottieLayer';
-import { MotionPresetGallery } from './MotionPresetGallery';
-import type { Comp } from '../services/comp/model';
 import { textScript } from '../services/fontScript';
 import { MotionTuneCards } from './MotionTuneCards';
 import { KeyedRange, type KeyControl } from './KeyedRange';
-import { startCardDrag } from './LibraryMarks';
 import { FontSelect } from './FontSelect';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { TitlePartsCard } from './TitlePartsCard';
 import { MyTextPresets } from './MyTextPresets';
 import { MotionAmountRows } from './MotionAmountRows';
+import { AnimBuilderCard } from './AnimBuilderCard';
+import { IconCard } from './IconCard';
+import { ICON_EFFECTS, type IconEffect } from '../services/iconItem';
+import { buildUnitMs, type BuildAnim } from '../services/motion/build';
+import { presetById } from '../services/motion/play';
 import { LookRow, LookChoice, LookSlider, TextLookSections } from './TextLookSections';
 import {
   TEXT_EFFECTS,
@@ -27,7 +28,6 @@ import {
   textLayers,
   textWeight,
   newTextItem,
-  freeTextRow,
   newTitleItem,
   hasTextKey,
   normalizeTextKeys,
@@ -35,6 +35,8 @@ import {
   textHasShapes,
   motionAmountKeys,
   textKeyAt,
+  withBuild,
+  withMotion,
   type TextKeyParam,
   type TextIn,
   type TextItem,
@@ -152,8 +154,8 @@ const MotionTile: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; on: b
 };
 
 /** The text's own In, Loop or Out: a card playing it, its name and how long it takes. */
-const MotionSlot: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; seconds: string; open: boolean; onOpen: () => void }> = ({ kind, def, seconds, open, onOpen }) => {
-  const sample = useMemo(() => motionSample(kind, def, 34), [kind, def]);
+const MotionSlot: React.FC<{ kind: MotionKind; def: TextMotionDef<string>; seconds: string; open: boolean; onOpen: () => void; /** An own animation (the Animation builder's) in its place. */ own?: BuildAnim }> = ({ kind, def, seconds, open, onOpen, own }) => {
+  const sample = useMemo(() => ({ ...motionSample(kind, own ? { id: 'none', label: '', family: '' } : def, 34), ...(own ? { build: { [kind]: own } } : {}) }), [kind, def, own]);
   const none = def.id === 'none';
   return (
     <button
@@ -192,33 +194,6 @@ const EffectSwatch: React.FC<{ effect: TextItem['effect']; color: string; accent
   return <canvas ref={ref} aria-hidden="true" className="block w-[44px] h-[20px] rounded-[2px] border border-black/60" />;
 };
 
-/** A text of one look, as it would be added: drawn by the very drawing the preview and the MP4 use. */
-const TextLookTile: React.FC<{ look: (typeof TEXT_EFFECTS)[number]; onAdd: () => void }> = ({ look, onAdd }) => {
-  const [hover, setHover] = useState(false);
-  const sample = useMemo<TextItem>(
-    () => ({ ...newTextItem(0, 10, `look-${look.id}`), text: 'Text', effect: look.id, color: look.color, accent: look.accent, size: 26, x: 0.5, y: 0.56, start: 0, end: 2.2, animIn: 'none', animOut: 'none', loop: 'none' }),
-    [look]
-  );
-  return (
-    <button
-      type="button"
-      onClick={onAdd}
-      onPointerEnter={() => setHover(true)}
-      onPointerLeave={() => setHover(false)}
-      title={`Add a ${look.label} text at the playhead`}
-      data-lib-card={`textlook:${look.id}`}
-      draggable
-      onDragStart={(e) => startCardDrag(e, `textlook:${look.id}`)}
-      className="group text-left cursor-default min-w-0"
-    >
-      <span className="relative block rounded-lg border border-edge group-hover:border-slate-500 overflow-hidden">
-        <TextMotionCanvas item={sample} playing={hover} className="block w-full aspect-video" />
-      </span>
-      <span className="block mt-1 px-0.5 text-[11px] truncate text-slate-400 group-hover:text-slate-100">{look.label}</span>
-    </button>
-  );
-};
-
 export const TextPanel: React.FC<{
   texts: TextItem[];
   selectedId: string | null;
@@ -229,8 +204,8 @@ export const TextPanel: React.FC<{
   onSeek: (t: number) => void;
   /** Plays the dub from `t`, to see a text move. */
   onPlayFrom?: (t: number) => void;
-  /** Only the add buttons and the list ('list'), or only the picked text's settings ('editor'); both when left out. */
-  part?: 'list' | 'editor';
+  /** In the Inspector: one row for the effect, and cards of its own for the presets. */
+  part?: 'editor';
   /** In the editor: the words, look, layer, place and time ('text'), or only In, Loop and Out ('animation'); both when left out. */
   /** The Inspector's tab: the words and their look, where it sits, its animation, or when it shows; all of them when left out. */
   section?: 'text' | 'style' | 'position' | 'animation' | 'time';
@@ -254,38 +229,6 @@ export const TextPanel: React.FC<{
     resetTip: tip,
   });
   const update = (patch: Partial<TextItem>) => item && onChange(texts.map((t) => (t.id === item.id ? { ...t, ...patch } : t)));
-  const add = (look?: (typeof TEXT_EFFECTS)[number]) => {
-    const fresh = newTextItem(playhead, total);
-    // Below the texts already shown then, not on top of them.
-    const made = { ...fresh, x: 0.5, y: freeTextRow(texts, fresh.start, fresh.end), ...(look && { effect: look.id, color: look.color, accent: look.accent }) };
-    onChange([...texts, made].sort((a, b) => a.start - b.start));
-    onSelect(made.id);
-  };
-  /** A Lottie (.json) as a text with no words: the animation at the playhead, as long as it plays once (at least 2 s). */
-  const lottiePicker = useRef<HTMLInputElement>(null);
-  const [lottieNote, setLottieNote] = useState('');
-  const addLottie = async (file: File) => {
-    setLottieNote('');
-    let lottie: TextLottie | null = null;
-    try {
-      lottie = readLottie(JSON.parse(await file.text()), file.name.replace(/\.json$/i, ''));
-    } catch {
-      lottie = null;
-    }
-    if (!lottie) return setLottieNote(`${file.name} is not a Lottie animation (a Bodymovin / LottieFiles .json).`);
-    const fresh = newTextItem(playhead, total);
-    const length = Math.max(2, Math.min(60, lottie.frames / lottie.fps));
-    const made: TextItem = { ...fresh, text: ' ', x: 0.5, y: 0.5, size: 10, end: Math.min(total || Infinity, fresh.start + length), animIn: 'none', animOut: 'none', lottie: { ...lottie, loop: true } };
-    onChange([...texts, made].sort((a, b) => a.start - b.start));
-    onSelect(made.id);
-  };
-  /** A motion comp (a preset, a blank one or a Lottie opened as layers) as a text with no words, at the playhead for its own length. */
-  const addComp = (comp: Comp, words: string) => {
-    const fresh = newTextItem(playhead, total);
-    const made: TextItem = { ...fresh, text: ' ', sub: words, x: 0.5, y: 0.5, end: Math.min(total || Infinity, fresh.start + comp.duration), animIn: 'none', animOut: 'none', comp };
-    onChange([...texts, made].sort((a, b) => a.start - b.start));
-    onSelect(made.id);
-  };
   const nudgeTime = (edge: 'start' | 'end', delta: number) => {
     if (!item) return;
     if (edge === 'start') update({ start: Math.max(0, Math.min(item.end - 0.2, item.start + delta)) });
@@ -323,6 +266,8 @@ export const TextPanel: React.FC<{
       </div>
     );
   const motionOf = (k: MotionKind): TextMotionDef<string> => {
+    const own = item?.build?.[k];
+    if (own) return { id: 'own', label: (own.preset && presetById(own.preset)?.name) || 'Your own', family: '' };
     const id = !item ? 'none' : k === 'in' ? item.animIn : k === 'out' ? item.animOut : item.loop;
     return MOTIONS[k].find((m) => m.id === id) ?? MOTIONS[k][0];
   };
@@ -330,62 +275,16 @@ export const TextPanel: React.FC<{
     // A new motion starts as it is made: the numbers set for the last one do not carry over.
     const amounts = item?.amounts?.[k] ? { ...item.amounts, [k]: undefined } : item?.amounts;
     const kept = amounts && (amounts.in || amounts.out || amounts.loop) ? amounts : undefined;
-    update({ ...(k === 'in' ? { animIn: id as TextIn } : k === 'out' ? { animOut: id as TextOut } : { loop: id as TextLoop }), amounts: kept });
+    const build = item?.build && withBuild(item, k, null).build;
+    update({ ...(k === 'in' ? { animIn: id as TextIn } : k === 'out' ? { animOut: id as TextOut } : { loop: id as TextLoop }), amounts: kept, preset: undefined, tune: undefined, build });
   };
   const families = [...new Set(MOTIONS[kind].map((m) => m.family))];
-  const listed = MOTIONS[kind].filter((m) => family === 'All' || m.family === family);
+  const listed = MOTIONS[kind].filter((m) => (family === 'All' || m.family === family) && !(titleDef && m.family === 'Advanced' && m.by));
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
-      {part !== 'editor' && (
-      <>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => add()}
-          title="Add a text at the playhead"
-          className="h-9 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
-        >
-          <Plus className="w-4 h-4" /> Add text
-        </button>
-        <button
-          type="button"
-          onClick={() => lottiePicker.current?.click()}
-          title="Add a Lottie animation (.json from After Effects / LottieFiles) at the playhead"
-          className="h-9 px-3 rounded-lg border border-violet-400/60 text-[12.5px] text-violet-100 hover:bg-violet-500/15 flex items-center gap-1.5 cursor-default"
-        >
-          <Plus className="w-4 h-4" /> Lottie
-        </button>
-        <input
-          ref={lottiePicker}
-          type="file"
-          accept=".json,application/json"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = '';
-            if (file) void addLottie(file);
-          }}
-        />
-        <span className="text-[11px] text-slate-500">
-          at the playhead <span className="font-mono text-slate-300">{clock(playhead)}</span>
-        </span>
-      </div>
-      {lottieNote && <p className="text-[11px] text-amber-300">{lottieNote}</p>}
-
-      <MotionPresetGallery onAdd={addComp} />
-
-      {/* The Library holds things to add, not the project's own texts (2026-12-19): a text of each look; the texts themselves are on the T lanes */}
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
-        {TEXT_EFFECTS.map((e) => (
-          <TextLookTile key={e.id} look={e} onAdd={() => add(e)} />
-        ))}
-      </div>
-      </>
-      )}
-
       {/* A title made in Motion: opened from Motion in the rail, its bar's double-click or right-click (user, 2026-12-22: not here too) */}
-      {part !== 'list' && item && item.comp && (
+      {item && item.comp && (
         <div className="flex flex-col gap-2 px-1">
           <span className="text-[11px] text-slate-400">
             {item.comp.layers.length} {item.comp.layers.length === 1 ? 'layer' : 'layers'} · {item.comp.duration.toFixed(1)} s · {item.comp.w}×{item.comp.h}
@@ -396,9 +295,10 @@ export const TextPanel: React.FC<{
         </div>
       )}
 
-      {part !== 'list' && item && !item.comp && (
+      {item && !item.comp && (
         <>
-          {show('text') && (
+          {show('text') && item.icon && !titleDef && <IconCard item={item} effects={TEXT_EFFECTS.filter((e) => ICON_EFFECTS.includes(e.id as IconEffect))} swatch={(e) => <EffectSwatch effect={e.id} color={e.color} accent={e.accent} font={item.font} />} onChange={update} />}
+          {show('text') && !(item.icon && !titleDef) && (
           <div className="rounded-xl border border-fuchsia-400/30 p-3 flex flex-col gap-3 bg-[linear-gradient(180deg,rgba(217,70,239,.08),#0f1013_50%)]">
             <textarea
               value={item.text}
@@ -487,7 +387,7 @@ export const TextPanel: React.FC<{
               where="this text"
               tune={item.tune ?? {}}
               onTune={(tune) => update({ tune: Object.keys(tune).length ? tune : undefined })}
-              onApply={(id) => update({ preset: id || undefined })}
+              onApply={(id) => update(withMotion(item, id))}
             />
           )}
           {item.preset && !titleDef && (
@@ -506,10 +406,11 @@ export const TextPanel: React.FC<{
               />
             </InspectorCard>
           )}
+          <AnimBuilderCard key={item.id} build={item.build} sample={item} wholeOnly={Boolean(titleDef || item.icon)} onChange={(p, anim) => update(withBuild(item, p, anim))} />
           <InspectorCard
             icon={Waves}
             title="Animation"
-            {...resetOf(['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'amounts'], titleDef ? 'As the title comes' : 'As a new text comes in and goes')}
+            {...resetOf(['animIn', 'animOut', 'loop', 'animSeconds', 'outSeconds', 'loopSpeed', 'amounts', 'build'], titleDef ? 'As the title comes' : 'As a new text comes in and goes')}
             value={`${motionOf('in').label} · ${motionOf('loop').id === 'none' ? 'no loop' : motionOf('loop').label} · ${motionOf('out').label}`}
           >
             <div className="grid grid-cols-3 gap-2">
@@ -518,7 +419,8 @@ export const TextPanel: React.FC<{
                   key={k}
                   kind={k}
                   def={motionOf(k)}
-                  seconds={k === 'in' ? `${item.animSeconds.toFixed(1)} s` : k === 'out' ? `${item.outSeconds.toFixed(1)} s` : `${item.loopSpeed}×`}
+                  own={item.build?.[k]}
+                  seconds={item.build?.[k] ? `${(buildUnitMs(item.build[k]) / 1000).toFixed(1)} s` : k === 'in' ? `${item.animSeconds.toFixed(1)} s` : k === 'out' ? `${item.outSeconds.toFixed(1)} s` : `${item.loopSpeed}×`}
                   open={kind === k}
                   onOpen={() => {
                     setKind(k);
@@ -527,16 +429,19 @@ export const TextPanel: React.FC<{
                 />
               ))}
             </div>
-            {(item.animIn !== 'none' || item.animOut !== 'none' || item.loop !== 'none') && (
+            {(item.animIn !== 'none' || item.animOut !== 'none' || item.loop !== 'none' || item.build) && (
               <button
                 type="button"
-                onClick={() => update({ animIn: 'none', animOut: 'none', loop: 'none' })}
+                onClick={() => update({ animIn: 'none', animOut: 'none', loop: 'none', preset: undefined, tune: undefined, build: undefined })}
                 title="No motion in, out or while it shows: the text simply appears and goes"
                 className="self-start h-6 px-2.5 rounded-md border border-edge text-[11.5px] text-slate-300 hover:text-white hover:border-slate-500 cursor-default inline-flex items-center gap-1.5"
               >
                 <Ban className="w-3 h-3" />
                 No motion
               </button>
+            )}
+            {item.preset && !titleDef && (
+              <p className="text-[11.5px] text-amber-200">Picking an In, Loop or Out replaces the current motion preset.</p>
             )}
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Kind of motion">
               {['All', ...families].map((f) => (
@@ -584,7 +489,7 @@ export const TextPanel: React.FC<{
                     texts.map((t) =>
                       t.id === item.id
                         ? t
-                        : { ...t, animIn: item.animIn, animOut: item.animOut, loop: item.loop, animSeconds: item.animSeconds, outSeconds: item.outSeconds, loopSpeed: item.loopSpeed, amounts: item.amounts }
+                        : { ...t, animIn: item.animIn, animOut: item.animOut, loop: item.loop, animSeconds: item.animSeconds, outSeconds: item.outSeconds, loopSpeed: item.loopSpeed, amounts: item.amounts, build: item.build, ...(item.build?.in || item.build?.out ? { preset: undefined, tune: undefined } : {}) }
                     )
                   )
                 }
@@ -644,7 +549,7 @@ export const TextPanel: React.FC<{
           </InspectorCard>
           )}
 
-          {show('text') && !titleDef && textScript(item.text) && (
+          {show('text') && !titleDef && !item.icon && textScript(item.text) && (
             <InspectorCard icon={Type} title={`${textScript(item.text)!.name} letters`} value={item.scriptFont ?? 'as the font has them'} onReset={() => update({ scriptFont: undefined })} resetDisabled={!item.scriptFont} resetTip="The usual Indian-letter font">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-[84px] shrink-0 text-right text-[11px] text-slate-400">Drawn in</span>
@@ -654,9 +559,9 @@ export const TextPanel: React.FC<{
             </InspectorCard>
           )}
 
-          {(show('text') || show('style')) && !titleDef && (
+          {(item.icon ? show('style') : show('text') || show('style')) && !titleDef && (
             <TextLookSections
-              only={section === 'text' ? 'letters' : section === 'style' ? 'look' : undefined}
+              only={item.icon ? 'look' : section === 'text' ? 'letters' : section === 'style' ? 'look' : undefined}
               shade={item.shade}
               onShade={(shade) => update({ shade })}
               layers={textLayers(item)}
@@ -692,7 +597,7 @@ export const TextPanel: React.FC<{
             />
           )}
 
-          {show('text') && !titleDef && <WordMotionCard item={item} at={playhead - item.start} onChange={(words) => update({ words })} onSeek={onSeek} />}
+          {show('text') && !titleDef && !item.icon && <WordMotionCard item={item} at={playhead - item.start} onChange={(words) => update({ words })} onSeek={onSeek} />}
 
           {(show('text') || show('style')) && titleDef && (
           <InspectorCard
@@ -927,7 +832,7 @@ export const TextPanel: React.FC<{
                       </div>
                     )}
                 {tracker?.note && <p className="text-[10.5px] leading-snug text-slate-400">{tracker.note}</p>}
-                {!titleDef && (
+                {!titleDef && !item.icon && (
                   <>
                     <LookChoice
                       label="Box"
@@ -1019,7 +924,7 @@ export const TextPanel: React.FC<{
                   </>
                 )}
                 <p className="text-[11px] text-slate-500">
-                  On the picture: drag to move, corners to size the text (Shift: all of it), {titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.
+                  {item.icon ? 'On the picture: drag to move, corners to size it, the knob above to turn.' : `On the picture: drag to move, corners to size the text (Shift: all of it), ${titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.`}
                 </p>
               </InspectorCard>
               <InspectorCard

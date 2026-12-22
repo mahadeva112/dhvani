@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { LogIn, LogOut, RefreshCw, Save } from 'lucide-react';
 import { PRESETS, presetById, presetInMs, presetOutMs, presetStepMs, type MotionOrder, type MotionOut, type MotionSettings } from '../services/motion/play';
 import { EASE, type Bezier } from '../services/motion/anim';
+import { OWN_MOTION } from '../services/captionStyle';
 import { InspectorCard as Card } from './InspectorCard';
 import { LookChoice, LookRow, LookSlider } from './TextLookSections';
 import { Select } from './Select';
@@ -201,7 +202,9 @@ export const MotionTuneCards: React.FC<{
   /** Every caption gets this one, as set here. */
   onApplyAll?: () => void;
 }> = ({ id, where, tune, onTune, onApply, onApplyAll }) => {
-  const options = useMemo(() => [{ value: '', label: 'None' }, ...PRESETS.map((p) => ({ value: p.id, label: p.name, group: p.family, find: p.family }))], []);
+  /** The captions' own animation, made of layers in the Animation builder. */
+  const own = id === OWN_MOTION;
+  const options = useMemo(() => [{ value: '', label: 'None' }, ...(own ? [{ value: OWN_MOTION, label: 'Your own (Animation builder)' }] : []), ...PRESETS.map((p) => ({ value: p.id, label: p.name, group: p.family, find: p.family }))], [own]);
   const [naming, setNaming] = useState<string | null>(null);
   const preset = presetById(id);
   const speed = tune.speed && tune.speed > 0 ? tune.speed : 1;
@@ -222,11 +225,11 @@ export const MotionTuneCards: React.FC<{
   };
   return (
     <>
-      <Card icon={LogIn} title="Coming in" value={preset ? `${preset.name}${inMs ? ` · ${howLong(inMs / speed)}` : ''}` : 'None'} foldable={false}>
+      <Card icon={LogIn} title="Coming in" value={preset ? `${preset.name}${inMs ? ` · ${howLong(inMs / speed)}` : ''}` : own ? 'Your own' : 'None'} foldable={false}>
         <LookRow label="Animation">
           <div className="flex-1 min-w-0 flex items-center gap-1">
             <div className="flex-1 min-w-0">
-              <Select value={id} onChange={onApply} options={options} ariaLabel="Animation" size="sm" className="w-full" searchable />
+              <Select value={id} onChange={(v) => v !== OWN_MOTION && onApply(v)} options={options} ariaLabel="Animation" size="sm" className="w-full" searchable />
             </div>
             <button
               type="button"
