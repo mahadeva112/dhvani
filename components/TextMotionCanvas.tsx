@@ -17,7 +17,9 @@ export const TextMotionCanvas: React.FC<{
   className?: string;
   /** No card behind the text: drawn over the picture (the Viewer's preview of an effect). */
   bare?: boolean;
-}> = ({ item, playing, className, bare = false }) => {
+  /** Still, the moment to show (seconds into the text), asked for once the card is near the screen: partway through coming in, so each animation looks its own. */
+  restAt?: (preset: string) => number;
+}> = ({ item, playing, className, bare = false, restAt }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   /*
    * Drawn only once it comes near the screen (2026-12-19): the Library's one scroll holds a few hundred
@@ -66,7 +68,8 @@ export const TextMotionCanvas: React.FC<{
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
-      if (t === null) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: 1, outShare: 0, loopPhase: 0 });
+      if (t === null && restAt !== undefined) drawTextItem(ctx, item, canvas.width, canvas.height, textMotion(item, item.start + restAt(item.preset ?? '')));
+      else if (t === null) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: 1, outShare: 0, loopPhase: 0 });
       else if (t < item.end) drawTextItem(ctx, item, canvas.width, canvas.height, textMotion(item, t));
     };
     if (!playing) {
@@ -84,6 +87,6 @@ export const TextMotionCanvas: React.FC<{
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [item, playing, seen, bare]);
+  }, [item, playing, seen, bare, restAt]);
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 };

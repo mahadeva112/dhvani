@@ -1,9 +1,9 @@
 
-import { Box, PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Zap, Mic, Crosshair } from 'lucide-react';
+import { Box, PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Zap, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
 import {Angles,CompoundTimeline} from './StudioTimeline'
 import type { StudioMonitor } from './VideoStudio';
 import './video-studio.css';
-import { CLIP_FX, ClipFxPage, V1_FX, findClipFx, withClipFx, type ClipFxId } from './ClipFxPage';
+import { CLIP_FX, ClipFxPage, clipFxKinds, V1_FX, findClipFx, withClipFx, type ClipFxId } from './ClipFxPage';
 import { autoBalance, matchFrames } from '../services/colourMatch';
 import { readFramePixels } from '../services/frameRead';
 import { WindowOverlay } from './WindowOverlay';
@@ -21,7 +21,8 @@ import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
-import { LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
+import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
+import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, motionKindCounts, type MotionTarget } from './MotionPanel';
 import { CaptionWordsCard } from './CaptionWordsCard';
 import { captionTune, MotionTuneCards, withCaptionTune, type MotionTune } from './MotionTuneCards';
@@ -36,7 +37,7 @@ import { ClipPanel } from './ClipPanel';
 import { MultiClipPanel } from './MultiClipPanel';
 import { AttributeBar, ClipAttributeBar, ClipFilePanel, ClipLooksPanel, copyClipAttributes, type ClipAttributes } from './ClipExtras';
 import { ClipColour, ColourDeck, FiltersPage, LookInspector, LookLaneBody, findLooks } from './LookPanels';
-import { TransitionsPage, V1CutFxList, findTransitions } from './TransitionsPage';
+import { TransitionsPage, V1CutFxList, findTransitions, transitionKinds } from './TransitionsPage';
 import { draggingCard } from './LibraryMarks';
 import { MainTransformPanel } from './MainTransformPanel';
 import { EASES, KeyEaseMenu } from './KeyedRange';
@@ -373,8 +374,8 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     icon: Orbit,
     hint: 'Animations for texts and captions, effects for clips, and transitions',
     pages: [
-      { id: 'motion', label: 'For text' },
-      { id: 'clipfx', label: 'For clips' },
+      { id: 'motion', label: 'Text animations' },
+      { id: 'clipfx', label: 'Clip effects' },
       { id: 'transitions', label: 'Transitions' },
     ],
   },
@@ -417,8 +418,14 @@ const sectionOf = (page: PageId) => SECTIONS.find((s) => s.pages.some((p) => p.i
 /** Pages with the one search over them. */
 const SEARCH_SECTIONS: SectionId[] = ['media', 'titles', 'effects', 'color'];
 type MotionKind = (typeof MOTION_KINDS)[number];
+const CLIP_FX_SUBS: LibrarySub[] = clipFxKinds().map((k) => ({ ...k, label: k.id }));
+const TRANSITION_SUBS: LibrarySub[] = transitionKinds(true).map((k) => ({ ...k, label: k.id }));
+const TRANSITION_SUBS_NO_V1: LibrarySub[] = transitionKinds(false).map((k) => ({ ...k, label: k.id }));
 /** The kinds whose own kinds list beside the rail (Mock D). */
-type TreeParent = 'titles' | 'motion';
+type TreeParent = 'titles' | EffectsPageId;
+/** The three under Effects, in one tree. */
+type EffectsPageId = 'motion' | 'clipfx' | 'transitions';
+const isEffectsPage = (page: string): page is EffectsPageId => page === 'motion' || page === 'clipfx' || page === 'transitions';
 /** What the one search lists, top to bottom (Music & sound is in Media; the tree narrows to it). */
 const SEARCH_ORDER: PanelId[] = ['media', 'captions', 'style', 'titles', 'text', 'motion', 'clipfx', 'transitions', 'filters'];
 /** No script lines given (a project without a translation). */
@@ -1831,7 +1838,9 @@ export const VideoEditWindow: React.FC<{
       return next;
     });
   /** The kind picked under Titles and under Text effects in the tree (null: all of them), and which of the two are opened out. */
-  const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; motion: MotionKind | null }>({ titles: null, motion: null });
+  const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; motion: MotionKind | null; clipfx: string | null; transitions: string | null }>({ titles: null, motion: null, clipfx: null, transitions: null });
+  /** Effects as thin rows, as DaVinci's, or as cards. */
+  const [effectsView, setEffectsView] = useState<LibraryView>(readLibraryView);
   /*
    * Titles and Effects as Mock D (2026-12-19, docs/library-subsections-mock.html): every kind in one
    * scroll under heads that stay at the top, and beside the rail a list of the kinds with their counts
@@ -3634,14 +3643,23 @@ export const VideoEditWindow: React.FC<{
   const libraryWords = libraryQuery.trim().toLowerCase();
   const searching = libraryWords.length > 0;
   /** Titles or Effects open, not searching: their kinds show beside the rail, or as a dropdown when there is no room. */
-  const subPage: TreeParent | null = pageOpen && (!searching || searchKind === panel) && (panel === 'titles' || panel === 'motion') ? panel : null;
+  const subPage: TreeParent | null = pageOpen && (!searching || searchKind === panel) && (panel === 'titles' || isEffectsPage(panel)) ? panel : null;
+  /** Effects, not searching: its three kinds in one tree. */
+  const effectsTree = !searching && subPage !== null && subPage !== 'titles';
   /** Room for the list beside the rail and still two cards across (a title card is 128 px at least, an effect 96). */
-  const listFits = libraryShown - railWidth - SUB_LIST_WIDTH >= (panel === 'titles' ? 290 : 226);
+  const listFits = effectsTree ? libraryShown - railWidth - EFFECTS_TREE_WIDTH >= 180 : libraryShown - railWidth - SUB_LIST_WIDTH >= (panel === 'titles' ? 290 : 226);
   const subsShown: 'list' | 'bar' = !subFolded && listFits ? 'list' : 'bar';
+  const transitionSubs = onCutFxChange ? TRANSITION_SUBS : TRANSITION_SUBS_NO_V1;
+  const effectsPages = [
+    { id: 'motion', label: 'Text animations', subs: motionSubs, total: motionSubs.slice(2).reduce((n, s) => n + s.count, 0) },
+    { id: 'clipfx', label: 'Clip effects', subs: CLIP_FX_SUBS, total: CLIP_FX_SUBS.reduce((n, s) => n + s.count, 0) },
+    { id: 'transitions', label: 'Transitions', subs: transitionSubs, total: transitionSubs.reduce((n, s) => n + s.count, 0) },
+  ];
+  const effectsPage = effectsPages.find((p) => p.id === subPage) ?? effectsPages[0];
   const subProps = {
-    title: subPage === 'titles' ? 'Titles' : 'Effects',
-    subs: subPage === 'titles' ? titleSubs : motionSubs,
-    total: subPage === 'titles' ? titleSubs.reduce((n, s) => n + s.count, 0) : motionSubs.slice(2).reduce((n, s) => n + s.count, 0),
+    title: subPage === 'titles' ? 'Titles' : effectsPage.label,
+    subs: subPage === 'titles' ? titleSubs : effectsPage.subs,
+    total: subPage === 'titles' ? titleSubs.reduce((n, s) => n + s.count, 0) : effectsPage.total,
     scrollRef: libScrollRef,
     only: subPage && !searching ? (librarySub[subPage] as string | null) : null,
     onAll: () => {
@@ -3689,7 +3707,7 @@ export const VideoEditWindow: React.FC<{
     } else {
       setPanel(page);
       showPanel('library', true);
-      if (page === 'titles' || page === 'motion') setLibrarySub((was) => ({ ...was, [page]: null }));
+      if (page === 'titles' || isEffectsPage(page)) setLibrarySub((was) => ({ ...was, [page]: null }));
     }
     if (page === 'captions') return; // The effect below brings every caption's settings.
     if (to === 'captions' && shown !== 'caption') showAllCaptions();
@@ -4108,7 +4126,8 @@ export const VideoEditWindow: React.FC<{
               if (insertLane.transitionAtPlayhead(kind)) setFocus('clip');
             }}
             query={extra?.query}
-            only={extra?.only}
+            kind={librarySub.transitions}
+            onOnly={(k) => setLibrarySub((was) => ({ ...was, transitions: k }))}
             cutFx={cutFx}
             v1Cuts={trimNow.splits ?? []}
             playhead={clock.currentTime}
@@ -4133,7 +4152,7 @@ export const VideoEditWindow: React.FC<{
           />
         );
       case 'clipfx':
-        return <ClipFxPage target={fxOnV1 ? (v1Scope === 'whole' || (trimNow.splits ?? []).length === 0 ? 'V1, the video' : 'this V1 piece') : (clipForFx?.file.name ?? null)} onV1={fxOnV1} onAdd={(fx) => addClipFx(fx)} onPreview={previewClipFx} query={extra?.query} />;
+        return <ClipFxPage kind={extra ? null : librarySub.clipfx} onOnly={(k) => setLibrarySub((was) => ({ ...was, clipfx: k }))} target={fxOnV1 ? (v1Scope === 'whole' || (trimNow.splits ?? []).length === 0 ? 'V1, the video' : 'this V1 piece') : (clipForFx?.file.name ?? null)} onV1={fxOnV1} onAdd={(fx) => addClipFx(fx)} onPreview={previewClipFx} query={extra?.query} />;
       case 'mix':
         return <SoundPanel {...soundProps} />;
       case 'sfx':
@@ -4175,12 +4194,11 @@ export const VideoEditWindow: React.FC<{
         return (
           <>
           {!extra && (
-            <div className="shrink-0 h-6 flex items-center gap-1.5 min-w-0 text-[11px] text-slate-400 border-b border-edge pb-1.5">
-              <span className="shrink-0">Adds to</span>
-              <span className="min-w-0 truncate font-semibold text-slate-100">{shown === 'caption' && cues[picked] ? `caption ${picked + 1}` : cues.length ? `all ${cues.length} captions` : 'every caption'}</span>
-              <span className="flex-1" />
-              {shown !== 'caption' && cues.length > 0 && <span className="shrink-0 text-[10px] text-slate-500">pick a caption for one</span>}
-            </div>
+            <AddsTo
+              target={shown === 'caption' && cues[picked] ? `caption ${picked + 1}` : cues.length ? `all ${cues.length} captions` : 'every caption'}
+              none=""
+              hint={shown !== 'caption' && cues.length > 0 ? 'Pick one caption to change that one alone' : undefined}
+            />
           )}
           <StylePanel
             part="looks"
@@ -4739,6 +4757,21 @@ export const VideoEditWindow: React.FC<{
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 truncate">{section.label}</span>
                 <span className="flex-1" />
+                {section.id === 'effects' && pageOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = effectsView === 'list' ? 'cards' : 'list';
+                      setEffectsView(next);
+                      keepLibraryView(next);
+                    }}
+                    title={effectsView === 'list' ? 'Show as cards' : 'Show as a list'}
+                    aria-label={effectsView === 'list' ? 'Show as cards' : 'Show as a list'}
+                    className="w-6 h-6 shrink-0 rounded flex items-center justify-center cursor-default text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                  >
+                    {effectsView === 'list' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
+                  </button>
+                )}
                 {tallButton('library')}
               </div>
               {(section.pages.length > 1 || (pageOpen && SEARCH_SECTIONS.includes(section.id))) && (
@@ -4775,7 +4808,7 @@ export const VideoEditWindow: React.FC<{
                     )}
                   </label>
                   )}
-                  {section.pages.length > 1 && !searching && (
+                  {section.pages.length > 1 && !searching && !effectsTree && (
                     <div role="tablist" aria-label={section.label} className="flex flex-wrap gap-0.5">
                       {section.pages.map((p) => (
                         <button
@@ -4797,7 +4830,11 @@ export const VideoEditWindow: React.FC<{
               {panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
-                <LibrarySubList {...subProps} onFold={() => foldSubs(true)} />
+                effectsTree ? (
+                  <EffectsTree {...subProps} pages={effectsPages} page={panel} onPage={(id) => openPage(id as EffectsPageId)} onFold={() => foldSubs(true)} />
+                ) : (
+                  <LibrarySubList {...subProps} onFold={() => foldSubs(true)} />
+                )
               )}
               {pageOpen && (
               <div
@@ -4810,7 +4847,11 @@ export const VideoEditWindow: React.FC<{
                   }
                 }}
               >
-              {subPage && subsShown === 'bar' && <LibrarySubBar {...subProps} onUnfold={subFolded && listFits ? () => foldSubs(false) : undefined} />}
+              {subPage && subsShown === 'bar' && (effectsTree ? (
+                <EffectsBar {...subProps} pages={effectsPages} page={panel} onPage={(id) => openPage(id as EffectsPageId)} onUnfold={subFolded && listFits ? () => foldSubs(false) : undefined} />
+              ) : (
+                <LibrarySubBar {...subProps} onUnfold={subFolded && listFits ? () => foldSubs(false) : undefined} />
+              ))}
               {/* The captions list scrolls as a whole here; the other kinds scroll inside, and the page scrolls too
                  whenever it is taller than the panel, so nothing is ever cut off (2026-12-18) */}
               <div
@@ -4827,6 +4868,7 @@ export const VideoEditWindow: React.FC<{
                   searching || panel !== 'media' && panel !== 'audio' ? '[&>*]:shrink-0' : ''
                 }`}
               >
+                <LibraryViewProvider value={effectsView}>
                 {searching ? (
                   librarySearchView()
                 ) : panel === 'speech' ? (
@@ -4903,6 +4945,7 @@ export const VideoEditWindow: React.FC<{
                 ) : (
                   libraryPage(panel)
                 )}
+                </LibraryViewProvider>
               </div>
               </div>
               )}

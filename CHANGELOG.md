@@ -20,7 +20,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Video edit
 
 - **One page, one rail.** The seven tabs at the bottom are gone. Media, Titles, Effects, Captions, Color, Audio and AI tools open from the rail at the left; a second click puts the panel away. Opening a panel no longer changes the timeline.
-- **Effects for clips are in the Library.** Effects has For text, For clips and Transitions. Click Green screen, Glitch, Camera shake, Stabilise and the rest, or drop them on a clip, and their settings open in the Inspector.
+- **Effects are one tree, as in DaVinci's Effects Library.** Text animations, Clip effects and Transitions open to their own kinds at the left, and what they hold is a list of thin rows (or cards, with the button in the panel's head). Each small picture shows the moment that tells its animation apart. In a narrow panel the tree is one dropdown.
+- **Effects for clips are in the Library.** Click Green screen, Glitch, Camera shake, Stabilise and the rest, or drop them on a clip, and their settings open in the Inspector.
 - **Color wheels.** Lift, Gamma, Gain and Offset are wheels. Wide opens the wheels, curves and scopes side by side under the picture.
 - **Inspector tabs regrouped.** A clip has Video, Effects, Transition and File; a text has Text and Style apart; a look has Look, Curves, Nodes and Window. The sound's settings are all under Audio.
 - Layouts, panels on another display and the cut list (EDL) are in the top bar's ⋯; Source viewer and Multicam are in the Viewer's ⋯.

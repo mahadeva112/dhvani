@@ -1,6 +1,7 @@
 import React from 'react';
 import { Activity, Columns2, Droplets, Gauge, Layers, Scan, Vibrate, Video, Wind, Zap } from 'lucide-react';
 import { startCardDrag } from './LibraryMarks';
+import { AddsTo, LibraryTile, TileGrid, TileHead, TileIcon } from './LibraryTile';
 import { shakeClip } from './ClipFxCards';
 import { RAMP_PRESETS, SHAKE_KINDS, cleanRamp } from '../server/lib/clipFx.js';
 import { videoInsertEnd, type VideoInsert } from '../services/videoEdit';
@@ -27,6 +28,9 @@ export const CLIP_FX: { id: ClipFxId; label: string; group: string; icon: Icon; 
   { id: 'split', label: 'Split screen', group: 'Layout', icon: Columns2, hint: 'Fills one part of the frame', tab: 'video', card: 'Split screen' },
   { id: 'mask', label: 'Mask', group: 'Layout', icon: Layers, hint: 'Only a shape of the clip shows', tab: 'video', card: 'Mask' },
 ];
+
+/** The kinds of clip effect and how many each has (the Library's list of kinds). */
+export const clipFxKinds = () => [...new Set(CLIP_FX.map((f) => f.group))].map((id) => ({ id, count: CLIP_FX.filter((f) => f.group === id).length }));
 
 export const findClipFx = (query: string) => {
   const q = query.trim().toLowerCase();
@@ -66,31 +70,30 @@ export const ClipFxPage: React.FC<{
   onV1?: boolean;
   /** The Effects Library's one search. */
   query?: string;
-}> = ({ target, onAdd, onPreview, onV1 = false, query }) => {
+  /** The one kind shown alone, or null for every kind. */
+  kind?: string | null;
+  onOnly?: (kind: string) => void;
+}> = ({ target, onAdd, onPreview, onV1 = false, query, kind = null, onOnly }) => {
   const found = findClipFx(query ?? '');
-  const groups = [...new Set(CLIP_FX.map((f) => f.group))];
+  const groups = clipFxKinds().map((k) => k.id).filter((g) => !kind || g === kind);
   return (
-    <div className="flex flex-col gap-3">
-      {query === undefined && (
-        <div className="flex items-center gap-1.5 min-w-0 text-[11px] text-slate-400 border-b border-edge pb-1.5">
-          <span className="shrink-0">Adds to</span>
-          <span className="min-w-0 truncate font-semibold text-slate-100">{target ?? 'a clip on V2 or above: put the playhead over one'}</span>
-        </div>
-      )}
+    <div className="flex flex-col gap-2">
+      {query === undefined && <AddsTo target={target} none="Put the playhead over a clip on V2 or above" />}
       {groups.map((group) => {
         const shown = CLIP_FX.filter((f) => f.group === group && found.includes(f.id));
         if (shown.length === 0) return null;
         return (
-          <section key={group} aria-label={group} className="flex flex-col gap-1.5">
-            {query === undefined && <h4 className="text-[11px] font-semibold text-slate-400">{group}</h4>}
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-1.5">
-              {shown.map(({ id, label, icon: FxIcon, hint }) => {
+          <section key={group} aria-label={group} data-lib-sub={query === undefined ? group : undefined} className="flex flex-col gap-1">
+            {query === undefined && <TileHead label={group} count={shown.length} onOnly={onOnly && !kind ? () => onOnly(group) : undefined} />}
+            <TileGrid>
+              {shown.map(({ id, label, icon, hint }) => {
                 // A blur box is a clip of its own: it needs no clip under the playhead.
                 const off = id !== 'blur' && (!target || (onV1 && !V1_FX.includes(id)));
                 return (
-                  <button
+                  <LibraryTile
                     key={id}
-                    type="button"
+                    label={label}
+                    thumb={<TileIcon icon={icon} />}
                     disabled={off}
                     onClick={() => {
                       onPreview?.(null);
@@ -104,15 +107,10 @@ export const ClipFxPage: React.FC<{
                     data-lib-card={`clipfx:${id}`}
                     draggable={!off || undefined}
                     onDragStart={(e) => startCardDrag(e, `clipfx:${id}`)}
-                    className="group flex flex-col gap-1 p-2.5 min-w-0 rounded-md bg-slate-800 text-left hover:bg-slate-700 disabled:opacity-45 disabled:hover:bg-slate-800 cursor-default"
-                  >
-                    <FxIcon className="w-4 h-4 text-slate-300 group-hover:text-white" />
-                    <span className="max-w-full truncate text-[12px] text-slate-100">{label}</span>
-                    <span className="text-[10px] leading-[14px] text-slate-400 whitespace-normal">{hint}</span>
-                  </button>
+                  />
                 );
               })}
-            </div>
+            </TileGrid>
           </section>
         );
       })}

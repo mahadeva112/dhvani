@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
 import { startCardDrag } from './LibraryMarks';
+import { AddsTo, LibraryTile, TileGrid, TileHead } from './LibraryTile';
 import { type TransitionKind } from '../services/videoEdit';
 
 /*
@@ -42,6 +43,17 @@ const CUT_SWATCH: Record<CutFxKind, string> = {
 };
 
 
+/** The kinds, as DaVinci's Video Transitions are filed; the last is V1's own cuts. */
+const KINDS: { id: string; kinds: TransitionKind[] }[] = [
+  { id: 'Dissolve', kinds: ['dissolve', 'black', 'white', 'lightLeak'] },
+  { id: 'Wipe', kinds: ['wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'iris'] },
+  { id: 'Slide', kinds: ['slideLeft', 'slideRight', 'slideUp', 'slideDown'] },
+  { id: 'Fast moves', kinds: ['whipLeft', 'whipRight', 'zoomBlur'] },
+];
+const V1_KIND = 'On V1’s cuts';
+/** The kinds and how many each has (the Library's list of kinds). */
+export const transitionKinds = (onV1: boolean) => [...KINDS.map((k) => ({ id: k.id, count: k.kinds.length })), ...(onV1 ? [{ id: V1_KIND, count: CUT_FX.length }] : [])];
+
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
 /** The transitions a search finds (the Effects Library's one search). */
@@ -56,8 +68,9 @@ export const TransitionsPage: React.FC<{
   onAdd: (kind: TransitionKind) => void;
   /** The Effects Library's one search. */
   query?: string;
-  /** Only these transitions, in this order (Favourites, Recently used); just the tiles. */
-  only?: string[];
+  /** The one kind shown alone, or null for every kind. */
+  kind?: string | null;
+  onOnly?: (kind: string) => void;
   /** Effects on V1's own cuts (where two shots of the one video meet). */
   cutFx?: CutFx[];
   /** V1's cut points (the Blade's and Scene detect's). */
@@ -67,7 +80,7 @@ export const TransitionsPage: React.FC<{
   onSeek?: (t: number) => void;
   /** Pointing at a tile plays the cut nearest the playhead with it (the Viewer's Preview); null when the pointer leaves. */
   onPreview?: (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | null) => void;
-}> = ({ onPreview, note, onAdd, query, only, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
+}> = ({ onPreview, note, onAdd, query, kind = null, onOnly, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
   const [cutNote, setCutNote] = useState('');
   /** The V1 cut nearest the playhead (within a second), or none. */
   const nearCut = () => {
@@ -86,70 +99,74 @@ export const TransitionsPage: React.FC<{
     onCutFx(setCutFx(cutFx, at, kind));
     setCutNote(nearCut() === null ? `Put at the playhead (${fmt(at)}): no V1 cut within a second of it.` : '');
   };
-  const bare = only !== undefined || query !== undefined;
-  const found = query !== undefined ? findTransitions(query) : null;
-  const pool = only ? only.map((id) => TILES.find((t) => t.kind === id)).filter((t): t is (typeof TILES)[number] => Boolean(t)) : TILES;
-  const tiles = pool.filter((t) => !found || found.includes(t.kind));
+  const bare = query !== undefined;
+  const found = findTransitions(query ?? '');
+  const q = (query ?? '').trim().toLowerCase();
+  const v1Tiles = CUT_FX.filter((k) => !q || k.label.toLowerCase().includes(q) || k.hint.toLowerCase().includes(q));
+  const swatch = (background: string) => <span className="absolute inset-0" style={{ background }} />;
+  const tile = (t: (typeof TILES)[number]) => (
+    <LibraryTile
+      key={t.kind}
+      label={t.label}
+      thumb={swatch(t.swatch)}
+      onClick={() => {
+        onPreview?.(null);
+        onAdd(t.kind);
+      }}
+      title={`${t.label}: ${t.hint}`}
+      data-lib-card={`transition:${t.kind}`}
+      draggable
+      onDragStart={(e) => startCardDrag(e, `transition:${t.kind}`)}
+      onPointerEnter={() => onPreview?.({ kind: t.kind, label: t.label })}
+      onPointerLeave={() => onPreview?.(null)}
+    />
+  );
+  const only = (id: string) => (onOnly && !kind ? () => onOnly(id) : undefined);
   return (
-    <div className={`flex flex-col gap-3 ${bare ? '' : 'p-3'}`}>
-      {!bare && <p className="text-[12px] text-slate-400 leading-snug">Put the playhead on a cut between two clips (or pick the clip after it), then click a transition.</p>}
-      <div className="grid grid-cols-3 gap-2">
-        {tiles.map((t) => (
-          <button
-            key={t.kind}
-            type="button"
-            onClick={() => {
-              onPreview?.(null);
-              onAdd(t.kind);
-            }}
-            title={t.hint}
-            data-lib-card={`transition:${t.kind}`}
-            draggable
-            onDragStart={(e) => startCardDrag(e, `transition:${t.kind}`)}
-            onPointerEnter={() => onPreview?.({ kind: t.kind, label: t.label })}
-            onPointerLeave={() => onPreview?.(null)}
-            className="group flex flex-col text-left cursor-default min-w-0">
-            <span className="relative block w-full aspect-video rounded-lg border border-edge group-hover:border-slate-500" style={{ background: t.swatch }}>
-            </span>
-            <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{t.label}</span>
-          </button>
-        ))}
-      </div>
-      {note && <p className="text-[11.5px] text-amber-300 leading-snug">{note}</p>}
-      {onCutFx && !only && (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[10.5px] uppercase tracking-wider text-slate-500">On the video's own cuts (V1)</span>
-          {!bare && <p className="text-[12px] text-slate-400 leading-snug">Where two shots of the one video meet: put the playhead on the cut and click one, or Shift + click for every V1 cut.</p>}
-          <div className="grid grid-cols-3 gap-2">
-            {CUT_FX.filter((k) => !query || k.label.toLowerCase().includes(query.trim().toLowerCase()) || k.hint.toLowerCase().includes(query.trim().toLowerCase())).map((k) => (
-              <button
+    <div className="flex flex-col gap-2">
+      {!bare && (
+        <AddsTo
+          target={kind === V1_KIND ? 'the V1 cut at the playhead' : 'the cut at the playhead'}
+          none=""
+          hint="Put the playhead on a cut between two clips (or pick the clip after it), then click a transition. The MP4 has every one; DaVinci exports take cross dissolves, and the others go there as straight cuts."
+        />
+      )}
+      {note && <p className="text-[11px] text-amber-300 leading-snug">{note}</p>}
+      {bare ? (
+        found.length > 0 && <TileGrid>{TILES.filter((t) => found.includes(t.kind)).map(tile)}</TileGrid>
+      ) : (
+        KINDS.filter((k) => !kind || k.id === kind).map((k) => (
+          <section key={k.id} aria-label={k.id} data-lib-sub={k.id} className="flex flex-col gap-1">
+            <TileHead label={k.id} count={k.kinds.length} onOnly={only(k.id)} />
+            <TileGrid>{k.kinds.map((id) => tile(TILES.find((t) => t.kind === id)!))}</TileGrid>
+          </section>
+        ))
+      )}
+      {onCutFx && v1Tiles.length > 0 && (!kind || kind === V1_KIND) && (
+        <section aria-label={V1_KIND} data-lib-sub={bare ? undefined : V1_KIND} className="flex flex-col gap-1">
+          <TileHead label={V1_KIND} count={v1Tiles.length} onOnly={bare ? undefined : only(V1_KIND)} />
+          {!bare && <p className="text-[11px] text-slate-500 leading-snug">Where two shots of the one video meet. Shift + click puts it on every V1 cut.</p>}
+          <TileGrid>
+            {v1Tiles.map((k) => (
+              <LibraryTile
                 key={k.kind}
-                type="button"
+                label={k.label}
+                thumb={swatch(CUT_SWATCH[k.kind])}
                 onClick={(e) => {
                   onPreview?.(null);
                   putCutFx(k.kind, e.shiftKey);
                 }}
+                title={`${k.label}: ${k.hint} · Shift + click: on every V1 cut`}
                 data-lib-card={`cutfx:${k.kind}`}
                 draggable
                 onDragStart={(e) => startCardDrag(e, `cutfx:${k.kind}`)}
                 onPointerEnter={() => onPreview?.({ cutFx: k.kind, label: k.label })}
                 onPointerLeave={() => onPreview?.(null)}
-                title={`${k.hint} · Shift + click: on every V1 cut`}
-                className="group flex flex-col text-left cursor-default min-w-0"
-              >
-                <span className="relative block w-full aspect-video rounded-lg border border-edge group-hover:border-slate-500" style={{ background: CUT_SWATCH[k.kind] }}>
-                </span>
-                <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{k.label}</span>
-              </button>
+              />
             ))}
-          </div>
-          {cutNote && <p className="text-[11.5px] text-slate-400 leading-snug">{cutNote}</p>}
-        </div>
-      )}
-      {!bare && (
-      <>
-      <p className="text-[11.5px] text-slate-500 leading-snug">The MP4 has every transition. DaVinci exports take cross dissolves; a dip, wipe, slide or iris goes there as a straight cut.</p>
-      </>
+          </TileGrid>
+          {cutNote && <p className="text-[11px] text-slate-400 leading-snug">{cutNote}</p>}
+        </section>
       )}
     </div>
   );

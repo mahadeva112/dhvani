@@ -4,9 +4,10 @@ import { FAMILIES, PRESETS, presetById, type Family } from '../services/motion/p
 import type { Mood } from '../services/motion/smart';
 import { EMPTY_PATTERN } from '../services/motion/pattern';
 import type { CaptionStyle } from '../services/captionStyle';
-import { newTextItem, type TextItem } from '../services/textOverlay';
+import { drawTextItem, newTextItem, textMotion, type TextItem } from '../services/textOverlay';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { startCardDrag } from './LibraryMarks';
+import { AddsTo, LibraryTile, TileGrid, TileHead, TileIcon, useLibraryView } from './LibraryTile';
 import { InspectorCard as Card, InspectorRow as Row } from './InspectorCard';
 import { LookChoice, LookSlider } from './TextLookSections';
 import { Select } from './Select';
@@ -44,12 +45,12 @@ const keepRecent = (id: string) => {
 };
 
 /** A plain white word doing one animation, over and over while pointed at. */
-const sampleOf = (id: string, tune?: MotionTune): TextItem => ({
+const sampleOf = (id: string, tune?: MotionTune, small = false): TextItem => ({
   ...newTextItem(0, 10, `motion-${id}`),
-  text: 'Motion',
+  text: small ? 'Abc' : 'Motion',
   effect: 'plain',
   color: '#ffffff',
-  size: 26,
+  size: small ? 46 : 26,
   x: 0.5,
   y: 0.56,
   start: 0,
@@ -60,6 +61,54 @@ const sampleOf = (id: string, tune?: MotionTune): TextItem => ({
   preset: id,
   ...(tune && Object.keys(tune).length ? { tune } : {}),
 });
+
+/**
+ * The moment a still card shows, seconds: the one where the animation looks least like the plain word, with
+ * most of the word still there, so no two cards look the same. Found once for each, the first time it shows.
+ */
+const tellingAt = new Map<string, number>();
+const TRY_AT = [0.05, 0.1, 0.16, 0.24, 0.34, 0.48, 0.7, 1.1];
+let probe: CanvasRenderingContext2D | null = null;
+const tellingMoment = (id: string): number => {
+  const known = tellingAt.get(id);
+  if (known !== undefined) return known;
+  if (!probe) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 36;
+    probe = canvas.getContext('2d', { willReadFrequently: true });
+  }
+  const ctx = probe;
+  let best = 0.16;
+  if (ctx) {
+    const item = sampleOf(id, undefined, true);
+    const ink = (motion: Parameters<typeof drawTextItem>[4]) => {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 64, 36);
+      drawTextItem(ctx, item, 64, 36, motion);
+      const data = ctx.getImageData(0, 0, 64, 36).data;
+      return Uint8Array.from({ length: 64 * 36 }, (_, i) => data[i * 4]);
+    };
+    const plain = ink({ inShare: 1, outShare: 0, loopPhase: 0 });
+    const whole = plain.reduce((n, v) => n + v, 0);
+    let most = 0;
+    for (const t of TRY_AT) {
+      const now = ink(textMotion(item, t));
+      let sum = 0;
+      let diff = 0;
+      for (let i = 0; i < now.length; i++) {
+        sum += now[i];
+        diff += Math.abs(now[i] - plain[i]);
+      }
+      if (sum >= whole * 0.4 && diff > most * 1.05) {
+        most = diff;
+        best = t;
+      }
+    }
+  }
+  tellingAt.set(id, best);
+  return best;
+};
 
 const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; tune?: MotionTune; onDrop?: () => void; onPreview?: (id: string | null) => void }> = ({
   id,
@@ -73,10 +122,12 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
   onPreview,
 }) => {
   const [hover, setHover] = useState(false);
-  const sample = useMemo(() => (id ? sampleOf(id, tune) : null), [id, tune]);
+  const small = useLibraryView() === 'list';
+  const sample = useMemo(() => (id ? sampleOf(id, tune, small) : null), [id, tune, small]);
   return (
-    <button
-      type="button"
+    <LibraryTile
+      label={name}
+      on={on}
       aria-pressed={on}
       data-lib-card={id && !onDrop ? `motion:${id}` : undefined}
       draggable={Boolean(id && !onDrop)}
@@ -91,35 +142,30 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
         if (id) onPreview?.(null);
       }}
       title={id ? `${name}: ${desc}\nCtrl + click: add to Take turns` : 'No animation: the caption just shows'}
-      className="group text-left cursor-default min-w-0"
-    >
-      <span className={`relative block rounded-lg border overflow-hidden ${on ? 'border-white' : turn ? 'border-sky-400/70' : 'border-edge group-hover:border-slate-500'}`}>
-        {sample ? (
-          <TextMotionCanvas item={sample} playing={hover || on} className="block w-full aspect-video" />
-        ) : (
-          <span className="flex items-center justify-center aspect-video bg-[radial-gradient(120%_90%_at_50%_0%,#2a2c33,#121316)] text-slate-500">
-            <Ban className="w-5 h-5" />
+      thumb={sample ? <TextMotionCanvas key={small ? 'row' : 'card'} item={sample} playing={hover} restAt={tellingMoment} className="block w-full h-full" /> : <TileIcon icon={Ban} />}
+      extra={
+        turn > 0 || onDrop ? (
+          <span className="flex items-center gap-1">
+            {onDrop && (
+              <span
+                role="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDrop();
+                }}
+                title="Take it out of Mine"
+                aria-label={`Take ${name} out of Mine`}
+                className="w-5 h-5 rounded bg-black/60 text-slate-300 hover:text-white grid place-items-center opacity-0 group-hover:opacity-100"
+              >
+                <Trash2 className="w-3 h-3" />
+              </span>
+            )}
+            {turn > 0 && <span className="min-w-[16px] h-4 px-1 rounded-full bg-indigo-500 text-[10px] font-semibold text-white grid place-items-center">{turn}</span>}
           </span>
-        )}
-        {onDrop && (
-          <span
-            role="button"
-            tabIndex={-1}
-            onClick={(e) => {
-              e.stopPropagation();
-              onDrop();
-            }}
-            title="Take it out of Mine"
-            aria-label={`Take ${name} out of Mine`}
-            className="absolute left-1 top-1 w-5 h-5 rounded bg-black/60 text-slate-300 hover:text-white grid place-items-center opacity-0 group-hover:opacity-100"
-          >
-            <Trash2 className="w-3 h-3" />
-          </span>
-        )}
-        {turn > 0 && <span className="absolute top-1 right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-sky-500 text-[10.5px] font-semibold text-white flex items-center justify-center">{turn}</span>}
-      </span>
-      <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-white' : 'text-slate-400 group-hover:text-slate-100'}`}>{name}</span>
-    </button>
+        ) : undefined
+      }
+    />
   );
 };
 
@@ -241,26 +287,19 @@ export const MotionLibrary: React.FC<{
         </label>
       )}
       {/* Where a click puts it follows what is picked (2026-12-19, docs/library-inspector-fix-mock.html): a text, a caption, else every caption */}
-      <div className="shrink-0 h-6 flex items-center gap-1.5 min-w-0 text-[11px] text-slate-400 border-b border-edge pb-1.5">
-        <span className="shrink-0">Adds to</span>
-        <span className="min-w-0 truncate font-semibold text-slate-100">
-          {target === 'text' && text ? `“${text.label.replace(/\n/g, ' / ')}”` : target === 'caption' && caption ? caption.label : captionCount ? `all ${captionCount} captions` : 'nothing yet'}
-        </span>
-        <span className="flex-1" />
-        {target === 'all' && (
-          <span className="shrink-0 truncate text-[10px] text-slate-500" title="Pick a text on the timeline, or one caption, to give it an animation of its own">
-            {captionCount ? 'pick a text or caption for one' : 'pick a text first'}
-          </span>
-        )}
-      </div>
+      <AddsTo
+        target={target === 'text' && text ? `“${text.label.replace(/\n/g, ' / ')}”` : target === 'caption' && caption ? caption.label : captionCount ? `all ${captionCount} captions` : null}
+        none="Pick a text first: it goes on that"
+        hint={target === 'all' ? 'Pick a text on the timeline, or one caption, to give it an animation of its own' : undefined}
+      />
       <div className={bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'}>
         {kind === 'all' && !only ? (
           // Every kind in one scroll, each under a head that stays at the top (the Library's list of kinds jumps here)
           <div className="flex flex-col gap-2">
             {!q && (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+              <TileGrid>
                 <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />
-              </div>
+              </TileGrid>
             )}
             {(
               [
@@ -272,17 +311,8 @@ export const MotionLibrary: React.FC<{
               .filter(([, n]) => n > 0)
               .map(([k, n]) => (
                 <section key={k} aria-label={k} data-lib-sub={k} className="flex flex-col gap-1.5">
-                  <span className="sticky -top-3 z-[2] -mx-3 px-3 h-7 flex items-center gap-2 bg-slate-900 text-[10px] uppercase tracking-[0.06em] text-slate-500 font-semibold">
-                    {k}
-                    <span className="font-normal tabular-nums text-slate-600">{n}</span>
-                    <span className="flex-1" />
-                    {onOnly && (
-                      <button type="button" onClick={() => onOnly(k)} title={`Only ${k}`} className="normal-case tracking-normal font-normal text-[11px] text-indigo-300 hover:text-indigo-200 cursor-default">
-                        Only these
-                      </button>
-                    )}
-                  </span>
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+                  <TileHead label={k} count={n} onOnly={onOnly ? () => onOnly(k) : undefined} />
+                  <TileGrid>
                     {k === 'Mine'
                       ? mine.filter((m) => !q || m.name.toLowerCase().includes(q)).map((m) => (
                           <MotionCard
@@ -303,7 +333,7 @@ export const MotionLibrary: React.FC<{
                       : (k === 'Recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => p.family === k)).filter((p) => motionMatches(p, q)).map((p) => (
                           <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
                         ))}
-                  </div>
+                  </TileGrid>
                 </section>
               ))}
           </div>
@@ -311,7 +341,7 @@ export const MotionLibrary: React.FC<{
           mine.filter((m) => !q || m.name.toLowerCase().includes(q)).length === 0 ? (
             <p className="text-[12px] text-slate-500 px-1 py-4">Animations you keep with Save as Mine show here, with their length, letter gap, order and curves, in every project.</p>
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+            <TileGrid>
               {mine
                 .filter((m) => !q || m.name.toLowerCase().includes(q))
                 .map((m) => (
@@ -330,17 +360,17 @@ export const MotionLibrary: React.FC<{
                     onDrop={() => dropMine(m.name)}
                   />
                 ))}
-            </div>
+            </TileGrid>
           )
         ) : list.length === 0 ? (
           <p className="text-[12px] text-slate-500 px-1 py-4">{family === 'recent' && !q ? 'Animations you use show here.' : 'No animation by that name.'}</p>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
+          <TileGrid>
             {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
             {list.map((p) => (
               <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
             ))}
-          </div>
+          </TileGrid>
         )}
       </div>
     </div>
