@@ -248,7 +248,7 @@ export const useEdgeAutoScroll = (opts: { box: () => DOMRect | null | undefined;
  * in (the buttons, or Ctrl + wheel or a pinch over `lanesRef`) shows a window
  * of it, which follows playback while `follow` is on.
  * A plain up/down wheel over the lanes moves a zoomed window through time
- * instead of scrolling the page, as in a timeline editor; `wheelScrollsTime: false` leaves it to the page.
+ * instead of scrolling the page, as in a timeline editor.
  * `endGutter` reserves a fraction of the visible window after the content at the far right.
  * `runway` is time after the content that a zoomed-in window can scroll on into, as
  * DaVinci Resolve's timeline goes on past its last clip; `extent` is where it ends.
@@ -263,7 +263,7 @@ export const useEdgeAutoScroll = (opts: { box: () => DOMRect | null | undefined;
  * given the `strip` ref, and only those are moved, on the GPU, each frame;
  * the timeline is drawn again only once it has moved that far.
  */
-type ZoomOptions = { wheelScrollsTime?: boolean; glide?: boolean; endGutter?: number; runway?: number; reach?: number; smoothScroll?: boolean; zoomOutPast?: number; /** Playing now: a zoom by the wheel keeps the playhead where it is. */ playing?: boolean };
+type ZoomOptions = { glide?: boolean; endGutter?: number; runway?: number; reach?: number; smoothScroll?: boolean; zoomOutPast?: number; /** Playing now: a zoom by the wheel keeps the playhead where it is. */ playing?: boolean };
 
 /**
  * `lead` is the project's lead-in: seconds of black and silence before the
@@ -293,7 +293,7 @@ export const useTimelineZoom = (total: number, currentTime: number, { lead = 0, 
   };
 };
 
-const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime = true, glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1, playing = false }: ZoomOptions = {}) => {
+const useZoomFromZero = (total: number, currentTime: number, { glide = false, endGutter = 0, runway = 0, reach = 0, smoothScroll = false, zoomOutPast = 1, playing = false }: ZoomOptions = {}) => {
   const contentShare = 1 - endGutter;
   const fullSpan = Math.max(MIN_FULL_SECONDS, total / contentShare);
   /** The farthest zoom out: the whole timeline, or with `zoomOutPast` more than it. */
@@ -478,7 +478,7 @@ const useZoomFromZero = (total: number, currentTime: number, { wheelScrollsTime 
   wheelZoom.current = (e: WheelEvent) => {
     if (!e.ctrlKey && !e.metaKey) {
       // Shift + wheel and sideways swipes are wheelScroll's; the whole timeline on screen has nowhere to go.
-      if (!wheelScrollsTime || e.shiftKey || maxStart <= 0 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (e.shiftKey || maxStart <= 0 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
       const width = lanesRef.current?.getBoundingClientRect().width;
       if (!width) return;
       e.preventDefault();

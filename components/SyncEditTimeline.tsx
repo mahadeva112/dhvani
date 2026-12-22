@@ -1276,6 +1276,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Right-click a lane name', 'Add audio, add, rename, move, delete'],
       ['Drag a clip up or down', 'Onto another track'],
       ['Drag a track’s name up or down', 'Move the track'],
+      ['Scroll over the track names', 'See the tracks above and below'],
       ['Drag a track’s bottom edge', 'Make it taller or shorter (double-click: back to its size)'],
     ],
   },
@@ -2322,12 +2323,13 @@ export const SyncEditTimeline: React.FC<{
   const [dragReach, setDragReach] = useState(0);
   // The lead-in while everything is dragged: shown at once, saved on the drop.
   const [leadDraft, setLeadDraft] = useState<number | null>(null);
-  const zoom = useTimelineZoom(viewEnd, currentTime, { wheelScrollsTime: !compactVideo, smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, playing: isPlaying, lead: leadDraft ?? leadIn });
+  const zoom = useTimelineZoom(viewEnd, currentTime, { smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, playing: isPlaying, lead: leadDraft ?? leadIn });
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const [videoShare, setVideoShare] = useState(0.5);
   const splitDrag = useRef<{ y: number; share: number; height: number } | null>(null);
   const resizeSplit = (share: number) => setVideoShare(clamp(share, 0.15, 0.85));
-  // The video lanes already listen for zoom. Forward ruler and audio gestures too.
+  // The video lanes already listen for the wheel (time, and zoom with Ctrl). The ruler and the audio lanes too;
+  // the heads don't, so a wheel over the track names still moves the tracks up and down.
   const forwardWheel = useRef(zoom.onLanesWheel);
   forwardWheel.current = zoom.onLanesWheel;
   useEffect(() => {

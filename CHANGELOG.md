@@ -19,6 +19,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
+- **The mouse wheel moves the timeline again.** Zoomed in, the wheel over the ruler, the clips or the sound goes back and forth in time, as in Audio edit. Over the track names it moves the tracks up and down.
 - **Copy animation copies the whole graphic.** Not only the words: the bars, lines, discs, rings, logo and particles of a reference's lower third or title card come apart into layers, each moving as it does there, and go on the timeline with a clear background in your own words. Compare it side by side, by a wipe or by the difference; change any layer's motion, curve, colour, size or place; put it as one clip or a track for each layer.
 - **SRT switch on the timeline.** ST1 has a named on/off switch, a single line can be turned off with a right-click, and a subtitle moves up, hides or stays where a copied animation lies over it. The .srt file is never changed.
 - **Animated titles move in the preview.** A motion title stood still in the preview until something else on the picture changed, and in clips made for DaVinci; now each of its frames is drawn.
