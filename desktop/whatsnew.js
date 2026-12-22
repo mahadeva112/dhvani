@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.17',
+    changes: [
+      'Copy animation now copies the whole graphic from a reference video: words, bars, lines, circles and logo, each a layer with a clear background, in your own words.',
+      'Compare the copy with the reference side by side, and change how each layer moves, its colour, size and place.',
+      'A clear SRT on/off switch on the timeline. One line can be turned off too, and subtitles move out of the way of a copied animation.',
+      'Motion titles now move in the preview and in clips made for DaVinci.',
+    ],
+  },
+  {
     version: '1.6.16',
     changes: [
       'A clean Media bin: one bar over the files, cards or a list, and everything else a file can do in its right-click menu. The search finds keywords and bins too.',
