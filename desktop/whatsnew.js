@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.19',
+    changes: [
+      'Animation builder: make your own text animation out of layers, or start from 243 ready ones in Effects. It works on captions too.',
+      'Icons in Titles: 5,654 of them, found by typing in English, Bangla or Hindi. Put one on its own or beside a text, and let it draw itself.',
+      'A tidier Texts page: your words show in every card, and pointing at a card shows it on the video.',
+      '3D and animated titles are in Motion only now, with your own under Mine. One you add shows on the picture at once, and fits a tall video.',
+    ],
+  },
+  {
     version: '1.6.18',
     changes: [
       'A large player in Review: the video takes its own shape, so an upright one fills the height with no black sides, and the script gets more room.',
