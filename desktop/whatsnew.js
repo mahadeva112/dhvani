@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.15',
+    changes: [
+      'Video edit is a step of its own after Dub, with every panel at the left, one Export window, and Effects in one list.',
+      'Fusion is now Motion: 3D titles in gold, glass, marble and more, 12 ready ones, and your video behind them.',
+      'Lines are fitted before the voice reads them, and Auto-fix runs by itself after Sync. You can turn it off in Sync settings.',
+      'Each track has its own sound settings, V1 takes effects like Glitch and Speed ramp, and you can record a voice-over on the timeline.',
+    ],
+  },
+  {
     version: '1.6.14',
     changes: [
       'Subtitles no longer miss words that only a copied piece of a line says.',
