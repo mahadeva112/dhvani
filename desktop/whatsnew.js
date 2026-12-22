@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.18',
+    changes: [
+      'A large player in Review: the video takes its own shape, so an upright one fills the height with no black sides, and the script gets more room.',
+      'The line being said always shows under the video, in both languages, and the picture stays still as the lines change.',
+      'In Video edit the mouse wheel moves the timeline back and forth in time again; over the track names it moves the tracks.',
+    ],
+  },
+  {
     version: '1.6.17',
     changes: [
       'Copy animation now copies the whole graphic from a reference video: words, bars, lines, circles and logo, each a layer with a clear background, in your own words.',
