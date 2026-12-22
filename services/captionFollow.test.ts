@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { followDubEdits, captionsReshaped } from './captionFollow.ts';
+import { followDubEdits, captionsReshaped, rewordCaptions } from './captionFollow.ts';
 import type { SyncBank, SyncEditPart, SyncEdits } from './syncEditModel.ts';
 
 const RATE = 1000;
@@ -133,4 +133,63 @@ test('another Sync on a new bank keeps captions of a line it no longer has', () 
     [1, 5, 'one two three four'],
     [6, 9, 'five six'],
   ]);
+});
+
+const copyOf = (id: string, start: number, from: number, to: number, audio?: SyncEditPart['audio']): SyncEditPart => ({ ...part(id, start, from, to), copy: true, ...(audio && { audio }) });
+const rows = [
+  { start: 0, end: 2, text: 'one two' },
+  { start: 2, end: 4, text: 'three four' },
+  { start: 6, end: 9, text: 'five six' },
+];
+
+test('the piece a copy was made of goes: its caption moves to the copy, and goes with it from there', () => {
+  const copied: SyncEdits = { '1': { locked: false, parts: [part('a', 0, 0, 2), part('b', 2, 2, 4), copyOf('c', 12, 0, 2)] } };
+  assert.equal(followDubEdits(rows, bank, null, copied, limits), null, 'a copy alone changes no caption');
+  const left: SyncEdits = { '1': { locked: false, parts: [part('b', 2, 2, 4), copyOf('c', 12, 0, 2)] } };
+  const next = followDubEdits(rows, bank, copied, left, limits)!;
+  assert.deepEqual(next.map((c) => [c.text, c.start, c.end]), [['three four', 2, 4], ['five six', 6, 9], ['one two', 12, 14]]);
+  const moved: SyncEdits = { '1': { locked: false, parts: [part('b', 2, 2, 4), copyOf('c', 15, 0, 2)] } };
+  assert.deepEqual(followDubEdits(next, bank, left, moved, limits)!.map((c) => c.start), [2, 6, 15]);
+  // Retaken on its own, half as long again: the caption stays on it.
+  const retaken: SyncEdits = { '1': { locked: false, parts: [part('b', 2, 2, 4), copyOf('c', 12, 0, 3, { bankStart: 9000, length: 6000, lead: 0, speech: 6, gain: 1 })] } };
+  assert.deepEqual(followDubEdits(next, bank, left, retaken, limits)!.map((c) => [c.text, c.start, c.end]).at(-1), ['one two', 12, 15]);
+  // The copy goes: so does its caption.
+  const gone: SyncEdits = { '1': { locked: false, parts: [part('b', 2, 2, 4)] } };
+  assert.deepEqual(followDubEdits(next, bank, left, gone, limits)!.map((c) => c.text), ['three four', 'five six']);
+});
+
+test('a change to one line leaves the captions of the others alone, even over pieces that overlap', () => {
+  // Line 2's second piece starts before its first ends; its first caption stops where the second one starts.
+  const two = [part('2a', 6, 0, 1.6), part('2b', 7.4, 1.5, 3)];
+  const list = [captions[0], { start: 6, end: 7.45, text: 'five' }, { start: 7.45, end: 8.9, text: 'six' }];
+  const next = followDubEdits(list, bank, { '2': { locked: false, parts: two } }, { '1': { locked: false, parts: [part('1#0', 1, 0, 4)] }, '2': { locked: false, parts: two } }, limits)!;
+  assert.deepEqual(next, [{ start: 1, end: 5, text: 'one two three four' }, list[1], list[2]]);
+});
+
+test('a caption held after its audio stops at the next one', () => {
+  const held = [{ start: 0, end: 5.8, text: 'one two three four' }, { start: 6, end: 9, text: 'five six' }];
+  const moved: SyncEdits = { '1': { locked: false, parts: [part('1#0', 1, 0, 4)] } };
+  assert.deepEqual(followDubEdits(held, bank, null, moved, limits)!.map((c) => [c.start, c.end]), [[1, 6], [6, 9]]);
+});
+
+test('a retake in other words: the captions say them, where the take says them', () => {
+  const said = [0.1, 1, 1.5, 2.5].map((start) => ({ start, end: start + 0.4 }));
+  const hand = [{ ...rows[0], text: 'ONE\ntwo', auto: 'one two' }, { ...rows[1], auto: 'three four' }, rows[2]];
+  const next = rewordCaptions(hand, bank, null, '1', { from: 'one two three four.', to: 'one two seven four.', said }, { ...limits, punctuation: false })!;
+  assert.deepEqual(next.cues, [hand[0], { ...rows[1], text: 'seven four', auto: 'seven four' }, rows[2]]);
+  const taken = { ...bank, lines: [{ ...bank.lines[0], bankStart: 5000, length: 3000, speech: 3, hash: 'new' }, bank.lines[1]] } as unknown as SyncBank;
+  const followed = followDubEdits(next.cues, bank, null, null, limits, taken, next.times)!;
+  assert.deepEqual(followed.map((c) => [c.text, c.start, c.end]), [['ONE\ntwo', 0.1, 1.5], ['seven four', 1.5, 2.9], ['five six', 6, 9]]);
+  // The same words again, or another line's: nothing to change.
+  assert.equal(rewordCaptions(next.cues, bank, null, '1', { from: 'one two three four.', to: 'one two seven four.' }, limits), null);
+  assert.equal(rewordCaptions(rows, bank, null, 'nope', { from: 'one', to: 'two' }, limits), null);
+});
+
+test('a retake with more or fewer words: a caption too full is cut, one left empty goes', () => {
+  const tight = { maxChars: 12, maxLines: 1 };
+  const more = rewordCaptions(rows, bank, null, '1', { from: 'one two three four', to: 'one two three big round red four' }, tight)!;
+  assert.equal(more.cues.map((c) => c.text).join(' '), 'one two three big round red four five six');
+  assert.ok(more.cues.every((c) => c.text.length <= 12 && c.end > c.start), JSON.stringify(more.cues));
+  const fewer = rewordCaptions(rows, bank, null, '1', { from: 'one two three four', to: 'one two' }, limits)!;
+  assert.deepEqual(fewer.cues, [{ start: 0, end: 4, text: 'one two' }, rows[2]]);
 });

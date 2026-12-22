@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   batchesOf,
+  copyCuesOf,
   keptStore,
   lineCuesOf,
   missingLines,
@@ -15,6 +16,7 @@ import {
 } from './voiceWords.ts';
 import { anchorCaptions, backOnVoice, captionsOverChangedLines, followDubEdits, voiceOffset } from './captionFollow.ts';
 import type { SyncBank, SyncEditPart, SyncEdits } from './syncEditModel.ts';
+import type { SyncTakes } from './syncTakes.ts';
 import type { AudioSegment } from '../types.ts';
 
 const RATE = 1000;
@@ -193,4 +195,38 @@ test('Link on: a caption moved off its voice keeps its distance when its line mo
   const [next] = followDubEdits([cue], bank, null, after, { maxChars: 40, maxLines: 2 })!;
   assert.equal(next.start, 21.6);
   assert.ok(Math.abs(voiceOffset(next, bank, after)! - 0.5) < 1e-9);
+});
+
+test('a word only a copy says is where the copy says it, once', () => {
+  // "one two" was copied to 5 s and its own piece taken away; "three four" stays.
+  const copy: SyncEditPart = { ...part('c', 5, 0, 2), copy: true };
+  const edits: SyncEdits = { L1: { parts: [part('b', 12, 2, 4), copy], locked: false } };
+  const heard = segmentsOnVoice(segments, wordsOnTimeline(list, store, edits, RATE));
+  assert.deepEqual(heard.map((s) => [s.textTarget, s.startTime]), [['one two', 5.2], ['three four', 12.3], ['five six', 20.1]]);
+  // The line says it too: the copy is a repeat, with no caption of its own.
+  const repeat: SyncEdits = { L1: { parts: [part('a', 10, 0, 4), copy], locked: false } };
+  assert.deepEqual(wordsOnTimeline(list, store, repeat, RATE).get('1')!.map((word) => word!.part), ['a', 'a']);
+  assert.deepEqual(copyCuesOf(list, store, repeat, RATE, null), [], 'it plays the line’s own take: nothing to line up');
+  // Muted, it is not heard either.
+  const muted: SyncEdits = { L1: { parts: [part('b', 12, 2, 4), { ...copy, muted: true }], locked: false } };
+  assert.deepEqual(wordsOnTimeline(list, store, muted, RATE).get('1'), [null, null]);
+});
+
+test('a copy retaken on its own is lined up on its own take, only when it is needed', () => {
+  // Twice as slow a take, 8 s long, at 30 s of the bank.
+  const audio = { bankStart: 30 * RATE, length: 8 * RATE, lead: 0, speech: 8, gain: 1 };
+  const copy: SyncEditPart = { ...part('c', 5, 0, 4), copy: true, audio };
+  const edits: SyncEdits = { L1: { parts: [part('b', 12, 2, 4), copy], locked: false } };
+  const takes = { L1: { active: 'x', takes: [{ id: 'y', bankStart: audio.bankStart, length: audio.length, hash: 'slow' }] } } as unknown as SyncTakes;
+  const needed = copyCuesOf(list, store, edits, RATE, takes);
+  assert.deepEqual(needed.map((item) => [item.line.bankStart, item.line.length, item.key.split(':')[0]]), [[30 * RATE, 8 * RATE, 'slow']]);
+  assert.deepEqual(missingLines([...list, ...needed], store).map((item) => item.key), [needed[0].key]);
+  // Before that, its words are not left out: the same share of its speech.
+  assert.deepEqual(wordsOnTimeline(list, store, edits, RATE, takes).get('1')!.map((word) => word!.start), [5.4, 6.4]);
+  const known = { ...store, [needed[0].key]: [[w('one', 0.5, 1.5), w('two', 2, 3)], [w('three', 4.5, 5), w('four', 6, 7)]] };
+  assert.deepEqual(wordsOnTimeline(list, known, edits, RATE, takes).get('1')!.map((word) => word!.start), [5.5, 7]);
+  // A repeat of words the line still says asks for nothing, but what is known of it is kept.
+  const repeat: SyncEdits = { L1: { parts: [part('a', 10, 0, 4), copy], locked: false } };
+  assert.deepEqual(copyCuesOf(list, known, repeat, RATE, takes), []);
+  assert.equal(copyCuesOf(list, known, repeat, RATE, takes, { needed: false }).length, 1);
 });

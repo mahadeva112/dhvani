@@ -1974,6 +1974,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     units: activeJob?.syncReport?.units,
     segments,
     edits: activeJob?.syncEdits,
+    takes: activeJob?.syncTakes,
     store: activeJob?.voiceWords,
     onStore: (voiceWords) => onUpdateJobFields?.({ voiceWords }),
     enabled: Boolean(hasSyncReport && onUpdateJobFields && activeJob?.syncBankBlob),

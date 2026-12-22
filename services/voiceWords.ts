@@ -1,5 +1,6 @@
 import type { AudioSegment, WordTimestamp } from '../types.ts';
-import { partsOf, partTime, type SyncBank, type SyncBankLine, type SyncEdits } from './syncEditModel.ts';
+import { partLine, partsOf, partTime, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
+import type { SyncTakes } from './syncTakes.ts';
 
 /*
  * The dub's words on the voice: where every word of every line is said, so
@@ -12,6 +13,10 @@ import { partsOf, partTime, type SyncBank, type SyncBankLine, type SyncEdits } f
  * line on the timeline needs no new alignment: a word is found in the part
  * that plays it and put where that part plays. Only a new take (a retake,
  * Sync again) or new words need the line lined up again.
+ *
+ * A copy (Alt + drag, paste) says its line's words again, so the captions stay
+ * with the line's own pieces. Only a word none of those plays any more is
+ * taken from a copy that plays it: the copy is then the only place it is said.
  */
 
 /** Word times on each line's take, by `LineCues.key`: per cue of the line, one per whitespace token of its dub text. Line seconds. */
@@ -75,6 +80,47 @@ export const lineCuesOf = (bank: SyncBank, units: ReportUnit[], segments: AudioS
  */
 const RETIMED = '|2';
 
+/** The copies a line's captions may need: they play, and the line keeps its own pieces apart from them. */
+const playingCopies = (edits: SyncEdits | null | undefined, line: SyncBankLine, sampleRate: number): SyncEditPart[] =>
+  partsOf(edits, line, sampleRate)
+    .filter((part) => part.copy && !part.muted)
+    .sort((a, b) => a.start - b.start);
+
+/** `line` as a copy of it plays it, lined up with the line's words under a key of its own; null when it plays the line's own take. */
+const copyItem = (item: LineCues, copy: SyncEditPart, takes: SyncTakes | null | undefined): LineCues | null => {
+  const { audio } = copy;
+  if (!audio || (audio.bankStart === item.line.bankStart && audio.length === item.line.length)) return null;
+  const hash = takes?.[item.line.key]?.takes.find((take) => take.bankStart === audio.bankStart && take.length === audio.length)?.hash ?? `copy-${audio.bankStart}`;
+  const line = { ...partLine(item.line, copy), hash };
+  return { line, cues: item.cues, key: `${hash}:${audio.length}:${hashText(JSON.stringify(item.cues.map((cue) => cue.text)))}` };
+};
+
+/**
+ * The copies with a take of their own, each to be lined up with its line's
+ * words. `needed` leaves out those whose words the line's own pieces all say
+ * (or whose line is not lined up yet): nothing is asked for them.
+ */
+export const copyCuesOf = (
+  list: LineCues[],
+  store: VoiceWordStore | null | undefined,
+  edits: SyncEdits | null | undefined,
+  sampleRate: number,
+  takes: SyncTakes | null | undefined,
+  { needed = true }: { needed?: boolean } = {}
+): LineCues[] => {
+  const out = new Map<string, LineCues>();
+  for (const item of list) {
+    const copies = playingCopies(edits, item.line, sampleRate).map((copy) => copyItem(item, copy, takes));
+    if (!copies.some(Boolean)) continue;
+    if (needed) {
+      const own = partsOf(edits, item.line, sampleRate).filter((part) => !part.copy);
+      if (!store?.[item.key]?.some((words) => words.some((word) => !heardIn(own, word)))) continue;
+    }
+    for (const copy of copies) if (copy) out.set(copy.key, copy);
+  }
+  return [...out.values()];
+};
+
 /** The lines whose words are not known yet, or were found by the older matching with a cue left without words. */
 export const missingLines = (list: LineCues[], store: VoiceWordStore | null | undefined) =>
   list.filter((item) => {
@@ -91,36 +137,61 @@ export const keptStore = (store: VoiceWordStore, list: LineCues[]): VoiceWordSto
 
 const EPS = 1e-3;
 
+/** `word` where the first of `parts` that plays its middle plays it; null when none does. */
+const heardIn = (parts: SyncEditPart[], word: WordTimestamp): VoiceWord | null => {
+  const mid = word.end > word.start ? (word.start + word.end) / 2 : word.start;
+  const part = parts.find((p) => p.from - EPS <= mid && mid < p.to + EPS);
+  if (!part || part.muted) return null;
+  const from = Math.min(Math.max(word.start, part.from), part.to);
+  const to = Math.min(Math.max(word.end, part.from), part.to);
+  return { text: word.text, start: partTime(part, from), end: Math.max(partTime(part, from), partTime(part, to)), part: part.id };
+};
+
+/** `word` of the line's take on a copy's own samples, before those are lined up: the same share of the speech. */
+const onCopy = (word: WordTimestamp, line: SyncBankLine, audio: NonNullable<SyncEditPart['audio']>): WordTimestamp => {
+  const carry = (t: number) => audio.lead + (line.speech > 0 ? ((t - line.lead) / line.speech) * audio.speech : 0);
+  return { ...word, start: carry(word.start), end: carry(word.end) };
+};
+
 /**
  * Every cue's words where they are heard now, by cue id: one entry per token
- * of its dub text, null for a word no part plays any more (trimmed or cut
- * away, or muted). A cue whose words are not known is left out.
+ * of its dub text, null for a word nothing plays any more (trimmed or cut
+ * away, or muted). A word only a copy plays is where the first such copy says
+ * it. A cue whose words are not known is left out.
  */
 export const wordsOnTimeline = (
   list: LineCues[],
   store: VoiceWordStore | null | undefined,
   edits: SyncEdits | null | undefined,
-  sampleRate: number
+  sampleRate: number,
+  takes?: SyncTakes | null
 ): Map<string, (VoiceWord | null)[]> => {
   const out = new Map<string, (VoiceWord | null)[]>();
   if (!store) return out;
   for (const item of list) {
     const known = store[item.key];
     if (!known) continue;
-    // A copy (Alt + drag) plays the words again somewhere else: the captions stay with the line's own parts.
+    // A copy (Alt + drag) plays the words again somewhere else: the captions stay with the line's own parts, as long as those say them.
     const parts = partsOf(edits, item.line, sampleRate).filter((part) => !part.copy);
+    const copies = playingCopies(edits, item.line, sampleRate).map((part) => {
+      const own = copyItem(item, part, takes);
+      return { part, own, words: own ? store[own.key] : known };
+    });
     item.cues.forEach((cue, n) => {
       const words = known[n];
       if (!words?.length || words.length !== tokensOf(cue.text).length) return;
       out.set(
         cue.id,
-        words.map((word) => {
-          const mid = word.end > word.start ? (word.start + word.end) / 2 : word.start;
-          const part = parts.find((p) => p.from - EPS <= mid && mid < p.to + EPS);
-          if (!part || part.muted) return null;
-          const from = Math.min(Math.max(word.start, part.from), part.to);
-          const to = Math.min(Math.max(word.end, part.from), part.to);
-          return { text: word.text, start: partTime(part, from), end: Math.max(partTime(part, from), partTime(part, to)), part: part.id };
+        words.map((word, i) => {
+          const heard = heardIn(parts, word);
+          if (heard) return heard;
+          for (const copy of copies) {
+            const said = copy.words?.[n];
+            const there = said?.length === words.length ? said[i] : copy.own && copy.part.audio ? onCopy(word, item.line, copy.part.audio) : word;
+            const inCopy = heardIn([copy.part], there);
+            if (inCopy) return inCopy;
+          }
+          return null;
         })
       );
     });

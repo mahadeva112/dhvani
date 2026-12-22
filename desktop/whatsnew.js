@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.14',
+    changes: [
+      'Subtitles no longer miss words that only a copied piece of a line says.',
+      'Using a retake in new words now also updates subtitles you edited by hand, and a copied piece updates the script. One Undo takes it all back.',
+    ],
+  },
+  {
     version: '1.6.12',
     changes: [
       'Append video and audio beyond the original, drop several clips at once and open Sync report only when you need it.',

@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioSegment, WordTimestamp } from '../types';
 import { apiUpload } from './apiClient';
 import type { SyncBank, SyncEdits } from './syncEditModel';
+import type { SyncTakes } from './syncTakes';
 import {
   batchesOf,
+  copyCuesOf,
   keptStore,
   lineCuesOf,
   missingLines,
@@ -39,6 +41,7 @@ export const useVoiceWords = ({
   units,
   segments,
   edits,
+  takes,
   store,
   onStore,
   enabled,
@@ -50,13 +53,17 @@ export const useVoiceWords = ({
   units: { key: string; cueIds: (string | number)[] }[] | null | undefined;
   segments: AudioSegment[];
   edits: SyncEdits | null | undefined;
+  /** Every line's takes: a copy retaken on its own is told by its take. */
+  takes?: SyncTakes | null;
   store: VoiceWordStore | null | undefined;
   /** Saves the words found, with what is kept already. */
   onStore: (next: VoiceWordStore) => void;
   enabled: boolean;
   apiKey?: string;
 }) => {
-  const list = useMemo(() => (bank && units ? lineCuesOf(bank, units, segments) : []), [bank, units, segments]);
+  const lines = useMemo(() => (bank && units ? lineCuesOf(bank, units, segments) : []), [bank, units, segments]);
+  /** What is lined up: the lines, and the copies that alone say some of a line's words. */
+  const list = useMemo(() => (bank ? [...lines, ...copyCuesOf(lines, store, edits, bank.sampleRate, takes)] : lines), [bank, lines, store, edits, takes]);
   const [attempt, setAttempt] = useState(0);
   /** Set by Retry: lines with a cue that got no words, asked once more (each key leaves once its request is answered). */
   const [again, setAgain] = useState<ReadonlySet<string>>(() => new Set());
@@ -68,13 +75,15 @@ export const useVoiceWords = ({
   }, [list, store, again]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const missing = useMemo(() => unknown.filter((item) => !refused.has(item.key)), [unknown, attempt]);
-  const words = useMemo(() => (bank ? wordsOnTimeline(list, store, edits, bank.sampleRate) : new Map<string, (VoiceWord | null)[]>()), [list, store, edits, bank]);
+  const words = useMemo(() => (bank ? wordsOnTimeline(lines, store, edits, bank.sampleRate, takes) : new Map<string, (VoiceWord | null)[]>()), [lines, store, edits, bank, takes]);
   const [status, setStatus] = useState<VoiceWordsStatus>('idle');
   /** Why the last lining up failed, as the server or ElevenLabs said it (a key without credits, no network…). */
   const [error, setError] = useState<string | null>(null);
 
-  const latest = useRef({ store, onStore, list, projectId });
-  latest.current = { store, onStore, list, projectId };
+  /** Whose words are kept: every line's and every copy's, needed now or not, so Undo never lines one up twice. */
+  const keep = useMemo(() => (bank ? [...lines, ...copyCuesOf(lines, store, edits, bank.sampleRate, takes, { needed: false })] : lines), [bank, lines, store, edits, takes]);
+  const latest = useRef({ store, onStore, list, keep, projectId });
+  latest.current = { store, onStore, list, keep, projectId };
   const missingKey = missing.map((item) => item.key).join('|');
 
   useEffect(() => {
@@ -101,7 +110,7 @@ export const useVoiceWords = ({
           });
           if (controller.signal.aborted || latest.current.projectId !== forProject) return;
           const now = latest.current;
-          now.onStore(keptStore({ ...(now.store || {}), ...wordsByLine(batch, offsets, answer.cues) }, now.list));
+          now.onStore(keptStore({ ...(now.store || {}), ...wordsByLine(batch, offsets, answer.cues) }, now.keep));
         } catch (err) {
           if (controller.signal.aborted) return;
           failed = true;

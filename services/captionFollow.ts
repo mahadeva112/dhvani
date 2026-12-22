@@ -1,6 +1,9 @@
 import type { EditedSubtitle } from '../types.ts';
-import { partsOf, partEnd, partTime, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
-import { wrapBalanced } from './subtitleCues.ts';
+import { partLine, partsOf, partEnd, partTime, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
+import { GAP_CLOSE_SECONDS, vlen, wrapBalanced } from './subtitleCues.ts';
+import { splitSubtitle } from './subtitleEdits.ts';
+import { stripPunctuation, stripSubtitleEllipses } from './subtitleText.ts';
+import { rewordTexts } from './reword.ts';
 
 /*
  * Captions that follow the dub: when a line of the dub is moved, trimmed, cut
@@ -15,11 +18,14 @@ import { wrapBalanced } from './subtitleCues.ts';
  *   joined             two captions meeting at the cut that went are one again
  *   removed            a caption whose audio is gone goes too
  *
- * Copies (Alt + drag) are left out: the line is measured where its own parts are.
+ * A copy (Alt + drag) has captions only for words its line's own parts no
+ * longer say (services/voiceWords.ts). Those go with the copy, and a caption
+ * whose audio is gone from the line moves to a copy that still plays it.
  *
  * A line with new audio (a retake, or another Sync's bank) has other line
  * seconds: a caption's stretch is carried over by where it sat in the line's
  * speech, and it is neither cut nor joined, only put where its words are now.
+ * A take in other words changes the captions' words first (rewordCaptions).
  */
 
 export interface CaptionLimits {
@@ -31,7 +37,8 @@ export interface CaptionLimits {
 type Line = SyncBank['lines'][number];
 /** A caption's stretch of its line's audio, on the timeline. */
 type Piece = { id: string; t0: number; t1: number; l0: number; l1: number; fresh: boolean };
-type Placed = { cue: EditedSubtitle; key: string | null; l0: number; l1: number };
+/** `heard`: where its audio ends (a caption may stay on screen after it); `was`: the caption it came from. */
+type Placed = { cue: EditedSubtitle; key: string | null; l0: number; l1: number; heard?: number; was: EditedSubtitle };
 
 const EPS = 1e-4;
 /** Line seconds within which two captions are taken to meet at the same cut. */
@@ -52,6 +59,48 @@ const layoutOf = (bank: SyncBank, edits: SyncEdits | null | undefined) => {
   return out;
 };
 
+interface Layout {
+  parts: Map<string, SyncEditPart[]>;
+  lines: Map<string, Line>;
+  /** The line each copy is of, by the copy's own key. */
+  copyOf: Map<string, string>;
+}
+
+/** Every line's own parts, and every copy as a line of its own: it has its own place, and may have its own samples. */
+const layoutWithCopies = (bank: SyncBank, edits: SyncEdits | null | undefined): Layout => {
+  const parts = layoutOf(bank, edits);
+  const lines = new Map<string, Line>(bank.lines.map((line) => [line.key, line]));
+  const copyOf = new Map<string, string>();
+  for (const line of bank.lines) {
+    for (const part of edits?.[line.key]?.parts ?? []) {
+      if (!part.copy) continue;
+      const key = `${line.key}@${part.id}`;
+      const played = partLine(line, part);
+      parts.set(key, [part]);
+      lines.set(key, { ...played, key, hash: `${played.bankStart}:${played.length}` });
+      copyOf.set(key, line.key);
+    }
+  }
+  return { parts, lines, copyOf };
+};
+
+/** A copy laid over another line shares its time: the caption is that line's unless the copy has clearly more of it. */
+const COPY_WEIGHT = 0.6;
+
+/** The line (or copy) a caption is said on: the one whose parts it covers most. */
+const lineUnder = (cue: EditedSubtitle, layout: Layout): string | null => {
+  let key: string | null = null;
+  let most = 0;
+  for (const [k, parts] of layout.parts) {
+    const covered = parts.reduce((sum, p) => sum + Math.max(0, Math.min(cue.end, partEnd(p)) - Math.max(cue.start, p.start)), 0) * (layout.copyOf.has(k) ? COPY_WEIGHT : 1);
+    if (covered > most + EPS) {
+      most = covered;
+      key = k;
+    }
+  }
+  return key;
+};
+
 /** Seconds into the line at timeline time `t` inside part `p`. */
 const lineTime = (p: SyncEditPart, t: number) => p.from + (t - p.start) * p.rate;
 
@@ -69,23 +118,26 @@ export const followDubEdits = (
   after: SyncEdits | null | undefined,
   limits: CaptionLimits,
   /** The bank `after` is on, when it is not `bank` (Sync again, a retake). */
-  afterBank: SyncBank = bank
+  afterBank: SyncBank = bank,
+  /** Where captions of a line with new audio are said in it (seconds into the new take), when that is known (rewordCaptions). */
+  said?: CaptionTimes | null
 ): EditedSubtitle[] | null => {
   if (captions.length === 0) return null;
-  const was = layoutOf(bank, before);
-  const now = layoutOf(afterBank, after);
-  const oldLines = new Map<string, Line>(bank.lines.map((line) => [line.key, line]));
-  const linesByKey = new Map<string, Line>(afterBank.lines.map((line) => [line.key, line]));
-  if (
-    was.size === now.size &&
-    [...was].every(([key, parts]) => {
-      const oldLine = oldLines.get(key);
-      const newLine = linesByKey.get(key);
-      // The same line object (one bank, as in every frame of a drag) needs no JSON to compare.
-      return JSON.stringify(parts) === JSON.stringify(now.get(key)) && (oldLine === newLine || JSON.stringify(oldLine) === JSON.stringify(newLine));
-    })
-  )
-    return null;
+  const wasLayout = layoutWithCopies(bank, before);
+  const nowLayout = layoutWithCopies(afterBank, after);
+  const was = wasLayout.parts;
+  const now = nowLayout.parts;
+  const oldLines = wasLayout.lines;
+  const linesByKey = nowLayout.lines;
+  /** Lines just as they were: their captions stay to the millisecond. */
+  const still = new Set<string>();
+  for (const [key, parts] of was) {
+    const oldLine = oldLines.get(key);
+    const newLine = linesByKey.get(key);
+    // The same line object (one bank, as in every frame of a drag) needs no JSON to compare.
+    if (JSON.stringify(parts) === JSON.stringify(now.get(key)) && (oldLine === newLine || JSON.stringify(oldLine) === JSON.stringify(newLine))) still.add(key);
+  }
+  if (was.size === now.size && still.size === was.size) return null;
   /** Lines whose audio is not what it was: another bank, or a new take on the line. */
   const remapped = new Set<string>();
   for (const [key, line] of linesByKey) {
@@ -105,19 +157,14 @@ export const followDubEdits = (
   };
 
   const placed: Placed[] = [];
-  for (const cue of captions) {
-    // The line it is said on: the one whose parts it covers most.
-    let key: string | null = null;
-    let most = 0;
-    for (const [k, parts] of was) {
-      const covered = parts.reduce((sum, p) => sum + Math.max(0, Math.min(cue.end, partEnd(p)) - Math.max(cue.start, p.start)), 0);
-      if (covered > most + EPS) {
-        most = covered;
-        key = k;
-      }
-    }
-    if (!key || !linesByKey.has(key)) {
-      placed.push({ cue, key: null, l0: 0, l1: 0 });
+  const keys = captions.map((cue) => lineUnder(cue, wasLayout));
+  for (const [n, cue] of captions.entries()) {
+    // The line it is said on.
+    let key = keys[n];
+    // The copy it was on is gone: so is its audio.
+    if (key && wasLayout.copyOf.has(key) && !linesByKey.has(key) && linesByKey.has(wasLayout.copyOf.get(key)!)) continue;
+    if (!key || !linesByKey.has(key) || still.has(key)) {
+      placed.push({ cue, key: null, l0: 0, l1: 0, was: cue });
       continue;
     }
     const over = (was.get(key) ?? []).filter((p) => Math.min(cue.end, partEnd(p)) - Math.max(cue.start, p.start) > EPS).sort((a, b) => a.start - b.start);
@@ -132,16 +179,24 @@ export const followDubEdits = (
     let lead = Math.max(0, over[0].start - cue.start);
     let tail = Math.max(0, cue.end - Math.max(...over.map(partEnd)));
     const remap = remapped.has(key);
+    const [heard0, heard1] = [l0, l1];
     if (remap) {
-      l0 = carry(key, l0);
-      l1 = carry(key, l1);
+      const at = said?.get(cue);
+      if (at) {
+        [l0, l1] = at;
+        lead = 0;
+        tail = 0;
+      } else {
+        l0 = carry(key, l0);
+        l1 = carry(key, l1);
+      }
     }
 
     // Its stretch of the line in the new parts. A part that plays the same line time again (a duplicate) is skipped.
     const taken: SyncEditPart[] = [];
     const candidates = [...(now.get(key) ?? [])].sort((a, b) => Number(oldIds.has(b.id)) - Number(oldIds.has(a.id)) || a.start - b.start);
     for (const p of candidates) if (!taken.some((q) => p.from < q.to - EPS && q.from < p.to - EPS)) taken.push(p);
-    const pieces: Piece[] = taken
+    let pieces: Piece[] = taken
       .map((p) => {
         const lo = Math.max(l0, p.from);
         const hi = Math.min(l1, p.to);
@@ -149,6 +204,20 @@ export const followDubEdits = (
       })
       .filter((piece): piece is Piece => piece !== null)
       .sort((a, b) => a.l0 - b.l0);
+    if (pieces.length === 0) {
+      // Gone from the line itself: a copy that still plays it, with no caption yet, takes it.
+      const old = oldLines.get(key)!;
+      for (const [copyKey, line] of linesByKey) {
+        if (nowLayout.copyOf.get(copyKey) !== key || line.bankStart !== old.bankStart || line.length !== old.length || keys.includes(copyKey)) continue;
+        const [p] = now.get(copyKey)!;
+        const lo = Math.max(heard0, p.from);
+        const hi = Math.min(heard1, p.to);
+        if (p.muted || hi - lo <= (heard1 - heard0) / 2) continue;
+        pieces = [{ id: p.id, t0: partTime(p, lo), t1: partTime(p, hi), l0: lo, l1: hi, fresh: false }];
+        key = copyKey;
+        break;
+      }
+    }
     // Its audio is gone: the line was removed, or trimmed past it.
     if (pieces.length === 0) continue;
 
@@ -212,6 +281,8 @@ export const followDubEdits = (
         key,
         l0: Math.min(...group.map((piece) => piece.l0)),
         l1: Math.max(...group.map((piece) => piece.l1)),
+        heard: end - (last ? tail : 0),
+        was: cue,
       });
     });
   }
@@ -237,12 +308,15 @@ export const followDubEdits = (
           key: item.key,
           l0: prev.l0,
           l1: item.l1,
+          was: b,
         };
         delete out[out.length - 1].cue.auto;
         delete out[out.length - 1].cue.words;
         continue;
       }
     }
+    // Time a caption was held after its audio gives way to the next one, unless they were laid over each other before.
+    if (prev && prev.heard !== undefined && prev.heard <= item.cue.start + EPS && prev.cue.end > item.cue.start && prev.was.end <= item.was.start + EPS) prev.cue = { ...prev.cue, end: item.cue.start };
     out.push(item);
   }
   const next = out.map((item) => item.cue);
@@ -322,14 +396,114 @@ export const backOnVoice = (cue: EditedSubtitle, bank: SyncBank, edits: SyncEdit
 
 /** Indices of the captions over lines whose parts are not where they were: what a change of the dub would carry with Link on. */
 export const captionsOverChangedLines = (cues: EditedSubtitle[], bank: SyncBank, before: SyncEdits | null | undefined, after: SyncEdits | null | undefined): number[] => {
-  const was = layoutOf(bank, before);
-  const now = layoutOf(bank, after);
+  const was = layoutWithCopies(bank, before).parts;
+  const now = layoutWithCopies(bank, after).parts;
   const changed = [...was.keys()].filter((key) => JSON.stringify(was.get(key)) !== JSON.stringify(now.get(key)));
   const out: number[] = [];
   cues.forEach((cue, n) => {
     if (changed.some((key) => (was.get(key) ?? []).some((p) => Math.min(cue.end, partEnd(p)) - Math.max(cue.start, p.start) > EPS))) out.push(n);
   });
   return out;
+};
+
+/** Where captions are said in a line's new take, seconds into it, by the caption itself. */
+export type CaptionTimes = Map<EditedSubtitle, [number, number]>;
+
+/**
+ * The captions of line `key` once it is said in other words (a retake, or a
+ * copy retaken): `from` is what it said, `to` what it says now. Only the words
+ * that changed change (services/reword.ts); words, line breaks and looks done
+ * by hand elsewhere stay. A caption left without words goes, its time to the
+ * one beside it; one that no longer fits its lines is cut in two. `said`, the
+ * new take's words in seconds into it, tells where each caption is said now
+ * (`times`, for followDubEdits). Null when no caption's words change.
+ */
+export const rewordCaptions = (
+  captions: EditedSubtitle[],
+  bank: SyncBank,
+  edits: SyncEdits | null | undefined,
+  key: string,
+  { from, to, said }: { from: string; to: string; said?: { start: number; end: number }[] | null },
+  limits: CaptionLimits & { punctuation?: boolean }
+): { cues: EditedSubtitle[]; times: CaptionTimes | null } | null => {
+  const layout = layoutWithCopies(bank, edits);
+  let onCopy = false;
+  // In the order the line says them, wherever its pieces are on the timeline.
+  const mine = captions
+    .flatMap((cue) => {
+      const under = lineUnder(cue, layout);
+      if (!under || (under !== key && layout.copyOf.get(under) !== key)) return [];
+      onCopy ||= under !== key;
+      const part = layout.parts.get(under)!.find((p) => cue.start < partEnd(p) && cue.end > p.start)!;
+      return [{ cue, at: lineTime(part, Math.max(cue.start, part.start)) }];
+    })
+    .sort((a, b) => a.at - b.at)
+    .map(({ cue }) => cue);
+  if (mine.length === 0) return null;
+  const mark = (word: string) => (limits.punctuation === false ? stripPunctuation(stripSubtitleEllipses(word)) : stripSubtitleEllipses(word));
+  const texts = rewordTexts(mine.map((cue) => cue.text), from, to, mark);
+  if (texts.every((text, n) => text === mine[n].text)) return null;
+  const autos = rewordTexts(mine.map((cue) => cue.auto ?? ''), from, to, mark);
+
+  const room = limits.maxChars * limits.maxLines + limits.maxLines - 1;
+  const fits = (text: string) => vlen(text.replace(/\s+/g, ' ').trim()) <= room;
+  const split = (cue: EditedSubtitle): EditedSubtitle[] => {
+    const words = tokens(cue.text);
+    if (fits(cue.text) || words.length < 2) return [cue];
+    const half = vlen(words.join(' ')) / 2;
+    let left = 1;
+    while (left < words.length - 1 && vlen(words.slice(0, left).join(' ')) < half) left++;
+    const cut = splitSubtitle(cue, left, { ...limits, maxCps: 0 }, []);
+    if (!cut) return [cue];
+    const { motion, look, chunk } = cue;
+    const own = { ...(motion && { motion }), ...(look && { look }), ...(chunk && { chunk }) };
+    return [...split({ ...own, ...cut.first }), ...split({ ...own, ...cut.second })];
+  };
+  const line: EditedSubtitle[] = [];
+  /** Time of a caption that went, for the next one when none before it took it. */
+  let freed: number | null = null;
+  mine.forEach((cue, n) => {
+    if (!texts[n].trim()) {
+      const prev = line[line.length - 1];
+      if (prev && Math.abs(cue.start - prev.end) <= GRAZE_S) line[line.length - 1] = { ...prev, end: Math.max(prev.end, cue.end) };
+      else freed ??= cue.start;
+      return;
+    }
+    const start = freed !== null && cue.start - freed < cue.end - cue.start + GRAZE_S ? Math.min(freed, cue.start) : cue.start;
+    freed = null;
+    if (texts[n] === cue.text) {
+      line.push(start === cue.start ? cue : { ...cue, start });
+      return;
+    }
+    const { words, auto, ...rest } = cue;
+    const text = wrap(texts[n], limits);
+    const next: EditedSubtitle = {
+      ...rest,
+      start,
+      text,
+      ...(words && tokens(text).length === tokens(cue.text).length && { words }),
+      ...(auto !== undefined && { auto: auto === cue.text ? text : autos[n] }),
+    };
+    line.push(...(fits(cue.text) ? split(next) : [next]));
+  });
+
+  // Where each is said in the new take: its words, one for one with the take's.
+  let times: CaptionTimes | null = null;
+  const spoken = line.map((cue) => tokens(cue.text).filter((word) => /[\p{L}\p{N}]/u.test(word)).length);
+  if (said && !onCopy && spoken.every((count) => count > 0) && spoken.reduce((a, b) => a + b, 0) === said.length) {
+    times = new Map();
+    let w = 0;
+    for (const [n, cue] of line.entries()) {
+      const start = said[w].start;
+      w += spoken[n];
+      const end = said[w - 1].end;
+      // A short pause before the next one is closed, as the automatic captions close it.
+      const next = said[w]?.start;
+      times.set(cue, [start, next !== undefined && next > end && next - end <= GAP_CLOSE_SECONDS ? next : end]);
+    }
+  }
+  const gone = new Set(mine);
+  return { cues: [...captions.filter((cue) => !gone.has(cue)), ...line].sort((a, b) => a.start - b.start), times };
 };
 
 /** True when the captions differ in more than their times: a cut, a join, or one gone. */
@@ -346,10 +520,11 @@ export const followCaptionEdits = <E extends { cues: EditedSubtitle[] }>(
   key: string,
   before: { bank: SyncBank | null | undefined; edits: SyncEdits | null | undefined },
   after: { bank: SyncBank | null | undefined; edits: SyncEdits | null | undefined },
-  limits: CaptionLimits
+  limits: CaptionLimits,
+  said?: CaptionTimes | null
 ) => {
   const edit = subtitleEdits?.[key];
   if (!edit?.cues?.length || !before.bank || !after.bank) return null;
-  const cues = followDubEdits(edit.cues, before.bank, before.edits, after.edits, limits, after.bank);
+  const cues = followDubEdits(edit.cues, before.bank, before.edits, after.edits, limits, after.bank, said);
   return cues ? ({ ...subtitleEdits, [key]: { ...edit, cues } } as Record<string, E>) : null;
 };

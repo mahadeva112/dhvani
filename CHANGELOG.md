@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Dub & sync
+
+- **Subtitles no longer lose words a copied piece says.** When part of a line was copied (Alt + drag or paste) and its own piece taken away, its words were missing from the .srt, the captions and the DaVinci export. They are there now, at the copy's time; a copy that only repeats the line still adds nothing.
+- **A retake's new words go everywhere.** Using a take in other words now also changes subtitles edited by hand, and a copy retaken on its own changes the script too. Only the words that changed change: the other rows and anything edited by hand stay, and one Undo takes it all back. The original's transcript is never touched.
+
 ## [1.6.9] - 2026-12-21
 
 ### Video Edit and Motion Studio

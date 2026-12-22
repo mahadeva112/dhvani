@@ -250,7 +250,7 @@ const withHistoryStep = (
  * caption stays on the words it shows. A change that sets the subtitles itself,
  * or the history (undo, redo), is left as it is.
  */
-const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>): Partial<BatchJob> => {
+const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>, said?: CaptionTimes | null): Partial<BatchJob> => {
   if (!('syncEdits' in updates || 'syncBank' in updates) || 'subtitleEdits' in updates || 'projectHistory' in updates) return updates;
   // Link off (Video edit): the captions stay where they are put, whatever the dub does.
   if (job.captionLinkOff) return updates;
@@ -261,7 +261,8 @@ const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>): Parti
       subtitleEditKey('target', 'synced'),
       { bank: job.syncBank, edits: job.syncEdits },
       { bank: 'syncBank' in updates ? updates.syncBank : job.syncBank, edits: 'syncEdits' in updates ? updates.syncEdits : job.syncEdits },
-      { maxChars: Math.max(10, srt.maxCharsPerLine || 25), maxLines: Math.max(1, srt.maxLinesPerCue || 1), fill: srt.fillLines !== false }
+      { maxChars: Math.max(10, srt.maxCharsPerLine || 25), maxLines: Math.max(1, srt.maxLinesPerCue || 1), fill: srt.fillLines !== false },
+      said
     );
     return subtitleEdits ? { ...updates, subtitleEdits } : updates;
   } catch (err) {
@@ -269,6 +270,46 @@ const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>): Parti
     console.warn('The subtitles could not follow the dub:', err);
     return updates;
   }
+};
+/**
+ * `updates` puts a take in other words in the dub (line `key` said `from`,
+ * and says `to` now): the hand-edited synced subtitles take the new words too,
+ * then go with the dub as for any change. The automatic ones are cut from the
+ * script, which has them already.
+ */
+const withCaptionsReworded = (
+  job: BatchJob,
+  updates: Partial<BatchJob>,
+  key: string,
+  wording: { from: string; to: string; said?: { start: number; end: number }[] | null }
+): Partial<BatchJob> => {
+  const editKey = subtitleEditKey('target', 'synced');
+  const edit = job.subtitleEdits?.[editKey];
+  if (!edit?.cues?.length || !job.syncBank || wording.from === wording.to) return updates;
+  const srt = loadSrtOptions();
+  try {
+    const next = rewordCaptions(edit.cues, job.syncBank, job.syncEdits, key, wording, {
+      maxChars: Math.max(10, srt.maxCharsPerLine || 25),
+      maxLines: Math.max(1, srt.maxLinesPerCue || 1),
+      fill: srt.fillLines !== false,
+      punctuation: srt.includePunctuation !== false,
+    });
+    if (!next) return updates;
+    const subtitleEdits = { ...job.subtitleEdits, [editKey]: { ...edit, cues: next.cues } };
+    const followed = withCaptionsFollowing({ ...job, subtitleEdits }, updates, next.times);
+    return 'subtitleEdits' in followed ? followed : { ...followed, subtitleEdits };
+  } catch (err) {
+    console.warn('The subtitles could not take the new words:', err);
+    return updates;
+  }
+};
+/** `segments` with the cues of one line saying `text` between them, each keeping its words where they are still said. */
+const withLineText = (segments: AudioSegment[], cueIds: (string | number)[], text: string): AudioSegment[] => {
+  const ids = cueIds.map(String);
+  const cues = segments.filter((s) => ids.includes(String(s.id)));
+  const texts = rewordRows(cues.map((c) => c.textTarget || c.targetText || ''), text);
+  const byId = new Map(cues.map((c, i) => [String(c.id), texts[i] ?? '']));
+  return segments.map((s) => (byId.has(String(s.id)) ? { ...s, textTarget: byId.get(String(s.id)), targetText: byId.get(String(s.id)) } : s));
 };
 const DEFAULT_ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'; // Rachel
 
@@ -290,7 +331,9 @@ import {
   loadSrtOptions,
   SrtOptions,
 } from './services/srtService';
-import { followCaptionEdits } from './services/captionFollow';
+import { followCaptionEdits, rewordCaptions, type CaptionTimes } from './services/captionFollow';
+import { rewordRows, wordingWithCopy, wordTokens } from './services/reword';
+import { lineCuesOf } from './services/voiceWords';
 import { subtitleEditKey } from './services/subtitleEdits';
 import {
   syncDub,
@@ -5213,6 +5256,8 @@ export default function App() {
    * only the copy plays it, cut at the words it had, its first word where it
    * was (takeOnCopy); the line keeps its take. Words not known yet are timed
    * by forced alignment first; if that fails the copy plays the whole take.
+   * Where only the copy says a word of the line now, the script and the
+   * subtitles take the copy's; a copy that repeats the line changes neither.
    */
   const putTakeOnCopy = async (job: BatchJob, key: string, takeId: string, copyId: string) => {
     const bank = job.syncBank;
@@ -5259,12 +5304,60 @@ export default function App() {
     const parts = now?.syncEdits?.[key]?.parts;
     if (!now?.syncBank || !now.syncBaseReport || now.syncBank.bankId !== bank.bankId || !parts?.some((p) => p.id === copyId)) return;
     const edits: SyncEdits = { ...now.syncEdits, [key]: { ...now.syncEdits![key], parts: parts.map((p) => (p.id === copyId ? part : p)) } };
-    updateJob(job.id, { syncEdits: edits, syncReport: measureEdits(now.syncBaseReport, now.syncBank, edits) }, { label: `Line ${n + 1}: copy retaken` });
+    const script = lineTextNow(now.segments, unit.cueIds);
+    const text = now.syncPendingLines?.includes(key) ? script : scriptWithCopy(now, edits, key, part, take, newWords);
+    const updates: Partial<BatchJob> = {
+      ...(text !== script && { segments: withLineText(now.segments, unit.cueIds, text) }),
+      syncEdits: edits,
+      syncReport: measureEdits(now.syncBaseReport, now.syncBank, edits),
+    };
+    updateJob(job.id, withCaptionsReworded(now, updates, key, { from: script, to: text }), { label: `Line ${n + 1}: copy retaken` });
     scheduleSyncEditRender(
       job.id,
       { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
       0
     );
+  };
+
+  /** Line `key`'s script once a copy of it plays `take` as `part`: only words the line's own pieces don't say take the copy's (services/reword.ts). */
+  const scriptWithCopy = (job: BatchJob, edits: SyncEdits, key: string, part: SyncEditPart, take: SyncTake, takeWords: { start: number; end: number }[] | null) => {
+    const bank = job.syncBank!;
+    const rate = bank.sampleRate;
+    const unit = job.syncBaseReport!.units.find((u) => u.key === key)!;
+    const line = bank.lines.find((l) => l.key === key)!;
+    const text = lineTextNow(job.segments, unit.cueIds);
+    const own = partsOf(edits, line, rate).filter((p) => !p.copy && !p.muted);
+    const says = (parts: SyncEditPart[], word: { start: number; end: number }) => {
+      const mid = (word.start + word.end) / 2;
+      return parts.some((p) => p.from <= mid && mid <= p.to);
+    };
+    const tokens = wordTokens(text);
+    /** Each word's time where nothing measured it: its share of the speech, by length. */
+    const shared = (words: string[], lead: number, speech: number) => {
+      const total = words.reduce((sum, w) => sum + w.length + 1, 0) || 1;
+      let at = lead;
+      return words.map((w) => {
+        const start = at;
+        at += ((w.length + 1) / total) * speech;
+        return { start, end: at };
+      });
+    };
+    // Measured for the subtitles already, or by Sync or the voice; else shared out.
+    const list = lineCuesOf(bank, [unit], job.segments);
+    const stored = list.length > 0 ? job.voiceWords?.[list[0].key]?.flat() : undefined;
+    const spokenOf = (words: string[], known: { start: number; end: number }[] | null | undefined) => {
+      const at = words.map((w) => sayWords(w).length > 0);
+      if (!known || known.length !== at.filter(Boolean).length) return null;
+      let n = 0;
+      // A lone mark goes with the word before it.
+      return at.map((spoken) => (spoken ? known[n++] : known[Math.max(0, n - 1)]));
+    };
+    const kept = takesOf(job.syncTakes, line, unit, rate);
+    const active = kept.takes.find((t) => t.id === kept.active);
+    const times = (stored?.length === tokens.length ? stored : null) ?? spokenOf(tokens, active ? knownWords(active, unit, rate) : null) ?? shared(tokens, line.lead, line.speech);
+    const said = wordTokens(take.text);
+    const copyTimes = spokenOf(said, takeWords) ?? shared(said, take.lead, take.speech);
+    return wordingWithCopy(text, take.text, times.map((word) => says(own, word)), copyTimes.map((word) => says([part], word)));
   };
 
   /**
@@ -5481,13 +5574,7 @@ export default function App() {
     const baseReport = otherWords ? { ...put.baseReport, units: put.baseReport.units.map((u) => (u.key === key ? { ...u, text: take.text } : u)) } : put.baseReport;
     let segments = job.segments;
     // The script already says a take voiced in its new words: its cues keep their words as typed.
-    if (otherWords && take.text !== lineTextNow(job.segments, unit.cueIds)) {
-      const ids = unit.cueIds.map(String);
-      const cues = job.segments.filter((s) => ids.includes(String(s.id)));
-      const texts = distributeLineText(take.text, cues.map((c) => c.textTarget || c.targetText || ''));
-      const byId = new Map(cues.map((c, i) => [String(c.id), texts[i] ?? '']));
-      segments = job.segments.map((s) => (byId.has(String(s.id)) ? { ...s, textTarget: byId.get(String(s.id)), targetText: byId.get(String(s.id)) } : s));
-    }
+    if (otherWords && take.text !== lineTextNow(job.segments, unit.cueIds)) segments = withLineText(job.segments, unit.cueIds, take.text);
     // Back in step with the dub: nothing waits for Sync again on this line, not even a retake asked in Review.
     const drop = <T,>(record: Record<string, T> | null | undefined) => {
       if (!record || !(key in record)) return record;
@@ -5503,7 +5590,7 @@ export default function App() {
           syncDeclinedTakes: job.syncDeclinedTakes?.filter((k) => k !== key) ?? null,
         }
       : {};
-    const updates: Partial<BatchJob> = {
+    const changed: Partial<BatchJob> = {
       ...(segments !== job.segments && { segments }),
       ...inStep,
       syncBank: bank,
@@ -5512,6 +5599,8 @@ export default function App() {
       syncReport: measureEdits(baseReport, bank, edits),
       syncTakes: { ...job.syncTakes, [key]: { ...kept, active: takeId } },
     };
+    // The subtitles edited by hand say its words too, in the same step.
+    const updates = otherWords ? withCaptionsReworded(job, changed, key, { from: unit.text, to: take.text, said: knownWords(take, unit, rate) }) : changed;
     const render = { bank, bankBlob: job.syncBankBlob, baseReport, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer };
     return { updates, render, placed };
   };
