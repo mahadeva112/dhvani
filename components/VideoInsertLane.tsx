@@ -1,8 +1,11 @@
+import { Crosshair, FolderOpen, Rewind } from 'lucide-react';
+import { makeReversed } from '../services/videoAnalyse';
+import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, Clapperboard, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Images, Languages, Link2, Loader2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { useGenerateBoxes, type DirectorSource, type GenerateBox, type RegenerateHost } from './GenerateBoxes';
 import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
@@ -71,8 +74,7 @@ import {
   type InsertLayer,
   type VideoGenerations,
   type VideoInsert,
-  type VideoTracks, joinVideoInserts
-} from '../services/videoEdit';
+  type VideoTracks, joinVideoInserts, mediaKey, turnedClip } from '../services/videoEdit';
 import type { ChangeVideoInserts, VideoInsertAudio } from '../services/videoInsertAudio';
 import type { ReviewClock } from './ReviewVideoPanel';
 import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
@@ -160,6 +162,14 @@ export interface LaneGroup {
  * tracks (above the top one makes a new track), its edges trim its in and
  * out points, and its own sound comes along while Linked is on.
  */
+export interface ClipBin {
+  fileByKey: (key: string) => File | undefined;
+  /** Keeps a file in the bin (a clip's own, once a turned-round one plays in its place). */
+  keepFile: (file: File) => void;
+  onMatchFrame: (clip: VideoInsert) => void;
+  onFindInMedia: (clip: VideoInsert) => void;
+}
+
 export const useVideoInsertLanes = (
   clips: VideoInsert[],
   onChange: ChangeVideoInserts,
@@ -189,6 +199,8 @@ export const useVideoInsertLanes = (
     /** Regenerate in the dub language: the language, V1's video, the picture's shape, and where new words go. */
     regenerate?: { language: string; videoUrl: string | null; aspect: number; onTexts: (add: TextItem[], remove: string[]) => void } | null;
   },
+  /** The Media bin beside it: the files a clip can go back to, and what a clip's menu opens. */
+  bin?: ClipBin
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -260,16 +272,17 @@ export const useVideoInsertLanes = (
     onPick?.(id);
   };
 
-  const pendingDrops = useRef<{ files: File[]; at: number; track?: number }[]>([]);
+  const pendingDrops = useRef<{ files: File[]; at: number; track?: number; subs?: ({ from: number; to: number } | null)[] }[]>([]);
   useEffect(() => {
     if (importing || importTask.current) return;
     const next = pendingDrops.current.shift();
-    if (next) void importFiles(next.files, next.at, next.track);
+    if (next) void importFiles(next.files, next.at, next.track, next.subs);
   }, [importing]);
-  const importFiles = async (files: File[], at: number, track?: number) => {
+  /** `subs`: the stretch of each file meant, for a subclip; read from what is being dragged when not given. */
+  const importFiles = async (files: File[], at: number, track?: number, subs: ({ from: number; to: number } | null)[] = files.map(droppedSpan)) => {
     if (!files.length) return;
     if (importTask.current) {
-      pendingDrops.current.push({ files, at, track });
+      pendingDrops.current.push({ files, at, track, subs });
       return;
     }
     const task = new AbortController();
@@ -280,7 +293,7 @@ export const useVideoInsertLanes = (
     const errors: string[] = [];
     const notes: string[] = [];
     try {
-      for (const file of files) {
+      for (const [n, file] of files.entries()) {
         if (isImageFile(file)) {
           // A picture (logo, watermark, poster): held for a few seconds, no sound; drag its edge for longer.
           const { clips: current } = latest.current;
@@ -307,7 +320,7 @@ export const useVideoInsertLanes = (
         }
         const { clips: current } = latest.current;
         const taken = [...current, ...ready.map(({ clip }) => clip)];
-        const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: Math.max(0, Math.round(at * 1000) / 1000), track: track ?? 2 };
+        const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: Math.max(0, Math.round(at * 1000) / 1000), track: track ?? 2, ...(subs[n] && { from: ms(subs[n]!.from), length: ms(subs[n]!.to - subs[n]!.from) }) };
         const end = videoTimelineEnd([fresh], latest.current.limit);
         if (!(videoInsertEnd(fresh, end) > fresh.start)) {
           errors.push(`No room for ${file.name}: the playhead is at the end of the video.`);
@@ -769,6 +782,59 @@ export const useVideoInsertLanes = (
       if (!quiet || short) setMessage(short ? `${file.name} is shorter than the clip it replaced: the clip ends with it.` : '');
       pick(fresh.id);
       return fresh.id;
+    } finally {
+      importTask.current = null;
+      if (!task.signal.aborted) setImporting(false);
+    }
+  };
+  /**
+   * Play backwards, on or off: the clip's stretch of its file (all of a short
+   * file, so it can still be trimmed longer) is made again the other way
+   * round, sound too, and takes its place. Off puts the file it came from
+   * back when the project still has it, else turns this one round again.
+   */
+  const reverse = async (id: string) => {
+    const clip = latest.current.clips.find((c) => c.id === id);
+    if (!clip || clip.still || clip.freeze || isLocked(clip) || importTask.current) return;
+    const task = new AbortController();
+    importTask.current = task;
+    setImporting(true);
+    try {
+      const back = clip.reversed ? bin?.fileByKey?.(clip.reversed.of) ?? latest.current.clips.find((c) => mediaKey(c.file) === clip.reversed!.of)?.file : undefined;
+      let next: VideoInsert;
+      if (back) {
+        const duration = await readDuration(back, task.signal);
+        if (!(duration > 0)) throw new Error('The file it came from cannot be read any more.');
+        next = turnedClip(clip, { back, duration });
+      } else {
+        const from = insertFrom(clip);
+        const to = from + insertLength(clip) * insertSpeed(clip);
+        const whole = clip.duration <= 60;
+        setMessage('Turning the clip round…');
+        const made = await makeReversed(clip.file, whole ? 0 : Math.max(0, from - 5), whole ? clip.duration : Math.min(clip.duration, to + 5), {
+          signal: task.signal,
+          onProgress: (p) => setMessage(p.phase === 'upload' ? 'Turning the clip round…' : `Turning the clip round… ${Math.round(p.share * 100)} %`),
+        });
+        const duration = await readDuration(made.file, task.signal);
+        next = turnedClip(clip, { ...made, duration: duration || made.to - made.from });
+        bin?.keepFile?.(clip.file);
+      }
+      const fresh = { ...next, id: crypto.randomUUID() };
+      let audio: VideoInsertAudio[] = [];
+      try {
+        const read = await readInsertAudio(fresh, task.signal);
+        if (read) audio = [read];
+      } catch (err) {
+        console.warn(`Could not read the audio of ${fresh.file.name}:`, err);
+      }
+      const live = latest.current;
+      // Changed or gone meanwhile: what the user did stays.
+      if (task.signal.aborted || live.clips.find((c) => c.id === id) !== clip) return setMessage(task.signal.aborted ? '' : 'The clip changed while it was being turned round. Try again.');
+      live.onChange(live.clips.map((c) => (c.id === id ? fresh : c)), live.limit, audio, { linked: true });
+      pick(fresh.id);
+      setMessage('');
+    } catch (err) {
+      if (!task.signal.aborted) setMessage(err instanceof Error ? err.message : 'The clip could not be turned round.');
     } finally {
       importTask.current = null;
       if (!task.signal.aborted) setImporting(false);
@@ -1504,48 +1570,6 @@ export const useVideoInsertLanes = (
 
   const tools = (
     <>
-      {/* Mock A (2026-12-17): icons only, as Resolve's toolbar; the words are in each hover tip, counts ride the icon */}
-      <button type="button" onClick={() => gen.addAtPlayhead()} title={`Generate a picture or video at the playhead (Shift + G) · or double-click an empty spot on a video track${gen.runningCount > 0 ? ` · ${gen.runningCount} making` : ''}`}
-        aria-label="Generate"
-        className="relative w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default">
-        {gen.runningCount > 0 ? <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300" aria-hidden="true" /> : <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />}
-        {gen.runningCount > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[13px] h-[13px] px-[2px] rounded-full bg-indigo-500 text-[9px] leading-[13px] text-center text-white tabular-nums">{gen.runningCount}</span>}
-      </button>
-      {gen.director.available && (
-        <>
-          <button
-            type="button"
-            disabled={gen.director.planning}
-            onClick={() => gen.director.suggest()}
-            title={gen.director.planning ? 'Suggesting visuals…' : gen.director.suggestedCount ? 'Suggest visuals again: the suggestions you have not accepted are replaced' : 'Suggest visuals: reads what is said and suggests where a picture or video would help'}
-            aria-label="Suggest visuals"
-            className="w-7 h-7 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-60 cursor-default"
-          >
-            {gen.director.planning ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Clapperboard className="w-3.5 h-3.5" aria-hidden="true" />}
-          </button>
-          {gen.director.suggestedCount > 0 && (
-            <button type="button" onClick={gen.director.clearSuggestions} title="Remove the suggestions you have not accepted" className="h-7 px-1.5 rounded-md text-[11.5px] text-slate-400 hover:bg-slate-700/40 cursor-default">
-              Clear {gen.director.suggestedCount}
-            </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={gen.director.boardOpen}
-            onClick={gen.director.toggleBoard}
-            title={`Refs: reference screens, for their look, the things in them, or the very screen, for the pictures${gen.director.board.refs.length ? ` · ${gen.director.board.refs.length} added` : ''}`}
-            aria-label="Refs"
-            className={`relative w-7 h-7 inline-flex items-center justify-center rounded-md cursor-default ${gen.director.boardOpen ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
-          >
-            <Images className="w-3.5 h-3.5" aria-hidden="true" />
-            {gen.director.board.refs.length > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[13px] h-[13px] px-[2px] rounded-full bg-slate-600 text-[9px] leading-[13px] text-center text-white tabular-nums">{gen.director.board.refs.length}</span>}
-          </button>
-          {gen.director.acceptedCount > 0 && (
-            <button type="button" onClick={gen.director.generateAccepted} className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-md text-[12px] font-semibold bg-indigo-600 text-white hover:bg-indigo-500 cursor-default">
-              Generate {gen.director.acceptedCount} accepted
-            </button>
-          )}
-        </>
-      )}
       <input
         ref={replacer}
         type="file"
@@ -1607,6 +1631,9 @@ export const useVideoInsertLanes = (
             onDuplicate={() => duplicate(menuClip.id)}
             onDetach={() => toggleDetach(menuClip.id)}
             onReplace={() => replace(menuClip.id)}
+            onReverse={() => void reverse(menuClip.id)}
+            onMatchFrame={bin && (() => bin.onMatchFrame(menuClip))}
+            onFindInMedia={bin && (() => bin.onFindInMedia(menuClip))}
             regenLanguage={gen.regen.language}
             onRegenerate={() => {
               const page = gen.regen.pageFor(menuClip.id);
@@ -1699,15 +1726,18 @@ export const useVideoInsertLanes = (
     duplicate,
     toggleDetach,
     replace,
+    reverse,
     importFiles,
     addMade,
     /** Shift + G: a Generate box at the playhead. */
     generateAtPlayhead: () => gen.addAtPlayhead(),
+    /** How many pictures and videos are being made now. */
+    generating: gen.runningCount,
     /** Visual Director, for the Suggestions panel. */
     director: gen.director,
     placeFromSource,
     importing,
-    status: importing ? 'Reading video and audio…' : message,
+    status: message || (importing ? 'Reading video and audio…' : ''),
     picked: clips.find((c) => c.id === picked) ?? null,
     pick,
     /** Nothing picked on the video tracks. */
@@ -1746,6 +1776,9 @@ const ClipMenu: React.FC<{
   onDuplicate: () => void;
   onDetach: () => void;
   onReplace: () => void;
+  onReverse: () => void;
+  onMatchFrame?: () => void;
+  onFindInMedia?: () => void;
   regenLanguage: string;
   onRegenerate: () => void;
   /** Made again already (or being): the item opens its shots. */
@@ -1754,7 +1787,7 @@ const ClipMenu: React.FC<{
   onSpeedReset: () => void;
   onTransition: (kind: TransitionKind | null) => void;
   onDelete: (ripple: boolean) => void;
-}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onDelete }) => {
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onDelete }) => {
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
     [
@@ -1767,7 +1800,14 @@ const ClipMenu: React.FC<{
     [
       { label: 'Freeze frame', icon: Snowflake, shortcut: 'Shift R', on: onFreeze, disabled: locked || clip.freeze || !playheadOn },
       { label: 'Speed 100 %', icon: Gauge, on: onSpeedReset, disabled: locked || clip.freeze || insertSpeed(clip) === 1 },
+      { label: 'Play backwards', icon: Rewind, on: onReverse, checked: Boolean(clip.reversed), disabled: locked || clip.freeze || Boolean(clip.still) },
     ],
+    ...(onMatchFrame && !clip.still
+      ? [[
+          { label: 'Match frame', icon: Crosshair, shortcut: 'F', on: onMatchFrame, disabled: !playheadOn },
+          ...(onFindInMedia ? [{ label: 'Find in Media', icon: FolderOpen, on: onFindInMedia }] : []),
+        ] as MenuItem[]]
+      : []),
     ...(atCut
       ? [
           [
@@ -1786,7 +1826,7 @@ const ClipMenu: React.FC<{
       { label: 'Ripple delete', shortcut: 'Shift Del', on: () => onDelete(true), disabled: locked, danger: true },
     ],
   ];
-  return <PopupMenu x={x} y={y} title={clip.file.name} label={`${clip.file.name}: clip menu`} groups={groups} headings={atCut ? [undefined, undefined, 'Transition in'] : undefined} onClose={onClose} />;
+  return <PopupMenu x={x} y={y} title={clip.file.name} label={`${clip.file.name}: clip menu`} groups={groups} headings={atCut ? [undefined, undefined, ...(onMatchFrame && !clip.still ? [undefined] : []), 'Transition in'] : undefined} onClose={onClose} />;
 };
 
 /** A right-click menu in groups, kept inside the window, moved through with the arrow keys. */

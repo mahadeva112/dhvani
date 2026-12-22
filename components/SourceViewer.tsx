@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Layers, Pause, Play, Replace } from 'lucide-react';
+import { ArrowDownToLine, Layers, Pause, Play, Replace, Scissors } from 'lucide-react';
 
 /*
  * Video edit's Source viewer: a file from the Media bin in the Program's
@@ -25,9 +25,13 @@ export const SourceViewer: React.FC<{
   onPlace: (mode: 'insert' | 'overwrite' | 'top', from: number, to: number) => void;
   /** Whether keys (Space, J K L, I, O, F9/F10/F12) go to this viewer; off while the Timeline viewer beside it is the one in use. */
   active?: boolean;
+  /** Match frame: go to this moment; `n` changes each time it is asked. */
+  at?: { t: number; n: number } | null;
+  /** Keeps In–Out in the bin as a clip of its own. */
+  onSubclip?: (from: number, to: number) => void;
   /** The file's name is shown above the viewer already (Turbo's dual viewer), so not on the picture. */
   named?: boolean;
-}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, active = true, named = false }) => {
+}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, active = true, named = false, at = null, onSubclip }) => {
   const [url, setUrl] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -49,6 +53,9 @@ export const SourceViewer: React.FC<{
     v.currentTime = Math.max(0, Math.min(duration, t));
     setTime(v.currentTime);
   };
+  useEffect(() => {
+    if (at && duration) seek(at.t);
+  }, [at?.n, duration]);
   const toggle = () => {
     const v = video.current;
     if (!v) return;
@@ -148,6 +155,11 @@ export const SourceViewer: React.FC<{
           </button>
           <span className="flex-1" />
           <span className="text-[11px] text-slate-500">at the playhead on V{track}</span>
+          {onSubclip && (
+            <button type="button" disabled={out - marks.in < 0.1} onClick={() => onSubclip(marks.in, out)} title="Keep In–Out in the bin as a clip of its own" className={`${button} border border-[#2a2c32] text-slate-200 hover:bg-white/5`}>
+              <Scissors className="w-3.5 h-3.5" /> Subclip
+            </button>
+          )}
           <button type="button" disabled={busy} onClick={() => place('insert')} title={`Insert (F9): put In–Out at the playhead on V${track}; what comes after moves later`} className={`${button} bg-violet-500 hover:bg-violet-400 text-white`}>
             <ArrowDownToLine className="w-3.5 h-3.5" /> Insert <kbd className="font-mono text-[10px] opacity-75">F9</kbd>
           </button>

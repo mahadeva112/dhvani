@@ -11,6 +11,80 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Subtitles no longer lose words a copied piece says.** When part of a line was copied (Alt + drag or paste) and its own piece taken away, its words were missing from the .srt, the captions and the DaVinci export. They are there now, at the copy's time; a copy that only repeats the line still adds nothing.
 - **A retake's new words go everywhere.** Using a take in other words now also changes subtitles edited by hand, and a copy retaken on its own changes the script too. Only the words that changed change: the other rows and anything edited by hand stay, and one Undo takes it all back. The original's transcript is never touched.
+- **Lines are fitted before the voice reads them.** On a first dub, Dub & sync times every line first. When all fit, the dub starts at once; when some would run past their place, the Fit lines window shows them and nothing is voiced until you press its button.
+- **The meaning stays.** A line's own words are read a little faster, up to 1.15×, whenever that is enough. Only past that is a shorter wording looked for, and it is shown only after two separate meaning checks pass. Where none does, the words stay and the window says how far the line still runs over.
+- The backend log keeps one line per sync with how many lines came out in sync.
+- **Auto-fix runs by itself after Sync.** It is on unless turned off in Sync settings, costs no credit, changes no word, and one Undo takes it back. It does not run after Sync changed lines only, where no other line may move. Its own changes no longer count as hand edits, so Sync again doesn't ask about them.
+- **One late line no longer makes the next ones late.** Auto-fix places lines that run into each other as one run, shortens the ones that overrun a little (a line may now be stretched up to 8%, was 5%), and lets a line pushed off its time go all the way back to it. Lines that fitted before still fit.
+
+### Video edit
+
+- **One page, one rail.** The seven tabs at the bottom are gone. Media, Titles, Effects, Captions, Color, Audio and AI tools open from the rail at the left; a second click puts the panel away. Opening a panel no longer changes the timeline.
+- **Effects for clips are in the Library.** Effects has For text, For clips and Transitions. Click Green screen, Glitch, Camera shake, Stabilise and the rest, or drop them on a clip, and their settings open in the Inspector.
+- **Color wheels.** Lift, Gamma, Gain and Offset are wheels. Wide opens the wheels, curves and scopes side by side under the picture.
+- **Inspector tabs regrouped.** A clip has Video, Effects, Transition and File; a text has Text and Style apart; a look has Look, Curves, Nodes and Window. The sound's settings are all under Audio.
+- Layouts, panels on another display and the cut list (EDL) are in the top bar's ⋯; Source viewer and Multicam are in the Viewer's ⋯.
+- Favourites are gone from the Library.
+- A title made in Motion opens from Motion in the rail, or by a double-click or right-click on its bar. The button inside its Text settings is gone.
+
+### Sound in Video edit
+
+- **Every track has its own sound.** Audio › Mix opens on Dub, Original, Music or Master. Each track has a level and left to right, Clean up (noise, hum, echo, de-ess, low cut, gate), a five-point EQ and a compressor. **Listen and set** hears the track and sets Clean up to suit it. Everything starts off.
+- **What plays is what the MP4 gets.** The preview and the MP4 run the same sums, dips under the dub, limiter and automation included. **Without** plays every track as it came, to compare.
+- **Loudness while it plays.** The Mixer and Master show LUFS for the whole, the last three seconds and the peak.
+- **Wide** lays the mixer and the picked track's settings side by side under the picture.
+- Sound settings of earlier projects move over: level, high-pass and gate to the dub, EQ and compressor to the master.
+
+### Effects on the video itself
+
+- **V1 has its own effects.** Pick V1 (or put the playhead where no clip is over it) and click Green screen, Glitch, Motion blur, Camera shake, Stabilise or Speed ramp. They go on one V1 piece or on the whole video.
+- **Behind V1's green screen** goes a colour or a picture of yours.
+- **A speed ramp on V1 keeps its length**, so the dub, captions and clips stay where they are.
+- **Color on one clip.** A clip's new Color tab gives it a look, wheels and curves of its own, which move, cut and copy with it.
+- Motion blur and Camera shake for V1 moved from its Video tab to its Effects tab.
+
+### More in Video edit
+
+- **Colour.** Hue curves change one colour without the others. A window can be an oval or drawn by hand, soft at its edge, and grade what is inside or outside it. Auto balance takes a colour cast out, and Match gives a shot the colours of the one before it or of the playhead's frame.
+- **Play backwards** on a clip, its sound too. Off again puts the file back.
+- **Slow motion** can blend its frames or make new ones between them (in the MP4; it takes much longer).
+- **Match frame** (F) opens the frame at the playhead in its own file; **Find in Media** shows a clip's file in the bin.
+- **Subclip** in the Source viewer keeps In to Out in the bin as a clip of its own.
+- **HDR videos** come out in normal colours instead of grey. Project › Output can leave them as they are.
+- **A volume line on the dub's lines**, as added sounds had: pick a line, Alt + click the yellow line for a point, and drag it.
+- **Record a voice-over.** The microphone button counts 3, 2, 1, plays from the playhead with the words over the picture, and puts the recording on a track of its own, where it was said. Nothing is done to the sound. Change voice sends it to the Voice changer.
+- **Sound effects.** Audio has a page of ready ones (whooshes, hits, risers, clicks, bells), and makes others from a description with ElevenLabs credits; the cost shows before you press Make it.
+- **Several timelines in one project.** Click the timeline's name over the picture: New, Duplicate, Rename, Delete. The dub, the captions' words and the Media bin are the same in all; clips, texts, looks, sounds and the mix are each timeline's own.
+- **Bring in XML or EDL** from Premiere, Resolve or Final Cut as a new timeline. Its clips find their files by name.
+- **Multicam: Sync by sound** finds each camera's offset by itself, and says when it is not sure.
+
+### When something stops working
+
+- **One part that fails no longer blanks the app.** The panel, the timeline or the page says it stopped, and opens again with one click; the rest goes on. In the desktop app, a window whose page dies opens again by itself.
+
+### Steps and Export
+
+- **Video edit is a step of its own** in the bar at the top, after Dub (Ctrl + 4). Dub and Review are one click away from it.
+- **One Export button and window** on Dub and Video edit: the MP4, DaVinci Resolve, subtitles, the dub's audio, the cut list, the project and the render queue, in one list.
+- The dubbed page's Edit is now called Audio edit.
+
+### Motion
+
+- **Fusion is now Motion**, in the same frame as Video edit: the kinds down the left, the Viewer, the Inspector and the timeline under them. Motion in the left rail makes a new title or opens the one at the playhead; double-click one on the timeline to open it; Done, Esc or the Video edit step goes back.
+- **The Library shows each finish, effect, light and particle** as it looks, and one search finds them all.
+- **The Inspector has tabs for what the picked layer has**: Text, Layer, 3D, Effects and Motion. Changed settings are lit and go back with one click; a number changes when dragged.
+- One drag is one Undo.
+- **Laid out as DaVinci's Fusion page**: a strip of tools under the picture, Nodes at the left (each layer a chain that merges into MediaOut) and Keyframes at the right; Color and Spline open in the same places. Settings have a slider, a box to type in and a keyframe mark at the right; right-click one for its expression.
+- **The video shows behind the title**, playing with it, so what Motion shows is what the video gets. A new title takes the picture's own shape (9:16 too) and its place.
+- **3D text**: the light's colour, the sides' own colour, fonts from the list, more than one line, and the anchor's depth.
+- **Keyframes in one straight column, as DaVinci's Inspector**: every row ends in ◆ and then ↺, and a section's head has both for all of it. The same in Video edit, for clips, V1 and texts: a text's keyframes are now in its own Transform rows, and the boxes of these rows can be typed in.
+- The playhead's line in Video edit runs unbroken from the ruler to the last track.
+- **Two viewers**: the picked node at the left, the finished picture at the right. Nodes are dragged where you want them; a wire pulled from a node's right edge makes a layer another one's matte, or puts it in order at a Merge.
+- **21 finishes**: gold, chrome, brushed steel and brass, glitter, clear and green glass, white and black marble, sandstone, teak and more, with a round or straight-cut edge. A second light, an edge light, and a floor with a shadow and a mirror picture.
+- **12 ready 3D titles**, the same in Hindi, Bangla and every other script: Glass, Gold on a mirror, Marble, Carved wood, Stone, Gold glitter, Light sweep, Warm and cool, Letters turn in, Letters drop, Words fly in, Name on a bar.
+- 3D text fixes: a thin dark line between a letter's face and its side is gone; letters moved, spread or grown by an animator are no longer cut off; a directional light now comes from where it is placed; a layer made 3D gets its Z settings; the box round a text fits it; long lines whose letters turn one by one draw several times faster.
+- Keep in My animations asks for its name in the window, so it works in the desktop app too.
+- Home, End and Shift + Z no longer move the timeline behind Motion.
 
 ## [1.6.9] - 2026-12-21
 

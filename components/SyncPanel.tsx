@@ -1,3 +1,4 @@
+import { useExportSide } from './ExportNav';
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { AnchoredPopover } from './AnchoredPopover';
 import { createPortal } from 'react-dom';
@@ -123,6 +124,7 @@ export const defaultSyncOptions = (): SyncOptions => ({
   suggest: false,
   suggestLonger: false,
   matchLoudness: false,
+  autoFix: true,
 });
 
 const isDefaultOptions = (options: SyncOptions) => {
@@ -180,7 +182,8 @@ export const readOptions = (value?: unknown): SyncOptions => {
       suggestLonger: saved.suggestLonger === true,
       matchLoudness: saved.matchLoudness === true,
       fitOnSync: saved.fitOnSync !== false,
-      ...(saved.autoFix === true && { autoFix: true }),
+      // On unless turned off here: until 1.6.13 it was off, and only "on" was ever saved.
+      autoFix: saved.autoFix !== false,
       ...autoFixSaved(saved),
       // Auto unless a length was picked by hand.
       ...(saved.lengthAuto === false && { lengthAuto: false }),
@@ -604,6 +607,9 @@ export interface SyncSettingsPanelProps {
   openRequest?: number;
   /** Raised by Check the dub's Save the dub…: each new value opens the Save the dub window. */
   saveRequest?: number;
+  /** Save the dub open or shut from outside (Export's list), when given with its setter. */
+  saveShown?: boolean;
+  onSaveShown?: (open: boolean) => void;
   /** Lines the sync voices, from the last sync or the preview: what Verify actual word timing sends, one request each. */
   lineCount?: number;
   /**
@@ -1249,6 +1255,8 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   lineCount,
   openRequest = 0,
   saveRequest = 0,
+  saveShown,
+  onSaveShown,
   presetSuggestion,
   variant = 'bar',
   onOpenVoice,
@@ -1283,7 +1291,10 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
     };
   }, [syncMenuPlace]);
   /** The Save the dub window: every file the dub can be saved as, with what each is. */
-  const [saveOpen, setSaveOpen] = useState(false);
+  const [saveOpenHere, setSaveOpenHere] = useState(false);
+  const saveOpen = saveShown ?? saveOpenHere;
+  const setSaveOpen = (open: boolean) => (onSaveShown ? onSaveShown(open) : setSaveOpenHere(open));
+  const saveSide = useExportSide('audio');
   /** Which Dub + tracks file is being mixed, if one is. */
   const [mixingTracks, setMixingTracks] = useState<'wav' | 'mp3' | null>(null);
   const seenSaveRequest = useRef(saveRequest);
@@ -1465,7 +1476,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
                   </span>
                   <span className="block text-[11.5px] text-slate-400 leading-snug">
                     {format === 'wav'
-                      ? 'The dub with your Edit timing tracks mixed in, as a 32-bit float WAV so nothing clips. Muted or soloed tracks are still in it.'
+                      ? 'The dub with your Audio edit tracks mixed in, as a 32-bit float WAV so nothing clips. Muted or soloed tracks are still in it.'
                       : "The same mix at 320 kbps. An MP3 can't hold peaks above 0 dB: if the mix goes over, it clips there and the WAV does not."}
                   </span>
                 </span>
@@ -1526,7 +1537,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
               <span className="min-w-0 flex-1">
                 <span className="block text-[13.5px] text-slate-100">{savingLines ? 'Cutting the lines…' : `Every line (${placedLineCount})`}</span>
                 <span className="block text-[11.5px] text-slate-400 leading-snug">
-                  One WAV per line as the dub plays it now, numbered in order. One line alone: right-click it in Edit timing.
+                  One WAV per line as the dub plays it now, numbered in order. One line alone: right-click it in Audio edit.
                 </span>
               </span>
               {savingLines ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-500 shrink-0" />}
@@ -1604,7 +1615,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
             <Download className="w-4 h-4" /> Save the dub
           </button>
         )}
-    <CenteredPanel open={saveOpen && !isSyncing} onClose={() => setSaveOpen(false)} label="Save the dub" className="max-w-[30rem]">
+    <CenteredPanel open={saveOpen && !isSyncing} onClose={() => setSaveOpen(false)} side={saveSide} label="Save the dub" className="max-w-[30rem]">
       <header className="flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge">
         <span className="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 bg-indigo-500/15 text-indigo-300">
           <Download className="w-[18px] h-[18px]" />
@@ -1913,7 +1924,7 @@ export const SyncResultsPanel: React.FC<SyncResultsPanelProps> = ({
           {report?.summary.chunkSync
             ? `Each line is split where it goes quiet into ${report.summary.chunks ?? 0} chunks in all, and every chunk is placed on the original's words; pauses shrink between words first, sentence ends last. Sync does not stretch the voice.`
             : 'Each line is placed near its original timing; a long line can move the lines around it. Sync does not stretch the voice.'} Breath reduction, loudness matching and fades follow the options you choose. A line that cannot meet Strict timing or a protected pause is flagged, never left out.
-          {handEdits > 0 && ' Your hand edits in Edit timing are in this dub: there, only the speed, level and fades you set change a line, and Sync again keeps every locked line where you put it.'}
+          {handEdits > 0 && ' Your hand edits in Audio edit are in this dub: there, only the speed, level and fades you set change a line, and Sync again keeps every locked line where you put it.'}
         </p>
       </div>
       )}

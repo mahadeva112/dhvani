@@ -76,3 +76,49 @@ export const makeProxy = async (
 
 /** The proxy height for a video `height` lines tall: about a quarter of its pixels, never above 720; null when it is small already. */
 export const proxyHeightFor = (height: number): ProxyHeight | null => (height > 1440 ? 720 : height > 720 ? 540 : height > 540 ? 360 : null);
+
+/** The stretch [from, to] of `video` backwards, its sound too, as a File; and the stretch it took. */
+export const makeReversed = async (
+  video: File,
+  from: number,
+  to: number,
+  { signal, onProgress }: { signal?: AbortSignal; onProgress?: (p: AnalyseProgress) => void } = {}
+): Promise<{ file: File; from: number; to: number }> => {
+  let finished: { id: string; from: number; to: number } | null = null;
+  let failure: DhvaniApiError | null = null;
+  onProgress?.({ phase: 'upload', share: 0 });
+  await apiPutBlobLines(
+    `/media/reverse?from=${from.toFixed(4)}&to=${to.toFixed(4)}`,
+    video,
+    (line) => {
+      if (typeof line.progress === 'number') onProgress?.({ phase: 'work', share: line.progress });
+      if (line.done) finished = line;
+      if (line.error) failure = new DhvaniApiError(line.error.message, { code: line.error.code });
+    },
+    { signal }
+  );
+  if (failure) throw failure;
+  if (!finished) throw new DhvaniApiError('Turning the clip round stopped before it was finished.', { code: 'reverse_failed' });
+  const made = finished as { id: string; from: number; to: number };
+  const blob = await apiGetAudio(`/media/smaller/${encodeURIComponent(made.id)}`, { signal, retry: false });
+  return { file: new File([blob], `${video.name.replace(/\.[^.]+$/, '')} (backwards).mp4`, { type: 'video/mp4' }), from: made.from, to: made.to };
+};
+
+/** A file's loudness every 5 ms, to line it up with another (services/soundSync.ts); null when it has no sound. */
+export const soundOutline = async (file: Blob, { signal }: { signal?: AbortSignal } = {}): Promise<Uint8Array | null> => {
+  let got: { outline: string | null } | null = null;
+  let failure: DhvaniApiError | null = null;
+  await apiPutBlobLines(
+    '/media/sound-outline',
+    file,
+    (line) => {
+      if (line.done) got = line;
+      if (line.error) failure = new DhvaniApiError(line.error.message, { code: line.error.code });
+    },
+    { signal }
+  );
+  if (failure) throw failure;
+  if (!got) throw new DhvaniApiError('Reading the sound stopped before it was finished.', { code: 'outline_failed' });
+  const { outline } = got as { outline: string | null };
+  return outline ? Uint8Array.from(atob(outline), (c) => c.charCodeAt(0)) : null;
+};

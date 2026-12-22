@@ -74,6 +74,7 @@ export const clipsState = (
     ...(c.chroma ? { chroma: c.chroma } : {}),
     ...(c.glitch ? { glitch: c.glitch } : {}),
     ...(c.motionBlur ? { motionBlur: c.motionBlur } : {}),
+    ...(c.look ? { look: { look: c.look.look, strength: c.look.strength } } : {}),
     ...(c.compound ? { compound: c.compound.name } : {}),
   })),
   media: (job.videoMedia ?? []).map((m) => ({ id: m.id, fileName: m.file?.name, kind: m.kind, duration: m.duration, width: m.width, height: m.height })),

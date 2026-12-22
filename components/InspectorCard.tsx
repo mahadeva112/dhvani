@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
 import { ColorPicker } from './ColorPicker';
+import { RowTail, type KeyControl } from './RowTail';
 
 /*
  * The Video edit inspector's building blocks, so every tab (Mix, Captions,
@@ -32,21 +33,6 @@ export const useChangedCount = (ref: React.RefObject<HTMLElement | null>) => {
 /** "2 changed", indigo, in a head or a foot; nothing when none is. */
 export const ChangedNote: React.FC<{ count: number; className?: string }> = ({ count, className = '' }) =>
   count > 0 ? <span className={`ve-small shrink-0 text-[10px] text-indigo-300 tabular-nums ${className}`}>{count} changed</span> : null;
-
-/** A row's ↺: only when its value differs from how it starts; the room stays either way, so rows line up. */
-export const RowReset: React.FC<{ changed: boolean; label: string; onReset: () => void }> = ({ changed, label, onReset }) => (
-  <button
-    type="button"
-    onClick={onReset}
-    tabIndex={changed ? 0 : -1}
-    aria-hidden={!changed}
-    title={`${label} back to how it starts`}
-    aria-label={`Reset ${label}`}
-    className={`w-[18px] h-[18px] shrink-0 rounded-[2px] grid place-items-center cursor-default ${changed ? 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.06]' : 'invisible'}`}
-  >
-    <RotateCcw className="w-3 h-3" />
-  </button>
-);
 
 /** A value differs from how it starts by more than half a step of its slider. */
 export const differs = (value: number, def: number | undefined, step: number) => def !== undefined && Math.abs(value - def) > step / 2;
@@ -102,9 +88,11 @@ export const InspectorCard: React.FC<{
   resetDisabled?: boolean;
   /** What ↺ does, for its tip. */
   resetTip?: string;
+  /** The head's diamond: a keyframe of every setting of the section at once. */
+  keyed?: KeyControl;
   /** Changes when a part is picked on the Viewer that this card sets: the card opens, comes into view and lights briefly. */
   focusKey?: number;
-}> = ({ title, value, children, open: startOpen = true, foldable = true, on, onToggle, toggleDisabled, onReset, resetDisabled, resetTip, focusKey }) => {
+}> = ({ title, value, children, open: startOpen = true, foldable = true, on, onToggle, toggleDisabled, onReset, resetDisabled, resetTip, keyed, focusKey }) => {
   const [open, setOpen] = useState(startOpen);
   const cardRef = useRef<HTMLElement | null>(null);
   const [lit, setLit] = useState(false);
@@ -152,18 +140,7 @@ export const InspectorCard: React.FC<{
           ) : (
             <span className="flex-1 min-w-0 flex items-center gap-1.5">{partTitle}</span>
           )}
-          {onReset && (
-            <button
-              type="button"
-              onClick={onReset}
-              disabled={resetDisabled}
-              title={resetTip ?? `Reset ${title}`}
-              aria-label={`Reset ${title}`}
-              className="w-5 h-5 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-white/5 disabled:opacity-30 grid place-items-center cursor-default"
-            >
-              <RotateCcw className="w-3 h-3" />
-            </button>
-          )}
+          <RowTail label={title} keyed={keyed} changed={!resetDisabled} onReset={onReset} resetTip={resetTip ?? `Reset ${title}`} />
         </div>
         <div ref={bodyRef} className={shown ? 'pt-1 pb-0.5 flex flex-col gap-1.5' : 'hidden'}>
           {shown && children}
@@ -179,7 +156,7 @@ export const InspectorCard: React.FC<{
       data-inspector-section=""
       className={`group/section flex flex-col rounded-[2px] border bg-[#141518] transition-colors ${lit ? 'border-indigo-400' : 'border-black/70'} ${toggleDisabled ? 'opacity-60' : ''}`}
     >
-      <div className="flex items-center gap-2 h-[32px] pl-2 pr-1 bg-[#1b1c20] border-b border-black/70">
+      <div className="flex items-center gap-2 h-[32px] px-2 bg-[#1b1c20] border-b border-black/70">
         {on !== undefined && onToggle && <InspectorToggle label={title} on={on} onChange={onToggle} disabled={toggleDisabled} />}
         {foldable && on === undefined ? (
           <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex-1 min-w-0 flex items-center gap-1.5 h-full cursor-default">
@@ -189,18 +166,7 @@ export const InspectorCard: React.FC<{
         ) : (
           <span className="flex-1 min-w-0 flex items-center gap-1.5 pl-1">{titleRow}</span>
         )}
-        {onReset && (
-          <button
-            type="button"
-            onClick={onReset}
-            disabled={resetDisabled}
-            title={resetTip ?? `Reset ${title}`}
-            aria-label={`Reset ${title}`}
-            className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-white/5 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400 grid place-items-center cursor-default"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        )}
+        <RowTail label={title} keyed={keyed} changed={!resetDisabled} onReset={onReset} resetTip={resetTip ?? `Reset ${title}`} />
       </div>
       <div ref={bodyRef} className={shown ? 'px-2 py-2 flex flex-col gap-1.5' : 'hidden'}>
         <InsideCard.Provider value={true}>{shown && children}</InsideCard.Provider>
@@ -247,15 +213,15 @@ export const InspectorRange: React.FC<{ label: string; value: number; min: numbe
 }) => {
   const changed = differs(value, def, step);
   return (
-    <div className="flex items-center gap-1 h-[26px] min-w-0" data-changed={def !== undefined ? String(changed) : undefined}>
+    <div className="flex items-center gap-1.5 h-[26px] min-w-0" data-changed={def !== undefined ? String(changed) : undefined}>
       <label className="flex-1 min-w-0 flex items-center gap-2">
-        <span className={`ve-small w-[84px] shrink-0 text-right text-[11px] truncate ${changed ? 'text-white' : 'text-slate-400'}`} title={label}>
+        <span className={`ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] truncate ${changed ? 'text-white' : 'text-slate-400'}`} title={label}>
           {label}
         </span>
-        <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={`flex-1 min-w-0 h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-300'}`} />
+        <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-300'}`} />
         <span className={`w-[58px] h-[22px] shrink-0 px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-right font-mono text-[13px] leading-[20px] tabular-nums truncate ${changed ? 'text-indigo-300' : 'text-slate-100'}`}>{shown}</span>
       </label>
-      {def !== undefined && <RowReset changed={changed} label={label} onReset={() => onChange(def)} />}
+      <RowTail label={label} changed={changed} onReset={def === undefined ? undefined : () => onChange(def)} />
     </div>
   );
 };
@@ -337,3 +303,20 @@ export function InspectorTabs<T extends string>({
     </div>
   );
 }
+
+/** DaVinci's own two marks for it: a box with a chevron down (run it full height), a screen over a caret (back up). */
+export const TallIcon = ({ tall, className }: { tall: boolean; className?: string }) => (
+  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+    {tall ? (
+      <>
+        <rect x="2.5" y="2" width="11" height="7" rx="1" />
+        <path d="M5.5 14 8 11.5 10.5 14" />
+      </>
+    ) : (
+      <>
+        <rect x="2" y="2" width="12" height="12" rx="2" />
+        <path d="M5.5 6.75 8 9.25 10.5 6.75" />
+      </>
+    )}
+  </svg>
+);

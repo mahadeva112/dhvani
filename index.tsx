@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { CrashGuard } from './components/CrashGuard';
 import { applyAppSpacing } from './services/appSpacing';
 import { loadBundledFonts } from './services/bundledFonts';
 
@@ -32,6 +33,8 @@ void loadBundledFonts();
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <CrashGuard name="Dhvani" size="page" className="min-h-screen" action={{ label: 'Start again', run: () => window.location.reload() }}>
+      <App />
+    </CrashGuard>
   </React.StrictMode>
 );

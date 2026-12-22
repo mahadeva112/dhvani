@@ -1,6 +1,7 @@
 import React from 'react';
 import { blurFrames, chromaMatrix, chromaSvgValues, glitchAt } from '../server/lib/clipFx.js';
 import type { InsertLayer } from '../services/videoEdit';
+import { LookFilters } from './LookPanels';
 
 /**
  * A clip's effects in the preview, as SVG filters on its picture: green
@@ -9,13 +10,17 @@ import type { InsertLayer } from '../services/videoEdit';
  * keyframes move it). `fxFilter` updates them for a moment and gives the CSS
  * filter that draws them.
  */
-export const hasFx = (layer: Pick<InsertLayer, 'chroma' | 'glitch' | 'motionBlur'>) => Boolean(layer.chroma || layer.glitch?.length || layer.motionBlur);
+/** What of a layer these filters draw: a clip's, or a stretch of V1's (services/v1Fx.ts). */
+export type FxLayer = Pick<InsertLayer, 'chroma' | 'glitch' | 'glitchAmount' | 'motionBlur' | 'look' | 'start'>;
+export const hasFx = (layer: Omit<FxLayer, 'start'>) => Boolean(layer.chroma || layer.glitch?.length || layer.motionBlur || layer.look);
 
 const channel = (keep: 0 | 1 | 2) => [0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => (r === keep && c === keep ? 1 : 0)).concat(0).join(' ')).join('  ') + '  0 0 0 1 0';
 
-export const ClipFxSvg: React.FC<{ id: string; layer: InsertLayer; svgRef: React.RefObject<SVGSVGElement | null> }> = ({ id, layer, svgRef }) => {
+export const ClipFxSvg: React.FC<{ id: string; layer: FxLayer; svgRef: React.RefObject<SVGSVGElement | null> }> = ({ id, layer, svgRef }) => {
   if (!hasFx(layer)) return null;
   return (
+    <>
+    {layer.look && <LookFilters defs={[{ id: `${id}-look`, math: layer.look }]} />}
     <svg ref={svgRef} width="0" height="0" aria-hidden="true" style={{ position: 'absolute', width: 0, height: 0 }}>
       <defs>
         {layer.chroma && (
@@ -44,6 +49,7 @@ export const ClipFxSvg: React.FC<{ id: string; layer: InsertLayer; svgRef: React
         ) : null}
       </defs>
     </svg>
+    </>
   );
 };
 
@@ -53,10 +59,11 @@ export const ClipFxSvg: React.FC<{ id: string; layer: InsertLayer; svgRef: React
  * `zoom`), and motion blur by how far its keyframes move it this frame
  * (`move`: frame pixels across and down in one frame).
  */
-export const fxFilter = (svg: SVGSVGElement | null, id: string, layer: InsertLayer, t: number, frameWidth: number, zoom: number, move: { x: number; y: number }): string => {
+export const fxFilter = (svg: SVGSVGElement | null, id: string, layer: FxLayer, t: number, frameWidth: number, zoom: number, move: { x: number; y: number }): string => {
   if (!svg || !hasFx(layer)) return '';
   const out: string[] = [];
   if (layer.chroma) out.push(`url(#${id}-key)`);
+  if (layer.look) out.push(`url(#${id}-look)`);
   const burst = layer.glitch?.length ? glitchAt(layer.glitch, t - layer.start) : null;
   if (burst) {
     const px = (burst.shift * frameWidth) / Math.max(0.05, zoom);

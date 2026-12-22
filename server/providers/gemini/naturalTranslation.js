@@ -17,6 +17,8 @@ import {
   readMeaningIssues,
   readRegisterIssues,
   readOfflineIssues,
+  buildPickPrompt,
+  readPicks,
   readFix,
   readFixOptions,
   negationIssues,
@@ -617,7 +619,7 @@ const askJson = async (generate, prompt, { apiKey, models, temperature, effort =
 
 const writeBatch = async (generate, prompt, ids, options) => {
   const once = async () => {
-    const { parsed, modelUsed } = await askJson(generate, prompt, { ...options, temperature: 0.4 });
+    const { parsed, modelUsed } = await askJson(generate, prompt, { ...options, temperature: options.temperature ?? 0.4 });
     const list = Array.isArray(parsed?.sentences) ? parsed.sentences : Array.isArray(parsed?.translations) ? parsed.translations : Array.isArray(parsed) ? parsed : [];
     const lines = new Map();
     for (const item of list) {
@@ -800,15 +802,47 @@ const checkFastMeaning = async (batch, lines, { generate, apiKey, models, names,
   return { lines: next, found: repairs.size, fixed, reverted, problems, cleared };
 };
 
+/** What the second draft's writer hears on top of the same instructions, so it does not come back as the first. */
+const SECOND_DRAFT = '\n\nAnother writer is doing the same sentences. Write yours your own way: for each sentence think of a second way a native speaker would say it, and give the one that sounds most like someone talking, with exactly the same meaning.';
+
 /**
- * One batch: written, then checked in code and by one meaning review at the
+ * One batch: written (twice with `secondDraft`, a native read then picking
+ * sentence by sentence), then checked in code and by one meaning review at the
  * same time, then one fix call for everything found. A fixed line is kept
  * when it scores no worse (a meaning fix may run up to a few syllables longer).
  */
-const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLanguage, customPrompt, before, after, terms, brief, apiKey, models, thorough = false, meaningFirst = false }) => {
+const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLanguage, customPrompt, before, after, terms, brief, apiKey, models, thorough = false, meaningFirst = false, secondDraft = false }) => {
   const ids = batch.map((u) => u.id);
-  const written = await writeBatch(generate, buildNaturalPrompt({ batch, sourceLanguage, targetLanguage, customPrompt, before, after, terms, brief, spokenFirst: thorough, meaningFirst }), ids, { apiKey, models });
+  const prompt = buildNaturalPrompt({ batch, sourceLanguage, targetLanguage, customPrompt, before, after, terms, brief, spokenFirst: thorough, meaningFirst });
+  const [written, other] = await Promise.all([
+    writeBatch(generate, prompt, ids, { apiKey, models }),
+    secondDraft
+      ? writeBatch(generate, `${prompt}${SECOND_DRAFT}`, ids, { apiKey, models, temperature: 0.8 }).catch((err) => {
+          if (stopsTranslation(err)) throw err;
+          logger.warn(`Natural translation second draft skipped: ${err?.message || err}`);
+          return null;
+        })
+      : null,
+  ]);
   let lines = written.lines;
+  let chosen = 0;
+  if (other) {
+    const choices = batch.flatMap((unit) => {
+      const [was, line] = [lines.get(unit.id), other.lines.get(unit.id)];
+      // The second draft stands only where it keeps the stops and every "not", and is no worse in length.
+      const usable = was && line && bare(was) !== bare(line) && marks(line) === unit.pauses.length && !lostNegation(unit.text, line, targetLanguage) && !addsNegation(unit.text, line, was, targetLanguage) && unitScore(unit, line) <= unitScore(unit, was) + 3;
+      return usable ? [{ id: unit.id, english: unit.text, was, wordings: [was, line] }] : [];
+    });
+    if (choices.length) {
+      const picked = await pickWordings(generate, choices, { targetLanguage, customPrompt, apiKey, models, effort: CHECK_EFFORT });
+      lines = new Map(lines);
+      for (const { id, was } of choices) {
+        if ((picked.get(id) ?? was) === was) continue;
+        lines.set(id, picked.get(id));
+        chosen += 1;
+      }
+    }
+  }
   const known = mergeTerms(terms, written.terms, lines);
   const reviewOptions = { targetLanguage, apiKey, models, effort: thorough ? reviewEffort() : CHECK_EFFORT };
 
@@ -907,7 +941,31 @@ const translateUnitBatch = async (batch, { generate, sourceLanguage, targetLangu
     }
   }
   const unsure = doubtsOf(ids, problems, cleared, lines, batch, targetLanguage);
-  return { lines, modelUsed: written.modelUsed, terms: written.terms, fixed, reverted, found: issues.length, meaning: meaning.length, heard: heard.length, offline: offline.length, unsure };
+  return { lines, modelUsed: written.modelUsed, terms: written.terms, fixed, reverted, found: issues.length, meaning: meaning.length, heard: heard.length, offline: offline.length, chosen, unsure };
+};
+
+/**
+ * A native editor's pick for each of `choices` (`{ id, english, was, wordings }`,
+ * `wordings` with the line as it was among them): id → the wording to voice.
+ * The order is turned from sentence to sentence, so neither the old line nor
+ * the new one is favoured by its place. Empty when no pick could be read:
+ * the first draft then stands.
+ */
+const pickWordings = async (generate, choices, { targetLanguage, customPrompt, apiKey, models, effort }) => {
+  const asked = choices.map(({ id, english, wordings }, n) => {
+    const turn = n % wordings.length;
+    const order = [...wordings.slice(turn), ...wordings.slice(0, turn)];
+    return { id, english, order, versions: order.map((line) => withoutSoft(String(line).split(PAUSE_SPLIT).join(' '))) };
+  });
+  try {
+    const { parsed } = await askJson(generate, buildPickPrompt({ choices: asked, targetLanguage, customPrompt }), { apiKey, models, temperature: 0, effort });
+    const picks = readPicks(parsed, asked);
+    return new Map([...picks].map(([id, at]) => [id, asked.find((c) => c.id === id).order[at]]));
+  } catch (err) {
+    if (stopsTranslation(err)) throw err;
+    logger.warn(`Natural translation wording pick skipped: ${err?.message || err}`);
+    return new Map();
+  }
 };
 
 /** How many listed bookish words (spokenWords.js) a unit's line says. */
@@ -931,12 +989,16 @@ const reviewMeaning = (generate, batch, lines, { targetLanguage, apiKey, models,
  * shape: `translations` (cue id → line), `pausedTexts` (only cues a hard pause
  * falls inside), `modelUsed`, `missingIds`, `failedBatches`, plus `units`
  * (each sentence's line, for checking) and `fixed` / `found` counts.
+ * `secondDraft` writes every sentence twice and keeps the better one: one more
+ * writing call and one short one a batch. Off, and nothing in the app turns it
+ * on: on five lines in twelve languages (2026-12-22) it won 27 to 20, and lost in
+ * Tamil, Kannada and Assamese. bench/translation-bench/twelve.mjs --drafts tries it.
  * `onBatchDone` hears each sentence's line so far (by unit id) after every
  * batch, and `resumeFrom` (what it heard, saved) skips the batches it holds.
  */
 export const translateNatural = async (
   cues,
-  { sourceLanguage = '', targetLanguage, customPrompt = '', apiKey, models, onProgress, voiceRate, speakerRates, speakerGenders, generate = generateText, quick = false, batchSize = quick ? FAST_BATCH : NATURAL_BATCH, thorough = false, resumeFrom = null, onBatchDone, savedTerms = null, meaningFirst = false } = {}
+  { sourceLanguage = '', targetLanguage, customPrompt = '', apiKey, models, onProgress, voiceRate, speakerRates, speakerGenders, generate = generateText, quick = false, batchSize = quick ? FAST_BATCH : NATURAL_BATCH, thorough = false, resumeFrom = null, onBatchDone, savedTerms = null, meaningFirst = false, secondDraft = false } = {}
 ) => {
   if (!targetLanguage) throw new ApiError('No target language was selected for translation.', { status: 400, code: 'missing_target_language' });
   customPrompt = withoutThreeStepNotes(customPrompt);
@@ -1005,6 +1067,7 @@ export const translateNatural = async (
   let reverted = 0;
   let heard = 0;
   let offline = 0;
+  let chosen = 0;
   let stopped = false;
   let nextUnit = 0;
   /** Sentences whose meaning a check still doubts after every fix: Review marks their lines. */
@@ -1027,7 +1090,7 @@ export const translateNatural = async (
               ...modelOptions, transcript, context, names, terms, nearby: transcript ? [] : fastSource.slice(start, end + CONTEXT_UNITS),
             })
           : await translateUnitBatch(batch, {
-              ...modelOptions, terms, brief, thorough, meaningFirst,
+              ...modelOptions, terms, brief, thorough, meaningFirst, secondDraft,
               before: units.slice(start, at).map((u) => ({ text: u.text, line: lines.get(u.id) })),
               after: units.slice(end, end + CONTEXT_UNITS).map((u) => ({ text: u.text })),
             });
@@ -1039,6 +1102,7 @@ export const translateNatural = async (
         }
         heard += out.heard ?? 0;
         offline += out.offline ?? 0;
+        chosen += out.chosen ?? 0;
         onBatchDone?.({ translations: lines, terms, brief, modelUsed });
         fixed += out.fixed ?? 0;
         found += out.found ?? 0;
@@ -1078,5 +1142,5 @@ export const translateNatural = async (
     .filter(({ unit }) => unit && lines.has(unit.id))
     .map(({ unit, problem }) => ({ cueIds: unit.cues.map((c) => c.id), english: unit.text, problem }));
   logger.info(`${thorough ? 'Full' : quick ? 'Fast' : 'Natural'} translation: ${units.length} sentences over ${sized.length} cues; ${found} issue(s) found${thorough ? ` (${heard} bookish word(s) heard by the review, ${offline} sentence(s) with an idea in another line)` : ''}, ${fixed} line(s) fixed, ${reverted} fix(es) undone after a second read.`);
-  return { translations, pausedTexts, modelUsed, translatedCount: translations.size, missingIds, failedBatches, terms, brief, units: unitLines, fixed, found, reverted, heard, offline, doubts };
+  return { translations, pausedTexts, modelUsed, translatedCount: translations.size, missingIds, failedBatches, terms, brief, units: unitLines, fixed, found, reverted, heard, offline, chosen, doubts };
 };

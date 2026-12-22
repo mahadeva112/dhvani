@@ -1,0 +1,112 @@
+import { integratedLufs, lufsOf } from '../server/lib/soundMix.js';
+import type { SoundTrack, VideoMix } from './videoEdit';
+
+/*
+ * What Video edit asks the player to sound like, and the loudness that comes
+ * back. Video edit sets it while it is open (null when it closes); the player
+ * (components/useTrackMixer.ts) then plays the dub, the original and the
+ * music through the MP4's own sums, in services/soundWorklet.ts.
+ */
+
+export type Listen = Partial<Record<SoundTrack, boolean>>;
+
+export interface MonitorSound {
+  /** The MP4's mix as it is to be heard now. */
+  mix: VideoMix;
+  /** The stretch the MP4 keeps, for the start-to-end gain. */
+  span: { start: number; end: number };
+  /** What a mute or solo leaves out while listening; never in the MP4. */
+  listen: Listen;
+}
+
+export type WorkletIn = Partial<MonitorSound> & { clock?: { t: number; at: number; rate: number } };
+export interface WorkletOut {
+  /** Timeline seconds. */
+  t: number;
+  /** K-weighted power and the highest sample of the last 100 ms. */
+  power: number;
+  peak: number;
+  playing: boolean;
+  buses: Record<SoundTrack, number>;
+}
+
+let sound: MonitorSound | null = null;
+const listeners = new Set<(sound: MonitorSound | null) => void>();
+export const monitorSound = () => sound;
+export const setMonitorSound = (next: MonitorSound | null) => {
+  sound = next;
+  listeners.forEach((l) => l(next));
+};
+export const onMonitorSound = (listener: (sound: MonitorSound | null) => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** Nothing is heard while a voice-over is recorded: the player plays on, silent. */
+let hush = false;
+const hushListeners = new Set<(on: boolean) => void>();
+export const monitorHush = () => hush;
+export const setMonitorHush = (on: boolean) => {
+  if (on === hush) return;
+  hush = on;
+  hushListeners.forEach((l) => l(on));
+};
+export const onMonitorHush = (listener: (on: boolean) => void) => {
+  hushListeners.add(listener);
+  return () => void hushListeners.delete(listener);
+};
+
+let clock: { t: number; rate: number } = { t: 0, rate: 0 };
+const clockListeners = new Set<(clock: { t: number; rate: number }) => void>();
+/** Where the playhead is and how fast it goes (0 when stopped). */
+export const setMonitorClock = (next: { t: number; rate: number }) => {
+  clock = next;
+  clockListeners.forEach((l) => l(next));
+};
+export const monitorClock = () => clock;
+export const onMonitorClock = (listener: (clock: { t: number; rate: number }) => void) => {
+  clockListeners.add(listener);
+  return () => void clockListeners.delete(listener);
+};
+
+/** The loudness of what has been heard: kept by its place on the timeline, so hearing a part again measures it again. */
+export class LoudnessLog {
+  private steps: number[] = [];
+  private recent: number[] = [];
+  private last = { at: -1, playing: false };
+  private whole = -Infinity;
+  private since = 0;
+  peak = 0;
+  buses: Record<SoundTrack, number> = { dub: 0, original: 0, music: 0 };
+  now = -Infinity;
+
+  add({ t, power, peak, playing, buses }: WorkletOut) {
+    this.buses = playing ? buses : { dub: 0, original: 0, music: 0 };
+    if (!playing) {
+      this.recent = [];
+      this.now = -Infinity;
+      return;
+    }
+    this.peak = Math.max(this.peak, peak);
+    this.recent = [...this.recent.slice(-29), power];
+    this.now = lufsOf(this.recent.reduce((s, p) => s + p, 0) / this.recent.length);
+    if (t >= 0) this.steps[Math.round(t * 10)] = power;
+    // The whole is worked out twice a second: it goes over every step heard.
+    if (++this.since >= 5 || this.whole === -Infinity) {
+      this.since = 0;
+      this.whole = integratedLufs(this.steps);
+    }
+  }
+  get integrated() {
+    return this.whole;
+  }
+  reset() {
+    this.steps = [];
+    this.recent = [];
+    this.whole = -Infinity;
+    this.now = -Infinity;
+    this.peak = 0;
+  }
+}
+
+export const loudnessLog = new LoudnessLog();

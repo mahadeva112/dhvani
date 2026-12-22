@@ -129,7 +129,7 @@ export const EditRenderChip: React.FC<{ state: 'ready' | 'pending' | 'rendering'
     </span>
   ) : state === 'error' ? (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-300 text-[11.5px] whitespace-nowrap">
-      <AlertTriangle className="w-3.5 h-3.5" /> Edits didn't render: retry in Edit timing
+      <AlertTriangle className="w-3.5 h-3.5" /> Edits didn't render: retry in Audio edit
     </span>
   ) : (
     <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-300 text-[11.5px] whitespace-nowrap">

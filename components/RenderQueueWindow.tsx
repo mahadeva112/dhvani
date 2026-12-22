@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, Check, FolderOpen, ListVideo, Loader2, Play, RotateCcw, Square, TriangleAlert, X } from 'lucide-react';
+import { useExportSide } from './ExportNav';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { clearFinished, moveInQueue, queueLeft, removeFromQueue, retryFailed, useRenderQueue, type QueueItem } from '../services/renderQueue';
 import { codecExt, describeSettings } from '../services/exportPresets';
@@ -49,19 +50,21 @@ export const RenderQueueWindow: React.FC<{
   onError: (err: unknown) => void;
 }> = ({ onClose, onRenderAll, onStop, onError }) => {
   const { items, running } = useRenderQueue();
+  const side = useExportSide('queue');
   const left = queueLeft(items);
   const finished = items.some((i) => i.state === 'done' || i.state === 'failed' || i.state === 'stopped');
   const failed = items.some((i) => i.state === 'failed' || i.state === 'stopped');
   const iconBtn = 'w-6 h-6 rounded-md flex items-center justify-center text-slate-500 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-default';
   return createPortal(
     <ToolWindow
+      side={side}
       onClose={onClose}
       title="Render queue"
       subtitle={running ? `Making ${left} video${left === 1 ? '' : 's'}, one after another` : left > 0 ? `${left} video${left === 1 ? '' : 's'} waiting` : 'Videos to make later, from any project'}
       icon={ListVideo}
       tone="violet"
       widthClassName="max-w-[46rem]"
-      layerClassName="z-[50]"
+      layerClassName="z-[60]"
       footer={
         <>
           {finished && !running && (

@@ -182,18 +182,24 @@ export const davinciLeftOut = ({
   mix,
   texts,
   captionStyle,
+  v1Fx,
 }: {
   looks?: { start: number; end: number }[] | null;
   cutFx?: { at: number }[] | null;
-  mix?: { original?: boolean } | null;
+  mix?: { original?: boolean; sound?: object; master?: object } | null;
   texts?: { behind?: boolean; screen?: unknown; end: number; start: number }[] | null;
   captionStyle?: object | null;
+  /** V1's own effects (services/v1Fx.ts). */
+  v1Fx?: { chroma?: unknown; ramp?: unknown; stabilise?: boolean; glitch?: unknown; motionBlur?: number }[] | null;
 }): string[] => {
   const out: string[] = [];
   const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   if (looks?.length) out.push(`${n(looks.length, 'look')} (colour) stay in Dhvani: grade those stretches on Resolve's Color page`);
   if (cutFx?.length) out.push(`${n(cutFx.length, 'cut effect')} on V1 (whip, flash, dip…) stay in Dhvani: add Resolve's own transitions there`);
   if (mix?.original) out.push("The original's sound under the dub is in Dhvani's MP4 only: turn on the guide track in Resolve and set its level");
+  if (mix?.sound || mix?.master) out.push("Your sound settings (Clean up, EQ, compressor, master) are in Dhvani's MP4 only: set them on Resolve's Fairlight page");
+  const v1Kinds = [['green screen', 'chroma'], ['glitch', 'glitch'], ['motion blur', 'motionBlur'], ['a speed ramp', 'ramp'], ['stabilise', 'stabilise']].filter(([, k]) => v1Fx?.some((e) => e[k as keyof typeof e])).map(([name]) => name);
+  if (v1Kinds.length) out.push(`Effects on V1 (${v1Kinds.join(', ')}) are in Dhvani's MP4 only: Resolve gets the video plain`);
   const behind = texts?.filter((t) => t.behind && !t.screen && t.end > t.start).length ?? 0;
   if (behind) out.push(`${n(behind, 'text')} behind the person come in front of them in Resolve: cut the person out with Magic Mask`);
   if (captionStyle && Object.keys(captionStyle).length) out.push("Captions come in as subtitles in Resolve's own look: set the font and colour in its Subtitle settings");
@@ -455,6 +461,8 @@ export const davinciInserts = ({
       if (clip.ramp?.length) leftOut.push(`${where} has a speed ramp: Resolve plays it at one speed. Ramp it there with Retime Curve`);
       if (clip.chroma) leftOut.push(`${where} has its ${clip.chroma.color} taken out (green screen): key it in Resolve with the 3D Keyer`);
       if (clip.glitch) leftOut.push(`${where} glitches: add Resolve's own glitch (Fusion or an OpenFX) there`);
+      if (clip.look) leftOut.push(`${where} has a look of its own: grade it on Resolve's Color page`);
+      if (clip.slow) leftOut.push(`${where} has smooth slow motion: set Retime Process to Optical Flow in Resolve's Inspector`);
       if (clip.motionBlur) leftOut.push(`${where} has motion blur: turn on Motion Blur in Resolve's Inspector`);
       if (clip.transform?.tiltX || clip.transform?.tiltY || clip.keys?.tiltX?.length || clip.keys?.tiltY?.length) leftOut.push(`${where} is tilted in 3D: Resolve shows it flat. Use a 3D transform in Fusion there`);
       out.clips.push({

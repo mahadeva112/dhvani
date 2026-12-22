@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { TextMotionCanvas } from './TextMotionCanvas';
-import { FavouriteStar, type LibraryMarks } from './LibraryMarks';
 import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem, type TextItem, type TitleGroup } from '../services/textOverlay';
 import { TEMPLATES, TEMPLATE_GROUPS, templateText } from '../services/motion/templateText';
 import type { TemplateGroup } from '../services/motion/templateKit';
@@ -65,7 +64,7 @@ const Person: React.FC = () => (
   </svg>
 );
 
-const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMarks; onPreview?: (on: boolean) => void }> = ({ entry, onAdd, marks, onPreview }) => {
+const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; onPreview?: (on: boolean) => void }> = ({ entry, onAdd, onPreview }) => {
   const [hover, setHover] = useState(false);
   const behind = entry.group === BEHIND;
   // Half as big again as on the video, so a small card still reads; pulled in from the edges to fit.
@@ -109,7 +108,6 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; marks?: LibraryMark
       <span className="relative block rounded-lg border border-edge group-hover:border-slate-500 group-focus-visible:border-violet-400 overflow-hidden">
         <TextMotionCanvas item={sample} playing={hover} className="block w-full aspect-video" />
         {behind && <Person />}
-        <FavouriteStar marks={marks} kind="title" id={entry.id} label={entry.label} />
       </span>
       {/* One card for every kind (2026-12-19): 16:9, a 3 px corner, its name under it; the kind is in the tip */}
       <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{entry.label}</span>
@@ -125,12 +123,11 @@ export const TitlesPanel: React.FC<{
   query?: string;
   /** Only these titles, in this order (Favourites, Recently used); just the cards. */
   only?: string[];
-  marks?: LibraryMarks;
   /** Pointing at a tile shows it on the picture at the playhead (the Viewer's Preview); null when the pointer leaves. */
   onPreview?: (title: { make: MakeText; label: string } | null) => void;
   /** Every kind showing: its head says "Only these", which shows that kind alone (Mock D). */
   onOnly?: (group: Group) => void;
-}> = ({ onAdd, group: groupFromTree, query: queryFromLibrary, only, marks, onPreview, onOnly }) => {
+}> = ({ onAdd, group: groupFromTree, query: queryFromLibrary, only, onPreview, onOnly }) => {
   const [ownGroup, setGroup] = useState<Group | 'All'>('All');
   const [ownQuery, setQuery] = useState('');
   const group = groupFromTree ?? ownGroup;
@@ -140,7 +137,6 @@ export const TitlesPanel: React.FC<{
   const shown = pool.filter((d) => (group === 'All' || d.group === group) && matches(d, q));
   const groups = only ? [] : GROUPS.filter((g) => shown.some((d) => d.group === g));
   const add = (d: Entry) => {
-    marks?.used('title', d.id);
     onAdd(d.make);
   };
   return (
@@ -177,7 +173,7 @@ export const TitlesPanel: React.FC<{
       {only && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-2.5">
           {shown.map((d) => (
-            <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
+            <TitleTile key={d.id} entry={d} onAdd={() => add(d)} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
           ))}
         </div>
       )}
@@ -207,7 +203,7 @@ export const TitlesPanel: React.FC<{
               {shown
                 .filter((d) => d.group === g)
                 .map((d) => (
-                  <TitleTile key={d.id} entry={d} onAdd={() => add(d)} marks={marks} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
+                  <TitleTile key={d.id} entry={d} onAdd={() => add(d)} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
                 ))}
             </div>
           </section>

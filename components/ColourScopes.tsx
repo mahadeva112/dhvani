@@ -25,7 +25,9 @@ export const ColourScopes: React.FC<{
   looks: VideoLook[];
   time: () => number;
   onClose: () => void;
-}> = ({ video, looks, time, onClose }) => {
+  /** In the wide Colour panel: fills its column, with no box or close of its own. */
+  embedded?: boolean;
+}> = ({ video, looks, time, onClose, embedded = false }) => {
   const [kind, setKind] = useState<Kind>(() => (localStorage.getItem('dhvani.scopes') as Kind) || 'waveform');
   const canvas = useRef<HTMLCanvasElement>(null);
   const looksRef = useRef(looks);
@@ -141,7 +143,7 @@ export const ColourScopes: React.FC<{
     return () => window.clearInterval(timer);
   }, [kind, video, time]);
   return (
-    <div className="absolute right-2 bottom-2 z-30 w-[268px] rounded-lg border border-white/10 bg-[#101115]/95 shadow-xl shadow-black/60 pointer-events-auto" role="group" aria-label="Scopes">
+    <div className={embedded ? 'h-full min-h-0 flex flex-col' : 'absolute right-2 bottom-2 z-30 w-[268px] rounded-lg border border-white/10 bg-[#101115]/95 shadow-xl shadow-black/60 pointer-events-auto'} role="group" aria-label="Scopes">
       <div className="h-7 px-1.5 flex items-center gap-1">
         {KINDS.map((k) => (
           <button
@@ -155,12 +157,14 @@ export const ColourScopes: React.FC<{
           </button>
         ))}
         <span className="flex-1" />
-        <button type="button" onClick={onClose} aria-label="Close the scopes" className="w-5 h-5 rounded grid place-items-center text-slate-400 hover:text-white cursor-default">
-          <X className="w-3 h-3" />
-        </button>
+        {!embedded && (
+          <button type="button" onClick={onClose} aria-label="Close the scopes" className="w-5 h-5 rounded grid place-items-center text-slate-400 hover:text-white cursor-default">
+            <X className="w-3 h-3" />
+          </button>
+        )}
       </div>
-      <canvas ref={canvas} width={256} height={kind === 'vector' ? 160 : 128} className="block mx-1.5 mb-1.5 rounded bg-black" style={{ width: 256, height: kind === 'vector' ? 160 : 128 }} aria-label={`${kind} of the picture at the playhead`} />
-      <p className="px-2 pb-1.5 text-[10px] text-slate-500">V1 at the playhead, through its look (clips and texts not counted).</p>
+      <canvas ref={canvas} width={256} height={kind === 'vector' ? 160 : 128} className={embedded ? 'flex-1 min-h-0 w-full rounded bg-black' : 'block mx-1.5 mb-1.5 rounded bg-black'} style={embedded ? { objectFit: kind === 'vector' ? 'contain' : 'fill' } : { width: 256, height: kind === 'vector' ? 160 : 128 }} aria-label={`${kind} of the picture at the playhead`} />
+      {!embedded && <p className="px-2 pb-1.5 text-[10px] text-slate-500">V1 at the playhead, through its look (clips and texts not counted).</p>}
     </div>
   );
 };

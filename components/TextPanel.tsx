@@ -1,13 +1,11 @@
-import {createPortal} from 'react-dom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
+import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Eye, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { WordMotionCard } from './WordMotionCard';
 import { Select } from './Select';
 import type { TextTracker } from './AutoTools';
 import { readLottie, type TextLottie } from '../services/lottieLayer';
 import { MotionPresetGallery } from './MotionPresetGallery';
-import { CompEditor } from './CompEditor';
 import type { Comp } from '../services/comp/model';
 import { textScript } from '../services/fontScript';
 import { MotionTuneCards } from './MotionTuneCards';
@@ -18,7 +16,7 @@ import { TextMotionCanvas } from './TextMotionCanvas';
 import { TitlePartsCard } from './TitlePartsCard';
 import { MyTextPresets } from './MyTextPresets';
 import { MotionAmountRows } from './MotionAmountRows';
-import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
+import { LookRow, LookChoice, LookSlider, TextLookSections } from './TextLookSections';
 import {
   TEXT_EFFECTS,
   TEXT_INS,
@@ -235,7 +233,7 @@ export const TextPanel: React.FC<{
   part?: 'list' | 'editor';
   /** In the editor: the words, look, layer, place and time ('text'), or only In, Loop and Out ('animation'); both when left out. */
   /** The Inspector's tab: the words and their look, where it sits, its animation, or when it shows; all of them when left out. */
-  section?: 'text' | 'position' | 'animation' | 'time';
+  section?: 'text' | 'style' | 'position' | 'animation' | 'time';
   /** Track: the text follows the person in the picture (its x and y keys), looking on this computer. */
   tracker?: TextTracker;
   videoUrl?: string | null;
@@ -288,7 +286,6 @@ export const TextPanel: React.FC<{
     onChange([...texts, made].sort((a, b) => a.start - b.start));
     onSelect(made.id);
   };
-  const [compOpen, setCompOpen] = useState(false);
   const nudgeTime = (edge: 'start' | 'end', delta: number) => {
     if (!item) return;
     if (edge === 'start') update({ start: Math.max(0, Math.min(item.end - 0.2, item.start + delta)) });
@@ -387,19 +384,15 @@ export const TextPanel: React.FC<{
       </>
       )}
 
+      {/* A title made in Motion: opened from Motion in the rail, its bar's double-click or right-click (user, 2026-12-22: not here too) */}
       {part !== 'list' && item && item.comp && (
-        <div className="rounded-xl border border-violet-400/40 p-3 flex flex-col gap-2 bg-[linear-gradient(180deg,rgba(139,92,246,.1),#0f1013_60%)]">
-          <span className="text-[12.5px] font-semibold text-violet-100">Motion comp</span>
+        <div className="flex flex-col gap-2 px-1">
           <span className="text-[11px] text-slate-400">
-            {item.comp.layers.length} layers · {item.comp.duration.toFixed(1)} s · {item.comp.w}×{item.comp.h}
+            {item.comp.layers.length} {item.comp.layers.length === 1 ? 'layer' : 'layers'} · {item.comp.duration.toFixed(1)} s · {item.comp.w}×{item.comp.h}
           </span>
-          <button type="button" onClick={() => setCompOpen(true)} className="h-8 rounded-lg bg-violet-600 hover:bg-violet-500 text-[12.5px] font-semibold text-white cursor-default">
-            Open comp editor
+          <button type="button" onClick={() => update({ end: item.start + item.comp!.duration })} className="self-start h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-default">
+            Show for its own length ({item.comp.duration.toFixed(1)} s)
           </button>
-          <button type="button" onClick={() => update({ end: item.start + item.comp!.duration })} className="text-[11px] text-violet-300 hover:text-violet-200 cursor-default text-left">
-            Show for the comp's length ({item.comp.duration.toFixed(1)} s)
-          </button>
-          {compOpen && createPortal(<CompEditor comp={item.comp} words={item.sub} title={item.sub || 'Motion comp'} onChange={(comp) => update({ comp })} onClose={() => setCompOpen(false)} />, document.body)}
         </div>
       )}
 
@@ -661,8 +654,9 @@ export const TextPanel: React.FC<{
             </InspectorCard>
           )}
 
-          {show('text') && !titleDef && (
+          {(show('text') || show('style')) && !titleDef && (
             <TextLookSections
+              only={section === 'text' ? 'letters' : section === 'style' ? 'look' : undefined}
               shade={item.shade}
               onShade={(shade) => update({ shade })}
               layers={textLayers(item)}
@@ -700,13 +694,15 @@ export const TextPanel: React.FC<{
 
           {show('text') && !titleDef && <WordMotionCard item={item} at={playhead - item.start} onChange={(words) => update({ words })} onSeek={onSeek} />}
 
-          {show('text') && titleDef && (
+          {(show('text') || show('style')) && titleDef && (
           <InspectorCard
             icon={CaseSensitive}
-            title="Font and colour"
+            title={section === 'text' ? 'Font and size' : section === 'style' ? 'Colour' : 'Font and colour'}
             value={`${item.font} · ${item.bold ? 'bold' : 'regular'} · ${item.size.toFixed(1)} %`}
             {...resetOf(['font', 'bold', 'size', 'shapeSize', 'color', 'accent'], titleDef ? 'Font, size and colours as the title comes' : 'Font, size and colours of a new text')}
           >
+            {show('text') && (
+            <>
             <InspectorRow label="Font">
               <FontSelect value={item.font} onChange={(font) => update({ font })} ariaLabel="Text font" className="w-[210px]" sample={item.text} />
             </InspectorRow>
@@ -741,27 +737,137 @@ export const TextPanel: React.FC<{
               shown={`${item.size.toFixed(1)} %`}
               onChange={(size) => update({ size, ...(item.shapeSize ? { shapeSize: Math.round(Math.min(60, Math.max(1, (item.shapeSize * size) / item.size)) * 10) / 10 } : {}) })}
             />
+            </>
+            )}
+            {show('style') && (
+            <>
             <InspectorRow label="Colour">
               <Swatches label="Text colour" value={item.color} colors={['#ffffff', '#fde047', '#f472b6', '#38bdf8', '#111111']} onChange={(color) => update({ color })} />
             </InspectorRow>
             <InspectorRow label={titleDef ? 'Title colour' : 'Effect colour'}>
               <Swatches label="Effect colour" value={item.accent} colors={['#7c3aed', '#d946ef', '#0ea5e9', '#b45309', '#000000']} onChange={(accent) => update({ accent })} />
             </InspectorRow>
+            </>
+            )}
           </InspectorCard>
           )}
 
-          {show('text') && titleDef && <TitlePartsCard item={item} onTune={(titleTune) => update({ titleTune })} />}
+          {show('style') && titleDef && <TitlePartsCard item={item} onTune={(titleTune) => update({ titleTune })} />}
 
-          {part === 'editor' && show('text') && <MyTextPresets card item={item} onApply={(next) => update(next)} keep={{ look: true, motion: true }} />}
+          {part === 'editor' && show('style') && <MyTextPresets card item={item} onApply={(next) => update(next)} keep={{ look: true, motion: true }} />}
 
-          {show('position') && (
-          <InspectorCard
-            icon={MapPin}
-            title="Transform"
-            value={`${Math.round(item.x * 100)} % · ${Math.round(item.y * 100)} %${item.frame ? ` · box ${Math.round(item.frame.w * 100)} × ${item.frame.h ? Math.round(item.frame.h * 100) : 'auto'}` : ''}${item.rotation ? ` · ${item.rotation}°` : ''}`}
-            {...resetOf(['x', 'y', 'rotation', 'frame'], titleDef ? 'Where the title comes, upright, its own size' : 'Where a new text goes, upright, its own size')}
-          >
-            <div className="flex gap-3 items-center">
+          {show('position') && (() => {
+            // Keyframes at the playhead (seconds into the text); outside the text they are set at its nearer end.
+            const t = Math.round(Math.min(item.end - item.start, Math.max(0, playhead - item.start)) * 1000) / 1000;
+            const keys = item.keys;
+            const count = keys ? Object.values(keys).reduce((n, l) => n + (l?.length ?? 0), 0) : 0;
+            const own = (p: TextKeyParam) => (keys?.[p]?.length ?? 0) > 0;
+            const tilt = item.tilt ?? { x: 0, y: 0 };
+            const setTilt = (x: number, y: number): Partial<TextItem> => ({ tilt: x || y ? { x, y } : undefined });
+            /**
+             * One row: its value with no keyframes (`base`), what its keyframes are counted from (`zero`: a turn's are
+             * added to the text's own), how it starts, and what a change writes before it has keyframes. Those with
+             * nothing of their own (size, how much shows…) keep a keyframe there, which holds for the whole text.
+             */
+            type Row = { p: TextKeyParam; label: string; min: number; max: number; step: number; base: number; zero?: number; def: number; scale: number; unit: string; digits?: number; plain?: (v: number) => Partial<TextItem> };
+            const PLACE: Row[] = [
+              { p: 'x', label: 'Position X', min: -0.2, max: 1.2, step: 0.005, base: item.x, def: 0.5, scale: 100, unit: ' %', digits: 1, plain: (x) => ({ x }) },
+              { p: 'y', label: 'Position Y', min: -0.2, max: 1.2, step: 0.005, base: item.y, def: fresh?.y ?? 0.2, scale: 100, unit: ' %', digits: 1, plain: (y) => ({ y }) },
+              { p: 'scale', label: 'Zoom', min: 0.1, max: 4, step: 0.01, base: 1, def: 1, scale: 100, unit: ' %' },
+              { p: 'rotation', label: 'Rotation', min: -360, max: 360, step: 0.5, base: item.rotation ?? 0, zero: item.rotation ?? 0, def: 0, scale: 1, unit: '°', digits: 1, plain: (v) => ({ rotation: Math.max(-180, Math.min(180, v)) || undefined }) },
+              // 3D: tipped forward or back, turned sideways, as a clip's tilt.
+              { p: 'tiltX', label: 'Tilt (3D)', min: -80, max: 80, step: 0.5, base: tilt.x, def: 0, scale: 1, unit: '°', digits: 1, plain: (v) => setTilt(v, tilt.y) },
+              { p: 'tiltY', label: 'Turn (3D)', min: -80, max: 80, step: 0.5, base: tilt.y, def: 0, scale: 1, unit: '°', digits: 1, plain: (v) => setTilt(tilt.x, v) },
+            ];
+            const SHOWS: Row[] = [
+              { p: 'opacity', label: 'Opacity', min: 0, max: 1, step: 0.01, base: 1, def: 1, scale: 100, unit: ' %' },
+              { p: 'blur', label: 'Softness', min: 0, max: 1, step: 0.01, base: 0, def: 0, scale: 100, unit: ' %' },
+              { p: 'glow', label: 'Glow', min: 0, max: 3, step: 0.05, base: 0, def: 0, scale: 100, unit: ' %' },
+            ];
+            const now = (r: Row) => (own(r.p) ? (r.zero ?? 0) + textKeyAt(keys![r.p], t, r.base) : r.base);
+            const untrack = (ps: TextKeyParam[]) => (ps.some((p) => p === 'x' || p === 'y') ? { tracked: undefined } : {});
+            const jump = (times: number[]) => {
+              const past = Math.max(...times.filter((x) => x < t - 0.02));
+              const next = Math.min(...times.filter((x) => x > t + 0.02));
+              return { onPrev: Number.isFinite(past) ? () => onSeek(item.start + past) : null, onNext: Number.isFinite(next) ? () => onSeek(item.start + next) : null };
+            };
+            const without = (ps: TextKeyParam[]) => normalizeTextKeys({ ...(keys ?? {}), ...Object.fromEntries(ps.map((p) => [p, undefined])) });
+            const row = (r: Row) => {
+              const list = keys?.[r.p] ?? [];
+              const on = hasTextKey(keys, r.p, t);
+              const value = now(r);
+              const kept = value - (r.zero ?? 0);
+              const keyed: KeyControl = {
+                state: list.length === 0 ? 'none' : on ? 'on' : 'off',
+                onToggle: () => {
+                  const next = on ? setTextKey(keys, r.p, t, null) : setTextKey(keys, r.p, t, kept, 'inOut');
+                  // Its last keyframe gone: the text stays where it is now.
+                  update({ keys: next, ...(on ? untrack([r.p]) : {}), ...(on && list.length === 1 && r.plain ? r.plain(value) : {}) });
+                },
+                ...jump(list.map((k) => k.t)),
+                blocked: null,
+                // Right-click ◆: how it goes on to the next keyframe, as a clip's does.
+                ease: on ? (list.find((k) => Math.abs(k.t - t) <= 0.02)?.e ?? 'linear') : null,
+                onEase: on ? (e) => update({ keys: setTextKey(keys, r.p, t, kept, e) }) : null,
+                onClear: () => update({ keys: without([r.p]), ...untrack([r.p]), ...startOf([r]) }),
+              };
+              return (
+                <KeyedRange
+                  key={r.p}
+                  label={r.label}
+                  value={value}
+                  min={r.min}
+                  max={r.max}
+                  step={r.step}
+                  shown={`${(value * r.scale).toFixed(r.digits ?? 0)}${r.unit}`}
+                  box={{ scale: r.scale, unit: r.unit, digits: r.digits }}
+                  onChange={(v) => (own(r.p) || !r.plain ? update({ keys: setTextKey(keys, r.p, t, v - (r.zero ?? 0), 'inOut'), ...untrack([r.p]) }) : update(r.plain(v)))}
+                  keyed={keyed}
+                  def={r.def}
+                />
+              );
+            };
+            /** How these start, as a change to the text. */
+            const startOf = (rows: Row[]): Partial<TextItem> => {
+              const has = (p: TextKeyParam) => rows.some((r) => r.p === p);
+              const nextTilt = { x: has('tiltX') ? 0 : tilt.x, y: has('tiltY') ? 0 : tilt.y };
+              return {
+                ...(has('x') ? { x: 0.5 } : {}),
+                ...(has('y') ? { y: fresh?.y ?? 0.2 } : {}),
+                ...(has('rotation') ? { rotation: undefined } : {}),
+                ...(has('tiltX') || has('tiltY') ? { tilt: nextTilt.x || nextTilt.y ? nextTilt : undefined } : {}),
+              };
+            };
+            /** A section's own ◆: a keyframe of each of its rows here, or all of them away. */
+            const all = (rows: Row[]): KeyControl => {
+              const times = rows.flatMap((r) => (keys?.[r.p] ?? []).map((k) => k.t));
+              const every = rows.every((r) => hasTextKey(keys, r.p, t));
+              return {
+                state: times.length === 0 ? 'none' : every ? 'on' : 'off',
+                onToggle: () =>
+                  update({
+                    keys: rows.reduce((k, r) => (every ? setTextKey(k, r.p, t, null) : hasTextKey(keys, r.p, t) ? k : setTextKey(k, r.p, t, now(r) - (r.zero ?? 0), 'inOut')), keys),
+                    ...(every ? untrack(rows.map((r) => r.p)) : {}),
+                  }),
+                ...jump(times),
+              };
+            };
+            const placed = resetOf(['x', 'y', 'rotation', 'frame', 'tilt'], titleDef ? 'Where the title comes, upright, its own size, with no keyframes' : 'Where a new text goes, upright, its own size, with no keyframes');
+            const moving = PLACE.some((r) => own(r.p));
+            const showing = SHOWS.some((r) => own(r.p));
+            return (
+              <>
+              <InspectorCard
+                icon={MapPin}
+                title="Transform"
+                value={count ? `${count} keyframe${count === 1 ? '' : 's'}${item.tracked ? (item.tracked === 'thing' ? ' · following a thing' : ' · following the person') : ''}` : `${Math.round(item.x * 100)} % · ${Math.round(item.y * 100)} %`}
+                keyed={all(PLACE)}
+                onReset={() => fresh && update({ x: fresh.x, y: fresh.y, rotation: fresh.rotation, frame: fresh.frame, tilt: undefined, keys: without(PLACE.map((r) => r.p)), tracked: undefined })}
+                resetDisabled={placed.resetDisabled && !moving}
+                resetTip={placed.resetTip}
+              >
+                {PLACE.map(row)}
+                <LookRow label="Quick place">
               <div className="grid grid-cols-3 gap-1 p-1.5 rounded-lg bg-[#16171b] border border-edge shrink-0" role="group" aria-label="Quick place">
                 {[0.15, 0.5, 0.85].flatMap((y) =>
                   [0.2, 0.5, 0.8].map((x) => {
@@ -778,214 +884,156 @@ export const TextPanel: React.FC<{
                   })
                 )}
               </div>
-              <div className="flex-1 min-w-0 flex flex-col gap-2">
-                <LookSlider label="X" value={item.x} min={0} max={100} step={0.5} scale={100} digits={1} unit=" %" onChange={(x) => update({ x })} />
-                <LookSlider label="Y" value={item.y} min={0} max={100} step={0.5} scale={100} digits={1} unit=" %" onChange={(y) => update({ y })} />
-              </div>
-            </div>
-            <LookSlider
-              label="Rotation"
-              value={item.rotation ?? 0}
-              min={-180}
-              max={180}
-              step={0.5}
-              digits={1}
-              unit="°"
-              onChange={(rotation) => update({ rotation: rotation || undefined })}
-              dirty={Boolean(item.rotation)}
-              onReset={() => update({ rotation: undefined })}
-            />
-            {!titleDef && (
-              <>
-                <LookChoice
-                  label="Box"
-                  value={item.frame ? (item.frame.h ? 'fixed' : 'width') : 'auto'}
-                  options={[
-                    ['auto', 'Auto', 'The box is the text’s own size, as before'],
-                    ['width', 'Wrap', 'A set width: the lines wrap at it, the box grows down'],
-                    ['fixed', 'Fixed', 'A set width and height: the text gets smaller until it fits'],
-                  ]}
-                  onChange={(mode) =>
-                    update({
-                      frame:
-                        mode === 'auto'
-                          ? undefined
-                          : mode === 'width'
-                            ? { ...(item.frame ?? {}), w: item.frame?.w ?? 0.6, h: undefined }
-                            : { ...(item.frame ?? {}), w: item.frame?.w ?? 0.6, h: item.frame?.h ?? 0.3 },
-                    })
-                  }
-                  dirty={Boolean(item.frame)}
-                  onReset={() => update({ frame: undefined })}
-                />
-                {item.frame && (
+                </LookRow>
+                {tracker && videoUrl && (
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    {tracker.progress !== null ? (
+                          <button type="button" onClick={tracker.stop} className="h-7 px-2.5 rounded-lg border border-edge text-slate-200 hover:bg-white/5 cursor-default">
+                            Looking {Math.round(tracker.progress * 100)} % · Stop
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y }, (k) => {
+                                const { texts: all, onChange: save } = latest.current;
+                                if (!all.some((x) => x.id === item.id)) return;
+                                save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x.map((p) => ({ ...p, e: 'inOut' })), y: k.y.map((p) => ({ ...p, e: 'inOut' })) }), tracked: 'person' } : x)));
+                              })
+                            }
+                            title="Find the person in each frame (on this computer) and keep the text where it sits from them, as they move"
+                            className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
+                          >
+                            Follow the person
+                          </button>
+                        )}
+                    {tracker.progress === null && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y, mode: 'spot' }, (k) => {
+                                const { texts: all, onChange: save } = latest.current;
+                                if (!all.some((x) => x.id === item.id)) return;
+                                save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x, y: k.y }), tracked: 'thing' } : x)));
+                              })
+                            }
+                            title="Put the text on a thing (a hand, a ball, a sign) at its start, then this keeps it on that thing as it moves"
+                            className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
+                          >
+                            Follow the thing under it
+                          </button>
+                        )}
+                        <span className="text-slate-500 truncate">sets Position X and Y</span>
+                      </div>
+                    )}
+                {tracker?.note && <p className="text-[10.5px] leading-snug text-slate-400">{tracker.note}</p>}
+                {!titleDef && (
                   <>
-                    <LookSlider
-                      label="Width"
-                      value={item.frame.w}
-                      min={5}
-                      max={100}
-                      step={0.5}
-                      scale={100}
-                      digits={1}
-                      unit=" %"
-                      onChange={(w) => update({ frame: { ...item.frame!, w } })}
-                    />
-                    {item.frame.h !== undefined && (
-                      <LookSlider
-                        label="Height"
-                        value={item.frame.h}
-                        min={3}
-                        max={100}
-                        step={0.5}
-                        scale={100}
-                        digits={1}
-                        unit=" %"
-                        onChange={(h) => update({ frame: { ...item.frame!, h } })}
-                      />
-                    )}
                     <LookChoice
-                      label="Across"
-                      value={item.shade?.align ?? 'center'}
+                      label="Box"
+                      value={item.frame ? (item.frame.h ? 'fixed' : 'width') : 'auto'}
                       options={[
-                        ['left', <AlignLeft key="l" className="w-3.5 h-3.5 mx-auto" aria-label="Left" />, 'Lines to the box’s left'],
-                        ['center', <AlignCenter key="c" className="w-3.5 h-3.5 mx-auto" aria-label="Centre" />, 'Lines centred in the box'],
-                        ['right', <AlignRight key="r" className="w-3.5 h-3.5 mx-auto" aria-label="Right" />, 'Lines to the box’s right'],
+                        ['auto', 'Auto', 'The box is the text’s own size, as before'],
+                        ['width', 'Wrap', 'A set width: the lines wrap at it, the box grows down'],
+                        ['fixed', 'Fixed', 'A set width and height: the text gets smaller until it fits'],
                       ]}
-                      onChange={(align) => update({ shade: { ...(item.shade ?? {}), align: align === 'center' ? undefined : align } })}
-                      dirty={Boolean(item.shade?.align && item.shade.align !== 'center')}
-                      onReset={() => update({ shade: { ...(item.shade ?? {}), align: undefined } })}
+                      onChange={(mode) =>
+                        update({
+                          frame:
+                            mode === 'auto'
+                              ? undefined
+                              : mode === 'width'
+                                ? { ...(item.frame ?? {}), w: item.frame?.w ?? 0.6, h: undefined }
+                                : { ...(item.frame ?? {}), w: item.frame?.w ?? 0.6, h: item.frame?.h ?? 0.3 },
+                        })
+                      }
+                      dirty={Boolean(item.frame)}
+                      onReset={() => update({ frame: undefined })}
                     />
-                    {item.frame.h !== undefined && (
-                      <LookChoice
-                        label="Up / down"
-                        value={item.frame.valign ?? 'middle'}
-                        options={[
-                          ['top', <AlignVerticalJustifyStart key="t" className="w-3.5 h-3.5 mx-auto" aria-label="Top" />, 'Lines at the box’s top'],
-                          ['middle', <AlignVerticalJustifyCenter key="m" className="w-3.5 h-3.5 mx-auto" aria-label="Middle" />, 'Lines in the box’s middle'],
-                          ['bottom', <AlignVerticalJustifyEnd key="b" className="w-3.5 h-3.5 mx-auto" aria-label="Bottom" />, 'Lines at the box’s bottom'],
-                        ]}
-                        onChange={(valign) => update({ frame: { ...item.frame!, valign: valign === 'middle' ? undefined : valign } })}
-                        dirty={Boolean(item.frame.valign && item.frame.valign !== 'middle')}
-                        onReset={() => update({ frame: { ...item.frame!, valign: undefined } })}
-                      />
+                    {item.frame && (
+                      <>
+                        <LookSlider
+                          label="Width"
+                          value={item.frame.w}
+                          min={5}
+                          max={100}
+                          step={0.5}
+                          scale={100}
+                          digits={1}
+                          unit=" %"
+                          onChange={(w) => update({ frame: { ...item.frame!, w } })}
+                        />
+                        {item.frame.h !== undefined && (
+                          <LookSlider
+                            label="Height"
+                            value={item.frame.h}
+                            min={3}
+                            max={100}
+                            step={0.5}
+                            scale={100}
+                            digits={1}
+                            unit=" %"
+                            onChange={(h) => update({ frame: { ...item.frame!, h } })}
+                          />
+                        )}
+                        <LookChoice
+                          label="Across"
+                          value={item.shade?.align ?? 'center'}
+                          options={[
+                            ['left', <AlignLeft key="l" className="w-3.5 h-3.5 mx-auto" aria-label="Left" />, 'Lines to the box’s left'],
+                            ['center', <AlignCenter key="c" className="w-3.5 h-3.5 mx-auto" aria-label="Centre" />, 'Lines centred in the box'],
+                            ['right', <AlignRight key="r" className="w-3.5 h-3.5 mx-auto" aria-label="Right" />, 'Lines to the box’s right'],
+                          ]}
+                          onChange={(align) => update({ shade: { ...(item.shade ?? {}), align: align === 'center' ? undefined : align } })}
+                          dirty={Boolean(item.shade?.align && item.shade.align !== 'center')}
+                          onReset={() => update({ shade: { ...(item.shade ?? {}), align: undefined } })}
+                        />
+                        {item.frame.h !== undefined && (
+                          <LookChoice
+                            label="Up / down"
+                            value={item.frame.valign ?? 'middle'}
+                            options={[
+                              ['top', <AlignVerticalJustifyStart key="t" className="w-3.5 h-3.5 mx-auto" aria-label="Top" />, 'Lines at the box’s top'],
+                              ['middle', <AlignVerticalJustifyCenter key="m" className="w-3.5 h-3.5 mx-auto" aria-label="Middle" />, 'Lines in the box’s middle'],
+                              ['bottom', <AlignVerticalJustifyEnd key="b" className="w-3.5 h-3.5 mx-auto" aria-label="Bottom" />, 'Lines at the box’s bottom'],
+                            ]}
+                            onChange={(valign) => update({ frame: { ...item.frame!, valign: valign === 'middle' ? undefined : valign } })}
+                            dirty={Boolean(item.frame.valign && item.frame.valign !== 'middle')}
+                            onReset={() => update({ frame: { ...item.frame!, valign: undefined } })}
+                          />
+                        )}
+                        <LookSlider
+                          label="Padding"
+                          value={item.frame.pad ?? 0}
+                          min={0}
+                          max={2}
+                          step={0.05}
+                          digits={2}
+                          unit=" em"
+                          onChange={(pad) => update({ frame: { ...item.frame!, pad: pad || undefined } })}
+                          dirty={Boolean(item.frame.pad)}
+                          onReset={() => update({ frame: { ...item.frame!, pad: undefined } })}
+                        />
+                      </>
                     )}
-                    <LookSlider
-                      label="Padding"
-                      value={item.frame.pad ?? 0}
-                      min={0}
-                      max={2}
-                      step={0.05}
-                      digits={2}
-                      unit=" em"
-                      onChange={(pad) => update({ frame: { ...item.frame!, pad: pad || undefined } })}
-                      dirty={Boolean(item.frame.pad)}
-                      onReset={() => update({ frame: { ...item.frame!, pad: undefined } })}
-                    />
                   </>
                 )}
-              </>
-            )}
-            <p className="text-[11px] text-slate-500">
-              On the picture: drag to move, corners to size the text (Shift: all of it), {titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.
-            </p>
-          </InspectorCard>
-          )}
-
-          {show('position') && (() => {
-            // Keyframes at the playhead (seconds into the text); outside the text they are set at its nearer end.
-            const t = Math.round(Math.min(item.end - item.start, Math.max(0, playhead - item.start)) * 1000) / 1000;
-            const keys = item.keys;
-            const count = keys ? Object.values(keys).reduce((n, l) => n + (l?.length ?? 0), 0) : 0;
-            const ROWS: { p: TextKeyParam; label: string; min: number; max: number; step: number; base: number; shown: (v: number) => string }[] = [
-              { p: 'x', label: 'Across', min: -0.2, max: 1.2, step: 0.005, base: item.x, shown: (v) => `${Math.round(v * 100)} %` },
-              { p: 'y', label: 'Down', min: -0.2, max: 1.2, step: 0.005, base: item.y, shown: (v) => `${Math.round(v * 100)} %` },
-              { p: 'scale', label: 'Size', min: 0.1, max: 4, step: 0.01, base: 1, shown: (v) => `${Math.round(v * 100)} %` },
-              { p: 'rotation', label: 'Turn', min: -360, max: 360, step: 1, base: 0, shown: (v) => `${Math.round(v)}°` },
-              { p: 'opacity', label: 'Shows', min: 0, max: 1, step: 0.01, base: 1, shown: (v) => `${Math.round(v * 100)} %` },
-              { p: 'blur', label: 'Softness', min: 0, max: 1, step: 0.01, base: 0, shown: (v) => `${Math.round(v * 100)} %` },
-              { p: 'glow', label: 'Glow', min: 0, max: 3, step: 0.05, base: 0, shown: (v) => `${Math.round(v * 100)} %` },
-              // 3D: tipped forward or back, turned sideways, as a clip's tilt.
-              { p: 'tiltX', label: 'Tilt (3D)', min: -80, max: 80, step: 0.5, base: item.tilt?.x ?? 0, shown: (v) => `${v.toFixed(1)}°` },
-              { p: 'tiltY', label: 'Turn (3D)', min: -80, max: 80, step: 0.5, base: item.tilt?.y ?? 0, shown: (v) => `${v.toFixed(1)}°` },
-            ];
-            return (
-              <InspectorCard icon={MapPin} title="Keyframes" value={count ? `${count} keyframe${count === 1 ? '' : 's'}${item.tracked ? (item.tracked === 'thing' ? ' · following a thing' : ' · following the person') : ''}` : 'none'} onReset={() => update({ keys: undefined, tracked: undefined })} resetDisabled={!count} resetTip="No keyframes">
-                <p className="text-[11px] text-slate-500 leading-snug">Move the playhead, then set a value: it is kept as a keyframe there ({clock(item.start + t)}). Between keyframes the text glides.</p>
-                {ROWS.map((r) => {
-                  const on = hasTextKey(keys, r.p, t);
-                  const value = textKeyAt(keys?.[r.p], t, r.base);
-                  const list = keys?.[r.p] ?? [];
-                  const before = [...list].reverse().find((k) => k.t < t - 0.02);
-                  const after = list.find((k) => k.t > t + 0.02);
-                  // The same ‹ ◆ › as a clip's (2026-12-19): moving the slider keeps a keyframe at the playhead, as before.
-                  const keyed: KeyControl = {
-                    state: list.length === 0 ? 'none' : on ? 'on' : 'off',
-                    onToggle: () => update({ keys: on ? setTextKey(keys, r.p, t, null) : setTextKey(keys, r.p, t, value, 'inOut') }),
-                    onPrev: before ? () => onSeek(item.start + before.t) : null,
-                    onNext: after ? () => onSeek(item.start + after.t) : null,
-                    blocked: null,
-                    // Right-click ◆: how it goes on to the next keyframe, as a clip's does.
-                    ease: on ? (list.find((k) => Math.abs(k.t - t) <= 0.02)?.e ?? 'linear') : null,
-                    onEase: on ? (e) => update({ keys: setTextKey(keys, r.p, t, value, e) }) : null,
-                  };
-                  return (
-                    <KeyedRange
-                      key={r.p}
-                      label={r.label}
-                      value={value}
-                      min={r.min}
-                      max={r.max}
-                      step={r.step}
-                      shown={r.shown(value)}
-                      onChange={(v) => update({ keys: setTextKey(keys, r.p, t, v, 'inOut'), tracked: r.p === 'x' || r.p === 'y' ? undefined : item.tracked })}
-                      keyed={keyed}
-                    />
-                  );
-                })}
-                {tracker && videoUrl && (
-                  <div className="flex items-center gap-2 text-[11px]">
-                    {tracker.progress !== null ? (
-                      <button type="button" onClick={tracker.stop} className="h-7 px-2.5 rounded-lg border border-edge text-slate-200 hover:bg-white/5 cursor-default">
-                        Looking {Math.round(tracker.progress * 100)} % · Stop
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y }, (k) => {
-                            const { texts: all, onChange: save } = latest.current;
-                            if (!all.some((x) => x.id === item.id)) return;
-                            save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x.map((p) => ({ ...p, e: 'inOut' })), y: k.y.map((p) => ({ ...p, e: 'inOut' })) }), tracked: 'person' } : x)));
-                          })
-                        }
-                        title="Find the person in each frame (on this computer) and keep the text where it sits from them, as they move"
-                        className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
-                      >
-                        Follow the person
-                      </button>
-                    )}
-                    {tracker.progress === null && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y, mode: 'spot' }, (k) => {
-                            const { texts: all, onChange: save } = latest.current;
-                            if (!all.some((x) => x.id === item.id)) return;
-                            save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x, y: k.y }), tracked: 'thing' } : x)));
-                          })
-                        }
-                        title="Put the text on a thing (a hand, a ball, a sign) at its start, then this keeps it on that thing as it moves"
-                        className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
-                      >
-                        Follow the thing under it
-                      </button>
-                    )}
-                    <span className="text-slate-500 truncate">sets Across and Down</span>
-                  </div>
-                )}
-                {tracker?.note && <p className="text-[10.5px] leading-snug text-slate-400">{tracker.note}</p>}
+                <p className="text-[11px] text-slate-500">
+                  On the picture: drag to move, corners to size the text (Shift: all of it), {titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.
+                </p>
               </InspectorCard>
+              <InspectorCard
+                icon={Eye}
+                title="Opacity and glow"
+                value={showing ? 'Keyframed' : 'As it is'}
+                keyed={all(SHOWS)}
+                onReset={() => update({ keys: without(SHOWS.map((r) => r.p)) })}
+                resetDisabled={!showing}
+                resetTip="All of it shows, sharp, with no glow of its own"
+              >
+                {SHOWS.map(row)}
+              </InspectorCard>
+              </>
             );
           })()}
 

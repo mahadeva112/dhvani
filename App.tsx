@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, startTransition } from 'react';
 import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
+import { CLOSE_MOTION_EVENT } from './components/stepHeaderSlot';
 import { AgentJobsChip } from './components/AgentJobsChip';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
 import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, projectSummary, qaForAi, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
@@ -27,6 +28,7 @@ import { fetchAgentProject, markAgentImported, saveAgentProjectFile } from './se
 import { ExpressDubWizard, stepForJob } from './components/ExpressDubWizard';
 import type { TranslationModeOptions } from './components/TranslationModeSelect';
 import { activePromptSet, notesToSend, promptsToSend, stepModelsToSend } from './services/threeStep';
+import { CrashGuard } from './components/CrashGuard';
 import { useTrackMixer } from './components/useTrackMixer';
 import { readOptions, syncFraction } from './components/SyncPanel';
 import { VoiceSettingsModal } from './components/VoiceSettingsModal';
@@ -376,7 +378,7 @@ import {
   type HistoryState,
   type ProjectHistory,
 } from './services/projectHistory';
-import { audioParts, hasEdits, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
+import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
 import { alignTakeWords, carryCopyAudio, carryTakes, clearOfNext, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
@@ -902,6 +904,8 @@ export default function App() {
   }, []);
   const [isPromptModalOpen, setIsPromptModalOpen] = useState<boolean>(false);
   const [isVoiceChangerOpen, setIsVoiceChangerOpen] = useState<boolean>(false);
+  /** A voice-over recorded in Video edit, sent to the Voice changer: who takes it back. */
+  const [voiceChangeTake, setVoiceChangeTake] = useState<{ file: File; onDone: (file: File) => void } | null>(null);
   const [isTextToSpeechOpen, setIsTextToSpeechOpen] = useState<boolean>(false);
   const [isPauseSensitivityOpen, setIsPauseSensitivityOpen] = useState<boolean>(false);
   /** Bumped by Sync settings in the header's menu; the wizard opens the window on each new value. */
@@ -1592,14 +1596,30 @@ export default function App() {
     );
   }, [saveFailure]);
 
+  /** Video edit, the bar's fourth step: the Dub step with its editor open over it. */
+  const [videoEditStep, setVideoEditStep] = useState(false);
+  /** Why Video edit cannot open now (no video, no synced dub), from the wizard; null when it can. */
+  const [videoEditLocked, setVideoEditLocked] = useState<string | null>(null);
   const handleStepChange = useCallback(
     (step: number) => {
+      if (step === 4) {
+        if (stepGate.upTo < 3 || videoEditLocked) return;
+        // On Video edit already: the lit step closes Motion over it.
+        window.dispatchEvent(new Event(CLOSE_MOTION_EVENT));
+        if (activeStep === 3) return setVideoEditStep(true);
+        setStepOverride(3);
+        if (activeJob && activeJob.lastStep !== 3) updateJob(activeJob.id, { lastStep: 3 });
+        // After the Dub step's own effects, which shut the editor on arriving.
+        window.setTimeout(() => setVideoEditStep(true), 0);
+        return;
+      }
+      setVideoEditStep(false);
       // A locked step can't be opened, from the header or from any button on the page.
       if (step > stepGate.upTo) return;
       setStepOverride(step);
       if (activeJob && activeJob.lastStep !== step) updateJob(activeJob.id, { lastStep: step });
     },
-    [activeJob, updateJob, stepGate.upTo]
+    [activeJob, updateJob, stepGate.upTo, activeStep, videoEditLocked]
   );
 
   /**
@@ -2870,7 +2890,7 @@ export default function App() {
       if (!engine) {
         const out = mixer.liveOutput();
         if (!out) return;
-        engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio);
+        engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music);
         engine.setOriginal(liveOriginalRef.current);
         engine.setFiles(trackBuffersRef.current);
         engine.setClips(liveDubClipsRef.current);
@@ -3766,7 +3786,7 @@ export default function App() {
         // The captions moved, cut or joined with the dub, in the same step.
         ...(captions && { subtitleEdits: captions.subtitleEdits }),
       },
-      label ? { label: `Edit timing: ${label}` } : undefined
+      label ? { label: `Audio edit: ${label}` } : undefined
     );
     if (!dubChanged) return;
     scheduleSyncEditRender(activeJob.id, {
@@ -4550,7 +4570,7 @@ export default function App() {
       options,
       lines: job.segments.length,
       characters: job.segments.reduce((sum, seg) => sum + (seg.textTarget || seg.targetText || '').length, 0),
-      edited: Object.keys(job.syncEdits || {}).filter((key) => !isClip(key)).length,
+      edited: Object.entries(job.syncEdits || {}).filter(([key, edit]) => !isClip(key) && !isAutoEdit(edit)).length,
       picked: Object.keys(job.syncTakes || {}).filter((key) => pickedTakeName(job.syncTakes, key)).length,
       placed: job.segments.filter((seg) => seg.dubPlace).length,
       retakes: new Set([...Object.keys(job.syncLineSeeds || {}), ...Object.keys(job.syncTakeChoices || {})]).size,
@@ -4856,7 +4876,8 @@ export default function App() {
         };
       }, fresh ? { label: 'Sync from scratch' } : undefined);
       // Auto-fix after Sync: once the synced dub is in the project (see the effect after runAutoFix).
-      if (autoFix) autoFixAfterSyncRef.current.set(activeJob.id, autoFixLimitsOf({ autoFixMove, autoFixStretch }));
+      // Not after Sync changed lines only: the lines it held stay where they are.
+      if (autoFix !== false && !activeJob.syncHeldLines?.length) autoFixAfterSyncRef.current.set(activeJob.id, autoFixLimitsOf({ autoFixMove, autoFixStretch }));
       const notices = [
         dropped.length > 0 &&
           `${dropped.length === 1 ? 'One line was' : `${dropped.length} lines were`} voiced again, so ${dropped.length === 1 ? 'its' : 'their'} hand edits were dropped.`,
@@ -5472,7 +5493,7 @@ export default function App() {
       if (over > 0)
         reportError(new Error(`The new take of line ${i + 1} runs ${over.toFixed(2)} s into line ${i + 2}.`), {
           title: 'The new take overlaps the next line',
-          safe: 'Nothing was cut or sped up. Move or trim it in Edit timing, retake it faster, or Undo to put the old take back.',
+          safe: 'Nothing was cut or sped up. Move or trim it in Audio edit, retake it faster, or Undo to put the old take back.',
         });
     };
     // A line that was one part stays whole, its first word where it was; Like Sync is for when asked, or the words don't pair up.
@@ -5516,7 +5537,7 @@ export default function App() {
       if (!placed.fits)
         reportError(new Error(`The new take of line ${n + 1} does not fit between the lines either side.`), {
           title: 'The new take overlaps a line beside it',
-          safe: 'Nothing was cut or sped up. Move or trim it in Edit timing, retake it faster, or Undo to put the old take back.',
+          safe: 'Nothing was cut or sped up. Move or trim it in Audio edit, retake it faster, or Undo to put the old take back.',
         });
     } catch (err: any) {
       if (err?.code === 'cancelled') return;
@@ -6724,8 +6745,13 @@ export default function App() {
   const [renderQueueOpen, setRenderQueueOpen] = useState(false);
   useEffect(() => {
     const open = () => setRenderQueueOpen(true);
+    const close = () => setRenderQueueOpen(false);
     window.addEventListener('dhvani:open-render-queue', open);
-    return () => window.removeEventListener('dhvani:open-render-queue', open);
+    window.addEventListener('dhvani:close-render-queue', close);
+    return () => {
+      window.removeEventListener('dhvani:open-render-queue', open);
+      window.removeEventListener('dhvani:close-render-queue', close);
+    };
   }, []);
   const queueStopRef = useRef(false);
   const runRenderQueue = async () => {
@@ -7010,7 +7036,7 @@ export default function App() {
       case 'add_music': {
         const job = projectFor(args.projectId);
         if (!job.syncBank || !job.syncBaseReport) throw new Error('Music goes under the dub: run dhvani_app_dub_sync first.');
-        if (backgroundOf(job)) throw new Error('This project already has a background track. The user can change it in Edit timing.');
+        if (backgroundOf(job)) throw new Error('This project already has a background track. The user can change it in Audio edit.');
         const offered = args.music as { token: string; name: string } | undefined;
         let music = aiPendingMusicRef.current[job.id] ?? null;
         if (offered) {
@@ -7028,7 +7054,7 @@ export default function App() {
         const kept = keepBackground(now.syncEdits, now.syncAudioTracks, info);
         aiLiveRef.current.handleSyncEditsChange(kept.edits, `${client}: music`, kept.tracks);
         delete aiPendingMusicRef.current[job.id];
-        return { ...summaryOf(job), note: 'The music is on the background track under the dub, from the start at 0 dB. Its level is set in Edit timing.' };
+        return { ...summaryOf(job), note: 'The music is on the background track under the dub, from the start at 0 dB. Its level is set in Audio edit.' };
       }
       case 'video_timeline':
         return videoState(projectFor(args.projectId));
@@ -8196,10 +8222,10 @@ export default function App() {
           />
         }
         activeJob={activeJob}
-        activeStep={activeStep}
+        activeStep={videoEditStep && activeStep === 3 ? 4 : activeStep}
         onStepChange={handleStepChange}
         openUpTo={headerGate.upTo}
-        lockedWhy={headerGate.why}
+        lockedWhy={videoEditLocked ? { ...headerGate.why, 4: videoEditLocked } : headerGate.why}
         sourceLanguage={activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage}
         targetLanguage={activeJob?.language || selectedLanguage}
         mediaDuration={activeJob?.audioBuffer?.duration}
@@ -8414,9 +8440,14 @@ export default function App() {
       {/* Main Express Dubbing Studio */}
       <main className="flex-1 flex flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8 2xl:px-10 w-full mx-auto min-w-0">
         <AiMarksContext.Provider value={activeAiMarks}>
+        <CrashGuard name="This page" size="page" resetKey={`${activeJobId}:${activeStep}`}>
         <ExpressDubWizard
           activeStep={activeStep}
           onStepChange={handleStepChange}
+          videoEditStep={videoEditStep}
+          onVideoEditStep={setVideoEditStep}
+          onVideoEditLocked={setVideoEditLocked}
+          onExportProject={activeJob ? (light) => handleExportProject(activeJob.id, { light }) : undefined}
           activeJob={activeJob}
           onSyncOptionsChange={(projectId, options) => updateJob(projectId, { syncOptions: options })}
           syncSettingsRequest={syncSettingsRequest}
@@ -8646,10 +8677,16 @@ export default function App() {
           onCancelTranslation={activeJob ? () => cancelTranslation(activeJob.id) : undefined}
           onOpenPromptModal={() => setIsPromptModalOpen(true)}
           onOpenVoiceChanger={() => setIsVoiceChangerOpen(true)}
+          onChangeTimelines={(change, label) => activeJob && updateJobWith(activeJob.id, change, { label })}
+          onChangeVoiceOf={(file, onDone) => {
+            setVoiceChangeTake({ file, onDone });
+            setIsVoiceChangerOpen(true);
+          }}
           onOpenTextToSpeech={() => setIsTextToSpeechOpen(true)}
           analysisSensitivity={activeJob?.analysisSensitivity ?? 50}
           onSensitivityChange={activeJobHasTranscript ? undefined : handleSensitivityChange}
         />
+        </CrashGuard>
         </AiMarksContext.Provider>
       </main>
 
@@ -8684,7 +8721,11 @@ export default function App() {
       {/* Voice Changer Studio Modal */}
       <VoiceChangerModal
         isOpen={isVoiceChangerOpen}
-        onClose={() => setIsVoiceChangerOpen(false)}
+        onClose={() => {
+          setIsVoiceChangerOpen(false);
+          setVoiceChangeTake(null);
+        }}
+        take={voiceChangeTake}
         dubbedAudioFile={voiceChangerDubFile}
         // A synced dub held as peaks only: the voice changer decodes its file when it opens.
         dubbedAudioBuffer={decodedBuffer(voiceChangerBuffer)}

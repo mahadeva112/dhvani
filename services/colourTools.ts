@@ -11,6 +11,8 @@
  * table. The scopes use the table itself.
  */
 
+import { huePixel } from './hueCurves.ts';
+
 /** A curve's points, x and y 0–1, in x order. */
 export type CurvePoint = [number, number];
 export interface GradeCurves {
@@ -277,6 +279,7 @@ export const lookPixel = (math: {
   gamma: number[];
   curves?: GradeCurves;
   lut?: { name: string; size: number; data: string; strength: number };
+  hues?: number[];
 }): ((r: number, g: number, b: number) => [number, number, number]) => {
   const table = math.lut ? unpackLut(math.lut) : null;
   const lut = table ? lutAt(table, math.lut!.strength) : null;
@@ -292,9 +295,32 @@ export const lookPixel = (math: {
     });
     if (curve) {
       const at = (t: number[], v: number) => t[Math.round(clamp01(v) * 255)];
-      return [at(curve.r, out[0]), at(curve.g, out[1]), at(curve.b, out[2])];
-    }
-    [r, g, b] = out;
-    return [r, g, b];
+      [r, g, b] = [at(curve.r, out[0]), at(curve.g, out[1]), at(curve.b, out[2])];
+    } else [r, g, b] = out;
+    return math.hues ? huePixel(math.hues, r, g, b) : [r, g, b];
   };
+};
+
+/* ---------- colour wheels ---------- */
+
+/** Hue (0–360) and saturation (0–1) of a colour: where the puck sits. */
+export const wheelPlace = (hex: string): { hue: number; sat: number } => {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+  const max = Math.max(r, g, b);
+  const span = max - Math.min(r, g, b);
+  if (!Number.isFinite(n) || max === 0 || span === 0) return { hue: 0, sat: 0 };
+  const hue = max === r ? ((g - b) / span) % 6 : max === g ? (b - r) / span + 2 : (r - g) / span + 4;
+  return { hue: (hue * 60 + 360) % 360, sat: span / max };
+};
+/** The full-bright colour at a hue and saturation, as #rrggbb. */
+export const wheelColor = (hue: number, sat: number): string => {
+  const s = Math.min(1, Math.max(0, sat));
+  const channel = (n: number) => {
+    const k = (n + hue / 60) % 6;
+    return Math.round((1 - s * Math.max(0, Math.min(k, 4 - k, 1))) * 255)
+      .toString(16)
+      .padStart(2, '0');
+  };
+  return `#${channel(5)}${channel(3)}${channel(1)}`;
 };

@@ -128,7 +128,7 @@ export const SaveScriptMenu: React.FC<SaveScriptMenuProps> = ({
               </div>
               <p className="text-[11.5px] text-slate-400 leading-snug">
                 {scope === 'heard'
-                  ? `${removedCount > 0 ? `Leaves out ${removedCount} ${removedCount === 1 ? 'cue' : 'cues'} removed in Edit timing; times` : 'Times'} as in the synced dub. The script file is always whole.`
+                  ? `${removedCount > 0 ? `Leaves out ${removedCount} ${removedCount === 1 ? 'cue' : 'cues'} removed in Audio edit; times` : 'Times'} as in the synced dub. The script file is always whole.`
                   : 'Every cue at its time in the original, removed ones too.'}
               </p>
             </div>

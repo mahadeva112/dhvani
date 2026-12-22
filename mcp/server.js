@@ -1241,7 +1241,7 @@ server.registerTool(
   {
     title: 'Add music under the dub',
     description:
-      'Lays a music/BGM file under a dubbed project on its background track (Edit timing), from the start at 0 dB. Leave filePath out to use ' +
+      'Lays a music/BGM file under a dubbed project on its background track (Audio edit), from the start at 0 dB. Leave filePath out to use ' +
       'the music given to dhvani_app_import. Needs a dub first. Free.',
     inputSchema: { projectId: z.string().optional(), filePath: z.string().optional().describe('Absolute path of the music file.') },
     annotations: IN_APP_CHANGE,

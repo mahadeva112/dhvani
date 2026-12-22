@@ -4,6 +4,9 @@
  * video, the synced dub, the subtitles timed to it); nothing here changes them.
  */
 
+import { cleanV1Fx, withOldBlur, type V1Fx } from './v1Fx.ts';
+import { lookMath, normalizeLooks, type LookMath, type VideoLook } from './videoLooks.ts';
+import { COMP_START, cleanSound } from '../server/lib/soundMix.js';
 import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, TILT_DEPTH } from '../server/lib/clipFx.js';
 import { normalizeMask } from './clipMask.ts';
 
@@ -87,7 +90,16 @@ export interface VideoInsert {
   glitch?: { amount: number; every: number; seed: number } | null;
   /** Motion blur, 0–1: frames blended in the MP4 (the preview softens keyframed moves along their way). */
   motionBlur?: number;
+  /** Slower than its file (speed or ramp): frames blended, or new ones made between ('smooth'), in the MP4; unset repeats frames. */
+  slow?: SlowMotion;
+  /** Its file is a stretch of another turned round (Play backwards): that file, and the moment of it this one starts from. */
+  reversed?: { of: string; end: number };
+  /** Its own look: colours this clip only, wherever it goes (the Look lane colours whatever is under it). */
+  look?: ClipLook | null;
 }
+export type SlowMotion = 'blend' | 'smooth';
+export const isSlowMotion = (v: unknown): v is SlowMotion => v === 'blend' || v === 'smooth';
+export type ClipLook = Pick<VideoLook, 'look' | 'strength' | 'grade'>;
 
 /** The clips of the compound `id`, in time order. */
 export const compoundMembers = (clips: VideoInsert[], id: string) => clips.filter((c) => c.compound?.id === id).sort((a, b) => a.start - b.start || insertTrack(a) - insertTrack(b));
@@ -407,8 +419,12 @@ export interface ClipTransform {
   x: number;
   y: number;
   rotation: number;
-  /** V1 only: motion blur 0–1 (the MP4 blends neighbouring frames). */
+  /** V1 only, before its effects had stretches of their own: read once into `fx`. */
   motionBlur?: number;
+  /** V1 only: its effects over stretches of it (services/v1Fx.ts). */
+  fx?: V1Fx[];
+  /** V1 only: an HDR video's own colours left as they are in the MP4 (brought to normal ones unless set). */
+  hdr?: 'keep';
   /** Turned in depth (3D), degrees: forward or back about its across line (tiltX), sideways about its up line (tiltY); unset flat. */
   tiltX?: number;
   tiltY?: number;
@@ -447,10 +463,12 @@ export const clipTransform = (clip: Pick<VideoInsert, 'transform'>): ClipTransfo
 export const isTilted = (t: Pick<ClipTransform, 'tiltX' | 'tiltY'>, keys?: ClipKeys | null) => Boolean(t.tiltX || t.tiltY || keys?.tiltX?.length || keys?.tiltY?.length);
 /** The CSS that turns a picture in depth, after its move, turn and size: as the MP4's corners (server/lib/clipFx.js tiltPoint). */
 export const tiltCss = (t: Pick<ClipTransform, 'tiltX' | 'tiltY'>) => (t.tiltX || t.tiltY ? ` perspective(${TILT_DEPTH * 100}cqh) rotateY(${t.tiltY ?? 0}deg) rotateX(${t.tiltX ?? 0}deg)` : '');
-/** The main video's (V1's) size and place in the frame, from a saved value; unset fills the frame as it always has. */
+const mainFx = (fx: V1Fx[]) => (fx.length > 0 ? { fx } : {});
+/** The main video's (V1's) size and place in the frame, and its effects, from a saved value; unset fills the frame as it always has. */
 export const mainTransform = (raw: Partial<ClipTransform> | null | undefined): ClipTransform => ({
   ...clipTransform({ transform: raw ?? null }),
-  ...(finite(raw?.motionBlur, 0) > 0 && { motionBlur: within(finite(raw?.motionBlur, 0), 0, 1) }),
+  ...mainFx(withOldBlur(cleanV1Fx(raw?.fx), finite(raw?.motionBlur, 0))),
+  ...(raw?.hdr === 'keep' && { hdr: 'keep' as const }),
 });
 /** Whether a size and place changes anything. */
 export const isMoved = ({ zoom, x, y, rotation }: ClipTransform) => Math.abs(zoom - 1) > 0.0005 || Math.abs(x) > 0.0005 || Math.abs(y) > 0.0005 || Math.abs(rotation % 360) > 0.005;
@@ -488,7 +506,33 @@ export interface MediaItem {
   thumb?: string | null;
   width?: number;
   height?: number;
+  /** A subclip: only this stretch of the file, under a name of its own. */
+  sub?: { from: number; to: number };
+  name?: string;
+  /** Made here: a sound effect from a description (Audio › Sound effects lists it). */
+  made?: 'sound';
 }
+
+/** What the bin calls an item, and how long it is: a subclip's own, else its file's. */
+export const mediaName = (item: Pick<MediaItem, 'file' | 'name'>) => item.name || item.file.name;
+export const mediaLength = (item: Pick<MediaItem, 'duration' | 'sub'>) => (item.sub ? item.sub.to - item.sub.from : item.duration);
+
+/**
+ * A clip whose file was turned round (`file`, the stretch `from`–`to` of the
+ * old one backwards), or put back (`back`): the same pictures in the other
+ * order, in the same place, its keyframes where they were on the timeline.
+ */
+export const turnedClip = (clip: VideoInsert, made: { file: File; duration: number; from: number; to: number } | { back: File; duration: number }): VideoInsert => {
+  const speed = insertSpeed(clip);
+  const length = insertLength(clip);
+  const last = insertFrom(clip) + length * speed;
+  const next: VideoInsert =
+    'back' in made
+      ? { ...clip, file: made.back, duration: made.duration, from: ms(Math.max(0, (clip.reversed?.end ?? last) - last)), length: ms(length), reversed: undefined }
+      : { ...clip, file: made.file, duration: made.duration, from: ms(Math.max(0, made.to - last)), length: ms(length), reversed: { of: mediaKey(clip.file), end: made.to } };
+  const keys = cleanKeys(clip.keys);
+  return keys ? { ...next, keys: shiftKeys(keys, keyBase(clip) - keyBase(next)) } : next;
+};
 
 /** The same file whether it came back from the project store or not: name, size and date. */
 export const mediaKey = (file: { name: string; size: number; lastModified?: number }) => `${file.name}|${file.size}|${file.lastModified ?? 0}`;
@@ -1086,7 +1130,23 @@ export interface InsertLayer {
   glitch?: { a: number; b: number; shift: number }[];
   glitchAmount?: number;
   motionBlur?: number;
+  /** Its own look, as the sums that draw it. */
+  look?: LookMath;
+  slow?: SlowMotion;
 }
+
+const looksKept = new WeakMap<object, LookMath | null>();
+/** A clip's own look as the sums that draw it; null with none, or one that changes nothing. */
+const clipLookOf = (clip: Pick<VideoInsert, 'look'>): LookMath | null => {
+  if (!clip.look) return null;
+  let math = looksKept.get(clip.look);
+  if (math === undefined) {
+    const look = normalizeLooks([{ ...clip.look, id: 'clip', start: 0, end: 1 }])[0];
+    math = look && look.strength > 0 ? lookMath(look) : null;
+    looksKept.set(clip.look, math);
+  }
+  return math;
+};
 
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
 export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: VideoTracks | null): InsertLayer[] => {
@@ -1153,6 +1213,8 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
         glitchAmount: cleanGlitch(clip.glitch)!.amount,
       }),
       ...(finite(clip.motionBlur, 0) > 0 && clip.still !== 'blur' && { motionBlur: within(finite(clip.motionBlur, 0), 0, 1) }),
+      ...(isSlowMotion(clip.slow) && !clip.still && !clip.freeze && { slow: clip.slow }),
+      ...(clipLookOf(clip) && clip.still !== 'blur' && { look: clipLookOf(clip)! }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
@@ -1748,9 +1810,34 @@ export type MasterMix=MasterLevels & {
   gateDb?: number;
   ceilingDb?: number;
   bands?:number[];automation?:{t:number;v:number}[]}
+/** One track's sound, only what is not off (server/lib/soundMix.js has the sums, for the preview and the MP4 alike). */
+export interface TrackSound {
+  /** dB on the track as a whole. */
+  gain?: number;
+  /** -100 left to 100 right. */
+  pan?: number;
+  /** Clean up, 0–100 each; the low cut in Hz, the gate's threshold in dB (below 0). */
+  noise?: number;
+  hum?: number;
+  humHz?: 60;
+  echo?: number;
+  deEss?: number;
+  lowCut?: number;
+  gate?: number;
+  /** dB at soundMix.js EQ_BANDS. */
+  eq?: number[];
+  comp?: { threshold: number; ratio: number; attack: number; release: number; makeup: number };
+  /** The original and the music: whether they dip under the dub and by how much, when it is not the mix's own. */
+  duck?: boolean;
+  duckDb?: number;
+}
+export type SoundTrack = 'dub' | 'original' | 'music';
+export type SoundSettings = Partial<Record<SoundTrack, TrackSound>> & { master?: Pick<TrackSound, 'eq' | 'comp'> };
 export const flatMaster:MasterLevels={voice:0,bass:0,mid:0,treble:0,threshold:0,startDb:0,endDb:0,bed:0}
 export interface VideoMix {
   master?:MasterMix;
+  /** Each track's own sound settings, and the master's EQ and compressor. */
+  sound?: SoundSettings;
   tracks: boolean;
   original: boolean;
   originalDb: number;
@@ -1760,18 +1847,38 @@ export interface VideoMix {
 
 export const DEFAULT_VIDEO_MIX: VideoMix = { tracks: true, original: false, originalDb: -12, duck: true, duckDb: -9 };
 
+/**
+ * The dub's level, EQ, compressor, high-pass and gate were kept on the master
+ * before each track had its own sound (2026-12-22): the level, high-pass and
+ * gate move to the dub, the EQ and compressor (which always worked on the
+ * whole mix) to the master's own.
+ */
+const withTrackSound = (mix: Partial<VideoMix>): Partial<VideoMix> => {
+  const m = mix.master;
+  if (!m) return mix;
+  const moved = { voice: m.voice, bass: m.bass, mid: m.mid, treble: m.treble, threshold: m.threshold, highPass: m.highPass, gateDb: m.gateDb };
+  if (!Object.values(moved).some(Boolean)) return mix;
+  const dub = { ...mix.sound?.dub, ...(m.voice && { gain: m.voice }), ...(m.highPass && { lowCut: m.highPass }), ...(m.gateDb && { gate: m.gateDb }) };
+  const master = {
+    ...mix.sound?.master,
+    ...((m.bass || m.mid || m.treble) && { eq: [m.bass || 0, 0, m.mid || 0, 0, m.treble || 0] }),
+    ...(m.threshold && { comp: { ...COMP_START, threshold: m.threshold } }),
+  };
+  return { ...mix, sound: { ...mix.sound, dub, master }, master: { ...m, voice: 0, bass: 0, mid: 0, treble: 0, threshold: 0, highPass: 0, gateDb: 0 } };
+};
+
 /** A saved mix made whole, its levels kept in range. */
 export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): VideoMix => {
   const d = DEFAULT_VIDEO_MIX;
-  const r = raw || {};
+  const r = withTrackSound(raw || {});
+  const sound = cleanSound(r.sound) as SoundSettings | undefined;
   const db = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
+    ...(sound && { sound }),
     ...(r.master?{master:{
       ...(r.master.layout === 'stereo' || r.master.layout === '5.1' || r.master.layout === '7.1.4' ? {layout: r.master.layout} : {}),
       ...(r.master.layout === 'stereo' ? {voicePan: db(r.master.voicePan,-100,100,0), bedPan: db(r.master.bedPan,-100,100,0)} : {}),
       ...(r.master.layout === '5.1' || r.master.layout === '7.1.4' ? {rearDb: db(r.master.rearDb,-60,0,-12), heightDb: db(r.master.heightDb,-60,0,-18)} : {}),
-      ...(r.master.highPass ? {highPass: db(r.master.highPass,20,300,80)} : {}),
-      ...(r.master.gateDb ? {gateDb: db(r.master.gateDb,-80,0,0)} : {}),
       ...(r.master.ceilingDb ? {ceilingDb: db(r.master.ceilingDb,-18,0,0)} : {}),
       ...(Array.isArray(r.master.bands)?{bands:r.master.bands.slice(0,3).map(v=>db(v,-48,0,0))}:{}),
       ...(Array.isArray(r.master.automation)?{automation:r.master.automation.filter(p=>p&&Number.isFinite(p.t)&&Number.isFinite(p.v)).slice(0,48).map(p=>({t:p.t,v:db(p.v,-60,12,0)}))}:{}),

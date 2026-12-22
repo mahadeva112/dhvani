@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { autoDirect, autoFixLimitsOf, closeUpParts, DEFAULT_AUTO_FIX_LIMITS, lineBadness, partJoinKinds, pauseRoom, sameWords, shiftParts } from './autoDirector.ts';
-import { measureEdits, partEnd, partsOf, spokenSpan, type SyncBank, type SyncBankLine } from './syncEditModel.ts';
+import { isAutoEdit, measureEdits, partEnd, partsOf, rebaseEdits, spokenSpan, type SyncBank, type SyncBankLine } from './syncEditModel.ts';
 import type { SyncTake, SyncTakes } from './syncTakes.ts';
 import type { SyncReport, SyncUnitReport } from './syncService.ts';
 
@@ -165,8 +165,9 @@ test('a fix never crowds the line before it or plays over it', () => {
   const p1 = partsOf(updates?.syncEdits ?? null, l1, RATE);
   const p2 = partsOf(updates?.syncEdits ?? null, (updates?.syncBank ?? state.syncBank).lines[1], RATE);
   assert.ok(p2[0].start >= partEnd(p1[p1.length - 1]) - 1e-9);
-  // Still 0.5 s late at the start, too far to move without crowding line 1: left for the user.
-  assert.equal(outcome.left.find((l) => l.key === '2')?.reason, 'off_sync');
+  // Line 1 gives up a little so line 2 can start near its own time: both fit now.
+  assert.ok(unitOf(after, '1').inSync && unitOf(after, '2').inSync);
+  assert.deepEqual(outcome.left, []);
 });
 
 test('a line the user placed by hand is theirs: left alone, said why', () => {
@@ -374,7 +375,7 @@ test('after retakes: a take that sounds unlike the line is never played, a fitti
 test('a line read again that still doesn’t fit says so, and one held back by the ceiling says that', () => {
   const state = project(
     [line('1', 1, 1.9), line('2', 3.6, 3), line('3', 5.6, 1.5), line('4', 8.6, 1)],
-    [unit('1', 1, 3), unit('2', 3.6, 5.2), unit('3', 5.6, 7.5), unit('4', 7.6, 9)]
+    [unit('1', 1, 3), unit('2', 3.6, 5.2), unit('3', 5.6, 7.5), unit('4', 7.6, 10.6)]
   );
   const { outcome } = autoDirect({ ...state, retaken: { '2': 2 }, held: ['4'] });
   assert.match(outcome.left.find((l) => l.key === '2')!.why, /^Read again 2 times in the same words, and no take fits yet\. It needs fewer words/);
@@ -383,7 +384,8 @@ test('a line read again that still doesn’t fit says so, and one held back by t
 
 test('a second run counts its limits from where Sync put the line, so moves never add up past them', () => {
   const lines = [line('1', 1, 1.9), line('2', 4.1, 1), line('3', 7, 1)];
-  const state = project(lines, [unit('1', 1, 3), unit('2', 3.6, 5), unit('3', 7, 8)]);
+  // Late at its start and early at its end: Sync set it between the two, so it may only move by the limit.
+  const state = project(lines, [unit('1', 1, 3), unit('2', 3.6, 5.6), unit('3', 7, 8)]);
   const first = autoDirect(state);
   assert.ok(first.updates);
   const moved = first.outcome.changes.find((c) => c.key === '2')!;
@@ -408,4 +410,63 @@ test('the strip has every line where the original says it, as it sat before and 
       ['3', 6, 8, 'ok', 'ok'],
     ]
   );
+});
+
+test('one long line no longer makes the lines after it late: each goes back to its own time, past the move limit', () => {
+  const jam = (speech: number) =>
+    project(
+      [line('1', 1, speech), line('2', 4.6, 2.2), line('3', 7.1, 2.2), line('4', 9.6, 2.2), line('5', 13, 1)],
+      [unit('1', 1, 3.8), unit('2', 4, 6.3), unit('3', 6.5, 8.8), unit('4', 9, 11.3), unit('5', 13, 14)]
+    );
+  // Line 1 ran long, so Sync put 2, 3 and 4 over half a second late, one against the next.
+  const state = jam(3.1);
+  assert.equal(state.syncBaseReport.units.filter((u) => (u.offset ?? 0) > 0.25).length, 3);
+  const { outcome, updates } = autoDirect(state);
+  const after = updates!.syncReport;
+  for (const key of ['2', '3', '4']) assert.ok(Math.abs(unitOf(after, key).offset!) <= 0.15, `line ${key} off ${unitOf(after, key).offset}`);
+  assert.equal(after.summary.overlaps, 0);
+  assert.ok(outcome.changes.find((c) => c.key === '4')!.move! < -0.25);
+  // Line 5 was in its place: nothing touched it.
+  assert.equal(updates!.syncEdits!['5'], undefined);
+  // Too long to fit within the limits: the line after it stays a little late, and the lateness stops there.
+  const far = autoDirect(jam(3.35)).updates!.syncReport;
+  assert.ok(unitOf(far, '2').offset! < 0.6);
+  for (const key of ['3', '4']) assert.ok(Math.abs(unitOf(far, key).offset!) <= 0.15, `line ${key} off ${unitOf(far, key).offset}`);
+});
+
+test('a whole line that sits late goes back, even alone; one Sync set between a late start and an early end stays near', () => {
+  const alone = (srcEnd: number) => autoDirect(project([line('1', 1, 1.9), line('2', 5, 1), line('3', 9, 1)], [unit('1', 1, 3), unit('2', 4, srcEnd), unit('3', 9, 10)]));
+  assert.ok(Math.abs(unitOf(alone(5).updates!.syncReport, '2').offset!) <= 0.15);
+  assert.ok(Math.abs(unitOf(alone(7).updates!.syncReport, '2').placedStart! - 4.75) < 1e-6);
+});
+
+test('a line held by the user is a wall: the lines around it never move into it', () => {
+  const lines = [line('1', 1, 3.35), line('2', 4.6, 2.2), line('3', 7.1, 2.2)];
+  const state = project(lines, [unit('1', 1, 3.8), unit('2', 4, 6.3), unit('3', 6.5, 8.8)]);
+  const { updates } = autoDirect({ ...state, syncEdits: { '2': { locked: true, parts: partsOf(null, lines[1], RATE) } } });
+  const edits = updates?.syncEdits ?? null;
+  assert.ok(partEnd(partsOf(edits, lines[0], RATE)[0]) <= 4.5 + 1e-9);
+  assert.ok(partsOf(edits, lines[2], RATE)[0].start >= 6.9 - 1e-9);
+});
+
+test('a line already read faster before the dub is stretched no further than still sounds natural', () => {
+  const at = (stretched?: number) => autoDirect(project([line('1', 1, 3.05), line('2', 4.3, 2)], [unit('1', 1, 3.9, stretched ? { stretched } : {}), unit('2', 4, 6)]), { maxMove: 0.1, maxStretch: 0.08 });
+  const rateOf = (r: ReturnType<typeof autoDirect>) => r.updates?.syncEdits?.['1']?.parts[0].rate ?? 1;
+  assert.ok(rateOf(at(1.15)) <= 1);
+  assert.ok(rateOf(at(1.1)) <= 1.041);
+});
+
+test('what Auto-fix placed is not the user’s until they change it, and a run after a restart starts from Sync’s place', () => {
+  const state = project([line('1', 1, 1.9), line('2', 5, 1), line('3', 9, 1)], [unit('1', 1, 3), unit('2', 4, 5), unit('3', 9, 10)]);
+  const { updates } = autoDirect(state);
+  const edit = updates!.syncEdits!['2'];
+  assert.ok(isAutoEdit(edit));
+  assert.ok(!isAutoEdit({ ...edit, locked: true }));
+  assert.ok(!isAutoEdit({ ...edit, parts: edit.parts.map((p) => ({ ...p, start: p.start + 0.05 })) }));
+  // Held for Sync changed lines only, then let go: still Auto-fix's.
+  const held = rebaseEdits({ '2': { ...edit, locked: true } }, state.syncBank, { ...state.syncBank, lines: state.syncBank.lines.map((l) => ({ ...l, locked: true })) });
+  assert.ok(isAutoEdit({ ...held.edits['2'], locked: false }));
+  const again = autoDirect({ ...updates!, syncEdits: updates!.syncEdits });
+  assert.equal(again.outcome.left.length, 0);
+  assert.equal(again.updates, null);
 });

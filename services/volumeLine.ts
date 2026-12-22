@@ -73,6 +73,19 @@ export const moveVolumePoint = (keys: VolumeKey[] | undefined, t: number, to: nu
   return cleanVolume(list.map((k, n) => (n === at ? { t: Math.min(hi, Math.max(lo, to)), db } : k)));
 };
 
+/** Points drawn on one reading put on another of the same words: each stays at the same place in the same word or pause. */
+export const volumeOnWords = (keys: VolumeKey[] | undefined, was: { start: number; end: number }[], now: { start: number; end: number }[]): VolumeKey[] | undefined => {
+  if (!keys?.length || was.length === 0 || was.length !== now.length) return undefined;
+  const a = was.flatMap((w) => [w.start, w.end]);
+  const b = now.flatMap((w) => [w.start, w.end]);
+  const at = (t: number) => {
+    if (t <= a[0]) return Math.max(0, b[0] - (a[0] - t));
+    for (let n = 1; n < a.length; n++) if (t <= a[n]) return a[n] - a[n - 1] < 1e-6 ? b[n] : b[n - 1] + ((t - a[n - 1]) / (a[n] - a[n - 1])) * (b[n] - b[n - 1]);
+    return b[b.length - 1] + (t - a[a.length - 1]);
+  };
+  return cleanVolume(keys.map((k) => ({ t: at(k.t), db: k.db })));
+};
+
 /** The points as seconds from `from` (what the server's render counts in a part's own samples). */
 export const volumeFrom = (keys: VolumeKey[] | undefined, from: number): VolumeKey[] | undefined =>
   keys && keys.length > 0 ? keys.map((k) => ({ t: Math.round((k.t - from) * 10000) / 10000, db: k.db })) : undefined;

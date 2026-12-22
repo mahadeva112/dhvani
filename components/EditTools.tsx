@@ -94,7 +94,7 @@ export function useDetachedPanel(name: string) {
         : createPortal(
             <div className="ve-pro vs-studio flex flex-col h-screen">
               <div
-                className="flex justify-between items-center p-2 bg-zinc-800 text-xs"
+                className="flex justify-between items-center p-2 bg-slate-900 text-xs"
                 style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
               >
                 {name}

@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
+import { soundOutline } from '../lib/soundOutline.js';
+import { makeReversed } from '../lib/clipReverse.js';
 import { storeSmallerCopy } from '../lib/smallerVideo.js';
 import { findScenes, makeProxyVideo, PROXY_HEIGHTS, SCENE_THRESHOLDS } from '../lib/videoAnalyse.js';
 
@@ -75,6 +77,52 @@ videoAnalyseRouter.put(
       reply.fail(err);
     } finally {
       await fs.promises.rm(input, { force: true }).catch(() => {});
+    }
+  })
+);
+
+/** PUT /api/media/sound-outline — a file as the body; its loudness every 5 ms (base64, a byte each), or null without sound. */
+videoAnalyseRouter.put(
+  '/media/sound-outline',
+  asyncHandler(async (req, res) => {
+    const reply = lineReply(req, res);
+    await fs.promises.mkdir(SCENE_DIR, { recursive: true });
+    const input = path.join(SCENE_DIR, `${randomUUID()}.in`);
+    try {
+      await pipeline(req, fs.createWriteStream(input), { signal: reply.signal });
+      reply.send({ uploaded: true });
+      const outline = await soundOutline(input, { signal: reply.signal });
+      reply.send({ done: true, outline: outline?.toString('base64') ?? null });
+      res.end();
+    } catch (err) {
+      reply.fail(err);
+    } finally {
+      await fs.promises.rm(input, { force: true }).catch(() => {});
+    }
+  })
+);
+
+/**
+ * PUT /api/media/reverse?from=1.5&to=8 — a video as the body: that stretch of
+ * it backwards. Replies as the proxy does, with the stretch it took.
+ */
+videoAnalyseRouter.put(
+  '/media/reverse',
+  asyncHandler(async (req, res) => {
+    const from = Math.max(0, Number(req.query.from) || 0);
+    const to = Number(req.query.to) > from ? Number(req.query.to) : Infinity;
+    const reply = lineReply(req, res);
+    try {
+      const made = await storeSmallerCopy(req, {
+        signal: reply.signal,
+        make: (input, output, { signal, onProgress }) => makeReversed(input, output, { from, to, signal, onProgress }),
+        onUploaded: () => reply.send({ uploaded: true }),
+        onProgress: reply.progress,
+      });
+      reply.send({ done: true, ...made });
+      res.end();
+    } catch (err) {
+      reply.fail(err);
     }
   })
 );

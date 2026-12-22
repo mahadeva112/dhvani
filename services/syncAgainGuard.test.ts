@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { describeLineEdit, lockLines, moveLine, pickedTakeName, unlockedEdits } from './syncAgainGuard.ts';
 import type { SyncTake, SyncTakes } from './syncTakes.ts';
-import { basePart, syncedParts, type SyncBank, type SyncBankLine, type SyncEdits } from './syncEditModel.ts';
+import { autoMark, basePart, syncedParts, type SyncBank, type SyncBankLine, type SyncEdits } from './syncEditModel.ts';
 
 const RATE = 1000;
 
@@ -163,4 +163,13 @@ test('Moving a whole dub line: its chunks together, copies stay, never before 0:
   // Dragged past the start: stops at 0:00.
   assert.deepEqual(moveLine(null, '1', -10, b)!['1'].parts.map((p) => Math.round(p.start * 1000) / 1000), [0, 1.2]);
   assert.equal(moveLine(null, 'missing', 1, b), null);
+});
+
+test('what Auto-fix did is not asked about before Sync again, until the user changes it', () => {
+  const l = line('1', 4);
+  const parts = [{ ...basePart(l, RATE), start: 3.6 }];
+  const edits = { '1': { locked: false, parts, auto: autoMark(parts) } };
+  assert.deepEqual(unlockedEdits(bank([l]), edits), []);
+  const mine = { '1': { ...edits['1'], parts: [{ ...parts[0], start: 3.4 }] } };
+  assert.equal(unlockedEdits(bank([l]), mine).length, 1);
 });

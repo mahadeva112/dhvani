@@ -2,6 +2,8 @@
 // that takes dropped files, to look at the Media bin and the Frame dropdown
 // without a synced project. Open bench/video-edit.html on the "bench" server.
 // Nothing here reaches the app's build: Vite builds index.html only.
+import type { MixerLevels } from '../components/useTrackMixer';
+import { normalizeVideoMix, type VideoMix } from '../services/videoEdit';
 import type { VideoLook } from '../services/videoLooks';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,6 +12,10 @@ import type { AudioFileInfo, AudioTrack, SyncEdits } from '../services/syncEditM
 import type { SpeakerMonitor } from '../components/SyncEditTimeline';
 import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
+import { useStepHeaderSlot } from '../components/stepHeaderSlot';
+import { setExportNav, type ExportKind } from '../components/ExportNav';
+import { CutListWindow, ProjectSaveWindow } from '../components/ExportExtras';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
 import { PresetShareWindow } from '../components/PresetShareWindow';
@@ -59,11 +65,6 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 const REAL = new URLSearchParams(location.search).has('real');
 // ?video=/tmp/screen-text/demo.mp4: another video under the window (the Screen page's test video has English words burned in).
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
-/** The Mix meters' readings in the bench: a speech-like wobble while playing (the app reads its player). */
-const BENCH_PEAKS = {
-  source: () => 0.25 + 0.2 * Math.abs(Math.sin(performance.now() / 170)) * Math.random(),
-  synth: () => 0.35 + 0.45 * Math.abs(Math.sin(performance.now() / 230)) * Math.random(),
-};
 const ORIGINAL = REAL ? makeOriginal() : null;
 
 const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
@@ -133,7 +134,12 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
 };
 
 const Bench = () => {
+  const [mix, setMix] = useState<VideoMix>(DEFAULT_VIDEO_MIX);
+  const [levels, setLevels] = useState<MixerLevels>({ source: { db: 0, muted: false }, synth: { db: 0, muted: false } });
+  const [solo, setSolo] = useState<'source' | 'synth' | 'both'>('both');
+  (window as unknown as { benchMix: unknown }).benchMix = mix;
   const [media, setMedia] = useState<MediaItem[]>([]);
+  const [lines, setLines] = useState({ current: 'main', list: [{ id: 'main', name: 'Hindi dub' }] });
   const [inserts, setInserts] = useState<VideoInsert[]>([]);
   const [frame, setFrame] = useState(DEFAULT_FRAME);
   const [tracks, setTracks] = useState<VideoTracks | null>(null);
@@ -167,6 +173,18 @@ const Bench = () => {
     const open = () => setQueueOpen(true);
     window.addEventListener('dhvani:open-render-queue', open);
     return () => window.removeEventListener('dhvani:open-render-queue', open);
+  }, []);
+  // The app's one Export window: the same list beside each kind (components/ExportNav.tsx).
+  const slot = useStepHeaderSlot();
+  const [kind, setKind] = useState<ExportKind | null>(null);
+  const go = (next: ExportKind | null) => {
+    setKind(next);
+    setExportOpen(next === 'video');
+    setQueueOpen(next === 'queue');
+  };
+  useEffect(() => {
+    setExportNav({ off: { davinci: 'Not in the bench', srt: 'Not in the bench', audio: 'Not in the bench' }, go });
+    return () => setExportNav(null);
   }, []);
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
@@ -206,7 +224,6 @@ const Bench = () => {
       clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"
       targetLanguage="Hindi"
-      trackPeaks={BENCH_PEAKS}
       captions={captions}
       captionsEdited={false}
       onCaptionsChange={setCaptions}
@@ -224,6 +241,17 @@ const Bench = () => {
       total={30}
       playbackRate={rate}
       onPlaybackRateChange={setRate}
+      timelines={{
+        ...lines,
+        onSwitch: (current) => setLines((l) => ({ ...l, current })),
+        onAdd: (copy) => setLines((l) => ({ current: `t${l.list.length}`, list: [...l.list, { id: `t${l.list.length}`, name: copy ? 'Copy' : 'Timeline 2' }] })),
+        onRename: (name) => setLines((l) => ({ ...l, list: l.list.map((t) => (t.id === l.current ? { ...t, name } : t)) })),
+        onRemove: () => setLines((l) => ({ current: l.list[0].id, list: l.list.filter((t) => t.id !== l.current) })),
+        onBringIn: (name, clips) => {
+          setLines((l) => ({ current: `t${l.list.length}`, list: [...l.list, { id: `t${l.list.length}`, name }] }));
+          setInserts(clips);
+        },
+      }}
       leadIn={leadIn}
       onLeadInChange={(seconds, cut) => {
         setLeadIn(seconds);
@@ -242,17 +270,15 @@ const Bench = () => {
       onTrimChange={setTrim}
       renderExport={(info) => (
         <>
-          {/* As the app's (ExpressDubWizard): DaVinci and Export MP4, each on one line however narrow the window. */}
-          <button type="button" className="h-8 px-3 rounded-lg border border-edge text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-default">
-            <span className="@max-[800px]:sr-only">DaVinci</span>
-          </button>
-          <button type="button" onClick={() => setExportOpen(true)} className="h-8 px-3 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white flex shrink-0 items-center gap-1.5 whitespace-nowrap cursor-default">
-            Export MP4
-          </button>
+          {slot && createPortal(<button type="button" onClick={() => go('video')} className="order-last h-[30px] px-3 rounded-[7px] bg-indigo-500 text-[12.5px] font-semibold text-white">Export</button>, slot)}
+          {kind === 'edl' && <CutListWindow tracks={[1, 2]} onSave={async () => {}} onClose={() => go(null)} />}
+          {kind === 'project' && (
+            <ProjectSaveWindow onClose={() => go(null)} onSaveProject={async () => {}} script={{ title: 'Hindi script', onSave: () => {}, disabled: false, onScopeChange: () => {}, removedCount: 0 }} onExportTranscript={async (format) => ({ status: 'saved', name: `bench.${format}`, downloaded: true, format })} />
+          )}
           {exportOpen && (
             <VideoExportWindow
               queueInfo={{ jobId: 'bench', project: 'Bench · Hindi' }}
-              onClose={() => setExportOpen(false)}
+              onClose={() => go(null)}
               loadVideo={async () => (await fetch(BENCH_VIDEO)).blob()}
               videoName="review-video-demo.mp4"
               insertLimit={info.insertLimit}
@@ -265,15 +291,18 @@ const Bench = () => {
               length={info.length}
               videoSize={info.videoSize}
               defaultName="Bench - Hindi"
-              mix={DEFAULT_VIDEO_MIX}
+              mix={mix}
               onError={(err) => console.error(err)}
             />
           )}
-          {queueOpen && <RenderQueueWindow onClose={() => setQueueOpen(false)} onRenderAll={() => {}} onStop={() => {}} onError={(err) => console.error(err)} />}
+          {queueOpen && <RenderQueueWindow onClose={() => go(null)} onRenderAll={() => {}} onStop={() => {}} onError={(err) => console.error(err)} />}
         </>
       )}
-      mix={DEFAULT_VIDEO_MIX}
-      onMixChange={() => {}}
+      mix={mix}
+      onMixChange={(next) => setMix(normalizeVideoMix(next))}
+      audioTracks={[{ name: 'Soft pad.wav', gainDb: -6, color: '#84cc16' }]}
+      monitor={{ levels, set: (track, patch) => setLevels((was) => ({ ...was, [track]: { ...was[track], ...patch } })), solo, hear: setSolo }}
+      onListenTrack={async () => ({ noise: 35, hum: 20, echo: 0, deEss: 30, lowCut: 80 })}
       texts={texts}
       looks={looks}
       onLooksChange={setLooks}
@@ -288,13 +317,17 @@ const Bench = () => {
       onFrameChange={setFrame}
       media={media}
       onMediaChange={setMedia}
-      onClose={() => {}}
     />
   );
 };
 
 createRoot(document.getElementById('root')!).render(
   <>
+    {/* The app's bar, as Video edit finds it: its height, and the place for the step's buttons */}
+    <header id="app-header" className="relative z-[46] h-11 px-4 flex items-center gap-1 bg-[#0d0f14] border-b border-edge text-slate-300 text-[13px]">
+      <span className="flex-1">The app's bar</span>
+      <div id="step-header-slot" className="contents" />
+    </header>
     <Bench />
     <PresetShareWindow />
   </>

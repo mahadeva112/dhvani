@@ -6,6 +6,7 @@
  * sorted by depth. Adjustment layers apply their effects to all below them.
  */
 import type { Comp, Layer, Mask, MatteMode, PathData } from './model.ts';
+import { SURFACES } from './model.ts';
 import { numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
 import { tracePath, pathBounds } from './path.ts';
 import { apply as applyM, affine, identity, mul, translate, rotateX, rotateY, transformMatrix, type M4 } from './mat.ts';
@@ -364,17 +365,59 @@ const project = (cam: Cam, comp: Asset, p: number[]): [number, number, number] =
 // ---- A layer's picture -----------------------------------------------------
 
 /** The box of a layer's content in its own space (3D layers are drawn flat into it first). */
-const contentBox = (sc: Scene, l: Layer, pc: PropCtx, measure: Ctx2D): { x: number; y: number; w: number; h: number } => {
+/** "#rrggbb" as shares of one; undefined when it is no such colour. */
+const rgbOf = (v: unknown): number[] | undefined => {
+  const hex = typeof v === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v) ? v.slice(1) : null;
+  if (!hex) return undefined;
+  const full = hex.length === 3 ? [...hex].map((x) => x + x).join('') : hex;
+  return [0, 2, 4].map((k) => parseInt(full.slice(k, k + 2), 16) / 255);
+};
+
+/** A light's colour with its strength (0 to 1) as the fourth; undefined when it is off. */
+const lightOf = (strength: Layer['fillLight'], color: Layer['fillColor'], pc: PropCtx): number[] | undefined => {
+  const on = Math.max(0, Math.min(2, numAt(strength, 0, pc) / 100));
+  return on > 0 ? [...(rgbOf(color === undefined ? undefined : propAt(color, '#ffffff', pc)) ?? [1, 1, 1]), on] : undefined;
+};
+
+/** How far a text's animators may carry its letters off their places, in layer pixels: a 3D text is drawn on a flat sheet first, and what is past the sheet's edge would be cut off. */
+const animatorReach = (l: Layer, letters: number, size: number, pc: PropCtx) => {
+  let x = 0;
+  let y = 0;
+  let grow = 1;
+  for (const an of l.text?.animators ?? []) {
+    const p = an.props ?? {};
+    for (const v of [p.position, p.lineSpacing]) {
+      if (v === undefined) continue;
+      const at = vecAt(v, [0, 0], pc);
+      x += Math.abs(at[0] ?? 0);
+      y += Math.abs(at[1] ?? 0);
+    }
+    if (p.tracking !== undefined) x += (Math.abs(numAt(p.tracking, 0, pc)) / 1000) * size * letters;
+    if (p.scale !== undefined) grow = Math.max(grow, ...vecAt(p.scale, [100, 100], pc).slice(0, 2).map((v) => Math.abs(v) / 100));
+    if (p.blur !== undefined) { const b = 2 * Math.max(...vecAt(p.blur, [0, 0], pc).slice(0, 2)); x += b; y += b; }
+  }
+  return { x: x + (grow - 1) * size, y: y + (grow - 1) * size };
+};
+
+/** The layer's own box. `tight`: round what is seen (the editor's handles), not the sheet it is drawn on. */
+const contentBox = (sc: Scene, l: Layer, pc: PropCtx, measure: Ctx2D, tight = false): { x: number; y: number; w: number; h: number } => {
   const size = contentSize(l, sc);
   if (size) return { x: 0, y: 0, ...size };
   if (l.text) {
     const lay = layoutText(measure, l.text, pc);
+    if (tight) {
+      const x = Math.min(...lay.lines.map((ln) => ln.x0));
+      const right = Math.max(...lay.lines.map((ln) => ln.x0 + ln.w));
+      const m = lay.size * 0.08;
+      return { x: x - m, y: lay.box.y - m, w: Math.max(lay.size * 0.3, right - x) + 2 * m, h: lay.box.h + 2 * m };
+    }
     const m = lay.size * 1.5;
-    return { x: lay.box.x - m, y: lay.box.y - m, w: lay.box.w + 2 * m, h: lay.box.h + 2 * m };
+    const reach = animatorReach(l, Math.max(...lay.lines.map((_, li) => lay.glyphs.filter((g) => g.line === li).length)), lay.size, pc);
+    return { x: lay.box.x - m - reach.x, y: lay.box.y - m - reach.y, w: lay.box.w + 2 * (m + reach.x), h: lay.box.h + 2 * (m + reach.y) };
   }
   if (l.shapes) {
     const b = pathBounds(shapePaths(l.shapes, pc));
-    const m = Math.max(40, Math.max(b.w, b.h) * 0.25);
+    const m = tight ? 0 : Math.max(40, Math.max(b.w, b.h) * 0.25);
     return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m };
   }
   return { x: 0, y: 0, w: sc.comp.w, h: sc.comp.h };
@@ -533,34 +576,131 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
       source: vecAt(l.lightPosition, [0, 0, -sc.comp.w], pc).slice(0, 3),
       kind: l.lightType === 'spot' ? 2 : l.lightType === 'point' ? 1 : 0,
       cone: Math.cos(Math.max(1, Math.min(179, numAt(l.spotAngle, 45, pc))) * Math.PI / 360),
+      // A directional light comes from its own place too, once it is given one.
+      aimed: l.lightPosition !== undefined && (!l.lightType || l.lightType === 'directional'),
+      lightColor: rgbOf(l.lightColor === undefined ? undefined : propAt(l.lightColor, '#ffffff', pc)) ?? [1, 1, 1],
+      side: rgbOf(l.sideColor === undefined ? undefined : propAt(l.sideColor, '#ffffff', pc)),
       gloss: Math.max(0, Math.min(1, numAt(l.gloss, 0, pc) / 100)),
+      cut: l.bevelStyle === 'round' ? 1 : l.bevelStyle === 'chamfer' ? 2 : 0,
+      surface: Math.max(0, SURFACES.indexOf(l.surface ?? 'plain')),
+      surfaceScale: Math.max(0.05, numAt(l.surfaceScale, 100, pc) / 100),
+      fill: lightOf(l.fillLight, l.fillColor, pc),
+      fillAt: vecAt(l.fillPosition, [sc.comp.w * 1.1, sc.comp.h * 0.8, -sc.comp.w * 0.5], pc).slice(0, 3),
+      rim: lightOf(l.rimLight, l.rimColor, pc),
       blur: Math.min(80, Math.abs(distance - (cam.focus ?? distance)) / distance * (cam.aperture ?? 0) * s),
     };
     if (material.source.length < 3) material.source[2] = -sc.comp.w;
-    let rendered = false;
-    if (l.text?.animators?.some(a => a.props.rotationX != null || a.props.rotationY != null || a.props.position != null)) {
-      // Keep one depth buffer across glyphs. Flush the final transparent
-      // canvas to present even when trailing whitespace was skipped.
-      const batch = { first: true, finish: false };
-      let ok = true;
-      drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height, (x, y, z, rx, ry) => {
+    /** The layer's mesh, at `place` in the world, onto `onto`: the layer itself, or its shadow or mirror picture on the floor. */
+    const paint = (onto: Ctx2D, place: M4, look: Parameters<typeof drawMesh>[6], shared: Scene['batch']): boolean => {
+      let rendered = false;
+      if (l.text?.animators?.some(a => a.props.rotationX != null || a.props.rotationY != null || a.props.position != null)) {
+        // Keep one depth buffer across glyphs. Flush the final transparent
+        // canvas to present even when trailing whitespace was skipped.
+        const batch = { first: true, finish: false };
+        let ok = true;
+        // Each letter on its own small sheet, not the whole line's: a long line stays quick. Letters that turn
+        // about their word, sit on a path or off their own middle may be anywhere on the line: those take it all.
+        const near = (l.text.anchorGrouping ?? 'chars') === 'chars' && !l.text.path && l.text.groupAlign === undefined && !l.text.animators.some((a) => a.props.anchor !== undefined);
+        const size = Math.max(1, numAt(l.text.size, 100, pc));
+        const half = (size * 1.6 + 2 * Math.max(0, numAt(l.text.strokeWidth, 0, pc)) + animatorReach({ ...l, text: { ...l.text, animators: l.text.animators.map((a) => ({ ...a, props: { scale: a.props.scale, blur: a.props.blur } })) } }, 1, size, pc).x) * res;
+        drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height, (x, y, z, rx, ry) => {
+          mask();
+          const turn = mul(translate(x, y, z), mul(rotateX(rx), mul(rotateY(ry), translate(-x, -y))));
+          const left = Math.max(0, Math.floor((x - box.x) * res - half));
+          const top = Math.max(0, Math.floor((y - box.y) * res - half));
+          const wide = Math.min(flat.canvas.width, Math.ceil((x - box.x) * res + half)) - left;
+          const tall = Math.min(flat.canvas.height, Math.ceil((y - box.y) * res + half)) - top;
+          const own = near && wide > 0 && tall > 0 ? borrowCanvas(wide, tall) : null;
+          if (own) {
+            own.ctx.drawImage(flat.canvas as CanvasImageSource, left, top, wide, tall, 0, 0, wide, tall);
+            const { width, height } = own.canvas;
+            ok = ok && drawMesh(onto, own, { x: box.x + left / res, y: box.y + top / res, w: width / res, h: height / res }, mul(place, turn), cam, s, look, batch);
+            returnCanvas(own);
+          } else ok = ok && drawMesh(onto, flat, box, mul(place, turn), cam, s, look, batch);
+          batch.first = false;
+          flat.ctx.setTransform(1, 0, 0, 1, 0, 0);
+          if (own) flat.ctx.clearRect(left, top, wide, tall);
+          else flat.ctx.clearRect(0, 0, flat.canvas.width, flat.canvas.height);
+          setLocal(flat.ctx);
+        });
+        batch.finish = true;
+        rendered = ok && drawMesh(onto, flat, box, place, cam, s, { ...look, depth: 0, cut: 0 }, batch);
+      }
+      if (!rendered) {
+        drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height);
         mask();
-        const turn = mul(translate(x, y, z), mul(rotateX(rx), mul(rotateY(ry), translate(-x, -y))));
-        ok = ok && drawMesh(ctx, flat, box, mul(M, turn), cam, s, material, batch);
-        batch.first = false;
+        rendered = drawMesh(onto, flat, box, place, cam, s, look, shared);
+        if (shared && !rendered) shared.failed = true;
+      }
+      return rendered;
+    };
+    const onFloor = sc.batch ? [0, 0] : [l.floorShadow, l.floorReflection].map((p) => Math.max(0, Math.min(1, numAt(p, 0, pc) / 100)));
+    if (onFloor[0] > 0 || onFloor[1] > 0) {
+      const wipe = () => {
         flat.ctx.setTransform(1, 0, 0, 1, 0, 0);
         flat.ctx.clearRect(0, 0, flat.canvas.width, flat.canvas.height);
         setLocal(flat.ctx);
-      });
-      batch.finish = true;
-      rendered = ok && drawMesh(ctx, flat, box, M, cam, s, { ...material, depth: 0 }, batch);
+      };
+      // The floor lies level under the lowest corner of what is seen.
+      const seen = contentBox(scene, l, pc, flat.ctx, true);
+      let foot = seen.y + seen.h;
+      if (l.text) {
+        // The ink's own lowest point: a g's tail or a matra under the line stands on the floor too.
+        const lay = layoutText(flat.ctx, l.text, pc);
+        flat.ctx.font = lay.font;
+        const last = lay.lines.length - 1;
+        foot = lay.lines[last].y + Math.max(0, flat.ctx.measureText(lay.glyphs.filter((g) => g.line === last).map((g) => g.ch).join('')).actualBoundingBoxDescent);
+      }
+      const corners = [seen.x, seen.x + seen.w].flatMap((x) => [seen.y, foot].flatMap((y) => [0, depth].map((z) => applyM(M, x, y, z))));
+      const floor = Math.max(...corners.map((p) => p[1]));
+      if (onFloor[0] > 0) {
+        const under = borrowCanvas(w, h);
+        if (under) {
+          const from = material.kind || material.aimed ? material.source.map((v, k) => v - target[k]) : [-0.45, -0.65, -1];
+          // Laid flat along the light, which always comes from over the floor.
+          const down = -Math.max(0.35 * Math.hypot(from[0], from[2]), Math.abs(from[1]), 1e-6);
+          const sx2 = from[0] / down;
+          const sz2 = from[2] / down;
+          const lay: M4 = [1, 0, 0, 0, -sx2, 0.0001, -sz2, 0, 0, 0, 1, 0, sx2 * floor, floor * 0.9999, sz2 * floor, 1];
+          if (paint(under.ctx, mul(lay, M), { ...material, shadow: 0, blur: 0, flat: [0, 0, 0, 1] }, undefined)) {
+            ctx.save();
+            ctx.globalAlpha = onFloor[0];
+            ctx.filter = `blur(${Math.max(1, 9 * s)}px)`;
+            ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+            ctx.restore();
+          }
+          returnCanvas(under);
+          wipe();
+        }
+      }
+      if (onFloor[1] > 0) {
+        const under = borrowCanvas(w, h);
+        if (under) {
+          const flip: M4 = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * floor, 0, 1];
+          if (paint(under.ctx, mul(flip, M), { ...material, shadow: 0, blur: 0, mirrorAt: floor }, undefined)) {
+            // It fades away from the floor.
+            const at = project(cam, sc.comp, [target[0], floor, target[2]])[1] * s;
+            const high = Math.max(20, ...corners.map((p) => at - project(cam, sc.comp, p)[1] * s));
+            const fade = under.ctx.createLinearGradient(0, at, 0, at + high * 0.85);
+            fade.addColorStop(0, 'rgba(0,0,0,1)');
+            fade.addColorStop(1, 'rgba(0,0,0,0)');
+            under.ctx.setTransform(1, 0, 0, 1, 0, 0);
+            under.ctx.globalCompositeOperation = 'destination-in';
+            under.ctx.fillStyle = fade;
+            under.ctx.fillRect(0, 0, w, h);
+            under.ctx.globalCompositeOperation = 'source-over';
+            ctx.save();
+            ctx.globalAlpha = onFloor[1];
+            ctx.filter = `blur(${Math.max(0.3, 1.2 * s)}px)`;
+            ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+            ctx.restore();
+          }
+          returnCanvas(under);
+          wipe();
+        }
+      }
     }
-    if (!rendered) {
-      drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height);
-      mask();
-      rendered = drawMesh(ctx, flat, box, M, cam, s, material, sc.batch);
-      if (sc.batch && !rendered) sc.batch.failed = true;
-    }
+    const rendered = paint(ctx, M, material, sc.batch);
     if (!rendered) {
       // Canvas fallback for devices without WebGL2.
       const P = (x: number, y: number) => {
@@ -926,7 +1066,7 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
   // caster first so its alpha can be projected onto the remaining surfaces.
   const batchable = (l:Layer) => l.threeD && visible(l,comp,t) && !o.only && !soloed &&
     !l.precomp && !l.text?.animators?.length && !l.motionBlur && !l.pin && !l.matte &&
-    !matteSources.has(l.id) && !l.effects?.length && (!l.blend || l.blend==='normal') &&
+    !matteSources.has(l.id) && !l.floorShadow && !l.floorReflection && l.surface!=='glass' && !l.effects?.length && (!l.blend || l.blend==='normal') &&
     (l.type==='text'||l.type==='shape'||l.type==='solid') &&
     (l.transform?.opacity===undefined || l.transform.opacity===100);
   for (let index=0;index<order.length;index++) {
@@ -1065,7 +1205,7 @@ export const layerHandles = (comp: Comp, id: string, t: number) => {
   const tr = transformAt(sc, l, lt);
   const anchor = applyM(M, tr.anchor[0], tr.anchor[1], tr.anchor[2] ?? 0);
   const measure = makeCanvas(4, 4)?.ctx;
-  const box = measure ? contentBox(sc, l, propCtx(sc, l, lt), measure) : contentSize(l, sc) ? { x: 0, y: 0, ...contentSize(l, sc)! } : { x: -50, y: -50, w: 100, h: 100 };
+  const box = measure ? contentBox(sc, l, propCtx(sc, l, lt), measure, true) : contentSize(l, sc) ? { x: 0, y: 0, ...contentSize(l, sc)! } : { x: -50, y: -50, w: 100, h: 100 };
   const corners = [
     [box.x, box.y],
     [box.x + box.w, box.y],

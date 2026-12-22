@@ -324,7 +324,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
   // A dialog on screen blocks Ctrl+K.
   React.useEffect(() => {
-    const blockingDialog = '[aria-modal="true"]';
+    const blockingDialog = '[aria-modal="true"]:not([aria-label="Video edit"]):not([aria-label="Motion"])';
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'k') return;
       if (!toolsOpen && document.querySelector(blockingDialog)) return;
@@ -593,21 +593,22 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     { n: 1, label: 'Source & voice', enabled: true },
     { n: 2, label: 'Review', enabled: openUpTo >= 2 },
     { n: 3, label: 'Dub', enabled: openUpTo >= 3 },
+    { n: 4, label: 'Video edit', enabled: openUpTo >= 3 && !lockReasons[4] },
   ];
 
-  // Ctrl + 1, 2, 3 open a step, as the tabs do; not while a window is open over the page.
+  // Ctrl + 1, 2, 3, 4 open a step, as the tabs do; not while a window is open over the page.
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !/^[123]$/.test(e.key)) return;
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || !/^[1234]$/.test(e.key)) return;
+      if (document.querySelector('[aria-modal="true"]:not([aria-label="Video edit"]):not([aria-label="Motion"])')) return;
       const n = Number(e.key);
-      if (n > openUpTo) return;
+      if (!steps[n - 1].enabled) return;
       e.preventDefault();
       onStepChange(n);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openUpTo, onStepChange]);
+  }, [openUpTo, onStepChange, lockReasons[4]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The project name opens a short list of projects; All projects opens the full window.
   const [projectMenuOpen, setProjectMenuOpen] = React.useState(false);
@@ -653,8 +654,9 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         : 'Online';
 
   return (
-    <header id="app-header" className="relative z-20 w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none">
-      <div className="h-11 pl-3 pr-2.5 sm:pl-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3">
+    <header id="app-header" className={`relative ${activeStep === 4 ? 'z-[46]' : 'z-20'} w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none`}>
+      {/* On Video edit the right side also holds that step's buttons: a narrow window lets the steps move left for them */}
+      <div className={`h-11 pl-3 pr-2.5 sm:pl-4 grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${activeStep === 4 ? 'max-xl:grid-cols-[minmax(0,auto)_auto_minmax(0,1fr)]' : ''}`}>
         {/* Left: the logo, then the project in hand (its name opens the project list) */}
         <div className="flex items-center gap-1.5 min-w-0">
           <UpdateLogo busy={Boolean(activity)} />
@@ -730,7 +732,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                 )}
               </div>
 
-              <span className="hidden lg:flex items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap">
+              <span className={`hidden ${activeStep === 4 ? 'xl:flex' : 'lg:flex'} items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap`}>
                 {sourceLanguage || 'Auto'}
                 <FlowArrow />
                 {targetLanguage || DEFAULT_TARGET_LANGUAGE}
@@ -738,8 +740,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               </span>
               {statusPill && (
                 <>
-                  <span className="hidden md:block w-px h-[18px] bg-slate-800 mx-1.5 shrink-0" />
-                  <span className="hidden md:inline-flex">{statusPill}</span>
+                  <span className={`hidden ${activeStep === 4 ? 'xl:block' : 'md:block'} w-px h-[18px] bg-slate-800 mx-1.5 shrink-0`} />
+                  <span className={`hidden ${activeStep === 4 ? 'xl:inline-flex' : 'md:inline-flex'}`}>{statusPill}</span>
                 </>
               )}
             </>
@@ -749,7 +751,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
           {aiChip}
         </div>
 
-        {/* Centre: the three steps as flat tabs; the one on screen is underlined */}
+        {/* Centre: the four steps as flat tabs; the one on screen is underlined */}
         <nav aria-label="Dubbing steps" className="h-11 flex items-stretch justify-self-center">
           {steps.map((s) => {
             const on = activeStep === s.n;

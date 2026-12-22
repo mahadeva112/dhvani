@@ -48,6 +48,7 @@ export const HISTORY_FIELDS = [
   'videoTrim',
   'leadIn',
   'videoMedia',
+  'videoTimelines',
   'videoTracks',
   'videoMix',
   'videoTexts',
@@ -90,6 +91,7 @@ const EXTRA_FIELDS = [
   'videoTrim',
   'leadIn',
   'videoMedia',
+  'videoTimelines',
   'videoTracks',
   'videoMix',
   'videoTexts',
@@ -244,6 +246,8 @@ export const stateAt = (history: ProjectHistory, index = history.at): { state: P
     for (const field of EXTRA_FIELDS) {
       // Unset, not null, where there was none: the app reads these as `job.cast || {}`, never as null.
       if (field in dub.extra) (state as Record<string, unknown>)[field] = pool[dub.extra[field]] ?? undefined;
+      // A step from before there were several timelines is of the one there was.
+      else if (field === 'videoTimelines') state.videoTimelines = undefined;
     }
   }
   return { state, scriptOnly: false };
@@ -656,8 +660,9 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
     const keys = changedKeys(before.syncLineSeeds, after.syncLineSeeds).filter((key) => after.syncLineSeeds?.[key] !== undefined);
     if (keys.length > 0) return { label: `Retake ${lines(keys)} at the next Sync` };
   }
+  if (changed.includes('videoTimelines')) return { label: 'Timeline' };
   if (changed.includes('syncTakeChoices')) return { label: `Take chosen for ${lines(changedKeys(before.syncTakeChoices, after.syncTakeChoices))}` };
-  if (changed.includes('syncEdits')) return { label: 'Edit timing' };
+  if (changed.includes('syncEdits')) return { label: 'Audio edit' };
   if (changed.includes('syncSpeakerLevels')) return { label: 'Speaker level', key: 'levels' };
   if (changed.includes('syncMarkers')) return { label: 'Markers', key: 'markers' };
   if (changed.includes('syncAudioTracks')) return { label: 'Tracks' };

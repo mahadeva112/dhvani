@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ClipFxSvg, fxFilter } from './ClipFxSvg';
+import { v1FxDrawn, v1SourceTime, type V1Fx } from '../services/v1Fx';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useLiveFrame } from './useLiveTime';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
@@ -140,6 +142,32 @@ const ERROR_TEXT: Record<number, string> = {
  * in a box of its own shape (reel or landscape, read from the file), so no
  * black bars sit beside or above it.
  */
+/** The filters of V1's effects, and what draws them for a moment: on the video, and behind it where a green screen went clear. */
+const useV1Effects = (fx: V1Fx[] | undefined) => {
+  const prefix = useRef(`v1${Math.random().toString(36).slice(2, 8)}`).current;
+  const svgs = useRef(new Map<string, React.RefObject<SVGSVGElement | null>>()).current;
+  const drawn = useMemo(() => (fx ?? []).map((e) => ({ id: e.id, layer: v1FxDrawn(e) })), [fx]);
+  const svgOf = (id: string) => {
+    if (!svgs.has(id)) svgs.set(id, { current: null });
+    return svgs.get(id)!;
+  };
+  const draw = (video: HTMLVideoElement, box: HTMLDivElement | null, t: number) => {
+    const now = drawn.find(({ layer }) => t >= layer.start && t < layer.end);
+    const filter = now ? fxFilter(svgOf(now.id).current, `${prefix}-${now.id}`, now.layer, t, video.offsetWidth || 1, 1, { x: 0, y: 0 }) : '';
+    if (video.style.filter !== filter) video.style.filter = filter;
+    if (!box) return;
+    const image = now?.layer.bg?.image ? `url("${now.layer.bg.image}")` : '';
+    const color = now?.layer.bg?.color ?? '';
+    // Compared by what was set, not by what the browser reads back: a picture's address can run to megabytes.
+    const key = image || color;
+    if (box.dataset.behind === String(key.length) + key.slice(-24)) return;
+    box.dataset.behind = String(key.length) + key.slice(-24);
+    box.style.backgroundImage = image;
+    box.style.backgroundColor = color;
+  };
+  return { draw, defs: drawn.map(({ id, layer }) => <ClipFxSvg key={id} id={`${prefix}-${id}`} layer={layer} svgRef={svgOf(id)} />) };
+};
+
 export const ReviewPicture: React.FC<
   ReviewClock & {
     video: ReviewVideo;
@@ -149,9 +177,13 @@ export const ReviewPicture: React.FC<
     onAspect?: (aspect: number) => void;
     /** The window it is shown in, when that is not the app's own. */
     view?: Window;
+    /** Effects on stretches of it (Video edit's V1): green screen, glitch, speed ramp. */
+    fx?: V1Fx[];
   }
-> = ({ video, currentTime, isPlaying, getLiveTime, playbackRate, className = '', style, onAspect, view }) => {
+> = ({ video, currentTime, isPlaying, getLiveTime, playbackRate, className = '', style, onAspect, view, fx }) => {
   const ref = useRef<HTMLVideoElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const effects = useV1Effects(fx);
   const [error, setError] = useState<string | null>(null);
   /** The picture's own width and height, once the file says. */
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -160,7 +192,9 @@ export const ReviewPicture: React.FC<
 
   useEffect(() => {
     setError(null);
-    setSize(null);
+    // A file read already (from the cache) said its size before this ran: it does not say it again.
+    const v = ref.current;
+    setSize(v && v.readyState >= 1 && v.videoWidth ? { width: v.videoWidth, height: v.videoHeight } : null);
     followState.current = createFollowState();
   }, [video.url]);
 
@@ -168,8 +202,11 @@ export const ReviewPicture: React.FC<
   const follow = (t: number) => {
     lastTime.current = t;
     const v = ref.current;
+    if (v) effects.draw(v, box.current, t);
     if (!v || error || v.readyState < 1 || v.seeking) return;
-    const target = Math.min(Math.max(0, t), v.duration || t);
+    // A speed ramp shows another moment of the file, at another speed; elsewhere the file's time is the clock's.
+    const source = v1SourceTime(fx, t);
+    const target = Math.min(Math.max(0, source.t), v.duration || source.t);
     // Past the picture's end it holds the last frame; back inside, it plays again.
     const past = Boolean(v.duration) && t >= v.duration;
     // The clock stopped while playing (its audio is waiting): hold this frame, no seek, until it moves.
@@ -180,11 +217,13 @@ export const ReviewPicture: React.FC<
     const playing = isPlaying && !past;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
-    followClock(v, target, playing, playbackRate, followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
+    followClock(v, target, playing, Math.min(16, Math.max(0.0625, playbackRate * source.rate)), followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
   };
 
   // The player's own clock drives it: every frame while playing, on each change while paused.
   useLiveFrame(currentTime, isPlaying, getLiveTime, follow, view);
+  // An effect changed while paused shows at once.
+  useEffect(() => follow(lastTime.current), [fx]);
 
   useEffect(() => {
     // Pausing is immediate; playing starts from the frame loop, which knows the clock.
@@ -200,8 +239,10 @@ export const ReviewPicture: React.FC<
   const fitted = size && !error;
   return (
     <div className={`relative grid place-items-center [container-type:size] ${className}`} style={style}>
+      {effects.defs}
       <div
-        className={`relative overflow-hidden bg-black rounded-[inherit] ${fitted ? '' : 'w-full h-full'}`}
+        ref={box}
+        className={`relative overflow-hidden bg-black bg-cover bg-center rounded-[inherit] ${fitted ? '' : 'w-full h-full'}`}
         style={fitted ? { width: `min(100cqw, ${(size.width / size.height) * 100}cqh)`, aspectRatio: `${size.width} / ${size.height}` } : undefined}
       >
       <video

@@ -451,6 +451,39 @@ export const readRegisterIssues = (parsed, cues, translations, targetLanguage, {
   return issues;
 };
 
+/**
+ * Asks a native dubbing editor to pick, for each sentence, the wording to
+ * voice. `choices`: `{ id, english, versions: string[] }`. The editor is not
+ * told which one is the line as it was, and first says what each version
+ * means, so a smoother line that says something else is seen for what it is.
+ */
+export const buildPickPrompt = ({ choices, targetLanguage, customPrompt = '' }) => `You are a native ${targetLanguage} dubbing editor. For each sentence of a talk you get the English and a few ${targetLanguage} versions, numbered from 1. One of them goes to the voice.
+${customPrompt.trim() ? `\nTHE STYLE THE TALK IS TRANSLATED IN:\n${customPrompt.trim()}\n` : ''}
+For each version say:
+- "says": literally, in English, what it says.
+- "exact": true only when that is what the English says: nothing lost, added, softened, made stronger or turned into another picture. An everyday ${targetLanguage} expression for the same idea is exact.
+
+Then "best": the number of the version to voice. Only an exact one can be best. Among those, the one that sounds most like a ${targetLanguage} speaker talking to people: everyday words, natural order, nothing stiff, bookish or translated. When two are equally good, the shorter one. When none is exact, 0.
+
+SENTENCES (JSON):
+${JSON.stringify(choices.map(({ id, english, versions }) => ({ id, english, versions: Object.fromEntries(versions.map((v, i) => [i + 1, v])) })), null, 1)}
+
+Respond with ONLY this JSON:
+{"picks":[{"id":"<id>","versions":[{"n":1,"says":"<literal English>","exact":true}],"best":1}]}`;
+
+/** The picks, id → index into that sentence's `versions`; a sentence with no exact version, or an answer that contradicts itself, is left out. */
+export const readPicks = (parsed, choices) => {
+  const picks = new Map();
+  for (const item of Array.isArray(parsed?.picks) ? parsed.picks : []) {
+    const choice = choices.find((c) => c.id === String(item?.id ?? ''));
+    const best = Number(item?.best);
+    if (!choice || !Number.isInteger(best) || best < 1 || best > choice.versions.length) continue;
+    const told = (Array.isArray(item.versions) ? item.versions : []).find((v) => Number(v?.n) === best);
+    if (told?.exact === true) picks.set(choice.id, best - 1);
+  }
+  return picks;
+};
+
 /** The sentences a `marked` review found with an idea in the wrong piece, as `offline` issues (one per sentence, on its first id). */
 export const readOfflineIssues = (parsed, ids) => {
   const known = new Set(ids);

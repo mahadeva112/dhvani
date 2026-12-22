@@ -7,7 +7,8 @@ export const videoState = (job: BatchJob) => ({
   trim: job.videoTrim ?? null,
   frame: normalizeFrame(job.videoFrame),
   mix: normalizeVideoMix(job.videoMix),
-  transform: { ...mainTransform(job.videoTransform), keys: mainKeys(job.videoTransform) },
+  // A picture behind V1's green screen can be megabytes: only that there is one.
+  transform: { ...mainTransform(job.videoTransform), fx: mainTransform(job.videoTransform).fx?.map((e) => (e.bg?.image ? { ...e, bg: { image: '(a picture)' } } : e)), keys: mainKeys(job.videoTransform) },
   inserts: (job.videoInserts ?? []).map(({file,...clip}) => ({...clip, fileName:file.name})),
   looks: job.videoLooks ?? [],
 });

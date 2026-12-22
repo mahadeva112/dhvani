@@ -762,6 +762,32 @@ export const separateStems = async ({ filePath, fileName, mimeType, outputFormat
   }
 };
 
+/** What a made sound is asked for in, best first: WAV 48 kHz, then what every plan has. */
+export const SOUND_FORMATS = ['wav_48000', 'mp3_44100_192', 'mp3_44100_128'];
+
+/**
+ * A sound effect from a description (ElevenLabs sound generation), `seconds`
+ * long. Paid in ElevenLabs credits: asked for once, never again by itself; a
+ * plan that refuses the format is asked in the next, which costs nothing.
+ */
+export const makeSoundEffect = async ({ text, seconds }, { apiKey, signal } = {}) => {
+  const words = String(text || '').trim().slice(0, 450);
+  if (!words) throw new ApiError('Describe the sound first.', { status: 400, code: 'no_text' });
+  const length = Number(seconds);
+  if (!(length >= 0.5 && length <= 30)) throw new ApiError('A sound is 0.5 to 30 seconds long.', { status: 400, code: 'bad_length' });
+  for (const [n, format] of SOUND_FORMATS.entries()) {
+    try {
+      return await elevenLabsBinary(
+        `/sound-generation?output_format=${format}`,
+        { text: words, duration_seconds: length, model_id: 'eleven_text_to_sound_v3' },
+        { apiKey, signal, retries: 0, accept: format.startsWith('wav') ? 'audio/wav' : 'audio/mpeg' }
+      );
+    } catch (err) {
+      if (err?.code !== 'output_format_not_allowed' || n + 1 >= SOUND_FORMATS.length) throw err;
+    }
+  }
+};
+
 /** Creates a cloned voice from one or more audio samples. */
 export const cloneVoice = async ({ name, files, description, labels }, { apiKey } = {}) => {
   const cleanName = String(name || '').trim();

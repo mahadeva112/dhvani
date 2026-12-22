@@ -173,8 +173,8 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
   );
   reg(
     'dhvani_app_dub_lines',
-    'Dub lines in Edit timing',
-    'Reads or changes where dub lines play, as Edit timing does. Without change: each line\'s pieces (start, end, rate, gainDb, fades, muted), the audio tracks ' +
+    'Dub lines in Audio edit',
+    'Reads or changes where dub lines play, as Audio edit does. Without change: each line\'s pieces (start, end, rate, gainDb, fades, muted), the audio tracks ' +
       'and speaker levels (from: first line, 200 at a time). change.op: move {line, to | by}, split {line, at}, trim {line, edge: start|end, at}, ' +
       'set {line, gainDb -24..12?, fadeIn?, fadeOut?, rate 0.7-1.3?, muted?}, remove {line}, reset {line} (back to as Sync placed it), useOriginal {line} ' +
       '(the original voice plays there instead), useDub {line}. The words never change. The dub is made again after each change. Free.',

@@ -1,82 +1,117 @@
+import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
-import { ArrowLeftToLine, ArrowRightToLine, Contrast, Trash2 } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, RotateCcw, Scan, Trash2, X } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
-import { InspectorCard, InspectorRange } from './InspectorCard';
-import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
+import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
+import { GradeWheels, neutralWheels, wheelsChanged } from './GradeWheels';
+import { Select } from './Select';
+import { startCardDrag } from './LibraryMarks';
 import { curveTables, lutApprox, unpackLut } from '../services/colourTools';
-import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, lookDef, lookMath, normalizeGrade, svgMatrixValues, type GradeWheel, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
-import { LookColor, LookSlider } from './TextLookSections';
+import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindow, type WindowShape, lookDef, lookMath, normalizeGrade, svgMatrixValues, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
+import { LookSlider } from './TextLookSections';
 import { CurvesCard, LutCard } from './CurvesCard';
+import { HueCurvesCard } from './HueCurvesCard';
+import { hueMatrices } from '../services/hueCurves';
+import { windowMask } from '../server/lib/clipFx.js';
 
-/** Colours to lean a Primaries wheel towards, as Resolve's wheels: none (white), then warm to cool. */
-const LEANS = ['#ffffff', '#ff8a3d', '#ffd166', '#7bd88f', '#4cc9f0', '#5b7cfa', '#c77dff', '#ff5d8f'];
-const WHEELS: { key: 'lift' | 'gamma' | 'gain' | 'offset'; label: string; min: number; max: number; none: number; hint: string }[] = [
-  { key: 'lift', label: 'Lift', min: -0.5, max: 0.5, none: 0, hint: 'Shadows' },
-  { key: 'gamma', label: 'Gamma', min: -1, max: 1, none: 0, hint: 'Mid-tones' },
-  { key: 'gain', label: 'Gain', min: 0, max: 2, none: 1, hint: 'Highlights' },
-  { key: 'offset', label: 'Offset', min: -0.5, max: 0.5, none: 0, hint: 'Everything' },
-];
+/** Colour's Adjust: contrast, saturation, hue, temperature and tint. */
+/** Match a shot: this frame's colours brought to another's, as curves and saturation. */
+const MatchCard: React.FC<{ onMatch: (to: 'before' | 'playhead') => void; clip: boolean }> = ({ onMatch, clip }) => (
+  <InspectorCard icon={Contrast} title="Match a shot" foldable={false}>
+    <div className="flex gap-1.5">
+      <button type="button" onClick={() => onMatch('before')} title={clip ? 'To the video under it, where the clip starts' : 'To the shot just before this look'} className="flex-1 h-7 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-default">
+        {clip ? 'The video under it' : 'The shot before'}
+      </button>
+      <button type="button" onClick={() => onMatch('playhead')} title="To the video at the playhead: put it on the shot to match first" className="flex-1 h-7 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-default">
+        The playhead's
+      </button>
+    </div>
+  </InspectorCard>
+);
 
-/** Colour's own settings in the Look inspector: Primaries (Lift, Gamma, Gain, Offset), then Adjust. */
-const GradeCards: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void }> = ({ grade, onChange }) => {
-  const wheel = (key: (typeof WHEELS)[number]['key'], patch: Partial<GradeWheel>) => onChange({ ...grade, [key]: { ...grade[key], ...patch } });
-  const wheelsChanged = WHEELS.some((w) => grade[w.key].master !== w.none || grade[w.key].color !== '#ffffff');
-  const adjustChanged = grade.contrast !== 1 || grade.saturation !== 1 || grade.hue !== 0 || grade.temperature !== 0 || grade.tint !== 0;
+const AdjustCard: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void; onBalance?: () => void }> = ({ grade, onChange, onBalance }) => {
+  const changed = grade.contrast !== 1 || grade.saturation !== 1 || grade.hue !== 0 || grade.temperature !== 0 || grade.tint !== 0;
   return (
-    <>
-      <LutCard lut={grade.lut} onChange={(lut) => onChange({ ...grade, lut })} />
-      <InspectorCard
-        icon={Contrast}
-        title="Primaries"
-        value="Lift · Gamma · Gain · Offset"
-        foldable={false}
-        onReset={() => onChange({ ...grade, lift: NEUTRAL_GRADE.lift, gamma: NEUTRAL_GRADE.gamma, gain: NEUTRAL_GRADE.gain, offset: NEUTRAL_GRADE.offset })}
-        resetDisabled={!wheelsChanged}
-        resetTip="All four back to none"
-      >
-        {WHEELS.map((w) => (
-          <div key={w.key} className="flex flex-col gap-1.5 pb-2 border-b border-[#1f2126] last:border-b-0 last:pb-0">
-            <span className="text-[11px] text-slate-500">
-              <span className="font-semibold text-slate-300">{w.label}</span> · {w.hint}
-            </span>
-            <LookSlider
-              label="Master"
-              value={grade[w.key].master}
-              min={w.min}
-              max={w.max}
-              step={0.01}
-              digits={2}
-              onChange={(master) => wheel(w.key, { master })}
-              dirty={grade[w.key].master !== w.none}
-              onReset={() => wheel(w.key, { master: w.none })}
-            />
-            <LookColor
-              label="Colour"
-              value={grade[w.key].color}
-              colors={LEANS}
-              onChange={(color) => wheel(w.key, { color })}
-              dirty={grade[w.key].color !== '#ffffff'}
-              onReset={() => wheel(w.key, { color: '#ffffff' })}
-            />
+    <InspectorCard
+      icon={Contrast}
+      title="Adjust"
+      foldable={false}
+      onReset={() => onChange({ ...grade, contrast: 1, saturation: 1, hue: 0, temperature: 0, tint: 0 })}
+      resetDisabled={!changed}
+      resetTip="All back to none"
+    >
+      <LookSlider label="Contrast" value={grade.contrast} min={0} max={200} step={1} scale={100} unit="%" onChange={(contrast) => onChange({ ...grade, contrast })} dirty={grade.contrast !== 1} onReset={() => onChange({ ...grade, contrast: 1 })} />
+      <LookSlider label="Saturation" value={grade.saturation} min={0} max={200} step={1} scale={100} unit="%" onChange={(saturation) => onChange({ ...grade, saturation })} dirty={grade.saturation !== 1} onReset={() => onChange({ ...grade, saturation: 1 })} />
+      <LookSlider label="Hue" value={grade.hue} min={-180} max={180} step={1} unit="°" onChange={(hue) => onChange({ ...grade, hue })} dirty={grade.hue !== 0} onReset={() => onChange({ ...grade, hue: 0 })} />
+      <LookSlider label="Temp" value={grade.temperature} min={-100} max={100} step={1} onChange={(temperature) => onChange({ ...grade, temperature })} dirty={grade.temperature !== 0} onReset={() => onChange({ ...grade, temperature: 0 })} />
+      <LookSlider label="Tint" value={grade.tint} min={-100} max={100} step={1} onChange={(tint) => onChange({ ...grade, tint })} dirty={grade.tint !== 0} onReset={() => onChange({ ...grade, tint: 0 })} />
+      {onBalance && (
+        <button type="button" onClick={onBalance} title="Reads the picture here and sets Temp, Tint, Contrast and Offset so greys are grey. Change anything after." className="self-start mt-1 h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-default">
+          Auto balance
+        </button>
+      )}
+    </InspectorCard>
+  );
+};
+
+const PrimariesReset: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void }> = ({ grade, onChange }) => (
+  <button
+    type="button"
+    onClick={() => onChange(neutralWheels(grade))}
+    disabled={!wheelsChanged(grade)}
+    title="All four back to none"
+    aria-label="Reset Primaries"
+    className="w-6 h-6 rounded grid place-items-center text-slate-400 hover:text-white disabled:opacity-30 cursor-default"
+  >
+    <RotateCcw className="w-3.5 h-3.5" />
+  </button>
+);
+
+/**
+ * Wide Color (2026-12-22, docs/video-edit-final-2-mocks.html): the look's four
+ * wheels, its curves and the scopes side by side under the picture. It opens
+ * from the Color panel and closes again; the same settings as the Inspector's.
+ */
+export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: VideoLook) => void; onAddGrade: () => void; onClose: () => void; scopes: React.ReactNode }> = ({ look, onChange, onAddGrade, onClose, scopes }) => {
+  const grade = look?.look === 'grade' ? normalizeGrade(look.grade) : null;
+  const set = (next: LookGrade) => look && onChange({ ...look, grade: next });
+  const head = 'h-7 shrink-0 flex items-center gap-1 text-[12px] font-semibold text-slate-100';
+  return (
+    <section aria-label="Color" className="shrink-0 h-[236px] [@media(max-height:760px)]:h-[212px] flex border-t border-black bg-slate-900 overflow-x-auto overflow-y-hidden custom-scrollbar">
+      {grade ? (
+        <>
+          <div className="flex-[2.3] min-w-[400px] flex flex-col px-3 border-r border-black">
+            <div className={head}>
+              <span className="flex-1">Primaries</span>
+              <PrimariesReset grade={grade} onChange={set} />
+            </div>
+            <GradeWheels grade={grade} onChange={set} wide />
           </div>
-        ))}
-      </InspectorCard>
-      <InspectorCard
-        icon={Contrast}
-        title="Adjust"
-        foldable={false}
-        onReset={() => onChange({ ...grade, contrast: 1, saturation: 1, hue: 0, temperature: 0, tint: 0 })}
-        resetDisabled={!adjustChanged}
-        resetTip="All back to none"
-      >
-        <LookSlider label="Contrast" value={grade.contrast} min={0} max={200} step={1} scale={100} unit="%" onChange={(contrast) => onChange({ ...grade, contrast })} dirty={grade.contrast !== 1} onReset={() => onChange({ ...grade, contrast: 1 })} />
-        <LookSlider label="Saturation" value={grade.saturation} min={0} max={200} step={1} scale={100} unit="%" onChange={(saturation) => onChange({ ...grade, saturation })} dirty={grade.saturation !== 1} onReset={() => onChange({ ...grade, saturation: 1 })} />
-        <LookSlider label="Hue" value={grade.hue} min={-180} max={180} step={1} unit="°" onChange={(hue) => onChange({ ...grade, hue })} dirty={grade.hue !== 0} onReset={() => onChange({ ...grade, hue: 0 })} />
-        <LookSlider label="Temp" value={grade.temperature} min={-100} max={100} step={1} onChange={(temperature) => onChange({ ...grade, temperature })} dirty={grade.temperature !== 0} onReset={() => onChange({ ...grade, temperature: 0 })} />
-        <LookSlider label="Tint" value={grade.tint} min={-100} max={100} step={1} onChange={(tint) => onChange({ ...grade, tint })} dirty={grade.tint !== 0} onReset={() => onChange({ ...grade, tint: 0 })} />
-      </InspectorCard>
-      <CurvesCard curves={grade.curves} onChange={(curves) => onChange({ ...grade, curves })} />
-    </>
+          <div className="flex-1 min-w-[236px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
+            <CurvesCard curves={grade.curves} onChange={(curves) => set({ ...grade, curves })} wide />
+          </div>
+          <div className="flex-1 min-w-[236px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
+            <HueCurvesCard hues={grade.hues} onChange={(hues) => set({ ...grade, hues })} wide />
+          </div>
+        </>
+      ) : (
+        <div className="flex-[3.3] min-w-[320px] grid place-content-center justify-items-center gap-3 px-6 text-center border-r border-black">
+          <p className="text-[12px] text-slate-400">{look ? `${lookDef(look.look).label} has no wheels or curves of its own. A Colour grade has.` : 'No look at the playhead yet.'}</p>
+          <button type="button" onClick={onAddGrade} className="h-8 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-[12px] font-semibold text-white cursor-default">
+            {look ? 'Make it a Colour grade' : 'Add a grade'}
+          </button>
+        </div>
+      )}
+      <div className="flex-1 min-w-[240px] flex flex-col pl-2 pr-1 pb-2">
+        <div className={head}>
+          <span className="flex-1 pl-1">Scopes</span>
+          <button type="button" onClick={onClose} title="Close the wide Color panel" aria-label="Close the wide Color panel" className="w-6 h-6 rounded grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 cursor-default">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0">{scopes}</div>
+      </div>
+    </section>
   );
 };
 
@@ -104,6 +139,62 @@ export const previewLut = (lut: NonNullable<LookMath['lut']>) => {
   const steps = fit.tables.r.length - 1;
   const mix = (t: number[]) => t.map((v, i) => i / steps + s * (v - i / steps));
   return { matrix: fit.matrix.map((v, n) => I[n] + s * (v - I[n])), tables: { r: mix(fit.tables.r), g: mix(fit.tables.g), b: mix(fit.tables.b) } };
+};
+
+/**
+ * Hue curves as SVG filter steps, the sums of services/hueCurves.ts: what each
+ * pixel has of one pure colour alone (r, g, b) and of a pair (cyan, magenta,
+ * yellow), sent where the curves say, on its grey. Differences are made with
+ * lighten and difference, which leave the pixel opaque.
+ */
+const HueFilter: React.FC<{ corners: number[] }> = ({ corners }) => {
+  const m = hueMatrices(corners);
+  return (
+    <>
+      <feOffset dx="0" dy="0" result="hc" />
+      <feColorMatrix in="hc" type="matrix" values="0 1 0 0 0  0 0 1 0 0  1 0 0 0 0  0 0 0 1 0" result="h1" />
+      <feColorMatrix in="hc" type="matrix" values="0 0 1 0 0  1 0 0 0 0  0 1 0 0 0  0 0 0 1 0" result="h2" />
+      <feBlend in="h1" in2="h2" mode="lighten" result="hhi" />
+      <feBlend in="h1" in2="h2" mode="darken" result="hlo" />
+      <feBlend in="hc" in2="hhi" mode="lighten" result="ha" />
+      <feBlend in="ha" in2="hhi" mode="difference" result="honly" />
+      <feBlend in="hlo" in2="hc" mode="lighten" result="hb" />
+      <feBlend in="hb" in2="hc" mode="difference" result="hpair" />
+      <feBlend in="hc" in2="hlo" mode="darken" result="hgrey" />
+      <feColorMatrix in="honly" type="matrix" values={m.only.plus} result="hp1" />
+      <feColorMatrix in="hpair" type="matrix" values={m.pairs.plus} result="hp2" />
+      <feColorMatrix in="honly" type="matrix" values={m.only.minus} result="hn1" />
+      <feColorMatrix in="hpair" type="matrix" values={m.pairs.minus} result="hn2" />
+      <feComposite in="hgrey" in2="hp1" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="hs1" />
+      <feComposite in="hs1" in2="hp2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="hs2" />
+      <feComposite in="hn1" in2="hn2" operator="arithmetic" k1="0" k2="1" k3="1" k4="0" result="hneg" />
+      <feBlend in="hs2" in2="hneg" mode="lighten" result="htop" />
+      <feBlend in="htop" in2="hneg" mode="difference" />
+    </>
+  );
+};
+
+/** A window's mask as a picture whose see-through is the mask, made once per shape. */
+const maskUrls = new Map<string, string>();
+const maskUrl = (win: GradeWindow): string => {
+  const { shape, soft, path, w, h } = win;
+  // Only a drawn shape's fade depends on the box's own shape.
+  const key = JSON.stringify([shape, soft, path, shape === 'draw' ? [w, h] : 0]);
+  let url = maskUrls.get(key);
+  if (!url) {
+    const n = 256;
+    const mask = windowMask(win, n);
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = n;
+    const ctx = canvas.getContext('2d')!;
+    const img = ctx.createImageData(n, n);
+    for (let i = 0; i < mask.length; i++) img.data[i * 4 + 3] = mask[i];
+    ctx.putImageData(img, 0, 0);
+    url = canvas.toDataURL();
+    maskUrls.set(key, url);
+    if (maskUrls.size > 40) maskUrls.delete(maskUrls.keys().next().value as string);
+  }
+  return url;
 };
 
 const tableValues = (t: number[]) => t.map((v) => v.toFixed(4)).join(' ');
@@ -152,7 +243,19 @@ export const LookFilters: React.FC<{ defs: { id: string; math: LookMath;window?:
                 <feFuncB type="table" tableValues={tableValues(curves.b)} />
               </feComponentTransfer>
             )}
-            {win&&<>
+            {math.hues && <HueFilter corners={math.hues} />}
+            {win && isMaskedWindow(win) && (
+              <>
+                <feOffset dx="0" dy="0" result="looked" />
+                <feImage id={id + '-window'} href={maskUrl(win)} x={win.x - win.w / 2} y={win.y - win.h / 2} width={win.w} height={win.h} preserveAspectRatio="none" result="shape" />
+                <feComposite in="looked" in2="shape" operator={win.outside ? 'out' : 'in'} result="inside" />
+                <feMerge>
+                  <feMergeNode in="SourceGraphic" />
+                  <feMergeNode in="inside" />
+                </feMerge>
+              </>
+            )}
+            {win&&!isMaskedWindow(win)&&<>
               <feOffset id={id+'-window'} dx="0" dy="0" x={win.x-win.w/2} y={win.y-win.h/2} width={win.w} height={win.h} result="inside"/>
               <feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="inside"/></feMerge>
             </>}
@@ -189,26 +292,22 @@ export const FiltersPage: React.FC<{
   query?: string;
   /** Only these looks, in this order (Favourites, Recently used); just the tiles. */
   only?: string[];
-  marks?: LibraryMarks;
   /** Pointing at a tile shows the look on the picture (the Viewer's Preview); null when the pointer leaves. */
   onPreview?: (look: { id: LookId; label: string } | null) => void;
-}> = ({ still, onAdd, query, only, marks, onPreview }) => {
+}> = ({ still, onAdd, query, only, onPreview }) => {
   const prefix = useRef(`lt${Math.random().toString(36).slice(2, 8)}`).current;
-  const bare = only !== undefined || query !== undefined;
   const found = query !== undefined ? findLooks(query) : null;
   const pool = only ? only.map((id) => LOOKS.find((l) => l.id === id)).filter((l): l is (typeof LOOKS)[number] => Boolean(l)) : LOOKS;
   const shown = pool.filter((l) => !found || found.includes(l.id));
   return (
-    <div className={`flex flex-col gap-3 ${bare ? '' : 'p-3'}`}>
+    <div className="flex flex-col gap-3">
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: 1 }) }))} />
-      {!bare && <p className="text-[12px] text-slate-400 leading-snug">Click a look to lay it on the Look lane at the playhead. Drag it there to move it, its edges to change how long it lasts.</p>}
       <div className="grid grid-cols-3 gap-2">
         {shown.map((l) => (
           <button
             key={l.id}
             type="button"
             onClick={() => {
-              marks?.used('look', l.id);
               onPreview?.(null);
               onAdd(l.id);
             }}
@@ -228,7 +327,6 @@ export const FiltersPage: React.FC<{
               ) : (
                 <span className="absolute inset-0" style={{ background: 'linear-gradient(135deg,#c2410c,#0e7490 60%,#e2e8f0)', filter: `url(#${prefix}-${l.id})` }} />
               )}
-              <FavouriteStar marks={marks} kind="look" id={l.id} label={l.label} />
             </span>
             <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{l.label}</span>
           </button>
@@ -318,14 +416,14 @@ export const LookLaneBody: React.FC<{
               setDraft(null);
             }}
             className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-grab active:cursor-grabbing touch-none select-none ${
-              picked ? 'bg-orange-400/35 border-orange-200 text-white' : 'bg-orange-500/15 border-orange-400/40 text-orange-100 hover:bg-orange-500/25'
+              picked ? 'bg-[#8a6c33] border-white text-white' : 'bg-[#6d5628] border-black/40 text-amber-50 hover:bg-[#7a612f]'
             }`}
             style={{ left: `${pct(l.start)}%`, width: `${((l.end - l.start) / windowSeconds) * 100}%` }}
           >
-            <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-orange-200/40" />
+            <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
             {def.label}
             {l.strength < 1 && <span className="ml-1 opacity-70">{Math.round(l.strength * 100)} %</span>}
-            <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-orange-200/40" />
+            <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
           </div>
         );
       })}
@@ -333,78 +431,196 @@ export const LookLaneBody: React.FC<{
   );
 };
 
-/** The Look inspector: which look, how strong, where it starts and ends. */
+/** One correction laid over the look, or beside it (parallel). */
+type GradeNode = NonNullable<VideoLook['nodes']>[number];
+
+/** The Look inspector: which look and how strong, its curves, its grade nodes, or its window. */
 export const LookInspector: React.FC<{
-  tracking?:React.ReactNode;
+  part: 'look' | 'curves' | 'nodes' | 'window';
+  /** The wide Color panel is open: the wheels are there, not here too. */
+  wide?: boolean;
+  /** A clip's own look (its Color tab): it goes where the clip goes, so it has no place, denoise or Remove of its own. */
+  clip?: boolean;
+  /** Draw a window's shape on the picture, and whether that is going on. */
+  onDraw?: () => void;
+  drawing?: boolean;
+  /** Reads frames: sets Adjust so greys are grey, or the curves so the look's frame matches another. */
+  onBalance?: () => void;
+  onMatch?: (to: 'before' | 'playhead') => void;
+  /** What the last of those said. */
+  colourNote?: string | null;
+  /** The window's Track button and what it found. */
+  tracking?: React.ReactNode;
   look: VideoLook;
   still: string | null;
   playhead: number;
   length: number;
   onChange: (look: VideoLook) => void;
   onDelete: () => void;
-}> = ({ look, still, playhead, length, onChange, onDelete,tracking }) => {
+}> = ({ part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
-  const nodes=look.nodes??[]
+  const grade = look.look === 'grade' ? normalizeGrade(look.grade) : null;
+  const setGrade = (next: LookGrade) => onChange({ ...look, grade: next });
   const canStart = playhead < look.end - MIN_LOOK_SECONDS;
   const canEnd = playhead > look.start + MIN_LOOK_SECONDS && playhead <= length;
+
+  if (part === 'curves')
+    return grade ? (
+      <>
+        <CurvesCard curves={grade.curves} onChange={(curves) => setGrade({ ...grade, curves })} />
+        <HueCurvesCard hues={grade.hues} onChange={(hues) => setGrade({ ...grade, hues })} />
+      </>
+    ) : (
+      <div className="flex flex-col items-start gap-2 text-[12px] text-slate-400">
+        <p>Wheels and curves belong to a Colour grade; this look is {lookDef(look.look).label}.</p>
+        <button type="button" onClick={() => onChange({ ...look, look: 'grade', grade: look.grade ?? NEUTRAL_GRADE })} className="h-7 px-2.5 rounded-md border border-edge text-slate-200 hover:bg-white/5 cursor-default">
+          Make it a Colour grade
+        </button>
+      </div>
+    );
+
+  if (part === 'nodes') {
+    const nodes: GradeNode[] = look.nodes ?? [];
+    const save = (next: GradeNode[]) => onChange({ ...look, nodes: next });
+    return (
+      <>
+        {nodes.map((n, i) => {
+          const update = (p: Partial<GradeNode>) => save(nodes.map((v, j) => (j === i ? { ...v, ...p } : v)));
+          return (
+            <InspectorCard key={i} icon={Contrast} title={`Node ${i + 1}`} value={lookDef(n.look).label} on={!n.bypass} onToggle={(on) => update({ bypass: !on })}>
+              <Select size="sm" value={n.look} onChange={(v) => update({ look: v as LookId })} options={LOOKS.slice(1).map((l) => ({ value: l.id, label: l.label }))} ariaLabel={`Look of node ${i + 1}`} className="w-full" />
+              <InspectorRange label="Strength" value={n.strength} min={0} max={1} step={0.01} shown={`${Math.round(n.strength * 100)} %`} onChange={(strength) => update({ strength })} def={1} />
+              <InspectorRange label="Hue" value={n.hue} min={0} max={360} step={1} shown={`${n.hue}°`} onChange={(hue) => update({ hue })} />
+              <InspectorRange label="Range" value={n.range} min={1} max={180} step={1} shown={n.range === 180 ? 'All' : `${n.range}°`} onChange={(range) => update({ range })} def={180} />
+              {i > 0 && (
+                <InspectorRow label="Parallel · corrects the base, added on top">
+                  <InspectorToggle label={`Node ${i + 1} parallel`} on={Boolean(n.parallel)} onChange={(parallel) => update({ parallel })} />
+                </InspectorRow>
+              )}
+              <div className="flex justify-end gap-1.5">
+                {i > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = nodes.slice();
+                      next.splice(i, 1);
+                      next.splice(i - 1, 0, n);
+                      save(next);
+                    }}
+                    className="h-7 px-2 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 cursor-default"
+                  >
+                    Move earlier
+                  </button>
+                )}
+                <button type="button" onClick={() => save(nodes.filter((_, j) => j !== i))} className="h-7 px-2 rounded-md text-[11px] text-rose-300 hover:bg-rose-500/10 cursor-default">
+                  Remove
+                </button>
+              </div>
+            </InspectorCard>
+          );
+        })}
+        <button
+          type="button"
+          disabled={nodes.length >= 8}
+          onClick={() => save([...nodes, { look: 'warm', strength: 1, hue: 30, range: 180 }])}
+          className="h-8 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-white/5 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+        >
+          <Plus className="w-3.5 h-3.5" /> Add a grade node
+          <span className="text-[11px] text-slate-500 tabular-nums">{nodes.length} / 8</span>
+        </button>
+        <p className="text-[11px] text-slate-500">Nodes run after the look, top to bottom. Hue and Range keep one to the colours near that hue.</p>
+      </>
+    );
+  }
+
+  if (part === 'window') {
+    const win = look.window;
+    const set = (patch: Partial<NonNullable<VideoLook['window']>>) => win && onChange({ ...look, window: { ...win, ...patch } });
+    const pct = (v: number) => `${Math.round(v * 100)} %`;
+    return (
+      <InspectorCard icon={Scan} title="Power Window" value={win ? (win.shape === 'oval' ? 'oval' : win.shape === 'draw' ? 'drawn' : 'rectangle') : 'off'} on={Boolean(win)} onToggle={(on) => onChange({ ...look, window: on ? { x: 0.5, y: 0.5, w: 0.45, h: 0.45 } : undefined })}>
+        {win && (
+          <>
+            <div role="group" aria-label="Shape" className="flex rounded bg-[#0c0d0f] p-0.5 mb-1">
+              {([['rect', 'Rectangle'], ['oval', 'Oval'], ['draw', 'Draw']] as [WindowShape, string][]).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={(win.shape ?? 'rect') === id || (id === 'draw' && drawing)}
+                  title={id === 'draw' ? 'Draw round it on the picture' : undefined}
+                  onClick={() => (id === 'draw' ? onDraw?.() : set({ shape: id === 'rect' ? undefined : id, path: undefined }))}
+                  className={`flex-1 h-6 rounded text-[11px] cursor-default ${(drawing ? id === 'draw' : (win.shape ?? 'rect') === id) ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {drawing && <p role="status" className="text-[11px] text-indigo-300 pb-1">Draw round it on the picture, holding the button. Esc leaves it.</p>}
+            {/* Moved by hand, it lets go of what it was tracking. */}
+            <InspectorRange label="Across" value={win.x} min={0} max={1} step={0.01} shown={pct(win.x)} onChange={(x) => set({ x, points: undefined })} def={0.5} />
+            <InspectorRange label="Down" value={win.y} min={0} max={1} step={0.01} shown={pct(win.y)} onChange={(y) => set({ y, points: undefined })} def={0.5} />
+            <InspectorRange label="Width" value={win.w} min={0.02} max={1} step={0.01} shown={pct(win.w)} onChange={(w) => set({ w })} def={0.45} />
+            <InspectorRange label="Height" value={win.h} min={0.02} max={1} step={0.01} shown={pct(win.h)} onChange={(h) => set({ h })} def={0.45} />
+            <InspectorRange label="Soft edge" value={win.soft ?? 0} min={0} max={1} step={0.01} shown={pct(win.soft ?? 0)} onChange={(soft) => set({ soft: soft || undefined })} def={0} />
+            <InspectorRow label="Works on">
+              <div role="group" aria-label="Works on" className="flex rounded bg-[#0c0d0f] p-0.5">
+                {([[false, 'Inside'], [true, 'Outside']] as const).map(([out, label]) => (
+                  <button key={label} type="button" aria-pressed={Boolean(win.outside) === out} onClick={() => set({ outside: out || undefined })} className={`h-5 px-2.5 rounded text-[11px] cursor-default ${Boolean(win.outside) === out ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </InspectorRow>
+            {tracking}
+          </>
+        )}
+        <p className="text-[11px] text-slate-500">{win?.outside ? 'The look colours all but what is in the window.' : 'The look colours only what is in the window.'}</p>
+      </InspectorCard>
+    );
+  }
+
   return (
     <>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength, grade: look.grade }) }))} />
-      <div className="rounded border border-edge p-2 text-xs">
-      <button onClick={()=>onChange({...look,window:look.window?undefined:{x:.5,y:.5,w:.45,h:.45}})}>{look.window?'Remove window':'+ Power Window · rectangle'}</button>
-      {look.window&&<>
-       {(['x','y','w','h'] as const).map(k=><label key={k} className="flex gap-2 items-center">{k}<input type="range" min={k==='w'||k==='h'?.02:0} max="1" step=".01" value={look.window![k]} onChange={e=>onChange({...look,window:{...look.window!,[k]:+e.target.value,...(k==='x'||k==='y'?{points:undefined}:{})}})}/>{Math.round(100*look.window![k])}%</label>)}
-       {tracking}</>}
-      <label className="flex gap-1">Denoise · export<input className="min-w-0 flex-1" type="range" min="0" max="10" value={look.denoise??0} onChange={e=>onChange({...look,denoise:+e.target.value})}/>{look.denoise??0}</label></div>
-      <details className="rounded border border-edge p-2 text-xs" open={nodes.length>0}>
-       <summary className="cursor-pointer">Grade nodes · {nodes.length} / 8</summary>
-       {nodes.map((n,i)=>{
-        const update=(p:Partial<typeof n>)=>onChange({...look,nodes:nodes.map((v,j)=>j===i?{...v,...p}:v)})
-        return <div className="py-2 border-b border-edge" key={i}>
-          <div className="flex gap-2">{i+1}<select className="bg-zinc-800" value={n.look} onChange={e=>update({look:e.target.value as LookId})}>{LOOKS.slice(1).map(l=><option key={l.id} value={l.id}>{l.label}</option>)}</select>
-          <button onClick={()=>update({bypass:!n.bypass})}>{n.bypass?'Enable':'Bypass'}</button>
-          {i>0&&<button title="Move earlier" onClick={()=>{const next=nodes.slice();next.splice(i,1);next.splice(i-1,0,n);onChange({...look,nodes:next})}}>↑</button>}
-          <button title="Remove" onClick={()=>onChange({...look,nodes:nodes.filter((_,j)=>i!==j)})}>×</button></div>
-          {i>0&&<label className="flex gap-2"><input type="checkbox" checked={!!n.parallel} onChange={e=>update({parallel:e.target.checked})}/>Parallel · add correction from base</label>}
-          {(['strength','hue','range'] as const).map(k=><label className="flex gap-2 items-center" key={k}>{k}<input className="min-w-0 flex-1" type="range" min={k==='range'?1:0} max={k==='strength'?1:k==='hue'?360:180} step={k==='strength'?.01:1} value={n[k]} onChange={e=>update({[k]:Number(e.target.value)})}/>{k==='strength'?Math.round(n[k]*100)+'%':k==='range'&&n.range===180?'All':n[k]+'°'}</label>)}
-        </div>
-       })}
-       <button disabled={nodes.length>=8} className="py-2 text-orange-300" onClick={()=>onChange({...look,nodes:[...nodes,{look:'warm',strength:1,hue:30,range:180}]})}>+ Serial grade</button>
-      </details>
-      <InspectorCard
-        icon={Contrast}
-        title="Look"
-        value={lookDef(look.look).label}
-        foldable={false}
-        onReset={() => onChange({ ...look, strength: 1 })}
-        resetDisabled={look.strength >= 1}
-        resetTip="Full strength again"
-      >
-        <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Look">
-          {LOOKS.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              role="radio"
-              aria-checked={l.id === look.look}
-              onClick={() => onChange({ ...look, look: l.id, ...(l.id === 'grade' && !look.grade && { grade: NEUTRAL_GRADE }) })}
-              title={l.label}
-              className={`flex flex-col gap-0.5 rounded-md p-0.5 cursor-default ${l.id === look.look ? 'ring-2 ring-orange-300 bg-slate-800' : 'hover:bg-slate-800/70'}`}
-            >
-              <span className="block w-full aspect-video rounded overflow-hidden bg-slate-800">
+      <InspectorCard icon={Contrast} title="Look" value={lookDef(look.look).label} foldable={false} onReset={() => onChange({ ...look, strength: 1 })} resetDisabled={look.strength >= 1} resetTip="Full strength again">
+        <Select
+          size="sm"
+          value={look.look}
+          onChange={(v) => onChange({ ...look, look: v as LookId, ...(v === 'grade' && !look.grade && { grade: NEUTRAL_GRADE }) })}
+          ariaLabel="Look"
+          searchable={false}
+          className="w-full"
+          options={LOOKS.map((l) => ({
+            value: l.id,
+            label: l.label,
+            preview: (
+              <span className="block w-9 h-5 rounded-[2px] overflow-hidden bg-slate-800">
                 {still ? (
                   <img src={still} alt="" draggable={false} className="w-full h-full object-cover" style={{ filter: `url(#${prefix}-${l.id})` }} />
                 ) : (
                   <span className="block w-full h-full" style={{ background: 'linear-gradient(135deg,#c2410c,#0e7490 60%,#e2e8f0)', filter: `url(#${prefix}-${l.id})` }} />
                 )}
               </span>
-              <span className="text-[10.5px] text-slate-300 truncate">{l.label}</span>
-            </button>
-          ))}
-        </div>
+            ),
+          }))}
+        />
         <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} def={1} />
       </InspectorCard>
-      {look.look === 'grade' && <GradeCards grade={normalizeGrade(look.grade)} onChange={(grade) => onChange({ ...look, grade })} />}
+      {grade && !wide && (
+        <InspectorCard icon={Contrast} title="Primaries" foldable={false} onReset={() => setGrade(neutralWheels(grade))} resetDisabled={!wheelsChanged(grade)} resetTip="All four back to none">
+          <GradeWheels grade={grade} onChange={setGrade} />
+        </InspectorCard>
+      )}
+      {grade && <AdjustCard grade={grade} onChange={setGrade} onBalance={onBalance} />}
+      {grade && onMatch && <MatchCard onMatch={onMatch} clip={clip} />}
+      {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
+      {grade && <LutCard lut={grade.lut} onChange={(lut) => setGrade({ ...grade, lut })} />}
+      {!clip && (
+      <>
+      <InspectorCard icon={Contrast} title="Denoise" value={look.denoise ? undefined : 'off'} open={Boolean(look.denoise)}>
+        <InspectorRange label="Denoise" value={look.denoise ?? 0} min={0} max={10} step={1} shown={look.denoise ? String(look.denoise) : 'Off'} onChange={(denoise) => onChange({ ...look, denoise })} def={0} />
+        <p className="text-[11px] text-slate-500">In the MP4 only: the preview shows the picture as it is.</p>
+      </InspectorCard>
       <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>
         <div className="flex gap-2">
           <button
@@ -412,7 +628,7 @@ export const LookInspector: React.FC<{
             disabled={!canStart}
             onClick={() => onChange({ ...look, start: Math.max(0, playhead) })}
             title="Start the look at the playhead"
-            className="flex-1 h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+            className="flex-1 h-7 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
           >
             <ArrowLeftToLine className="w-3.5 h-3.5" /> Start here
           </button>
@@ -421,21 +637,53 @@ export const LookInspector: React.FC<{
             disabled={!canEnd}
             onClick={() => onChange({ ...look, end: Math.min(length, playhead) })}
             title="End the look at the playhead"
-            className="flex-1 h-8 rounded-lg border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
+            className="flex-1 h-7 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
           >
             <ArrowRightToLine className="w-3.5 h-3.5" /> End here
           </button>
         </div>
       </InspectorCard>
-      <button
-        type="button"
-        onClick={onDelete}
-        title="Remove this look (Delete)"
-        className="h-8 rounded-lg border border-edge text-[12px] text-rose-300 hover:bg-rose-500/10 flex items-center justify-center gap-1.5 cursor-default"
-      >
+      <button type="button" onClick={onDelete} title="Remove this look (Delete)" className="h-8 rounded-md border border-edge text-[12px] text-rose-300 hover:bg-rose-500/10 flex items-center justify-center gap-1.5 cursor-default">
         <Trash2 className="w-3.5 h-3.5" /> Remove look
       </button>
-      <p className="text-[11.5px] text-slate-500 leading-snug">The look colours the video and its clips, under the captions and texts. The MP4 has it; DaVinci exports leave it out.</p>
+      <p className="text-[11px] text-slate-500 leading-snug">The look colours the video and its clips, under the captions and texts. The MP4 has it; DaVinci exports leave it out.</p>
+      </>
+      )}
+    </>
+  );
+};
+
+/**
+ * A clip's own colour (Clip inspector › Color, 2026-12-22): a look on this
+ * clip alone, that moves, is cut and copied with it. The same looks, wheels
+ * and curves as the Look lane's, drawn by the same sums.
+ */
+export const ClipColour: React.FC<{ look?: ClipLook | null; still: string | null; onChange: (look: ClipLook | undefined) => void; onBalance?: () => void; onMatch?: (to: 'before' | 'playhead') => void; colourNote?: string | null }> = ({ look, still, onChange, onBalance, onMatch, colourNote }) => {
+  if (!look) {
+    return (
+      <InspectorCard icon={Contrast} title="Look on this clip" value="none" foldable={false}>
+        <Select
+          size="sm"
+          value=""
+          placeholder="None"
+          ariaLabel="Look on this clip"
+          searchable={false}
+          className="w-full"
+          onChange={(v) => onChange({ look: v as LookId, strength: 1, ...(v === 'grade' && { grade: NEUTRAL_GRADE }) })}
+          options={LOOKS.map((l) => ({ value: l.id, label: l.label }))}
+        />
+      </InspectorCard>
+    );
+  }
+  const whole: VideoLook = { ...look, id: 'clip', start: 0, end: 1 };
+  const save = ({ look: id, strength, grade }: VideoLook) => onChange({ look: id, strength, ...(grade && { grade }) });
+  return (
+    <>
+      <LookInspector part="look" clip look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />
+      {look.look === 'grade' && <LookInspector part="curves" clip look={whole} still={still} playhead={0} length={1} onChange={save} onDelete={() => onChange(undefined)} />}
+      <button type="button" onClick={() => onChange(undefined)} className="self-start h-7 px-2.5 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1.5 cursor-default">
+        <Trash2 className="w-3.5 h-3.5" /> No look on this clip
+      </button>
     </>
   );
 };

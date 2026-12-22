@@ -115,6 +115,14 @@ export const rampSetpts = (steps, from0) => {
   return `setpts='(${expr || `${T}-${n6(s0)}`})/TB'`;
 };
 
+/** A ramp made to play exactly `length` seconds of its file in `length` seconds (V1, which never moves): every speed scaled by the same share. */
+export const fitRamp = (ramp, length) => {
+  const steps = rampSteps(ramp, length);
+  const played = steps.reduce((sum, p) => sum + (p.u1 - p.u0) * p.v, 0);
+  const k = played > 0 ? length / played : 1;
+  return ramp.map((p) => ({ t: p.t, v: p.v * k }));
+};
+
 /** Ready-made ramps over a clip `length` long. */
 export const RAMP_PRESETS = [
   { id: 'slowMiddle', label: 'Slow in the middle', points: (L) => [{ t: 0, v: 1 }, { t: L * 0.35, v: 1 }, { t: L * 0.45, v: 0.3 }, { t: L * 0.6, v: 0.3 }, { t: L * 0.7, v: 1 }] },
@@ -280,6 +288,45 @@ export const shakeKeys = (kindId, t0, t1, strength = 1, seed = 1, base = { x: 0,
     rotation.push({ t, v: Math.round((base.rotation + nr * kind.turn) * 1000) / 1000, e: 'inOut' });
   }
   return { x, y, rotation };
+};
+
+/* ---------- a look's window ---------- */
+
+/** The window's mask in its own box, `n` × `n` (0–255, 255 the look in full): a rectangle, an oval or a drawn shape, fading in from its edge by `soft`. */
+export const windowMask = ({ shape = 'rect', soft = 0, path = [], w = 1, h = 1 }, n = 256) => {
+  const out = new Uint8Array(n * n);
+  const fade = Math.max(soft, 2 / n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const u = (x + 0.5) / n;
+      const v = (y + 0.5) / n;
+      let inside;
+      if (shape === 'draw') {
+        // How far in from the nearest side, in halves of the box; outside the shape, none.
+        let odd = false;
+        let near = Infinity;
+        for (let i = 0, j = path.length - 1; i < path.length; j = i++) {
+          const [ax, ay] = path[j];
+          const [bx, by] = path[i];
+          if (ay > v !== by > v && u < ((bx - ax) * (v - ay)) / (by - ay) + ax) odd = !odd;
+          // Distances in the frame's own shape, so the fade is as wide across as down.
+          const dx = (bx - ax) * w;
+          const dy = (by - ay) * h;
+          const px = (u - ax) * w;
+          const py = (v - ay) * h;
+          const t = within((px * dx + py * dy) / (dx * dx + dy * dy || 1), 0, 1);
+          near = Math.min(near, Math.hypot(px - t * dx, py - t * dy));
+        }
+        inside = odd ? near / (Math.min(w, h) / 2) : 0;
+      } else {
+        const dx = Math.abs(u - 0.5) * 2;
+        const dy = Math.abs(v - 0.5) * 2;
+        inside = 1 - (shape === 'oval' ? Math.hypot(dx, dy) : Math.max(dx, dy));
+      }
+      out[y * n + x] = Math.round(255 * within(inside / fade, 0, 1));
+    }
+  }
+  return out;
 };
 
 /* ---------- split screen ---------- */

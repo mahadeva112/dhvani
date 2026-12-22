@@ -1,3 +1,4 @@
+import { EXPORT_SIZE, useExportSide } from './ExportNav';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { saveToArchive } from '../services/archive';
@@ -594,6 +595,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     onClose();
   };
 
+  const side = useExportSide('srt');
   if (!isOpen) return null;
 
   const playLabel = syncMode === 'synced' ? 'synced dub' : syncMode === 'dubbed' ? 'dub' : 'original';
@@ -623,7 +625,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <PageScrollLock />
@@ -631,8 +633,10 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="srt-title"
-        className="w-full max-w-[min(100rem,calc(100vw-3rem))] min-h-full sm:min-h-0 sm:my-auto sm:max-h-[calc(100vh-3rem)] md:h-[calc(100vh-3rem)] flex flex-col sm:rounded-[18px] bg-slate-900 border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden"
+        className={`w-full ${side ? `${EXPORT_SIZE} flex-row sm:rounded-[20px]` : 'max-w-[min(100rem,calc(100vw-3rem))] min-h-full sm:min-h-0 sm:my-auto sm:max-h-[calc(100vh-3rem)] md:h-[calc(100vh-3rem)] flex-col sm:rounded-[18px]'} flex bg-slate-900 border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden`}
       >
+        {side}
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         <div className="flex items-center gap-3.5 px-5 sm:px-6 py-4 border-b border-edge shrink-0">
           <div className="w-[38px] h-[38px] rounded-[10px] bg-slate-100 text-slate-950 flex items-center justify-center shrink-0" aria-hidden="true">
             <Captions className="w-[18px] h-[18px]" />
@@ -656,9 +660,10 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         </div>
 
         {/* On a wide screen the window holds still: the settings and the frame stay put and only the subtitle list scrolls. */}
-        <div data-scroller className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid md:grid-cols-[17.5rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] lg:grid-cols-[17.5rem_minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)]">
+        {/* Beside Export's list there is no room for three columns: the frame goes over the subtitle list. */}
+        <div data-scroller className={`flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid md:grid-cols-[17.5rem_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]${side ? '' : ' lg:grid-cols-[17.5rem_minmax(0,1fr)_minmax(0,1.15fr)] lg:grid-rows-[minmax(0,1fr)]'}`}>
           {/* Controls */}
-          <div className="px-5 py-4 border-b md:border-b-0 md:border-r border-edge flex flex-col gap-4 min-w-0 md:min-h-0 md:overflow-y-auto custom-scrollbar md:row-span-2 lg:row-span-1">
+          <div className={`px-5 py-4 border-b md:border-b-0 md:border-r border-edge flex flex-col gap-4 min-w-0 md:min-h-0 md:overflow-y-auto custom-scrollbar md:row-span-2${side ? '' : ' lg:row-span-1'}`}>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-slate-400">Start from</span>
               <div className="flex flex-wrap gap-1.5">
@@ -900,7 +905,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
           {/* The player: on the right on a wide screen, above the list on a narrower one. */}
           <div
             ref={frameRef}
-            className="px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 border-b lg:border-b-0 lg:border-l border-edge bg-[#0f1524] md:col-start-2 md:row-start-1 lg:col-start-3"
+            className={`px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 border-b border-edge bg-[#0f1524] md:col-start-2 md:row-start-1${side ? '' : ' lg:border-b-0 lg:border-l lg:col-start-3'}`}
           >
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Preview</span>
@@ -924,7 +929,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             </div>
 
             {/* The picture keeps its shape (reel or landscape) and fills the room it has; no bars beside it. */}
-            <div className="relative h-[16rem] md:h-[18rem] lg:h-auto lg:flex-1 lg:min-h-0 grid place-items-center [container-type:size]">
+            <div className={`relative h-[16rem] md:h-[18rem] grid place-items-center [container-type:size]${side ? '' : ' lg:h-auto lg:flex-1 lg:min-h-0'}`}>
               <div
                 className="relative overflow-hidden rounded-lg bg-[radial-gradient(120%_90%_at_30%_20%,#3a4660_0%,#1c2333_45%,#0d1119_100%)]"
                 style={{ width: `min(100cqw, ${pictureAspect * 100}cqh)`, aspectRatio: String(pictureAspect) }}
@@ -1015,7 +1020,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
           </div>
 
           {/* The subtitles: the middle column on a wide screen. */}
-          <div className="px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 bg-slate-950/40 md:col-start-2 md:row-start-2 lg:row-start-1">
+          <div className={`px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 bg-slate-950/40 md:col-start-2 md:row-start-2${side ? '' : ' lg:row-start-1'}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Subtitles</span>
               <span className="text-[11.5px] text-slate-400">{edit ? 'Shift+Enter breaks a line · Enter makes a new subtitle' : onSubtitleEditChange ? 'Click to play from a subtitle · double-click to edit it' : playUrl ? 'Click a subtitle to play from it' : 'Click a subtitle to see it on the picture'}</span>
@@ -1236,6 +1241,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
           >
             <Download className="w-4 h-4" /> Download {trackName} .srt
           </button>
+        </div>
         </div>
       </section>
     </div>

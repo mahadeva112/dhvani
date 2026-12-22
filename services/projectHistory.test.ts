@@ -171,7 +171,7 @@ test('a change is named by what it did', () => {
   assert.deepEqual(describeProjectChange(s0, placed), { label: 'Move line 2 on the dub lane', key: 'place:2' });
   assert.deepEqual(describeProjectChange(s0, { ...s0, segments: [cue('1', 'uno'), s0.segments![1]] }), { label: 'Edit line 1', key: 'text:1' });
   assert.equal(describeProjectChange(s0, { ...s0, syncLineSeeds: { '1': 5 } })?.label, 'Retake line 1 at the next Sync');
-  assert.equal(describeProjectChange(s0, { ...s0, syncEdits: { '1': { locked: true, parts: [] } } })?.label, 'Edit timing');
+  assert.equal(describeProjectChange(s0, { ...s0, syncEdits: { '1': { locked: true, parts: [] } } })?.label, 'Audio edit');
   assert.deepEqual(describeProjectChange(s0, { ...s0, syncSpeakerLevels: { Speaker: -2 } }), { label: 'Speaker level', key: 'levels' });
 });
 

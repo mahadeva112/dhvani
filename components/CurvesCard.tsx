@@ -28,7 +28,7 @@ const pathOf = (pts: CurvePoint[]) => {
   }).join(' ');
 };
 
-export const CurvesCard: React.FC<{ curves: GradeCurves | undefined; onChange: (curves: GradeCurves | undefined) => void }> = ({ curves, onChange }) => {
+export const CurvesCard: React.FC<{ curves: GradeCurves | undefined; onChange: (curves: GradeCurves | undefined) => void; /** In the wide Colour panel: a smaller box, no how-to line. */ wide?: boolean }> = ({ curves, onChange, wide = false }) => {
   const [channel, setChannel] = useState<CurveChannel>('master');
   const [draft, setDraft] = useState<CurvePoint[] | null>(null);
   const box = useRef<SVGSVGElement>(null);
@@ -84,6 +84,7 @@ export const CurvesCard: React.FC<{ curves: GradeCurves | undefined; onChange: (
       onReset={() => onChange(undefined)}
       resetDisabled={!changed}
       resetTip="All four curves straight again"
+      foldable={!wide}
     >
       <div className="flex items-center gap-1" role="tablist" aria-label="Curve">
         {CURVE_CHANNELS.map((k) => (
@@ -110,7 +111,7 @@ export const CurvesCard: React.FC<{ curves: GradeCurves | undefined; onChange: (
       <svg
         ref={box}
         viewBox={`0 0 ${BOX} ${BOX}`}
-        className="w-full max-w-[220px] aspect-square self-center rounded-md bg-[#0b0c0e] border border-[#2a2c32] touch-none cursor-crosshair"
+        className={`${wide ? 'h-[118px]' : 'w-full max-w-[220px]'} aspect-square self-center rounded-md bg-[#0b0c0e] border border-[#2a2c32] touch-none cursor-crosshair`}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
@@ -147,7 +148,7 @@ export const CurvesCard: React.FC<{ curves: GradeCurves | undefined; onChange: (
           />
         ))}
       </svg>
-      <p className="text-[11px] text-slate-500">Click to add a point, drag it, double-click to take it away. Each colour's curve first, then Master, as the MP4 does.</p>
+      {!wide && <p className="text-[11px] text-slate-500">Click to add a point, drag it, double-click to take it away. Each colour's curve first, then Master, as the MP4 does.</p>}
     </InspectorCard>
   );
 };

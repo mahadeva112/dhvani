@@ -358,6 +358,26 @@ export interface Layer {
   lightType?: 'directional' | 'point' | 'spot';
   lightPosition?: Prop<Vec>;
   spotAngle?: Prop<number>;
+  /** The light's own colour; white when unset. */
+  lightColor?: Prop<Color>;
+  /** The extrusion's colour; the face's own when unset. */
+  sideColor?: Prop<Color>;
+  /** How the face's edge is cut, `bevel` pixels wide: soft (the first, a shading only), a round edge or a straight cut. */
+  bevelStyle?: 'soft' | 'round' | 'chamfer';
+  /** What it is made of; plain when unset. */
+  surface?: Surface;
+  /** How big the surface's pattern is, in per cent. */
+  surfaceScale?: Prop<number>;
+  /** A second light from the other side, its strength in per cent, its colour and place. */
+  fillLight?: Prop<number>;
+  fillColor?: Prop<Color>;
+  fillPosition?: Prop<Vec>;
+  /** Light round the edges, from behind. */
+  rimLight?: Prop<number>;
+  rimColor?: Prop<Color>;
+  /** On an unseen floor under it: its shadow and its mirror picture, in per cent. */
+  floorShadow?: Prop<number>;
+  floorReflection?: Prop<number>;
   gloss?: Prop<number>;
   bevel?: Prop<number>;
   metallic?: Prop<number>;
@@ -384,6 +404,9 @@ export interface Layer {
   precomp?: { comp: string; timeRemap?: Prop<number> };
   camera?: { orbit?: Prop<number>; elevation?: Prop<number>; dolly?: Prop<number>; zoom?: Prop<number>; poi?: Prop<Vec>; oneNode?: boolean; dof?: boolean; focus?: Prop<number>; aperture?: Prop<number> };
 }
+
+export const SURFACES = ['plain', 'brushed', 'wood', 'marble', 'stone', 'glass', 'glitter'] as const;
+export type Surface = (typeof SURFACES)[number];
 
 export interface FlowNode {
  id:string; kind:'scene'|'layer'|'merge'|'effect'|'matte'; matteMode?:MatteMode; layer?:string; a?:string; b?:string;
@@ -441,6 +464,8 @@ export interface Comp {
   /** Sub-frames per frame for motion blur (2-32, 8 by default). */
   blurSamples?: number;
   gpuComposite?: boolean;
+  /** Where the user put the nodes of Motion's graph, by node; the rest stand where the graph puts them. */
+  nodePlaces?: Record<string, [number, number]>;
   /** Turns motion blur off for the whole comp. */
   motionBlur?: boolean;
   name?: string;
@@ -533,6 +558,7 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
     ...(raw.shutterPhase !== undefined ? { shutterPhase: num(raw.shutterPhase, -360, 360, -90) } : {}),
     ...(raw.blurSamples !== undefined ? { blurSamples: Math.round(num(raw.blurSamples, 2, 32, 8)) } : {}),
     ...(raw.gpuComposite === true ? { gpuComposite:true } : {}),
+    ...(isObj(raw.nodePlaces) ? { nodePlaces: Object.fromEntries(Object.entries(raw.nodePlaces).slice(0, 2000).filter(([, v]) => Array.isArray(v) && v.length === 2).map(([k, v]) => [k.slice(0, 120), [num((v as unknown[])[0], 0, 20000, 0), num((v as unknown[])[1], 0, 20000, 0)] as [number, number]])) } : {}),
     ...(raw.motionBlur === false ? { motionBlur: false } : {}),
     ...(str(raw.name, 120) ? { name: str(raw.name, 120) } : {}),
   };

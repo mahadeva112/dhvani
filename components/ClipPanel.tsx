@@ -1,12 +1,12 @@
 import { DEFAULT_MASK, type ClipMask } from '../services/clipMask';
 import React from 'react';
-import { Blend, Crop, Droplets, Gauge, Layers, Move, Palette, Snowflake, SunDim } from 'lucide-react';
+import { Blend, Video, Crop, Droplets, Gauge, Layers, Move, Palette, Snowflake, SunDim } from 'lucide-react';
 import { Select } from './Select';
 import { hexColor, imageSize, solidFile } from '../services/stillFiles';
-import { InspectorCard, InspectorRange } from './InspectorCard';
+import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
 import { DynamicZoomRow } from './DynamicZoomRow';
-import { KeyedRange, keyControl } from './KeyedRange';
-import { ClipFxCards } from './ClipFxCards';
+import { KeyedRange, keyAllControl, keyControl } from './KeyedRange';
+import { ClipFxCards, type CardFocus, SlowRow } from './ClipFxCards';
 import type { TextTracker } from './AutoTools';
 import {
   DISSOLVE_SECONDS,
@@ -89,14 +89,20 @@ export const ClipPanel: React.FC<{
   /** Speed changes the clip's length: the lane works out how far it may go. */
   onSpeed: (speed: number) => void;
   onFreeze: () => void;
+  /** Play backwards, on or off; `busy` while it (or another file) is being made. */
+  onReverse?: () => void;
+  busy?: boolean;
   onSeek: (t: number) => void;
-  /** Transform, crop, opacity and speed ('video'), or fades and the transition ('transition'); both when left out. */
-  part?: 'video' | 'transition';
+  /** Transform, crop, opacity and speed ('video'), its effects ('effects'), or fades and the transition ('transition'). */
+  part: 'video' | 'effects' | 'transition';
+  /** A card the Library's effects opened. */
+  focus?: CardFocus;
   /** The frame's width ÷ height (for split screen), and the main video with its tracker (for Follow a thing). */
   frameAspect?: number;
   tracker?: TextTracker;
   videoUrl?: string | null;
-}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onSeek, part, frameAspect = 16 / 9, tracker, videoUrl }) => {
+}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onReverse, busy = false, onSeek, part, focus, frameAspect = 16 / 9, tracker, videoUrl }) => {
+  const lit = (card: string) => (focus?.card === card ? focus.n : 0);
   if (!clip) {
     return (
       <div className="flex-1 grid place-items-center text-center px-6">
@@ -135,23 +141,28 @@ export const ClipPanel: React.FC<{
   const keyedT = hasKeys(keys, TRANSFORM_KEYS);
   const keyedC = hasKeys(keys, CROP_KEYS);
   const CROP_SIDE: Partial<Record<KeyParam, keyof ClipCrop>> = { cropLeft: 'left', cropRight: 'right', cropTop: 'top', cropBottom: 'bottom' };
-  /** Saves new keyframes; `plain` is the value a setting keeps when its last keyframe goes. */
-  const applyKeys = (param: KeyParam) => (next: ClipKeys | null, plain?: number) => {
+  /** Saves new keyframes; `plain` are the values settings keep when their last keyframe goes. */
+  const applyKeys = (next: ClipKeys | null, plain: Partial<Record<KeyParam, number>> = {}) => {
     let out: VideoInsert = { ...clip, keys: next ?? undefined };
-    if (plain !== undefined) {
-      if (param === 'opacity') out = { ...out, opacity: plain >= 0.999 ? undefined : plain };
+    for (const [param, v] of Object.entries(plain) as [KeyParam, number][]) {
+      if (param === 'opacity') out = { ...out, opacity: v >= 0.999 ? undefined : v };
       else if (CROP_SIDE[param]) {
-        const cut = { ...c, [CROP_SIDE[param] as keyof ClipCrop]: plain };
+        const cut = { ...clipCrop(out), [CROP_SIDE[param] as keyof ClipCrop]: v };
         out = { ...out, crop: cut.left || cut.right || cut.top || cut.bottom ? cut : undefined };
       } else {
-        const moved = { ...t, [param]: plain };
+        const moved = { ...clipTransform(out), [param]: v };
         out = { ...out, transform: moved.zoom === 1 && moved.x === 0 && moved.y === 0 && moved.rotation === 0 && !moved.tiltX && !moved.tiltY ? undefined : moved };
       }
     }
     onChange(out);
   };
-  const keyed = (param: KeyParam, current: number) =>
-    keyControl(keys, param, kt, current, applyKeys(param), (at) => onSeek(base + at), under ? null : 'Put the playhead over this clip to set a keyframe');
+  const offClip = under ? null : 'Put the playhead over this clip to set a keyframe';
+  const keyed = (param: KeyParam, current: number) => ({
+    ...keyControl(keys, param, kt, current, (next, plain) => applyKeys(next, plain === undefined ? {} : { [param]: plain }), (at) => onSeek(base + at), offClip),
+    onClear: () => applyKeys(withoutParams(keys, [param]) ?? null, { [param]: param === 'zoom' || param === 'opacity' ? 1 : 0 }),
+  });
+  /** A section's own diamond: all of its settings at once. */
+  const keyedAll = (settings: [KeyParam, number][]) => keyAllControl(keys, settings, kt, applyKeys, (at) => onSeek(base + at), offClip);
   /** A slider moved: the keyframe at the playhead (a new one there) once the setting has any, else its one value. */
   const set = (param: KeyParam, v: number) => {
     if (keys?.[param]?.length) {
@@ -168,10 +179,10 @@ export const ClipPanel: React.FC<{
   const fadeMax = Math.max(0.1, Math.min(10, length));
   return (
     <div className="flex flex-col gap-3">
-      {part !== 'transition' && clip.still === 'blur' && (
-        <InspectorCard icon={Droplets} title="Blur box" value={`${Math.round(blurBox(clip).w * 100)} × ${Math.round(blurBox(clip).h * 100)} %`} foldable={false}>
-          <KeyedRange label="Position X" value={now.x} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} />
-          <KeyedRange label="Position Y" value={now.y} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} />
+      {part === 'video' && clip.still === 'blur' && (
+        <InspectorCard icon={Droplets} title="Blur box" focusKey={lit('Blur box')} value={`${Math.round(blurBox(clip).w * 100)} × ${Math.round(blurBox(clip).h * 100)} %`} foldable={false}>
+          <KeyedRange label="Position X" value={now.x} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} box={{ scale: 100, unit: ' %', digits: 1 }} />
+          <KeyedRange label="Position Y" value={now.y} min={-0.5} max={0.5} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} box={{ scale: 100, unit: ' %', digits: 1 }} />
           <InspectorRange label="Width" value={blurBox(clip).w} min={0.02} max={1} step={0.005} shown={`${Math.round(blurBox(clip).w * 100)} %`} onChange={(w) => onChange({ ...clip, box: { ...blurBox(clip), w } })} />
           <InspectorRange label="Height" value={blurBox(clip).h} min={0.02} max={1} step={0.005} shown={`${Math.round(blurBox(clip).h * 100)} %`} onChange={(h) => onChange({ ...clip, box: { ...blurBox(clip), h } })} />
           <InspectorRange label="Strength" value={clip.blur ?? 0.5} min={0} max={1} step={0.01} shown={`${Math.round((clip.blur ?? 0.5) * 100)} %`} onChange={(blur) => onChange({ ...clip, blur })} def={0.5} />
@@ -180,7 +191,7 @@ export const ClipPanel: React.FC<{
           </p>
         </InspectorCard>
       )}
-      {part !== 'transition' && clip.still === 'solid' && (
+      {part === 'video' && clip.still === 'solid' && (
         <InspectorCard icon={Palette} title="Colour" value={clip.color ?? '#101014'} foldable={false}>
           <label className="flex items-center gap-2 text-[12px] text-slate-400">
             <span className="w-[76px] shrink-0">Colour</span>
@@ -200,7 +211,7 @@ export const ClipPanel: React.FC<{
           </label>
         </InspectorCard>
       )}
-      {part !== 'transition' && clip.still !== 'blur' && (
+      {part === 'video' && clip.still !== 'blur' && (
       <>
       <InspectorCard
         icon={Move}
@@ -209,14 +220,15 @@ export const ClipPanel: React.FC<{
         onReset={() => onChange({ ...clip, transform: undefined, keys: withoutParams(keys, TRANSFORM_KEYS) })}
         resetDisabled={!clip.transform && !keyedT}
         resetTip="Fit the frame again, in the middle, not turned, with no keyframes"
+        keyed={keyedAll([['zoom', now.zoom], ['x', now.x], ['y', now.y], ['rotation', now.rotation], ['tiltX', now.tiltX ?? 0], ['tiltY', now.tiltY ?? 0]])}
       >
-        <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} def={1} />
-        <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} def={0} />
-        <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} def={0} />
-        <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} def={0} />
+        <KeyedRange label="Zoom" value={now.zoom} min={0.05} max={4} step={0.01} shown={`${Math.round(now.zoom * 100)} %`} onChange={(v) => set('zoom', v)} keyed={keyed('zoom', now.zoom)} def={1} box={{ scale: 100, unit: ' %', digits: 1 }} />
+        <KeyedRange label="Position X" value={now.x} min={-1} max={1} step={0.005} shown={`${Math.round(now.x * 100)} %`} onChange={(v) => set('x', v)} keyed={keyed('x', now.x)} def={0} box={{ scale: 100, unit: ' %', digits: 1 }} />
+        <KeyedRange label="Position Y" value={now.y} min={-1} max={1} step={0.005} shown={`${Math.round(now.y * 100)} %`} onChange={(v) => set('y', v)} keyed={keyed('y', now.y)} def={0} box={{ scale: 100, unit: ' %', digits: 1 }} />
+        <KeyedRange label="Rotation" value={now.rotation} min={-180} max={180} step={0.5} shown={`${now.rotation.toFixed(1)}°`} onChange={(v) => set('rotation', v)} keyed={keyed('rotation', now.rotation)} def={0} box={{ scale: 1, unit: '°', digits: 1 }} />
         {/* 3D: turned in depth, as the MP4 draws it by its corners. */}
-        <KeyedRange label="Tilt (3D)" value={now.tiltX ?? 0} min={-80} max={80} step={0.5} shown={`${(now.tiltX ?? 0).toFixed(1)}°`} onChange={(v) => set('tiltX', v)} keyed={keyed('tiltX', now.tiltX ?? 0)} def={0} />
-        <KeyedRange label="Turn (3D)" value={now.tiltY ?? 0} min={-80} max={80} step={0.5} shown={`${(now.tiltY ?? 0).toFixed(1)}°`} onChange={(v) => set('tiltY', v)} keyed={keyed('tiltY', now.tiltY ?? 0)} def={0} />
+        <KeyedRange label="Tilt (3D)" value={now.tiltX ?? 0} min={-80} max={80} step={0.5} shown={`${(now.tiltX ?? 0).toFixed(1)}°`} onChange={(v) => set('tiltX', v)} keyed={keyed('tiltX', now.tiltX ?? 0)} def={0} box={{ scale: 1, unit: '°', digits: 1 }} />
+        <KeyedRange label="Turn (3D)" value={now.tiltY ?? 0} min={-80} max={80} step={0.5} shown={`${(now.tiltY ?? 0).toFixed(1)}°`} onChange={(v) => set('tiltY', v)} keyed={keyed('tiltY', now.tiltY ?? 0)} def={0} box={{ scale: 1, unit: '°', digits: 1 }} />
         <DynamicZoomRow onPick={dynamicZoom} what="the clip" />
       </InspectorCard>
 
@@ -228,11 +240,12 @@ export const ClipPanel: React.FC<{
         onReset={() => onChange({ ...clip, crop: undefined, keys: withoutParams(keys, CROP_KEYS) ?? undefined })}
         resetDisabled={!clip.crop && !keyedC}
         resetTip="Keep the whole picture, with no keyframes"
+        keyed={keyedAll([['cropLeft', cropNow.left], ['cropRight', cropNow.right], ['cropTop', cropNow.top], ['cropBottom', cropNow.bottom]])}
       >
-        <KeyedRange label="Left" value={cropNow.left} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.left * 100)} %`} onChange={(v) => set('cropLeft', v)} keyed={keyed('cropLeft', cropNow.left)} def={0} />
-        <KeyedRange label="Right" value={cropNow.right} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.right * 100)} %`} onChange={(v) => set('cropRight', v)} keyed={keyed('cropRight', cropNow.right)} def={0} />
-        <KeyedRange label="Top" value={cropNow.top} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.top * 100)} %`} onChange={(v) => set('cropTop', v)} keyed={keyed('cropTop', cropNow.top)} def={0} />
-        <KeyedRange label="Bottom" value={cropNow.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.bottom * 100)} %`} onChange={(v) => set('cropBottom', v)} keyed={keyed('cropBottom', cropNow.bottom)} def={0} />
+        <KeyedRange label="Left" value={cropNow.left} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.left * 100)} %`} onChange={(v) => set('cropLeft', v)} keyed={keyed('cropLeft', cropNow.left)} def={0} box={{ scale: 100, unit: ' %', digits: 1 }} />
+        <KeyedRange label="Right" value={cropNow.right} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.right * 100)} %`} onChange={(v) => set('cropRight', v)} keyed={keyed('cropRight', cropNow.right)} def={0} box={{ scale: 100, unit: ' %', digits: 1 }} />
+        <KeyedRange label="Top" value={cropNow.top} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.top * 100)} %`} onChange={(v) => set('cropTop', v)} keyed={keyed('cropTop', cropNow.top)} def={0} box={{ scale: 100, unit: ' %', digits: 1 }} />
+        <KeyedRange label="Bottom" value={cropNow.bottom} min={0} max={0.45} step={0.005} shown={`${Math.round(cropNow.bottom * 100)} %`} onChange={(v) => set('cropBottom', v)} keyed={keyed('cropBottom', cropNow.bottom)} def={0} box={{ scale: 100, unit: ' %', digits: 1 }} />
       </InspectorCard>
 
       <InspectorCard
@@ -242,18 +255,19 @@ export const ClipPanel: React.FC<{
         onReset={() => onChange({ ...clip, opacity: undefined, keys: withoutParams(keys, ['opacity']) })}
         resetDisabled={opacity >= 0.999 && !keys?.opacity}
         resetTip="Fully seen again, with no keyframes"
+        keyed={keyedAll([['opacity', opacityNow]])}
       >
-        <KeyedRange label="Opacity" value={opacityNow} min={0} max={1} step={0.01} shown={`${Math.round(opacityNow * 100)} %`} onChange={(v) => set('opacity', v)} keyed={keyed('opacity', opacityNow)} def={1} />
+        <KeyedRange label="Opacity" value={opacityNow} min={0} max={1} step={0.01} shown={`${Math.round(opacityNow * 100)} %`} onChange={(v) => set('opacity', v)} keyed={keyed('opacity', opacityNow)} def={1} box={{ scale: 100, unit: ' %', digits: 1 }} />
       </InspectorCard>
 
       <InspectorCard
         icon={Layers}
         title="Composite"
-        value={`${clipBlend(clip) === 'normal' ? 'Normal' : clipBlend(clip)}${clip.stabilise ? ' · steady' : ''}`}
-        open={clipBlend(clip) !== 'normal' || Boolean(clip.stabilise)}
-        onReset={() => onChange({ ...clip, blend: undefined, stabilise: undefined })}
-        resetDisabled={clipBlend(clip) === 'normal' && !clip.stabilise}
-        resetTip="Normal, and not steadied"
+        value={clipBlend(clip) === 'normal' ? 'Normal' : clipBlend(clip)}
+        open={clipBlend(clip) !== 'normal'}
+        onReset={() => onChange({ ...clip, blend: undefined })}
+        resetDisabled={clipBlend(clip) === 'normal'}
+        resetTip="Normal again"
       >
         <div className="flex items-center gap-1.5 text-[12px]">
           <span className="w-[76px] shrink-0 text-slate-400" title="How its picture mixes with what is under it (Resolve's Composite Mode)">Blend</span>
@@ -279,17 +293,8 @@ export const ClipPanel: React.FC<{
             }))}
           />
         </div>
-        {!clip.still && (
-          <label className="flex items-center gap-1.5 text-[12px]" title="Steadies a shaky hand-held shot in the MP4 (two passes; it crops in a little). The preview shows it as it is.">
-            <span className="w-[76px] shrink-0 text-slate-400">Stabilise</span>
-            <input type="checkbox" checked={Boolean(clip.stabilise)} onChange={(e) => onChange({ ...clip, stabilise: e.currentTarget.checked || undefined })} className="accent-violet-500" />
-            <span className="text-[11px] text-slate-500">{clip.stabilise ? 'Steadied in the MP4' : 'Off'}</span>
-          </label>
-        )}
-        <p className="text-[11px] text-slate-500">The preview and the MP4 mix it the same way. A DaVinci timeline keeps the blend; stabilise it there with Resolve's own Stabilizer.</p>
+        <p className="text-[11px] text-slate-500">The preview and the MP4 mix it the same way. A DaVinci timeline keeps the blend.</p>
       </InspectorCard>
-
-      <ClipFxCards clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} tracker={tracker} videoUrl={videoUrl} />
 
       {(() => {
         const m = clip.mask ?? null;
@@ -298,6 +303,7 @@ export const ClipPanel: React.FC<{
           <InspectorCard
             icon={Layers}
             title="Mask"
+            focusKey={lit('Mask')}
             value={m ? `${m.shape === 'ellipse' ? 'Ellipse' : 'Rectangle'}${m.invert ? ' · inverted' : ''}` : 'none'}
             open={Boolean(m)}
             onReset={() => setMask(null)}
@@ -364,6 +370,12 @@ export const ClipPanel: React.FC<{
               ))}
             </div>
             <InspectorRange label="Speed" value={speed} min={MIN_SPEED} max={MAX_SPEED} step={0.05} shown={`${Math.round(speed * 100)} %`} onChange={onSpeed} def={1} />
+            {onReverse && (
+              <InspectorRow label="Play backwards">
+                <InspectorToggle label="Play backwards" on={Boolean(clip.reversed)} onChange={onReverse} disabled={busy} />
+              </InspectorRow>
+            )}
+            {(speed < 0.95 || clip.ramp?.some((p) => p.v < 0.95)) && <SlowRow value={clip.slow} onChange={(slow) => onChange({ ...clip, slow })} />}
             <p className="text-[11px] text-slate-500">The clip gets shorter or longer with it, and so does its sound. Ctrl + R picks 100 % again.</p>
           </>
         )}
@@ -380,9 +392,23 @@ export const ClipPanel: React.FC<{
       </InspectorCard>
       )}
 
+      {!clip.still && (
+        <InspectorCard icon={Video} title="Stabilise" focusKey={lit('Stabilise')} value={clip.stabilise ? 'in the MP4' : 'off'} on={Boolean(clip.stabilise)} onToggle={(on) => onChange({ ...clip, stabilise: on || undefined })}>
+          <p className="text-[11px] text-slate-500">Steadies a shaky hand-held shot in the MP4 (two passes; it crops in a little). The preview shows it as it is. In a DaVinci timeline, use Resolve's own Stabilizer.</p>
+        </InspectorCard>
+      )}
+
+      <ClipFxCards part="video" clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} focus={focus} />
+
       </>
       )}
-      {part !== 'video' && (
+      {part === 'effects' &&
+        (clip.still === 'blur' ? (
+          <p className="text-[11.5px] text-slate-500">A blur box has no effects of its own: its size and strength are in Video.</p>
+        ) : (
+          <ClipFxCards part="effects" clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} tracker={tracker} videoUrl={videoUrl} focus={focus} />
+        ))}
+      {part === 'transition' && (
       <InspectorCard
         icon={Blend}
         title="Fade and dissolve"
@@ -454,7 +480,7 @@ export const ClipPanel: React.FC<{
           </>
         ) : (
           <p className="text-[11px] text-slate-500">
-            A transition needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds a cross dissolve of {DISSOLVE_SECONDS} s; Transitions in the Effects Library add the others.
+            A transition needs a clip right before this one on V{insertTrack(clip)}, touching it. Ctrl + T at a cut adds a cross dissolve of {DISSOLVE_SECONDS} s; Effects › Transitions adds the others.
           </p>
         )}
         <p className="text-[11px] text-slate-500">Or drag the white handles on the clip's top corners.</p>

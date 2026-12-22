@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
-import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
+import { startCardDrag } from './LibraryMarks';
 import { type TransitionKind } from '../services/videoEdit';
 
 /*
@@ -58,7 +58,6 @@ export const TransitionsPage: React.FC<{
   query?: string;
   /** Only these transitions, in this order (Favourites, Recently used); just the tiles. */
   only?: string[];
-  marks?: LibraryMarks;
   /** Effects on V1's own cuts (where two shots of the one video meet). */
   cutFx?: CutFx[];
   /** V1's cut points (the Blade's and Scene detect's). */
@@ -68,7 +67,7 @@ export const TransitionsPage: React.FC<{
   onSeek?: (t: number) => void;
   /** Pointing at a tile plays the cut nearest the playhead with it (the Viewer's Preview); null when the pointer leaves. */
   onPreview?: (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | null) => void;
-}> = ({ onPreview, note, onAdd, query, only, marks, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
+}> = ({ onPreview, note, onAdd, query, only, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
   const [cutNote, setCutNote] = useState('');
   /** The V1 cut nearest the playhead (within a second), or none. */
   const nearCut = () => {
@@ -101,7 +100,6 @@ export const TransitionsPage: React.FC<{
             type="button"
             onClick={() => {
               onPreview?.(null);
-              marks?.used('transition', t.kind);
               onAdd(t.kind);
             }}
             title={t.hint}
@@ -112,7 +110,6 @@ export const TransitionsPage: React.FC<{
             onPointerLeave={() => onPreview?.(null)}
             className="group flex flex-col text-left cursor-default min-w-0">
             <span className="relative block w-full aspect-video rounded-lg border border-edge group-hover:border-slate-500" style={{ background: t.swatch }}>
-              <FavouriteStar marks={marks} kind="transition" id={t.kind} label={t.label} />
             </span>
             <span className="block mt-1 px-0.5 text-[11px] text-slate-400 group-hover:text-slate-100 truncate">{t.label}</span>
           </button>

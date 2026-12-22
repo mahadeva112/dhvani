@@ -1,3 +1,4 @@
+import { volumeOnWords } from './volumeLine.ts';
 import { basePart, keptCopies, measureEdits, moveCopyAudio, partsOf, partTime, spokenSpan, syncedParts, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 
@@ -734,8 +735,9 @@ export const takeOnCopy = ({
     if (fit?.parts.length === 1) return { ...fit.parts[0], id: copy.id, copy: true, audio };
   }
   const half = seconds / 2;
+  const { vol: _drawnOnTheOldTake, ...rest } = copy;
   return {
-    ...copy,
+    ...rest,
     start: Math.max(0, firstWord - take.lead),
     from: 0,
     to: seconds,
@@ -847,7 +849,7 @@ export const fitTakeToParts = ({
     const half = (to - from) / 2;
     planned.push({
       old,
-      part: { id: `${key}#r${planned.length}`, start, from, to, rate: 1, gainDb: old.gainDb, fadeIn: Math.min(old.fadeIn, half), fadeOut: Math.min(old.fadeOut, half), muted: old.muted },
+      part: { id: `${key}#r${planned.length}`, start, from, to, rate: 1, gainDb: old.gainDb, fadeIn: Math.min(old.fadeIn, half), fadeOut: Math.min(old.fadeOut, half), muted: old.muted, ...(old.vol?.length && { vol: volumeOnWords(old.vol, oldWords, newWords) }) },
     });
   }
   if (planned.length === 0) return null;

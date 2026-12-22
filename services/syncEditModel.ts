@@ -78,7 +78,7 @@ export interface SyncEditPart {
   muted: boolean;
   /** An Alt + drag copy in Edit timing: it plays, but the line is measured where its own parts are. */
   copy?: boolean;
-  /** An audio clip's volume line (pack 6): points at times of its file, on top of `gainDb`; unset plays as it is. */
+  /** Its volume line (pack 6): points at times of the line (an audio clip's: of its file), on top of `gainDb`; unset plays as it is. */
   vol?: VolumeKey[];
   /**
    * A copy's own samples, once they differ from its line's take: the copy was
@@ -118,6 +118,8 @@ export interface SyncLineEdit {
    * it muted, whether the line had edits of its own, and its lock.
    */
   standsFor?: StandIn;
+  /** Auto-fix placed the line so (autoMark of its parts). Any change by hand after it makes the edit the user's own: see isAutoEdit. */
+  auto?: string;
 }
 
 /** What a clip of the original standing in for a dub line remembers of that line. */
@@ -127,6 +129,17 @@ export interface StandIn {
   hadEdit: boolean;
   locked: boolean;
 }
+
+/** What tells a line's parts from any others: Auto-fix leaves it on the lines it places. */
+export const autoMark = (parts: SyncEditPart[]) => {
+  const text = parts.map((p) => [p.start, p.from, p.to, p.rate, p.gainDb, p.fadeIn, p.fadeOut].map((n) => Math.round((n ?? 0) * 1000)).join(',') + (p.muted ? 'm' : '') + (p.copy ? 'c' : '') + (p.vol?.length ? 'v' + p.vol.map((k) => `${k.t}/${k.db}`).join('/') : '')).join(';');
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  return hash.toString(36);
+};
+
+/** True while a line's edit is still exactly what Auto-fix made it: not something the user did, so nothing asks before a Sync drops it. */
+export const isAutoEdit = (edit: SyncLineEdit | null | undefined) => Boolean(edit?.auto && !edit.locked && !edit.trim && !edit.standsFor && edit.auto === autoMark(edit.parts));
 
 /** Edits by line key. A line not in it is as Sync placed it. */
 export type SyncEdits = Record<string, SyncLineEdit>;
@@ -551,11 +564,10 @@ export const rebaseEdits = (
     const shiftInside = (before.dropped - now.dropped) / rate;
     const heldAt = Math.min(...edit.parts.map((part) => part.start));
     const shift = now.startSample / rate - heldAt;
-    out[key] = {
-      locked: true,
-      // A copy with samples of its own keeps them as they are (the caller carries them to the new bank).
-      parts: edit.parts.map((part) => ({ ...part, start: part.start + shift, ...(!part.audio && { from: part.from + shiftInside, to: part.to + shiftInside }) })),
-    };
+    // A copy with samples of its own keeps them as they are (the caller carries them to the new bank).
+    const parts = edit.parts.map((part) => ({ ...part, start: part.start + shift, ...(!part.audio && { from: part.from + shiftInside, to: part.to + shiftInside }) }));
+    // Held only for this Sync, what Auto-fix placed is still Auto-fix's once it is let go.
+    out[key] = { locked: true, parts, ...(edit.auto && edit.auto === autoMark(edit.parts) && { auto: autoMark(parts) }) };
   }
   return { edits: out, dropped };
 };
@@ -596,6 +608,8 @@ export const renderPayload = (bank: SyncBank, edits: SyncEdits | null | undefine
           gainDb: part.gainDb,
           fadeIn: part.fadeIn,
           fadeOut: part.fadeOut,
+          // Points at times of the line, as `from` and `to` are.
+          ...(part.vol?.length && { vol: part.vol }),
         };
       })
   );

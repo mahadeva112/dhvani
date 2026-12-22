@@ -734,11 +734,22 @@ test('paste at the original end keeps the copied interval clear of locked video 
 
 test('the master remembers surround sends and clamps invalid signal controls', async () => {
   const { normalizeVideoMix, flatMaster } = await import('./videoEdit.ts');
-  const master = normalizeVideoMix({master:{...flatMaster, layout:'7.1.4', rearDb:6, heightDb:-18, highPass:500, ceilingDb:-1, gateDb:-95}}).master!;
+  const mix = normalizeVideoMix({master:{...flatMaster, layout:'7.1.4', rearDb:6, heightDb:-18, highPass:500, ceilingDb:-1, gateDb:-95}});
+  const master = mix.master!;
   assert.equal(master.layout,'7.1.4');
   assert.equal(master.rearDb,0);
   assert.equal(master.heightDb,-18);
-  assert.equal(master.highPass,300);
+  assert.equal(mix.sound?.dub?.lowCut,300);
   assert.equal(master.ceilingDb,-1);
-  assert.equal(master.gateDb,-80);
+  assert.equal(mix.sound?.dub?.gate,-80);
+});
+
+test('sound set on the old master moves to the dub and the master EQ once, and stays put', async () => {
+  const { normalizeVideoMix, flatMaster } = await import('./videoEdit.ts');
+  const once = normalizeVideoMix({ master: { ...flatMaster, voice: -3, bass: 4, treble: -2, threshold: -20, bed: -6 } });
+  assert.deepEqual(once.sound, { dub: { gain: -3 }, master: { eq: [4, 0, 0, 0, -2], comp: { threshold: -20, ratio: 3, attack: 15, release: 180, makeup: 0 } } });
+  assert.equal(once.master?.bed, -6);
+  assert.equal(once.master?.bass, 0);
+  assert.deepEqual(normalizeVideoMix(once), once);
+  assert.equal(normalizeVideoMix({ sound: { dub: { gain: 0, eq: [0, 0, 0, 0, 0] } } }).sound, undefined);
 });

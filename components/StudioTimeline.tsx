@@ -1,6 +1,8 @@
 import { useLiveFrame } from './useLiveTime';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ChevronLeft, Check, X, Scissors, Undo2 } from 'lucide-react';
+import { soundOutline } from '../services/videoAnalyse';
+import { alignSounds } from '../services/soundSync';
+import { AudioLines, ChevronRight, ChevronLeft, Check, X, Scissors, Undo2 } from 'lucide-react';
 import { angleSequence, nestedBounds, type AngleCut } from '../services/editWorkspace.ts';
 import {
   rollVideoInserts,
@@ -20,6 +22,7 @@ function Angle({
   time,
   offset,
   play,
+  note,
   change,
   cut,
 }: {
@@ -27,6 +30,8 @@ function Angle({
   time: number;
   offset: number;
   play: boolean;
+  /** What Sync by sound found for it. */
+  note?: string;
   change: (offset: number) => void;
   cut: () => void;
 }) {
@@ -61,6 +66,7 @@ function Angle({
       </button>
       <label>
         Offset (s) <input type="number" step=".1" value={offset} onChange={(e) => change(+e.target.value)} />
+        {note && <em role="status">{note}</em>}
       </label>
     </div>
   );
@@ -75,6 +81,7 @@ export function Angles({
   tracks,
   save,
   close,
+  mainFile,
 }: {
   items: MediaItem[];
   time: number;
@@ -85,6 +92,8 @@ export function Angles({
   tracks?: VideoTracks | null;
   save: (v: VideoInsert[]) => void;
   close: () => void;
+  /** The project's own video, whose sound the cameras are lined up with. */
+  mainFile?: () => Promise<File | null>;
 }) {
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -114,6 +123,34 @@ export function Angles({
   const [offsets, set] = useState<Record<string, number>>({});
   const [cuts, C] = useState<AngleCut[]>([]),
     [error, E] = useState('');
+  const cameras = items.filter((x) => x.kind === 'video' && !x.sub);
+  const [syncing, setSyncing] = useState('');
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const task = useRef<AbortController | null>(null);
+  useEffect(() => () => task.current?.abort(), []);
+  /** Each camera's offset from its sound against the video's. */
+  const syncBySound = async () => {
+    const signal = (task.current = new AbortController()).signal;
+    E('');
+    try {
+      setSyncing('Reading the video’s sound…');
+      const file = await mainFile?.();
+      const main = file && (await soundOutline(file, { signal }));
+      if (!main) throw new Error('The video has no sound to line the cameras up with.');
+      for (const [n, item] of cameras.entries()) {
+        setSyncing(`Camera ${n + 1} of ${cameras.length}…`);
+        const own = await soundOutline(item.file, { signal });
+        const found = own && alignSounds(main, own);
+        if (signal.aborted) return;
+        if (found?.sure) set((was) => ({ ...was, [item.id]: Math.round(found.offset * 1000) / 1000 }));
+        setNotes((was) => ({ ...was, [item.id]: !own ? 'No sound' : found?.sure ? 'Synced' : 'No match' }));
+      }
+    } catch (e) {
+      if (!signal.aborted) E(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (!signal.aborted) setSyncing('');
+    }
+  };
   return (
     <section className="vs-source vs-angles">
       <div className="vs-source-title">
@@ -124,16 +161,18 @@ export function Angles({
         </button>
       </div>
       <div className="vs-grid" ref={grid}>
-        {items
-          .filter((x) => x.kind === 'video')
-          .map((item) => (
+        {cameras.map((item) => (
             <Angle
               key={item.id}
               item={item}
               time={time}
               play={play}
               offset={offsets[item.id] ?? 0}
-              change={(v) => set({ ...offsets, [item.id]: v })}
+              note={notes[item.id]}
+              change={(v) => {
+                set({ ...offsets, [item.id]: v });
+                setNotes((was) => ({ ...was, [item.id]: '' }));
+              }}
               cut={() => {
                 const at = live?.() ?? time;
                 E('');
@@ -143,12 +182,19 @@ export function Angles({
           ))}
       </div>
       <div className="vs-options">
-        {error ||
+        {syncing ||
+          error ||
           (!cuts.length
-            ? 'Import videos in Media Pool. Set offsets, then click angles at the playhead.'
+            ? 'Import videos in Media. Sync by sound (or set the offsets), then click a camera at the playhead.'
             : cuts.map((c) => c.at.toFixed(1)).join(' · '))}
       </div>
-      <div className="vs-source-title">
+      <div className="vs-angle-tools">
+        {mainFile && (
+          <button disabled={!cameras.length || !!syncing || cuts.length > 0} title={cuts.length ? 'Undo the cuts first: they were made with the offsets as they are' : 'Finds each camera’s offset from its sound'} onClick={() => void syncBySound()}>
+            <AudioLines />
+            Sync by sound
+          </button>
+        )}
         <button
           disabled={!cuts.length}
           onClick={() => {

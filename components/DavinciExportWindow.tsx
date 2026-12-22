@@ -1,3 +1,5 @@
+import { PlainSelect } from './PlainSelect';
+import { useExportSide } from './ExportNav';
 import { stillTracks, type ScreenStill } from '../services/screenTextStills';
 import type { VideoFrame } from '../services/videoFrame';
 import { archiveFolderFor, prepareArchive } from '../services/archive';
@@ -649,7 +651,7 @@ export const DavinciExportWindow: React.FC<{
                     checkTable.current?.focus();
                   }}
                   onDoubleClick={() => openCheck(c.key)}
-                  className={`border-t border-edge/60 ${pickedCheck === c.key ? 'bg-violet-500/15' : 'hover:bg-slate-800/50'} ${checked.has(c.key) ? 'opacity-45' : ''}`}
+                  className={`border-t border-edge/60 ${pickedCheck === c.key ? 'bg-indigo-500/15' : 'hover:bg-slate-800/50'} ${checked.has(c.key) ? 'opacity-45' : ''}`}
                 >
                   <td className="px-2.5 py-1.5 font-mono text-[11.5px] text-slate-200 whitespace-nowrap">{tc(c.at)}</td>
                   <td className="px-2.5 py-1.5 text-slate-100 whitespace-nowrap">
@@ -664,7 +666,7 @@ export const DavinciExportWindow: React.FC<{
                   <td className="px-2.5 py-1.5 text-right font-mono text-[11.5px] text-slate-200 whitespace-nowrap">{c.delta}</td>
                   <td className="px-2.5 py-1.5 text-right">
                     {onOpenLine && (
-                      <button type="button" onClick={() => openCheck(c.key)} className="text-[11.5px] text-violet-300 hover:text-violet-200 cursor-default whitespace-nowrap">
+                      <button type="button" onClick={() => openCheck(c.key)} className="text-[11.5px] text-indigo-300 hover:text-indigo-200 cursor-default whitespace-nowrap">
                         Open ›
                       </button>
                     )}
@@ -679,7 +681,7 @@ export const DavinciExportWindow: React.FC<{
 
   // ── Package (Mock D · Expert): each track as a row, its switch, the file it reads and what it is.
   const sw = (on: boolean, onChange: (() => void) | null, label: string) => (
-    <input type="checkbox" checked={on} disabled={!onChange} onChange={() => onChange?.()} aria-label={label} className="accent-violet-500 w-3.5 h-3.5 disabled:opacity-40" />
+    <input type="checkbox" checked={on} disabled={!onChange} onChange={() => onChange?.()} aria-label={label} className="accent-indigo-500 w-3.5 h-3.5 disabled:opacity-40" />
   );
   const segment = <T extends string>(options: { value: T; label: string; disabled?: boolean; title?: string }[], value: T, onPick: (v: T) => void) => (
     <span className="inline-flex rounded-md border border-edge overflow-hidden shrink-0">
@@ -691,7 +693,7 @@ export const DavinciExportWindow: React.FC<{
           title={o.title}
           aria-pressed={o.value === value}
           onClick={() => onPick(o.value)}
-          className={`px-2 py-0.5 text-[11px] cursor-default disabled:opacity-40 ${i ? 'border-l border-edge' : ''} ${o.value === value ? 'bg-violet-500/20 text-violet-100' : 'text-slate-400 hover:bg-slate-800'}`}
+          className={`px-2 py-0.5 text-[11px] cursor-default disabled:opacity-40 ${i ? 'border-l border-edge' : ''} ${o.value === value ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-slate-800'}`}
         >
           {o.label}
         </button>
@@ -708,7 +710,7 @@ export const DavinciExportWindow: React.FC<{
       key: 'timeline',
       on: prefs.timeline,
       toggle: () => set({ timeline: !prefs.timeline }),
-      code: badge('TL', 'bg-violet-500/20 text-violet-200'),
+      code: badge('TL', 'bg-indigo-500/20 text-indigo-200'),
       name: 'Timeline',
       file: timelineName,
       detail: 'FCPXML · each line a clip in place, named by its number and first words',
@@ -725,7 +727,7 @@ export const DavinciExportWindow: React.FC<{
             key: 'v2',
             on: insertsOn,
             toggle: prefs.timeline ? () => set({ inserts: !prefs.inserts }) : null,
-            code: badge(`V2${insertMax > 2 ? `–V${insertMax}` : ''}`, 'bg-violet-500/20 text-violet-200'),
+            code: badge(`V2${insertMax > 2 ? `–V${insertMax}` : ''}`, 'bg-indigo-500/20 text-indigo-200'),
             name: 'Video clips',
             file: `${inserts.files.filter((f) => f.kind === 'video').length} files`,
             detail: `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} with their in points${inserts.sounds.some((s) => s.kind === 'video') ? '; their sound under the dub' : ''}`,
@@ -738,7 +740,7 @@ export const DavinciExportWindow: React.FC<{
             key: 'screen',
             on: stillsOn,
             toggle: prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
-            code: badge(`V${stillTrack}${textTrackCount > 1 ? `–V${stillTrack + textTrackCount - 1}` : ''}`, 'bg-violet-500/20 text-violet-200'),
+            code: badge(`V${stillTrack}${textTrackCount > 1 ? `–V${stillTrack + textTrackCount - 1}` : ''}`, 'bg-indigo-500/20 text-indigo-200'),
             name: stillsGiven.every((st) => st.item.screen) ? 'Screen text' : stillsGiven.some((st) => st.item.screen) ? 'Texts and screen text' : 'Texts',
             file: `${stillsGiven.length} ${prefs.screenTextAs === 'clip' ? '.mov' : '.png'}`,
             detail: (
@@ -840,7 +842,7 @@ export const DavinciExportWindow: React.FC<{
   );
 
   // ── Resolve: what it gets, to match against its project settings.
-  const small = 'h-7 w-full px-2 rounded-md bg-slate-950/70 border text-[12px] text-slate-100 focus:outline-none focus:border-violet-500';
+  const small = 'h-7 w-full px-2 rounded-md bg-slate-950/70 border text-[12px] text-slate-100 focus:outline-none focus:border-indigo-500';
   const kv = (k: string, v: React.ReactNode) => (
     <div className="flex items-center justify-between gap-3 py-[3px] min-w-0">
       <span className="text-slate-400 shrink-0">{k}</span>
@@ -854,7 +856,7 @@ export const DavinciExportWindow: React.FC<{
         <span className="flex items-center text-[10.5px] text-slate-500">
           Project name
           {resolveName !== defaultName && (
-            <button type="button" onClick={() => nameResolve(defaultName)} title={`Back to "${defaultName}"`} className="ml-auto text-violet-300 hover:text-violet-200 cursor-default">
+            <button type="button" onClick={() => nameResolve(defaultName)} title={`Back to "${defaultName}"`} className="ml-auto text-indigo-300 hover:text-indigo-200 cursor-default">
               Reset
             </button>
           )}
@@ -943,9 +945,9 @@ export const DavinciExportWindow: React.FC<{
       {afterMode === 'project' && (
         <div className="flex flex-wrap items-center gap-3">
           <label className="flex items-center gap-2 text-xs">Open page
-            <select className="rounded border border-edge bg-slate-900 p-1 capitalize" disabled={!!busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
+            <PlainSelect className="rounded border border-edge bg-slate-900 p-1 capitalize" disabled={!!busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
               {RESOLVE_PAGES.map(p => <option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}
-            </select>
+            </PlainSelect>
           </label>
           {page === 'fairlight' && <span className="text-xs text-slate-400">Use separate tracks for mixing. Dolby Atmos mastering requires Resolve Studio.</span>}
           <span className={sectionLabel}>Folder in Resolve</span>
@@ -971,7 +973,7 @@ export const DavinciExportWindow: React.FC<{
                 spellCheck={false}
                 aria-label="Folder in Resolve"
                 title="Use / for a folder inside a folder. Made in Resolve's Project Manager if it isn't there."
-                className="h-7 flex-1 min-w-[12rem] max-w-[24rem] px-2.5 rounded-md bg-slate-950/70 border border-edge text-[12px] text-slate-100 focus:outline-none focus:border-violet-500"
+                className="h-7 flex-1 min-w-[12rem] max-w-[24rem] px-2.5 rounded-md bg-slate-950/70 border border-edge text-[12px] text-slate-100 focus:outline-none focus:border-indigo-500"
               />
               <span className="text-[11.5px] text-slate-500 min-w-0">
                 {pmFolders && !pmFolders.found ? "Dhvani can't read this Resolve's folders: type one. Empty = the folder open in Resolve." : 'Use / for a folder inside a folder. Enter to keep it.'}
@@ -1013,12 +1015,12 @@ export const DavinciExportWindow: React.FC<{
       )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-slate-400">
         <label className="flex items-center gap-2 cursor-default" title={prefs.sameFiles ? 'Same names, so Resolve keeps its links.' : 'Each export gets a new folder beside this one.'}>
-          <input type="checkbox" checked={prefs.sameFiles} onChange={() => set({ sameFiles: !prefs.sameFiles })} className="accent-violet-500 w-3.5 h-3.5" />
+          <input type="checkbox" checked={prefs.sameFiles} onChange={() => set({ sameFiles: !prefs.sameFiles })} className="accent-indigo-500 w-3.5 h-3.5" />
           Export again writes over the same files
         </label>
         {prefs.timeline && afterMode !== 'project' && (
           <label className="flex items-center gap-2 cursor-default">
-            <input type="checkbox" checked={prefs.copyPath} onChange={() => set({ copyPath: !prefs.copyPath })} className="accent-violet-500 w-3.5 h-3.5" />
+            <input type="checkbox" checked={prefs.copyPath} onChange={() => set({ copyPath: !prefs.copyPath })} className="accent-indigo-500 w-3.5 h-3.5" />
             Copy the timeline's path
           </label>
         )}
@@ -1058,7 +1060,7 @@ export const DavinciExportWindow: React.FC<{
     <div className="rounded-xl border border-edge bg-slate-950/40 px-3 py-2 grid grid-cols-1 md:grid-cols-2 gap-x-4">
       {stepRows.map((st) => (
         <div key={st.name} className="flex items-start gap-2.5 py-1">
-          <span className={`mt-0.5 w-4 h-4 shrink-0 ${st.state === 'done' ? 'text-emerald-400' : st.state === 'run' ? 'text-violet-300' : st.state === 'off' ? 'text-amber-300' : 'text-slate-600'}`}>
+          <span className={`mt-0.5 w-4 h-4 shrink-0 ${st.state === 'done' ? 'text-emerald-400' : st.state === 'run' ? 'text-indigo-300' : st.state === 'off' ? 'text-amber-300' : 'text-slate-600'}`}>
             {st.state === 'done' ? (
               <Check className="w-4 h-4" />
             ) : st.state === 'run' ? (
@@ -1092,7 +1094,7 @@ export const DavinciExportWindow: React.FC<{
         </span>
         <span className="ml-auto flex items-center gap-3">
           {done && (
-            <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="text-[11.5px] text-violet-300 hover:text-violet-200 cursor-default">
+            <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="text-[11.5px] text-indigo-300 hover:text-indigo-200 cursor-default">
               Show the package folder
             </button>
           )}
@@ -1106,6 +1108,7 @@ export const DavinciExportWindow: React.FC<{
     </div>
   );
 
+  const side = useExportSide('davinci', busy ? 'The DaVinci export is being made' : null);
   const resolveChip = !resolve
     ? resolveChecked
       ? 'Could not check for Resolve'
@@ -1121,9 +1124,9 @@ export const DavinciExportWindow: React.FC<{
   const primary = done && !busy ? 'Export again' : afterMode === 'project' ? 'Export to Resolve' : afterMode === 'open' ? 'Export and open' : 'Export package';
 
   return (
-    <CenteredPanel open={open} onClose={close} label="Export for DaVinci Resolve" className="max-w-[64rem]">
+    <CenteredPanel open={open} onClose={close} side={side} label="Export for DaVinci Resolve" className="max-w-[64rem]">
       <header className="flex items-center gap-3 px-5 py-3.5 border-b border-edge">
-        <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-violet-500/15 text-violet-300">
+        <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-indigo-500/15 text-indigo-300">
           <FolderOutput className="w-5 h-5" />
         </span>
         <span className="min-w-0 flex-1">
@@ -1141,7 +1144,7 @@ export const DavinciExportWindow: React.FC<{
           <span className="w-1.5 h-1.5 rounded-full bg-current" />
           {resolveChip}
           {resolveChecked && (
-            <button type="button" onClick={checkResolve} className="ml-1 text-violet-300 hover:text-violet-200 cursor-default">
+            <button type="button" onClick={checkResolve} className="ml-1 text-indigo-300 hover:text-indigo-200 cursor-default">
               Check again
             </button>
           )}
@@ -1209,14 +1212,14 @@ export const DavinciExportWindow: React.FC<{
         )}
       </div>
 
-      <footer className="flex items-center gap-3 px-5 py-3 border-t border-edge">
+      <footer className="mt-auto flex items-center gap-3 px-5 py-3 border-t border-edge">
         <FolderOpen className="w-4 h-4 text-slate-500 shrink-0" />
         <input
           value={folder}
           onChange={(e) => pickFolderFor(e.target.value)}
           spellCheck={false}
           aria-label="Export folder"
-          className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-slate-950/60 border border-edge font-mono text-[11.5px] text-slate-300 focus:outline-none focus:border-violet-500"
+          className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-slate-950/60 border border-edge font-mono text-[11.5px] text-slate-300 focus:outline-none focus:border-indigo-500"
         />
         {pickFolder && (
           <button
@@ -1228,7 +1231,7 @@ export const DavinciExportWindow: React.FC<{
           </button>
         )}
         {done && !busy && (
-          <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="shrink-0 text-[12px] text-violet-300 hover:text-violet-200 cursor-default">
+          <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="shrink-0 text-[12px] text-indigo-300 hover:text-indigo-200 cursor-default">
             Open folder
           </button>
         )}
@@ -1242,7 +1245,7 @@ export const DavinciExportWindow: React.FC<{
           type="button"
           onClick={() => run(oneClickMode)}
           disabled={Boolean(blocked) || Boolean(busy)}
-          className="h-9 px-5 flex items-center gap-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-white text-[13px] font-semibold whitespace-nowrap transition-colors disabled:bg-slate-800 disabled:text-slate-500 cursor-default shrink-0"
+          className="h-9 px-5 flex items-center gap-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[13px] font-semibold whitespace-nowrap transition-colors disabled:bg-slate-800 disabled:text-slate-500 cursor-default shrink-0"
         >
           {busy && <Loader2 className="w-4 h-4 animate-spin" />}
           {primary}

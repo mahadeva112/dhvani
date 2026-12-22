@@ -1,4 +1,7 @@
+import { PlainSelect } from './PlainSelect';
 import React, { useState } from 'react';
+import { X } from 'lucide-react';
+import { nice } from './MotionParts';
 import {
   flowOrder,
   layerId,
@@ -15,21 +18,18 @@ export function FlowEditor({
   comp,
   layer,
   save,
-  children,
 }: {
   comp: Comp;
   layer: Layer;
   save: (f: Flow | undefined) => void;
-  children: React.ReactNode;
 }) {
-  const [local, setLocal] = useState(false),
-    [fx, setFx] = useState<EffectType>('glow'),
+  const [fx, setFx] = useState<EffectType>('glow'),
     [moving, move] = useState<FlowNode>();
   const f: Flow = comp.flow ?? { nodes: [{ id: 'in', kind: 'scene', x: 14, y: 10 }], out: 'in' };
   const nodes = f.nodes.map((n) => (moving?.id === n.id ? moving : n));
   const patch = (id: string, p: Partial<FlowNode>) => ({ ...f, nodes: f.nodes.map((n) => (n.id === id ? { ...n, ...p } : n)) });
   const label = (n: FlowNode) =>
-    nodes.indexOf(n) + 1 + ' · ' + (n.effect?.type ?? (n.layer ? (comp.layers.find((l) => l.id === n.layer)?.name ?? 'Missing layer') : n.kind));
+    nodes.indexOf(n) + 1 + ' · ' + (n.effect ? nice(n.effect.type) : n.layer ? (comp.layers.find((l) => l.id === n.layer)?.name ?? 'Missing layer') : n.kind === 'scene' ? 'Every layer' : nice(n.kind));
   function add(kind: FlowNode['kind']) {
     const id = layerId(),
       n: FlowNode = { id, kind, x: 14 + 245 * (nodes.length % 4), y: 10 + 210 * Math.floor(nodes.length / 4) };
@@ -51,41 +51,30 @@ export function FlowEditor({
     save({ nodes: [...nodes, n], out: id });
   }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100% - 34px)' }}>
+    <div className="ms-flowbox">
       <div className="ms-line">
-        <button className={local ? '' : 'ms-active'} onClick={() => setLocal(false)}>
-          Node graph
-        </button>
-        <button className={local ? 'ms-active' : ''} onClick={() => setLocal(true)}>
-          Layer effects
-        </button>
-        {!local && (
-          <>
-            <button disabled={nodes.length >= 16} onClick={() => add('layer')}>
+            <button type="button" className="ms-tab" disabled={nodes.length >= 16} onClick={() => add('layer')}>
               + Layer
             </button>
-            <select value={fx} onChange={(e) => setFx(e.target.value as EffectType)}>
+            <PlainSelect value={fx} onChange={(e) => setFx(e.target.value as EffectType)}>
               {EFFECT_TYPES.filter(t => t !== 'echo' && t !== 'posterizeTime').map((t) => (
-                <option key={t}>{t}</option>
+                <option key={t} value={t}>
+                  {nice(t)}
+                </option>
               ))}
-            </select>
-            <button disabled={nodes.length >= 16} onClick={() => add('effect')}>
+            </PlainSelect>
+            <button type="button" className="ms-tab" disabled={nodes.length >= 16} onClick={() => add('effect')}>
               + Effect
             </button>
-            <button disabled={nodes.length >= 16} onClick={() => add('merge')}>
+            <button type="button" className="ms-tab" disabled={nodes.length >= 16} onClick={() => add('merge')}>
               + Merge
             </button>
-            <button disabled={nodes.length >= 16} onClick={() => add('matte')} title="A is the picture, B supplies the mask">+ Matte</button>
-            <button onClick={() => save(undefined)}>Reset graph</button>
-          </>
-        )}
+            <button type="button" className="ms-tab" disabled={nodes.length >= 16} onClick={() => add('matte')} title="A is the picture, B supplies the mask">+ Matte</button>
+            <span className="flex-1" />
+            <button type="button" className="ms-tab" onClick={() => save(undefined)}>Reset graph</button>
       </div>
-      {local ? (
-        children
-      ) : (
         <div
-          className="ms-flow"
-          style={{ position: 'relative', overflow: 'auto', flex: 1, background: 'radial-gradient(#34383c 1px,transparent 1px) 0 0/14px 14px' }}
+          className="ms-graph custom-scrollbar"
         >
           <svg style={{position:'absolute',top:0,left:0,pointerEvents:'none'}} width={Math.max(...nodes.map((n) => n.x)) + 220} height={Math.max(...nodes.map((n) => n.y)) + 182}>
             {nodes.map((n) =>
@@ -96,7 +85,7 @@ export function FlowEditor({
                 return (
                   <path
                     key={n.id + i}
-                    stroke={i ? '#73d6c2' : '#dea36d'}
+                    stroke={i ? '#5fcead' : '#8f9af5'}
                     fill="none"
                     strokeWidth="2"
                     d={['M', p.x + 185, p.y + 19, 'C', p.x + 230, p.y + 19, n.x - 40, y, n.x, y].join(' ')}
@@ -110,21 +99,11 @@ export function FlowEditor({
             return (
               <article
                 key={n.id}
-                style={{
-                  position: 'absolute',
-                  left: n.x,
-                  top: n.y,
-                  width: 185,
-                  maxHeight: 200,
-                  overflow: 'auto',
-                  padding: 5,
-                  borderRadius: 5,
-                  background: '#24272b',
-                  border: '1px solid ' + (f.out === n.id ? '#f19848' : '#565c63'),
-                }}
+                data-out={f.out === n.id}
+                style={{ left: n.x, top: n.y }}
               >
                 <div
-                  style={{ cursor: 'move', touchAction: 'none', background: '#363c42', padding: 4 }}
+                  className="ms-node-head"
                   onPointerDown={(e) => {
                     const x = e.clientX,
                       y = e.clientY;
@@ -147,9 +126,9 @@ export function FlowEditor({
                 {(['a', 'b'] as const).map(
                   (k) =>
                     n[k] && (
-                      <div key={k}>
-                        {k.toUpperCase()}{' '}
-                        <select style={{ width: 112 }} value={n[k]} onChange={(e) => set({ [k]: e.target.value })}>
+                      <div key={k} className="ms-node-row">
+                        <span>{k.toUpperCase()}</span>
+                        <PlainSelect aria-label={`Input ${k.toUpperCase()}`} className="flex-1" value={n[k]} onChange={(e) => set({ [k]: e.target.value })}>
                           {nodes
                             .filter((p) => flowOrder(patch(n.id, { [k]: p.id })))
                             .map((p) => (
@@ -157,31 +136,33 @@ export function FlowEditor({
                                 {label(p)}
                               </option>
                             ))}
-                        </select>
+                        </PlainSelect>
                       </div>
                     ),
                 )}
                 {n.kind === 'matte' && (
-                  <select aria-label="Matte channel" value={n.matteMode ?? 'alpha'} onChange={e => set({ matteMode: e.target.value as FlowNode['matteMode'] })}>
+                  <PlainSelect aria-label="Matte channel" value={n.matteMode ?? 'alpha'} onChange={e => set({ matteMode: e.target.value as FlowNode['matteMode'] })}>
                     <option value="alpha">Alpha</option><option value="alphaInv">Inverse alpha</option>
                     <option value="luma">Luminance</option><option value="lumaInv">Inverse luminance</option>
-                  </select>
+                  </PlainSelect>
                 )}
-                {(n.kind === 'merge' || n.kind === 'matte') && <button onClick={() => set({ a: n.b, b: n.a })}>Swap A/B</button>}
+                {(n.kind === 'merge' || n.kind === 'matte') && <button type="button" className="ms-tab" onClick={() => set({ a: n.b, b: n.a })}>Swap A/B</button>}
                 {n.kind === 'merge' && (
-                  <select value={n.blend} onChange={(e) => set({ blend: e.target.value as FlowNode['blend'] })}>
+                  <PlainSelect value={n.blend} onChange={(e) => set({ blend: e.target.value as FlowNode['blend'] })}>
                     {BLEND_MODES.map((b) => (
-                      <option key={b}>{b}</option>
+                      <option key={b} value={b}>
+                        {nice(b)}
+                      </option>
                     ))}
-                  </select>
+                  </PlainSelect>
                 )}
-                {n.kind==='merge'&&<label style={{display:'flex'}}>Mix <input style={{width:85}} type="range" min="0" max="1" step=".01" value={n.opacity??1} onChange={e=>set({opacity:Number(e.target.value)})}/>{Math.round((n.opacity??1)*100)}%</label>}
+                {n.kind==='merge'&&<label className="ms-node-row">Mix <input className="flex-1 min-w-0" type="range" min="0" max="1" step=".01" value={n.opacity??1} onChange={e=>set({opacity:Number(e.target.value)})}/>{Math.round((n.opacity??1)*100)}%</label>}
                 {n.effect &&
                   Object.entries(EFFECT_PARAMS[n.effect.type]).map(
                     ([k, v]) =>
                       (typeof v === 'number' || String(v).startsWith('#')) && (
-                        <label key={k} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          {k}
+                        <label key={k} className="ms-node-row">
+                          <span className="flex-1">{nice(k)}</span>
                           <input
                             style={{ width: 60 }}
                             type={typeof v === 'number' ? 'number' : 'color'}
@@ -199,13 +180,17 @@ export function FlowEditor({
                         </label>
                       ),
                   )}
-                <button className={f.out === n.id ? 'ms-on' : ''} onClick={() => save({ ...f, out: n.id })}>
+                <div className="ms-node-row">
+                <button type="button" className="ms-tab" aria-pressed={f.out === n.id} title="What the picture shows" onClick={() => save({ ...f, out: n.id })}>
                   Output
                 </button>
-                {n.a && <button onClick={() => set({ disabled: !n.disabled })}>{n.disabled ? 'Enable' : 'Bypass'}</button>}
+                {n.a && <button type="button" className="ms-tab" onClick={() => set({ disabled: !n.disabled })}>{n.disabled ? 'Turn on' : 'Turn off'}</button>}
                 {nodes.length > 1 && n !== nodes[0] && (
                   <button
-                    title="Remove node"
+                    type="button"
+                    className="ms-tab ml-auto"
+                    aria-label="Remove this node"
+                    title="Remove this node"
                     onClick={() => {
                       const to = n.a ?? nodes[0].id;
                       save({
@@ -214,14 +199,14 @@ export function FlowEditor({
                       });
                     }}
                   >
-                    ×
+                    <X />
                   </button>
                 )}
+                </div>
               </article>
             );
           })}
         </div>
-      )}
     </div>
   );
 }

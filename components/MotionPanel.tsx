@@ -6,7 +6,7 @@ import { EMPTY_PATTERN } from '../services/motion/pattern';
 import type { CaptionStyle } from '../services/captionStyle';
 import { newTextItem, type TextItem } from '../services/textOverlay';
 import { TextMotionCanvas } from './TextMotionCanvas';
-import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
+import { startCardDrag } from './LibraryMarks';
 import { InspectorCard as Card, InspectorRow as Row } from './InspectorCard';
 import { LookChoice, LookSlider } from './TextLookSections';
 import { Select } from './Select';
@@ -61,14 +61,13 @@ const sampleOf = (id: string, tune?: MotionTune): TextItem => ({
   ...(tune && Object.keys(tune).length ? { tune } : {}),
 });
 
-const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; marks?: LibraryMarks; tune?: MotionTune; onDrop?: () => void; onPreview?: (id: string | null) => void }> = ({
+const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean; turn: number; onPick: (turns: boolean) => void; tune?: MotionTune; onDrop?: () => void; onPreview?: (id: string | null) => void }> = ({
   id,
   name,
   desc,
   on,
   turn,
   onPick,
-  marks,
   tune,
   onDrop,
   onPreview,
@@ -102,7 +101,6 @@ const MotionCard: React.FC<{ id: string; name: string; desc: string; on: boolean
             <Ban className="w-5 h-5" />
           </span>
         )}
-        {!onDrop && <FavouriteStar marks={marks} kind="motion" id={id} label={name} className="left-1 top-1" />}
         {onDrop && (
           <span
             role="button"
@@ -161,12 +159,11 @@ export const MotionLibrary: React.FC<{
   query?: string;
   /** Only these animations, in this order (Favourites, Recently used); the cards don't scroll on their own. */
   only?: string[];
-  marks?: LibraryMarks;
   /** Every kind showing: each kind's head says "Only these", which shows that kind alone (Mock D). */
   onOnly?: (kind: Family | 'Recent' | 'Mine') => void;
   /** Pointing at a card plays it on the picked text or caption in the Viewer; null when the pointer leaves. */
   onPreview?: (id: string | null) => void;
-}> = ({ style, onStyleChange, target, captionCount, caption, text, onApply, onApplyTune, kind, query: queryFromLibrary, only, marks, onOnly, onPreview }) => {
+}> = ({ style, onStyleChange, target, captionCount, caption, text, onApply, onApplyTune, kind, query: queryFromLibrary, only, onOnly, onPreview }) => {
   const [ownQuery, setQuery] = useState('');
   const [ownFamily, setFamily] = useState<Family | 'all' | 'recent' | 'mine'>('all');
   const [mine, setMine] = useState<MineMotion[]>(readMine);
@@ -194,7 +191,6 @@ export const MotionLibrary: React.FC<{
       return;
     }
     if (id) setRecent(keepRecent(id));
-    marks?.used('motion', id);
     onApply(id);
   };
   // The families sit in one dropdown beside Find, so the cards start two rows down.
@@ -305,7 +301,7 @@ export const MotionLibrary: React.FC<{
                           />
                         ))
                       : (k === 'Recent' ? recent.map((id) => presetById(id)!).filter(Boolean) : PRESETS.filter((p) => p.family === k)).filter((p) => motionMatches(p, q)).map((p) => (
-                          <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} onPreview={onPreview} />
+                          <MotionCard key={`${k}-${p.id}`} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
                         ))}
                   </div>
                 </section>
@@ -342,7 +338,7 @@ export const MotionLibrary: React.FC<{
           <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-x-2 gap-y-1.5">
             {!q && !only && family === 'all' && <MotionCard id="" name="None" desc="" on={current === ''} turn={0} onPick={() => pick('', false)} />}
             {list.map((p) => (
-              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} marks={marks} onPreview={onPreview} />
+              <MotionCard key={p.id} id={p.id} name={p.name} desc={p.desc} on={current === p.id} turn={turns.indexOf(p.id) + 1} onPick={(t) => pick(p.id, t)} onPreview={onPreview} />
             ))}
           </div>
         )}

@@ -43,7 +43,7 @@ export const SyncAgainGuard: React.FC<{
       <p className="text-[12px] text-slate-300 leading-relaxed">
         Sync again places unlocked lines itself: timing edits go, and a take picked in the T window stays but can move. Lock {one ? 'it' : 'them'} to
         keep {one ? 'it' : 'them'} where {one ? 'it is' : 'they are'}, with the same take. A locked line doesn’t make room if the line before it gets
-        longer. You can unlock a line in Edit timing any time.
+        longer. You can unlock a line in Audio edit any time.
       </p>
 
       <ul className="flex flex-col gap-1 text-[12px]">

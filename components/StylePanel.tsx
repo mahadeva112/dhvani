@@ -11,7 +11,7 @@ import {
 } from '../services/captionStyle';
 import type { WordTimingState } from './CaptionLook';
 import { InspectorCard as Card, InspectorRange as Range, InspectorRow as Row, InspectorToggle as Toggle, Segmented, Swatches } from './InspectorCard';
-import { FavouriteStar, startCardDrag, type LibraryMarks } from './LibraryMarks';
+import { startCardDrag } from './LibraryMarks';
 import { LookChoice, LookSlider, TextLookSections } from './TextLookSections';
 
 
@@ -166,7 +166,7 @@ const useStillCanvas = (
   return ref;
 };
 
-const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; onPick: () => void; onRemove?: () => void; small?: boolean; star?: React.ReactNode; onPreview?: (on: boolean) => void; card?: string }> = ({ label, style, on, onPick, onRemove, small = false, star, onPreview, card }) => {
+const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; onPick: () => void; onRemove?: () => void; small?: boolean; onPreview?: (on: boolean) => void; card?: string }> = ({ label, style, on, onPick, onRemove, small = false, onPreview, card }) => {
   const ref = useStillCanvas((ctx, w, h) => drawCaption(ctx, 'हर ढलान', { ...style, size: 27, place: 'middle', margin: 0, animIn: 'none', animOut: 'none' }, w, h, style.highlight ? 1 : -1), null, [style]);
   return (
     <div className="group relative min-w-0">
@@ -192,7 +192,6 @@ const PresetTile: React.FC<{ label: string; style: CaptionStyle; on: boolean; on
               <Check className="w-2.5 h-2.5" />
             </span>
           )}
-          {star}
         </span>
         <span className={`block mt-1 px-0.5 text-[11px] truncate ${on ? 'text-white' : 'text-slate-400 group-hover:text-slate-100'}`}>{label}</span>
       </button>
@@ -233,12 +232,11 @@ export const StylePanel: React.FC<{
   query?: string;
   /** Only these ready looks, in this order (Favourites, Recently used); just the tiles. */
   only?: string[];
-  marks?: LibraryMarks;
   /** Apply to: the style for all captions, or one caption's own look (the Inspector, a caption picked). */
   scope?: { value: 'all' | 'this'; onChange: (v: 'all' | 'this') => void; own: boolean; onClearOwn: () => void; index: number };
   /** Pointing at a ready look shows the captions in it on the picture (the Viewer's Preview); null when the pointer leaves. */
   onPreview?: (look: { style: CaptionStyle; label: string } | null) => void;
-}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll, query, only, marks, scope, onPreview }) => {
+}> = ({ style, onChange, wordTiming, sample, part, compactLooks = false, forAll, query, only, scope, onPreview }) => {
   const bare = only !== undefined || query !== undefined;
   const found = query !== undefined ? findCaptionLooks(query) : null;
   const presets = (only ? only.map((id) => CAPTION_PRESETS.find((p) => p.id === id)).filter((p): p is (typeof CAPTION_PRESETS)[number] => Boolean(p)) : CAPTION_PRESETS).filter(
@@ -379,10 +377,8 @@ export const StylePanel: React.FC<{
             style={{ ...style, ...p.style, shade: undefined }}
             on={isPreset(p.style) && !style.shade}
             onPick={() => {
-              marks?.used('style', p.id);
               set({ ...p.style, shade: undefined });
             }}
-            star={<FavouriteStar marks={marks} kind="style" id={p.id} label={p.label} className="left-1 top-1" />}
             card={`style:${p.id}`}
             onPreview={onPreview && ((on) => onPreview(on ? { style: { ...style, ...p.style, shade: undefined }, label: p.label } : null))}
           />

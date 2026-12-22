@@ -24,7 +24,7 @@ import { JOIN_SETTING_RANGES } from '../server/lib/syncSettings.js';
 import { reportError } from '../services/errorPopup';
 import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { Select, type SelectOption } from './Select';
-import { autoFixLimitsOf, MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
+import { autoFixLimitsOf, DEFAULT_AUTO_FIX_LIMITS, MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
 import { autoRetakeLimitsOf, CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 
 /**
@@ -438,7 +438,7 @@ export const FitOnSyncToggle: React.FC<{ on: boolean; disabled?: boolean; onChan
 
 /**
  * Auto-fix after Sync (services/autoDirector.ts), under Fit to this video:
- * off unless turned on, and with it on, how far a line may move and stretch.
+ * on unless turned off, and with it on, how far a line may move and stretch.
  * The words are never changed and nothing is voiced, so it costs no credit.
  */
 export const AutoFixToggle: React.FC<{
@@ -446,7 +446,7 @@ export const AutoFixToggle: React.FC<{
   disabled?: boolean;
   onChange: (patch: Partial<Pick<SyncOptions, 'autoFix' | 'autoFixMove' | 'autoFixStretch' | 'autoFixRetakes' | 'autoFixCredits'>>) => void;
 }> = ({ options, disabled, onChange }) => {
-  const on = options.autoFix === true;
+  const on = options.autoFix !== false;
   const limits = autoFixLimitsOf(options);
   const retakes = autoRetakeLimitsOf(options);
   return (
@@ -458,7 +458,7 @@ export const AutoFixToggle: React.FC<{
           <span className="ml-2 inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-px text-[10.5px] font-semibold text-emerald-300 align-middle">Words locked</span>
           <span className="block text-[11.5px] text-slate-400 mt-0.5">
             {on
-              ? 'After Sync, each line that doesn\'t fit gets a take it already has, or a small move or stretch, kept only when it comes out better and no line beside it worse. No words change and nothing is voiced, so no credit. One Undo takes it all back.'
+              ? 'After Sync, each line that doesn\'t fit gets a take it already has, or a small move or stretch, and a line pushed late by the one before it goes back to its own time. Lines that fit still fit after. No words change and nothing is voiced, so no credit. One Undo takes it all back.'
               : 'Off: Sync leaves the lines as it placed them. The card after Sync can still run it once.'}
           </span>
         </span>
@@ -466,12 +466,12 @@ export const AutoFixToggle: React.FC<{
       {on && (
         <div className="grid sm:grid-cols-2 gap-2 pl-6">
           <label className="flex flex-col gap-1 text-[12px] text-slate-400">
-            Move a line, at most
+            Move a line off its place, at most
             <Select
               value={String(limits.maxMove)}
               disabled={disabled}
               onChange={(v) => onChange({ autoFixMove: Number(v) })}
-              options={MOVE_CHOICES.map((v) => ({ value: String(v), label: `±${v.toFixed(2)} s`, ...(v === 0.25 && { hint: 'default' }) }))}
+              options={MOVE_CHOICES.map((v) => ({ value: String(v), label: `±${v.toFixed(2)} s`, ...(v === DEFAULT_AUTO_FIX_LIMITS.maxMove && { hint: 'default' }) }))}
               ariaLabel="Move a line, at most"
               size="sm"
             />
@@ -482,7 +482,7 @@ export const AutoFixToggle: React.FC<{
               value={String(limits.maxStretch)}
               disabled={disabled}
               onChange={(v) => onChange({ autoFixStretch: Number(v) })}
-              options={STRETCH_CHOICES.map((v) => ({ value: String(v), label: v === 0 ? 'No stretch' : `±${Math.round(v * 100)}%`, ...(v === 0.05 && { hint: 'default' }) }))}
+              options={STRETCH_CHOICES.map((v) => ({ value: String(v), label: v === 0 ? 'No stretch' : `±${Math.round(v * 100)}%`, ...(v === DEFAULT_AUTO_FIX_LIMITS.maxStretch && { hint: 'default' }) }))}
               ariaLabel="Stretch a line, at most"
               size="sm"
             />

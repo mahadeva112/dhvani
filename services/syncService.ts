@@ -169,7 +169,8 @@ export interface SyncOptions {
   /**
    * Auto-fix after Sync (services/autoDirector.ts): the lines that don't fit
    * get a take they already have, a small move or a small stretch, the words
-   * never changed and nothing voiced. Off unless turned on.
+   * never changed and nothing voiced. On unless turned off; never after Sync
+   * changed lines only, which promises no other line moves.
    */
   autoFix?: boolean;
   /** Auto-fix's limits: seconds a line may move (MOVE_CHOICES) and share it may be stretched by (STRETCH_CHOICES). */
@@ -1107,6 +1108,22 @@ const askForLines = async (path: string, request: LineRequest, signal?: AbortSig
       ...(typeof o.backTranslation === 'string' && o.backTranslation.trim() && { backTranslation: o.backTranslation.trim() }),
       ...(typeof o.over === 'number' && o.over > 0 && { over: Math.round(o.over) }),
     }));
+};
+
+/**
+ * Before a dub: a shorter wording of a line that says exactly the same, or
+ * null. Two meaning checks passed it on the server (strictWording.js); one
+ * that failed never comes back. `reason` says why there is none.
+ */
+export const askSameMeaningShorter = async (
+  request: Pick<LineRequest, 'text' | 'sourceText' | 'language' | 'targetChars' | 'context'>,
+  { signal }: { signal?: AbortSignal } = {}
+): Promise<{ text: string | null; backTranslation?: string; reason?: 'deep' | 'none' | 'length' | 'meaning' }> => {
+  const { line, backTranslation, reason } = await apiJson<{ line: string | null; backTranslation: string | null; reason: 'deep' | 'none' | 'length' | 'meaning' | null }>(
+    '/sync/fit-wording',
+    { body: { ...request, keep: keepTermsFor(request.language || '') }, signal }
+  );
+  return { text: line, ...(backTranslation && { backTranslation }), ...(reason && { reason }) };
 };
 
 /** Shorter wordings of one line from the text model; empty when it had nothing usable. */

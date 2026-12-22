@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanCurve, cleanCurves, curveFn, curveTables, curvesAt, ffmpegPoints, isStraight, lookPixel, lutApprox, lutAt, lutSample, packLut, parseCube, unpackLut } from './colourTools.ts';
+import { cleanCurve, cleanCurves, curveFn, curveTables, curvesAt, ffmpegPoints, isStraight, lookPixel, lutApprox, lutAt, lutSample, packLut, parseCube, unpackLut, wheelColor, wheelPlace } from './colourTools.ts';
 import { lookMath, normalizeGrade, NEUTRAL_GRADE } from './videoLooks.ts';
 
 const cube = (n: number, f: (r: number, g: number, b: number) => number[]) => {
@@ -54,4 +54,22 @@ test('a Colour look keeps its curves and LUT, and the scopes run the same sums',
   const [r, g, b] = px(1, 0, 0);
   assert.ok(r < 0.01 && g < 0.01 && Math.abs(b - 0.5) < 0.01, `red → blue, then halved: ${r} ${g} ${b}`);
   assert.equal(lookMath({ look: 'grade', strength: 0, grade }).lut, undefined, 'off at no strength');
+});
+
+test('colour wheels: the puck sits where its colour is, and the middle is none', () => {
+  assert.equal(wheelColor(200, 0), '#ffffff');
+  assert.deepEqual(wheelPlace('#ffffff'), { hue: 0, sat: 0 });
+  assert.equal(wheelColor(0, 1), '#ff0000');
+  assert.equal(wheelColor(120, 1), '#00ff00');
+  assert.equal(wheelColor(240, 1), '#0000ff');
+  // Past the ring it stays on the ring.
+  assert.equal(wheelColor(0, 3), '#ff0000');
+  for (const [hue, sat] of [[24, 0.76], [150, 0.4], [287, 0.52], [355, 1]]) {
+    const at = wheelPlace(wheelColor(hue, sat));
+    assert.ok(Math.abs(at.hue - hue) < 1.5 && Math.abs(at.sat - sat) < 0.01, `${hue} ${sat} came back as ${at.hue} ${at.sat}`);
+  }
+  // The swatches older grades were made with land on the wheel too.
+  assert.ok(Math.abs(wheelPlace('#ff8a3d').hue - 24) < 1);
+  // Every look keeps a wheel's colour as saved.
+  assert.equal(normalizeGrade({ ...NEUTRAL_GRADE, gain: { master: 1, color: wheelColor(150, 0.4) } }).gain.color, wheelColor(150, 0.4));
 });

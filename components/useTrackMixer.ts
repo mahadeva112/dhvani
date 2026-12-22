@@ -1,24 +1,60 @@
-import type {MasterMix} from '../services/videoEdit'
-export function studioOutput(ctx:BaseAudioContext){
- const input=ctx.createGain(),voice=ctx.createGain()
- const band=(type:BiquadFilterType,hz:number)=>{
-  const b=ctx.createBiquadFilter();b.type=type;b.frequency.value=hz;b.Q.value=1;return b
- }
- const bass=band('lowshelf',120),mid=band('peaking',1000),treble=band('highshelf',8000)
- const compressor=ctx.createDynamicsCompressor()
- compressor.knee.value=0;compressor.ratio.value=3;compressor.attack.value=.015;compressor.release.value=.18
- voice.connect(input);input.connect(bass).connect(mid).connect(treble).connect(ctx.destination)
- let compressed=false
- return {input,voice,apply:(m?:MasterMix)=>{
-  const set=(p:AudioParam,v:number)=>p.setTargetAtTime(v,ctx.currentTime,.015)
-  set(voice.gain,10**((m?.voice??0)/20));set(bass.gain,m?.bass??0);set(mid.gain,m?.mid??0);set(treble.gain,m?.treble??0)
-  set(compressor.threshold,m?.threshold??0)
-  if(compressed!==Boolean(m?.threshold)){
-   compressed=!compressed;treble.disconnect();compressor.disconnect()
-   if(compressed)treble.connect(compressor).connect(ctx.destination)
-   else treble.connect(ctx.destination)
-  }
- }}
+import workletUrl from '../services/soundWorklet.ts?worker&url';
+import { loudnessLog, monitorClock, monitorHush, monitorSound, onMonitorClock, onMonitorHush, onMonitorSound, type MonitorSound, type WorkletOut } from '../services/soundMonitor';
+
+/**
+ * Where the player's sound goes: the dub, the original and the music, each
+ * its own bus. While Video edit is open they go through the MP4's own sums
+ * (services/soundWorklet.ts); otherwise straight to the speakers, untouched.
+ */
+export function studioOutput(ctx: BaseAudioContext) {
+  const buses = [ctx.createGain(), ctx.createGain(), ctx.createGain()];
+  const [voice, input, music] = buses;
+  let worklet: AudioWorkletNode | null = null;
+  let loading: Promise<void> | null = null;
+  let through = false;
+  const tellClock = () => worklet?.port.postMessage({ clock: { ...monitorClock(), at: ctx.currentTime } });
+  onMonitorClock(tellClock);
+  const quieten = (on: boolean) => buses.forEach((bus) => bus.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.01));
+  if (monitorHush()) quieten(true);
+  onMonitorHush(quieten);
+  const route = (on: boolean) => {
+    if (on === through) return;
+    through = on;
+    buses.forEach((bus, i) => {
+      bus.disconnect();
+      if (on) bus.connect(worklet!, 0, i);
+      else bus.connect(ctx.destination);
+    });
+  };
+  buses.forEach((bus) => bus.connect(ctx.destination));
+  const apply = (sound: MonitorSound | null) => {
+    if (!sound) {
+      route(false);
+      return;
+    }
+    if (worklet) {
+      worklet.port.postMessage({ mix: sound.mix, span: sound.span, listen: sound.listen });
+      tellClock();
+      route(true);
+      return;
+    }
+    loading ??= ctx.audioWorklet
+      .addModule(workletUrl)
+      .then(() => {
+        worklet = new AudioWorkletNode(ctx, 'dhvani-sound', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+        worklet.port.onmessage = ({ data }: MessageEvent<WorkletOut>) => loudnessLog.add(data);
+        // A fault in it must never leave the player silent.
+        worklet.onprocessorerror = () => {
+          console.warn('The sound settings stopped working while playing; the sound plays without them.');
+          route(false);
+          worklet = null;
+        };
+        worklet.connect(ctx.destination);
+        apply(monitorSound());
+      })
+      .catch((err) => console.warn('Sound settings cannot be heard while playing here:', err));
+  };
+  return { input, voice, music, apply };
 }
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -80,15 +116,6 @@ export const useTrackMixer = (
   const [levels, setLevels] = useState<MixerLevels>(readLevels);
   const ctxRef = useRef<AudioContext | null>(null);
   const output=useRef<ReturnType<typeof studioOutput>|null>(null)
-  const master=useRef<MasterMix|undefined>(undefined)
-  useEffect(()=>{
-    const handle=(event:Event)=>{
-      master.current=(event as CustomEvent<MasterMix|undefined>).detail
-      output.current?.apply(master.current)
-    }
-    window.addEventListener('dhvani:monitor-master',handle)
-    return ()=>window.removeEventListener('dhvani:monitor-master',handle)
-  },[])
   const routes = useRef(new Map<HTMLAudioElement, Route>());
   const buffers = useRef<Float32Array | null>(null);
   const levelsRef = useRef(levels);
@@ -101,7 +128,7 @@ export const useTrackMixer = (
    * own fader and meter. The original stays the clock even with the dub
    * soloed, so it then plays silenced (`silenceSource`).
    */
-  const live = useRef<{ route: Route | null; active: boolean; silenceSource: () => boolean }>({ route: null, active: false, silenceSource: () => false });
+  const live = useRef<{ route: Route | null; music: Route | null; active: boolean; silenceSource: () => boolean }>({ route: null, music: null, active: false, silenceSource: () => false });
 
   useEffect(() => {
     try {
@@ -124,9 +151,27 @@ export const useTrackMixer = (
       route.gain.gain.setTargetAtTime(silenced ? 0 : levelOf(track), ctx.currentTime, 0.015);
     });
     live.current.route?.gain.gain.setTargetAtTime(levelOf('synth'), ctx.currentTime, 0.015);
+    // In Video edit the music is a track of its own (its strip in the Mixer); elsewhere it is part of the dub.
+    live.current.music?.gain.gain.setTargetAtTime(monitorSound() ? 1 : levelOf('synth'), ctx.currentTime, 0.015);
   }, [elements]);
 
   useEffect(apply, [levels, active, apply]);
+  useEffect(
+    () =>
+      onMonitorSound((sound) => {
+        // Video edit opened: its sound code is loaded now, so the first Play already has the settings.
+        if (sound && !output.current) {
+          try {
+            contextOf();
+          } catch (e) {
+            console.warn('Player mixer unavailable:', e);
+          }
+        }
+        output.current?.apply(sound);
+        apply();
+      }),
+    [apply]
+  );
 
   /*
    * Routed through the context, an element plays only while the context runs:
@@ -150,7 +195,7 @@ export const useTrackMixer = (
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
       ctx.addEventListener('statechange', wake);
       output.current=studioOutput(ctx)
-      output.current.apply(master.current)
+      output.current.apply(monitorSound());
       ctxRef.current = ctx;
     }
     return ctxRef.current;
@@ -200,20 +245,24 @@ export const useTrackMixer = (
     [apply]
   );
 
-  /** Where the live dub plays into, through the dub's fader and meter; null without Web Audio. */
-  const liveOutput = useCallback((): { ctx: AudioContext; input: AudioNode } | null => {
+  /** Where the live dub plays into, and the music on its tracks (a bus of its own), through the dub's fader and meters; null without Web Audio. */
+  const liveOutput = useCallback((): { ctx: AudioContext; input: AudioNode; music: AudioNode } | null => {
     try {
       const ctx = contextOf();
       if (!live.current.route) {
-        const gain = ctx.createGain();
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 1024;
-        gain.connect(analyser);
-        analyser.connect(output.current!.voice);
-        live.current.route = { gain, analyser };
+        const routeTo = (bus: AudioNode): Route => {
+          const gain = ctx.createGain();
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 1024;
+          gain.connect(analyser);
+          analyser.connect(bus);
+          return { gain, analyser };
+        };
+        live.current.route = routeTo(output.current!.voice);
+        live.current.music = routeTo(output.current!.music);
         apply();
       }
-      return { ctx, input: live.current.route.gain };
+      return { ctx, input: live.current.route.gain, music: live.current.music!.gain };
     } catch (e) {
       console.warn('Live dub unavailable:', e);
       return null;
@@ -229,9 +278,11 @@ export const useTrackMixer = (
       if (!route || (!liveRoute && el?.paused)) return 0;
       const size = route.analyser.fftSize;
       if (!buffers.current || buffers.current.length !== size) buffers.current = new Float32Array(size);
-      route.analyser.getFloatTimeDomainData(buffers.current);
       let peak = 0;
-      for (let i = 0; i < size; i++) peak = Math.max(peak, Math.abs(buffers.current[i]));
+      for (const { analyser } of liveRoute && live.current.music ? [route, live.current.music] : [route]) {
+        analyser.getFloatTimeDomainData(buffers.current);
+        for (let i = 0; i < size; i++) peak = Math.max(peak, Math.abs(buffers.current[i]));
+      }
       return peak;
     },
     [elements]

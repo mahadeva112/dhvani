@@ -1,4 +1,4 @@
-import { isOriginalClip, partsOf, syncedParts, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
+import { isAutoEdit, isOriginalClip, partsOf, syncedParts, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
 import { SYNC_TAKE_ID, type SyncTakes } from './syncTakes.ts';
 
 /**
@@ -27,7 +27,8 @@ const sameParts = (a: SyncEditPart[], b: SyncEditPart[]) =>
       part.gainDb === other.gainDb &&
       part.fadeIn === other.fadeIn &&
       part.fadeOut === other.fadeOut &&
-      part.muted === other.muted
+      part.muted === other.muted &&
+      JSON.stringify(part.vol ?? []) === JSON.stringify(other.vol ?? [])
     );
   });
 
@@ -55,6 +56,7 @@ export const describeLineEdit = (line: SyncBankLine, edit: SyncLineEdit, sampleR
   const gain = parts.find((part) => part.gainDb !== 0)?.gainDb;
   if (gain !== undefined) changes.push(`Level ${gain > 0 ? '+' : ''}${gain.toFixed(1)} dB`);
   if (parts.some((part) => part.fadeIn > 0 || part.fadeOut > 0)) changes.push('Fades');
+  if (parts.some((part) => part.vol?.length)) changes.push('Volume line');
   if (parts.some((part) => part.muted)) changes.push('Part muted');
   return changes.length > 0 ? changes : ['Timing changed'];
 };
@@ -72,7 +74,7 @@ export const pickedTakeName = (takes: SyncTakes | null | undefined, key: string)
  * lines with hand edits it would drop, and unlocked lines playing a take
  * picked in the T window, which it keeps but may move. Lines voiced again
  * anyway (`voicedAgain`) lose both whatever happens; clips of the original
- * are kept by any sync.
+ * are kept by any sync, and what Auto-fix did is done again after it.
  */
 export const unlockedEdits = (
   bank: SyncBank | null | undefined,
@@ -86,7 +88,7 @@ export const unlockedEdits = (
     const edit = edits?.[line.key];
     if (edit?.locked || isOriginalClip(line.key) || voicedAgain.includes(line.key)) continue;
     const picked = pickedTakeName(takes, line.key);
-    const changes = [...(picked ? [`${picked} picked in the T window`] : []), ...(edit ? describeLineEdit(line, edit, bank.sampleRate) : [])];
+    const changes = [...(picked ? [`${picked} picked in the T window`] : []), ...(edit && !isAutoEdit(edit) ? describeLineEdit(line, edit, bank.sampleRate) : [])];
     if (changes.length > 0) out.push({ key: line.key, changes });
   }
   return out;

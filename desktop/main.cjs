@@ -1290,6 +1290,33 @@ const createWindow = () => {
     fitMinimumSize(factor);
   });
 
+  // The page's own process died (out of memory, a graphics fault): a blank window otherwise. It opens again
+  // by itself; dying again within a minute, the user is asked, so it never goes round and round.
+  let diedAt = 0;
+  mainWindow.webContents.on('render-process-gone', async (_event, details) => {
+    if (details.reason === 'clean-exit' || !mainWindow || mainWindow.isDestroyed()) return;
+    appendLog(`[desktop] ${new Date().toISOString()} the window's page stopped: ${details.reason} (${details.exitCode})\n`);
+    const again = Date.now() - diedAt < 60_000;
+    diedAt = Date.now();
+    if (again) {
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'warning',
+        title: 'Dhvani',
+        message: 'Dhvani stopped again',
+        detail: 'Your projects are kept. If it goes on, close other heavy apps and open a smaller project first.',
+        buttons: ['Open again', 'Close Dhvani'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (response === 1) {
+        mainWindow.destroy();
+        return;
+      }
+    }
+    mainWindow.webContents.reload();
+  });
+
   // Anything that is not our local app opens in the user's real browser.
   mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
     // The review video in a window of its own: a blank page the app fills

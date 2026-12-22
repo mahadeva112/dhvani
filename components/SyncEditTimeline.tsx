@@ -624,12 +624,12 @@ type ClipBoxProps = {
   shown?: { from: number; to: number };
   /** Video edit: the name on a band at the top and square corners, as Resolve; picked in amber. */
   pro?: boolean;
-  /** An audio clip's volume line was changed (pack 6); undefined where clips have none. */
+  /** A clip's or a line's volume line was changed (pack 6); undefined where they have none. */
   onVolume?: (chunk: Chunk, vol: VolumeKey[] | undefined) => void;
 };
 
 /**
- * An audio clip's volume line (pack 6), as Resolve and REAPER draw it: a
+ * A clip's volume line (pack 6), a dub line's too, as Resolve and REAPER draw it: a
  * yellow line over the wave, a point where the level was set. Alt + click
  * on the line adds a point, a point drags (along and up or down), a double
  * click takes it away. Shown once the clip has points, or picked or pointed at.
@@ -771,9 +771,9 @@ const ClipBox = React.memo<ClipBoxProps>(
         }
       >
         <PartWave data={data} bankOffset={bankOffset} part={part} hue={hue} shown={shown} pale={pro} />
-        {chunk.file && onVolume && !tool && <VolumeLine chunk={chunk} length={length} show={chosen || picked || zone !== null} top={0} onVolume={onVolume} />}
+        {onVolume && !tool && <VolumeLine chunk={chunk} length={length} show={chosen || picked || (Boolean(chunk.file) && zone !== null)} top={0} onVolume={onVolume} />}
         {/* Video edit: the clip's level as a thin line across it, under the pointer or picked, as DaVinci's; drag it up or down */}
-        {pro && lit && !(chunk.file && part.vol?.length) && (
+        {pro && lit && !part.vol?.length && (
           <span
             aria-hidden="true"
             className={`absolute inset-x-0 pointer-events-none ${zone === 'gain' ? 'h-[2px] bg-sky-300' : 'h-px bg-white/80'}`}
@@ -1711,6 +1711,10 @@ export interface PickedDubLine {
 /** What Video edit's keys and Inspector do to the picked dub line. */
 export interface DubLineActions {
   addAudio: (file: File, at?: number) => Promise<void>;
+  /** A sound on the track called `name` (one of that name with room there, else a new one); its clip's key. */
+  placeSound: (file: File, at: number, name: string) => Promise<string | null>;
+  /** That clip taken off again, and its track when nothing else is on it. */
+  dropSound: (key: string) => void;
   split: () => void;
   /** Moves the line so its first word starts with the original's (A). */
   align: () => void;
@@ -1913,7 +1917,7 @@ export const SyncEditTimeline: React.FC<{
   extraTools,
   autoFix,
   transport,
-  title = 'Edit timing',
+  title = 'Audio edit',
   trackView,
   videoBridge,
   lineCard,
@@ -2770,7 +2774,7 @@ export const SyncEditTimeline: React.FC<{
     if (compactVideo) {
       // Video edit: on the level line (within 4 px), as DaVinci's; the name strip at the foot moves the clip.
       const lineY = 3 + volumeY(chunk.part.gainDb, box.height - NAME_BAND_PX - 6);
-      if (y < box.height - NAME_BAND_PX && Math.abs(y - lineY) <= 4 && box.width >= 24 && x > edge && x < box.width - edge && !(chunk.file && chunk.part.vol?.length)) return 'gain';
+      if (y < box.height - NAME_BAND_PX && Math.abs(y - lineY) <= 4 && box.width >= 24 && x > edge && x < box.width - edge && !chunk.part.vol?.length) return 'gain';
     } else if (y <= TOP_BAND_PX && box.width >= 24 && x > edge && x < box.width - edge) return 'gain';
     // At a cut the edge is wider: its middle rolls, the rest trims this part alone.
     const cutEdge = Math.min(CUT_EDGE_PX, box.width / 4);
@@ -4285,6 +4289,41 @@ export const SyncEditTimeline: React.FC<{
     say(`${what} on ${name} at ${formatTime(Math.max(0, at))}.${note}`);
   };
 
+  const placeSound = async (file: File, at: number, name: string): Promise<string | null> => {
+    if (!audio) return null;
+    let info: AudioFileInfo | undefined;
+    try {
+      [info] = await audio.onImport([file]);
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'Could not read the audio.');
+    }
+    if (!info) return null;
+    const { committed: base, tracks: list } = latest.current;
+    const start = Math.max(0, at);
+    const free = (id: string) => clipsOn(id, base).every(([, edit]) => edit.parts.every((p) => p.start >= start + info.duration - 1e-3 || p.start + partLength(p) <= start + 1e-3));
+    const held = list.find((t) => !t.videoInsertId && new RegExp(`^${name}( \\d+)?$`).test(t.name) && free(t.id));
+    const same = list.filter((t) => t.name.startsWith(name)).length;
+    const track: AudioTrack = held ?? { id: newTrackId(), name: same ? `${name} ${same + 1}` : name, color: trackColor(list), gainDb: 0 };
+    const key = `${AUDIO_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
+    const part: SyncEditPart = { id: newPartId(key), start, from: 0, to: info.duration, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
+    const next = { ...base, [key]: { audio: { file: info.id, track: track.id }, parts: [part], locked: true } };
+    const tracksNext = held ? list : [...list, track];
+    latest.current = { committed: next, tracks: tracksNext };
+    commit(next, `Add ${info.name} to ${track.name}`, held ? undefined : tracksNext);
+    setSelectedIds([part.id]);
+    return key;
+  };
+  const dropSound = (key: string) => {
+    const { committed: base, tracks: list } = latest.current;
+    const track = base[key]?.audio?.track;
+    if (!track) return;
+    const { [key]: _gone, ...next } = base;
+    const empty = clipsOn(track, next).length === 0;
+    const tracksNext = empty ? list.filter((t) => t.id !== track) : list;
+    latest.current = { committed: next, tracks: tracksNext };
+    commit(next, 'Remove the sound', empty ? tracksNext : undefined);
+  };
+
   /** Where files dragged over the timeline would go, from the pointer. */
   const dropTarget = (clientX: number, clientY: number): { track: string | null; at: number; snapped: string | null } => {
     const r = laneRef.current?.getBoundingClientRect();
@@ -4754,6 +4793,7 @@ export const SyncEditTimeline: React.FC<{
     const target = e.target as HTMLElement | null;
     if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     // A window over the timeline takes the keys, unless the timeline is inside it (Video edit).
+    if (document.querySelector('.ms-root')) return; // Motion, over Video edit: its keys are its own.
     const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
     if (modal && !(rootRef.current && modal.contains(rootRef.current))) return;
     const jumpTo = (time: number) => {
@@ -4976,6 +5016,8 @@ export const SyncEditTimeline: React.FC<{
   if (videoBridge) {
     videoBridge.actions.current = {
       addAudio: (file, at = currentTime) => addAudio([file], at, null),
+      placeSound,
+      dropSound,
       split: act.split,
       align: act.align,
       playFrom: () => {
@@ -5867,7 +5909,7 @@ export const SyncEditTimeline: React.FC<{
             }
           : undefined
       }
-      aria-label="Edit timing"
+      aria-label="Audio edit"
       className={`flex flex-col border focus:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500/60 ${compactVideo ? 'flex-1 min-h-0 gap-2 px-2 pb-2 pt-0.5 rounded-xl border-edge bg-slate-950/70' : 'et-panel flex-1 border-transparent bg-slate-950'}`}
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
@@ -5879,7 +5921,7 @@ export const SyncEditTimeline: React.FC<{
           transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 mr-2" title={title}>Timeline</h3>
         ) : (
           // Mock E (2026-12-18): as Video edit's bar, the panel's name small at the left; the timecode is large in the corner over the heads.
-          <h3 className="pl-1 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 whitespace-nowrap" title={title}>Edit timing</h3>
+          <h3 className="pl-1 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 whitespace-nowrap" title={title}>Audio edit</h3>
         )}
         {fullTools && dubOverlaps.length > 0 && (
           <span className="text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 whitespace-nowrap" title="Lines playing over each other, marked red on the lane. Both are heard there.">
@@ -6425,7 +6467,8 @@ export const SyncEditTimeline: React.FC<{
               </div>
             )}
             {/* Video edit: the playhead's red flag in the ruler itself, as Resolve, so it stays in sight over the sticky ruler */}
-            {compactVideo && <Playhead ref={playheadRef(2)} cap className="z-10" />}
+            {/* A pixel over the ruler's own bottom line, so the playhead goes on into the tracks unbroken (user, 2026-12-22) */}
+            {compactVideo && <Playhead ref={playheadRef(2)} cap className="z-10 -bottom-px" />}
           </div>
         );
         const markerLines = () => (
@@ -6795,6 +6838,15 @@ export const SyncEditTimeline: React.FC<{
               >
                 {/* As DaVinci's (measured 2026-12-19): a black line, 3 px grey, a black line, no grip; a taller unseen strip keeps it easy to grab. */}
                 <span aria-hidden="true" className="absolute inset-x-0 -top-1 -bottom-1 z-10" />
+                {/* The playhead over the split too: one line from the ruler to the last track (user, 2026-12-22). In the lanes' own column, its scrollbar's room kept. */}
+                {split && (
+                  <span aria-hidden="true" className={`grid ${headCols} absolute inset-x-0 -inset-y-px overflow-hidden custom-scrollbar [scrollbar-gutter:stable] pointer-events-none`}>
+                    <span />
+                    <span className="relative min-w-0">
+                      <Playhead ref={playheadRef(3)} />
+                    </span>
+                  </span>
+                )}
               </div>
               <div data-track-pane="audio" className={pane}>
                 <div className={`${grid} min-h-full`}>

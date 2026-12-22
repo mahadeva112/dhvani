@@ -5,6 +5,7 @@ import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transform
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
+import { v1FxForExport, v1SourceTime } from './v1Fx';
 import { looksForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
 import { lottieReady } from './lottieLayer';
@@ -104,6 +105,7 @@ export const exportVideoMp4 = async ({
   tracks = [],
   duck = false,
   duckDb = -9,master,
+  sound,
   originalDb = null,
   crop = null,
   looks = [],
@@ -132,6 +134,8 @@ export const exportVideoMp4 = async ({
   duck?: boolean;
   duckDb?: number;
   master?:import('./videoEdit').MasterMix;
+  /** Each track's sound settings, and the master's EQ and compressor (server/lib/soundMix.js). */
+  sound?: import('./videoEdit').SoundSettings;
   /** The video's own sound under the dub at this level (dB), or null to leave it out. */
   originalDb?: number | null;
   /** The Frame's window: its size in the video's pixels and its corner along the kept stretch. */
@@ -191,7 +195,7 @@ export const exportVideoMp4 = async ({
         const c = cutter;
         if (!c) return Promise.resolve(null);
         // The same frame, cut and softened as the preview draws it (frame by number, with the one before).
-        const next = cutting.then(() => cutFrameInto(c.store, c.segmenter, c.video, frameAt(t, c.fps), signal));
+        const next = cutting.then(() => cutFrameInto(c.store, c.segmenter, c.video, frameAt(v1SourceTime(transform?.fx, t).t, c.fps), signal));
         cutting = next.catch(() => undefined);
         return next;
       };
@@ -325,13 +329,15 @@ export const exportVideoMp4 = async ({
       captions: entries,
       duck,
       duckDb,master,
+      sound,
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
       ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
-      // V1 motion blur (the MP4 blends neighbouring frames).
-      ...(transform?.motionBlur && { mainBlur: transform.motionBlur }),
+      ...(transform?.hdr === 'keep' && { keepHdr: true }),
+      // V1's own effects: green screen, glitch, motion blur, speed ramp, stabilise.
+      ...(transform?.fx?.length && { mainFx: v1FxForExport(transform.fx, trim.start, trim.end) }),
       // V1 off (the eye on its head): its picture black under the clips.
       ...(videoTracks?.v1Off && { pictureOff: true }),
       // On the MP4's own clock (0 at the trim's start).
@@ -366,6 +372,8 @@ export const exportVideoMp4 = async ({
         glitch: layer.glitch,
         glitchAmount: layer.glitchAmount,
         motionBlur: layer.motionBlur,
+        look: layer.look,
+        slow: layer.slow,
       })),
     };
     await apiPutBlobLines(

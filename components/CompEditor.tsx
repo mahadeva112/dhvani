@@ -4,10 +4,10 @@
  * keys, expressions), the timeline with its keys, and a graph editor for how
  * each key eases into the next. Every change is a CompOp (services/comp/ops.ts).
  */
+import { PlainSelect } from './PlainSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, Diamond, Download, Eye, EyeOff, Layers, Pause, Play, Plus, Save, Trash2, Upload, X } from 'lucide-react';
 import type { Comp, Ease, Key, Layer, LayerType, Prop } from '../services/comp/model.ts';
-import { BLEND_MODES, EFFECT_TYPES, normalizeComp } from '../services/comp/model.ts';
+import { BLEND_MODES, EFFECT_TYPES, SURFACES, normalizeComp } from '../services/comp/model.ts';
 import { applyOps, type CompOp } from '../services/comp/ops.ts';
 import { renderComp, layerHandles } from '../services/comp/render.ts';
 import { emitterPreset } from '../services/comp/dynamics.ts';
@@ -24,61 +24,88 @@ import { affine, invertAffine } from '../services/comp/mat.ts';
 import { ellipsePath, rectPath } from '../services/comp/path.ts';
 
 import {
-  AudioWaveform,
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Bookmark,
+  Box,
+  Camera,
   ChartSpline,
-  PanelLeft,
-  PanelRight,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Columns2,
+  Copy,
+  Crosshair,
+  Database,
+  Diamond,
+  Download,
+  Droplet,
+  Eye,
+  EyeOff,
+  Film,
   Folder,
   FolderOpen,
-  Film,
-  Orbit,
-  Workflow,
-  Palette,
-  SlidersHorizontal,
+  GitMerge,
+  Group as GroupIcon,
   History,
-  Undo2,
-  Redo2,
-  Maximize,
-  ScanLine,
-  Scissors,
-  Magnet,
-  Volume2,
-  VolumeX,
-  Repeat2,
-  SkipBack,
-  SkipForward,
-  StepBack,
-  StepForward,
+  Image as ImageIcon,
   Keyboard,
+  Layers,
+  Link2,
+  List,
   Lock,
   LockOpen,
+  Magnet,
+  Maximize,
+  Minus,
+  Move,
+  Music2,
+  Orbit,
+  PaintBucket,
+  Palette,
+  PanelRight,
+  Pause,
+  PenTool,
+  Play,
+  Plus,
+  Redo2,
+  Repeat2,
+  RotateCcw,
+  Save,
+  ScanLine,
+  Scissors,
+  Search,
+  Settings2,
+  Shapes,
+  SkipBack,
+  SkipForward,
+  Square,
+  Star,
+  StepBack,
+  StepForward,
+  Sun,
+  Trash2,
+  Type,
+  Undo2,
+  Ungroup,
+  Volume2,
+  VolumeX,
+  Workflow,
+  X,
   ZoomIn,
   ZoomOut,
-  Settings2,
-  Sparkles,
-  Box,
-  Type,
-  Sun,
-  Music2,
-  List,
-  Grid2X2,
 } from 'lucide-react';
-import { Nodes, Grade, drag, clock, clamp, splitOps } from './MotionWorkspace';
+import { Grade, drag, clock, clamp, splitOps } from './MotionWorkspace';
+import { FINISHES, finishPatch, finishSample, effectSample, lightSample, particleSample, LiveCard, Group as PlainGroup, nice, nicePath, effectName, rangeOf, layerColor, type Finish } from './MotionParts';
+import { FontSelect } from './FontSelect';
+import { LayerGraph, type NodeKind } from './LayerGraph';
+import { InspectorTabs, InspectorToggle, TallIcon } from './InspectorCard';
+import { RowTail, type KeyControl } from './RowTail';
+import { PopupMenu, type MenuItem } from './VideoInsertLane';
+import { CLOSE_MOTION_EVENT, useAppBarHeight } from './stepHeaderSlot';
 import './motion-workspace.css';
-const finishes = [
-  ['Solar Gold', '#ffcd70', 88, 22],
-  ['Liquid Chrome', '#cedde6', 100, 7],
-  ['Neon Pulse', '#ff51e3', 28, 9],
-  ['Glacial Ice', '#8be9ff', 62, 14],
-  ['Carbon', '#596172', 70, 60],
-  ['Rose Alloy', '#ffc6b2', 74, 36],
-  ['Violet Aura', '#c482ff', 35, 25],
-  ['Ruby Red', '#fb5132', 70, 18],
-  ['Porcelain', '#faf7ec', 10, 22],
-  ['Deep Ocean', '#439aff', 50, 20],
-  ['Copper', '#e77e41', 86, 32],
-  ['Emerald', '#52ebb0', 50, 32],
-] as const;
 type Kind = 'num' | 'vec' | 'color' | 'str' | 'select' | 'bool' | 'path';
 interface PropDef {
   path: string;
@@ -87,6 +114,8 @@ interface PropDef {
   def: unknown;
   options?: readonly string[];
   animatable?: boolean;
+  /** What it belongs to, when the same name has another range there (an effect's kind). */
+  owner?: string;
 }
 
 const USER_PRESETS_KEY = 'dhvani:compPresets';
@@ -100,14 +129,15 @@ export const loadUserPresets = (): { name: string; comp: string; words: string }
 
 const getAt = (o: unknown, path: string) =>
   path.split('.').reduce<unknown>((x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined), o);
-const fmt = (n: number) => (Math.abs(n) >= 100 ? n.toFixed(0) : Math.abs(n) >= 10 ? n.toFixed(1) : n.toFixed(2));
+/** 1.50 as 1.5, 100 as 100: no zeros that say nothing. */
+const fmt = (n: number) => String(Number(Math.abs(n) >= 100 ? n.toFixed(0) : Math.abs(n) >= 10 ? n.toFixed(1) : n.toFixed(2)));
 
 const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
   {
     path: 'transform.anchor',
     label: 'Anchor point',
     kind: 'vec',
-    def: l.solid || l.image ? [(l.solid ?? l.image)!.w / 2, (l.solid ?? l.image)!.h / 2] : [0, 0],
+    def: [...(l.solid || l.image ? [(l.solid ?? l.image)!.w / 2, (l.solid ?? l.image)!.h / 2] : [0, 0]), ...(l.threeD ? [0] : [])],
     animatable: true,
   },
   {
@@ -120,10 +150,13 @@ const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
   { path: 'transform.scale', label: 'Scale', kind: 'vec', def: l.threeD ? [100, 100, 100] : [100, 100], animatable: true },
   ...(l.threeD
     ? [
+        { path: 'surface', label: 'Made of', kind: 'select' as Kind, def: 'plain', options: SURFACES },
+        { path: 'surfaceScale', label: 'Pattern (%)', kind: 'num' as Kind, def: 100, animatable: true },
+        { path: 'bevelStyle', label: 'Edge', kind: 'select' as Kind, def: 'soft', options: ['soft', 'round', 'chamfer'] },
         { path: 'extrusion', label: 'Extrusion (px)', kind: 'num' as Kind, def: 0, animatable: true },
         { path: 'lighting', label: 'Lighting (%)', kind: 'num' as Kind, def: 0, animatable: true },
         { path: 'lightType', label: 'Light', kind: 'select' as Kind, def: 'directional', options: ['directional', 'point', 'spot'] },
-        { path: 'lightPosition', label: 'Light XYZ', kind: 'vec' as Kind, def: [0, 0, -comp.w], animatable: true },
+        { path: 'lightPosition', label: 'Light at', kind: 'vec' as Kind, def: [0, 0, -comp.w], animatable: true },
         { path: 'spotAngle', label: 'Cone angle', kind: 'num' as Kind, def: 45, animatable: true },
         ...Object.entries({ bevel: 0, metallic: 0, roughness: 35, reflection: 0 }).map(([path, def]) => ({
           path,
@@ -134,6 +167,15 @@ const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
         })),
         { path: 'gloss', label: 'Gloss (%)', kind: 'num' as Kind, def: 0, animatable: true },
         { path: 'castShadow', label: 'Shadow (%)', kind: 'num' as Kind, def: 0, animatable: true },
+        { path: 'lightColor', label: 'Light colour', kind: 'color' as Kind, def: '#ffffff', animatable: true },
+        { path: 'fillLight', label: 'Strength (%)', kind: 'num' as Kind, def: 0, animatable: true },
+        { path: 'fillColor', label: 'Colour', kind: 'color' as Kind, def: '#ffffff', animatable: true },
+        { path: 'fillPosition', label: 'Place', kind: 'vec' as Kind, def: [Math.round(comp.w * 1.1), Math.round(comp.h * 0.8), Math.round(-comp.w * 0.5)], animatable: true },
+        { path: 'rimLight', label: 'Strength (%)', kind: 'num' as Kind, def: 0, animatable: true },
+        { path: 'rimColor', label: 'Colour', kind: 'color' as Kind, def: '#ffffff', animatable: true },
+        { path: 'floorShadow', label: 'Shadow (%)', kind: 'num' as Kind, def: 0, animatable: true },
+        { path: 'floorReflection', label: 'Mirror (%)', kind: 'num' as Kind, def: 0, animatable: true },
+        { path: 'sideColor', label: 'Side colour', kind: 'color' as Kind, def: propAt(l.text?.fill, '#ffffff', { t: 0 }), animatable: true },
         { path: 'transform.rotationX', label: 'X rotation', kind: 'num' as Kind, def: 0, animatable: true },
         { path: 'transform.rotationY', label: 'Y rotation', kind: 'num' as Kind, def: 0, animatable: true },
         { path: 'transform.rotation', label: 'Z rotation', kind: 'num' as Kind, def: 0, animatable: true },
@@ -326,42 +368,97 @@ const LAYER_TEMPLATES: Record<string, (comp: Comp) => Partial<Layer> & { type: L
 
 // ---- Small inputs ------------------------------------------------------------
 
-const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string }> = ({ v, onV, w = 'w-16' }) => {
+const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?: string }> = ({ v, onV, w = 'w-16', label }) => {
   const [txt, setTxt] = useState(fmt(v));
-  const drag = useRef<{ x: number; v: number } | null>(null);
+  const scrub = useRef<{ x: number; v: number; moved: boolean } | null>(null);
   useEffect(() => setTxt(fmt(v)), [v]);
   return (
     <input
       value={txt}
+      aria-label={label}
       onChange={(e) => setTxt(e.target.value)}
       onBlur={() => {
         const n = Number(txt);
-        if (Number.isFinite(n)) onV(n);
+        if (txt === fmt(v)) return;
+        if (txt.trim() && Number.isFinite(n)) onV(n);
         else setTxt(fmt(v));
       }}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
       onPointerDown={(e) => {
-        if (e.altKey || e.button === 1) {
-          drag.current = { x: e.clientX, v };
-          (e.target as HTMLElement).setPointerCapture(e.pointerId);
+        // In the box already: the pointer picks the digits, as in any box.
+        if (e.button !== 0 || document.activeElement === e.currentTarget) return;
+        scrub.current = { x: e.clientX, v, moved: false };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      }}
+      onPointerMove={(e) => {
+        const d = scrub.current;
+        if (!d) return;
+        const dx = e.clientX - d.x;
+        if (!d.moved && Math.abs(dx) < 3) return;
+        d.moved = true;
+        const step = (Math.abs(d.v) >= 20 ? 1 : 0.1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
+        onV(Math.round((d.v + dx * step) * 100) / 100);
+      }}
+      onPointerUp={(e) => {
+        const d = scrub.current;
+        scrub.current = null;
+        if (d && !d.moved) {
+          e.currentTarget.focus();
+          e.currentTarget.select();
         }
       }}
-      onPointerMove={(e) => drag.current && onV(drag.current.v + (e.clientX - drag.current.x) * (e.shiftKey ? 10 : 1))}
-      onPointerUp={() => (drag.current = null)}
-      title="Alt-drag to scrub"
-      className={`${w} h-6 rounded bg-[#0f1013] border border-edge px-1 text-[11.5px] font-mono text-sky-300 tabular-nums`}
+      onPointerCancel={() => (scrub.current = null)}
+      title="Drag to change it (Shift: faster, Alt: finer) · click to type"
+      className={`ms-num ${w}`}
     />
   );
 };
 
-const ValueIn: React.FC<{ kind: Kind; v: unknown; options?: readonly string[]; onV: (v: unknown) => void }> = ({ kind, v, options, onV }) => {
-  if (kind === 'num') return <NumIn v={Number(v) || 0} onV={onV} />;
-  if (kind === 'vec') {
-    const a = Array.isArray(v) ? v : [0, 0];
+const AXES = ['X', 'Y', 'Z'];
+const WEIGHTS = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']];
+const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; owner?: string; label?: string; sample?: string; options?: readonly string[]; onV: (v: unknown) => void }> = ({ kind, v, def, path = '', owner, label, sample, options, onV }) => {
+  if (path === 'text.weight')
     return (
-      <span className="flex gap-1">
+      <PlainSelect aria-label={label} value={String(v)} onChange={(e) => onV(Number(e.target.value))}>
+        {(WEIGHTS.some(([w]) => w === String(v)) ? WEIGHTS : [...WEIGHTS, [String(v), String(v)]]).map(([w, name]) => (
+          <option key={w} value={w}>
+            {name}
+          </option>
+        ))}
+      </PlainSelect>
+    );
+  if (path === 'text.font')
+    return (
+      <span className="ms-font">
+        <FontSelect value={String(v ?? '')} onChange={onV} ariaLabel="Font" className="w-full" sample={sample} />
+      </span>
+    );
+  if (path === 'text.text')
+    return <textarea className="ms-text" aria-label={label} rows={Math.min(4, Math.max(2, String(v ?? '').split('\n').length))} value={String(v ?? '')} onChange={(e) => onV(e.target.value)} />;
+  if (kind === 'num') {
+    const name = path.split('.').pop()!;
+    const range = rangeOf(name, owner ?? (path.startsWith('text.') ? 'text' : undefined));
+    const now = Number(v) || 0;
+    return (
+      <>
+        {range && <input type="range" aria-label={label} min={range[0]} max={range[1]} step={range[2]} value={clamp(now, range[0], range[1])} onChange={(e) => onV(Number(e.target.value))} />}
+        <NumIn v={now} onV={onV} label={label} />
+      </>
+    );
+  }
+  if (kind === 'vec') {
+    // A layer made 3D still holds two numbers: the third is its default, there to be set.
+    const start = Array.isArray(def) ? def : [0, 0];
+    const given = Array.isArray(v) ? v : start;
+    const a = given.length < start.length ? [...given, ...start.slice(given.length)] : given;
+    return (
+      <span className="ms-vec">
         {a.map((x, i) => (
-          <NumIn key={i} v={Number(x) || 0} onV={(n) => onV(a.map((y, j) => (j === i ? n : y)))} w="w-14" />
+          <label key={i}>
+            {AXES[i]}
+            <NumIn label={`${label ?? ''} ${AXES[i]}`} v={Number(x) || 0} onV={(n) => onV(a.map((y, j) => (j === i ? n : y)))} w="w-14" />
+          </label>
         ))}
       </span>
     );
@@ -371,7 +468,7 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; options?: readonly string[]; o
       <span className="flex items-center gap-1">
         <input
           type="color"
-          value={String(v ?? '#ffffff').slice(0, 7)}
+          value={String(v || '#ffffff').slice(0, 7)}
           onChange={(e) => onV(e.target.value + (String(v ?? '').length === 9 ? String(v).slice(7) : ''))}
           className="w-6 h-6 bg-transparent"
         />
@@ -384,15 +481,17 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; options?: readonly string[]; o
     );
   if (kind === 'select')
     return (
-      <select
+      <PlainSelect
         value={String(v ?? options?.[0] ?? '')}
         onChange={(e) => onV(e.target.value)}
         className="h-6 rounded bg-[#0f1013] border border-edge px-1 text-[11.5px] text-slate-200"
       >
         {options?.map((o) => (
-          <option key={o}>{o}</option>
+          <option key={o} value={o}>
+            {nice(o)}
+          </option>
         ))}
-      </select>
+      </PlainSelect>
     );
   if (kind === 'path') return <span className="text-[11px] text-slate-400">{(v as { v?: unknown[] })?.v?.length ?? 0} points</span>;
   if (kind === 'bool') return <input type="checkbox" checked={Boolean(v)} onChange={(e) => onV(e.target.checked)} />;
@@ -400,7 +499,7 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; options?: readonly string[]; o
     <input
       value={String(v ?? '')}
       onChange={(e) => onV(e.target.value)}
-      className="flex-1 min-w-0 h-6 rounded bg-[#0f1013] border border-edge px-1 text-[11.5px] text-slate-200"
+      className="ms-words"
     />
   );
 };
@@ -448,7 +547,7 @@ const EaseGraph: React.FC<{ ease: Ease | undefined; onEase: (e: Ease) => void; v
         {values && values.length > 1 && (
           <polyline
             fill="none"
-            stroke="#3b82f680"
+            stroke="#5fcead80"
             points={values
               .map((v, i) => {
                 const lo = Math.min(...values);
@@ -458,7 +557,7 @@ const EaseGraph: React.FC<{ ease: Ease | undefined; onEase: (e: Ease) => void; v
               .join(' ')}
           />
         )}
-        <polyline points={curve} fill="none" stroke="#a78bfa" strokeWidth={2} />
+        <polyline points={curve} fill="none" stroke="#8f9af5" strokeWidth={2} />
         {ease !== 'hold' && (
           <>
             <line x1={P} y1={P + S} x2={h1x} y2={h1y} stroke="#f59e0b" />
@@ -488,7 +587,7 @@ const EaseGraph: React.FC<{ ease: Ease | undefined; onEase: (e: Ease) => void; v
       </svg>
       <div className="flex flex-col gap-1 text-[11px]">
         <span className="text-slate-500">Ease to the next key</span>
-        <div className="grid grid-cols-2 gap-1">
+        <div className="grid grid-cols-4 gap-1">
           {Object.keys(EASES).map((n) => (
             <button
               key={n}
@@ -496,7 +595,7 @@ const EaseGraph: React.FC<{ ease: Ease | undefined; onEase: (e: Ease) => void; v
               onClick={() => onEase(EASES[n])}
               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-left"
             >
-              {n}
+              {nice(n)}
             </button>
           ))}
         </div>
@@ -518,8 +617,11 @@ interface Ed {
   setNote: (m: string) => void;
 }
 
-/** One property row: stopwatch, name, value (at the playhead), add/remove key, expression. */
-const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed }> = ({ base, def, layerId, ed }) => {
+/** What ↺ writes: nothing, so the setting starts as it does, but for the ones a letter animator or a puppet pin can't be without. */
+const startValue = (base: string, def: PropDef) => (/^text\.animators\.\d+\.props$|^pin\.joints\./.test(base) ? def.def : null);
+
+/** One property row: its name, value at the playhead, then ◆ and ↺ (RowTail); its expression is under a right-click. */
+const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed; /** Takes the row itself away: an animator's own property. */ onRemove?: () => void }> = ({ base, def, layerId, ed, onRemove }) => {
   const { comp, commit, lt, setT, selProp, setSelProp, setNote } = ed;
   const full = base ? `${base}.${def.path}` : def.path;
   const l = comp.layers.find((x) => x.id === layerId)!;
@@ -545,78 +647,71 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed }>
           : { op: 'set', layer: layerId, path: full, value: v },
     ]);
   const selected = selProp?.path === full;
+  const changed = !keyed && !expr && raw !== undefined && def.kind !== 'path' && def.path !== 'text.text' && JSON.stringify(value) !== JSON.stringify(def.def);
+  const go = (k: Key<unknown> | undefined) => k && setT(k.t * (l.stretch || 1) + (l.start ?? 0));
+  const canReset = def.kind !== 'path' && full !== 'text.text';
+  const before = [...keys].reverse().find((x) => x.t < at - 1e-6);
+  const after = keys.find((x) => x.t > at + 1e-6);
+  const rowKeys: KeyControl = {
+    state: !keyed ? 'none' : onKey ? 'on' : 'off',
+    onToggle: () => commit([onKey ? { op: 'unkey', layer: layerId, path: full, t: onKey.t } : { op: 'key', layer: layerId, path: full, t: at, v: value }]),
+    onPrev: before ? () => go(before) : null,
+    onNext: after ? () => go(after) : null,
+  };
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number } | null>(null);
+  const tall = full === 'text.text';
   return (
-    <div className={`flex flex-col ${selected ? 'bg-violet-500/10' : ''}`}>
-      <div className="flex items-center gap-1.5 h-7 px-1">
-        {def.animatable ? (
-          <button
-            type="button"
-            title={keyed ? 'Stop animating (keeps the value here)' : 'Animate: a key at the playhead'}
-            onClick={() =>
-              commit([keyed ? { op: 'set', layer: layerId, path: full, value } : { op: 'key', layer: layerId, path: full, t: at, v: value }])
-            }
-            className={`w-4 h-4 rounded-full border ${keyed ? 'bg-amber-400 border-amber-300' : 'border-slate-500'}`}
-          />
-        ) : (
-          <span className="w-4" />
+    <div
+      className={selected ? 'ms-prop ms-prop-on' : 'ms-prop'}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).closest('textarea, input:not([type="range"])')) return;
+        e.preventDefault();
+        setRowMenu({ x: e.clientX, y: e.clientY });
+      }}
+    >
+      {rowMenu && (
+        <PopupMenu
+          x={rowMenu.x}
+          y={rowMenu.y}
+          title={def.label}
+          label={`${def.label}: menu`}
+          groups={[
+            [
+              { label: 'Back to how it starts', icon: RotateCcw, on: () => commit([{ op: 'set', layer: layerId, path: full, value: startValue(base, def) }]), disabled: raw === undefined || def.kind === 'path' || tall },
+              { label: 'Take every keyframe off (keeps the value here)', icon: Diamond, on: () => commit([{ op: 'set', layer: layerId, path: full, value }]), disabled: !keyed },
+              { label: showX ? 'Close the expression' : 'Expression', on: () => setShowX((x) => !x), disabled: !def.animatable },
+            ],
+            ...(onRemove ? [[{ label: 'Take this property off', icon: Trash2, on: onRemove, danger: true }]] : []),
+          ]}
+          onClose={() => setRowMenu(null)}
+        />
+      )}
+      <div data-tall={tall}>
+        {onRemove && (
+          <button type="button" title={`Take ${def.label} off this animator`} aria-label={`Take ${def.label} off this animator`} onClick={onRemove} className="ms-prop-off">
+            <X />
+          </button>
         )}
-        <button
-          type="button"
-          onClick={() => setSelProp({ base, path: full })}
-          className="w-32 shrink-0 text-left text-[11.5px] text-slate-300 truncate cursor-default"
-        >
+        <button type="button" onClick={() => setSelProp({ base, path: full })} className="ms-prop-name" data-changed={changed || keyed} title={`${def.label}: right-click for its expression and more`}>
           {def.label}
         </button>
-        <ValueIn kind={def.kind} v={value} options={def.options} onV={setV} />
-        <span className="flex-1" />
-        {keyed && (
-          <span className="flex items-center gap-0.5">
-            <button
-              type="button"
-              title="Previous key"
-              onClick={() => {
-                const k = [...keys].reverse().find((x) => x.t < at - 1e-6);
-                if (k) setT(k.t * (l.stretch || 1) + (l.start ?? 0));
-              }}
-              className="text-slate-400 text-[11px] px-0.5"
-            >
-              ‹
-            </button>
-            <button
-              type="button"
-              title={onKey ? 'Take this key away' : 'Add a key here'}
-              onClick={() =>
-                commit([onKey ? { op: 'unkey', layer: layerId, path: full, t: onKey.t } : { op: 'key', layer: layerId, path: full, t: at, v: value }])
-              }
-            >
-              <Diamond className={`w-3.5 h-3.5 ${onKey ? 'fill-amber-400 text-amber-400' : 'text-slate-500'}`} />
-            </button>
-            <button
-              type="button"
-              title="Next key"
-              onClick={() => {
-                const k = keys.find((x) => x.t > at + 1e-6);
-                if (k) setT(k.t * (l.stretch || 1) + (l.start ?? 0));
-              }}
-              className="text-slate-400 text-[11px] px-0.5"
-            >
-              ›
-            </button>
-          </span>
-        )}
-        {def.animatable && (
-          <button
-            type="button"
-            title="Expression"
-            onClick={() => setShowX((s) => !s)}
-            className={`text-[11px] italic px-1 rounded ${expr ? 'text-emerald-300 bg-emerald-500/15' : 'text-slate-500'}`}
-          >
+        <span className="ms-value">
+          <ValueIn kind={def.kind} v={value} def={def.def} path={full} owner={def.owner} label={def.label} sample={typeof l.text?.text === 'string' ? l.text.text : undefined} options={def.options} onV={setV} />
+        </span>
+        {expr && (
+          <button type="button" title="Moved by an expression: click to see it" aria-pressed={showX} onClick={() => setShowX((x) => !x)} className="ms-prop-tool italic text-emerald-300!">
             ƒx
           </button>
         )}
+        <RowTail
+          label={def.label}
+          keyed={def.animatable ? rowKeys : null}
+          changed={(changed || keyed || Boolean(expr)) && canReset}
+          onReset={canReset ? () => commit([{ op: 'set', layer: layerId, path: full, value: startValue(base, def) }]) : undefined}
+        />
       </div>
       {showX && (
-        <div className="flex gap-1 px-6 pb-1">
+        <div className="flex gap-1 pb-1">
           <textarea
             value={xTxt}
             onChange={(e) => setXTxt(e.target.value)}
@@ -632,7 +727,7 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed }>
                 if (err) return setNote(`Expression: ${err}`);
                 commit([{ op: 'expr', layer: layerId, path: full, x: xTxt.trim() ? xTxt : null }]);
               }}
-              className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[11px]"
+              className="px-2 py-0.5 rounded bg-indigo-500 text-white text-[11px]"
             >
               Use
             </button>
@@ -652,74 +747,204 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed }>
   );
 };
 
-const Group: React.FC<{
-  id: string;
-  label: string;
-  right?: React.ReactNode;
-  children: React.ReactNode;
-  open: Record<string, boolean>;
-  setOpen: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
-}> = ({ id, label, right, children, open, setOpen }) => (
-  <div className="border-b border-edge/60">
-    <div className="flex items-center gap-1 h-7 px-1">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => ({ ...o, [id]: !o[id] }))}
-        className="flex items-center gap-1 text-[12px] font-semibold text-slate-200 cursor-default"
-      >
-        {open[id] !== false ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-        {label}
-      </button>
-      <span className="flex-1" />
+/** Every settings row among `children`, through divs and lists. */
+const rowsIn = (children: React.ReactNode): React.ComponentProps<typeof PropRow>[] =>
+  React.Children.toArray(children).flatMap((child) => {
+    if (!React.isValidElement<{ children?: React.ReactNode }>(child)) return [];
+    if (child.type === PropRow) return [child.props as unknown as React.ComponentProps<typeof PropRow>];
+    return rowsIn(child.props.children);
+  });
+/** ◆ and ↺ for several rows at once: a section's head. */
+const SectionTail: React.FC<{ label: string; rows: React.ComponentProps<typeof PropRow>[] }> = ({ label, rows }) => {
+  if (!rows.length) return <RowTail label={label} />;
+  const { ed, layerId } = rows[0];
+  const l = ed.comp.layers.find((x) => x.id === layerId)!;
+  const at = ed.lt(l);
+  const read = rows.map(({ base, def }) => {
+    const path = base ? `${base}.${def.path}` : def.path;
+    const raw = getAt(l, path) as Prop<unknown> | undefined;
+    const keys: Key<unknown>[] = isKeyed(raw) ? sortKeys(raw.k) : isExpr(raw) ? sortKeys((raw as { k?: Key<unknown>[] }).k ?? []) : [];
+    return { path, base, def, raw, keys, here: keys.find((k) => Math.abs(k.t - at) < 0.5 / ed.comp.fps), value: propAt(raw, def.def, { t: at }) };
+  });
+  const moving = read.filter((x) => x.def.animatable && x.def.kind !== 'path' && x.path !== 'text.text');
+  const times = moving.flatMap((x) => x.keys.map((k) => k.t));
+  const past = Math.max(...times.filter((x) => x < at - 1e-6));
+  const next = Math.min(...times.filter((x) => x > at + 1e-6));
+  const every = moving.length > 0 && moving.every((x) => x.here);
+  const go = (t: number) => ed.setT(t * (l.stretch || 1) + (l.start ?? 0));
+  const back = read.filter((x) => x.raw !== undefined && x.def.kind !== 'path' && x.path !== 'text.text' && (x.keys.length > 0 || isExpr(x.raw) || JSON.stringify(x.value) !== JSON.stringify(x.def.def)));
+  const keyed: KeyControl | null = moving.length
+    ? {
+        state: !times.length ? 'none' : every ? 'on' : 'off',
+        onToggle: () =>
+          ed.commit(
+            every
+              ? moving.map((x) => ({ op: 'unkey' as const, layer: layerId, path: x.path, t: x.here!.t }))
+              : moving.filter((x) => !x.here).map((x) => ({ op: 'key' as const, layer: layerId, path: x.path, t: at, v: x.value })),
+          ),
+        onPrev: Number.isFinite(past) ? () => go(past) : null,
+        onNext: Number.isFinite(next) ? () => go(next) : null,
+      }
+    : null;
+  return (
+    <RowTail
+      label={label}
+      keyed={keyed}
+      changed={back.length > 0}
+      onReset={() => ed.commit(back.map((x) => ({ op: 'set' as const, layer: layerId, path: x.path, value: startValue(x.base, x.def) })))}
+      resetTip={`Everything in ${label} back to how it starts, with no keyframes`}
+    />
+  );
+};
+/** A section of the Inspector whose head has ◆ and ↺ for all the rows in it. */
+const Group: React.FC<React.ComponentProps<typeof PlainGroup>> = (props) => <PlainGroup {...props} tail={props.tail ?? <SectionTail label={props.label} rows={rowsIn(props.children)} />} />;
+
+/** One effect, mask or animator inside a section: its own head, with ◆ and ↺ for its rows, in the same two columns. */
+const Part: React.FC<{ label: string; name?: React.ReactNode; left?: React.ReactNode; right?: React.ReactNode; onDelete: () => void; children: React.ReactNode }> = ({ label, name, left, right, onDelete, children }) => (
+  <div className="ms-part">
+    <div className="ms-part-head">
+      {left}
+      {name ?? <span className="flex-1 truncate">{label}</span>}
       {right}
+      <button type="button" title={`Delete ${label}`} aria-label={`Delete ${label}`} onClick={onDelete} className="ms-prop-tool">
+        <Trash2 />
+      </button>
+      <SectionTail label={label} rows={rowsIn(children)} />
     </div>
-    {open[id] !== false && <div className="pb-1">{children}</div>}
+    {children}
   </div>
 );
 
 const Filmstrip = React.memo(({ src }: { src: string }) => <div className="ms-film" style={{ backgroundImage: 'url(' + src + ')' }} />);
-const LiveTitle = ({ id, label, onPick }: { id: string; label: string; onPick: () => void }) => {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const [hover, setHover] = useState(false);
-  const sample = useMemo(() => buildPreset(id, { text: 'TYPE', w: 640, h: 360, size: 105 }), [id]);
+// ---- The editor -----------------------------------------------------------------
+
+export interface Backdrop {
+  url: string;
+  /** The video's second at this motion's start. */
+  at: number;
+  box: { left: number; top: number; width: number; height: number };
+  /** The part of the video the frame keeps (9:16 of a wide one), in shares of it. */
+  crop?: { left: number; top: number; width: number; height: number };
+}
+/** The video under the title, at the same moment; silent. */
+const BehindVideo: React.FC<{ backdrop: Backdrop; t: number; playing: boolean }> = ({ backdrop, t, playing }) => {
+  const el = useRef<HTMLVideoElement>(null);
+  const at = backdrop.at + t;
   useEffect(() => {
-    const ctx = canvas.current?.getContext('2d');
-    if (!ctx || !sample) return;
-    const start = performance.now();
-    let frame = 0;
-    const draw = (now: number) => {
-      ctx.clearRect(0, 0, 192, 108);
-      renderComp(ctx, sample, hover ? ((now - start) / 1000) % sample.duration : 1.5, 192, 108);
-      if (hover) frame = requestAnimationFrame(draw);
-    };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [sample, hover]);
+    const v = el.current;
+    if (!v) return;
+    if (!playing) {
+      v.pause();
+      if (Math.abs(v.currentTime - at) > 0.02) v.currentTime = at;
+      return;
+    }
+    if (Math.abs(v.currentTime - at) > 0.2) v.currentTime = at;
+    if (v.paused) void v.play().catch(() => undefined);
+  }, [at, playing, backdrop.url]);
+  const pct = (n: number) => n * 100 + '%';
+  const { box, crop } = backdrop;
   return (
-    <button
-      type="button"
-      onClick={onPick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      className="rounded bg-black/40 hover:bg-violet-600/30 overflow-hidden text-[11px] pb-1"
-    >
-      <canvas className="w-full" width={192} height={108} ref={canvas} />
-      {label}
-    </button>
+    <div aria-hidden="true" className="absolute inset-0 overflow-hidden rounded bg-black">
+      <div className="absolute overflow-hidden" style={{ left: pct(box.left), top: pct(box.top), width: pct(box.width), height: pct(box.height) }}>
+        <video
+          ref={el}
+          src={backdrop.url}
+          muted
+          playsInline
+          preload="auto"
+          className="absolute max-w-none object-fill"
+          onLoadedMetadata={(e) => (e.currentTarget.currentTime = at)}
+          style={crop ? { width: pct(1 / crop.width), height: pct(1 / crop.height), left: pct(-crop.left / crop.width), top: pct(-crop.top / crop.height) } : { width: '100%', height: '100%', left: 0, top: 0 }}
+        />
+      </div>
+    </div>
   );
 };
 
-// ---- The editor -----------------------------------------------------------------
+/** What one node gives: its layer alone up to it, everything under and with it for a Merge, or the whole picture. */
+export const upToNode = (comp: Comp, node: { layer?: string; kind: NodeKind; effect?: number } | null): Comp => {
+  const at = comp.layers.findIndex((l) => l.id === node?.layer);
+  if (!node || node.kind === 'out' || at < 0) return comp;
+  const cameras = comp.layers.filter((l, k) => k !== at && (l.type === 'camera' || l.type === 'null'));
+  if (node.kind === 'merge') return { ...comp, flow: undefined, layers: comp.layers.filter((l, k) => k >= at || l.type === 'camera' || l.type === 'null') };
+  const l = comp.layers[at];
+  if (l.type === 'adjustment') return { ...comp, flow: undefined, layers: [{ ...l, effects: (l.effects ?? []).slice(0, node.kind === 'effect' ? node.effect! + 1 : 0) }, ...comp.layers.slice(at + 1), ...cameras.filter((x) => comp.layers.indexOf(x) < at)] };
+  return {
+    ...comp,
+    flow: undefined,
+    layers: [{ ...l, hidden: false, matte: undefined, effects: node.kind === 'effect' ? (l.effects ?? []).slice(0, node.effect! + 1) : [], ...(node.kind === 'source' ? { skipTransform: true } : {}) }, ...cameras],
+  };
+};
+/** The left viewer, as the Fusion page's: the picture at the picked node, beside the finished one. */
+const NodeView: React.FC<{ comp: Comp; t: number; name: string; onClose: () => void }> = ({ comp, t, name, onClose }) => {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ w: 320, h: 180 });
+  useEffect(() => {
+    if (!box.current) return;
+    const ro = new ResizeObserver(([e]) => setRoom({ w: e.contentRect.width - 16, h: e.contentRect.height - 16 }));
+    ro.observe(box.current);
+    return () => ro.disconnect();
+  }, []);
+  const w = Math.max(60, Math.round(Math.min(room.w, (room.h * comp.w) / comp.h)));
+  const h = Math.round((w * comp.h) / comp.w);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, w, h);
+    renderComp(ctx, comp, t, w, h);
+  }, [comp, t, w, h]);
+  return (
+    <section aria-label="Node viewer" className="ms-nodeview">
+      <div className="vphead ms-head-bar">
+        <b>Node</b>
+        <span className="flex-1 min-w-0 px-2 truncate text-[11px] text-slate-300">{name}</span>
+        <button type="button" title="Close the second viewer" aria-label="Close the second viewer" onClick={onClose} className="w-6 h-6 grid place-items-center text-slate-300 cursor-default">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      <div ref={box} className="flex-1 min-h-0 min-w-0 overflow-hidden grid place-items-center bg-[#0b0c0e]">
+        <canvas ref={canvas} width={w} height={h} style={{ width: w, height: h }} className="ms-check" />
+      </div>
+    </section>
+  );
+};
+
+type LeftView = 'Nodes' | 'Color';
+type RightView = 'Keyframes' | 'Spline';
+type Tab = 'Text' | 'Layer' | '3D' | 'Effects' | 'Motion';
+type Kinds = '3D' | 'Titles' | 'Particles' | 'Lighting' | 'Effects' | 'Audio' | 'Media';
+const KINDS: { id: Kinds; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
+  { id: '3D', label: '3D text', icon: Box, hint: 'gold, glass, marble, wood and other finishes for the picked text' },
+  { id: 'Titles', label: 'Titles', icon: Type, hint: 'ready 3D and animated titles' },
+  { id: 'Particles', label: 'Particles', icon: Droplet, hint: 'confetti, fire, smoke, sparks, water' },
+  { id: 'Lighting', label: 'Lighting', icon: Sun, hint: 'a light on the picked layer' },
+  { id: 'Effects', label: 'Effects', icon: Orbit, hint: 'blur, glow, wipes and more, for the picked layer' },
+  { id: 'Audio', label: 'Audio', icon: Music2, hint: 'a soundtrack, and movement that follows a sound' },
+  { id: 'Media', label: 'Media', icon: Folder, hint: 'videos and pictures of your own, and the layers here' },
+];
+const LAYER_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  text: Type, shape: Shapes, solid: Square, image: ImageIcon, camera: Camera, null: Circle, adjustment: Palette, precomp: GroupIcon,
+};
+const ADD_ICONS: Record<string, React.ComponentType<{ className?: string }>> = { Text: Type, Particles: Droplet, Rectangle: Square, Ellipse: Circle, Star, Line: Minus, Solid: PaintBucket, Null: Crosshair, Camera, Adjustment: Palette };
+const ADD_NAMES: Record<string, string> = { Solid: 'Background (one colour)', Null: 'Null (to move others with)', Adjustment: 'Adjustment (effects on everything under it)' };
+const RAIL = 60;
+/** The heads left of the layers' lanes. */
+const HEADS = 212;
 
 export const CompEditor: React.FC<{
   comp: Comp;
   onChange: (c: Comp) => void;
   onClose: () => void;
-  /** The words it was made for (for saving a preset). */
   words?: string;
   title?: string;
-  initialMode?: "Fusion" | "Motion";
-}> = ({ comp, onChange, onClose, words, title, initialMode }) => {
+  /** Where the way back goes, in its button: Video edit, or the motion a nested one is in. */
+  back?: string;
+  /** The video this title stands over, shown behind it: its place round the comp's picture, in shares of it. */
+  backdrop?: Backdrop;
+}> = ({ comp, onChange, onClose, words, title, back = 'Video edit', backdrop }) => {
+  const [behind, setBehind] = useState(true);
+  const shownBehind = behind && backdrop ? backdrop : null;
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [sel, setSel] = useState<string | null>(comp.layers[0]?.id ?? null);
@@ -730,41 +955,79 @@ export const CompEditor: React.FC<{
     animators: true,
     effects: true,
     masks: true,
-    layer: false,
   });
   const [note, setNote] = useState('');
   const [history, setHistory] = useState<Comp[]>([]);
 
   const [future, redoStack] = useState<Comp[]>([]);
-  const [mode, modeTo] = useState<string>(initialMode??'Motion'),
-    [cinema, full] = useState(false),
+  // As the Fusion page: the nodes at the left, the keyframes (or their curves) at the right; either can be put away.
+  const [leftView, setLeftView] = useState<LeftView | null>(() => (innerWidth >= 1180 ? 'Nodes' : null)),
+    [rightView, setRightView] = useState<RightView | null>('Keyframes'),
+    [split2, setSplit2] = useState(0.46),
+    [wholeGraph, setWholeGraph] = useState(Boolean(comp.flow));
+  /** A second viewer at the left for the picked node, kept for next time. */
+  const [twoViews, setTwoViews] = useState(() => {
+    try {
+      const kept = localStorage.getItem('dhvani.motion.twoViews');
+      return kept ? kept === '1' : innerWidth >= 1700;
+    } catch {
+      return false;
+    }
+  });
+  const flipViews = () => {
+    setTwoViews(!twoViews);
+    try {
+      localStorage.setItem('dhvani.motion.twoViews', twoViews ? '0' : '1');
+    } catch {
+      // Kept for this window only.
+    }
+  };
+  const [viewed, setViewed] = useState<{ layer?: string; kind: NodeKind; effect?: number } | null>(null);
+  const [cinema, full] = useState(false),
     [left, showLeft] = useState(true),
     [right, showRight] = useState(true);
-  const [leftW, LW] = useState(clamp(innerWidth * 0.205, 245, 295)),
-    [rightW, RW] = useState(clamp(innerWidth * 0.26, 314, 354)),
-    [height, H] = useState(clamp(innerHeight * 0.34, 215, 344));
-  const [tools, showTools] = useState(false),
-    [hist, showHist] = useState(false),
+  const [leftW, LW] = useState(clamp(innerWidth * 0.215, 270, 330)),
+    [rightW, RW] = useState(clamp(innerWidth * 0.26, 320, 400)),
+    [height, H] = useState(clamp(innerHeight * 0.36, 210, 360));
+  /** The Inspector down beside the timeline too, as Video edit's Full height. */
+  const [tall, setTall] = useState(false);
+  const [hist, showHist] = useState(false),
     [shortcuts, help] = useState(false),
     [guides, guide] = useState(false);
+  const [menu, setMenu] = useState<{ kind: 'tools' | 'save' | 'layer'; x: number; y: number } | null>(null);
+  /** The name being typed for "Keep in My animations" (the desktop app has no window.prompt). */
+  const [naming, setNaming] = useState<string | null>(null);
   const [expanded, expand] = useState(false),
     [showHandles, handle] = useState(true);
   const [zoom, Z] = useState(1),
-    [timelineZoom, TZ] = useState(1),
-    [list, listMode] = useState(false);
+    [timelineZoom, TZ] = useState(1);
+  const barHeight = useAppBarHeight();
+  /** The Library gives way first when the window gets narrow: the picture keeps room for its own buttons. */
+  const viewNode = viewed && (viewed.kind === 'out' || comp.layers.some((l) => l.id === viewed.layer)) ? viewed : sel ? { layer: sel, kind: 'transform' as const } : null;
+  const nodeComp = useMemo(() => (twoViews ? upToNode(comp, viewNode) : comp), [twoViews, comp, viewNode?.layer, viewNode?.kind, viewNode?.effect]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nodeName = (() => {
+    const l = comp.layers.find((x) => x.id === viewNode?.layer);
+    if (!l) return 'MediaOut';
+    const name = l.name || nice(l.type);
+    const e = viewNode?.kind === 'effect' ? l.effects?.[viewNode.effect!] : undefined;
+    return e ? `${name} · ${effectName(e)}` : viewNode?.kind === 'merge' ? `${name} · Merge` : viewNode?.kind === 'transform' ? `${name} · Transform` : name;
+  })();
+  const libWidth = left ? clamp(leftW, 250, Math.max(250, innerWidth - (right ? rightW : 0) - 420)) : RAIL;
   const markers = comp.markers ?? [],
     mark = (fn: (prev: number[]) => number[]) => commit([{ op: 'comp', set: { markers: fn(markers) } }]),
-    [tab, setTab] = useState('All');
+    [tabPicked, setTab] = useState<Tab>('Text');
+  const lastEdit = useRef({ on: '', at: 0 });
   const remember = () => {
+    lastEdit.current = { on: '', at: 0 };
     setHistory((h) => [...h.slice(-49), comp]);
     redoStack([]);
   };
   const selectLayer = (id: string | null) => {
+    setViewed(null);
     setSel(id);
     setSelection([]);
     setSelProp(null);
     showHist(false);
-    setTab('All');
   };
   const restore = (c: Comp) => {
     setPlaying(false);
@@ -812,7 +1075,13 @@ export const CompEditor: React.FC<{
           )
         )
           throw new Error('Unlock this layer to edit');
-        remember();
+        // One drag or one word typed is one Undo, not one for every step of it.
+        const only = ops.length === 1 && (ops[0].op === 'key' || (ops[0].op === 'set' && typeof ops[0].value !== 'boolean')) ? ops[0] : null;
+        const on = only ? `${only.layer} ${only.path}` : '';
+        const now = performance.now();
+        if (on && lastEdit.current.on === on && now - lastEdit.current.at < 700) redoStack([]);
+        else remember();
+        lastEdit.current = { on, at: now };
         onChange(next);
         setNote('');
       } catch (e) {
@@ -861,13 +1130,14 @@ export const CompEditor: React.FC<{
       brush.fillStyle='#1a1b1f';brush.fillRect(16,0,16,16);brush.fillRect(0,16,16,16)
       tile.current=grid
     }
+    if(shownBehind)return ctx.clearRect(0,0,w,h)
     ctx.fillStyle=ctx.createPattern(tile.current,'repeat')!
     ctx.fillRect(0,0,w,h)
   }
   const ram = useRef(new Map<number, HTMLCanvasElement>());
   useEffect(() => {
     ram.current.clear();
-  }, [comp, loaded, space.w, space.h, proxy, zoom]);
+  }, [comp, loaded, space.w, space.h, proxy, zoom, Boolean(shownBehind)]);
   const [onion, setOnion] = useState(false);
 
   const [easeAll, setEaseAll] = useState(false);
@@ -1027,7 +1297,7 @@ export const CompEditor: React.FC<{
         while (ram.current.size * c.width * c.height * 4 > 64 * 1024 * 1024) ram.current.delete(ram.current.keys().next().value!);
       }
     }
-  }, [comp, t, loaded, onion, playing, proxy, space.w, space.h, decoded, linked, nested, exporting, zoom]);
+  }, [comp, t, loaded, onion, playing, proxy, space.w, space.h, decoded, linked, nested, exporting, zoom, Boolean(shownBehind)]);
   useEffect(()=>{
     const screen=canvas.current
     if(!warm||!screen||playing||linked||exporting||!window.requestIdleCallback)return
@@ -1082,10 +1352,11 @@ export const CompEditor: React.FC<{
         return;
       }
       const ctrl = e.ctrlKey || e.metaKey;
-      if (e.key === 'Escape' && (cinema || shortcuts || tools)) {
+      if (menu) return;
+      if (e.key === 'Escape' && (cinema || shortcuts || naming !== null)) {
         full(false);
         help(false);
-        showTools(false);
+        setNaming(null);
         return;
       }
       if (ctrl && ['d', 's', 'z', 'y'].includes(e.key.toLowerCase())) {
@@ -1134,12 +1405,18 @@ export const CompEditor: React.FC<{
         e.preventDefault();
         toggle();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undo();
+      else if (e.key === 'Home') seek(0);
+      else if (e.key === 'End') seek(comp.duration - 1 / comp.fps);
       else if (e.key === 'ArrowRight') setT((x) => Math.min(comp.duration, x + 1 / comp.fps));
       else if (e.key === 'ArrowLeft') setT((x) => Math.max(0, x - 1 / comp.fps));
       else if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  });
+  useEffect(() => {
+    window.addEventListener(CLOSE_MOTION_EVENT, onClose);
+    return () => window.removeEventListener(CLOSE_MOTION_EVENT, onClose);
   });
 
   // The layer's own time at the playhead (its keys are in it).
@@ -1220,8 +1497,17 @@ export const CompEditor: React.FC<{
     return out;
   };
 
-  const labelWidth = left ? leftW : 198;
-  const tlW = Math.max(180, (space.w + 16 + (left ? leftW : 0) - labelWidth - 12) * timelineZoom);
+  const labelWidth = HEADS;
+  const [room, setRoom] = useState(900);
+  const bottomBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bottomBox.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setRoom(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [nested, rightView]);
+  const tlW = Math.max(180, (room - labelWidth - 14) * timelineZoom);
   const timeX = (s: number) => (s / comp.duration) * tlW;
   const keyDrag = useRef<{ layer: string; path: string; from: number; x0: number } | null>(null);
 
@@ -1283,19 +1569,19 @@ export const CompEditor: React.FC<{
       setNote(`${file.name} could not be read.`);
     }
   };
-  const savePreset = () => {
-    const name = window.prompt('Name for this preset', title ?? comp.name ?? 'My animation');
+  const savePreset = (given: string) => {
+    const name = given.trim();
     if (!name) return;
     const list = loadUserPresets().filter((p) => p.name !== name);
     list.push({ name, comp: toUserPreset(comp, words ?? ''), words: words ?? '' });
     localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(list));
+    setNaming(null);
     setNote(`Saved "${name}" to My animations.`);
   };
   const lottieInput = useRef<HTMLInputElement>(null);
-  const [addOpen, setAddOpen] = useState(false);
   const [selection, setSelection] = useState<string[]>([]);
 
-  const [library, setLibrary] = useState('3D');
+  const [library, setLibrary] = useState<Kinds>('3D');
   const [search, setSearch] = useState('');
   const selected = comp.layers.filter((l) => l.id === sel || selection.includes(l.id));
   const addEffect = (type: (typeof EFFECT_TYPES)[number], targets = selected) => {
@@ -1303,7 +1589,10 @@ export const CompEditor: React.FC<{
     if (!targets.length) return setNote('Select a layer to apply an effect');
     commit(targets.map((l) => ({ op: 'set', layer: l.id, path: 'effects', value: [...(l.effects ?? []), { type, p: {} }] })));
   };
-  const [presetOpen, setPresetOpen] = useState(false);
+  /** The Library's cards as one-line rows. */
+  const [list, setList] = useState(false);
+  /** A ready title clicked: beside what is here, or in its place. */
+  const [replacing, setReplacing] = useState(false);
 
   const split = () => {
     if (!layer) return;
@@ -1358,14 +1647,18 @@ export const CompEditor: React.FC<{
       onChange({ ...comp, layers: comp.layers.map((x) => (x === l ? { ...x, ...update } : x)) });
     });
   };
-  const changeMode = (m: string) => {
-    modeTo(m);
-    if (m === 'Edit' || m === 'Motion') {
-      showLeft(true);
-      setLibrary(m === 'Edit' ? 'Media' : '3D');
-      setSearch('');
+  /** Opens a panel under the picture, or puts it away; one of the two sides always stays. */
+  const flipPane = (v: LeftView | RightView) => {
+    if (v === 'Nodes' || v === 'Color') {
+      const next = leftView === v ? null : v;
+      setLeftView(next);
+      if (!next && !rightView) setRightView('Keyframes');
+      return;
     }
-    if (m === 'Curves' && layer && !selProp) {
+    const next = rightView === v ? null : v;
+    setRightView(next);
+    if (!next && !leftView) setLeftView('Nodes');
+    if (next === 'Spline' && layer && !selProp) {
       const first = animatedPaths(layer).find((p) => p.keys.length > 1);
       if (first) setSelProp({ base: '', path: first.path, t: first.keys[0].t });
     }
@@ -1380,16 +1673,15 @@ export const CompEditor: React.FC<{
       setT(3.4);
       setMonitor(true);
       handle(false);
-      changeMode('Motion');
-      showTools(false);
+      setRightView('Keyframes');
       setNote('');
     } catch (error) {
       setNote(String(error));
     }
   };
-  const finish = (f: (typeof finishes)[number]) => {
-    const [name, fill, metallic, roughness] = f;
-    const patch = { threeD: true, extrusion: comp.w * 0.009, bevel: 3, metallic, roughness, lighting: 95, reflection: 48, gloss: 64, castShadow: 48 };
+  const finish = (f: Finish) => {
+    const { name, fill } = f;
+    const patch = finishPatch(f, comp.w);
     if (layer?.text) {
       commit(Object.entries({ ...patch, 'text.fill': fill }).map(([path, value]) => ({ op: 'set', layer: layer.id, path, value })));
     } else {
@@ -1422,756 +1714,650 @@ export const CompEditor: React.FC<{
         onClose={() => setNested(null)}
         title={'Nested · ' + (layer?.name ?? nested)}
         words={words}
+        back={title || comp.name || 'Back'}
       />
     );
+
+  // ---- What the menus do ----
+  const pickPreset = (p: (typeof COMP_PRESETS)[number]) => {
+    // In this picture's own shape, 9:16 too, and as big as a new title comes.
+    const size = Math.round(Math.min(comp.w * (p.group === '3D' ? 0.13 : 0.08), comp.h * 0.2));
+    if (replacing) {
+      const whole = buildPreset(p.id, { text: words?.trim() || 'TEXT', duration: comp.duration, w: comp.w, h: comp.h, size });
+      if (!whole) return;
+      remember();
+      onChange(whole);
+      selectLayer(whole.layers[0]?.id ?? null);
+      return;
+    }
+    const made = buildPreset(p.id, { text: words || 'TITLE', duration: comp.duration, w: comp.w, h: comp.h, size });
+    if (!made) return;
+    const id = 'title' + Date.now();
+    commit([
+      { op: 'asset', id, comp: made },
+      { op: 'addLayer', layer: { type: 'precomp', id, name: p.name, precomp: { comp: id } } },
+    ]);
+    selectLayer(id);
+  };
+  const lightWith = (light: string) => {
+    if (!layer) return;
+    commit(Object.entries({ threeD: true, lighting: 100, lightType: light }).map(([path, value]) => ({ op: 'set', layer: layer.id, path, value })));
+    setTab('3D');
+  };
+  const addEmitter = (kind: string) => {
+    const id = 'emitter' + Date.now();
+    commit([{ op: 'addLayer', layer: { id, type: 'shape', name: nice(kind), particles: emitterPreset(kind as Parameters<typeof emitterPreset>[0]) } }]);
+    selectLayer(id);
+  };
+  const addLayer = (make: (c: Comp) => Partial<Layer> & { type: LayerType }) => {
+    const l = make(comp);
+    const id = `${l.type}${Date.now().toString(36)}`;
+    commit([{ op: 'addLayer', layer: { ...l, id }, index: 0 }]);
+    selectLayer(id);
+  };
+  const hasFootage = (x: Layer) => Boolean(x.image?.clip || x.image?.frames?.length);
+  const canTrack = Boolean(layer && !layer.parent && (!layer.threeD || layer.type === 'camera') && comp.layers.some((x) => hasFootage(x) && x !== layer));
+  const track = async () => {
+    if (!layer) return;
+    try {
+      const source = comp.layers.find((x) => hasFootage(x) && x !== layer)!;
+      const { trackFootage } = await import('../services/comp/track.ts');
+      const keys = await trackFootage(comp, source, layer, setNote);
+      if (latest.current !== comp) throw new Error('Comp changed. Track again.');
+      commit(keys);
+    } catch (error) {
+      setNote(String(error));
+    }
+  };
+  const nestedComp = layer?.precomp ? comp.assets?.[layer.precomp.comp] : undefined;
+  /** The one layer inside a nested one back in its place, dropping the wrapper's transform. */
+  const unpack = () => {
+    if (!layer || !nestedComp) return;
+    remember();
+    onChange({
+      ...comp,
+      layers: comp.layers.map((x) => (x !== layer ? x : { ...nestedComp.layers[0], id: layer.id, blend: layer.blend, hidden: layer.hidden, solo: layer.solo })),
+    });
+  };
+  const penMask = () => {
+    if (!pen || !layer || !handles) return;
+    const [a, b, c, d, e, f] = invertAffine(affine(handles.matrix));
+    const vertices = pen.map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
+    const zero = pen.map(() => [0, 0]);
+    const index = layer.masks?.length ?? 0;
+    commit([{ op: 'set', layer: layer.id, path: 'masks.' + index, value: { mode: 'add', path: { v: vertices, i: zero, o: zero, c: true } } }]);
+    setMaskIndex(index);
+    setPen(null);
+  };
+  const penPath = () => {
+    if (!pen) return;
+    const id = 'path' + Date.now();
+    const zero = pen.map((): [number, number] => [0, 0]);
+    commit([
+      {
+        op: 'addLayer',
+        layer: {
+          id,
+          type: 'shape',
+          name: 'Pen path',
+          transform: { position: [comp.w / 2, comp.h / 2], anchor: [comp.w / 2, comp.h / 2] },
+          shapes: [
+            { ty: 'path', path: { v: pen, i: zero, o: zero, c: false } },
+            { ty: 'stroke', width: 6, color: '#ffffff' },
+          ],
+        },
+      },
+    ]);
+    setSel(id);
+    setPen(null);
+  };
+  const setComp = (set: Partial<Comp>) => commit([{ op: 'comp', set }]);
+  const openMenu = (kind: 'tools' | 'save' | 'layer', e: React.MouseEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    setMenu({ kind, x: kind === 'layer' ? box.left : box.right - 236, y: box.bottom + 4 });
+  };
+  const menus: Record<'tools' | 'save' | 'layer', { title: string; headings?: string[]; groups: MenuItem[][] }> = {
+    tools: {
+      title: 'Motion tools',
+      headings: ['Footage', 'Picked layer', 'Preview', 'More'],
+      groups: [
+        [
+          { label: 'Add videos or pictures', icon: ImageIcon, on: () => footage.current?.click() },
+          { label: 'Link a long video', icon: Link2, on: () => linkedInput.current?.click() },
+          { label: "Copy a title's motion from a video", icon: Film, on: () => referenceInput.current?.click() },
+        ],
+        [
+          { label: layer?.type === 'camera' ? 'Track the camera (flat scene)' : layer?.pin ? 'Track its corners on the video' : 'Track it on the video', icon: Crosshair, on: () => void track(), disabled: !canTrack },
+          { label: layer?.pin ? 'Remove the corner pin' : 'Corner pin', icon: ScanLine, on: () => layer && commit([{ op: 'set', layer: layer.id, path: 'pin', value: layer.pin ? null : {} }]), disabled: !layer },
+          { label: 'Draw a path or a mask', icon: PenTool, on: () => setPen([]) },
+          { label: 'Keys from a sound', icon: Music2, on: () => sound.current?.click(), disabled: !layer },
+          ...(layer?.precomp
+            ? [
+                { label: 'Open nested', icon: GroupIcon, on: () => { setPlaying(false); setNested(layer.precomp!.comp); }, disabled: !nestedComp },
+                { label: 'Unpack', icon: Ungroup, on: unpack, disabled: nestedComp?.layers.length !== 1 },
+              ]
+            : [{ label: 'Nest it (Precompose)', icon: GroupIcon, on: precompose, disabled: !layer }]),
+        ],
+        [
+          { label: 'Sound', on: () => setMonitor(!monitor), checked: monitor },
+          { label: 'Onion skin', on: () => setOnion(!onion), checked: onion },
+          { label: 'Snap', on: () => setSnap(!snap), checked: snap },
+          { label: 'Loop', on: () => setComp({ loop: !comp.loop }), checked: Boolean(comp.loop) },
+          { label: 'GPU mix', on: () => setComp({ gpuComposite: !comp.gpuComposite }), checked: Boolean(comp.gpuComposite) },
+        ],
+        [
+          { label: 'Length and frame rate', icon: Settings2, on: () => { showRight(true); showHist(false); setTab('Motion'); } },
+          { label: 'Open the Horizon sample', icon: Film, on: () => void openDemo() },
+          { label: 'Keyboard shortcuts', icon: Keyboard, on: () => help(true) },
+        ],
+      ],
+    },
+    save: {
+      title: 'Save or export',
+      headings: ['Keep', 'Export', 'Open'],
+      groups: [
+        [
+          { label: 'Keep in My animations', icon: Bookmark, on: () => setNaming(title ?? comp.name ?? 'My animation') },
+          { label: 'Dhvani template (.json)', icon: Save, shortcut: 'Ctrl S', on: () => void startExport('template') },
+        ],
+        [
+          { label: 'Lottie (.json)', icon: Download, on: exportLottie },
+          { label: 'PNG of this frame', icon: ImageIcon, on: () => void startExport('frame') },
+          { label: 'PNG sequence (.zip)', icon: Layers, on: () => void startExport('png') },
+          { label: 'ProRes 4444, see-through', icon: Film, on: () => void startExport('mov') },
+          { label: 'WebM, see-through', icon: Film, on: () => void startExport('webm') },
+        ],
+        [{ label: 'Lottie or template (.json)', icon: FolderOpen, on: () => lottieInput.current?.click() }],
+      ],
+    },
+    layer: {
+      title: 'Add a layer',
+      groups: [
+        Object.entries(LAYER_TEMPLATES).map(([name, make]) => ({ label: ADD_NAMES[name] ?? name, icon: ADD_ICONS[name] ?? Shapes, on: () => addLayer(make) })),
+      ],
+    },
+  };
+  // ---- The Library's cards ----
+  const found = (name: string) => name.toLowerCase().includes(search.trim().toLowerCase());
+  const presetCards = (threeD: boolean) =>
+    COMP_PRESETS.filter((p) => (p.group === '3D') === threeD && (found(p.name) || (threeD && found('3D')))).map((p) => (
+      <LiveCard
+        key={p.id}
+        label={p.name}
+        title={`${p.name}: ${p.description}`}
+        still={1.5}
+        make={() => buildPreset(p.id, { text: 'TYPE', w: 640, h: 360, size: threeD ? 125 : 105 })}
+        onPick={() => pickPreset(p)}
+      />
+    ));
+  const cardsOf = (kind: Kinds): React.ReactNode[] =>
+    kind === '3D'
+      ? [
+          ...FINISHES.filter((f) => found(f.name)).map((f) => (
+            <LiveCard key={f.name} label={f.name} title={layer?.text ? `${f.name}: the picked text in it` : `${f.name}: a new 3D text`} make={() => finishSample(f)} onPick={() => finish(f)} />
+          )),
+        ]
+      : kind === 'Titles'
+        ? [...presetCards(true), ...presetCards(false)]
+        : kind === 'Particles'
+          ? ['confetti', 'circle', 'fire', 'smoke', 'sparks', 'water'].filter((k) => found(nice(k))).map((k) => <LiveCard key={k} label={nice(k)} still={1.6} make={() => particleSample(k)} onPick={() => addEmitter(k)} />)
+          : kind === 'Lighting'
+            ? (['directional', 'point', 'spot'] as const).filter((k) => found(nice(k))).map((k) => (
+                <LiveCard key={k} label={nice(k)} title={layer ? `${nice(k)} light on the picked layer` : 'Pick a layer first'} disabled={!layer} make={() => lightSample(k)} onPick={() => lightWith(k)} />
+              ))
+            : kind === 'Effects'
+              ? EFFECT_TYPES.filter((f) => found(nice(f))).map((f) => (
+                  <LiveCard key={f} label={nice(f)} effect={f} title={`${nice(f)}: click for the picked layer, or drag it onto a layer`} make={() => effectSample(f)} onPick={() => addEffect(f)} />
+                ))
+              : kind === 'Audio'
+                ? ['Atmosphere', 'Low Pulse', 'Deep Space', 'Shimmer'].filter(found).map((x) => (
+                    <button key={x} type="button" className="ms-row" title={`${x}: made here as the soundtrack`} onClick={() => void addMusic('tone:' + x)}>
+                      <Music2 />
+                      {x}
+                    </button>
+                  ))
+                : comp.layers.filter((x) => found(x.name || x.id)).map((x) => {
+                    const Icon = LAYER_ICONS[x.type] ?? Layers;
+                    return (
+                      <button key={x.id} type="button" className="ms-row" aria-pressed={x.id === sel} onClick={() => selectLayer(x.id)}>
+                        <Icon />
+                        {x.name || x.id}
+                      </button>
+                    );
+                  });
+  const searching = search.trim() !== '';
+  const hits = searching ? KINDS.map((k) => ({ ...k, cards: cardsOf(k.id) })).filter((k) => k.cards.length > 0) : [];
+  const listed = (kind: Kinds) => kind === 'Audio' || kind === 'Media';
+
+  // ---- The Inspector's tabs: only what the picked layer has ----
+  const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: string }[] = [
+    ...(layer?.text ? [{ id: 'Text' as const, label: 'Text', icon: Type }] : []),
+    ...(layer ? [{ id: 'Layer' as const, label: 'Layer', icon: Move }] : []),
+    ...(layer && layer.type !== 'camera' && layer.type !== 'null' ? [{ id: '3D' as const, label: '3D', icon: Box }, { id: 'Effects' as const, label: 'Effects', icon: Orbit, badge: layer.effects?.length ? String(layer.effects.length) : undefined }] : []),
+    { id: 'Motion' as const, label: 'Motion', icon: Film },
+  ];
+  const tab: Tab = tabs.some((x) => x.id === tabPicked) ? tabPicked : tabs[0].id;
+  const depthRows = /^(surface|surfaceScale|bevelStyle|extrusion|bevel|sideColor|metallic|roughness|reflection|gloss)$/;
+  const lightRows = /^(light|spot|castShadow)/;
+  const LayerIcon = layer ? (LAYER_ICONS[layer.type] ?? Layers) : Film;
+  const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Dhvani Motion"
+      aria-label="Motion"
       data-own-undo=""
-      className="fixed inset-0 z-[990] bg-black/70 flex items-center justify-center"
-      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+      // Under the app's bar, as Video edit, whose frame this is (2026-12-22).
+      className={`ve-pro ms-root fixed inset-x-0 bottom-0 z-[45] flex flex-col bg-[#0b0c0d] text-slate-100 ${cinema ? 'ms-full' : ''}`}
+      style={{ top: barHeight }}
     >
-      <div className={'ms-root ' + (cinema ? 'ms-full' : '')}>
-        <div className="ms-line ms-header">
-          <strong>
-            <AudioWaveform /> DHVANI
-          </strong>
-          <button title="Open JSON" onClick={() => lottieInput.current?.click()}>
-            <FolderOpen />
+      <div hidden>
+        <input
+          ref={lottieInput}
+          type="file"
+          accept=".json"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void importLottie(f);
+          }}
+        />
+        <input
+          ref={footage}
+          type="file"
+          multiple
+          accept="video/*,image/*"
+          onChange={(ev) => {
+            void importMedia(Array.from(ev.target.files ?? []), false);
+            ev.target.value = '';
+          }}
+        />
+        <input
+          ref={sound}
+          type="file"
+          accept="audio/*"
+          onChange={(ev) => {
+            void importMedia(Array.from(ev.target.files ?? []), true);
+            ev.target.value = '';
+          }}
+        />
+        <input
+          type="file"
+          ref={referenceInput}
+          accept="video/*"
+          onChange={async (ev) => {
+            const file = ev.target.files?.[0];
+            ev.target.value = '';
+            if (!file) return;
+            setPlaying(false);
+            try {
+              const { analyzeReference } = await import('../services/comp/reference.ts');
+              const result = await analyzeReference(
+                file,
+                comp,
+                typeof layer?.text?.text === 'string' ? layer.text.text : words || 'TITLE',
+                setNote,
+              );
+              if (latest.current !== comp) throw new Error('Comp changed. Analyze again.');
+              commit([{ op: 'addLayer', layer: result.layer }]);
+              setSel(result.layer.id);
+              setSelection([]);
+              setT(0);
+              setNote(result.message);
+            } catch (error) {
+              setNote(String(error));
+            }
+          }}
+        />
+        <input
+          type="file"
+          ref={linkedInput}
+          accept="video/*"
+          onChange={async (ev) => {
+            const f = ev.target.files?.[0];
+            ev.target.value = '';
+            if (!f) return;
+            try {
+              const video = await linkVideo(f, comp);
+              if (latest.current !== comp) return;
+              commit([
+                { op: 'addLayer', layer: video, index: comp.layers.length },
+                { op: 'comp', set: { duration: Math.max(comp.duration, video.out ?? 0) } },
+              ]);
+              setSel(video.id);
+              setNote('Video saved in this local profile. Templates reference this copy.');
+            } catch (e) {
+              setNote(String(e));
+            }
+          }}
+        />
+      </div>
+      <div className="ms-bar">
+        <button type="button" onClick={onClose} title={`Back to ${back} (Esc). Every change is kept.`}>
+          <ArrowLeft />
+          {back}
+        </button>
+        <i aria-hidden="true" />
+        <b>Motion</b>
+        <input
+          aria-label="Name of this motion"
+          title="Its name: type to rename"
+          value={comp.name ?? title ?? 'Motion'}
+          onChange={(e) => setComp({ name: e.target.value })}
+        />
+        <span className="flex-1" />
+        <button type="button" title="Undo (Ctrl + Z)" aria-label="Undo" disabled={!history.length} onClick={undo}>
+          <Undo2 />
+        </button>
+        <button type="button" title="Redo (Ctrl + Y)" aria-label="Redo" disabled={!future.length} onClick={redo}>
+          <Redo2 />
+        </button>
+        <button type="button" aria-haspopup="menu" aria-expanded={menu?.kind === 'tools'} onClick={(e) => openMenu('tools', e)}>
+          Motion tools
+          <ChevronDown />
+        </button>
+        {exporting ? (
+          <button type="button" onClick={() => exporting.abort()}>
+            <X />
+            Cancel export
           </button>
-          <input
-            aria-label="Composition name"
-            className="ms-name"
-            value={comp.name ?? title ?? 'Motion'}
-            onChange={(e) => commit([{ op: 'comp', set: { name: e.target.value } }])}
-          />
-          <nav>
-            {['Edit', 'Motion', 'Fusion', 'Color'].map((m, i) => {
-              const I = [Film, Orbit, Workflow, Palette][i];
+        ) : (
+          <button type="button" aria-haspopup="menu" aria-expanded={menu?.kind === 'save'} onClick={(e) => openMenu('save', e)}>
+            Save or export
+            <ChevronDown />
+          </button>
+        )}
+        <button type="button" className="ms-done" onClick={onClose} title={`Done: back to ${back}. Every change is kept.`}>
+          Done
+        </button>
+      </div>
+      {menu && (
+        <PopupMenu x={menu.x} y={menu.y} title={menus[menu.kind].title} label={menus[menu.kind].title} headings={menus[menu.kind].headings} groups={menus[menu.kind].groups} onClose={() => setMenu(null)} />
+      )}
+      {naming !== null && (
+        <form
+          className="ms-strip"
+          onSubmit={(e) => {
+            e.preventDefault();
+            savePreset(naming);
+          }}
+        >
+          <label htmlFor="motion-preset-name">Keep in My animations as</label>
+          <input id="motion-preset-name" autoFocus value={naming} maxLength={60} onChange={(e) => setNaming(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)} />
+          <button type="submit" className="ms-done" disabled={!naming.trim()}>
+            {loadUserPresets().some((p) => p.name === naming.trim()) ? 'Replace' : 'Save'}
+          </button>
+          <button type="button" onClick={() => setNaming(null)}>
+            Cancel
+          </button>
+        </form>
+      )}
+      {note && (
+        <div className="ms-strip" role="status">
+          <span>{note}</span>
+          <button type="button" title="Close" aria-label="Close" onClick={() => setNote('')}>
+            <X />
+          </button>
+        </div>
+      )}
+      <div
+        className="ms-grid"
+        style={{
+          gridTemplateColumns: (cinema ? 0 : libWidth) + 'px minmax(0,1fr) ' + (right && !cinema ? rightW + 'px' : '0px'),
+          gridTemplateRows: 'minmax(0,1fr) ' + (cinema ? 0 : height) + 'px',
+        }}
+      >
+        <aside aria-label="Library" className="ms-lib" hidden={cinema}>
+          {left && <div className="ms-size" title="Drag to make the Library wider or narrower" onPointerDown={(e) => drag(e, (x) => LW(clamp(libWidth + x, 250, innerWidth * 0.35)))} />}
+          <nav aria-label="Panels" style={{ width: RAIL }} className="shrink-0 flex flex-col gap-px px-1 py-1 overflow-y-auto overflow-x-hidden [scrollbar-width:none] border-r border-black">
+            {KINDS.map(({ id, label, icon: Icon, hint }) => {
+              const on = left && !searching && library === id;
               return (
-                <button key={m} className={mode === m || (mode === 'Curves' && m === 'Motion') ? 'ms-on' : ''} onClick={() => changeMode(m)}>
-                  <I />
-                  {m}
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={on}
+                  title={on ? `${label}: click again to put the panel away` : `${label}: ${hint}`}
+                  onClick={() => {
+                    showLeft(!on);
+                    setLibrary(id);
+                    setSearch('');
+                  }}
+                  className={`relative flex-[0_1_48px] min-h-[32px] rounded-md flex flex-col items-center justify-center gap-0.5 cursor-default outline-none focus-visible:ring-1 focus-visible:ring-slate-400 ${on ? 'bg-white/[0.1] text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'}`}
+                >
+                  <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} absoluteStrokeWidth />
+                  <span className="max-w-full px-0.5 truncate text-[10px] leading-[13px]">{label}</span>
                 </button>
               );
             })}
           </nav>
-          <i />
-          <button title="Undo" disabled={!history.length} onClick={undo}>
-            <Undo2 />
-          </button>
-          <button title="Redo" disabled={!future.length} onClick={redo}>
-            <Redo2 />
-          </button>
-          <button title="Save template" onClick={() => startExport('template')}>
-            <Save />
-          </button>
-          <button title="Project tools" className={tools ? 'ms-on' : ''} onClick={() => showTools(!tools)}>
-            <Settings2 />
-          </button>
-          <input
-            ref={lottieInput}
-            type="file"
-            accept=".json"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = '';
-              if (f) void importLottie(f);
-            }}
-          />
-          {exporting ? (
-            <button onClick={() => exporting.abort()}>Cancel export</button>
-          ) : (
-            <select className="ms-export" value="" onChange={(ev) => void startExport(ev.target.value)}>
-              <option value="">Export</option>
-              <option value="template">Dhvani template</option>
-              <option value="frame">PNG frame</option>
-              <option value="png">PNG sequence (.zip)</option>
-              <option value="mov">ProRes 4444</option>
-              <option value="webm">WebM alpha</option>
-            </select>
-          )}
-          <button type="button" onClick={onClose} className="w-7 h-7 rounded hover:bg-slate-700 flex items-center justify-center" aria-label="Close">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="ms-tools" hidden={!tools}>
-          <button onClick={openDemo}>Open Horizon sample</button>
-          <label className="text-[11px] text-slate-400 flex items-center gap-1">
-            Length <NumIn v={comp.duration} onV={(n) => commit([{ op: 'comp', set: { duration: Math.max(0.1, n) } }])} />s
-          </label>
-          <label className="text-[11px] text-slate-400 flex items-center gap-1">
-            fps <NumIn v={comp.fps} onV={(n) => commit([{ op: 'comp', set: { fps: Math.max(1, Math.round(n)) } }])} w="w-10" />
-          </label>
-          <label className="text-[11px] text-slate-400 flex items-center gap-1">
-            <input type="checkbox" checked={Boolean(comp.loop)} onChange={(e) => commit([{ op: 'comp', set: { loop: e.target.checked } }])} /> Loop
-          </label>
-          <button type="button" onClick={() => setPresetOpen((x) => !x)} className="h-7 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[12px]">
-            Presets
-          </button>
-          <button
-            type="button"
-            onClick={() => lottieInput.current?.click()}
-            title="Open Lottie or a Dhvani template (.json)"
-            className="h-7 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[12px] flex items-center gap-1"
-          >
-            <Upload className="w-3.5 h-3.5" /> Open JSON
-          </button>
-          <button
-            type="button"
-            onClick={exportLottie}
-            title="Save as a Lottie (.json)"
-            className="h-7 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[12px] flex items-center gap-1"
-          >
-            <Download className="w-3.5 h-3.5" /> Lottie
-          </button>
-          <button
-            type="button"
-            onClick={savePreset}
-            title="Keep as one of My animations"
-            className="h-7 px-2 rounded bg-slate-800 hover:bg-slate-700 text-[12px] flex items-center gap-1"
-          >
-            <Save className="w-3.5 h-3.5" /> Preset
-          </button>
-          <input
-            className="hidden"
-            ref={footage}
-            type="file"
-            multiple
-            accept="video/*,image/*"
-            onChange={(ev) => {
-              void importMedia(Array.from(ev.target.files ?? []), false);
-              ev.target.value = '';
-            }}
-          />
-          <input
-            className="hidden"
-            ref={sound}
-            type="file"
-            accept="audio/*"
-            onChange={(ev) => {
-              void importMedia(Array.from(ev.target.files ?? []), true);
-              ev.target.value = '';
-            }}
-          />
-          <input
-            type="file"
-            ref={referenceInput}
-            className="hidden"
-            accept="video/*"
-            onChange={async (ev) => {
-              const file = ev.target.files?.[0];
-              ev.target.value = '';
-              if (!file) return;
-              setPlaying(false);
-              try {
-                const { analyzeReference } = await import('../services/comp/reference.ts');
-                const result = await analyzeReference(
-                  file,
-                  comp,
-                  typeof layer?.text?.text === 'string' ? layer.text.text : words || 'TITLE',
-                  setNote,
-                );
-                if (latest.current !== comp) throw new Error('Comp changed. Analyze again.');
-                commit([{ op: 'addLayer', layer: result.layer }]);
-                setSel(result.layer.id);
-                setSelection([]);
-                setT(0);
-                setNote(result.message);
-              } catch (error) {
-                setNote(String(error));
-              }
-            }}
-          />
-          <button
-            className="text-violet-300"
-            onClick={() => referenceInput.current?.click()}
-            title="Measure a high-contrast title from the first 12 seconds of a video. Uses the selected text."
-          >
-            Reference motion
-          </button>
-          <input
-            className="hidden"
-            type="file"
-            ref={linkedInput}
-            accept="video/*"
-            onChange={async (ev) => {
-              const f = ev.target.files?.[0];
-              ev.target.value = '';
-              if (!f) return;
-              try {
-                const video = await linkVideo(f, comp);
-                if (latest.current !== comp) return;
-                commit([
-                  { op: 'addLayer', layer: video, index: comp.layers.length },
-                  { op: 'comp', set: { duration: Math.max(comp.duration, video.out ?? 0) } },
-                ]);
-                setSel(video.id);
-                setNote('Video saved in this local profile. Templates reference this copy.');
-              } catch (e) {
-                setNote(String(e));
-              }
-            }}
-          />
-          <button title="Store the full video in this profile and decode on demand" onClick={() => linkedInput.current?.click()}>
-            Link video
-          </button>
-          <label>
-            <input type="checkbox" checked={monitor} onChange={(ev) => setMonitor(ev.target.checked)} /> Sound
-          </label>
-          <button onClick={() => footage.current?.click()}>Video / images</button>
-          <button disabled={!layer} onClick={() => sound.current?.click()}>
-            Audio keys
-          </button>
-          <label title="Use WebGL for supported blends and shutter samples">
-            <input
-              type="checkbox"
-              checked={!!comp.gpuComposite}
-              onChange={(ev) => commit([{ op: 'comp', set: { gpuComposite: ev.target.checked } }])}
-            />{' '}
-            GPU mix
-          </label>
-          <button className={onion ? 'text-violet-300' : ''} onClick={() => setOnion(!onion)}>
-            Onion skin
-          </button>
-          {layer && (
-            <button onClick={() => commit([{ op: 'set', layer: layer.id, path: 'pin', value: layer.pin ? null : {} }])}>
-              {layer.pin ? 'Remove pin' : 'Corner pin'}
-            </button>
-          )}
-          {layer && !layer.parent && (!layer.threeD||layer.type==="camera") && comp.layers.some((x) => (x.image?.clip || x.image?.frames?.length) && x !== layer) && (
-            <button
-              title="Camera tracking replaces camera position, zoom and rotation from a flat scene. For other layers, place the anchor or pins on distinct features."
-              onClick={async () => {
-                try {
-                  const source = comp.layers.find((x) => (x.image?.clip || x.image?.frames?.length) && x !== layer)!;
-                  const { trackFootage } = await import('../services/comp/track.ts');
-                  const keys = await trackFootage(comp, source, layer, setNote);
-                  if (latest.current !== comp) throw new Error('Comp changed. Track again.');
-                  commit(keys);
-                } catch (error) {
-                  setNote(String(error));
-                }
-              }}
-            >
-              {layer.type==='camera'?'Track camera · planar':layer.pin ? 'Track corners' : 'Track video'}
-            </button>
-          )}
-          <button onClick={() => setSnap(!snap)} className={snap ? 'text-violet-300' : ''}>
-            Snap
-          </button>
-          {layer && !layer.precomp && <button onClick={precompose}>Precompose</button>}
-          {layer?.precomp && comp.assets?.[layer.precomp.comp] && (
-            <button
-              onClick={() => {
-                setPlaying(false);
-                setNested(layer.precomp!.comp);
-              }}
-            >
-              Open nested
-            </button>
-          )}
-          {layer?.precomp && comp.assets?.[layer.precomp.comp]?.layers.length === 1 && (
-            <button
-              onClick={() => {
-                const sub = comp.assets![layer.precomp!.comp];
-                remember();
-                onChange({
-                  ...comp,
-                  layers: comp.layers.map((x) =>
-                    x !== layer
-                      ? x
-                      : {
-                          ...sub.layers[0],
-                          id: layer.id,
-                          blend: layer.blend,
-                          hidden: layer.hidden,
-                          solo: layer.solo,
-                        },
-                  ),
-                });
-              }}
-              title="Restore the source layer, dropping wrapper transforms"
-            >
-              Unpack
-            </button>
-          )}
-          <button onClick={() => setPen(pen ? null : [])}>{pen ? 'Cancel pen' : 'Pen'}</button>
-          {pen && pen.length >= 3 && layer && handles && !layer.threeD && (
-            <button
-              onClick={() => {
-                const [a, b, c, d, e, f] = invertAffine(affine(handles.matrix));
-                const vertices = pen.map(([x, y]) => [a * x + c * y + e, b * x + d * y + f]);
-                const zero = pen.map(() => [0, 0]);
-                const index = layer.masks?.length ?? 0;
-                commit([
-                  { op: 'set', layer: layer.id, path: 'masks.' + index, value: { mode: 'add', path: { v: vertices, i: zero, o: zero, c: true } } },
-                ]);
-                setMaskIndex(index);
-                setPen(null);
-              }}
-            >
-              Finish mask
-            </button>
-          )}
-          {pen && pen.length >= 2 && (
-            <button
-              onClick={() => {
-                const id = 'path' + Date.now();
-                const zero = pen.map((): [number, number] => [0, 0]);
-                commit([
-                  {
-                    op: 'addLayer',
-                    layer: {
-                      id,
-                      type: 'shape',
-                      name: 'Pen path',
-                      transform: { position: [comp.w / 2, comp.h / 2], anchor: [comp.w / 2, comp.h / 2] },
-                      shapes: [
-                        { ty: 'path', path: { v: pen, i: zero, o: zero, c: false } },
-                        { ty: 'stroke', width: 6, color: '#ffffff' },
-                      ],
-                    },
-                  },
-                ]);
-                setSel(id);
-                setPen(null);
-              }}
-            >
-              Finish path
-            </button>
-          )}
-        </div>
-        {presetOpen && (
-          <div className="shrink-0 border-b border-edge p-2 flex flex-wrap gap-1 max-h-32 overflow-y-auto">
-            {COMP_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                title={p.description}
-                onClick={() => {
-                  const c = buildPreset(p.id, { text: words?.trim() || 'TEXT', duration: comp.duration });
-                  if (!c) return;
-                  remember();
-                  onChange(c);
-                  setSel(c.layers[0]?.id ?? null);
-                  setPresetOpen(false);
-                }}
-                className="px-2 py-1 rounded bg-slate-800 hover:bg-violet-600 text-[11.5px]"
-              >
-                {p.name}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {note && (
-          <button className="ms-note" onClick={() => setNote('')}>
-            {note}
-            <X />
-          </button>
-        )}
-        <div
-          className="ms-grid"
-          style={{
-            gridTemplateColumns: (left && !cinema ? leftW + 'px' : '0px') + ' minmax(0,1fr) ' + (right && !cinema ? rightW + 'px' : '0px'),
-            gridTemplateRows: 'minmax(0,1fr) ' + (cinema ? 0 : height) + 'px',
-          }}
-        >
-          <aside className="ms-lib" hidden={!left || cinema}>
-            <div className="ms-size" onPointerDown={(e) => drag(e, (x) => LW(clamp(leftW + x, 242, innerWidth * 0.35)))} />
-            <div className="ms-line">
-              <button
-                className={library === 'Media' ? 'ms-active' : ''}
-                onClick={() => {
-                  setLibrary('Media');
-                  setSearch('');
-                }}
-              >
-                <Folder />
-                Media
-              </button>
-              <button
-                className={library !== 'Media' ? 'ms-active' : ''}
-                onClick={() => {
-                  setLibrary('3D');
-                  setSearch('');
-                }}
-              >
-                <Sparkles />
-                Effects
-              </button>
-              <i />
-              <button title="Hide library" onClick={() => showLeft(false)}>
-                <PanelLeft />
-              </button>
-            </div>
-            <div className="ms-line">
-              <input
-                className="flex-1 min-w-0 my-1.5 px-2 h-6 bg-black/30 rounded text-xs"
-                placeholder={'Search ' + library.toLowerCase()}
-                value={search}
-                onChange={(ev) => setSearch(ev.target.value)}
-              />
-
-              <button title="Toggle list" onClick={() => listMode(!list)}>
-                {list ? <Grid2X2 /> : <List />}
-              </button>
-            </div>
-            <div className="ms-library">
-              <div className="ms-rail">
-                {['3D', 'Titles', 'Particles', 'Lighting', 'Effects', 'Audio'].map((name, i) => {
-                  const I = [Box, Type, Sparkles, Sun, Orbit, Music2][i];
-                  return (
-                    <button
-                      key={name}
-                      className={name === library ? 'ms-on' : ''}
-                      onClick={() => {
-                        setLibrary(name);
+          {left && (
+            <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+              <div className="vphead ms-head-bar">
+                <b>{searching ? 'Search' : KINDS.find((k) => k.id === library)!.label}</b>
+                <span className="flex-1" />
+                {(searching || !listed(library)) && (
+                  <button type="button" aria-pressed={list} aria-label="Show as a list" title={list ? 'Show as cards' : 'Show as a list'} onClick={() => setList(!list)} className={`${chip} w-6`}>
+                    <List className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="shrink-0 flex flex-col gap-1.5 p-2 border-b border-edge">
+                <label className="ms-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    value={search}
+                    aria-label="Search the Library"
+                    placeholder="Search titles, effects, particles"
+                    onChange={(ev) => setSearch(ev.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && search) {
+                        e.stopPropagation();
                         setSearch('');
-                      }}
-                    >
-                      <I />
-                      {name === '3D' ? '3D Text' : name}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className={'ms-content ' + (list ? 'ms-list' : '')}>
-                <h4>{library}</h4>
-                {library === 'Media' ? (
-                  <div className="ms-stack">
-                    <button onClick={openDemo}>
-                      <Film />
-                      Horizon sample
-                    </button>
-                    <button title="Store the full video in this profile and decode on demand" onClick={() => linkedInput.current?.click()}>
-                      Link video
-                    </button>
-                    <button onClick={() => footage.current?.click()}>Video / images</button>
-
-                    {comp.layers
-                      .filter((x) => (x.name || x.id).toLowerCase().includes(search.toLowerCase()))
-                      .map((x) => (
-                        <button key={x.id} onClick={() => selectLayer(x.id)}>
-                          <Layers />
-                          {x.name || x.id}
-                        </button>
-                      ))}
-                  </div>
-                ) : library === 'Audio' ? (
-                  <div className="ms-stack">
-                    <label>
-                      <input type="checkbox" checked={monitor} onChange={(ev) => setMonitor(ev.target.checked)} /> Sound
-                    </label>
-                    <button disabled={!layer} onClick={() => sound.current?.click()}>
-                      Audio keys
-                    </button>
-
-                    {['Atmosphere', 'Low Pulse', 'Deep Space', 'Shimmer']
-                      .filter((x) => x.toLowerCase().includes(search.toLowerCase()))
-                      .map((x) => (
-                        <button key={x} onClick={() => addMusic('tone:' + x)}>
-                          <Music2 />
-                          {x}
-                        </button>
-                      ))}
-                    <p>Sound controls monitoring. Mute A1 to export a silent overlay.</p>
-                  </div>
-                ) : library === 'Lighting' ? (
-                  <div className="ms-stack">
-                    {['directional', 'point', 'spot']
-                      .filter((x) => x.includes(search.toLowerCase()))
-                      .map((light) => (
-                        <button
-                          key={light}
-                          disabled={!layer}
-                          onClick={() => {
-                            if (layer) {
-                              commit(
-                                Object.entries({ threeD: true, lighting: 100, lightType: light }).map(([path, value]) => ({
-                                  op: 'set',
-                                  layer: layer.id,
-                                  path,
-                                  value,
-                                })),
-                              );
-                              setTab('Lighting');
-                            }
-                          }}
-                        >
-                          <Sun />
-                          {light}
-                        </button>
-                      ))}
-                  </div>
-                ) : null}
-                {library === '3D' && (
-                  <div className="ms-finishes">
-                    {finishes
-                      .filter((f) => f[0].toLowerCase().includes(search.toLowerCase()))
-                      .map((f) => (
-                        <button title={f[0]} key={f[0]} onClick={() => finish(f)}>
-                          <strong style={{ color: f[1], background: 'radial-gradient(ellipse at top,' + f[1] + '45,#101115)' }}>
-                            {f[0].split(' ').at(-1)}
-                          </strong>
-                          {f[0]}
-                        </button>
-                      ))}
-                  </div>
-                )}
-                {library === 'Effects'
-                  ? EFFECT_TYPES.filter((f) => f.toLowerCase().includes(search.toLowerCase())).map((f) => (
-                      <button
-                        type="button"
-                        key={f}
-                        draggable
-                        onDragStart={(ev) => ev.dataTransfer.setData('application/x-motion-effect', f)}
-                        onClick={() => addEffect(f)}
-                        className="block w-full text-left rounded hover:bg-white/10 text-[12px] px-1 py-1.5 capitalize"
-                      >
-                        <span className="text-violet-400 mr-2 italic lowercase">fx</span>
-                        {f.replace(/([A-Z])/g, ' $1')}
-                      </button>
-                    ))
-                  : library === 'Particles'
-                    ? ['confetti', 'circle', 'fire', 'smoke', 'sparks', 'water']
-                        .filter((f) => f.includes(search.toLowerCase()))
-                        .map((kind) => (
-                          <button
-                            key={kind}
-                            className="w-full text-left hover:bg-white/10 py-2 px-1 text-xs capitalize"
-                            onClick={() => {
-                              const id = 'emitter' + Date.now();
-                              commit([{ op: 'addLayer', layer: { id, type: 'shape', name: kind, particles: emitterPreset(kind) } }]);
-                              selectLayer(id);
-                            }}
-                          >
-                            {kind}
-                          </button>
-                        ))
-                    : ['3D', 'Titles'].includes(library) && (
-                        <div className="grid grid-cols-2 gap-1">
-                          {COMP_PRESETS.filter(
-                            (p) =>
-                              (library === '3D') === ['studio-metal', 'extruded'].includes(p.id) &&
-                              p.name.toLowerCase().includes(search.toLowerCase()),
-                          ).map((p) => (
-                            <LiveTitle
-                              key={p.id}
-                              id={p.id}
-                              label={p.name}
-                              onPick={() => {
-                                const made = buildPreset(p.id, {
-                                  text: words || 'TITLE',
-                                  duration: comp.duration,
-                                  w: comp.w,
-                                  h: comp.h,
-                                  size: comp.w * 0.08,
-                                });
-                                if (!made) return;
-                                const id = 'title' + Date.now();
-                                commit([
-                                  { op: 'asset', id, comp: made },
-                                  { op: 'addLayer', layer: { type: 'precomp', id, name: p.name, precomp: { comp: id } } },
-                                ]);
-                                selectLayer(id);
-                              }}
-                            />
-                          ))}
-                        </div>
-                      )}
-              </div>
-            </div>
-            {selected.length > 1 && (
-              <div className="flex gap-2 px-2 py-1 text-[11px] bg-violet-500/20">
-                {selected.length} layers
-                <button onClick={() => commit(selected.map((item) => ({ op: 'duplicate', layer: item.id })))}>Duplicate</button>
-                <button onClick={() => commit(selected.map((item) => ({ op: 'set', layer: item.id, path: 'hidden', value: !item.hidden })))}>
-                  Visibility
-                </button>
-                <button onClick={() => setSelection([])}>Clear</button>
-              </div>
-            )}
-            <div className="h-8 flex items-center gap-1 px-2 border-b border-edge">
-              <span className="text-[12px] font-semibold">Layers</span>
-              <span className="flex-1" />
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setAddOpen((x) => !x)}
-                  className="h-6 px-1.5 rounded bg-orange-500/20 text-orange-300 text-[11px] flex items-center gap-0.5"
-                >
-                  <Plus className="w-3 h-3" /> Layer
-                </button>
-                {addOpen && (
-                  <div className="absolute right-0 bottom-7 z-10 w-36 rounded border border-edge bg-[#1a1b20] shadow-xl">
-                    {Object.entries(LAYER_TEMPLATES).map(([name, make]) => (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => {
-                          const l = make(comp);
-                          const id = `${l.type}${Date.now().toString(36)}`;
-                          commit([{ op: 'addLayer', layer: { ...l, id }, index: 0 }]);
-                          selectLayer(id);
-                          setAddOpen(false);
-                        }}
-                        className="w-full text-left px-2 py-1 text-[12px] hover:bg-violet-600/40"
-                      >
-                        {name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </aside>
-          <section className="ms-view">
-            <div className="ms-line">
-              {!left && (
-                <button title="Show library" onClick={() => showLeft(true)}>
-                  <PanelLeft />
-                </button>
-              )}
-              <select aria-label="Viewer zoom" value={zoom} onChange={(e) => Z(+e.target.value)}>
-                {[1, 0.5, 0.75, 1.25, 1.5, 2].map((v) => (
-                  <option key={v} value={v}>
-                    {v === 1 ? 'Fit' : v * 100 + '%'}
-                  </option>
-                ))}
-              </select>
-              <i />
-              <b>{comp.name || 'Main Composition'}</b>
-              <i />
-              {!linked&&<button className={warm?'ms-on':''} title="Prepare upcoming frames while paused, up to 64 MiB" onClick={()=>setWarm(!warm)}>Cache {warm&&<span ref={cacheStatus}>{ram.current.size} frames</span>}</button>}
-              <select className="bg-slate-900" value={proxy} onChange={(ev) => setProxy(Number(ev.target.value))}>
-                <option value={1}>Full</option>
-                <option value={0.5}>Half</option>
-                <option value={0.25}>Quarter</option>
-              </select>
-
-              <button title="Transform handles" className={showHandles ? 'ms-on' : ''} onClick={() => handle(!showHandles)}>
-                <Orbit />
-              </button>
-              <button title="Safe guides" className={guides ? 'ms-on' : ''} onClick={() => guide(!guides)}>
-                <ScanLine />
-              </button>
-              <button title="Cinema view · F" onClick={() => full(!cinema)}>
-                <Maximize />
-              </button>
-              {!right && (
-                <button title="Show inspector" onClick={() => showRight(true)}>
-                  <PanelRight />
-                </button>
-              )}
-            </div>
-            <div ref={viewBox} className="flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center bg-[#0b0c0e] relative">
-              <div className="relative shrink-0" style={{ width: viewW, height: viewH }}>
-                <canvas ref={canvas} width={Math.round(viewW * proxy)} height={Math.round(viewH * proxy)} className="block rounded w-full h-full" />
-
-                {guides && <div className="ms-guide" />}
-                {pen && (
-                  <svg
-                    className="absolute inset-0 z-10 cursor-crosshair"
-                    width={viewW}
-                    height={viewH}
-                    onPointerDown={(ev) => {
-                      const b = ev.currentTarget.getBoundingClientRect();
-                      setPen([...pen, [(ev.clientX - b.left) / k, (ev.clientY - b.top) / k]]);
-                    }}
-                  >
-                    <polyline points={pen.map(([x, y]) => [x * k, y * k].join(',')).join(' ')} fill="none" stroke="#a78bfa" />
-                    {pen.map(([x, y], i) => (
-                      <circle key={i} cx={x * k} cy={y * k} r={4} fill="#fff" />
-                    ))}
-                  </svg>
-                )}
-                {handles && showHandles && !layer?.locked && !playing && !cinema && (
-                  <svg
-                    width={viewW}
-                    height={viewH}
-                    className="absolute inset-0"
-                    onPointerMove={(e) => {
-                      const d = dragging.current;
-                      if (!d || !layer) return;
-                      const dx = (e.clientX - d.x) / k;
-                      const dy = (e.clientY - d.y) / k;
-                      const next = [d.pos[0] + dx, d.pos[1] + dy, ...(d.pos.length > 2 ? [d.pos[2]] : [])];
-                      if (snap && !layer.parent && !layer.threeD) {
-                        for (const [i, length] of [comp.w, comp.h].entries()) {
-                          const nearest = [0, length / 2, length].find((n) => Math.abs(n - next[i]) * k < 7);
-                          if (nearest !== undefined) next[i] = nearest;
-                        }
                       }
-                      const raw = layer.transform?.position;
-                      const keyed = isKeyed(raw as never);
-                      // Moves the layer in its parent's space: fine for unparented layers; parented ones move by the same amount.
-                      onChange(
-                        applyOps(comp, [
-                          keyed
-                            ? { op: 'key', layer: layer.id, path: 'transform.position', t: lt(layer), v: next }
-                            : { op: 'set', layer: layer.id, path: 'transform.position', value: next },
-                        ]),
-                      );
                     }}
-                    onPointerUp={() => (dragging.current = null)}
-                    style={{ pointerEvents: 'none' }}
-                  >
-                    {layer && !layer.parent && !layer.threeD && isKeyed(layer.transform?.position) && (
-                      <>
-                        <polyline
-                          points={layer.transform.position.k.map((p) => [p.v[0] * k, p.v[1] * k].join(',')).join(' ')}
-                          fill="none"
-                          stroke="#67e8f9"
-                        />
-                        {layer.transform.position.k.map((p, i) => (
-                          <circle
-                            key={i}
-                            cx={p.v[0] * k}
-                            cy={p.v[1] * k}
-                            r={4}
-                            fill="#67e8f9"
-                            style={{ pointerEvents: 'all', cursor: 'move' }}
-                            onPointerDown={(ev) => {
-                              ev.currentTarget.setPointerCapture(ev.pointerId);
-                              remember();
-                            }}
-                            onPointerMove={(ev) => {
-                              if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
-                              const b = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
-                              onChange(
-                                applyOps(comp, [
-                                  {
-                                    op: 'key',
-                                    layer: layer.id,
-                                    path: 'transform.position',
-                                    t: p.t,
-                                    e: p.e,
-                                    v: [(ev.clientX - b.left) / k, (ev.clientY - b.top) / k],
-                                  },
-                                ]),
-                              );
-                            }}
-                          />
-                        ))}
-                      </>
+                  />
+                  {searching && (
+                    <button type="button" title="Clear the search" aria-label="Clear the search" onClick={() => setSearch('')}>
+                      <X />
+                    </button>
+                  )}
+                </label>
+                {(library === 'Titles' || searching) && (
+                  <div role="group" aria-label="A ready title" className="flex gap-0.5">
+                    {[false, true].map((v) => (
+                      <button key={String(v)} type="button" aria-pressed={replacing === v} onClick={() => setReplacing(v)} title={v ? 'A ready title takes the place of everything here' : 'A ready title comes in as one more layer'} className="ms-tab">
+                        {v ? 'Replace all' : 'Add as a layer'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className={`ms-content custom-scrollbar ${list ? 'ms-list' : ''}`}>
+                {searching ? (
+                  hits.length ? (
+                    hits.map((k) => (
+                      <React.Fragment key={k.id}>
+                        <h4>
+                          {k.label} <span>{k.cards.length}</span>
+                        </h4>
+                        <div className={listed(k.id) ? 'ms-rows' : 'ms-cards'}>{k.cards}</div>
+                      </React.Fragment>
+                    ))
+                  ) : (
+                    <p>Nothing here is called “{search.trim()}”.</p>
+                  )
+                ) : (
+                  <>
+                    {library === 'Media' && (
+                      <div className="ms-rows">
+                        <button type="button" className="ms-row" onClick={() => footage.current?.click()}>
+                          <Plus />
+                          Videos or pictures
+                        </button>
+                        <button type="button" className="ms-row" title="Stores the full video in this profile and reads it as it plays" onClick={() => linkedInput.current?.click()}>
+                          <Link2 />
+                          Link a long video
+                        </button>
+                        <button type="button" className="ms-row" onClick={() => void openDemo()}>
+                          <Film />
+                          Horizon sample
+                        </button>
+                      </div>
                     )}
-                    {layer?.pin?.joints?.map((j, i) => {
-                      const off = propAt(j.offset, [0, 0], { t: lt(layer) });
-                      return (
+                    {library === 'Audio' && (
+                      <div className="ms-rows">
+                        <button type="button" className="ms-row" disabled={!layer} title="Import a sound: it plays under this, and the picked layer gets keys from it" onClick={() => sound.current?.click()}>
+                          <Plus />
+                          Import a sound, with keys
+                        </button>
+                        <label className="ms-row">
+                          <input type="checkbox" checked={monitor} onChange={(ev) => setMonitor(ev.target.checked)} />
+                          Hear it while playing
+                        </label>
+                      </div>
+                    )}
+                    {listed(library) && <h4>{library === 'Media' ? 'Layers here' : 'Made here'}</h4>}
+                    <div className={listed(library) ? 'ms-rows' : 'ms-cards'}>{cardsOf(library)}</div>
+                    {library === 'Audio' && <p>Mute A1 on the timeline to export without the sound.</p>}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </aside>
+        <section aria-label="Viewer" className="ms-view">
+          <div className="vphead ms-head-bar">
+            <b>Viewer</b>
+            <span className="ms-wide-only flex-1 min-w-0 px-2 text-center truncate text-[11px] font-semibold text-slate-200">{comp.name || title || 'Motion'}</span>
+            <span className="flex-1" />
+            <PlainSelect className="w-[68px]" aria-label="Viewer zoom" title="How big the picture is shown" menuWidth={100} value={zoom} onChange={(e) => Z(+e.target.value)}>
+              {[1, 0.5, 0.75, 1.25, 1.5, 2].map((v) => (
+                <option key={v} value={v}>
+                  {v === 1 ? 'Fit' : v * 100 + '%'}
+                </option>
+              ))}
+            </PlainSelect>
+            <PlainSelect className="w-[80px]" aria-label="Preview quality" title="Preview quality: a lower one plays smoother. Exports are always full." menuWidth={110} value={proxy} onChange={(ev) => setProxy(Number(ev.target.value))}>
+              <option value={1}>Full</option>
+              <option value={0.5}>Half</option>
+              <option value={0.25}>Quarter</option>
+            </PlainSelect>
+            {backdrop && (
+              <button type="button" aria-pressed={behind} aria-label="Show the video behind" title={behind ? 'The video is shown behind: click for the title alone' : 'Show the video behind the title'} onClick={() => setBehind(!behind)} className={`${chip} w-6`}>
+                <Film className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {!linked && (
+              <button type="button" aria-pressed={warm} aria-label="Cache frames" title="Cache: gets the coming frames ready while paused, up to 64 MB" onClick={() => setWarm(!warm)} className={`${chip} w-6 gap-1 ${warm ? 'w-auto! px-1.5' : ''}`}>
+                <Database className="w-3.5 h-3.5" />
+                {warm && (
+                  <span ref={cacheStatus} className="text-[11px] whitespace-nowrap">
+                    {ram.current.size} frames
+                  </span>
+                )}
+              </button>
+            )}
+            <button type="button" aria-pressed={showHandles} aria-label="Transform handles" title="Transform handles on the picture" onClick={() => handle(!showHandles)} className={`${chip} w-6`}>
+              <Move className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" aria-pressed={twoViews} aria-label="Two viewers" title={twoViews ? 'One viewer' : 'Two viewers: the picked node at the left, the finished picture at the right'} onClick={flipViews} className={`${chip} w-6`}>
+              <Columns2 className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" aria-pressed={guides} aria-label="Safe guides" title="Safe guides" onClick={() => guide(!guides)} className={`${chip} w-6`}>
+              <ScanLine className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" aria-label="Picture only" title="Picture only (F)" onClick={() => full(!cinema)} className={`${chip} w-6`}>
+              <Maximize className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" aria-pressed={right} aria-label="Inspector" title={right ? 'Close the Inspector' : 'Open the Inspector'} onClick={() => showRight(!right)} className={`${chip} w-6`}>
+              <PanelRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {pen && (
+            <div className="ms-strip" role="status">
+              <span>{pen.length ? `${pen.length} point${pen.length === 1 ? '' : 's'}` : 'Click on the picture to draw'}</span>
+              <button type="button" disabled={pen.length < 3 || !layer || !handles || Boolean(layer.threeD)} title="Close it and keep only what is inside, on the picked layer" onClick={penMask}>
+                Use as a mask
+              </button>
+              <button type="button" disabled={pen.length < 2} title="A new line layer along it" onClick={penPath}>
+                Make a line
+              </button>
+              <button type="button" onClick={() => setPen(null)}>
+                Cancel
+              </button>
+            </div>
+          )}
+          <div className="flex-1 min-h-0 min-w-0 flex">
+          {twoViews && !cinema && <NodeView comp={nodeComp} t={t} name={nodeName} onClose={flipViews} />}
+          <div ref={viewBox} className="flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center bg-[#0b0c0e] relative">
+            <div className="relative shrink-0" style={{ width: viewW, height: viewH }}>
+              {shownBehind && <BehindVideo backdrop={shownBehind} t={t} playing={playing} />}
+              <canvas ref={canvas} width={Math.round(viewW * proxy)} height={Math.round(viewH * proxy)} className="relative block rounded w-full h-full" />
+
+              {guides && <div className="ms-guide" />}
+              {pen && (
+                <svg
+                  className="absolute inset-0 z-10 cursor-crosshair"
+                  width={viewW}
+                  height={viewH}
+                  onPointerDown={(ev) => {
+                    const b = ev.currentTarget.getBoundingClientRect();
+                    setPen([...pen, [(ev.clientX - b.left) / k, (ev.clientY - b.top) / k]]);
+                  }}
+                >
+                  <polyline points={pen.map(([x, y]) => [x * k, y * k].join(',')).join(' ')} fill="none" stroke="#8f9af5" />
+                  {pen.map(([x, y], i) => (
+                    <circle key={i} cx={x * k} cy={y * k} r={4} fill="#fff" />
+                  ))}
+                </svg>
+              )}
+              {handles && showHandles && !layer?.locked && !playing && !cinema && (
+                <svg
+                  width={viewW}
+                  height={viewH}
+                  className="absolute inset-0"
+                  onPointerMove={(e) => {
+                    const d = dragging.current;
+                    if (!d || !layer) return;
+                    const dx = (e.clientX - d.x) / k;
+                    const dy = (e.clientY - d.y) / k;
+                    const next = [d.pos[0] + dx, d.pos[1] + dy, ...(d.pos.length > 2 ? [d.pos[2]] : [])];
+                    if (snap && !layer.parent && !layer.threeD) {
+                      for (const [i, length] of [comp.w, comp.h].entries()) {
+                        const nearest = [0, length / 2, length].find((n) => Math.abs(n - next[i]) * k < 7);
+                        if (nearest !== undefined) next[i] = nearest;
+                      }
+                    }
+                    const raw = layer.transform?.position;
+                    const keyed = isKeyed(raw as never);
+                    // Moves the layer in its parent's space: fine for unparented layers; parented ones move by the same amount.
+                    onChange(
+                      applyOps(comp, [
+                        keyed
+                          ? { op: 'key', layer: layer.id, path: 'transform.position', t: lt(layer), v: next }
+                          : { op: 'set', layer: layer.id, path: 'transform.position', value: next },
+                      ]),
+                    );
+                  }}
+                  onPointerUp={() => (dragging.current = null)}
+                  style={{ pointerEvents: 'none' }}
+                >
+                  {layer && !layer.parent && !layer.threeD && isKeyed(layer.transform?.position) && (
+                    <>
+                      <polyline
+                        points={layer.transform.position.k.map((p) => [p.v[0] * k, p.v[1] * k].join(',')).join(' ')}
+                        fill="none"
+                        stroke="#67e8f9"
+                      />
+                      {layer.transform.position.k.map((p, i) => (
                         <circle
-                          key={'joint' + i}
-                          fill="#fb923c"
-                          stroke="white"
-                          r={6}
-                          cx={(j.point[0] + off[0]) * k}
-                          cy={(j.point[1] + off[1]) * k}
+                          key={i}
+                          cx={p.v[0] * k}
+                          cy={p.v[1] * k}
+                          r={4}
+                          fill="#67e8f9"
                           style={{ pointerEvents: 'all', cursor: 'move' }}
                           onPointerDown={(ev) => {
                             ev.currentTarget.setPointerCapture(ev.pointerId);
@@ -2179,1270 +2365,1468 @@ export const CompEditor: React.FC<{
                           }}
                           onPointerMove={(ev) => {
                             if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
-                            const rect = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
-                            const path = 'pin.joints.' + i + '.offset';
-                            const v = [(ev.clientX - rect.left) / k - j.point[0], (ev.clientY - rect.top) / k - j.point[1]];
-                            onChange(applyOps(comp, [{ op: 'key', layer: layer.id, path, t: lt(layer), v }]));
+                            const b = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
+                            onChange(
+                              applyOps(comp, [
+                                {
+                                  op: 'key',
+                                  layer: layer.id,
+                                  path: 'transform.position',
+                                  t: p.t,
+                                  e: p.e,
+                                  v: [(ev.clientX - b.left) / k, (ev.clientY - b.top) / k],
+                                },
+                              ]),
+                            );
+                          }}
+                        />
+                      ))}
+                    </>
+                  )}
+                  {layer?.pin?.joints?.map((j, i) => {
+                    const off = propAt(j.offset, [0, 0], { t: lt(layer) });
+                    return (
+                      <circle
+                        key={'joint' + i}
+                        fill="#fb923c"
+                        stroke="white"
+                        r={6}
+                        cx={(j.point[0] + off[0]) * k}
+                        cy={(j.point[1] + off[1]) * k}
+                        style={{ pointerEvents: 'all', cursor: 'move' }}
+                        onPointerDown={(ev) => {
+                          ev.currentTarget.setPointerCapture(ev.pointerId);
+                          remember();
+                        }}
+                        onPointerMove={(ev) => {
+                          if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
+                          const rect = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
+                          const path = 'pin.joints.' + i + '.offset';
+                          const v = [(ev.clientX - rect.left) / k - j.point[0], (ev.clientY - rect.top) / k - j.point[1]];
+                          onChange(applyOps(comp, [{ op: 'key', layer: layer.id, path, t: lt(layer), v }]));
+                        }}
+                      />
+                    );
+                  })}
+                  {layer?.pin &&
+                    (['tl', 'tr', 'br', 'bl'] as const).map((corner, i) => {
+                      const prop = layer.pin![corner];
+                      const value = propAt(prop, pinDefs(comp)[i].def as number[], { t: lt(layer) });
+                      return (
+                        <circle
+                          key={corner}
+                          cx={value[0] * k}
+                          cy={value[1] * k}
+                          r={8}
+                          fill="#2dd4bf"
+                          style={{ pointerEvents: 'all', cursor: 'move' }}
+                          onPointerDown={(ev) => {
+                            ev.currentTarget.setPointerCapture(ev.pointerId);
+                            remember();
+                          }}
+                          onPointerMove={(ev) => {
+                            if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
+                            const bounds = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
+                            const v = [(ev.clientX - bounds.left) / k, (ev.clientY - bounds.top) / k];
+                            const path = 'pin.' + corner;
+                            onChange(
+                              applyOps(comp, [
+                                isKeyed(prop)
+                                  ? { op: 'key', layer: layer.id, path, t: lt(layer), v }
+                                  : { op: 'set', layer: layer.id, path, value: v },
+                              ]),
+                            );
                           }}
                         />
                       );
                     })}
-                    {layer?.pin &&
-                      (['tl', 'tr', 'br', 'bl'] as const).map((corner, i) => {
-                        const prop = layer.pin![corner];
-                        const value = propAt(prop, pinDefs(comp)[i].def as number[], { t: lt(layer) });
-                        return (
-                          <circle
-                            key={corner}
-                            cx={value[0] * k}
-                            cy={value[1] * k}
-                            r={8}
-                            fill="#2dd4bf"
-                            style={{ pointerEvents: 'all', cursor: 'move' }}
-                            onPointerDown={(ev) => {
-                              ev.currentTarget.setPointerCapture(ev.pointerId);
-                              remember();
-                            }}
-                            onPointerMove={(ev) => {
-                              if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
-                              const bounds = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
-                              const v = [(ev.clientX - bounds.left) / k, (ev.clientY - bounds.top) / k];
-                              const path = 'pin.' + corner;
-                              onChange(
-                                applyOps(comp, [
-                                  isKeyed(prop)
-                                    ? { op: 'key', layer: layer.id, path, t: lt(layer), v }
-                                    : { op: 'set', layer: layer.id, path, value: v },
-                                ]),
-                              );
-                            }}
-                          />
-                        );
-                      })}
-                    {editablePath &&
-                      layer &&
-                      editablePath.v.map(([x, y], i) => {
-                        const matrix = affine(handles.matrix);
-                        const [a, b, c, d, tx, ty] = matrix;
-                        const screen = (px: number, py: number) => [(a * px + c * py + tx) * k, (b * px + d * py + ty) * k];
-                        const [cx, cy] = screen(x, y);
-                        return (
-                          <g key={i}>
-                            {(['i', 'o', 'v'] as const).map((part) => {
-                              const [ox, oy] = part === 'v' ? [0, 0] : (editablePath[part]?.[i] ?? [0, 0]);
-                              const [hx, hy] = screen(x + ox, y + oy);
-                              return (
-                                <g key={part}>
-                                  {part !== 'v' && <line x1={cx} y1={cy} x2={hx} y2={hy} stroke="#eab308" />}
-                                  <circle
-                                    cx={hx}
-                                    cy={hy}
-                                    r={part === 'v' ? 5 : 3}
-                                    style={{ pointerEvents: 'all', cursor: 'move' }}
-                                    fill={part === 'v' ? '#fde68a' : '#fb923c'}
-                                    onPointerDown={(ev) => {
-                                      ev.currentTarget.setPointerCapture(ev.pointerId);
-                                      remember();
-                                    }}
-                                    onPointerMove={(ev) => {
-                                      if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
-                                      const bounds = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
-                                      const px = (ev.clientX - bounds.left) / k,
-                                        py = (ev.clientY - bounds.top) / k;
-                                      const [u, v, r, s, f, g] = invertAffine(matrix);
-                                      const X = u * px + r * py + f,
-                                        Y = v * px + s * py + g;
-                                      const path = structuredClone(editablePath);
-                                      if (part === 'v' && ev.altKey) {
-                                        path.o[i] = [X - x, Y - y];
-                                        path.i[i] = [x - X, y - Y];
-                                      } else path[part][i] = part === 'v' ? [X, Y] : [X - x, Y - y];
-                                      onChange(
-                                        applyOps(comp, [
-                                          isKeyed(rawPath ?? undefined)
-                                            ? { op: 'key', layer: layer.id, path: pathName, t: lt(layer), v: path }
-                                            : { op: 'set', layer: layer.id, path: pathName, value: path },
-                                        ]),
-                                      );
-                                    }}
-                                  />
-                                </g>
-                              );
-                            })}
-                          </g>
-                        );
-                      })}
-                    {handles.axes?.map(([x, y], i) => {
-                      const ax = handles.anchor[0] * k,
-                        ay = handles.anchor[1] * k;
-                      const dx = i === 2 && Math.hypot(x * k - ax, y * k - ay) < 12 ? -36 : x * k - ax;
-                      const dy = i === 2 && Math.hypot(x * k - ax, y * k - ay) < 12 ? 36 : y * k - ay;
-                      const color = ['#fb7185', '#4ade80', '#60a5fa'][i];
+                  {editablePath &&
+                    layer &&
+                    editablePath.v.map(([x, y], i) => {
+                      const matrix = affine(handles.matrix);
+                      const [a, b, c, d, tx, ty] = matrix;
+                      const screen = (px: number, py: number) => [(a * px + c * py + tx) * k, (b * px + d * py + ty) * k];
+                      const [cx, cy] = screen(x, y);
                       return (
                         <g key={i}>
-                          <line x1={ax} y1={ay} x2={ax + dx} y2={ay + dy} stroke={color} strokeWidth={2} />
-                          <text x={ax + dx + 8} y={ay + dy + 3} fill={color} fontSize={11}>
-                            {'XYZ'[i]}
-                          </text>
-                          <circle
-                            cx={ax + dx}
-                            cy={ay + dy}
-                            r={5}
-                            fill={color}
-                            style={{ pointerEvents: 'all', cursor: 'move' }}
-                            onPointerDown={(ev) => {
-                              const el = ev.currentTarget;
-                              el.setPointerCapture(ev.pointerId);
-                              const sx = ev.clientX,
-                                sy = ev.clientY;
-                              const raw = layer!.transform?.position;
-                              const position = propAt(raw, [comp.w / 2, comp.h / 2, 0], { t: lt(layer) }).slice();
-                              position[2] ??= 0;
-                              remember();
-                              el.onpointermove = (move) => {
-                                if (!el.hasPointerCapture(move.pointerId)) return;
-                                const next = position.slice();
-                                next[i] += (((move.clientX - sx) * dx + (move.clientY - sy) * dy) / Math.max(1, dx * dx + dy * dy)) * comp.w * 0.09;
-                                onChange(
-                                  applyOps(comp, [
-                                    isKeyed(raw)
-                                      ? { op: 'key', layer: layer!.id, path: 'transform.position', t: lt(layer), v: next }
-                                      : { op: 'set', layer: layer!.id, path: 'transform.position', value: next },
-                                  ]),
-                                );
-                              };
-                              el.onlostpointercapture = () => {
-                                el.onpointermove = null;
-                              };
-                            }}
-                          />
+                          {(['i', 'o', 'v'] as const).map((part) => {
+                            const [ox, oy] = part === 'v' ? [0, 0] : (editablePath[part]?.[i] ?? [0, 0]);
+                            const [hx, hy] = screen(x + ox, y + oy);
+                            return (
+                              <g key={part}>
+                                {part !== 'v' && <line x1={cx} y1={cy} x2={hx} y2={hy} stroke="#eab308" />}
+                                <circle
+                                  cx={hx}
+                                  cy={hy}
+                                  r={part === 'v' ? 5 : 3}
+                                  style={{ pointerEvents: 'all', cursor: 'move' }}
+                                  fill={part === 'v' ? '#fde68a' : '#fb923c'}
+                                  onPointerDown={(ev) => {
+                                    ev.currentTarget.setPointerCapture(ev.pointerId);
+                                    remember();
+                                  }}
+                                  onPointerMove={(ev) => {
+                                    if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
+                                    const bounds = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
+                                    const px = (ev.clientX - bounds.left) / k,
+                                      py = (ev.clientY - bounds.top) / k;
+                                    const [u, v, r, s, f, g] = invertAffine(matrix);
+                                    const X = u * px + r * py + f,
+                                      Y = v * px + s * py + g;
+                                    const path = structuredClone(editablePath);
+                                    if (part === 'v' && ev.altKey) {
+                                      path.o[i] = [X - x, Y - y];
+                                      path.i[i] = [x - X, y - Y];
+                                    } else path[part][i] = part === 'v' ? [X, Y] : [X - x, Y - y];
+                                    onChange(
+                                      applyOps(comp, [
+                                        isKeyed(rawPath ?? undefined)
+                                          ? { op: 'key', layer: layer.id, path: pathName, t: lt(layer), v: path }
+                                          : { op: 'set', layer: layer.id, path: pathName, value: path },
+                                      ]),
+                                    );
+                                  }}
+                                />
+                              </g>
+                            );
+                          })}
                         </g>
                       );
                     })}
-                    <polygon
-                      points={handles.corners.map(([x, y]) => `${x * k},${y * k}`).join(' ')}
-                      fill="none"
-                      stroke="#a78bfa"
-                      strokeDasharray="4 3"
-                    />
-                    <circle
-                      cx={handles.anchor[0] * k}
-                      cy={handles.anchor[1] * k}
-                      r={7}
-                      fill="#a78bfa"
-                      stroke="#fff"
-                      style={{ pointerEvents: 'all', cursor: 'move' }}
-                      onPointerDown={(e) => {
-                        (e.currentTarget.ownerSVGElement as SVGSVGElement).style.pointerEvents = 'all';
-                        (e.target as Element).setPointerCapture(e.pointerId);
-                        remember();
-                        dragging.current = {
-                          x: e.clientX,
-                          y: e.clientY,
-                          pos: propAt(layer!.transform?.position, [comp.w / 2, comp.h / 2], { t: lt(layer) }) as number[],
-                        };
-                      }}
-                    />
-                  </svg>
-                )}
-              </div>
-              {errors.current.size > 0 && (
-                <div className="absolute left-2 bottom-2 text-[11px] text-rose-300 bg-black/60 rounded px-2 py-1">
-                  Expression: {[...errors.current][0]}
-                </div>
-              )}
-            </div>
-
-            <div className="ms-line ms-transport">
-              <code>{clock(t, comp.fps)}</code>
-              <i />
-              <button title="Loop" className={comp.loop ? 'ms-on' : ''} onClick={() => commit([{ op: 'comp', set: { loop: !comp.loop } }])}>
-                <Repeat2 />
-              </button>
-              <button title="Start" onClick={() => seek(0)}>
-                <SkipBack />
-              </button>
-              <button title="Previous frame" onClick={() => seek(t - 1 / comp.fps)}>
-                <StepBack />
-              </button>
-              <button title={playing ? 'Pause' : 'Play'} onClick={toggle}>
-                {playing ? <Pause /> : <Play fill="currentColor" />}
-              </button>
-              <button title="Next frame" onClick={() => seek(t + 1 / comp.fps)}>
-                <StepForward />
-              </button>
-              <button title="End" onClick={() => seek(comp.duration - 1 / comp.fps)}>
-                <SkipForward />
-              </button>
-              <button title="Sound" onClick={() => (audioPreview.current || linked ? setMonitor(!monitor) : sound.current?.click())}>
-                {monitor ? <Volume2 /> : <VolumeX />}
-              </button>
-              <i />
-              <code>{clock(comp.duration, comp.fps)}</code>
-            </div>
-          </section>
-          <section className="ms-bottom" hidden={cinema}>
-            <div className="ms-size" onPointerDown={(e) => drag(e, (_, y) => H(clamp(height - y, 185, innerHeight * 0.62)))} />
-            <div className="ms-line">
-              <button className={['Motion', 'Edit'].includes(mode) ? 'ms-active' : ''} onClick={() => modeTo('Motion')}>
-                <Layers />
-                Timeline
-              </button>
-              <button className={mode === 'Curves' ? 'ms-active' : ''} onClick={() => changeMode('Curves')}>
-                <ChartSpline />
-                Curves
-              </button>
-              <button className={mode === 'Fusion' ? 'ms-active' : ''} onClick={() => modeTo('Fusion')}>
-                <Workflow />
-                Nodes
-              </button>
-              <button title="Split · B" onClick={split}>
-                <Scissors />
-              </button>
-              {layer && (
-                <div className="ms-actions">
-                  <button
-                    type="button"
-                    title="Up"
-                    onClick={() => commit([{ op: 'moveLayer', layer: layer.id, index: Math.max(0, comp.layers.indexOf(layer) - 1) }])}
-                    className="flex-1 h-6 rounded bg-slate-800 text-[11px]"
-                  >
-                    ▲
-                  </button>
-                  <button
-                    type="button"
-                    title="Down"
-                    onClick={() => commit([{ op: 'moveLayer', layer: layer.id, index: comp.layers.indexOf(layer) + 1 }])}
-                    className="flex-1 h-6 rounded bg-slate-800 text-[11px]"
-                  >
-                    ▼
-                  </button>
-                  <button
-                    type="button"
-                    title="Duplicate"
-                    onClick={() => commit([{ op: 'duplicate', layer: layer.id }])}
-                    className="flex-1 h-6 rounded bg-slate-800 flex items-center justify-center"
-                  >
-                    <Copy className="w-3 h-3" />
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete"
-                    onClick={() => {
-                      commit([{ op: 'removeLayer', layer: layer.id }]);
-                      if (!layer.locked) selectLayer(comp.layers.find((x) => x !== layer)?.id ?? null);
+                  {handles.axes?.map(([x, y], i) => {
+                    const ax = handles.anchor[0] * k,
+                      ay = handles.anchor[1] * k;
+                    const dx = i === 2 && Math.hypot(x * k - ax, y * k - ay) < 12 ? -36 : x * k - ax;
+                    const dy = i === 2 && Math.hypot(x * k - ax, y * k - ay) < 12 ? 36 : y * k - ay;
+                    const color = ['#fb7185', '#4ade80', '#60a5fa'][i];
+                    return (
+                      <g key={i}>
+                        <line x1={ax} y1={ay} x2={ax + dx} y2={ay + dy} stroke={color} strokeWidth={2} />
+                        <text x={ax + dx + 8} y={ay + dy + 3} fill={color} fontSize={11}>
+                          {'XYZ'[i]}
+                        </text>
+                        <circle
+                          cx={ax + dx}
+                          cy={ay + dy}
+                          r={5}
+                          fill={color}
+                          style={{ pointerEvents: 'all', cursor: 'move' }}
+                          onPointerDown={(ev) => {
+                            const el = ev.currentTarget;
+                            el.setPointerCapture(ev.pointerId);
+                            const sx = ev.clientX,
+                              sy = ev.clientY;
+                            const raw = layer!.transform?.position;
+                            const position = propAt(raw, [comp.w / 2, comp.h / 2, 0], { t: lt(layer) }).slice();
+                            position[2] ??= 0;
+                            remember();
+                            el.onpointermove = (move) => {
+                              if (!el.hasPointerCapture(move.pointerId)) return;
+                              const next = position.slice();
+                              next[i] += (((move.clientX - sx) * dx + (move.clientY - sy) * dy) / Math.max(1, dx * dx + dy * dy)) * comp.w * 0.09;
+                              onChange(
+                                applyOps(comp, [
+                                  isKeyed(raw)
+                                    ? { op: 'key', layer: layer!.id, path: 'transform.position', t: lt(layer), v: next }
+                                    : { op: 'set', layer: layer!.id, path: 'transform.position', value: next },
+                                ]),
+                              );
+                            };
+                            el.onlostpointercapture = () => {
+                              el.onpointermove = null;
+                            };
+                          }}
+                        />
+                      </g>
+                    );
+                  })}
+                  <polygon
+                    points={handles.corners.map(([x, y]) => `${x * k},${y * k}`).join(' ')}
+                    fill="none"
+                    stroke="#8f9af5"
+                    strokeDasharray="4 3"
+                  />
+                  <circle
+                    cx={handles.anchor[0] * k}
+                    cy={handles.anchor[1] * k}
+                    r={7}
+                    fill="#8f9af5"
+                    stroke="#fff"
+                    style={{ pointerEvents: 'all', cursor: 'move' }}
+                    onPointerDown={(e) => {
+                      (e.currentTarget.ownerSVGElement as SVGSVGElement).style.pointerEvents = 'all';
+                      (e.target as Element).setPointerCapture(e.pointerId);
+                      remember();
+                      dragging.current = {
+                        x: e.clientX,
+                        y: e.clientY,
+                        pos: propAt(layer!.transform?.position, [comp.w / 2, comp.h / 2], { t: lt(layer) }) as number[],
+                      };
                     }}
-                    className="flex-1 h-6 rounded bg-slate-800 flex items-center justify-center"
-                  >
-                    <Trash2 className="w-3 h-3 text-rose-300" />
-                  </button>
-                </div>
+                  />
+                </svg>
               )}
-
-              <button title="Snap" className={snap ? 'ms-on' : ''} onClick={() => setSnap(!snap)}>
-                <Magnet />
-              </button>
-              <button title="Toggle keyframe · K" onClick={keyAt}>
-                <Diamond />
-              </button>
-              <button title="Marker · M" onClick={marker}>
-                M
-              </button>
-              <i />
-              {['Motion', 'Edit'].includes(mode) ? (
-                <>
-                  <button title="Zoom out" onClick={() => TZ(Math.max(1, timelineZoom - 1))}>
-                    <ZoomOut />
+            </div>
+            {errors.current.size > 0 && (
+              <div className="absolute left-2 bottom-2 text-[11px] text-rose-300 bg-black/60 rounded px-2 py-1">
+                Expression: {[...errors.current][0]}
+              </div>
+            )}
+          </div>
+          </div>
+          <div className="ms-transport" onDoubleClick={(e) => e.stopPropagation()}>
+            <div
+              role="presentation"
+              title="Click or drag to move the playhead"
+              className="relative h-5 cursor-default touch-none"
+              onPointerDown={(e) => {
+                const box = e.currentTarget.getBoundingClientRect();
+                const at = (x: number) => seek((clamp(x - box.left, 0, box.width) / Math.max(1, box.width)) * comp.duration);
+                const from = e.clientX;
+                at(from);
+                drag(e, (dx) => at(from + dx));
+              }}
+            >
+              <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-slate-700" />
+              <span aria-hidden="true" className="absolute top-0.5 bottom-0.5 w-[2px] -ml-px rounded-full pointer-events-none bg-[#e5484d]" style={{ left: (t / comp.duration) * 100 + '%' }} />
+            </div>
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 h-[30px]">
+              <code>{clock(t, comp.fps)}</code>
+              <span role="group" aria-label="Play" className="flex items-center gap-1 text-slate-300">
+                <button type="button" aria-pressed={Boolean(comp.loop)} title="Loop" aria-label="Loop" onClick={() => setComp({ loop: !comp.loop })}>
+                  <Repeat2 />
+                </button>
+                <button type="button" title="Go to the start (Home)" aria-label="Go to the start" onClick={() => seek(0)}>
+                  <SkipBack />
+                </button>
+                <button type="button" title="Previous frame (←)" aria-label="Previous frame" onClick={() => seek(t - 1 / comp.fps)}>
+                  <StepBack />
+                </button>
+                <button type="button" title={playing ? 'Pause (Space)' : 'Play (Space)'} aria-label={playing ? 'Pause' : 'Play'} onClick={toggle} className="text-white">
+                  {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+                </button>
+                <button type="button" title="Next frame (→)" aria-label="Next frame" onClick={() => seek(t + 1 / comp.fps)}>
+                  <StepForward />
+                </button>
+                <button type="button" title="Go to the end (End)" aria-label="Go to the end" onClick={() => seek(comp.duration - 1 / comp.fps)}>
+                  <SkipForward />
+                </button>
+                <button type="button" aria-pressed={monitor} title={monitor ? 'Sound on' : audioPreview.current || linked ? 'Sound off' : 'No sound here yet: click to import one'} aria-label="Sound" onClick={() => (audioPreview.current || linked ? setMonitor(!monitor) : sound.current?.click())}>
+                  {monitor ? <Volume2 /> : <VolumeX />}
+                </button>
+              </span>
+              <code className="ms-wide-only justify-self-end text-slate-400" title="How long this motion is">
+                {clock(comp.duration, comp.fps)}
+              </code>
+            </div>
+          </div>
+        </section>
+        <section aria-label="Below the picture" className="ms-bottom" data-tall={tall && right} hidden={cinema}>
+          <div className="ms-size" title="Drag to make this taller or shorter" onPointerDown={(e) => drag(e, (_, y) => H(clamp(height - y, 185, innerHeight * 0.62)))} />
+          {/* The Fusion page's strip: what a click adds, and which panels are open under it */}
+          <div className="ms-tools">
+            <div role="toolbar" aria-label="Add a layer" className="ms-actions">
+              {(Object.keys(LAYER_TEMPLATES) as string[]).map((name) => {
+                const Icon = ADD_ICONS[name] ?? Shapes;
+                return (
+                  <button key={name} type="button" title={`${ADD_NAMES[name] ?? name}: add one`} aria-label={`Add ${name}`} onClick={() => addLayer(LAYER_TEMPLATES[name])}>
+                    <Icon />
                   </button>
-                  <input type="range" min={1} max={10} aria-label="Timeline zoom" value={timelineZoom} onChange={(e) => TZ(+e.target.value)} />
-                  <button title="Zoom in" onClick={() => TZ(Math.min(10, timelineZoom + 1))}>
-                    <ZoomIn />
+                );
+              })}
+              <i aria-hidden="true" />
+              <button type="button" title="Draw a path or a mask on the picture" aria-label="Draw a path or a mask" aria-pressed={Boolean(pen)} onClick={() => setPen(pen ? null : [])}>
+                <PenTool />
+              </button>
+              <button type="button" title="Add videos or pictures" aria-label="Add videos or pictures" onClick={() => footage.current?.click()}>
+                <ImageIcon />
+              </button>
+            </div>
+            <span className="flex-1" />
+            <div role="group" aria-label="Panels under the picture" className="flex gap-0.5">
+              {(
+                [
+                  ['Nodes', Workflow, 'every layer, its effects and how they join'],
+                  ['Color', Palette, "the picked layer's colour"],
+                  ['Keyframes', Diamond, 'every layer in time, and its keyframes'],
+                  ['Spline', ChartSpline, 'how one keyframe moves into the next'],
+                ] as const
+              ).map(([id, Icon, hint]) => {
+                const on = leftView === id || rightView === id;
+                return (
+                  <button key={id} type="button" aria-pressed={on} title={`${id}: ${hint}${on ? ' · click to put it away' : ''}`} onClick={() => flipPane(id)} className="ms-tab">
+                    <Icon />
+                    {id}
                   </button>
-                </>
-              ) : (
-                <select aria-label="Active layer" value={sel ?? ''} onChange={(e) => selectLayer(e.target.value)}>
-                  <option value="">Select layer</option>
+                );
+              })}
+            </div>
+          </div>
+          <div className="ms-panes">
+            {leftView && (
+              <div className="ms-pane" role="region" aria-label={leftView} style={rightView ? { width: split2 * 100 + '%' } : { flex: 1 }}>
+                <div className="ms-pane-head">
+                  <b>{leftView}</b>
+                  {leftView === 'Nodes' ? (
+                    <div role="group" aria-label="Which nodes" className="flex gap-0.5">
+                      <button type="button" className="ms-tab" aria-pressed={!wholeGraph} title="Every layer as a chain of nodes" onClick={() => setWholeGraph(false)}>
+                        Layers
+                      </button>
+                      <button type="button" className="ms-tab" aria-pressed={wholeGraph} title="Effects, merges and mattes on the finished picture, wired by hand" onClick={() => setWholeGraph(true)}>
+                        Finished picture
+                      </button>
+                    </div>
+                  ) : null}
+                  <span className="flex-1" />
+                  {leftView === 'Nodes' && !wholeGraph && (
+                    <PlainSelect className="w-[128px]" aria-label="Add an effect to the picked layer" value="" disabled={!layer} onChange={(e) => addEffect(e.target.value as (typeof EFFECT_TYPES)[number])}>
+                      <option value="">+ Effect node</option>
+                      {EFFECT_TYPES.map((f) => (
+                        <option key={f} value={f}>
+                          {nice(f)}
+                        </option>
+                      ))}
+                    </PlainSelect>
+                  )}
+                  {(leftView === 'Color' || wholeGraph) && (
+                <PlainSelect className="w-[150px]" aria-label="Active layer" value={sel ?? ''} onChange={(e) => selectLayer(e.target.value)}>
+                  <option value="">Pick a layer</option>
                   {comp.layers.map((x) => (
                     <option key={x.id} value={x.id}>
                       {x.name || x.id}
                     </option>
                   ))}
-                </select>
-              )}
-            </div>
-            {mode === 'Fusion' || mode === 'Color' ? (
-              !layer ? (
-                <p>Select a layer</p>
-              ) : layer.locked ? (
-                <p>Unlock this layer in Timeline</p>
-              ) : mode === 'Fusion' ? (
-                <FlowEditor comp={comp} layer={layer} save={flow=>commit([{op:'comp',set:{flow}}])}><Nodes key={layer.id} l={layer} local={lt(layer)} commit={commit} /></FlowEditor>
-              ) : (
-                <Grade l={layer} local={lt(layer)} commit={commit} />
-              )
-            ) : mode === 'Curves' ? (
-              <div className="ms-curves">
-                <div>
-                  {layer &&
-                    animatedPaths(layer).map(({ path, keys }) => (
-                      <button
-                        key={path}
-                        className={selProp?.path === path ? 'ms-on' : ''}
-                        onClick={() => setSelProp({ path, base: '', t: keys[0]?.t })}
-                      >
-                        {path} · {keys.length} keys
-                      </button>
-                    ))}
+                </PlainSelect>
+                  )}
                 </div>
-                <div className="shrink-0 border-t border-edge p-2">
-                  <div className="text-[11.5px] text-slate-400 mb-1">
-                    {selectedKeys.length > 1 && (
-                      <label className="float-right">
-                        <input type="checkbox" checked={easeAll} onChange={(ev) => setEaseAll(ev.target.checked)} /> All keys
-                      </label>
-                    )}
-                    <button type="button" className="text-sky-300 mr-2" onClick={() => setSpeedGraph((v) => !v)}>
-                      {speedGraph ? 'Speed' : 'Value'} ↔
-                    </button>
-                    Graph editor {selProp ? <span className="text-slate-200">· {selProp.path}</span> : '· pick a keyed property or a key'}
-                  </div>
-                  {layer && selProp && graphKey && selectedKeys.indexOf(graphKey) < selectedKeys.length - 1 ? (
-                    <EaseGraph ease={graphKey.e} values={graphValues} onEase={(e) => setEase(easeOf(e) ?? 'linear')} />
+                {leftView === 'Color' ? (
+                  !layer ? (
+                    <p>Pick a layer.</p>
+                  ) : layer.locked ? (
+                    <p>This layer is locked: unlock it in Keyframes.</p>
                   ) : (
-                    <p className="text-[11px] text-slate-600">A key with a key after it eases into it; pick one on the timeline.</p>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="ms-roll" style={{ ['--row' as string]: clamp((height - 71) / 5, 33, 56) + 'px' }}>
-                <div style={{ width: labelWidth + tlW, position: 'relative' }}>
-                  <div className="ms-head">
-                    <code style={{ width: labelWidth }}>{clock(t, comp.fps)}</code>
-                    <div className="ms-ruler" style={{ width: tlW }} onPointerDown={scrub}>
-                      {Array.from({ length: Math.max(1, Math.floor(tlW / 72)) }, (_, i) => {
-                        const n = (i * comp.duration) / Math.max(1, Math.floor(tlW / 72));
-                        return (
-                          <small key={i} style={{ left: timeX(n) }}>
-                            {clock(n, comp.fps).slice(3)}
-                          </small>
-                        );
-                      })}
-                      {markers.map((x) => (
-                        <b key={x} style={{ left: timeX(x) }} />
-                      ))}
-                    </div>
-                  </div>
-                  <div className="ms-needle" style={{ left: labelWidth + timeX(t) }} />
-                  {comp.layers.map((l, i) => {
-                    const keyed = animatedPaths(l);
-                    const overview =
-                      keyed.find((k) => k.path === (l.id === sel ? selProp?.path : '')) ??
-                      keyed.find((k) => k.path === 'transform.scale') ??
-                      keyed[0];
-                    const color = l.text
-                      ? '#ad83ff'
-                      : l.particles
-                        ? '#52c6f3'
-                        : l.camera
-                          ? '#ffac57'
-                          : l.image
-                            ? '#638fee'
-                            : l.solid
-                              ? '#53c7ac'
-                              : l.type === 'shape'
-                                ? '#f6ab57'
-                                : '#e386ba';
-                    return (
-                      <div
-                        key={l.id}
-                        onDragOver={(ev) => ev.preventDefault()}
-                        onDrop={(ev) => {
-                          const code = ev.dataTransfer.getData('application/x-motion-effect');
-                          if (code) addEffect(code as (typeof EFFECT_TYPES)[number], [l]);
-                          const from = ev.dataTransfer.getData('application/x-dhvani-layer');
-                          if (from) commit([{ op: 'moveLayer', layer: from, index: i }]);
-                        }}
-                      >
-                        <div className="ms-track">
-                          <div
-                            draggable={!l.locked}
-                            onDragStart={(e) => e.dataTransfer.setData('application/x-dhvani-layer', l.id)}
-                            className={'ms-label ' + (selected.includes(l) ? 'ms-selected' : '')}
-                            style={{ width: labelWidth }}
-                            onClick={(e) => {
-                              if (e.ctrlKey || e.metaKey) {
-                                if (l.id !== sel) setSelection((ids) => (ids.includes(l.id) ? ids.filter((x) => x !== l.id) : [...ids, l.id]));
-                              } else selectLayer(l.id);
-                            }}
-                          >
-                            <button
-                              disabled={!keyed.length}
-                              title="Show keyframes"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (sel !== l.id) selectLayer(l.id);
-                                expand(sel !== l.id || !expanded);
-                              }}
-                            >
-                              {expanded && sel === l.id ? <ChevronDown /> : <ChevronRight />}
-                            </button>
-                            <span style={{ color }}>V{comp.layers.length - i}</span>
-                            <small>{l.threeD ? '3D' : l.type}</small>
-                            <b>{l.name || l.id}</b>
-                            <button
-                              title={l.locked ? 'Unlock' : 'Lock'}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                commit([{ op: 'set', layer: l.id, path: 'locked', value: !l.locked }]);
-                              }}
-                            >
-                              {l.locked ? <Lock /> : <LockOpen />}
-                            </button>
-                            <button
-                              title="Visibility"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                commit([{ op: 'set', layer: l.id, path: 'hidden', value: !l.hidden }]);
-                              }}
-                            >
-                              {l.hidden ? <EyeOff /> : <Eye />}
-                            </button>
-                          </div>
-                          <div className="ms-lane" style={{ width: tlW }} onPointerDown={scrub}>
-                            <div
-                              className={'ms-clip ' + (sel === l.id ? 'ms-chosen' : '')}
-                              style={{
-                                left: timeX(l.in ?? 0),
-                                width: Math.max(2, timeX((l.out ?? comp.duration) - (l.in ?? 0))),
-                                backgroundColor: color + '67',
-                                borderColor: color + 'af',
-                                opacity: l.hidden ? 0.4 : 1,
-                              }}
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                                slide(e, l);
-                              }}
-                            >
-                              {l.image?.src?.startsWith('data:image/webp;base64,') && <Filmstrip src={l.image.src} />}
-                              <span>{l.name || l.id}</span>
-                              {overview &&
-                                (!expanded || l.id !== sel) &&
-                                overview.keys
-                                  .slice(0, 120)
-                                  .map((k) => <b key={k.t} style={{ left: timeX(k.t * (l.stretch || 1) + (l.start ?? 0) - (l.in ?? 0)) }} />)}
-                              <i onPointerDown={(e) => slide(e, l, 'start')} />
-                              <i onPointerDown={(e) => slide(e, l, 'end')} />
-                            </div>
-                          </div>
-                        </div>
-                        {expanded &&
-                          l.id === sel &&
-                          keyed.map(({ path, keys }) => (
-                            <div key={path} className={`flex items-center h-5 ${selProp?.path === path ? 'bg-violet-500/10' : ''}`}>
-                              <button
-                                type="button"
-                                style={{ width: labelWidth }}
-                                onClick={() => setSelProp({ base: '', path })}
-                                className="ms-path shrink-0 pl-5 pr-1 text-left text-[10.5px] text-slate-400 truncate cursor-default"
-                              >
-                                {path}
-                              </button>
-                              <div
-                                className="relative h-4"
-                                style={{ width: tlW }}
-                                onPointerMove={(e) => {
-                                  const d = keyDrag.current;
-                                  if (!d || l.locked) return;
-                                  const nt = Math.max(0, d.from + (((e.clientX - d.x0) / tlW) * comp.duration) / (l.stretch || 1));
-                                  const snapped = Math.round(nt * comp.fps) / comp.fps;
-                                  const raw = getAt(l, d.path) as { k: Key<unknown>[] };
-                                  const key = raw.k.find((kk) => Math.abs(kk.t - d.from) < 1e-6);
-                                  if (!key || Math.abs(snapped - d.from) < 1e-6) return;
-                                  onChange(
-                                    applyOps(comp, [
-                                      { op: 'unkey', layer: l.id, path: d.path, t: d.from },
-                                      { op: 'key', layer: l.id, path: d.path, t: snapped, v: key.v, ...(key.e ? { e: key.e } : {}) },
-                                    ]),
-                                  );
-                                  keyDrag.current = { ...d, from: snapped, x0: e.clientX - ((nt - snapped) / comp.duration) * tlW };
-                                  setSelProp({ base: '', path: d.path, t: snapped });
-                                }}
-                                onPointerUp={() => (keyDrag.current = null)}
-                              >
-                                {keys.map((kk) => {
-                                  const x = timeX(kk.t * (l.stretch || 1) + (l.start ?? 0));
-                                  const on = selProp?.path === path && selProp.t !== undefined && Math.abs(selProp.t - kk.t) < 1e-6;
-                                  return (
-                                    <span
-                                      key={kk.t}
-                                      title={`${kk.t.toFixed(2)}s · ${JSON.stringify(kk.v).slice(0, 40)} · ${Array.isArray(kk.e) ? 'bezier' : (kk.e ?? 'linear')}`}
-                                      onPointerDown={(e) => {
-                                        e.stopPropagation();
-                                        (e.currentTarget.parentElement as Element).setPointerCapture(e.pointerId);
-                                        remember();
-                                        keyDrag.current = { layer: l.id, path, from: kk.t, x0: e.clientX };
-                                        setSelProp({ base: '', path, t: kk.t });
-                                      }}
-                                      onDoubleClick={() => commit([{ op: 'unkey', layer: l.id, path, t: kk.t }])}
-                                      className={`absolute top-0.5 w-3 h-3 -ml-1.5 rotate-45 ${kk.e === 'hold' ? 'rounded-none' : 'rounded-[2px]'} ${on ? 'bg-amber-300' : 'bg-amber-500/80'} cursor-ew-resize`}
-                                      style={{ left: x }}
-                                    />
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                      </div>
-                    );
-                  })}
-                  {comp.soundtrack && (
-                    <div className="ms-track">
-                      <div className="ms-label" style={{ width: labelWidth }}>
-                        <span className="text-emerald-300">A1</span>
-                        <b>{comp.soundtrack.name}</b>
-                        <button
-                          title="Mute soundtrack"
-                          onClick={() => commit([{ op: 'comp', set: { soundtrack: { ...comp.soundtrack!, muted: !comp.soundtrack?.muted } } }])}
-                        >
-                          {comp.soundtrack.muted ? <VolumeX /> : <Volume2 />}
-                        </button>
-                        <button title="Remove soundtrack" onClick={() => commit([{ op: 'comp', set: { soundtrack: undefined } }])}>
-                          <X />
-                        </button>
-                      </div>
-                      <div className="ms-lane" style={{ width: tlW }} onPointerDown={scrub}>
-                        <svg
-                          width={tlW}
-                          height="100%"
-                          viewBox={'0 0 ' + comp.duration * comp.soundtrack.fps + ' 200'}
-                          preserveAspectRatio="none"
-                          style={{ background: '#19433e', opacity: comp.soundtrack.muted ? 0.4 : 1 }}
-                        >
-                          <path
-                            stroke="#5fcead"
-                            strokeWidth=".72"
-                            d={comp.soundtrack.levels.map((v, i) => 'M' + i + ' ' + (100 - v) + 'v' + 2 * v).join(' ')}
-                          />
-                        </svg>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                    <Grade l={layer} local={lt(layer)} commit={commit} />
+                  )
+                ) : wholeGraph ? (
+                  layer ? (
+                    <FlowEditor comp={comp} layer={layer} save={(flow) => commit([{ op: 'comp', set: { flow } }])} />
+                  ) : (
+                    <p>Pick a layer.</p>
+                  )
+                ) : (
+                  <LayerGraph
+                    comp={comp}
+                    picked={sel}
+                    colorOf={layerColor}
+                    commit={commit}
+                    onPick={(id, part) => {
+                      if (id !== sel) selectLayer(id);
+                      showHist(false);
+                      const l = comp.layers.find((x) => x.id === id);
+                      setTab(part === 'effect' ? 'Effects' : part === 'source' && l?.text ? 'Text' : 'Layer');
+                    }}
+                    onView={setViewed}
+                    say={setNote}
+                    onAddEffect={(type, l) => addEffect(type, [l])}
+                    onDeleteLayer={(l) => {
+                      commit([{ op: 'removeLayer', layer: l.id }]);
+                      if (!l.locked) selectLayer(comp.layers.find((x) => x !== l)?.id ?? null);
+                    }}
+                  />
+                )}
               </div>
             )}
-          </section>
-          <aside className="ms-ins" hidden={!right || cinema}>
-            <div className="ms-size" onPointerDown={(e) => drag(e, (x) => RW(clamp(rightW - x, 310, innerWidth * 0.42)))} />
-            <div className="ms-line">
-              <button className={!hist ? 'ms-active' : ''} onClick={() => showHist(false)}>
-                <SlidersHorizontal />
-                Inspector
-              </button>
-              <button className={hist ? 'ms-active' : ''} onClick={() => showHist(true)}>
-                <History />
-                History
-              </button>
-              <i />
-              <button title="Hide inspector" onClick={() => showRight(false)}>
-                <PanelRight />
-              </button>
+            {leftView && rightView && (
+              <div
+                className="ms-splitter"
+                title="Drag to give one side more room"
+                onPointerDown={(e) => {
+                  const wide = e.currentTarget.parentElement!.clientWidth;
+                  drag(e, (x) => setSplit2(clamp(split2 + x / wide, 0.2, 0.7)));
+                }}
+              />
+            )}
+            {rightView && (
+              <div className="ms-pane" role="region" aria-label={rightView} style={{ flex: 1 }} ref={bottomBox}>
+                <div className="ms-pane-head">
+                  <b>{rightView}</b>
+                  <span className="flex-1" />
+            {selected.length > 1 ? (
+              <div className="ms-actions">
+                <span className="text-[11px] text-slate-300 px-1">{selected.length} layers</span>
+                <button type="button" className="ms-tab" onClick={() => commit(selected.map((item) => ({ op: 'duplicate', layer: item.id })))}>
+                  Duplicate
+                </button>
+                <button type="button" className="ms-tab" onClick={() => commit(selected.map((item) => ({ op: 'set', layer: item.id, path: 'hidden', value: !item.hidden })))}>
+                  Show or hide
+                </button>
+                <button type="button" className="ms-tab" onClick={() => setSelection([])}>
+                  Clear
+                </button>
+              </div>
+            ) : (
+              <div className="ms-actions">
+                <button type="button" title="Split at the playhead (B)" aria-label="Split" disabled={!layer} onClick={split}>
+                  <Scissors />
+                </button>
+                <button type="button" title="Keyframe here (K)" aria-label="Keyframe here" disabled={!layer} onClick={keyAt}>
+                  <Diamond />
+                </button>
+                <button type="button" title="Marker here (M)" aria-label="Marker here" onClick={marker}>
+                  <Bookmark />
+                </button>
+                <button type="button" title={snap ? 'Snap: on' : 'Snap: off'} aria-label="Snap" aria-pressed={snap} onClick={() => setSnap(!snap)}>
+                  <Magnet />
+                </button>
+                <i aria-hidden="true" />
+                <button type="button" title="Layer up" aria-label="Layer up" disabled={!layer} onClick={() => layer && commit([{ op: 'moveLayer', layer: layer.id, index: Math.max(0, comp.layers.indexOf(layer) - 1) }])}>
+                  <ArrowUp />
+                </button>
+                <button type="button" title="Layer down" aria-label="Layer down" disabled={!layer} onClick={() => layer && commit([{ op: 'moveLayer', layer: layer.id, index: comp.layers.indexOf(layer) + 1 }])}>
+                  <ArrowDown />
+                </button>
+                <button type="button" title="Duplicate (Ctrl + D)" aria-label="Duplicate" disabled={!layer} onClick={() => layer && commit([{ op: 'duplicate', layer: layer.id }])}>
+                  <Copy />
+                </button>
+                <button
+                  type="button"
+                  title="Delete (Del)"
+                  aria-label="Delete"
+                  disabled={!layer}
+                  onClick={() => {
+                    if (!layer) return;
+                    commit([{ op: 'removeLayer', layer: layer.id }]);
+                    if (!layer.locked) selectLayer(comp.layers.find((x) => x !== layer)?.id ?? null);
+                  }}
+                >
+                  <Trash2 />
+                </button>
+              </div>
+            )}
+                  <span className="flex-1" />
+                  <div className="ms-actions">
+                    {rightView === 'Keyframes' ? (
+                      <>
+                  <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => TZ(Math.max(1, timelineZoom - 1))}>
+                    <ZoomOut />
+                  </button>
+                  <input type="range" min={1} max={10} aria-label="Timeline zoom" value={timelineZoom} onChange={(e) => TZ(+e.target.value)} />
+                  <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => TZ(Math.min(10, timelineZoom + 1))}>
+                    <ZoomIn />
+                  </button>
+                      </>
+                    ) : (
+                <PlainSelect className="w-[150px]" aria-label="Active layer" value={sel ?? ''} onChange={(e) => selectLayer(e.target.value)}>
+                  <option value="">Pick a layer</option>
+                  {comp.layers.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name || x.id}
+                    </option>
+                  ))}
+                </PlainSelect>
+                    )}
+                  </div>
+                </div>
+                {rightView === 'Spline' ? (
+            <div className="ms-curves">
+              <div>
+                {layer &&
+                  animatedPaths(layer).map(({ path, keys }) => (
+                    <button
+                      key={path}
+                      className={selProp?.path === path ? 'ms-on' : ''}
+                      onClick={() => setSelProp({ path, base: '', t: keys[0]?.t })}
+                    >
+                      {nicePath(path, layer)} <span>
+                              {keys.length} key{keys.length === 1 ? '' : 's'}
+                            </span>
+                    </button>
+                  ))}
+              </div>
+              <div className="shrink-0 border-t border-edge p-2">
+                <div className="text-[11.5px] text-slate-400 mb-1">
+                  {selectedKeys.length > 1 && (
+                    <label className="float-right">
+                      <input type="checkbox" checked={easeAll} onChange={(ev) => setEaseAll(ev.target.checked)} /> All keys
+                    </label>
+                  )}
+                  <button type="button" className="text-indigo-300 mr-2" onClick={() => setSpeedGraph((v) => !v)}>
+                    {speedGraph ? 'Speed' : 'Value'} ↔
+                  </button>
+                  Graph editor {selProp ? <span className="text-slate-200">· {nicePath(selProp.path, layer)}</span> : '· pick a setting with keys'}
+                </div>
+                {layer && selProp && graphKey && selectedKeys.indexOf(graphKey) < selectedKeys.length - 1 ? (
+                  <EaseGraph ease={graphKey.e} values={graphValues} onEase={(e) => setEase(easeOf(e) ?? 'linear')} />
+                ) : (
+                  <p className="text-[11px] text-slate-600">A key eases into the one after it: give a setting two keys, then pick one on the timeline.</p>
+                )}
+              </div>
             </div>
-            {hist ? (
-              <div className="ms-stack">
+                ) : (
+            <div className="ms-roll" style={{ ['--row' as string]: clamp((height - 71) / 5, 33, 56) + 'px' }}>
+              <div style={{ width: labelWidth + tlW, position: 'relative' }}>
+                <div className="ms-head">
+                  <code style={{ width: labelWidth }}>{clock(t, comp.fps)}</code>
+                  <div className="ms-ruler" style={{ width: tlW }} onPointerDown={scrub}>
+                    {Array.from({ length: Math.max(1, Math.floor(tlW / 72)) }, (_, i) => {
+                      const n = (i * comp.duration) / Math.max(1, Math.floor(tlW / 72));
+                      return (
+                        <small key={i} style={{ left: timeX(n) }}>
+                          {clock(n, comp.fps).slice(3)}
+                        </small>
+                      );
+                    })}
+                    {markers.map((x) => (
+                      <b key={x} style={{ left: timeX(x) }} />
+                    ))}
+                  </div>
+                </div>
+                <div className="ms-needle" style={{ left: labelWidth + timeX(t) }} />
+                {comp.layers.map((l, i) => {
+                  const keyed = animatedPaths(l);
+                  const overview =
+                    keyed.find((k) => k.path === (l.id === sel ? selProp?.path : '')) ??
+                    keyed.find((k) => k.path === 'transform.scale') ??
+                    keyed[0];
+                  const color = layerColor(l);
+                  return (
+                    <div
+                      key={l.id}
+                      onDragOver={(ev) => ev.preventDefault()}
+                      onDrop={(ev) => {
+                        const code = ev.dataTransfer.getData('application/x-motion-effect');
+                        if (code) addEffect(code as (typeof EFFECT_TYPES)[number], [l]);
+                        const from = ev.dataTransfer.getData('application/x-dhvani-layer');
+                        if (from) commit([{ op: 'moveLayer', layer: from, index: i }]);
+                      }}
+                    >
+                      <div className="ms-track">
+                        <div
+                          draggable={!l.locked}
+                          onDragStart={(e) => e.dataTransfer.setData('application/x-dhvani-layer', l.id)}
+                          className={'ms-label ' + (selected.includes(l) ? 'ms-selected' : '')}
+                              title={`${l.threeD ? '3D ' : ''}${nice(l.type)} layer: click to pick it (Ctrl + click: more than one), drag to move it up or down`}
+                          style={{ width: labelWidth }}
+                          onClick={(e) => {
+                            if (e.ctrlKey || e.metaKey) {
+                              if (l.id !== sel) setSelection((ids) => (ids.includes(l.id) ? ids.filter((x) => x !== l.id) : [...ids, l.id]));
+                            } else selectLayer(l.id);
+                          }}
+                        >
+                          <button
+                            disabled={!keyed.length}
+                            title="Show its keyframes"
+                              aria-label="Show its keyframes"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (sel !== l.id) selectLayer(l.id);
+                              expand(sel !== l.id || !expanded);
+                            }}
+                          >
+                            {expanded && sel === l.id ? <ChevronDown /> : <ChevronRight />}
+                          </button>
+                          <span className="ms-badge">V{comp.layers.length - i}</span>
+                          
+                          <b>{l.name || l.id}</b>
+                          <button
+                            title={l.locked ? 'Unlock' : 'Lock'}
+                              aria-label={l.locked ? 'Unlock' : 'Lock'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              commit([{ op: 'set', layer: l.id, path: 'locked', value: !l.locked }]);
+                            }}
+                          >
+                            {l.locked ? <Lock /> : <LockOpen />}
+                          </button>
+                          <button
+                            title={l.hidden ? 'Show' : 'Hide'}
+                              aria-label={l.hidden ? 'Show' : 'Hide'}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              commit([{ op: 'set', layer: l.id, path: 'hidden', value: !l.hidden }]);
+                            }}
+                          >
+                            {l.hidden ? <EyeOff /> : <Eye />}
+                          </button>
+                        </div>
+                        <div className="ms-lane" style={{ width: tlW }} onPointerDown={scrub}>
+                          <div
+                            className={'ms-clip ' + (sel === l.id ? 'ms-chosen' : '')}
+                            style={{
+                              left: timeX(l.in ?? 0),
+                              width: Math.max(2, timeX((l.out ?? comp.duration) - (l.in ?? 0))),
+                              backgroundColor: color,
+                              opacity: l.hidden ? 0.4 : 1,
+                            }}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              slide(e, l);
+                            }}
+                          >
+                            {l.image?.src?.startsWith('data:image/webp;base64,') && <Filmstrip src={l.image.src} />}
+                            <span>{l.name || l.id}</span>
+                            {overview &&
+                              (!expanded || l.id !== sel) &&
+                              overview.keys
+                                .slice(0, 120)
+                                .map((k) => <b key={k.t} style={{ left: timeX(k.t * (l.stretch || 1) + (l.start ?? 0) - (l.in ?? 0)) }} />)}
+                            <i onPointerDown={(e) => slide(e, l, 'start')} />
+                            <i onPointerDown={(e) => slide(e, l, 'end')} />
+                          </div>
+                        </div>
+                      </div>
+                      {expanded &&
+                        l.id === sel &&
+                        keyed.map(({ path, keys }) => (
+                          <div key={path} className={`flex items-center h-5 ${selProp?.path === path ? 'bg-violet-500/10' : ''}`}>
+                            <button
+                              type="button"
+                              style={{ width: labelWidth }}
+                              onClick={() => setSelProp({ base: '', path })}
+                              className="ms-path shrink-0 pl-5 pr-1 text-left text-[10.5px] text-slate-400 truncate cursor-default"
+                            >
+                              {path}
+                            </button>
+                            <div
+                              className="relative h-4"
+                              style={{ width: tlW }}
+                              onPointerMove={(e) => {
+                                const d = keyDrag.current;
+                                if (!d || l.locked) return;
+                                const nt = Math.max(0, d.from + (((e.clientX - d.x0) / tlW) * comp.duration) / (l.stretch || 1));
+                                const snapped = Math.round(nt * comp.fps) / comp.fps;
+                                const raw = getAt(l, d.path) as { k: Key<unknown>[] };
+                                const key = raw.k.find((kk) => Math.abs(kk.t - d.from) < 1e-6);
+                                if (!key || Math.abs(snapped - d.from) < 1e-6) return;
+                                onChange(
+                                  applyOps(comp, [
+                                    { op: 'unkey', layer: l.id, path: d.path, t: d.from },
+                                    { op: 'key', layer: l.id, path: d.path, t: snapped, v: key.v, ...(key.e ? { e: key.e } : {}) },
+                                  ]),
+                                );
+                                keyDrag.current = { ...d, from: snapped, x0: e.clientX - ((nt - snapped) / comp.duration) * tlW };
+                                setSelProp({ base: '', path: d.path, t: snapped });
+                              }}
+                              onPointerUp={() => (keyDrag.current = null)}
+                            >
+                              {keys.map((kk) => {
+                                const x = timeX(kk.t * (l.stretch || 1) + (l.start ?? 0));
+                                const on = selProp?.path === path && selProp.t !== undefined && Math.abs(selProp.t - kk.t) < 1e-6;
+                                return (
+                                  <span
+                                    key={kk.t}
+                                    title={`${kk.t.toFixed(2)} s · ${JSON.stringify(kk.v).slice(0, 40)} · ${Array.isArray(kk.e) ? 'Curve' : nice(String(kk.e ?? 'linear'))}\nDrag to move it · double-click to take it away`}
+                                    onPointerDown={(e) => {
+                                      e.stopPropagation();
+                                      (e.currentTarget.parentElement as Element).setPointerCapture(e.pointerId);
+                                      remember();
+                                      keyDrag.current = { layer: l.id, path, from: kk.t, x0: e.clientX };
+                                      setSelProp({ base: '', path, t: kk.t });
+                                    }}
+                                    onDoubleClick={() => commit([{ op: 'unkey', layer: l.id, path, t: kk.t }])}
+                                    className={`absolute top-0.5 w-3 h-3 -ml-1.5 rotate-45 ${kk.e === 'hold' ? 'rounded-none' : 'rounded-[2px]'} ${on ? 'bg-amber-300' : 'bg-amber-500/80'} cursor-ew-resize`}
+                                    style={{ left: x }}
+                                  />
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  );
+                })}
+                {comp.soundtrack && (
+                  <div className="ms-track">
+                    <div className="ms-label" style={{ width: labelWidth }}>
+                      <span className="ms-badge">A1</span>
+                      <b>{comp.soundtrack.name}</b>
+                      <button
+                        title="Mute soundtrack"
+                        onClick={() => commit([{ op: 'comp', set: { soundtrack: { ...comp.soundtrack!, muted: !comp.soundtrack?.muted } } }])}
+                      >
+                        {comp.soundtrack.muted ? <VolumeX /> : <Volume2 />}
+                      </button>
+                      <button title="Remove soundtrack" onClick={() => commit([{ op: 'comp', set: { soundtrack: undefined } }])}>
+                        <X />
+                      </button>
+                    </div>
+                    <div className="ms-lane" style={{ width: tlW }} onPointerDown={scrub}>
+                      <svg
+                        width={tlW}
+                        height="100%"
+                        viewBox={'0 0 ' + comp.duration * comp.soundtrack.fps + ' 200'}
+                        preserveAspectRatio="none"
+                        style={{ background: '#19433e', opacity: comp.soundtrack.muted ? 0.4 : 1 }}
+                      >
+                        <path
+                          stroke="#5fcead"
+                          strokeWidth=".72"
+                          d={comp.soundtrack.levels.map((v, i) => 'M' + i + ' ' + (100 - v) + 'v' + 2 * v).join(' ')}
+                        />
+                      </svg>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+        <aside aria-label="Inspector" className="ms-ins" data-tall={tall} hidden={!right || cinema}>
+          <div className="ms-size" title="Drag to make the Inspector wider or narrower" onPointerDown={(e) => drag(e, (x) => RW(clamp(rightW - x, 310, innerWidth * 0.42)))} />
+          <div className="vphead ms-head-bar">
+            <b>{hist ? 'History' : layer && tab !== 'Motion' ? 'Layer' : 'Motion'}</b>
+            <span className="flex-1" />
+            <button type="button" aria-pressed={hist} aria-label="History" title={hist ? 'Back to the settings' : 'History: go back to an earlier step'} onClick={() => showHist(!hist)} className={`${chip} w-6`}>
+              <History className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" aria-pressed={tall} aria-label="Full height" title={tall ? 'Beside the picture only' : 'Full height, beside the timeline too'} onClick={() => setTall(!tall)} className={`${chip} w-6`}>
+              <TallIcon tall={tall} className="w-4 h-4" />
+            </button>
+          </div>
+          {hist ? (
+            <div className="ms-content custom-scrollbar">
+              <div className="ms-rows">
                 {history
                   .map((c, i) => (
                     <button
                       key={i}
+                      type="button"
+                      className="ms-row"
+                      title="Go back to here (Redo comes forward again)"
                       onClick={() => {
                         redoStack([...history.slice(i + 1), comp, ...future]);
                         setHistory(history.slice(0, i));
                         restore(c);
+                        showHist(true);
                       }}
                     >
-                      {i + 1} · {c.name || 'Composition'} · {c.layers.length} layers
+                      <RotateCcw />
+                      Step {i + 1} · {c.layers.length} layer{c.layers.length === 1 ? '' : 's'}
                     </button>
                   ))
                   .reverse()}
-                {!history.length && <p>No edits yet</p>}
               </div>
-            ) : (
-              <>
-                <div className="ms-line">
-                  {['All', 'Text', '3D', 'Lighting', 'Settings'].map((x) => (
-                    <button
-                      key={x}
-                      className={tab === x ? 'ms-on' : ''}
-                      disabled={x === 'Text' && !layer?.text}
-                      onClick={() => {
-                        setTab(x);
-                        setOpen({ ...open, text: true, transform: true, layer: x === 'Settings' });
-                      }}
-                    >
-                      {x}
-                    </button>
-                  ))}
+              {!history.length && <p>No changes yet.</p>}
+            </div>
+          ) : (
+            <>
+              {layer && (
+                <div className="ms-who">
+                  <span aria-hidden="true">
+                    <LayerIcon />
+                  </span>
+                  <input
+                    value={layer.name ?? ''}
+                    placeholder={layer.id}
+                    aria-label="Layer name"
+                    title="The layer's name: type to rename"
+                    onChange={(e) => commit([{ op: 'set', layer: layer.id, path: 'name', value: e.target.value || null }])}
+                  />
+                  <small>{layer.threeD ? '3D ' + nice(layer.type).toLowerCase() : nice(layer.type)}</small>
                 </div>
-                <div className="flex-1 min-h-0 overflow-y-auto">
-                  {!layer && <p className="p-3 text-[12px] text-slate-500">Pick a layer.</p>}
-                  {layer && (
-                    <>
-                      <div className="flex items-center gap-1 h-8 px-2 border-b border-edge">
-                        <input
-                          value={layer.name ?? ''}
-                          placeholder={layer.id}
-                          onChange={(e) => commit([{ op: 'set', layer: layer.id, path: 'name', value: e.target.value || null }])}
-                          className="flex-1 h-6 rounded bg-[#0f1013] border border-edge px-1 text-[12px]"
-                        />
-                        <span className="text-[10px] uppercase text-slate-500">{layer.type}</span>
-                      </div>
-
-                      {layer.locked ? (
-                        <button className="ms-note" onClick={() => commit([{ op: 'set', layer: layer.id, path: 'locked', value: false }])}>
-                          Unlock to edit
-                        </button>
-                      ) : (
-                        <>
-                          {(tab === 'All' || tab === 'Text') && (
-                            <>
-                              {layer.text && (
-                                <Group open={open} setOpen={setOpen} id="text" label="Text">
-                                  {TEXT_DEFS.map((d) => (
-                                    <PropRow key={d.path} base="" def={d} layerId={layer.id} ed={ed} />
-                                  ))}
-                                </Group>
-                              )}
-                            </>
-                          )}
-                          {(tab === 'All' || tab === 'Settings') && (
-                            <>
-                              <Group open={open} setOpen={setOpen} id="layer" label="Layer">
-                                <div className="grid grid-cols-[110px_1fr] gap-y-1 gap-x-2 px-2 text-[11.5px] items-center">
-                                  <span>In / out (s)</span>
-                                  <span className="flex gap-1">
-                                    <NumIn v={layer.in ?? 0} onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'in', value: n }])} />
-                                    <NumIn
-                                      v={layer.out ?? comp.duration}
-                                      onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'out', value: n }])}
-                                    />
-                                  </span>
-                                  <span>Start / stretch</span>
-                                  <span className="flex gap-1">
-                                    <NumIn v={layer.start ?? 0} onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'start', value: n }])} />
-                                    <NumIn
-                                      v={layer.stretch ?? 1}
-                                      onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'stretch', value: n || 1 }])}
-                                    />
-                                  </span>
-                                  <span>Parent</span>
-                                  <select
-                                    value={layer.parent ?? ''}
-                                    onChange={(e) => commit([{ op: 'set', layer: layer.id, path: 'parent', value: e.target.value || null }])}
-                                    className="h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
+              )}
+              <InspectorTabs<Tab> label="Settings" tabs={tabs} value={tab} onChange={setTab} className="px-1" />
+              <div className="ms-settings custom-scrollbar">
+                {tab === 'Motion' ? (
+                  <Group open={open} setOpen={setOpen} id="motion" label="This motion">
+                    <div className="ms-fields">
+                      <span>Picture</span>
+                      <span className="font-mono">
+                        {comp.w} × {comp.h}
+                      </span>
+                      <span>Length</span>
+                      <span className="flex items-center gap-1.5">
+                        <NumIn label="Length in seconds" v={comp.duration} onV={(n) => setComp({ duration: Math.max(0.1, n) })} /> s
+                      </span>
+                      <span>Frame rate</span>
+                      <span className="flex items-center gap-1.5">
+                        <NumIn label="Frame rate" v={comp.fps} onV={(n) => setComp({ fps: Math.max(1, Math.round(n)) })} /> fps
+                      </span>
+                      <span>Loop</span>
+                      <label>
+                        <input type="checkbox" checked={Boolean(comp.loop)} onChange={(e) => setComp({ loop: e.target.checked })} />
+                      </label>
+                      <span title="Use WebGL for supported blends and shutter samples">GPU mix</span>
+                      <label>
+                        <input type="checkbox" checked={Boolean(comp.gpuComposite)} onChange={(e) => setComp({ gpuComposite: e.target.checked })} />
+                      </label>
+                    </div>
+                  </Group>
+                ) : !layer ? null : layer.locked ? (
+                  <button type="button" className="ms-wide" onClick={() => commit([{ op: 'set', layer: layer.id, path: 'locked', value: false }])}>
+                    <LockOpen />
+                    Unlock to edit
+                  </button>
+                ) : (
+                  <>
+                    {tab === 'Text' && layer.text && (
+                      <Group open={open} setOpen={setOpen} id="text" label="Text">
+                        {TEXT_DEFS.map((d) => (
+                          <PropRow key={d.path} base="" def={d} layerId={layer.id} ed={ed} />
+                        ))}
+                      </Group>
+                    )}
+                    {tab === 'Text' && (
+                      <>
+                        {layer.text && (
+                          <Group
+                            open={open}
+                            setOpen={setOpen}
+                            id="animators"
+                            label="Animators"
+                            tail={<RowTail label="Animators" />}
+                            right={
+                              <PlainSelect
+                                value=""
+                                onChange={(e) => {
+                                  const p = e.target.value;
+                                  if (!p) return;
+                                  const list = layer.text?.animators ?? [];
+                                  commit([
+                                    {
+                                      op: 'set',
+                                      layer: layer.id,
+                                      path: `text.animators.${list.length}`,
+                                      value: {
+                                        name: `Animator ${list.length + 1}`,
+                                        props: { [p]: ANIM_PROPS[p].def },
+                                        selectors: [{ type: 'range', start: 0, end: 100, offset: 0 }],
+                                      },
+                                    },
+                                  ]);
+                                }}
+                                className="h-6 rounded bg-violet-600 text-white text-[11px]"
+                              >
+                                <option value="">+ Animate…</option>
+                                {Object.keys(ANIM_PROPS).map((p) => (
+                                  <option key={p} value={p}>
+                                          {nice(p)}
+                                        </option>
+                                ))}
+                              </PlainSelect>
+                            }
+                          >
+                            {(layer.text.animators ?? []).map((an, ai) => (
+                              <Part
+                                key={ai}
+                                label={an.name ?? `Animator ${ai + 1}`}
+                                onDelete={() => commit([{ op: 'set', layer: layer.id, path: `text.animators.${ai}`, value: null }])}
+                              >
+                                <div className="flex gap-1 pb-1">
+                                  <PlainSelect
+                                    value=""
+                                    onChange={(e) => {
+                                      const p = e.target.value;
+                                      if (p)
+                                        commit([
+                                          { op: 'set', layer: layer.id, path: `text.animators.${ai}.props.${p}`, value: ANIM_PROPS[p].def },
+                                        ]);
+                                    }}
+                                    className="h-5 rounded bg-slate-800 text-[10.5px]"
                                   >
-                                    <option value="">None</option>
-                                    {comp.layers
-                                      .filter((x) => x.id !== layer.id)
-                                      .map((x) => (
-                                        <option key={x.id} value={x.id}>
-                                          {x.name ?? x.id}
+                                    <option value="">+ Property</option>
+                                    {Object.keys(ANIM_PROPS)
+                                      .filter((p) => !(p in an.props))
+                                      .map((p) => (
+                                        <option key={p} value={p}>
+                                          {nice(p)}
                                         </option>
                                       ))}
-                                  </select>
-                                  <span>Track matte</span>
-                                  <span className="flex gap-1">
-                                    <select
-                                      value={layer.matte?.layer ?? ''}
-                                      onChange={(e) =>
-                                        commit([
-                                          {
-                                            op: 'set',
-                                            layer: layer.id,
-                                            path: 'matte',
-                                            value: e.target.value ? { layer: e.target.value, mode: layer.matte?.mode ?? 'alpha' } : null,
-                                          },
-                                        ])
-                                      }
-                                      className="flex-1 h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
-                                    >
-                                      <option value="">None</option>
-                                      {comp.layers
-                                        .filter((x) => x.id !== layer.id)
-                                        .map((x) => (
-                                          <option key={x.id} value={x.id}>
-                                            {x.name ?? x.id}
-                                          </option>
-                                        ))}
-                                    </select>
-                                    {layer.matte && (
-                                      <select
-                                        value={layer.matte.mode}
-                                        onChange={(e) => commit([{ op: 'set', layer: layer.id, path: 'matte.mode', value: e.target.value }])}
-                                        className="h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
-                                      >
-                                        {['alpha', 'alphaInv', 'luma', 'lumaInv'].map((m) => (
-                                          <option key={m}>{m}</option>
-                                        ))}
-                                      </select>
-                                    )}
-                                  </span>
-                                  <span>Blend</span>
-                                  <select
-                                    value={layer.blend ?? 'normal'}
-                                    onChange={(e) =>
+                                  </PlainSelect>
+                                  <PlainSelect
+                                    value=""
+                                    onChange={(e) => {
+                                      const ty = e.target.value;
+                                      if (!ty) return;
+                                      const sel2 =
+                                        ty === 'range'
+                                          ? { type: 'range', start: 0, end: 100 }
+                                          : ty === 'wiggly'
+                                            ? { type: 'wiggly', maxAmount: 100, minAmount: -100, wigglesPerSecond: 2 }
+                                            : { type: 'expression', amount: 'textIndex / textTotal * 100' };
                                       commit([
-                                        { op: 'set', layer: layer.id, path: 'blend', value: e.target.value === 'normal' ? null : e.target.value },
-                                      ])
-                                    }
-                                    className="h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
+                                        {
+                                          op: 'set',
+                                          layer: layer.id,
+                                          path: `text.animators.${ai}.selectors.${an.selectors.length}`,
+                                          value: sel2,
+                                        },
+                                      ]);
+                                    }}
+                                    className="h-5 rounded bg-slate-800 text-[10.5px]"
                                   >
-                                    {BLEND_MODES.map((m) => (
-                                      <option key={m}>{m}</option>
-                                    ))}
-                                  </select>
-                                  <span>Switches</span>
-                                  <span className="flex gap-3">
-                                    {(['threeD', 'motionBlur', 'solo'] as const).map((s) => (
-                                      <label key={s} className="flex items-center gap-1">
-                                        <input
-                                          type="checkbox"
-                                          checked={Boolean(layer[s])}
-                                          onChange={(e) => commit([{ op: 'set', layer: layer.id, path: s, value: e.target.checked || null }])}
-                                        />
-                                        {s === 'threeD' ? '3D' : s === 'motionBlur' ? 'Motion blur' : 'Solo'}
-                                      </label>
-                                    ))}
-                                  </span>
+                                    <option value="">+ Selector</option>
+                                    <option value="range">Range</option>
+                                    <option value="wiggly">Wiggly</option>
+                                    <option value="expression">Expression</option>
+                                  </PlainSelect>
                                 </div>
-                              </Group>
-                            </>
-                          )}
-                          {(tab === '3D' || tab === 'Lighting') && !layer.threeD && (
-                            <button
-                              className="ms-note"
-                              onClick={() =>
-                                commit([
-                                  { op: 'set', layer: layer.id, path: 'threeD', value: true },
-                                  { op: 'set', layer: layer.id, path: 'lighting', value: 100 },
-                                ])
-                              }
-                            >
-                              Enable 3D
-                            </button>
-                          )}
-                          {tab !== 'Settings' && tab !== 'Text' && (
-                            <>
-                              {layer.type !== 'camera' && (
-                                <Group open={open} setOpen={setOpen} id="transform" label="Transform">
-                                  {transformDefs(layer, comp)
-                                    .filter((d) => tab === 'All' || (tab === 'Lighting') === /^(light|spot|castShadow|gloss|reflection)/.test(d.path))
-                                    .map((d) => (
-                                      <PropRow key={d.path} base="" def={d} layerId={layer.id} ed={ed} />
-                                    ))}
-                                </Group>
-                              )}
-                              {layer.camera && (
-                                <Group open={open} setOpen={setOpen} id="camera" label="Camera">
+                                {Object.keys(an.props).map((p) => (
                                   <PropRow
-                                    base=""
+                                    key={p}
+                                    base={`text.animators.${ai}.props`}
                                     def={{
-                                      path: 'transform.position',
-                                      label: 'Position',
-                                      kind: 'vec',
-                                      def: [comp.w / 2, comp.h / 2, -comp.w * 1.38889],
+                                      path: p,
+                                      label: nice(p),
+                                      kind: ANIM_PROPS[p]?.kind ?? 'num',
+                                      def: ANIM_PROPS[p]?.def ?? 0,
                                       animatable: true,
                                     }}
                                     layerId={layer.id}
                                     ed={ed}
+                                    onRemove={() => commit([{ op: 'set', layer: layer.id, path: `text.animators.${ai}.props.${p}`, value: null }])}
                                   />
-                                  <PropRow
-                                    base=""
-                                    def={{
-                                      path: 'camera.poi',
-                                      label: 'Point of interest',
-                                      kind: 'vec',
-                                      def: [comp.w / 2, comp.h / 2, 0],
-                                      animatable: true,
-                                    }}
-                                    layerId={layer.id}
-                                    ed={ed}
-                                  />
-                                  {['orbit', 'elevation', 'dolly'].map((path) => (
-                                    <PropRow
-                                      key={path}
-                                      base="camera"
-                                      def={{ path, label: path[0].toUpperCase() + path.slice(1), kind: 'num', def: 0, animatable: true }}
-                                      layerId={layer.id}
-                                      ed={ed}
-                                    />
-                                  ))}
-                                  <PropRow
-                                    base=""
-                                    def={{ path: 'camera.dof', label: 'Depth of field', kind: 'bool', def: false }}
-                                    layerId={layer.id}
-                                    ed={ed}
-                                  />
-                                  <PropRow
-                                    base=""
-                                    def={{ path: 'camera.focus', label: 'Focus distance', kind: 'num', def: comp.w * 1.38889, animatable: true }}
-                                    layerId={layer.id}
-                                    ed={ed}
-                                  />
-                                  <PropRow
-                                    base=""
-                                    def={{ path: 'camera.aperture', label: 'Aperture', kind: 'num', def: 30, animatable: true }}
-                                    layerId={layer.id}
-                                    ed={ed}
-                                  />
-                                  <PropRow
-                                    base=""
-                                    def={{ path: 'camera.zoom', label: 'Zoom', kind: 'num', def: comp.w * 1.38889, animatable: true }}
-                                    layerId={layer.id}
-                                    ed={ed}
-                                  />
-                                </Group>
-                              )}
-                            </>
-                          )}
-                          {(tab === 'All' || tab === 'Settings' || tab === 'Text') && (
-                            <>
-                              {layer.text && (
-                                <Group
-                                  open={open}
-                                  setOpen={setOpen}
-                                  id="animators"
-                                  label="Animators"
-                                  right={
-                                    <select
-                                      value=""
-                                      onChange={(e) => {
-                                        const p = e.target.value;
-                                        if (!p) return;
-                                        const list = layer.text?.animators ?? [];
-                                        commit([
-                                          {
-                                            op: 'set',
-                                            layer: layer.id,
-                                            path: `text.animators.${list.length}`,
-                                            value: {
-                                              name: `Animator ${list.length + 1}`,
-                                              props: { [p]: ANIM_PROPS[p].def },
-                                              selectors: [{ type: 'range', start: 0, end: 100, offset: 0 }],
-                                            },
-                                          },
-                                        ]);
-                                      }}
-                                      className="h-6 rounded bg-violet-600 text-white text-[11px]"
-                                    >
-                                      <option value="">+ Animate…</option>
-                                      {Object.keys(ANIM_PROPS).map((p) => (
-                                        <option key={p}>{p}</option>
-                                      ))}
-                                    </select>
-                                  }
-                                >
-                                  {(layer.text.animators ?? []).map((an, ai) => (
-                                    <div key={ai} className="mx-1 mb-1 rounded border border-edge/70">
-                                      <div className="flex items-center gap-1 px-1 h-7 bg-white/5">
-                                        <span className="text-[11.5px] font-semibold flex-1">{an.name ?? `Animator ${ai + 1}`}</span>
-                                        <select
-                                          value=""
-                                          onChange={(e) => {
-                                            const p = e.target.value;
-                                            if (p)
-                                              commit([
-                                                { op: 'set', layer: layer.id, path: `text.animators.${ai}.props.${p}`, value: ANIM_PROPS[p].def },
-                                              ]);
-                                          }}
-                                          className="h-5 rounded bg-slate-800 text-[10.5px]"
-                                        >
-                                          <option value="">+ Property</option>
-                                          {Object.keys(ANIM_PROPS)
-                                            .filter((p) => !(p in an.props))
-                                            .map((p) => (
-                                              <option key={p}>{p}</option>
-                                            ))}
-                                        </select>
-                                        <select
-                                          value=""
-                                          onChange={(e) => {
-                                            const ty = e.target.value;
-                                            if (!ty) return;
-                                            const sel2 =
-                                              ty === 'range'
-                                                ? { type: 'range', start: 0, end: 100 }
-                                                : ty === 'wiggly'
-                                                  ? { type: 'wiggly', maxAmount: 100, minAmount: -100, wigglesPerSecond: 2 }
-                                                  : { type: 'expression', amount: 'textIndex / textTotal * 100' };
-                                            commit([
-                                              {
-                                                op: 'set',
-                                                layer: layer.id,
-                                                path: `text.animators.${ai}.selectors.${an.selectors.length}`,
-                                                value: sel2,
-                                              },
-                                            ]);
-                                          }}
-                                          className="h-5 rounded bg-slate-800 text-[10.5px]"
-                                        >
-                                          <option value="">+ Selector</option>
-                                          <option>range</option>
-                                          <option>wiggly</option>
-                                          <option>expression</option>
-                                        </select>
-                                        <button
-                                          type="button"
-                                          onClick={() => commit([{ op: 'set', layer: layer.id, path: `text.animators.${ai}`, value: null }])}
-                                        >
-                                          <Trash2 className="w-3 h-3 text-rose-300" />
-                                        </button>
-                                      </div>
-                                      {Object.keys(an.props).map((p) => (
-                                        <div key={p} className="flex items-center">
-                                          <div className="flex-1">
-                                            <PropRow
-                                              base={`text.animators.${ai}.props`}
-                                              def={{
-                                                path: p,
-                                                label: p,
-                                                kind: ANIM_PROPS[p]?.kind ?? 'num',
-                                                def: ANIM_PROPS[p]?.def ?? 0,
-                                                animatable: true,
-                                              }}
-                                              layerId={layer.id}
-                                              ed={ed}
-                                            />
-                                          </div>
-                                          <button
-                                            type="button"
-                                            className="px-1"
-                                            onClick={() =>
-                                              commit([{ op: 'set', layer: layer.id, path: `text.animators.${ai}.props.${p}`, value: null }])
-                                            }
-                                          >
-                                            <X className="w-3 h-3 text-slate-500" />
-                                          </button>
-                                        </div>
-                                      ))}
-                                      {an.selectors.map((s, si) => (
-                                        <div key={si} className="mx-1 my-1 rounded bg-black/20">
-                                          <div className="flex items-center px-1 h-6 text-[11px] text-sky-300">
-                                            <span className="flex-1">{s.type} selector</span>
-                                            <button
-                                              type="button"
-                                              onClick={() =>
-                                                commit([{ op: 'set', layer: layer.id, path: `text.animators.${ai}.selectors.${si}`, value: null }])
-                                              }
-                                            >
-                                              <X className="w-3 h-3 text-slate-500" />
-                                            </button>
-                                          </div>
-                                          {s.type === 'range' &&
-                                            SELECTOR_DEFS.map((d) => (
-                                              <PropRow
-                                                key={d.path}
-                                                base={`text.animators.${ai}.selectors.${si}`}
-                                                def={d}
-                                                layerId={layer.id}
-                                                ed={ed}
-                                              />
-                                            ))}
-                                          {s.type === 'wiggly' &&
-                                            (
-                                              ['maxAmount', 'minAmount', 'wigglesPerSecond', 'correlation', 'temporalPhase', 'spatialPhase'] as const
-                                            ).map((k2) => (
-                                              <PropRow
-                                                key={k2}
-                                                base={`text.animators.${ai}.selectors.${si}`}
-                                                def={{
-                                                  path: k2,
-                                                  label: k2,
-                                                  kind: 'num',
-                                                  def: {
-                                                    maxAmount: 100,
-                                                    minAmount: -100,
-                                                    wigglesPerSecond: 2,
-                                                    correlation: 50,
-                                                    temporalPhase: 0,
-                                                    spatialPhase: 0,
-                                                  }[k2],
-                                                  animatable: true,
-                                                }}
-                                                layerId={layer.id}
-                                                ed={ed}
-                                              />
-                                            ))}
-                                          {s.type === 'expression' && (
-                                            <div className="px-1 pb-1">
-                                              <ExprBox
-                                                value={s.amount}
-                                                onUse={(x) =>
-                                                  commit([
-                                                    { op: 'set', layer: layer.id, path: `text.animators.${ai}.selectors.${si}.amount`, value: x },
-                                                  ])
-                                                }
-                                                onError={setNote}
-                                              />
-                                            </div>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ))}
-                                </Group>
-                              )}
-                              {layer.particles && (
-                                <Group open={open} setOpen={setOpen} id="particles" label="Particles">
-                                  {particleDefs.map((d) => (
-                                    <PropRow key={d.path} base="particles" def={d} layerId={layer.id} ed={ed} />
-                                  ))}
-                                </Group>
-                              )}
-                              {layer.pin && (
-                                <Group open={open} setOpen={setOpen} id="pin" label="Corner pin and bend">
-                                  {(layer.pin.joints?.length ?? 0) < 6 && (
-                                    <button
-                                      className="text-xs px-2 text-teal-300"
-                                      onClick={() =>
-                                        commit([
-                                          {
-                                            op: 'set',
-                                            layer: layer.id,
-                                            path: 'pin.joints',
-                                            value: [...(layer.pin?.joints ?? []), { point: [comp.w / 2, comp.h / 2], offset: [0, 0], radius: 160 }],
-                                          },
-                                        ])
-                                      }
-                                    >
-                                      + Puppet pin
-                                    </button>
-                                  )}
-                                  {layer.pin.joints?.map((_, n) => (
-                                    <div key={n} className="border-y border-edge">
+                                ))}
+                                {an.selectors.map((s, si) => (
+                                  <div key={si} className="ms-sub">
+                                    <div className="flex items-center h-6 text-[11px] text-slate-200">
+                                      <span className="flex-1">{nice(s.type)} selector</span>
                                       <button
-                                        className="text-xs px-2"
-                                        onClick={() => commit([{ op: 'set', layer: layer.id, path: 'pin.joints.' + n, value: null }])}
+                                        type="button"
+                                        onClick={() =>
+                                          commit([{ op: 'set', layer: layer.id, path: `text.animators.${ai}.selectors.${si}`, value: null }])
+                                        }
                                       >
-                                        Remove pin {n + 1}
+                                        <X className="w-3 h-3 text-slate-500" />
                                       </button>
-                                      {(['point', 'offset', 'radius'] as const).map((name) => (
+                                    </div>
+                                    {s.type === 'range' &&
+                                      SELECTOR_DEFS.map((d) => (
                                         <PropRow
-                                          key={name}
-                                          base={'pin.joints.' + n}
+                                          key={d.path}
+                                          base={`text.animators.${ai}.selectors.${si}`}
+                                          def={d}
+                                          layerId={layer.id}
+                                          ed={ed}
+                                        />
+                                      ))}
+                                    {s.type === 'wiggly' &&
+                                      (
+                                        ['maxAmount', 'minAmount', 'wigglesPerSecond', 'correlation', 'temporalPhase', 'spatialPhase'] as const
+                                      ).map((k2) => (
+                                        <PropRow
+                                          key={k2}
+                                          base={`text.animators.${ai}.selectors.${si}`}
                                           def={{
-                                            path: name,
-                                            label: name,
-                                            kind: name === 'radius' ? 'num' : 'vec',
-                                            def: name === 'radius' ? 160 : [0, 0],
-                                            animatable: name === 'offset',
+                                            path: k2,
+                                            label: nice(k2),
+                                            kind: 'num',
+                                            def: {
+                                              maxAmount: 100,
+                                              minAmount: -100,
+                                              wigglesPerSecond: 2,
+                                              correlation: 50,
+                                              temporalPhase: 0,
+                                              spatialPhase: 0,
+                                            }[k2],
+                                            animatable: true,
                                           }}
                                           layerId={layer.id}
                                           ed={ed}
                                         />
                                       ))}
-                                    </div>
-                                  ))}
-                                  {pinDefs(comp).map((d) => (
-                                    <PropRow key={d.path} base="pin" def={d} layerId={layer.id} ed={ed} />
-                                  ))}
-                                </Group>
-                              )}
-                              {layer.shapes && (
-                                <Group open={open} setOpen={setOpen} id="shapes" label="Contents">
-                                  <ShapesEditor
-                                    layer={layer}
-                                    onSet={(v) => commit([{ op: 'set', layer: layer.id, path: 'shapes', value: v }])}
-                                    onError={setNote}
-                                  />
-                                </Group>
-                              )}
-                              {layer.solid && (
-                                <Group open={open} setOpen={setOpen} id="solid" label="Solid">
-                                  <PropRow
-                                    base=""
-                                    def={{ path: 'solid.color', label: 'Colour', kind: 'color', def: '#808080', animatable: true }}
-                                    layerId={layer.id}
-                                    ed={ed}
-                                  />
-                                  <PropRow base="" def={{ path: 'solid.w', label: 'Width', kind: 'num', def: comp.w }} layerId={layer.id} ed={ed} />
-                                  <PropRow base="" def={{ path: 'solid.h', label: 'Height', kind: 'num', def: comp.h }} layerId={layer.id} ed={ed} />
-                                </Group>
-                              )}
-                              {layer.type !== 'camera' && layer.type !== 'null' && (
-                                <Group
-                                  open={open}
-                                  setOpen={setOpen}
-                                  id="masks"
-                                  label="Masks"
-                                  right={
-                                    <span className="flex gap-1">
-                                      {(['Rect', 'Ellipse'] as const).map((m) => (
-                                        <button
-                                          key={m}
-                                          type="button"
-                                          onClick={() => {
-                                            const h = layerHandles(comp, layer.id, t);
-                                            const xs = h ? h.corners.map((c) => c[0]) : [0, 400];
-                                            const ys = h ? h.corners.map((c) => c[1]) : [0, 200];
-                                            // In the layer's own space: its box, before any transform.
-                                            const size = layer.solid ?? layer.image;
-                                            const w = size ? size.w : Math.max(...xs) - Math.min(...xs);
-                                            const hh = size ? size.h : Math.max(...ys) - Math.min(...ys);
-                                            const cx = size ? size.w / 2 : 0;
-                                            const cy = size ? size.h / 2 : layer.text ? -((layer.text.size as number) ?? 100) * 0.35 : 0;
-                                            const path = m === 'Rect' ? rectPath(cx, cy, w, hh) : ellipsePath(cx, cy, w, hh);
+                                    {s.type === 'expression' && (
+                                      <div className="px-1 pb-1">
+                                        <ExprBox
+                                          value={s.amount}
+                                          onUse={(x) =>
                                             commit([
-                                              { op: 'set', layer: layer.id, path: `masks.${layer.masks?.length ?? 0}`, value: { mode: 'add', path } },
-                                            ]);
-                                          }}
-                                          className="h-6 px-1.5 rounded bg-slate-800 text-[11px]"
-                                        >
-                                          + {m}
-                                        </button>
-                                      ))}
-                                    </span>
-                                  }
-                                >
-                                  {(layer.masks ?? []).map((m, mi) => (
-                                    <div key={mi} className="mx-1 mb-1 rounded border border-edge/70">
-                                      <div className="flex items-center h-6 px-1 text-[11.5px] bg-white/5">
-                                        <button type="button" className="flex-1 text-left" onClick={() => setMaskIndex(mi === maskIndex ? -1 : mi)}>
-                                          {m.name ?? `Mask ${mi + 1}`} · {mi === maskIndex ? 'Done' : 'Edit points'}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() => commit([{ op: 'set', layer: layer.id, path: `masks.${mi}`, value: null }])}
-                                        >
-                                          <Trash2 className="w-3 h-3 text-rose-300" />
-                                        </button>
-                                      </div>
-                                      <PropRow
-                                        base={`masks.${mi}`}
-                                        def={{
-                                          path: 'path',
-                                          label: 'Mask path',
-                                          kind: 'path',
-                                          def: { v: [], i: [], o: [], c: true },
-                                          animatable: true,
-                                        }}
-                                        layerId={layer.id}
-                                        ed={ed}
-                                      />
-                                      {MASK_DEFS.map((d) => (
-                                        <PropRow key={d.path} base={`masks.${mi}`} def={d} layerId={layer.id} ed={ed} />
-                                      ))}
-                                    </div>
-                                  ))}
-                                </Group>
-                              )}
-                              {layer.type !== 'camera' && layer.type !== 'null' && (
-                                <Group
-                                  open={open}
-                                  setOpen={setOpen}
-                                  id="effects"
-                                  label="Effects"
-                                  right={
-                                    <select
-                                      value=""
-                                      onChange={(e) => {
-                                        const ty = e.target.value;
-                                        if (ty)
-                                          commit([
-                                            { op: 'set', layer: layer.id, path: `effects.${layer.effects?.length ?? 0}`, value: { type: ty, p: {} } },
-                                          ]);
-                                      }}
-                                      className="h-6 rounded bg-violet-600 text-white text-[11px]"
-                                    >
-                                      <option value="">+ Effect…</option>
-                                      {EFFECT_TYPES.map((x) => (
-                                        <option key={x}>{x}</option>
-                                      ))}
-                                    </select>
-                                  }
-                                >
-                                  {(layer.effects ?? []).map((ef, ei) => (
-                                    <div key={ei} className="mx-1 mb-1 rounded border border-edge/70">
-                                      <div className="flex items-center h-6 px-1 text-[11.5px] bg-white/5 gap-1">
-                                        <input
-                                          type="checkbox"
-                                          checked={ef.enabled !== false}
-                                          onChange={(e) =>
-                                            commit([
-                                              { op: 'set', layer: layer.id, path: `effects.${ei}.enabled`, value: e.target.checked ? null : false },
+                                              { op: 'set', layer: layer.id, path: `text.animators.${ai}.selectors.${si}.amount`, value: x },
                                             ])
                                           }
+                                          onError={setNote}
                                         />
-                                        <span className="flex-1">{ef.type}</span>
-                                        <button
-                                          type="button"
-                                          onClick={() => commit([{ op: 'set', layer: layer.id, path: `effects.${ei}`, value: null }])}
-                                        >
-                                          <Trash2 className="w-3 h-3 text-rose-300" />
-                                        </button>
                                       </div>
-                                      {Object.entries(EFFECT_PARAMS[ef.type]).map(([pk, pd]) => (
-                                        <PropRow
-                                          key={pk}
-                                          base={`effects.${ei}.p`}
-                                          def={{
-                                            path: pk,
-                                            label: pk,
-                                            kind: kindOf(pd),
-                                            def: pd,
-                                            animatable: typeof pd === 'number' || Array.isArray(pd) || kindOf(pd) === 'color',
-                                          }}
-                                          layerId={layer.id}
-                                          ed={ed}
-                                        />
-                                      ))}
-                                    </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </Part>
+                            ))}
+                          </Group>
+                        )}
+                      </>
+                    )}
+                    {tab === 'Layer' && (
+                      <>
+                        {layer.type !== 'camera' && (
+                          <Group open={open} setOpen={setOpen} id="transform" label="Transform">
+                            {transformDefs(layer, comp)
+                              .filter((d) => d.path.startsWith('transform.'))
+                              .map((d) => (
+                                <PropRow key={d.path} base="" def={d} layerId={layer.id} ed={ed} />
+                              ))}
+                          </Group>
+                        )}
+                        {layer.camera && (
+                          <Group open={open} setOpen={setOpen} id="camera" label="Camera">
+                            <PropRow
+                              base=""
+                              def={{
+                                path: 'transform.position',
+                                label: 'Position',
+                                kind: 'vec',
+                                def: [comp.w / 2, comp.h / 2, -comp.w * 1.38889],
+                                animatable: true,
+                              }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                            <PropRow
+                              base=""
+                              def={{
+                                path: 'camera.poi',
+                                label: 'Point of interest',
+                                kind: 'vec',
+                                def: [comp.w / 2, comp.h / 2, 0],
+                                animatable: true,
+                              }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                            {['orbit', 'elevation', 'dolly'].map((path) => (
+                              <PropRow
+                                key={path}
+                                base="camera"
+                                def={{ path, label: path[0].toUpperCase() + path.slice(1), kind: 'num', def: 0, animatable: true }}
+                                layerId={layer.id}
+                                ed={ed}
+                              />
+                            ))}
+                            <PropRow
+                              base=""
+                              def={{ path: 'camera.dof', label: 'Depth of field', kind: 'bool', def: false }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                            <PropRow
+                              base=""
+                              def={{ path: 'camera.focus', label: 'Focus distance', kind: 'num', def: comp.w * 1.38889, animatable: true }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                            <PropRow
+                              base=""
+                              def={{ path: 'camera.aperture', label: 'Aperture', kind: 'num', def: 30, animatable: true }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                            <PropRow
+                              base=""
+                              def={{ path: 'camera.zoom', label: 'Zoom', kind: 'num', def: comp.w * 1.38889, animatable: true }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                          </Group>
+                        )}
+                        {layer.particles && (
+                          <Group open={open} setOpen={setOpen} id="particles" label="Particles">
+                            {particleDefs.map((d) => (
+                              <PropRow key={d.path} base="particles" def={{ ...d, owner: 'particles' }} layerId={layer.id} ed={ed} />
+                            ))}
+                          </Group>
+                        )}
+                        {layer.pin && (
+                          <Group open={open} setOpen={setOpen} id="pin" label="Corner pin and bend">
+                            {(layer.pin.joints?.length ?? 0) < 6 && (
+                              <button
+                                className="ms-tab"
+                                onClick={() =>
+                                  commit([
+                                    {
+                                      op: 'set',
+                                      layer: layer.id,
+                                      path: 'pin.joints',
+                                      value: [...(layer.pin?.joints ?? []), { point: [comp.w / 2, comp.h / 2], offset: [0, 0], radius: 160 }],
+                                    },
+                                  ])
+                                }
+                              >
+                                + Puppet pin
+                              </button>
+                            )}
+                            {layer.pin.joints?.map((_, n) => (
+                              <div key={n} className="border-y border-edge">
+                                <button
+                                  className="text-xs px-2"
+                                  onClick={() => commit([{ op: 'set', layer: layer.id, path: 'pin.joints.' + n, value: null }])}
+                                >
+                                  Remove pin {n + 1}
+                                </button>
+                                {(['point', 'offset', 'radius'] as const).map((name) => (
+                                  <PropRow
+                                    key={name}
+                                    base={'pin.joints.' + n}
+                                    def={{
+                                      path: name,
+                                      label: nice(name),
+                                      kind: name === 'radius' ? 'num' : 'vec',
+                                      def: name === 'radius' ? 160 : [0, 0],
+                                      animatable: name === 'offset',
+                                    }}
+                                    layerId={layer.id}
+                                    ed={ed}
+                                  />
+                                ))}
+                              </div>
+                            ))}
+                            {pinDefs(comp).map((d) => (
+                              <PropRow key={d.path} base="pin" def={d} layerId={layer.id} ed={ed} />
+                            ))}
+                          </Group>
+                        )}
+                        {layer.shapes && (
+                          <Group open={open} setOpen={setOpen} id="shapes" label="Contents">
+                            <ShapesEditor
+                              layer={layer}
+                              onSet={(v) => commit([{ op: 'set', layer: layer.id, path: 'shapes', value: v }])}
+                              onError={setNote}
+                            />
+                          </Group>
+                        )}
+                        {layer.solid && (
+                          <Group open={open} setOpen={setOpen} id="solid" label="Solid">
+                            <PropRow
+                              base=""
+                              def={{ path: 'solid.color', label: 'Colour', kind: 'color', def: '#808080', animatable: true }}
+                              layerId={layer.id}
+                              ed={ed}
+                            />
+                            <PropRow base="" def={{ path: 'solid.w', label: 'Width', kind: 'num', def: comp.w }} layerId={layer.id} ed={ed} />
+                            <PropRow base="" def={{ path: 'solid.h', label: 'Height', kind: 'num', def: comp.h }} layerId={layer.id} ed={ed} />
+                          </Group>
+                        )}
+                        {layer.type !== 'camera' && layer.type !== 'null' && (
+                          <Group
+                            open={open}
+                            setOpen={setOpen}
+                            id="masks"
+                            label="Masks"
+                            tail={<RowTail label="Masks" />}
+                            right={
+                              <span className="flex gap-1">
+                                {(['Rect', 'Ellipse'] as const).map((m) => (
+                                  <button
+                                    key={m}
+                                    type="button"
+                                    onClick={() => {
+                                      const h = layerHandles(comp, layer.id, t);
+                                      const xs = h ? h.corners.map((c) => c[0]) : [0, 400];
+                                      const ys = h ? h.corners.map((c) => c[1]) : [0, 200];
+                                      // In the layer's own space: its box, before any transform.
+                                      const size = layer.solid ?? layer.image;
+                                      const w = size ? size.w : Math.max(...xs) - Math.min(...xs);
+                                      const hh = size ? size.h : Math.max(...ys) - Math.min(...ys);
+                                      const cx = size ? size.w / 2 : 0;
+                                      const cy = size ? size.h / 2 : layer.text ? -((layer.text.size as number) ?? 100) * 0.35 : 0;
+                                      const path = m === 'Rect' ? rectPath(cx, cy, w, hh) : ellipsePath(cx, cy, w, hh);
+                                      commit([
+                                        { op: 'set', layer: layer.id, path: `masks.${layer.masks?.length ?? 0}`, value: { mode: 'add', path } },
+                                      ]);
+                                    }}
+                                    className="h-6 px-1.5 rounded bg-slate-800 text-[11px]"
+                                  >
+                                    + {m}
+                                  </button>
+                                ))}
+                              </span>
+                            }
+                          >
+                            {(layer.masks ?? []).map((m, mi) => (
+                              <Part
+                                key={mi}
+                                label={m.name ?? `Mask ${mi + 1}`}
+                                name={
+                                  <button type="button" className="flex-1 min-w-0 truncate text-left" onClick={() => setMaskIndex(mi === maskIndex ? -1 : mi)}>
+                                    {m.name ?? `Mask ${mi + 1}`} · {mi === maskIndex ? 'Done' : 'Edit points'}
+                                  </button>
+                                }
+                                onDelete={() => commit([{ op: 'set', layer: layer.id, path: `masks.${mi}`, value: null }])}
+                              >
+                                <PropRow
+                                  base={`masks.${mi}`}
+                                  def={{
+                                    path: 'path',
+                                    label: 'Mask path',
+                                    kind: 'path',
+                                    def: { v: [], i: [], o: [], c: true },
+                                    animatable: true,
+                                  }}
+                                  layerId={layer.id}
+                                  ed={ed}
+                                />
+                                {MASK_DEFS.map((d) => (
+                                  <PropRow key={d.path} base={`masks.${mi}`} def={d} layerId={layer.id} ed={ed} />
+                                ))}
+                              </Part>
+                            ))}
+                          </Group>
+                        )}
+                        <Group open={open} setOpen={setOpen} id="layer" label="Layer settings">
+                          <div className="ms-fields">
+                            <span>In / out (s)</span>
+                            <span className="flex gap-1">
+                              <NumIn v={layer.in ?? 0} onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'in', value: n }])} />
+                              <NumIn
+                                v={layer.out ?? comp.duration}
+                                onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'out', value: n }])}
+                              />
+                            </span>
+                            <span>Start / stretch</span>
+                            <span className="flex gap-1">
+                              <NumIn v={layer.start ?? 0} onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'start', value: n }])} />
+                              <NumIn
+                                v={layer.stretch ?? 1}
+                                onV={(n) => commit([{ op: 'set', layer: layer.id, path: 'stretch', value: n || 1 }])}
+                              />
+                            </span>
+                            <span>Parent</span>
+                            <PlainSelect
+                              value={layer.parent ?? ''}
+                              onChange={(e) => commit([{ op: 'set', layer: layer.id, path: 'parent', value: e.target.value || null }])}
+                              className="h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
+                            >
+                              <option value="">None</option>
+                              {comp.layers
+                                .filter((x) => x.id !== layer.id)
+                                .map((x) => (
+                                  <option key={x.id} value={x.id}>
+                                    {x.name ?? x.id}
+                                  </option>
+                                ))}
+                            </PlainSelect>
+                            <span>Track matte</span>
+                            <span className="flex gap-1">
+                              <PlainSelect
+                                value={layer.matte?.layer ?? ''}
+                                onChange={(e) =>
+                                  commit([
+                                    {
+                                      op: 'set',
+                                      layer: layer.id,
+                                      path: 'matte',
+                                      value: e.target.value ? { layer: e.target.value, mode: layer.matte?.mode ?? 'alpha' } : null,
+                                    },
+                                  ])
+                                }
+                                className="flex-1 h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
+                              >
+                                <option value="">None</option>
+                                {comp.layers
+                                  .filter((x) => x.id !== layer.id)
+                                  .map((x) => (
+                                    <option key={x.id} value={x.id}>
+                                      {x.name ?? x.id}
+                                    </option>
                                   ))}
-                                </Group>
+                              </PlainSelect>
+                              {layer.matte && (
+                                <PlainSelect
+                                  value={layer.matte.mode}
+                                  onChange={(e) => commit([{ op: 'set', layer: layer.id, path: 'matte.mode', value: e.target.value }])}
+                                  className="h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
+                                >
+                                  {['alpha', 'alphaInv', 'luma', 'lumaInv'].map((m) => (
+                                    <option key={m} value={m}>
+                                          {nice(m)}
+                                        </option>
+                                  ))}
+                                </PlainSelect>
                               )}
-                            </>
-                          )}
-                        </>
-                      )}
-                    </>
-                  )}
-                </div>
-              </>
-            )}
-          </aside>
-        </div>
-        <div className="ms-line ms-footer">
-          <span /> Local preview · {comp.w} × {comp.h} · {comp.fps} fps
-          <i />
-          <button onClick={() => help(!shortcuts)}>
-            <Keyboard />
-            Shortcuts
-          </button>{' '}
-          Dhvani Motion
-        </div>
-        {shortcuts && (
-          <div className="ms-help">
-            <button onClick={() => help(false)}>
+                            </span>
+                            <span>Blend</span>
+                            <PlainSelect
+                              value={layer.blend ?? 'normal'}
+                              onChange={(e) =>
+                                commit([
+                                  { op: 'set', layer: layer.id, path: 'blend', value: e.target.value === 'normal' ? null : e.target.value },
+                                ])
+                              }
+                              className="h-6 rounded bg-[#0f1013] border border-edge text-[11.5px]"
+                            >
+                              {BLEND_MODES.map((m) => (
+                                <option key={m} value={m}>
+                                          {nice(m)}
+                                        </option>
+                              ))}
+                            </PlainSelect>
+                            <span>Switches</span>
+                            <span className="flex gap-3">
+                              {(['motionBlur', 'solo'] as const).map((s) => (
+                                <label key={s} className="flex items-center gap-1">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(layer[s])}
+                                    onChange={(e) => commit([{ op: 'set', layer: layer.id, path: s, value: e.target.checked || null }])}
+                                  />
+                                  {s === 'motionBlur' ? 'Motion blur' : 'Solo'}
+                                </label>
+                              ))}
+                            </span>
+                          </div>
+                        </Group>
+                      </>
+                    )}
+                    {tab === '3D' && (
+                      <>
+                        <button
+                          type="button"
+                          className="ms-wide"
+                          aria-pressed={Boolean(layer.threeD)}
+                          onClick={() =>
+                            commit(
+                              layer.threeD
+                                ? [{ op: 'set', layer: layer.id, path: 'threeD', value: null }]
+                                : [
+                                    { op: 'set', layer: layer.id, path: 'threeD', value: true },
+                                    { op: 'set', layer: layer.id, path: 'lighting', value: 100 },
+                                  ],
+                            )
+                          }
+                        >
+                          <Box />
+                          {layer.threeD ? 'Make it flat again' : 'Make it 3D'}
+                        </button>
+                        {layer.threeD &&
+                          (
+                            [
+                              ['depth', 'Depth and material', depthRows],
+                              ['light', 'Main light', lightRows],
+                              ['fill', 'Second light', /^fill/],
+                              ['rim', 'Edge light', /^rim/],
+                              ['floor', 'Floor', /^floor/],
+                            ] as const
+                          ).map(([id, label, rows]) => (
+                            <Group key={id} open={open} setOpen={setOpen} id={id} label={label}>
+                              {transformDefs(layer, comp)
+                                .filter((d) => rows.test(d.path))
+                                .map((d) => (
+                                  <PropRow key={d.path} base="" def={d} layerId={layer.id} ed={ed} />
+                                ))}
+                            </Group>
+                          ))}
+                        {layer.threeD && <p>Turn it with X, Y and Z rotation on the Layer tab.</p>}
+                      </>
+                    )}
+                    {tab === 'Effects' && (
+                      <>
+                        {layer.type !== 'camera' && layer.type !== 'null' && (
+                          <Group
+                            open={open}
+                            setOpen={setOpen}
+                            id="effects"
+                            label="Effects"
+                            tail={<RowTail label="Effects" />}
+                            right={
+                              <PlainSelect
+                                value=""
+                                onChange={(e) => {
+                                  const ty = e.target.value;
+                                  if (ty)
+                                    commit([
+                                      { op: 'set', layer: layer.id, path: `effects.${layer.effects?.length ?? 0}`, value: { type: ty, p: {} } },
+                                    ]);
+                                }}
+                                className="h-6 rounded bg-violet-600 text-white text-[11px]"
+                              >
+                                <option value="">+ Effect…</option>
+                                {EFFECT_TYPES.map((x) => (
+                                  <option key={x} value={x}>
+                                          {nice(x)}
+                                        </option>
+                                ))}
+                              </PlainSelect>
+                            }
+                          >
+                            {!layer.effects?.length && <p>No effects on this layer yet: click one in the Library, or add one here.</p>}
+                                {(layer.effects ?? []).map((ef, ei) => (
+                              <Part
+                                key={ei}
+                                label={effectName(ef)}
+                                left={
+                                  <InspectorToggle
+                                    label={effectName(ef)}
+                                    on={ef.enabled !== false}
+                                    onChange={(on) => commit([{ op: 'set', layer: layer.id, path: `effects.${ei}.enabled`, value: on ? null : false }])}
+                                  />
+                                }
+                                onDelete={() => commit([{ op: 'set', layer: layer.id, path: `effects.${ei}`, value: null }])}
+                              >
+                                {Object.entries(EFFECT_PARAMS[ef.type]).map(([pk, pd]) => (
+                                  <PropRow
+                                    key={pk}
+                                    base={`effects.${ei}.p`}
+                                    def={{
+                                      path: pk,
+                                      label: nice(pk),
+                                      kind: /color$/i.test(pk) ? 'color' : kindOf(pd),
+                                      def: pd,
+                                      owner: ef.type,
+                                      animatable: typeof pd === 'number' || Array.isArray(pd) || kindOf(pd) === 'color',
+                                    }}
+                                    layerId={layer.id}
+                                    ed={ed}
+                                  />
+                                ))}
+                              </Part>
+                            ))}
+                          </Group>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+      <footer className="ms-foot">
+        <span className="truncate min-w-0 text-slate-400">{comp.name || title || 'Motion'}</span>
+        <button type="button" title="Length and frame rate" onClick={() => { showRight(true); showHist(false); setTab('Motion'); }}>
+          {comp.w}×{comp.h} · {comp.fps} fps · {fmt(comp.duration)} s
+        </button>
+        <span className="flex-1" />
+        <span className={snap ? 'text-slate-400' : 'text-slate-600'}>Snap {snap ? 'on' : 'off'}</span>
+        <button type="button" aria-expanded={shortcuts} onClick={() => help(!shortcuts)}>
+          Shortcuts
+        </button>
+      </footer>
+      {shortcuts && (
+        <div className="ms-help" role="group" aria-label="Keyboard shortcuts">
+          <div>
+            <b>Keyboard shortcuts</b>
+            <button type="button" title="Close" aria-label="Close" onClick={() => help(false)}>
               <X />
             </button>
-            <b>Keyboard shortcuts</b>
-            <p>
-              Space · Play / Pause
-              <br />← → · Frame step
-              <br />F · Cinema view
-              <br />B · Split clip
-              <br />M · Marker
-              <br />K · Keyframe
-              <br />
-              F9 · Easy ease
-              <br />
-              Ctrl D · Duplicate
-              <br />
-              Ctrl Z / Y · Undo / Redo
-              <br />
-              Ctrl S · Save template
-            </p>
           </div>
-        )}
-      </div>
+          <dl>
+            {[
+              ['Space', 'Play or pause'],
+              ['← →', 'One frame'],
+              ['Home End', 'Start, end'],
+              ['B', 'Split'],
+              ['K', 'Keyframe'],
+              ['M', 'Marker'],
+              ['F', 'Picture only'],
+              ['F9', 'Easy ease'],
+              ['Ctrl C, V', 'Copy a key, paste it here'],
+              ['Ctrl D', 'Duplicate'],
+              ['Del', 'Delete the layer'],
+              ['Ctrl Z, Y', 'Undo, redo'],
+              ['Ctrl S', 'Save a template'],
+              ['Esc', `Back to ${back}`],
+            ].map(([keys, what]) => (
+              <React.Fragment key={keys}>
+                <dt>{keys}</dt>
+                <dd>{what}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </div>
+      )}
     </div>
   );
 };

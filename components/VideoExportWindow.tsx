@@ -1,3 +1,4 @@
+import { PlainSelect } from './PlainSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { exportChannelWavs, makeRenderedTimeline, openInResolveFree, openInResolveStudio, resolveStatus, RESOLVE_PAGES, type ResolvePage } from '../services/davinciExport';
 import { createPortal } from 'react-dom';
@@ -14,12 +15,13 @@ const ExportGroup: React.FC<{ icon: LucideIcon; title: string; note?: React.Reac
     {children}
   </section>
 );
+import { useExportSide } from './ExportNav';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { Select } from './Select';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, useArchive } from '../services/archive';
 import { EXPORT_HEIGHTS, defaultVideoFolder, exportSize, exportVideoMp4, pickVideoSavePath, revealExportedVideo, splitVideoPath, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
-import { AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, LOUDNESS_OPTIONS, cleanSettings, codecExt, describeSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportLoudness, type ExportPreset, type ExportSettings } from '../services/exportPresets';
+import { AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, LOUDNESS_OPTIONS, cleanSettings, codecExt, describeSettings, keepExportSettings, readExportSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportLoudness, type ExportPreset, type ExportSettings } from '../services/exportPresets';
 import { addToQueue, queueLeft, useRenderQueue } from '../services/renderQueue';
 import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
 import { keptLength, type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
@@ -55,26 +57,9 @@ const keepFolder = (folder: string) => {
 };
 const joinPath = (folder: string, name: string, ext = 'mp4') => `${folder.replace(/[\\/]+$/, '')}${folder.includes('/') && !folder.includes('\\') ? '/' : '\\'}${name}.${ext}`;
 
-/** The settings of the last export, for the next one. */
-const SETTINGS_KEY = 'dhvani.exportSettings';
-const readSettings = (): ExportSettings => {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    return raw ? cleanSettings(JSON.parse(raw)) : DEFAULT_SETTINGS;
-  } catch {
-    return DEFAULT_SETTINGS;
-  }
-};
-const keepSettings = (settings: ExportSettings) => {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  } catch {
-    /* Not kept. */
-  }
-};
-
 /** Opens the render queue (App.tsx draws it). */
 export const openRenderQueue = () => window.dispatchEvent(new CustomEvent('dhvani:open-render-queue'));
+export const closeRenderQueue = () => window.dispatchEvent(new CustomEvent('dhvani:close-render-queue'));
 
 /** 3725 -> "1:02:05", 65 -> "1:05" */
 const clock = (seconds: number) => {
@@ -134,9 +119,9 @@ function RenderedTimeline({ file }: { file: string }) {
       <p>Opening a new project can save the current Resolve project.</p>
     </>}
     <div className="flex flex-wrap gap-2">
-      {made && <select aria-label="Resolve page" className="bg-slate-900 rounded px-2" disabled={busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
+      {made && <PlainSelect aria-label="Resolve page" className="bg-slate-900 rounded px-2" disabled={busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
         {RESOLVE_PAGES.map(p => <option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}
-      </select>}
+      </PlainSelect>}
       <button type="button" className={toolSecondaryButton} disabled={busy} onClick={() => void run()}>{busy ? 'Working…' : made ? 'Open as new Resolve project' : 'Create master FCPXML'}</button>
     </div>
     <div className="flex flex-wrap items-center gap-2">
@@ -214,7 +199,7 @@ export const VideoExportWindow: React.FC<{
 }> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   // What the file is made as (pack 3): a preset's settings, or the user's own; the last export's to start with.
   const [settings, setSettings] = useState<ExportSettings>(() => {
-    const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readSettings();
+    const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readExportSettings();
     return { ...start, burn: start.burn && captions.length > 0 };
   });
   const change = (patch: Partial<ExportSettings>) => setSettings((now) => cleanSettings({ ...now, ...patch }));
@@ -301,7 +286,7 @@ export const VideoExportWindow: React.FC<{
   );
   const running = progress !== null && !done && !failed;
   const layoutError = mix.master?.layout === '7.1.4' && settings.codec !== 'prores' ? 'Choose ProRes MOV for 7.1.4 PCM, or change the layout in Mix.' : null;
-  const blocked = layoutError ?? (!dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Edit timing is still saving your last edit into the dub. Export once it says Saved.' : !size ? 'Reading the video…' : null);
+  const blocked = layoutError ?? (!dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Audio edit is still saving your last edit into the dub. Export once it says Saved.' : !size ? 'Reading the video…' : null);
 
   const host=(window as Window & {dhvaniVst?:{choose:()=>Promise<{id:string;name:string}|null>;render:(id:string,data:Uint8Array,wet:number)=>Promise<Uint8Array>}}).dhvaniVst
   const [plugin,selectPlugin]=useState<{id:string;name:string}|null>(null)
@@ -334,7 +319,7 @@ export const VideoExportWindow: React.FC<{
         }
         await prepareArchive();
       }
-      keepSettings(settings);
+      keepExportSettings(settings);
       const video = await loadVideo();
       let soundtrack=dub
       if(!auto&&plugin&&host&&wet){
@@ -373,6 +358,7 @@ export const VideoExportWindow: React.FC<{
         duck,
         duckDb: mix.duckDb,
         master:mix.master,
+        sound: mix.sound,
         originalDb: mix.original ? mix.originalDb : null,
         signal: abort.signal,
         onProgress: (p) => {
@@ -443,7 +429,7 @@ export const VideoExportWindow: React.FC<{
       name: name.trim() || defaultName,
       folder: folder.trim(),
     });
-    keepSettings(settings);
+    keepExportSettings(settings);
     setQueued(`${added.name}.${ext} is in the queue.`);
   };
 
@@ -452,6 +438,7 @@ export const VideoExportWindow: React.FC<{
   const segment = (on: boolean) =>
     `flex-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-default disabled:opacity-40 ${on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`;
 
+  const side = useExportSide('video', running ? `The ${ext.toUpperCase()} is being made: stop it first` : null);
   // The header's backdrop filter bounds fixed descendants to the header.
   // Place export above the editor and below the Archive dialog it can open.
   return createPortal(
@@ -461,12 +448,13 @@ export const VideoExportWindow: React.FC<{
         stop();
         onClose();
       }}
-      title="Deliver · Export video"
-      subtitle={mix.master?'Video, captions and dub · Custom master processing enabled':'Video, dub and captions'}
+      side={side}
+      title="Video (MP4)"
+      subtitle={mix.master||mix.sound?'Video, captions and dub · with your sound settings':'Video, dub and captions'}
       icon={Film}
       tone="violet"
       widthClassName="max-w-[34rem]"
-      layerClassName="z-[49]"
+      layerClassName="z-[60]"
       footer={
         done ? (
           <>

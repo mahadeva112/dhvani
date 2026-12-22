@@ -30,7 +30,7 @@ export interface PresetOptions {
 export interface CompPreset {
   id: string;
   name: string;
-  group: 'Essential' | 'Letters' | 'Reveal' | 'Loop' | 'Glitch' | 'Titles';
+  group: '3D' | 'Essential' | 'Letters' | 'Reveal' | 'Loop' | 'Glitch' | 'Titles';
   description: string;
   build: (o: Required<PresetOptions>) => Comp;
 }
@@ -109,11 +109,112 @@ const comp = (o: Required<PresetOptions>, layers: Layer[]): Comp => {
 /** Half the words' width and height, for boxes, lines and masks round them. */
 const extent = (o: Required<PresetOptions>, tracking = 0) => ({ hw: measureText(o.text, o.font, o.weight, o.size, tracking) / 2, top: -o.size * 0.78, bottom: o.size * 0.08 });
 
+/**
+ * What each ready 3D title is made of (docs: Motion's 3D text). The sizes are
+ * shares of the letters' own, so a small title is as solid as a big one. Every
+ * script stands the same: the engine draws a Hindi or Bangla cluster whole.
+ */
+const solid3D = (o: Required<PresetOptions>, material: Partial<Layer>, turn: NonNullable<Layer['transform']> = {}, doc: Partial<TextDoc> = {}, id = 'text'): Layer =>
+  textLayer(o, id, {
+    threeD: true, extrusion: o.size * 0.22, bevel: o.size * 0.05, bevelStyle: 'round', lighting: 100, gloss: 60, castShadow: 0,
+    ...material,
+    transform: { position: [o.w / 2, o.h / 2 + o.size * 0.35, 0], ...turn },
+  }, doc);
+const to = (a: number | number[], b: number | number[], seconds: number, from = 0, e = EASES.outExpo) => ({ k: [{ t: from, v: a, e }, { t: from + seconds, v: b }] }) as never;
+
+const TITLES_3D: CompPreset[] = [
+  {
+    id: 'glass-title', name: 'Glass', group: '3D',
+    description: 'Clear glass letters turn slowly, the video showing through them.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#a9dcff' : o.color }, { surface: 'glass', roughness: 5, reflection: 40, gloss: 90, rimLight: 40, fillLight: 35, fillColor: '#bfe4ff' },
+      { rotationY: to(-46, 16, 1.6), rotationX: to(14, -4, 1.6), opacity: to(0, 100, 0.5) })]),
+  },
+  {
+    id: 'gold-floor', name: 'Gold on a mirror', group: '3D',
+    description: 'Gold letters rise from a mirror floor and settle.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#ffc861' : o.color }, { metallic: 90, reflection: 55, roughness: 14, floorShadow: 60, floorReflection: 45 },
+      { rotationY: to(-60, -16, 1.5), opacity: to(0, 100, 0.4), scale: to([82, 82, 82], [100, 100, 100], 1.5) })]),
+  },
+  {
+    id: 'marble-title', name: 'Marble', group: '3D',
+    description: 'A white marble title turns into the light over its own shadow.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#f3f0ea' : o.color }, { surface: 'marble', reflection: 12, roughness: 14, floorShadow: 65, floorReflection: 18 },
+      { rotationY: to(52, -18, 1.8), rotationX: to(-10, 0, 1.8), opacity: to(0, 100, 0.4) })]),
+  },
+  {
+    id: 'wood-title', name: 'Carved wood', group: '3D',
+    description: 'Warm wooden letters drop in and rock to rest.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#c58d50' : o.color }, { surface: 'wood', gloss: 22, roughness: 55, extrusion: o.size * 0.28, floorShadow: 70 },
+      { position: { k: [{ t: 0, v: [o.w / 2, -o.size, 0], e: EASES.easeIn }, { t: 0.45, v: [o.w / 2, o.h / 2 + o.size * 0.35, 0] }] } as never,
+        rotation: { k: [{ t: 0.45, v: 0, e: EASES.outCubic }, { t: 0.6, v: -4, e: EASES.inOutCubic }, { t: 0.85, v: 2.5, e: EASES.inOutCubic }, { t: 1.1, v: 0 }] }, rotationY: -20 })]),
+  },
+  {
+    id: 'stone-title', name: 'Stone', group: '3D',
+    description: 'Heavy stone letters push forward out of the dark.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#bda98d' : o.color }, { surface: 'stone', gloss: 5, roughness: 90, extrusion: o.size * 0.34, floorShadow: 65 },
+      { position: to([o.w / 2, o.h / 2 + o.size * 0.35, o.w * 0.9], [o.w / 2, o.h / 2 + o.size * 0.35, 0], 1.6), rotationY: to(30, 14, 1.6), opacity: to(0, 100, 0.6) })]),
+  },
+  {
+    id: 'glitter-title', name: 'Gold glitter', group: '3D',
+    description: 'A festive glitter title that sparkles as it sways.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#f3c34d' : o.color }, { surface: 'glitter', metallic: 80, reflection: 45, roughness: 18, rimLight: 45, rimColor: '#fff0c2' },
+      { rotationY: { k: [{ t: 0, v: -28, e: EASES.inOutCubic }, { t: o.duration / 2, v: 24, e: EASES.inOutCubic }, { t: o.duration, v: -28 }] }, scale: to([60, 60, 60], [100, 100, 100], 0.9, 0, EASES.outBack), opacity: to(0, 100, 0.3) })]),
+  },
+  {
+    id: 'steel-sweep', name: 'Light sweep', group: '3D',
+    description: 'Brushed steel in the dark, a light passing over it from left to right.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#d2d8e2' : o.color }, {
+      surface: 'brushed', bevelStyle: 'chamfer', metallic: 70, reflection: 22, roughness: 30, gloss: 90, lightType: 'point',
+      lightPosition: { k: [{ t: 0.2, v: [-o.w * 0.2, o.h * 0.2, -o.w * 0.3], e: EASES.inOutCubic }, { t: Math.min(2.4, o.duration), v: [o.w * 0.75, o.h * 0.2, -o.w * 0.32] }] },
+      rimLight: 35, rimColor: '#7fb2ff',
+    }, { rotationY: to(-14, 8, o.duration, 0, EASES.linear), opacity: to(0, 100, 0.5) })]),
+  },
+  {
+    id: 'two-lights', name: 'Warm and cool', group: '3D',
+    description: 'White letters between an orange and a blue light.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#8e929c' : o.color }, { gloss: 80, roughness: 25, reflection: 8, lightColor: '#59a0ff', lightPosition: [-o.w * 0.4, o.h * 0.1, -o.w * 0.5], fillLight: 100, fillColor: '#ff7a3c', rimLight: 40, rimColor: '#9fd0ff', floorReflection: 30 },
+      { rotationY: to(40, -14, 1.7), opacity: to(0, 100, 0.4) })]),
+  },
+  {
+    id: 'flip-letters-3d', name: 'Letters turn in', group: '3D',
+    description: 'Solid letters swing round one after another.',
+    build: (o) => comp(o, [solid3D(o, { metallic: 30, reflection: 25, roughness: 25, sideColor: o.accent === '#ffffff' ? '#e0632f' : o.accent, floorReflection: 25 }, { rotationY: -14 },
+      { animators: [anim({ rotationY: -110, opacity: 0 }, stagger(0.05, 0.07, 0.8, 'outBack'))] })]),
+  },
+  {
+    id: 'drop-letters-3d', name: 'Letters drop', group: '3D',
+    description: 'Solid letters fall into place and bounce.',
+    build: (o) => comp(o, [solid3D(o, { sideColor: o.accent === '#ffffff' ? '#3f63d8' : o.accent, gloss: 45, roughness: 30, floorShadow: 45 }, { rotationY: -18, rotationX: 4 },
+      { animators: [anim({ position: [0, -o.h * 0.75, 0], rotationX: 60 }, stagger(0.05, 0.06, 0.95, 'outBounce'))] })]),
+  },
+  {
+    id: 'fly-words-3d', name: 'Words fly in', group: '3D',
+    description: 'Each word flies from behind the camera to its place.',
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#ffd27a' : o.color }, { metallic: 85, reflection: 50, roughness: 16 }, { rotationY: to(-12, 6, o.duration, 0, EASES.linear) },
+      { anchorGrouping: 'words', animators: [anim({ position: [0, 0, -o.w * 1.1], rotationY: 70, opacity: 0 }, stagger(0.05, 0.28, 0.9, 'outExpo'), 'words')] })]),
+  },
+  {
+    id: 'credit-3d', name: 'Name on a bar', group: '3D',
+    description: 'A lower title: solid words on a coloured bar that opens under them.',
+    build: (o) => {
+      const e = extent(o);
+      const wide = Math.min(o.w * 0.94, e.hw * 2 + o.size * 1.4);
+      const bar: Layer = {
+        id: 'bar', name: 'Bar', type: 'shape', threeD: true, extrusion: o.size * 0.16, bevel: o.size * 0.03, bevelStyle: 'round', lighting: 100, gloss: 40, roughness: 30, floorShadow: 40,
+        shapes: [{ ty: 'group', items: [{ ty: 'rect', size: [wide, o.size * 1.7], roundness: o.size * 0.2 }, { ty: 'fill', color: o.accent === '#ffffff' ? '#24407e' : o.accent }] }],
+        transform: { position: [o.w / 2, o.h / 2, o.size * 0.22], scale: to([0, 100, 100], [100, 100, 100], 0.8), rotationY: -12 },
+      } as Layer;
+      return comp(o, [solid3D(o, { extrusion: o.size * 0.14, metallic: 20, reflection: 15 }, { position: [o.w / 2, o.h / 2 + o.size * 0.35, 0], rotationY: -12, opacity: to(0, 100, 0.35, 0.45), scale: to([70, 70, 70], [100, 100, 100], 0.7, 0.45) }), bar]);
+    },
+  },
+];
+
 export const COMP_PRESETS: CompPreset[] = [
+  ...TITLES_3D,
   {
     id: 'studio-metal',
     name: 'Studio Metal',
-    group: 'Titles',
+    group: '3D',
     description: 'A beveled metal title lit by moving studio reflections.',
     build: o => comp(o,[textLayer(o,'text',{
       threeD:true,extrusion:o.size*.22,bevel:o.size*.042,metallic:92,reflection:55,roughness:18,lighting:100,gloss:65,castShadow:65,
@@ -124,7 +225,7 @@ export const COMP_PRESETS: CompPreset[] = [
   {
     id: 'extruded',
     name: '3D Turn',
-    group: 'Titles',
+    group: '3D',
     description: 'A solid title turns into the light.',
     build: (o) => comp(o, [textLayer(o, 'text', {
       threeD: true, extrusion: o.size * 0.24, lighting: 85, gloss: 30, castShadow: 60,

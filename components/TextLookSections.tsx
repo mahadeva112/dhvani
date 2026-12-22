@@ -6,6 +6,7 @@ import { Select } from './Select';
 import { ColorPicker } from './ColorPicker';
 import { FontScriptNote, FontSelect } from './FontSelect';
 import { InspectorCard, InspectorToggle } from './InspectorCard';
+import { RowTail } from './RowTail';
 import { WEIGHTS, type ShadeLayers, type TextShade } from '../services/textShade';
 
 /*
@@ -22,7 +23,7 @@ import { WEIGHTS, type ShadeLayers, type TextShade } from '../services/textShade
  * A number you can drag, as Resolve's: drag left or right to change it (Shift
  * for fine steps), click to type, ↑ ↓ to step it while typing.
  */
-export const NumBox: React.FC<{ value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; digits?: number; unit?: string }> = ({
+export const NumBox: React.FC<{ value: number; min: number; max: number; step: number; onChange: (v: number) => void; label: string; digits?: number; unit?: string; /** The box of the Inspector's keyed rows, as wide as theirs. */ row?: boolean }> = ({
   value,
   min,
   max,
@@ -31,6 +32,7 @@ export const NumBox: React.FC<{ value: number; min: number; max: number; step: n
   label,
   digits = 0,
   unit = '',
+  row = false,
 }) => {
   const [txt, setTxt] = useState<string | null>(null);
   const drag = useRef<{ x: number; v: number; moved: boolean } | null>(null);
@@ -47,7 +49,7 @@ export const NumBox: React.FC<{ value: number; min: number; max: number; step: n
       spellCheck={false}
       value={txt ?? show}
       title="Drag to change (Shift: finer), click to type"
-      className={`w-[52px] shrink-0 h-6 rounded-md border border-[#2a2c32] bg-[#0b0c0e] px-1.5 text-right font-mono text-[11.5px] tabular-nums text-slate-100 focus:outline-none focus:border-violet-400/70 ${txt === null ? 'cursor-ew-resize' : 'cursor-text'}`}
+      className={`${row ? 'w-[58px] h-[22px] rounded-[2px] border-black bg-[#0c0d0f]' : 'w-[52px] h-6 rounded-md border-[#2a2c32] bg-[#0b0c0e]'} shrink-0 border px-1.5 text-right font-mono text-[11.5px] tabular-nums text-slate-100 focus:outline-none focus:border-violet-400/70 ${txt === null ? 'cursor-ew-resize' : 'cursor-text'}`}
       onPointerDown={(e) => {
         if (txt !== null || e.button !== 0) return;
         e.preventDefault();
@@ -93,22 +95,10 @@ export const NumBox: React.FC<{ value: number; min: number; max: number; step: n
   );
 };
 
-/** ↺ for one row: lit when the setting is changed. */
-const RowReset: React.FC<{ on: boolean; onReset?: () => void; label: string }> = ({ on, onReset, label }) =>
-  onReset ? (
-    <button
-      type="button"
-      onClick={onReset}
-      disabled={!on}
-      title={on ? 'Back as the look has it' : 'As the look has it'}
-      aria-label={`Reset ${label}`}
-      className={`w-4 h-4 shrink-0 text-[12px] leading-4 cursor-default ${on ? 'text-violet-300 hover:text-violet-100' : 'text-slate-700'}`}
-    >
-      ↺
-    </button>
-  ) : (
-    <span className="w-4 shrink-0" />
-  );
+/** The row's right edge, as every Inspector row's: room for ◆, then ↺, lit when the setting is changed. */
+const RowReset: React.FC<{ on: boolean; onReset?: () => void; label: string }> = ({ on, onReset, label }) => (
+  <RowTail label={label} changed={on} onReset={onReset} resetTip={on ? 'Back as the look has it' : 'As the look has it'} />
+);
 
 const Label: React.FC<{ children: string }> = ({ children }) => (
   <span className="w-[78px] shrink-0 text-[12px] text-slate-400 truncate" title={children}>
@@ -121,7 +111,7 @@ export const LookRow: React.FC<{ label: string; children: React.ReactNode; tip?:
   <div className="flex items-center gap-1.5 min-w-0" title={tip}>
     <Label>{label}</Label>
     <div className="flex-1 min-w-0 flex items-center gap-1.5">{children}</div>
-    <span className="w-4 shrink-0" />
+    <RowTail label={label} />
   </div>
 );
 
@@ -284,9 +274,11 @@ export const TextLookSections: React.FC<{
   accent?: { label: string; value: string; onChange: (c: string) => void };
   /** What a box can cover: a caption can also be a band across the picture. */
   boxCovers?: ('line' | 'block' | 'strip')[];
+  /** Only the letters (font, size, line breaks), or only how they look (fill to decoration); both when left out. */
+  only?: 'letters' | 'look';
   /** The text these are for (a text on the picture): a part of it picked on the Viewer opens its rows here. */
   partOf?: string;
-}> = ({ shade, onShade, layers, baseLayers, base, font, onFont, sample, size, sizeRange, onSize, sizeDirty, onSizeReset, shapes, color, onColor, colorDirty, onColorReset, accent, boxCovers = ['line', 'block', 'strip'], partOf }) => {
+}> = ({ shade, onShade, layers, baseLayers, base, font, onFont, sample, size, sizeRange, onSize, sizeDirty, onSizeReset, shapes, color, onColor, colorDirty, onColorReset, accent, boxCovers = ['line', 'block', 'strip'], partOf, only }) => {
   const pickedPart = useTextPart(partOf);
   const s = shade ?? {};
   const put = (patch: Partial<TextShade>) => {
@@ -315,6 +307,8 @@ export const TextLookSections: React.FC<{
 
   return (
     <>
+      {only !== 'look' && (
+      <>
       <InspectorCard icon={CaseSensitive} title="Font" value={`${font} · ${weightName}${s.italic ? ' · italic' : ''}`} {...sectionReset(['weight', 'italic', 'underline', 'textCase', 'align'], 'Weight, style, case and alignment as the look has them')}>
         <div className="flex items-center gap-1.5 min-w-0">
           <Label>Family</Label>
@@ -418,6 +412,11 @@ export const TextLookSections: React.FC<{
         <LookSlider label="Max width" value={s.maxWidth ?? base.maxWidth} min={20} max={100} step={1} scale={100} unit=" %" onChange={(maxWidth) => put({ maxWidth })} {...top('maxWidth')} />
       </InspectorCard>
 
+      </>
+      )}
+
+      {only !== 'letters' && (
+      <>
       <InspectorCard icon={Droplet} title="Fill" value={L.gradient.on ? 'gradient' : color} {...sectionReset(['opacity', 'gradient'], 'Opacity and gradient as the look has them')}>
         <LookColor label="Colour" value={color} colors={SWATCH} onChange={onColor} dirty={colorDirty} onReset={onColorReset} />
         {accent && <LookColor label={accent.label} value={accent.value} colors={['#7c3aed', '#d946ef', '#0ea5e9', '#b45309', '#000000', '#ffffff']} onChange={accent.onChange} />}
@@ -492,6 +491,8 @@ export const TextLookSections: React.FC<{
       </InspectorCard>
 
       <TextDecoSections shade={s} put={put} color={color} partOf={partOf} />
+      </>
+      )}
     </>
   );
 };

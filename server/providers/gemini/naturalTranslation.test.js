@@ -701,3 +701,43 @@ test('time first (the default) asks for a little under, meaning first for every 
   const spokenTime = buildNaturalPrompt({ batch, targetLanguage: 'Kannada', spokenFirst: true });
   assert.ok(spokenTime.includes('a little under is better than over, in everyday words'));
 });
+
+/** A model that answers each kind of call from `answers`, and keeps every prompt by kind. */
+const byKind = (answers) => {
+  const seen = { write: [], review: [], fix: [], pick: [] };
+  const generate = async ({ contents, generationConfig }) => {
+    const prompt = contents.parts[0].text;
+    const kind = prompt.includes('INPUT SENTENCES') ? 'write' : prompt.includes('strict reviewer') ? 'review' : prompt.includes('dubbing editor') ? 'pick' : 'fix';
+    seen[kind].push(prompt);
+    const answer = answers[kind];
+    const body = typeof answer === 'function' ? answer(prompt, seen[kind].length, generationConfig) : answer;
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  return { generate, seen };
+};
+/** The number an editor's prompt gave a version. */
+const numberOf = (prompt, line) => Number(prompt.match(new RegExp(`"(\\d)": "${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`))[1]);
+
+test('two drafts only when asked for; the picked one is voiced, and one that lost a "not" is never a choice', async () => {
+  const neg = [cue('c1', 'You do not need a mantra.', 0, 3), cue('c2', 'He looked at me as if I had lost my mind.', 4, 8)];
+  const first = { 'n-1': 'आपको मंत्र की ज़रूरत नहीं है।', 'n-2': 'उसने मुझे ऐसे देखा जैसे मेरा मन खो गया हो।' };
+  const second = { 'n-1': 'आपको एक मंत्र तो चाहिए।', 'n-2': 'वो मुझे ऐसे देखने लगा जैसे मैं पागल हो गया हूँ।' };
+  const answers = {
+    write: (prompt) => ({ sentences: Object.entries(prompt.includes('Another writer') ? second : first).map(([id, natural]) => ({ id, natural, split: natural })), terms: [] }),
+    review: { sentences: [{ ids: ['n-1'], problem: '' }, { ids: ['n-2'], problem: '' }] },
+    fix: { translations: [] },
+    pick: (prompt) => ({ picks: [{ id: 'n-2', versions: [{ n: numberOf(prompt, second['n-2']), says: 'as if mad', exact: true }], best: numberOf(prompt, second['n-2']) }] }),
+  };
+  const off = byKind(answers);
+  const plain = await translateNatural(neg, { targetLanguage: 'Hindi', generate: off.generate });
+  assert.equal(off.seen.write.length, 1);
+  assert.equal(off.seen.pick.length, 0);
+  assert.equal(plain.translations.get('c2'), first['n-2']);
+  const on = byKind(answers);
+  const out = await translateNatural(neg, { targetLanguage: 'Hindi', generate: on.generate, secondDraft: true });
+  assert.equal(on.seen.write.length, 2);
+  assert.ok(!on.seen.pick[0].includes(second['n-1']), 'the draft without its "not" is not offered');
+  assert.equal(out.translations.get('c1'), first['n-1']);
+  assert.equal(out.translations.get('c2'), second['n-2']);
+  assert.equal(out.chosen, 1);
+});

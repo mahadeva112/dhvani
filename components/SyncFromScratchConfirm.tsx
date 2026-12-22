@@ -30,7 +30,7 @@ export const SyncFromScratchConfirm: React.FC<{
 }> = ({ confirm, onSync, onCancel }) => {
   if (!confirm) return null;
   const drops = [
-    confirm.edited > 0 && `Hand edits and locks in Edit timing on ${count(confirm.edited, 'line', 'lines')}`,
+    confirm.edited > 0 && `Hand edits and locks in Audio edit on ${count(confirm.edited, 'line', 'lines')}`,
     confirm.picked > 0 && `Takes picked in the T window on ${count(confirm.picked, 'line', 'lines')}`,
     confirm.placed > 0 && `Places on Review’s dub lane for ${count(confirm.placed, 'line', 'lines')}`,
     confirm.retakes > 0 && `Retakes and chosen takes on ${count(confirm.retakes, 'line', 'lines')}`,

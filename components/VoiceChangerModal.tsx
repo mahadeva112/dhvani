@@ -129,6 +129,8 @@ interface VoiceChangerModalProps {
   ) => Promise<{ changed: number; error: string | null }>;
   /** Where the latest Edit timing edits are: the dub is changed once they are rendered. */
   editRender?: 'ready' | 'pending' | 'rendering' | 'error';
+  /** A recording from Video edit to work on, and who takes it back in the other voice. */
+  take?: { file: File; onDone: (file: File) => void } | null;
 }
 
 type ModeTab = 'sts' | 'clone' | 'effects';
@@ -152,6 +154,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
   lineByLine = null,
   onChangeLines,
   editRender = 'ready',
+  take = null,
 }) => {
   const [activeTab, setActiveTab] = useState<ModeTab>('sts');
   // Cartesia retired its voice changer, so only ElevenLabs voices can be changed into.
@@ -388,6 +391,16 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
     }
   }, [chosenKey, linesRunning]);
 
+  const loadTake = useRef<(file: File) => void>(() => {});
+  useEffect(() => {
+    if (!isOpen || !take) return;
+    setActiveTab('sts');
+    setOutputUrl(null);
+    setOutputBlob(null);
+    setOutputBuffer(null);
+    loadTake.current(take.file);
+  }, [isOpen, take]);
+
   if (!isOpen) return null;
 
   // Handle custom file upload for source
@@ -403,6 +416,8 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
       // ignore
     }
   };
+
+  loadTake.current = (file) => void handleCustomFileUpload(file);
 
   // Handle mic recording
   const startRecording = async () => {
@@ -977,7 +992,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
                     <p className={`text-[12px] ${lineMode ? 'text-slate-400' : 'text-amber-300/90'}`}>
                       {lineMode
                         ? 'Each line is changed on its own and fitted to its old length, so it lands exactly where it was, with every edit you made.'
-                        : `${severalSpeakers ? 'Every speaker becomes one voice and overlapping lines blur together. ' : ''}Edit timing is cleared, and lines can drift from where you put them.`}
+                        : `${severalSpeakers ? 'Every speaker becomes one voice and overlapping lines blur together. ' : ''}Audio edit is cleared, and lines can drift from where you put them.`}
                     </p>
                   </div>
                 )}
@@ -1437,7 +1452,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
 
           {/* Result */}
           <aside aria-label="Result" className="px-5 py-5 border-t md:border-t-0 md:border-l border-edge bg-slate-950/40 flex flex-col gap-3.5 min-w-0">
-            <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">{lineMode ? 'Edit timing' : 'Result'}</span>
+            <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">{lineMode ? 'Audio edit' : 'Result'}</span>
 
             {lineMode && lineByLine ? (
               <>
@@ -1523,7 +1538,26 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
 
                 <span className="mt-1 text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Use it</span>
                 <div className="flex flex-col gap-2">
-                  {onSetDubbedMaster && (
+                  {take && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!outputBlob) return;
+                        take.onDone(new File([outputBlob], `Voice-over (${outputLabel || 'changed'}).${extensionOf(outputBlob)}`, { type: outputBlob.type || 'audio/wav' }));
+                        onClose();
+                      }}
+                      className={`${actionButton} border-indigo-500/50 bg-indigo-950/30`}
+                    >
+                      <span className="w-[30px] h-[30px] rounded-lg bg-slate-950/60 border border-edge text-indigo-300 flex items-center justify-center shrink-0">
+                        <Mic className="w-4 h-4" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[13px] font-semibold text-slate-100">Put it in Video edit</span>
+                        <span className="block text-[11.5px] text-slate-400">In place of the recording, where it was said</span>
+                      </span>
+                    </button>
+                  )}
+                  {!take && onSetDubbedMaster && (
                     <button type="button" onClick={handleSetMasterDub} className={`${actionButton} border-indigo-500/50 bg-indigo-950/30`}>
                       <span className="w-[30px] h-[30px] rounded-lg bg-slate-950/60 border border-edge text-indigo-300 flex items-center justify-center shrink-0">
                         <Film className="w-4 h-4" />
@@ -1534,7 +1568,7 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
                       </span>
                     </button>
                   )}
-                  {!inputIsProjectDub && (
+                  {!take && !inputIsProjectDub && (
                     <button type="button" onClick={handleApplyToProject} className={actionButton}>
                       <span className="w-[30px] h-[30px] rounded-lg bg-slate-950/60 border border-edge text-slate-400 flex items-center justify-center shrink-0">
                         <RefreshCw className="w-4 h-4" />

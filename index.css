@@ -297,8 +297,7 @@
 /* DaVinci's small labels (Inspector row names, tab names): 11 px, set after the remap above so it wins. */
 .ve-pro .ve-small { font-size: 11px; }
 /* The Library's icon rail keeps its 10 px names (whole pixels): 11 px cut "Favourites" in its 68 px. */
-.ve-pro nav[aria-label="Effects Library"] .text-\[10px\] { font-size: 10px; }
-.ve-pro nav[aria-label="Effects Library"] .text-\[9px\] { font-size: 9px; }
+.ve-pro nav[aria-label="Panels"] .text-\[10px\] { font-size: 10px; }
 .ve-pro > header { height: 36px; }
 .ve-pro .vphead { height: 30px; }
 .ve-pro > header button:not(.w-5, [role^="menuitem"]),

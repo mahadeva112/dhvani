@@ -69,6 +69,8 @@ const clipLength = (clip: LiveClip) => (clip.bankTo - clip.bankFrom) / clip.rate
 /** Where the last of `clips` ends, on the timeline. */
 export const clipsEnd = (clips: LiveClip[]) => clips.reduce((end, clip) => Math.max(end, clip.start + clipLength(clip)), 0);
 
+const volumeId = (vol?: VolumeKey[]) => vol?.map((k) => `${k.t}/${k.db}`).join(',') ?? '';
+
 /** The parts that play, as the server would render them (renderPayload, renderEdits). */
 export const liveClips = (
   bank: SyncBank,
@@ -86,7 +88,7 @@ export const liveClips = (
   for (const { part, file, gain: trackGain } of trackParts) {
     const gain = trackGain * 10 ** (part.gainDb / 20);
     out.push({
-      id: ['file', file, part.id, part.start, part.from, part.to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut, part.vol?.map((k) => `${k.t}/${k.db}`).join(',') ?? ''].join(':'),
+      id: ['file', file, part.id, part.start, part.from, part.to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut, volumeId(part.vol)].join(':'),
       stretchKey: `file:${file}:${part.from.toFixed(5)}:${part.to.toFixed(5)}:${part.rate}`,
       bankFrom: part.from,
       bankTo: part.to,
@@ -103,7 +105,7 @@ export const liveClips = (
   }
   for (const part of originals) {
     out.push({
-      id: ['original', part.id, part.start, part.from, part.to, part.rate, part.gainDb, part.fadeIn, part.fadeOut].join(':'),
+      id: ['original', part.id, part.start, part.from, part.to, part.rate, part.gainDb, part.fadeIn, part.fadeOut, volumeId(part.vol)].join(':'),
       stretchKey: `original:${part.from.toFixed(5)}:${part.to.toFixed(5)}:${part.rate}`,
       bankFrom: part.from,
       bankTo: part.to,
@@ -115,6 +117,7 @@ export const liveClips = (
       cutIn: true,
       cutOut: true,
       original: true,
+      ...(part.vol?.length && { vol: part.vol }),
     });
   }
   for (const base of bank.lines) {
@@ -136,7 +139,7 @@ export const liveClips = (
       const gain = lineGain * speakerGain * 10 ** (part.gainDb / 20);
       out.push({
         // The gain is in the id, so a speaker's level set while playing is heard at once.
-        id: [part.id, part.start, from, to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut].join(':'),
+        id: [part.id, part.start, from, to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut, volumeId(part.vol)].join(':'),
         stretchKey: `${bankFrom.toFixed(5)}:${bankTo.toFixed(5)}:${part.rate}`,
         bankFrom,
         bankTo,
@@ -147,6 +150,8 @@ export const liveClips = (
         fadeOut: part.fadeOut,
         cutIn: from > 1e-4,
         cutOut: to < seconds - 1e-4,
+        // Its points are at times of the line; the clip's are the bank's.
+        ...(part.vol?.length && { vol: part.vol.map((k) => ({ t: line.bankStart / rate + k.t, db: k.db })) }),
       });
     }
   }
@@ -225,6 +230,7 @@ export class LiveDubEngine {
 
   private ctx: AudioContext;
   private output: AudioNode;
+  private trackOutput: AudioNode;
   /** The bank decoded whole, or null when its parts are read from its file (`bankFile`). */
   private bank: AudioBuffer | null;
   private bankFile: SampleSource | null;
@@ -235,9 +241,11 @@ export class LiveDubEngine {
   private original: AudioBuffer | null = null;
   private originalFile: SampleSource | null = null;
 
-  constructor(ctx: AudioContext, output: AudioNode, bank: WaveAudio) {
+  /** `tracks`: where the audio clips on tracks play into, when not with the dub. */
+  constructor(ctx: AudioContext, output: AudioNode, bank: WaveAudio, tracks: AudioNode = output) {
     this.ctx = ctx;
     this.output = output;
+    this.trackOutput = tracks;
     this.bank = isStreamedAudio(bank) ? null : bank;
     this.bankFile = isStreamedAudio(bank) ? bank.samples ?? null : null;
   }
@@ -436,7 +444,7 @@ export class LiveDubEngine {
     const fade = this.ctx.createGain();
     source.connect(gain);
     gain.connect(fade);
-    fade.connect(this.output);
+    fade.connect(clip.file ? this.trackOutput : this.output);
 
     /*
      * The envelope as one curve over what is left of the part: the user's

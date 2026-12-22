@@ -12,6 +12,7 @@ import {
   speechToSpeech,
   cloneVoice,
   separateStems,
+  makeSoundEffect,
 } from '../providers/elevenlabs/speech.js';
 import { startDubbing, dubbingStatus, dubbingTranscript, deleteDubbing } from '../providers/elevenlabs/dubbing.js';
 import { assertSupportedMedia, cleanupFiles, extractMusicTrack, isVideoFile } from '../lib/media.js';
@@ -235,6 +236,18 @@ elevenLabsRouter.post(
     } finally {
       if (track) await cleanupFiles(track);
     }
+  })
+);
+
+/** POST /api/elevenlabs/sound-effect { text, seconds } — a sound from a description. Paid; closing the request stops it. */
+elevenLabsRouter.post(
+  '/elevenlabs/sound-effect',
+  asyncHandler(async (req, res) => {
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
+    await streamAudio(await makeSoundEffect(req.body || {}, { apiKey: apiKey(req), signal: controller.signal }), res);
   })
 );
 

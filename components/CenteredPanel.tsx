@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { EXPORT_SIZE } from './ExportNav';
 import { usePageScrollLock } from './usePageScrollLock';
 
 const CLOSE_MS = 150;
@@ -17,8 +18,10 @@ export const CenteredPanel: React.FC<{
   className?: string;
   /** Stacking layer; the error popup sits above every other window. */
   layerClassName?: string;
+  /** A column down the window's left, such as Export's list; the window then takes Export's one size. */
+  side?: React.ReactNode;
   children: React.ReactNode;
-}> = ({ open, onClose, label, className = '', layerClassName = 'z-[60]', children }) => {
+}> = ({ open, onClose, label, className = '', layerClassName = 'z-[60]', side, children }) => {
   const [shown, setShown] = useState(open);
   const [closing, setClosing] = useState(false);
   usePageScrollLock(shown);
@@ -61,11 +64,12 @@ export const CenteredPanel: React.FC<{
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className={`relative w-full max-h-full overflow-y-auto overscroll-contain rounded-[20px] bg-slate-900/95 border border-slate-700/80 shadow-2xl shadow-black/60 text-slate-100 flex flex-col ${
+        className={`relative w-full ${side ? 'overflow-hidden' : 'max-h-full overflow-y-auto overscroll-contain'} rounded-[20px] bg-slate-900/95 border border-slate-700/80 shadow-2xl shadow-black/60 text-slate-100 flex ${side ? 'flex-row' : 'flex-col'} ${
           closing ? 'tools-hub-panel-out' : 'tools-hub-panel-in'
-        } ${className}`}
+        } ${side ? EXPORT_SIZE : className}`}
       >
-        {children}
+        {side}
+        {side ? <div className="flex-1 min-w-0 min-h-0 flex flex-col overflow-y-auto overscroll-contain">{children}</div> : children}
       </section>
     </div>,
     document.body

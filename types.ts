@@ -499,6 +499,8 @@ export interface BatchJob {
   videoInserts?: import('./services/videoEdit').VideoInsert[] | null;
   /** Video edit's Generate boxes and the takes of generated clips (every file made for a spot). */
   videoGenerations?: import('./services/videoEdit').VideoGenerations | null;
+  /** Video edit's timelines when there are several (services/timelines.ts): the open one's fields are the project's own. */
+  videoTimelines?: import('./services/timelines').VideoTimelines | null;
   /** Video edit's Media bin: videos and sound brought in, to drag onto the timeline. */
   videoMedia?: import('./services/videoEdit').MediaItem[] | null;
   /** Projects dubbing the same video into other languages (Simple's Add a language) share this: the first one's id. */

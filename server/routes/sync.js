@@ -30,6 +30,7 @@ import { previewSync } from '../lib/syncPreview.js';
 import { fitJoinSettings } from '../lib/syncFit.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob, detachDubJob, dubJobOutcome } from '../lib/dubJobs.js';
 import { logger } from '../logger.js';
+import { strictShorter } from '../lib/strictWording.js';
 import { config } from '../env.js';
 import { addDeliveryCuesToPassages } from '../lib/deliveryCues.js';
 import { alignmentText, cueSpans, cutDubTakes } from '../lib/dubTakes.js';
@@ -653,6 +654,11 @@ syncRouter.post(
         }
       );
       if (result.report.audioDebug) logAudioDebug(result.report.audioDebug);
+      // How the sync came out, one line a run, so a change to Sync can be told better or worse. No words, no names.
+      const { summary } = result.report;
+      logger.info(
+        `Sync result: ${summary.inSync} of ${summary.lines} lines in sync (${summary.lines > 0 ? Math.round((summary.inSync / summary.lines) * 100) : 0}%), ${summary.exceeded} too long, ${summary.late} late, ${summary.short} early, ${summary.cutOff} cut off, ${summary.silent} silent; ${language || 'no language'}.`
+      );
       // The bank goes out in the dub's own sample format, and what is kept here
       // is read back from that same file, so a render from this copy and from
       // one the app sends again later are the same.
@@ -1555,6 +1561,34 @@ syncRouter.post(
       { apiKey: req.get('x-gemini-key') || undefined }
     );
     res.json({ ok: result.ok, issues: result.issues, backTranslation: result.backTranslation ?? null });
+  })
+);
+
+/**
+ * POST /api/sync/fit-wording — before a dub, a shorter wording of one line
+ * that says exactly the same, or none (strictWording.js). Body: `{ text,
+ * sourceText, language, targetChars, context, keep }`. Replies `{ line,
+ * backTranslation, reason }`; `line` is null unless two meaning checks passed.
+ * The script is never changed here.
+ */
+syncRouter.post(
+  '/sync/fit-wording',
+  asyncHandler(async (req, res) => {
+    const { text, sourceText, language, targetChars, context, keep } = req.body || {};
+    if (typeof text !== 'string' || !text.trim()) throw new ApiError('There is no line to shorten.', { status: 400, code: 'no_text' });
+    res.json(
+      await strictShorter(
+        {
+          text,
+          sourceText: typeof sourceText === 'string' ? sourceText : '',
+          language,
+          targetChars: Math.max(1, Math.min(text.length, Math.floor(Number(targetChars) || text.length * 0.9))),
+          context: lineContextOf(context),
+          keep: keepTermsOf(keep),
+        },
+        { apiKey: req.get('x-gemini-key') || undefined }
+      )
+    );
   })
 );
 

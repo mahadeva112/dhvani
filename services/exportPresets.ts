@@ -142,6 +142,24 @@ export const sameSettings = (a: ExportSettings, b: ExportSettings) => {
   return (Object.keys(x) as (keyof ExportSettings)[]).every((k) => x[k] === y[k]);
 };
 
+/** The settings of the last export, for the next one. */
+const SETTINGS_KEY = 'dhvani.exportSettings';
+export const readExportSettings = (): ExportSettings => {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    return raw ? cleanSettings(JSON.parse(raw)) : DEFAULT_SETTINGS;
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+};
+export const keepExportSettings = (settings: ExportSettings) => {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    /* Not kept. */
+  }
+};
+
 /** The user's own presets, kept on this computer. */
 export const readOwnPresets = (): ExportPreset[] => {
   try {

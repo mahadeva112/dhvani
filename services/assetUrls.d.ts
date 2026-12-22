@@ -3,3 +3,9 @@ declare module '*?url' {
   const url: string;
   export default url;
 }
+
+/** A script Vite bundles on its own (an AudioWorklet), imported as its URL. */
+declare module '*?worker&url' {
+  const url: string;
+  export default url;
+}

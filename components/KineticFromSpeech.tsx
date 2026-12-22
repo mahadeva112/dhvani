@@ -75,7 +75,7 @@ export const KineticFromSpeech: React.FC<{
         ]}
         ariaLabel="Where the text sits"
       />
-      <div className="flex items-center gap-2 text-[11.5px]">
+      <div className="flex flex-wrap items-center gap-2 text-[11.5px]">
         <Select
           size="sm"
           segmented
@@ -87,7 +87,7 @@ export const KineticFromSpeech: React.FC<{
           ]}
           ariaLabel="Which captions"
         />
-        <label className="flex items-center gap-1.5 text-slate-300 cursor-default">
+        <label className="flex items-center gap-1.5 text-slate-300 whitespace-nowrap cursor-default">
           <input type="checkbox" checked={behind} onChange={(e) => setBehind(e.target.checked)} />
           Behind person
         </label>
