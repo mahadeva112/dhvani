@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.16',
+    changes: [
+      'A clean Media bin: one bar over the files, cards or a list, and everything else a file can do in its right-click menu. The search finds keywords and bins too.',
+      'In Audio edit and Video edit, scrolling back no longer jumps forward, and zooming while playing keeps the playhead in sight.',
+      'Effects show clearer small pictures, and choices in the Inspector are no longer cut off.',
+    ],
+  },
+  {
     version: '1.6.15',
     changes: [
       'Video edit is a step of its own after Dub, with every panel at the left, one Export window, and Effects in one list.',
