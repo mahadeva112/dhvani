@@ -51,7 +51,7 @@ export function drawParticles(c: Ctx2D, p: NonNullable<Layer['particles']>, pc: 
   const curl = numAt(p.turbulence, 0, pc);
   const last = Math.floor(t * rate);
   const start = Math.max(0, last - 2999, Math.ceil((t - life) * rate));
-  const colors = ['#ef476f', '#ffcf49', '#12dcaa', '#6fa7ff', '#fcfbff'];
+  const colors = p.colors?.length ? p.colors : ['#ef476f', '#ffcf49', '#12dcaa', '#6fa7ff', '#fcfbff'];
   c.save();
   c.textAlign = 'center';
   c.font = 'bold ' + size + 'px sans-serif';

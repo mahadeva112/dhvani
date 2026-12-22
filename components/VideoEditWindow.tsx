@@ -87,10 +87,13 @@ import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
 import { ReferenceViewer } from './ReferenceViewer';
-import { copyLanes } from '../services/motionCopy';
+import { copyLaneOf, copyLanes } from '../services/motionCopy';
+import { CopyCompareViewer, CopyGraphicInspector, CopyGraphicPanel, CopyLayerBar, LayerEye, useCopyGraphic } from './CopyGraphic';
+import { compSize, coveredBox, refitCopies, type Graphic } from '../services/graphicCopy';
+import { CAPTIONS_UNDER, shownCaptions, type CaptionsUnder, type OverPicture } from '../services/captionUnder';
 import type { ScreenTextState, ScriptPair } from '../services/screenText';
 import { StylePanel, findCaptionLooks } from './StylePanel';
-import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, InspectorTabs, useChangedCount } from './InspectorCard';
+import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, InspectorTabs, Segmented, useChangedCount } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { CAPTION_PRESETS, captionPresets, lookPatch, styleForCue, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord, SoundTrack, TrackSound, VideoGenerations } from '../services/videoEdit';
@@ -774,7 +777,7 @@ export const VideoEditWindow: React.FC<{
   onListenTrack,
   saveState = 'saved',
   texts,
-  onTextsChange,
+  onTextsChange: sendTexts,
   frame,
   onFrameChange,
   looks = [],
@@ -892,6 +895,12 @@ export const VideoEditWindow: React.FC<{
   };
   const focusSource=()=>{if(clock.isPlaying)onTogglePlay();setViewer('source')}
   const showProgram=()=>setViewer('program')
+  /** Every change to the texts goes through here: a copied animation made longer or shorter keeps its way out at its end. */
+  const [openCopies, setOpenCopies] = useState<Record<string, boolean>>({});
+  const graphicsNow = useRef<Graphic[]>([]);
+  const sendTextsNow = useRef(sendTexts);
+  sendTextsNow.current = sendTexts;
+  const onTextsChange = useCallback((next: TextItem[]) => sendTextsNow.current(graphicsNow.current.length ? refitCopies(next, graphicsNow.current) : next), []);
   const sourceId=source?.id??'__original'
   const placeSource=async(mode:'insert'|'overwrite'|'top',from:number,to:number)=>{
     try{
@@ -1299,6 +1308,32 @@ export const VideoEditWindow: React.FC<{
   });
   /** The Screen page's video now: this one, or the reference. */
   const shownScreen = refItem ? refScreen : screen;
+  /** Copy animation: the whole graphics of the reference (or this video), taken apart. */
+  const [panels, setPanels] = useState<PanelsShown>(readPanels);
+  const [copyPage, setCopyPage] = useState(false);
+  const refTime = useRef(0);
+  const allGraphics = useMemo(() => [...(screen.state.graphics ?? []), ...Object.values(screen.state.refs ?? {}).flatMap((r) => r.graphics ?? [])], [screen.state.graphics, screen.state.refs]);
+  graphicsNow.current = allGraphics;
+  const copyG = useCopyGraphic({
+    screen: shownScreen,
+    refName: refItem?.file.name ?? null,
+    active: copyPage && panels.screen,
+    dubLanguage: targetLanguage,
+    texts,
+    onTextsChange,
+    playhead: clock.currentTime,
+    length,
+  });
+  const copyLive = useRef(copyG);
+  copyLive.current = copyG;
+  /** Opens a graphic by its id, wherever it was taken from. */
+  const showGraphic = (id: string) => {
+    const from = Object.entries(screen.state.refs ?? {}).find(([, r]) => r.graphics?.some((g) => g.id === id))?.[0] ?? '';
+    if (from !== refKey) setRefKey(from);
+    if (copyG.graphic?.id !== id) copyG.open(id);
+  };
+  const showGraphicNow = useRef(showGraphic);
+  showGraphicNow.current = showGraphic;
   /**
    * An AI app's Copy animation look: the reference picked (by its file name or key), its texts found
    * as the Screen page's Find does, measured, and each watched coming in (traceFind), as the card does.
@@ -1437,6 +1472,20 @@ export const VideoEditWindow: React.FC<{
     const next = off ? rest : { ...rest, captionsOff: true };
     change(Object.keys(next).length > 0 ? next : null);
   }, []);
+  const captionsUnder: CaptionsUnder = videoTracks?.captionsUnder ?? 'up';
+  const setCaptionsUnder = (under: CaptionsUnder) => {
+    const { captionsUnder: _was, ...rest } = tracksNow.current.videoTracks ?? {};
+    const next = under === 'up' ? rest : { ...rest, captionsUnder: under };
+    onVideoTracksChange(Object.keys(next).length > 0 ? next : null);
+  };
+  const turnCaptions = (which: number[], off: boolean) => {
+    const set = new Set(which);
+    actions.current.saveCaptions(captionsRef.current.map((c, n) => {
+      if (!set.has(n) || Boolean(c.off) === off) return c;
+      const { off: _was, ...rest } = c;
+      return off ? { ...rest, off: true } : rest;
+    }));
+  };
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation, {
     fileByKey: (key) => media.find((m) => mediaKey(m.file) === key)?.file,
     keepFile: (file) => void keepInBin(file),
@@ -1776,13 +1825,29 @@ export const VideoEditWindow: React.FC<{
   const cues = draft ?? followed ?? captions;
   /** The captions as the picture and the exports show them: held until the next one when Hold is on. */
   const heldCues = useMemo(() => holdCaptionGaps(cues, holdWith), [holdWith, cues]);
+  /** Where the copied animations lie on the picture, and when. */
+  const over = useMemo<OverPicture[]>(() => {
+    const size = frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : videoSize;
+    const wide = size ? size.width / size.height : 16 / 9;
+    return textsNow.flatMap((t) => {
+      const g = t.copy?.graphic ? allGraphics.find((x) => x.id === t.copy!.graphic) : undefined;
+      const box = g ? coveredBox(g, t.copy!.lane) : null;
+      if (!g || !box) return [];
+      const own = compSize(g.aspect);
+      // The copy is fitted inside the picture, whatever its shape.
+      const fx = wide > own.w / own.h ? own.w / own.h / wide : 1;
+      const fy = wide > own.w / own.h ? 1 : wide / (own.w / own.h);
+      return [{ start: t.start, end: t.end, box: { x: t.x + (box.x - 0.5) * fx, y: t.y + (box.y - 0.5) * fy, w: box.w * fx, h: box.h * fy } }];
+    });
+  }, [textsNow, allGraphics, videoSize, frame]);
+  /** The subtitles as the picture and the MP4 show them: without the lines turned off, and clear of a copied animation. */
+  const cuesOnPicture = useMemo(() => shownCaptions(heldCues, over, captionsUnder, captionStyle), [heldCues, over, captionsUnder, captionStyle]);
   const active = useCaptionAt(heldCues, clock);
   const [picked, setPicked] = useState(-1);
   const [maxCps] = useState(loadMaxCps);
   const editorListRef = useRef<HTMLDivElement | null>(null);
   /** The Effects Library kind open, and whether the Library is open (a click on the lit kind folds it to its list). */
   const [panel, setPanel] = useState<PanelId>('media');
-  const [panels, setPanels] = useState<PanelsShown>(readPanels);
   /** A Library page shows; the rail stays when it does not. */
   const pageOpen = panels.library;
   /** The Inspector's settings, and how many of them differ from how they start (its foot says it). */
@@ -1963,8 +2028,6 @@ export const VideoEditWindow: React.FC<{
   const [colourNote, setColourNote] = useState<string | null>(null);
   /** V1's effects: on the piece picked, or on the whole video. */
   const [v1Scope, setV1Scope] = useState<V1Scope>('piece');
-  /** Screen text's panel opened for Copy animation: the same finds, for their motion. */
-  const [copyPage, setCopyPage] = useState(false);
   /** The page each rail button opens on: its last one. */
   const [lastPage, setLastPage] = useState<Partial<Record<SectionId, PageId>>>({});
   /** Where a click on a Motion card puts its animation. */
@@ -2574,7 +2637,7 @@ export const VideoEditWindow: React.FC<{
                   drag.current = null;
                   setDraft(null);
                 }}
-                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\n${
+                title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\n${cue.off ? 'Turned off: not on the picture nor in the MP4 (right-click to turn it on)\n' : ''}${
                   off !== null
                     ? `${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice`
                     : 'On the voice: starts on its first word, ends on its last'
@@ -2585,7 +2648,7 @@ export const VideoEditWindow: React.FC<{
                     : lit
                       ? 'bg-[#55585f] border-slate-200 text-white'
                       : 'bg-[#3a3c42] border-[#4b4e56] text-slate-200 hover:bg-[#45474e]'
-                } ${off !== null ? '!border-amber-400' : ''}`}
+                } ${off !== null ? '!border-amber-400' : ''} ${cue.off ? 'line-through opacity-40' : ''}`}
                 style={{
                   left: `${pct(cue.start)}%`,
                   width: `${((cue.end - cue.start) / windowSeconds) * 100}%`,
@@ -2640,7 +2703,7 @@ export const VideoEditWindow: React.FC<{
             kineticRow !== undefined
               ? item.kinetic?.row === kineticRow
               : copyLane
-                ? item.copy?.lane === copyLane
+                ? Boolean(item.copy) && copyLaneOf(item.copy!) === copyLane
                 : which === 'screen'
                   ? Boolean(item.screen)
                   : !item.screen && !item.copy && !item.kinetic && item.behind === behindLane;
@@ -2652,7 +2715,7 @@ export const VideoEditWindow: React.FC<{
               role="button"
               tabIndex={-1}
               title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it${item.comp ? ' · double-click to open it in Motion' : ''}\n${
-                copyLane ? `Copies the animation of "${item.copy?.from.replace(/\n/g, ' / ')}"${item.copy?.ref ? ` (${item.copy.ref})` : ''}${item.copy?.auto ? ' · Automatic words' : ''}` : screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
+                copyLane ? `Copies ${item.copy?.graphic ? '' : 'the animation of '}"${item.copy?.from.replace(/\n/g, ' / ')}"${item.copy?.ref ? ` (${item.copy.ref})` : ''}${item.copy?.auto ? ' · Automatic words' : ''}` : screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
               }`}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -2862,30 +2925,83 @@ export const VideoEditWindow: React.FC<{
           ]
         : []),
       // T3, T4…: texts that copy a reference's animation, one lane per language (Copy animation on the Screen page).
-      ...copyLanes(textsNow).map(({ lane, label }) => ({
-        key: `copy:${lane}`,
-        label,
-        kind: 'text' as const,
-        height: TEXT_LANE_HEIGHT,
-        group: TEXT_GROUP,
-        bars: textsNow.filter((t) => t.copy?.lane === lane).map((t) => ({ start: t.start, end: t.end, id: t.id })),
-        pick: 't',
-        color: '#818cf8',
-        onPickBar: pickTextBar,
-        head: (
-          <>
-            <span className="font-mono text-[10.5px] font-semibold text-indigo-300">{label}</span>
-            <span className="truncate" title={`${lane}: texts that copy a reference's animation (Screen page · Copy animation)`}>
-              {languageName(lane)}
-            </span>
-          </>
-        ),
-        render: textLane('front', lane),
-        onHeadMenu: (e: React.MouseEvent) => {
-          e.preventDefault();
-          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front', copy: lane });
-        },
-      })),
+      // A whole graphic's clip opens into its layers, each with its own times.
+      ...copyLanes(textsNow).flatMap(({ lane, label, part: partName }) => {
+        const here = textsNow.filter((t) => t.copy && copyLaneOf(t.copy) === lane);
+        const lang = lane.split('#')[0];
+        // The clip whose layers show: the picked one, the one at the playhead, else the first.
+        const clip = here.find((t) => t.id === selectedTextId && t.copy?.graphic) ?? here.find((t) => t.copy?.graphic) ?? null;
+        const own = clip && !clip.copy?.part && !clip.copy?.own ? (copyG.graphic?.id === clip.copy!.graphic ? copyG.graphic : allGraphics.find((g) => g.id === clip.copy!.graphic)) : undefined;
+        const open = Boolean(own) && (openCopies[lane] ?? (copyPage && lang === copyG.lang));
+        const edit = (id: string, patch: { shift?: number; hidden?: boolean }) => {
+          if (copyLive.current.graphic?.id === own!.id) copyLive.current.editPart(id, patch);
+        };
+        return [
+          {
+            key: `copy:${lane}`,
+            label,
+            kind: 'text' as const,
+            height: TEXT_LANE_HEIGHT,
+            group: TEXT_GROUP,
+            bars: here.map((t) => ({ start: t.start, end: t.end, id: t.id })),
+            pick: 't',
+            color: '#818cf8',
+            onPickBar: pickTextBar,
+            head: (
+              <>
+                <span className="font-mono text-[10.5px] font-semibold text-indigo-300">{label}</span>
+                {own && (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-label={open ? 'Close its layers' : 'Open its layers'}
+                    title={open ? 'Close its layers' : 'Open its layers: when each comes and goes'}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenCopies((was) => ({ ...was, [lane]: !open }));
+                    }}
+                    className="shrink-0 w-5 h-5 -mx-0.5 rounded grid place-items-center text-slate-300 hover:bg-white/10 cursor-default"
+                  >
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? '' : '-rotate-90'}`} />
+                  </button>
+                )}
+                <span className="truncate" title={`${languageName(lang)}: copied from a reference (AI tools · Copy animation)`}>
+                  {partName ? `${partName} · ${languageName(lang)}` : languageName(lang)}
+                </span>
+              </>
+            ),
+            render: textLane('front', lane),
+            onHeadMenu: (e: React.MouseEvent) => {
+              e.preventDefault();
+              openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front', copy: lane });
+            },
+          },
+          ...(open
+            ? own!.parts.map((p) => ({
+                key: `copypart:${lane}:${p.id}`,
+                label: p.name,
+                kind: 'text' as const,
+                height: 22,
+                head: (
+                  <>
+                    <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={() => { showGraphicNow.current(own!.id); copyLive.current.pick(p.id); }} className={`pl-7 min-w-0 truncate text-left text-[10.5px] cursor-default ${copyPage && copyG.part?.id === p.id ? 'text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                      {p.name}
+                    </button>
+                    <LayerEye part={p} onChange={(hidden) => { showGraphicNow.current(own!.id); edit(p.id, { hidden }); }} />
+                  </>
+                ),
+                render: ({ pct, windowSeconds, onScreen }: LaneClock) => (
+                  <div className="absolute inset-0">
+                    {here.filter((t) => t.copy?.graphic === own!.id && onScreen(t.start, t.end)).map((t) => (
+                      <CopyLayerBar key={t.id} item={t} graphic={own!} part={p} picked={copyPage && copyG.part?.id === p.id} pct={pct} windowSeconds={windowSeconds} onPick={() => { showGraphicNow.current(own!.id); copyLive.current.pick(p.id); }} onShift={(shift) => edit(p.id, { shift })} />
+                    ))}
+                  </div>
+                ),
+              }))
+            : []),
+        ];
+      }),
       // K1, K2…: kinetic text from speech, its blocks taking turns so none overlap on a lane.
       ...[...new Set(textsNow.flatMap((t) => (t.kinetic ? [t.kinetic.row] : [])))]
         .sort((a, b) => a - b)
@@ -2988,18 +3104,22 @@ export const VideoEditWindow: React.FC<{
             <button
               type="button"
               data-on={captionsOff || undefined}
-              aria-pressed={!captionsOff}
-              aria-label={captionsOff ? 'Turn the captions on' : 'Turn the captions off'}
+              role="switch"
+              aria-checked={!captionsOff}
+              aria-label="SRT: subtitles in the preview and the MP4"
               title={captionsOff ? 'Captions are off: not in the preview and not in the MP4, as a DaVinci subtitle track turned off. Click to turn them on' : 'Turn the captions off: the MP4 is made without them, as a DaVinci subtitle track turned off'}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
                 toggleCaptionsTrack();
               }}
-              className={`shrink-0 w-6 h-6 rounded-md flex items-center justify-center hover:bg-white/10 cursor-default ${captionsOff ? 'text-rose-400' : 'text-slate-100'}`}
+              className="shrink-0 h-6 px-1.5 rounded-md flex items-center gap-1.5 hover:bg-white/10 cursor-default"
             >
-              {/* Both head icons the same size and weight, bright so they read at a glance (user, 2026-12-19) */}
-              {captionsOff ? <CaptionsOff className="w-[17px] h-[17px]" strokeWidth={2.2} /> : <Captions className="w-[17px] h-[17px]" strokeWidth={2.2} />}
+              {/* Named, with a switch: on or off reads at a glance (user, 2026-12-22) */}
+              <span className={`text-[10.5px] font-semibold ${captionsOff ? 'text-slate-500' : 'text-slate-100'}`}>SRT</span>
+              <span aria-hidden="true" className={`relative w-[24px] h-[13px] rounded-full border border-black/60 ${captionsOff ? 'bg-slate-700' : 'bg-indigo-500'}`}>
+                <span className={`absolute top-[1px] w-[9px] h-[9px] rounded-full bg-white transition-all ${captionsOff ? 'left-[1px] opacity-70' : 'left-[12px]'}`} />
+              </span>
             </button>
             <button
               type="button"
@@ -3033,7 +3153,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack]);
+  }, [thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -3440,6 +3560,13 @@ export const VideoEditWindow: React.FC<{
             { label: 'Join with the next', icon: Merge, on: () => captionOps.current.join(menu.index), disabled: menu.index >= captionsRef.current.length - 1 },
           ],
           [
+            {
+              label: `${cue.off ? 'Turn on' : 'Turn off'}${keys.length > 1 ? ` ${keys.length} picked` : ' this line'}`,
+              icon: cue.off ? Captions : CaptionsOff,
+              on: () => turnCaptions(keys.filter((k) => k.startsWith('s:')).map((k) => Number(k.slice(2))), !cue.off),
+            },
+          ],
+          [
             { label: 'Add a caption after', icon: Plus, on: () => addCaptionAt(cue.end) },
             { label: 'Pick every caption', icon: ListChecks, on: () => setPickedKeys(captionsRef.current.map((_, n) => `s:${n}`)) },
           ],
@@ -3469,6 +3596,7 @@ export const VideoEditWindow: React.FC<{
           [
             { label: 'Edit text', icon: Pencil, on: () => pickKey(`t:${item.id}`) },
             ...(item.comp ? [{ label: 'Open in Motion', icon: Orbit, on: () => openInMotion.current(item.id) }] : []),
+            ...(item.copy?.graphic ? [{ label: 'Change in Copy animation', icon: Layers, on: () => { openPageRef.current('copy'); showGraphic(item.copy!.graphic!); } }] : []),
             { label: 'Duplicate after it', icon: CopyPlus, on: duplicate },
             { label: 'Copy', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) },
             paste,
@@ -3488,13 +3616,20 @@ export const VideoEditWindow: React.FC<{
         groups: [
           [{ label: `Add a caption ${where}`, icon: Plus, on: () => addCaptionAt(menu.t) }, ...(menu.head ? [] : [playHere])],
           [{ label: 'Pick every caption', icon: ListChecks, on: () => setPickedKeys(captionsRef.current.map((_, n) => `s:${n}`)), disabled: captionsRef.current.length === 0 }],
+          [
+            { label: captionsOff ? 'Turn the SRT on' : 'Turn the SRT off', icon: captionsOff ? Captions : CaptionsOff, on: toggleCaptionsTrack },
+            ...(captionsRef.current.some((c) => c.off) ? [{ label: 'Turn every line on', icon: Captions, on: () => turnCaptions(captionsRef.current.map((_, n) => n), false) }] : []),
+          ],
+          ...(over.length
+            ? [CAPTIONS_UNDER.map(([id, label]) => ({ label: `Under a copied animation: ${label.toLowerCase()}`, icon: captionsUnder === id ? Check : undefined, on: () => setCaptionsUnder(id) }))]
+            : []),
         ],
       };
     }
     const onLane = textsRef.current.filter((t) =>
-      menu.copy ? t.copy?.lane === menu.copy : menu.lane === 'screen' ? t.screen : !t.screen && !t.copy && Boolean(t.behind) === (menu.lane === 'behind')
+      menu.copy ? Boolean(t.copy) && copyLaneOf(t.copy!) === menu.copy : menu.lane === 'screen' ? t.screen : !t.screen && !t.copy && Boolean(t.behind) === (menu.lane === 'behind')
     );
-    const name = menu.copy ? `${languageName(menu.copy)} · copied` : menu.lane === 'screen' ? 'Screen text' : menu.lane === 'behind' ? 'T2 · behind' : 'T1 · text';
+    const name = menu.copy ? `${languageName(menu.copy.split('#')[0])} · copied` : menu.lane === 'screen' ? 'Screen text' : menu.lane === 'behind' ? 'T2 · behind' : 'T1 · text';
     return {
       title: `${name} · ${formatCaptionTime(menu.t)}`,
       groups: [
@@ -3529,14 +3664,15 @@ export const VideoEditWindow: React.FC<{
   }, [motionKind]);
   // The Screen page with a find picked: the Inspector sets that find.
   const screenOpen = panels.screen;
-  const screenFind = screenOpen ? shownScreen.picked : null;
+  const copyOpen = screenOpen && copyPage && Boolean(copyG.graphic);
+  const screenFind = screenOpen && !copyPage ? shownScreen.picked : null;
   // Drawing on the picture ends when the Screen page is put away.
   const { drawing: screenDrawing, setDrawing: setScreenDrawing } = screen;
   useEffect(() => {
     if (!screenOpen && screenDrawing) setScreenDrawing(false);
   }, [screenOpen, screenDrawing, setScreenDrawing]);
   // The Inspector's tabs: by what is picked (the project with nothing picked); the Motion page and a dub line have their own.
-  const tabKind: keyof typeof INSPECTOR_TABS | null = screenFind || (multi.length > 1 && groupIds.clips.size === multi.length) ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' || shown === 'main' || shown === 'look' ? shown : null;
+  const tabKind: keyof typeof INSPECTOR_TABS | null = screenFind || copyOpen || (multi.length > 1 && groupIds.clips.size === multi.length) ? null : shown === null ? 'project' : shown === 'clip' || shown === 'text' || shown === 'caption' || shown === 'main' || shown === 'look' ? shown : null;
   const tabNow = tabKind ? (inspectorTab[tabKind] ?? INSPECTOR_TABS[tabKind][0].id) : '';
   // A part of the picked text clicked on the Viewer (a bar, its box): the Inspector shows the text's own look, where that part's rows are.
   const pickedTextPart = useTextPart(selectedTextId);
@@ -3569,7 +3705,7 @@ export const VideoEditWindow: React.FC<{
   /** Who is picked, for the Inspector's top: its kind, name, where it sits and when. */
   const span = (a: number, b: number) => `${formatTimecode(a)} → ${formatTimecode(b)} · ${(Math.max(0, b - a)).toFixed(1)} s`;
   const identity: { icon: React.ComponentType<{ className?: string }>; name: string; where: string; at: number } | null =
-    screenFind || multi.length > 1
+    screenFind || copyOpen || multi.length > 1
       ? null
       : shown === 'clip' && insertLane.picked
         ? (() => {
@@ -3605,7 +3741,7 @@ export const VideoEditWindow: React.FC<{
   const preview = clock.isPlaying && libPreview?.plays === undefined ? null : libPreview;
   /** The captions on the picture; previewing a caption look, one shows even in a gap or with captions off. */
   const pictureCaptions = (() => {
-    const shown = showCaptions && !captionsOff ? heldCues : [];
+    const shown = showCaptions && !captionsOff ? cuesOnPicture : [];
     // An effect previewed on the captions: its sample stands in for them.
     if (preview?.motionText && !preview.hideText) return [];
     if (!preview?.style) return shown;
@@ -3856,7 +3992,7 @@ export const VideoEditWindow: React.FC<{
     const lane = row?.getAttribute('data-lane-key') ?? '';
     const vTrack = Number(el?.closest('[data-video-track]')?.getAttribute('data-video-track'));
     const onLane = (t: TextItem) =>
-      lane === 'texts' ? !t.screen && !t.copy && !t.behind : lane === 'textsBehind' ? !t.screen && !t.copy && t.behind : lane === 'screenText' ? Boolean(t.screen) : lane.startsWith('copy:') ? t.copy?.lane === lane.slice(5) : false;
+      lane === 'texts' ? !t.screen && !t.copy && !t.behind : lane === 'textsBehind' ? !t.screen && !t.copy && t.behind : lane === 'screenText' ? Boolean(t.screen) : lane.startsWith('copy:') ? Boolean(t.copy) && copyLaneOf(t.copy!) === lane.slice(5) : false;
     const textHere = textsRef.current.find((t) => onLane(t) && t.start <= time && time < t.end) ?? null;
     const captionHere = lane === 'captions' ? captions.findIndex((c) => c.start <= time && time < c.end) : -1;
     const name = (t: TextItem) => `“${(t.text || 'Empty').replace(/\n/g, ' / ')}”`;
@@ -4583,14 +4719,27 @@ export const VideoEditWindow: React.FC<{
       )}
     </>
   );
-  const screenPanel = (
+  const screenPanel = copyPage ? (
+    <>
+      <CopyGraphicPanel
+        copy={copyG}
+        refTime={() => (refItem ? refTime.current : clock.currentTime)}
+        onOpenInMotion={(id) => openInMotion.current(id)}
+        source={{
+          value: refItem ? refKey : '',
+          onChange: setRefKey,
+          options: [{ value: '', label: 'This video' }, ...refVideos.map((m) => ({ value: mediaKey(m.file), label: m.file.name }))],
+        }}
+      >
+        <div className="flex items-center justify-between gap-2 min-h-[26px] text-[11px] text-slate-400" title="What the subtitles do where the animation lies over them. The .srt is never changed">
+          <span className="whitespace-nowrap">SRT under it</span>
+          <Segmented<CaptionsUnder> value={captionsUnder} options={CAPTIONS_UNDER} onChange={setCaptionsUnder} label="Subtitles under the animation" />
+        </div>
+      </CopyGraphicPanel>
+    </>
+  ) : (
     <>
       <div className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 p-3 overflow-x-hidden overflow-y-auto custom-scrollbar">
-        {copyPage && (
-          <p className="text-[12px] leading-relaxed text-slate-300">
-            Find the texts in this video or a reference, pick one, and Copy animation in the Inspector puts the same motion on your own words.
-          </p>
-        )}
         <ScreenTextPanel
           screen={shownScreen}
           reference={Boolean(refItem)}
@@ -5048,9 +5197,11 @@ export const VideoEditWindow: React.FC<{
               />
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 {/* Mock D: no coloured kind icon; the name says what is picked */}
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{screenFind ? 'Screen text' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{copyOpen ? 'Copy animation' : screenFind ? 'Screen text' : shown === 'clip' ? 'Clip' : shown === 'text' ? 'Text' : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
                 <span className={`text-[11px] text-slate-500 truncate ${identity ? 'hidden' : ''}`}>
-                  {screenFind
+                  {copyOpen
+                    ? copyG.graphic?.name
+                    : screenFind
                     ? `${shownScreen.state.finds.indexOf(screenFind) + 1} of ${shownScreen.state.finds.length}`
                     : shown === 'clip'
                     ? `${insertLane.picked?.file.name ?? ''} · V${insertLane.picked ? insertTrack(insertLane.picked) : 2}`
@@ -5081,8 +5232,8 @@ export const VideoEditWindow: React.FC<{
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
                 )}
-                {shown === 'audio' && dubLine && !screenFind && <DubLineHeadActions line={dubLine} actions={dubActions} />}
-                {shown && !screenFind && (
+                {shown === 'audio' && dubLine && !screenFind && !copyOpen && <DubLineHeadActions line={dubLine} actions={dubActions} />}
+                {shown && !screenFind && !copyOpen && (
                   <button type="button" onClick={unpick} title="Unpick, and see the project" aria-label="Unpick" className="w-6 h-6 shrink-0 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -5185,8 +5336,10 @@ export const VideoEditWindow: React.FC<{
                   className="px-1"
                 />
               )}
-              <div ref={inspectorBodyRef} className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${shown === 'text' && !screenFind ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
-                {multiClips ? (
+              <div ref={inspectorBodyRef} className={`flex-1 min-h-0 flex flex-col gap-3 p-3 ${shown === 'text' && !screenFind && !copyOpen ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden custom-scrollbar [&>*]:shrink-0'}`}>
+                {copyOpen ? (
+                  <CopyGraphicInspector copy={copyG} />
+                ) : multiClips ? (
                   // Several clips picked: one set of settings for all of them (2026-12-19)
                   <MultiClipPanel clips={multiClips} onChange={(changed) => {
                     const byId = new Map(changed.map((c) => [c.id, c]));
@@ -5610,7 +5763,7 @@ export const VideoEditWindow: React.FC<{
                   </>
                 )}
               </div>
-              {shown === 'clip' && insertLane.picked && !multiClips && (
+              {shown === 'clip' && insertLane.picked && !multiClips && !copyOpen && (
                 <ClipAttributeBar
                   changed={inspectorChanged}
                   clip={insertLane.picked}
@@ -5620,7 +5773,7 @@ export const VideoEditWindow: React.FC<{
                   locked={Boolean(videoTracks?.locked?.includes(insertTrack(insertLane.picked)))}
                 />
               )}
-              {shown === 'text' && pickedText && !screenFind && multi.length <= 1 && (
+              {shown === 'text' && pickedText && !screenFind && !copyOpen && multi.length <= 1 && (
                 <AttributeBar
                   what="text"
                   copyTip="Copy its look and animation: font, size, colours, effect, how it comes in, moves and goes (not its words, place or time)"
@@ -5639,7 +5792,7 @@ export const VideoEditWindow: React.FC<{
                   changed={inspectorChanged}
                 />
               )}
-              {shown === 'caption' && captions[picked] && !screenFind && multi.length <= 1 && (
+              {shown === 'caption' && captions[picked] && !screenFind && !copyOpen && multi.length <= 1 && (
                 <AttributeBar
                   what="caption"
                   copyTip="Copy this caption’s own look and animation (not its words or time)"
@@ -5679,7 +5832,7 @@ export const VideoEditWindow: React.FC<{
          if(draftMotion&&!textsRef.current.some(t=>t.id===motionItem.id)){
           onTextsChange([...textsRef.current,{...motionItem,comp}].sort((a,b)=>a.start-b.start))
           setDraftMotion(null);pickTextBar(motionItem.id)
-         }else onTextChange(motionItem.id,{comp},true)
+         }else onTextChange(motionItem.id,{comp,...(motionItem.copy?.graphic?{copy:{...motionItem.copy,own:true}}:{})},true)
         }} onClose={()=>{setMotionId(null);setDraftMotion(null)}}/>,document.body)}
       {/* Video edit's own buttons sit in the app's bar, before Export (ExpressDubWizard) */}
       {barSlot && createPortal(
@@ -5733,7 +5886,7 @@ export const VideoEditWindow: React.FC<{
         </div>,
         barSlot
       )}
-      {renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : heldCues })}
+      {renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : cuesOnPicture })}
 
 
       {barMenu && (
@@ -5883,7 +6036,7 @@ export const VideoEditWindow: React.FC<{
                   />
                   {/* An effect pointed at in the Library: the picked text (or a caption's words) doing it, over and over */}
                   {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
-                  {screenOpen && !framed && !refItem && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
+                  {screenOpen && !copyPage && !framed && !refItem && <ScreenBoxes screen={screen} clock={clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
                 </div>
                 {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
@@ -6198,9 +6351,20 @@ export const VideoEditWindow: React.FC<{
                   )}
                 </div>
               </div>
-              {screenOpen && refItem && !sourceShown && (
+              {screenOpen && refItem && !sourceShown && !(copyOpen && copyG.view === 'yours') && (
                 <div className="absolute inset-0 z-[24]">
-                  <ReferenceViewer url={refUrl} name={refItem.file.name} screen={refScreen} aspect={refItem.width && refItem.height ? refItem.width / refItem.height : 16 / 9} seekRef={refSeek} />
+                  <ReferenceViewer url={refUrl} name={refItem.file.name} screen={refScreen} aspect={refItem.width && refItem.height ? refItem.width / refItem.height : 16 / 9} seekRef={refSeek} timeRef={refTime} />
+                </div>
+              )}
+              {copyOpen && !sourceShown && copyG.view !== 'yours' && (
+                <div className="absolute inset-0 z-[24]">
+                  <CopyCompareViewer
+                    copy={copyG}
+                    url={refItem ? refUrl : programVideo.url}
+                    ownUrl={programVideo.url}
+                    ownAt={copyG.placed[0]?.start ?? Math.max(0, Math.min(clock.currentTime, length - 1))}
+                    ownAspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9}
+                  />
                 </div>
               )}
               {!dual && sourceShown && source && (

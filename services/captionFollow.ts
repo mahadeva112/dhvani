@@ -455,8 +455,8 @@ export const rewordCaptions = (
     while (left < words.length - 1 && vlen(words.slice(0, left).join(' ')) < half) left++;
     const cut = splitSubtitle(cue, left, { ...limits, maxCps: 0 }, []);
     if (!cut) return [cue];
-    const { motion, look, chunk } = cue;
-    const own = { ...(motion && { motion }), ...(look && { look }), ...(chunk && { chunk }) };
+    const { motion, look, chunk, off } = cue;
+    const own = { ...(off && { off }), ...(motion && { motion }), ...(look && { look }), ...(chunk && { chunk }) };
     return [...split({ ...own, ...cut.first }), ...split({ ...own, ...cut.second })];
   };
   const line: EditedSubtitle[] = [];

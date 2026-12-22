@@ -276,3 +276,10 @@ test('the trending ways in and loops are listed, and each moves what it should',
   assert.equal(t.animIn, 'stomp');
   assert.equal(t.loop, 'wordmark');
 });
+
+test('a motion comp is a new picture each of its frames: the preview and the clips draw it moving', async () => {
+  const { textFrameKey, newTextItem } = await import('./textOverlay.ts');
+  const item = { ...newTextItem(0, 10), comp: { w: 100, h: 100, fps: 30, duration: 2, layers: [] } };
+  assert.notEqual(textFrameKey(item, 0), textFrameKey(item, 500));
+  assert.equal(textFrameKey(item, 500), textFrameKey(item, 510));
+});

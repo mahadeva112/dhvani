@@ -63,6 +63,23 @@ export interface KindFace {
   wide?: number;
 }
 
+/** Every face of every kind that draws `text`'s script, for telling which one a reference is set in. */
+export const facesFor = (text: string): { kind: FontKind; font: string; italic?: boolean }[] => {
+  const script = textScript(text)?.name ?? 'Latin';
+  const seen = new Set<string>();
+  const out: { kind: FontKind; font: string; italic?: boolean }[] = [];
+  for (const { id } of FONT_KINDS)
+    for (const font of FACES[id][script] ?? SCRIPT_FONTS[script] ?? []) {
+      const key = `${font}|${id === 'serifItalic'}`;
+      if (seen.has(key) || !has(font)) continue;
+      seen.add(key);
+      out.push({ kind: id, font, ...(id === 'serifItalic' ? { italic: true } : {}) });
+    }
+  // The faces most videos are titled in, beside the kinds' own.
+  if (script === 'Latin') for (const [font, kind] of [['Arial Black', 'sans'], ['Verdana', 'sans'], ['Trebuchet MS', 'sans'], ['Roboto', 'sans']] as const) if (!seen.has(`${font}|false`) && has(font)) out.push({ kind, font });
+  return out;
+};
+
 /** On this computer, or one that comes with Dhvani. */
 const has = (font: string) => isBundledFont(font) || fontInstalled(font);
 

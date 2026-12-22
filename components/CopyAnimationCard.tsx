@@ -5,7 +5,7 @@ import { Select } from './Select';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { DEFAULT_LANGUAGES } from './ProHeader';
 import type { ScreenText } from './ScreenTextPanel';
-import { copiedText, copyLanes, exactMatch, matchMotion, type MotionMatch } from '../services/motionCopy';
+import { bestMatch, copiedText, copyLanes, exactMatch, matchMotion, type MotionMatch } from '../services/motionCopy';
 import { boxOf, clockText, textInFor, type FindCopy, type ScreenFind } from '../services/screenText';
 import { translateScreenTexts } from '../services/screenTextScan';
 import { drawTextItem, graphemes, textMotion, type TextItem } from '../services/textOverlay';
@@ -129,7 +129,7 @@ export const CopyAnimationCard: React.FC<{
     // The animations most alike, and the reference's own motion as keyframes (any motion at all, copied as it moved).
     if (find.trace) {
       const exact = exactMatch(find.trace);
-      return [...matchMotion(find.trace, 4), ...(exact ? [exact] : [])];
+      return [...matchMotion(find.trace, 4), ...(exact ? [exact] : [])].sort((a, b) => b.score - a.score);
     }
     // Not watched (yet, or it could not be): what the measuring found, as Video edit's own In motion.
     const kind = find.look?.in;
@@ -227,7 +227,7 @@ export const CopyAnimationCard: React.FC<{
         if (!f0.trace) await screen.traceFind(f0);
         const f = screen.latestFind(f0.id) ?? f0;
         const exact = f.trace ? exactMatch(f.trace) : null;
-        const best = exact ?? (f.trace ? matchMotion(f.trace, 1)[0] : null);
+        const best = f.trace ? bestMatch([...matchMotion(f.trace, 1), ...(exact ? [exact] : [])]) : null;
         const fLook = f.look ?? { box: boxOf(f), textColor: '#ffffff', bandColor: '#000000', in: { kind: 'cut' as const, seconds: 0.1 }, out: { kind: 'fade' as const, seconds: 0.3 } };
         const text = (words[n] ?? '').trim();
         if (!best || !text) continue;

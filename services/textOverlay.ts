@@ -299,6 +299,12 @@ export interface TextCopy {
   score?: number;
   /** Its words came from Automatic (translated on the user's ask), not typed. */
   auto?: boolean;
+  /** The whole graphic it copies (services/graphicCopy.ts), carried as its motion comp; and, when each layer has a track of its own, which part. */
+  graphic?: string;
+  part?: string;
+  partName?: string;
+  /** Changed in Motion since: Copy animation leaves it as it is until told to update it. */
+  own?: boolean;
 }
 
 /** A saved copy marker made safe, or undefined. */
@@ -314,6 +320,10 @@ export const normalizeCopy = (raw: unknown): TextCopy | undefined => {
     ...(typeof r.match === 'string' ? { match: r.match } : {}),
     ...(typeof r.score === 'number' && Number.isFinite(r.score) ? { score: Math.min(100, Math.max(0, Math.round(r.score))) } : {}),
     ...(r.auto === true ? { auto: true } : {}),
+    ...(typeof r.graphic === 'string' ? { graphic: r.graphic } : {}),
+    ...(typeof r.part === 'string' ? { part: r.part } : {}),
+    ...(typeof r.partName === 'string' ? { partName: r.partName.slice(0, 60) } : {}),
+    ...(r.own === true ? { own: true } : {}),
   };
 };
 
@@ -1052,7 +1062,9 @@ export const textFrameKey = (item: TextItem, ms: number): string => {
     (played ? `m${Math.round(frameMs(played, ms, Math.max(1, graphemes(item.text).length)))}` : '') +
     (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '') +
     // Words coming one at a time, or keyframes: a new picture every frame (30 a second).
-    (textKinetic(item) || item.keys ? `k${Math.round(ms / (1000 / 30))}` : '')
+    (textKinetic(item) || item.keys ? `k${Math.round(ms / (1000 / 30))}` : '') +
+    // A motion comp (or a Lottie) moves by itself: a new picture for each of its frames.
+    (item.comp || item.lottie ? `c${Math.floor((ms * (item.comp?.fps ?? 30)) / 1000 + 1e-6)}` : '')
   );
 };
 

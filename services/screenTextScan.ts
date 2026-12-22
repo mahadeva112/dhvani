@@ -2,6 +2,7 @@ import { apiJson } from './apiClient';
 import { openHiddenVideo, seekVideo } from './personCutout';
 import { traceFrameOf, type MotionTrace } from './motionCopy';
 import { graphemes } from './textOverlay';
+import { inkOfText, otherInk, type Rgb } from './graphicParts';
 import { grow, lettersIn, motionSpan, presenceOf, textColours, type Presence, type FoundLook, type ReadText, type ScreenFind, type ScreenSample, type ShareBox } from './screenText';
 
 /*
@@ -331,8 +332,9 @@ export const openMeasurer = async (url: string) => {
   /**
    * A find's coming in watched frame by frame (`fps` a second), for Copy
    * animation: from a quarter second before it starts to when it has settled
-   * (at most 2.2 s), each frame's text pixels — those unlike the frame before
-   * it came — against the frame with it all there. The spot watched is wide
+   * (at most 2.2 s), each frame's text pixels — those of the text's own colour,
+   * so a bar or a shape passing behind it is not taken for it — against the
+   * frame with it all there. The spot watched is wide
    * and tall round its box, so a slide or a rise is seen from where it began.
    * Null when there is nothing to see (the text is not there, or the shot
    * changes under it).
@@ -355,7 +357,20 @@ export const openMeasurer = async (url: string) => {
     const settled = Math.max(find.start + 0.1, Math.min(find.end - 0.05, find.start + Math.min(2.5, (find.end - find.start) * 0.6)));
     const there = await at(settled);
     const away = await at(Math.max(0, find.start - 0.25));
-    const full = presenceOf(there, away, pw, ph);
+    const rgb = (hex: string | undefined): Rgb | null => (hex && /^#[0-9a-f]{6}$/i.test(hex) ? [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)] : null);
+    const colour = rgb(find.look?.textColor);
+    const plate = find.look?.cover === 'band' ? rgb(find.look.bandColor) : null;
+    const own = {
+      x0: Math.floor(((box.x - area.x) / area.w) * pw) - 2,
+      y0: Math.floor(((box.y - area.y) / area.h) * ph) - 2,
+      x1: Math.ceil(((box.x + box.w - area.x) / area.w) * pw) + 2,
+      y1: Math.ceil(((box.y + box.h - area.y) / area.h) * ph) + 2,
+    };
+    const skip = colour ? otherInk(there, away, pw, ph, colour, plate, own) : null;
+    const inked = colour ? inkOfText(there, away, pw, ph, colour, plate, skip) : null;
+    // By its colour when its colour finds it in its own box; else by whatever changed.
+    const byInk = Boolean(inked && inked.n >= 12 && inked.cx > own.x0 && inked.cx < own.x1 && inked.cy > own.y0 && inked.cy < own.y1);
+    const full = byInk ? inked! : presenceOf(there, away, pw, ph);
     if (full.n < 4) return null;
     const step = 1 / fps;
     const frames = [];
@@ -364,7 +379,11 @@ export const openMeasurer = async (url: string) => {
     const whole = meanDiff(there, away);
     for (let t = Math.max(0, find.start - 0.25); t <= last + 1e-6; t += step) {
       const pix = await at(t);
-      frames.push(traceFrameOf(presenceOf(pix, away, pw, ph), full, whole > 2 ? meanDiff(pix, away) / whole : undefined));
+      if (byInk) {
+        const ink = inkOfText(pix, away, pw, ph, colour!, plate, skip);
+        // Under a twentieth of it is the shot's own light, not the text.
+        frames.push(traceFrameOf(ink.n < full.n * 0.05 ? { ...ink, n: 0 } : ink, full, ink.n < full.n * 0.05 ? undefined : ink.n / full.n));
+      } else frames.push(traceFrameOf(presenceOf(pix, away, pw, ph), full, whole > 2 ? meanDiff(pix, away) / whole : undefined));
     }
     return { step, frames, boxH: box.h, boxW: box.w, aspect, letters: Math.max(1, graphemes(find.text.replace(/\s+/g, '')).length) };
   };

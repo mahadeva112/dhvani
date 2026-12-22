@@ -18,11 +18,14 @@ export const ReferenceViewer: React.FC<{
   aspect: number;
   /** Set to this viewer's seek while it shows (the Screen page's list moves its playhead). */
   seekRef: React.MutableRefObject<(t: number) => void>;
-}> = ({ url, name, screen, aspect, seekRef }) => {
+  /** Holds this viewer's time, for what reads the frame it shows. */
+  timeRef?: React.MutableRefObject<number>;
+}> = ({ url, name, screen, aspect, seekRef, timeRef }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
+  if (timeRef) timeRef.current = time;
 
   useEffect(() => {
     seekRef.current = (t: number) => {

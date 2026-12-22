@@ -9,7 +9,7 @@ const traceOf = (frames: MotionTrace['frames'], step = 1 / 30): MotionTrace => (
 
 test('a measured frame against the text all there', () => {
   const full = { n: 1000, x0: 100, x1: 299, y0: 50, y1: 89, cx: 200, cy: 70 };
-  assert.deepEqual(traceFrameOf(full, full), { ink: 1, dx: 0, dy: 0, scale: 1, left: 0, right: 0 });
+  assert.deepEqual(traceFrameOf(full, full), { ink: 1, dx: 0, dy: 0, scale: 1, left: 0, right: 0, tall: 1 });
   // Half typed: the left edge in place, the right half still to come.
   const half = traceFrameOf({ n: 500, x0: 100, x1: 199, y0: 50, y1: 89, cx: 150, cy: 70 }, full);
   assert.equal(half.ink, 0.5);
@@ -128,12 +128,20 @@ test('the exact motion: a bounce no animation makes is kept as keyframes, and se
   assert.equal(keys.x, undefined, 'no sideways move: no keys for it');
   assert.equal(keys.opacity!.at(-1)!.v, 1);
   const match = exactMatch(trace)!;
+  assert.ok(match.score > 85, `measured, not given: ${match.score}`);
   const look = { box: { x: 0.3, y: 0.46, w: 0.4, h: 0.08 }, textColor: '#ffffff', bandColor: '#000000', out: { kind: 'fade' as const, seconds: 0.3 } };
   const t = copiedText({ id: 'e', text: 'नमस्ते', lane: 'hi', match, look, from: 'hello', refLetters: 5, refLines: 1, start: 2, end: 5, trace });
   assert.ok(t.keys?.y, 'the copy moves by the keys');
   assert.equal(t.preset, undefined);
   assert.equal(t.animIn, 'none');
   assert.deepEqual(normalizeTextItems([t])[0].keys, t.keys);
+});
+
+test('the exact motion\'s likeness is measured: a text typed on is not what keys that move it whole can do', async () => {
+  const { exactMatch } = await import('./motionCopy.ts');
+  const typed = Array.from({ length: 12 }, (_, i) => ({ ink: i / 11, dx: 0, dy: 0, scale: i / 11, left: 0, right: 1 - i / 11, tall: 1 })).map((f) => ({ ...f, dx: ((f.scale - 1) * 8) / 2 }));
+  const match = exactMatch(traceOf([...typed, ...Array(6).fill({ ink: 1, dx: 0, dy: 0, scale: 1, left: 0, right: 0, tall: 1 })]))!;
+  assert.ok(match.score < 80, String(match.score));
 });
 
 test('the reference\'s kind of face from its letters\' width', async () => {

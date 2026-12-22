@@ -8,7 +8,7 @@
 import { LOOKS, newLook, normalizeLooks, type LookId, type VideoLook } from './videoLooks.ts';
 import { boxOf, coverFor, findState, normalizeScreenText, replacementText, textInFor, type ScreenFind, type ScreenTextState } from './screenText.ts';
 import { graphemes, type TextItem } from './textOverlay.ts';
-import { copiedText, exactMatch, matchMotion, type MotionMatch } from './motionCopy.ts';
+import { bestMatch, copiedText, exactMatch, matchMotion, type MotionMatch } from './motionCopy.ts';
 
 /** The looks on offer: ids and names. */
 export const lookOptions = () => LOOKS.map((l) => ({ id: l.id, label: l.label }));
@@ -152,7 +152,7 @@ const lookOfFind = (f: ScreenFind) => f.look ?? { box: boxOf(f), ...DEFAULT_LOOK
 export const matchesOfFind = (f: ScreenFind): MotionMatch[] => {
   if (f.trace) {
     const exact = exactMatch(f.trace);
-    return [...matchMotion(f.trace, 4), ...(exact ? [exact] : [])];
+    return [...matchMotion(f.trace, 4), ...(exact ? [exact] : [])].sort((a, b) => b.score - a.score);
   }
   const kind = f.look?.in;
   if (!kind || kind.kind === 'cut') return [];
@@ -242,8 +242,8 @@ export const copyAnimations = (
       continue;
     }
     const matches = matchesOfFind(f);
-    // Asked for by key, else its own motion as keyframes (how it really moved), else the animation most like it.
-    const match = ask.match ? (matches.find((m) => m.key === ask.match) ?? null) : (matches.find((m) => m.kind === 'exact') ?? matches[0] ?? null);
+    // Asked for by key, else the one that plays most like it: its own motion as keyframes, unless an animation does better.
+    const match = ask.match ? (matches.find((m) => m.key === ask.match) ?? null) : bestMatch(matches);
     if (!match) {
       skipped.push({ findId: f.id, why: ask.match ? `no match ${ask.match}` : 'not watched yet, and no motion was measured: look at it again' });
       continue;

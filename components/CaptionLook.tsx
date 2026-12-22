@@ -372,9 +372,9 @@ export const CaptionOverlay: React.FC<{
     time.current = t;
     draw(t);
   });
-  // A clean plate (a replaced screen text's cover) that has just loaded: drawn now, not at the next frame.
+  // A clean plate (a replaced screen text's cover) or a motion comp's picture that has just loaded: drawn now, not at the next frame.
   useEffect(() => {
-    const again = () => drawRef.current(time.current);
+    const again = () => drawRef.current(time.current, true);
     window.addEventListener(PLATE_LOADED, again);
     return () => window.removeEventListener(PLATE_LOADED, again);
   }, []);

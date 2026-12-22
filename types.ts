@@ -637,6 +637,8 @@ export interface EditedSubtitle {
   auto?: string;
   /** Its time came from a split with no measured words, shared out by word length. */
   estimated?: boolean;
+  /** Turned off by hand on the timeline: not on the picture nor in the MP4. The .srt keeps it. */
+  off?: boolean;
   /** Its own MotionCaption animation (Video edit's Motion page), over the one for all. */
   motion?: string;
   /** Its words' own looks, by word index (Video edit's Words). */

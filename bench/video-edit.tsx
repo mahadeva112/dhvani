@@ -189,7 +189,12 @@ const Bench = () => {
   const [drops, setDrops] = useState<string[]>([]);
   const [texts, setTexts] = useState<TextItem[]>([]);
   // The Screen page: its saved state, kept here as the app keeps it on the project.
-  const [screenText, setScreenText] = useState<unknown>(null);
+  // ?keep: what the Screen page found is kept on this computer, so a reload does not read the video again.
+  const KEEP = new URLSearchParams(location.search).has('keep');
+  const [screenText, setScreenText] = useState<unknown>(() => (KEEP ? JSON.parse(localStorage.getItem('bench.screenText') ?? 'null') : null));
+  useEffect(() => {
+    if (KEEP && screenText) localStorage.setItem('bench.screenText', JSON.stringify(screenText));
+  }, [KEEP, screenText]);
   const [looks, setLooks] = useState<VideoLook[]>([]);
   const [captionStyle, setCaptionStyle] = useState(DEFAULT_CAPTION_STYLE);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
@@ -208,7 +213,7 @@ const Bench = () => {
     originalText: ['Hello, I am Priya', 'Today we will talk', 'about the voice'][i] ?? '',
     targetText: c.text,
   })) as unknown as AudioSegment[];
-  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys };
+  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys, screenText, texts, tracks, captions };
   return (
     <VideoEditWindow
       video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}

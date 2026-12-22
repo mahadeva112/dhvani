@@ -19,6 +19,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
+- **Copy animation copies the whole graphic.** Not only the words: the bars, lines, discs, rings, logo and particles of a reference's lower third or title card come apart into layers, each moving as it does there, and go on the timeline with a clear background in your own words. Compare it side by side, by a wipe or by the difference; change any layer's motion, curve, colour, size or place; put it as one clip or a track for each layer.
+- **SRT switch on the timeline.** ST1 has a named on/off switch, a single line can be turned off with a right-click, and a subtitle moves up, hides or stays where a copied animation lies over it. The .srt file is never changed.
+- **Animated titles move in the preview.** A motion title stood still in the preview until something else on the picture changed, and in clips made for DaVinci; now each of its frames is drawn.
+- **"Exact" in Copy animation is measured.** It always said 99%; now it says how alike it really plays, and a bar passing behind a title is no longer taken for the title moving.
 - **One page, one rail.** The seven tabs at the bottom are gone. Media, Titles, Effects, Captions, Color, Audio and AI tools open from the rail at the left; a second click puts the panel away. Opening a panel no longer changes the timeline.
 - **Effects are one tree, as in DaVinci's Effects Library.** Text animations, Clip effects and Transitions open to their own kinds at the left, and what they hold is a list of thin rows (or cards, with the button in the panel's head). Each small picture shows the moment that tells its animation apart. In a narrow panel the tree is one dropdown.
 - **Effects pictures read at a glance.** No animation's small picture is blank or cut off any more, and ones that show their way out (Fall Off, Blast Out) are pictured leaving. Choices in the Inspector (Leave like, Mood) are never cut to a letter, the Animation list is grouped by kind, and Video edit's scroll bars are thin and grey.

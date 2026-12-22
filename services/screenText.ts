@@ -1,4 +1,5 @@
 import type { TextIn, TextItem, TextOut } from './textOverlay';
+import { normalizeGraphics, type Graphic } from './graphicCopy.ts';
 
 /*
  * Video edit's Screen page, the sums: words burned into the video (titles,
@@ -285,6 +286,8 @@ export interface ScreenTextState {
   cover: CoverKind | 'auto';
   /** The same, for each video brought in only as a reference (Media bin), by its file's key. */
   refs?: Record<string, ScreenTextState>;
+  /** Whole graphics taken apart to copy (Copy animation). */
+  graphics?: Graphic[];
 }
 
 /** How one find's old words are hidden: its own pick, else the page's, else what was measured (a band until it is). */
@@ -305,12 +308,13 @@ export const normalizeScreenText = (raw: unknown): ScreenTextState | null => {
       return { ...rest, replace: typeof f.replace === 'string' ? f.replace : '', ...(group === 'srt' || group === 'motion' ? { group } : {}) };
     }),
     cover: r.cover === 'plate' || r.cover === 'band' ? r.cover : 'auto',
+    ...(Array.isArray(r.graphics) && r.graphics.length ? { graphics: normalizeGraphics(r.graphics) } : {}),
     ...(() => {
       if (!r.refs || typeof r.refs !== 'object') return {};
       const refs: Record<string, ScreenTextState> = {};
       for (const [k, v] of Object.entries(r.refs)) {
         const one = normalizeScreenText(v);
-        if (one && (one.finds.length || one.scannedTo)) refs[k] = { ...one, refs: undefined };
+        if (one && (one.finds.length || one.scannedTo || one.graphics?.length)) refs[k] = { ...one, refs: undefined };
       }
       return Object.keys(refs).length ? { refs } : {};
     })(),

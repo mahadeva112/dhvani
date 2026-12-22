@@ -385,7 +385,7 @@ export interface Layer {
   reflection?: Prop<number>;
   castShadow?: Prop<number>;
   particles?: { rate?: number; life?: number; speed?: Prop<number>; gravity?: Prop<number>; drag?: Prop<number>; wind?: Prop<number>;
-    size?: Prop<number>; floor?: Prop<number>; text?: string; bounce?: number; turbulence?: Prop<number>; spread?: Prop<number>; shape?: 'circle' | 'confetti' | 'fire' | 'water' | 'smoke' | 'sparks' };
+    size?: Prop<number>; floor?: Prop<number>; text?: string; colors?: Color[]; bounce?: number; turbulence?: Prop<number>; spread?: Prop<number>; shape?: 'circle' | 'confetti' | 'fire' | 'water' | 'smoke' | 'sparks' };
   pin?: { joints?: {point: Vec; offset?: Prop<Vec>; radius?: number}[]; grid?: Prop<Vec>[]; tl?: Prop<Vec>; tr?: Prop<Vec>; br?: Prop<Vec>; bl?: Prop<Vec>; point?: Prop<Vec>; offset?: Prop<Vec>; radius?: Prop<number> };
   beat?: Keyed<number>;
   audioLevel?: Keyed<number>;

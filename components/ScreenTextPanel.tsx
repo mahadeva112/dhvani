@@ -1,3 +1,4 @@
+import type { Graphic } from '../services/graphicCopy';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightLeft, Check, Clapperboard, Eye, FolderOpen, EyeOff, Languages, Loader2, Palette, Play, Replace, ReplaceAll, ScanText, Square, SquareDashed, SquareDashedMousePointer, Trash2, Undo2, X, Orbit, Type, Eraser } from 'lucide-react';
 import { InspectorCard, InspectorRow, Segmented } from './InspectorCard';
@@ -86,7 +87,7 @@ export const useScreenText = ({
   const save = (next: (was: ScreenTextState) => ScreenTextState) => {
     const s = next(stateRef.current);
     stateRef.current = s;
-    onSave(s.finds.length || s.scannedTo || s.refs ? s : null);
+    onSave(s.finds.length || s.scannedTo || s.refs || s.graphics?.length ? s : null);
   };
   const patchFind = (id: string, patch: Partial<ScreenFind>) => save((s) => ({ ...s, finds: s.finds.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
 
@@ -555,6 +556,8 @@ export const useScreenText = ({
     setDropped,
     boxOf,
     setStep: (step: number) => save((s) => ({ ...s, step })),
+    /** Whole graphics taken apart from this video (Copy animation). */
+    setGraphics: (change: (was: Graphic[]) => Graphic[]) => save((s) => ({ ...s, graphics: change(s.graphics ?? []) })),
     setCover: (cover: CoverKind | 'auto') => save((s) => ({ ...s, cover })),
     /** The same words, all of them, said with this find's replacement. */
     sameWords: (f: ScreenFind) => {
@@ -583,7 +586,7 @@ export const useScreenText = ({
     saveRef: (key: string, ref: ScreenTextState | null) =>
       save((s) => {
         const refs = { ...(s.refs ?? {}) };
-        if (ref && (ref.finds.length || ref.scannedTo)) refs[key] = { ...ref, refs: undefined };
+        if (ref && (ref.finds.length || ref.scannedTo || ref.graphics?.length)) refs[key] = { ...ref, refs: undefined };
         else delete refs[key];
         return { ...s, refs: Object.keys(refs).length ? refs : undefined };
       }),

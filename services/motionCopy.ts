@@ -1,6 +1,7 @@
 import { DEFAULT_MOTION_SETTINGS, PRESETS, letterAt, playFor, wholeAt, type MotionOut, type MotionSettings } from './motion/play.ts';
 import { graphemes, inPose, normalizeTextKeys, TEXT_INS, type TextIn, type TextItem, type TextKey, type TextKeys } from './textOverlay.ts';
 export { normalizeCopy, type TextCopy } from './textOverlay.ts';
+import type { TextCopy } from './textOverlay.ts';
 import { textOutFor, type FoundLook, type FoundMotion, type Presence, type ShareBox } from './screenText.ts';
 import { faceFor, type FontKind } from './fontKinds.ts';
 
@@ -42,6 +43,8 @@ export interface TraceFrame {
   /** How far in from its own left and right edges it starts and ends, in shares of its width (a text typed in has a big right gap). */
   left: number;
   right: number;
+  /** Its height against its height all there (not in traces kept before it was measured). */
+  tall?: number;
 }
 
 /** A reference text's coming in, watched frame by frame (`step` seconds apart), with its size on the picture. */
@@ -73,6 +76,7 @@ export const traceFrameOf = (f: Presence, full: Presence, ink?: number): TraceFr
     scale: clamp((f.x1 - f.x0 + 1) / fw, 0, 4),
     left: clamp((f.x0 - full.x0) / fw, -2, 1),
     right: clamp((full.x1 - f.x1) / fw, -2, 1),
+    tall: clamp((f.y1 - f.y0 + 1) / fh, 0, 4),
   };
 };
 
@@ -315,11 +319,50 @@ export const traceKeys = (trace: MotionTrace, at: { x: number; y: number }): Tex
   });
 };
 
-/** The exact motion as a choice beside the animations: how alike is how close its keys come to the trace (it is the trace, less what was thinned). */
+/**
+ * How alike the keyframes play to what was seen, 0–100: played back frame by
+ * frame and measured as the reference was. Keyframes move, grow and fade the
+ * text whole, so a text that wipes on or comes letter by letter scores low.
+ */
+export const exactScore = (trace: MotionTrace): number => {
+  const seen = trimTrace(trace.frames);
+  const keys = traceKeys(trace, { x: 0, y: 0 });
+  if (!seen.length) return 0;
+  const xs = Math.max(0.01, trace.boxH) / Math.max(0.1, trace.aspect);
+  const ys = Math.max(0.01, trace.boxH);
+  const wide = (trace.boxW * trace.aspect) / Math.max(0.01, trace.boxH);
+  const at = (list: TextKey[] | undefined, t: number, still: number) => {
+    if (!list?.length) return still;
+    const k = list.findIndex((key) => key.t >= t);
+    if (k < 0) return list[list.length - 1].v;
+    if (k === 0) return list[0].v;
+    const a = list[k - 1];
+    const b = list[k];
+    return a.v + ((b.v - a.v) * (t - a.t)) / Math.max(1e-6, b.t - a.t);
+  };
+  let sum = 0;
+  let n = 0;
+  seen.forEach((f, i) => {
+    if (f.ink <= 0.04) return;
+    const t = i * trace.step;
+    const scale = at(keys?.scale, t, 1);
+    const dx = at(keys?.x, t, 0) / xs;
+    const dy = at(keys?.y, t, 0) / ys;
+    const got: TraceFrame = { ink: at(keys?.opacity, t, 1), dx, dy, scale, left: dx / wide + (1 - scale) / 2, right: -dx / wide + (1 - scale) / 2 };
+    sum += frameError(f, got) + (f.tall === undefined ? 0 : 0.6 * Math.min(1, Math.abs(f.tall - scale)));
+    n++;
+  });
+  return n ? Math.min(99, scoreOf(sum / n)) : 0;
+};
+
+/** The exact motion as a choice beside the animations, with how alike it plays (measured, as theirs is). */
 export const exactMatch = (trace: MotionTrace): MotionMatch | null => {
   if (trimTrace(trace.frames).length < 2) return null;
-  return { key: 'exact', kind: 'exact', id: 'exact', name: 'Exact (as measured)', family: 'Measured', score: 99, seconds: trimTrace(trace.frames).length * trace.step };
+  return { key: 'exact', kind: 'exact', id: 'exact', name: 'Exact (as measured)', family: 'Measured', score: exactScore(trace), seconds: trimTrace(trace.frames).length * trace.step };
 };
+
+/** The match that plays most like the reference; its own keyframes when they do as well as any. */
+export const bestMatch = (matches: MotionMatch[]): MotionMatch | null => matches.reduce<MotionMatch | null>((a, m) => (!a || m.score > a.score || (m.score === a.score && m.kind === 'exact') ? m : a), null);
 
 /* ---------- the copy put on a text ---------- */
 
@@ -457,5 +500,13 @@ export const copiedText = (opts: {
 };
 
 /** The lanes copied texts sit on, in a fixed order (by language name), each with its lane number after T1 and T2. */
-export const copyLanes = (texts: Pick<TextItem, 'copy'>[]): { lane: string; label: string }[] =>
-  [...new Set(texts.flatMap((t) => (t.copy ? [t.copy.lane] : [])))].sort((a, b) => a.localeCompare(b)).map((lane, i) => ({ lane, label: `T${i + 3}` }));
+export const copyLanes = (texts: Pick<TextItem, 'copy'>[]): { lane: string; label: string; part?: string }[] => {
+  // A layer of a copied graphic on a track of its own: beside its language's lane, by the layer's name.
+  const lanes = new Map<string, { lang: string; part: string }>();
+  for (const t of texts) if (t.copy) lanes.set(copyLaneOf(t.copy), { lang: t.copy.lane, part: t.copy.part ? (t.copy.partName ?? t.copy.part) : '' });
+  return [...lanes]
+    .sort(([, a], [, b]) => a.lang.localeCompare(b.lang) || Number(Boolean(a.part)) - Number(Boolean(b.part)))
+    .map(([lane, { part }], i) => ({ lane, label: `T${i + 3}`, ...(part ? { part } : {}) }));
+};
+/** The lane a copy sits on: its language's, or its own layer's. */
+export const copyLaneOf = (copy: Pick<TextCopy, 'lane' | 'part'>) => (copy.part ? `${copy.lane}#${copy.part}` : copy.lane);

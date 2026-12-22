@@ -549,6 +549,8 @@ export interface VideoTracks {
   v1Off?: boolean;
   /** ST1 turned off on its head, as DaVinci's subtitle track: no captions in the preview or the MP4. */
   captionsOff?: boolean;
+  /** What a subtitle does where a copied animation lies over it (services/captionUnder.ts); it moves up unless told otherwise. */
+  captionsUnder?: 'stay' | 'up' | 'hide';
   /** Names given to tracks, by number (V1 is 1). */
   names?: Record<number, string>;
 }
