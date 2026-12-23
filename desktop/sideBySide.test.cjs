@@ -97,3 +97,32 @@ test('versions compare by number', () => {
   assert.ok(!sbs.isNewer('1.6.8-motion.1','1.6.8'));
   assert.ok(!sbs.isNewer('1.5.112', '1.5.112'));
 });
+
+test('clicks on the desktop icon while Dhvani is open do not pass an update over', () => {
+  const root = tempRoot();
+  const v114 = { version: '1.5.114', exe: sbs.versionExe(root, '1.5.114') };
+  sbs.noteInstalled(root, base, v114.version, v114.exe, 1000);
+  for (let click = 0; click < sbs.MAX_TRIES + 2; click++) {
+    // The base copy hands over, and the updated copy finds Dhvani already open.
+    const plan = sbs.planLaunch(sbs.readState(root), base, always);
+    assert.ok(plan.handoff, plan.reason);
+    sbs.noteHandoff(root, sbs.readState(root));
+    sbs.forgetTry(root, v114);
+  }
+  assert.equal(sbs.readState(root).current.tries, 0);
+  // A start that really fails still counts, and another copy's click takes nothing back.
+  sbs.noteHandoff(root, sbs.readState(root));
+  sbs.forgetTry(root, base);
+  assert.equal(sbs.readState(root).current.tries, 1);
+});
+
+test('an update never opened goes once a newer one takes its place; the running copy stays', () => {
+  const root = tempRoot();
+  const running = { version: '1.5.113', exe: sbs.versionExe(root, '1.5.113') };
+  sbs.noteInstalled(root, running, '1.5.114', sbs.versionExe(root, '1.5.114'), 1000);
+  sbs.noteInstalled(root, running, '1.5.115', sbs.versionExe(root, '1.5.115'), 2000);
+  const state = sbs.readState(root);
+  assert.equal(state.current.version, '1.5.115');
+  assert.equal(state.previous.version, '1.5.113');
+  assert.deepEqual(sbs.planCleanup(['1.5.113', '1.5.114', '1.5.115'], root, state, running, 3000), ['1.5.114']);
+});

@@ -45,6 +45,10 @@ export interface AppUpdateState {
   error: string | null;
   /** The offer is the Apple Silicon build, for the Intel build running on Rosetta (macOS only). */
   nativeBuild?: boolean;
+  /** Windows, while `version` waits for a restart: a still newer one being got ready to take its place. */
+  newer?: { version: string; stage: 'downloading' | 'unpacking'; percent: number } | null;
+  /** Restart was clicked, and waits to hear about (or for) that newer one. */
+  restartAsked?: boolean;
 }
 
 interface DesktopUpdates {
@@ -52,6 +56,7 @@ interface DesktopUpdates {
   check: () => Promise<void>;
   download: () => Promise<void>;
   install: () => Promise<void>;
+  restartChoice?: (choice: 'open' | 'later') => Promise<void>;
   goBack?: () => Promise<void>;
   showDownload: () => Promise<void>;
   onState: (cb: (state: AppUpdateState) => void) => () => void;
@@ -546,6 +551,12 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
     }
     prevStatus.current = s;
   }, [state?.status]);
+  // A restart waiting for a download must not land in the middle of a dub an AI app started meanwhile.
+  const restartAsked = state?.restartAsked === true;
+  React.useEffect(() => {
+    if (busy && restartAsked) api?.restartChoice?.('later');
+  }, [api, busy, restartAsked]);
+
   const now = useNow(open);
   const rate = useDownloadRate(state?.transferred ?? 0, state?.status === 'downloading');
 
@@ -559,6 +570,8 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
   const unpacking = status === 'unpacking';
 
   const installing = status === 'installing';
+  /** The version a waiting restart is getting first, once there is one. */
+  const newer = state.newer ?? null;
 
   // The installer passes --updated; a version change since the last run also
   // covers an update installed by hand.
@@ -691,6 +704,77 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                 <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
               </div>
               <p className="text-[12px] text-slate-400 mt-3">Dhvani opens again in a few seconds.</p>
+            </div>
+          </ToolWindow>,
+          document.body
+        )}
+      {restartAsked && !installing && !newer &&
+        createPortal(
+          <ToolWindow
+            // A moment at most: the look for a newer version is given up on after a few seconds.
+            onClose={() => {}}
+            closeDisabled
+            showClose={false}
+            role="alertdialog"
+            title={`Opening Dhvani ${version ?? ''}`.trim()}
+            subtitle="Making sure it is the newest"
+            icon={RotateCw}
+            tone="slate"
+            widthClassName="max-w-[22rem]"
+            layerClassName="z-[60]"
+            titleId="installing-title"
+          >
+            <div className="px-5 py-4" aria-live="polite">
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
+              </div>
+              <p className="text-[12px] text-slate-400 mt-3">Dhvani opens again in a few seconds.</p>
+            </div>
+          </ToolWindow>,
+          document.body
+        )}
+      {restartAsked && !installing && newer &&
+        createPortal(
+          <ToolWindow
+            onClose={() => {
+              api.restartChoice?.('later');
+            }}
+            closeOnBackdrop={false}
+            role="alertdialog"
+            title={`Getting Dhvani ${newer.version} first`}
+            subtitle={`It came out after ${version}`}
+            icon={ArrowDownToLine}
+            tone="blue"
+            widthClassName="max-w-[26rem]"
+            layerClassName="z-[60]"
+            titleId="newer-title"
+            footer={
+              <>
+                <span className="flex-1" />
+                <button type="button" onClick={() => api.restartChoice?.('later')} className={toolSecondaryButton}>
+                  Keep working
+                </button>
+                <button type="button" onClick={() => api.restartChoice?.('open')} className={toolSecondaryButton}>
+                  Open {version} now
+                </button>
+              </>
+            }
+          >
+            <div className="px-5 py-4" aria-live="polite">
+              <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                {newer.stage === 'downloading' ? (
+                  <div
+                    className="h-full rounded-full bg-blue-500 transition-[width] duration-300"
+                    style={{ width: `${Math.max(2, Math.round(newer.percent))}%` }}
+                  />
+                ) : (
+                  <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
+                )}
+              </div>
+              <p className="text-[12px] text-slate-400 mt-3 tabular-nums">
+                {newer.stage === 'downloading' ? `Downloading, ${Math.round(newer.percent)}%.` : 'Almost ready.'} Dhvani restarts by itself after
+                this, so one restart is enough.
+              </p>
             </div>
           </ToolWindow>,
           document.body
@@ -859,6 +943,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
 
       {open &&
         !installing &&
+        !restartAsked &&
         createPortal(
           <ToolWindow
             onClose={() => setOpen(false)}
@@ -969,7 +1054,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
               {upToDate && (
                 <p className="flex items-start gap-2.5 text-[12.5px] leading-relaxed text-slate-400">
                   <Clock className="w-3.5 h-3.5 mt-[3px] shrink-0 text-slate-500" aria-hidden="true" />
-                  Dhvani looks for updates by itself when it opens and every few hours, and tells you when one is ready.
+                  Dhvani looks for updates by itself when it opens and every {sideBySide ? 'half hour' : 'few hours'}, and tells you when one is ready.
                 </p>
               )}
 
@@ -1050,6 +1135,12 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                       : busy
                         ? 'A dub or sync is running. Restart once it finishes, or Dhvani installs the update when you quit.'
                         : 'Dhvani closes for about a minute, installs the update and opens again. Your keys, settings and projects are kept.'}
+                    {newer && (
+                      <span className="block mt-1.5 text-slate-400 tabular-nums">
+                        {newer.version} is out too. It is getting ready{newer.stage === 'downloading' ? `, ${Math.round(newer.percent)}%,` : ''} and
+                        takes the place of {version} by itself.
+                      </span>
+                    )}
                   </p>
                 </div>
               )}

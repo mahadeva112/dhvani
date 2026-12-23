@@ -19,6 +19,7 @@ files:
   - desktop/main.cjs
   - desktop/freezeTrace.cjs
   - desktop/sideBySide.cjs
+  - desktop/newestUpdate.cjs
   - desktop/preload.cjs
   - desktop/audioHost.py
   - desktop/aiApps.cjs

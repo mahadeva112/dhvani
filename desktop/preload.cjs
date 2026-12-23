@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('dhvaniUpdates', {
   check: () => ipcRenderer.invoke('updates:check'),
   download: () => ipcRenderer.invoke('updates:download'),
   install: () => ipcRenderer.invoke('updates:install'),
+  /** Windows: while a restart waits for a newer version, 'open' the one that is ready or 'later'. */
+  restartChoice: (choice) => ipcRenderer.invoke('updates:restart-choice', choice),
   /** Windows: back to the version before the last update, while it is kept. */
   goBack: () => ipcRenderer.invoke('updates:go-back'),
   /** Builds that cannot install: show the downloaded new version in its folder. */

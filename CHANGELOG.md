@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Updates
+
+- **One restart always opens the newest version (Windows).** While an update waits for a restart, Dhvani keeps looking, every half hour instead of every four hours. A newer version gets ready quietly, takes the waiting one's place, and the one never opened is deleted. Restart now looks one last time: if something newer just came out, it gets that first, with a button to open the ready version or go on working instead.
+- **No empty update offers.** A new version is offered only once the file for this computer is in the release, so a Mac no longer hears of an update it cannot download yet.
+- **A click on the desktop icon no longer counts against an update.** Three clicks while Dhvani was open and an update waited made the next start stay on the old version.
+- **Old versions in use are left whole.** A version folder an AI app still runs Dhvani's server from is no longer half deleted; it goes at a later start.
+
 ### Review
 
 - **A large player.** The video beside the script takes its own shape: an upright one fills the column from top to bottom with no black sides, and the script gets the width it does not need; a wide one gets about half the page. The line being said has a place of its own under the picture, in both languages, larger where there is room, and the picture stays still as the lines change. Drag ↔ to resize it, double-click to go back.

@@ -6,6 +6,7 @@ const { fork, execFile, spawn } = require('node:child_process');
 const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electronNet, contentTracing } = require('electron');
 const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = require('./freezeTrace.cjs');
 const sbs = require('./sideBySide.cjs');
+const { createNewest } = require('./newestUpdate.cjs');
 const aiApps = require('./aiApps.cjs');
 const { downloadResumable } = require('./updateDownload.cjs');
 
@@ -165,8 +166,9 @@ if (handedOff) app.exit(0);
  *
  * The Windows install updates side by side (see prepareSideBySide): a newer
  * release is downloaded and unpacked beside the running copy on its own, and
- * the user picks when to restart into it, which takes seconds. Everywhere else
- * the user chooses when to download and when to restart into it.
+ * the user picks when to restart into it, which takes seconds. However long
+ * that restart waits, it opens the newest version (desktop/newestUpdate.cjs).
+ * Everywhere else the user chooses when to download and when to restart into it.
  *
  * Only the Windows installer and the Linux AppImage can replace themselves.
  * The zip and the single-file portable cannot be swapped in place (the updater
@@ -184,7 +186,14 @@ const canSelfUpdate = () => {
   return fs.existsSync(path.join(path.dirname(app.getPath('exe')), `Uninstall ${app.getName()}.exe`));
 };
 
-const UPDATE_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
+/**
+ * Windows looks often, as it gets each version ready by itself. Not more often:
+ * the release host answers 60 of these an hour for one internet connection,
+ * which a whole office can share.
+ */
+const UPDATE_CHECK_INTERVAL_MS = sideBySide ? 30 * 60 * 1000 : 4 * 60 * 60 * 1000;
+/** A look for a newer version gives up after this long. */
+const UPDATE_CHECK_TIMEOUT_MS = 20_000;
 const INSTALL_NOTICE_MS = 1500;
 /** The longest the window waits for the page to finish saving projects before it closes anyway. */
 const SAVE_WAIT_MS = 60_000;
@@ -262,6 +271,11 @@ let updateState = {
   error: null,
   // The offer is the Apple Silicon build for an Intel build running on Rosetta.
   nativeBuild: false,
+  // Windows, while `version` waits for a restart: a still newer one being got ready
+  // to take its place ({ version, stage: 'downloading' | 'unpacking', percent }).
+  newer: null,
+  // Restart was clicked, and waits to hear about (or for) that newer one.
+  restartAsked: false,
 };
 
 const setUpdateState = (patch) => {
@@ -269,6 +283,9 @@ const setUpdateState = (patch) => {
   mainWindow?.webContents.send('updates:state', updateState);
   if (updateState.status === 'downloading') mainWindow?.setProgressBar(updateState.percent / 100);
   else if (updateState.status === 'installing' || updateState.status === 'unpacking') mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
+  // Nobody waits for a version that is got ready quietly, until a restart does.
+  else if (updateState.restartAsked && updateState.newer?.stage === 'downloading') mainWindow?.setProgressBar(updateState.newer.percent / 100);
+  else if (updateState.restartAsked) mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
   else mainWindow?.setProgressBar(-1);
 };
 
@@ -343,34 +360,56 @@ const isNewer = (candidate, current) => {
   return /-motion\.\d+$/.test(String(current)) && /^v?\d+\.\d+\.\d+$/.test(String(candidate));
 };
 
+/** The newest published release, with the file for this computer (null when it has none). Null when nothing is published yet. */
+const latestRelease = async () => {
+  const response = await fetch(RELEASES_API, {
+    headers: { Accept: 'application/vnd.github+json' },
+    signal: AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`The update server answered ${response.status}`);
+  const release = await response.json();
+  const asset = pickAsset(release.assets);
+  return {
+    version: String(release.tag_name).replace(/^v/, ''),
+    notes: plainNotes(release.body),
+    date: release.published_at || null,
+    asset: asset ? { name: asset.name, url: asset.browser_download_url, size: asset.size || 0, digest: asset.digest || null } : null,
+  };
+};
+
+/** The user went back from this version, so it is not offered again. */
+const wentBackFrom = (version) => {
+  if (!sideBySide || !sbs.readState(VERSIONS_ROOT).skipped.includes(version)) return false;
+  appendLog(`[update] ${version} is not offered again: Dhvani went back from it\n`);
+  return true;
+};
+
 /** Builds that cannot install still deserve to hear about a new version. */
 const checkReleasesApi = async () => {
   setUpdateState({ status: 'checking', error: null });
   try {
-    const response = await fetch(RELEASES_API, {
-      headers: { Accept: 'application/vnd.github+json' },
-    });
-    if (response.status === 404) {
-      setUpdateState({ status: 'not-available' }); // Nothing published yet.
+    const release = await latestRelease();
+    if (!release) {
+      setUpdateState({ status: 'not-available' });
       return;
     }
-    if (!response.ok) throw new Error(`The update server answered ${response.status}`);
-    const release = await response.json();
+    // A release is published in parts (the macOS files join it later): until
+    // the file for this computer is there, there is nothing to offer.
+    if (!release.asset) {
+      appendLog(`[update] ${release.version} has no file for this computer yet; looking again later\n`);
+      setUpdateState({ status: 'not-available' });
+      return;
+    }
     // On Rosetta the Apple Silicon build is offered even at the same version.
     const nativeBuild = translatedOnMac();
-    const offered = String(release.tag_name).replace(/^v/, '');
-    const skipped = sideBySide && sbs.readState(VERSIONS_ROOT).skipped.includes(offered);
-    if (skipped) appendLog(`[update] ${offered} is not offered again: Dhvani went back from it\n`);
-    if ((isNewer(release.tag_name, app.getVersion()) && !skipped) || nativeBuild) {
-      const asset = pickAsset(release.assets);
-      releaseAsset = asset
-        ? { name: asset.name, url: asset.browser_download_url, size: asset.size || 0, digest: asset.digest || null }
-        : null;
+    if ((isNewer(release.version, app.getVersion()) && !wentBackFrom(release.version)) || nativeBuild) {
+      releaseAsset = release.asset;
       setUpdateState({
         status: 'available',
-        version: String(release.tag_name).replace(/^v/, ''),
-        releaseNotes: plainNotes(release.body),
-        releaseDate: release.published_at || null,
+        version: release.version,
+        releaseNotes: release.notes,
+        releaseDate: release.date,
         nativeBuild,
       });
       if (sideBySide) prepareSideBySide();
@@ -383,18 +422,19 @@ const checkReleasesApi = async () => {
 };
 
 /**
- * Downloads `asset` to `target` with progress on the update state, through a
- * .part file. A connection that turns slow or stops is swapped for a fresh one
- * that carries on from the saved bytes (desktop/updateDownload.cjs).
+ * Downloads `asset` to `target` with progress on the update state (or to
+ * `report`), through a .part file. A connection that turns slow or stops is
+ * swapped for a fresh one that carries on from the saved bytes
+ * (desktop/updateDownload.cjs).
  */
-const downloadAsset = (asset, target) => {
+const downloadAsset = (asset, target, report = setUpdateState) => {
   let lastPush = 0;
   return downloadResumable(asset, target, {
     log: appendLog,
     onProgress: ({ transferred, total }) => {
       if (Date.now() - lastPush < 200) return;
       lastPush = Date.now();
-      setUpdateState({ transferred, total, percent: total ? (transferred / total) * 100 : 0 });
+      report({ transferred, total, percent: total ? (transferred / total) * 100 : 0 });
     },
   });
 };
@@ -439,20 +479,22 @@ const unzip = (zip, dir) =>
     child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`Unpacking the update failed (code ${code}).`))));
   });
 
+/** Electron's own `fs` takes an .asar file for a folder and cannot delete one; this one does not. */
+const plainFs = require('original-fs');
+
 /** Names in the versions folder an update is writing right now, so cleanup leaves them. */
 let unpackingNames = [];
 let preparing = false;
 
 /**
- * Windows: gets the offered version ready beside this copy while the app keeps
- * running. Downloads the release's zip, unpacks it into versions\<version>,
- * checks it, and makes it current, so the next launch (or Restart now) opens
- * it at once. Nothing on this copy is touched.
+ * Windows: gets a release ready beside this copy while the app keeps running.
+ * Downloads its zip, unpacks it into versions\<version> and checks it. Nothing
+ * on this copy is touched, and no launch opens it until state.json says so.
+ * `onStage({ stage, percent, transferred, total })` follows it; answers its exe.
  */
-const prepareSideBySide = async () => {
-  if (preparing || !releaseAsset || !updateState.version) return;
+const getReadyBeside = async ({ version, asset }, onStage) => {
+  if (preparing) throw new Error('Another version is being got ready.');
   preparing = true;
-  const version = updateState.version;
   const exeName = path.basename(process.execPath);
   const dir = sbs.versionDir(VERSIONS_ROOT, version);
   const zip = path.join(VERSIONS_ROOT, `${version}.zip`);
@@ -462,10 +504,10 @@ const prepareSideBySide = async () => {
   try {
     if (!sbs.isReady(VERSIONS_ROOT, version, exeName)) {
       fs.mkdirSync(VERSIONS_ROOT, { recursive: true });
-      setUpdateState({ status: 'downloading', percent: 0, transferred: 0, total: releaseAsset.size, error: null });
-      if (!fs.existsSync(zip)) await downloadAsset(releaseAsset, zip);
+      onStage({ stage: 'downloading', percent: 0, transferred: 0, total: asset.size });
+      if (!fs.existsSync(zip)) await downloadAsset(asset, zip, (progress) => onStage({ stage: 'downloading', ...progress }));
       const downloaded = Date.now();
-      setUpdateState({ status: 'unpacking', percent: 100 });
+      onStage({ stage: 'unpacking', percent: 100 });
       fs.rmSync(temp, { recursive: true, force: true });
       fs.mkdirSync(temp, { recursive: true });
       await unzip(zip, temp);
@@ -483,18 +525,59 @@ const prepareSideBySide = async () => {
         `[update] ${version} is ready beside ${selfCopy.version}: download ${Math.round((downloaded - started) / 1000)} s, unpack ${Math.round((Date.now() - downloaded) / 1000)} s\n`
       );
     }
-    sbs.noteInstalled(VERSIONS_ROOT, selfCopy, version, path.join(dir, exeName));
-    setUpdateState({ status: 'downloaded', percent: 100, error: null, goBackVersion: null });
+    return path.join(dir, exeName);
   } catch (err) {
     fs.rmSync(temp, { recursive: true, force: true });
     // A damaged download is not kept for the next try.
     if (/damaged|cut short|not Dhvani|Unpacking/.test(String(err?.message))) fs.rmSync(zip, { force: true });
-    setUpdateState({ status: 'available', error: plainError(err) });
+    throw err;
   } finally {
     preparing = false;
     unpackingNames = [];
   }
 };
+
+/** Windows: gets the offered version ready and makes it current, so the next launch (or Restart now) opens it at once. */
+const prepareSideBySide = async () => {
+  if (preparing || !releaseAsset || !updateState.version) return;
+  const version = updateState.version;
+  try {
+    const exe = await getReadyBeside({ version, asset: releaseAsset }, ({ stage, ...progress }) =>
+      setUpdateState({ status: stage, ...progress, error: null })
+    );
+    sbs.noteInstalled(VERSIONS_ROOT, selfCopy, version, exe);
+    setUpdateState({ status: 'downloaded', percent: 100, error: null, goBackVersion: null });
+  } catch (err) {
+    setUpdateState({ status: 'available', error: plainError(err) });
+  }
+};
+
+/**
+ * Removes version folders and leftovers that no launch needs any more (see
+ * planCleanup). Each is renamed first: Windows refuses that while a program
+ * still runs from the folder (an AI app keeps Dhvani's server going from the
+ * version it was started with), and then it stays whole until a later start
+ * instead of losing its files under that program.
+ */
+const removeOldVersions = (names) => {
+  const state = sbs.readState(VERSIONS_ROOT);
+  for (const name of sbs.planCleanup(names, VERSIONS_ROOT, state, selfCopy, Date.now(), unpackingNames)) {
+    const from = path.join(VERSIONS_ROOT, name);
+    const going = name.endsWith('.old') ? from : `${from}.old`;
+    try {
+      if (going !== from) plainFs.renameSync(from, going);
+    } catch (err) {
+      if (err?.code !== 'ENOENT') appendLog(`[update] left old ${name} for later, it is still in use: ${err.message}\n`);
+      continue;
+    }
+    plainFs.rm(going, { recursive: true, force: true, maxRetries: 3 }, (err) => {
+      appendLog(err ? `[update] could not remove old ${name}: ${err.message}\n` : `[update] removed old ${name}\n`);
+    });
+  }
+};
+
+/** Set once this copy is on its way out to open another one: which one that is must not change any more. */
+let openingAnother = false;
 
 /**
  * Closes this copy and opens `exe` in its place, once every project has
@@ -502,6 +585,7 @@ const prepareSideBySide = async () => {
  */
 const restartInto = async (exe, flag) => {
   isQuitting = true;
+  openingAnother = true;
   setUpdateState({ status: 'installing' });
   await waitForPageSaves();
   savesFlushed = true;
@@ -509,6 +593,51 @@ const restartInto = async (exe, flag) => {
   app.relaunch({ execPath: exe, args: [...args, flag] });
   app.quit();
 };
+
+/** Windows: closes this copy and opens the update that waits. */
+const openReadyVersion = () => {
+  if (updateState.status !== 'downloaded') return;
+  const state = sbs.readState(VERSIONS_ROOT);
+  const target = state.current;
+  if (!target || sbs.samePath(target.exe, selfCopy.exe) || !fs.existsSync(target.exe)) {
+    setUpdateState({ status: 'available', error: 'The update is not on this computer any more. Download it again.' });
+    return;
+  }
+  sbs.noteHandoff(VERSIONS_ROOT, state);
+  restartInto(target.exe, '--updated');
+};
+
+/** Windows: while an update waits for its restart, a still newer one takes its place (desktop/newestUpdate.cjs). */
+const newest = createNewest({
+  findLatest: async () => {
+    const release = await latestRelease();
+    // A release without its file yet is looked at again next time.
+    return release?.asset && !wentBackFrom(release.version) ? release : null;
+  },
+  isNewer: sbs.isNewer,
+  readyVersion: () => updateState.version,
+  prepare: getReadyBeside,
+  commit: (release, exe) => {
+    const waited = updateState.version;
+    sbs.noteInstalled(VERSIONS_ROOT, selfCopy, release.version, exe);
+    releaseAsset = release.asset;
+    setUpdateState({
+      status: 'downloaded',
+      version: release.version,
+      releaseNotes: release.notes,
+      releaseDate: release.date,
+      percent: 100,
+      total: release.asset.size,
+      error: null,
+      goBackVersion: null,
+    });
+    removeOldVersions([waited]);
+  },
+  open: openReadyVersion,
+  leaving: () => openingAnother,
+  onChange: setUpdateState,
+  log: appendLog,
+});
 
 /** Startup, once the engine answers: this copy started properly, and old copies can go. */
 const settleSideBySide = () => {
@@ -523,13 +652,7 @@ const settleSideBySide = () => {
   // Later, so removing a few hundred MB never slows the start.
   setTimeout(() => {
     try {
-      const state = sbs.readState(VERSIONS_ROOT);
-      const names = fs.existsSync(VERSIONS_ROOT) ? fs.readdirSync(VERSIONS_ROOT) : [];
-      for (const name of sbs.planCleanup(names, VERSIONS_ROOT, state, selfCopy, Date.now(), unpackingNames)) {
-        fs.rm(path.join(VERSIONS_ROOT, name), { recursive: true, force: true, maxRetries: 3 }, (err) => {
-          appendLog(err ? `[update] could not remove old ${name}: ${err.message}\n` : `[update] removed old ${name}\n`);
-        });
-      }
+      removeOldVersions(fs.existsSync(VERSIONS_ROOT) ? fs.readdirSync(VERSIONS_ROOT) : []);
     } catch (err) {
       appendLog(`[update] cleanup failed: ${err?.message || err}\n`);
     }
@@ -566,6 +689,11 @@ const downloadReleaseAsset = async () => {
 };
 
 const checkForUpdates = () => {
+  // Windows: the update that waits for a restart is kept the newest one.
+  if (sideBySide && updateState.status === 'downloaded') {
+    newest.refresh();
+    return;
+  }
   if (['checking', 'downloading', 'unpacking', 'downloaded', 'installing'].includes(updateState.status)) return;
   if (!autoUpdater) {
     checkReleasesApi();
@@ -723,15 +851,7 @@ const setupAutoUpdates = () => {
   });
   ipcMain.handle('updates:install', () => {
     if (sideBySide) {
-      if (updateState.status !== 'downloaded') return;
-      const state = sbs.readState(VERSIONS_ROOT);
-      const target = state.current;
-      if (!target || sbs.samePath(target.exe, selfCopy.exe) || !fs.existsSync(target.exe)) {
-        setUpdateState({ status: 'available', error: 'The update is not on this computer any more. Download it again.' });
-        return;
-      }
-      sbs.noteHandoff(VERSIONS_ROOT, state);
-      restartInto(target.exe, '--updated');
+      if (updateState.status === 'downloaded') newest.restart();
       return;
     }
     if (!autoUpdater || updateState.status !== 'downloaded') return;
@@ -747,6 +867,8 @@ const setupAutoUpdates = () => {
       autoUpdater.quitAndInstall(true, true);
     }, INSTALL_NOTICE_MS);
   });
+  // While a restart waits for a newer version: 'open' the one that is ready, or 'later'.
+  ipcMain.handle('updates:restart-choice', (_event, choice) => newest.decide(choice));
   ipcMain.handle('updates:show-download', () => downloadedFile && shell.showItemInFolder(downloadedFile));
   // Windows: back to the version before the last update, which is kept for a week.
   ipcMain.handle('updates:go-back', () => {
@@ -1741,6 +1863,13 @@ const buildMenu = () => {
 if (handedOff) {
   // The updated copy is opening; this one has already exited.
 } else if (!app.requestSingleInstanceLock()) {
+  if (sideBySide) {
+    try {
+      sbs.forgetTry(VERSIONS_ROOT, selfCopy); // It did not fail to start; Dhvani was already open.
+    } catch (err) {
+      appendLog(`[update] could not take back a try: ${err?.message || err}\n`);
+    }
+  }
   app.quit();
 } else {
   app.on('second-instance', () => {

@@ -111,6 +111,19 @@ const noteHandoff = (root, state) => {
 };
 
 /**
+ * Takes back the try counted for `self` when it only stepped aside for a copy
+ * already running (a click on the desktop icon while Dhvani is open). Without
+ * this, three such clicks while an update waits would pass it over as broken.
+ */
+const forgetTry = (root, self) => {
+  const state = readState(root);
+  if (!state.current?.tries || state.current.ok || !samePath(state.current.exe, self.exe)) return state;
+  const next = { ...state, current: { ...state.current, tries: state.current.tries - 1 } };
+  writeState(root, next);
+  return next;
+};
+
+/**
  * Called once a copy has started properly (its engine answered). Marks it good,
  * and settles the state when this copy is newer than what state.json says, which
  * happens after the full installer has put a newer version in the base folder.
@@ -209,6 +222,7 @@ module.exports = {
   isReady,
   planLaunch,
   noteHandoff,
+  forgetTry,
   noteStarted,
   noteInstalled,
   noteGoBack,
