@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.26',
+    changes: [
+      'A new take that is too long for its place now makes its own room: its pauses close up, it moves into the silence beside it, plays up to 8% faster, and the lines around it move a little. One Undo takes it back.',
+      'Putting a take in the dub makes two lines play at once only where two speakers talk at once in the original.',
+    ],
+  },
+  {
     version: '1.6.25',
     changes: [
       'Someone who speaks only once, such as a person asking one short question, is now their own speaker.',
