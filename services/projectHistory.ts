@@ -386,6 +386,17 @@ export const undoFloor = (history: ProjectHistory, hasDub: boolean): number => {
   return first < 0 ? history.at : Math.min(first, history.at);
 };
 
+/**
+ * Where the script comes from once a step's cues are back. The user's own
+ * script gone with the step (no dub words, no dub) leaves the transcript
+ * waiting for one again; words back on a waiting transcript are that script.
+ */
+export const sourceAtStep = (source: BatchJob['targetSource'], segments: AudioSegment[], hasDub: boolean): BatchJob['targetSource'] => {
+  const words = segments.some(hasScript);
+  if (source === 'custom' && !words && !hasDub) return 'pending';
+  return source === 'pending' && words ? 'custom' : source;
+};
+
 /** What Undo and Redo would do, by the steps' names; null where there is nothing to do. `floor`: the lowest step Undo goes to. */
 export const historyLabels = (history: ProjectHistory | null | undefined, floor = 0) => ({
   undo: history && history.at > floor ? history.steps[history.at].label : null,

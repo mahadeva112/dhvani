@@ -824,6 +824,8 @@ export const cloneVoice = async ({ name, files, description, labels }, { apiKey 
     });
   }
 
+  // A list begun before the clone does not have it; the next one asked for is read anew.
+  listsInFlight.clear();
   return { voice_id: data.voice_id, name: cleanName };
 };
 
@@ -839,37 +841,109 @@ export const getUser = ({ apiKey, baseUrl, candidate } = {}) =>
 const VOICE_PAGE_SIZE = 100;
 const VOICE_MAX_PAGES = 100;
 
-/** Every voice via the paginated /v2/voices search; the old /v1/voices list misses many. */
-const getVoicesV2 = async ({ apiKey }) => {
-  const voices = [];
-  const seen = new Set();
+/**
+ * One run through /v2/voices, 100 at a time, into `seen` (by voice ID).
+ * `filters` picks a part of the account. `done` ends it early; `onTotal` hears how many there are.
+ */
+const readVoicePages = async ({ apiKey, filters = {}, seen, done = () => false, onTotal }) => {
   let token = '';
-  for (let page = 0; page < VOICE_MAX_PAGES; page += 1) {
-    const query = new URLSearchParams({ page_size: String(VOICE_PAGE_SIZE), include_total_count: 'false' });
+  for (let page = 0; page < VOICE_MAX_PAGES && !(page && done()); page += 1) {
+    const query = new URLSearchParams({ page_size: String(VOICE_PAGE_SIZE), include_total_count: String(!page), ...filters });
     if (token) query.set('next_page_token', token);
     let data;
     try {
-      data = await elevenLabsJson(`/voices?${query}`, { apiKey, timeoutMs: 30000, version: 'v2' });
+      // "Too many requests" passes in seconds; giving up on it would leave voices out.
+      data = await elevenLabsJson(`/voices?${query}`, { apiKey, timeoutMs: 30000, version: 'v2', retries: page ? 4 : 2 });
     } catch (err) {
       // A later page failing keeps the thousands already loaded; dropping to
       // /v1/voices would leave only the 21 premade voices.
-      if (!voices.length) throw err;
-      logger.warn(`ElevenLabs voice list stopped at ${voices.length} voices: ${err?.message || err}`);
-      break;
+      if (!page && !seen.size) throw err;
+      logger.warn(`ElevenLabs voice list stopped at ${seen.size} voices: ${err?.message || err}`);
+      return;
     }
+    if (!page) onTotal?.(data.total_count);
     for (const voice of Array.isArray(data.voices) ? data.voices : []) {
-      if (voice?.voice_id && !seen.has(voice.voice_id)) {
-        seen.add(voice.voice_id);
-        voices.push(voice);
-      }
+      if (voice?.voice_id && !seen.has(voice.voice_id)) seen.set(voice.voice_id, voice);
     }
     token = data.has_more ? data.next_page_token || '' : '';
-    if (!token) break;
+    if (!token) return;
   }
-  return voices;
 };
 
-export const getVoices = async ({ apiKey } = {}) => {
+/** A kind of voice read from its newest and its oldest end at once, until the two meet. */
+const readVoiceCategory = async ({ apiKey, category }) => {
+  const seen = new Map();
+  let total = Infinity;
+  const done = () => seen.size >= total;
+  const onTotal = (count) => {
+    if (Number.isFinite(count)) total = count;
+  };
+  await Promise.all(
+    ['asc', 'desc'].map((sort_direction) =>
+      readVoicePages({ apiKey, seen, done, onTotal, filters: { category, sort: 'created_at_unix', sort_direction } })
+    )
+  );
+  return seen;
+};
+
+/**
+ * Every voice via the paginated /v2/voices search; the old /v1/voices list misses many.
+ *
+ * Page after page, 5,500 voices took 50 seconds. Three runs share them
+ * instead: the professional ones (most of an account) from both ends, and the
+ * other kinds. More at once and ElevenLabs answers "too many requests", which
+ * a dub running meanwhile would meet too. The account's own total says whether
+ * any were missed (a kind not named here); then the plain list is read as well.
+ */
+const getVoicesV2 = async ({ apiKey }) => {
+  const seen = new Map();
+  let total = 0;
+  const countAll = async () => {
+    const data = await elevenLabsJson('/voices?page_size=1&include_total_count=true', { apiKey, timeoutMs: 30000, version: 'v2' });
+    total = Number(data.total_count) || 0;
+  };
+  const parts = await Promise.allSettled([
+    readVoiceCategory({ apiKey, category: 'professional' }).then((found) => found.forEach((voice, id) => seen.set(id, voice))),
+    (async () => {
+      await countAll();
+      for (const category of ['premade', 'generated', 'cloned']) await readVoicePages({ apiKey, seen, filters: { category } });
+    })(),
+  ]);
+  const failed = parts.find((part) => part.status === 'rejected');
+  if (failed && !seen.size) throw failed.reason;
+  if (failed || seen.size < total) {
+    await readVoicePages({ apiKey, seen }).catch((err) => logger.warn(`ElevenLabs voice list: ${err?.message || err}`));
+  }
+  return [...seen.values()];
+};
+
+/**
+ * A voice as the picker needs it. ElevenLabs sends its samples, its training
+ * and its sharing with each: 42 MB for 5,500 voices.
+ */
+const toPickerVoice = (voice) => {
+  const languages = new Map();
+  for (const l of voice.verified_languages || []) {
+    const key = `${l.language}/${l.locale || ''}`;
+    if (l.language && !languages.has(key)) languages.set(key, { language: l.language, accent: l.accent, locale: l.locale });
+  }
+  return {
+    voice_id: voice.voice_id,
+    name: voice.name,
+    category: voice.category,
+    labels: voice.labels,
+    description: voice.description || undefined,
+    preview_url: voice.preview_url,
+    high_quality_base_model_ids: voice.high_quality_base_model_ids,
+    verified_languages: [...languages.values()],
+    used_by: voice.sharing?.cloned_by_count || undefined,
+    created_at_unix: voice.created_at_unix || undefined,
+    // Added from the public library, where it is listed too.
+    in_library: voice.sharing?.status === 'copied' || undefined,
+  };
+};
+
+const readVoices = async ({ apiKey }) => {
   let voices;
   try {
     voices = await getVoicesV2({ apiKey });
@@ -879,9 +953,120 @@ export const getVoices = async ({ apiKey } = {}) => {
     const data = await elevenLabsJson('/voices', { apiKey, timeoutMs: 30000 });
     voices = Array.isArray(data.voices) ? data.voices : [];
   }
-  return voices.sort((a, b) =>
-    String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
-  );
+  return voices
+    .map(toPickerVoice)
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
+};
+
+/** The list being read now, by key: two windows, or an AI app beside them, wait for one reading. */
+const listsInFlight = new Map();
+
+export const getVoices = ({ apiKey } = {}) => {
+  const key = apiKey || '';
+  const running = listsInFlight.get(key);
+  if (running) return running;
+  const reading = readVoices({ apiKey }).finally(() => {
+    if (listsInFlight.get(key) === reading) listsInFlight.delete(key);
+  });
+  listsInFlight.set(key, reading);
+  return reading;
+};
+
+/** A voice of ElevenLabs' public library, shaped like one on the account. */
+const toLibraryVoice = (voice) => ({
+  ...toPickerVoice({
+    ...voice,
+    labels: {
+      accent: voice.accent || undefined,
+      gender: voice.gender || undefined,
+      age: voice.age || undefined,
+      use_case: voice.use_case || undefined,
+      description: voice.descriptive || undefined,
+      language: voice.language || undefined,
+    },
+  }),
+  public_owner_id: voice.public_owner_id,
+  used_by: voice.cloned_by_count || 0,
+  created_at_unix: voice.date_unix || undefined,
+  blocked: voice.add_blocked_reason || undefined,
+});
+
+/** The public library's own names for what the picker filters and sorts by. */
+const libraryQuery = (filters) =>
+  Object.fromEntries(['search', 'language', 'gender', 'age', 'use_cases', 'sort'].filter((key) => filters[key]).map((key) => [key, filters[key]]));
+
+/** Library counts change slowly; one asked for lately is not asked for again. */
+const COUNTS_KEPT_MS = 6 * 60 * 60 * 1000;
+const libraryCounts = new Map();
+
+/**
+ * How many library voices each value of one filter has, the others as they
+ * are: { hi: 10268, bn: 100 }. Three asked for at a time, as the voice list
+ * is. One that fails is left out.
+ */
+export const countLibrary = async ({ facet, values, filters = {}, apiKey } = {}) => {
+  const counts = {};
+  const queue = [...values];
+  const work = async () => {
+    for (let value = queue.shift(); value !== undefined; value = queue.shift()) {
+      const query = new URLSearchParams({ page_size: '1', ...libraryQuery({ ...filters, sort: undefined, [facet]: value }) }).toString();
+      let known = libraryCounts.get(query);
+      if (!known || Date.now() - known.at > COUNTS_KEPT_MS) {
+        try {
+          const data = await elevenLabsJson(`/shared-voices?${query}`, { apiKey, timeoutMs: 15000 });
+          if (!Number.isFinite(data.total_count)) continue;
+          known = { at: Date.now(), count: data.total_count };
+          libraryCounts.set(query, known);
+        } catch (err) {
+          logger.warn(`ElevenLabs library count: ${err?.message || err}`);
+          continue;
+        }
+      }
+      counts[value] = known.count;
+    }
+  };
+  await Promise.all([work(), work(), work()]);
+  return counts;
+};
+
+/**
+ * What was typed, asked of ElevenLabs itself: the account's voices (one made a
+ * minute ago is not in the list the app holds) and the public library, which
+ * the account list does not have. Either may fail without the other.
+ */
+export const findVoices = async ({ text = '', filters = {}, page = 0, apiKey } = {}) => {
+  const query = new URLSearchParams({ page_size: '100', page: String(page), ...libraryQuery(filters) });
+  const [account, library] = await Promise.allSettled([
+    text && !page
+      ? elevenLabsJson(`/voices?${new URLSearchParams({ page_size: '100', search: text })}`, { apiKey, timeoutMs: 20000, version: 'v2' })
+      : { voices: [] },
+    elevenLabsJson(`/shared-voices?${query}`, { apiKey, timeoutMs: 20000 }),
+  ]);
+  if (account.status === 'rejected' && library.status === 'rejected') throw library.reason;
+  const found = library.status === 'fulfilled' ? library.value : null;
+  return {
+    account: account.status === 'fulfilled' ? (account.value.voices || []).map(toPickerVoice) : [],
+    library: (found?.voices || []).filter((voice) => voice?.voice_id && voice.public_owner_id).map(toLibraryVoice),
+    libraryTotal: found?.total_count ?? null,
+    libraryMore: Boolean(found?.has_more),
+    libraryError: library.status === 'rejected' ? library.reason?.message || 'The ElevenLabs library did not answer.' : null,
+  };
+};
+
+/** Adds a voice of the public library to the account, which is what lets it speak. */
+export const addLibraryVoice = async ({ ownerId, voiceId, name, apiKey } = {}) => {
+  const ids = [ownerId, voiceId].map((id) => String(id || '').trim());
+  if (!ids.every((id) => /^[A-Za-z0-9_-]{8,128}$/.test(id))) {
+    throw new ApiError('This voice cannot be added: its ID is missing.', { status: 400, code: 'bad_voice', provider: 'elevenlabs' });
+  }
+  const data = await elevenLabsJson(`/voices/add/${ids[0]}/${ids[1]}`, {
+    method: 'POST',
+    body: { new_name: String(name || '').trim().slice(0, 100) || 'Library voice' },
+    apiKey,
+    timeoutMs: 30000,
+  });
+  listsInFlight.clear();
+  return { voice_id: data.voice_id || ids[1] };
 };
 
 export const getModels = async ({ apiKey } = {}) => {

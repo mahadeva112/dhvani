@@ -295,12 +295,18 @@ export interface Voice {
     use_case?: string;
     [key: string]: string | undefined;
   };
+  /** What its maker wrote about it. */
+  description?: string;
   preview_url?: string;
   high_quality_base_model_ids?: string[];
   /** Which engine speaks the voice. Absent means ElevenLabs. */
   provider?: 'elevenlabs' | 'cartesia';
   /** Languages ElevenLabs has verified the voice in, e.g. `{ language: 'hi', locale: 'hi-IN' }`. */
   verified_languages?: { language?: string; accent?: string; locale?: string | null }[];
+  /** How many accounts have added it from the public library, when it was made, and whether it is there. */
+  used_by?: number;
+  created_at_unix?: number;
+  in_library?: boolean;
 }
 
 export interface ElevenLabsModel {

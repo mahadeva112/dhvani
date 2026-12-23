@@ -71,7 +71,7 @@ import { apiPutBlob } from '../services/apiClient';
 import { useVoiceMatches } from '../services/useVoiceMatches';
 import { listSpeakers, likelySlips, overlapsBefore, speakerOf, isMultiSpeaker, newSpeakerName, ownSettingsOf, speakerGenderMatters, SPEAKER_COLORS } from '../services/speakers';
 import type { SpeakerSlip } from '../services/speakers';
-import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, SpeakerChip, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName, SpeakerName } from './SpeakerPanel';
+import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName, SpeakerName } from './SpeakerPanel';
 import { retranslateCues, translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import { TargetScriptChoice } from './TargetScriptChoice';
 import { TranslationModeSelect, translationModeOptions, type TranslationMode, type TranslationModeOptions } from './TranslationModeSelect';
@@ -135,8 +135,8 @@ import { CenteredPanel } from './CenteredPanel';
 import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
 import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
-import { AnchoredPopover } from './AnchoredPopover';
-import { VoiceSelectorCard, SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
+import { SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
+import { CastWindow, type CastWindowSpeaker } from './CastWindow';
 import { ProjectsStrip } from './ProjectsStrip';
 import { ClickupTasks } from './ClickupTasks';
 import type { ClickupTask } from '../services/clickup';
@@ -451,6 +451,9 @@ const formatClock = (seconds: number) => {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 };
 
+/** The Cast window is closed: nothing to work out for it. */
+const NO_CAST_SPEAKERS: CastWindowSpeaker[] = [];
+
 interface LiveTimeProps {
   currentTime: number;
   isPlaying: boolean;
@@ -572,6 +575,8 @@ interface ExpressDubWizardProps {
   onStepChange: (step: number) => void;
   activeJob: BatchJob | null;
   onFileSelect: (files: FileList | File[]) => void;
+  /** A YouTube or Drive link's file, downloaded on the first page, and whether to transcribe it at once. */
+  onLinkFile?: (file: File, transcribe: boolean) => void;
   onLoadSampleSession: () => void;
   targetLanguage: string;
   onTargetLanguageChange: (lang: string) => void;
@@ -861,6 +866,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onStepChange,
   activeJob,
   onFileSelect,
+  onLinkFile,
   onLoadSampleSession,
   targetLanguage,
   onTargetLanguageChange,
@@ -1691,8 +1697,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
   // Source & voice: whose voice the library picks, the main voice (null) or one speaker's.
   const [setupPickFor, setSetupPickFor] = useState<string | null>(null);
-  // The voice list open under a voice button: the main voice's (null) or a speaker's.
-  const [voicePop, setVoicePop] = useState<{ speaker: string | null; anchor: HTMLElement } | null>(null);
   const pickFor = multiSpeaker && setupPickFor && speakerByName.has(setupPickFor) ? setupPickFor : null;
   // The file's wave in each speaker's colour; with a speaker picked, the others fade.
   const setupWaveSpans = useMemo(() => {
@@ -1703,11 +1707,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return { from: seg.startTime, to: seg.endTime, color: pickFor && s?.name !== pickFor ? `${color}40` : color };
     });
   }, [multiSpeaker, segments, speakerByName, pickFor]);
-  // Listed first in the voice library: the main voice and every speaker's own.
-  const setupPinnedVoices = useMemo(
-    () => [...new Set([elVoiceId, ...Object.values(activeJob?.cast || {}).map((c) => c.voiceId)].filter(Boolean))],
-    [elVoiceId, activeJob?.cast],
-  );
   /** Lines the translation's meaning check still doubts (App: translationDoubts), by each of their cues. */
   const doubtByCue = useMemo(() => {
     const map = new Map<string, TranslationDoubt>();
@@ -3834,14 +3833,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       </>
     );
   };
-  // A voice as a button: the main voice's or a speaker's. It opens the voice list under it.
+  // A voice as a button: the main voice's or a speaker's. It opens the Cast window on them.
   const voiceButton = (speaker: string | null) => {
     const voiceId = speaker ? activeJob?.cast?.[speaker]?.voiceId : elVoiceId;
-    const open = voicePop?.speaker === speaker;
+    const open = isVoicePickerOpen && castPickFor === speaker;
     return (
       <button
         type="button"
-        onClick={(e) => setVoicePop(open ? null : { speaker, anchor: e.currentTarget })}
+        onClick={() => openCastWindow(speaker)}
         aria-haspopup="dialog"
         aria-expanded={open}
         title={speaker ? `Pick a voice for ${speaker}` : 'Pick the voice'}
@@ -4270,6 +4269,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       <Check className="w-3 h-3" /> Use what was heard ({heardToUse.length})
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => openCastWindow(null)}
+                    title="Every voice of yours and of ElevenLabs' library, for each speaker in one window"
+                    className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center cursor-default"
+                  >
+                    All voices
+                  </button>
                   {onApplySavedCast && listening === 0 && activeJob.audioBuffer && (
                     <button
                       type="button"
@@ -4465,53 +4472,52 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               </div>
             </section>
     ) : null;
-  /** The voice list, under the voice button that opened it (the main voice, or a speaker's). */
-  const voicePopover = voicePop ? (
-            <AnchoredPopover
-              anchor={voicePop.anchor}
-              onClose={() => setVoicePop(null)}
-              width={620}
-              height={560}
-              label={voicePop.speaker ? `Voice for ${voicePop.speaker}` : 'Voice'}
-            >
-              <VoiceSelectorCard
-                elVoiceId={voicePop.speaker ? activeJob?.cast?.[voicePop.speaker]?.voiceId || elVoiceId : elVoiceId}
-                // Picking the main voice for a speaker leaves them on it, so they follow it if it changes.
-                onElVoiceIdChange={(id) => {
-                  const who = voicePop.speaker;
-                  if (who && onCastChange) onCastChange(who, id === elVoiceId ? null : id);
-                  else onElVoiceIdChange(id);
-                  setVoicePop(null);
-                  voicePop.anchor.focus();
-                }}
-                heading={
-                  voicePop.speaker || borrowedFrom ? (
-                    // The main voice is the lead speaker's row in the Cast.
-                    <>
-                      Voice for{' '}
-                      <SpeakerChip
-                        speaker={speakerByName.get((voicePop.speaker || borrowedFrom)!)}
-                        name={(voicePop.speaker || borrowedFrom)!}
-                      />
-                    </>
-                  ) : (
-                    'Main voice'
-                  )
-                }
-                shortlist
-                layout="list"
-                compact
-                pinnedVoiceIds={setupPinnedVoices}
-                availableVoices={availableVoices}
-                loading={voicesLoading}
-                targetLanguage={targetLanguage}
-                voiceEngine={voiceEngine}
-                onVoiceEngineChange={onVoiceEngineChange}
-                className="h-full"
-              />
-            </AnchoredPopover>
-  ) : null;
-
+  /** The Cast window, for one speaker (null: the main voice). */
+  const openCastWindow = (speaker: string | null) => {
+    setCastPickFor(speaker);
+    setIsVoicePickerOpen(true);
+  };
+  const closeCastWindow = () => {
+    setIsVoicePickerOpen(false);
+    // A line of the original still playing was started from the window.
+    if (isPlaying) onTogglePlay();
+  };
+  const castWindowSpeakers: CastWindowSpeaker[] = !isVoicePickerOpen
+    ? NO_CAST_SPEAKERS
+    : [
+        // The main voice has a row of its own when no speaker's row is it.
+        ...(leadOwnVoice || setupSpeakers.length === 0
+          ? [{ name: '', label: 'Main voice', color: '#8b8e98', share: null, who: '', voiceId: elVoiceId || null }]
+          : []),
+        ...setupSpeakers.map((s): CastWindowSpeaker => {
+          const isMain = s.name === leadSpeaker && !leadOwnVoice;
+          const own = isMain ? undefined : activeJob?.cast?.[s.name];
+          const profile = activeJob?.speakerProfiles?.[s.name];
+          const h = heardOf(s.name);
+          const heard = h?.state === 'heard' ? h : null;
+          const gender = profile?.gender ?? heard?.voice ?? null;
+          const sadhguru = speakerIsSadhguru(s.name, heard);
+          const kind = sadhguru ? 'Sadhguru' : heard?.kind === 'child' ? 'Child' : heard?.kind === 'crowd' ? 'Crowd' : gender ? genderShort(gender) : '';
+          const voiceId = isMain ? elVoiceId || null : own?.voiceId ?? null;
+          // The line Original plays: their longest.
+          const cue = segments.filter((seg) => speakerOf(seg) === s.name).sort((a, b) => b.endTime - b.startTime - (a.endTime - a.startTime))[0];
+          return {
+            name: s.name,
+            label: s.name,
+            color: s.color,
+            share: multiSpeaker ? s.share : null,
+            who: [kind, `${s.cues} line${s.cues === 1 ? '' : 's'}`].filter(Boolean).join(', '),
+            gender,
+            sadhguru,
+            voiceId,
+            auto: Boolean(own?.auto),
+            like: !voiceId && profile?.likeMain ? borrowedFrom ?? 'the main voice' : null,
+            sameAs: voiceId ? sharedVoices.find((g) => g.least.name === s.name)?.others[0] ?? null : null,
+            onLikeLead: own?.voiceId && onCastChange ? () => onCastChange(s.name, null) : undefined,
+            line: cue ? { source: cue.textSource, target: cue.textTarget?.trim() || '', time: formatClock(cue.startTime) } : null,
+          };
+        }),
+      ];
   return (
     <div className="w-full flex-1 flex flex-col space-y-4 sm:space-y-5">
       {/* ========================================================================= */}
@@ -4527,6 +4533,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             file={activeJob?.file ?? null}
             audioBuffer={activeJob?.audioBuffer ?? null}
             onFileSelect={onFileSelect}
+            onLinkFile={onLinkFile}
             onLoadSample={onLoadSampleSession}
             spans={setupWaveSpans}
             meta={smallerParts.meta}
@@ -4611,7 +4618,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {/* The cast: one row per speaker (who, man or woman, their voice, hear it). Settings opens the speaker's details under the row. */}
           {renderCast(false)}
 
-          {voicePopover}
         </div>
       )}
 
@@ -7545,7 +7551,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         );
       })()}
 
-      <CenteredPanel open={dubSettingsOpen && Boolean(activeJob)} onClose={closeDubSettings} label="Dub settings" className="max-w-[100rem] h-full">
+      <CenteredPanel open={dubSettingsOpen && Boolean(activeJob)} onClose={() => !isVoicePickerOpen && closeDubSettings()} label="Dub settings" className="max-w-[100rem] h-full">
         {dubSettingsCard}
       </CenteredPanel>
       {syncSettingsAlone && !onDubStep && (
@@ -7558,51 +7564,52 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         />
       )}
 
-      {/* The voice library over any step: the main voice, or one speaker's from the cast.
-          On <body> so it opens in front of the window it was opened from (Voice and delivery, Speakers),
-          which are on <body> too; under the error popup (z-80). */}
-      {isVoicePickerOpen && createPortal(
-        <div
-          className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose a voice"
-          onClick={(e) => e.target === e.currentTarget && setIsVoicePickerOpen(false)}
-          onKeyDown={(e) => e.key === 'Escape' && setIsVoicePickerOpen(false)}
-        >
-          <PageScrollLock />
-          <div className="w-full max-w-5xl flex flex-col gap-3">
-            <div className="flex items-center justify-end gap-3">
-              {castPickFor && (
-                <span className="mr-auto text-sm text-slate-200">
-                  Voice for <SpeakerChip speaker={speakerByName.get(castPickFor)} name={castPickFor} />
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsVoicePickerOpen(false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-default"
-              >
-                <X className="w-3.5 h-3.5" /> Done
-              </button>
-            </div>
-            <VoiceSelectorCard
-              elVoiceId={castPickFor ? activeJob?.cast?.[castPickFor]?.voiceId || elVoiceId : elVoiceId}
-              onElVoiceIdChange={castPickFor && onCastChange ? (id) => onCastChange(castPickFor, id) : onElVoiceIdChange}
-              shortlist
-              layout="list"
-              pinnedVoiceIds={setupPinnedVoices}
-              availableVoices={availableVoices}
-              loading={voicesLoading}
-              targetLanguage={targetLanguage}
-              voiceEngine={voiceEngine}
-              onVoiceEngineChange={onVoiceEngineChange}
-              className="h-[78vh]"
+      {/* Every voice, for every speaker, over any step. On <body>, so it opens in front of the
+          window it was opened from (Voice and delivery, Dub settings); under the error popup (z-80). */}
+      <CastWindow
+        open={isVoicePickerOpen}
+        onClose={closeCastWindow}
+        speakers={castWindowSpeakers}
+        startWith={castPickFor ?? (leadOwnVoice ? '' : leadSpeaker ?? '')}
+        onPick={(name, voiceId) => {
+          if (!name || (name === leadSpeaker && !leadOwnVoice)) onElVoiceIdChange(voiceId);
+          // The main voice for a speaker leaves them on it, so they follow it if it changes.
+          else onCastChange?.(name, voiceId === elVoiceId ? null : voiceId);
+        }}
+        onHearOriginal={activeJob?.audioBuffer ? hearSpeaker : undefined}
+        mediaPlaying={isPlaying}
+        onStopMedia={onTogglePlay}
+        renderTry={(name, voice) => {
+          const t = tryFor(name && !(name === leadSpeaker && !leadOwnVoice) ? name : null);
+          if (!t.text) return null;
+          const credits = voiceEngine === 'elevenlabs' ? ` · about ${creditsFor(t.text)} credits` : '';
+          return (
+            <VoiceTryLine
+              compact
+              apiKey={elApiKey}
+              voiceId={voice.voice_id}
+              modelId={elModelId}
+              voiceSettings={voice.voice_id === elVoiceId ? elVoiceSettings : null}
+              cartesia={voiceEngine === 'cartesia' ? cartesiaVoice : undefined}
+              text={t.text}
+              title={t.cueIndex >= 0 ? 'Hear this voice on your script' : `Hear this voice in ${targetLanguage}`}
+              label={`${t.cueIndex >= 0 ? `Hear line ${t.cueIndex + 1}` : 'Hear a sample line'}${credits}`}
             />
-          </div>
-        </div>,
-        document.body,
-      )}
+          );
+        }}
+        voices={availableVoices}
+        loading={voicesLoading}
+        dubLanguage={targetLanguage}
+        engine={voiceEngine}
+        onEngineChange={onVoiceEngineChange}
+        onAutoCast={
+          transcribed && onApplySavedCast && activeJob?.audioBuffer && setupSpeakers.length > 0
+            ? () => void runAutoCast(setupSpeakers.map((s) => s.name))
+            : undefined
+        }
+        autoCasting={autoCasting || listening > 0}
+        autoCastNote={autoCastNote}
+      />
 
       {/* Floating Export Toast Notification */}
       {exportSuccessMessage && (

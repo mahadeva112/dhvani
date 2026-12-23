@@ -31,6 +31,7 @@ import {
 } from '../services/cartesiaService';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
 import { VoiceSelectorCard } from './VoiceSelectorCard';
+import { withAddedVoices } from '../services/voiceFinder';
 import { reportError } from '../services/errorPopup';
 import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
@@ -221,7 +222,11 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   }, [isOpen, elApiKey, handleValidateApiKey, validationStatus]);
 
   // The live list is ElevenLabs' own; a Cartesia voice is only in the app's list.
-  const voices = realtimeVoices.length > 0 && !cartesiaVoice ? realtimeVoices : availableVoices;
+  // One added from a search is in the app's list before it is in this one.
+  const voices = useMemo(() => {
+    if (!realtimeVoices.length || cartesiaVoice) return availableVoices;
+    return withAddedVoices(realtimeVoices);
+  }, [realtimeVoices, availableVoices, cartesiaVoice]);
   const selectedVoice = useMemo(() => voices.find((v) => v.voice_id === elVoiceId) || null, [voices, elVoiceId]);
   const voicesLoaded = voices.length > 0;
   const voiceFullName = (

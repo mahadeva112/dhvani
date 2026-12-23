@@ -30,7 +30,7 @@ const url = (endpoint, baseUrl, version) => {
 /** JSON GET/POST against the ElevenLabs REST API. `version` ("v2") swaps the /v1 in the configured base. */
 export const elevenLabsJson = async (
   endpoint,
-  { method = 'GET', body, apiKey, baseUrl, timeoutMs, version, candidate } = {}
+  { method = 'GET', body, apiKey, baseUrl, timeoutMs, version, candidate, retries } = {}
 ) => {
   const response = await requestWithRetry(
     url(endpoint, baseUrl, version),
@@ -42,7 +42,7 @@ export const elevenLabsJson = async (
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     },
-    { provider: PROVIDER_LABEL, timeoutMs: timeoutMs || 60000 }
+    { provider: PROVIDER_LABEL, timeoutMs: timeoutMs || 60000, retries }
   );
 
   return response.json();

@@ -7,6 +7,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError, badRequest } from '../errors.js';
 import { clickupConfig, saveStoredKeys } from '../env.js';
 import { ffmpegBinary } from '../lib/media.js';
+import { ensureYtDlp, ytDlpBase } from '../lib/ytDlp.js';
 import { extractVideoId } from '../lib/archiveNamer.js';
 import { fieldValue, logLine, readComment, readTask, readTimeEntry, withLogLine } from '../lib/clickupTask.js';
 
@@ -263,46 +264,15 @@ clickupRouter.post(
 
 /* ── The original video, fetched from the task's link ─────────────────────── */
 
-/** yt-dlp, wherever winget, scoop or pip put it. Null when it is not installed. */
-let ytDlpPromise = null;
-const probe = (bin) =>
-  new Promise((resolve) => {
-    const child = spawn(bin, ['--version'], { stdio: 'ignore', windowsHide: true });
-    child.on('error', () => resolve(false));
-    child.on('close', (code) => resolve(code === 0));
-  });
-export const findYtDlp = () => {
-  if (ytDlpPromise) return ytDlpPromise;
-  ytDlpPromise = (async () => {
-    const home = os.homedir();
-    const local = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
-    const candidates = [
-      process.env.YT_DLP_PATH,
-      path.join(local, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe'),
-      path.join(home, 'scoop', 'shims', 'yt-dlp.exe'),
-      '/opt/homebrew/bin/yt-dlp',
-      '/usr/local/bin/yt-dlp',
-    ].filter(Boolean);
-    for (const c of candidates) if (fs.existsSync(c) && (await probe(c))) return c;
-    if (await probe('yt-dlp')) return 'yt-dlp';
-    return null;
-  })().then((found) => {
-    // Not found is asked again next time, so installing it needs no restart.
-    if (!found) ytDlpPromise = null;
-    return found;
-  });
-  return ytDlpPromise;
-};
-
 const fetches = new Map();
 const fetchRoot = () => path.join(os.tmpdir(), 'dhvani-clickup-video');
 
-/** GET /api/clickup/video-tool: whether videos can be fetched here. */
+/** GET /api/clickup/video-tool: whether videos can be fetched here; the first time, the tool is downloaded (lib/ytDlp.js). */
 clickupRouter.get(
   '/clickup/video-tool',
   asyncHandler(async (req, res) => {
     localOnly(req);
-    res.json({ ytDlp: Boolean(await findYtDlp()) });
+    res.json({ ytDlp: Boolean(await ensureYtDlp().catch(() => null)) });
   })
 );
 
@@ -314,8 +284,7 @@ clickupRouter.post(
     const url = String(req.body?.url || '').trim();
     const video = extractVideoId(url);
     if (!['YT', 'IG'].includes(video.platform)) throw badRequest('Only YouTube and Instagram links can be fetched.');
-    const bin = await findYtDlp();
-    if (!bin) throw new ApiError('yt-dlp is not installed, so the video cannot be fetched.', { status: 409, code: 'yt_dlp_missing' });
+    const bin = await ensureYtDlp();
     const ffmpeg = await ffmpegBinary();
 
     const id = Math.random().toString(36).slice(2, 10);
@@ -323,6 +292,7 @@ clickupRouter.post(
     await fs.promises.mkdir(dir, { recursive: true });
     const clean = video.platform === 'YT' ? `https://www.youtube.com/watch?v=${video.id}` : url;
     const args = [
+      ...ytDlpBase(),
       '--no-playlist',
       '--newline',
       '--no-part',

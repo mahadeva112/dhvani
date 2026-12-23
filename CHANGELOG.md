@@ -7,11 +7,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### First page
+
+- **Start a dub from a YouTube or Google Drive link.** Paste it under "Drop audio or video here" (or press Ctrl + V anywhere on the page, or drag it in). Dhvani shows the video, downloads it, and transcribes it when "Transcribe when it is in" is on. YouTube comes in 4K, 1080p, 720p or as sound only, always with the video's original sound, not an auto-dub.
+- **Drive files come as they were uploaded**, when they are shared with "Anyone with the link". A folder's link lists its videos to pick from.
+- **A download that is cut short goes on from where it was.** You can open another project while it runs; the new one opens when you come back to the first page.
+- **Nothing to install for links.** The part that reads YouTube is downloaded once, by itself, for videos from ClickUp tasks too.
+
 ### Video edit
 
 - **An animation goes on every caption you picked.** With the whole SRT picked (Ctrl + A, a box dragged over it, or Pick every caption), an effect or a caption style went on the last caption alone. Now it goes on all the picked ones, and the Library says how many before you click. Several texts picked together work the same way.
 - **Click Captions at the left of the ST1 track to pick them all.** An effect dropped between two captions on the track goes on every caption too.
 - **After Ctrl + A, a click on one caption, text or clip picks just that one.** The click did nothing while the dub was picked with it.
+
+### Voices
+
+- **One Cast window for every speaker.** Click a speaker's voice, All voices in the Cast, or Change in Dub settings: the speakers at the left, and at the right every voice there is, yours and ElevenLabs' library together (over 29,000). Nothing is left out: voices that speak the dub language and are of the speaker's gender only come first. The small list that opened under a voice, with 9 of 1,070 voices in it, is gone. Order by best for the speaker, most used or newest; filter by language, man or woman, age, style and where they are, each with its count. The arrow keys go down the list and play each sample. After a pick, the next speaker without a voice opens.
+- **A voice another speaker has comes later in the list**, so two do not end up sounding alike by accident.
+- **Voice search finds every voice.** "Indian voices only" was on from the start and hid the rest from a search without saying so: 120 of 228 Sadhguru voices on one account. A search now looks through all of them and puts Indian ones first, and says how many matches the other filters hide.
+- **Search ElevenLabs' public library too.** Its voices are under their own tab beside yours. Play one, then Add and use puts it on your ElevenLabs account.
+- **Search understands what you type.** A language ("hindi" found 136 voices, now every one that speaks it), man or woman, age and style together, in English, Bengali or Hindi: "hindi মহিলা calm". Names are found by their sound (sadguru), in another script (সদগুরু) and with a slip of the keyboard. Paste a voice ID or an ElevenLabs link to go straight to it.
+- **The voice list loads in about half the time**, and a search does not wait for it.
 
 ### Transcribe
 

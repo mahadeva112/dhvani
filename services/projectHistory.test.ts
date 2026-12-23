@@ -13,6 +13,7 @@ import {
   fromStoredHistory,
   isStoredHistory,
   shareWithHistory,
+  sourceAtStep,
   stateAt,
   undoFloor,
   toStoredHistory,
@@ -294,4 +295,26 @@ test('Undo stops at the first dub, and at the first script before there is a dub
   assert.equal(historyLabels(moveTo(h, 3)!, 3).undo, null);
   // Redo is still there from the floor.
   assert.equal(historyLabels(moveTo(h, 3)!, 3).redo, 'Edit line 1');
+});
+
+test('undoing the first words of a waiting transcript leaves it waiting again, and Redo gives the script back', () => {
+  const state = (texts: string[]): HistoryState => ({ segments: texts.map((text, i) => cue(String(i), text)) }) as HistoryState;
+  const h = recordProjectStep(null, state(['', '']), state(['one', 'two']), { label: 'Claude: 2 lines', key: 'ai-1' });
+  assert.equal(h.steps.length, 2);
+  const undone = moveTo(h, 0)!;
+  const back = sourceAtStep('custom', stateAt(undone).state.segments!, false);
+  assert.equal(back, 'pending');
+  assert.equal(sourceAtStep(back, stateAt(moveTo(undone, 1)!).state.segments!, false), 'custom');
+});
+
+test('a step changes where the script comes from only when the script itself goes or comes', () => {
+  const words = [cue('1', 'one'), cue('2', '')];
+  const none = [cue('1', ''), cue('2', '')];
+  assert.equal(sourceAtStep('custom', words, false), 'custom');
+  assert.equal(sourceAtStep('translated', words, false), 'translated');
+  assert.equal(sourceAtStep('translated', none, false), 'translated');
+  // The dub stays (only the script went back): the project is not sent back to the transcript.
+  assert.equal(sourceAtStep('custom', none, true), 'custom');
+  assert.equal(sourceAtStep(undefined, none, false), undefined);
+  assert.equal(sourceAtStep('pending', none, false), 'pending');
 });

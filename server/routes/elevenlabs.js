@@ -6,6 +6,9 @@ import { ApiError } from '../errors.js';
 import {
   getUser,
   getVoices,
+  findVoices,
+  countLibrary,
+  addLibraryVoice,
   getModels,
   synthesizeScript,
   getVoiceSettings,
@@ -14,6 +17,7 @@ import {
   separateStems,
   makeSoundEffect,
 } from '../providers/elevenlabs/speech.js';
+import { libraryFilters, parseVoiceQuery } from '../lib/voiceSearch.js';
 import { startDubbing, dubbingStatus, dubbingTranscript, deleteDubbing } from '../providers/elevenlabs/dubbing.js';
 import { assertSupportedMedia, cleanupFiles, extractMusicTrack, isVideoFile } from '../lib/media.js';
 import { borrowOriginal } from '../lib/originals.js';
@@ -79,6 +83,58 @@ elevenLabsRouter.get(
   '/elevenlabs/voices',
   asyncHandler(async (req, res) => {
     res.json({ voices: await getVoices({ apiKey: apiKey(req) }) });
+  })
+);
+
+const LIBRARY_VALUES = {
+  language: /^[a-z]{2,3}$/,
+  gender: /^(male|female|neutral)$/,
+  age: /^(young|middle_aged|old)$/,
+  use_cases: /^[a-z_]{3,40}$/,
+  sort: /^(created_date|cloned_by_count|trending|usage_character_count_1y)$/,
+};
+/** The picker's filters from a request, only those the library knows. */
+const pickedFilters = (query) =>
+  Object.fromEntries(Object.entries(LIBRARY_VALUES).flatMap(([key, ok]) => (ok.test(String(query[key] || '')) ? [[key, String(query[key])]] : [])));
+
+/**
+ * GET /api/elevenlabs/voice-search?q=&page=&language=&gender=&age=&use_cases=&sort=
+ * — the account and ElevenLabs' public library, by what is typed, or with
+ * browse=1 the library's voices with nothing typed. A filter picked wins over
+ * the same thing typed.
+ */
+elevenLabsRouter.get(
+  '/elevenlabs/voice-search',
+  asyncHandler(async (req, res) => {
+    const query = parseVoiceQuery(String(req.query.q || '').slice(0, 200));
+    if (!query.id && !query.tokens.length && !req.query.browse) {
+      res.json({ account: [], library: [], libraryTotal: 0, libraryMore: false, libraryError: null });
+      return;
+    }
+    const filters = query.id ? libraryFilters(query) : { ...libraryFilters(query), ...pickedFilters(req.query) };
+    res.json(
+      await findVoices({ text: filters.search, filters, page: Math.max(0, Math.min(1000, Number(req.query.page) || 0)), apiKey: apiKey(req) })
+    );
+  })
+);
+
+/** GET /api/elevenlabs/library-counts?facet=language&values=hi,bn&gender=female — how many library voices each value has. */
+elevenLabsRouter.get(
+  '/elevenlabs/library-counts',
+  asyncHandler(async (req, res) => {
+    const facet = String(req.query.facet || '');
+    const ok = facet !== 'sort' && Object.hasOwn(LIBRARY_VALUES, facet) ? LIBRARY_VALUES[facet] : null;
+    const values = ok ? [...new Set(String(req.query.values || '').split(','))].filter((v) => ok.test(v)).slice(0, 60) : [];
+    res.json({ counts: values.length ? await countLibrary({ facet, values, filters: pickedFilters(req.query), apiKey: apiKey(req) }) : {} });
+  })
+);
+
+/** POST /api/elevenlabs/voices/library { ownerId, voiceId, name } — adds a library voice to the account. */
+elevenLabsRouter.post(
+  '/elevenlabs/voices/library',
+  asyncHandler(async (req, res) => {
+    const { ownerId, voiceId, name } = req.body || {};
+    res.json(await addLibraryVoice({ ownerId, voiceId, name, apiKey: apiKey(req) }));
   })
 );
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessRefusal, applyLineEdits, autoFixForAi, glossaryTermFrom, lineTagsForAi, linesOf, projectSummary, qaForAi, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
+import { accessRefusal, applyLineEdits, autoFixForAi, glossaryTermFrom, lineTagsForAi, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptFromLineEdits, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
 import { expressionLineKey } from './expressionTags.ts';
 import type { QaReport } from './qaService.ts';
 import type { AutoFixOutcome } from './autoDirector.ts';
@@ -199,4 +199,27 @@ test('Auto-fix is told to an AI app by Review’s line numbers, with what is lef
   assert.match(told.note, /dhvani_app_auto_retake reads 1 of them again in the same words \(about 40-80 credits\)/);
   assert.equal(accessRefusal('read', 'auto_fix') !== null, true);
   assert.equal(accessRefusal('read', 'auto_fix_report'), null);
+});
+
+test('the first dub words on a waiting transcript make them the user\'s script; a speaker alone does not', () => {
+  const waiting = [seg(1, ''), seg(2, ''), seg(3, '', 'Speaker 2')];
+  const pending = { targetSource: 'pending' as const };
+
+  const speaker = applyLineEdits(waiting, [{ line: 3, speaker: 'Speaker 1' }]);
+  assert.equal(speaker.changes.length, 1);
+  assert.equal(scriptFromLineEdits(pending, speaker.segments, speaker.changes), null);
+
+  const some = applyLineEdits(waiting, [{ line: 1, text: 'एक' }, { line: 3, text: 'तीन' }]);
+  const made = scriptFromLineEdits(pending, some.segments, some.changes);
+  assert.equal(made?.targetSource, 'custom');
+  assert.equal(made?.reviewHistory?.steps.length, 1);
+  assert.equal(made?.reviewHistory?.steps[0].label, 'your pasted script');
+  assert.deepEqual(made?.reviewHistory?.pool, some.segments);
+  // Lines not written yet stay empty, and are named.
+  assert.deepEqual(linesWithoutDub(some.segments), [2]);
+
+  // A project with a script keeps where it came from.
+  assert.equal(scriptFromLineEdits({ targetSource: 'translated' }, some.segments, some.changes), null);
+  assert.equal(scriptFromLineEdits({ targetSource: 'custom' }, some.segments, some.changes), null);
+  assert.equal(scriptFromLineEdits({}, some.segments, some.changes), null);
 });

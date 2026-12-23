@@ -6,6 +6,7 @@ import { expressionLineKey, handTagsOf, heardOf, lineText, PERFORMANCE_TAGS, wor
 import { firstWordAt, takeFit, takesOf } from './syncTakes.ts';
 import { speakerChangedLines } from './speakerChange.ts';
 import type { AutoFixOutcome } from './autoDirector.ts';
+import { BASE_LABELS, startReviewHistory } from './reviewHistory.ts';
 
 /**
  * AI apps working inside this window (Mock A + C, 2026-12-14). The MCP server
@@ -200,6 +201,27 @@ export const applyLineEdits = (segments: AudioSegment[], edits: LineEdit[], busy
   }
   return { segments: next, changes, skipped };
 };
+
+/**
+ * What else changes when an AI app writes the first dub words of a project
+ * still waiting for its script: the lines are the user's own script now, as a
+ * pasted one is, so Review opens on them and Dub & sync runs. Lines not
+ * written yet stay empty, as a pasted script leaves them. Null when the
+ * project is not waiting, or only speakers changed.
+ */
+export const scriptFromLineEdits = (job: Pick<BatchJob, 'targetSource'>, segments: AudioSegment[], changes: LineChange[]): Partial<BatchJob> | null =>
+  job.targetSource === 'pending' && changes.some((change) => change.before !== change.after)
+    ? {
+        targetSource: 'custom',
+        translationWarning: null,
+        untranslatedCueIds: null,
+        translatedSrt: '',
+        reviewHistory: startReviewHistory(segments, BASE_LABELS.script),
+      }
+    : null;
+
+/** The lines (from 1) that have original words but no dub words. */
+export const linesWithoutDub = (segments: AudioSegment[]) => segments.flatMap((seg, i) => ((seg.textSource || '').trim() && !dubText(seg).trim() ? [i + 1] : []));
 
 /* ------------------------------------------------- self-review reports -- */
 

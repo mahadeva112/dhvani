@@ -775,7 +775,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               )}
             </>
           ) : (
-            <span className="hidden sm:block ml-2 text-[12.5px] text-slate-500 truncate">No media yet. Drop a file to start.</span>
+            <span className="hidden sm:block ml-2 text-[12.5px] text-slate-500 truncate">No media yet. Drop a file or paste a link.</span>
           )}
           {aiChip}
         </div>

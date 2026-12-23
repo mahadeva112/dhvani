@@ -4,7 +4,7 @@ import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } fr
 import { CLOSE_MOTION_EVENT } from './components/stepHeaderSlot';
 import { AgentJobsChip } from './components/AgentJobsChip';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
-import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, projectSummary, qaForAi, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
 import { alignCustomScriptWithGemini } from './services/geminiService';
@@ -55,6 +55,7 @@ import { VoiceChangerModal } from './components/VoiceChangerModal';
 import { TextToSpeechModal } from './components/TextToSpeechModal';
 import { PauseSensitivityModal } from './components/PauseSensitivityModal';
 import { POPULAR_ELEVENLABS_VOICES, type VoiceEngine } from './components/VoiceSelectorCard';
+import { onVoiceAdded, withAddedVoices } from './services/voiceFinder';
 import { getCartesiaUsage, getGatewayUsage, type CartesiaUsage, type GatewayUsage } from './services/usageService';
 import { languageFit } from './services/indianVoices';
 import {
@@ -162,6 +163,9 @@ const slimVoice = (v: Voice): Voice => ({
   labels: v.labels,
   preview_url: v.preview_url,
   provider: v.provider,
+  used_by: v.used_by,
+  created_at_unix: v.created_at_unix,
+  in_library: v.in_library,
   // Only the language code is read, and the API repeats it once per model.
   verified_languages: v.verified_languages && [
     ...new Set(v.verified_languages.map((l) => l.language).filter(Boolean)),
@@ -376,6 +380,7 @@ import {
   moveTo,
   recordProjectStep,
   undoFloor,
+  sourceAtStep,
   stateAt,
   type HistoryState,
   type ProjectHistory,
@@ -443,6 +448,7 @@ import { saveFileAs } from './services/saveFile';
 import { lastRoot as lastArchiveRoot, newArchive, saveToArchive, setArchiveProject, voiceCount, withCategory, type ArchiveRole, type ProjectArchive } from './services/archive';
 import { CLICKUP_CHANGED_EVENT, OPEN_CLICKUP_EXPERT_EVENT, keepTaskScript, projectClickup, type ClickupTask, type ProjectClickup } from './services/clickup';
 import { ClickupImportWindow } from './components/ClickupImportWindow';
+import { linkFileOpened } from './services/linkImport';
 import { ClickupExpertWindow } from './components/ClickupExpertWindow';
 import { ArchiveWindow, OPEN_ARCHIVE_EVENT, type ArchiveActions } from './components/ArchiveWindow';
 import { saveScriptWord } from './components/review/ScriptTableView';
@@ -2949,7 +2955,7 @@ export default function App() {
         if (!voices.length) return prev;
         const next =
           engine === 'elevenlabs'
-            ? [...voices, ...prev.filter((v) => engineOfVoice(v.voice_id) === 'cartesia')]
+            ? [...withAddedVoices(voices), ...prev.filter((v) => engineOfVoice(v.voice_id) === 'cartesia')]
             : [...prev.filter((v) => engineOfVoice(v.voice_id) === 'elevenlabs'), ...voices];
         try {
           localStorage.setItem(VOICE_LIBRARY_CACHE_KEY, JSON.stringify(next.map(slimVoice)));
@@ -2971,6 +2977,8 @@ export default function App() {
   useEffect(() => {
     void fetchVoices();
   }, [fetchVoices]);
+  // A voice picked from a search of ElevenLabs joins the list at once.
+  useEffect(() => onVoiceAdded(() => setAvailableVoices(withAddedVoices)), []);
 
   // The live model list, so the dub can be voiced with any model the account offers.
   useEffect(() => {
@@ -3136,6 +3144,17 @@ export default function App() {
   };
 
   /**
+   * A YouTube or Drive link's file, downloaded on the first page: added as one
+   * dropped there, then transcribed when that was asked for beside Download.
+   */
+  const transcribeOnceIn = useRef(new WeakSet<File>());
+  const handleLinkFile = (file: File, transcribe: boolean) => {
+    if (transcribe) transcribeOnceIn.current.add(file);
+    else transcribeOnceIn.current.delete(file);
+    void handleFilesUpload([file]);
+  };
+
+  /**
    * A ClickUp task opened as a project (Mock B's Start): its video, the task
    * it came from, its archive name filled in (on when an archive folder is
    * known), the dub language from the task's list, and its script kept for
@@ -3236,9 +3255,11 @@ export default function App() {
       // A new project goes in beside the others; nothing is deleted until the user deletes it.
       setQueue((prev) => [newJob, ...prev]);
       setActiveJobId(jobId);
+      linkFileOpened(file);
     }
 
     let smallerJob: string | null = null;
+    let soundRead = false;
     let lastShown = -1;
     try {
       const { metadata, buffer, segments } = await loadOriginal(file, attachTo ? { detect: false } : undefined, {
@@ -3262,6 +3283,7 @@ export default function App() {
         ...(job.segments.length > 0 ? {} : { segments }),
       }));
       originalRead(buffer);
+      soundRead = true;
     } catch (e: any) {
       console.warn('Audio analysis notice:', e);
       if (isOriginalNeedsStep(e)) reportError(e, { title: `The sound of ${file.name} could not be opened`, safe: ORIGINAL_SAFE });
@@ -3280,7 +3302,13 @@ export default function App() {
     }
 
     // Adding a file only adds it: nothing goes to ElevenLabs until the user
-    // presses Transcribe, so the language and speakers can be set first.
+    // presses Transcribe, so the language and speakers can be set first. A
+    // link's "Download and transcribe" was that press: it runs once the sound is read.
+    if (transcribeOnceIn.current.delete(file) && soundRead) {
+      // The next render hands the transcribe its project.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      if (activeJobIdRef.current === jobId) void handleAutoTranscribeRef.current();
+    }
   };
 
   /* --------------------------- Smaller video copies --------------------------- */
@@ -5741,7 +5769,7 @@ export default function App() {
     const { state, scriptOnly } = stateAt(target);
     const scriptBack = (notice?: string) => {
       const segments = (state.segments || []) as AudioSegment[];
-      updateJob(jobId, { projectHistory: target, segments, ...syncPendingAfter(job, segments) });
+      updateJob(jobId, { projectHistory: target, segments, targetSource: sourceAtStep(job.targetSource, segments, Boolean(syncIdOf(job))), ...syncPendingAfter(job, segments) });
       if (notice) reportError(new Error(notice), { title: 'Only the script came back', safe: 'The dub stays as it is now.' });
     };
     if (scriptOnly) return scriptBack();
@@ -5774,6 +5802,7 @@ export default function App() {
     updateJob(jobId, {
       ...state,
       projectHistory: target,
+      targetSource: sourceAtStep(now.targetSource, (state.segments || []) as AudioSegment[], Boolean(epoch)),
       syncBank: bank,
       syncBankBlob: bank ? bankBlob : null,
       syncReport: bank && base ? (edits ? measureEdits(base, bank, edits) : base) : sameSync ? now.syncReport ?? null : null,
@@ -6904,10 +6933,15 @@ export default function App() {
           const label = `${client}: ${changes.length === 1 ? `line ${changes[0].line}` : `${changes.length} lines`}`;
           undoKey = `ai-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
           // One call is one undo step, whatever else is happening.
-          updateJobWith(job.id, (current) => withReviewStep(current, current.segments === job.segments ? segments : applyLineEdits(current.segments, args.edits as LineEdit[], busyCueIds()).segments), {
-            label,
-            key: undoKey,
-          });
+          updateJobWith(
+            job.id,
+            (current) => {
+              const made = current.segments === job.segments ? { segments, changes } : applyLineEdits(current.segments, args.edits as LineEdit[], busyCueIds());
+              // The first words on a waiting transcript make it a project with a script, in the same step.
+              return { ...withReviewStep(current, made.segments), ...scriptFromLineEdits(current, made.segments, made.changes) };
+            },
+            { label, key: undoKey }
+          );
           setAiMarks((all) => {
             const marks = { ...all[job.id] };
             for (const change of changes) if (change.before !== change.after) marks[change.id] = marks[change.id] ?? { before: change.before, client };
@@ -6920,6 +6954,7 @@ export default function App() {
           undoKey,
           changed: changes.map(({ line, id, before, after, speakerBefore, speakerAfter }) => ({ line, id, before, after, ...(speakerAfter ? { speakerBefore, speakerAfter } : {}) })),
           skipped,
+          ...(scriptFromLineEdits(job, segments, changes) && { linesWithoutDubWords: linesWithoutDub(segments) }),
           note: changes.length
             ? 'Changed in Dhvani; the user can undo it there. The dub audio of these lines is not voiced again: a line already dubbed needs a Retake or Dub & sync in the app.'
             : 'Nothing was changed.',
@@ -8541,6 +8576,7 @@ export default function App() {
           onSyncOptionsChange={(projectId, options) => updateJob(projectId, { syncOptions: options })}
           syncSettingsRequest={syncSettingsRequest}
           onFileSelect={handleFilesUpload}
+          onLinkFile={handleLinkFile}
           onLoadSampleSession={handleLoadSampleSession}
           targetLanguage={activeJob?.language || selectedLanguage}
           onTargetLanguageChange={handleLanguageChange}

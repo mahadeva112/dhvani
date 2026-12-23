@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Upload, Film, Music, Play, RefreshCw } from 'lucide-react';
 import { computeWave, drawWave } from '../services/waveform';
 import { canLink, pickWithLink, rememberDropped } from '../services/fileLinks';
+import { takeLink, useLinkImport } from '../services/linkImport';
+import { LinkCard, LinkField } from './LinkImport';
 
 interface MediaStripProps {
   file: File | null;
@@ -22,6 +24,8 @@ interface MediaStripProps {
   hero?: boolean;
   /** The hero bigger, for a page that has only it (Pro's first page). */
   heroLarge?: boolean;
+  /** In the hero: a YouTube or Drive link can be given too; called with its file once downloaded, and whether to transcribe it. */
+  onLinkFile?: (file: File, transcribe: boolean) => void;
   className?: string;
 }
 
@@ -141,10 +145,12 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
   reading,
   hero = false,
   heroLarge = false,
+  onLinkFile,
   className = '',
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const { item: linkItem } = useLinkImport();
 
   // With Big files on, the system's picker in place of the input: a big video is then kept as a link to the file, not a copy.
   const browse = () => {
@@ -176,6 +182,9 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
       if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         rememberDropped(e.dataTransfer);
         onFileSelect(e.dataTransfer.files);
+      } else if (hero && onLinkFile) {
+        // A link dragged from the browser.
+        takeLink(e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain'));
       }
     },
   };
@@ -255,7 +264,35 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
     );
   }
 
+  // A link was given: its card in the drop area's place, as tall, so nothing under it moves. A file can still be dropped on it.
+  if (hero && onLinkFile && linkItem) {
+    return (
+      <section
+        {...dropHandlers}
+        aria-label="Add media from a link"
+        className={`relative flex items-center justify-center min-h-[239px] px-6 py-8 rounded-2xl border-[1.5px] transition-colors ${
+          isDragOver ? 'border-indigo-400 bg-indigo-950/30' : 'border-edge bg-[radial-gradient(ellipse_at_top,rgba(99,102,241,0.07),transparent_70%)] bg-slate-900/60'
+        } ${className}`}
+      >
+        <LinkCard onFile={onLinkFile} />
+      </section>
+    );
+  }
+
   if (hero) {
+    const sample = (
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onLoadSample();
+        }}
+        title="Load a 30-second video with audio from two speakers"
+        className={`flex items-center gap-1.5 shrink-0 ${heroLarge ? 'h-9 px-3.5 rounded-lg text-[13px]' : 'h-8 px-3 rounded-lg text-xs'} border border-edge bg-slate-950/70 hover:bg-slate-800 font-medium text-slate-200 transition-colors cursor-default`}
+      >
+        <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample
+      </button>
+    );
     return (
       <section
         {...dropHandlers}
@@ -294,17 +331,14 @@ export const MediaStrip: React.FC<MediaStripProps> = ({
         <span className={`${heroLarge ? 'text-[13px]' : 'text-xs'} text-slate-500`}>
           WAV · MP3 · M4A · FLAC · MP4 · MOV · MKV. For video, only the sound is uploaded.
         </span>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onLoadSample();
-          }}
-          title="Load a 30-second video with audio from two speakers"
-          className={`mt-1 flex items-center gap-1.5 ${heroLarge ? 'h-9 px-3.5 rounded-lg text-[13px]' : 'h-8 px-3 rounded-lg text-xs'} border border-edge bg-slate-950/70 hover:bg-slate-800 font-medium text-slate-200 transition-colors cursor-default`}
-        >
-          <Play className="w-3.5 h-3.5 text-slate-400" /> Try sample
-        </button>
+        {onLinkFile ? (
+          <div className="mt-1 w-full max-w-[640px] flex flex-wrap items-start justify-center gap-2">
+            <LinkField />
+            <span className="h-11 flex items-center">{sample}</span>
+          </div>
+        ) : (
+          <span className="mt-1">{sample}</span>
+        )}
         {fileInput}
       </section>
     );

@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
+import { searchVoices } from '../server/lib/voiceSearch.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = path.resolve(here, '..');
@@ -321,6 +322,8 @@ const loadVoices = (provider) => {
         category: voice.category,
         language: voice.language || voice.labels?.language,
         labels: voice.labels,
+        description: voice.description,
+        verified_languages: voice.verified_languages,
       }));
     })
     .catch((err) => {
@@ -337,11 +340,11 @@ server.registerTool(
     title: 'List voices',
     description:
       'Voices the dub can use: ElevenLabs voices on the account (or Cartesia). Returns id, name and labels of up to `limit` voices ' +
-      'whose name or labels contain `search` (e.g. "hindi", "female", a name). Pass an id to dhvani_speak or dhvani_dub_start. ' +
+      'that match every word of `search`, best first (a name in any script, a language, a gender, an age, a style: "hindi woman calm"). Pass an id to dhvani_speak or dhvani_dub_start. ' +
       'A large account takes up to a minute to list the first time; if it says so, call again.',
     inputSchema: {
       provider: z.enum(['elevenlabs', 'cartesia']).default('elevenlabs'),
-      search: z.string().optional().describe('Only voices whose name or labels contain this text.'),
+      search: z.string().optional().describe('Only voices that match every one of these words, or this voice ID.'),
       limit: z.number().int().min(1).max(200).default(40),
     },
     annotations: { ...FREE, openWorldHint: true },
@@ -349,12 +352,9 @@ server.registerTool(
   tool(async ({ provider, search, limit }) => {
     const list = await Promise.race([loadVoices(provider), sleep(VOICES_WAIT_MS).then(() => null)]);
     if (!list) return text({ loading: true, next: 'The voice list is still being read from the provider. Call dhvani_voices again in a moment.' });
-    const words = (search || '').toLowerCase().split(/\s+/).filter(Boolean);
-    const found = list.filter((voice) => {
-      const hay = JSON.stringify(voice).toLowerCase();
-      return words.every((word) => hay.includes(word));
-    });
-    return text({ total: list.length, matched: found.length, voices: found.slice(0, limit) });
+    const found = searchVoices(list, search || '');
+    const voices = found.slice(0, limit).map(({ verified_languages: _verified, description: _description, ...voice }) => voice);
+    return text({ total: list.length, matched: found.length, voices });
   })
 );
 
@@ -802,7 +802,8 @@ server.registerTool(
     title: 'Change lines in Dhvani',
     description:
       'Changes the dub words (and/or the speaker) of lines in a project open in Dhvani. The change shows in the app at once, ' +
-      'marked AI, and is one undo step the user can take back. Times and the original words stay. A line the user is typing in is ' +
+      'marked AI, and is one undo step the user can take back. Times and the original words stay. On a transcript with no script yet, ' +
+      'the words written become the user\'s script, so Dub & sync can run. A line the user is typing in is ' +
       'left alone and reported as skipped. The dub audio is not voiced again: tell the user a dubbed line needs a Retake or Dub & sync. ' +
       'Read the lines first and change only what the user asked for; never change meaning without being asked. Free.',
     inputSchema: {

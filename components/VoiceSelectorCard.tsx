@@ -13,6 +13,8 @@ import {
 import { Voice } from '../services/elevenLabsService';
 import { useFavoriteVoices } from '../services/favoriteVoicesService';
 import { isIndianVoice, languageFit } from '../services/indianVoices';
+import { addLibraryVoice, announceVoice, LibraryVoice, useVoiceFinder } from '../services/voiceFinder';
+import { indexVoice, parseVoiceQuery, searchVoices } from '../server/lib/voiceSearch.js';
 
 export interface VoiceItem {
   id: string;
@@ -218,14 +220,20 @@ export const readRecentVoices = (): string[] => {
     return [];
   }
 };
+/** Puts a voice first among those picked lately; returns the list. */
+export const rememberVoice = (id: string): string[] => {
+  const next = [id, ...readRecentVoices().filter((x) => x !== id)].slice(0, RECENT_VOICES_MAX);
+  try {
+    localStorage.setItem(RECENT_VOICES_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+};
 /** Suggested voices in the short set. */
 const SUGGESTED_COUNT = 8;
 
 /** A voice plus the precomputed fields the search ranks against. */
 interface IndexedVoice extends VoiceItem {
-  nameLc: string;
-  nameWords: string[];
-  haystack: string;
+  search: ReturnType<typeof indexVoice>;
   accentKey: string;
   styleKey: string;
   indian: boolean;
@@ -298,31 +306,56 @@ const matchesCategory = (category: string, filter: CategoryFilter) => {
   return !cat.includes('premade') && !cat.includes('generated');
 };
 
-/**
- * Ranks a voice against the query tokens. Every token must match somewhere
- * (AND semantics); name hits outrank metadata hits. "male"/"female" match the
- * gender exactly, so "male" never pulls in every female voice. Returns null
- * when the voice doesn't match.
- */
-const scoreVoice = (v: IndexedVoice, tokens: string[]): number | null => {
-  let score = 0;
-  for (const t of tokens) {
-    if (t === 'male' || t === 'female') {
-      if (v.gender !== t) return null;
-      score += 5;
-    } else if (v.nameLc.startsWith(t)) {
-      score += 100;
-    } else if (v.nameWords.some((w) => w.startsWith(t))) {
-      score += 60;
-    } else if (v.nameLc.includes(t)) {
-      score += 40;
-    } else if (v.haystack.includes(t)) {
-      score += 10;
-    } else {
-      return null;
-    }
-  }
-  return score;
+/** An API voice as the picker lists it. */
+const toVoiceItem = (v: Voice, targetLanguage: string): VoiceItem & { indian: boolean; fit: number; about?: string } => {
+  const labels = v.labels || {};
+  const gender = (labels.gender || '').toLowerCase();
+  // "en-indian" and "hi-standard" carry a language prefix; without it
+  // they merge with "Indian" and "Standard".
+  const accent = titleCase(prettify((labels.accent || '').trim().replace(/^[a-z]{2,3}-(?=[a-z])/i, ''))) || 'Neutral';
+  // Accent and gender already have their own badges; the description carries the rest.
+  const desc =
+    [labels.age, labels.use_case, labels.description]
+      .map((x) => capitalize(prettify(x)))
+      .filter(Boolean)
+      .join(' · ') || capitalize(v.category || 'Standard');
+  return {
+    id: v.voice_id,
+    name: v.name,
+    category: v.category || 'custom',
+    gender: gender.includes('female') ? 'female' : gender.includes('male') ? 'male' : 'neutral',
+    accent,
+    desc,
+    previewUrl: v.preview_url,
+    labels,
+    provider: v.provider,
+    indian: isIndianVoice(v),
+    fit: languageFit(v, targetLanguage),
+    about: v.description,
+  };
+};
+
+const toIndexedVoice = (
+  raw: VoiceItem & { indian?: boolean; fit?: number; about?: string },
+  verified?: Voice['verified_languages'],
+): IndexedVoice => {
+  // Library names sometimes carry stray whitespace (" Knightley Javier"), which blanks the avatar initial
+  const v = { ...raw, name: (raw.name || '').trim() || raw.id };
+  return {
+    ...v,
+    search: indexVoice({
+      id: v.id,
+      name: v.name,
+      category: v.category,
+      labels: { ...v.labels, accent: v.labels?.accent || v.accent, gender: v.gender },
+      description: v.about || v.desc,
+      verified_languages: verified,
+    }),
+    accentKey: v.accent && v.accent !== 'Neutral' ? v.accent : '',
+    styleKey: capitalize(prettify(v.labels?.use_case)),
+    indian: Boolean(raw.indian),
+    languageFit: raw.fit || 0,
+  };
 };
 
 /** Top-N most common values of a key, so the quick chips reflect the actual library. */
@@ -339,9 +372,8 @@ const topValues = (voices: IndexedVoice[], key: 'accentKey' | 'styleKey', limit:
 };
 
 const Highlight: React.FC<{ text: string; tokens: string[] }> = ({ text, tokens }) => {
-  const terms = tokens.filter((t) => t !== 'male' && t !== 'female');
-  if (!terms.length || !text) return <>{text}</>;
-  const parts = text.split(new RegExp(`(${terms.map(escapeRegExp).join('|')})`, 'ig'));
+  if (!tokens.length || !text) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${tokens.map(escapeRegExp).join('|')})`, 'ig'));
   return (
     <>
       {parts.map((part, i) =>
@@ -457,10 +489,16 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
 
   // Typing stays responsive even while thousands of rows re-rank.
   const deferredQuery = useDeferredValue(searchQuery);
-  const tokens = useMemo(
-    () => deferredQuery.trim().toLowerCase().split(/\s+/).filter(Boolean),
-    [deferredQuery],
-  );
+  const query = useMemo(() => parseVoiceQuery(deferredQuery), [deferredQuery]);
+  const searching = Boolean(query.id) || query.tokens.length > 0;
+  /** The words marked in the results: not "male", which would mark half of "female". */
+  const tokens = useMemo(() => query.tokens.filter((t) => t.kind !== 'gender').map((t) => t.text), [query]);
+  const finder = useVoiceFinder(searchQuery, voiceEngine === 'elevenlabs');
+  /** The library voice being added to the account, and what went wrong with the last. */
+  const [addingId, setAddingId] = useState<string | null>(null);
+  const [addError, setAddError] = useState<{ id: string; message: string } | null>(null);
+  /** Which results show while searching: the account's voices or ElevenLabs' library. */
+  const [resultsOf, setResultsOf] = useState<'mine' | 'library'>('mine');
 
   // Stop audio on unmount
   useEffect(() => {
@@ -490,60 +528,20 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
 
   // Consolidate API voices (or the built-in fallback list) into one searchable index
   const allVoices: IndexedVoice[] = useMemo(() => {
-    const base: VoiceItem[] =
-      availableVoices && availableVoices.length > 0
-        ? availableVoices.map((v) => {
-            const labels = v.labels || {};
-            const gender = (labels.gender || '').toLowerCase();
-            // "en-indian" and "hi-standard" carry a language prefix; without it
-            // they merge with "Indian" and "Standard".
-            const accent = titleCase(prettify((labels.accent || '').trim().replace(/^[a-z]{2,3}-(?=[a-z])/i, ''))) || 'Neutral';
-            // Accent and gender already have their own badges; the description carries the rest.
-            const desc =
-              [labels.age, labels.use_case, labels.description]
-                .map((x) => capitalize(prettify(x)))
-                .filter(Boolean)
-                .join(' · ') || capitalize(v.category || 'Standard');
-
-            return {
-              id: v.voice_id,
-              name: v.name,
-              category: v.category || 'custom',
-              gender: gender.includes('female') ? 'female' : gender.includes('male') ? 'male' : 'neutral',
-              accent,
-              desc,
-              previewUrl: v.preview_url,
-              labels,
-              provider: v.provider,
-              indian: isIndianVoice(v),
-              fit: languageFit(v, targetLanguage),
-            };
-          })
-        : // The built-in list is ElevenLabs voices; it must not stand in for Cartesia's.
-          voiceEngine === 'cartesia' || loading
-          ? []
-          : POPULAR_ELEVENLABS_VOICES;
-
-    return (base as (VoiceItem & { indian?: boolean; fit?: number })[]).map((raw) => {
-      // Library names sometimes carry stray whitespace (" Knightley Javier"), which blanks the avatar initial
-      const v = { ...raw, name: (raw.name || '').trim() || raw.id };
-      const nameLc = v.name.toLowerCase();
-      const labelText = Object.values(v.labels || {})
-        .map((x) => prettify(x))
-        .join(' ');
-      return {
-        ...v,
-        nameLc,
-        nameWords: nameLc.split(/[\s\-–—,()]+/).filter(Boolean),
-        haystack: [nameLc, v.accent, v.category, v.desc, labelText, v.id].join(' ').toLowerCase(),
-        accentKey: v.accent && v.accent !== 'Neutral' ? v.accent : '',
-        styleKey: capitalize(prettify(v.labels?.use_case)),
-        indian: Boolean(raw.indian),
-        languageFit: raw.fit || 0,
-      };
-    });
+    if (availableVoices && availableVoices.length > 0)
+      return availableVoices.map((v) => toIndexedVoice(toVoiceItem(v, targetLanguage), v.verified_languages));
+    // The built-in list is ElevenLabs voices; it must not stand in for Cartesia's.
+    return voiceEngine === 'cartesia' || loading ? [] : POPULAR_ELEVENLABS_VOICES.map((v) => toIndexedVoice(v));
   }, [availableVoices, targetLanguage, voiceEngine, loading]);
-  const awaitingLibrary = loading && allVoices.length === 0;
+  const awaitingLibrary = loading && allVoices.length === 0 && !searching;
+
+  // Voices of the account that ElevenLabs found and the list here lacks: it is
+  // still loading, or older than they are.
+  const foundVoices = useMemo(() => {
+    if (!finder.account.length) return [];
+    const have = new Set(allVoices.map((v) => v.id));
+    return finder.account.filter((v) => !have.has(v.voice_id)).map((v) => toIndexedVoice(toVoiceItem(v, targetLanguage), v.verified_languages));
+  }, [finder.account, allVoices, targetLanguage]);
 
   const indianCount = useMemo(() => allVoices.filter((v) => v.indian).length, [allVoices]);
   // With no Indian voices in the library (or only the built-in list), the filter would empty the list.
@@ -579,39 +577,51 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
     return counts;
   }, [allVoices]);
 
-  // Filter + rank: best name matches first while searching, favourites, then dub-language voices, then A to Z otherwise
-  const filteredVoices = useMemo(() => {
-    const scored: { v: IndexedVoice; score: number }[] = [];
-    for (const v of allVoices) {
-      if (favoritesOnly && !isFavorite(v.id)) continue;
-      if (showIndianOnly && !v.indian) continue;
-      if (!matchesCategory(v.category, categoryFilter)) continue;
-      if (genderFilter !== 'all' && v.gender !== genderFilter) continue;
-      if (accentFilter !== 'all' && v.accentKey !== accentFilter) continue;
-      if (styleFilter !== 'all' && v.styleKey !== styleFilter) continue;
-      const score = tokens.length ? scoreVoice(v, tokens) : 0;
-      if (score === null) continue;
-      scored.push({ v, score: score + (isFavorite(v.id) ? 5 : 0) + v.languageFit * 8 });
-    }
+  /**
+   * Best match first while searching; else favourites, then dub-language voices, then A to Z.
+   * A search looks through every voice: "Indian voices only" then puts Indian voices
+   * ahead among equal matches instead of hiding the rest. `hidden` counts the matches
+   * the other filters leave out.
+   */
+  const { filteredVoices, hidden } = useMemo(() => {
+    const passes = (v: IndexedVoice) =>
+      (!favoritesOnly || isFavorite(v.id)) &&
+      matchesCategory(v.category, categoryFilter) &&
+      (genderFilter === 'all' || v.gender === genderFilter) &&
+      (accentFilter === 'all' || v.accentKey === accentFilter) &&
+      (styleFilter === 'all' || v.styleKey === styleFilter);
 
-    return scored
+    if (searching) {
+      const matches = searchVoices([...allVoices, ...foundVoices], query, {
+        indexOf: (v) => v.search,
+        bonus: (v) => (isFavorite(v.id) ? 5 : 0) + v.languageFit * 6 + (showIndianOnly && v.indian ? 8 : 0),
+      });
+      const shown = matches.filter(passes);
+      return { filteredVoices: shown, hidden: matches.length - shown.length };
+    }
+    const shown = allVoices
+      .filter((v) => (!showIndianOnly || v.indian) && passes(v))
       .sort((a, b) => {
-        if (tokens.length && b.score !== a.score) return b.score - a.score;
-        const favDelta = Number(isFavorite(b.v.id)) - Number(isFavorite(a.v.id));
+        const favDelta = Number(isFavorite(b.id)) - Number(isFavorite(a.id));
         if (favDelta !== 0) return favDelta;
         // Voices that speak the dub language come first.
-        if (b.v.languageFit !== a.v.languageFit) return b.v.languageFit - a.v.languageFit;
-        return a.v.name.localeCompare(b.v.name, undefined, { sensitivity: 'base' });
-      })
-      .map((s) => s.v);
-  }, [allVoices, tokens, categoryFilter, genderFilter, accentFilter, styleFilter, favoritesOnly, showIndianOnly, isFavorite]);
+        if (b.languageFit !== a.languageFit) return b.languageFit - a.languageFit;
+        return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+      });
+    return { filteredVoices: shown, hidden: 0 };
+  }, [allVoices, foundVoices, query, searching, categoryFilter, genderFilter, accentFilter, styleFilter, favoritesOnly, showIndianOnly, isFavorite]);
+
+  // The next search starts with your own voices.
+  useEffect(() => {
+    if (!searching) setResultsOf('mine');
+  }, [searching]);
 
   // New results: start from the top again
   useEffect(() => {
     setHighlightIndex(0);
     setVisibleCount(PAGE_SIZE);
     if (listRef.current) listRef.current.scrollTop = 0;
-  }, [filteredVoices]);
+  }, [query, categoryFilter, genderFilter, accentFilter, styleFilter, favoritesOnly, showIndianOnly, allVoices, resultsOf]);
 
   // Keep the keyboard-highlighted card in view while typing in the search box
   useEffect(() => {
@@ -630,7 +640,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
 
   // The short set, in groups, until a search or filter asks for the whole library.
   const groups = useMemo(() => {
-    if (!shortlist || tokens.length || activeFilterCount > 0) return null;
+    if (!shortlist || searching || activeFilterCount > 0) return null;
     const byId = new Map(allVoices.map((v) => [v.id, v]));
     const seen = new Set<string>();
     const take = (ids: string[]) => {
@@ -664,7 +674,20 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
       },
     ].filter((g) => g.voices.length > 0);
     return result;
-  }, [shortlist, tokens, activeFilterCount, allVoices, pinnedVoiceIds, elVoiceId, favorites, recentIds, filteredVoices, targetLanguage, cards]);
+  }, [shortlist, searching, activeFilterCount, allVoices, pinnedVoiceIds, elVoiceId, favorites, recentIds, filteredVoices, targetLanguage, cards]);
+  // ElevenLabs' public library, under the account's own voices. It has no favourites or categories,
+  // and accents and styles are named otherwise there, so those filters leave it out.
+  const libraryVoices = useMemo(() => {
+    if (!searching || favoritesOnly || categoryFilter !== 'all' || accentFilter !== 'all' || styleFilter !== 'all') return [];
+    const have = new Set([...allVoices, ...foundVoices].map((v) => v.id));
+    return finder.library
+      .filter((v) => !have.has(v.voice_id))
+      .map((voice) => ({ voice, item: toIndexedVoice(toVoiceItem(voice, targetLanguage)) }))
+      .filter(({ item }) => genderFilter === 'all' || item.gender === genderFilter);
+  }, [searching, favoritesOnly, categoryFilter, accentFilter, styleFilter, genderFilter, finder.library, allVoices, foundVoices, targetLanguage]);
+  const hasTabs = searching && voiceEngine === 'elevenlabs';
+  // With none of your own, the library's show without a click.
+  const inLibrary = hasTabs && (resultsOf === 'library' || (filteredVoices.length === 0 && hidden === 0 && libraryVoices.length > 0));
   const shortlistCount = groups ? groups.reduce((n, g) => n + g.voices.length, 0) : 0;
   // The shelf's recently used voices: those not already in a group above.
   const recentShelf = useMemo(() => {
@@ -736,14 +759,34 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
   };
 
   const selectVoice = (id: string) => {
+    // One the app's list lacks joins it, so its name shows wherever it is used.
+    const found = finder.account.find((v) => v.voice_id === id);
+    if (found && !allVoices.some((v) => v.id === id)) announceVoice(found);
     onElVoiceIdChange(id);
-    setRecentIds((prev) => {
-      const next = [id, ...prev.filter((x) => x !== id)].slice(0, RECENT_VOICES_MAX);
-      try {
-        localStorage.setItem(RECENT_VOICES_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    setRecentIds(rememberVoice(id));
+  };
+
+  const addAndUse = async (voice: LibraryVoice) => {
+    if (addingId) return;
+    setAddingId(voice.voice_id);
+    setAddError(null);
+    try {
+      selectVoice(await addLibraryVoice(voice));
+      // It is one of your own now, ticked there.
+      setResultsOf('mine');
+    } catch (err: any) {
+      setAddError({ id: voice.voice_id, message: err?.message || 'ElevenLabs did not add this voice.' });
+    } finally {
+      setAddingId(null);
+    }
+  };
+
+  const clearFilters = () => {
+    setCategoryFilter('all');
+    setGenderFilter('all');
+    setAccentFilter('all');
+    setStyleFilter('all');
+    setFavoritesOnly(false);
   };
 
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -777,9 +820,72 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
 
   const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const el = e.currentTarget;
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 160 && visibleCount < filteredVoices.length) {
+    if (!inLibrary && el.scrollTop + el.clientHeight >= el.scrollHeight - 160 && visibleCount < filteredVoices.length) {
       setVisibleCount((c) => c + PAGE_SIZE);
     }
+  };
+
+  /** One voice of the public library. Clicking it plays it; only its button adds it to the account. */
+  const renderLibraryVoice = ({ voice, item }: { voice: LibraryVoice; item: IndexedVoice }) => {
+    const [title, ...rest] = item.name.split(/\s+[-–—|]\s+/);
+    const isPlaying = playingVoiceId === item.id;
+    const about = rest.join(' – ') || voice.description || item.desc;
+    const tags = [
+      item.languageFit > 0 ? targetLanguage : '',
+      item.gender !== 'neutral' ? capitalize(item.gender) : '',
+      item.accent !== 'Neutral' && item.accent !== 'Standard' ? item.accent : '',
+    ].filter(Boolean);
+    return (
+      <div key={item.id} role="listitem" className="group flex items-center gap-3 rounded-xl px-3 py-2 hover:bg-slate-800/50">
+        <button
+          type="button"
+          onClick={() => handleTogglePreview(item.id, item.previewUrl)}
+          disabled={!item.previewUrl}
+          title={item.previewUrl ? (isPlaying ? 'Stop preview' : `Play ${item.name} preview`) : 'No preview available'}
+          aria-label={isPlaying ? `Stop ${item.name}` : `Play ${item.name}`}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-default rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+        >
+          <span className={`relative w-9 h-9 rounded-full bg-gradient-to-br ${avatarGradient(item.id)} text-white grid place-items-center font-semibold text-sm shrink-0`}>
+            {isPlaying ? (
+              <Square className="w-3.5 h-3.5 fill-current" />
+            ) : (
+              <>
+                <span className={item.previewUrl ? 'group-hover:opacity-0' : ''}>{item.name.charAt(0).toUpperCase()}</span>
+                {item.previewUrl && <Play className="absolute w-3.5 h-3.5 fill-current opacity-0 group-hover:opacity-100" />}
+              </>
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13.5px] font-semibold text-slate-100" title={item.name}>
+              <Highlight text={title} tokens={tokens} />
+            </span>
+            <span className={`block truncate text-xs mt-0.5 ${addError?.id === item.id ? 'text-rose-300' : 'text-slate-400'}`} title={addError?.id === item.id ? addError.message : about}>
+              {addError?.id === item.id ? addError.message : about}
+            </span>
+          </span>
+        </button>
+        <span className="hidden md:flex items-center gap-1 shrink-0 max-w-[40%] overflow-hidden whitespace-nowrap">
+          {tags.map((tag) => (
+            <span key={tag} className="text-[10px] font-medium px-1.5 py-px rounded-md bg-slate-800 text-slate-300">
+              {tag}
+            </span>
+          ))}
+        </span>
+        <button
+          type="button"
+          onClick={() => void addAndUse(voice)}
+          disabled={Boolean(addingId) || Boolean(voice.blocked)}
+          title={
+            voice.blocked
+              ? `ElevenLabs does not let this account add it: ${prettify(voice.blocked)}`
+              : 'Adds this voice to your ElevenLabs account, then uses it here'
+          }
+          className="shrink-0 px-2.5 py-1 rounded-lg border border-edge text-[11.5px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50 cursor-default"
+        >
+          {addingId === item.id ? 'Adding…' : 'Add and use'}
+        </button>
+      </div>
+    );
   };
 
   const visibleVoices = filteredVoices.slice(0, visibleCount);
@@ -1002,7 +1108,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
           </h2>
           {!compact && <p className="text-xs text-slate-400 mt-1">
             {shortlist
-              ? `Your voices first. Search to find any voice in your library; ${targetLanguage} voices come first.`
+              ? `Your voices first. Search finds any other${voiceEngine === 'elevenlabs' ? ", and ElevenLabs' public library" : ''}; ${targetLanguage} voices come first.`
               : `Voices that speak ${targetLanguage} are shown first. Play a preview before you choose.`}
           </p>}
         </div>
@@ -1057,8 +1163,8 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            placeholder={shortlist && allVoices.length > 0 ? `Search all ${allVoices.length.toLocaleString()} voices` : 'Search voices'}
-            title="Search by name, accent, style or voice ID"
+            placeholder={allVoices.length > 0 ? `Search all ${allVoices.length.toLocaleString()} voices${voiceEngine === 'elevenlabs' ? ' and the library' : ''}` : 'Search voices'}
+            title="A name in any script, a language, man or woman, age, accent, style, or a voice ID or link: hindi woman calm"
             className="w-full h-9 bg-slate-950 border border-edge rounded-xl pl-9 pr-10 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/15 transition-all"
             spellCheck={false}
             autoComplete="off"
@@ -1105,7 +1211,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
             aria-checked={indianOnly}
             onClick={() => setIndianOnly((on) => !on)}
             className="flex items-center gap-2 px-1 text-xs font-medium text-slate-300 cursor-default"
-            title={`Show only Indian voices; those that speak ${targetLanguage} are listed first`}
+            title={`Lists only Indian voices, those that speak ${targetLanguage} first. A search looks through every voice and puts Indian ones ahead.`}
           >
             <span
               className={`relative w-7 h-4 rounded-full transition-colors ${indianOnly ? 'bg-indigo-500' : 'bg-slate-700'}`}
@@ -1114,7 +1220,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
                 className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all ${indianOnly ? 'left-3.5' : 'left-0.5'}`}
               />
             </span>
-            Indian voices only
+            {searching ? 'Indian voices first' : 'Indian voices only'}
           </button>
         )}
 
@@ -1203,12 +1309,42 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
         </div>
       )}
 
+      {hasTabs && (
+        <div role="tablist" aria-label="Results from" className="flex items-center gap-1 px-4 sm:px-5 pt-2.5">
+          {(
+            [
+              ['mine', 'Your voices', filteredVoices.length],
+              ['library', 'ElevenLabs library', finder.libraryTotal],
+            ] as const
+          ).map(([key, label, count]) => {
+            const on = (key === 'library') === inLibrary;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setResultsOf(key)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-medium cursor-default whitespace-nowrap ${
+                  on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {label}{' '}
+                <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">
+                  {key === 'library' && finder.searching && !finder.library.length ? '…' : count?.toLocaleString()}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Voice grid */}
       <div
         ref={listRef}
         id="voice-search-results"
-        role="listbox"
-        aria-label="Voices"
+        role={inLibrary ? undefined : 'listbox'}
+        aria-label={inLibrary ? undefined : 'Voices'}
         onScroll={handleListScroll}
         className={`flex-1 min-h-0 max-h-[32rem] lg:max-h-none overflow-y-auto custom-scrollbar ${
           list ? 'px-2.5 py-2' : 'px-4 py-2.5'
@@ -1304,6 +1440,38 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
               </div>
             )}
           </div>
+        ) : inLibrary ? (
+          <>
+            {libraryVoices.length > 0 ? (
+              <div role="list" aria-label="ElevenLabs library" className="flex flex-col gap-0.5">
+                {libraryVoices.map(renderLibraryVoice)}
+              </div>
+            ) : (
+              <p className={`px-3 py-2 text-xs ${finder.libraryError ? 'text-amber-300' : 'text-slate-400'}`}>
+                {finder.searching
+                  ? 'Searching the ElevenLabs library…'
+                  : finder.libraryError
+                    ? `The ElevenLabs library could not be searched: ${finder.libraryError}`
+                    : favoritesOnly || categoryFilter !== 'all' || accentFilter !== 'all' || styleFilter !== 'all'
+                      ? 'Favourites, type, accent and style are for your own voices. Turn them off to see the library.'
+                      : finder.library.length > 0 && genderFilter === 'all'
+                        ? 'You already have every library voice found so far.'
+                        : 'No library voices match.'}
+              </p>
+            )}
+            {finder.libraryMore && (
+              <button
+                type="button"
+                onClick={finder.more}
+                disabled={finder.searching}
+                className="w-full mt-2 py-2 text-xs font-semibold text-slate-500 hover:text-indigo-300 cursor-default"
+              >
+                {finder.searching ? 'Loading…' : 'Show more from the library'}
+              </button>
+            )}
+          </>
+        ) : filteredVoices.length === 0 && finder.searching ? (
+          <p className="px-3 py-2 text-xs text-slate-400">Searching ElevenLabs…</p>
         ) : filteredVoices.length === 0 ? (
           <div className="p-8 text-center rounded-xl border border-dashed border-edge space-y-2">
             <Search className="w-5 h-5 text-slate-600 mx-auto" />
@@ -1331,7 +1499,7 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
           </div>
         )}
 
-        {!groups && visibleCount < filteredVoices.length && (
+        {!groups && !inLibrary && visibleCount < filteredVoices.length && (
           <button
             type="button"
             onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
@@ -1340,6 +1508,15 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
             Show more voices
           </button>
         )}
+
+        {searching && !inLibrary && hidden > 0 && (
+          <p className="px-3 pt-3 text-xs text-slate-400">
+            {hidden.toLocaleString()} more {hidden === 1 ? 'match is' : 'matches are'} hidden by the filters.{' '}
+            <button type="button" onClick={clearFilters} className="font-semibold text-indigo-400 hover:text-indigo-300 cursor-default">
+              Show {hidden === 1 ? 'it' : 'them'}
+            </button>
+          </p>
+        )}
       </div>
 
       {/* Footer */}
@@ -1347,10 +1524,10 @@ export const VoiceSelectorCard: React.FC<VoiceSelectorCardProps> = ({
         <span className="tabular-nums">
           {awaitingLibrary ? 'Loading your voice library…' : groups && groups.length > 0 ? (
             `${shortlistCount} of ${allVoices.length.toLocaleString()} voices · type to search the rest`
-          ) : <>
+          ) : inLibrary ? 'Play one to hear it. Add and use puts it on your ElevenLabs account.' : <>
           Showing {Math.min(visibleCount, filteredVoices.length).toLocaleString()} of{' '}
           {filteredVoices.length.toLocaleString()} {filteredVoices.length === 1 ? 'voice' : 'voices'}
-          {tokens.length > 0 ? ' · best match first' : ''}
+          {searching ? ' · best match first' : ''}
           </>}
         </span>
         {(activeFilterCount > 0 || searchQuery) && (
