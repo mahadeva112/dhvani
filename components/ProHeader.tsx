@@ -555,6 +555,13 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [servicesOpen]);
 
+  /**
+   * Video edit's bar holds only what is used while editing (Mock A, user, 2026-12-23): the project, the steps,
+   * Undo, Redo and ⋯, small icons and Export. The languages and length are in the name's tip, New dub is in its
+   * menu, the balance is a dot, and only running work or an error is written out.
+   */
+  const editing = activeStep === 4;
+
   const statusPill = (() => {
     if (!activeJob) return null;
     if (activity) {
@@ -577,7 +584,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         </span>
       );
     }
-    if (hasDub) {
+    if (hasDub && !editing) {
       return (
         <span className="inline-flex items-center gap-1.5 text-emerald-300/90 text-[12px] font-medium whitespace-nowrap">
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Dub ready
@@ -645,6 +652,9 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const ghostIcon =
     'w-[30px] h-[30px] flex items-center justify-center rounded-[7px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors cursor-default shrink-0';
   const balanceShare = pillBars.length > 0 ? Math.min(...pillBars.map((b) => b.share)) : null;
+  /** The dot alone on Video edit says how the balance is: extra credit pays past the plan, so only the gateway can then run low. */
+  const dotShare = onExtraCredit ? gatewayShare : balanceShare;
+  const balanceDot = !servicesOk ? 'bg-amber-400' : editing && dotShare !== null ? shareTone(dotShare).bar : 'bg-emerald-400';
   const balanceText = !servicesOk
     ? 'Needs setup'
     : onExtraCredit
@@ -652,9 +662,11 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       : elevenLabsReady && quotaLeft !== null
         ? `${compact(quotaLeft)} left`
         : 'Online';
+  const balanceAsDot = editing && servicesOk;
+  const languagesAndLength = `${sourceLanguage || 'Auto'} to ${targetLanguage || DEFAULT_TARGET_LANGUAGE}${mediaDuration ? ` · ${formatClock(mediaDuration)}` : ''}`;
 
   return (
-    <header id="app-header" className={`relative ${activeStep === 4 ? 'z-[46]' : 'z-20'} w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none`}>
+    <header id="app-header" className={`relative ${editing ? 'z-[46]' : 'z-20'} w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none`}>
       {/* The steps sit in the middle while both sides fit. The right side is never narrower than its buttons, so when they need more the steps move left for them and nothing lies over the steps. */}
       <div className="h-11 pl-3 pr-2.5 sm:pl-4 grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)]">
         {/* Left: the logo, then the project in hand (its name opens the project list) */}
@@ -670,7 +682,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                   onClick={() => setProjectMenuOpen((o) => !o)}
                   aria-haspopup="menu"
                   aria-expanded={projectMenuOpen}
-                  title={`${activeJob.file.name} · open another project`}
+                  title={editing ? `${activeJob.file.name}\n${languagesAndLength}\nOpen another project or start a new dub` : `${activeJob.file.name} · open another project`}
                   className={`h-[30px] max-w-full px-2 flex items-center gap-1.5 rounded-[7px] min-w-0 transition-colors cursor-default ${
                     projectMenuOpen ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
                   }`}
@@ -729,20 +741,36 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                         All projects
                       </button>
                     )}
+                    {editing && onResetSession && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setProjectMenuOpen(false);
+                          onResetSession();
+                        }}
+                        className="w-full h-8 px-2 flex items-center gap-2 rounded-md text-[12.5px] text-indigo-300 hover:bg-white/[0.05] cursor-default"
+                      >
+                        <Plus className="w-3.5 h-3.5 shrink-0" />
+                        New dub
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
 
-              <span className="hidden @min-[22rem]:flex shrink-0 items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap">
-                {sourceLanguage || 'Auto'}
-                <FlowArrow />
-                {targetLanguage || DEFAULT_TARGET_LANGUAGE}
-                {mediaDuration ? <span>· {formatClock(mediaDuration)}</span> : null}
-              </span>
+              {!editing && (
+                <span className="hidden @min-[22rem]:flex shrink-0 items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap">
+                  {sourceLanguage || 'Auto'}
+                  <FlowArrow />
+                  {targetLanguage || DEFAULT_TARGET_LANGUAGE}
+                  {mediaDuration ? <span>· {formatClock(mediaDuration)}</span> : null}
+                </span>
+              )}
               {statusPill && (
                 <>
-                  <span className="hidden @min-[30rem]:block w-px h-[18px] bg-slate-800 mx-1.5 shrink-0" />
-                  <span className="hidden @min-[30rem]:inline-flex shrink-0">{statusPill}</span>
+                  <span className={`hidden ${editing ? '@min-[18rem]:block' : '@min-[30rem]:block'} w-px h-[18px] bg-slate-800 mx-1.5 shrink-0`} />
+                  <span className={`hidden ${editing ? '@min-[18rem]:inline-flex' : '@min-[30rem]:inline-flex'} shrink-0`}>{statusPill}</span>
                 </>
               )}
             </>
@@ -772,7 +800,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                 }`}
               >
                 {s.label}
-                {s.n === 2 && hasCues && s.enabled && (
+                {s.n === 2 && hasCues && s.enabled && !editing && (
                   <span className="hidden lg:inline font-mono text-[11px] text-slate-500 tabular-nums">{activeJob!.segments.length}</span>
                 )}
                 {s.n === 3 && hasSync && syncPendingCount > 0 && (
@@ -793,6 +821,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         <div className="flex items-center justify-end gap-1">
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
+          {editing && <span className="w-px h-[18px] bg-slate-800 mx-1 shrink-0" aria-hidden="true" />}
           {agentChip}
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
@@ -810,16 +839,25 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               }}
               aria-haspopup="dialog"
               aria-expanded={servicesOpen}
-              className={`flex items-center gap-2 h-[30px] px-2.5 rounded-[7px] text-[12px] whitespace-nowrap transition-colors cursor-default ${
+              className={`flex items-center gap-2 h-[30px] ${balanceAsDot ? 'w-[30px] justify-center shrink-0' : 'px-2.5'} rounded-[7px] text-[12px] whitespace-nowrap transition-colors cursor-default ${
                 servicesOpen ? 'bg-white/[0.07]' : 'hover:bg-white/[0.05]'
               }`}
-              title={servicesOk ? 'Services connected. Open to see what each has left.' : 'Something needs setting up'}
+              title={
+                balanceAsDot
+                  ? `${balanceText}. Open to see what each service has left.`
+                  : servicesOk
+                    ? 'Services connected. Open to see what each has left.'
+                    : 'Something needs setting up'
+              }
+              aria-label={balanceAsDot ? `Balance and connections: ${balanceText}` : undefined}
             >
-              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${servicesOk ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-              <span className={`hidden md:inline tabular-nums ${balanceText.endsWith(' left') ? 'font-mono' : ''} ${!servicesOk ? 'text-amber-300' : balanceShare !== null ? shareTone(balanceShare).text : 'text-slate-300'}`}>
-                {balanceText}
-              </span>
-              {balanceShare !== null && (
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${balanceDot}`} />
+              {!balanceAsDot && (
+                <span className={`hidden md:inline tabular-nums ${balanceText.endsWith(' left') ? 'font-mono' : ''} ${!servicesOk ? 'text-amber-300' : balanceShare !== null ? shareTone(balanceShare).text : 'text-slate-300'}`}>
+                  {balanceText}
+                </span>
+              )}
+              {balanceShare !== null && !editing && (
                 <span className="hidden xl:block w-11 h-1 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
                   <span className={`block h-full rounded-full ${shareTone(balanceShare).bar}`} style={{ width: `${Math.max(4, Math.min(1, balanceShare) * 100)}%` }} />
                 </span>
@@ -951,7 +989,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             </CenteredPanel>
           </div>
 
-          <span className="hidden sm:block w-px h-[18px] bg-slate-800 mx-1 shrink-0" aria-hidden="true" />
+          {!editing && <span className="hidden sm:block w-px h-[18px] bg-slate-800 mx-1 shrink-0" aria-hidden="true" />}
 
           {/* Archive and ClickUp, quiet icons. */}
           {activeJob?.file && <TaskIcons job={activeJob} />}
@@ -999,7 +1037,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             <ToolsHub open={toolsOpen} onClose={closeTools} items={hubItems} footer={hubFooter} />
           </div>
 
-          {activeJob && onResetSession && (
+          {/* On Video edit it is in the project's menu, so Export is the one bright button */}
+          {activeJob && onResetSession && !(editing && activeJob.file) && (
             <button
               type="button"
               onClick={onResetSession}

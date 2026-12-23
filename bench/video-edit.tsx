@@ -327,23 +327,42 @@ const Bench = () => {
   );
 };
 
-/** ?header: the app's own bar over the window, on a made-up project, to see that its two sides keep off the steps. */
-const BenchHeader = () => (
-  <ProHeader
-    activeJob={{ id: 'bench', file: new File([], 'Why do we suffer so much.mp4', { type: 'video/mp4' }), segments: Array.from({ length: 42 }, () => ({})), status: 'COMPLETED', syncReport: { lines: [] }, createdAt: 1 } as unknown as BatchJob}
-    activeStep={4}
-    onStepChange={() => {}}
-    openUpTo={4}
-    sourceLanguage="English"
-    targetLanguage="Hindi"
-    mediaDuration={254}
-    quota={{ used: 400_000, limit: 6_300_000 } as never}
-    elevenLabsReady
-    translationReady
-    onOpenQueue={() => {}}
-    onResetSession={() => {}}
-  />
-);
+/**
+ * ?header: the app's own bar over the window, on a made-up project, to see that its two sides keep off the steps.
+ * ?header=busy, extra, low, setup, changed or error shows it in that state; &step=1 to 3 as another step has it.
+ */
+const BenchHeader = () => {
+  const params = new URLSearchParams(location.search);
+  const state = params.get('header');
+  const job = {
+    id: 'bench',
+    file: new File([], 'Why do we suffer so much.mp4', { type: 'video/mp4' }),
+    segments: Array.from({ length: 42 }, () => ({})),
+    status: state === 'error' ? 'ERROR' : 'COMPLETED',
+    syncedAudioUrl: 'blob:bench',
+    syncReport: { lines: [] },
+    createdAt: 1,
+  } as unknown as BatchJob;
+  return (
+    <ProHeader
+      activeJob={job}
+      projects={[job]}
+      activeStep={Number(params.get('step')) || 4}
+      onStepChange={() => {}}
+      openUpTo={4}
+      sourceLanguage="English"
+      targetLanguage="Hindi"
+      mediaDuration={254}
+      activity={state === 'busy' ? { label: 'Dubbing', detail: 'Line 12 of 42', fraction: 0.3 } : null}
+      syncPendingCount={state === 'changed' ? 2 : 0}
+      quota={{ used: state === 'extra' ? 6_300_000 : state === 'low' ? 6_000_000 : 400_000, limit: 6_300_000, extraCredit: state === 'extra' } as never}
+      elevenLabsReady={state !== 'setup'}
+      translationReady
+      onOpenQueue={() => {}}
+      onResetSession={() => document.body.setAttribute('data-new-dub', '1')}
+    />
+  );
+};
 
 createRoot(document.getElementById('root')!).render(
   <>
