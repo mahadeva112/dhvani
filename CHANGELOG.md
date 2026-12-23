@@ -30,6 +30,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit
 
+- **Nothing lies over the steps in the top bar.** What In, Out and V1's cuts keep, the button to keep the whole video, and how many captions are left out moved to the line at the foot of Video edit, beside the MP4's length. In every step, when the bar's right side needs more room the steps move left for it instead of being covered.
 - **A tidy Texts page.** Text looks and your own presets each sit under their own head, with the same list of kinds as Titles and Effects. The words you type at the top show in every card and go with the one you click, and pointing at a card shows it on the picture. Cards can be dragged onto the timeline, and there is one Lottie button.
 - **Motion titles live in Motion only.** The 3D, animated and glitch titles were in Titles too; they are now only in Motion's own Library, and the ones you keep are there under Mine. A new title opens on the ready ones, and the one you click takes its place. A motion title takes the picture's own shape, so it fills a tall video, and adding a title no longer jumps to another page.
 - **A motion title shows as soon as it is added.** Picked while paused, a motion title or Lottie was drawn at its first frame, which is often empty, so a click on a 3D title seemed to do nothing. It now shows from the moment it is in.

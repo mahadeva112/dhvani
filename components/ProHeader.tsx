@@ -655,10 +655,11 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
   return (
     <header id="app-header" className={`relative ${activeStep === 4 ? 'z-[46]' : 'z-20'} w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none`}>
-      {/* On Video edit the right side also holds that step's buttons: a narrow window lets the steps move left for them */}
-      <div className={`h-11 pl-3 pr-2.5 sm:pl-4 grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] ${activeStep === 4 ? 'max-xl:grid-cols-[minmax(0,auto)_auto_minmax(0,1fr)]' : ''}`}>
+      {/* The steps sit in the middle while both sides fit. The right side is never narrower than its buttons, so when they need more the steps move left for them and nothing lies over the steps. */}
+      <div className="h-11 pl-3 pr-2.5 sm:pl-4 grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)]">
         {/* Left: the logo, then the project in hand (its name opens the project list) */}
-        <div className="flex items-center gap-1.5 min-w-0">
+        {/* What stands after the name shows only while this side has room for it (its own width, not the window's) */}
+        <div className="@container flex items-center gap-1.5 min-w-0">
           <UpdateLogo busy={Boolean(activity)} />
 
           {activeJob?.file ? (
@@ -732,7 +733,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                 )}
               </div>
 
-              <span className={`hidden ${activeStep === 4 ? 'xl:flex' : 'lg:flex'} items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap`}>
+              <span className="hidden @min-[22rem]:flex shrink-0 items-center gap-1.5 text-[12px] text-slate-500 whitespace-nowrap">
                 {sourceLanguage || 'Auto'}
                 <FlowArrow />
                 {targetLanguage || DEFAULT_TARGET_LANGUAGE}
@@ -740,8 +741,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               </span>
               {statusPill && (
                 <>
-                  <span className={`hidden ${activeStep === 4 ? 'xl:block' : 'md:block'} w-px h-[18px] bg-slate-800 mx-1.5 shrink-0`} />
-                  <span className={`hidden ${activeStep === 4 ? 'xl:inline-flex' : 'md:inline-flex'}`}>{statusPill}</span>
+                  <span className="hidden @min-[30rem]:block w-px h-[18px] bg-slate-800 mx-1.5 shrink-0" />
+                  <span className="hidden @min-[30rem]:inline-flex shrink-0">{statusPill}</span>
                 </>
               )}
             </>
@@ -789,7 +790,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
         </nav>
 
         {/* Right: update, services, queue, tools, new dub */}
-        <div className="flex items-center justify-end gap-1 min-w-0">
+        <div className="flex items-center justify-end gap-1">
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {agentChip}

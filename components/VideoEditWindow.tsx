@@ -5861,37 +5861,6 @@ export const VideoEditWindow: React.FC<{
       {/* Video edit's own buttons sit in the app's bar, before Export (ExpressDubWizard) */}
       {barSlot && createPortal(
         <div className="vs-bar">
-        {trimmed && (
-          <span className="flex items-center gap-1.5 h-7 pl-2 pr-1 rounded-lg border border-amber-400/30 bg-amber-400/10 text-[12px] text-amber-100 whitespace-nowrap">
-            <Scissors className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-            <span className="font-mono tabular-nums max-xl:sr-only">
-              {trimNow.start > 0.001 || trimNow.end < length - 0.001 ? `${formatCaptionTime(trimNow.start)} – ${formatCaptionTime(trimNow.end)}` : 'V1'}
-              {trimNow.removed?.length ? ` · ${trimNow.removed.length} cut out` : trimNow.splits?.length ? ` · ${trimNow.splits.length} cut${trimNow.splits.length === 1 ? '' : 's'}` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => onTrimChange(null)}
-              title={trimNow.splits?.length ? 'Keep the whole video again: the ends, and every V1 cut and cut-out piece' : 'Keep the whole video again'}
-              aria-label="Keep the whole video"
-              className="w-5 h-5 rounded flex items-center justify-center text-amber-200/80 hover:text-white hover:bg-amber-400/20 cursor-default"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        )}
-        {trimmed &&
-          (() => {
-            const { out, cut } = captionsOutsideTrim(heldCues, trimNow);
-            if (out === 0 && cut === 0) return null;
-            return (
-              <span className="flex max-2xl:hidden items-center gap-1.5 text-[11.5px] text-amber-300 whitespace-nowrap" title="Captions outside the kept stretch are left out of the MP4; ones across its edge are cut there.">
-                <TriangleAlert className="w-3.5 h-3.5" aria-hidden="true" />
-                {out > 0 && `${out} caption${out === 1 ? '' : 's'} left out`}
-                {out > 0 && cut > 0 && ' · '}
-                {cut > 0 && `${cut} cut at the edge`}
-              </span>
-            );
-          })()}
         <button type="button" title="Undo (Ctrl + Z)" aria-label="Undo" onClick={onUndo}><Undo2 /></button>
         <button type="button" title="Redo (Ctrl + Shift + Z)" aria-label="Redo" onClick={onRedo}><Redo2 /></button>
         <button
@@ -6638,7 +6607,8 @@ export const VideoEditWindow: React.FC<{
         name={projectName}
         language={targetLanguage}
         size={outSize}
-        keptLength={trimmed ? keptLength + leadIn : null}
+        kept={trimmed ? { trim: trimNow, whole: length, seconds: keptLength + leadIn, ...captionsOutsideTrim(heldCues, trimNow) } : null}
+        onKeepWhole={() => onTrimChange(null)}
         snap={snap}
         saveState={saveState}
         fast={fast}
@@ -6700,15 +6670,16 @@ const StatusBar: React.FC<{
   name: string;
   language: string;
   size: { width: number; height: number } | null;
-  /** The MP4's length when In/Out or V1 cuts leave some out. */
-  keptLength: number | null;
+  /** What In/Out and V1's cuts keep of the `whole` seconds, how long the MP4 is with it, and the captions it leaves out or cuts; null with nothing cut. */
+  kept: { trim: VideoTrim; whole: number; seconds: number; out: number; cut: number } | null;
+  onKeepWhole: () => void;
   snap: boolean;
   saveState?: 'saved' | 'saving' | 'error';
   /** Captions read faster than the limit (Mock C: here, not over the caption list); a click opens Captions. */
   fast: number;
   maxCps: number;
   onFast: () => void;
-}> = ({ name, language, size, keptLength, snap, saveState, fast, maxCps, onFast }) => {
+}> = ({ name, language, size, kept, onKeepWhole, snap, saveState, fast, maxCps, onFast }) => {
   const fps = useTimecodeFps();
   return (
     <footer className="h-[24px] shrink-0 flex items-center gap-4 px-3 bg-slate-950 border-t border-black text-[10.5px] text-slate-500 whitespace-nowrap overflow-hidden">
@@ -6718,10 +6689,36 @@ const StatusBar: React.FC<{
       <span className="font-mono tabular-nums">
         {size ? `${size.width}×${size.height}` : '—'} · {fpsLabel(fps)} fps
       </span>
-      {keptLength !== null && (
-        <span className="font-mono tabular-nums" title="How long the MP4 is, with In/Out and V1's cut-out pieces left out">
-          MP4 {formatTimecode(keptLength)}
-        </span>
+      {kept && (
+        <>
+          <span className="font-mono tabular-nums" title="How long the MP4 is, with In/Out and V1's cut-out pieces left out">
+            MP4 {formatTimecode(kept.seconds)}
+          </span>
+          {/* What is kept, and what that does to the captions: here and not in the app's bar, where it ran over the steps (2026-12-23) */}
+          <span className="flex items-center gap-1 text-amber-200" title="The stretch of the video the MP4 keeps">
+            <Scissors className="w-3 h-3 text-amber-300" aria-hidden="true" />
+            <span className="font-mono tabular-nums">
+              {kept.trim.start > 0.001 || kept.trim.end < kept.whole - 0.001 ? `${formatCaptionTime(kept.trim.start)} – ${formatCaptionTime(kept.trim.end)}` : 'V1'}
+              {kept.trim.removed?.length ? ` · ${kept.trim.removed.length} cut out` : kept.trim.splits?.length ? ` · ${kept.trim.splits.length} cut${kept.trim.splits.length === 1 ? '' : 's'}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={onKeepWhole}
+              title={kept.trim.splits?.length ? 'Keep the whole video again: the ends, and every V1 cut and cut-out piece' : 'Keep the whole video again (Alt + X)'}
+              aria-label="Keep the whole video"
+              className="w-[18px] h-[18px] rounded flex items-center justify-center text-amber-200/70 hover:text-white hover:bg-amber-400/20 cursor-default"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+          {(kept.out > 0 || kept.cut > 0) && (
+            <span className="text-amber-300" title="Captions outside the kept stretch are left out of the MP4; ones across its edge are cut there.">
+              {kept.out > 0 && `${kept.out} caption${kept.out === 1 ? '' : 's'} left out`}
+              {kept.out > 0 && kept.cut > 0 && ' · '}
+              {kept.cut > 0 && `${kept.cut} ${kept.out > 0 ? '' : `caption${kept.cut === 1 ? '' : 's'} `}cut at the edge`}
+            </span>
+          )}
+        </>
       )}
       <span className="flex-1" />
       {fast > 0 && (

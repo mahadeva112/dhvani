@@ -19,6 +19,7 @@ import { CutListWindow, ProjectSaveWindow } from '../components/ExportExtras';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
 import { PresetShareWindow } from '../components/PresetShareWindow';
+import { ProHeader } from '../components/ProHeader';
 import { VideoExportWindow } from '../components/VideoExportWindow';
 import { RenderQueueWindow } from '../components/RenderQueueWindow';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
@@ -26,7 +27,7 @@ import { DEFAULT_SRT_OPTIONS, type SrtOptions } from '../services/srtService';
 import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
 import type { TextItem } from '../services/textOverlay';
-import type { AudioSegment, EditedSubtitle } from '../types';
+import type { AudioSegment, BatchJob, EditedSubtitle } from '../types';
 
 /** A stand-in for Edit timing: the lanes on a 30 s strip, their heads, the tools and a playhead. */
 const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => void; tools?: React.ReactNode; transport?: React.ReactNode; t: number; onSeek: (t: number) => void }> = ({ lanes, onDropVideo, tools, transport, t, onSeek }) => {
@@ -326,13 +327,35 @@ const Bench = () => {
   );
 };
 
+/** ?header: the app's own bar over the window, on a made-up project, to see that its two sides keep off the steps. */
+const BenchHeader = () => (
+  <ProHeader
+    activeJob={{ id: 'bench', file: new File([], 'Why do we suffer so much.mp4', { type: 'video/mp4' }), segments: Array.from({ length: 42 }, () => ({})), status: 'COMPLETED', syncReport: { lines: [] }, createdAt: 1 } as unknown as BatchJob}
+    activeStep={4}
+    onStepChange={() => {}}
+    openUpTo={4}
+    sourceLanguage="English"
+    targetLanguage="Hindi"
+    mediaDuration={254}
+    quota={{ used: 400_000, limit: 6_300_000 } as never}
+    elevenLabsReady
+    translationReady
+    onOpenQueue={() => {}}
+    onResetSession={() => {}}
+  />
+);
+
 createRoot(document.getElementById('root')!).render(
   <>
     {/* The app's bar, as Video edit finds it: its height, and the place for the step's buttons */}
-    <header id="app-header" className="relative z-[46] h-11 px-4 flex items-center gap-1 bg-[#0d0f14] border-b border-edge text-slate-300 text-[13px]">
-      <span className="flex-1">The app's bar</span>
-      <div id="step-header-slot" className="contents" />
-    </header>
+    {new URLSearchParams(location.search).has('header') ? (
+      <BenchHeader />
+    ) : (
+      <header id="app-header" className="relative z-[46] h-11 px-4 flex items-center gap-1 bg-[#0d0f14] border-b border-edge text-slate-300 text-[13px]">
+        <span className="flex-1">The app's bar</span>
+        <div id="step-header-slot" className="contents" />
+      </header>
+    )}
     <Bench />
     <PresetShareWindow />
   </>
