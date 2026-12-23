@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.29',
+    changes: [
+      'Export is one window with its tabs at the top. They slide from one to another, with no blink or jump, and Subtitles is one of them.',
+      'What you typed or picked in Export stays while you look at another tab, and an MP4 being made goes on.',
+      'Set up the archive opens over the Export window, not behind it.',
+    ],
+  },
+  {
     version: '1.6.28',
     changes: [
       'Text to speech, Voice changer and Voice settings now list every voice too, yours and the whole ElevenLabs library, in the same window as the Cast.',
