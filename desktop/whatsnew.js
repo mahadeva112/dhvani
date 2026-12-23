@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.23',
+    changes: [
+      'Video edit has a Script panel: drag over words and press Delete, and the video is cut there. Go by the dub\'s words or the original\'s.',
+      'In the same panel one button cuts every long pause, and another cuts filler words such as um and uh.',
+      'A video with hundreds of cuts now exports with every cut in it.',
+    ],
+  },
+  {
     version: '1.6.22',
     changes: [
       'Every icon is drawn again: sharp lines at any spacing, a soft inside, and deeper where it is picked.',
