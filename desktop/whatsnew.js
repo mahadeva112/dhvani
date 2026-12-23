@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.24',
+    changes: [
+      'Transcribe audio finds the spoken language by itself, always. The language menu beside it is gone.',
+      'Export subtitles is a large window again: settings, subtitles and the video stand side by side, with many more subtitles in sight and a much bigger video.',
+      'Its settings are tidied into four short parts, and a Settings button puts them away for more room.',
+    ],
+  },
+  {
     version: '1.6.23',
     changes: [
       'Video edit has a Script panel: drag over words and press Delete, and the video is cut there. Go by the dub\'s words or the original\'s.',
