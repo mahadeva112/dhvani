@@ -5,6 +5,12 @@ name: Release
 # installed apps see the update, so a tag push is the whole release:
 #
 #   npm run release          # bumps the patch version, tags, pushes
+#
+# Windows and Linux publish as soon as they are built. GitHub's macOS machines
+# can take hours to come free (a job not picked up in 15 minutes is cancelled),
+# so nothing here waits for them: the macOS files join the same release when
+# they are ready. If only the macOS jobs were cancelled, rerun just those with
+# `gh run rerun <id> --failed`; the published release is not touched.
 on:
   push:
     tags: ['v*.*.*']
@@ -27,11 +33,9 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, platform: win32, arch: x64 }
-          - { os: macos-latest, platform: darwin, arch: arm64 }
-          - { os: macos-latest, platform: darwin, arch: x64 }
           - { os: ubuntu-latest, platform: linux, arch: x64 }
 
-    steps:
+    steps: &video-runtime-steps
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
@@ -51,6 +55,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  video-runtime-mac:
+    name: Video tools ${{ matrix.platform }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, platform: darwin, arch: arm64 }
+          - { os: macos-latest, platform: darwin, arch: x64 }
+
+    steps: *video-runtime-steps
+
   build:
     name: ${{ matrix.label }}
     needs: video-runtime
@@ -61,16 +78,15 @@ jobs:
       matrix:
         include:
           - os: windows-latest
+            part: first
             label: Windows installer
             command: npm run dist:win
-          - os: macos-latest
-            label: macOS disk image
-            command: npm run dist:mac
           - os: ubuntu-latest
+            part: first
             label: Linux AppImage
             command: npm run dist:linux
 
-    steps:
+    steps: &build-steps
       - uses: actions/checkout@v7
 
       - uses: actions/setup-node@v7
@@ -93,7 +109,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: dhvani-${{ matrix.os }}
+          name: dhvani-${{ matrix.part }}-${{ matrix.os }}
           # latest*.yml and the blockmaps are what the installed app's updater
           # reads; without them a published release is invisible to it.
           path: |
@@ -104,6 +120,21 @@ jobs:
             release/*.blockmap
             release/latest*.yml
           if-no-files-found: error
+
+  build-mac:
+    name: ${{ matrix.label }}
+    needs: video-runtime-mac
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      matrix:
+        include:
+          - os: macos-latest
+            part: mac
+            label: macOS disk image
+            command: npm run dist:mac
+
+    steps: *build-steps
 
   zip:
     name: Portable zip
@@ -123,10 +154,11 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: dhvani-portable
+          name: dhvani-first-portable
           path: release/*.zip
           if-no-files-found: error
 
+  # Windows, Linux and the zip bundle: the release goes public with these.
   publish:
     name: Publish release
     needs: [build, zip]
@@ -145,12 +177,14 @@ jobs:
           sparse-checkout: .github/scripts
           sparse-checkout-cone-mode: false
 
+      # Not the macOS build, should it be ready first: publish-mac adds it.
       - uses: actions/download-artifact@v8
         with:
+          pattern: dhvani-first-*
           path: artifacts
           merge-multiple: true
 
-      # Creates (or reuses) a draft, uploads and checks all 13 files, then
+      # Creates (or reuses) a draft, uploads and checks these 8 files, then
       # publishes it and marks the highest vX.Y.Z release Latest. Published,
       # not left a draft: the updater ignores drafts, and this is the step that
       # offers the new version to installed copies. See the script for why
@@ -161,6 +195,40 @@ jobs:
           TAG: ${{ github.ref_name }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # 3 latest*.yml, Setup .exe + blockmap, 2 .dmg + blockmaps, AppImage,
-          # Portable .zip and .exe, and the dhvani-x.y.z.zip bundle.
-          MIN_FILES: 13
+          UPDATER_FILES: latest.yml latest-linux.yml
+          # 2 latest*.yml, Setup .exe + blockmap, AppImage, Portable .zip and
+          # .exe, and the dhvani-x.y.z.zip bundle.
+          MIN_FILES: 8
+
+  # macOS, whenever its machine came free: added to the release that is already out.
+  publish-mac:
+    name: Add macOS to the release
+    needs: [build-mac, publish]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dhvani-mac-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Add macOS files
+        run: bash .github/scripts/publish-release.sh artifacts
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ADD_TO_PUBLISHED: 1
+          UPDATER_FILES: latest-mac.yml
+          # latest-mac.yml, and 2 .dmg + blockmaps.
+          MIN_FILES: 5

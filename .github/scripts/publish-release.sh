@@ -9,9 +9,17 @@
 # `untagged-…` draft with some files missing; rerunning the job then failed
 # because the action could not find that draft by its tag.
 #
+# A release comes in two parts. Windows, Linux and the zip bundle publish it;
+# the macOS files are added when GitHub had a macOS machine to build them on:
+#
+#   UPDATER_FILES="latest.yml latest-linux.yml" MIN_FILES=8   the first part
+#   ADD_TO_PUBLISHED=1 UPDATER_FILES=latest-mac.yml MIN_FILES=5   the macOS part
+#
+# Without UPDATER_FILES, DIR must hold everything, all 13 files.
+#
 # Every step here can be run again and picks up where the last run stopped:
 #
-#   1. Check DIR: at least MIN_FILES files, the three latest*.yml updater files,
+#   1. Check DIR: at least MIN_FILES files, the UPDATER_FILES (latest*.yml),
 #      every file those name, and (for vX.Y.Z tags) the version they announce.
 #   2. Reuse the release for TAG, published or draft, or create it as a draft.
 #      Everything after this works on the release id, never the tag, so a
@@ -19,7 +27,7 @@
 #   3. Upload the files one at a time with retries. A file already on the
 #      release with the same sha256 is left alone; anything else under that
 #      name is deleted first.
-#   4. Check every file on the release against DIR by sha256, and the three
+#   4. Check every file on the release against DIR by sha256, and the
 #      latest*.yml byte for byte. Nothing is published unless this passes.
 #   5. Publish (draft=false) without touching Latest.
 #   6. vX.Y.Z tags only: mark the highest published vX.Y.Z release Latest.
@@ -32,6 +40,9 @@
 # touches Latest. The desktop updater reads only the Latest release, so such a
 # tag is a safe way to exercise this script.
 #
+# ADD_TO_PUBLISHED=1 needs a release that is already public, and stops after
+# step 4: it never creates one, and leaves its state and Latest alone.
+#
 # CHECK_ONLY=1 runs step 1 and compares DIR with the existing release (step 4)
 # without changing anything on GitHub. DRAFT_ONLY=1 stops after step 4, leaving
 # a checked draft that nobody but the repository's writers can see.
@@ -42,6 +53,8 @@ DIR=${1:-artifacts}
 MIN_FILES=${MIN_FILES:-13}
 CHECK_ONLY=${CHECK_ONLY:-}
 DRAFT_ONLY=${DRAFT_ONLY:-}
+ADD_TO_PUBLISHED=${ADD_TO_PUBLISHED:-}
+read -r -a YMLS <<<"${UPDATER_FILES:-latest.yml latest-mac.yml latest-linux.yml}"
 : "${GH_REPO:?GH_REPO is required, e.g. owner/name}"
 : "${GH_TOKEN:?GH_TOKEN is required}"
 export GH_REPO GH_TOKEN
@@ -81,7 +94,7 @@ log "Files to publish (${#FILES[@]}):"
 for f in "${FILES[@]}"; do log "  $f  $(stat -c %s "$DIR/$f") bytes"; done
 ((${#FILES[@]} >= MIN_FILES)) || fail "Expected at least $MIN_FILES files, found ${#FILES[@]}."
 
-for yml in latest.yml latest-mac.yml latest-linux.yml; do
+for yml in "${YMLS[@]}"; do
   [ -f "$DIR/$yml" ] || fail "$yml is missing; installed copies would not see this release."
   if [ -n "$STABLE" ]; then
     announced=$(sed -n 's/^version: *//p' "$DIR/$yml" | tr -d "\"'\r")
@@ -102,7 +115,7 @@ find_release() {
 }
 
 ids=$(retry find_release)
-if [ -z "$ids" ] && [ -z "$CHECK_ONLY" ]; then
+if [ -z "$ids" ] && [ -z "$CHECK_ONLY$ADD_TO_PUBLISHED" ]; then
   log "Creating draft release $TAG..."
   for attempt in 1 2 3; do
     if gh api -X POST "$API/releases" -f tag_name="$TAG" -f name="$TAG" \
@@ -129,6 +142,10 @@ RELEASE_ID=${id_list[0]}
 ((${#id_list[@]} == 1)) ||
   log "::warning::$TAG has ${#id_list[@]} releases (${ids}); using $RELEASE_ID. Delete the other drafts by hand."
 log "Release $TAG is id $RELEASE_ID."
+if [ -n "$ADD_TO_PUBLISHED" ]; then
+  is_draft() { gh api "$API/releases/$RELEASE_ID" --jq .draft; }
+  [ "$(retry is_draft | tail -n 1)" = false ] || fail "$TAG is not public yet; nothing added."
+fi
 
 # name<TAB>id<TAB>state<TAB>digest<TAB>size for every asset on the release.
 assets() {
@@ -185,7 +202,7 @@ check_release() {
     log "  ok       $f"
   done
   # The updater files once more, byte for byte, as GitHub serves them.
-  for f in latest.yml latest-mac.yml latest-linux.yml; do
+  for f in "${YMLS[@]}"; do
     aid=$(awk -F'\t' -v n="$f" '$1 == n {print $2}' <<<"$listing")
     [ -n "$aid" ] || continue
     if ! gh api -H "Accept: application/octet-stream" "$API/releases/assets/$aid" |
@@ -196,6 +213,8 @@ check_release() {
   done
   while IFS=$'\t' read -r f _; do
     [ -n "$f" ] || continue
+    # The other part's files are expected there.
+    [ -z "${UPDATER_FILES:-}" ] || continue
     printf '%s\n' "${FILES[@]}" | grep -qxF -- "$f" || log "::warning::Release also has $f, which this build did not produce."
   done <<<"$listing"
   [ -n "$ok" ]
@@ -209,6 +228,11 @@ if [ -n "$CHECK_ONLY" ]; then
 fi
 if [ -n "$DRAFT_ONLY" ]; then
   log "DRAFT_ONLY: release $RELEASE_ID for $TAG is uploaded and checked; not published."
+  exit 0
+fi
+
+if [ -n "$ADD_TO_PUBLISHED" ]; then
+  log "🎉 $TAG now has these ${#FILES[@]} files too."
   exit 0
 fi
 
