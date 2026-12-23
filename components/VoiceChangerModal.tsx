@@ -35,7 +35,9 @@ import {
   decodeAudioBlobUrl,
   VoiceEffectPreset,
 } from '../services/audioService';
-import { POPULAR_ELEVENLABS_VOICES, VoiceSelectorCard } from './VoiceSelectorCard';
+import { POPULAR_ELEVENLABS_VOICES } from './VoiceSelectorCard';
+import { CastWindow } from './CastWindow';
+import { SPEAKER_COLORS } from '../services/speakers';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
 
 /** The voice changer's output formats (mirrors STS_OUTPUT_FORMATS on the server); higher plans unlock the top ones. */
@@ -62,7 +64,6 @@ import { cloneCartesiaVoice, isCartesiaVoice } from '../services/cartesiaService
 import type { LaneClip, LineProgress, SpeakerVoices, VoiceChangeSettings } from '../services/voiceChangeService';
 import { EditRenderChip, KEEP, LineLanes, LineRunSummary, SpeakerVoiceRows, type LineRunPhase } from './VoiceChangeLines';
 import { reportError } from '../services/errorPopup';
-import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton } from './ToolWindow';
 import { Select } from './Select';
 
@@ -1604,43 +1605,36 @@ export const VoiceChangerModal: React.FC<VoiceChangerModalProps> = ({
         </div>
       </ToolWindow>
 
-      {/* The full voice library, to pick who to change into */}
-      {isPickerOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose a voice to change into"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (e.target === e.currentTarget) setIsPickerOpen(false);
-          }}
-          onKeyDown={(e) => e.key === 'Escape' && setIsPickerOpen(false)}
-        >
-          <PageScrollLock />
-          <div className="w-full max-w-5xl flex flex-col gap-3">
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsPickerOpen(false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-default"
-              >
-                <X className="w-3.5 h-3.5" /> Done
-              </button>
-            </div>
-            <VoiceSelectorCard
-              elVoiceId={pickerFor ? speakerVoices[pickerFor] ?? '' : targetVoiceId}
-              onElVoiceIdChange={(id) => (pickerFor ? setSpeakerVoices((prev) => ({ ...prev, [pickerFor]: id })) : setTargetVoiceId(id))}
-              availableVoices={stsVoices}
-              shortlist
-              layout="list"
-              pinnedVoiceIds={[targetVoiceId, ...Object.values(speakerVoices).filter((id) => id !== KEEP)]}
-              targetLanguage={targetLanguage}
-              className="h-[78vh]"
-            />
-          </div>
-        </div>
-      )}
+      {/* Every voice there is, to pick who to change into: for each speaker, or for the one voice above. */}
+      <CastWindow
+        open={isPickerOpen}
+        title="Change into"
+        onClose={() => setIsPickerOpen(false)}
+        speakers={
+          pickerFor && lineByLine
+            ? lineByLine.speakers.map((s, i) => {
+                const id = speakerVoices[s.name];
+                return {
+                  name: s.name,
+                  label: s.name,
+                  color: SPEAKER_COLORS[i % SPEAKER_COLORS.length],
+                  share: null,
+                  who: `${s.lines} line${s.lines === 1 ? '' : 's'}`,
+                  voiceId: id && id !== KEEP ? id : null,
+                  note: 'Kept as is',
+                  onLikeLead: id && id !== KEEP ? () => setSpeakerVoices((prev) => ({ ...prev, [s.name]: KEEP })) : undefined,
+                };
+              })
+            : [{ name: '', label: 'Change into', color: '#8b8e98', share: null, who: '', voiceId: targetVoiceId || null }]
+        }
+        startWith={pickerFor ?? ''}
+        onPick={(speaker, id) => (speaker ? setSpeakerVoices((prev) => ({ ...prev, [speaker]: id })) : setTargetVoiceId(id))}
+        voices={stsVoices}
+        loading={availableVoices.length === 0}
+        dubLanguage={targetLanguage}
+        // Cartesia retired its voice changer.
+        engine="elevenlabs"
+      />
     </>
   );
 };

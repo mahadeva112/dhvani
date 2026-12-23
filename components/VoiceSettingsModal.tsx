@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { X, Mic, Play, Square, RefreshCw } from 'lucide-react';
+import { Mic, Play, Square, RefreshCw } from 'lucide-react';
 import {
   Voice,
   ElevenLabsModel,
@@ -30,10 +30,9 @@ import {
   type CartesiaVoicePrefs,
 } from '../services/cartesiaService';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
-import { VoiceSelectorCard } from './VoiceSelectorCard';
+import { CastWindow } from './CastWindow';
 import { withAddedVoices } from '../services/voiceFinder';
 import { reportError } from '../services/errorPopup';
-import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
 
 interface VoiceSettingsModalProps {
@@ -868,39 +867,19 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
         </div>
       </ToolWindow>
 
-      {/* The full voice library, the same one Step 1 and Step 3 use */}
-      {isPickerOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose a voice"
-          onClick={(e) => e.target === e.currentTarget && setIsPickerOpen(false)}
-          onKeyDown={(e) => e.key === 'Escape' && setIsPickerOpen(false)}
-        >
-          <PageScrollLock />
-          <div className="w-full max-w-5xl flex flex-col gap-3">
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsPickerOpen(false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-default"
-              >
-                <X className="w-3.5 h-3.5" /> Done
-              </button>
-            </div>
-            <VoiceSelectorCard
-              elVoiceId={elVoiceId}
-              onElVoiceIdChange={onElVoiceIdChange}
-              shortlist
-              layout="list"
-              availableVoices={voices}
-              targetLanguage={targetLanguage}
-              className="h-[78vh]"
-            />
-          </div>
-        </div>
-      )}
+      {/* Every voice of the engine the dub is on */}
+      <CastWindow
+        open={isPickerOpen}
+        title="Main voice"
+        onClose={() => setIsPickerOpen(false)}
+        speakers={[{ name: '', label: 'Main voice', color: '#8b8e98', share: null, who: '', voiceId: elVoiceId || null }]}
+        startWith=""
+        onPick={(_, id) => onElVoiceIdChange(id)}
+        voices={voices.filter((v) => isCartesiaVoice(v.voice_id) === cartesiaVoice)}
+        loading={!voicesLoaded}
+        dubLanguage={targetLanguage}
+        engine={cartesiaVoice ? 'cartesia' : 'elevenlabs'}
+      />
     </div>
   );
 };

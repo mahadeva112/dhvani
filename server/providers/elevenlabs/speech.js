@@ -989,6 +989,8 @@ const toLibraryVoice = (voice) => ({
   used_by: voice.cloned_by_count || 0,
   created_at_unix: voice.date_unix || undefined,
   blocked: voice.add_blocked_reason || undefined,
+  // On the account already, though the app's list may not have loaded it yet.
+  on_account: voice.is_added_by_user || undefined,
 });
 
 /** The public library's own names for what the picker filters and sorts by. */

@@ -9,6 +9,8 @@ export interface LibraryVoice extends Voice {
   used_by: number;
   /** Why ElevenLabs does not let this account add it. */
   blocked?: string;
+  /** It is on the account already: used as it is, never added again. */
+  on_account?: boolean;
 }
 
 interface VoiceSearchAnswer {
@@ -123,10 +125,6 @@ export const useVoiceLibrary = (ask: LibraryAsk | null): VoiceFinder => {
   };
 };
 
-/** What is typed in a voice search, asked of ElevenLabs. `on` is off for Cartesia, whose whole library is already listed. */
-export const useVoiceFinder = (text: string, on: boolean): VoiceFinder =>
-  useVoiceLibrary(on && text.trim().length > 1 ? { q: text } : null);
-
 /** How many library voices each value of one filter has, by value; those that could not be counted are left out. */
 export const libraryCounts = async (facet: string, values: string[], ask: LibraryAsk): Promise<Record<string, number>> => {
   const params = new URLSearchParams({ facet, values: values.join(',') });
@@ -162,7 +160,7 @@ export const addLibraryVoice = async (voice: LibraryVoice): Promise<string> => {
     // Sent once: a second send could add it twice.
     retry: false,
   });
-  const { public_owner_id: _owner, used_by: _used, blocked: _blocked, ...own } = voice;
+  const { public_owner_id: _owner, blocked: _blocked, on_account: _on, ...own } = voice;
   announceVoice({ ...own, voice_id });
   return voice_id;
 };

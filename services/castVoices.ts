@@ -66,7 +66,7 @@ export const toCastVoice = (voice: Voice, dubLanguage: string, library?: Library
   return {
     id: voice.voice_id,
     voice,
-    library,
+    library: library?.on_account ? undefined : library,
     title,
     tagline: rest.join(' – ') || voice.description || capital(spaced(labels.description)),
     language: languageName(index.language),

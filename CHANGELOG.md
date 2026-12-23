@@ -23,9 +23,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Voices
 
 - **One Cast window for every speaker.** Click a speaker's voice, All voices in the Cast, or Change in Dub settings: the speakers at the left, and at the right every voice there is, yours and ElevenLabs' library together (over 29,000). Nothing is left out: voices that speak the dub language and are of the speaker's gender only come first. The small list that opened under a voice, with 9 of 1,070 voices in it, is gone. Order by best for the speaker, most used or newest; filter by language, man or woman, age, style and where they are, each with its count. The arrow keys go down the list and play each sample. After a pick, the next speaker without a voice opens.
+- **Text to speech, Voice changer and Voice settings list every voice too**, in the same window. With several speakers, the voice changer shows them all at the left and who each is changed into.
 - **A voice another speaker has comes later in the list**, so two do not end up sounding alike by accident.
 - **Voice search finds every voice.** "Indian voices only" was on from the start and hid the rest from a search without saying so: 120 of 228 Sadhguru voices on one account. A search now looks through all of them and puts Indian ones first, and says how many matches the other filters hide.
-- **Search ElevenLabs' public library too.** Its voices are under their own tab beside yours. Play one, then Add and use puts it on your ElevenLabs account.
+- **Search ElevenLabs' public library too.** Its voices are in the same list as yours. Play one, then Add and use puts it on your ElevenLabs account.
 - **Search understands what you type.** A language ("hindi" found 136 voices, now every one that speaks it), man or woman, age and style together, in English, Bengali or Hindi: "hindi মহিলা calm". Names are found by their sound (sadguru), in another script (সদগুরু) and with a slip of the keyboard. Paste a voice ID or an ElevenLabs link to go straight to it.
 - **The voice list loads in about half the time**, and a search does not wait for it.
 

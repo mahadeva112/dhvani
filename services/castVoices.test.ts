@@ -51,6 +51,12 @@ test('a voice another speaker has comes after the free ones, though it was picke
   assert.deepEqual(ids({ own: OWN, recent: ['Asha'], taken: new Set(['Asha']) }), ['Ravi', 'Rachel', 'Asha', 'Sadhguru Hindi']);
 });
 
+test('a library voice already on the account is not offered to be added again', () => {
+  const v = { ...voice('Asha'), used_by: 1, public_owner_id: 'o', on_account: true } as LibraryVoice;
+  assert.equal(toCastVoice(v, 'Hindi', v).library, undefined);
+  assert.ok(lib('Meera', 1).library);
+});
+
 test('a clone listed under its ID comes after the named ones', () => {
   assert.deepEqual(ids({ own: mine(voice('3S5F64BzY8IEm63FThZL', { language: 'hi' }), voice('Zara', { language: 'hi' })) }), ['Zara', '3S5F64BzY8IEm63FThZL']);
 });

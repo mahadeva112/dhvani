@@ -27,7 +27,7 @@ import { POPULAR_ELEVENLABS_VOICES, readRecentVoices, rememberVoice, VOICE_ENGIN
 
 /** One speaker of the dub, as the window lists them. */
 export interface CastWindowSpeaker {
-  /** '' for the main voice of a dub with no speakers. */
+  /** '' when a voice is picked for no speaker: the main voice, Text to speech. Alone, it has no list at the left. */
   name: string;
   label: string;
   color: string;
@@ -43,6 +43,8 @@ export interface CastWindowSpeaker {
   auto?: boolean;
   /** Without a voice: whose they speak in, when the user chose that. */
   like?: string | null;
+  /** Without a voice, and rightly so: "Kept as is". */
+  note?: string;
   /** Whom they sound like, sharing one voice. */
   sameAs?: string | null;
   /** Their own voice can be taken off them. */
@@ -53,6 +55,8 @@ export interface CastWindowSpeaker {
 
 interface CastWindowProps {
   open: boolean;
+  /** The window's title; the cast of the dub when left out. */
+  title?: string;
   onClose: () => void;
   speakers: CastWindowSpeaker[];
   /** Whose voices it opens on. */
@@ -61,10 +65,10 @@ interface CastWindowProps {
   /** Plays the speaker's line in the original; absent without its sound. */
   onHearOriginal?: (speaker: string) => void;
   /** The original or the dub is playing, and how to stop it. */
-  mediaPlaying: boolean;
-  onStopMedia: () => void;
-  /** The button that reads the speaker's line in a voice of the account. */
-  renderTry: (speaker: string, voice: Voice) => React.ReactNode;
+  mediaPlaying?: boolean;
+  onStopMedia?: () => void;
+  /** The button that reads the speaker's line in a voice of the account; absent where no text is read. */
+  renderTry?: (speaker: string, voice: Voice) => React.ReactNode;
   voices: Voice[];
   loading: boolean;
   dubLanguage: string;
@@ -117,18 +121,19 @@ const PlayButton: React.FC<{ voice: CastVoice; playing: boolean; onClick: () => 
  * voice opens.
  */
 export const CastWindow: React.FC<CastWindowProps> = (props) => (
-  <CenteredPanel open={props.open} onClose={props.onClose} label="Cast" className="max-w-[102rem] h-full !overflow-hidden" layerClassName="z-[70]">
+  <CenteredPanel open={props.open} onClose={props.onClose} label={props.title ?? 'Cast'} className="max-w-[102rem] h-full !overflow-hidden" layerClassName="z-[70]">
     <CastWindowBody {...props} />
   </CenteredPanel>
 );
 
 const CastWindowBody: React.FC<CastWindowProps> = ({
+  title,
   onClose,
   speakers,
   startWith,
   onPick,
   onHearOriginal,
-  mediaPlaying,
+  mediaPlaying = false,
   onStopMedia,
   renderTry,
   voices,
@@ -142,6 +147,8 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
 }) => {
   const [who, setWho] = useState(startWith);
   const speaker = speakers.find((s) => s.name === who) ?? speakers[0];
+  /** One voice for no speaker: nothing to list at the left, and done once it is picked. */
+  const alone = speakers.length === 1 && speaker?.name === '';
   const [query, setQuery] = useState('');
   const typed = useDeferredValue(query.trim());
   const prefers = useMemo(
@@ -242,7 +249,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
     const again = playingId === v.id;
     stop();
     if (again || !v.voice.preview_url) return;
-    if (mediaPlaying) onStopMedia();
+    if (mediaPlaying) onStopMedia?.();
     const audio = new Audio(v.voice.preview_url);
     audioRef.current = audio;
     setPlayingId(v.id);
@@ -339,7 +346,8 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
     }
     onPick(speaker.name, id);
     setRecent(rememberVoice(id));
-    const next = speakers.find((s) => s.name !== speaker.name && !s.voiceId && !s.like);
+    if (alone) return onClose();
+    const next = speakers.find((s) => s.name !== speaker.name && !s.voiceId && !s.like && !s.note);
     if (next) goTo(next.name);
     else setPickedId(id);
   };
@@ -404,7 +412,9 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
 
   return (
     <div
-      className="flex-1 min-h-0 grid grid-cols-[14.5rem_minmax(0,1fr)] min-[1200px]:grid-cols-[17rem_minmax(0,1fr)] grid-rows-[3.25rem_minmax(0,1fr)_auto] text-[13px]"
+      className={`flex-1 min-h-0 grid grid-rows-[3.25rem_minmax(0,1fr)_auto] text-[13px] ${
+        alone ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[14.5rem_minmax(0,1fr)] min-[1200px]:grid-cols-[17rem_minmax(0,1fr)]'
+      }`}
       onKeyDown={(e) => {
         // A filter's button took the key to open its list.
         if (e.defaultPrevented) return;
@@ -420,8 +430,8 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
       }}
     >
       {/* Title, search, engine */}
-      <header className="col-span-2 flex items-center gap-4 pl-[18px] pr-3.5 border-b border-edge">
-        <h2 className="shrink-0 w-[12rem] min-[1200px]:w-[14.5rem] truncate text-[14px] font-semibold text-slate-100">Cast · {dubLanguage} dub</h2>
+      <header className="col-span-full flex items-center gap-4 pl-[18px] pr-3.5 border-b border-edge">
+        <h2 className="shrink-0 w-[12rem] min-[1200px]:w-[14.5rem] truncate text-[14px] font-semibold text-slate-100">{title ?? `Cast · ${dubLanguage} dub`}</h2>
         <div className="relative flex-1 max-w-[41rem] min-w-0">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
           <input
@@ -490,7 +500,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
       </header>
 
       {/* Speakers */}
-      <div className="min-h-0 overflow-y-auto custom-scrollbar border-r border-edge p-2.5 flex flex-col gap-1" role="listbox" aria-label="Speakers">
+      {!alone && <div className="min-h-0 overflow-y-auto custom-scrollbar border-r border-edge p-2.5 flex flex-col gap-1" role="listbox" aria-label="Speakers">
         {speakers.map((s) => {
           const on = s.name === speaker.name;
           const has = s.voiceId ? all.find((v) => v.id === s.voiceId) : null;
@@ -517,6 +527,8 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                       {has?.title ?? (isCartesiaVoice(s.voiceId) !== (engine === 'cartesia') ? `${isCartesiaVoice(s.voiceId) ? 'A Cartesia' : 'An ElevenLabs'} voice` : null) ?? POPULAR_ELEVENLABS_VOICES.find((v) => v.id === s.voiceId)?.name ?? (loading ? 'Loading voices…' : 'Voice not in your list')}
                       {s.auto && <span className="text-slate-500" title="Dhvani picked this voice"> · picked by Dhvani</span>}
                     </>
+                  ) : s.note ? (
+                    <span className="text-slate-500">{s.note}</span>
                   ) : s.like ? (
                     `Speaks like ${s.like}`
                   ) : (
@@ -544,7 +556,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
           );
         })}
         {autoCastNote && <p className="px-3 py-2 text-[11.5px] text-slate-400 leading-snug" role="status">Auto cast: {autoCastNote}</p>}
-      </div>
+      </div>}
 
       {/* The speaker's line, the filters, the voices */}
       <div className="min-w-0 min-h-0 flex flex-col">
@@ -555,7 +567,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 type="button"
                 onClick={() => {
                   stop();
-                  if (mediaPlaying) onStopMedia();
+                  if (mediaPlaying) onStopMedia?.();
                   else onHearOriginal(speaker.name);
                 }}
                 title={mediaPlaying ? 'Stop' : `Hear ${speaker.label} in the original`}
@@ -615,7 +627,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 value={sortNow}
                 onChange={(value) => setSort(value as CastSort)}
                 options={[
-                  { value: 'best', label: `Best for ${speaker.label}` },
+                  { value: 'best', label: `Best for ${alone ? dubLanguage : speaker.label}` },
                   ...SORTS.filter((s) => (s.value === 'name' ? byName : hasLibrary)),
                 ]}
                 ariaLabel="Order"
@@ -640,7 +652,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
           onScroll={measure}
           tabIndex={0}
           role="listbox"
-          aria-label={`Voices for ${speaker.label}`}
+          aria-label={`Voices for ${alone ? dubLanguage : speaker.label}`}
           aria-activedescendant={picked ? `cast-voice-${picked.id}` : undefined}
           className="flex-1 min-h-0 overflow-y-scroll custom-scrollbar relative focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-indigo-500/60"
         >
@@ -648,7 +660,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
             {list.rows.slice(first, last).map((v, n) => {
               const i = first + n;
               const on = v === picked;
-              const speakersOfIt = speakers.filter((s) => s.voiceId === v.id);
+              const speakersOfIt = alone ? [] : speakers.filter((s) => s.voiceId === v.id);
               const star = isFavorite(v.id);
               return (
                 <div
@@ -712,8 +724,8 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                             v.library?.blocked
                               ? 'ElevenLabs does not let this account add it'
                               : v.library
-                                ? `Adds it to your ElevenLabs account, then gives it to ${speaker.label}`
-                                : `Give it to ${speaker.label}`
+                                ? 'Adds it to your ElevenLabs account, then uses it here'
+                                : alone ? 'Use this voice' : `Give it to ${speaker.label}`
                           }
                           className={`px-2.5 py-1 rounded-[7px] border border-slate-700 text-slate-100 hover:bg-white/10 disabled:opacity-50 cursor-default ${on ? '' : 'hidden group-hover:block'}`}
                         >
@@ -753,7 +765,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
       </div>
 
       {/* The picked voice */}
-      <footer className="col-span-2 min-h-[4.25rem] py-2.5 flex items-center gap-3.5 px-4 border-t border-edge">
+      <footer className="col-span-full min-h-[4.25rem] py-2.5 flex items-center gap-3.5 px-4 border-t border-edge">
         {picked && (
           <>
             <PlayButton voice={picked} playing={playingId === picked.id} onClick={() => play(picked)} />
@@ -766,7 +778,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
             </span>
             {addError && <p role="alert" className="min-w-0 truncate text-[12px] text-rose-300" title={addError}>{addError}</p>}
             <span className="ml-auto flex items-center gap-2 shrink-0" onClickCapture={stop}>
-              {!picked.library && renderTry(speaker.name, picked.voice)}
+              {!picked.library && renderTry?.(speaker.name, picked.voice)}
               <button
                 type="button"
                 onClick={() => void use(picked)}
@@ -774,7 +786,11 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 title={picked.library ? 'Adds it to your ElevenLabs account first' : undefined}
                 className="h-9 px-[18px] rounded-[9px] bg-indigo-500 hover:bg-indigo-600 text-[13px] font-semibold text-white disabled:bg-slate-800 disabled:text-slate-400 cursor-default"
               >
-                {inUse ? `In use for ${speaker.label}` : adding ? 'Adding…' : `${picked.library ? 'Add and use' : 'Use'} for ${speaker.label}`}
+                {adding
+                  ? 'Adding…'
+                  : alone
+                    ? inUse ? 'In use' : picked.library ? 'Add and use' : 'Use this voice'
+                    : `${inUse ? 'In use' : picked.library ? 'Add and use' : 'Use'} for ${speaker.label}`}
               </button>
             </span>
           </>

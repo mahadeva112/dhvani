@@ -115,7 +115,7 @@ test('findVoices shapes a library voice like one on the account', async () => {
   globalThis.fetch = async (url) => {
     if (!String(url).includes('/shared-voices')) return json({ voices: [] });
     asked = String(url);
-    return json({ voices: [{ voice_id: 'v', public_owner_id: 'o', name: 'Riddo', gender: 'male', language: 'bn', descriptive: 'calm' }], total_count: 113, has_more: true });
+    return json({ voices: [{ voice_id: 'v', public_owner_id: 'o', name: 'Riddo', gender: 'male', language: 'bn', descriptive: 'calm', is_added_by_user: true }], total_count: 113, has_more: true });
   };
   const found = await findVoices({ filters: { language: 'bn', gender: 'male' }, page: 2, apiKey: 'k' });
   assert.match(asked, /page=2/);
@@ -123,6 +123,7 @@ test('findVoices shapes a library voice like one on the account', async () => {
   assert.equal(found.library[0].labels.language, 'bn');
   assert.equal(found.library[0].labels.description, 'calm');
   assert.equal(found.libraryTotal, 113);
+  assert.equal(found.library[0].on_account, true);
 });
 
 test('addLibraryVoice posts to the owner and voice, and refuses an ID that is not one', async () => {

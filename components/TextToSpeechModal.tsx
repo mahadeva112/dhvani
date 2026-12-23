@@ -52,12 +52,12 @@ import {
   type CartesiaVoicePrefs,
 } from '../services/cartesiaService';
 import { audioFileExtension, createWavBlobFromPcm, decodeAudioBlobUrl } from '../services/audioService';
-import { POPULAR_ELEVENLABS_VOICES, VoiceSelectorCard, VoiceEngine, VOICE_ENGINE_LABELS } from './VoiceSelectorCard';
+import { POPULAR_ELEVENLABS_VOICES, VoiceEngine, VOICE_ENGINE_LABELS } from './VoiceSelectorCard';
+import { CastWindow } from './CastWindow';
 import { MiniWaveform } from './MediaStrip';
 import { DEFAULT_LANGUAGES } from './ProHeader';
 import { reportError } from '../services/errorPopup';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
-import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton } from './ToolWindow';
 import { Select, SelectOption } from './Select';
 
@@ -1294,44 +1294,20 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
         </ToolWindow>
       </div>
 
-      {/* The voice library for the engine that is on */}
-      {isPickerOpen && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Choose a voice"
-          onClick={(ev) => {
-            ev.stopPropagation();
-            if (ev.target === ev.currentTarget) setIsPickerOpen(false);
-          }}
-          onKeyDown={(ev) => ev.key === 'Escape' && setIsPickerOpen(false)}
-        >
-          <PageScrollLock />
-          <div className="w-full max-w-5xl flex flex-col gap-3">
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setIsPickerOpen(false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-default"
-              >
-                <X className="w-3.5 h-3.5" /> Done
-              </button>
-            </div>
-            <VoiceSelectorCard
-              elVoiceId={voiceId}
-              onElVoiceIdChange={selectVoice}
-              shortlist
-              layout="list"
-              availableVoices={engineVoices}
-              targetLanguage={prefs.language}
-              voiceEngine={engine}
-              onVoiceEngineChange={cartesiaAvailable ? (e) => updatePrefs((p) => ({ ...p, engine: e })) : undefined}
-              className="h-[78vh]"
-            />
-          </div>
-        </div>
-      )}
+      {/* Every voice of the engine that is on */}
+      <CastWindow
+        open={isPickerOpen}
+        title="Voice for Text to speech"
+        onClose={() => setIsPickerOpen(false)}
+        speakers={[{ name: '', label: 'Text to speech', color: '#8b8e98', share: null, who: '', voiceId: voiceId || null }]}
+        startWith=""
+        onPick={(_, id) => selectVoice(id)}
+        voices={engineVoices}
+        loading={availableVoices.length === 0}
+        dubLanguage={prefs.language}
+        engine={engine}
+        onEngineChange={cartesiaAvailable ? (e) => updatePrefs((p) => ({ ...p, engine: e })) : undefined}
+      />
     </>
   );
 };
