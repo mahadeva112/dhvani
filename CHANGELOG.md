@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Export subtitles
+
+- **A large window again.** Settings, subtitles and the video stand side by side, as before 22 December, and Export's list at the left is now one small Other exports menu at the top. On a full-HD screen about 15 subtitles show at once, not 2 or 3, and an upright video is four times as tall. The video's column is as wide as its shape needs, so the words get the rest.
+- **The settings are arranged anew** and all show at once, with no scrolling on a full-HD screen: Preset, Lines, Timing and Text, one setting a row. Each preset is a small picture of its lines, and your own are under Saved with their save, import and export. Click a number to type it. What a setting does shows when the pointer rests on it, and a reading speed limit so low that nearly every subtitle is marked turns amber and says so.
+- **A Settings button** puts the settings away for more room and is remembered. On a small window they start put away.
+- **The settings are no longer cut off half way down.** In the Export window their list stopped at half its height, with nothing below it.
+- **Rows are straight on Compact spacing.** A subtitle's times sat a few pixels below its words.
+- Save to, the filters and the buttons at the foot each share a row with what was beside them, so more subtitles fit.
+
 ### Icons
 
 - **Every icon is sharp.** On Compact spacing icons came out at part of a pixel (11.2 px), so their lines blurred. Each one now has a whole size at every spacing, and its lines are fitted to the screen's pixels.

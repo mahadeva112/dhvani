@@ -1,0 +1,45 @@
+/*
+ * Export subtitles' settings column. The slider is one thin line, filled up to
+ * its value; its handle grows a little under the pointer. `--at` is the value's
+ * share of the track.
+ */
+.srt-slider {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 16px;
+  margin: 0;
+  background: transparent;
+  cursor: default;
+}
+.srt-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  /* The handle's middle runs from 6 px in to 6 px before the end, so the fill ends under it. */
+  background: linear-gradient(
+    to right,
+    var(--color-indigo-400) calc(6px + (100% - 12px) * var(--at)),
+    var(--color-slate-700) calc(6px + (100% - 12px) * var(--at))
+  );
+}
+.srt-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: #f4f5f8;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+  transition: box-shadow 0.15s;
+}
+.srt-slider:hover::-webkit-slider-thumb {
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.55),
+    0 0 0 4px rgb(129 140 248 / 0.2);
+}
+.srt-slider:focus-visible {
+  outline: none;
+}
+.srt-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px rgb(129 140 248 / 0.55);
+}

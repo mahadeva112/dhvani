@@ -1,5 +1,6 @@
 import React, { useSyncExternalStore } from 'react';
 import { AudioLines, Captions, Film, FolderOutput, ListVideo, Package, Scissors } from 'lucide-react';
+import { Select } from './Select';
 
 /*
  * One Export window (2026-12-22, docs/final-ui-mock.html). Every way a dub
@@ -42,7 +43,7 @@ const subscribe = (tell: () => void) => {
   };
 };
 
-/** The window's size with the list in it: the same for every kind, so going from one to another never jumps. */
+/** The window's size with the list in it: the same for every kind but Subtitles, which is as large as the screen lets it and has OtherExports in place of the list. */
 export const EXPORT_SIZE = 'max-w-[76rem] h-full max-h-[48rem]';
 
 /**
@@ -77,5 +78,26 @@ export const useExportSide = (kind: ExportKind, locked?: string | null): React.R
         );
       })}
     </nav>
+  );
+};
+
+/**
+ * The other exports in one small menu, for a window whose own work needs the
+ * room (Export subtitles, 2026-12-23). Nothing where there is no list.
+ */
+export const OtherExports: React.FC<{ kind: ExportKind }> = ({ kind }) => {
+  const nav = useSyncExternalStore(subscribe, () => current);
+  if (!nav) return null;
+  return (
+    <Select
+      size="sm"
+      value=""
+      placeholder="Other exports"
+      ariaLabel="Other exports"
+      className="shrink-0 w-[136px]"
+      menuWidth={240}
+      onChange={(id) => nav.go(id as ExportKind)}
+      options={KINDS.filter((k) => k.id !== kind).map((k) => ({ value: k.id, label: k.label, disabled: Boolean(nav.off[k.id]), description: nav.off[k.id] }))}
+    />
   );
 };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowDownToLine, CircleHelp, Scissors, Trash2, WrapText } from 'lucide-react';
 import { PhoneticSpellings } from './review/PhoneticTextarea';
 import { usePhoneticSwitch, usePhoneticTyping } from './review/usePhoneticTyping';
@@ -27,7 +28,7 @@ import { useWindowRows } from './useWindowRows';
  * Ctrl+M merges with the next, and both halves of a split are wrapped again.
  */
 
-/** Pixel height of one subtitle line in a card's text box. */
+/** Pixel height of one subtitle line in a card's text box. Every cell of a row is set in these pixels, not in the app's spacing, so they stay on one line at every spacing. */
 const LINE_PX = 24;
 /** Video edit's caption list: a line as tall as its text, so many captions fit in view. */
 const COMPACT_LINE_PX = 20;
@@ -83,7 +84,7 @@ const StampField: React.FC<{ value: number; label: string; onCommit: (seconds: n
         }
       }}
       onClick={(e) => e.stopPropagation()}
-      className={`w-full h-6 px-1 rounded-md border font-mono text-[11px] tabular-nums text-slate-300 focus:outline-none focus:bg-slate-950 focus:border-indigo-500 ${
+      className={`w-full h-[24px] px-1 rounded-md border font-mono text-[11px] tabular-nums text-slate-300 focus:outline-none focus:bg-slate-950 focus:border-indigo-500 ${
         bad ? 'border-rose-500 bg-slate-950' : 'border-transparent bg-transparent hover:border-slate-700'
       }`}
     />
@@ -312,7 +313,7 @@ function SubtitleCard({
         </span>
       ) : (
       <span
-        className={`pt-1 font-mono text-[10.5px] leading-6 tabular-nums ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
+        className={`pt-[4px] font-mono text-[10.5px] leading-[24px] tabular-nums ${stats.issue ? 'text-amber-300' : active ? 'text-indigo-300' : 'text-slate-500'}`}
         title={flags.length ? `Needs attention: ${flags.join('; ')}` : fresh ? 'New subtitle' : undefined}
       >
         {n}
@@ -321,8 +322,8 @@ function SubtitleCard({
       )}
       {compact ? null : (
         <>
-          <span className="pt-[3px]">{inField}</span>
-          <span className="pt-[3px]">{outField}</span>
+          <span className="pt-[4px] flex">{inField}</span>
+          <span className="pt-[4px] flex">{outField}</span>
         </>
       )}
       <textarea
@@ -418,12 +419,12 @@ function SubtitleCard({
           compact
             ? // No box: the text as it reads, an I-beam on hover; while typing the row lights up, not the text.
               'block px-1 py-0 leading-5 bg-transparent border-0 cursor-text'
-            : 'px-2 py-[3px] leading-6 rounded-md bg-transparent border border-transparent hover:border-slate-700 focus:bg-slate-950 focus:border-indigo-500'
+            : 'px-2 py-[3px] leading-[24px] rounded-md bg-transparent border border-transparent hover:border-slate-700 focus:bg-slate-950 focus:border-indigo-500'
         }`}
       />
       {compact ? null : (
         <>
-      <span className="pt-1 font-mono text-[10.5px] leading-6 tabular-nums text-right" aria-label="Characters on each line">
+      <span className="pt-[4px] font-mono text-[10.5px] leading-[24px] tabular-nums text-right" aria-label="Characters on each line">
         {lines.map((line, j) => {
           const chars = vlen(line.trim());
           const over = chars > limits.maxChars || j >= limits.maxLines;
@@ -434,7 +435,7 @@ function SubtitleCard({
           );
         })}
       </span>
-      <span className={`pt-1 text-[11px] leading-6 tabular-nums text-right ${cpsColour}`} title={`${stats.cps.toFixed(1)} characters a second`}>
+      <span className={`pt-[4px] text-[11px] leading-[24px] tabular-nums text-right ${cpsColour}`} title={`${stats.cps.toFixed(1)} characters a second`}>
         {Math.round(stats.cps)}
       </span>
         </>
@@ -445,7 +446,7 @@ function SubtitleCard({
         className={
           compact
             ? `items-center ${editing ? 'flex' : 'hidden'}`
-            : `pt-[3px] flex items-center transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`
+            : `pt-[4px] h-[28px] flex items-center transition-opacity ${active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`
         }
         onClick={(e) => e.stopPropagation()}
       >
@@ -532,6 +533,8 @@ export interface SubtitleEditorProps {
   compact?: boolean;
   /** Simple list only: what the caller shows on the row above it (warnings, Back to automatic). */
   toolbar?: React.ReactNode;
+  /** Where the All / Needs attention / Edited filters go, for a caller with a row of its own to put them in. Undefined: over the list. */
+  filtersIn?: HTMLElement | null;
   /** Text typed in a subtitle and not saved yet (null once saved or dropped), for a preview to show as it is typed. */
   onTyping?: (index: number, text: string | null) => void;
   /** A subtitle to put the cursor in (a row double-clicked before editing started). */
@@ -544,7 +547,7 @@ export interface SubtitleEditorProps {
   query?: string;
 }
 
-export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, onTyping, focusRow = null, panel = false, onlyFast = false, query = '' }: SubtitleEditorProps) {
+export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, maxCps, language = '', words, activeRow, onPick, onChange, onUndo, onRedo, listRef, compact = false, toolbar, filtersIn, onTyping, focusRow = null, panel = false, onlyFast = false, query = '' }: SubtitleEditorProps) {
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState<string | null>(null);
   const [focusAt, setFocusAt] = useState<number | null>(focusRow);
@@ -763,6 +766,24 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
             </span>
   );
 
+  const filters = !compact && (counts.issue > 0 || counts.edited > 0 || filter !== 'all') && (
+    <div className="flex flex-wrap items-center gap-2">
+      {(
+        [
+          ['all', 'All'],
+          ['issue', 'Needs attention'],
+          ['edited', 'Edited'],
+        ] as [Filter, string][]
+      )
+        .filter(([key]) => key === 'all' || key === filter || counts[key] > 0)
+        .map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={chip(filter === key, key === 'issue' && counts.issue > 0)}>
+            {label} {counts[key]}
+          </button>
+        ))}
+    </div>
+  );
+
   return (
     <>
       {compact && !panel && (
@@ -774,23 +795,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
         </div>
       )}
       {/* Filters only when there is something to filter; Undo, Redo and phonetic typing are keys, so no buttons. */}
-      {!compact && (counts.issue > 0 || counts.edited > 0 || filter !== 'all') && (
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              ['all', 'All'],
-              ['issue', 'Needs attention'],
-              ['edited', 'Edited'],
-            ] as [Filter, string][]
-          )
-            .filter(([key]) => key === 'all' || key === filter || counts[key] > 0)
-            .map(([key, label]) => (
-              <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)} className={chip(filter === key, key === 'issue' && counts.issue > 0)}>
-                {label} {counts[key]}
-              </button>
-            ))}
-        </div>
-      )}
+      {filtersIn === undefined ? filters : filtersIn && createPortal(filters, filtersIn)}
       {/* What a split, merge or removal did; the keys live behind the ? in the list header. */}
       <p className={`text-[11px] text-slate-400 empty:hidden ${panel ? 'shrink-0 px-2.5 py-1 border-b border-black' : '-mt-1'}`} aria-live="polite">
         {notice}

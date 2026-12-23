@@ -1,10 +1,15 @@
 // Export subtitles bench: the real window (SrtExportModal) on a real Hindi
 // dub's aligned words, to look at its layout without a project. Open
-// bench/srt-export.html on the "bench" server. No audio or video.
-import React, { useState } from 'react';
+// bench/srt-export.html on the "bench" server. As it opens in a project:
+//   ?nav            with the Other exports menu and the archive row
+//   ?video=/tmp/a.mp4   on a video of yours, its sound too
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { SrtExportModal } from '../components/SrtExportModal';
+import { setExportNav } from '../components/ExportNav';
+import { setArchiveProject } from '../services/archive';
+import type { ReviewVideo } from '../components/ReviewVideoPanel';
 import type { AudioSegment, SubtitleEdit } from '../types';
 import words from '../services/testdata/hindi-dub-words.json';
 
@@ -25,7 +30,18 @@ for (let i = 0; i < W.length; i += 12) {
   } as AudioSegment);
 }
 
+const query = new URLSearchParams(location.search);
+const videoUrl = query.get('video');
+if (query.has('nav')) {
+  setExportNav({ off: { queue: 'Nothing is in the queue' }, go: (kind) => console.log('go', kind) });
+  setArchiveProject('bench', null, 1, () => {});
+}
+
 const Bench = () => {
+  const [sound, setSound] = useState<Blob | null>(null);
+  useEffect(() => {
+    if (videoUrl) void fetch(videoUrl).then((r) => r.blob()).then(setSound);
+  }, []);
   // Hand edits kept here, as the project keeps them, so Edit works.
   const [edits, setEdits] = useState<Record<string, SubtitleEdit>>({});
   return (
@@ -35,6 +51,8 @@ const Bench = () => {
       segments={segments}
       targetLanguage="Hindi"
       exportChoice={{ track: 'target', timing: 'original' }}
+      audio={{ original: sound }}
+      video={videoUrl ? { url: videoUrl, name: videoUrl } as ReviewVideo : null}
       subtitleEdits={edits}
       onSubtitleEditChange={(key, edit) =>
         setEdits((all) => {
