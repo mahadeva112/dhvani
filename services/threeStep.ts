@@ -188,7 +188,9 @@ export interface TeamPrompts extends Record<PromptStep, string> {
   noteHeadings: Record<keyof ThreeStepNotes, string[]>;
 }
 
-export const fetchTeamPrompts = (options: RequestOptions = {}) => apiGet<TeamPrompts>('/translation/three-step/prompts', options);
+/** The team's prompts, their examples in the language being dubbed. */
+export const fetchTeamPrompts = (targetLanguage: string, options: RequestOptions = {}) =>
+  apiGet<TeamPrompts>(`/translation/three-step/prompts?targetLanguage=${encodeURIComponent(targetLanguage)}`, options);
 
 /**
  * What an edited prompt lost that the app relies on: the "TARGET LANGUAGE:"

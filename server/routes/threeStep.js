@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
 import { continueThreeStep, NOTE_LISTS, TEAM_PROMPTS } from '../providers/gemini/threeStepTranslation.js';
+import { teamPromptIn } from '../providers/gemini/threeStepExamples.js';
 import { activeTextBackend } from '../providers/textModel.js';
 import { listGatewayModels } from '../providers/llmGateway/client.js';
 import { translationSetup } from '../env.js';
@@ -81,16 +82,20 @@ threeStepRouter.get(
 );
 
 /**
- * GET /api/translation/three-step/prompts
+ * GET /api/translation/three-step/prompts?targetLanguage=Hindi
  *
  * The team's three prompts as the app ships them (`step1`, `step2`, `step3`),
+ * their examples in the dub language asked for (as the team wrote them, in
+ * Telugu, when none is named or it has no examples),
  * and the LANGUAGE NOTES headings the app writes notes under (`noteHeadings`),
  * so the Prompts tab can show them, go back to them and warn when an edit
  * takes out a line the app needs.
  */
 threeStepRouter.get(
   '/translation/three-step/prompts',
-  asyncHandler(async (_req, res) => {
-    res.json({ ...TEAM_PROMPTS, noteHeadings: NOTE_LISTS });
+  asyncHandler(async (req, res) => {
+    const language = String(req.query.targetLanguage || '');
+    const inLanguage = Object.fromEntries(Object.entries(TEAM_PROMPTS).map(([step, prompt]) => [step, teamPromptIn(prompt, step, language)]));
+    res.json({ ...inLanguage, noteHeadings: NOTE_LISTS });
   })
 );

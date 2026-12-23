@@ -132,11 +132,11 @@ export const ThreeStepWindow: React.FC<{
   useEffect(() => {
     if (tab !== 'prompts' || team) return;
     const controller = new AbortController();
-    fetchTeamPrompts({ signal: controller.signal })
+    fetchTeamPrompts(targetLanguage, { signal: controller.signal })
       .then(setTeam)
       .catch((err) => !controller.signal.aborted && setTeamError(err instanceof Error ? err.message : "The team's prompts did not load."));
     return () => controller.abort();
-  }, [tab, team]);
+  }, [tab, team, targetLanguage]);
   const [sets, setSets] = useState<ThreeStepPromptSet[]>(loadPromptSets);
   const [activeId, setActiveId] = useState(() => activePromptSet()?.id ?? '');
   const savedSet = sets.find((set) => set.id === activeId) ?? null;
@@ -449,7 +449,7 @@ export const ThreeStepWindow: React.FC<{
         ) : (
           <>
             <button type="button" onClick={copyPrompts} disabled={!team} className={toolSecondaryButton}>Make my own copy</button>
-            <span className="text-[12.5px] text-slate-400">The team's prompts as the app ships them. Make your own copy to change them; the team's stay as they are.</span>
+            <span className="text-[12.5px] text-slate-400">The team's prompts, with examples in {targetLanguage}. Make your own copy to change them; the team's stay as they are.</span>
           </>
         )}
       </div>

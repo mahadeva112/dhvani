@@ -7,10 +7,16 @@ import {
   readPieces,
   cutByTime,
   withLanguage,
+  promptFor,
+  TEAM_PROMPTS,
   translateThreeStep,
   TABLE_HEADER,
 } from './threeStepTranslation.js';
 import { STEP1_PROMPT, STEP2_PROMPT, STEP3_PROMPT } from './threeStepPrompts.js';
+import { STEP_EXAMPLES, STEP_EXAMPLE_LANGUAGES, FIT_SOURCE, TALK_SOURCE, withExamples } from './threeStepExamples.js';
+import { bookishWordsIn } from '../../lib/spokenWords.js';
+import { lineSyllables } from '../../lib/syllables.js';
+import { EXAMPLE_LANGUAGES } from '../../lib/translationExamples.js';
 
 const cue = (id, startTime, endTime, text, speaker = 'Sadhguru') => ({ id, startTime, endTime, text, speaker });
 
@@ -84,9 +90,9 @@ test('a run sends the three prompts in order, each with the step before, and pla
   };
   const out = await translateThreeStep(cues, { targetLanguage: 'Hindi', generate });
   assert.equal(sent.length, 4);
-  assert.ok(sent[0].startsWith(withLanguage(STEP1_PROMPT, 'Hindi')) && sent[0].includes(TABLE_HEADER));
-  assert.ok(sent[1].startsWith(withLanguage(STEP2_PROMPT, 'Hindi')) && sent[1].endsWith('पहला'));
-  assert.ok(sent[2].startsWith(withLanguage(STEP3_PROMPT, 'Hindi')) && sent[2].endsWith('दूसरा'));
+  assert.ok(sent[0].startsWith(promptFor(null, 'step1', 'Hindi')) && sent[0].includes(TABLE_HEADER));
+  assert.ok(sent[1].startsWith(promptFor(null, 'step2', 'Hindi')) && sent[1].endsWith('पहला'));
+  assert.ok(sent[2].startsWith(promptFor(null, 'step3', 'Hindi')) && sent[2].endsWith('दूसरा'));
   assert.deepEqual([...out.translations.values()], ['मैं हर वक्त अपनी ज़िंदगी पर...', 'दोबारा सोचता हूँ।', 'क्यों नहीं?']);
   assert.deepEqual(out.missingIds, []);
   assert.equal(out.modelUsed, 'test-model');
@@ -147,7 +153,7 @@ test('running again from Step 3 sends the edited Step 2 and skips the steps befo
   };
   const out = await continueThreeStep(cues, { targetLanguage: 'Hindi', from: 3, step1: 'old one', step2: 'my edited step 2', generate });
   assert.equal(sent.length, 2);
-  assert.ok(sent[0].startsWith(withLanguage(STEP3_PROMPT, 'Hindi')) && sent[0].endsWith('my edited step 2'));
+  assert.ok(sent[0].startsWith(promptFor(null, 'step3', 'Hindi')) && sent[0].endsWith('my edited step 2'));
   assert.deepEqual(out.translations, { 1: 'एक...', 2: 'दो' });
   assert.equal(out.steps.step1, 'old one');
   assert.equal(out.steps.step2, 'my edited step 2');
@@ -205,5 +211,68 @@ test('own prompts take the place of the team\'s, step by step; an empty one keep
   const prompts = { step2: 'TARGET LANGUAGE: Hindi\nMy own review prompt.', step3: '' };
   await continueThreeStep([cue('1', 0, 1, 'One.'), cue('2', 1.5, 3, 'Two.')], { targetLanguage: 'Tamil', from: 2, step1: 'step one', prompts, generate });
   assert.equal(sent[0], 'TARGET LANGUAGE: Tamil\nMy own review prompt.\nstep one');
-  assert.ok(sent[1].startsWith(withLanguage(STEP3_PROMPT, 'Tamil')));
+  assert.ok(sent[1].startsWith(promptFor(null, 'step3', 'Tamil')));
+});
+
+const STEPS = ['step1', 'step2', 'step3'];
+
+test('every dub language gets its own examples, and no Telugu ones', () => {
+  assert.deepEqual([...STEP_EXAMPLE_LANGUAGES].sort(), [...EXAMPLE_LANGUAGES].sort());
+  for (const language of STEP_EXAMPLE_LANGUAGES.filter((name) => name !== 'Telugu')) {
+    for (const step of STEPS) {
+      const sent = promptFor(null, step, language);
+      assert.ok(!/[\u0C00-\u0C7F]|Telugu example/.test(sent), `${language} ${step} still has Telugu`);
+      assert.ok(sent.includes(`${language} example`), `${language} ${step} has no example`);
+      assert.ok(!/undefined|\[object/.test(sent));
+    }
+  }
+});
+
+test('Telugu keeps every line the team wrote, and gains the sync fit and meaning examples', () => {
+  for (const step of STEPS) {
+    const sent = new Set(promptFor(null, step, 'Telugu').split('\n'));
+    for (const line of withLanguage(TEAM_PROMPTS[step], 'Telugu').split('\n')) assert.ok(sent.has(line), line);
+  }
+  assert.ok(promptFor(null, 'step1', 'Telugu').includes('Telugu example of a line that fits'));
+  assert.ok(promptFor(null, 'step2', 'Telugu').includes('Telugu example of saying what he means'));
+  assert.ok(promptFor(null, 'step3', 'Telugu').includes('Telugu example of a line that fits'));
+  assert.ok(promptFor(null, 'step2', 'Telugu').includes('Written Telugu words, and what people say instead'));
+});
+
+test('only the examples change: the rules around them are the same in every language', () => {
+  const rules = (prompt) => prompt.split('\n').filter((line) => /^(=|-{5}|\d+\. |PART |Case |CASE |- )/.test(line));
+  for (const step of STEPS) {
+    for (const language of STEP_EXAMPLE_LANGUAGES) assert.deepEqual(rules(promptFor(null, step, language)), rules(TEAM_PROMPTS[step]));
+  }
+});
+
+test('a language without examples gets the prompt as the team wrote it', () => {
+  for (const step of STEPS) assert.equal(promptFor(null, step, 'French'), withLanguage(TEAM_PROMPTS[step], 'French'));
+});
+
+test('an own prompt: untouched examples follow the language, an edited one stays, nothing is added', () => {
+  const edited = STEP2_PROMPT.replace('Spoken:  అక్కడికి వెళ్ళా.', 'Spoken:  my own words.');
+  const sent = promptFor({ step2: edited }, 'step2', 'Tamil');
+  assert.ok(sent.includes('Spoken:  my own words.'));
+  assert.ok(sent.includes(STEP_EXAMPLES.Tamil.quote[1]));
+  assert.ok(!sent.includes('example of saying what he means'));
+  // A copy made while dubbing Hindi, used for Tamil.
+  const copy = promptFor(null, 'step1', 'Hindi');
+  assert.equal(withLanguage(withExamples(copy, 'Tamil'), 'Tamil'), promptFor(null, 'step1', 'Tamil'));
+});
+
+test('the examples to follow fit their segments and have no bookish words', () => {
+  for (const [language, example] of Object.entries(STEP_EXAMPLES)) {
+    for (const [pair, source] of [[example.fit, FIT_SOURCE], [example.talk, TALK_SOURCE]]) {
+      assert.equal(pair[0].length, source.length);
+      assert.equal(pair[1].length, source.length);
+      pair[1].forEach((text, i) => {
+        const rate = lineSyllables(text) / source[i].seconds;
+        assert.ok(rate >= 3.8 && rate <= 6.3, `${language}: ${rate.toFixed(1)} syllables a second in "${text}"`);
+        assert.ok(lineSyllables(pair[0][i]) > lineSyllables(text), `${language}: "${pair[0][i]}" is not the longer one`);
+      });
+    }
+    const said = [...example.fit[1], ...example.talk[1], example.meaning[1], example.pulses[1], example.drop[1], example.quote[1], ...example.because, ...example.spoken.map((pair) => pair[1]), ...example.short.map((pair) => pair[1])];
+    for (const text of said) assert.deepEqual(bookishWordsIn(text, language), [], `${language}: ${text}`);
+  }
 });

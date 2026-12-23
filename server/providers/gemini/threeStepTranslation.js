@@ -8,7 +8,8 @@
  *   Step 3  proof + shorten  STEP3_PROMPT + Step 2's whole reply
  *
  * The prompts are word for word (threeStepPrompts.js); only their
- * "TARGET LANGUAGE:" line is set. The English table is the one the team
+ * "TARGET LANGUAGE:" line is set and their examples, Telugu as the team wrote
+ * them, are put in that language (threeStepExamples.js). The English table is the one the team
  * builds by hand (Step1_Input_Timed_English.txt), made here from the cues.
  * Step 3 answers with paragraphs; one more call cuts that script onto the
  * cues with the same words, checked letter for letter, else it is cut by
@@ -22,6 +23,7 @@ import { generateText } from '../textModel.js';
 import { parseJsonResponse } from './client.js';
 import { writeEffort } from './translation.js';
 import { STEP1_PROMPT, STEP2_PROMPT, STEP3_PROMPT } from './threeStepPrompts.js';
+import { teamPromptIn, withExamples } from './threeStepExamples.js';
 
 /** The header line of the team's input file, as it is. */
 export const TABLE_HEADER =
@@ -73,9 +75,6 @@ export const withNotes = (prompt, notes) => {
   return out;
 };
 
-/** A prompt ready to send: its language set and the team's notes for that language in. */
-const promptFor = (prompt, targetLanguage, notes) => withNotes(withLanguage(prompt, targetLanguage), notes);
-
 /** The team's three prompts as they ship, for the Prompts tab to show and go back to. */
 export const TEAM_PROMPTS = { step1: STEP1_PROMPT, step2: STEP2_PROMPT, step3: STEP3_PROMPT };
 
@@ -89,6 +88,17 @@ export const PROMPT_MAX = 60000;
 export const stepPrompt = (prompts, step) => {
   const own = prompts && typeof prompts[step] === 'string' ? prompts[step].trim() : '';
   return own ? own.slice(0, PROMPT_MAX) : TEAM_PROMPTS[step];
+};
+
+/**
+ * A step's prompt ready to send: its language set, its examples in that
+ * language, and the team's notes for it in. The user's own prompt keeps every
+ * example they edited, and gets none added.
+ */
+export const promptFor = (prompts, step, targetLanguage, notes) => {
+  const prompt = stepPrompt(prompts, step);
+  const inLanguage = prompt === TEAM_PROMPTS[step] ? teamPromptIn(prompt, step, targetLanguage) : withExamples(prompt, targetLanguage);
+  return withNotes(withLanguage(inLanguage, targetLanguage), notes);
 };
 
 const wordsOf = (text) => String(text ?? '').trim().split(/\s+/).filter(Boolean);
@@ -301,18 +311,18 @@ const runBatch = async (batch, context) => {
   let one = { text: given.step1 ?? '' };
   if (from <= 1) {
     say(`Batch ${number}: Step 1 of 3, translating...`);
-    one = await ask(generate, `${promptFor(stepPrompt(prompts, 'step1'), targetLanguage, notes)}\n${table}`, { ...options, models: modelsFor(options, 'step1') });
+    one = await ask(generate, `${promptFor(prompts, 'step1', targetLanguage, notes)}\n${table}`, { ...options, models: modelsFor(options, 'step1') });
     if (truncated(one.text) && batch.length > 8) return splitAndRun(batch, context);
   }
   let two = { text: given.step2 ?? '' };
   if (from <= 2) {
     say(`Batch ${number}: Step 2 of 3, reviewing...`);
-    two = await ask(generate, `${promptFor(stepPrompt(prompts, 'step2'), targetLanguage, notes)}\n${one.text}`, { ...options, models: modelsFor(options, 'step2') });
+    two = await ask(generate, `${promptFor(prompts, 'step2', targetLanguage, notes)}\n${one.text}`, { ...options, models: modelsFor(options, 'step2') });
   }
   let three = { text: given.step3 ?? '' };
   if (from <= 3) {
     say(`Batch ${number}: Step 3 of 3, proofing and shortening...`);
-    three = await ask(generate, `${promptFor(stepPrompt(prompts, 'step3'), targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
+    three = await ask(generate, `${promptFor(prompts, 'step3', targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
     if (truncated(three.text) && batch.length > 8 && from <= 1) return splitAndRun(batch, context);
   }
   const script = cleanScript(three.text, [...new Set(batch.map((c) => c.speaker))]);
