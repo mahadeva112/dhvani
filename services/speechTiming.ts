@@ -66,8 +66,14 @@ const NUKTA = 0x3c;
 /** प फ ब भ म, and the same letters in every Brahmic block. */
 const isLabial = (o: number) => o >= 0x2a && o <= 0x2e;
 
+/** Assamese has two letters of its own past the shared layout, ৰ and ৱ: read as the র and ব places are, or কৰি would be one syllable. */
+const ASSAMESE_CONSONANTS = new Map([[0x70, 0x30], [0x71, 0x35]]);
+
 const brahmicSyllables = (word: string, base: number): number => {
-  const offsets = [...word].map((ch) => (ch.codePointAt(0) ?? 0) - base);
+  const offsets = [...word].map((ch) => {
+    const o = (ch.codePointAt(0) ?? 0) - base;
+    return base === 0x0980 ? ASSAMESE_CONSONANTS.get(o) ?? o : o;
+  });
   // 'V' a syllable with its own vowel, 'A' a consonant with the inherent "a",
   // 'C' a joined cluster with it, whose "a" is said even at a word's end (मित्र, স্বাস্থ্য).
   const units: ('V' | 'A' | 'C')[] = [];

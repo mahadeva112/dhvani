@@ -28,8 +28,14 @@ const isVowelSign = (o) => (o >= 0x3e && o <= 0x4c) || o === 0x62 || o === 0x63;
 const VIRAMA = 0x4d;
 const NUKTA = 0x3c;
 
+/** Assamese has two letters of its own past the shared layout, ৰ and ৱ: read as the র and ব places are, or কৰি would be one syllable. */
+const ASSAMESE_CONSONANTS = new Map([[0x70, 0x30], [0x71, 0x35]]);
+
 const brahmicSyllables = (word, base) => {
-  const offsets = [...word].map((ch) => (ch.codePointAt(0) ?? 0) - base);
+  const offsets = [...word].map((ch) => {
+    const o = (ch.codePointAt(0) ?? 0) - base;
+    return base === 0x0980 ? ASSAMESE_CONSONANTS.get(o) ?? o : o;
+  });
   // 'V' a syllable with its own vowel, 'A' a consonant with the inherent "a",
   // 'C' a joined cluster with it, whose "a" is said even at a word's end (मित्र, স্বাস্থ্য).
   const units = [];

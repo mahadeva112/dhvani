@@ -52,8 +52,13 @@ const MAX_PAUSE_SAMPLES = 400;
 const MIN_RATE = 2.5;
 const MAX_RATE = 9;
 
-/** One key per voice, model and language. */
-export const voicePaceKey = (voiceId: string, modelId: string | undefined, language: string) => JSON.stringify([voiceId, modelId || '', language]);
+/**
+ * One key per voice, model and language. What was learned from Assamese before
+ * its ৰ and ৱ were counted (2026-12-23) is a slower pace than the voice's, so
+ * Assamese learns afresh under its own key.
+ */
+export const voicePaceKey = (voiceId: string, modelId: string | undefined, language: string) =>
+  JSON.stringify([voiceId, modelId || '', language === 'Assamese' ? 'Assamese (ৰ ৱ counted)' : language]);
 
 /** The syllables a word says: a hyphenated word (धीरे-धीरे) as its parts. */
 const syllablesOfWord = (word: string) =>

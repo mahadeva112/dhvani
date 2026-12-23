@@ -54,6 +54,12 @@ const readAll = (): Record<string, VoiceRate> => {
     if (raw !== lastRaw) {
       const parsed = JSON.parse(raw);
       lastRates = parsed && typeof parsed === 'object' ? parsed : {};
+      // Assamese rates kept before its ৰ and ৱ were counted (2026-12-23) say too few
+      // syllables: counted again from the same passage, so no voice reads again.
+      const assamese = samplePassage('Assamese');
+      for (const rate of Object.values(lastRates)) {
+        if (assamese && rate?.language === 'Assamese' && rate.charsPerSecond > 0) rate.syllablesPerSecond = Math.round(syllableRate([assamese], rate.charsPerSecond) * 10) / 10;
+      }
       lastRaw = raw;
     }
     return { ...lastRates };
