@@ -2,6 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { AlertTriangle, Loader2, Play, Search, Square, Star, Users, X } from 'lucide-react';
 import type { SpeakerGender } from '../types';
 import type { Voice } from '../services/elevenLabsService';
+import { isCartesiaVoice } from '../services/cartesiaService';
 import { useFavoriteVoices } from '../services/favoriteVoicesService';
 import {
   AGE_LABELS,
@@ -79,9 +80,8 @@ const ROW = 46;
 const SPARE_ROWS = 8;
 /** This close to the end of the list, the library's next page is asked for. */
 const NEAR_END_ROWS = 25;
-const COLUMNS =
-  'grid items-center gap-3 px-4 grid-cols-[1.875rem_minmax(8.75rem,1fr)_5.5rem_4rem_6.5rem] min-[1200px]:grid-cols-[1.875rem_minmax(10.5rem,1fr)_6.5rem_4rem_5.75rem_7.25rem_5rem_7.5rem]';
-const WIDE = 'hidden min-[1200px]:block';
+const FEW_COLUMNS = 'grid items-center gap-3 px-4 grid-cols-[1.875rem_minmax(8.75rem,1fr)_5.5rem_4rem_6.5rem]';
+const ALL_COLUMNS = `${FEW_COLUMNS} min-[1200px]:grid-cols-[1.875rem_minmax(10.5rem,1fr)_6.5rem_4rem_5.75rem_7.25rem_5rem_7.5rem]`;
 const SORTS: { value: CastSort; label: string }[] = [
   { value: 'used', label: 'Most used' },
   { value: 'newest', label: 'Newest' },
@@ -151,8 +151,6 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
   // Nothing is left out until the user filters: the speaker's language and gender only order the list.
   const [filters, setFilters] = useState<CastFilters>(NO_FILTERS);
   const [sort, setSort] = useState<CastSort>('best');
-  // The library has no order by name.
-  const sortNow = sort === 'name' && filters.where !== 'mine' && filters.where !== 'favourites' ? 'best' : sort;
   const [recent, setRecent] = useState(readRecentVoices);
   const { favorites, isFavorite, toggleFavorite } = useFavoriteVoices();
   const favourites = useMemo(() => new Set(favorites.map((f) => f.id)), [favorites]);
@@ -160,6 +158,12 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
   const own = useMemo(() => voices.map((v) => toCastVoice(v, dubLanguage)), [voices, dubLanguage]);
   // Cartesia lists its whole library with the account's voices.
   const hasLibrary = engine === 'elevenlabs';
+  // Cartesia says nothing of a voice's age, style or users: no empty columns or filters for them.
+  const COLUMNS = hasLibrary ? ALL_COLUMNS : FEW_COLUMNS;
+  const WIDE = hasLibrary ? 'hidden min-[1200px]:block' : 'hidden';
+  // The library has no order by name, and Cartesia none but that.
+  const byName = !hasLibrary || filters.where === 'mine' || filters.where === 'favourites';
+  const sortNow: CastSort = (sort === 'name' && !byName) || (sort !== 'name' && !hasLibrary) ? 'best' : sort;
   const ask: LibraryAsk | null =
     hasLibrary && (filters.where === '' || filters.where === 'library')
       ? {
@@ -458,7 +462,11 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
               size="sm"
               segmented
               value={engine}
-              onChange={(value) => onEngineChange(value as VoiceEngine)}
+              onChange={(value) => {
+                // The other engine may not have what is filtered for.
+                setFilters(NO_FILTERS);
+                onEngineChange(value as VoiceEngine);
+              }}
               options={(['elevenlabs', 'cartesia'] as const).map((e) => ({ value: e, label: VOICE_ENGINE_LABELS[e] }))}
               ariaLabel="Voice engine"
             />
@@ -506,7 +514,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 <span className="block pl-[17px] pr-5 mt-1 truncate text-[12.5px] text-slate-300">
                   {s.voiceId ? (
                     <>
-                      {has?.title ?? POPULAR_ELEVENLABS_VOICES.find((v) => v.id === s.voiceId)?.name ?? (loading ? 'Loading voices…' : 'Voice not in your list')}
+                      {has?.title ?? (isCartesiaVoice(s.voiceId) !== (engine === 'cartesia') ? `${isCartesiaVoice(s.voiceId) ? 'A Cartesia' : 'An ElevenLabs'} voice` : null) ?? POPULAR_ELEVENLABS_VOICES.find((v) => v.id === s.voiceId)?.name ?? (loading ? 'Loading voices…' : 'Voice not in your list')}
                       {s.auto && <span className="text-slate-500" title="Dhvani picked this voice"> · picked by Dhvani</span>}
                     </>
                   ) : s.like ? (
@@ -570,8 +578,8 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
         <div className="flex flex-wrap items-center gap-1.5 px-4 py-3">
           {facetSelect('language', 'Any language', languageName)}
           {facetSelect('gender', 'Man or woman', (v) => GENDER_LABELS[v])}
-          {facetSelect('age', 'Any age', (v) => AGE_LABELS[v])}
-          {facetSelect('style', 'Any style', styleLabel)}
+          {hasLibrary && facetSelect('age', 'Any age', (v) => AGE_LABELS[v])}
+          {hasLibrary && facetSelect('style', 'Any style', styleLabel)}
           <Select
             size="sm"
             value={filters.where}
@@ -608,7 +616,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 onChange={(value) => setSort(value as CastSort)}
                 options={[
                   { value: 'best', label: `Best for ${speaker.label}` },
-                  ...SORTS.filter((s) => s.value !== 'name' || !hasLibrary || filters.where === 'mine' || filters.where === 'favourites'),
+                  ...SORTS.filter((s) => (s.value === 'name' ? byName : hasLibrary)),
                 ]}
                 ariaLabel="Order"
               />
@@ -691,7 +699,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                       <span className="text-indigo-300 font-medium">In use</span>
                     ) : (
                       <>
-                        <span className={on ? 'hidden' : 'group-hover:hidden'}>{v.library ? '' : 'Mine'}</span>
+                        <span className={on ? 'hidden' : 'group-hover:hidden'}>{v.library || (!hasLibrary && v.voice.category !== 'cloned') ? '' : 'Mine'}</span>
                         <button
                           type="button"
                           tabIndex={-1}
