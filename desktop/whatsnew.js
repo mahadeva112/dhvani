@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.22',
+    changes: [
+      'Every icon is drawn again: sharp lines at any spacing, a soft inside, and deeper where it is picked.',
+      'Video edit has new icons on its left side for Media, Titles, Effects, Captions, Color, Audio, AI tools and Motion.',
+      'Video edit\'s top bar keeps only what you use while editing. New dub is now in the menu under the project\'s name.',
+    ],
+  },
+  {
     version: '1.6.21',
     changes: [
       'Exit asks first: while the render queue is making videos, nothing stops until you choose, and "Keep making them" really keeps them going.',
