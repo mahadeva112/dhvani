@@ -660,6 +660,10 @@ interface ExpressDubWizardProps {
   onElVoiceSettingsChange?: (settings: ElevenLabsVoiceSettings | null) => void;
   /** Dub & sync: the dub, voiced line by line and placed on the original's phrases. */
   onSyncDub?: (options: SyncOptions) => void;
+  /** Gives each speaker without a voice one before the dub starts; what it did in words, or null. */
+  onCastBeforeDub?: (jobId: string) => Promise<string | null>;
+  /** The voices of the user's other dubs in this language, latest first: Auto cast takes from these first. */
+  usedVoices?: () => string[];
   /** Sync from scratch: every line voiced anew, nothing kept from the dub before (asks first). */
   onSyncFromScratch?: (options: SyncOptions) => void;
   /** Syncs only the lines changed since the last Sync, every other line held where it is. */
@@ -910,6 +914,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   elVoiceSettings = null,
   onElVoiceSettingsChange,
   onSyncDub,
+  onCastBeforeDub,
+  usedVoices,
   onSyncFromScratch,
   onSyncChangedOnly,
   onSyncOptionsChange,
@@ -3741,14 +3747,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         heard: heardVoice(s.name),
         gender: activeJob.speakerProfiles?.[s.name]?.gender,
         voiceId: isMain ? elVoiceId : own,
-        picked: !isMain && Boolean(own),
+        // One Dhvani picked for another dub language is picked anew.
+        picked: !isMain && Boolean(own) && !(activeJob.cast?.[s.name]?.auto && activeJob.cast[s.name].auto !== targetLanguage),
       };
     });
-    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine });
+    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine, used: usedVoices?.() });
     const cast = { ...(activeJob.cast || {}) };
     for (const [name, voiceId] of Object.entries(plan.voices)) {
       if (name === leadSpeaker && !leadOwnVoice) onElVoiceIdChange(voiceId);
-      else cast[name] = { voiceId };
+      else cast[name] = { voiceId, auto: targetLanguage };
     }
     // The gender heard goes to the translation too, where none was set.
     const speakerProfiles = { ...(activeJob.speakerProfiles || {}) };
@@ -3929,9 +3936,34 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The first dub of a script is checked line by line before it is voiced; a dub made again, or resumed, has its lines voiced already. */
   const checksLinesFirst = !hasSyncReport && !activeJob?.syncInterrupted;
   /** Dub & sync from any step: Sync's fit first, then the dub. One Even out loudness, on the voice panel, for every dub. */
-  const startDub = () => {
-    if (!onSyncDub || checkingFit) return;
+  const fitThenDub = () => {
+    if (!onSyncDub) return;
     void syncWithFit({ ...syncOptions, matchLoudness: dubMatchLoudness }, checksLinesFirst ? (options) => void checkLinesThenDub(options) : onSyncDub);
+  };
+  const fitThenDubRef = useRef(fitThenDub);
+  fitThenDubRef.current = fitThenDub;
+  const openJobRef = useRef(activeJob?.id);
+  openJobRef.current = activeJob?.id;
+  const [pickingVoices, setPickingVoices] = useState(false);
+  /** Dub & sync pressed: a speaker without a voice gets one first, so nobody is read in someone else's. */
+  const startDub = async () => {
+    if (!onSyncDub || !activeJob || checkingFit || pickingVoices) return;
+    const jobId = activeJob.id;
+    setPickingVoices(true);
+    try {
+      const picked = await onCastBeforeDub?.(jobId);
+      if (picked) {
+        setAutoCastNote(picked);
+        setExportSuccessMessage(picked);
+        setTimeout(() => setExportSuccessMessage(null), 8000);
+      }
+    } catch (err) {
+      console.warn('Voices could not be picked before the dub:', err);
+    } finally {
+      setPickingVoices(false);
+    }
+    // Another project was opened meanwhile: its dub was not asked for.
+    if (openJobRef.current === jobId) fitThenDubRef.current();
   };
   const dubBlockedReason = !onSyncDub ? 'Dubbing is not available.' : segments.length === 0 ? 'There are no cues to dub yet.' : null;
   /** Speakers sharing one voice sound alike: said on the Voice button and before Dub & sync. */
@@ -5944,13 +5976,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (!isSyncing && !hasSyncReport) startDub();
+                      if (!isSyncing && !hasSyncReport) void startDub();
                       // The Dub step opens once the lines are checked and the dub starts.
                       if (!isSyncing && checksLinesFirst) return;
                       setStepOverride(3);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    disabled={activeJob.segments.length === 0 || openUpTo < 3 || (!isSyncing && !hasSyncReport && (Boolean(dubBlockedReason) || autoFitting || checkingFit || Boolean(dubOnceFitted)))}
+                    disabled={activeJob.segments.length === 0 || openUpTo < 3 || (!isSyncing && !hasSyncReport && (Boolean(dubBlockedReason) || autoFitting || checkingFit || pickingVoices || Boolean(dubOnceFitted)))}
                     title={
                       openUpTo < 3
                         ? lockedWhy[3]
@@ -5979,8 +6011,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       </>
                     ) : (
                       <>
-                        {autoFitting || checkingFit ? <RefreshCw className="w-4 h-4 animate-spin" /> : activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                        {activeJob.syncInterrupted ? 'Resume dub' : autoFitting || checkingFit ? 'Checking the lines' : 'Dub & sync'}
+                        {autoFitting || checkingFit || pickingVoices ? <RefreshCw className="w-4 h-4 animate-spin" /> : activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                        {activeJob.syncInterrupted ? 'Resume dub' : pickingVoices ? 'Picking voices' : autoFitting || checkingFit ? 'Checking the lines' : 'Dub & sync'}
                       </>
                     )}
                   </button>

@@ -29,6 +29,22 @@ test('a short real answer over 4 seconds is kept even when it is a small share',
   assert.deepEqual(foldStraySpeakers(words).folded, []);
 });
 
+test('one short question before a long answer keeps its asker', () => {
+  // As Scribe heard a real satsang: 13 words, 3.8 s of speech, then 8 minutes of someone else.
+  const words = [];
+  for (let i = 0; i < 13; i += 1) words.push(w(0.86 + i * 0.45, 0.86 + i * 0.45 + 0.29, 'speaker_0'));
+  for (let t = 12; t < 470; t += 0.5) words.push(w(t, t + 0.21, 'speaker_1'));
+  const { words: out, folded } = foldStraySpeakers(words);
+  assert.deepEqual(folded, []);
+  assert.equal(out, words);
+});
+
+test('a word or two now and then is still a stray', () => {
+  const words = [];
+  for (let i = 0; i < 600; i += 1) words.push(w(i, i + 0.3, i % 200 < 2 ? 'speaker_1' : 'speaker_0'));
+  assert.deepEqual(foldStraySpeakers(words).folded, ['speaker_1']);
+});
+
 test('a stray speaker at the very start goes to the speaker after it', () => {
   const words = [w(0, 0.3, 'speaker_2')];
   for (let t = 1; t < 40; t += 1) words.push(w(t, t + 0.8, 'speaker_0'));

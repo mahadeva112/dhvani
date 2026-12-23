@@ -10,6 +10,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Transcribe
 
 - **No language menu beside Transcribe audio.** The spoken language is always detected from the sound. The menu kept the last language picked in any project, and changing it after adding a file did nothing, so an English video could be transcribed as Assamese.
+- **Someone who speaks only once is their own speaker.** A questioner who asks for 4 seconds before an 8-minute answer was counted as the person answering, though ElevenLabs had told them apart. Now only a few stray words are folded into the speaker around them.
+
+### Voices
+
+- **Dub & sync picks the voices still missing.** A speaker with no voice is heard first and gets a man's, woman's, child's or crowd's voice, from your last dubs in that language when there is one. Before, they were read in the main voice. A voice you picked stays, and so does a speaker you handed back to the main voice.
+- **Man or woman is told without the AI model too.** When the model cannot be reached or its budget is spent, the height of the voice says which, on this computer.
+- **Voices follow the dub language.** A Sadhguru voice made for another Indian language, or a voice Dhvani picked before you changed the language, is picked anew before the first dub.
 
 ### Export subtitles
 

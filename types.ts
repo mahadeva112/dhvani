@@ -112,6 +112,8 @@ export interface AudioSegment {
 /** The voice one speaker is dubbed with, in a dub with several speakers. */
 export interface SpeakerVoice {
   voiceId: string;
+  /** The dub language Dhvani picked this voice for; unset once the user picks one. In another language it is picked anew. */
+  auto?: string;
   /**
    * The speaker's own settings, on a cast sent to be voiced only (castForVoicing
    * in services/castService.ts); never kept in a project's cast.
@@ -132,6 +134,8 @@ export interface SpeakerOwnSettings {
 /** What the user set for one speaker in the Cast, besides their voice. */
 export interface SpeakerProfile extends SpeakerOwnSettings {
   gender?: SpeakerGender;
+  /** The user handed this speaker back to the main voice, so none is picked for them before a dub. */
+  likeMain?: true;
 }
 
 /**

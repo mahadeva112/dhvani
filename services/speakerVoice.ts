@@ -1,10 +1,11 @@
-import type { AudioSegment, SpeakerGender } from '../types';
+import type { AudioSegment, BatchJob, SpeakerGender, SpeakerProfile, SpeakerVoice } from '../types';
 import type { Voice } from './elevenLabsService';
 import { apiUpload } from './apiClient.ts';
 import { audioBufferToWav, readRange } from './audioService.ts';
 import type { WaveAudio } from './waveform.ts';
 import { INDIAN_LANGUAGE_CODES, isIndianVoice, languageFit } from './indianVoices.ts';
-import { speakerOf } from './speakers.ts';
+import { listSpeakers, speakerOf } from './speakers.ts';
+import { genderOfPitch, middlePitch } from './voicePitch.ts';
 
 /**
  * "Listen for man / woman" in the Cast: a few of each speaker's own lines are
@@ -27,6 +28,8 @@ export interface HeardVoice {
   kind: SpeakerKind | null;
   sure: number;
   sadhguru: number;
+  /** Told by the pitch alone, as the model could not be reached: man or woman, never who. */
+  byPitch?: true;
 }
 
 /** A heard "this is Sadhguru" below this is not acted on. */
@@ -64,8 +67,8 @@ export const speakerClipRanges = (segments: AudioSegment[], speaker: string): { 
   return picked.sort((a, b) => a.start - b.start);
 };
 
-/** The ranges joined into one small mono WAV. */
-const clipOf = async (audio: WaveAudio, ranges: { start: number; end: number }[]): Promise<Blob> => {
+/** The ranges joined into one small mono clip. */
+const clipOf = async (audio: WaveAudio, ranges: { start: number; end: number }[]): Promise<AudioBuffer> => {
   const seconds = ranges.reduce((sum, r) => sum + (r.end - r.start) + JOIN_GAP, 0);
   const context = new OfflineAudioContext(1, Math.max(1, Math.ceil(seconds * LISTEN_SAMPLE_RATE)), LISTEN_SAMPLE_RATE);
   let at = 0;
@@ -77,10 +80,13 @@ const clipOf = async (audio: WaveAudio, ranges: { start: number; end: number }[]
     source.start(at, 0, r.end - r.start);
     at += r.end - r.start + JOIN_GAP;
   }
-  return audioBufferToWav(await context.startRendering());
+  return context.startRendering();
 };
 
-/** Hears `speaker` in the original, or null when they have no line long enough to judge. */
+/**
+ * Hears `speaker` in the original, or null when they have no line long enough
+ * to judge. When the model cannot be reached, their pitch says man or woman.
+ */
 export const hearSpeakerVoice = async (
   buffer: WaveAudio,
   segments: AudioSegment[],
@@ -90,8 +96,18 @@ export const hearSpeakerVoice = async (
   const ranges = speakerClipRanges(segments, speaker);
   if (!ranges.length) return null;
   const form = new FormData();
-  form.append('file', await clipOf(buffer, ranges), 'speaker.wav');
-  const heard = await apiUpload<HeardVoice>('/gemini/speaker-voice', form, { signal });
+  const clip = await clipOf(buffer, ranges);
+  form.append('file', audioBufferToWav(clip), 'speaker.wav');
+  let heard: HeardVoice;
+  try {
+    heard = await apiUpload<HeardVoice>('/gemini/speaker-voice', form, { signal });
+  } catch (err) {
+    // Stopped by the user or replaced by another listen: no answer is wanted. Out of time still is.
+    if (signal?.aborted && signal.reason?.name !== 'TimeoutError') throw err;
+    const voice = genderOfPitch(middlePitch(clip.getChannelData(0), clip.sampleRate));
+    if (!voice) throw err;
+    return { voice, kind: voice, sure: 0.7, sadhguru: 0, byPitch: true };
+  }
   const kind = (['man', 'woman', 'child', 'crowd'] as const).find((k) => k === heard.kind) ?? null;
   return {
     voice: heard.voice === 'man' || heard.voice === 'woman' ? heard.voice : null,
@@ -140,12 +156,45 @@ const onEngine = (voice: Voice, engine: Engine) => (engine === 'cartesia' ? voic
 const languageScore = (voice: Voice, language: string) =>
   (language && new RegExp(`\\b${language.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(voice.name || '') ? 3 : 0) + languageFit(voice, language);
 
-/** The Sadhguru voice for a dub: the one named for the dub language first, else the first on the account. */
-export const sadhguruVoiceFor = (voices: Voice[], { language, engine }: { language: string; engine: Engine }): Voice | null =>
+/** Where a voice stands in the voices used before (0 = last used), or past them all. */
+const usedRank = (used: string[], voice: Voice) => {
+  const at = used.indexOf(voice.voice_id);
+  return at < 0 ? used.length : at;
+};
+
+/** The names an Indian language goes by in voice names, where it has more than one. */
+const LANGUAGE_NAMES: Record<string, string> = { Bengali: 'bengali|bangla', Odia: 'odia|oriya' };
+const namesLanguage = (voice: Pick<Voice, 'name'>, language: string) =>
+  new RegExp(`\\b(${LANGUAGE_NAMES[language] ?? language})\\b`, 'i').test(voice.name || '');
+
+/**
+ * Whether a voice was made for another Indian language than the dub's: "Sadhguru
+ * Malayalam" on a Hindi dub. One that says no language, or a dub that is not in
+ * an Indian language, is never called wrong.
+ */
+export const madeForOtherLanguage = (voice: Pick<Voice, 'name' | 'labels' | 'verified_languages'>, language: string): boolean => {
+  if (!INDIAN_LANGUAGE_CODES[language] || namesLanguage(voice, language) || languageFit(voice, language) === 2) return false;
+  const label = String(voice.labels?.language || '').toLowerCase().split(/[-_]/)[0];
+  return Object.entries(INDIAN_LANGUAGE_CODES).some(([name, code]) => name !== language && (code === label || namesLanguage(voice, name)));
+};
+
+/** The Sadhguru voice for a dub: named for the dub language first, of those the one last used, else the first on the account. */
+export const sadhguruVoiceFor = (voices: Voice[], { language, engine, used = [] }: { language: string; engine: Engine; used?: string[] }): Voice | null =>
   voices
     .map((voice, order) => ({ voice, order }))
     .filter(({ voice }) => onEngine(voice, engine) && isSadhguruVoice(voice))
-    .sort((a, b) => languageScore(b.voice, language) - languageScore(a.voice, language) || a.order - b.order)[0]?.voice ?? null;
+    .sort((a, b) => languageScore(b.voice, language) - languageScore(a.voice, language) || usedRank(used, a.voice) - usedRank(used, b.voice) || a.order - b.order)[0]?.voice ?? null;
+
+/** The voices other projects were dubbed with in `language`, the latest project's first. */
+export const voicesUsedIn = (jobs: Pick<BatchJob, 'id' | 'language' | 'cast' | 'syncBaseReport' | 'updatedAt'>[], language: string, exceptId?: string): string[] => [
+  ...new Set(
+    jobs
+      .filter((job) => job.id !== exceptId && job.language === language)
+      .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+      .flatMap((job) => [...Object.values(job.cast || {}).map((c) => c?.voiceId), ...(job.syncBaseReport?.units || []).map((u) => u.voiceId)])
+      .filter((id): id is string => Boolean(id))
+  ),
+];
 
 /** What Auto cast is told of one speaker. */
 export interface AutoCastSpeaker {
@@ -170,17 +219,18 @@ export interface AutoCastPlan {
  * A voice for every speaker by who they are: Sadhguru always gets the
  * Sadhguru voice (the dub language's own first); everyone else a voice of
  * their kind (a man's, a woman's, a child's, a crowd's), all different, from
- * the engine in use, the dub language's voices first. A voice the user picked
+ * the engine in use, those of the user's last dubs in the language (`used`)
+ * first, then the dub language's own. A voice the user picked
  * is kept; a speaker of unknown kind is left as they are.
  */
 export const autoCastPlan = (
   speakers: AutoCastSpeaker[],
   voices: Voice[],
-  { language, engine }: { language: string; engine: Engine }
+  { language, engine, used = [] }: { language: string; engine: Engine; used?: string[] }
 ): AutoCastPlan => {
   const plan: AutoCastPlan = { voices: {}, sadhguru: [], missing: [] };
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
-  const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine });
+  const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine, used });
   // Voices already someone's that stay theirs: no one else gets them.
   const taken = new Set(speakers.filter((s) => s.picked && s.voiceId && !speakerIsSadhguru(s.name, s.heard)).map((s) => s.voiceId!));
   const indianDub = Boolean(INDIAN_LANGUAGE_CODES[language]);
@@ -190,14 +240,16 @@ export const autoCastPlan = (
       .filter(({ voice }) => onEngine(voice, engine) && !taken.has(voice.voice_id) && !isSadhguruVoice(voice) && voiceKind(voice) === kind);
     const ranked = pool
       .map((v) => ({ ...v, sex: kind === 'child' && gender && voiceGender(v.voice) === gender ? 1 : 0, fit: languageScore(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
-      .sort((a, b) => b.sex - a.sex || b.fit - a.fit || b.indian - a.indian || a.order - b.order);
+      .sort((a, b) => b.sex - a.sex || usedRank(used, a.voice) - usedRank(used, b.voice) || b.fit - a.fit || b.indian - a.indian || a.order - b.order);
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {
-    if (speakerIsSadhguru(s.name, s.heard)) {
+    const now = s.voiceId ? byId.get(s.voiceId) : undefined;
+    // Pitch cannot tell Sadhguru from another man: whoever reads in his voice now is taken to be him.
+    const stillSadhguru = Boolean(s.heard?.byPitch && s.heard.kind === 'man' && now && isSadhguruVoice(now));
+    if (speakerIsSadhguru(s.name, s.heard) || stillSadhguru) {
       plan.sadhguru.push(s.name);
-      const now = s.voiceId ? byId.get(s.voiceId) : undefined;
-      if (now && isSadhguruVoice(now)) continue;
+      if (now && isSadhguruVoice(now) && (!madeForOtherLanguage(now, language) || !sadhguruVoice || madeForOtherLanguage(sadhguruVoice, language))) continue;
       if (sadhguruVoice) plan.voices[s.name] = sadhguruVoice.voice_id;
       else plan.missing.push({ name: s.name, kind: 'sadhguru' });
       continue;
@@ -206,7 +258,6 @@ export const autoCastPlan = (
     const kind: SpeakerKind | null = s.heard?.kind ?? s.gender ?? null;
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;
-    const now = s.voiceId ? byId.get(s.voiceId) : undefined;
     // A voice they already have that is of their kind (the main voice on the lead) stays.
     if (now && !isSadhguruVoice(now) && voiceKind(now) === kind && !taken.has(now.voice_id)) {
       taken.add(now.voice_id);
@@ -277,4 +328,33 @@ export const pickDistinctVoices = (
     })
     .slice(0, Math.max(0, count))
     .map(({ voice }) => voice);
+};
+
+/**
+ * Who still needs a voice when a dub is about to start: `speakers` with none of
+ * their own (or one Dhvani picked for another dub language), and `lead` when the
+ * main voice is a Sadhguru voice made for another language. The lead speaks in
+ * the main voice; so do speakers the user handed back to it, and, in a project
+ * dubbed before, those already in that dub.
+ */
+export const needVoices = (
+  job: Pick<BatchJob, 'segments' | 'cast' | 'speakerProfiles' | 'syncBank'>,
+  { mainVoice, language }: { mainVoice?: Voice | null; language: string }
+): { lead: string | null; speakers: string[] } => {
+  const all = listSpeakers(job.segments).sort((a, b) => b.share - a.share);
+  const lead = all[0]?.name ?? null;
+  const voiced = new Set((job.syncBank?.lines ?? []).map((line) => line.speaker));
+  const own = (name: string): SpeakerVoice | undefined => job.cast?.[name];
+  const profile = (name: string): SpeakerProfile | undefined => job.speakerProfiles?.[name];
+  return {
+    lead: lead && !own(lead)?.voiceId && !job.syncBank && mainVoice && isSadhguruVoice(mainVoice) && madeForOtherLanguage(mainVoice, language) ? lead : null,
+    speakers: all
+      .slice(1)
+      .map((s) => s.name)
+      .filter((name) => {
+        const voice = own(name);
+        if (voice?.voiceId) return Boolean(voice.auto) && voice.auto !== language;
+        return !profile(name)?.likeMain && !voiced.has(name);
+      }),
+  };
 };

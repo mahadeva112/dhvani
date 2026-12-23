@@ -126,3 +126,71 @@ test('Auto cast: Sadhguru always gets the Sadhguru voice, others a voice of thei
   const none = autoCastPlan([{ name: 'A', heard: heard('crowd') }], voices.slice(0, 5), { language: 'Hindi', engine: 'elevenlabs' });
   assert.deepEqual(none.missing, [{ name: 'A', kind: 'crowd' }]);
 });
+
+test('a voice made for another Indian language is known by its name or label', async () => {
+  const { madeForOtherLanguage } = await import('./speakerVoice.ts');
+  const v = (name: string, language?: string) => ({ name, labels: language ? { language } : {} }) as Voice;
+  assert.equal(madeForOtherLanguage(v('Sadhguru Malayalam', 'ml'), 'Hindi'), true);
+  assert.equal(madeForOtherLanguage(v('Sadhguru Tamil'), 'Hindi'), true);
+  assert.equal(madeForOtherLanguage(v('Sadhguru Hindi - Clip Clone 1', 'hi'), 'Hindi'), false);
+  assert.equal(madeForOtherLanguage(v('BANGLA Sadhguru New'), 'Bengali'), false);
+  // An English clone, or one that says nothing, may be meant for any dub; so may any voice for a dub outside India.
+  assert.equal(madeForOtherLanguage(v('New Sadhguru PVC', 'en'), 'Hindi'), false);
+  assert.equal(madeForOtherLanguage(v('Sadhguru'), 'Hindi'), false);
+  assert.equal(madeForOtherLanguage(v('Sadhguru Malayalam', 'ml'), 'French'), false);
+});
+
+test('Auto cast: a Sadhguru voice of another language is changed, and voices of earlier dubs come first', async () => {
+  const { autoCastPlan } = await import('./speakerVoice.ts');
+  const v = (voice_id: string, name: string, labels: Record<string, string> = {}) => ({ voice_id, name, category: 'cloned', labels }) as Voice;
+  const voices = [
+    v('sg-ml', 'Sadhguru Malayalam', { language: 'ml' }),
+    v('sg-hi', 'Hindi Sadhguru', { language: 'hi' }),
+    v('sg-clip', 'Sadhguru Hindi - Clip Clone 1', { language: 'hi' }),
+    v('w1', 'Aarohi - Calm Hindi Narrator', { gender: 'female', language: 'hi' }),
+    v('w2', 'Aisha', { gender: 'female', language: 'hi' }),
+  ];
+  const woman = { kind: 'woman' as const, voice: 'woman' as const, sure: 1, sadhguru: 0 };
+  const sadhguru = { kind: 'man' as const, voice: 'man' as const, sure: 1, sadhguru: 0.95 };
+  const speakers = [{ name: 'Speaker 2', heard: sadhguru, voiceId: 'sg-ml' }, { name: 'Speaker 1', heard: woman }];
+  const options = { language: 'Hindi', engine: 'elevenlabs' as const };
+  assert.deepEqual(autoCastPlan(speakers, voices, { ...options, used: ['w2', 'sg-clip'] }).voices, { 'Speaker 2': 'sg-clip', 'Speaker 1': 'w2' });
+  assert.deepEqual(autoCastPlan(speakers, voices, options).voices, { 'Speaker 2': 'sg-hi', 'Speaker 1': 'w1' });
+  // Heard by pitch alone, a man in a Sadhguru voice is still taken to be him; with no Sadhguru voice he is any man.
+  const byPitch = { kind: 'man' as const, voice: 'man' as const, sure: 0.7, sadhguru: 0, byPitch: true as const };
+  assert.deepEqual(autoCastPlan([{ name: 'Speaker 2', heard: byPitch, voiceId: 'sg-clip' }], voices, options).voices, {});
+  assert.deepEqual(autoCastPlan([{ name: 'Speaker 2', heard: byPitch, voiceId: 'sg-ml' }], voices, options).voices, { 'Speaker 2': 'sg-hi' });
+  // The Hindi clone the user chose stays, whichever Hindi one comes first.
+  assert.deepEqual(autoCastPlan([{ name: 'Speaker 2', heard: sadhguru, voiceId: 'sg-clip' }], voices, options).voices, {});
+});
+
+test('before a dub: who still needs a voice', async () => {
+  const { needVoices } = await import('./speakerVoice.ts');
+  const seg = (id: number, speaker: string, startTime: number, endTime: number) => ({ id, speaker, startTime, endTime, duration: endTime - startTime }) as unknown as AudioSegment;
+  const segments = [seg(1, 'Asker', 0, 5), seg(2, 'Sadhguru', 12, 400), seg(3, 'Host', 401, 410)];
+  const main = { voice_id: 'sg-hi', name: 'Sadhguru Hindi', labels: { language: 'hi' } } as unknown as Voice;
+  const wrong = { voice_id: 'sg-ml', name: 'Sadhguru Malayalam', labels: { language: 'ml' } } as unknown as Voice;
+  const need = (job: object, mainVoice = main, language = 'Hindi') => needVoices({ segments, ...job } as never, { mainVoice, language });
+
+  assert.deepEqual(need({}), { lead: null, speakers: ['Host', 'Asker'] });
+  assert.deepEqual(need({}, wrong).lead, 'Sadhguru');
+  // Picked by hand: kept in any language. Picked by Dhvani: kept in its own language only.
+  assert.deepEqual(need({ cast: { Host: { voiceId: 'm1' }, Asker: { voiceId: 'w1', auto: 'Hindi' } } }).speakers, []);
+  assert.deepEqual(need({ cast: { Host: { voiceId: 'm1' }, Asker: { voiceId: 'w1', auto: 'Tamil' } } }).speakers, ['Asker']);
+  // Handed back to the main voice by hand.
+  assert.deepEqual(need({ speakerProfiles: { Host: { likeMain: true } } }).speakers, ['Asker']);
+  // Dubbed before in the main voice: nobody's voice changes, only someone new gets one.
+  assert.deepEqual(need({ syncBank: { lines: [{ speaker: 'Sadhguru' }, { speaker: 'Host' }] } }, wrong), { lead: null, speakers: ['Asker'] });
+  assert.deepEqual(needVoices({ segments: segments.slice(1, 2) } as never, { mainVoice: main, language: 'Hindi' }), { lead: null, speakers: [] });
+});
+
+test('voices of earlier dubs: this language only, the latest project first', async () => {
+  const { voicesUsedIn } = await import('./speakerVoice.ts');
+  const jobs = [
+    { id: 'old', language: 'Hindi', updatedAt: 1, cast: { A: { voiceId: 'w1' } } },
+    { id: 'new', language: 'Hindi', updatedAt: 5, cast: { A: { voiceId: 'w2' } }, syncBaseReport: { units: [{ voiceId: 'sg' }, { voiceId: 'w1' }] } },
+    { id: 'ta', language: 'Tamil', updatedAt: 9, cast: { A: { voiceId: 't' } } },
+    { id: 'me', language: 'Hindi', updatedAt: 10, cast: { A: { voiceId: 'mine' } } },
+  ];
+  assert.deepEqual(voicesUsedIn(jobs as never, 'Hindi', 'me'), ['w2', 'sg', 'w1']);
+});

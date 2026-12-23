@@ -363,6 +363,7 @@ import {
 } from './services/dubAudioQuality';
 import { lineTextNow, notPending, pendingForSync, rewordedOnly, syncPendingAfter } from './services/syncPending';
 import { canVoiceAs, lineSpeakerNow, renameVoicedSpeaker, speakerChangedLines } from './services/speakerChange';
+import { autoCastPlan, hearSpeakerVoice, needVoices, sadhguruVoiceFor, voicesUsedIn, type AutoCastSpeaker, type HeardVoice } from './services/speakerVoice';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
   catchUpProject,
@@ -6084,7 +6085,11 @@ export default function App() {
       const cast = { ...(activeJob.cast || {}) };
       if (voiceId) cast[speaker] = { voiceId };
       else delete cast[speaker];
-      updateJob(activeJob.id, { cast });
+      // Handed back to the main voice by hand: no voice is picked for them before the dub.
+      const { likeMain: _was, ...profile } = activeJob.speakerProfiles?.[speaker] || {};
+      const speakerProfiles = { ...(activeJob.speakerProfiles || {}), [speaker]: voiceId ? profile : { ...profile, likeMain: true as const } };
+      if (Object.keys(speakerProfiles[speaker]).length === 0) delete speakerProfiles[speaker];
+      updateJob(activeJob.id, { cast, speakerProfiles });
     },
     [activeJob, updateJob]
   );
@@ -6098,7 +6103,7 @@ export default function App() {
     (speaker: string, patch: Partial<SpeakerProfile> | null) => {
       if (!activeJob) return;
       const was = activeJob.speakerProfiles?.[speaker] || {};
-      const merged: SpeakerProfile = patch === null ? { gender: was.gender } : { ...was, ...patch };
+      const merged: SpeakerProfile = patch === null ? { gender: was.gender, likeMain: was.likeMain } : { ...was, ...patch };
       const clean = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== undefined)) as SpeakerProfile;
       const speakerProfiles = { ...(activeJob.speakerProfiles || {}) };
       if (Object.keys(clean).length > 0) speakerProfiles[speaker] = clean;
@@ -6625,6 +6630,7 @@ export default function App() {
    */
   const aiLive = {
     activeId: activeJob?.id ?? null,
+    elVoiceId,
     // The bank the handlers below see: once it is the queue's, a change just made has reached them.
     activeBankId: activeJob?.syncBank?.bankId ?? null,
     transcriptions,
@@ -6668,6 +6674,70 @@ export default function App() {
     const until = Date.now() + ms;
     while (!ready() && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
     return ready();
+  };
+
+  /**
+   * Before a dub is voiced: each speaker without a voice is heard in the
+   * original and given one of who they are, and a Sadhguru voice made for
+   * another language is changed for the dub language's. Returns what it did, in
+   * words, or null when every voice was already there. It never stops a dub: a
+   * speaker it could not hear reads in the main voice, and it says so.
+   */
+  const castBeforeDub = async (jobId: string): Promise<string | null> => {
+    const job = queueRef.current.find((j) => j.id === jobId);
+    if (!job || job.segments.length === 0 || availableVoices.length === 0) return null;
+    const language = job.language || selectedLanguage;
+    const mainId = aiLiveRef.current.elVoiceId;
+    const need = needVoices(job, { mainVoice: availableVoices.find((v) => v.voice_id === mainId), language });
+    if (!need.lead && need.speakers.length === 0) return null;
+    const used = voicesUsedIn(queueRef.current, language, jobId);
+    const options = { language, engine: activeVoiceEngine, used };
+    const heard: Record<string, HeardVoice | null> = {};
+    const waiting = [...need.speakers];
+    const signal = AbortSignal.timeout(20_000);
+    await Promise.all(
+      Array.from({ length: Math.min(3, waiting.length) }, async () => {
+        for (let name = waiting.shift(); name !== undefined; name = waiting.shift()) {
+          const speaker = name;
+          heard[speaker] = job.audioBuffer ? await hearSpeakerVoice(job.audioBuffer, job.segments, speaker, signal).catch(() => null) : null;
+        }
+      })
+    );
+    const newMain = need.lead ? sadhguruVoiceFor(availableVoices, options)?.voice_id ?? null : null;
+    // The voices others have are listed too, so none of them is handed out twice.
+    const list: AutoCastSpeaker[] = [
+      { name: '', voiceId: newMain ?? mainId, picked: true },
+      ...Object.entries(job.cast || {}).filter(([name, c]) => c?.voiceId && !need.speakers.includes(name)).map(([name, c]) => ({ name, voiceId: c.voiceId, picked: true })),
+      ...need.speakers.map((name) => ({ name, heard: heard[name], gender: job.speakerProfiles?.[name]?.gender })),
+    ];
+    const plan = autoCastPlan(list, availableVoices, options);
+    const picked = need.speakers.filter((name) => plan.voices[name]);
+    if (picked.length > 0) {
+      updateJobWith(
+        jobId,
+        (now) => ({
+          cast: { ...(now.cast || {}), ...Object.fromEntries(picked.map((name) => [name, { voiceId: plan.voices[name], auto: language }])) },
+          speakerProfiles: {
+            ...(now.speakerProfiles || {}),
+            ...Object.fromEntries(picked.filter((name) => heard[name]?.voice && !now.speakerProfiles?.[name]?.gender).map((name) => [name, { ...now.speakerProfiles?.[name], gender: heard[name]!.voice! }])),
+          },
+        }),
+        { label: 'Voices picked for the dub', key: `cast-${Date.now()}` }
+      );
+    }
+    if (newMain && newMain !== mainId) handleElVoiceIdChange(newMain);
+    // The dub reads both from the next render.
+    await waitFor(() => {
+      const now = queueRef.current.find((j) => j.id === jobId);
+      return (!newMain || aiLiveRef.current.elVoiceId === newMain) && picked.every((name) => now?.cast?.[name]?.voiceId === plan.voices[name]);
+    });
+    const voiceName = (id: string) => availableVoices.find((v) => v.voice_id === id)?.name ?? 'a voice';
+    const left = need.speakers.filter((name) => !plan.voices[name]);
+    return [
+      ...(newMain && newMain !== mainId ? [`Main voice: ${voiceName(newMain)}`] : []),
+      ...picked.map((name) => `${name}: ${voiceName(plan.voices[name])}`),
+      ...left.map((name) => `${name}: no voice picked, reads in the main voice`),
+    ].join(' · ') || null;
   };
 
   /** How long Video edit's timeline is for clips and V1's cuts: the video's (the source's) length, as Video edit and the DaVinci export take it. */
@@ -6937,6 +7007,8 @@ export default function App() {
         if (syncRunRef.current?.projectId === job.id || aiLiveRef.current.dubQueue.some((d) => d.jobId === job.id)) return { ...summaryOf(job), note: 'Already dubbing.' };
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
+        // A speaker without a voice gets one first, as Dub & sync in the app does.
+        const voicesPicked = await castBeforeDub(job.id);
         await new Promise((resolve) => setTimeout(resolve, 100));
         const live = aiLiveRef.current;
         const before = job.syncEpoch ?? null;
@@ -6945,7 +7017,7 @@ export default function App() {
         const now = summaryOf(job);
         if (now.waitingForUser) return { ...now, dubVersionBefore: before, note: 'The user has hand edits; Dhvani asks them in the app first. Tell the user, then follow dhvani_app_project_status.' };
         if (!now.dubbing) throw new Error('Dub & sync did not start. Check the voices (dhvani_app_set_voices) and the keys in Dhvani.');
-        return { ...now, dubVersionBefore: before, next: 'Dubbing. Ask dhvani_app_project_status every 20-60 s until dubbing is false; a new dubVersion means it worked, the same one means it failed (the app shows why).' };
+        return { ...now, ...(voicesPicked && { voicesPicked }), dubVersionBefore: before, next: 'Dubbing. Ask dhvani_app_project_status every 20-60 s until dubbing is false; a new dubVersion means it worked, the same one means it failed (the app shows why).' };
       }
       case 'retake_lines': {
         const job = projectFor(args.projectId);
@@ -8498,6 +8570,8 @@ export default function App() {
           elVoiceSettings={elVoiceSettings}
           onElVoiceSettingsChange={handleElVoiceSettingsChange}
           onSyncDub={handleSyncDub}
+          onCastBeforeDub={castBeforeDub}
+          usedVoices={() => voicesUsedIn(queue, activeJob?.language || selectedLanguage, activeJob?.id)}
           onSyncChangedOnly={handleSyncChangedOnly}
           onSyncFromScratch={handleSyncFromScratch}
           onSyncEditsChange={handleSyncEditsChange}
