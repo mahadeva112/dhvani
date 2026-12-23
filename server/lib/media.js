@@ -195,6 +195,14 @@ export const decodeAudio = async (buffer, outputFormat) => {
   return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 };
 
+/** The sound of any audio or video file as mono float samples at `sampleRate`. The file is only read. */
+export const decodeFile = async (inputPath, sampleRate) => {
+  const binary = await resolveFfmpeg();
+  if (!binary) throw new Error('ffmpeg is not available.');
+  const raw = await pipe(binary, ['-hide_banner', '-loglevel', 'error', '-i', inputPath, '-vn', '-ac', '1', '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1']);
+  return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+};
+
 /** Encodes mono float samples back to the ElevenLabs `outputFormat` they were decoded from. */
 export const encodeAudio = async (samples, outputFormat) => {
   const format = parseOutputFormat(outputFormat);

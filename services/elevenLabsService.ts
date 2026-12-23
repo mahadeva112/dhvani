@@ -488,11 +488,11 @@ export const speechToSpeech = async (
   apiKey: string,
   voiceId: string,
   audioBlob: Blob,
-  modelId: string = 'eleven_multilingual_sts_v2',
+  modelId: string = 'eleven_voice_changer_v2',
   voiceSettings?: ElevenLabsVoiceSettings,
   removeBackgroundNoise?: boolean,
   /** `outputFormat` is an ElevenLabs format id; the same `seed` repeats a take. */
-  { outputFormat, seed }: { outputFormat?: string; seed?: number } = {}
+  { outputFormat, seed, controls, signal }: { outputFormat?: string; seed?: number; controls?: { accentStrength?: number; accent?: string; melodyStrength?: number }; signal?: AbortSignal } = {}
 ): Promise<Blob> => {
   if (isCartesiaVoice(voiceId)) {
     throw new Error(
@@ -500,7 +500,8 @@ export const speechToSpeech = async (
     );
   }
   const formData = new FormData();
-  formData.append('audio', audioBlob, 'audio.wav');
+  // Its own name, so the server knows a video from a sound.
+  formData.append('audio', audioBlob, audioBlob instanceof File ? audioBlob.name : 'audio.wav');
   formData.append('voiceId', voiceId);
   formData.append('modelId', modelId);
   if (voiceSettings) formData.append('voiceSettings', JSON.stringify(voiceSettings));
@@ -509,8 +510,9 @@ export const speechToSpeech = async (
   }
   if (outputFormat) formData.append('outputFormat', outputFormat);
   if (seed !== undefined) formData.append('seed', String(seed));
+  if (controls) formData.append('controls', JSON.stringify(controls));
 
-  return apiAudioUpload('/elevenlabs/speech-to-speech', formData, keys(apiKey));
+  return apiAudioUpload('/elevenlabs/speech-to-speech', formData, { ...keys(apiKey), signal });
 };
 
 /** Clones a voice from one or more audio samples. */

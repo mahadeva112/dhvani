@@ -395,16 +395,19 @@ import { roomForTake } from './services/takeRoom';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
 import { stripTags, tagsOf } from './server/lib/lineTags.js';
 import {
-  laneClips,
+  effectOnLines,
+  keepCheckedLines,
   keptVoiceTakes,
   lineVoiceIds,
   linesOutOfVoice,
-  linesToChange,
+  onlySomeIn,
   putChangedLines,
-  speakersOf,
+  putLinesBack,
   takeIsIn,
   voiceChangeLines,
   voiceChangeTakes,
+  voiceLines,
+  type ChangedLine,
   type ChangedVoice,
   type ChangedVoices,
   type RetakeVoiceProgress,
@@ -412,6 +415,7 @@ import {
   type SpeakerVoices,
   type VoiceChangeSettings,
 } from './services/voiceChangeService';
+import type { VoiceEffect } from './services/voiceEffects';
 import { LiveDubEngine, clipsEnd, liveClips } from './services/liveDubEngine';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
@@ -5077,7 +5081,7 @@ export default function App() {
       });
       return;
     }
-    const changedVoice = changedVoiceOf(job, speaker);
+    const changedVoice = changedVoiceOf(job, speaker, unit.key);
     const showStage = (stage: RetakeVoiceProgress['stage'], bankId = bank.bankId) => {
       if (changedVoice) setRetakeProgress(previous => ({
         ...previous, [job.id]: { key: unit.key, bankId, targetId: changedVoice.voiceId, stage },
@@ -7845,65 +7849,46 @@ export default function App() {
     seekAll(0);
   }, [pauseAll, seekAll]);
 
-  // Voice Changer: Replace source audio with transformed speech
-  const handleApplyTransformedAudio = useCallback(
+  // Voice changer: a changed recording to dub, as a project of its own beside the others.
+  const handleProjectFromRecording = useCallback(
     async (newAudioFile: File, newAudioBuffer: AudioBuffer) => {
-      if (activeJob) {
-        try {
-          const { metadata, segments } = await analyzeAudio(newAudioFile);
-          updateJob(activeJob.id, {
-            file: newAudioFile,
-            audioBuffer: newAudioBuffer,
-            audioMetadata: metadata,
-            segments: segments.length > 0 ? segments : activeJob.segments,
-            status: ProcessingStatus.READY,
-          });
-        } catch {
-          updateJob(activeJob.id, {
-            file: newAudioFile,
-            audioBuffer: newAudioBuffer,
-            status: ProcessingStatus.READY,
-          });
-        }
-      } else {
-        const newJob: BatchJob = {
-          id: `job_${Date.now()}`,
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          file: newAudioFile,
-          status: ProcessingStatus.READY,
-          script: '',
-          language: selectedLanguage,
-          manualDuration: '',
-          expression: 'Warm, conversational studio tone',
-          pronunciations: [],
-          customPrompt,
-          promptPresetId,
-          history: { past: [], future: [] },
-          audioMetadata: null,
-          audioBuffer: newAudioBuffer,
-          segments: [],
-          xmlOutput: '',
-          validationResult: null,
-          synthesizedAudioUrl: null,
-          synthesizedBlob: null,
-          srtUrl: null,
-          srtBlob: null,
-          synthAudioBuffer: null,
-          errorMsg: null,
-        };
-        try {
-          const { metadata, segments } = await analyzeAudio(newAudioFile);
-          newJob.audioMetadata = metadata;
-          newJob.segments = segments;
-        } catch {}
-        await saveJobToStorage(newJob);
-        // A new project goes in beside the others; nothing is deleted until the user deletes it.
-        setQueue((prev) => [newJob, ...prev]);
-        setActiveJobId(newJob.id);
-      }
+      const newJob: BatchJob = {
+        id: `job_${Date.now()}`,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        file: newAudioFile,
+        status: ProcessingStatus.READY,
+        script: '',
+        language: selectedLanguage,
+        manualDuration: '',
+        expression: 'Warm, conversational studio tone',
+        pronunciations: [],
+        customPrompt,
+        promptPresetId,
+        history: { past: [], future: [] },
+        audioMetadata: null,
+        audioBuffer: newAudioBuffer,
+        segments: [],
+        xmlOutput: '',
+        validationResult: null,
+        synthesizedAudioUrl: null,
+        synthesizedBlob: null,
+        srtUrl: null,
+        srtBlob: null,
+        synthAudioBuffer: null,
+        errorMsg: null,
+      };
+      try {
+        const { metadata, segments } = await analyzeAudio(newAudioFile);
+        newJob.audioMetadata = metadata;
+        newJob.segments = segments;
+      } catch {}
+      await saveJobToStorage(newJob);
+      // A new project goes in beside the others; nothing is deleted until the user deletes it.
+      setQueue((prev) => [newJob, ...prev]);
+      setActiveJobId(newJob.id);
     },
-    [activeJob, selectedLanguage, customPrompt, promptPresetId, updateJob]
+    [selectedLanguage, customPrompt, promptPresetId]
   );
 
   // Voice Changer: its result takes the place of the track it worked on, the synced dub or an earlier dub
@@ -7993,18 +7978,80 @@ export default function App() {
   };
 
   /** A speaker's changed voice, while it holds: what their retakes are changed into. */
-  const changedVoiceOf = (job: BatchJob, speaker: string): ChangedVoice | null => changedVoicesStill(job)?.[speaker] ?? null;
+  const changedVoiceOf = (job: BatchJob, speaker: string, key?: string): ChangedVoice | null => {
+    const voice = changedVoicesStill(job)?.[speaker] ?? null;
+    // Only some of their lines were changed: a line still in the dub voice is retaken in the dub voice.
+    if (!voice?.some || !key) return voice;
+    const kept = job.syncTakes?.[key];
+    return takeIsIn(kept?.takes.find((t) => t.id === kept.active), voice) ? voice : null;
+  };
 
   /** Changed voices as the voice changer takes them, each speaker with their own settings. */
   const voicesToChange = (voices: ChangedVoices): SpeakerVoices =>
     Object.fromEntries(Object.entries(voices).map(([speaker, v]) => [speaker, { voiceId: v.voiceId, name: v.name, settings: v.settings }]));
 
+  /** The dub rendered again as the project has it now. */
+  const renderDubOf = (jobId: string, delay = 0) => {
+    const now = queueRef.current.find((j) => j.id === jobId);
+    if (!now?.syncBank || !now.syncBankBlob || !now.syncBaseReport) return;
+    scheduleSyncEditRender(
+      jobId,
+      { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits: now.syncEdits || null, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
+      delay
+    );
+  };
+
+  /** Copies of lines that play the line's old samples as their own play its new ones. */
+  const copiesWith = (edits: SyncEdits | null | undefined, was: SyncBank, is: SyncBank) => {
+    const moved = new Map<number, { bankStart: number; gain: number }>();
+    was.lines.forEach((line, n) => {
+      const next = is.lines[n];
+      if (next && next.key === line.key && next.bankStart !== line.bankStart) moved.set(line.bankStart, { bankStart: next.bankStart, gain: next.gain });
+    });
+    return moved.size > 0 ? moveCopyAudio(edits, (bankStart) => moved.get(bankStart) ?? bankStart) : edits || null;
+  };
+
   /**
-   * Changes `lines` of the synced dub into `voices`, each fitted to its old
-   * length, and puts them in the bank as takes of their lines, so every line
-   * keeps its place and its edits; the dub is rendered again with them.
-   * `remember` keeps the voices as the speakers' changed voices, for their
-   * retakes; `busy` marks each line busy while it changes.
+   * A voice changer run over lines of the synced dub: what is finished goes in
+   * the bank as takes of their lines while the run goes on, each as long as
+   * before, so every line keeps its place and its edits. All of it is one Undo
+   * step; the dub is rendered with it at the end.
+   */
+  const runInDub = async (
+    jobId: string,
+    run: (commit: (changed: ChangedLine[]) => Promise<string[]>) => Promise<{ changed: number; failed: number; error: Error | null }>,
+    step = { label: 'Voice changer', key: `run:voice-changer-${newSyncId()}` }
+  ): Promise<{ changed: number; error: string | null }> => {
+    const jobNow = () => queueRef.current.find((j) => j.id === jobId);
+    let bankPut: string | null = null;
+    // The queue has a change a render later.
+    const settled = () => (bankPut ? waitFor(() => jobNow()?.syncBank?.bankId === bankPut) : Promise.resolve(true));
+    const commit = async (changed: ChangedLine[]) => {
+      await settled();
+      for (let tries = 0; ; tries++) {
+        const now = jobNow();
+        if (!now?.syncBank || !now.syncBankBlob || !now.syncBaseReport) throw new Error('This dub no longer has its lines, so the changed ones could not be put in it.');
+        const put = await putChangedLines({ bank: now.syncBank, bankBlob: now.syncBankBlob, takes: now.syncTakes, report: now.syncBaseReport, changed });
+        // A Sync or a take picked while the lines were sent: put in what the dub is now.
+        if (jobNow()?.syncBank?.bankId !== now.syncBank.bankId && tries < 3) continue;
+        const edits = copiesWith(now.syncEdits, now.syncBank, put.bank);
+        updateJob(jobId, { syncBank: put.bank, syncBankBlob: put.bankBlob, syncTakes: put.takes, ...(edits !== (now.syncEdits || null) && { syncEdits: edits }) }, step);
+        bankPut = put.bank.bankId;
+        setSyncEditStatus(jobId, { state: 'pending' });
+        return put.lost;
+      }
+    };
+    const { changed, error } = await run(commit);
+    refreshQuota();
+    await settled();
+    if (bankPut) renderDubOf(jobId);
+    return { changed, error: error?.message ?? null };
+  };
+
+  /**
+   * Changes `lines` of the synced dub into `voices` (runInDub). `remember`
+   * keeps the voices as the speakers' changed voices, for their retakes;
+   * `busy` marks each line busy while it changes.
    */
   const changeSyncLines = async (
     jobId: string,
@@ -8021,85 +8068,75 @@ export default function App() {
     }: { settings?: VoiceChangeSettings; remember?: boolean; busy?: boolean; onLine?: (key: string, progress: LineProgress) => void; signal?: AbortSignal } = {}
   ): Promise<{ changed: number; error: string | null }> => {
     const fallback = settings ?? Object.values(voices).find((v) => v.settings)?.settings;
-    if (!fallback || lines.length === 0) return { changed: 0, error: null };
-    const { changed, error } = await voiceChangeLines(
-      { bank, bankBlob, lines, voices, settings: fallback },
-      {
-        apiKey: elApiKey,
-        signal,
-        onLine: (key, progress) => {
-          if (busy && progress.state === 'changing') setSyncTakesBusy({ jobId, key });
-          onLine?.(key, progress);
-        },
-      }
+    const job = queueRef.current.find((j) => j.id === jobId);
+    if (!fallback || lines.length === 0 || !job?.syncBaseReport) return { changed: 0, error: null };
+    const report = job.syncBaseReport;
+    const step = { label: 'Voice changer', key: `run:voice-changer-${newSyncId()}` };
+    const result = await runInDub(jobId, (commit) =>
+      voiceChangeLines(
+        { bank, bankBlob, lines, takes: job.syncTakes, report, voices, settings: fallback },
+        {
+          apiKey: elApiKey,
+          signal,
+          commit,
+          onLine: (key, progress) => {
+            if (busy && progress.state === 'changing') setSyncTakesBusy({ jobId, key });
+            onLine?.(key, progress);
+          },
+        }
+      ),
+      step
     );
     if (busy) setSyncTakesBusy((now) => (now?.jobId === jobId ? null : now));
-    refreshQuota();
-    // Lines finished before a stop are kept: they are paid for.
-    if (changed.length === 0) return { changed: 0, error: error?.message ?? null };
-    // A Sync or a take picked meanwhile made a new bank: these lines belong to the old one.
     const now = queueRef.current.find((j) => j.id === jobId);
-    if (!now?.syncBank || now.syncBank.bankId !== bank.bankId || !now.syncBankBlob || !now.syncBaseReport) {
-      return { changed: 0, error: 'The dub changed while its voice was being changed. Try again.' };
+    if (remember && result.changed > 0 && now?.syncBank && now.syncBaseReport) {
+      const playing = lineVoiceIds(now.syncBank, now.syncTakes);
+      const linesIn = (speaker: string, voiceId: string) => now.syncBank!.lines.filter((l) => l.speaker === speaker && playing[l.key] === voiceId).length;
+      const remembered: ChangedVoices = { ...(now.syncChangedVoices || {}) };
+      for (const speaker of new Set(lines.map((l) => l.speaker))) {
+        const v = voices[speaker];
+        const had = remembered[speaker];
+        // One line tried in another voice doesn't take the place of the voice the rest are in.
+        if (had && had.voiceId !== v.voiceId && linesIn(speaker, had.voiceId) > linesIn(speaker, v.voiceId)) continue;
+        const { some: _some, ...voice } = { voiceId: v.voiceId, name: v.name, settings: v.settings ?? fallback, over: dubVoiceOf(now, speaker), some: false };
+        remembered[speaker] = { ...voice, ...(onlySomeIn(now.syncBank, now.syncBaseReport, now.syncTakes, speaker, voice) && { some: true }) };
+      }
+      updateJob(jobId, { syncChangedVoices: remembered }, step);
     }
-    const put = await putChangedLines(
-      { bank: now.syncBank, bankBlob: now.syncBankBlob, takes: now.syncTakes, report: now.syncBaseReport, changed }
-    );
-    const remembered: ChangedVoices | undefined = remember
-      ? {
-          ...(now.syncChangedVoices || {}),
-          ...Object.fromEntries(
-            Object.entries(voices).map(([speaker, v]) => [speaker, { voiceId: v.voiceId, name: v.name, settings: v.settings ?? fallback, over: dubVoiceOf(now, speaker) }])
-          ),
-        }
-      : undefined;
-    // Edits stay exactly as they were: each line is as long as before, so they fit it.
-    // Copies that kept the line's old samples as their own play the changed ones too.
-    const changedAt = new Map<number, { bankStart: number; gain: number }>();
-    now.syncBank.lines.forEach((line, n) => {
-      const next = put.bank.lines[n];
-      if (next && next.key === line.key && next.bankStart !== line.bankStart) changedAt.set(line.bankStart, { bankStart: next.bankStart, gain: next.gain });
-    });
-    const edits = changedAt.size > 0 ? moveCopyAudio(now.syncEdits, (bankStart) => changedAt.get(bankStart) ?? bankStart) : now.syncEdits || null;
-    updateJob(jobId, {
-      syncBank: put.bank,
-      syncBankBlob: put.bankBlob,
-      syncTakes: put.takes,
-      ...(edits !== (now.syncEdits || null) && { syncEdits: edits }),
-      ...(remembered && { syncChangedVoices: remembered }),
-    });
-    scheduleSyncEditRender(
-      jobId,
-      {
-        bank: put.bank,
-        bankBlob: put.bankBlob,
-        baseReport: now.syncBaseReport,
-        edits,
-        sourceDuration: sourceDurationOf(now),
-        source: now.audioBuffer,
-      },
-      0
-    );
-    return { changed: changed.length, error: error?.message ?? null };
+    return result;
   };
 
   /**
-   * Voice changer, line by line: each line of the synced dub changed on its
-   * own and fitted to its old length, then put in the bank as a take of that
-   * line, so every line keeps its place and its edits. The dub is rendered
-   * again with them; the old voice stays in each line's takes. The speakers
-   * keep the voice: their retakes are changed into it too.
+   * Voice changer: the lines asked for of the synced dub, changed into their
+   * speaker's voice or given an effect, each keeping its place and its edits.
+   * The old voice stays in each line's takes. The speakers keep the voice:
+   * their retakes are changed into it too.
    */
-  const handleVoiceChangeLines = async (
-    voices: SpeakerVoices,
-    settings: VoiceChangeSettings,
+  const handleVoiceChangerRun = async (
+    what: { voices: SpeakerVoices; settings: VoiceChangeSettings } | { effect: VoiceEffect },
     { keys, onLine, signal }: { keys: string[]; onLine: (key: string, progress: LineProgress) => void; signal: AbortSignal }
   ): Promise<{ changed: number; error: string | null }> => {
     const job = activeJob;
     if (!job?.syncBank || !job.syncBankBlob || !job.syncBaseReport) return { changed: 0, error: 'This dub has no synced lines to change.' };
-    // Only the lines asked for: one changed already isn't changed again.
-    const lines = linesToChange(job.syncBank, voices).filter((line) => keys.includes(line.key));
-    return changeSyncLines(job.id, job.syncBank, job.syncBankBlob, lines, voices, { settings, remember: true, onLine, signal });
+    const { syncBank: bank, syncBankBlob: bankBlob, syncBaseReport: report } = job;
+    const lines = bank.lines.filter((line) => keys.includes(line.key));
+    if ('effect' in what) return runInDub(job.id, (commit) => effectOnLines({ bank, bankBlob, lines, takes: job.syncTakes, report, effect: what.effect }, { commit, onLine, signal }));
+    return changeSyncLines(job.id, bank, bankBlob, lines.filter((line) => what.voices[line.speaker]), what.voices, { settings: what.settings, remember: true, onLine, signal });
+  };
+
+  /** Voice changer: lines back in the take they were changed from, where they are, edits kept. */
+  const handleVoiceChangerBack = (keys: string[]) => {
+    const job = activeJob;
+    if (!job?.syncBank || !job.syncBankBlob || !job.syncBaseReport) return;
+    const back = putLinesBack(job.syncBank, job.syncTakes, keys);
+    const edits = copiesWith(job.syncEdits, job.syncBank, back.bank);
+    updateJob(job.id, { syncBank: back.bank, syncTakes: back.takes, ...(edits !== (job.syncEdits || null) && { syncEdits: edits }) }, { label: 'Old voice back' });
+    scheduleSyncEditRender(job.id, { bank: back.bank, bankBlob: job.syncBankBlob, baseReport: job.syncBaseReport, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer }, 0);
+  };
+
+  /** Voice changer: lines to check, listened to and kept. */
+  const handleVoiceChangerKeep = (keys: string[]) => {
+    if (activeJob) updateJob(activeJob.id, { syncTakes: keepCheckedLines(activeJob.syncTakes, keys) }, { label: 'Changed line kept' });
   };
 
   /**
@@ -8176,14 +8213,16 @@ export default function App() {
   /** What the voice changer needs to change the synced dub line by line; null for a dub that isn't synced. */
   const voiceChangeLineByLine = useMemo(() => {
     if (!isVoiceChangerOpen || !activeJob?.syncBank || !activeJob.syncBankBlob || !activeJob.syncBaseReport) return null;
+    const lines = voiceLines(activeJob.syncBank, activeJob.syncEdits, activeJob.syncTakes, activeJob.syncBaseReport);
     return {
-      speakers: speakersOf(activeJob.syncBank),
-      clips: laneClips(activeJob.syncBank, activeJob.syncEdits, sourceDurationOf(activeJob)),
-      duration: sourceDurationOf(activeJob),
-      cast: Object.fromEntries(Object.entries(activeJob.cast || {}).map(([speaker, voice]) => [speaker, voice.voiceId])),
-      lineVoices: lineVoiceIds(activeJob.syncBank, activeJob.syncTakes),
+      projectId: activeJob.id,
+      lines,
+      dubVoices: Object.fromEntries([...new Set(lines.map((line) => line.speaker))].map((speaker) => [speaker, dubVoiceOf(activeJob, speaker)])),
+      bankBlob: activeJob.syncBankBlob,
+      sampleRate: activeJob.syncBank.sampleRate,
+      float: activeJob.syncBank.float,
     };
-  }, [isVoiceChangerOpen, activeJob?.syncBank, activeJob?.syncBankBlob, activeJob?.syncBaseReport, activeJob?.syncEdits, activeJob?.cast, activeJob?.syncTakes]);
+  }, [isVoiceChangerOpen, activeJob?.syncBank, activeJob?.syncBankBlob, activeJob?.syncBaseReport, activeJob?.syncEdits, activeJob?.cast, activeJob?.syncTakes, elVoiceId]);
 
   /** The finished dub (the synced one once there is one), which is what the voice changer works on (not the source speech). */
   const voiceChangerBuffer = (playsSynced ? activeJob?.syncedAudioBuffer : activeJob?.synthAudioBuffer) || null;
@@ -8691,7 +8730,7 @@ export default function App() {
             if (activeJob) autoRetakeStopRef.current[activeJob.id] = true;
           }}
           onClearSyncTakes={handleClearSyncTakes}
-          changedVoiceOf={activeJob ? (speaker: string) => changedVoiceOf(activeJob, speaker) : undefined}
+          changedVoiceOf={activeJob ? (speaker: string, key?: string) => changedVoiceOf(activeJob, speaker, key) : undefined}
           onChangeSyncTakeVoice={handleChangeTakeVoice}
           onForgetChangedVoice={handleForgetChangedVoice}
           syncTakesBusy={activeJob && syncTakesBusy?.jobId === activeJob.id ? syncTakesBusy.key : null}
@@ -8850,21 +8889,20 @@ export default function App() {
         take={voiceChangeTake}
         dubbedAudioFile={voiceChangerDubFile}
         // A synced dub held as peaks only: the voice changer decodes its file when it opens.
-        dubbedAudioBuffer={decodedBuffer(voiceChangerBuffer)}
         originalAudioFile={activeJob?.file || null}
-        originalAudioBuffer={activeJob?.audioBuffer || null}
+        originalAudioSeconds={activeJob?.audioBuffer?.duration ?? null}
         elApiKey={elApiKey}
         availableVoices={availableVoices}
-        selectedVoiceId={elVoiceId}
-        onSelectVoiceId={handleElVoiceIdChange}
-        onApplyTransformedAudio={handleApplyTransformedAudio}
-        onSetDubbedMaster={handleSetDubbedMaster}
+        dubVoiceId={elVoiceId}
+        onNewProject={handleProjectFromRecording}
+        onReplaceDub={handleSetDubbedMaster}
         onRefreshVoices={fetchVoices}
         targetLanguage={activeJob?.language || selectedLanguage}
         cartesiaAvailable={cartesiaConfigured}
-        lineByLine={voiceChangeLineByLine}
-        onChangeLines={handleVoiceChangeLines}
-        editRender={playsSynced && activeJob?.syncBank ? syncEditStatus.state : 'ready'}
+        dubLines={voiceChangeLineByLine}
+        onChangeLines={handleVoiceChangerRun}
+        onLinesBack={handleVoiceChangerBack}
+        onKeepLines={handleVoiceChangerKeep}
       />
 
       {/* Standalone text-to-speech studio, both engines */}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { effectLabel } from '../services/voiceEffects';
 import { AlertTriangle, ArrowLeftRight, Check, Headphones, Keyboard, Loader2, Lock, Mic, Pause, Pencil, Play, RotateCcw, Tag, Trash2, X } from 'lucide-react';
 import type { LineSuggestion, SyncUnitReport } from '../services/syncService';
 import type { RewriteDirection } from './SyncPreviewPanel';
@@ -1202,7 +1203,7 @@ export const TakesPanel: React.FC<{
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="text-[12.5px] font-medium text-slate-100">{takeName(take, n)}</span>
-                  {take.kind !== 'sync' && <span className="text-[11px] text-slate-400">{take.voice ? `Voice changed · ${take.voice}` : directionLabel(take.direction)}</span>}
+                  {take.kind !== 'sync' && <span className="text-[11px] text-slate-400">{take.voice || take.effect ? [take.voice && `Voice changed · ${take.voice}`, take.effect && effectLabel(take.effect)].filter(Boolean).join(' · ') : directionLabel(take.direction)}</span>}
                   {take.text === lineNow && take.spoken && tagsOf(take.spoken).map((t, i) => <TagChip key={i} tag={t} />)}
                   {take.phrase && <span className="text-[11px] text-indigo-300 truncate max-w-[16rem]">only “{take.phrase}”</span>}
                   {take.continuous && (

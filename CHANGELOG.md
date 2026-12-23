@@ -16,6 +16,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Keys:** Ctrl + 1 to 7 opens a tab, the left and right arrows go along them, Esc closes the window (it asks first while a file is being made).
 - **Set up the archive opens over the Export window.** It opened behind it.
 
+### Voice changer
+
+- **Every line of the dub, with its words.** Pick a voice for each speaker at the left, tick the lines to change, or try one line first. The cost in credits shows before anything is sent.
+- **Before and After from the same moment.** Change between them while a line plays (B), as loud as each other. Space plays, the up and down arrows go through the lines.
+- **ElevenLabs' Voice Changer v2**, new in December: closer to the voice and to the reading, at the same price, with Accent and Melody. The older one is in the list beside the window's name.
+- **To check.** Lines that came back much longer or shorter, or with a word missing (it says which), are listed on their own: keep them, change them again or put the old voice back, one at a time.
+- **Changing a line again starts from the voice it was dubbed in**, not from the changed one, so nothing is lost by trying other settings.
+- **Effects go on lines too**, and keep their length: Deeper made the dub 22% longer and Brighter 18% shorter. Whisper and Robot are made anew, and an effect no longer clears Audio edit. They are free.
+- **Less is stretched.** A line that came back a hair longer or shorter is fitted in the quiet at its end. A very short line is sent with the speech around it, so it sounds like the rest.
+- **One line that fails no longer stops the others**, a busy ElevenLabs is asked again, and lines already changed go into the dub while the rest are made. The whole run is one Undo.
+- **Recordings and videos over 5 minutes work**, changed in parts cut where it is quiet. A changed recording can become a project of its own; it no longer takes the place of the open project's sound.
+- **Fixed:** a result from one project offered in another; no way back to the dub after another file; the microphone left on after the window closed; the dub's own voice picked from the start; a count of every line when only one was changed.
+
 ### First page
 
 - **Start a dub from a YouTube or Google Drive link.** Paste it under "Drop audio or video here" (or press Ctrl + V anywhere on the page, or drag it in). Dhvani shows the video, downloads it, and transcribes it when "Transcribe when it is in" is on. YouTube comes in 4K, 1080p, 720p or as sound only, always with the video's original sound, not an auto-dub.

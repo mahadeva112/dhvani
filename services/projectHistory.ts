@@ -108,6 +108,8 @@ const EXTRA_FIELDS = [
 export const HISTORY_STEP_LIMIT = 1000;
 /** A pause longer than this starts a new step, for changes that say they are one (typing, a slider). */
 export const HISTORY_MERGE_MS = 1500;
+/** A key that begins so names one run of work (a voice change over many lines): its steps are one, however long it takes. */
+export const RUN_KEY = 'run:';
 /** The Syncs before the one playing whose bank is kept, so undo can go back past them. */
 export const KEPT_SYNCS = 3;
 /** Where undo stops on a project that had no history yet. */
@@ -356,7 +358,7 @@ const push = (history: ProjectHistory, state: HistoryState, { label, key, now }:
   const steps = history.steps.slice(0, history.at + 1);
   const last = steps[steps.length - 1];
   const nothingUndone = history.at === history.steps.length - 1;
-  if (key && nothingUndone && steps.length > 1 && last.key === key && now - last.time < HISTORY_MERGE_MS) {
+  if (key && nothingUndone && steps.length > 1 && last.key === key && (key.startsWith(RUN_KEY) || now - last.time < HISTORY_MERGE_MS)) {
     steps[steps.length - 1] = { ...last, ...packed, time: now };
   } else {
     steps.push({ ...packed, label, time: now, ...(key ? { key } : {}) });

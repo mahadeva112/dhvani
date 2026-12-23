@@ -111,6 +111,16 @@ test('changes with the same key close together are one step, apart they are two'
   assert.equal((stateAt(h, 1).state.segments![0] as AudioSegment).textTarget, 'on');
 });
 
+test('one long run of work is one step, however far apart its parts are; the next run is its own', () => {
+  const s0 = synced('e1');
+  const at = (text: string) => ({ ...s0, segments: [cue('1', text), s0.segments![1]] });
+  let h = recordProjectStep(null, s0, at('a'), { label: 'Voice changer', key: 'run:1', now: 1000 });
+  h = recordProjectStep(h, at('a'), at('b'), { label: 'Voice changer', key: 'run:1', now: 90_000 });
+  assert.equal(h.steps.length, 2);
+  h = recordProjectStep(h, at('b'), at('c'), { label: 'Voice changer', key: 'run:2', now: 90_100 });
+  assert.equal(h.steps.length, 3);
+});
+
 test('a thousand steps keep the first one, and the pool holds each version once', () => {
   let state = synced('e1');
   let h = recordProjectStep(null, state, state, { label: 'nothing' });

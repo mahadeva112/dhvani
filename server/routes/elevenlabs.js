@@ -19,7 +19,9 @@ import {
 } from '../providers/elevenlabs/speech.js';
 import { libraryFilters, parseVoiceQuery } from '../lib/voiceSearch.js';
 import { startDubbing, dubbingStatus, dubbingTranscript, deleteDubbing } from '../providers/elevenlabs/dubbing.js';
-import { assertSupportedMedia, cleanupFiles, extractMusicTrack, isVideoFile } from '../lib/media.js';
+import { assertSupportedMedia, cleanupFiles, decodeAudio, decodeFile, encodeAudio, extractMusicTrack, ffmpegAvailable, isVideoFile, parseOutputFormat, probeDuration, timeStretch } from '../lib/media.js';
+import { changeInParts, PART_SECONDS, STS_PCM_RATES } from '../lib/voiceChange.js';
+import { pcmToWav } from '../lib/wav.js';
 import { borrowOriginal } from '../lib/originals.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob } from '../lib/dubJobs.js';
 
@@ -223,33 +225,74 @@ elevenLabsRouter.post('/elevenlabs/tts/jobs/:jobId/cancel', (req, res) => {
   res.json({ cancelled: cancelDubJob(req.params.jobId) });
 });
 
-/** POST /api/elevenlabs/speech-to-speech — voice conversion. */
+/** ElevenLabs takes files under 50 MB in the voice changer. */
+const STS_FILE_BYTES = 48 * 1024 * 1024;
+
+/**
+ * POST /api/elevenlabs/speech-to-speech — a whole file in another voice. A
+ * video, or a file over ElevenLabs' 5 minutes or 50 MB, is changed in parts
+ * cut where it is quiet and comes back as one WAV of the same length.
+ */
 elevenLabsRouter.post(
   '/elevenlabs/speech-to-speech',
   cleanupUploads,
   upload.single('audio'),
   asyncHandler(async (req, res) => {
-    const { voiceId, modelId, voiceSettings, removeBackgroundNoise, outputFormat, seed } = req.body || {};
+    const { voiceId, modelId, voiceSettings, removeBackgroundNoise, outputFormat, seed, controls } = req.body || {};
+    const parsed = (text) => {
+      try {
+        return text ? JSON.parse(text) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) controller.abort();
+    });
+    const change = (file, format) =>
+      speechToSpeech(
+        {
+          voiceId,
+          file,
+          modelId: modelId || undefined,
+          voiceSettings: parsed(voiceSettings),
+          removeBackgroundNoise: removeBackgroundNoise === undefined ? undefined : removeBackgroundNoise === 'true',
+          outputFormat: format,
+          seed: seed === undefined || seed === '' ? undefined : Number(seed),
+          controls: parsed(controls),
+        },
+        { apiKey: apiKey(req), signal: controller.signal }
+      );
 
-    let parsedSettings;
-    try {
-      parsedSettings = voiceSettings ? JSON.parse(voiceSettings) : undefined;
-    } catch {
-      parsedSettings = undefined;
+    if (!req.file) throw new ApiError('No source audio was uploaded for voice conversion.', { status: 400, code: 'no_file' });
+    const video = isVideoFile(req.file.originalname, req.file.mimetype);
+    const inParts = video || req.file.size > STS_FILE_BYTES || ((await probeDuration(req.file.path)) ?? 0) > PART_SECONDS;
+    if (inParts) {
+      if (!(await ffmpegAvailable())) throw new ApiError('Changing a video or a file over 5 minutes needs ffmpeg. Install ffmpeg and try again.', { status: 501, code: 'ffmpeg_missing' });
+      // WAV is raw PCM with a header: each part is asked for as PCM, or as the MP3 the plan allows.
+      const asked = String(outputFormat || '').replace(/^wav_/, 'pcm_');
+      const format = parseOutputFormat(asked) ? asked : 'mp3_44100_128';
+      const { sampleRate } = parseOutputFormat(format);
+      if (!STS_PCM_RATES.includes(sampleRate)) throw new ApiError(`A voice cannot be changed at ${sampleRate} Hz.`, { status: 400, code: 'sts_sample_rate' });
+      const wav = async (part) => pcmToWav(await encodeAudio(part, `pcm_${sampleRate}`), { sampleRate });
+      const samples = await decodeFile(req.file.path, sampleRate);
+      if (samples.length === 0) throw new ApiError('This file has no sound to change.', { status: 400, code: 'no_sound' });
+      const changed = await changeInParts(
+        samples,
+        sampleRate,
+        async (part) => {
+          const answer = await change({ buffer: await wav(part), mimetype: 'audio/wav', originalname: 'part.wav' }, format);
+          return decodeAudio(Buffer.from(await answer.arrayBuffer()), format);
+        },
+        (part, rate) => timeStretch(part, sampleRate, rate)
+      );
+      res.setHeader('Content-Type', 'audio/wav');
+      res.end(await wav(changed));
+      return;
     }
 
-    const providerResponse = await speechToSpeech(
-      {
-        voiceId,
-        file: req.file,
-        modelId: modelId || 'eleven_multilingual_sts_v2',
-        voiceSettings: parsedSettings,
-        removeBackgroundNoise: removeBackgroundNoise === undefined ? undefined : removeBackgroundNoise === 'true',
-        outputFormat,
-        seed: seed === undefined || seed === '' ? undefined : Number(seed),
-      },
-      { apiKey: apiKey(req) }
-    );
+    const providerResponse = await change(req.file, outputFormat);
 
     await streamAudio(providerResponse, res);
   })

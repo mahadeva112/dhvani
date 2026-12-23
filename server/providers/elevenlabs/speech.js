@@ -691,12 +691,33 @@ export const STS_OUTPUT_FORMATS = [
   'wav_48000',
 ];
 
+/** Voice Changer v2 (2026-12-14): closer to the voice and to the reading, 48 kHz, at v1's price. */
+export const STS_MODEL = 'eleven_voice_changer_v2';
+/** The accents v2 can put on besides the voice's own. */
+export const STS_ACCENTS = ['american', 'british', 'australian', 'canadian', 'indian', 'nigerian', 'scottish', 'south_african'];
+
+/**
+ * v2's own controls as form fields: how much of the voice's (or `accent`'s)
+ * accent and melody the reading takes on. v1 refuses them, and 0 is its
+ * default, so only what is set for v2 is sent. Cadence is never sent: it
+ * changes how long the reading is, and a dub's lines must keep their length.
+ */
+export const stsControls = (modelId, { accentStrength, accent, melodyStrength } = {}) => {
+  if (!/^eleven_voice_changer_v2/.test(modelId || '')) return {};
+  const share = (value) => (Number(value) > 0 ? Math.min(1, Number(value)) : 0);
+  return {
+    ...(share(accentStrength) > 0 && { accent_strength: share(accentStrength) }),
+    ...(share(accentStrength) > 0 && STS_ACCENTS.includes(accent) && { target_accent: accent }),
+    ...(share(melodyStrength) > 0 && { melody_strength: share(melodyStrength) }),
+  };
+};
+
 /**
  * Speech-to-speech voice conversion. `file` is an upload (`path`) or a clip
  * already in memory (`buffer`); `signal` cancels it.
  */
 export const speechToSpeech = async (
-  { voiceId, file, modelId = 'eleven_multilingual_sts_v2', voiceSettings, removeBackgroundNoise, outputFormat, seed },
+  { voiceId, file, modelId = STS_MODEL, voiceSettings, removeBackgroundNoise, outputFormat, seed, controls },
   { apiKey, signal } = {}
 ) => {
   const cleanVoiceId = requireVoiceId(voiceId);
@@ -721,10 +742,11 @@ export const speechToSpeech = async (
     form.append('remove_background_noise', String(removeBackgroundNoise));
   }
   if (Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32) form.append('seed', String(seed));
+  for (const [name, value] of Object.entries(stsControls(modelId, controls))) form.append(name, String(value));
 
   const format = STS_OUTPUT_FORMATS.includes(outputFormat) ? outputFormat : 'mp3_44100_128';
   return elevenLabsMultipart(
-    `/speech-to-speech/${encodeURIComponent(cleanVoiceId)}?output_format=${encodeURIComponent(format)}`,
+    `/voice-changer/${encodeURIComponent(cleanVoiceId)}?output_format=${encodeURIComponent(format)}`,
     form,
     { apiKey, signal }
   );

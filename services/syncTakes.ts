@@ -101,6 +101,12 @@ export interface SyncTake {
   voice?: string;
   /** Its id: what tells a take already in a speaker's changed voice from one to change. */
   voiceId?: string;
+  /** Made from another take of the line by the voice changer, at its length: that take's `hash`. What "Old voice" goes back to, and what it is changed from again. */
+  was?: string;
+  /** The voice changer's effect on it (services/voiceEffects.ts). */
+  effect?: string;
+  /** Worth a listen: how much longer or shorter the voice changer gave it back (a share), and where a word went missing (seconds into it). Gone once the user keeps it. */
+  check?: { change?: number; missing?: [number, number] };
   /** The speaker whose voice reads it: the line's then, or another the line was given to since (services/speakerChange.ts). */
   speaker?: string;
   /** What the line said when the take was voiced. */
@@ -209,7 +215,7 @@ export const phraseLine = (text: string, from: number, to: number, say: string) 
 
 const HEADER_BYTES = 44;
 
-const wavHeader = (dataBytes: number, sampleRate: number, float: boolean) => {
+export const wavHeader = (dataBytes: number, sampleRate: number, float: boolean) => {
   const view = new DataView(new ArrayBuffer(HEADER_BYTES));
   const text = (at: number, value: string) => [...value].forEach((ch, i) => view.setUint8(at + i, ch.charCodeAt(0)));
   const bytes = float ? 4 : 2;
@@ -433,6 +439,9 @@ export const carryTakes = async ({
           ...(active.phrase && { phrase: active.phrase }),
           ...(active.voice && { voice: active.voice }),
           ...(active.voiceId && { voiceId: active.voiceId }),
+          ...(active.was && { was: active.was }),
+          ...(active.effect && { effect: active.effect }),
+          ...(active.check && { check: active.check }),
           ...(active.spoken && { spoken: active.spoken }),
           id: idAt(active.id, line.bankStart),
           kind: active.kind,

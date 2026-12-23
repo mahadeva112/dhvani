@@ -39,7 +39,7 @@ import { buildSyncUnits } from '../lib/syncUnits.js';
 import { validateAlignedWords } from '../lib/syncWordTiming.js';
 import { placeTake, placeOfCue } from '../lib/placeTake.js';
 import { refineWords, sayWords, splicedWords, wordsFromAlignment } from '../lib/takeWords.js';
-import { fitToLength, STS_PCM_RATES } from '../lib/voiceChange.js';
+import { fitToLength, lineOutOf, missingStretch, STS_PCM_RATES, withNeighbours } from '../lib/voiceChange.js';
 
 export const syncRouter = Router();
 
@@ -1186,18 +1186,21 @@ syncRouter.post(
  * POST /api/sync/voice-change — one line of the bank put through the voice
  * changer and fitted back to its old length (see voiceChange.js), so every
  * edit of it still fits. Body: `{ bankId, line: { bankStart, length, gain },
- * voiceId, modelId, voiceSettings, removeBackgroundNoise, seed, matchLoudness }`.
- * Nothing in the bank changes: replies `{ audioId, length, change, gain, hash }`,
+ * voiceId, modelId, voiceSettings, removeBackgroundNoise, seed, controls,
+ * matchLoudness, near: { before, after } }`, `near` being the same speaker's
+ * lines either side (`{ bankStart, length }`), sent along with a very short line.
+ * Nothing in the bank changes: replies `{ audioId, length, change, missing, gain, hash }`,
  * the new take (a WAV in the bank's own format, fetched from
  * /api/sync/audio/:audioId), how much longer or shorter the voice changer gave
- * it back as a share, the gain that keeps it at the line's level, and its hash.
+ * it back as a share, where a word went missing (`{ start, end }` seconds into
+ * the line, or null), the gain that keeps it at the line's level, and its hash.
  * `{ silent: true }` when the voice changer gave back no sound. A bank this
  * server no longer has is a 404 with code `edit_bank_missing`.
  */
 syncRouter.post(
   '/sync/voice-change',
   asyncHandler(async (req, res) => {
-    const { bankId, line, voiceId, modelId, voiceSettings, removeBackgroundNoise, seed, matchLoudness } = req.body || {};
+    const { bankId, line, voiceId, modelId, voiceSettings, removeBackgroundNoise, seed, controls, matchLoudness, near } = req.body || {};
     const entry = typeof bankId === 'string' ? bankFor(bankId) : null;
     if (!entry) throw new ApiError('The saved lines of this sync are not on the server.', { status: 404, code: 'edit_bank_missing' });
     const bankStart = Number(line?.bankStart);
@@ -1225,7 +1228,13 @@ syncRouter.post(
     const apiKey = req.get('x-elevenlabs-key') || undefined;
 
     const lineSamples = entry.samples.subarray(bankStart, bankStart + length);
-    const input = await encodeWav(sampleRate)(lineSamples);
+    const stretchOf = (part) => {
+      const from = Number(part?.bankStart);
+      const count = Number(part?.length);
+      return Number.isInteger(from) && Number.isInteger(count) && from >= 0 && count > 0 && from + count <= entry.samples.length ? entry.samples.subarray(from, from + count) : null;
+    };
+    const together = withNeighbours(lineSamples, { before: stretchOf(near?.before), after: stretchOf(near?.after) }, sampleRate);
+    const input = await encodeWav(sampleRate)(together ? together.samples : lineSamples);
     // Raw PCM at the bank's own rate: nothing to decode with ffmpeg and nothing resampled.
     const format = `pcm_${sampleRate}`;
     const response = await speechToSpeech(
@@ -1237,10 +1246,12 @@ syncRouter.post(
         removeBackgroundNoise: removeBackgroundNoise === true,
         outputFormat: format,
         seed: Number.isInteger(seed) ? seed : undefined,
+        controls: controls && typeof controls === 'object' ? controls : undefined,
       },
       { apiKey, signal }
     );
-    const decoded = await decodeAudio(Buffer.from(await response.arrayBuffer()), format);
+    const answer = await decodeAudio(Buffer.from(await response.arrayBuffer()), format);
+    const decoded = together ? lineOutOf(answer, together) : answer;
     if (signal.aborted) throw cancelledError('Voice change');
     if (decoded.length === 0 || !decoded.some((sample) => Math.abs(sample) > 1e-4)) {
       res.json({ silent: true });
@@ -1249,7 +1260,7 @@ syncRouter.post(
     if (decoded.length !== length && !(await ffmpegAvailable())) {
       throw new ApiError('Fitting a changed line to its old length needs ffmpeg. Install ffmpeg and try again.', { status: 501, code: 'ffmpeg_missing' });
     }
-    const fitted = await fitToLength(decoded, length, (samples, rate) => timeStretch(samples, sampleRate, rate));
+    const fitted = await fitToLength(decoded, length, (samples, rate) => timeStretch(samples, sampleRate, rate), sampleRate);
 
     // Written once in the bank's own format and read back, as a take is, so its hash is of what the bank will hold.
     const file = await encodeWav(sampleRate)(fitted.samples, { float: entry.float });
@@ -1261,6 +1272,7 @@ syncRouter.post(
       audioId: keepResult(file.buffer, file.contentType),
       length: written.length,
       change: fitted.change,
+      missing: missingStretch(lineSamples, written, sampleRate),
       gain,
       hash: clipHash(written),
     });
