@@ -1,0 +1,83 @@
+import { createAppIcon } from './createAppIcon';
+
+/*
+ * The big marks of Video edit's left rail and Motion's (docs/rail-icons-mocks.html, Mock A), drawn on the
+ * 20 px grid they are shown at. Each says what its page holds, in one colour.
+ */
+const DIAMONDS = 'M5 12l3 3-3 3-3-3zM15 2l3 3-3 3-3-3z';
+
+/** Videos and pictures brought in: a pile of clips. */
+export const MediaIcon = createAppIcon({
+  name: 'rail-media',
+  size: 20,
+  node: [
+    ['rect', { x: 2.75, y: 7.75, width: 14.5, height: 9.5, rx: 2 }],
+    ['path', { d: 'M4.75 5.25h10.5M6.75 2.75h6.5' }],
+    ['path', { solid: true, d: 'M8.5 10.3v4.4a.4.4 0 0 0 .61.34l3.6-2.2a.4.4 0 0 0 0-.68l-3.6-2.2a.4.4 0 0 0-.61.34z' }],
+  ],
+});
+
+/** Words on the picture. */
+export const TitlesIcon = createAppIcon({ name: 'rail-titles', size: 20, node: [['path', { d: 'M2.75 2.75h14.5v4h-5v10.5h-4.5v-10.5h-5z' }]] });
+
+/** Animations and transitions: a thing on the move, and where it was. */
+export const EffectsIcon = createAppIcon({
+  name: 'rail-effects',
+  size: 20,
+  node: [
+    ['circle', { cx: 12, cy: 10, r: 5.25 }],
+    ['path', { opacity: 0.75, d: 'M5.9 4.5a8 8 0 0 0 0 11' }],
+    ['path', { opacity: 0.45, d: 'M2.6 5.6a9.4 9.4 0 0 0 0 8.8' }],
+  ],
+});
+
+export const CaptionsIcon = createAppIcon({
+  name: 'rail-captions',
+  size: 20,
+  node: [
+    ['rect', { x: 2.75, y: 3.75, width: 14.5, height: 12.5, rx: 2 }],
+    ['path', { d: 'M5.75 10.25h2.5M11.25 10.25h3M5.75 13.25h5M13.75 13.25h.5' }],
+  ],
+});
+
+/** Red, green and blue where they meet. */
+export const ColorIcon = createAppIcon({
+  name: 'rail-color',
+  size: 20,
+  layered: true,
+  node: [
+    ['circle', { cx: 10, cy: 6.75, r: 4.5 }],
+    ['circle', { cx: 6.75, cy: 12.25, r: 4.5 }],
+    ['circle', { cx: 13.25, cy: 12.25, r: 4.5 }],
+  ],
+});
+
+export const AudioIcon = createAppIcon({
+  name: 'rail-audio',
+  size: 20,
+  node: [
+    ['path', { d: 'M2.75 8.75v2.5M9.75 2.75v14.5M16.75 8.75v2.5' }],
+    ['path', { opacity: 0.5, d: 'M6.25 5.75v8.5M13.25 5.75v8.5' }],
+  ],
+});
+
+/** A chip. Never a sparkle. */
+export const AiToolsIcon = createAppIcon({
+  name: 'rail-ai',
+  size: 20,
+  node: [
+    ['rect', { x: 4.75, y: 4.75, width: 10.5, height: 10.5, rx: 2 }],
+    ['path', { d: 'M7.75 2.25v2.5M12.25 2.25v2.5M7.75 15.25v2.5M12.25 15.25v2.5M2.25 7.75h2.5M2.25 12.25h2.5M15.25 7.75h2.5M15.25 12.25h2.5' }],
+    ['path', { solid: true, d: 'M9 8h2a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1v-2a1 1 0 0 1 1-1z' }],
+  ],
+});
+
+/** Two keys and the curve between them. */
+export const MotionIcon = createAppIcon({
+  name: 'rail-motion',
+  size: 20,
+  node: [
+    ['path', { d: DIAMONDS }],
+    ['path', { d: 'M8 15h.25C12 15 8 5 11.75 5H12' }],
+  ],
+});

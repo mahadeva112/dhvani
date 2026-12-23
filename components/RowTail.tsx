@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import type { KeyEase } from '../services/videoEdit';
 
 /*
@@ -90,7 +90,7 @@ export const KeyEaseMenu: React.FC<{ at: { x: number; y: number }; current: KeyE
             <path d={path} fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <span className="flex-1">{label}</span>
-          {current === e && <span className="text-violet-300">✓</span>}
+          {current === e && <Check className="w-3.5 h-3.5 shrink-0 text-violet-300" />}
         </button>
       ))}
       {current === 'mixed' && <div className="px-2.5 pt-1 text-[10.5px] text-slate-500">The settings here differ: a pick sets them all.</div>}

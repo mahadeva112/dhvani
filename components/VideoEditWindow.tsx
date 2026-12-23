@@ -1,5 +1,5 @@
 
-import { PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Zap, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
+import { PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
 import {Angles,CompoundTimeline} from './StudioTimeline'
 import type { StudioMonitor } from './VideoStudio';
 import './video-studio.css';
@@ -16,11 +16,12 @@ import {buildPreset} from '../services/comp/presets'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
-import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, FolderOpen, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil, Clapperboard } from 'lucide-react';
+import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
+import { AiToolsIcon, AudioIcon, CaptionsIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
 import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, motionKindCounts, type MotionTarget } from './MotionPanel';
@@ -363,12 +364,12 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
  */
 type SectionId = 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
 type PageId = PanelId | 'screen' | 'copy' | 'suggest';
-const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
-  { id: 'media', label: 'Media', icon: FolderOpen, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
+const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
+  { id: 'media', label: 'Media', icon: MediaIcon, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
   {
     id: 'titles',
     label: 'Titles',
-    icon: Type,
+    icon: TitlesIcon,
     hint: 'Ready titles, names and lower thirds, texts of your own, icons, and words from the speech',
     pages: [
       { id: 'titles', label: 'Titles' },
@@ -380,7 +381,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
   {
     id: 'effects',
     label: 'Effects',
-    icon: Orbit,
+    icon: EffectsIcon,
     hint: 'Animations for texts and captions, effects for clips, and transitions',
     pages: [
       { id: 'motion', label: 'Text animations' },
@@ -391,18 +392,18 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
   {
     id: 'captions',
     label: 'Captions',
-    icon: Subtitles,
+    icon: CaptionsIcon,
     hint: 'Every caption as a list, and ready looks for them (Shift + C)',
     pages: [
       { id: 'captions', label: 'List' },
       { id: 'style', label: 'Styles' },
     ],
   },
-  { id: 'color', label: 'Color', icon: Palette, hint: 'Looks and grades over the video; Wide opens the wheels, curves and scopes', pages: [{ id: 'filters', label: 'Looks' }] },
+  { id: 'color', label: 'Color', icon: ColorIcon, hint: 'Looks and grades over the video; Wide opens the wheels, curves and scopes', pages: [{ id: 'filters', label: 'Looks' }] },
   {
     id: 'audio',
     label: 'Audio',
-    icon: AudioLines,
+    icon: AudioIcon,
     hint: 'How the MP4 sounds, and music to add',
     pages: [
       { id: 'mix', label: 'Mix' },
@@ -413,7 +414,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
   {
     id: 'ai',
     label: 'AI tools',
-    icon: ListChecks,
+    icon: AiToolsIcon,
     hint: 'Suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
     pages: [
       { id: 'suggest', label: 'Suggestions' },
@@ -449,13 +450,13 @@ type InspectorTab = { id: string; label: string; icon: React.ComponentType<{ cla
 const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main' | 'look', InspectorTab[]> = {
   main: [
     { id: 'video', label: 'Video', icon: Film, hint: 'V1, the video itself: its size, place, pieces, speed ramp and stabilise' },
-    { id: 'effects', label: 'Effects', icon: Zap, hint: 'Green screen, glitch, motion blur and camera shake on the video itself' },
+    { id: 'effects', label: 'Effects', icon: EffectsIcon, hint: 'Green screen, glitch, motion blur and camera shake on the video itself' },
     { id: 'cuts', label: 'Cuts', icon: Blend, hint: 'The effects on V1’s own cuts, where two shots meet' },
   ],
   clip: [
     { id: 'video', label: 'Video', icon: Move, hint: 'Transform, crop, opacity, blend, mask, speed, stabilise, split screen' },
-    { id: 'effects', label: 'Effects', icon: Zap, hint: 'Green screen, glitch, motion blur, camera shake, follow a thing, and the looks over it' },
-    { id: 'color', label: 'Color', icon: Palette, hint: 'A look on this clip alone' },
+    { id: 'effects', label: 'Effects', icon: EffectsIcon, hint: 'Green screen, glitch, motion blur, camera shake, follow a thing, and the looks over it' },
+    { id: 'color', label: 'Color', icon: ColorIcon, hint: 'A look on this clip alone' },
     { id: 'transition', label: 'Transition', icon: Blend, hint: 'Fades, and the transition from the clip before' },
     { id: 'file', label: 'File', icon: FileVideo, hint: 'The file this clip plays, and how much of it' },
   ],
@@ -3146,7 +3147,7 @@ export const VideoEditWindow: React.FC<{
               }}
               className={`ml-auto shrink-0 h-6 min-w-6 px-1 rounded-md flex items-center justify-center gap-0.5 cursor-default ${holdCaptions ? 'text-sky-300 bg-sky-400/20' : 'text-slate-100 hover:bg-white/10'}`}
             >
-              <ArrowRightToLine className="w-[17px] h-[17px]" strokeWidth={2.2} />
+              <ArrowRightToLine className="w-[18px] h-[18px]" />
               {holdMode === 'bridge' && <span className="text-[9px] font-semibold leading-none">{bridgeSeconds}s</span>}
             </button>
           </>
@@ -4934,7 +4935,7 @@ export const VideoEditWindow: React.FC<{
                       onClick={() => openSection(id)}
                       className={`relative flex-[0_1_48px] min-h-[30px] rounded-md flex flex-col items-center justify-center gap-0.5 cursor-default outline-none focus-visible:ring-1 focus-visible:ring-slate-400 ${on ? 'bg-white/[0.1] text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'}`}
                     >
-                      <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} absoluteStrokeWidth />
+                      <Icon className="w-[20px] h-[20px]" />
                       <span className="max-w-full px-0.5 truncate text-[10px] leading-none">{label}</span>
                     </button>
                   );
@@ -4947,7 +4948,7 @@ export const VideoEditWindow: React.FC<{
                   onClick={openMotion}
                   className="relative flex-[0_1_48px] min-h-[30px] rounded-md flex flex-col items-center justify-center gap-0.5 cursor-default outline-none focus-visible:ring-1 focus-visible:ring-slate-400 text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]"
                 >
-                  <Clapperboard className="w-[18px] h-[18px]" strokeWidth={1.75} absoluteStrokeWidth />
+                  <MotionIcon className="w-[20px] h-[20px]" />
                   <span className="max-w-full px-0.5 truncate text-[10px] leading-none">Motion</span>
                 </button>
               </nav>

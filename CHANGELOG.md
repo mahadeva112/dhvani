@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Icons
+
+- **Every icon is sharp.** On Compact spacing icons came out at part of a pixel (11.2 px), so their lines blurred. Each one now has a whole size at every spacing, and its lines are fitted to the screen's pixels.
+- **A calmer, fuller look.** Icons have a thin clean line with a soft inside of the same colour, deeper on what is picked.
+- **New marks on the left of Video edit and Motion.** Media, Titles, Effects, Captions, Color, Audio, AI tools and Motion are drawn anew, and the Inspector's Effects and Color tabs use the same ones.
+
 ### Updates
 
 - **One restart always opens the newest version (Windows).** While an update waits for a restart, Dhvani keeps looking, every half hour instead of every four hours. A newer version gets ready quietly, takes the waiting one's place, and the one never opened is deleted. Restart now looks one last time: if something newer just came out, it gets that first, with a button to open the ready version or go on working instead.

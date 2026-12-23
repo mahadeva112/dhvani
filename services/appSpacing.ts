@@ -38,6 +38,8 @@ export const loadAppSpacing = (): AppSpacing => {
 export const applyAppSpacing = (spacing: AppSpacing = loadAppSpacing()) => {
   if (typeof document === 'undefined') return;
   document.documentElement.style.setProperty('--spacing', `${spacingRem(spacing)}rem`);
+  // Icons keep to whole pixels at every spacing (index.css, components/icons/iconSize.ts).
+  document.documentElement.dataset.spacing = spacing;
 };
 
 export const setAppSpacing = (spacing: AppSpacing) => {

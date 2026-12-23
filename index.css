@@ -247,6 +247,36 @@
 .group:hover .motion-slide { animation: motion-tile-slide 1.2s ease-out infinite; display: inline-block; }
 .group:hover .motion-words { animation: motion-tile-words 1.4s steps(1, end) infinite; display: inline-block; }
 
+/*
+ * Icons at whole pixels (2026-12-23). Their size came from the app's Spacing: 11.2 px on Compact, never sharp.
+ * Now each step is an even whole size at every spacing. The same numbers as ICON_PX in components/icons/iconSize.ts,
+ * which fits each drawing to its size; iconSize.test.ts keeps the two alike.
+ */
+:root { --icon-2: 8px; --icon-2-5: 10px; --icon-3: 12px; --icon-3-5: 14px; --icon-4: 16px; --icon-4-5: 18px; --icon-5: 20px; --icon-6: 24px; --icon-7: 28px; }
+:root[data-spacing="compact"] { --icon-2: 8px; --icon-2-5: 8px; --icon-3: 10px; --icon-3-5: 12px; --icon-4: 14px; --icon-4-5: 14px; --icon-5: 16px; --icon-6: 20px; --icon-7: 22px; }
+:root[data-spacing="roomy"] { --icon-2: 10px; --icon-2-5: 12px; --icon-3: 14px; --icon-3-5: 16px; --icon-4: 18px; --icon-4-5: 22px; --icon-5: 24px; --icon-6: 28px; --icon-7: 34px; }
+svg.lucide:is(.w-2, .size-2) { width: var(--icon-2); }
+svg.lucide:is(.h-2, .size-2) { height: var(--icon-2); }
+svg.lucide:is(.w-2\.5, .size-2\.5) { width: var(--icon-2-5); }
+svg.lucide:is(.h-2\.5, .size-2\.5) { height: var(--icon-2-5); }
+svg.lucide:is(.w-3, .size-3) { width: var(--icon-3); }
+svg.lucide:is(.h-3, .size-3) { height: var(--icon-3); }
+svg.lucide:is(.w-3\.5, .size-3\.5) { width: var(--icon-3-5); }
+svg.lucide:is(.h-3\.5, .size-3\.5) { height: var(--icon-3-5); }
+svg.lucide:is(.w-4, .size-4) { width: var(--icon-4); }
+svg.lucide:is(.h-4, .size-4) { height: var(--icon-4); }
+svg.lucide:is(.w-4\.5, .size-4\.5) { width: var(--icon-4-5); }
+svg.lucide:is(.h-4\.5, .size-4\.5) { height: var(--icon-4-5); }
+svg.lucide:is(.w-5, .size-5) { width: var(--icon-5); }
+svg.lucide:is(.h-5, .size-5) { height: var(--icon-5); }
+svg.lucide:is(.w-6, .size-6) { width: var(--icon-6); }
+svg.lucide:is(.h-6, .size-6) { height: var(--icon-6); }
+svg.lucide:is(.w-7, .size-7) { width: var(--icon-7); }
+svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
+/* The soft inside is deeper on what is picked. */
+[aria-pressed="true"] > svg.lucide > .icon-soft,
+[aria-selected="true"] > svg.lucide > .icon-soft { fill-opacity: 0.42; }
+
 /* Video edit's track heads, as in Resolve (Mock A, 2026-12-04): a badge (V1, ST1, A1…),
    the name, and every button always in sight; a colour edge in place of the dot.
    A head's own mono id (V1) is its badge; a head without one gets `data-badge`. */
@@ -459,7 +489,7 @@
 /* AI app working chip (AiEditChip): rotating glow border */
 @property --ai-glow-a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
 @keyframes ai-glow-spin { to { --ai-glow-a: 360deg; } }
-@keyframes ai-spark { 50% { transform: rotate(180deg) scale(0.8); } }
+@keyframes ai-work { 50% { opacity: 0.45; } }
 .ai-glow {
   padding: 1.5px;
   border-radius: 9999px;
@@ -467,8 +497,8 @@
   animation: ai-glow-spin 2.4s linear infinite;
   box-shadow: 0 0 14px rgba(217, 119, 87, 0.2);
 }
-.ai-spark { animation: ai-spark 3s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .ai-glow, .ai-spark { animation: none; } }
+.ai-work { animation: ai-work 1.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .ai-glow, .ai-work { animation: none; } }
 
 /* AI panel (AiEditChip, Mock C): still edge once done, entry, live dots */
 .ai-glow, .ai-edge { border-radius: 16.5px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 22px rgba(224,138,106,.18); }

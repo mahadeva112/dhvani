@@ -1,6 +1,7 @@
 import React, { createContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, X } from 'lucide-react';
+import { AiToolsIcon } from './icons/railIcons';
 import { accessRefusal, loadAiAccess, runBridgeLoop, type BridgeCommand } from '../services/appBridge';
 
 /**
@@ -103,11 +104,8 @@ interface Run {
   steps: Step[];
 }
 
-const Spark: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg className={`ai-spark shrink-0 text-[#e08a6a] ${className}`} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z" />
-  </svg>
-);
+/** The AI at work: the AI tools mark of Video edit's rail, fading in and out. */
+const Working: React.FC = () => <AiToolsIcon className="ai-work w-[18px] h-[18px] shrink-0 text-[#e08a6a]" />;
 
 const Done: React.FC = () => (
   <span className="grid place-items-center w-[18px] h-[18px] shrink-0 rounded-full bg-gradient-to-br from-[#e08a6a] to-[#8b93ff] text-[#0b0d17]">
@@ -224,7 +222,7 @@ export const AiEditChip: React.FC<{
     const elapsed = clock((working ? now : current.at) - current.since);
     const head = (
       <>
-        {working ? <Spark className="w-4 h-4" /> : <Done />}
+        {working ? <Working /> : <Done />}
         <span className="min-w-0 flex-1 whitespace-nowrap">
           <span className="font-semibold text-white">{current.client}</span>
           <span className="text-slate-400">

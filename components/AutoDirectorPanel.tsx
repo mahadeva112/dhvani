@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CornerDownRight, ListChecks, Loader2, Lock, Mic, Undo2, X } from 'lucide-react';
+import { createAppIcon } from './icons/createAppIcon';
 import type { AutoFixChange, AutoFixLeft, AutoFixOutcome, AutoFixStripLine, FitTone } from '../services/autoDirector';
 import { PageScrollLock } from './usePageScrollLock';
 
@@ -12,19 +13,21 @@ import { PageScrollLock } from './usePageScrollLock';
 
 /**
  * Auto-fix's icon: the original's waveform over the dub's, their peaks lined
- * up on one sync line. Drawn as lucide draws (24 × 24, round strokes in the
- * text colour), so it sits with the app's other icons.
+ * up on one sync line. Drawn as the app's other icons are (components/icons).
  */
-export const SyncFixIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-    {/* The original, above */}
-    <path d="M4 5.5v2M8 3v7M16 3.5v6M20 5v3" />
-    {/* The dub, below: the same shape, on the same beats */}
-    <path d="M4 16.5v2M8 14v7M16 14.5v6M20 16v3" />
-    {/* The sync line both meet on */}
-    <path d="M12 2v20" />
-  </svg>
-);
+const SyncFixDrawing = createAppIcon({
+  name: 'sync-fix',
+  size: 24,
+  node: [
+    // The original, above
+    ['path', { d: 'M4 5.5v2M8 3v7M16 3.5v6M20 5v3' }],
+    // The dub, below: the same shape, on the same beats
+    ['path', { d: 'M4 16.5v2M8 14v7M16 14.5v6M20 16v3' }],
+    // The sync line both meet on
+    ['path', { d: 'M12 2v20' }],
+  ],
+});
+export const SyncFixIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => <SyncFixDrawing className={className} />;
 
 export interface AutoDirectorPanelProps {
   /** The last run on this dub; null before any. */

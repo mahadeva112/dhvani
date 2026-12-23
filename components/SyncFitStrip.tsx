@@ -15,7 +15,7 @@ import { LineFixControls, WordingButtons, deepCut, type LineFixControlsProps } f
  */
 
 const pill =
-  'inline-flex items-center gap-1 h-[22px] px-2 rounded-full border text-[11.5px] whitespace-nowrap cursor-default transition-colors [&_svg]:w-3 [&_svg]:h-3';
+  'inline-flex items-center gap-1 h-[22px] px-2 rounded-full border text-[11.5px] whitespace-nowrap cursor-default transition-colors [&_svg]:w-[var(--icon-3)] [&_svg]:h-[var(--icon-3)]';
 const pillOn = 'border-indigo-500/60 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25';
 const pillOff = 'border-dashed border-slate-600 text-slate-400 hover:text-slate-200 hover:border-slate-400';
 const iconButton =

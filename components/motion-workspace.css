@@ -110,10 +110,9 @@ body:has(.ms-root) #step-header-slot {
   color: #fff;
 }
 :is(.ms-bar, .ms-strip, .ms-tab) svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
-  stroke-width: 1.75;
 }
 .ms-tab[aria-pressed='true'],
 .ms-tab[aria-selected='true'] {
@@ -348,10 +347,9 @@ body:has(.ms-root) #step-header-slot {
   color: var(--color-slate-300);
 }
 .ms-row svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
-  stroke-width: 1.75;
   color: var(--color-slate-400);
 }
 .ms-row:hover:not(:disabled) {
@@ -572,9 +570,8 @@ body:has(.ms-root) #step-header-slot {
   color: #fff;
 }
 .ms-actions > button:not(.ms-tab) svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.75;
+  width: 16px;
+  height: 16px;
 }
 .ms-actions > button[aria-pressed='true'] {
   background: #ffffff12;
@@ -700,9 +697,8 @@ body:has(.ms-root) #step-header-slot {
   color: #fff;
 }
 .ms-label button svg {
-  width: 15px;
-  height: 15px;
-  stroke-width: 1.75;
+  width: 16px;
+  height: 16px;
 }
 .ms-label button:first-child:disabled {
   opacity: 0.15;
@@ -1143,7 +1139,6 @@ body:has(.ms-root) #step-header-slot {
 .ms-prop-tool svg {
   width: 14px;
   height: 14px;
-  stroke-width: 1.75;
 }
 .ms-fields {
   display: grid;
@@ -1171,8 +1166,8 @@ body:has(.ms-root) #step-header-slot {
   background: var(--color-slate-700);
 }
 .ms-wide svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 /* ---- Foot ---- */

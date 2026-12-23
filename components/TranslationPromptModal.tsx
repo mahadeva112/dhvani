@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { RefreshCw, Mic, Languages, AlignLeft, Zap, BookmarkPlus, Pencil, Trash2 } from 'lucide-react';
+import { RefreshCw, Mic, Languages, AlignLeft, Zap, BookmarkPlus, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   TRANSLATION_PRESETS,
   QUICK_PROMPT_TAGS,
@@ -392,13 +392,14 @@ export const TranslationPromptModal: React.FC<TranslationPromptModalProps> = ({
                   type="button"
                   onClick={() => !added && handleInsertTag(item.tag)}
                   disabled={added}
-                  className={`px-2.5 py-1 rounded-full border text-xs font-medium transition-colors cursor-default ${
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-xs font-medium transition-colors cursor-default ${
                     added
                       ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300'
                       : 'border-edge text-slate-400 hover:text-slate-200 hover:border-slate-700'
                   }`}
                 >
-                  {added ? '✓' : '+'} {item.label}
+                  {added ? <Check className="w-3 h-3 shrink-0" /> : <Plus className="w-3 h-3 shrink-0" />}
+                  {item.label}
                 </button>
               );
             })}

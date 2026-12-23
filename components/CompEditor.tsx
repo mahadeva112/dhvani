@@ -45,7 +45,6 @@ import {
   Eye,
   EyeOff,
   Film,
-  Folder,
   FolderOpen,
   GitMerge,
   Group as GroupIcon,
@@ -62,7 +61,6 @@ import {
   Minus,
   Move,
   Music2,
-  Orbit,
   PaintBucket,
   Palette,
   PanelRight,
@@ -100,6 +98,7 @@ import {
 import { Grade, drag, clock, clamp, splitOps } from './MotionWorkspace';
 import { FINISHES, finishPatch, finishSample, effectSample, lightSample, particleSample, LiveCard, Group as PlainGroup, nice, nicePath, effectName, rangeOf, layerColor, type Finish } from './MotionParts';
 import { FontSelect } from './FontSelect';
+import { AudioIcon, EffectsIcon, MediaIcon, TitlesIcon } from './icons/railIcons';
 import { LayerGraph, type NodeKind } from './LayerGraph';
 import { InspectorTabs, InspectorToggle, TallIcon } from './InspectorCard';
 import { RowTail, type KeyControl } from './RowTail';
@@ -914,15 +913,15 @@ type LeftView = 'Nodes' | 'Color';
 type RightView = 'Keyframes' | 'Spline';
 type Tab = 'Text' | 'Layer' | '3D' | 'Effects' | 'Motion';
 type Kinds = '3D' | 'Titles' | 'Mine' | 'Particles' | 'Lighting' | 'Effects' | 'Audio' | 'Media';
-const KINDS: { id: Kinds; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number; absoluteStrokeWidth?: boolean }>; hint: string }[] = [
+const KINDS: { id: Kinds; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
   { id: '3D', label: '3D text', icon: Box, hint: 'gold, glass, marble, wood and other finishes for the picked text' },
-  { id: 'Titles', label: 'Titles', icon: Type, hint: 'ready 3D, animated and glitch titles' },
+  { id: 'Titles', label: 'Titles', icon: TitlesIcon, hint: 'ready 3D, animated and glitch titles' },
   { id: 'Mine', label: 'Mine', icon: Bookmark, hint: 'titles you kept in My animations' },
   { id: 'Particles', label: 'Particles', icon: Droplet, hint: 'confetti, fire, smoke, sparks, water' },
   { id: 'Lighting', label: 'Lighting', icon: Sun, hint: 'a light on the picked layer' },
-  { id: 'Effects', label: 'Effects', icon: Orbit, hint: 'blur, glow, wipes and more, for the picked layer' },
-  { id: 'Audio', label: 'Audio', icon: Music2, hint: 'a soundtrack, and movement that follows a sound' },
-  { id: 'Media', label: 'Media', icon: Folder, hint: 'videos and pictures of your own, and the layers here' },
+  { id: 'Effects', label: 'Effects', icon: EffectsIcon, hint: 'blur, glow, wipes and more, for the picked layer' },
+  { id: 'Audio', label: 'Audio', icon: AudioIcon, hint: 'a soundtrack, and movement that follows a sound' },
+  { id: 'Media', label: 'Media', icon: MediaIcon, hint: 'videos and pictures of your own, and the layers here' },
 ];
 const LAYER_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   text: Type, shape: Shapes, solid: Square, image: ImageIcon, camera: Camera, null: Circle, adjustment: Palette, precomp: GroupIcon,
@@ -1955,7 +1954,7 @@ export const CompEditor: React.FC<{
   const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: string }[] = [
     ...(layer?.text ? [{ id: 'Text' as const, label: 'Text', icon: Type }] : []),
     ...(layer ? [{ id: 'Layer' as const, label: 'Layer', icon: Move }] : []),
-    ...(layer && layer.type !== 'camera' && layer.type !== 'null' ? [{ id: '3D' as const, label: '3D', icon: Box }, { id: 'Effects' as const, label: 'Effects', icon: Orbit, badge: layer.effects?.length ? String(layer.effects.length) : undefined }] : []),
+    ...(layer && layer.type !== 'camera' && layer.type !== 'null' ? [{ id: '3D' as const, label: '3D', icon: Box }, { id: 'Effects' as const, label: 'Effects', icon: EffectsIcon, badge: layer.effects?.length ? String(layer.effects.length) : undefined }] : []),
     { id: 'Motion' as const, label: 'Motion', icon: Film },
   ];
   const tab: Tab = tabs.some((x) => x.id === tabPicked) ? tabPicked : tabs[0].id;
@@ -2148,7 +2147,7 @@ export const CompEditor: React.FC<{
                   }}
                   className={`relative flex-[0_1_48px] min-h-[32px] rounded-md flex flex-col items-center justify-center gap-0.5 cursor-default outline-none focus-visible:ring-1 focus-visible:ring-slate-400 ${on ? 'bg-white/[0.1] text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.05]'}`}
                 >
-                  <Icon className="w-[18px] h-[18px]" strokeWidth={1.75} absoluteStrokeWidth />
+                  <Icon className="w-[20px] h-[20px]" />
                   <span className="max-w-full px-0.5 truncate text-[10px] leading-[13px]">{label}</span>
                 </button>
               );

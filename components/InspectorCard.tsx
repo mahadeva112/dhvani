@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, RotateCcw } from 'lucide-react';
+import { createAppIcon } from './icons/createAppIcon';
 import { ColorPicker } from './ColorPicker';
 import { RowTail, type KeyControl } from './RowTail';
 
@@ -305,18 +306,20 @@ export function InspectorTabs<T extends string>({
 }
 
 /** DaVinci's own two marks for it: a box with a chevron down (run it full height), a screen over a caret (back up). */
-export const TallIcon = ({ tall, className }: { tall: boolean; className?: string }) => (
-  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.3} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-    {tall ? (
-      <>
-        <rect x="2.5" y="2" width="11" height="7" rx="1" />
-        <path d="M5.5 14 8 11.5 10.5 14" />
-      </>
-    ) : (
-      <>
-        <rect x="2" y="2" width="12" height="12" rx="2" />
-        <path d="M5.5 6.75 8 9.25 10.5 6.75" />
-      </>
-    )}
-  </svg>
-);
+const TallOn = createAppIcon({
+  name: 'tall-on',
+  size: 16,
+  node: [
+    ['rect', { x: 2.5, y: 2, width: 11, height: 7, rx: 1 }],
+    ['path', { d: 'M5.5 14 8 11.5 10.5 14' }],
+  ],
+});
+const TallOff = createAppIcon({
+  name: 'tall-off',
+  size: 16,
+  node: [
+    ['rect', { x: 2, y: 2, width: 12, height: 12, rx: 2 }],
+    ['path', { d: 'M5.5 6.75 8 9.25 10.5 6.75' }],
+  ],
+});
+export const TallIcon = ({ tall, className }: { tall: boolean; className?: string }) => (tall ? <TallOn className={className} /> : <TallOff className={className} />);

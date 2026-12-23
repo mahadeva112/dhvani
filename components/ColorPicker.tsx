@@ -247,6 +247,8 @@ export const ColorPicker: React.FC<{
   size?: number;
   className?: string;
 }> = ({ value, onChange, label, look = 'swatch', rowColors = [], size = 22, className = '' }) => {
+  // Half the swatch, whole and odd or even as it is, so the plus sits on pixels in its middle.
+  const plus = 2 * Math.round(size / 4) + (size % 2);
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -317,7 +319,7 @@ export const ColorPicker: React.FC<{
             className="absolute inset-[3px] rounded-full flex items-center justify-center"
             style={{ background: own ? value : '#16171a' }}
           >
-            {!own && <Plus className="text-slate-200" style={{ width: size * 0.5, height: size * 0.5 }} strokeWidth={2.5} />}
+            {!own && <Plus className="text-slate-200" style={{ width: plus, height: plus }} strokeWidth={2.5} />}
           </span>
         )}
       </button>
