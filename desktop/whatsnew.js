@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.20',
+    changes: [
+      'On Windows one restart always opens the newest version, even if another update came out while one was waiting.',
+      '3-Step Script: the examples it learns from are now in the language you are dubbing into, so the script sounds more like people talk.',
+      'Assamese line lengths are counted right, so lines fit their time better.',
+    ],
+  },
+  {
     version: '1.6.19',
     changes: [
       'Animation builder: make your own text animation out of layers, or start from 243 ready ones in Effects. It works on captions too.',
