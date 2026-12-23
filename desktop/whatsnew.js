@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.21',
+    changes: [
+      'Exit asks first: while the render queue is making videos, nothing stops until you choose, and "Keep making them" really keeps them going.',
+      'When you close Dhvani, everything keeps running until your projects have finished saving.',
+      'Closing Dhvani while it is still starting no longer shows an error.',
+    ],
+  },
+  {
     version: '1.6.20',
     changes: [
       'On Windows one restart always opens the newest version, even if another update came out while one was waiting.',
