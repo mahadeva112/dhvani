@@ -31,6 +31,8 @@ export interface ReportOptions {
   title?: string;
   /** "Your transcript and timestamps are intact." */
   safe?: string;
+  /** What to do, when the failure itself says it better than its code does. */
+  steps?: string[];
   retry?: () => void;
 }
 
@@ -221,7 +223,7 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
     summary: head,
     serverSaid: said,
     // Without a retry there is no Try again button to point at.
-    steps: stepsFor(code, provider, api?.details ?? (tooBig ? (err as { details?: unknown }).details : undefined)).map((step) =>
+    steps: options.steps ?? stepsFor(code, provider, api?.details ?? (tooBig ? (err as { details?: unknown }).details : undefined)).map((step) =>
       options.retry ? step : step.replace(/^Press Try again\./, 'Try again.').replace(/press Try again/g, 'try again')
     ),
     safe: options.safe || null,

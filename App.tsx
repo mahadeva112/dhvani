@@ -382,8 +382,9 @@ import {
 } from './services/projectHistory';
 import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
-import { alignTakeWords, carryCopyAudio, carryTakes, clearOfNext, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
+import { roomForTake } from './services/takeRoom';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
 import { stripTags, tagsOf } from './server/lib/lineTags.js';
 import {
@@ -5177,6 +5178,7 @@ export default function App() {
       if (put) {
         scheduleSyncEditRender(job.id, put.render, 0);
         if (!put.placed) void placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
+        else void makeRoomForTake(job.id, unit.key, added[0].id, (j) => j.syncEdits === put.updates.syncEdits);
       }
       refreshQuota();
       if (voiceError && changedVoice) {
@@ -5254,6 +5256,7 @@ export default function App() {
     updateJob(job.id, put.updates);
     scheduleSyncEditRender(job.id, put.render, 0);
     if (!put.placed) void placeUsedTake({ ...job, ...put.updates }, key, takeId, job);
+    else void makeRoomForTake(job.id, key, takeId, (j) => j.syncEdits === put.updates.syncEdits);
   };
 
   /**
@@ -5366,6 +5369,56 @@ export default function App() {
   };
 
   /**
+   * A take now in its place that would be heard over the next line, or run
+   * past the video's end, gets room by itself (services/takeRoom.ts): its own
+   * pauses closed up, a little earlier (late lines before it too), a little
+   * faster within Auto-fix's stretch limit (not at all with Auto-fix off), then the lines after it a
+   * little later. Two lines play at once only where the original's speakers do.
+   * One Undo step. A dub that then ends after the video is told.
+   */
+  const makeRoomForTake = async (jobId: string, key: string, takeId: string, landed: (job: BatchJob) => boolean = () => true) => {
+    // The queue has a change a render later: measured before that, the room would be for the take as it was.
+    const ready = () => {
+      const j = queueRef.current.find((q) => q.id === jobId);
+      return Boolean(j && j.syncTakes?.[key]?.active === takeId && landed(j));
+    };
+    if (!(await waitFor(ready, 3000))) return;
+    const now = queueRef.current.find((j) => j.id === jobId);
+    if (!now?.syncBank || !now.syncBaseReport) return;
+    const base = now.syncBaseReport;
+    const n = base.units.findIndex((u) => u.key === key);
+    if (n === -1) return;
+    const options = readOptions(now.syncOptions);
+    const sourceDuration = sourceDurationOf(now);
+    const room = roomForTake({
+      bank: now.syncBank,
+      report: base,
+      edits: now.syncEdits,
+      key,
+      maxStretch: options.autoFix === false ? 0 : autoFixLimitsOf(options).maxStretch,
+      endLimit: base.join?.endByVideo && sourceDuration > 0 ? sourceDuration + base.join.endSlack : Infinity,
+    });
+    if (room.edits) {
+      const did = [
+        room.closed > 0 && 'pauses closed up',
+        room.earlier > 0 && `${room.earlier.toFixed(2)} s earlier`,
+        room.pulled.length > 0 && `${room.pulled.length === 1 ? 'the line before' : `${room.pulled.length} lines before`} earlier too`,
+        room.rate > 1 && `${room.rate.toFixed(2)}×`,
+        room.pushed.length > 0 && `${room.pushed.length === 1 ? 'the next line' : `the next ${room.pushed.length} lines`} up to ${room.later.toFixed(2)} s later${room.pushedByHand > 0 ? `, ${room.pushedByHand} of them placed by hand` : ''}`,
+        room.delayed > 0 && `${room.delayed.toFixed(2)} s later, clear of the line before`,
+      ].filter(Boolean);
+      updateJob(jobId, { syncEdits: room.edits, syncReport: measureEdits(base, now.syncBank, room.edits) }, { label: `Line ${n + 1}: made room for the take (${did.join(', ')})` });
+      scheduleSyncEditRender(jobId, { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: base, edits: room.edits, sourceDuration, source: now.audioBuffer }, 0);
+    }
+    if (room.pastEnd > 0)
+      reportError(new Error(`With the new take of line ${n + 1}, the dub ends ${(room.pastEnd + (base.join?.endSlack ?? 0)).toFixed(2)} s after the video does.`), {
+        title: 'The new take is too long for the video',
+        safe: 'No word was cut, and no line plays over another.',
+        steps: ['Retake the line a bit faster, or in fewer words.', 'Or press Undo to put the old take back.'],
+      });
+  };
+
+  /**
    * A take just put in the dub goes in whole first, so it is heard at once,
    * its first word where the line's was. Then, as a step of its own in the
    * history (Undo puts it back whole), as the Retake window says:
@@ -5375,8 +5428,10 @@ export default function App() {
    *   words and the old take's are timed by forced alignment.
    * - Like Sync (server/lib/placeTake.js), and where the words don't pair up:
    *   with Chunk sync, cut and placed as Sync places a line.
-   * The lines either side stay where they are. `job` is the project with the
-   * take just put in (the queue catches up a render later), `before` as it was.
+   * The lines either side stay where they are while it is placed; one too long
+   * to fit between them then gets room (makeRoomForTake). `job` is the project
+   * with the take just put in (the queue catches up a render later), `before`
+   * as it was.
    */
   const placeUsedTake = async (job: BatchJob, key: string, takeId: string, before: BatchJob) => {
     const jobId = job.id;
@@ -5384,7 +5439,12 @@ export default function App() {
     const base = job.syncBaseReport;
     const take = job.syncTakes?.[key]?.takes.find((t) => t.id === takeId);
     if (!bank || !base || !job.syncBankBlob || !take) return;
-    if (take.chunks?.length || job.syncPendingLines?.includes(key)) return;
+    if (job.syncPendingLines?.includes(key)) return;
+    // Sync's own take has its places already; the lines beside it may have moved since.
+    if (take.chunks?.length) {
+      await makeRoomForTake(jobId, key, takeId);
+      return;
+    }
     const n = base.units.findIndex((u) => u.key === key);
     if (n === -1) return;
     // Where the lines either side play now, in timeline seconds.
@@ -5442,47 +5502,16 @@ export default function App() {
           { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
           0
         );
+        await makeRoomForTake(jobId, key, takeId, (j) => j.syncEdits === edits);
       } catch (err: any) {
         if (err?.code === 'cancelled') return;
         reportError(err, { title: 'The take could not be cut at the old parts', safe: "It plays whole, its first word where the line's was. Undo puts the old take back." });
       }
       return;
     }
-    /**
-     * A take that stays whole, its first word where the line's was, can be longer than the old one and run into
-     * the next line of the same speaker: two lines heard over each other. It moves earlier into the room after
-     * the line before it (services/syncTakes.ts clearOfNext, as fitTakeToParts does for parts), as its own Undo
-     * step; what still runs over is told, never cut or sped up.
-     */
-    const keepWholeTakeClear = async () => {
-      await waitFor(() => Boolean(stillAsPut()), 3000);
-      const now = stillAsPut();
-      if (!now?.syncBank || !now.syncBaseReport) return;
-      const units = now.syncBaseReport.units;
-      const i = units.findIndex((u) => u.key === key);
-      const span = i === -1 ? null : lineSpanIn(now.syncBank, now.syncEdits, key);
-      if (!span) return;
-      const neighbour = (j: number) => (units[j] && units[j].speaker === units[i].speaker ? lineSpanIn(now.syncBank!, now.syncEdits, units[j].key) : null);
-      const { shift, over } = clearOfNext({ span, prev: neighbour(i - 1), next: neighbour(i + 1) });
-      if (shift > 0) {
-        const ctx = { bank: now.syncBank, report: now.syncBaseReport, edits: now.syncEdits ?? {}, sourceSeconds: sourceDurationOf(now) };
-        const { edits } = changeLine(ctx, { op: 'move', line: i + 1, by: -shift });
-        updateJob(jobId, { syncEdits: edits, syncReport: measureEdits(now.syncBaseReport, now.syncBank, edits) }, { label: `Line ${i + 1}: moved ${shift.toFixed(2)} s earlier, clear of the next line` });
-        scheduleSyncEditRender(
-          jobId,
-          { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
-          0
-        );
-      }
-      if (over > 0)
-        reportError(new Error(`The new take of line ${i + 1} runs ${over.toFixed(2)} s into line ${i + 2}.`), {
-          title: 'The new take overlaps the next line',
-          safe: 'Nothing was cut or sped up. Move or trim it in Audio edit, retake it faster, or Undo to put the old take back.',
-        });
-    };
     // A line that was one part stays whole, its first word where it was; Like Sync is for when asked, or the words don't pair up.
     if ((placement === 'old' && pairs) || !base.join?.chunkSync || job.syncEdits?.[key]?.locked) {
-      await keepWholeTakeClear();
+      await makeRoomForTake(jobId, key, takeId);
       return;
     }
     try {
@@ -5517,12 +5546,7 @@ export default function App() {
         { bank: placedLine.bank, bankBlob: now.syncBankBlob, baseReport: placedLine.baseReport, edits: placedLine.edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
         0
       );
-      // Placed as well as it can be between lines that don't move: one that still doesn't fit is told, not hidden.
-      if (!placed.fits)
-        reportError(new Error(`The new take of line ${n + 1} does not fit between the lines either side.`), {
-          title: 'The new take overlaps a line beside it',
-          safe: 'Nothing was cut or sped up. Move or trim it in Audio edit, retake it faster, or Undo to put the old take back.',
-        });
+      await makeRoomForTake(jobId, key, takeId, (j) => j.syncBank === placedLine.bank);
     } catch (err: any) {
       if (err?.code === 'cancelled') return;
       reportError(err, { title: 'The take could not be cut and placed like Sync', safe: 'It plays whole, where the line was. Undo or Sync again as usual.' });
@@ -8091,8 +8115,10 @@ export default function App() {
       // The take in the dub but moved since (another take's place): it goes in as a take is used.
       const put = !inPlace && kept.active === takeId ? takeInDub(voiced, key, next.id) : null;
       updateJob(job.id, { syncBank: voiced.syncBank, syncBankBlob: voiced.syncBankBlob, syncTakes: voiced.syncTakes, ...(copiesMoved && { syncEdits: copyEdits }), ...put?.updates });
-      if (put) scheduleSyncEditRender(job.id, put.render, 0);
-      else if (inPlace || copiesMoved) {
+      if (put) {
+        scheduleSyncEditRender(job.id, put.render, 0);
+        void makeRoomForTake(job.id, key, next.id);
+      } else if (inPlace || copiesMoved) {
         scheduleSyncEditRender(
           job.id,
           { bank, bankBlob: changed.bankBlob, baseReport: now.syncBaseReport, edits: copyEdits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },

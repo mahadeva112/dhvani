@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendManyToBank, appendToBank, carryCopyAudio, carryTakes, clearOfNext, compactBank, fitTakeToParts, knownWords, sayWords, syncTakeOf, syncTakeWords, phraseLine, phraseOf, pickedTakes, placeTakeChunks, putTake, takeFit, takeOnCopy, takeWav, takesOf, type SyncTake } from './syncTakes.ts';
+import { appendManyToBank, appendToBank, carryCopyAudio, carryTakes, compactBank, fitTakeToParts, knownWords, sayWords, syncTakeOf, syncTakeWords, phraseLine, phraseOf, pickedTakes, placeTakeChunks, putTake, takeFit, takeOnCopy, takeWav, takesOf, type SyncTake } from './syncTakes.ts';
 import type { SyncBank, SyncBankLine } from './syncEditModel.ts';
 import type { SyncReport, SyncUnitReport } from './syncService.ts';
 import { measureEdits, partEnd, partsOf, renderPayload, spokenSpan, type SyncEditPart } from './syncEditModel.ts';
@@ -507,20 +507,4 @@ test('a take is cut where its own sound is quietest between the words, when that
   assert.ok(fit);
   assert.ok(fit.parts[0].to <= 1.92 + 1e-9, `part 1 ends by the cut, at ${fit.parts[0].to}`);
   assert.ok(fit.parts[1].from >= 1.92 - 1e-9, `part 2 starts after it, at ${fit.parts[1].from}`);
-});
-
-test('a whole take that runs into the next line moves earlier into the room before it, never over the line before', () => {
-  // OCD-34462 line 9: the new take ran 1 s into line 10, with room after line 8.
-  const moved = clearOfNext({ span: { start: 19.36, end: 21.674 }, prev: { start: 17.694, end: 19.209 }, next: { start: 20.67, end: 23.893 } });
-  assert.ok(moved.shift > 0.1 && moved.shift < 0.11, `moved ${moved.shift}`);
-  assert.ok(Math.abs(moved.over - (21.674 - 20.62 - moved.shift)) < 1e-9, 'what is left is told');
-  // Enough room: it moves just clear of the next line and nothing is left over.
-  const clear = clearOfNext({ span: { start: 10, end: 12.3 }, prev: { start: 6, end: 8 }, next: { start: 12, end: 14 } });
-  assert.ok(Math.abs(clear.shift - 0.35) < 1e-9);
-  assert.equal(clear.over, 0);
-  // Not into the next line: nothing moves.
-  assert.deepEqual(clearOfNext({ span: { start: 1, end: 2 }, prev: null, next: { start: 3, end: 4 } }), { shift: 0, over: 0 });
-  assert.deepEqual(clearOfNext({ span: { start: 1, end: 2 }, prev: null, next: null }), { shift: 0, over: 0 });
-  // Never before the start of the dub.
-  assert.equal(clearOfNext({ span: { start: 0.2, end: 3 }, prev: null, next: { start: 2, end: 4 } }).shift, 0.2);
 });
