@@ -1,4 +1,5 @@
-import { OtherExports } from './ExportNav';
+import { Choice } from './ExportParts';
+import { ExportPage, closeExport, useExportSlotReady, useExportView } from './ExportNav';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { saveToArchive } from '../services/archive';
@@ -31,14 +32,10 @@ import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
 import type { VoiceWord } from '../services/voiceWords';
 import type { VoiceWordsStatus } from '../services/useVoiceWords';
-import { PageScrollLock } from './usePageScrollLock';
 import type { ReviewVideo } from './ReviewVideoPanel';
 import { useWindowRows, type WindowRows } from './useWindowRows';
 import { subtitlePreviewWidth } from './subtitlePreviewWidth';
 import { createFollowState, followClock, seekLanded } from '../services/videoFollow';
-
-const footerGhost =
-  'h-[38px] px-3 flex items-center gap-1.5 rounded-[10px] border border-edge bg-slate-950/60 hover:bg-slate-800 text-[12.5px] font-medium text-slate-200 disabled:opacity-40 cursor-default';
 
 /** "00:00:56,400" -> 56.4 */
 const parseStamp = (stamp: string) => {
@@ -73,7 +70,6 @@ interface SrtExportModalProps {
   leadIn?: number;
   /** Video edit's cut of the original: a synced file keeps only that stretch, like the MP4. */
   cut?: { start: number; end: number } | null;
-  onClose: () => void;
   segments: AudioSegment[];
   targetLanguage: string;
   /** The project's name, which saved files start with: "talk - Hindi synced.srt". */
@@ -169,10 +165,9 @@ function PreviewCaption({ lines, pictureAspect }: { lines: string[]; pictureAspe
 }
 
 export const SrtExportModal: React.FC<SrtExportModalProps> = ({
-  isOpen,
+  isOpen: asked,
   leadIn = 0,
   cut = null,
-  onClose,
   segments,
   targetLanguage,
   fileStem,
@@ -190,6 +185,12 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   onSubtitleEditChange,
   video = null,
 }) => {
+  // Open once it has its place in the Export window, so what measures itself finds it there.
+  const placed = useExportSlotReady('srt');
+  const isOpen = asked && placed;
+  /** Its tab is the one in view: only then does it play, and take Space. */
+  const view = useExportView();
+  const inView = view.kind === 'srt' && !view.closing;
   const [options, setOptions] = useState<SrtOptions>(() => loadSrtOptions(initialOptions || DEFAULT_SRT_OPTIONS));
 
   const [copied, setCopied] = useState<boolean>(false);
@@ -301,6 +302,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     const el = audioRef.current;
     return () => el?.pause();
   }, [playUrl, isOpen]);
+  useEffect(() => {
+    if (!inView) audioRef.current?.pause();
+  }, [inView]);
   const togglePlay = () => {
     const el = audioRef.current;
     if (!el) return;
@@ -318,7 +322,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const toggleRef = useRef(togglePlay);
   toggleRef.current = togglePlay;
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || !inView) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
@@ -329,7 +333,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [isOpen]);
+  }, [isOpen, inView]);
 
   // Sync state if initialOptions changes
   useEffect(() => {
@@ -573,7 +577,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     // While the project's archive is on, the SRT goes into its SRT_Transcript folder, named for Archives.
     try {
       if (await saveToArchive('subtitles', new Blob([outSrt], { type: 'text/srt;charset=utf-8' }))) {
-        onClose();
+        closeExport();
         return;
       }
     } catch (err) {
@@ -581,13 +585,13 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
       return;
     }
     downloadFile(outSrt, `${filePrefix}.srt`, 'text/srt;charset=utf-8');
-    onClose();
+    closeExport();
   };
 
   const handleDownloadVtt = () => {
     if (!outVtt.replace('WEBVTT', '').trim()) return;
     downloadFile(outVtt, `${filePrefix}.vtt`, 'text/vtt;charset=utf-8');
-    onClose();
+    closeExport();
   };
 
   /** The settings column, put away for more room; kept for every project. */
@@ -642,48 +646,57 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const widest = cues.reduce((m, c) => Math.max(m, ...c.lines.map((l) => l.length)), 0);
   const trackName = targetLanguage;
 
-  const seg = (on: boolean) =>
-    `flex-1 px-2.5 py-1.5 rounded-[7px] text-[12.5px] font-medium whitespace-nowrap transition-colors cursor-default disabled:opacity-40 disabled:cursor-not-allowed ${
-      on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
-    }`;
-  const segWrap = 'flex p-[3px] gap-0.5 rounded-[10px] bg-slate-950/60 border border-slate-700';
-
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center sm:p-6 bg-slate-950/80 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <PageScrollLock />
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="srt-title"
-        // As large as the screen lets it, not the size of the other exports (Mock B, 2026-12-23): the words and the picture are both read here.
-        className="w-full max-w-[min(100rem,calc(100vw-3rem))] min-h-full sm:min-h-0 sm:my-auto sm:max-h-[calc(100vh-3rem)] md:h-[calc(100vh-3rem)] flex flex-col sm:rounded-[18px] bg-slate-900 border border-slate-700/80 shadow-2xl text-slate-100 overflow-hidden"
-      >
-        <div className="flex items-center gap-3.5 px-5 sm:px-6 py-4 border-b border-edge shrink-0">
-          <div className="w-[38px] h-[38px] rounded-[10px] bg-slate-100 text-slate-950 flex items-center justify-center shrink-0" aria-hidden="true">
-            <Captions className="w-[18px] h-[18px]" />
+    <ExportPage
+      kind="srt"
+      footer={
+        <>
+          <ArchiveSaveTo role="subtitles" className="max-w-[24rem] !py-0.5 !rounded-lg" />
+          <button type="button" onClick={handleResetDefaults} title="The settings are kept for every project" className="xw-b plain">
+            Reset to defaults
+          </button>
+          <span className="flex-1" />
+          <span className="xw-quiet max-xl:hidden">{edit ? 'Shift+Enter breaks a line · Enter makes a new subtitle' : onSubtitleEditChange ? 'Click to play from a subtitle · double-click to edit it' : playUrl ? 'Click a subtitle to play from it' : 'Click a subtitle to see it on the picture'}</span>
+          <div ref={scriptMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setScriptMenuOpen((v) => !v)}
+              disabled={!outSrt}
+              aria-haspopup="menu"
+              aria-expanded={scriptMenuOpen}
+              title="Save these subtitles' text as a script"
+              className="xw-b"
+            >
+              <FileText className="w-4 h-4" /> Script <ChevronDown className="w-3 h-3" />
+            </button>
+            {scriptMenuOpen && (
+              <div role="menu" aria-label="Save as script" className="absolute bottom-full mb-1.5 right-0 z-20 w-60 p-1 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+                {SCRIPT_FORMATS.map((f) => (
+                  <button key={f.id} type="button" role="menuitem" onClick={() => saveScript(f.id)} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 cursor-default">
+                    <span className="block text-[12.5px] font-medium text-slate-100">{f.label}</span>
+                    <span className="block text-[11px] text-slate-400">{f.hint}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-          <div className="min-w-0 flex-1">
-            <h2 id="srt-title" className="text-lg font-semibold text-slate-100 leading-tight">
-              Export subtitles
-            </h2>
-            <p className="text-[12.5px] text-slate-400 mt-0.5">
-              How the {trackName} breaks into subtitles. Cuts land between measured words.
-            </p>
-          </div>
-          <OtherExports kind="srt" />
+          <button type="button" onClick={handleCopy} disabled={!outSrt} className="xw-b">
+            {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />} {copied ? 'Copied' : 'Copy'}
+          </button>
+          <button type="button" onClick={handleDownloadVtt} disabled={!outSrt} className="xw-b">
+            <Download className="w-4 h-4" /> .vtt
+          </button>
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="w-8 h-8 flex items-center justify-center rounded-lg border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors shrink-0 cursor-default"
+            onClick={handleDownloadSrt}
+            disabled={!outSrt}
+            className="xw-b main"
           >
-            <X className="w-4 h-4" />
+            <Download className="w-4 h-4" /> Download {trackName} .srt
           </button>
-        </div>
-
+        </>
+      }
+    >
         {/*
           Settings, subtitles, player side by side; with the settings put away, the last two. The window then
           holds still and only the subtitles scroll. Narrower, the player goes over the subtitles.
@@ -718,29 +731,18 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
           {/* The player: on the right on a wide screen, above the list on a narrower one. */}
           <div
             ref={frameRef}
-            className={`@container px-5 py-4 flex flex-col gap-3 min-w-0 border-b border-edge bg-[#0f1524] md:row-start-1 ${
+            className={`@container px-5 py-4 flex flex-col gap-3 min-w-0 border-b border-edge bg-[#111215] md:row-start-1 ${
               settingsShown ? 'md:col-start-2 xl:col-start-3 xl:min-h-0 xl:border-b-0 xl:border-l' : 'lg:col-start-2 lg:min-h-0 lg:border-b-0 lg:border-l'
             }`}
           >
             <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Preview</span>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-slate-400 @max-[420px]:hidden">Picture</span>
-                <div className={segWrap} role="group" aria-label="Picture shape">
-                  {PICTURE_SHAPES.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      aria-pressed={pictureShape === p.id}
-                      onClick={() => setPictureShape(p.id)}
-                      title={p.id === 'own' && !video ? 'Add the video to see its own shape; until then 16:9' : p.title}
-                      className={seg(pictureShape === p.id)}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <h3 className="text-[12px] font-semibold text-slate-400">Picture</h3>
+              <Choice
+                label="Picture shape"
+                value={pictureShape}
+                onChange={setPictureShape}
+                options={PICTURE_SHAPES.map((p) => ({ value: p.id, label: p.label, title: p.id === 'own' && !video ? 'Add the video to see its own shape; until then 16:9' : p.title }))}
+              />
             </div>
 
             {/* The picture keeps its shape (reel or landscape) and fills the room it has; no bars beside it. */}
@@ -841,27 +843,21 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
 
           {/* The subtitles: the middle column on a wide screen. */}
           <div
-            className={`px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 bg-slate-950/40 md:row-start-2 ${
+            className={`px-5 py-4 flex flex-col gap-3 min-w-0 md:min-h-0 md:row-start-2 ${
               settingsShown ? 'md:col-start-2 xl:row-start-1' : 'lg:col-start-1 lg:row-start-1'
             }`}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-slate-400">
               <button
                 type="button"
                 onClick={() => setSettingsShown(!settingsShown)}
                 aria-expanded={settingsShown}
                 aria-controls="srt-settings"
                 title={settingsShown ? 'Put the settings away: more room for the subtitles' : 'Show the settings: lines, words, times and names'}
-                className={`h-7 px-2.5 shrink-0 flex items-center gap-1.5 rounded-lg border text-[11.5px] cursor-default ${
-                  settingsShown ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-200' : 'border-edge text-slate-300 hover:bg-slate-800'
-                }`}
+                className="xw-b small"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" /> Settings
+                <SlidersHorizontal className={`w-4 h-4 ${settingsShown ? 'text-indigo-300' : ''}`} /> Settings
               </button>
-              <span className="min-w-0 truncate text-[11.5px] text-slate-400">{edit ? 'Shift+Enter breaks a line · Enter makes a new subtitle' : onSubtitleEditChange ? 'Click to play from a subtitle · double-click to edit it' : playUrl ? 'Click a subtitle to play from it' : 'Click a subtitle to see it on the picture'}</span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400">
               <span>
                 <span className="font-semibold text-slate-100 tabular-nums">{cues.length}</span> subtitles
               </span>
@@ -942,9 +938,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                       type="button"
                       onClick={() => onSubtitleEditChange(editKey, null)}
                       title="Edited by hand. Drop your edits and let the settings cut the subtitles again."
-                      className="h-7 px-2.5 flex items-center gap-1.5 rounded-lg border border-edge hover:bg-slate-800 text-[11.5px] text-slate-300 cursor-default"
+                      className="xw-b small"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" /> Back to automatic
+                      <RotateCcw className="w-4 h-4" /> Back to automatic
                     </button>
                   ) : (
                     <button
@@ -952,9 +948,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                       onClick={() => startEditing()}
                       disabled={autoCues.length === 0 || aligningDub}
                       title={aligningDub ? 'Available once the subtitles are timed to the dub' : "Change a subtitle's words or times by hand"}
-                      className="h-7 px-2.5 flex items-center gap-1.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed cursor-default"
+                      className="xw-b small"
                     >
-                      <Pencil className="w-3.5 h-3.5" /> Edit
+                      <Pencil className="w-4 h-4" /> Edit
                     </button>
                   )}
                 </span>
@@ -990,7 +986,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                 filtersIn={filterSlot}
               />
             ) : (
-            <div ref={listRef} className="relative flex-1 min-h-[12rem] max-h-[18rem] md:max-h-none overflow-y-auto custom-scrollbar rounded-xl border border-edge bg-slate-900">
+            <div ref={listRef} className="relative flex-1 min-h-[12rem] max-h-[18rem] md:max-h-none overflow-y-auto custom-scrollbar -mx-1.5">
               {cues.length === 0 ? (
                 <p className="p-6 text-center text-xs text-slate-500">No cues to show yet.</p>
               ) : (
@@ -1012,15 +1008,15 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
                     // Double-click: edit this subtitle by hand (Shift+Enter breaks its line).
                     onDoubleClick={() => onSubtitleEditChange && !aligningDub && startEditing(i)}
                     title={onSubtitleEditChange ? 'Double-click to edit this subtitle' : undefined}
-                    className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 border-edge items-baseline cursor-default ${i === 0 ? '' : 'border-t'} ${
-                      i === activeRow ? 'bg-indigo-500/15' : 'hover:bg-slate-800/40'
+                    className={`w-full text-left grid grid-cols-[2.25rem_minmax(0,1fr)] sm:grid-cols-[2.25rem_11.5rem_minmax(0,1fr)] gap-x-2.5 gap-y-0.5 px-3 py-2 rounded-[9px] items-baseline cursor-default ${
+                      i === activeRow ? 'bg-indigo-500/20' : 'hover:bg-white/5'
                     }`}
                   >
                     <span className="font-mono text-[11px] text-slate-500 tabular-nums">{c.index}</span>
                     <span className="font-mono text-[11px] text-slate-400 tabular-nums">
                       {srtStamp(c.start)} → {srtStamp(c.end)}
                     </span>
-                    <span className="col-span-2 sm:col-span-1 text-[13px] text-slate-100 leading-snug">
+                    <span className="col-span-2 sm:col-span-1 text-[14px] text-slate-100 leading-snug">
                       {c.lines.map((line, i) => <span key={i} className="block">{line}</span>)}
                     </span>
                   </button>
@@ -1033,53 +1029,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
             )}
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 px-5 sm:px-6 py-3.5 border-t border-edge shrink-0">
-          <ArchiveSaveTo role="subtitles" className="max-w-[26rem]" />
-          <button type="button" onClick={handleResetDefaults} className="text-[12.5px] text-slate-400 hover:text-slate-200 px-1 cursor-default">
-            Reset to defaults
-          </button>
-          <span className="flex-1" />
-          <span className="text-[11.5px] text-slate-500 max-xl:hidden">Saved for every project</span>
-          <div ref={scriptMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setScriptMenuOpen((v) => !v)}
-              disabled={!outSrt}
-              aria-haspopup="menu"
-              aria-expanded={scriptMenuOpen}
-              title="Save these subtitles' text as a script"
-              className={footerGhost}
-            >
-              <FileText className="w-3.5 h-3.5" /> Script <ChevronDown className="w-3 h-3" />
-            </button>
-            {scriptMenuOpen && (
-              <div role="menu" aria-label="Save as script" className="absolute bottom-full mb-1.5 right-0 z-20 w-60 p-1 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
-                {SCRIPT_FORMATS.map((f) => (
-                  <button key={f.id} type="button" role="menuitem" onClick={() => saveScript(f.id)} className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-slate-800 cursor-default">
-                    <span className="block text-[12.5px] font-medium text-slate-100">{f.label}</span>
-                    <span className="block text-[11px] text-slate-400">{f.hint}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <button type="button" onClick={handleCopy} disabled={!outSrt} className={footerGhost}>
-            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} {copied ? 'Copied' : 'Copy'}
-          </button>
-          <button type="button" onClick={handleDownloadVtt} disabled={!outSrt} className={footerGhost}>
-            <Download className="w-3.5 h-3.5" /> .vtt
-          </button>
-          <button
-            type="button"
-            onClick={handleDownloadSrt}
-            disabled={!outSrt}
-            className="h-11 px-5 flex items-center gap-2 rounded-[10px] bg-indigo-600 hover:bg-indigo-500 text-white text-[14px] font-semibold disabled:bg-slate-800 disabled:text-slate-500 cursor-default"
-          >
-            <Download className="w-4 h-4" /> Download {trackName} .srt
-          </button>
-        </div>
-      </section>
-    </div>
+    </ExportPage>
   );
 };

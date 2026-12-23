@@ -14,7 +14,8 @@ import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from '../components/stepHeaderSlot';
-import { setExportNav, type ExportKind } from '../components/ExportNav';
+import { ExportFrame } from '../components/ExportFrame';
+import { setExportNav, showExport, useExportView } from '../components/ExportNav';
 import { CutListWindow, ProjectSaveWindow } from '../components/ExportExtras';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
@@ -191,23 +192,11 @@ const Bench = () => {
     setT(s);
     if (live.current) live.current = { from: s, at: performance.now() };
   }, []);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(false);
-  useEffect(() => {
-    const open = () => setQueueOpen(true);
-    window.addEventListener('dhvani:open-render-queue', open);
-    return () => window.removeEventListener('dhvani:open-render-queue', open);
-  }, []);
-  // The app's one Export window: the same list beside each kind (components/ExportNav.tsx).
+  // The app's one Export window (components/ExportFrame.tsx); all its pages are in bench/export-window.html.
   const slot = useStepHeaderSlot();
-  const [kind, setKind] = useState<ExportKind | null>(null);
-  const go = (next: ExportKind | null) => {
-    setKind(next);
-    setExportOpen(next === 'video');
-    setQueueOpen(next === 'queue');
-  };
+  const opened = useExportView().opened;
   useEffect(() => {
-    setExportNav({ off: { davinci: 'Not in the bench', srt: 'Not in the bench', audio: 'Not in the bench' }, go });
+    setExportNav({ title: 'Bench · Hindi', off: { davinci: 'Not in the bench', srt: 'Not in the bench', audio: 'Not in the bench' }, go: showExport });
     return () => setExportNav(null);
   }, []);
   const [drops, setDrops] = useState<string[]>([]);
@@ -300,15 +289,17 @@ const Bench = () => {
       onTrimChange={setTrim}
       renderExport={(info) => (
         <>
-          {slot && createPortal(<button type="button" onClick={() => go('video')} className="order-last h-[30px] px-3 rounded-[7px] bg-indigo-500 text-[12.5px] font-semibold text-white">Export</button>, slot)}
-          {kind === 'edl' && <CutListWindow tracks={[1, 2]} onSave={async () => {}} onClose={() => go(null)} />}
-          {kind === 'project' && (
-            <ProjectSaveWindow onClose={() => go(null)} onSaveProject={async () => {}} script={{ title: 'Hindi script', onSave: () => {}, disabled: false, onScopeChange: () => {}, removedCount: 0 }} onExportTranscript={async (format) => ({ status: 'saved', name: `bench.${format}`, downloaded: true, format })} />
+          {slot && createPortal(<button type="button" data-export-button onClick={() => showExport('video')} className="order-last h-[30px] px-3 rounded-[7px] bg-indigo-500 text-[12.5px] font-semibold text-white">Export</button>, slot)}
+          <ExportFrame />
+          {opened.includes('edl') && <CutListWindow tracks={[1, 2]} onSave={async () => {}} />}
+          {opened.includes('project') && (
+            <ProjectSaveWindow onSaveProject={async () => {}} script={{ title: 'Hindi script', onSave: () => {}, disabled: false, onScopeChange: () => {}, removedCount: 0 }} onExportTranscript={async (format) => ({ status: 'saved', name: `bench.${format}`, downloaded: true, format })} />
           )}
-          {exportOpen && (
+          {opened.includes('video') && (
             <VideoExportWindow
               queueInfo={{ jobId: 'bench', project: 'Bench · Hindi' }}
-              onClose={() => go(null)}
+              onClose={() => {}}
+              videoUrl={BENCH_VIDEO}
               loadVideo={async () => (await fetch(BENCH_VIDEO)).blob()}
               videoName="review-video-demo.mp4"
               insertLimit={info.insertLimit}
@@ -325,7 +316,7 @@ const Bench = () => {
               onError={(err) => console.error(err)}
             />
           )}
-          {queueOpen && <RenderQueueWindow onClose={() => go(null)} onRenderAll={() => {}} onStop={() => {}} onError={(err) => console.error(err)} />}
+          {opened.includes('queue') && <RenderQueueWindow onRenderAll={() => {}} onStop={() => {}} onError={(err) => console.error(err)} />}
         </>
       )}
       mix={mix}

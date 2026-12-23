@@ -1,4 +1,5 @@
-import { useExportSide } from './ExportNav';
+import { ExportPage, closeExport, showExport, useExportView } from './ExportNav';
+import { FileRow, Group } from './ExportParts';
 import React, { useCallback, useMemo, useRef, useState, useEffect } from 'react';
 import { AnchoredPopover } from './AnchoredPopover';
 import { createPortal } from 'react-dom';
@@ -82,7 +83,6 @@ import { reportError } from '../services/errorPopup';
 import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
 import { CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
-import { CenteredPanel } from './CenteredPanel';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 
 /**
@@ -528,12 +528,6 @@ const VOICING_OPTIONS: { id: SyncVoicing; label: string; detail: string }[] = [
 ];
 
 const sectionLabel ='text-[10.5px] uppercase tracking-wider font-semibold text-slate-500';
-const downloadRow =
-  'w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-edge bg-slate-950/60 hover:bg-slate-800 text-left text-slate-200 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-default';
-
-/** A file in the Save the dub window: its format, what it is, and the save mark. */
-const saveRow =
-  'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl border border-edge bg-slate-950/60 hover:bg-slate-800 hover:border-slate-600 text-left transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-default';
 
 /** A button on the player's row, once synced: Voice, the settings, Cancel. */
 const syncAction =
@@ -607,9 +601,8 @@ export interface SyncSettingsPanelProps {
   openRequest?: number;
   /** Raised by Check the dub's Save the dub…: each new value opens the Save the dub window. */
   saveRequest?: number;
-  /** Save the dub open or shut from outside (Export's list), when given with its setter. */
-  saveShown?: boolean;
-  onSaveShown?: (open: boolean) => void;
+  /** Opens the Export window's Dub audio page. */
+  onSaveShown?: () => void;
   /** Lines the sync voices, from the last sync or the preview: what Verify actual word timing sends, one request each. */
   lineCount?: number;
   /**
@@ -617,7 +610,7 @@ export interface SyncSettingsPanelProps {
    * settings card, with `summary` (the fit and what is left to look at), the
    * tools in a menu, and the button. The settings themselves sit on the card.
    */
-  variant?: 'bar' | 'save' | 'sync' | 'deliver';
+  variant?: 'bar' | 'save' | 'sync';
   /** 'sync': opens the Voice and delivery window; `voiceWarn` is what there is to look at in it, if anything. */
   onOpenVoice?: () => void;
   voiceWarn?: string | null;
@@ -1255,7 +1248,6 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   lineCount,
   openRequest = 0,
   saveRequest = 0,
-  saveShown,
   onSaveShown,
   presetSuggestion,
   variant = 'bar',
@@ -1291,17 +1283,15 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
     };
   }, [syncMenuPlace]);
   /** The Save the dub window: every file the dub can be saved as, with what each is. */
-  const [saveOpenHere, setSaveOpenHere] = useState(false);
-  const saveOpen = saveShown ?? saveOpenHere;
-  const setSaveOpen = (open: boolean) => (onSaveShown ? onSaveShown(open) : setSaveOpenHere(open));
-  const saveSide = useExportSide('audio');
+  const saveOpen = useExportView().opened.includes('audio');
   /** Which Dub + tracks file is being mixed, if one is. */
   const [mixingTracks, setMixingTracks] = useState<'wav' | 'mp3' | null>(null);
+  const openSave = onSaveShown ?? (() => showExport('audio'));
   const seenSaveRequest = useRef(saveRequest);
   useEffect(() => {
     if (saveRequest === seenSaveRequest.current) return;
     seenSaveRequest.current = saveRequest;
-    setSaveOpen(true);
+    openSave();
   }, [saveRequest]);
   // Only a request made while the rail is on screen opens it, not one left from before the Dub step.
   const seenOpenRequest = useRef(openRequest);
@@ -1419,186 +1409,113 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
     );
   }
 
-  if (variant === 'save' || variant === 'deliver') {
-    // 'deliver' lists the same files in place on Turbo's Deliver panel, with no window around them.
-    const inline = variant === 'deliver';
-    const body = (
-      <div className={inline ? 'flex flex-col gap-4' : 'px-5 py-4 flex flex-col gap-4'}>
-        <div className="flex flex-col gap-2">
-          <span className={sectionLabel}>The dub</span>
-          {onDownloadWav && (
-            <button type="button" onClick={onDownloadWav} className={saveRow}>
-              <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">WAV</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] text-slate-100">Synced dub</span>
-                <span className="block text-[11.5px] text-slate-400 leading-snug">The dub itself, as Sync made it.</span>
-              </span>
-              <Download className="w-4 h-4 text-slate-500 shrink-0" />
-            </button>
+  if (variant === 'save') {
+    const page = (
+      <div className="xw-two">
+        <div>
+          <Group title="The dub">
+            <div className="xw-box">
+              {onDownloadWav && <FileRow tag="WAV" title="Synced dub" hint="The dub itself, as Sync made it" onClick={onDownloadWav} />}
+              {onDownloadMp3 && (
+                <FileRow
+                  tag="MP3"
+                  title="Synced dub"
+                  hint="A smaller copy at 320 kbps, at the dub's own sample rate"
+                  busy={savingMp3 ? 'Making the MP3…' : null}
+                  onClick={() => {
+                    setSavingMp3(true);
+                    onDownloadMp3().finally(() => setSavingMp3(false));
+                  }}
+                />
+              )}
+            </div>
+          </Group>
+          {onDownloadWithTracks && (
+            <Group title="With the tracks you added">
+              <div className="xw-box">
+                {(['wav', 'mp3'] as const).map((format) => (
+                  <FileRow
+                    key={format}
+                    tag={format.toUpperCase()}
+                    title="Dub + tracks"
+                    hint={format === 'wav' ? '32-bit float, so nothing clips' : 'The same mix at 320 kbps'}
+                    tip={
+                      format === 'wav'
+                        ? 'The dub with your Audio edit tracks mixed in. Muted or soloed tracks are still in it.'
+                        : "An MP3 can't hold peaks above 0 dB: if the mix goes over, it clips there and the WAV does not."
+                    }
+                    busy={mixingTracks === format ? (format === 'mp3' ? 'Making the MP3…' : 'Mixing the tracks in…') : null}
+                    disabled={mixingTracks !== null}
+                    onClick={() => {
+                      setMixingTracks(format);
+                      onDownloadWithTracks(format).finally(() => setMixingTracks(null));
+                    }}
+                  />
+                ))}
+              </div>
+            </Group>
           )}
-          {onDownloadMp3 && (
-            <button
-              type="button"
-              onClick={() => {
-                setSavingMp3(true);
-                onDownloadMp3().finally(() => setSavingMp3(false));
-              }}
-              disabled={savingMp3}
-              className={saveRow}
-            >
-              <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">MP3</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] text-slate-100">{savingMp3 ? 'Making the MP3…' : 'Synced dub'}</span>
-                <span className="block text-[11.5px] text-slate-400 leading-snug">A smaller copy at 320 kbps, at the dub's own sample rate. The dub itself stays WAV.</span>
-              </span>
-              {savingMp3 ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-500 shrink-0" />}
-            </button>
+          {onExportVideo && (
+            <Group title="Video">
+              <div className="xw-box">
+                <FileRow opens tag="MP4" title="Video with the dub" hint={exportVideoBlocked ?? 'Opens the Video tab'} disabled={Boolean(exportVideoBlocked)} onClick={onExportVideo} />
+              </div>
+            </Group>
           )}
         </div>
-        {onDownloadWithTracks && (
-          <div className="flex flex-col gap-2">
-            <span className={sectionLabel}>With the tracks you added</span>
-            {(['wav', 'mp3'] as const).map((format) => (
-              <button
-                key={format}
-                type="button"
-                onClick={() => {
-                  setMixingTracks(format);
-                  onDownloadWithTracks(format).finally(() => setMixingTracks(null));
-                }}
-                disabled={mixingTracks !== null}
-                className={saveRow}
-              >
-                <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">{format.toUpperCase()}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] text-slate-100">
-                    {mixingTracks === format ? (format === 'mp3' ? 'Making the MP3…' : 'Mixing the tracks in…') : 'Dub + tracks'}
-                  </span>
-                  <span className="block text-[11.5px] text-slate-400 leading-snug">
-                    {format === 'wav'
-                      ? 'The dub with your Audio edit tracks mixed in, as a 32-bit float WAV so nothing clips. Muted or soloed tracks are still in it.'
-                      : "The same mix at 320 kbps. An MP3 can't hold peaks above 0 dB: if the mix goes over, it clips there and the WAV does not."}
-                  </span>
-                </span>
-                {mixingTracks === format ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-500 shrink-0" />}
-              </button>
-            ))}
-          </div>
-        )}
-        {onExportVideo && (
-          <div className="flex flex-col gap-2">
-            <span className={sectionLabel}>Video</span>
-            <button
-              type="button"
-              onClick={() => {
-                setSaveOpen(false);
-                onExportVideo();
-              }}
-              disabled={Boolean(exportVideoBlocked)}
-              title={exportVideoBlocked ?? undefined}
-              className={saveRow}
-            >
-              <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-violet-500/20 text-violet-200">MP4</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] text-slate-100">Video with the dub</span>
-                <span className="block text-[11.5px] text-slate-400 leading-snug">{exportVideoBlocked ?? 'The video with the dub in place of its sound, and the captions on the picture if you like.'}</span>
-              </span>
-              <Download className="w-4 h-4 text-slate-500 shrink-0" />
-            </button>
-          </div>
-        )}
-        {onDownloadStem && stems.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <span className={sectionLabel}>Each speaker alone</span>
-            <p className="-mt-1 text-[11.5px] text-slate-400 leading-snug">Every track is the same length as the dub, so they line up at 0:00 in an editor.</p>
-            {stems.map((stem) => (
-              <button key={stem.speaker} type="button" onClick={() => onDownloadStem(stem.speaker)} className={saveRow}>
-                <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">WAV</span>
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: stem.color ?? '#64748b' }} />
-                <span className="min-w-0 flex-1 text-[13.5px] text-slate-100 truncate">{stem.speaker}</span>
-                <Download className="w-4 h-4 text-slate-500 shrink-0" />
-              </button>
-            ))}
-          </div>
-        )}
-        {onDownloadLines && (placedLineCount ?? 0) > 0 && (
-          <div className="flex flex-col gap-2">
-            <span className={sectionLabel}>Each line alone</span>
-            <button
-              type="button"
-              onClick={() => {
-                setSavingLines(true);
-                onDownloadLines().finally(() => setSavingLines(false));
-              }}
-              disabled={savingLines}
-              className={saveRow}
-            >
-              <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">ZIP</span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] text-slate-100">{savingLines ? 'Cutting the lines…' : `Every line (${placedLineCount})`}</span>
-                <span className="block text-[11.5px] text-slate-400 leading-snug">
-                  One WAV per line as the dub plays it now, numbered in order. One line alone: right-click it in Audio edit.
-                </span>
-              </span>
-              {savingLines ? <Loader2 className="w-4 h-4 text-slate-500 animate-spin shrink-0" /> : <Download className="w-4 h-4 text-slate-500 shrink-0" />}
-            </button>
-          </div>
-        )}
-        {onOpenBackground && (
-          <div className="flex flex-col gap-2">
-            <span className={sectionLabel}>Background</span>
-            {backgroundKept && onDownloadBackground && (
-              <button type="button" onClick={onDownloadBackground} className={saveRow}>
-                <span className="shrink-0 w-10 text-center font-mono text-[10.5px] py-0.5 rounded-md bg-slate-800 text-slate-300">M&amp;E</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] text-slate-100">Music &amp; effects</span>
-                  <span className="block text-[11.5px] text-slate-400 leading-snug">The background alone as it was separated, as WAV, without your volume.</span>
-                </span>
-                <Download className="w-4 h-4 text-slate-500 shrink-0" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setSaveOpen(false);
-                onOpenBackground();
-              }}
-              className={saveRow}
-            >
-              <span className="shrink-0 w-10 flex justify-center text-slate-300">
-                <Music className="w-4 h-4" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] text-slate-100">{backgroundKept ? 'Background volume, mute, remove' : 'Keep background…'}</span>
-                <span className="block text-[11.5px] text-slate-400 leading-snug">
-                  {backgroundKept
-                    ? 'It is a track under the dub: Dub + tracks above saves the dub with it.'
-                    : "The video's own music and sounds under the dub, its voices left out. Uses ElevenLabs credits: it asks first."}
-                </span>
-              </span>
-              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-            </button>
-          </div>
-        )}
-        {saveExtras && <div className="flex flex-col gap-2">{saveExtras}</div>}
+        <div>
+          {onDownloadStem && stems.length > 0 && (
+            <Group title="Each speaker alone">
+              <div className="xw-box">
+                {stems.map((stem) => (
+                  <FileRow key={stem.speaker} tag="WAV" dot={stem.color ?? '#64748b'} title={stem.speaker} hint="As long as the dub: lines up at 0:00" onClick={() => onDownloadStem(stem.speaker)} />
+                ))}
+              </div>
+            </Group>
+          )}
+          {onDownloadLines && (placedLineCount ?? 0) > 0 && (
+            <Group title="Each line alone">
+              <div className="xw-box">
+                <FileRow
+                  tag="ZIP"
+                  title={`Every line (${placedLineCount})`}
+                  hint="One WAV per line as the dub plays it now, numbered in order"
+                  tip="One line alone: right-click it in Audio edit."
+                  busy={savingLines ? 'Cutting the lines…' : null}
+                  onClick={() => {
+                    setSavingLines(true);
+                    onDownloadLines().finally(() => setSavingLines(false));
+                  }}
+                />
+              </div>
+            </Group>
+          )}
+          {onOpenBackground && (
+            <Group title="Background">
+              <div className="xw-box">
+                {backgroundKept && onDownloadBackground && (
+                  <FileRow tag="M&E" title="Music and effects" hint="The background alone as it was separated, without your volume" onClick={onDownloadBackground} />
+                )}
+                <FileRow
+                  opens
+                  tag={<Music className="w-4 h-4" />}
+                  title={backgroundKept ? 'Background volume, mute, remove' : 'Keep background…'}
+                  hint={
+                    backgroundKept
+                      ? 'A track under the dub: Dub + tracks saves the dub with it'
+                      : "The video's own music and sounds under the dub, its voices left out. Uses ElevenLabs credits: it asks first."
+                  }
+                  onClick={() => {
+                    if (closeExport()) onOpenBackground();
+                  }}
+                />
+              </div>
+            </Group>
+          )}
+          {saveExtras && <div className="mt-3 flex flex-col gap-2">{saveExtras}</div>}
+        </div>
       </div>
     );
-    if (inline) {
-      return (
-        <div className="flex flex-col gap-4">
-          {body}
-          {(subtitles || extras) && (
-            <div className="flex flex-col gap-2">
-              <span className={sectionLabel}>Subtitles, script and editors</span>
-              <div className="flex flex-wrap items-center gap-2">
-                {subtitles}
-                {extras}
-              </div>
-            </div>
-          )}
-        </div>
-      );
-    }
     // Once synced, in the status bar: what the dub is saved as. Subtitles and the script come as buttons before it.
     return (
       <>
@@ -1607,7 +1524,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
         {(onDownloadWav || onDownloadMp3) && (
           <button
             type="button"
-            onClick={() => setSaveOpen(true)}
+            onClick={openSave}
             disabled={isSyncing}
             aria-haspopup="dialog"
             className="h-9 px-4 flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold whitespace-nowrap transition-colors disabled:bg-slate-800 disabled:text-slate-500 cursor-default active:translate-y-px"
@@ -1615,33 +1532,18 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
             <Download className="w-4 h-4" /> Save the dub
           </button>
         )}
-    <CenteredPanel open={saveOpen && !isSyncing} onClose={() => setSaveOpen(false)} side={saveSide} label="Save the dub" className="max-w-[30rem]">
-      <header className="flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge">
-        <span className="w-9 h-9 rounded-[10px] flex items-center justify-center shrink-0 bg-indigo-500/15 text-indigo-300">
-          <Download className="w-[18px] h-[18px]" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold text-slate-100">Save the dub</h2>
-          <p className="text-[12px] text-slate-400">Pick a file. Each one saves on its own.</p>
-        </span>
-        <button
-          type="button"
-          onClick={() => setSaveOpen(false)}
-          aria-label="Close"
-          className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </header>
-      {oldVoiceLines.length > 0 && (
-        <p role="alert" className="mx-5 mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
-          {oldVoiceLines.length === 1 ? 'Line' : 'Lines'} {oldVoiceLines.slice(0, 8).join(', ')}
-          {oldVoiceLines.length > 8 ? ` and ${oldVoiceLines.length - 8} more` : ''} {oldVoiceLines.length === 1 ? 'has' : 'have'} another speaker since the dub and{' '}
-          {oldVoiceLines.length === 1 ? 'is' : 'are'} still in the old voice. Retake {oldVoiceLines.length === 1 ? 'it' : 'them'} on Review first, or the files keep the old voice.
-        </p>
-      )}
-      {body}
-    </CenteredPanel>
+        {saveOpen && !isSyncing && (
+          <ExportPage kind="audio" footer={<span className="xw-quiet">Click a file. Each one saves on its own.</span>}>
+            {oldVoiceLines.length > 0 && (
+              <p role="alert" className="mx-5 mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
+                {oldVoiceLines.length === 1 ? 'Line' : 'Lines'} {oldVoiceLines.slice(0, 8).join(', ')}
+                {oldVoiceLines.length > 8 ? ` and ${oldVoiceLines.length - 8} more` : ''} {oldVoiceLines.length === 1 ? 'has' : 'have'} another speaker since the dub and{' '}
+                {oldVoiceLines.length === 1 ? 'is' : 'are'} still in the old voice. Retake {oldVoiceLines.length === 1 ? 'it' : 'them'} on Review first, or the files keep the old voice.
+              </p>
+            )}
+            {page}
+          </ExportPage>
+        )}
       </>
     );
   }

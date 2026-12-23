@@ -94,6 +94,8 @@ import {
 import { apiGetAudio, apiPutBlob } from './services/apiClient';
 import { SetupWizard } from './components/SetupWizard';
 import { ErrorPopup } from './components/ErrorPopup';
+import { ExportFrame } from './components/ExportFrame';
+import { openRenderQueue, useExportView } from './components/ExportNav';
 import { RenderQueueWindow } from './components/RenderQueueWindow';
 import { isQueueRunning, queueItems, setQueueRunning, updateQueueItem } from './services/renderQueue';
 import { isOriginalNeedsStep, isStorageFullError, reportError } from './services/errorPopup';
@@ -6848,16 +6850,11 @@ export default function App() {
    * export does: the project opens on its Dub page, Video edit's Export makes the file with the item's
    * settings and answers here. Stop ends the one being made; the rest keep waiting.
    */
-  const [renderQueueOpen, setRenderQueueOpen] = useState(false);
+  // The queue is a page of the Export window, or the whole of it when no dub is on screen.
+  const renderQueueOpen = useExportView().opened.includes('queue');
   useEffect(() => {
-    const open = () => setRenderQueueOpen(true);
-    const close = () => setRenderQueueOpen(false);
-    window.addEventListener('dhvani:open-render-queue', open);
-    window.addEventListener('dhvani:close-render-queue', close);
-    return () => {
-      window.removeEventListener('dhvani:open-render-queue', open);
-      window.removeEventListener('dhvani:close-render-queue', close);
-    };
+    window.addEventListener('dhvani:open-render-queue', openRenderQueue);
+    return () => window.removeEventListener('dhvani:open-render-queue', openRenderQueue);
   }, []);
   const queueStopRef = useRef(false);
   const runRenderQueue = async () => {
@@ -8274,9 +8271,9 @@ export default function App() {
           }}
         />
       )}
+      <ExportFrame />
       {renderQueueOpen && (
         <RenderQueueWindow
-          onClose={() => setRenderQueueOpen(false)}
           onRenderAll={() => void runRenderQueue()}
           onStop={stopRenderQueue}
           onError={(err) => reportError(err, { title: 'Could not show the file', safe: 'The file and the queue are unchanged.' })}

@@ -3,7 +3,8 @@ import { ChevronRight, Download, FileText, X } from 'lucide-react';
 import type { TargetScriptFormat } from '../services/srtService';
 import { CenteredPanel } from './CenteredPanel';
 
-const FORMATS: { id: TargetScriptFormat; tag: string; title: string; hint: string }[] = [
+/** Every way the script is saved. */
+export const SCRIPT_FORMATS: { id: TargetScriptFormat; tag: string; title: string; hint: string }[] = [
   { id: 'json', tag: 'JSON', title: 'Script file', hint: "With each line's time. Opens under Paste script on any computer." },
   { id: 'dialogue', tag: 'TXT', title: 'Dialogue', hint: 'The lines only, for reading' },
   { id: 'timecoded', tag: 'TXT', title: 'Timecoded', hint: 'Each line with its time' },
@@ -135,7 +136,7 @@ export const SaveScriptMenu: React.FC<SaveScriptMenuProps> = ({
           )}
           <div className="flex flex-col gap-2">
             <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Format</span>
-            {FORMATS.map((f) => (
+            {SCRIPT_FORMATS.map((f) => (
               <button
                 key={f.id}
                 type="button"

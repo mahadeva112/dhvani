@@ -1,13 +1,11 @@
-import { PlainSelect } from './PlainSelect';
-import { useExportSide } from './ExportNav';
+import { ExportPage, closeExport } from './ExportNav';
+import { Choice, Group, Pick, Row, Switch } from './ExportParts';
 import { stillTracks, type ScreenStill } from '../services/screenTextStills';
 import type { VideoFrame } from '../services/videoFrame';
 import { archiveFolderFor, prepareArchive } from '../services/archive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
-import { CenteredPanel } from './CenteredPanel';
 import { DhvaniApiError } from '../services/apiClient';
-import { Select } from './Select';
 import type { SyncReport } from '../services/syncService';
 import type { SyncEdits } from '../services/syncEditModel';
 import {
@@ -108,7 +106,6 @@ const sectionLabel = 'text-[10.5px] uppercase tracking-wider font-semibold text-
  */
 export const DavinciExportWindow: React.FC<{
   open: boolean;
-  onClose: () => void;
   title: string;
   fileStem: string;
   report: SyncReport;
@@ -153,7 +150,7 @@ export const DavinciExportWindow: React.FC<{
   onError: (err: unknown) => void;
   /** An AI app's export (dhvani_app_export_davinci): runs by itself once the window is ready, into `folder` when given, and answers with the files. */
   auto?: { requestId: string; folder?: string; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
-}> = ({ open, onClose, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
+}> = ({ open, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -473,10 +470,7 @@ export const DavinciExportWindow: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, auto, folder, blocked, dub]);
 
-  const close = () => {
-    abort.current?.abort();
-    onClose();
-  };
+  const close = () => closeExport();
 
   // ── After export: files only, open Resolve, or a new project in Resolve (one click).
   const oneClickAvailable = prefs.timeline && (freeBridgeOffered || studioOffered);
@@ -575,42 +569,36 @@ export const DavinciExportWindow: React.FC<{
     }
   };
   const kbd = (k: string) => <span className="font-mono text-[10px] px-1 rounded border border-b-2 border-edge text-slate-400">{k}</span>;
-  const allLines = tracks.flatMap((t) => t.lines);
   const checksView =
     checks.length === 0 ? (
-      <p className="flex items-center gap-2 text-[12px] text-slate-400">
-        <Check className="w-3.5 h-3.5 text-emerald-400" />
+      <p className="mt-4 flex items-center gap-2 text-[12.5px] text-slate-400">
+        <Check className="w-4 h-4 text-emerald-400" />
         No line to check: every line sits in its place.
       </p>
     ) : (
-      <div className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`${sectionLabel} !text-amber-300 flex items-center gap-1`}>
-            <Flag className="w-3 h-3" />
-            {leftToCheck} to check
-          </span>
-          <span className="inline-flex gap-1 ml-2">
+      <section aria-label="Lines to check" className="mt-3 flex flex-col gap-2">
+        <div className="min-h-[34px] flex flex-wrap items-center gap-2">
+          <h3 className="text-[12px] font-semibold text-amber-300">{leftToCheck} to check</h3>
+          <span className="inline-flex gap-0.5">
             {[null, ...kinds].map((k) => (
               <button
                 key={k ?? 'all'}
                 type="button"
                 onClick={() => setCheckFilter(k)}
-                className={`px-2 py-0.5 rounded-full border text-[11px] cursor-default ${checkFilter === k ? 'bg-slate-700 border-slate-600 text-slate-100' : 'border-edge text-slate-400 hover:bg-slate-800'}`}
+                aria-pressed={checkFilter === k}
+                className={`h-6 px-2.5 rounded-full text-[12px] cursor-default ${checkFilter === k ? 'bg-white/12 text-white' : 'text-slate-400 hover:bg-white/7'}`}
               >
                 {k ?? 'All'} {k ? checks.filter((c) => c.kind === k).length : checks.length}
               </button>
             ))}
           </span>
-          <span className="ml-auto flex items-center gap-1 text-[11px] text-slate-500">
+          <span className="xw-hide ml-auto flex items-center gap-1 text-[11.5px] text-slate-500">
             {kbd('J')} {kbd('K')} next · {onOpenLine ? <>{kbd('Enter')} open line · </> : null}
             {kbd('Space')} looked at
           </span>
         </div>
-        {/* The whole length, with the lines as bars and the checks as flags. */}
-        <div className="relative h-2.5 rounded-[3px] bg-slate-800/70 mt-1">
-          {allLines.map((l, i) => (
-            <span key={i} className="absolute top-[2px] bottom-[2px] rounded-[1px] bg-slate-600/70" style={{ left: pct(l.start), width: `max(1px, calc(${pct(l.end)} - ${pct(l.start)}))` }} />
-          ))}
+        {/* The whole length, with a flag where each line to check falls. */}
+        <div className="relative h-2 rounded-full bg-white/7">
           {checks.map((c) => (
             <button
               key={c.key}
@@ -623,16 +611,11 @@ export const DavinciExportWindow: React.FC<{
             />
           ))}
         </div>
-        <div className="flex justify-between font-mono text-[10px] text-slate-500">
-          {[0, 0.25, 0.5, 0.75, 1].map((f) => (
-            <span key={f}>{tc(f * duration)}</span>
-          ))}
-        </div>
-        <div ref={checkTable} tabIndex={0} onKeyDown={onCheckKey} className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-edge focus:outline-none focus:border-slate-600">
-          <table className="w-full text-[12px]">
-            <thead className="sticky top-0 bg-slate-900">
-              <tr className="text-left text-[10.5px] uppercase tracking-wider text-slate-500">
-                <th className="font-medium px-2.5 py-1.5">Timecode</th>
+        <div ref={checkTable} tabIndex={0} onKeyDown={onCheckKey} className="xw-box max-h-64 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-slate-600">
+          <table className="w-full text-[12.5px]">
+            <thead className="sticky top-0 z-[1] bg-[#1f2023]">
+              <tr className="text-left text-[11.5px] text-slate-500">
+                <th className="font-medium px-3 py-1.5">Timecode</th>
                 <th className="font-medium px-2.5 py-1.5">Line</th>
                 {speakerCount > 1 && <th className="font-medium px-2.5 py-1.5">Speaker</th>}
                 <th className="font-medium px-2.5 py-1.5">Kind</th>
@@ -653,7 +636,7 @@ export const DavinciExportWindow: React.FC<{
                   onDoubleClick={() => openCheck(c.key)}
                   className={`border-t border-edge/60 ${pickedCheck === c.key ? 'bg-indigo-500/15' : 'hover:bg-slate-800/50'} ${checked.has(c.key) ? 'opacity-45' : ''}`}
                 >
-                  <td className="px-2.5 py-1.5 font-mono text-[11.5px] text-slate-200 whitespace-nowrap">{tc(c.at)}</td>
+                  <td className="px-3 py-1.5 font-mono text-[12px] text-slate-200 whitespace-nowrap">{tc(c.at)}</td>
                   <td className="px-2.5 py-1.5 text-slate-100 whitespace-nowrap">
                     {checked.has(c.key) && <Check className="inline w-3 h-3 mr-1 text-emerald-400" />}
                     Line {c.line}
@@ -666,8 +649,8 @@ export const DavinciExportWindow: React.FC<{
                   <td className="px-2.5 py-1.5 text-right font-mono text-[11.5px] text-slate-200 whitespace-nowrap">{c.delta}</td>
                   <td className="px-2.5 py-1.5 text-right">
                     {onOpenLine && (
-                      <button type="button" onClick={() => openCheck(c.key)} className="text-[11.5px] text-indigo-300 hover:text-indigo-200 cursor-default whitespace-nowrap">
-                        Open ›
+                      <button type="button" onClick={() => openCheck(c.key)} className="px-2 h-6 rounded-md text-[12px] text-slate-400 hover:bg-white/8 hover:text-white cursor-default whitespace-nowrap">
+                        Open
                       </button>
                     )}
                   </td>
@@ -676,50 +659,29 @@ export const DavinciExportWindow: React.FC<{
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
     );
 
   // ── Package (Mock D · Expert): each track as a row, its switch, the file it reads and what it is.
-  const sw = (on: boolean, onChange: (() => void) | null, label: string) => (
-    <input type="checkbox" checked={on} disabled={!onChange} onChange={() => onChange?.()} aria-label={label} className="accent-indigo-500 w-3.5 h-3.5 disabled:opacity-40" />
-  );
-  const segment = <T extends string>(options: { value: T; label: string; disabled?: boolean; title?: string }[], value: T, onPick: (v: T) => void) => (
-    <span className="inline-flex rounded-md border border-edge overflow-hidden shrink-0">
-      {options.map((o, i) => (
-        <button
-          key={o.value}
-          type="button"
-          disabled={o.disabled}
-          title={o.title}
-          aria-pressed={o.value === value}
-          onClick={() => onPick(o.value)}
-          className={`px-2 py-0.5 text-[11px] cursor-default disabled:opacity-40 ${i ? 'border-l border-edge' : ''} ${o.value === value ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-400 hover:bg-slate-800'}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </span>
-  );
-  const badge = (code: string, tone: string) => <span className={`font-mono text-[10.5px] px-1.5 py-px rounded ${tone}`}>{code}</span>;
   const dubAudio = dub && /wav|wave/i.test(dub.type) ? 'WAV' : 'MP3';
   const insertMax = inserts?.clips.length ? Math.max(...inserts.clips.map((c) => c.track)) : 0;
   const firstSoundTrack = tracks.length + 1;
-  type PackRow = { key: string; on: boolean; toggle: (() => void) | null; code: React.ReactNode; name: string; file: string; detail: React.ReactNode };
+  type PackRow = { key: string; on: boolean; toggle: (() => void) | null; code: string; name: string; file: string; detail: React.ReactNode };
   const packRows: PackRow[] = [
     {
       key: 'timeline',
       on: prefs.timeline,
       toggle: () => set({ timeline: !prefs.timeline }),
-      code: badge('TL', 'bg-indigo-500/20 text-indigo-200'),
+      code: 'TL',
       name: 'Timeline',
       file: timelineName,
       detail: 'FCPXML · each line a clip in place, named by its number and first words',
     },
     ...(hasSubtitles || prefs.subtitles
-      ? [{ key: 'st1', on: subtitlesOn, toggle: hasSubtitles ? () => set({ subtitles: !prefs.subtitles }) : null, code: badge('ST1', 'bg-[#c8bc9a]/20 text-[#e3d9b8]'), name: `Subtitles · ${subtitleLanguage || 'dub'}`, file: srtFileName, detail: hasSubtitles ? 'SRT · timed to the dub' : 'None for the synced dub yet' }]
+      ? [{ key: 'st1', on: subtitlesOn, toggle: hasSubtitles ? () => set({ subtitles: !prefs.subtitles }) : null, code: 'ST1', name: `Subtitles · ${subtitleLanguage || 'dub'}`, file: srtFileName, detail: hasSubtitles ? 'SRT · timed to the dub' : 'None for the synced dub yet' }]
       : []),
     ...(videoName
-      ? [{ key: 'v1', on: videoOn, toggle: prefs.timeline ? () => set({ video: !prefs.video }) : null, code: badge('V1', 'bg-[#3e6b96]/30 text-blue-200'), name: 'Video', file: videoSavedName || '', detail: `${sourceIsVideo ? 'The original' : 'The review video'}, copied as is${videoOff ? ' · off, as in Video edit' : ''}` }]
+      ? [{ key: 'v1', on: videoOn, toggle: prefs.timeline ? () => set({ video: !prefs.video }) : null, code: 'V1', name: 'Video', file: videoSavedName || '', detail: `${sourceIsVideo ? 'The original' : 'The review video'}, copied as is${videoOff ? ' · off, as in Video edit' : ''}` }]
       : []),
     ...(inserts?.clips.length
       ? [
@@ -727,7 +689,7 @@ export const DavinciExportWindow: React.FC<{
             key: 'v2',
             on: insertsOn,
             toggle: prefs.timeline ? () => set({ inserts: !prefs.inserts }) : null,
-            code: badge(`V2${insertMax > 2 ? `–V${insertMax}` : ''}`, 'bg-indigo-500/20 text-indigo-200'),
+            code: `V2${insertMax > 2 ? `–V${insertMax}` : ''}`,
             name: 'Video clips',
             file: `${inserts.files.filter((f) => f.kind === 'video').length} files`,
             detail: `${inserts.clips.length} clip${inserts.clips.length === 1 ? '' : 's'} with their in points${inserts.sounds.some((s) => s.kind === 'video') ? '; their sound under the dub' : ''}`,
@@ -740,20 +702,20 @@ export const DavinciExportWindow: React.FC<{
             key: 'screen',
             on: stillsOn,
             toggle: prefs.timeline ? () => set({ screenText: !prefs.screenText }) : null,
-            code: badge(`V${stillTrack}${textTrackCount > 1 ? `–V${stillTrack + textTrackCount - 1}` : ''}`, 'bg-indigo-500/20 text-indigo-200'),
+            code: `V${stillTrack}${textTrackCount > 1 ? `–V${stillTrack + textTrackCount - 1}` : ''}`,
             name: stillsGiven.every((st) => st.item.screen) ? 'Screen text' : stillsGiven.some((st) => st.item.screen) ? 'Texts and screen text' : 'Texts',
             file: `${stillsGiven.length} ${prefs.screenTextAs === 'clip' ? '.mov' : '.png'}`,
             detail: (
-              <span className="flex items-center gap-2">
-                {segment(
-                  [
-                    { value: 'clip' as const, label: 'Animated', title: 'The same motion as in Dhvani, each a .mov with a clear background (ProRes 4444)' },
-                    { value: 'still' as const, label: 'Stills', title: 'One picture each that fades in and out: quicker to export' },
-                  ],
-                  prefs.screenTextAs,
-                  (v) => set({ screenTextAs: v })
-                )}
-              </span>
+              <Choice
+                low
+                label="Texts as"
+                value={prefs.screenTextAs}
+                onChange={(v) => set({ screenTextAs: v })}
+                options={[
+                  { value: 'clip', label: 'Animated', title: 'The same motion as in Dhvani, each a .mov with a clear background (ProRes 4444)' },
+                  { value: 'still', label: 'Stills', title: 'One picture each that fades in and out: quicker to export' },
+                ]}
+              />
             ),
           },
         ]
@@ -762,21 +724,20 @@ export const DavinciExportWindow: React.FC<{
       key: 'dub',
       on: prefs.timeline,
       toggle: null,
-      code: badge(`A1${prefs.timeline && tracks.length > 1 ? `–A${tracks.length}` : ''}`, 'bg-emerald-500/20 text-emerald-200'),
+      code: `A1${prefs.timeline && tracks.length > 1 ? `–A${tracks.length}` : ''}`,
       name: prefs.timeline && tracks.length > 1 ? `Dub · ${tracks.length} speakers` : 'Dub',
       file: prefs.timeline ? (tracks.length > 1 ? `${tracks.length} files` : tracks[0]?.fileName || dubFileName) : dubFileName,
       detail: (
-        <span className="flex items-center gap-2">
-          {segment(
-            [
-              { value: 'one', label: 'One track' },
-              { value: 'speaker', label: 'Per speaker', disabled: !perSpeakerPossible, title: perSpeakerPossible ? undefined : 'Needs 2 or more speakers with their own stems' },
-            ],
-            perSpeakerPossible && prefs.perSpeaker ? 'speaker' : 'one',
-            (v) => set({ perSpeaker: v === 'speaker' })
-          )}
-          <span>{dubAudio}</span>
-        </span>
+        <Choice
+          low
+          label="The dub's tracks"
+          value={perSpeakerPossible && prefs.perSpeaker ? 'speaker' : 'one'}
+          onChange={(v) => set({ perSpeaker: v === 'speaker' })}
+          options={[
+            { value: 'one', label: 'One track' },
+            { value: 'speaker', label: 'Per speaker', disabled: !perSpeakerPossible, title: perSpeakerPossible ? undefined : 'Needs 2 or more speakers with their own stems' },
+          ]}
+        />
       ),
     },
     ...(addedSounds.length
@@ -785,7 +746,7 @@ export const DavinciExportWindow: React.FC<{
             key: 'added',
             on: addedOn,
             toggle: prefs.timeline ? () => set({ addedTracks: !prefs.addedTracks }) : null,
-            code: badge(`A${firstSoundTrack}${soundLanes.length > 1 ? `–A${firstSoundTrack + soundLanes.length - 1}` : ''}`, 'bg-sky-500/20 text-sky-200'),
+            code: `A${firstSoundTrack}${soundLanes.length > 1 ? `–A${firstSoundTrack + soundLanes.length - 1}` : ''}`,
             name: addedTrackCount === 1 ? addedSounds[0].name : `Added tracks (${addedTrackCount})`,
             file: `${new Set(addedSounds.map((s) => s.file)).size} files`,
             detail: `${addedSounds.length} clip${addedSounds.length === 1 ? '' : 's'} where they play, cut pieces too`,
@@ -793,125 +754,113 @@ export const DavinciExportWindow: React.FC<{
         ]
       : []),
     ...(source
-      ? [{ key: 'guide', on: guideOn, toggle: prefs.timeline ? () => set({ guide: !prefs.guide }) : null, code: badge(`A${firstSoundTrack + soundLanes.length}`, 'bg-slate-700 text-slate-300'), name: 'Original guide', file: guideFileName || originalFileName(fileStem, source, 'original'), detail: 'Last track, muted in Resolve' }]
+      ? [{ key: 'guide', on: guideOn, toggle: prefs.timeline ? () => set({ guide: !prefs.guide }) : null, code: `A${firstSoundTrack + soundLanes.length}`, name: 'Original guide', file: guideFileName || originalFileName(fileStem, source, 'original'), detail: 'Last track, muted in Resolve' }]
       : []),
     {
       key: 'full',
       on: fullDub,
       toggle: dubForTimeline ? null : () => set({ fullDub: !prefs.fullDub }),
-      code: badge('—', 'bg-slate-800 text-slate-400'),
+      code: '—',
       name: 'Full dub file',
       file: dubFileName,
       detail: dubForTimeline ? 'The timeline reads it' : `${dubAudio} · its start timecode inside`,
     },
   ];
+  const resolveChip = !resolve
+    ? resolveChecked
+      ? 'Could not check for Resolve'
+      : 'Looking for Resolve…'
+    : !resolve.installed
+      ? 'Resolve not found'
+      : `Resolve${edition} · ${resolve.running ? 'open' : 'closed'}`;
   const packageView = (
-    <div className="rounded-xl border border-edge bg-slate-950/40 p-1.5 min-w-0">
-      <div className="flex items-center px-2 pt-1 pb-1.5">
-        <span className={sectionLabel}>Package</span>
-        <span className="ml-auto text-[11px] text-slate-500">
-          {files.length} {files.length === 1 ? 'file' : 'files'}
-        </span>
+    <Group title="Package" end={`${files.length} ${files.length === 1 ? 'file' : 'files'}`}>
+      <div className="xw-box">
+        {packRows.map((r) => (
+          <div key={r.key} className={`xw-pack ${r.on ? '' : 'off'}`}>
+            <Switch low on={r.on} onChange={r.toggle ? () => r.toggle!() : undefined} label={r.name} />
+            <span className="code">{r.code}</span>
+            <span className="what" title={r.name}>{r.name}</span>
+            <span className="file" title={r.file}>{r.file}</span>
+            <span className="more" title={typeof r.detail === 'string' ? r.detail : undefined}>{r.detail}</span>
+          </div>
+        ))}
       </div>
-      <table className="w-full text-[12px] table-fixed">
-        <colgroup>
-          <col className="w-7" />
-          <col className="w-[11.5rem]" />
-          <col className="w-[13rem]" />
-          <col />
-        </colgroup>
-        <tbody>
-          {packRows.map((r) => (
-            <tr key={r.key} className={`border-t border-edge/60 ${r.on ? '' : 'text-slate-500'}`}>
-              <td className="pl-2 py-1.5">{sw(r.on, r.toggle, r.name)}</td>
-              <td className="px-1.5 py-1.5">
-                <span className="flex items-center gap-2 min-w-0">
-                  <span className={r.on ? '' : 'opacity-50'}>{r.code}</span>
-                  <span className={`truncate ${r.on ? 'text-slate-100' : ''}`}>{r.name}</span>
-                </span>
-              </td>
-              <td className="px-1.5 py-1.5 font-mono text-[11px] truncate" title={r.file}>
-                {r.file}
-              </td>
-              <td className="px-1.5 py-1.5 text-[11.5px] text-slate-400 truncate">{r.detail}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    </Group>
   );
 
   // ── Resolve: what it gets, to match against its project settings.
-  const small = 'h-7 w-full px-2 rounded-md bg-slate-950/70 border text-[12px] text-slate-100 focus:outline-none focus:border-indigo-500';
-  const kv = (k: string, v: React.ReactNode) => (
-    <div className="flex items-center justify-between gap-3 py-[3px] min-w-0">
-      <span className="text-slate-400 shrink-0">{k}</span>
-      <span className="font-mono text-[11.5px] text-slate-100 truncate text-right min-w-0">{v}</span>
-    </div>
-  );
-  const resolveCard = (
-    <div className="rounded-xl border border-edge bg-slate-950/40 p-3 flex flex-col text-[12px] min-w-0">
-      <span className={`${sectionLabel} mb-1`}>Resolve</span>
-      <label className="flex flex-col gap-1 pb-1">
-        <span className="flex items-center text-[10.5px] text-slate-500">
-          Project name
-          {resolveName !== defaultName && (
-            <button type="button" onClick={() => nameResolve(defaultName)} title={`Back to "${defaultName}"`} className="ml-auto text-indigo-300 hover:text-indigo-200 cursor-default">
-              Reset
+  const resolveView = (
+    <Group
+      title="Resolve"
+      end={
+        <>
+          <span className="flex items-center gap-2 text-slate-300">
+            <span className={`w-[7px] h-[7px] rounded-full ${resolve?.installed ? (resolve.running ? 'bg-emerald-400' : 'bg-slate-400') : 'bg-slate-600'}`} />
+            {resolveChip}
+          </span>
+          {resolveChecked && (
+            <button type="button" onClick={checkResolve} title="Look for Resolve again" aria-label="Look for Resolve again" className="xw-i">
+              <RefreshCw className="w-4 h-4" />
             </button>
           )}
-        </span>
-        <input
-          value={resolveName}
-          onChange={(e) => nameResolve(e.target.value)}
-          spellCheck={false}
-          aria-label="Project name in Resolve"
+        </>
+      }
+    >
+      <div className="xw-box">
+        <Row
+          name="Project name"
           title="The project and timeline get this name in Resolve. Kept for this project."
-          className={`${small} ${resolveName.trim() ? 'border-edge' : 'border-rose-500/70'}`}
-        />
-        {opened && opened.project !== resolveName.trim() && <span className="text-[10.5px] text-slate-500">Made as "{opened.project}": the name was taken in that folder</span>}
-      </label>
-      {afterMode === 'project' && kv('Folder', (opened?.folder ? opened.folder.split('/') : resolveFolder).join(' › ') || 'Where Resolve is')}
-      {kv('Timeline', `${tc(0)} – ${tc(duration)}`)}
-      <div className="grid grid-cols-2 gap-2 py-1.5">
-        <label className="flex flex-col gap-1">
-          <span className="text-[10.5px] text-slate-500">Start TC</span>
-          <input
-            value={prefs.timecode}
-            onChange={(e) => set({ timecode: e.target.value })}
-            spellCheck={false}
-            title="Resolve's default is 01:00:00:00"
-            className={`${small} font-mono ${tcOk ? 'border-edge' : 'border-rose-500/70'}`}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-[10.5px] text-slate-500">Frame rate</span>
-          <Select
+          hint={
+            opened && opened.project !== resolveName.trim() ? (
+              `Made as "${opened.project}": the name was taken`
+            ) : resolveName !== defaultName ? (
+              <button type="button" onClick={() => nameResolve(defaultName)} title={`Back to "${defaultName}"`} className="text-indigo-300 hover:text-indigo-200 cursor-default">
+                Reset
+              </button>
+            ) : undefined
+          }
+        >
+          <input value={resolveName} onChange={(e) => nameResolve(e.target.value)} spellCheck={false} aria-label="Project name in Resolve" className={`xw-field w-[156px] ${resolveName.trim() ? '' : 'bad'}`} />
+        </Row>
+        <Row name="Start TC" title="Resolve's default is 01:00:00:00">
+          <input value={prefs.timecode} onChange={(e) => set({ timecode: e.target.value })} spellCheck={false} aria-label="Start timecode" className={`xw-field w-[112px] font-mono ${tcOk ? '' : 'bad'}`} />
+        </Row>
+        <Row name="Frame rate" title={done?.fpsFromVideo ? `${done.fps} fps, read from the video` : fpsAuto ? 'Read from the video when exporting' : 'Match your Resolve timeline'}>
+          <Pick
+            label="Frame rate"
             value={fpsAuto ? 'auto' : prefs.fps}
             onChange={(v) => (v === 'auto' ? set({ fpsAuto: true }) : set({ fps: v as DavinciFps, fpsAuto: false }))}
-            title={done?.fpsFromVideo ? `${done.fps} fps, read from the video` : fpsAuto ? 'Read from the video when exporting' : 'Match your Resolve timeline'}
-            ariaLabel="Frame rate"
-            size="sm"
-            className="w-full"
             options={[...(videoOn ? [{ value: 'auto', label: 'From the video' }] : []), ...DAVINCI_FPS.map((f) => ({ value: f, label: `${f} fps` }))]}
           />
-        </label>
+        </Row>
+        <Row name="Ends at">
+          <span className="value font-mono text-[12px]">{tc(duration)}</span>
+        </Row>
+        <Row name="Tracks">
+          <span className="value font-mono text-[12px] leading-snug">
+            {[subtitlesOn ? 'ST1' : '', videoOn ? 'V1' : '', insertsOn && insertTracks.length ? `V2${insertTracks[0] > 2 ? `–V${insertTracks[0]}` : ''}` : '', stillsOn ? `V${stillTrack}` : '', prefs.timeline ? `A1${tracks.length > 1 ? `–A${tracks.length}` : ''}` : '', guideOn ? `A${firstSoundTrack + soundLanes.length} off` : '']
+              .filter(Boolean)
+              .join(' · ') || '—'}
+          </span>
+        </Row>
+        <Row name="Audio">
+          <span className="value">
+            {dubAudio}
+            {dub && /wav|wave/i.test(dub.type) ? ' · 48 kHz' : ''}
+          </span>
+        </Row>
+        {leadIn > 0 && (
+          <Row name="Lead-in">
+            <span className="value">{leadIn.toFixed(2)} s</span>
+          </Row>
+        )}
+        <Row name="Checks as markers" title="Each line to check becomes a marker on the timeline, its note the issue">
+          {problemCount > 0 && <span className="text-[12px] tabular-nums text-amber-300">{problemCount}</span>}
+          <Switch label="Checks as markers in Resolve" on={prefs.markers && prefs.timeline} onChange={prefs.timeline ? (markers) => set({ markers }) : undefined} />
+        </Row>
       </div>
-      {kv(
-        'Tracks',
-        [subtitlesOn ? 'ST1' : '', videoOn ? 'V1' : '', insertsOn && insertTracks.length ? `V2${insertTracks[0] > 2 ? `–V${insertTracks[0]}` : ''}` : '', stillsOn ? `V${stillTrack}` : '', prefs.timeline ? `A1${tracks.length > 1 ? `–A${tracks.length}` : ''}` : '', guideOn ? `A${firstSoundTrack + soundLanes.length} off` : '']
-          .filter(Boolean)
-          .join(' · ') || '—'
-      )}
-      {kv('Audio', `${dubAudio}${dub && /wav|wave/i.test(dub.type) ? ' · 48 kHz' : ''}`)}
-      {leadIn > 0 && kv('Lead-in', `${leadIn.toFixed(2)} s`)}
-      {kv('Version', resolve?.installed ? `Resolve${edition}` : '—')}
-      <label className={`flex items-center gap-2 pt-2 mt-1 border-t border-edge/60 ${prefs.timeline ? '' : 'opacity-50'}`} title="Each line to check becomes a marker on the timeline, its note the issue">
-        {sw(prefs.markers && prefs.timeline, prefs.timeline ? () => set({ markers: !prefs.markers }) : null, 'Checks as markers in Resolve')}
-        <span className="text-slate-200">Checks as markers in Resolve</span>
-        {problemCount > 0 && <span className="ml-auto font-mono text-[10.5px] text-amber-300">{problemCount}</span>}
-      </label>
-    </div>
+    </Group>
   );
 
   const afterNote =
@@ -922,110 +871,100 @@ export const DavinciExportWindow: React.FC<{
       : afterMode === 'open'
         ? 'Then File › Import › Timeline in Resolve.'
         : 'The files only; import them yourself.';
-  const afterRow = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className={sectionLabel}>After export</span>
-        {segment(
-          [
-            { value: 'files' as const, label: 'Files only' },
-            { value: 'open' as const, label: 'Open Resolve', disabled: !canOpenResolve, title: canOpenResolve ? undefined : 'DaVinci Resolve is not installed in its usual place' },
-            {
-              value: 'project' as const,
-              label: 'New project in Resolve',
-              disabled: !canOpenResolve || !oneClickAvailable,
-              title: !prefs.timeline ? 'Needs the timeline' : oneClickAvailable ? undefined : 'Free Resolve: in the Dhvani desktop app on Windows',
-            },
-          ],
-          afterMode,
-          (v) => set(v === 'files' ? { openResolve: false } : v === 'open' ? { openResolve: true, oneClick: false } : { openResolve: true, oneClick: true })
-        )}
-        <span className="text-[11.5px] text-slate-500 min-w-0">{afterNote}</span>
-      </div>
-      {afterMode === 'project' && (
-        <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-xs">Open page
-            <PlainSelect className="rounded border border-edge bg-slate-900 p-1 capitalize" disabled={!!busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
-              {RESOLVE_PAGES.map(p => <option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}
-            </PlainSelect>
-          </label>
-          {page === 'fairlight' && <span className="text-xs text-slate-400">Use separate tracks for mixing. Dolby Atmos mastering requires Resolve Studio.</span>}
-          <span className={sectionLabel}>Folder in Resolve</span>
-          {typedFolder !== null || (pmFolders && !pmFolders.found) ? (
-            <>
-              <input
-                autoFocus={typedFolder !== null}
-                value={typedFolder ?? prefs.resolveFolder.split('/').join(' / ')}
-                onChange={(e) => setTypedFolder(e.target.value)}
-                onBlur={() => {
-                  if (typedFolder === null) return;
-                  set({ resolveFolder: resolveFolderParts(typedFolder).join('/') });
-                  setTypedFolder(null);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-                  if (e.key === 'Escape') {
-                    e.stopPropagation();
+  const after3 = [
+    { value: 'files', label: 'Files only' },
+    { value: 'open', label: 'Open Resolve', disabled: !canOpenResolve, description: canOpenResolve ? undefined : 'DaVinci Resolve is not installed in its usual place' },
+    {
+      value: 'project',
+      label: 'New project in Resolve',
+      disabled: !canOpenResolve || !oneClickAvailable,
+      description: !prefs.timeline ? 'Needs the timeline' : oneClickAvailable ? undefined : 'Free Resolve: in the Dhvani desktop app on Windows',
+    },
+  ];
+  const typing = typedFolder !== null || Boolean(pmFolders && !pmFolders.found);
+  const folderHint = typing
+    ? pmFolders && !pmFolders.found
+      ? "Dhvani can't read this Resolve's folders: type one. Empty = the folder open in Resolve."
+      : 'Use / for a folder inside a folder. Enter to keep it.'
+    : !prefs.resolveFolder
+      ? 'Open the folder you want in Resolve first'
+      : pmFolders?.folders.includes(prefs.resolveFolder)
+        ? undefined
+        : "New: made in Resolve's Project Manager";
+  const afterView = (
+    <Group title="After export">
+      <div className="xw-box">
+        <Row name="Then">
+          <Pick
+            label="After export"
+            value={afterMode}
+            onChange={(v) => set(v === 'files' ? { openResolve: false } : v === 'open' ? { openResolve: true, oneClick: false } : { openResolve: true, oneClick: true })}
+            options={after3}
+          />
+        </Row>
+        {afterMode === 'project' && (
+          <>
+            <Row name="Open page" hint={page === 'fairlight' ? 'Use separate tracks for mixing. Dolby Atmos mastering requires Resolve Studio.' : undefined}>
+              <Pick label="Page to open in Resolve" value={page} onChange={(v) => setPage(v as ResolvePage)} disabled={!!busy} menuWidth={160} options={RESOLVE_PAGES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} />
+            </Row>
+            <Row name="Folder" title="The folder in Resolve's Project Manager the new project goes in" hint={folderHint}>
+              {typing ? (
+                <input
+                  autoFocus={typedFolder !== null}
+                  value={typedFolder ?? prefs.resolveFolder.split('/').join(' / ')}
+                  onChange={(e) => setTypedFolder(e.target.value)}
+                  onBlur={() => {
+                    if (typedFolder === null) return;
+                    set({ resolveFolder: resolveFolderParts(typedFolder).join('/') });
                     setTypedFolder(null);
-                  }
-                }}
-                placeholder="Hindi / Reel"
-                spellCheck={false}
-                aria-label="Folder in Resolve"
-                title="Use / for a folder inside a folder. Made in Resolve's Project Manager if it isn't there."
-                className="h-7 flex-1 min-w-[12rem] max-w-[24rem] px-2.5 rounded-md bg-slate-950/70 border border-edge text-[12px] text-slate-100 focus:outline-none focus:border-indigo-500"
-              />
-              <span className="text-[11.5px] text-slate-500 min-w-0">
-                {pmFolders && !pmFolders.found ? "Dhvani can't read this Resolve's folders: type one. Empty = the folder open in Resolve." : 'Use / for a folder inside a folder. Enter to keep it.'}
-              </span>
-            </>
-          ) : (
-            <>
-              <Select
-                value={prefs.resolveFolder}
-                onChange={(v) => (v === '\u0000new' ? setTypedFolder(prefs.resolveFolder ? `${prefs.resolveFolder.split('/').join(' / ')} / ` : '') : set({ resolveFolder: v }))}
-                options={[
-                  { value: '', label: 'Where Resolve is', description: "The folder open in Resolve's Project Manager" },
-                  ...(prefs.resolveFolder && !pmFolders?.folders.includes(prefs.resolveFolder) ? [{ value: prefs.resolveFolder, label: prefs.resolveFolder.split('/').join(' › '), hint: 'new' }] : []),
-                  ...(pmFolders?.folders ?? []).map((f) => ({ value: f, label: f.split('/').join(' › ') })),
-                  { value: '\u0000new', label: 'New folder…', description: prefs.resolveFolder ? `Inside ${prefs.resolveFolder.split('/').join(' › ')}, or anywhere` : 'Made in Resolve when the export runs' },
-                ]}
-                disabled={!pmFolders}
-                placeholder="Reading Resolve's folders…"
-                ariaLabel="Folder in Resolve"
-                size="sm"
-                className="w-72"
-                menuWidth={340}
-              />
-              <button
-                type="button"
-                onClick={() => readFolders()}
-                title="Read Resolve's folders again"
-                aria-label="Read Resolve's folders again"
-                className="h-7 w-7 grid place-items-center rounded-md border border-edge text-slate-400 hover:bg-slate-800 hover:text-slate-200 cursor-default"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${pmFolders ? '' : 'animate-spin'}`} />
-              </button>
-              <span className="text-[11.5px] text-slate-500 min-w-0">
-                {!prefs.resolveFolder ? 'Open the folder you want in Resolve first' : pmFolders?.folders.includes(prefs.resolveFolder) ? 'From Resolve\'s Project Manager' : "New: made in Resolve's Project Manager"}
-              </span>
-            </>
-          )}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-[12px] text-slate-400">
-        <label className="flex items-center gap-2 cursor-default" title={prefs.sameFiles ? 'Same names, so Resolve keeps its links.' : 'Each export gets a new folder beside this one.'}>
-          <input type="checkbox" checked={prefs.sameFiles} onChange={() => set({ sameFiles: !prefs.sameFiles })} className="accent-indigo-500 w-3.5 h-3.5" />
-          Export again writes over the same files
-        </label>
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      setTypedFolder(null);
+                    }
+                  }}
+                  placeholder="Hindi / Reel"
+                  spellCheck={false}
+                  aria-label="Folder in Resolve"
+                  className="xw-field w-[160px]"
+                />
+              ) : (
+                <>
+                  <Pick
+                    label="Folder in Resolve"
+                    value={prefs.resolveFolder}
+                    onChange={(v) => (v === '\u0000new' ? setTypedFolder(prefs.resolveFolder ? `${prefs.resolveFolder.split('/').join(' / ')} / ` : '') : set({ resolveFolder: v }))}
+                    options={[
+                      { value: '', label: 'Where Resolve is', description: "The folder open in Resolve's Project Manager" },
+                      ...(prefs.resolveFolder && !pmFolders?.folders.includes(prefs.resolveFolder) ? [{ value: prefs.resolveFolder, label: prefs.resolveFolder.split('/').join(' › '), hint: 'new' }] : []),
+                      ...(pmFolders?.folders ?? []).map((f) => ({ value: f, label: f.split('/').join(' › ') })),
+                      { value: '\u0000new', label: 'New folder…', description: prefs.resolveFolder ? `Inside ${prefs.resolveFolder.split('/').join(' › ')}, or anywhere` : 'Made in Resolve when the export runs' },
+                    ]}
+                    disabled={!pmFolders}
+                    placeholder="Reading…"
+                    menuWidth={340}
+                  />
+                  <button type="button" onClick={() => readFolders()} title="Read Resolve's folders again" aria-label="Read Resolve's folders again" className="xw-i -ml-2">
+                    <RefreshCw className={`w-4 h-4 ${pmFolders ? '' : 'animate-spin'}`} />
+                  </button>
+                </>
+              )}
+            </Row>
+          </>
+        )}
+        <Row name="Write over the same files" title={prefs.sameFiles ? 'Export again writes over the same files. Same names, so Resolve keeps its links.' : 'Each export gets a new folder beside this one.'}>
+          <Switch label="Export again writes over the same files" on={prefs.sameFiles} onChange={(sameFiles) => set({ sameFiles })} />
+        </Row>
         {prefs.timeline && afterMode !== 'project' && (
-          <label className="flex items-center gap-2 cursor-default">
-            <input type="checkbox" checked={prefs.copyPath} onChange={() => set({ copyPath: !prefs.copyPath })} className="accent-indigo-500 w-3.5 h-3.5" />
-            Copy the timeline's path
-          </label>
+          <Row name="Copy the timeline's path">
+            <Switch label="Copy the timeline's path" on={prefs.copyPath} onChange={(copyPath) => set({ copyPath })} />
+          </Row>
         )}
       </div>
-    </div>
+      <p className="xw-note mt-2">{afterNote}</p>
+    </Group>
   );
 
   // ── A one-click export's steps, and what Resolve made.
@@ -1108,14 +1047,6 @@ export const DavinciExportWindow: React.FC<{
     </div>
   );
 
-  const side = useExportSide('davinci', busy ? 'The DaVinci export is being made' : null);
-  const resolveChip = !resolve
-    ? resolveChecked
-      ? 'Could not check for Resolve'
-      : 'Looking for Resolve…'
-    : !resolve.installed
-      ? 'Resolve not found'
-      : `Resolve${edition} · ${resolve.running ? 'open' : 'closed'}`;
   const status = busy
     ? busy
     : done
@@ -1123,134 +1054,88 @@ export const DavinciExportWindow: React.FC<{
       : blocked;
   const primary = done && !busy ? 'Export again' : afterMode === 'project' ? 'Export to Resolve' : afterMode === 'open' ? 'Export and open' : 'Export package';
 
+  if (!open) return null;
   return (
-    <CenteredPanel open={open} onClose={close} side={side} label="Export for DaVinci Resolve" className="max-w-[64rem]">
-      <header className="flex items-center gap-3 px-5 py-3.5 border-b border-edge">
-        <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 bg-indigo-500/15 text-indigo-300">
-          <FolderOutput className="w-5 h-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-semibold text-slate-100">Export for DaVinci Resolve</h2>
-          <p className="text-[12px] text-slate-400 truncate">
-            {title} · {placedCount} {placedCount === 1 ? 'line' : 'lines'} · {length}
-            {speakerCount > 1 ? ` · ${speakerCount} speakers` : ''}
-          </p>
-        </span>
-        <span
-          className={`hidden sm:flex items-center gap-1.5 text-[11.5px] px-2 py-1 rounded-md border ${
-            resolve?.installed ? (resolve.running ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20' : 'bg-slate-800 text-slate-300 border-edge') : 'bg-slate-800 text-slate-400 border-edge'
-          }`}
-        >
-          <span className="w-1.5 h-1.5 rounded-full bg-current" />
-          {resolveChip}
-          {resolveChecked && (
-            <button type="button" onClick={checkResolve} className="ml-1 text-indigo-300 hover:text-indigo-200 cursor-default">
-              Check again
+    <ExportPage
+      kind="davinci"
+      confirmClose={busy ? 'Stop the export for DaVinci Resolve?' : null}
+      onClose={() => abort.current?.abort()}
+      footer={
+        <>
+          <FolderOpen className="w-4 h-4 text-slate-500 shrink-0" />
+          <input value={folder} onChange={(e) => pickFolderFor(e.target.value)} spellCheck={false} aria-label="Export folder" className="xw-field flex-1 max-w-[34rem] !h-8 font-mono !text-[12px]" />
+          {pickFolder && (
+            <button type="button" onClick={() => pickFolder(folder).then((f) => f && pickFolderFor(f)).catch(() => {})} className="xw-b plain">
+              Change…
             </button>
           )}
-        </span>
-        <button type="button" onClick={close} aria-label="Close" className="w-8 h-8 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center cursor-default">
-          <X className="w-4 h-4" />
-        </button>
-      </header>
-
-      <div className="px-5 py-4 flex flex-col gap-4 overflow-y-auto">
-        {pendingCount > 0 && (
-          <p className="text-[12px] leading-snug text-amber-300">
-            {pendingCount === 1 ? '1 line changed' : `${pendingCount} lines changed`} since the last Sync. The export is the dub as synced; Sync again first to take the change{pendingCount === 1 ? '' : 's'} in.
-          </p>
-        )}
-
-        {running && stepList}
-        {doneBar}
-
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_18rem] gap-3">
+          {done && !busy && (
+            <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="xw-b plain">
+              Open folder
+            </button>
+          )}
+          <span className="flex-1" />
+          <button type="button" onClick={() => run(oneClickMode)} disabled={Boolean(blocked) || Boolean(busy)} title={blocked ?? undefined} className="xw-b main">
+            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+            {primary}
+          </button>
+        </>
+      }
+    >
+      <div className="xw-side">
+        <div>
+          {pendingCount > 0 && (
+            <p className="mt-2 text-[12.5px] leading-snug text-amber-300">
+              {pendingCount === 1 ? '1 line changed' : `${pendingCount} lines changed`} since the last Sync. The export is the dub as synced; Sync again first to take the change{pendingCount === 1 ? '' : 's'} in.
+            </p>
+          )}
+          {(running || doneBar) && <div className="mt-2">{running ? stepList : doneBar}</div>}
+          {status && (
+            <p role="status" className={`mt-2 flex items-start gap-2 text-[12.5px] leading-snug ${blocked && !busy && !done ? 'text-amber-300' : 'text-slate-400'}`}>
+              {busy && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
+              {done && !busy && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+              <span className="min-w-0">{status}</span>
+            </p>
+          )}
           {packageView}
-          {resolveCard}
+          {done && !busy && (afterMode !== 'project' || oneClickFailed) && (
+            <div className="xw-box mt-3 px-4 py-3 text-[12.5px] leading-relaxed text-slate-300">
+              <div className="font-semibold text-slate-200 mb-0.5">Then in Resolve</div>
+              <div className="!border-0">
+                {prefs.timeline ? (
+                  <>
+                    <div>
+                      1. File › Import › Timeline, pick <span className="font-mono text-slate-200">{timelineName}</span>
+                    </div>
+                    <div>2. Keep "Automatically import source clips into media pool" on</div>
+                    <div>{videoOn ? '3. Your video is already on V1, under the dub' : '3. Put your video on V1 at the start, or copy the dub tracks into your edit'}</div>
+                    {subtitlesOn && (
+                      <div>
+                        4. Subtitles: File › Import › Subtitle, pick <span className="font-mono text-slate-200">{srtFileName}</span>, then drag it to the timeline's very start ({prefs.timecode}).
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div>1. Import the files into the Media Pool</div>
+                    <div>2. Right-click the dub › Insert Selected Clips to Timeline Using Timecode</div>
+                    {subtitlesOn && (
+                      <div>
+                        3. Subtitles: File › Import › Subtitle, pick <span className="font-mono text-slate-200">{srtFileName}</span>, then drag it to the timeline's very start.
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {checksView}
         </div>
-
-        {checksView}
-
-        {!running && afterRow}
-
-        {done && !busy && (afterMode !== 'project' || oneClickFailed) && (
-          <div className="rounded-xl bg-slate-800/50 px-4 py-3 text-[12px] leading-relaxed text-slate-300">
-            <div className="font-semibold text-slate-200 mb-0.5">Then in Resolve</div>
-            {prefs.timeline ? (
-              <>
-                <div>
-                  1. File › Import › Timeline, pick <span className="font-mono text-slate-200">{timelineName}</span>
-                </div>
-                <div>2. Keep "Automatically import source clips into media pool" on</div>
-                <div>{videoOn ? '3. Your video is already on V1, under the dub' : '3. Put your video on V1 at the start, or copy the dub tracks into your edit'}</div>
-                {subtitlesOn && (
-                  <div>
-                    4. Subtitles: File › Import › Subtitle, pick <span className="font-mono text-slate-200">{srtFileName}</span>, then drag it to the timeline's very start ({prefs.timecode}).
-                  </div>
-                )}
-              </>
-            ) : (
-              <>
-                <div>1. Import the files into the Media Pool</div>
-                <div>2. Right-click the dub › Insert Selected Clips to Timeline Using Timecode</div>
-                {subtitlesOn && (
-                  <div>
-                    3. Subtitles: File › Import › Subtitle, pick <span className="font-mono text-slate-200">{srtFileName}</span>, then drag it to the timeline's very start.
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {status && (
-          <p className={`flex items-center gap-2 text-[12px] leading-snug ${blocked && !busy && !done ? 'text-amber-300' : 'text-slate-400'}`}>
-            {busy && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-            {done && !busy && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-            <span className="min-w-0">{status}</span>
-          </p>
-        )}
+        <div>
+          {resolveView}
+          {afterView}
+        </div>
       </div>
-
-      <footer className="mt-auto flex items-center gap-3 px-5 py-3 border-t border-edge">
-        <FolderOpen className="w-4 h-4 text-slate-500 shrink-0" />
-        <input
-          value={folder}
-          onChange={(e) => pickFolderFor(e.target.value)}
-          spellCheck={false}
-          aria-label="Export folder"
-          className="flex-1 min-w-0 h-9 px-2.5 rounded-lg bg-slate-950/60 border border-edge font-mono text-[11.5px] text-slate-300 focus:outline-none focus:border-indigo-500"
-        />
-        {pickFolder && (
-          <button
-            type="button"
-            onClick={() => pickFolder(folder).then((f) => f && pickFolderFor(f)).catch(() => {})}
-            className="h-9 px-3 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default shrink-0"
-          >
-            Change
-          </button>
-        )}
-        {done && !busy && (
-          <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="shrink-0 text-[12px] text-indigo-300 hover:text-indigo-200 cursor-default">
-            Open folder
-          </button>
-        )}
-        <span className="hidden md:inline shrink-0 text-[11.5px] text-slate-500">
-          {files.length} {files.length === 1 ? 'file' : 'files'}
-        </span>
-        <button type="button" onClick={close} className="h-9 px-4 rounded-lg border border-slate-700 text-[13px] text-slate-200 hover:bg-slate-800 cursor-default shrink-0">
-          {done ? 'Close' : 'Cancel'}
-        </button>
-        <button
-          type="button"
-          onClick={() => run(oneClickMode)}
-          disabled={Boolean(blocked) || Boolean(busy)}
-          className="h-9 px-5 flex items-center gap-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[13px] font-semibold whitespace-nowrap transition-colors disabled:bg-slate-800 disabled:text-slate-500 cursor-default shrink-0"
-        >
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-          {primary}
-        </button>
-      </footer>
-    </CenteredPanel>
+    </ExportPage>
   );
 };

@@ -12,6 +12,8 @@ import { ScriptTableView, type LinePacing } from '../components/review/ScriptTab
 import { SubtitleEditor } from '../components/SubtitleEditor';
 import { TranscriptSegmentEditor } from '../components/TranscriptSegmentEditor';
 import { CustomScriptAlignModal } from '../components/CustomScriptAlignModal';
+import { ExportFrame } from '../components/ExportFrame';
+import { showExport } from '../components/ExportNav';
 import { SrtExportModal } from '../components/SrtExportModal';
 import type { AudioSegment, EditedSubtitle, SubtitleEdit } from '../types';
 
@@ -215,10 +217,10 @@ function Bench() {
             listRef={listRef}
           />
         )}
+        {state.list === 'export' && <ExportOpen />}
         {state.list === 'export' && (
           <SrtExportModal
             isOpen
-            onClose={() => {}}
             segments={segments}
             targetLanguage="Hindi"
             syncedSegments={segments}
@@ -247,6 +249,12 @@ function Bench() {
       </table>
     </div>
   );
+}
+
+/** The Export window on its Subtitles page. */
+function ExportOpen() {
+  React.useEffect(() => showExport('srt'), []);
+  return <ExportFrame />;
 }
 
 createRoot(document.getElementById('root')!).render(<Bench />);

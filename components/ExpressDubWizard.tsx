@@ -227,9 +227,8 @@ import { saveFileAs } from '../services/saveFile';
 import { pictureEdl } from '../services/editWorkspace';
 import { addTimeline, freeName, removeTimeline, renameTimeline, switchTimeline, timelinesOf } from '../services/timelines';
 import { timecodeFps } from '../services/timecode';
-import { setExportNav, type ExportKind } from './ExportNav';
+import { dropExport, leaveExport, openExportBehind, setExportNav, showExport, useExportView, type ExportKind } from './ExportNav';
 import { CutListWindow, ProjectSaveWindow } from './ExportExtras';
-import { closeRenderQueue, openRenderQueue } from './VideoExportWindow';
 import { hueOf, lineIndexByCue } from './lineColors';
 import { DEFAULT_PROMPT_PRESET_ID } from '../services/translationPromptPresets';
 import { promptStyleName } from '../services/savedTranslationPrompts';
@@ -750,7 +749,7 @@ interface ExpressDubWizardProps {
   /** Drops a line's takes but Sync's own and the one in the dub. */
   onClearSyncTakes?: (key: string) => void;
   /** The voice a speaker was changed into by the voice changer, while their retakes are changed into it; null otherwise. */
-  changedVoiceOf?: (speaker: string) => ChangedVoice | null;
+  changedVoiceOf?: (speaker: string, key?: string) => ChangedVoice | null;
   /** Puts one take of a line through the voice changer into its speaker's changed voice. */
   onChangeSyncTakeVoice?: (key: string, takeId: string) => void;
   /** Stops changing a speaker's retakes into their changed voice. */
@@ -1147,13 +1146,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return hit ? (typeof hit === 'string' ? hit : hit.label) : targetLanguage;
   })();
   const [copiedCueId, setCopiedCueId] = useState<string | number | null>(null);
-  const [isSrtModalOpen, setIsSrtModalOpen] = useState<boolean>(false);
-  /** Export for DaVinci Resolve, from the Dub page's bottom row once the dub is synced. */
-  const [davinciOpen, setDavinciOpen] = useState(false);
+  /** The Export window (components/ExportFrame.tsx): the page in view, and those opened since it was, which stay. */
+  const exportView = useExportView();
+  const exportOpened = (kind: ExportKind) => exportView.opened.includes(kind);
+  const subtitlesInView = exportView.kind === 'srt';
   // The subtitle preview plays its own audio; the project's playback stops so the two never overlap.
   useEffect(() => {
-    if (isSrtModalOpen && isPlaying) onTogglePlay();
-  }, [isSrtModalOpen]);
+    if (subtitlesInView && isPlaying) onTogglePlay();
+  }, [subtitlesInView]);
   const [isAlignModalOpen, setIsAlignModalOpen] = useState<boolean>(false);
   /** A script pasted or dropped on the script choice, for the paste window to start from. */
   const [alignHandOff, setAlignHandOff] = useState<ScriptHandOff | null>(null);
@@ -1172,12 +1172,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [editingTiming, setEditingTiming] = useState(false);
   /** The dub line picked on Edit timing's lanes, shown in the line card under them. */
   const [timingPickedKey, setTimingPickedKey] = useState<string | null>(null);
-  /** Export's other pages: the dub's audio, the cut list, the project (components/ExportNav.tsx). */
-  const [saveDubOpen, setSaveDubOpen] = useState(false);
-  const [cutListOpen, setCutListOpen] = useState(false);
-  const [projectSaveOpen, setProjectSaveOpen] = useState(false);
-  /** Export MP4, over Video edit. */
-  const [videoExportOpen, setVideoExportOpen] = useState(false);
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
   const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file);
   useVideoTimecodeFps(reviewVideo.video?.url);
@@ -1199,7 +1193,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       if (trackMode === 'source') switchTrack('synth');
       setEditingTiming(true);
       setVideoEditOpen(true);
-      setVideoExportOpen(true);
+      // The render queue's own page stays in view while it makes its files here.
+      if (ask.queueItemId) openExportBehind('video');
+      else showExport('video');
     };
     window.addEventListener('dhvani:ai-export-mp4', onAsk);
     return () => window.removeEventListener('dhvani:ai-export-mp4', onAsk);
@@ -1282,7 +1278,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     // Edit timing closing (Done, a new sync) closes Video edit with it.
     if (!editingTiming) {
       setVideoEditOpen(false);
-      setVideoExportOpen(false);
+      dropExport('video');
     }
   }, [editingTiming]);
   // Video edit holds the lines' own timeline open while it is (from the bar's step, a button or an AI app), and shuts it after.
@@ -1296,10 +1292,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // Another project, or leaving the Dub step, closes it too.
   useEffect(() => {
     setVideoEditOpen(false);
-    setVideoExportOpen(false);
-    setSaveDubOpen(false);
-    setCutListOpen(false);
-    setProjectSaveOpen(false);
+    leaveExport();
   }, [activeJob?.id, activeStep]);
   const [srtOptions, setSrtOptions] = useState<SrtOptions>(() => loadSrtOptions());
   /** The language and timing last chosen in Export subtitles, shown on the Export subtitles button. */
@@ -2044,8 +2037,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return ids;
   }, [hasSyncReport, activeJob?.syncReport]);
   /*
-   * Export (2026-12-22): one window for every way the dub leaves the app. Its
-   * list (components/ExportNav.tsx) opens one page and shuts the others.
+   * Export: one window for every way the dub leaves the app, a tab each
+   * (components/ExportFrame.tsx).
    */
   const videoEditLocked = !hasSyncReport
     ? 'Make the dub first'
@@ -2058,16 +2051,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           : null;
   useEffect(() => onVideoEditLocked(videoEditLocked), [videoEditLocked]);
   const openExport = (kind: ExportKind) => {
-    setDavinciOpen(kind === 'davinci');
-    setIsSrtModalOpen(kind === 'srt');
-    setSaveDubOpen(kind === 'audio');
-    setCutListOpen(kind === 'edl');
-    setProjectSaveOpen(kind === 'project');
-    if (kind === 'queue') openRenderQueue();
-    else closeRenderQueue();
     // The MP4 is made from Video edit: its captions, cuts and picture are there.
     if (kind === 'video') setVideoEditOpen(true);
-    setVideoExportOpen(kind === 'video');
+    showExport(kind);
   };
   const exportReady = activeStep === 3 && hasSyncReport && !isSyncing;
   const openExportRef = useRef(openExport);
@@ -2075,9 +2061,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const noSubtitles = !syncedCues?.length;
   const noDubAudio = isEditOnly(activeJob);
   const noVideo = !reviewVideo.video;
+  const exportTitle = activeJob ? `${projectName(activeJob)} · ${targetLanguage}` : '';
   useEffect(() => {
     if (!exportReady) return;
     setExportNav({
+      title: exportTitle,
       off: {
         ...(videoEditLocked && { video: videoEditLocked }),
         ...(noSubtitles && { srt: 'The dub has no lines to subtitle' }),
@@ -2087,7 +2075,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       go: (kind) => openExportRef.current(kind),
     });
     return () => setExportNav(null);
-  }, [exportReady, videoEditLocked, noSubtitles, noDubAudio, noVideo]);
+  }, [exportReady, exportTitle, videoEditLocked, noSubtitles, noDubAudio, noVideo]);
   const firstTimeline = `${targetLanguage} dub`;
   const videoTimelines = useMemo(() => {
     if (!activeJob || !onChangeTimelines) return undefined;
@@ -2147,7 +2135,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         return;
       }
       setAiDavinci({ requestId: ask.requestId, jobId: ask.jobId, ...(ask.folder ? { folder: ask.folder } : {}) });
-      setDavinciOpen(true);
+      showExport('davinci');
     };
     window.addEventListener('dhvani:ai-export-davinci', onAsk);
     return () => window.removeEventListener('dhvani:ai-export-davinci', onAsk);
@@ -6281,7 +6269,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 const listed = takesOf(activeJob.syncTakes, line, takesBase.units[n]);
                 const lineTakes = copyPart?.audio ? { ...listed, active: listed.takes.find((t) => t.bankStart === copyPart.audio!.bankStart)?.id ?? '' } : listed;
                 const playedLine = copyPart ? partLine(line, copyPart) : line;
-                const changedVoice = changedVoiceOf?.(line.speaker);
+                const changedVoice = changedVoiceOf?.(line.speaker, line.key);
                 const sourceId = changedVoice?.over;
                 const dubVoiceName = sourceId && (
                   availableVoices.find(v => v.voice_id === sourceId)?.name ||
@@ -6470,7 +6458,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               report && syncedCues && syncedCues.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setIsSrtModalOpen(true)}
+                  onClick={() => openExport('srt')}
                   disabled={isSyncing}
                   title="Export subtitles: .srt or .vtt, timed to the dub or the original"
                   className="h-9 px-3 flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12.5px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 whitespace-nowrap transition-colors disabled:opacity-40 cursor-default"
@@ -6492,8 +6480,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               variant: 'save',
               openRequest: 0,
               saveRequest,
-              saveShown: saveDubOpen,
-              onSaveShown: setSaveDubOpen,
+              onSaveShown: () => openExport('audio'),
               saveExtras: legacySaves,
               onExportVideo: canEditTiming
                 ? () => {
@@ -6506,7 +6493,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <>
                 <button
                   type="button"
-                  onClick={() => setDavinciOpen(true)}
+                  onClick={() => openExport('davinci')}
                   disabled={isSyncing}
                   aria-haspopup="dialog"
                   title="Export for DaVinci Resolve: a timeline with each line in place, the dub and the subtitles. Works in the free version."
@@ -7006,7 +6993,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onInsertsChange={onVideoInsertsChange}
               videoTracks={activeJob.videoTracks}
               onVideoTracksChange={(videoTracks) => onUpdateJobFields?.({ videoTracks })}
-              fullscreenBlocked={videoExportOpen || davinciOpen}
+              fullscreenBlocked={exportView.kind !== null}
               clock={reviewClock}
               projectName={projectName(activeJob)}
               targetLanguage={targetLanguage}
@@ -7092,7 +7079,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTrimChange={(videoTrim) => onUpdateJobFields?.({ videoTrim })}
               renderExport={(info) => (
                 <>
-                  {videoExportOpen && reviewVideo.video && (
+                  {exportOpened('video') && reviewVideo.video && (
                     <VideoExportWindow
                       key={exportKey.current}
                       queueInfo={{ jobId: activeJob.id, project: `${projectFileStem(activeJob)} · ${targetLanguage}` }}
@@ -7110,8 +7097,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 : undefined,
                               onDone: (outcome) => {
                                 settleAiExport(aiExport.requestId, outcome);
-                                // The queue goes on to the next: this window closes; an AI app's stays to show the file.
-                                if (aiExport.queueItemId) setVideoExportOpen(false);
+                                // The queue goes on to the next: this page closes; an AI app's stays to show the file.
+                                if (aiExport.queueItemId) dropExport('video');
                                 setAiExport(null);
                               },
                             }
@@ -7120,10 +7107,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       onClose={() => {
                         if (aiExport) settleAiExport(aiExport.requestId, { error: 'The user closed the Export window.' });
                         setAiExport(null);
-                        setVideoExportOpen(false);
                       }}
                       loadVideo={async () => (await fetch(reviewVideo.video!.url)).blob()}
                       videoName={reviewVideo.video.name}
+                      videoUrl={reviewVideo.video.url}
                       inserts={activeJob.videoInserts}
                       videoTracks={activeJob.videoTracks}
                       insertLimit={info.insertLimit}
@@ -7638,6 +7625,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           <button
             type="button"
             aria-haspopup="dialog"
+            data-export-button
             onClick={() => openExport(videoEditOpen ? 'video' : noDubAudio ? 'project' : 'audio')}
             title="Export: the MP4, DaVinci Resolve, subtitles, the dub's audio, the cut list or the project"
             className="order-last ml-1 h-[30px] px-3 rounded-[7px] bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white flex shrink-0 items-center gap-1.5 cursor-default"
@@ -7646,16 +7634,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           </button>,
           stepHeaderSlot
         )}
-      {exportReady && activeJob && cutListOpen && (
+      {exportReady && activeJob && exportOpened('edl') && (
         <CutListWindow
           tracks={[...new Set([1, ...(activeJob.videoInserts ?? []).map(insertTrack)])].sort((a, b) => a - b)}
           onSave={saveCutList}
-          onClose={() => setCutListOpen(false)}
         />
       )}
-      {exportReady && projectSaveOpen && (
+      {exportReady && exportOpened('project') && (
         <ProjectSaveWindow
-          onClose={() => setProjectSaveOpen(false)}
           onSaveProject={onExportProject}
           script={{
             title: `${targetLanguage} script`,
@@ -7672,8 +7658,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       {/* Custom SRT Export Settings & Live Preview Modal */}
       {activeJob?.syncReport && hasSyncReport && (
         <DavinciExportWindow
-          open={davinciOpen}
-          onClose={() => setDavinciOpen(false)}
+          open={exportOpened('davinci')}
           title={projectFileStem(activeJob)}
           fileStem={projectFileStem(activeJob)}
           report={activeJob.syncReport}
@@ -7719,7 +7704,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onDone: (outcome) => {
                     settleAiExport(aiDavinci.requestId, outcome);
                     setAiDavinci(null);
-                    setDavinciOpen(false);
+                    dropExport('davinci');
                   },
                 }
               : null
@@ -7729,8 +7714,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       <SrtExportModal
         leadIn={activeJob?.leadIn ?? 0}
         cut={activeJob?.videoTrim ?? null}
-        isOpen={isSrtModalOpen}
-        onClose={() => setIsSrtModalOpen(false)}
+        isOpen={exportOpened('srt')}
         segments={segments}
         targetLanguage={targetLanguage}
         fileStem={activeJob ? projectFileStem(activeJob) : undefined}

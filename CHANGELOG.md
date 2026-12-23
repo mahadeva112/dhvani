@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Export
+
+- **One Export window with its tabs at the top.** Video, DaVinci, Subtitles, Dub audio, Cut list, Project and Queue slide from one to another, and the window grows or shrinks to each. Before, every tab was a window of its own: the screen blinked and the window jumped at each click.
+- **What you typed or picked stays.** A file name, a preset or a setting is kept while you look at another tab, until the window closes. An MP4 being made goes on, with a ring on its tab, and the other tabs can be used meanwhile.
+- **Subtitles has the tabs too**, and is still as large as the screen lets it.
+- **The pages are laid out anew.** Video shows its presets, picture, sound and save settings at once instead of one long form, with a small still of the video. Every format of the script is on the Project page itself.
+- **Keys:** Ctrl + 1 to 7 opens a tab, the left and right arrows go along them, Esc closes the window (it asks first while a file is being made).
+- **Set up the archive opens over the Export window.** It opened behind it.
+
 ### First page
 
 - **Start a dub from a YouTube or Google Drive link.** Paste it under "Drop audio or video here" (or press Ctrl + V anywhere on the page, or drag it in). Dhvani shows the video, downloads it, and transcribes it when "Transcribe when it is in" is on. YouTube comes in 4K, 1080p, 720p or as sound only, always with the video's original sound, not an auto-dub.

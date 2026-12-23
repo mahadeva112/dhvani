@@ -237,6 +237,8 @@ export const ArchiveWindow: React.FC<{ job: BatchJob | null; onClose: () => void
       icon={Archive}
       tone="emerald"
       widthClassName="max-w-[60rem]"
+      // Over the Export window, which opens it from its Save to row.
+      layerClassName="z-[70]"
       footer={
         <div className="flex items-center gap-2 w-full">
           {plan.target && status?.exists && (

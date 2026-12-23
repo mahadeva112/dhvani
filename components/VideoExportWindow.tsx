@@ -1,23 +1,10 @@
 import { PlainSelect } from './PlainSelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { exportChannelWavs, makeRenderedTimeline, openInResolveFree, openInResolveStudio, resolveStatus, RESOLVE_PAGES, type ResolvePage } from '../services/davinciExport';
-import { createPortal } from 'react-dom';
-import { Captions, Check, Film, FolderOpen, Image, ListPlus, ListVideo, Loader2, Save, SlidersHorizontal, TriangleAlert, Volume2, X, type LucideIcon } from 'lucide-react';
-
-/** One titled card of the Export window (Mock A): a small heading, a short summary on its right, then its rows. */
-const ExportGroup: React.FC<{ icon: LucideIcon; title: string; note?: React.ReactNode; children: React.ReactNode }> = ({ icon: Icon, title, note, children }) => (
-  <section aria-label={title} className="rounded-xl border border-edge bg-slate-900/40 px-3 py-2.5 flex flex-col gap-2">
-    <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      {title}
-      {note && <span className="ml-auto min-w-0 truncate normal-case tracking-normal font-normal text-slate-500">{note}</span>}
-    </h3>
-    {children}
-  </section>
-);
-import { useExportSide } from './ExportNav';
-import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
-import { Select } from './Select';
+import { Check, Film, FolderOpen, ListPlus, ListVideo, Loader2, Save, TriangleAlert, X } from 'lucide-react';
+import { ExportPage, closeExport, openRenderQueue } from './ExportNav';
+import { Choice, Group, Pick, Row, Switch } from './ExportParts';
+import { AnchoredPopover } from './AnchoredPopover';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, useArchive } from '../services/archive';
 import { EXPORT_HEIGHTS, defaultVideoFolder, exportSize, exportVideoMp4, pickVideoSavePath, revealExportedVideo, splitVideoPath, type ExportQuality, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
@@ -56,10 +43,6 @@ const keepFolder = (folder: string) => {
   }
 };
 const joinPath = (folder: string, name: string, ext = 'mp4') => `${folder.replace(/[\\/]+$/, '')}${folder.includes('/') && !folder.includes('\\') ? '/' : '\\'}${name}.${ext}`;
-
-/** Opens the render queue (App.tsx draws it). */
-export const openRenderQueue = () => window.dispatchEvent(new CustomEvent('dhvani:open-render-queue'));
-export const closeRenderQueue = () => window.dispatchEvent(new CustomEvent('dhvani:close-render-queue'));
 
 /** 3725 -> "1:02:05", 65 -> "1:05" */
 const clock = (seconds: number) => {
@@ -112,26 +95,42 @@ function RenderedTimeline({ file }: { file: string }) {
     } finally { setBusy(false); }
   }
   if (!/\.(mp4|mov)$/i.test(file)) return null;
-  return <div className="flex flex-col gap-2 border-t border-emerald-500/30 mt-2 pt-2 text-xs">
-    <p>Resolve master · One clip with the rendered effects and mix. Keep the video beside its FCPXML. For separate tracks use the editable Resolve export.</p>
-    {made && <>
-      <button type="button" className="break-all text-left text-emerald-300 underline" onClick={() => revealExportedVideo(made.timeline).catch(e => setNote(String(e)))}>{made.timeline}</button>
-      <p>Opening a new project can save the current Resolve project.</p>
-    </>}
-    <div className="flex flex-wrap gap-2">
-      {made && <PlainSelect aria-label="Resolve page" className="bg-slate-900 rounded px-2" disabled={busy} value={page} onChange={e => setPage(e.target.value as ResolvePage)}>
-        {RESOLVE_PAGES.map(p => <option key={p} value={p}>{p[0].toUpperCase()+p.slice(1)}</option>)}
-      </PlainSelect>}
-      <button type="button" className={toolSecondaryButton} disabled={busy} onClick={() => void run()}>{busy ? 'Working…' : made ? 'Open as new Resolve project' : 'Create master FCPXML'}</button>
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="xw-box">
+        <Row name="Resolve master" hint="One clip with the rendered effects and mix. Keep the video beside its FCPXML; for separate tracks use the DaVinci tab.">
+          {made && (
+            <Pick
+              label="Resolve page"
+              value={page}
+              onChange={(v) => setPage(v as ResolvePage)}
+              disabled={busy}
+              menuWidth={160}
+              options={RESOLVE_PAGES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))}
+            />
+          )}
+          <button type="button" className="xw-b small" disabled={busy} title={made ? 'Opening a new project can save the current Resolve project.' : undefined} onClick={() => void run()}>
+            {busy ? 'Working…' : made ? 'Open as new Resolve project' : 'Create master FCPXML'}
+          </button>
+        </Row>
+        <Row name="Channel WAVs" hint="48 kHz, 24-bit, one file per channel">
+          <button className="xw-b small" type="button" disabled={busy} onClick={() => void channels()}>
+            {wavs ? `Show ${wavs.files.length} channel WAVs` : 'Export channel WAVs'}
+          </button>
+        </Row>
+      </div>
+      {made && (
+        <button type="button" className="break-all text-left text-[12px] text-emerald-300 underline cursor-default" onClick={() => revealExportedVideo(made.timeline).catch((e) => setNote(String(e)))}>
+          {made.timeline}
+        </button>
+      )}
+      {note && (
+        <p role="status" className="xw-note">
+          {note}
+        </p>
+      )}
     </div>
-    <div className="flex flex-wrap items-center gap-2">
-      <button className={toolSecondaryButton} type="button" disabled={busy} onClick={() => void channels()}>
-        {wavs ? 'Show ' + wavs.files.length + ' channel WAVs' : 'Export channel WAVs'}
-      </button>
-      <span>48 kHz · 24-bit · one file per channel</span>
-    </div>
-    {note && <p role="status">{note}</p>}
-  </div>;
+  );
 }
 
 export const VideoExportWindow: React.FC<{
@@ -139,6 +138,8 @@ export const VideoExportWindow: React.FC<{
   /** Reads the video file when the export starts. */
   loadVideo: () => Promise<Blob>;
   videoName: string;
+  /** Where the video plays from, for the small still. */
+  videoUrl?: string;
   inserts?: VideoInsert[] | null;
   /** Which video tracks are off: their clips stay out of the MP4. */
   videoTracks?: VideoTracks | null;
@@ -196,7 +197,7 @@ export const VideoExportWindow: React.FC<{
   queueInfo?: { jobId: string; project: string } | null;
   /** Edit only: no dub, so no lip sync; the sound is the video's own. */
   editOnly?: boolean;
-}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, videoUrl, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   // What the file is made as (pack 3): a preset's settings, or the user's own; the last export's to start with.
   const [settings, setSettings] = useState<ExportSettings>(() => {
     const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readExportSettings();
@@ -433,147 +434,166 @@ export const VideoExportWindow: React.FC<{
     setQueued(`${added.name}.${ext} is in the queue.`);
   };
 
-  const label = 'text-[12px] text-slate-400';
-  const grid = 'grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5';
-  const segment = (on: boolean) =>
-    `flex-1 px-2.5 py-1 rounded-md text-[12px] font-medium cursor-default disabled:opacity-40 ${on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`;
+  /** The batch's list of presets, under its button. */
+  const [batchAt, setBatchAt] = useState<HTMLButtonElement | null>(null);
+  const sound = editOnly
+    ? withTracks && trackCount > 0 ? `the video's own and ${trackCount} track${trackCount === 1 ? '' : 's'}` : "the video's own"
+    : withTracks && trackCount > 0 ? `the dub and ${trackCount} track${trackCount === 1 ? '' : 's'}` : mix.original ? 'the dub over the original' : 'the dub, as you hear it';
+  const mixed =
+    (editOnly ? "The video's own sound" : 'The dub') +
+    (withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : '') +
+    (mix.original && !editOnly ? ` + the video's own at ${mix.originalDb} dB` : '') +
+    (duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : '');
+  const pickPreset = (p: ExportPreset) => setSettings({ ...p.settings, burn: p.settings.burn && captions.length > 0 });
+  const still = (className: string, style?: React.CSSProperties) =>
+    videoUrl ? (
+      <span className={`xw-still ${className}`} style={style} aria-hidden="true">
+        <video src={`${videoUrl}#t=${Math.min(kept.start + 1, Math.max(kept.start, kept.end - 0.1)).toFixed(2)}`} muted playsInline preload="metadata" tabIndex={-1} />
+      </span>
+    ) : null;
+  const shape = framed ?? videoSize;
+  const proRes = settings.codec === 'prores';
+  const surround = mix.master?.layout === '7.1.4';
 
-  const side = useExportSide('video', running ? `The ${ext.toUpperCase()} is being made: stop it first` : null);
-  // The header's backdrop filter bounds fixed descendants to the header.
-  // Place export above the editor and below the Archive dialog it can open.
-  return createPortal(
-    <ToolWindow
+  // Drawn in the Export window (ExportFrame.tsx), which stays while its other pages are looked at: a file being made goes on.
+  return (
+    <ExportPage
+      kind="video"
+      confirmClose={running ? `Stop making the ${ext.toUpperCase()}?` : null}
       onClose={() => {
-        if (running && !window.confirm(`Stop making the ${ext.toUpperCase()}?`)) return;
         stop();
         onClose();
       }}
-      side={side}
-      title="Video (MP4)"
-      subtitle={mix.master||mix.sound?'Video, captions and dub · with your sound settings':'Video, dub and captions'}
-      icon={Film}
-      tone="violet"
-      widthClassName="max-w-[34rem]"
-      layerClassName="z-[60]"
+      share={running ? progress!.share : null}
       footer={
         done ? (
           <>
-            <button type="button" onClick={() => revealExportedVideo(done.path).catch(onError)} className={toolSecondaryButton}>
+            <span className="flex-1" />
+            <button type="button" onClick={() => revealExportedVideo(done.path).catch(onError)} className="xw-b">
               <FolderOpen className="w-4 h-4" /> Show in folder
             </button>
-            <button type="button" onClick={onClose} className={toolPrimaryButton}>
+            <button type="button" onClick={() => closeExport()} className="xw-b main">
               Done
             </button>
           </>
         ) : running ? (
-          <button type="button" onClick={stop} className={toolSecondaryButton}>
-            Stop
-          </button>
+          <>
+            <span className="xw-quiet">Keep this window open until it is done. Its other tabs can be used meanwhile.</span>
+            <span className="flex-1" />
+            <button type="button" onClick={stop} className="xw-b">
+              Stop
+            </button>
+          </>
         ) : (
           <>
             {queueInfo && !auto && (
               <>
-                <button type="button" onClick={openRenderQueue} title="The videos waiting to be made, from every project" className={toolSecondaryButton}>
+                <button type="button" onClick={openRenderQueue} title="The videos waiting to be made, from every project" className="xw-b">
                   <ListVideo className="w-4 h-4" /> Queue{left > 0 ? ` (${left})` : ''}
                 </button>
-                <button type="button" onClick={queueThis} disabled={!dub} title="Make it later with the queue's Render all, with these settings" className={toolSecondaryButton}>
+                <button type="button" onClick={queueThis} disabled={!dub} title="Make it later with the queue's Render all, with these settings" className="xw-b">
                   <ListPlus className="w-4 h-4" /> Add to queue
                 </button>
               </>
             )}
+            {blocked || failed ? (
+              <span role="alert" className="min-w-0 flex items-center gap-2 text-[12.5px] text-amber-300" title={failed ?? blocked ?? undefined}>
+                <TriangleAlert className="w-4 h-4 shrink-0" />
+                <span className="line-clamp-2 leading-snug">{failed ? `The ${ext.toUpperCase()} was not made: ${failed}` : blocked}</span>
+              </span>
+            ) : (
+              queued && (
+                <span role="status" className="min-w-0 flex items-center gap-2 text-[12.5px] text-emerald-300">
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{queued}</span>
+                </span>
+              )
+            )}
             <span className="flex-1" />
-            <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? `Make the ${ext.toUpperCase()} in ${folder || 'Documents\\DHVANI\\Videos'}`} className={toolPrimaryButton}>
+            <button type="button" onClick={start} disabled={Boolean(blocked)} title={blocked ?? `Make the ${ext.toUpperCase()} in ${folder || 'Documents\\DHVANI\\Videos'}`} className="xw-b main">
               <Film className="w-4 h-4" /> Export {ext.toUpperCase()}
             </button>
           </>
         )
       }
     >
-      <div className="px-5 py-4 flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-slate-300">
-          <span>
-            <span className="text-slate-500">Length </span>
-            <span className="font-mono tabular-nums">{clock(keptLength(kept) + leadIn)}</span>
-            {trim && (
-              <span className="text-amber-300">
-                {' · '}
-                {trim.removed?.length ? `${trim.removed.length} piece${trim.removed.length === 1 ? '' : 's'} cut out` : 'trimmed'}
+      {done ? (
+        <div className="xw-making">
+          <div>
+            <div className="flex flex-col gap-1.5">
+              <h3 className="flex items-center gap-2 text-[17px] font-semibold text-slate-100">
+                <Check className="w-5 h-5 text-emerald-400" /> {ext.toUpperCase()} ready
+              </h3>
+              <span className="font-mono text-[12px] text-slate-200 break-all select-text">{done.path}</span>
+              <span className="xw-note">
+                {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height}{done.format ? ` · ${done.format}` : ''}{done.loudness ? ` · ${done.loudness.target} LUFS (was ${done.loudness.measured.toFixed(1)})` : ''} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
               </span>
-            )}
-          </span>
-          {size && (
-            <span>
-              <span className="text-slate-500">Size </span>
-              <span className="font-mono tabular-nums">
-                {size.width}×{size.height}
-              </span>
-            </span>
-          )}
-          <span>
-            <span className="text-slate-500">Sound </span>
-            {editOnly
-              ? withTracks && trackCount > 0 ? `the video's own and ${trackCount} track${trackCount === 1 ? '' : 's'}` : "the video's own"
-              : withTracks && trackCount > 0 ? `the dub and ${trackCount} track${trackCount === 1 ? '' : 's'}` : mix.original ? 'the dub over the original' : 'the dub, as you hear it'}
-          </span>
-        </div>
-
-        {done ? (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 flex flex-col gap-1">
-            <span className="flex items-center gap-2 text-[13.5px] font-semibold text-emerald-200">
-              <Check className="w-4 h-4" /> {ext.toUpperCase()} ready
-            </span>
-            <span className="font-mono text-[12px] text-slate-200 break-all">{done.path}</span>
-            {done.autoDialogue && done.autoDialogue.state !== 'off' && (
-              <span className="text-xs text-slate-300">{done.autoDialogue.reason ||
-                ('Lip sync · ' + done.autoDialogue.adjusted + ' of ' + done.autoDialogue.checked +
-                 ' phrases adjusted · peak ' + done.autoDialogue.peakSpeedPercent + '%' +
-                 (done.autoDialogue.reviewCount ? ' · review ' + done.autoDialogue.reviewCount + ' long phrases' : ''))}</span>
-            )}
-            <span className="text-[11.5px] text-slate-400">
-              {megabytes(done.bytes)} · {clock(done.duration)} · {done.width}×{done.height}{done.format ? ` · ${done.format}` : ''}{done.loudness ? ` · ${done.loudness.target} LUFS (was ${done.loudness.measured.toFixed(1)})` : ''} · {done.encoder === 'Copied' ? 'picture copied as it was' : `made on ${done.encoder === 'Processor' ? 'the processor' : `the ${done.encoder} card`}`}
-            </span>
+              {done.autoDialogue && done.autoDialogue.state !== 'off' && (
+                <span className="xw-note">{done.autoDialogue.reason ||
+                  ('Lip sync · ' + done.autoDialogue.adjusted + ' of ' + done.autoDialogue.checked +
+                   ' phrases adjusted · peak ' + done.autoDialogue.peakSpeedPercent + '%' +
+                   (done.autoDialogue.reviewCount ? ' · review ' + done.autoDialogue.reviewCount + ' long phrases' : ''))}</span>
+              )}
+            </div>
             <RenderedTimeline key={done.path} file={done.path} />
           </div>
-        ) : running && progress ? (
-          <div className="flex flex-col gap-2" aria-live="polite">
-            <span className="flex items-center gap-2 text-[13px] text-slate-200">
-              <Loader2 className="w-4 h-4 animate-spin text-violet-300" />
-              {mixing ? 'Mixing the tracks' : autoDialogue && progress.phase === 'encode' && !progress.encoder
-                ? 'Checking dialogue against the video…' : PHASE[progress.phase]}
-              {progress.phase === 'encode' && progress.encoder && progress.encoder !== 'Copied' ? ` on ${progress.encoder === 'Processor' ? 'the processor' : `the ${progress.encoder} card`}` : ''}
-              <span className="ml-auto font-mono text-[12px] text-slate-400 tabular-nums">{Math.round(progress.share * 100)} %</span>
-            </span>
-            <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-              <div className="h-full bg-violet-500 transition-[width] duration-300" style={{ width: `${Math.round(progress.share * 100)}%` }} />
+        </div>
+      ) : running && progress ? (
+        <div className="xw-making">
+          <div>
+            {still('w-full aspect-[2/1] !rounded-[13px]')}
+            <div className="flex flex-col gap-3" aria-live="polite">
+              <span className="flex items-center gap-2 text-[15px] font-semibold text-slate-100">
+                <Loader2 className="w-4 h-4 animate-spin text-indigo-300" />
+                {mixing ? 'Mixing the tracks' : autoDialogue && progress.phase === 'encode' && !progress.encoder
+                  ? 'Checking dialogue against the video…' : PHASE[progress.phase]}
+                {progress.phase === 'encode' && progress.encoder && progress.encoder !== 'Copied' ? ` on ${progress.encoder === 'Processor' ? 'the processor' : `the ${progress.encoder} card`}` : ''}
+                <span className="ml-auto font-mono text-[13px] font-normal text-slate-400 tabular-nums">{Math.round(progress.share * 100)} %</span>
+              </span>
+              <div className="xw-track">
+                <i style={{ width: `${Math.round(progress.share * 100)}%` }} />
+              </div>
             </div>
-            <span className="text-[11.5px] text-slate-500">Keep this window open until it is done.</span>
           </div>
-        ) : (
-          <>
-            {/* Presets (pack 3): where the file goes, in one click; the user's own after the ready-made ones. */}
-            <ExportGroup icon={SlidersHorizontal} title="Preset" note={activePreset ? activePreset.name : 'Custom'}>
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Presets">
-                {presets.map((p) => {
-                  const on = activePreset?.id === p.id;
-                  return (
-                    <span key={p.id} className={`inline-flex items-center rounded-lg border text-[12px] ${on ? 'border-violet-500 bg-violet-500/15 text-violet-100' : 'border-edge bg-slate-950 text-slate-300 hover:text-white'}`}>
-                      <button type="button" aria-pressed={on} title={p.note} onClick={() => setSettings({ ...p.settings, burn: p.settings.burn && captions.length > 0 })} className="h-7 px-2.5 cursor-default">
-                        {p.name}
-                      </button>
-                      {p.own && (
-                        <button type="button" onClick={() => dropOwnPreset(p.id)} title={`Delete the preset “${p.name}”`} aria-label={`Delete the preset ${p.name}`} className="h-7 pr-1.5 text-slate-500 hover:text-rose-300 cursor-default">
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
+        </div>
+      ) : (
+        <div className="xw-two">
+          <div>
+            <div className="flex items-center gap-4 pt-1 pb-2">
+              {still('w-[172px]', { aspectRatio: shape ? `${shape.width} / ${shape.height}` : '16 / 9', ...(shape && shape.height > shape.width && { width: 72 }) })}
+              <dl className="xw-facts">
+                <dt>Length</dt>
+                <dd>
+                  <span className="font-mono tabular-nums">{clock(keptLength(kept) + leadIn)}</span>
+                  {trim && (
+                    <span className="text-amber-300">
+                      {' · '}
+                      {trim.removed?.length ? `${trim.removed.length} piece${trim.removed.length === 1 ? '' : 's'} cut out` : 'trimmed'}
                     </span>
-                  );
-                })}
-                {presetName === null ? (
-                  <button type="button" onClick={() => setPresetName(activePreset ? `${activePreset.name} (mine)` : '')} title="Keep these settings as a preset of your own" className="h-7 px-2 rounded-lg border border-dashed border-slate-700 text-[12px] text-slate-400 hover:text-white inline-flex items-center gap-1 cursor-default">
-                    <Save className="w-3 h-3" /> Save as preset
+                  )}
+                </dd>
+                {size && (
+                  <>
+                    <dt>Size</dt>
+                    <dd className="font-mono tabular-nums">
+                      {size.width}×{size.height}
+                    </dd>
+                  </>
+                )}
+                <dt>Sound</dt>
+                <dd>{sound}</dd>
+              </dl>
+            </div>
+            {/* Presets (pack 3): where the file goes, in one click; the user's own after the ready-made ones. */}
+            <Group
+              title="Preset"
+              end={
+                presetName === null ? (
+                  <button type="button" onClick={() => setPresetName(activePreset ? `${activePreset.name} (mine)` : '')} title="Keep these settings as a preset of your own" className="xw-b plain small">
+                    <Save className="w-4 h-4" /> Save as preset
                   </button>
                 ) : (
-                  <span className="inline-flex items-center gap-1">
+                  <>
                     <input
                       autoFocus
                       value={presetName}
@@ -585,243 +605,213 @@ export const VideoExportWindow: React.FC<{
                       }}
                       placeholder="Preset name"
                       aria-label="Preset name"
-                      className="h-7 w-36 px-2 rounded-lg bg-slate-950 border border-indigo-500 text-[12px] text-slate-100 focus:outline-none"
+                      className="xw-field w-40"
                     />
-                    <button type="button" onClick={saveOwnPreset} disabled={!presetName.trim()} className="h-7 px-2 rounded-lg bg-violet-600 text-[12px] text-white disabled:opacity-40 cursor-default">
+                    <button type="button" onClick={saveOwnPreset} disabled={!presetName.trim()} className="xw-b small">
                       Save
                     </button>
-                    <button type="button" onClick={() => setPresetName(null)} aria-label="Cancel" className="h-7 px-1.5 text-slate-500 hover:text-white cursor-default">
-                      <X className="w-3.5 h-3.5" />
+                    <button type="button" onClick={() => setPresetName(null)} aria-label="Cancel" className="xw-i">
+                      <X className="w-4 h-4" />
                     </button>
-                  </span>
-                )}
-              </div>
-              <span className="text-[11.5px] text-slate-500">{activePreset ? activePreset.note : `Custom · ${describeSettings({ ...settings, burn })}`}</span>
-              {activePreset?.shape === '9:16' && frame?.ratio !== '9:16' && (
-                <span className="flex items-start gap-1.5 text-[11.5px] text-amber-300">
-                  <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
-                  The picture is {frame && frame.ratio !== 'source' ? frame.ratio : 'the video’s own shape'}: set the Frame to 9:16 (the shape chip over the picture) for a reel.
-                </span>
-              )}
-            </ExportGroup>
-            <ExportGroup icon={Image} title="Picture" note={[
-              CODECS.find((c) => c.value === settings.codec)?.label.split(' · ')[0],
-              height === 'same' ? (framed ?? videoSize ? `${(framed ?? videoSize)!.width}×${(framed ?? videoSize)!.height}` : 'video size') : `${height}p`,
-              settings.fps ? `${settings.fps} fps` : null,
-              settings.codec === 'prores' ? null : settings.bitrateMbps ? `${settings.bitrateMbps} Mbps` : quality[0].toUpperCase() + quality.slice(1),
-            ].filter(Boolean).join(' · ')}>
-            <div className={grid}>
-              <span className={label}>Format</span>
-              <Select
-                value={settings.codec}
-                onChange={(v) => change({ codec: v as ExportSettings['codec'] })}
-                ariaLabel="Format"
-                size="sm"
-                className="w-full"
-                options={CODECS.map((c) => ({ value: c.value, label: `${c.label} · ${c.note}` }))}
-              />
-              <span className={label}>Size</span>
-              <Select
-                value={height}
-                onChange={(v) => change({ height: v === 'same' ? null : Number(v) })}
-                ariaLabel="Size"
-                size="sm"
-                className="w-full"
-                options={[
-                  { value: 'same', label: videoSize ? `Same as the video · ${(framed ?? videoSize).width}×${(framed ?? videoSize).height}` : 'Same as the video' },
-                  ...heights.map((h) => ({ value: String(h), label: `${h}p` })),
-                ]}
-              />
-              <span className={label}>Frame rate</span>
-              <Select
-                value={settings.fps === null ? 'same' : String(settings.fps)}
-                onChange={(v) => change({ fps: v === 'same' ? null : Number(v) })}
-                ariaLabel="Frame rate"
-                size="sm"
-                className="w-full"
-                options={[{ value: 'same', label: 'Same as the video' }, ...FRAME_RATES.map((r) => ({ value: String(r), label: `${r} fps` }))]}
-              />
-              <span className={label}>Quality</span>
-              <span className="flex items-center gap-2 min-w-0">
-                <div role="group" aria-label="Quality" className="flex flex-1 bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
-                  {(['small', 'standard', 'high'] as ExportQuality[]).map((q) => (
-                    <button key={q} type="button" aria-pressed={quality === q} onClick={() => change({ quality: q })} className={`${segment(quality === q)} capitalize`}>
-                      {q}
-                    </button>
-                  ))}
-                </div>
-                {settings.codec !== 'prores' && (
-                  <Select
-                    value={settings.bitrateMbps === null ? 'auto' : String(settings.bitrateMbps)}
-                    onChange={(v) => change({ bitrateMbps: v === 'auto' ? null : Number(v) })}
-                    ariaLabel="Bitrate"
-                    size="sm"
-                    className="w-32 shrink-0"
-                    options={[{ value: 'auto', label: 'Auto bitrate' }, ...BITRATES.map((b) => ({ value: String(b), label: `${b} Mbps` }))]}
-                  />
-                )}
-              </span>
-            </div>
-            </ExportGroup>
-            <ExportGroup icon={Volume2} title={mix.master?.layout ? "Sound · " + mix.master.layout : "Sound"} note={settings.codec === 'prores' ? 'PCM 24-bit · set in Mix' : `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${settings.audioKbps}k · set in Mix`}>
-            <div className={grid}>
-              <span className={label}>Sound</span>
-              <span className="text-[12px] text-slate-300 leading-snug" title="Set in the Mix tab">
-                {editOnly ? "The video's own sound" : 'The dub'}
-                {withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : ''}
-                {mix.original && !editOnly ? ` + the video's own sound at ${mix.originalDb} dB` : ''}
-                {duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : ''}
-              </span>
-              <span className={label}>Audio</span>
-              <span className="flex items-center gap-2 min-w-0">
-                {settings.codec === 'prores' ? (
-                  <span className="flex-1 text-[12px] text-slate-300">PCM 24-bit (no loss)</span>
-                ) : (
-                  <Select
-                    value={String(settings.audioKbps)}
-                    onChange={(v) => change({ audioKbps: Number(v) })}
-                    ariaLabel="Audio bitrate"
-                    size="sm"
-                    className="flex-1"
-                    options={AUDIO_KBPS.map((k) => ({ value: String(k), label: `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${k} kbps` }))}
-                  />
-                )}
-                <Select
-                  value={String(settings.codec === 'vp9' || mix.master?.layout === '7.1.4' ? 48000 : settings.sampleRate)}
-                  onChange={(v) => change({ sampleRate: Number(v) })}
-                  ariaLabel="Sample rate"
-                  size="sm"
-                  className="w-36 shrink-0"
-                  options={mix.master?.layout === '7.1.4' ? [{ value: '48000', label: '48 kHz (PCM)' }] : settings.codec === 'vp9' ? [{ value: '48000', label: '48 kHz (Opus)' }] : [{ value: '0', label: 'Dub’s own rate' }, { value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]}
-                />
-              </span>
-              <span className={label} title="A loudness target for the file: off unless you pick one">Loudness</span>
-              <Select
-                value={settings.loudness ?? 'off'}
-                onChange={(v) => change({ loudness: v as ExportLoudness })}
-                ariaLabel="Loudness"
-                size="sm"
-                className="w-full"
-                options={LOUDNESS_OPTIONS.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
-              />
-            </div>
-            </ExportGroup>
-            <ExportGroup icon={Captions} title="Captions & lip sync">
-            <div className={grid}>
-              <span className={label}>Captions</span>
-              <div role="group" aria-label="Captions" className="flex bg-slate-950 border border-edge rounded-lg p-0.5 gap-0.5">
-                <button type="button" aria-pressed={burn} disabled={captions.length === 0} onClick={() => change({ burn: true })} className={segment(burn)} title="Drawn over the picture, as the Look tab sets them">
-                  On the picture
-                </button>
-                <button type="button" aria-pressed={!burn} onClick={() => change({ burn: false })} className={segment(!burn)}>
-                  None
-                </button>
-              </div>
-              {!editOnly && <span className={label}>Lip sync</span>}
-              {!editOnly && <label className="flex items-center gap-2 text-xs text-slate-200">
-                <input type="checkbox" checked={autoDialogue} onChange={e => setAutoDialogue(e.target.checked)} />
-                {pauseOnly ? 'Match pauses only · dialogue already retimed' : 'Auto dialogue sync · 100–110%'}
-              </label>}
-              {autoDialogue && tools && tools.state !== 'ready' && tools.state !== 'unmanaged' && (
-                <>
-                  <span />
-                  <span className="flex items-center gap-2 text-[12px] text-slate-400 leading-snug">
-                    {tools.state === 'downloading' || tools.state === 'installing' ? (
-                      <>
-                        <Loader2 size={12} className="animate-spin shrink-0" aria-hidden="true" />
-                        {tools.state === 'installing'
-                          ? 'Setting up the lip sync tools…'
-                          : `Downloading the lip sync tools · ${Math.round((tools.progress ?? 0) * 100)}% of ${videoToolsMb(tools)} MB`}
-                      </>
-                    ) : (
-                      <>
-                        <span>
-                          {tools.state === 'failed'
-                            ? tools.error || 'The download failed.'
-                            : `Lip sync needs a one-time download · ${videoToolsMb(tools)} MB`}
+                  </>
+                )
+              }
+            >
+              <div className="xw-presets" role="group" aria-label="Presets">
+                {presets.map((p) => {
+                  const on = activePreset?.id === p.id;
+                  return (
+                    <span key={p.id} className={`xw-preset ${on ? 'on' : ''}`}>
+                      <button type="button" aria-pressed={on} title={p.note} onClick={() => pickPreset(p)}>
+                        <span className="xw-shape" aria-hidden="true">
+                          <i style={p.shape === '9:16' ? { width: 12, height: 21 } : { width: 23, height: 13 }} />
                         </span>
-                        <button type="button" onClick={() => void installTools()} className="h-7 px-2.5 shrink-0 rounded-md border border-slate-700 bg-slate-950/60 hover:bg-slate-800 text-[12px] font-medium text-slate-200 transition-colors cursor-default">
-                          {tools.state === 'failed' ? 'Retry' : 'Download'}
+                        <span>{p.name}</span>
+                      </button>
+                      {p.own && (
+                        <button type="button" onClick={() => dropOwnPreset(p.id)} title={`Delete the preset “${p.name}”`} aria-label={`Delete the preset ${p.name}`} className="px-1.5 text-slate-500 hover:text-rose-300 cursor-default">
+                          <X className="w-3 h-3" />
                         </button>
-                      </>
-                    )}
-                  </span>
-                </>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+              {activePreset?.shape === '9:16' && frame?.ratio !== '9:16' ? (
+                <p className="mt-2 flex items-start gap-1.5 text-[12px] text-amber-300">
+                  <TriangleAlert className="w-4 h-4 shrink-0" />
+                  The picture is {frame && frame.ratio !== 'source' ? frame.ratio : 'the video’s own shape'}: set the Frame to 9:16 (the shape chip over the picture) for a reel.
+                </p>
+              ) : (
+                <p className="xw-note mt-2">{activePreset ? activePreset.note : `Custom · ${describeSettings({ ...settings, burn })}`}</p>
               )}
-            </div>
-            </ExportGroup>
-            <ExportGroup icon={FolderOpen} title="Save">
-            <ArchiveSaveTo role="output" />
-            {!archived && (
-            <div className={grid}>
-              {host&&!auto&&<section className="col-span-2 text-xs flex flex-wrap gap-2 items-center">
-                <button type="button" disabled={running} className={toolSecondaryButton} onClick={async()=>{try{const p=await host.choose();if(p)selectPlugin(p)}catch(err){onError(err)}}}>{plugin?.name??'Choose VST3'}</button>
-                {plugin&&<><label>Wet <input type="range" min={0} max={1} step={.01} value={wet} onChange={e=>setWet(+e.target.value)}/>{Math.round(wet*100)}%</label><button type="button" onClick={()=>selectPlugin(null)}>Remove</button></>}
-                <span>Dub only · plugin defaults · direct export only</span></section>}
-              {queueInfo&&!auto&&<details className="col-span-2 text-xs p-2 border border-edge rounded">
-                <summary className="cursor-pointer">Batch delivery · {batch.length} formats</summary>
-                {presets.map(p=><label className="flex gap-2 py-1" key={p.id}><input type="checkbox" checked={batch.includes(p.id)} onChange={e=>setBatch(e.target.checked?[...batch,p.id]:batch.filter(id=>id!==p.id))}/>{p.name}</label>)}
-                <button disabled={!dub||!batch.length||running} onClick={queueBatch} type="button" className={toolSecondaryButton}>Queue selected formats</button>
-              </details>}
-              <label htmlFor="video-export-name"  className={label}>
-                File name
+            </Group>
+            <Group title="Save">
+              <ArchiveSaveTo role="output" className="mb-2" />
+              <div className="xw-box">
+                {!archived && (
+                  <>
+                    <div className="xw-row wide">
+                      <label htmlFor="video-export-name" className="name">File name</label>
+                      <span className="grow">
+                        <input id="video-export-name" value={name} onChange={(e) => setName(e.target.value)} className="xw-field flex-1" />
+                        <span className="pr-1.5 text-[12px] text-slate-500">.{ext}</span>
+                      </span>
+                    </div>
+                    <div className="xw-row wide" title={picked && picked === joinPath(folder.trim(), name.trim() || defaultName, ext) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}>
+                      <label htmlFor="video-export-folder" className="name">Save in</label>
+                      <span className="grow">
+                        <input
+                          id="video-export-folder"
+                          value={folder}
+                          onChange={(e) => {
+                            setFolder(e.target.value);
+                            setPicked(null);
+                          }}
+                          spellCheck={false}
+                          placeholder="Documents\DHVANI\Videos"
+                          className="xw-field flex-1 font-mono !text-[12px]"
+                        />
+                        <button type="button" onClick={browse} disabled={browsing} title="Pick the folder and name in the Save dialog" className="xw-b small">
+                          {browsing && <Loader2 className="w-3.5 h-3.5 animate-spin" />} Browse…
+                        </button>
+                      </span>
+                    </div>
+                  </>
+                )}
+                {!archived && queueInfo && !auto && (
+                  <Row name="Batch delivery" title="The same video in several presets: each goes in the render queue">
+                    <button type="button" aria-haspopup="dialog" aria-expanded={batchAt !== null} onClick={(e) => setBatchAt(batchAt ? null : e.currentTarget)} className="xw-b small">
+                      {batch.length ? `${batch.length} format${batch.length === 1 ? '' : 's'}` : 'Pick formats'}
+                    </button>
+                  </Row>
+                )}
+                {!archived && host && !auto && (
+                  <Row name="Sound plug-in (VST3)" hint={plugin ? 'Dub only · plugin defaults · direct export only' : undefined}>
+                    {plugin && (
+                      <label className="flex items-center gap-2 text-[12px]">
+                        Wet <input type="range" min={0} max={1} step={0.01} value={wet} onChange={(e) => setWet(+e.target.value)} className="w-20 accent-indigo-500" />
+                        <span className="w-9 text-right tabular-nums">{Math.round(wet * 100)}%</span>
+                      </label>
+                    )}
+                    <button type="button" className="xw-b small" onClick={async()=>{try{const p=await host.choose();if(p)selectPlugin(p)}catch(err){onError(err)}}}>{plugin?.name ?? 'Choose…'}</button>
+                    {plugin && <button type="button" className="xw-i" aria-label="Remove the plug-in" title="Remove" onClick={() => selectPlugin(null)}><X className="w-4 h-4" /></button>}
+                  </Row>
+                )}
+              </div>
+            </Group>
+          </div>
+          <div>
+            <Group title="Picture">
+              <div className="xw-box">
+                <Row name="Format">
+                  <Pick label="Format" value={settings.codec} onChange={(v) => change({ codec: v as ExportSettings['codec'] })} menuWidth={320} options={CODECS.map((c) => ({ value: c.value, label: c.label, description: c.note }))} />
+                </Row>
+                <Row name="Size">
+                  <Pick
+                    label="Size"
+                    value={height}
+                    onChange={(v) => change({ height: v === 'same' ? null : Number(v) })}
+                    options={[{ value: 'same', label: shape ? `Same as the video · ${shape.width}×${shape.height}` : 'Same as the video' }, ...heights.map((h) => ({ value: String(h), label: `${h}p` }))]}
+                  />
+                </Row>
+                <Row name="Frame rate">
+                  <Pick label="Frame rate" value={settings.fps === null ? 'same' : String(settings.fps)} onChange={(v) => change({ fps: v === 'same' ? null : Number(v) })} options={[{ value: 'same', label: 'Same as the video' }, ...FRAME_RATES.map((f) => ({ value: String(f), label: `${f} fps` }))]} />
+                </Row>
+                <Row name="Quality">
+                  <Choice label="Quality" value={quality} onChange={(q) => change({ quality: q })} options={[{ value: 'small', label: 'Small' }, { value: 'standard', label: 'Standard' }, { value: 'high', label: 'High' }]} />
+                </Row>
+                {!proRes && (
+                  <Row name="Bitrate">
+                    <Pick label="Bitrate" value={settings.bitrateMbps === null ? 'auto' : String(settings.bitrateMbps)} onChange={(v) => change({ bitrateMbps: v === 'auto' ? null : Number(v) })} options={[{ value: 'auto', label: 'Auto, by quality' }, ...BITRATES.map((b) => ({ value: String(b), label: `${b} Mbps` }))]} />
+                  </Row>
+                )}
+              </div>
+            </Group>
+            <Group title={mix.master?.layout ? `Sound · ${mix.master.layout}` : 'Sound'}>
+              <div className="xw-box">
+                <Row name="Mix" title="Set in the Audio panel">
+                  <span className="value">{mixed}</span>
+                </Row>
+                <Row name="Audio">
+                  {proRes ? (
+                    <span className="value">PCM 24-bit, no loss</span>
+                  ) : (
+                    <Pick label="Audio bitrate" value={String(settings.audioKbps)} onChange={(v) => change({ audioKbps: Number(v) })} options={AUDIO_KBPS.map((k) => ({ value: String(k), label: `${settings.codec === 'vp9' ? 'Opus' : 'AAC'} ${k} kbps` }))} />
+                  )}
+                </Row>
+                <Row name="Sample rate">
+                  <Pick
+                    label="Sample rate"
+                    value={String(settings.codec === 'vp9' || surround ? 48000 : settings.sampleRate)}
+                    onChange={(v) => change({ sampleRate: Number(v) })}
+                    options={surround ? [{ value: '48000', label: '48 kHz (PCM)' }] : settings.codec === 'vp9' ? [{ value: '48000', label: '48 kHz (Opus)' }] : [{ value: '0', label: 'Dub’s own rate' }, { value: '48000', label: '48 kHz' }, { value: '44100', label: '44.1 kHz' }]}
+                  />
+                </Row>
+                <Row name="Loudness" title="A loudness target for the file: off unless you pick one">
+                  <Pick label="Loudness" value={settings.loudness ?? 'off'} onChange={(v) => change({ loudness: v as ExportLoudness })} menuWidth={330} options={LOUDNESS_OPTIONS.map((o) => ({ value: o.value, label: o.label, description: o.hint }))} />
+                </Row>
+              </div>
+            </Group>
+            <Group title={editOnly ? 'Captions' : 'Captions and lip sync'}>
+              <div className="xw-box">
+                <Row name="Captions" title="Drawn over the picture, as the Look tab sets them">
+                  <Choice label="Captions" value={burn ? 'on' : 'off'} onChange={(v) => change({ burn: v === 'on' })} options={[{ value: 'on', label: 'On the picture', disabled: captions.length === 0 }, { value: 'off', label: 'None' }]} />
+                </Row>
+                {!editOnly && (
+                  <Row name={pauseOnly ? 'Match pauses only' : 'Auto dialogue sync'} hint={pauseOnly ? 'The dialogue is already retimed' : 'Phrases at 100–110 % to meet the lips'}>
+                    <Switch label="Lip sync" on={autoDialogue} onChange={setAutoDialogue} />
+                  </Row>
+                )}
+                {autoDialogue && tools && tools.state !== 'ready' && tools.state !== 'unmanaged' && (
+                  <Row
+                    name={
+                      tools.state === 'installing'
+                        ? 'Setting up the lip sync tools…'
+                        : tools.state === 'downloading'
+                          ? `Downloading the lip sync tools · ${Math.round((tools.progress ?? 0) * 100)}% of ${videoToolsMb(tools)} MB`
+                          : tools.state === 'failed'
+                            ? tools.error || 'The download failed.'
+                            : `Lip sync needs a one-time download · ${videoToolsMb(tools)} MB`
+                    }
+                  >
+                    {tools.state === 'downloading' || tools.state === 'installing' ? (
+                      <Loader2 className="w-4 h-4 mr-1.5 animate-spin shrink-0" aria-hidden="true" />
+                    ) : (
+                      <button type="button" onClick={() => void installTools()} className="xw-b small">
+                        {tools.state === 'failed' ? 'Retry' : 'Download'}
+                      </button>
+                    )}
+                  </Row>
+                )}
+              </div>
+            </Group>
+          </div>
+        </div>
+      )}
+      {batchAt && (
+        <AnchoredPopover anchor={batchAt} onClose={() => setBatchAt(null)} width={260} height={400} fitContent label="Batch delivery">
+          <div className="p-2 flex flex-col text-[12.5px] text-slate-200">
+            {presets.map((p) => (
+              <label key={p.id} title={p.note} className="h-8 px-2 shrink-0 flex items-center gap-2.5 rounded-md hover:bg-white/5 cursor-default">
+                <input type="checkbox" className="w-4 h-4 accent-indigo-500" checked={batch.includes(p.id)} onChange={(e) => setBatch(e.target.checked ? [...batch, p.id] : batch.filter((id) => id !== p.id))} />
+                {p.name}
               </label>
-              <span className="flex items-center gap-1.5">
-                <input
-                  id="video-export-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950 border border-edge text-[12.5px] text-slate-100 focus:outline-none focus:border-indigo-500"
-                />
-                <span className="text-[12px] text-slate-500">.{ext}</span>
-              </span>
-              <label htmlFor="video-export-folder" className={label}>
-                Save in
-              </label>
-              <span className="flex items-center gap-1.5">
-                <input
-                  id="video-export-folder"
-                  value={folder}
-                  onChange={(e) => {
-                    setFolder(e.target.value);
-                    setPicked(null);
-                  }}
-                  spellCheck={false}
-                  placeholder="Documents\DHVANI\Videos"
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950 border border-edge font-mono text-[11.5px] text-slate-200 focus:outline-none focus:border-indigo-500"
-                />
-                <button type="button" onClick={browse} disabled={browsing} title="Pick the folder and name in the Save dialog" className="shrink-0 h-8 px-3 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-50 cursor-default inline-flex items-center gap-1.5">
-                  {browsing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderOpen className="w-3.5 h-3.5" />}
-                  Browse…
-                </button>
-              </span>
-            </div>
-            )}
-            {!archived && (
-            <p className="text-[11.5px] text-slate-500">
-              {picked && picked === joinPath(folder.trim(), name.trim() || defaultName, ext) ? 'Saved as you picked it; a file already there is replaced.' : 'A name already in that folder gets a number.'}
-            </p>
-            )}
-            </ExportGroup>
-          </>
-        )}
-
-        {queued && !running && !done && (
-          <p className="flex items-center gap-2 text-[12px] text-emerald-300">
-            <Check className="w-4 h-4 shrink-0" /> {queued}
-            <button type="button" onClick={openRenderQueue} className="underline underline-offset-2 text-emerald-200 hover:text-white cursor-default">
-              Open the queue
+            ))}
+            <button
+              type="button"
+              disabled={!dub || !batch.length || running}
+              onClick={() => {
+                queueBatch();
+                setBatchAt(null);
+              }}
+              className="xw-b main small m-1 mt-2"
+            >
+              Queue selected formats
             </button>
-          </p>
-        )}
-        {(blocked || failed) && !running && !done && (
-          <p role="alert" className="flex items-start gap-2 text-[12px] text-amber-300">
-            <TriangleAlert className="w-4 h-4 shrink-0 mt-px" />
-            {failed ? `The MP4 was not made: ${failed}` : blocked}
-          </p>
-        )}
-      </div>
-    </ToolWindow>,
-    document.getElementById('root') ?? document.body
+          </div>
+        </AnchoredPopover>
+      )}
+    </ExportPage>
   );
 };

@@ -1,6 +1,5 @@
 import React from 'react';
 import { ChevronLeft, X } from 'lucide-react';
-import { EXPORT_SIZE } from './ExportNav';
 import { PageScrollLock } from './usePageScrollLock';
 import { clearOpenedFromTools, openedFromTools, reopenTools } from './toolsReturn';
 
@@ -69,8 +68,6 @@ export const ToolWindow: React.FC<{
   bodyScrolls?: boolean;
   bodyClassName?: string;
   role?: 'dialog' | 'alertdialog';
-  /** A column down the window's left, such as Export's list; the window then takes Export's one size. */
-  side?: React.ReactNode;
   children: React.ReactNode;
 }> = ({
   onClose,
@@ -90,7 +87,6 @@ export const ToolWindow: React.FC<{
   bodyScrolls = true,
   bodyClassName = '',
   role = 'dialog',
-  side,
   children,
 }) => {
   // Opened from Tools and settings: Back closes this window and brings the list back.
@@ -114,10 +110,8 @@ export const ToolWindow: React.FC<{
       aria-modal="true"
       aria-labelledby={titleId}
       aria-label={titleId ? undefined : typeof title === 'string' ? title : undefined}
-      className={`relative w-full ${side ? `${EXPORT_SIZE} flex-row` : `${widthClassName} ${heightClassName} max-h-full flex-col`} flex rounded-[20px] bg-slate-900/95 border border-slate-700/80 shadow-2xl shadow-black/60 text-slate-100 overflow-hidden tools-hub-panel-in`}
+      className={`relative w-full ${widthClassName} ${heightClassName} max-h-full flex flex-col rounded-[20px] bg-slate-900/95 border border-slate-700/80 shadow-2xl shadow-black/60 text-slate-100 overflow-hidden tools-hub-panel-in`}
     >
-      {side}
-      <div className={side ? 'flex-1 min-w-0 min-h-0 flex flex-col' : 'contents'}>
       <header className="shrink-0 flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge flex-wrap">
         {canGoBack && (
           <>
@@ -163,7 +157,6 @@ export const ToolWindow: React.FC<{
         {children}
       </div>
       {footer && <footer className="shrink-0 flex items-center gap-3 px-5 py-3 border-t border-edge flex-wrap">{footer}</footer>}
-      </div>
     </section>
   </div>
   );
