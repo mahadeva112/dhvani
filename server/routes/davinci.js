@@ -318,7 +318,7 @@ davinciRouter.post(
         const end = num(raw?.end, Infinity);
         // V1 pieces left out in between (Video edit's Blade + Delete): seconds of the original.
         const removed = Array.isArray(raw?.removed)
-          ? raw.removed.slice(0, 500).map((r) => ({ start: num(r?.start, NaN), end: num(r?.end, NaN) })).filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start)
+          ? raw.removed.slice(0, 20000).map((r) => ({ start: num(r?.start, NaN), end: num(r?.end, NaN) })).filter((r) => Number.isFinite(r.start) && Number.isFinite(r.end) && r.end > r.start)
           : [];
         if (!raw || !(end > start + 0.04) || (start < 0.0005 && end === Infinity && removed.length === 0)) return null;
         return removed.length > 0 ? { start, end, removed } : { start, end };

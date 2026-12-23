@@ -26,6 +26,7 @@ import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
 import { DEFAULT_SRT_OPTIONS, type SrtOptions } from '../services/srtService';
 import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
+import { scriptLinesOf } from '../services/scriptCuts';
 import type { TextItem } from '../services/textOverlay';
 import type { AudioSegment, BatchJob, EditedSubtitle } from '../types';
 
@@ -134,6 +135,28 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
   );
 };
 
+// The Script panel's lines: made-up words, each at a time of its own. ?no-dub: only the original, as in Edit video only. ?long: an hour and a half of them.
+const NO_DUB = new URLSearchParams(location.search).has('no-dub');
+const LONG = new URLSearchParams(location.search).has('long');
+const benchScript = (() => {
+  const said: [number, number, string, string, string][] = [
+    [0.8, 3, 'Host', 'So, um, how did it all begin?', 'तो यह सब कैसे शुरू हुआ?'],
+    [3.6, 7.6, 'Priya', 'It began with, uh, one small recording.', 'एक छोटी सी रिकॉर्डिंग से शुरू हुआ।'],
+    [9.2, 12.6, 'Priya', 'My voice, you know, was the only tool I had.', 'मेरे पास बस मेरी आवाज़ थी।'],
+    [14.2, 20, 'Priya', 'Every morning, um, I wrote down one new idea and said it aloud.', 'हर सुबह मैं एक नया विचार लिखती और उसे ज़ोर से बोलती थी।'],
+    [21.8, 27.4, 'Priya', 'Even a single sentence is, uh, enough to start.', 'शुरू करने के लिए एक वाक्य भी काफ़ी है।'],
+  ];
+  const all = LONG ? Array.from({ length: 1500 }, (_, i) => said[i % 5].map((v, k) => (k < 2 ? Number(v) / 7 + i * 4 : v)) as (typeof said)[number]) : said;
+  const spread = (text: string, a: number, b: number) => {
+    const words = text.split(' ');
+    const each = (b - a) / words.length;
+    return words.map((w, i) => ({ text: w, start: a + i * each, end: a + (i + 0.85) * each }));
+  };
+  const segments = all.map(([a, b, speaker, source, target], id) => ({ id, startTime: a, endTime: b, duration: b - a, speaker, textSource: source, textTarget: target, words: spread(source, a, b) })) as AudioSegment[];
+  const dubWords = new Map(all.map(([a, b, , , target], id) => [String(id), spread(target, a + 0.2, a + (b - a) * 0.7)]));
+  return { lines: scriptLinesOf(segments, { dubWords: NO_DUB ? null : dubWords, speakers: true }), language: 'English', dubbed: !NO_DUB };
+})();
+
 const Bench = () => {
   const [mix, setMix] = useState<VideoMix>(DEFAULT_VIDEO_MIX);
   const [levels, setLevels] = useState<MixerLevels>({ source: { db: 0, muted: false }, synth: { db: 0, muted: false } });
@@ -227,6 +250,7 @@ const Bench = () => {
         { line: 2, source: 'Chapter 2 - The Pause', target: 'अध्याय 2 - ठहराव', start: 9, end: 12 },
         { line: 3, source: 'Today we will talk about the voice.', target: 'आज हम आवाज़ के बारे में बात करेंगे।', start: 14, end: 17 },
       ]}
+      script={benchScript}
       clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"
       targetLanguage="Hindi"

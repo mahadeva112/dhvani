@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { ffmpegBinary } from './media.js';
+import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, joinKept, graphInFile, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -393,6 +396,50 @@ test('V1 pieces cut away: the kept stretches joined, the length theirs, before t
   assert.match(graph, /\[kv0\]\[ka0\]\[kv1\]\[ka1\]concat=n=2:v=1:a=1\[vk\]\[ak\];\[vk\]tpad=start_duration=2\.000/);
   assert.equal(args[args.indexOf('-t') + 1], '25.000');
   assert.deepEqual(args.slice(args.indexOf('-map'), args.indexOf('-map') + 4), ['-map', '[vl]', '-map', '[al]']);
+});
+
+test('hundreds of pieces cut away: joined in groups, the same picture and sound, and a command Windows can start', async () => {
+  const cuts = (n, every) => Array.from({ length: n }, (_, i) => ({ start: i * every + every * 0.6, end: (i + 1) * every }));
+  // 400 kept stretches: no frame goes through more than 20 + 20 branches.
+  const many = joinKept(keptParts(1600, cuts(400, 4)), '[v]', '[a]').join(';');
+  assert.equal(many.match(/\[v\]split=(\d+)/)[1], '20');
+  assert.ok(Math.max(...[...many.matchAll(/split=(\d+)/g)].map((m) => Number(m[1]))) <= 20);
+  assert.equal(many.match(/setpts=PTS-STARTPTS/g).length, 2 * 400, 'every stretch starts over once, picture and sound');
+  // A few: as before.
+  assert.match(joinKept([{ start: 0, end: 1 }, { start: 2, end: 3 }], '[v]', '[a]').join(';'), /^\[v\]split=2\[cv0\]\[cv1\];\[a\]asplit=2/);
+
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-cuts-'));
+  try {
+    const short = ['-i', 'v.mp4', '-filter_complex', '[0:v]null[v]', 'o.mp4'];
+    assert.equal(await graphInFile(short, dir), short);
+    const long = await graphInFile(['-i', 'v.mp4', '-filter_complex', many, '-map', '[vk]', 'o.mp4'], dir);
+    assert.ok(long.join(' ').length < 2000);
+    assert.equal(await fs.promises.readFile(long[long.indexOf('-filter_complex_script') + 1], 'utf8'), many);
+    assert.deepEqual(long.slice(-3), ['-map', '[vk]', 'o.mp4']);
+
+    // Run for real: 30 cuts in groups give the very frames and samples that a trim each gives.
+    const binary = await ffmpegBinary();
+    if (!binary) return;
+    const keep = keptParts(12, cuts(30, 0.4));
+    const flat = [
+      `[0:v]split=${keep.length}${keep.map((_, i) => `[a${i}]`).join('')}`,
+      `[1:a]asplit=${keep.length}${keep.map((_, i) => `[b${i}]`).join('')}`,
+      ...keep.flatMap((p, i) => [`[a${i}]trim=start=${p.start.toFixed(3)}:end=${p.end.toFixed(3)},setpts=PTS-STARTPTS[c${i}]`, `[b${i}]atrim=start=${p.start.toFixed(3)}:end=${p.end.toFixed(3)},asetpts=PTS-STARTPTS[d${i}]`]),
+      `${keep.map((_, i) => `[c${i}][d${i}]`).join('')}concat=n=${keep.length}:v=1:a=1[vk][ak]`,
+    ];
+    const hashes = await Promise.all(
+      [flat, joinKept(keep, '[0:v]', '[1:a]')].map(async (filters, n) => {
+        const graph = path.join(dir, `g${n}.txt`);
+        await fs.promises.writeFile(graph, filters.join(';'));
+        const { stdout } = await promisify(execFile)(binary, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x36:rate=25:duration=12', '-f', 'lavfi', '-i', 'sine=frequency=330:beep_factor=3:duration=12:sample_rate=48000', '-filter_complex_script', graph, '-map', '[vk]', '-map', '[ak]', '-f', 'streamhash', '-hash', 'md5', '-']);
+        return stdout.trim();
+      })
+    );
+    assert.match(hashes[0], /md5=/i);
+    assert.equal(hashes[1], hashes[0]);
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('export formats: codec, frame rate, bitrate and sound as asked', () => {

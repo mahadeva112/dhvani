@@ -1088,6 +1088,56 @@ export const keptParts = (duration, removed = []) => {
   return out;
 };
 
+/** Above this many kept stretches they are joined in groups. */
+const KEPT_AT_ONCE = 24;
+
+/**
+ * The filters that join the `keep` stretches of picture `v` and sound `a` into [vk] and [ak]. Every stretch is a
+ * branch every frame goes through, so with many (the Script panel can cut hundreds of pauses at once) they are cut
+ * in groups first: 400 stretches are 20 groups of 20, 40 branches for a frame and not 400.
+ */
+export const joinKept = (keep, v, a) => {
+  const filters = [];
+  const at = (t) => t.toFixed(3);
+  /** `parts` cut out of `pv` and `pa` and joined as `out`. With `inner`, a stretch is a group: its times stay as they were, for its own parts. */
+  const join = (parts, pv, pa, name, out) => {
+    const n = parts.length;
+    const vs = n === 1 ? [pv] : parts.map((_, i) => `[cv${name}${i}]`);
+    const as = n === 1 ? [pa] : parts.map((_, i) => `[ca${name}${i}]`);
+    if (n > 1) filters.push(`${pv}split=${n}${vs.join('')}`, `${pa}asplit=${n}${as.join('')}`);
+    parts.forEach((part, i) => {
+      const reset = part.inner ? ['', ''] : [',setpts=PTS-STARTPTS', ',asetpts=PTS-STARTPTS'];
+      const [kv, ka] = part.inner ? [`[gv${i}]`, `[ga${i}]`] : [`[kv${name}${i}]`, `[ka${name}${i}]`];
+      filters.push(`${vs[i]}trim=start=${at(part.start)}:end=${at(part.end)}${reset[0]}${kv}`, `${as[i]}atrim=start=${at(part.start)}:end=${at(part.end)}${reset[1]}${ka}`);
+      if (part.inner) join(part.inner, kv, ka, `${i}_`, [`[kv${name}${i}]`, `[ka${name}${i}]`]);
+    });
+    filters.push(`${parts.map((_, i) => `[kv${name}${i}][ka${name}${i}]`).join('')}concat=n=${n}:v=1:a=1${out[0]}${out[1]}`);
+  };
+  let parts = keep;
+  if (keep.length > KEPT_AT_ONCE) {
+    const size = Math.ceil(Math.sqrt(keep.length));
+    parts = [];
+    for (let i = 0; i < keep.length; i += size) {
+      const inner = keep.slice(i, i + size);
+      parts.push({ start: inner[0].start, end: inner[inner.length - 1].end, inner });
+    }
+  }
+  join(parts, v, a, '', ['[vk]', '[ak]']);
+  return filters;
+};
+
+/** Windows starts no program with a longer command than 32,767 letters; the filters go in a file before that. */
+const LONG_FILTERS = 16000;
+
+/** `args` with a long filter graph in a file in `dir` instead of on the command line. */
+export const graphInFile = async (args, dir) => {
+  const at = args.indexOf('-filter_complex');
+  if (at < 0 || args[at + 1].length <= LONG_FILTERS) return args;
+  const file = path.join(dir, 'filters.txt');
+  await fs.promises.writeFile(file, args[at + 1]);
+  return [...args.slice(0, at), '-filter_complex_script', file, ...args.slice(at + 2)];
+};
+
 /** `dubReady`: the dub given is the finished sound of this very stretch (soundRender.js), so it is read from its start. */
 export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
@@ -1309,22 +1359,7 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
   if (keep && keep.length > 0 && !copyVideo) {
     const v = videoOut === '[v]' ? '[v]' : `[${videoOut}]`;
     const a = audioOut.startsWith('[') ? audioOut : `[${audioOut}]`;
-    const n = keep.length;
-    const vs = keep.map((_, i) => `[cv${i}]`);
-    const as = keep.map((_, i) => `[ca${i}]`);
-    if (n === 1) {
-      vs[0] = v;
-      as[0] = a;
-    } else {
-      filters.push(`${v}split=${n}${vs.join('')}`, `${a}asplit=${n}${as.join('')}`);
-    }
-    const pairs = [];
-    keep.forEach((part, i) => {
-      filters.push(`${vs[i]}trim=start=${part.start.toFixed(3)}:end=${part.end.toFixed(3)},setpts=PTS-STARTPTS[kv${i}]`);
-      filters.push(`${as[i]}atrim=start=${part.start.toFixed(3)}:end=${part.end.toFixed(3)},asetpts=PTS-STARTPTS[ka${i}]`);
-      pairs.push(`[kv${i}][ka${i}]`);
-    });
-    filters.push(`${pairs.join('')}concat=n=${n}:v=1:a=1[vk][ak]`);
+    filters.push(...joinKept(keep, v, a));
     videoOut = '[vk]';
     audioOut = '[ak]';
     total = keep.reduce((sum, part) => sum + part.end - part.start, 0);
@@ -1484,7 +1519,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const end = Number(request.end) > start ? Number(request.end) : streams.duration || start + 1;
   const duration = Math.max(0.1, end - start);
   // V1 pieces cut away in Video edit (seconds on the dub's clock), as kept stretches on the MP4's clock.
-  const removed = Array.isArray(request.cuts) ? request.cuts.slice(0, 500).map((c) => ({ start: Number(c?.start) - start, end: Number(c?.end) - start })) : [];
+  const removed = Array.isArray(request.cuts) ? request.cuts.slice(0, 20000).map((c) => ({ start: Number(c?.start) - start, end: Number(c?.end) - start })) : [];
   const keep = removed.length > 0 ? keptParts(duration, removed) : null;
   if (keep && keep.length === 0) throw new ApiError('Every piece of the video is cut away: put one back before exporting.', { status: 400, code: 'export_all_cut' });
   const keptSeconds = keep ? keep.reduce((sum, part) => sum + part.end - part.start, 0) : duration;
@@ -1678,7 +1713,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        buildExportArgs({ video, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }),
+        await graphInFile(buildExportArgs({ video, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }), dir),
         { signal, onTime }
       );
       return await finish(encoder.label);

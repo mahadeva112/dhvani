@@ -18,7 +18,10 @@ import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
 import { Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
+import { ScrollText } from 'lucide-react';
 import { CaptionPresetBar } from './CaptionPresetBar';
+import { ScriptPanel } from './ScriptPanel';
+import type { ScriptLine, ScriptVoice } from '../services/scriptCuts';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
 import { AiToolsIcon, AudioIcon, CaptionsIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
@@ -360,11 +363,12 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
 /**
  * The rail down the left (Mock A, 2026-12-22, docs/video-edit-final-2-mocks.html): one button for each
  * kind of work, each with its pages. Left is what you add; the Inspector, right, is how the picked thing
- * looks. Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
+ * looks. Script, Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
  */
-type SectionId = 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
-type PageId = PanelId | 'screen' | 'copy' | 'suggest';
+type SectionId = 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
+type PageId = PanelId | 'script' | 'screen' | 'copy' | 'suggest';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
+  { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
   { id: 'media', label: 'Media', icon: MediaIcon, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
   {
     id: 'titles',
@@ -424,7 +428,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     ],
   },
 ];
-const sectionOf = (page: PageId) => SECTIONS.find((s) => s.pages.some((p) => p.id === page)) ?? SECTIONS[0];
+const sectionOf = (page: PageId) => SECTIONS.find((s) => s.pages.some((p) => p.id === page)) ?? SECTIONS.find((s) => s.id === 'media')!;
 /** Pages with the one search over them. */
 const SEARCH_SECTIONS: SectionId[] = ['media', 'titles', 'effects', 'color'];
 type MotionKind = (typeof MOTION_KINDS)[number];
@@ -438,6 +442,7 @@ type EffectsPageId = 'motion' | 'clipfx' | 'transitions';
 const isEffectsPage = (page: string): page is EffectsPageId => page === 'motion' || page === 'clipfx' || page === 'transitions';
 /** What the one search lists, top to bottom (Music & sound is in Media; the tree narrows to it). */
 const SEARCH_ORDER: PanelId[] = ['media', 'captions', 'style', 'titles', 'text', 'icons', 'motion', 'clipfx', 'transitions', 'filters'];
+const NO_SCRIPT: ScriptLine[] = [];
 /** No script lines given (a project without a translation). */
 const NO_PAIRS: ScriptPair[] = [];
 const NO_TEXTS: TextItem[] = [];
@@ -549,9 +554,9 @@ const readInspectorWidth = (): number | null => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; captions: boolean; screen: boolean; suggest: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; inspector: boolean; mix: boolean };
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: true, captions: false, screen: false, suggest: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, script: false, captions: false, screen: false, suggest: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -711,6 +716,8 @@ export const VideoEditWindow: React.FC<{
   onGenerationsChange?: (generations: VideoGenerations | null) => void;
   /** The script, line by line (what was said and its translation): where the Screen page's replacements come from. */
   scriptPairs?: ScriptPair[];
+  /** The Script panel's lines: the words of both voices where they are heard, the original's language, and whether there is a dub. */
+  script?: { lines: ScriptLine[]; language: string; dubbed: boolean };
   /** The script's dub words of these cues, for the picked dub line's Inspector to edit. */
   lineTexts?: (cueIds: string[]) => { id: string; text: string }[];
   /** A cue's dub words typed in the Inspector, as Review saves them. */
@@ -731,6 +738,7 @@ export const VideoEditWindow: React.FC<{
   generations,
   onGenerationsChange,
   scriptPairs = NO_PAIRS,
+  script,
   lineTexts,
   onLineTextChange,
   video,
@@ -1650,6 +1658,8 @@ export const VideoEditWindow: React.FC<{
       shuttleApi.current.restoreRate();
     };
   }, []);
+  /** Delete, Esc and the arrows while words are picked in the Script panel: asked before anything else. */
+  const scriptKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
   /** I and O set the MP4's range (the trim), Alt + X clears it: read at the press. */
   const rangeKeys = useRef({ setIn: () => {}, setOut: () => {}, clear: () => {} });
   const clipKeys = useRef({ lane: insertLane, focus: null as Focus, isPlaying: clock.isPlaying, toggle: onTogglePlay, seek: onSeek, at: () => clock.currentTime, sourceShown: false, flipViewer: () => {}, dropLook: (): boolean => false });
@@ -1676,6 +1686,11 @@ export const VideoEditWindow: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
+      if (scriptKeys.current?.(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       const { lane, focus: picking, toggle, seek, at, sourceShown: inSource, flipViewer, dropLook } = clipKeys.current;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
@@ -1895,9 +1910,10 @@ export const VideoEditWindow: React.FC<{
       const on = want === 'flip' ? !was[name] : want;
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
-      // The Library, the Captions panel, Screen text and Suggestions share the left: one at a time.
-      if (on && (name === 'library' || name === 'captions' || name === 'screen' || name === 'suggest')) {
+      // The Library, the Script, the Captions panel, Screen text and Suggestions share the left: one at a time.
+      if (on && (name === 'library' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest')) {
         next.library = name === 'library';
+        next.script = name === 'script';
         next.captions = name === 'captions';
         next.screen = name === 'screen';
         next.suggest = name === 'suggest';
@@ -1909,6 +1925,9 @@ export const VideoEditWindow: React.FC<{
       }
       return next;
     });
+  /** Whose words the Script panel cuts by: the dub's where there is one (the MP4 plays it), until the other is picked. */
+  const [scriptPick, setScriptPick] = useState<ScriptVoice | null>(null);
+  const scriptVoice: ScriptVoice = script?.dubbed ? (scriptPick ?? 'dub') : 'original';
   /** The kind picked under Titles and under Text effects in the tree (null: all of them), and which of the two are opened out. */
   const [librarySub, setLibrarySub] = useState<{ titles: TitleKind | null; text: string | null; motion: MotionKind | null; clipfx: string | null; transitions: string | null }>({ titles: null, text: null, motion: null, clipfx: null, transitions: null });
   /** Effects as thin rows, as DaVinci's, or as cards. */
@@ -2092,7 +2111,7 @@ export const VideoEditWindow: React.FC<{
     keepInspectorWidth(null);
   };
   const rightShown = panels.inspector && !detachedInspector.detached ? inspectorShown : 0;
-  const leftOpen = pageOpen || panels.captions || panels.screen || panels.suggest;
+  const leftOpen = pageOpen || panels.script || panels.captions || panels.screen || panels.suggest;
   const libraryShown = Math.round(Math.min(leftOpen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
@@ -3840,7 +3859,7 @@ export const VideoEditWindow: React.FC<{
       }
     : {};
   /** The page open at the left, and the rail button it is under. */
-  const pageNow: PageId = panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
+  const pageNow: PageId = panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
   const section = sectionOf(pageNow);
   /** Audio's wide panel, while Audio is the section at the left. */
   const soundDeckOpen = wideSound && leftOpen && section.id === 'audio';
@@ -3850,7 +3869,8 @@ export const VideoEditWindow: React.FC<{
     setLibraryQuery('');
     setSearchKind(null);
     setLastPage((was) => ({ ...was, [to]: page }));
-    if (page === 'captions') showPanel('captions', true);
+    if (page === 'script') showPanel('script', true);
+    else if (page === 'captions') showPanel('captions', true);
     else if (page === 'suggest') showPanel('suggest', true);
     else if (page === 'screen' || page === 'copy') {
       setCopyPage(page === 'copy');
@@ -3872,7 +3892,8 @@ export const VideoEditWindow: React.FC<{
   /** A rail button: its last page; a second click puts the panel away and leaves the rail. */
   const openSection = (id: SectionId) => {
     if (leftOpen && section.id === id) {
-      if (panels.captions) showPanel('captions', false);
+      if (panels.script) showPanel('script', false);
+      else if (panels.captions) showPanel('captions', false);
       else if (panels.suggest) showPanel('suggest', false);
       else if (panels.screen) showPanel('screen', false);
       else showPanel('library', false);
@@ -4645,6 +4666,25 @@ export const VideoEditWindow: React.FC<{
       {label}
     </button>
   );
+  const scriptPanel = (
+    <ScriptPanel
+      lines={script?.lines ?? NO_SCRIPT}
+      voice={scriptVoice}
+      language={script?.language}
+      dubbed={Boolean(script?.dubbed)}
+      trim={trimNow}
+      length={length}
+      leadIn={leadIn}
+      clock={clock}
+      onSeek={onSeek}
+      onTogglePlay={onTogglePlay}
+      onTrim={saveTrim}
+      onNote={setEditNote}
+      onPicked={unpick}
+      timing={wordTiming}
+      keys={scriptKeys}
+    />
+  );
   const suggestPanel = (
     <>
       <div className="vphead h-7 shrink-0 flex items-center gap-1.5 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
@@ -4958,6 +4998,22 @@ export const VideoEditWindow: React.FC<{
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 truncate">{section.label}</span>
                 <span className="flex-1" />
+                {panels.script && script?.dubbed && (
+                  <span role="group" aria-label="Cut by" className="shrink-0 flex p-px gap-px rounded-[5px] bg-[#0b0c0e] border border-[#2a2c31]">
+                    {(['original', 'dub'] as const).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={scriptVoice === v}
+                        onClick={() => setScriptPick(v)}
+                        title={v === 'dub' ? 'Cut by the dub’s words, as the MP4 says them' : 'Cut by the original speaker’s words'}
+                        className={`h-5 px-2 rounded-[4px] text-[11px] cursor-default ${scriptVoice === v ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+                      >
+                        {v === 'dub' ? 'Dub' : 'Original'}
+                      </button>
+                    ))}
+                  </span>
+                )}
                 {section.id === 'effects' && pageOpen && (
                   <button
                     type="button"
@@ -5029,7 +5085,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : (
+              {panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (

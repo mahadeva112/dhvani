@@ -265,6 +265,7 @@ import { audioParts } from '../services/syncEditModel';
 import { captionsFromSrt, clampTrim, dragCaption, fitCaptionsToVoice, insertTrack, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import type { ScriptPair } from '../services/screenText';
+import { scriptLinesOf } from '../services/scriptCuts';
 import { screenStills } from '../services/screenTextStills';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
@@ -2241,6 +2242,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const videoEditCaptions = useMemo(
     () => (!videoEditOpen ? [] : captionEdit ? captionEdit.cues : captionsFromSrt(videoEditAuto.srt).map((cue) => ({ ...cue, auto: cue.text }))),
     [videoEditOpen, captionEdit, videoEditAuto.srt]
+  );
+  /** Video edit's Script panel: every line with the words of both voices where they are heard. */
+  const editOnlyScript = isEditOnly(activeJob);
+  const videoEditScript = useMemo(
+    () =>
+      videoEditOpen
+        ? {
+            lines: scriptLinesOf(segments, { ...(!editOnlyScript && { dubWords: voiceWords, synced: syncedCues }), speakers: multiSpeaker }),
+            language: activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage || '',
+            dubbed: !editOnlyScript,
+          }
+        : undefined,
+    [videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage, sourceLanguage]
   );
   /** A drag of the dub in Video edit, frame by frame: Video edit alone reads it, so the Dub page is not drawn again on every frame. */
   const dubDrag = useMemo(makeDubDragFeed, []);
@@ -7039,6 +7053,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               generations={activeJob.videoGenerations}
               onGenerationsChange={(videoGenerations) => onUpdateJobFields?.({ videoGenerations })}
               scriptPairs={scriptPairs}
+              script={videoEditScript}
               frame={videoFrame}
               onFrameChange={(frame) => onUpdateJobFields?.({ videoFrame: frame })}
               looks={videoLooks}
