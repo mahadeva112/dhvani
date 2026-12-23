@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.28',
+    changes: [
+      'Text to speech, Voice changer and Voice settings now list every voice too, yours and the whole ElevenLabs library, in the same window as the Cast.',
+      'With several speakers, the voice changer shows them all at the left, and who each one is changed into.',
+      'A voice already on your ElevenLabs account is never offered to be added again.',
+    ],
+  },
+  {
     version: '1.6.27',
     changes: [
       'Start a dub from a YouTube or Google Drive link: paste it on the first page, and the video is downloaded and transcribed. A download that is cut short goes on from where it was.',
