@@ -93,6 +93,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### When something stops working
 
+- **Exit no longer stops a video before you answer.** File > Exit (Ctrl+Q, Cmd+Q) stopped Dhvani's engine before asking whether to keep making the videos in the render queue, so "Keep making them" lost the video anyway and nothing worked until Dhvani was opened again. Now nothing stops until you agree and every project has finished saving. Leaving while Dhvani is still starting no longer shows "Dhvani could not start".
 - **One part that fails no longer blanks the app.** The panel, the timeline or the page says it stopped, and opens again with one click; the rest goes on. In the desktop app, a window whose page dies opens again by itself.
 
 ### Steps and Export

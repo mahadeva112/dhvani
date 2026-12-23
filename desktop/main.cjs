@@ -7,6 +7,7 @@ const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electron
 const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = require('./freezeTrace.cjs');
 const sbs = require('./sideBySide.cjs');
 const { createNewest } = require('./newestUpdate.cjs');
+const { createClosing } = require('./closing.cjs');
 const aiApps = require('./aiApps.cjs');
 const { downloadResumable } = require('./updateDownload.cjs');
 
@@ -53,6 +54,7 @@ const APP_ROOT = path.join(__dirname, '..');
 let backend = null;
 let mainWindow = null;
 let backendReady = false; // Set once the engine answers; until then the window shows loading.html.
+/** On the way out for good, or into an update: an engine that stops now is not started again. */
 let isQuitting = false;
 
 /**
@@ -197,10 +199,6 @@ const UPDATE_CHECK_TIMEOUT_MS = 20_000;
 const INSTALL_NOTICE_MS = 1500;
 /** The longest the window waits for the page to finish saving projects before it closes anyway. */
 const SAVE_WAIT_MS = 60_000;
-/** Set once the page has finished its saves for this close, so the window may go. */
-let savesFlushed = false;
-/** A quit was asked for (not only the window closed): once the saves are done, the app quits, on macOS too. */
-let quitRequested = false;
 
 /** What the page is still making that closing would stop (the render queue), as a sentence; '' for nothing. */
 const pageBusyWork = async () => {
@@ -246,6 +244,35 @@ const waitForPageSaves = async () => {
     clearTimeout(timer);
   }
 };
+
+/**
+ * Closing, quitting and restarting into an update (desktop/closing.cjs): the
+ * engine is stopped only once every window has gone, never while the user is
+ * still being asked or a project is still being saved.
+ */
+const closing = createClosing({
+  app,
+  busyWork: pageBusyWork,
+  askToLeave: async (win, busy) => {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question',
+      buttons: ['Keep making them', 'Close anyway'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'Dhvani',
+      message: busy,
+      detail: 'Closing stops the one being made; the rest wait in the queue for next time.',
+    });
+    return response === 1;
+  },
+  whenSaved: waitForPageSaves,
+  stop: () => {
+    isQuitting = true;
+    unzipChild?.kill();
+    // Windows stops it at once; elsewhere it finishes what it is answering, within 5 s (server/index.js).
+    backend?.kill('SIGTERM');
+  },
+});
 
 let autoUpdater = null;
 
@@ -588,7 +615,7 @@ const restartInto = async (exe, flag) => {
   openingAnother = true;
   setUpdateState({ status: 'installing' });
   await waitForPageSaves();
-  savesFlushed = true;
+  closing.savesDone();
   const args = process.argv.slice(1).filter((a) => !['--updated', '--went-back', '--dhvani-stay'].includes(a));
   app.relaunch({ execPath: exe, args: [...args, flag] });
   app.quit();
@@ -863,7 +890,7 @@ const setupAutoUpdates = () => {
     // Every project the page is still writing is finished first.
     setTimeout(async () => {
       await waitForPageSaves();
-      savesFlushed = true;
+      closing.savesDone();
       autoUpdater.quitAndInstall(true, true);
     }, INSTALL_NOTICE_MS);
   });
@@ -1381,8 +1408,6 @@ const watchForFreezes = (win) => {
 };
 
 const createWindow = () => {
-  // A window opened again (macOS keeps the app running) waits for its own saves when it closes.
-  savesFlushed = false;
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 940,
@@ -1481,46 +1506,7 @@ const createWindow = () => {
 
   // Closing (or quitting, or installing an update on close) asks first while the render queue is making
   // videos, then waits for projects still being saved.
-  let closeAsked = false;
-  mainWindow.on('close', (event) => {
-    if (savesFlushed) return;
-    event.preventDefault();
-    if (closeAsked) return;
-    closeAsked = true;
-    pageBusyWork()
-      .then(async (busy) => {
-        if (busy && mainWindow && !mainWindow.isDestroyed()) {
-          const { response } = await dialog.showMessageBox(mainWindow, {
-            type: 'question',
-            buttons: ['Keep making them', 'Close anyway'],
-            defaultId: 0,
-            cancelId: 0,
-            title: 'Dhvani',
-            message: busy,
-            detail: 'Closing stops the one being made; the rest wait in the queue for next time.',
-          });
-          if (response === 0) {
-            quitRequested = false;
-            return false;
-          }
-        }
-        return true;
-      })
-      .then((go) => {
-        if (!go) {
-          closeAsked = false;
-          return;
-        }
-        return waitForPageSaves().then(() => {
-          savesFlushed = true;
-          if (quitRequested) app.quit();
-          else mainWindow?.close();
-        });
-      })
-      .catch(() => {
-        closeAsked = false;
-      });
-  });
+  closing.watch(mainWindow);
 
   mainWindow.on('closed', () => {
     mainWindow = null;
@@ -1897,6 +1883,7 @@ if (handedOff) {
       settleSideBySide();
       refreshAiApps();
     } catch (err) {
+      if (isQuitting) return; // Closed while it was starting: the engine was stopped on purpose.
       if (err.silent) {
         app.quit();
         return;
@@ -1916,15 +1903,4 @@ if (handedOff) {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
-});
-
-app.on('before-quit', () => {
-  isQuitting = true;
-  quitRequested = true;
-  unzipChild?.kill();
-  if (backend) {
-    backend.kill('SIGTERM');
-    // If it has not gone in two seconds, stop waiting.
-    setTimeout(() => backend?.kill('SIGKILL'), 2000);
-  }
 });
