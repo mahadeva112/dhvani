@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.30',
+    changes: [
+      'The voice changer shows every line of the dub: pick a voice for each speaker, try one line first, and hear it before and after. The cost shows before anything is sent.',
+      "It uses ElevenLabs' new Voice Changer v2, and lists the lines worth a second listen, with the word that went missing.",
+      'Effects go on the lines you pick and keep their length, and recordings over 5 minutes work.',
+    ],
+  },
+  {
     version: '1.6.29',
     changes: [
       'Export is one window with its tabs at the top. They slide from one to another, with no blink or jump, and Subtitles is one of them.',
