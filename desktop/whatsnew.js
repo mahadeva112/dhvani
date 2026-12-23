@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.27',
+    changes: [
+      'Start a dub from a YouTube or Google Drive link: paste it on the first page, and the video is downloaded and transcribed. A download that is cut short goes on from where it was.',
+      'One Cast window for every speaker, with all your voices and the whole ElevenLabs library in one list. Search in any script, by name, language, man or woman, age or style.',
+      'In Video edit, an animation or caption style goes on every caption you picked, not only the last one. Click Captions at the left of its track to pick them all.',
+    ],
+  },
+  {
     version: '1.6.26',
     changes: [
       'A new take that is too long for its place now makes its own room: its pauses close up, it moves into the silence beside it, plays up to 8% faster, and the lines around it move a little. One Undo takes it back.',
