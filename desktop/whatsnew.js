@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.25',
+    changes: [
+      'Someone who speaks only once, such as a person asking one short question, is now their own speaker.',
+      'Dub & sync picks the voices still missing: it hears each speaker and gives them a man\'s, woman\'s or child\'s voice, from your earlier dubs when it can. Voices you picked for speakers stay.',
+      'A Sadhguru voice made for another Indian language is changed to the dub language\'s before the first dub.',
+    ],
+  },
+  {
     version: '1.6.24',
     changes: [
       'Transcribe audio finds the spoken language by itself, always. The language menu beside it is gone.',
