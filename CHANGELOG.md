@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit
+
+- **An animation goes on every caption you picked.** With the whole SRT picked (Ctrl + A, a box dragged over it, or Pick every caption), an effect or a caption style went on the last caption alone. Now it goes on all the picked ones, and the Library says how many before you click. Several texts picked together work the same way.
+- **Click Captions at the left of the ST1 track to pick them all.** An effect dropped between two captions on the track goes on every caption too.
+- **After Ctrl + A, a click on one caption, text or clip picks just that one.** The click did nothing while the dub was picked with it.
+
 ### Transcribe
 
 - **No language menu beside Transcribe audio.** The spoken language is always detected from the sound. The menu kept the last language picked in any project, and changing it after adding a file did nothing, so an English video could be transcribed as Assamese.

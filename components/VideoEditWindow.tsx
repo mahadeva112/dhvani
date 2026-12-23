@@ -104,7 +104,7 @@ import type { ScreenTextState, ScriptPair } from '../services/screenText';
 import { StylePanel, findCaptionLooks } from './StylePanel';
 import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, InspectorTabs, Segmented, useChangedCount } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
-import { CAPTION_PRESETS, captionPresets, lookPatch, OWN_MOTION, styleForCue, withCaptionMotion, type CaptionStyle } from '../services/captionStyle';
+import { CAPTION_PRESETS, captionPresets, lookOnCaptions, lookPatch, motionOnCaptions, motionOnEvery, OWN_MOTION, styleForCue, withCaptionMotion, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord, SoundTrack, TrackSound, VideoGenerations } from '../services/videoEdit';
 import { KineticFromSpeech } from './KineticFromSpeech';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
@@ -3126,8 +3126,17 @@ export const VideoEditWindow: React.FC<{
         color: '#38bdf8',
         head: (
           <>
-            <span className="font-mono text-[10.5px] font-semibold text-sky-300">ST1</span>
-            <span className={`truncate ${captionsOff ? 'text-slate-500' : ''}`}>Captions</span>
+            {/* A click on the track's name picks every caption, so an effect or a style goes on the whole SRT (user, 2026-12-23) */}
+            <button
+              type="button"
+              aria-label="Pick every caption"
+              title="Click: pick every caption, then an effect or a style goes on all of them"
+              onClick={() => groupApi.current.pickMany(captionsRef.current.map((_, n) => `s:${n}`))}
+              className="min-w-0 h-6 flex items-center gap-1.5 text-left cursor-default hover:text-white"
+            >
+              <span className="font-mono text-[10.5px] font-semibold text-sky-300">ST1</span>
+              <span className={`truncate ${captionsOff ? 'text-slate-500' : ''}`}>Captions</span>
+            </button>
             <button
               type="button"
               data-on={captionsOff || undefined}
@@ -3464,9 +3473,9 @@ export const VideoEditWindow: React.FC<{
   const startGroupDrag = (key: string, e: React.PointerEvent<HTMLElement>, lane: { timeAt: (x: number) => number; windowSeconds: number }) => {
     const keys = multiRef.current;
     if (keys.length < 2 || !keys.includes(key) || blade) return false;
-    // Everything picked, the dub too: the whole timeline moves, by the lead-in (see the timeline's startLeadDrag).
+    // Everything picked, the dub too: the whole timeline moves, by the lead-in (see the timeline's startLeadDrag); a click picks just that one.
     if (onLeadInChange && wholePicked() && dubActions.current?.allPicked()) {
-      dubActions.current.leadDrag(e.clientX);
+      dubActions.current.leadDrag(e.clientX, () => setPickedKeys([key]));
       return true;
     }
     const { lo, hi, edges } = shiftRange(keys);
@@ -3780,29 +3789,34 @@ export const VideoEditWindow: React.FC<{
     return [...heldCues, { start: t - 1, end: t + 1, text }].sort((a, b) => a.start - b.start);
   })();
   // Where an effect card puts its animation follows what is picked: a text, one caption, else every caption (2026-12-19).
-  const motionWhere: MotionTarget = shown === 'text' && pickedText ? 'text' : shown === 'caption' && motionCaption ? 'caption' : 'all';
+  // Several captions (or texts) picked together all get it (2026-12-23); every caption picked is the same as none: the one for all.
+  const pickedCaptions = shown !== 'caption' ? [] : multi.length > 1 && groupIds.captions.has(String(picked)) ? [...groupIds.captions].map(Number) : [picked];
+  const everyCaption = pickedCaptions.length > 1 && pickedCaptions.length >= captions.length;
+  /** What is picked on ST1, in words. */
+  const captionsPicked = everyCaption ? `all ${captions.length} captions` : pickedCaptions.length > 1 ? `${pickedCaptions.length} picked captions` : `caption ${selected + 1}`;
+  const pickedTextIds = shown !== 'text' || !pickedText ? new Set<string>() : multi.length > 1 && groupIds.texts.has(pickedText.id) ? groupIds.texts : new Set([pickedText.id]);
+  const textsPicked = pickedTextIds.size > 1 ? `${pickedTextIds.size} picked texts` : `“${(pickedText?.text || 'Empty').replace(/\n/g, ' / ')}”`;
+  const motionWhere: MotionTarget = shown === 'text' && pickedText ? 'text' : shown === 'caption' && motionCaption && !everyCaption ? 'caption' : 'all';
   const motionNow = motionWhere === 'text' ? (pickedText?.preset ?? '') : motionWhere === 'caption' ? (motionCaption?.motion ?? '') : captionStyle.motion;
   const handPicked = captions.filter((c) => c.motion).length;
+  /** Keeps what changed: the style for all, the captions, or both. */
+  const keepCaptionLook = (next: { style: CaptionStyle; captions: EditedSubtitle[] }) => {
+    if (next.style !== captionStyle) onCaptionStyleChange(next.style);
+    if (next.captions !== captions) saveCaptions(next.captions);
+  };
   const applyMotion = (id: string) => {
-    if (motionWhere === 'text' && pickedText) {
-      onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? withMotion(t, id) : t)));
-    } else if (motionWhere === 'caption' && motionCaption) {
-      saveCaptions(captions.map((c, n) => (n === selected ? { ...c, motion: id || undefined } : c)));
-    } else {
-      // Every caption: the one for all, with hand picks, Smart Auto and Take turns let go.
-      onCaptionStyleChange({ ...withCaptionMotion(captionStyle, id), smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
-      if (handPicked) saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)));
-    }
+    if (motionWhere === 'text') onTextsChange(textsRef.current.map((t) => (pickedTextIds.has(t.id) ? withMotion(t, id) : t)));
+    else if (motionWhere === 'caption') keepCaptionLook(motionOnCaptions(captionStyle, captions, pickedCaptions, id));
+    else applyMotionToAll(id);
   };
   /** The animation's length, letter gap, order, way out and curves: the picked text's own, else every caption's. */
   const applyTune = (tune: MotionTune) => {
-    if (motionWhere === 'text' && pickedText) onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? { ...t, tune: Object.keys(tune).length ? tune : undefined } : t)));
+    if (motionWhere === 'text') onTextsChange(textsRef.current.map((t) => (pickedTextIds.has(t.id) ? { ...t, tune: Object.keys(tune).length ? tune : undefined } : t)));
     else onCaptionStyleChange(withCaptionTune(captionStyle, tune));
   };
   /** Every caption gets this animation: hand picks, Smart Auto and Take turns let go. */
   const applyMotionToAll = (id: string) => {
-    onCaptionStyleChange({ ...withCaptionMotion(captionStyle, id), smart: { ...captionStyle.smart, on: false }, pattern: { ...captionStyle.pattern, ids: [] } });
-    if (captions.some((c) => c.motion)) saveCaptions(captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)));
+    keepCaptionLook(motionOnEvery(captionStyle, captions, id));
   };
   // The Effects Library: counts by each kind in the tree (the matches while searching), and what each kind shows.
   const libraryWords = libraryQuery.trim().toLowerCase();
@@ -4035,6 +4049,8 @@ export const VideoEditWindow: React.FC<{
     const none = (label: string) => ({ label, ok: false, el: row, apply: () => setEditNote(label) });
     if (kind === 'motion') {
       const label = presetById(id)?.name ?? id;
+      if (textHere && pickedTextIds.size > 1 && pickedTextIds.has(textHere.id))
+        return { label: `Add ${label} to ${textsPicked}`, ok: true, el: row, apply: () => onTextsChange(textsRef.current.map((t) => (pickedTextIds.has(t.id) ? withMotion(t, id) : t))) };
       if (textHere)
         return {
           label: `Add ${label} to ${name(textHere)}`,
@@ -4046,6 +4062,9 @@ export const VideoEditWindow: React.FC<{
             setFocus('text');
           },
         };
+      // On one of several picked captions: all of them. On the track, between captions: every caption.
+      if (captionHere >= 0 && pickedCaptions.length > 1 && pickedCaptions.includes(captionHere))
+        return { label: `Add ${label} to ${captionsPicked}`, ok: true, el: row, apply: () => keepCaptionLook(motionOnCaptions(captionStyle, captions, pickedCaptions, id)) };
       if (captionHere >= 0)
         return {
           label: `Add ${label} to caption ${captionHere + 1}`,
@@ -4057,12 +4076,15 @@ export const VideoEditWindow: React.FC<{
             setFocus('caption');
           },
         };
+      if (lane === 'captions' && captions.length > 0) return { label: `Add ${label} to all ${captions.length} captions`, ok: true, el: row, apply: () => applyMotionToAll(id) };
       return none('Drop an effect on a text (T lanes) or a caption (ST1).');
     }
     if (kind === 'style') {
       const preset = CAPTION_PRESETS.find((p) => p.id === id);
       if (!preset) return none('');
       const next = { ...captionStyle, ...preset.style, shade: undefined };
+      if (captionHere >= 0 && pickedCaptions.length > 1 && pickedCaptions.includes(captionHere))
+        return { label: `${preset.label} on ${captionsPicked}`, ok: true, el: row, apply: () => keepCaptionLook(lookOnCaptions(captionStyle, next, captions, pickedCaptions)) };
       if (captionHere >= 0)
         return {
           label: `${preset.label} on caption ${captionHere + 1}`,
@@ -4379,8 +4401,8 @@ export const VideoEditWindow: React.FC<{
             onStyleChange={onCaptionStyleChange}
             target={motionWhere}
             captionCount={cues.length}
-            caption={motionCaption ? { label: `caption ${selected + 1}`, motion: motionCaption.motion ?? '' } : null}
-            text={pickedText ? { label: pickedText.text || 'Empty', presets: motionIdsOf(pickedText) } : null}
+            caption={motionCaption ? { label: captionsPicked, motion: motionCaption.motion ?? '' } : null}
+            text={pickedText ? { label: textsPicked, presets: motionIdsOf(pickedText) } : null}
             onApply={applyMotion}
             kind={extra?.sectioned ? 'all' : extra ? undefined : kind === 'Recent' ? 'recent' : kind === 'Mine' ? 'mine' : (kind ?? 'all')}
             onApplyTune={applyTune}
@@ -4403,15 +4425,16 @@ export const VideoEditWindow: React.FC<{
           <>
           {!extra && (
             <AddsTo
-              target={shown === 'caption' && cues[picked] ? `caption ${picked + 1}` : cues.length ? `all ${cues.length} captions` : 'every caption'}
+              target={shown === 'caption' && cues[picked] ? captionsPicked : cues.length ? `all ${cues.length} captions` : 'every caption'}
               none=""
-              hint={shown !== 'caption' && cues.length > 0 ? 'Pick one caption to change that one alone' : undefined}
+              hint={shown !== 'caption' && cues.length > 0 ? 'Pick one caption, or several, to change only those' : undefined}
             />
           )}
           <StylePanel
             part="looks"
-            style={shown === 'caption' && cues[picked] ? styleForCue(captionStyle, cues[picked].look) : captionStyle}
+            style={shown === 'caption' && cues[picked] && !everyCaption ? styleForCue(captionStyle, cues[picked].look) : captionStyle}
             onChange={(next) => {
+              if (pickedCaptions.length > 1) return keepCaptionLook(lookOnCaptions(captionStyle, next, captions, pickedCaptions));
               // One caption picked: the look is its own; else every caption's (as the Effects page does).
               if (shown === 'caption' && captions[picked]) {
                 const look = lookPatch(captionStyle, next);
@@ -5598,11 +5621,11 @@ export const VideoEditWindow: React.FC<{
                     return (
                       <MotionTuneCards
                         id={now}
-                        where={`all ${cues.length} captions (the animation itself: ${own ? `this caption's own` : 'as for all'})`}
+                        where={everyCaption ? captionsPicked : `all ${cues.length} captions (the animation itself: ${pickedCaptions.length > 1 ? `the ${pickedCaptions.length} picked` : own ? `this caption's own` : 'as for all'})`}
                         tune={captionTune(captionStyle)}
                         onTune={(tune) => onCaptionStyleChange(withCaptionTune(captionStyle, tune))}
-                        onApply={(id) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, motion: id || undefined } : c)))}
-                        onApplyAll={now ? () => applyMotionToAll(now) : undefined}
+                        onApply={applyMotion}
+                        onApplyAll={now && !everyCaption ? () => applyMotionToAll(now) : undefined}
                       />
                     );
                   })()}
@@ -6616,14 +6639,14 @@ export const VideoEditWindow: React.FC<{
             )}
             {cardMenu && (() => {
               const { kind, id, el } = cardMenu;
-              const target = shown === 'text' && pickedText ? `“${(pickedText.text || 'Empty').replace(/\n/g, ' / ')}”` : shown === 'caption' && picked >= 0 ? `caption ${picked + 1}` : null;
+              const target = shown === 'text' && pickedText ? textsPicked : shown === 'caption' && picked >= 0 && !everyCaption ? captionsPicked : null;
               const add: MenuItem =
                 kind === 'motion'
                   ? { label: target ? `Add to ${target}` : `Add to all ${cues.length} captions`, icon: Plus, on: () => el.click() }
                   : kind === 'clipfx'
                     ? { label: clipForFx ? `Add to ${clipForFx.file.name}` : 'Add to a clip', icon: Plus, on: () => el.click() }
                   : kind === 'style'
-                    ? { label: shown === 'caption' && picked >= 0 ? `Use on caption ${picked + 1}` : 'Use on every caption', icon: Plus, on: () => el.click() }
+                    ? { label: shown === 'caption' && picked >= 0 && !everyCaption ? `Use on ${captionsPicked}` : 'Use on every caption', icon: Plus, on: () => el.click() }
                     : kind === 'transition'
                       ? { label: 'Add on the cut at the playhead', icon: Plus, on: () => el.click() }
                       : kind === 'cutfx'

@@ -237,7 +237,7 @@ const Bench = () => {
     originalText: ['Hello, I am Priya', 'Today we will talk', 'about the voice'][i] ?? '',
     targetText: c.text,
   })) as unknown as AudioSegment[];
-  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys, screenText, texts, tracks, captions };
+  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys, screenText, texts, tracks, captions, captionStyle };
   return (
     <VideoEditWindow
       video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}

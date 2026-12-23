@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_CAPTION_STYLE, captionFont, layoutCaption, normalizeCaptionStyle } from './captionStyle.ts';
+import { DEFAULT_CAPTION_STYLE, captionFont, layoutCaption, lookOnCaptions, motionOnCaptions, motionOnEvery, normalizeCaptionStyle, type CaptionLookPatch } from './captionStyle.ts';
 import { captionWordTimes, sayingWordAt } from './videoEdit.ts';
 
 // Every letter 10 px wide, a space 10 px too.
@@ -134,4 +134,31 @@ test('stacked captions: lit words get a big line of their own, small words share
   const flat = layoutCaption('If you dont make', { ...style, stack: false }, 1000, 500, measure, scale);
   assert.equal(new Set(flat.words.map((w) => w.y)).size, 1);
   assert.equal(normalizeCaptionStyle({ stack: true, stackScale: 9 }).stackScale, 3);
+});
+
+test('an animation goes on every picked caption; all of them picked, it is the one for all', () => {
+  const style = { ...DEFAULT_CAPTION_STYLE, smart: { ...DEFAULT_CAPTION_STYLE.smart, on: true } };
+  const captions = [{ text: 'a', motion: 'wave' }, { text: 'b' }, { text: 'c' }] as { text: string; motion?: string }[];
+  const some = motionOnCaptions(style, captions, [1, 2], 'pop');
+  assert.equal(some.style, style);
+  assert.deepEqual(some.captions.map((c) => c.motion), ['wave', 'pop', 'pop']);
+  const all = motionOnCaptions(style, captions, [0, 1, 2], 'pop');
+  assert.equal(all.style.motion, 'pop');
+  assert.equal(all.style.smart.on, false);
+  assert.deepEqual(all.captions.map((c) => c.motion), [undefined, undefined, undefined]);
+  // The only caption, picked on its own, keeps its own.
+  assert.equal(motionOnCaptions(style, [{}], [0], 'pop').style, style);
+  assert.equal(motionOnEvery(style, [{}], 'pop').style.motion, 'pop');
+});
+
+test('a look goes on every picked caption, each staying where it was moved to', () => {
+  const style = DEFAULT_CAPTION_STYLE;
+  const next = { ...style, color: '#ff0000' };
+  const captions: { look?: CaptionLookPatch }[] = [{ look: { color: '#00ff00', offsetX: 0.2 } }, {}, {}];
+  const some = lookOnCaptions(style, next, captions, [0, 1]);
+  assert.equal(some.style, style);
+  assert.deepEqual(some.captions.map((c) => c.look), [{ color: '#ff0000', offsetX: 0.2 }, { color: '#ff0000' }, undefined]);
+  const all = lookOnCaptions(style, next, captions, [0, 1, 2]);
+  assert.equal(all.style, next);
+  assert.deepEqual(all.captions.map((c) => c.look), [{ offsetX: 0.2 }, undefined, undefined]);
 });

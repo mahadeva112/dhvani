@@ -1735,7 +1735,7 @@ export interface DubLineActions {
   /** Every line of the dub picked (after Ctrl + A). */
   allPicked: () => boolean;
   /** Everything picked and dragged from `clientX`: the whole timeline moves, by the project's lead-in. */
-  leadDrag: (clientX: number) => void;
+  leadDrag: (clientX: number, onClick?: () => void) => void;
   /**
    * Moves the dub lines under `spans` (captions moved in Video edit) by `by` seconds, as one step.
    * `before` hears how far they can go (Snap may stop them short) just before the step is sent.
@@ -2960,7 +2960,8 @@ export const SyncEditTimeline: React.FC<{
    */
   /** While the whole timeline is dragged by its lead-in: it moves under the pointer, so its edges don't scroll. */
   const leadDragging = useRef(false);
-  const startLeadDrag = (clientX: number) => {
+  /** `onClick`: the press ended where it began, so it was a click on the thing under it. */
+  const startLeadDrag = (clientX: number, onClick?: () => void) => {
     if (!onLeadInChange) return;
     const cut = videoBridge?.cutStart;
     const width = zoom.lanesRef.current?.getBoundingClientRect().width || 1;
@@ -3003,6 +3004,7 @@ export const SyncEditTimeline: React.FC<{
       }
       setLeadDraft(null);
       cut?.preview(null);
+      if (keep && !moved) onClick?.();
     };
     const up = () => end(true);
     const cancel = () => end(false);

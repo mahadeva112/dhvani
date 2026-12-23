@@ -308,9 +308,9 @@ export const MotionLibrary: React.FC<{
       )}
       {/* Where a click puts it follows what is picked (2026-12-19, docs/library-inspector-fix-mock.html): a text, a caption, else every caption */}
       <AddsTo
-        target={target === 'text' && text ? `“${text.label.replace(/\n/g, ' / ')}”` : target === 'caption' && caption ? caption.label : captionCount ? `all ${captionCount} captions` : null}
+        target={target === 'text' && text ? text.label : target === 'caption' && caption ? caption.label : captionCount ? `all ${captionCount} captions` : null}
         none="Pick a text first: it goes on that"
-        hint={target === 'all' ? 'Pick a text on the timeline, or one caption, to give it an animation of its own' : undefined}
+        hint={target === 'all' ? 'Pick a text on the timeline, or some captions, to give only those an animation of their own' : undefined}
       />
       <div className={bare ? '' : 'flex-1 min-h-0 overflow-y-auto custom-scrollbar pr-0.5'}>
         {kind === 'all' && !only ? (

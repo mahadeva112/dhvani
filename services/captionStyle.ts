@@ -347,6 +347,39 @@ export const withCaptionMotion = (style: CaptionStyle, id: string): CaptionStyle
   return { ...rest, motion: id };
 };
 
+/** What a caption keeps of its own when a look goes on many at once: where it sits. */
+const PLACE_KEYS = ['place', 'margin', 'offsetX'] as const;
+const ownPlace = (look: CaptionLookPatch | undefined): CaptionLookPatch => Object.fromEntries(PLACE_KEYS.filter((k) => look?.[k] !== undefined).map((k) => [k, look![k]]));
+const coversAll = (captions: unknown[], which: number[]) => captions.length > 1 && new Set(which).size >= captions.length;
+
+/** An animation ('' for none) on every caption: hand picks, Smart Auto and Take turns let go. `captions` comes back as it was when none had its own. */
+export const motionOnEvery = <T extends { motion?: string }>(style: CaptionStyle, captions: T[], id: string): { style: CaptionStyle; captions: T[] } => ({
+  style: { ...withCaptionMotion(style, id), smart: { ...style.smart, on: false }, pattern: { ...style.pattern, ids: [] } },
+  captions: captions.some((c) => c.motion) ? captions.map((c) => (c.motion ? { ...c, motion: undefined } : c)) : captions,
+});
+
+/** An animation ('' for none) on the picked captions, by their place in the list; all of them picked, it is the one for all. */
+export const motionOnCaptions = <T extends { motion?: string }>(style: CaptionStyle, captions: T[], which: number[], id: string): { style: CaptionStyle; captions: T[] } => {
+  if (coversAll(captions, which)) return motionOnEvery(style, captions, id);
+  const set = new Set(which);
+  return { style, captions: captions.map((c, n) => (set.has(n) ? { ...c, motion: id || undefined } : c)) };
+};
+
+/** A look on several picked captions, as motionOnCaptions: all of them picked, it is the look for all. A caption moved by hand stays where it is. */
+export const lookOnCaptions = <T extends { look?: CaptionLookPatch }>(style: CaptionStyle, next: CaptionStyle, captions: T[], which: number[]): { style: CaptionStyle; captions: T[] } => {
+  const all = coversAll(captions, which);
+  const patch = all ? undefined : lookPatch(style, next);
+  const set = new Set(which);
+  const put = (c: T): T => {
+    const look = { ...patch, ...ownPlace(c.look) };
+    return { ...c, look: Object.keys(look).length ? look : undefined };
+  };
+  return {
+    style: all ? next : style,
+    captions: all && !captions.some((c) => c.look) ? captions : captions.map((c, n) => (set.has(n) ? put(c) : c)),
+  };
+};
+
 /** The Motion page's speed and way out, for playing an animation. */
 export const motionSettings = (style: CaptionStyle): MotionSettings => ({
   ...DEFAULT_MOTION_SETTINGS,
