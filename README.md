@@ -418,20 +418,20 @@ and the original ElevenLabs timings stay untouched on the source track.
 
 ## Using it
 
-1. **Pick the source language** (or leave it on *Auto Detect*) and the target language.
-2. **Drop in an audio or video file.** Video is not modified — only its audio track is extracted and
+1. **Drop in an audio or video file.** Video is not modified — only its audio track is extracted and
    sent for transcription.
-3. **Transcribe** the source, then choose a **Mode** for translation. **Natural** is the default,
+2. **Transcribe** the source (the spoken language is detected by itself), then pick the target
+   language and choose a **Mode** for translation. **Natural** is the default,
    **Fast** uses the transcript context and your saved style, and **Full** runs the most thorough
    checks. Click **Translate to [language]** to generate the script. Fast shows a preview as
    batches finish on longer transcripts.
-4. **Review and edit** the cues in step 2. Open **Script & translation** to choose a mode and
+3. **Review and edit** the cues in step 2. Open **Script & translation** to choose a mode and
    re-translate the transcript, or use **Paste script** to align your own script. Use the
    phonetic keyboard for Indic scripts.
-5. **Export** from the SRT dialog: choose the translated or the original track, `.srt` or `.vtt`, and
+4. **Export** from the SRT dialog: choose the translated or the original track, `.srt` or `.vtt`, and
    a formatting preset. The dialog marks the export "Exact ElevenLabs timings" when every cue edge
    is a measured word.
-6. Optionally **synthesize the dub** with an ElevenLabs voice.
+5. Optionally **synthesize the dub** with an ElevenLabs voice.
 
 ### If translation fails
 
@@ -556,8 +556,7 @@ Something is retrying in a loop. Reload the page; raise `RATE_LIMIT_PER_MINUTE` 
 need a higher ceiling.
 
 **"ElevenLabs returned an empty transcription."**
-The file has no intelligible speech, or the chosen source language does not match the audio. Try
-*Auto Detect*.
+The file has no intelligible speech.
 
 **Video uploads are slow.**
 ffmpeg is probably missing, so the whole video is being uploaded. Run `npm install` to get

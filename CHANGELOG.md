@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Transcribe
+
+- **No language menu beside Transcribe audio.** The spoken language is always detected from the sound. The menu kept the last language picked in any project, and changing it after adding a file did nothing, so an English video could be transcribed as Assamese.
+
 ### Export subtitles
 
 - **A large window again.** Settings, subtitles and the video stand side by side, as before 22 December, and Export's list at the left is now one small Other exports menu at the top. On a full-HD screen about 15 subtitles show at once, not 2 or 3, and an upright video is four times as tall. The video's column is as wide as its shape needs, so the words get the rest.

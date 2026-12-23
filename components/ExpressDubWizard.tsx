@@ -575,9 +575,6 @@ interface ExpressDubWizardProps {
   onLoadSampleSession: () => void;
   targetLanguage: string;
   onTargetLanguageChange: (lang: string) => void;
-  /** Source language for transcription; '' means ElevenLabs auto-detect. */
-  sourceLanguage?: string;
-  onSourceLanguageChange?: (lang: string) => void;
   languages: { code: string; label: string }[] | string[];
   /** Live stage message from the transcription/translation pipeline. */
   pipelineStatus?: string;
@@ -863,8 +860,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onLoadSampleSession,
   targetLanguage,
   onTargetLanguageChange,
-  sourceLanguage = '',
-  onSourceLanguageChange,
   languages,
   pipelineStatus = '',
   elVoiceId,
@@ -2250,11 +2245,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       videoEditOpen
         ? {
             lines: scriptLinesOf(segments, { ...(!editOnlyScript && { dubWords: voiceWords, synced: syncedCues }), speakers: multiSpeaker }),
-            language: activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage || '',
+            language: activeJob?.detectedLanguage || activeJob?.sourceLanguage || '',
             dubbed: !editOnlyScript,
           }
         : undefined,
-    [videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage, sourceLanguage]
+    [videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage]
   );
   /** A drag of the dub in Video edit, frame by frame: Video edit alone reads it, so the Dub page is not drawn again on every frame. */
   const dubDrag = useMemo(makeDubDragFeed, []);
@@ -2506,7 +2501,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     onHear: (start, end) => onPlaySegmentSolo({ id: 'cut', startTime: start, endTime: end, duration: end - start }),
     retranslate: (cues) =>
       retranslateCues(cues, {
-        sourceLanguage: activeJob?.detectedLanguage || sourceLanguage || '',
+        sourceLanguage: activeJob?.detectedLanguage || activeJob?.sourceLanguage || '',
         targetLanguage,
         customPrompt: activeJob?.customPrompt || customPrompt || '',
       }),
@@ -3590,7 +3585,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             [
               await buildScriptDocx({
                 title: activeJob?.file?.name || `${targetLanguage || 'Dub'} script`,
-                sourceLanguage: activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage,
+                sourceLanguage: activeJob?.detectedLanguage || activeJob?.sourceLanguage || '',
                 targetLanguage,
                 rows: scriptDocxRows(scriptLinesFor(format), getSourceText, getTargetText),
               }),
@@ -3626,7 +3621,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       format,
       activeJob.file?.name ? `Dhvani Studio - ${activeJob.file.name}` : undefined,
       {
-        sourceLanguage: activeJob.detectedLanguage || sourceLanguage || undefined,
+        sourceLanguage: activeJob.detectedLanguage || activeJob.sourceLanguage || undefined,
         fileName: activeJob.file?.name,
         audioDuration: activeJob.audioBuffer?.duration,
       }
@@ -4527,19 +4522,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   </>
                 ) : (
                   <>
-                    {/* The language ElevenLabs listens for: the one thing Transcribe needs. The dub language is picked at Translate. */}
-                    <span className="w-36 shrink-0" title="Spoken in. Auto detect works for most talks. Set the language when speakers mix languages.">
-                      <Select
-                        id="express-wizard-source-lang-select"
-                        value={sourceLanguage}
-                        onChange={(v) => onSourceLanguageChange?.(v)}
-                        disabled={!onSourceLanguageChange}
-                        ariaLabel="Spoken in"
-                        className="w-full"
-                        rememberAs="spoken-language"
-                        options={[{ value: '', label: 'Auto detect' }, { value: 'English', label: 'English' }, ...languageOptions(languages)]}
-                      />
-                    </span>
                     <button
                       type="button"
                       onClick={async () => {
@@ -5428,7 +5410,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             <ScriptTableView
               segments={segments}
               visibleIds={filteredIds}
-              sourceLanguage={activeJob.detectedLanguage || activeJob.sourceLanguage || sourceLanguage}
+              sourceLanguage={activeJob.detectedLanguage || activeJob.sourceLanguage || ''}
               targetLanguage={targetLanguage}
               getSourceText={getSourceText}
               getTargetText={getTargetText}
@@ -7142,7 +7124,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onClose={() => setCheckOpen(false)}
               report={report}
               segments={segments}
-              sourceLanguage={activeJob.detectedLanguage || sourceLanguage || ''}
+              sourceLanguage={activeJob.detectedLanguage || activeJob.sourceLanguage || ''}
               targetLanguage={targetLanguage}
               speakerColorOf={speakerColorOf}
               pendingKeys={syncPendingLines}

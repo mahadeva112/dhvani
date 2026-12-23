@@ -131,8 +131,8 @@ export const transcribeFile = async (
     const scribeWords = stray.words;
     if (scribeWords.length === 0 && !String(data.text || '').trim()) {
       throw new ApiError(
-        'ElevenLabs returned an empty transcription. The file may contain no intelligible speech, ' +
-          'or the selected source language may not match the audio.',
+        'ElevenLabs returned an empty transcription. The file may contain no intelligible speech' +
+          (isoCode ? ', or the selected source language may not match the audio.' : '.'),
         { status: 422, code: 'empty_transcription', provider: 'elevenlabs' }
       );
     }

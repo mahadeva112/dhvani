@@ -309,7 +309,7 @@ export interface BatchJob {
   script: string;
   /** Target (translation) language. */
   language: string;
-  /** Source language for transcription; '' means let ElevenLabs auto-detect. */
+  /** Language named for the transcription (an AI app's dub can name one); '' means ElevenLabs heard it by itself. */
   sourceLanguage?: string;
   /** Source language ElevenLabs actually detected. */
   detectedLanguage?: string;

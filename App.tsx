@@ -666,6 +666,8 @@ const reviveSavedJob = (stale: BatchJob): BatchJob => {
   return {
     ...job,
     ...(promptChoice && { promptPresetId: promptChoice.presetId, customPrompt: promptChoice.prompt }),
+    // Before a transcript this was only the last pick of the old Spoken in menu, not what the file speaks.
+    ...(!job.detectedLanguage && !job.segments?.length && { sourceLanguage: '' }),
     synthesizedAudioUrl: job.synthesizedBlob ? URL.createObjectURL(job.synthesizedBlob) : null,
     syncedAudioUrl: job.syncedBlob ? URL.createObjectURL(job.syncedBlob) : null,
     srtUrl: job.srtBlob ? URL.createObjectURL(job.srtBlob) : null,
@@ -1150,28 +1152,6 @@ export default function App() {
     (jobId: string) => (progress: RetranslateProgress) => setTranslations((all) => (jobId in all ? { ...all, [jobId]: progress } : all)),
     []
   );
-
-  /**
-   * Source language for transcription. Empty string means "let ElevenLabs
-   * auto-detect", which is the default and works well for clean recordings;
-   * naming the language improves accuracy on noisy or code-mixed audio.
-   */
-  const [sourceLanguage, setSourceLanguage] = useState<string>(() => {
-    try {
-      return localStorage.getItem('dhvani_source_language') ?? '';
-    } catch {
-      return '';
-    }
-  });
-
-  const handleSourceLanguageChange = useCallback((lang: string) => {
-    setSourceLanguage(lang);
-    try {
-      localStorage.setItem('dhvani_source_language', lang);
-    } catch {
-      // ignore storage errors
-    }
-  }, []);
 
   // Audio HTML Elements
   const sourceAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -1708,7 +1688,7 @@ export default function App() {
         // Text-only retranslation against the existing ElevenLabs timestamps.
         const { segments: translatedPart, translatedSrt, untranslatedCueIds, terms, doubts, threeStep: threeStepSteps } =
           await retranslateCues(toTranslate, {
-            sourceLanguage: activeJob.detectedLanguage || sourceLanguage,
+            sourceLanguage: activeJob.detectedLanguage || activeJob.sourceLanguage,
             targetLanguage: targetLang,
             customPrompt: promptToUse,
             ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
@@ -1796,7 +1776,7 @@ export default function App() {
       const rates = translationRates(targetLang, activeJob.cast, activeJob.segments);
       const kept = activeJob.translationTerms;
       const { segments: done, untranslatedCueIds, doubts } = await retranslateCues(missing, {
-        sourceLanguage: activeJob.detectedLanguage || sourceLanguage,
+        sourceLanguage: activeJob.detectedLanguage || activeJob.sourceLanguage,
         targetLanguage: targetLang,
         customPrompt: activeJob.customPrompt || customPrompt,
         ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
@@ -1951,7 +1931,7 @@ export default function App() {
    * request is dropped, which stops the server too (ffmpeg, the upload to
    * ElevenLabs, any retry), and the project is left as it was.
    */
-  const runTranscription = async (jobId: string, file: File, language: string) => {
+  const runTranscription = async (jobId: string, file: File) => {
     // Transcribing a project again replaces its own transcription in flight; another project's runs on.
     transcribeRunsRef.current[jobId]?.abort();
     const controller = new AbortController();
@@ -1980,7 +1960,8 @@ export default function App() {
         (status) => {
           if (transcribeRunsRef.current[jobId] === controller) setTranscriptions((all) => ({ ...all, [jobId]: status }));
         },
-        language,
+        // ElevenLabs hears which language is spoken.
+        '',
         { ...speakerOptions, signal: controller.signal, originalId }
       );
     } catch (err) {
@@ -2011,12 +1992,12 @@ export default function App() {
       const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
       try {
         const targetLang = activeJob.language || selectedLanguage;
-        const result = await runTranscription(activeJob.id, activeJob.file, sourceLanguage);
+        const result = await runTranscription(activeJob.id, activeJob.file);
         if (!result) return;
 
         updateJob(activeJob.id, {
           language: targetLang,
-          sourceLanguage,
+          sourceLanguage: '',
           detectedLanguage: result.detectedLanguage,
           script: '',
           segments: result.segments,
@@ -2059,7 +2040,7 @@ export default function App() {
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeJob, customPrompt, selectedLanguage, sourceLanguage, speakerOptions, updateJob]
+    [activeJob, customPrompt, selectedLanguage, speakerOptions, updateJob]
   );
 
   // Audio source & synth URLs
@@ -3224,7 +3205,7 @@ export default function App() {
         status: ProcessingStatus.IDLE,
         script: '',
         language: selectedLanguage,
-        sourceLanguage,
+        sourceLanguage: '',
         manualDuration: '',
         expression: 'Warm, conversational studio tone',
         pronunciations: [],
@@ -3553,11 +3534,12 @@ export default function App() {
     if (!activeJob) return false;
     try {
       const targetLang = activeJob.language || selectedLanguage;
-      const result = await runTranscription(activeJob.id, activeJob.file, activeJob.sourceLanguage ?? sourceLanguage);
+      const result = await runTranscription(activeJob.id, activeJob.file);
       if (!result) return false;
 
       updateJob(activeJob.id, {
         language: targetLang,
+        sourceLanguage: '',
         detectedLanguage: result.detectedLanguage,
         script: '',
         segments: result.segments,
@@ -8235,7 +8217,7 @@ export default function App() {
         onStepChange={handleStepChange}
         openUpTo={headerGate.upTo}
         lockedWhy={videoEditLocked ? { ...headerGate.why, 4: videoEditLocked } : headerGate.why}
-        sourceLanguage={activeJob?.detectedLanguage || activeJob?.sourceLanguage || sourceLanguage}
+        sourceLanguage={activeJob?.detectedLanguage || activeJob?.sourceLanguage}
         targetLanguage={activeJob?.language || selectedLanguage}
         mediaDuration={activeJob?.audioBuffer?.duration}
         activity={headerActivity}
@@ -8468,8 +8450,6 @@ export default function App() {
           projects={queue}
           onOpenProjects={() => setIsQueueModalOpen(true)}
           onOpenClickupTask={setClickupTask}
-          sourceLanguage={activeJob?.sourceLanguage ?? sourceLanguage}
-          onSourceLanguageChange={handleSourceLanguageChange}
           languages={DEFAULT_LANGUAGES}
           pipelineStatus={pipelineStatus}
           elVoiceId={elVoiceId}
