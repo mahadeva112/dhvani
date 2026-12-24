@@ -81,3 +81,29 @@ export const MotionIcon = createAppIcon({
     ['path', { d: 'M8 15h.25C12 15 8 5 11.75 5H12' }],
   ],
 });
+
+/*
+ * Link in Video edit's timeline bar: the voice over its caption. The chain beside it is a clip and its own
+ * sound, as on the clips themselves, so the two never look alike.
+ */
+const VOICE = 'M10 2.25v8M6.25 4.25v4M13.75 4.25v4M2.75 5.5v1.5M17.25 5.5v1.5';
+
+/** Captions and the dub move together. */
+export const CaptionVoiceIcon = createAppIcon({
+  name: 'caption-voice',
+  size: 20,
+  node: [
+    ['path', { d: VOICE }],
+    ['path', { solid: true, d: 'M3.75 13h12.5a1.5 1.5 0 0 1 1.5 1.5v1.75a1.5 1.5 0 0 1-1.5 1.5h-12.5a1.5 1.5 0 0 1-1.5-1.5v-1.75a1.5 1.5 0 0 1 1.5-1.5z' }],
+  ],
+});
+
+/** Each moves on its own: the voice fainter, the caption empty. */
+export const CaptionVoiceOffIcon = createAppIcon({
+  name: 'caption-voice-off',
+  size: 20,
+  node: [
+    ['path', { opacity: 0.5, d: VOICE }],
+    ['rect', { x: 2.75, y: 13.25, width: 14.5, height: 4, rx: 1.5 }],
+  ],
+});

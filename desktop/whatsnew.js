@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.41',
+    changes: [
+      'Video edit: the two Link buttons in the timeline bar no longer look alike. The voice over a caption keeps the captions and the dub together; the chain keeps a clip and its own sound together.',
+    ],
+  },
+  {
     version: '1.6.40',
     changes: [
       'After a retake, subtitles stay on the words: each one goes where the new take says it, also when you edited the subtitles by hand.',

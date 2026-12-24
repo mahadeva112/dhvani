@@ -25,7 +25,7 @@ import { ScriptPanel } from './ScriptPanel';
 import type { ScriptLine, ScriptVoice } from '../services/scriptCuts';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
-import { AiToolsIcon, AudioIcon, CaptionsIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
+import { AiToolsIcon, AudioIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
 import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, motionKindCounts, type MotionTarget } from './MotionPanel';
@@ -7070,7 +7070,7 @@ export const VideoEditWindow: React.FC<{
                     aria-label="Link"
                     className={`w-8 h-8 rounded-md flex items-center justify-center cursor-default ${captionsLinked ? 'text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
                   >
-                    {captionsLinked ? <Link2 className="w-3.5 h-3.5" /> : <Unlink2 className="w-3.5 h-3.5" />}
+                    {captionsLinked ? <CaptionVoiceIcon className="w-3.5 h-3.5" /> : <CaptionVoiceOffIcon className="w-3.5 h-3.5" />}
                   </button>
                 )}
                 {insertLane.tools}
