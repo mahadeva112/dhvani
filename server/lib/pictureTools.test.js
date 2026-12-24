@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanKey, cleanPictureFx, keyCube, keyMath, keyMask, keyPixel, keySettings, pictureFilters, vignetteLight } from './pictureTools.js';
+import { ffmpegBinary } from './media.js';
 import { lookFilter, lookSettings } from './videoExport.js';
 
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} against ${b}`);
@@ -35,7 +36,9 @@ test('what a project or a request holds is made safe', () => {
   assert.equal('show' in keySettings(keyMath(cleanKey({ hue: 0, show: true }))), false);
 });
 
-test('ffmpeg draws them: the picked colour, a darker corner, specks, and the picture alone outside the look', () => {
+test('ffmpeg draws them: the picked colour, a darker corner, specks, and the picture alone outside the look', async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-picture-'));
   try {
     const math = keyMath(cleanKey({ hue: 0, range: 25, shift: 120, sat: 0, light: 0 }));
@@ -46,7 +49,7 @@ test('ffmpeg draws them: the picked colour, a darker corner, specks, and the pic
         safe.keyFile = path.join(dir, 'k.cube');
         fs.writeFileSync(safe.keyFile, keyCube(safe.key));
       }
-      const res = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${colour}:s=160x90:r=10:d=1`, '-vf', `format=rgb24,${lookFilter(safe, 0)},format=rgb24,select=eq(n\\,${frame})`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
+      const res = spawnSync(binary, ['-v', 'error', '-f', 'lavfi', '-i', `color=c=${colour}:s=160x90:r=10:d=1`, '-vf', `format=rgb24,${lookFilter(safe, 0)},format=rgb24,select=eq(n\\,${frame})`, '-frames:v', '1', '-f', 'rawvideo', '-'], { maxBuffer: 1e8 });
       assert.equal(res.status, 0, String(res.stderr));
       return res.stdout;
     };
