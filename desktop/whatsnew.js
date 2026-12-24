@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.43',
+    changes: [
+      'Video edit, putting clips in: Replace (F11) and Fit to Fill (Shift + F11), several takes in one clip (Alt + T), and picked clips as one clip with a timeline of its own (Ctrl + Shift + G). Swap two clips, cut every track at once (Ctrl + Shift + B), or hold everything after the playhead (Y).',
+      'Video edit, trimming: press T for Trim mode and move a cut with J, K and L while you see both sides. The sound of V1 trims on its own, and Smooth Cut hides the jump where you cut someone speaking.',
+      'Colour only the person or only the background, or blur what is behind them. Render in place makes a heavy clip play smoothly, and the original stays.',
+    ],
+  },
+  {
     version: '1.6.42',
     changes: [
       'Video edit: AI tools has a new page, Say it. Write in any language what a text should do, such as "drops in, then glows", and see it on the picture as a draft. Say more to change it, and Keep to put it in the project. It uses your AI key.',
