@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.33',
+    changes: [
+      "Phonetic typing now works like Google Input Tools: however fast you type, each word gets Google's spelling, and the last choice in the list is always your own English word. Malayalam gains the most.",
+      'Clicking away without a Space now turns the last word into the script too. Press Esc to keep a word in English.',
+      'With no internet, words you have typed before keep their right spelling, and new Malayalam words are spelled much better.',
+    ],
+  },
+  {
     version: '1.6.32',
     changes: [
       'Export: no more loading ring on the tab. While an MP4 is made and you look at another tab, a thin line under Video shows how far it is.',
