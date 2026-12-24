@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.34',
+    changes: [
+      'Dhvani now opens without any keys. Press Continue without keys in the welcome window, and open projects, edit videos and export as usual.',
+      'When a step does need a key, such as Transcribe, Dhvani says which one and Add key takes you straight to where you paste it.',
+    ],
+  },
+  {
     version: '1.6.33',
     changes: [
       "Phonetic typing now works like Google Input Tools: however fast you type, each word gets Google's spelling, and the last choice in the list is always your own English word. Malayalam gains the most.",
