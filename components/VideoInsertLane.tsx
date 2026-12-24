@@ -1,17 +1,24 @@
-import { Contrast, Crosshair, FolderOpen, Rewind } from 'lucide-react';
+import { Contrast, Crosshair, FolderOpen, Images, Layers2, Rewind, SquareSplitHorizontal, Undo2, Zap } from 'lucide-react';
 import { makeReversed } from '../services/videoAnalyse';
 import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
+import { timecodeFps } from '../services/timecode';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { nearestMark, rippleDeleteClips, type SnapMark } from '../services/clipEdit';
-import { ArrowLeftToLine, ArrowRightToLine, Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, ClipboardX, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { fillLabel, fillSpot, fitClip, fitSpeed, replaceClip } from '../services/clipFill';
+import { addTakes, dropTake, keepTake, playTake, takesOf, type ClipTake } from '../services/clipTakes';
+import { TakesUnderClip, type TakesHost } from './ClipTakes';
+import { isHeavy, renderState } from '../services/rendered';
+import type { PlaceMode } from './SourceViewer';
+import { nearestMark, rippleDeleteClips, swapClips, type SnapMark } from '../services/clipEdit';
+import { ArrowLeftRight, ArrowLeftToLine, ArrowRightToLine, Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, ClipboardX, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { useGenerateBoxes, type DirectorSource, type GenerateBox, type RegenerateHost } from './GenerateBoxes';
 import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
 import { loadTimelineAudio } from '../services/originalAudio';
 import { ClipFxSvg, fxFilter, hasFx } from './ClipFxSvg';
+import { PersonGrade } from './PersonGrade';
 import { rampSource, rampSpeedAt, rampSteps } from '../server/lib/clipFx.js';
 import {
   isTilted,
@@ -145,6 +152,8 @@ interface Draft {
   clip: VideoInsert;
   ok: boolean;
   plain: boolean;
+  /** An edge being trimmed: where it is now, how much longer the clip got, and what holds it there. */
+  trim?: { edge: 'start' | 'end'; at: number; by: number; length: number; stuck: string | null };
 }
 
 /** Clips picked together with texts and looks (Video edit's one selection): how this lane takes part. */
@@ -177,6 +186,18 @@ export interface ClipBin {
   onFindInMedia: (clip: VideoInsert) => void;
   /** An adjustment clip over the same stretch. */
   onAdjust?: (clip: VideoInsert) => void;
+  /** Trim mode on the cut before this clip. */
+  onTrimCut?: (clip: VideoInsert) => void;
+  /** The stretches where V1 shows nothing, for Fit to Fill. */
+  gaps?: () => { start: number; end: number }[];
+  /** Edits of every track, in a clip's menu. */
+  whole?: () => MenuItem[];
+  /** Nested timelines: a clip that plays one, by its file, and what its menu does. */
+  nest?: { of: (file: File) => VideoInsert['nest']; canOpen: (clip: VideoInsert) => boolean; open: (clip: VideoInsert) => void; apart: (clip: VideoInsert) => void; make: (clip: VideoInsert) => void; count: (clip: VideoInsert) => number };
+  /** Render in place: how far each clip's is, and starting, stopping or taking one off. */
+  render?: { share: (id: string) => number | null; start: (clip: VideoInsert) => void; stop: (id: string) => void };
+  /** Trim mode's button, beside the Blade. */
+  trim?: { on: boolean; flip: () => void };
 }
 
 export const useVideoInsertLanes = (
@@ -209,7 +230,9 @@ export const useVideoInsertLanes = (
     regenerate?: { language: string; videoUrl: string | null; /** The moment of the video's file V1 plays at a time of the timeline. */ fileTime?: (t: number) => number; aspect: number; onTexts: (add: TextItem[], remove: string[]) => void } | null;
   },
   /** The Media bin beside it: the files a clip can go back to, and what a clip's menu opens. */
-  bin?: ClipBin
+  bin?: ClipBin,
+  /** Where the Blade's line is, as the timeline drew it: the cut goes there. */
+  bladeT?: { current: number | null }
 ) => {
   const picker = useRef<HTMLInputElement>(null);
   const pickFor = useRef<number | undefined>(undefined);
@@ -331,7 +354,8 @@ export const useVideoInsertLanes = (
         }
         const { clips: current } = latest.current;
         const taken = [...current, ...ready.map(({ clip }) => clip)];
-        const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: Math.max(0, Math.round(at * 1000) / 1000), track: track ?? 2, ...(subs[n] && { from: ms(subs[n]!.from), length: ms(subs[n]!.to - subs[n]!.from) }) };
+        const nest = bin?.nest?.of(file);
+        const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: Math.max(0, Math.round(at * 1000) / 1000), track: track ?? 2, ...(nest && { nest }), ...(subs[n] && { from: ms(subs[n]!.from), length: ms(subs[n]!.to - subs[n]!.from) }) };
         const end = videoTimelineEnd([fresh], latest.current.limit);
         if (!(videoInsertEnd(fresh, end) > fresh.start)) {
           errors.push(`No room for ${file.name}: the playhead is at the end of the video.`);
@@ -444,10 +468,18 @@ export const useVideoInsertLanes = (
    * From the Source viewer: the part `from`–`to` of a file at the playhead.
    * Insert pushes later clips on the track along, Overwrite covers what is
    * there, Place on top goes on the first track with room. The track is the
-   * picked clip's, else V2.
+   * picked clip's, else V2. Replace puts it where the picked clip is, Fit to
+   * Fill there or in the gap at the playhead, at the speed that fills it.
    */
-  const placeFromSource = async (file: File, from: number, to: number, mode: 'insert' | 'overwrite' | 'top') => {
+  const placeFromSource = async (file: File, from: number, to: number, mode: PlaceMode) => {
     if (importTask.current) return;
+    setFill(null);
+    if (mode === 'replace') {
+      const old = latest.current.clips.find((c) => c.id === picked);
+      if (!old || isLocked(old)) return setMessage(old ? `V${insertTrack(old)} is locked: unlock it to replace its clips.` : 'Pick the clip to replace first.');
+      await replaceWith(old.id, file, false, false, from);
+      return;
+    }
     const task = new AbortController();
     importTask.current = task;
     setImporting(true);
@@ -470,14 +502,23 @@ export const useVideoInsertLanes = (
         setMessage(`V${track} is locked: unlock it, or use Place on top.`);
         return;
       }
-      const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: at, from: ms(inPoint), length: ms(length), track };
+      const nest = bin?.nest?.of(file);
+      const fresh: VideoInsert = { id: crypto.randomUUID(), file, duration, start: at, from: ms(inPoint), length: ms(length), track, ...(nest && { nest }) };
       if (!(videoInsertEnd(fresh, end) > fresh.start)) {
         setMessage('No room: the playhead is at the end of the video.');
         return;
       }
       let list: VideoInsert[];
       let splitFrom: Record<string, string> = {};
-      if (mode === 'top') {
+      if (mode === 'fit') {
+        const spot = spotNow();
+        if (!spot) return setMessage('Fit to Fill needs a picked clip, or the playhead in a gap between two clips.');
+        const made = fitClip(fresh.id, file, duration, inPoint, Math.min(to, duration), spot);
+        if (!made) return setMessage(`That would play at ${Math.round(fitSpeed(inPoint, Math.min(to, duration), spot).speed * 100)} %: a clip can go from 25 to 400 %. Move In or Out.`);
+        // Its speed was set to fill the place, so its look is its own.
+        Object.assign(fresh, made);
+        list = [...current.filter((c) => c !== spot.clip), fresh];
+      } else if (mode === 'top') {
         track = freeVideoTrack(fresh, current, end, 2, latest.current.tracks?.locked);
         list = [...current, { ...fresh, track }];
       } else {
@@ -579,6 +620,25 @@ export const useVideoInsertLanes = (
     return true;
   };
 
+  /** Ctrl + Shift + , and . : a clip in the place of its neighbour on the track, and that one in its. */
+  const swapClip = (id: string | null, way: 1 | -1): boolean => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) return false;
+    if (isLocked(clip)) {
+      setMessage(`V${insertTrack(clip)} is locked: unlock it to move its clips.`);
+      return true;
+    }
+    const next = swapClips(clips, clip.id, way);
+    if (!next) {
+      setMessage(`There is no clip ${way === 1 ? 'after' : 'before'} it on V${insertTrack(clip)}.`);
+      return true;
+    }
+    setMessage(`Swapped with the clip ${way === 1 ? 'after' : 'before'} it.`);
+    change(next);
+    pick(clip.id);
+    return true;
+  };
+
   /** The picked clip when the playhead is on it, else the top clip under the playhead (unlocked, shown). */
   const clipUnderPlayhead = (): VideoInsert | undefined => {
     const at = now();
@@ -626,10 +686,19 @@ export const useVideoInsertLanes = (
     return true;
   };
 
+  /** Where Replace and Fit to Fill would go now. */
+  const spotNow = () => fillSpot(latest.current.clips, picked, now(), latest.current.limit, { locked: latest.current.tracks?.locked, gaps: bin?.gaps?.() });
+  /** The place shown on the timeline while the pointer is on Replace or Fit to Fill. */
+  const [fill, setFill] = useState<{ track: number; start: number; end: number; label: string; ok: boolean } | null>(null);
+  const previewFill = (mode: PlaceMode | null, from = 0, to = 0) => {
+    const spot = mode === 'fit' || mode === 'replace' ? spotNow() : null;
+    if (!spot || (mode === 'replace' && !spot.clip)) return setFill(null);
+    setFill({ track: spot.track, start: spot.start, end: spot.end, label: fillLabel(mode as 'fit' | 'replace', from, to, spot), ok: mode === 'replace' || fitSpeed(from, to, spot).ok });
+  };
   const setSpeed = (id: string, speed: number) => {
     const clip = clips.find((c) => c.id === id);
     if (!clip || clip.freeze || isLocked(clip)) return;
-    const next = setInsertSpeed(clip, speed, clips, limit);
+    const next = setInsertSpeed(clip, speed, clips, Infinity);
     const wanted = (insertLength(clip) * insertSpeed(clip)) / Math.max(0.01, speed);
     setMessage(insertLength(next) < wanted - 0.05 ? `${clip.file.name} stops at the next clip on V${insertTrack(clip)}: trim or move that to see the rest.` : '');
     change(clips.map((c) => (c.id === id ? next : c)));
@@ -770,7 +839,7 @@ export const useVideoInsertLanes = (
   };
 
   /** Replace: another file plays in the clip's place, keeping its place, length, look and fades. The clip's new id. */
-  const replaceWith = async (id: string, file: File, quiet = false, silent = false): Promise<string | null> => {
+  const replaceWith = async (id: string, file: File, quiet = false, silent = false, fromAt = 0): Promise<string | null> => {
     if (importTask.current) return null;
     const task = new AbortController();
     importTask.current = task;
@@ -798,18 +867,7 @@ export const useVideoInsertLanes = (
         return null;
       }
       const length = videoInsertEnd(old, end) - old.start;
-      const held = old.freeze && !old.still;
-      const speed = old.freeze ? 1 : insertSpeed(old);
-      const { detached: _, still: _still, color: _color, box: _box, blur: _blur, ...kept } = old;
-      const fresh: VideoInsert = {
-        ...kept,
-        id: crypto.randomUUID(),
-        file,
-        duration,
-        from: 0,
-        length: ms(Math.min(length, held ? length : duration / speed)),
-        freeze: old.freeze && !old.still && duration > 0 ? true : undefined,
-      };
+      const fresh = replaceClip(old, crypto.randomUUID(), file, duration, fromAt, end);
       let audio: VideoInsertAudio[] = [];
       try {
         // A silent clip (a regenerated shot) keeps no sound of its own.
@@ -887,6 +945,99 @@ export const useVideoInsertLanes = (
       importTask.current = null;
       if (!task.signal.aborted) setImporting(false);
     }
+  };
+  /** The clip plays from its own file again; the render goes. */
+  const renderOff = (id: string) =>
+    change(clips.map((c) => {
+      if (c.id !== id) return c;
+      const { rendered: _r, ...own } = c;
+      return own;
+    }));
+  /** The clip whose takes are open under it. */
+  const [takesOpen, setTakesOpen] = useState<string | null>(null);
+  /** Take `n` plays in the clip's place, with its own sound. */
+  const useTake = async (id: string, n: number) => {
+    const clip = latest.current.clips.find((c) => c.id === id);
+    if (!clip || importTask.current) return;
+    if (isLocked(clip)) return setMessage(`V${insertTrack(clip)} is locked: unlock it to change its clips.`);
+    const next = playTake(clip, n, crypto.randomUUID(), latest.current.limit);
+    if (!next) return;
+    const task = new AbortController();
+    importTask.current = task;
+    setImporting(true);
+    setMessage('');
+    try {
+      let audio: VideoInsertAudio[] = [];
+      try {
+        const read = next.still ? null : await readInsertAudio(next, task.signal);
+        if (read) audio = [read];
+      } catch (err) {
+        if (task.signal.aborted) return;
+        console.warn(`Could not read the audio of ${next.file.name}:`, err);
+      }
+      const live = latest.current;
+      // Changed or gone meanwhile: what was done stays.
+      if (task.signal.aborted || live.clips.find((c) => c.id === id) !== clip) return;
+      live.onChange(live.clips.map((c) => (c.id === id ? next : c)), live.limit, audio, { linked: true });
+      setTakesOpen((open) => (open === id ? next.id : open));
+      pick(next.id);
+      if (next.takes?.span) setMessage(`${next.file.name} is shorter than the clip: it ends with it. Another take fills the place again.`);
+    } finally {
+      importTask.current = null;
+      if (!task.signal.aborted) setImporting(false);
+    }
+  };
+  /** Files added to a clip as takes; what plays does not change. */
+  const addTakeFiles = async (id: string, files: File[], from: number[]) => {
+    const found: ClipTake[] = [];
+    const bad: string[] = [];
+    const signal = new AbortController().signal;
+    for (const [n, file] of files.entries()) {
+      if (isImageFile(file)) found.push({ file, duration: STILL_FILE_SECONDS, from: 0, still: 'image' });
+      else {
+        const duration = await readDuration(file, signal);
+        if (duration > 0) found.push({ file, duration, from: Math.min(from[n] ?? 0, Math.max(0, duration - 0.1)) });
+        else bad.push(file.name);
+      }
+    }
+    const { clips: now, limit: end, onChange: save } = latest.current;
+    if (found.length && now.some((c) => c.id === id)) {
+      save(now.map((c) => (c.id === id ? addTakes(c, found) : c)), end, undefined, { linked: true });
+      found.forEach((t) => bin?.keepFile(t.file));
+      setMessage(`${found.length === 1 ? `${found[0].file.name} is` : `${found.length} files are`} kept as ${found.length === 1 ? 'a take' : 'takes'} here: click one to play it.`);
+    }
+    if (bad.length) setMessage(`${bad.join(', ')} cannot play here. Try an H.264 MP4 or WebM.`);
+  };
+  /** Alt + T: the takes of a clip open under it, or closed again. */
+  const openTakes = (id: string | null = picked): boolean => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip || clip.still === 'blur' || clip.still === 'solid') return false;
+    if (takesOpen === clip.id) {
+      setTakesOpen(null);
+      return true;
+    }
+    if (!clip.takes && !isLocked(clip)) {
+      // A generated clip starts with everything made for its spot.
+      const made = gen.filesOf(clip.id).slice(1);
+      if (made.length) void addTakeFiles(clip.id, made, made.map(() => 0));
+    }
+    pick(clip.id);
+    setTakesOpen(clip.id);
+    return true;
+  };
+  const takesHost = (id: string | null): TakesHost | null => {
+    const clip = clips.find((c) => c.id === id);
+    if (!clip) return null;
+    const lock = isLocked(clip);
+    return {
+      id: clip.id,
+      takes: takesOf(clip) ?? { list: [{ file: clip.file, duration: clip.duration, from: insertFrom(clip), ...(clip.still && { still: clip.still }) }], at: 0 },
+      busy: importing || lock,
+      onUse: (n) => void useTake(clip.id, n),
+      onDrop: (n) => updateClip(dropTake(clip, n)),
+      onAdd: (files, from) => void addTakeFiles(clip.id, files, from),
+      onKeepOnly: () => updateClip(keepTake(clip)),
+    };
   };
   const replace = (id: string) => {
     if (importing) return;
@@ -1119,13 +1270,15 @@ export const useVideoInsertLanes = (
   };
 
   /** How far to move so the nearest of `edges` lands on something; 0 when nothing is near. `snapHit` says what it is on. */
-  const snapBy = (edges: number[], lane: LaneClock, ignore: string, x: number): number => {
+  const snapBy = (edges: number[], lane: LaneClock, ignore: string, x: number, was?: number): number => {
     snapHit.current = null;
     if (!snapOn) return 0;
     const perPx = Math.abs(lane.timeAt(x + 1) - lane.timeAt(x)) || 0.01;
     const marks: SnapMark[] = [{ t: 0, name: 'start' }, { t: now(), name: 'playhead' }, { t: limit, name: 'end' }];
     for (const other of clips) if (other.id !== ignore) marks.push({ t: other.start, name: 'clip start' }, { t: videoInsertEnd(other, limit), name: 'clip end' });
-    const hit = nearestMark(edges, [...marks, ...(group?.marks?.() ?? [])], SNAP_PX * perPx);
+    // An edge does not stick to where it was: a trim of a frame or two has to go.
+    const all = [...marks, ...(group?.marks?.() ?? [])].filter((m) => was === undefined || Math.abs(m.t - was) > 1e-3);
+    const hit = nearestMark(edges, all, SNAP_PX * perPx);
     snapHit.current = hit?.mark ?? null;
     return hit?.by ?? 0;
   };
@@ -1140,7 +1293,7 @@ export const useVideoInsertLanes = (
     const length = end - clip.start;
     switch (from.copy ? 'move' : from.mode) {
       case 'move': {
-        if (from.alt && !from.copy) return of(slideVideoInsert(clip, dt, clips, limit));
+        if (from.alt && !from.copy) return of(slideVideoInsert(clip, dt, clips, Infinity));
         let start = Math.max(0, from.start + dt);
         start = Math.max(0, start + snapBy([start, start + length], lane, from.copy ? '' : clip.id, e.clientX));
         const track = trackAtY(e.clientY);
@@ -1150,7 +1303,7 @@ export const useVideoInsertLanes = (
           const laid = locked.has(track) ? null : placeVideoInsert(copy, start, clips, Math.max(limit, start + length), track);
           return laid ? { list: [...clips, laid], clip: laid, ok: true, plain: true } : { list: clips, clip: { ...copy, start: ms(start), track }, ok: false, plain: true };
         }
-        const placed = locked.has(track) ? null : placeVideoInsert(clip, start, clips, limit, track);
+        const placed = locked.has(track) ? null : placeVideoInsert(clip, start, clips, Infinity, track);
         return placed
           ? { list: clips.map((o) => (o.id === clip.id ? placed : o)), clip: placed, ok: true, plain: true }
           : { list: clips, clip: { ...clip, start: ms(start), track }, ok: false, plain: true };
@@ -1168,12 +1321,33 @@ export const useVideoInsertLanes = (
       default: {
         const edge = from.mode === 'start' ? 'start' : 'end';
         const edgeAt = edge === 'start' ? clip.start : clip.start + insertLength(clip);
-        const to = edgeAt + dt + snapBy([edgeAt + dt], lane, clip.id, e.clientX);
+        const by = snapBy([edgeAt + dt], lane, clip.id, e.clientX, edgeAt);
+        const rate = timecodeFps();
+        const to = snapHit.current ? edgeAt + dt + by : Math.round((edgeAt + dt) * rate) / rate;
         const d = to - edgeAt;
-        if (from.shift) return of(rippleTrimVideoInsert(clip, edge, d, clips));
         const neighbour = edge === 'end' ? clipAfter(clip, clips, limit) : clipBefore(clip, clips, limit);
-        if (neighbour) return of(edge === 'end' ? rollVideoInserts(clip, neighbour, d, clips) : rollVideoInserts(neighbour, clip, d, clips));
-        return swap(trimVideoInsert(clip, edge, to, clips, limit));
+        // The timeline's end holds no edge: past it the timeline grows, as Resolve's does.
+        const done = from.shift
+          ? of(rippleTrimVideoInsert(clip, edge, d, clips))
+          : neighbour
+            ? of(edge === 'end' ? rollVideoInserts(clip, neighbour, d, clips) : rollVideoInserts(neighbour, clip, d, clips))
+            : swap(trimVideoInsert(clip, edge, to, clips, Infinity));
+        const now = done.clip;
+        const grew = insertLength(now) - insertLength(clip);
+        const short = (edge === 'end' ? d : -d) - grew > 0.5 / rate;
+        // Its file has no more to give, or another clip is in the way.
+        const out = clip.freeze ? false : edge === 'end' ? insertFrom(now) + insertLength(now) * insertSpeed(now) > now.duration - 0.01 : insertFrom(now) < 0.01;
+        if (short) snapHit.current = null;
+        return {
+          ...done,
+          trim: {
+            edge,
+            at: edge === 'start' ? now.start : now.start + insertLength(now),
+            by: grew,
+            length: insertLength(now),
+            stuck: !short ? null : out ? `its file ${edge === 'end' ? 'ends' : 'starts'} here` : edge === 'start' && now.start < 0.001 ? 'the timeline starts here' : 'the next clip is here',
+          },
+        };
       }
     }
   };
@@ -1190,7 +1364,7 @@ export const useVideoInsertLanes = (
       if (group && !blade && mode === 'move' && !e.altKey && !e.shiftKey && group.ids.size > 0 && group.ids.has(clip.id) && group.grab(clip.id, e, lane)) return;
       pick(clip.id);
       if (blade) {
-        cutClipAt(clip, lane.timeAt(e.clientX));
+        cutClipAt(clip, bladeT?.current ?? lane.timeAt(e.clientX));
         return;
       }
       if (isLocked(clip)) {
@@ -1244,7 +1418,7 @@ export const useVideoInsertLanes = (
     // Dragged along with the other picked things: drawn where it is going.
     const inGroup = Boolean(group?.ids.has(shown.id));
     const clip = !ghost && inGroup && group?.shift ? { ...shown, start: shown.start + group.shift } : shown;
-    const end = videoInsertEnd(clip, limit);
+    const end = videoInsertEnd(clip, Infinity);
     if (end <= clip.start || !lane.onScreen(clip.start, end)) return null;
     const isPicked = (picked === clip.id || inGroup) && !ghost;
     const from = insertFrom(clip);
@@ -1257,7 +1431,9 @@ export const useVideoInsertLanes = (
     return (
       <div
         key={ghost ? `ghost-${clip.id}` : clip.id}
-        className={`group absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
+        data-insert-clip={ghost ? undefined : clip.id}
+        data-blade={ghost || lock ? undefined : ''}
+        className={`group @container absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
           ghost
             ? `border border-dashed ${ghost === 'ok' ? 'border-violet-300 bg-violet-500/25' : 'border-rose-400 bg-rose-500/20'} pointer-events-none`
             : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-400 outline outline-2 -outline-offset-1 outline-amber-400 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : clip.off ? 'opacity-45 grayscale' : ''}`
@@ -1293,16 +1469,24 @@ export const useVideoInsertLanes = (
               <span
                 aria-hidden="true"
                 title="Drag to trim the start · at a cut it rolls the cut · Shift + drag ripples the clips after it"
-                className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-ew-resize touch-none hover:bg-amber-300/60"
+                // A little outside the clip too, so the edge of a short one is as easy to hold.
+                className="group/edge absolute inset-y-0 -left-1 z-10 w-[10px] cursor-w-resize touch-none"
                 {...pointerHandlers(clip, 'start', lane)}
-              />
+              >
+                <span className="absolute inset-y-0 left-1 w-[3px] rounded-l-[3px] group-hover/edge:bg-amber-300" />
+              </span>
             )}
             <button
               type="button"
               title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''}${speed !== 1 ? ` · ${Math.round(speed * 100)} %` : ''}${lock ? ' · on a locked track' : ' · Drag to move (Alt: a copy; Shift + Alt: slide between its neighbours), up or down to change track; the lower half slips; edges trim'}`}
-              className="relative flex-1 min-w-0 flex items-start text-[11px] text-left cursor-default touch-none select-none hover:bg-white/10"
+              className="relative flex-1 min-w-0 overflow-hidden flex items-start text-[11px] text-left cursor-default touch-none select-none hover:bg-white/10"
               onClick={(e) => {
                 if (e.detail === 0) onSeek(clip.start);
+              }}
+              onDoubleClick={(e) => {
+                if (!bin?.nest?.canOpen(clip)) return;
+                e.stopPropagation();
+                bin.nest.open(clip);
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
@@ -1311,10 +1495,12 @@ export const useVideoInsertLanes = (
               }}
               {...pointerHandlers(clip, 'move', lane)}
             >
-              <span className={`relative min-w-0 flex-1 flex items-center gap-1.5 px-1.5 ${view === 'name' ? 'h-full' : 'h-[15px] rounded-t-[2px] bg-violet-800'}`}>
+              <span className={`relative min-w-0 flex-1 flex items-center gap-1.5 px-1.5 ${view === 'name' ? 'h-full' : `h-[15px] rounded-t-[2px] ${clip.nest ? 'bg-teal-700' : 'bg-violet-800'}`}`}>
                 {linked && !clip.freeze && !clip.detached && <Link2 className="shrink-0 w-3 h-3 text-violet-300" aria-label="Linked to its sound" />}
                 {clip.detached && <Unlink2 className="shrink-0 w-3 h-3 text-slate-400" aria-label="Its sound is detached" />}
-                {clip.still === 'image' ? (
+                {clip.nest ? (
+                  <Layers2 className="shrink-0 w-3.5 h-3.5 text-teal-100" aria-label="Plays a timeline" />
+                ) : clip.still === 'image' ? (
                   <ImageIcon className="shrink-0 w-3.5 h-3.5 text-emerald-300" aria-label="Picture" />
                 ) : clip.still === 'solid' ? (
                   <span className="shrink-0 w-3 h-3 rounded-[2px] border border-white/40" style={{ background: clip.color ?? '#000' }} aria-label="Solid colour" />
@@ -1333,7 +1519,7 @@ export const useVideoInsertLanes = (
                     <span className="truncate">{clip.compound.name}</span>
                   </span>
                 )}
-                <span className="truncate">{clip.file.name}</span>
+                <span className="truncate">{clip.nest ? clip.file.name.replace(/\.webm$/, '') : clip.file.name}</span>
               </span>
               {speed !== 1 && (
                 <span className="relative ml-auto shrink-0 rounded px-1 text-[9.5px] font-bold leading-[14px] bg-amber-500 text-[#1a1300]" title={`Plays at ${Math.round(speed * 100)} %`}>
@@ -1341,9 +1527,31 @@ export const useVideoInsertLanes = (
                 </span>
               )}
             </button>
+            {/* A cut: where this clip meets the one before it, the white line V1's cuts have. */}
+            {clipBefore(clip, drawn, Infinity) && <span aria-hidden="true" data-clip-cut="" className="absolute inset-y-0 -left-px z-[9] w-[2px] -ml-px bg-white/85 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] pointer-events-none" />}
+            {/* Heavy to play: an amber line along its top, green once a render plays in its stead. */}
+            {(clip.rendered || isHeavy(clip)) && (
+              <span
+                data-render={renderState(clip)}
+                aria-hidden="true"
+                title={renderState(clip) === 'ready' ? 'Plays from its render' : clip.rendered ? 'Changed since it was rendered: it plays as it is' : 'Heavy to play: right-click, Render in place'}
+                className={`absolute inset-x-0 -top-[3px] h-[3px] rounded-t ${renderState(clip) === 'ready' ? 'bg-emerald-400' : 'bg-orange-400'}`}
+              />
+            )}
+            {(bin?.render?.share(clip.id) ?? null) !== null && (
+              <span className="absolute inset-0 z-[12] bg-slate-950/70 pointer-events-none overflow-hidden rounded-[3px]">
+                <span className="absolute inset-y-0 left-0 bg-emerald-400/35 border-r-2 border-emerald-300" style={{ width: `${bin!.render!.share(clip.id)! * 100}%` }} />
+                <span className="absolute inset-0 grid place-items-center text-[10.5px] font-mono whitespace-nowrap text-emerald-50">Rendering {Math.round(bin!.render!.share(clip.id)! * 100)} %</span>
+              </span>
+            )}
+            {clip.takes && (
+              <button type="button" aria-expanded={takesOpen === clip.id} title={`Take ${clip.takes.at + 1} of ${clip.takes.list.length}: click to see them (Alt + T)`} onPointerDown={(e) => e.stopPropagation()} onClick={() => openTakes(clip.id)} className="relative z-10 self-start shrink-0 h-[15px] px-1 text-[9.5px] font-semibold leading-[15px] bg-black/60 text-violet-100 hover:bg-black/80 whitespace-nowrap cursor-default @max-[70px]:hidden">
+                {clip.takes.at + 1}/{clip.takes.list.length}
+              </button>
+            )}
             {/* A generated clip: its take number and Generate again, at the end of the name band */}
-            {gen.badge(clip)}
-            {!lock && (
+            {!clip.takes && gen.badge(clip)}
+            {!lock && !clip.still && (
               // The lower half slips: the clip stays put, what it plays moves.
               <span
                 aria-hidden="true"
@@ -1359,7 +1567,7 @@ export const useVideoInsertLanes = (
                 aria-label={`Remove ${clip.file.name}`}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => change(clips.filter((item) => item.id !== clip.id))}
-                className="relative w-5 shrink-0 grid place-items-center bg-black/40 text-violet-100/80 hover:bg-violet-800/80 hover:text-white rounded-r"
+                className="relative w-5 shrink-0 grid @max-[84px]:hidden place-items-center bg-black/40 text-violet-100/80 hover:bg-violet-800/80 hover:text-white rounded-r"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -1368,9 +1576,11 @@ export const useVideoInsertLanes = (
               <span
                 aria-hidden="true"
                 title="Drag to trim the end · at a cut it rolls the cut · Shift + drag ripples the clips after it"
-                className="absolute inset-y-0 right-0 z-10 w-1.5 cursor-ew-resize touch-none hover:bg-amber-300/60"
+                className="group/edge absolute inset-y-0 -right-1 z-10 w-[10px] cursor-e-resize touch-none"
                 {...pointerHandlers(clip, 'end', lane)}
-              />
+              >
+                <span className="absolute inset-y-0 right-1 w-[3px] rounded-r-[3px] group-hover/edge:bg-amber-300" />
+              </span>
             )}
             {(() => {
               // Keyframes: a diamond under the clip at each time any setting has one; drag along to move them all, right-click to ease.
@@ -1564,8 +1774,26 @@ export const useVideoInsertLanes = (
           {onTrack.map((clip) =>
             moving?.clip.id === clip.id && moving.ok && sameLane ? renderClip(moving.clip, lane) : renderClip(clip, lane, false, moving?.clip.id === clip.id)
           )}
+          {/* Where Replace or Fit to Fill would put the source, and at what speed */}
+          {fill?.track === track && (
+            <span data-fill-spot="" className={`absolute inset-y-0.5 z-20 rounded-[3px] border-[1.5px] border-dashed grid place-items-center overflow-hidden text-[11px] font-semibold whitespace-nowrap ${fill.ok ? 'border-amber-300 bg-[#3a2c0c]/95 text-amber-100' : 'border-rose-400 bg-[#4a1018]/95 text-rose-100'}`} style={{ left: `${lane.pct(fill.start)}%`, width: `${lane.pct(fill.end) - lane.pct(fill.start)}%` }}>
+              {fill.label}
+            </span>
+          )}
           {/* What the dragged edge is on, named: a dub line, a caption, a marker, V1's cut… */}
-          {draft && snapHit.current && insertTrack(draft.clip) === track && (
+          {draft?.trim && insertTrack(draft.clip) === track && (
+            <span className={`absolute inset-y-0 z-20 w-[2px] -ml-px pointer-events-none ${draft.trim.stuck ? 'bg-rose-500' : snapHit.current ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ left: `${lane.pct(draft.trim.at)}%` }}>
+              <span
+                data-clip-trim=""
+                className={`absolute bottom-0.5 rounded bg-slate-950/95 px-1.5 text-[11px] leading-[16px] font-mono tabular-nums whitespace-nowrap ${draft.trim.edge === 'end' ? 'left-1.5' : 'right-1.5'} ${draft.trim.stuck ? 'text-rose-200' : 'text-amber-100'}`}
+              >
+                {draft.trim.by >= 0 ? '+' : '−'}
+                {Math.abs(draft.trim.by).toFixed(2)} s · {draft.trim.length.toFixed(2)} s long
+                {draft.trim.stuck ? ` · ${draft.trim.stuck}` : snapHit.current ? ` · ${snapHit.current.name}` : ''}
+              </span>
+            </span>
+          )}
+          {draft && !draft.trim && snapHit.current && insertTrack(draft.clip) === track && (
             <span className="absolute inset-y-0 z-20 w-px bg-cyan-300 pointer-events-none" style={{ left: `${lane.pct(snapHit.current.t)}%` }}>
               <span className="absolute left-1 bottom-0.5 px-1 rounded bg-[#0b0b0d] text-[11px] leading-[16px] text-cyan-100 whitespace-nowrap">{snapHit.current.name}</span>
             </span>
@@ -1621,8 +1849,8 @@ export const useVideoInsertLanes = (
   // No V2 lane while it is bare: dropping or putting a video brings it, and a file
   // dragged over the window shows it as somewhere to drop.
   // A Generate box shows its track too, even a new one above the top.
-  const bare = v2Hidden && !draggingFile && gen.boxes.length === 0;
-  const highest = Math.max(top, ...gen.boxes.map((box) => box.track));
+  const bare = v2Hidden && !draggingFile && gen.boxes.length === 0 && !fill;
+  const highest = Math.max(top, fill?.track ?? 2, ...gen.boxes.map((box) => box.track));
   const lanes: ExtraLane[] = [];
   if (!bare) for (let track = highest; track >= 2; track--) lanes.push(trackLane(track));
 
@@ -1653,6 +1881,11 @@ export const useVideoInsertLanes = (
           void importFiles(files, now(), pickFor.current);
         }}
       />
+      {bin?.trim && (
+        <ToolButton label="Trim mode" shortcut="T" hint="The cut nearest the playhead, both its frames in the Viewer: J K L run it, comma and full stop move it a frame, U picks the side." pressed={bin.trim.on} onClick={bin.trim.flip}>
+          <SquareSplitHorizontal className="w-4 h-4" />
+        </ToolButton>
+      )}
       {/* Linked sits with Snap and Ripple; then the blade. Cross dissolve (Ctrl T) is on Transitions and the clip's menu, Freeze (Shift R) on the clip's menu. */}
       <ToolButton
         label={linked ? 'Linked' : 'Not linked'}
@@ -1698,6 +1931,14 @@ export const useVideoInsertLanes = (
             onMatchFrame={bin && (() => bin.onMatchFrame(menuClip))}
             onFindInMedia={bin && (() => bin.onFindInMedia(menuClip))}
             onAdjust={bin?.onAdjust && (() => bin.onAdjust!(menuClip))}
+            nest={bin?.nest && { count: bin.nest.count(menuClip), make: () => bin.nest!.make(menuClip), ...(bin.nest.canOpen(menuClip) && { open: () => bin.nest!.open(menuClip), apart: () => bin.nest!.apart(menuClip) }) }}
+            onRender={bin?.render && !menuClip.still ? () => (bin.render!.share(menuClip.id) !== null ? bin.render!.stop(menuClip.id) : bin.render!.start(menuClip)) : undefined}
+            onRenderOff={() => renderOff(menuClip.id)}
+            rendering={(bin?.render?.share(menuClip.id) ?? null) !== null}
+            onTakes={menuClip.still === 'blur' || menuClip.still === 'solid' ? undefined : () => openTakes(menuClip.id)}
+            onTrimCut={bin?.onTrimCut && (() => bin.onTrimCut!(menuClip))}
+            onSwap={(way) => swapClip(menuClip.id, way)}
+            whole={bin?.whole?.() ?? []}
             regenLanguage={gen.regen.language}
             onRegenerate={() => {
               const page = gen.regen.pageFor(menuClip.id);
@@ -1767,6 +2008,7 @@ export const useVideoInsertLanes = (
       <>
         {contextMenu}
         {trackContextMenu}
+        {takesHost(takesOpen) && <TakesUnderClip host={takesHost(takesOpen)!} onClose={() => setTakesOpen(null)} />}
         {keyMenu &&
           (() => {
             const clip = clips.find((c) => c.id === keyMenu.id);
@@ -1803,6 +2045,12 @@ export const useVideoInsertLanes = (
     /** Visual Director, for the Suggestions panel. */
     director: gen.director,
     placeFromSource,
+    previewFill,
+    renderOff,
+    openTakes,
+    /** The picked clip's takes, for the Inspector; null when it plays one file only. */
+    pickedTakes: clips.find((c) => c.id === picked)?.takes ? takesHost(picked) : null,
+    closeTakes: () => (takesOpen ? (setTakesOpen(null), true) : false),
     importing,
     status: message || (importing ? 'Reading video and audio…' : ''),
     picked: clips.find((c) => c.id === picked) ?? null,
@@ -1820,6 +2068,8 @@ export const useVideoInsertLanes = (
     transitionAt,
     transitionPreview,
     cutAtPlayhead,
+    linked,
+    swapPicked: (way: 1 | -1) => swapClip(picked, way),
     splitPicked,
     joinPicked,
     deletePicked,
@@ -1849,6 +2099,14 @@ const ClipMenu: React.FC<{
   onMatchFrame?: () => void;
   onFindInMedia?: () => void;
   onAdjust?: () => void;
+  onTrimCut?: () => void;
+  nest?: { count: number; make?: () => void; open?: () => void; apart?: () => void };
+  onTakes?: () => void;
+  onRender?: () => void;
+  onRenderOff?: () => void;
+  rendering?: boolean;
+  onSwap: (way: 1 | -1) => void;
+  whole: MenuItem[];
   regenLanguage: string;
   onRegenerate: () => void;
   /** Made again already (or being): the item opens its shots. */
@@ -1858,18 +2116,31 @@ const ClipMenu: React.FC<{
   onTransition: (kind: TransitionKind | null) => void;
   onCut?: () => void;
   onDelete: (ripple: boolean) => void;
-}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onSwitch, onTrimTo, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, onAdjust, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onDelete }) => {
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onSwitch, onTrimTo, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, onAdjust, onTrimCut, nest, onTakes, onRender, onRenderOff, rendering = false, onSwap, whole, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onDelete }) => {
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
+    ...(nest && (nest.open || nest.make)
+      ? [[
+          ...(nest.open ? [{ label: 'Open its timeline', icon: FolderOpen, shortcut: 'Double-click', on: nest.open }] : []),
+          ...(nest.apart ? [{ label: 'Take the timeline apart', icon: SquareSplitHorizontal, on: nest.apart, disabled: locked }] : []),
+          ...(nest.make ? [{ label: nest.count > 1 ? `New timeline from these ${nest.count}` : 'New timeline from this', icon: Layers2, shortcut: 'Ctrl Shift G', on: nest.make, disabled: locked }] : []),
+        ] as MenuItem[]]
+      : []),
     [
       { label: 'Trim start to playhead', icon: ArrowRightToLine, shortcut: 'Shift [', on: () => onTrimTo('start'), disabled: locked || !playheadOn },
       { label: 'Trim end to playhead', icon: ArrowLeftToLine, shortcut: 'Shift ]', on: () => onTrimTo('end'), disabled: locked || !playheadOn },
       { label: 'Split at playhead', icon: Scissors, shortcut: 'Ctrl B', on: onSplit, disabled: locked || !playheadOn },
       ...(onCut ? [{ label: 'Cut', icon: ClipboardX, shortcut: 'Ctrl X', on: onCut, disabled: locked }] : []),
       { label: 'Duplicate', icon: Copy, shortcut: 'Ctrl D', on: onDuplicate },
+      { label: 'Swap with the one before', icon: ArrowLeftRight, shortcut: 'Ctrl Shift ,', on: () => onSwap(-1), disabled: locked },
+      { label: 'Swap with the one after', icon: ArrowLeftRight, shortcut: 'Ctrl Shift .', on: () => onSwap(1), disabled: locked },
+      ...whole,
       { label: clip.off ? 'Turn on' : 'Turn off', icon: clip.off ? Eye : EyeOff, shortcut: 'D', on: onSwitch, disabled: locked },
       { label: clip.detached ? 'Link sound' : 'Detach sound', icon: clip.detached ? Link2 : Unlink2, on: onDetach, disabled: locked || clip.freeze || (!linked && !clip.detached) },
       { label: 'Replace…', icon: FileVideo, on: onReplace, disabled: locked },
+      ...(onTakes ? [{ label: clip.takes ? 'Takes' : 'Add takes', icon: Images, shortcut: 'Alt T', on: onTakes, disabled: locked && !clip.takes }] : []),
+      ...(onRender ? [{ label: rendering ? 'Stop rendering' : clip.rendered ? (renderState(clip) === 'old' ? 'Render in place again' : 'Rendered in place') : 'Render in place', icon: Zap, on: onRender, disabled: !rendering && renderState(clip) === 'ready' }] : []),
+      ...(clip.rendered && onRenderOff ? [{ label: 'Back to the original', icon: Undo2, on: onRenderOff }] : []),
       ...(onAdjust ? [{ label: 'Adjustment clip over it', icon: Contrast, on: onAdjust }] : []),
       ...(regenLanguage ? [{ label: regenMade ? `Regenerate in ${regenLanguage}: shots…` : `Regenerate in ${regenLanguage}…`, icon: Languages, on: onRegenerate }] : []),
     ],
@@ -1887,6 +2158,7 @@ const ClipMenu: React.FC<{
     ...(atCut
       ? [
           [
+            ...(onTrimCut ? [{ label: 'Trim this cut', icon: SquareSplitHorizontal, shortcut: 'T', on: onTrimCut, disabled: locked }] : []),
             { label: 'Cut', on: () => onTransition(null), checked: kind === null, disabled: locked },
             { label: 'Cross dissolve', on: () => onTransition('dissolve'), checked: kind === 'dissolve', disabled: locked },
             { label: 'Dip to black', on: () => onTransition('black'), checked: kind === 'black', disabled: locked },
@@ -1953,7 +2225,7 @@ export const PopupMenu: React.FC<{
           const i = items.indexOf(document.activeElement as HTMLButtonElement);
           items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
         }}
-        className="fixed min-w-[220px] py-1 rounded-lg border border-edge bg-[#17181c] shadow-2xl text-[12.5px] text-slate-200"
+        className="fixed min-w-[220px] max-h-[calc(100vh-8px)] overflow-y-auto custom-scrollbar py-1 rounded-lg border border-edge bg-[#17181c] shadow-2xl text-[12.5px] text-slate-200"
         style={at}
       >
         <div className="px-3 pt-1 pb-1.5 text-[11px] text-slate-500 truncate max-w-[260px]">{title}</div>
@@ -2122,6 +2394,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   // A speed ramp: its file's time at each moment, in the same steps the MP4 takes.
+  const passes = useMemo(() => (layer.person ? [{ ...layer.person, id: layer.id, start: layer.start, end: layer.end }] : null), [layer.person, layer.id, layer.start, layer.end]);
   const steps = useMemo(() => (layer.ramp ? rampSteps(layer.ramp, Math.max(0.01, layer.end - layer.start)) : null), [layer.ramp, layer.start, layer.end]);
   const follow = (t: number) => {
     const b = box.current;
@@ -2203,8 +2476,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
           // Keyframed, follow() sets it every frame.
           transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+          ...(layer.person && { gridArea: '1 / 1' }),
         }}
       />
+      {passes && <PersonGrade passes={passes} clock={clock} video={() => video.current} follow aspect={size ? size.w / size.h : undefined} />}
     </div>
   );
 };

@@ -39,6 +39,7 @@ const clock = (seconds: number) => {
 };
 
 const PHASE: Record<VideoExportProgress['phase'], string> = {
+  person: 'Cutting out the person',
   captions: 'Drawing the captions',
   upload: 'Reading the video and the dub',
   encode: 'Making the MP4',

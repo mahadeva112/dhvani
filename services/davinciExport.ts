@@ -1,6 +1,7 @@
 import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
+import { soundRuns } from './v1Runs.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, isImageFile, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { asPng } from './stillFiles.ts';
 import { cropSize, type VideoFrame } from './videoFrame.ts';
@@ -183,7 +184,10 @@ export const davinciLeftOut = ({
   texts,
   captionStyle,
   v1Fx,
+  nests,
 }: {
+  /** Nested timelines with something of their own on the clip that plays them, by name. */
+  nests?: string[] | null;
   looks?: { start: number; end: number }[] | null;
   cutFx?: { at: number }[] | null;
   mix?: { original?: boolean; sound?: object; master?: object } | null;
@@ -195,6 +199,7 @@ export const davinciLeftOut = ({
   const out: string[] = [];
   const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
   if (looks?.length) out.push(`${n(looks.length, 'look')} (colour) stay in Dhvani: grade those stretches on Resolve's Color page`);
+  if (nests?.length) out.push(`${nests.map((name) => `“${name.replace(/\.webm$/, '')}”`).join(', ')} ${nests.length === 1 ? 'goes' : 'go'} in as the clips inside, without the speed, colour, size or fades set on the whole: make it a compound clip in Resolve and set them there`);
   if (cutFx?.length) out.push(`${n(cutFx.length, 'cut effect')} on V1 (whip, flash, dip…) stay in Dhvani: add Resolve's own transitions there`);
   if (mix?.original) out.push("The original's sound under the dub is in Dhvani's MP4 only: turn on the guide track in Resolve and set its level");
   if (mix?.sound || mix?.master) out.push("Your sound settings (Clean up, EQ, compressor, master) are in Dhvani's MP4 only: set them on Resolve's Fairlight page");
@@ -804,6 +809,8 @@ export const exportForDavinci = async ({
       leadIn: timeline && leadIn > 0 ? leadIn : undefined,
       cut: timeline && cut ? { start: cut.start, end: cut.end, ...(cut.removed?.length && { removed: cut.removed }) } : undefined,
       runs: timeline && runs ? runs : undefined,
+      // The original's sound cut apart from its picture, for the guide track.
+      soundRuns: timeline && runs && soundRuns(runs) !== runs ? soundRuns(runs) : undefined,
       videoTransform: timeline && video && videoTransform ? videoTransform : undefined,
       frame: timeline && framed ? { ratio: framed.ratio, x: framed.x, y: framed.y, keys: framed.keys } : undefined,
     },

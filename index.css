@@ -541,3 +541,11 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 .voice-slider::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--color-indigo-500) var(--at, 0%), var(--color-slate-700) var(--at, 0%)); }
 .voice-slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--color-slate-100); }
 .voice-slider:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
+
+/* Video edit's Blade: a razor whose edge is on the line that shows the cut, as DaVinci Resolve's. */
+.blade-on [data-clock-wheel],
+.blade-on [data-clock-wheel] *,
+.blade-on [data-track-pane='video'] [data-lane-row],
+.blade-on [data-track-pane='video'] [data-lane-row] * {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Cpath d='M4.5 2.5v19l12-4.5V7z' fill='%23fff' stroke='%23000' stroke-width='1.5' stroke-linejoin='round'/%3E%3Cpath d='M11.5 10v4' stroke='%23000' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 4 12, crosshair !important;
+}

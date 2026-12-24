@@ -8,7 +8,7 @@
  * server/lib/videoExport.js cutFxFilters).
  */
 
-export type CutFxKind = 'whip' | 'zoomBlur' | 'lightLeak' | 'flash' | 'dip' | 'glitch';
+export type CutFxKind = 'smooth' | 'whip' | 'zoomBlur' | 'lightLeak' | 'flash' | 'dip' | 'glitch';
 
 export interface CutFx {
   id: string;
@@ -20,6 +20,7 @@ export interface CutFx {
 }
 
 export const CUT_FX: { kind: CutFxKind; label: string; hint: string }[] = [
+  { kind: 'smooth', label: 'Smooth Cut', hint: 'Hides a jump in one shot: the frames between its two sides are made, so the picture glides over' },
   { kind: 'whip', label: 'Whip pan', hint: 'The picture smears sideways through the cut, like a fast camera pan' },
   { kind: 'zoomBlur', label: 'Zoom blur', hint: 'The picture rushes in, big and soft at the cut, then settles sharp' },
   { kind: 'lightLeak', label: 'Light leak', hint: 'A warm burst of light over the cut, like film flashing' },
@@ -30,6 +31,9 @@ export const CUT_FX: { kind: CutFxKind; label: string; hint: string }[] = [
 
 const KINDS = new Set<CutFxKind>(CUT_FX.map((k) => k.kind));
 export const CUT_FX_SECONDS = 0.5;
+/** A Smooth Cut is short: 7 frames at 25 a second. */
+export const SMOOTH_SECONDS = 0.28;
+const secondsOf = (kind: unknown) => (kind === 'smooth' ? SMOOTH_SECONDS : CUT_FX_SECONDS);
 /** The id of V1's glitch SVG filter in the preview (FramePanel draws it). */
 export const GLITCH_V1 = 'v1-glitch';
 export const isCutFxKind = (v: unknown): v is CutFxKind => typeof v === 'string' && KINDS.has(v as CutFxKind);
@@ -46,7 +50,7 @@ export const normalizeCutFx = (raw: unknown): CutFx[] => {
     const x = r as Partial<CutFx>;
     const at = Number(x.at);
     if (!isCutFxKind(x.kind) || !Number.isFinite(at) || at < 0) continue;
-    const seconds = Math.min(3, Math.max(0.1, Number.isFinite(Number(x.seconds)) ? Number(x.seconds) : CUT_FX_SECONDS));
+    const seconds = Math.min(3, Math.max(0.1, Number.isFinite(Number(x.seconds)) ? Number(x.seconds) : secondsOf(x.kind)));
     out.push({ id: typeof x.id === 'string' && x.id ? x.id : newId(), at: Math.round(at * 1000) / 1000, kind: x.kind, seconds: Math.round(seconds * 1000) / 1000 });
   }
   out.sort((a, b) => a.at - b.at);
@@ -54,7 +58,7 @@ export const normalizeCutFx = (raw: unknown): CutFx[] => {
 };
 
 /** A cut effect put on (or changed at) the cut `at`; `null` kind takes it off. */
-export const setCutFx = (list: CutFx[], at: number, kind: CutFxKind | null, seconds = CUT_FX_SECONDS): CutFx[] => {
+export const setCutFx = (list: CutFx[], at: number, kind: CutFxKind | null, seconds = secondsOf(kind)): CutFx[] => {
   const rest = list.filter((fx) => Math.abs(fx.at - at) > 0.02);
   if (!kind) return rest;
   const was = list.find((fx) => Math.abs(fx.at - at) <= 0.02);
@@ -80,6 +84,9 @@ export const cutFxAt = (list: CutFx[], t: number): { fx: CutFx; peak: number } |
 export const cutFxLook = (kind: CutFxKind, p: number) => {
   const q = Math.min(1, Math.max(0, p));
   switch (kind) {
+    // Its frames are drawn over the picture (components/SmoothCuts.tsx); the picture itself stays as it is.
+    case 'smooth':
+      return { blur: 0, sideways: false, zoom: 1, light: 0, white: 0, black: 0 };
     case 'whip':
       return { blur: 0.045 * q, sideways: true, zoom: 1 + 0.04 * q, light: 0, white: 0, black: 0 };
     case 'zoomBlur':

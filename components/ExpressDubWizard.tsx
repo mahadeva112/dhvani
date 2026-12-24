@@ -64,7 +64,7 @@ import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
 import { isEditOnly } from '../services/editOnly';
 import { normalizeCutFx } from '../services/cutFx';
-import { runsEnd, sourceAt, timelineAt, type TimeMap } from '../services/v1Runs';
+import { runsEnd, soundRuns, sourceAt, timelineAt, type TimeMap } from '../services/v1Runs';
 import type { ArrangeHow } from '../services/v1Arrange';
 import { V1RunsContext } from './ReviewVideoPanel';
 import { stuckPassages } from '../services/scriptShare';
@@ -232,6 +232,9 @@ import { DOCX_MIME, buildScriptDocx, scriptDocxFileName, scriptDocxRows } from '
 import { saveFileAs } from '../services/saveFile';
 import { pictureEdl } from '../services/editWorkspace';
 import { addTimeline, freeName, removeTimeline, renameTimeline, switchTimeline, timelinesOf } from '../services/timelines';
+import { fieldsFor, flattenNests, nestAgain, nestPicked, oldNests, openNested, outerOf, takeApart } from '../services/nested';
+import type { NestControls } from './TimelineName';
+import type { VideoInsert } from '../services/videoEdit';
 import { timecodeFps } from '../services/timecode';
 import { dropExport, leaveExport, openExportBehind, setExportNav, showExport, showExportAgain, useExportView, type ExportKind } from './ExportNav';
 import { CutListPage, DubAudioPage, ProjectPage, ScriptPage } from './ExportExtras';
@@ -688,6 +691,8 @@ interface ExpressDubWizardProps {
   /** With `captions`: the subtitles timed to the dub, moved, cut or joined with it, saved in the same step. */
   /** V1's pieces rearranged in Video edit, with what goes along (services/v1Arrange.ts). */
   onArrangeV1?: (map: TimeMap, how: ArrangeHow, label: string) => void;
+  /** An edit of the whole timeline (services/wholeTimeline.ts), as one step. */
+  onWholeEdit?: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => void;
   onSyncEditsChange?: (edits: SyncEdits, label: string, tracks?: AudioTrack[], captions?: { subtitleEdits: Record<string, SubtitleEdit> | null }) => void;
   onVideoInsertsChange: ChangeVideoInserts;
   /** Edit timing's tracks of outside audio: their files, and mute and solo for listening. */
@@ -844,7 +849,8 @@ interface ExpressDubWizardProps {
   onOpenVoiceChanger?: () => void;
   onChangeVoiceOf?: (file: File, onDone: (file: File) => void) => void;
   /** Switches, adds or removes Video edit's timelines: one step of Undo. */
-  onChangeTimelines?: (change: (job: BatchJob) => Partial<BatchJob>, label: string) => void;
+  /** `buffers`: sounds the change brings, decoded already. */
+  onChangeTimelines?: (change: (job: BatchJob) => Partial<BatchJob>, label: string, buffers?: Record<string, AudioBuffer>) => void;
   /** Opens the standalone text-to-speech studio. */
   onOpenTextToSpeech?: () => void;
   analysisSensitivity?: number;
@@ -934,6 +940,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   syncSettingsRequest = 0,
   onSyncEditsChange,
   onArrangeV1,
+  onWholeEdit,
   onVideoInsertsChange,
   syncAudio,
   fileMakers,
@@ -1561,7 +1568,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     [segments]
   );
   /** The Screen page's replacements, for DaVinci: a still each on a track over the clips. */
-  const davinciStills = useMemo(() => (activeJob ? screenStills(activeJob.videoTexts, projectFileStem(activeJob)) : []), [activeJob]);
+  /** The picture's clips, texts and sounds for Resolve: a nested timeline as what is inside it. */
+  const flatForResolve = useMemo(() => (activeJob ? flattenNests(activeJob) : { inserts: [], texts: [], edits: {}, tracks: [], changed: [] as string[] }), [activeJob]);
+  const davinciStills = useMemo(() => (activeJob ? screenStills(flatForResolve.texts, projectFileStem(activeJob)) : []), [activeJob, flatForResolve]);
 
   // Several speakers: who they are, labels that look like slips, and where two talk at once.
   const speakers = useMemo(() => listSpeakers(segments), [segments]);
@@ -2101,20 +2110,53 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return () => setExportNav(null);
   }, [exportReady, exportTitle, exportName, videoEditLocked, noSubtitles, noDubAudio, noVideo]);
   const firstTimeline = `${targetLanguage} dub`;
+  /** How long the timeline is, for what is put on it; set once it is known. */
+  const nestLimit = useRef(0);
   const videoTimelines = useMemo(() => {
     if (!activeJob || !onChangeTimelines) return undefined;
     const { current, list } = timelinesOf(activeJob, firstTimeline);
     const open = list.find((t) => t.id === current)!;
     return {
       current,
-      list: list.map(({ id, name }) => ({ id, name })),
+      list: list.map(({ id, name, nest }) => ({ id, name, nest })),
+      outer: (() => {
+        const outer = outerOf(activeJob);
+        return outer && { name: outer.name, onBack: () => onChangeTimelines((job) => switchTimeline(job, firstTimeline, outer.id), `Back to ${outer.name}`) };
+      })(),
+      nests: {
+        fields: (clipIds: ReadonlySet<string>, textIds: ReadonlySet<string>) => fieldsFor(activeJob, clipIds, textIds),
+        old: oldNests(activeJob).map(({ clip, slot }) => ({ clip, name: slot.name, fields: slot.held! })),
+        files: Object.fromEntries((activeJob.syncAudioFiles ?? []).map((f) => [f.id, f])),
+        load: async (id: string) => {
+          const ready = syncAudio?.buffers?.[id];
+          if (ready) return ready;
+          const record = activeJob.syncAudioFiles?.find((f) => f.id === id);
+          if (!record) return null;
+          const url = URL.createObjectURL(record.blob);
+          return decodeAudioBlobUrl(url).finally(() => URL.revokeObjectURL(url));
+        },
+        has: (clip: VideoInsert) => Boolean(clip.nest && list.some((t) => t.id === clip.nest!.id && t.held)),
+        freeName: () => (list.some((t) => t.name === 'Intro') ? freeName(list, 'Intro') : 'Intro'),
+        onNest: ({ name, clipId, clipIds, textIds }, { audio, ...made }) => {
+          const id = crypto.randomUUID();
+          onChangeTimelines((job) => nestPicked(job, firstTimeline, nestLimit.current, { id, name, clipId, clipIds, textIds, made }), `New timeline: ${name}`, audio ? { [clipId]: audio.buffer } : undefined);
+        },
+        onAgain: (clipId, freshId, { audio, ...made }) => onChangeTimelines((job) => nestAgain(job, clipId, freshId, nestLimit.current, made), 'Nested timeline changed', audio ? { [freshId]: audio.buffer } : undefined),
+        onOpen: (clipId) => onChangeTimelines((job) => openNested(job, firstTimeline, clipId), 'Open the nested timeline'),
+        onApart: (clipId) => {
+          const can = takeApart(activeJob, clipId, nestLimit.current, () => crypto.randomUUID());
+          if (!can) return false;
+          onChangeTimelines((job) => takeApart(job, clipId, nestLimit.current, () => crypto.randomUUID()) ?? {}, 'Take the timeline apart');
+          return true;
+        },
+      } satisfies NestControls,
       onSwitch: (id: string) => onChangeTimelines((job) => switchTimeline(job, firstTimeline, id), `Timeline: ${list.find((t) => t.id === id)?.name ?? ''}`),
       onAdd: (copy: boolean) => onChangeTimelines((job) => addTimeline(job, firstTimeline, { id: crypto.randomUUID(), name: freeName(list, copy ? open.name : 'Timeline'), copy }), copy ? 'Duplicate the timeline' : 'New timeline'),
       onRename: (name: string) => onChangeTimelines((job) => renameTimeline(job, firstTimeline, current, name), 'Rename the timeline'),
       onRemove: () => onChangeTimelines((job) => removeTimeline(job, firstTimeline), `Delete ${open.name}`),
       onBringIn: (name: string, videoInserts: NonNullable<BatchJob['videoInserts']>) => onChangeTimelines((job) => addTimeline(job, firstTimeline, { id: crypto.randomUUID(), name: list.some((t) => t.name === name) ? freeName(list, name) : name, fields: { videoInserts } }), `Bring in ${name}`),
     };
-  }, [activeJob, onChangeTimelines, firstTimeline]);
+  }, [activeJob, onChangeTimelines, firstTimeline, syncAudio?.buffers]);
   /** V1's cuts, or a clip track's, as a CMX 3600 list: as Video edit has them now. */
   const makeCutList = async (track: number): Promise<MadeFile> => {
     if (!activeJob || !reviewVideo.video) throw new Error('The project has no video.');
@@ -4157,7 +4199,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           const [info] = (await latest.syncAudio?.onImport([new File([floatWav(bufferChannels(sound), sound.sampleRate)], 'Background.wav', { type: 'audio/wav' })])) ?? [];
           if (!info) throw new Error('The background came back but could not be kept.');
           const now = latestJob.current;
-          const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info, now.job?.videoRuns);
+          const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info, soundRuns(now.job?.videoRuns));
           now.onSyncEditsChange?.(kept.edits, 'Keep background', kept.tracks);
           return { credits, format };
         }
@@ -6194,6 +6236,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           runs ? Math.max(runsEnd(runs), ...(report?.units ?? []).map((u) => u.placedEnd ?? 0)) : sourceLength || syncedLength,
           syncAudio?.timelineEnd ?? 0
         );
+        nestLimit.current = timelineLength;
         const laneSpan = Math.max(sourceLength, syncedLength);
         const openVideoEdit = () => {
           if (trackMode === 'source') switchTrack('synth');
@@ -7060,7 +7103,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTogglePlay={onTogglePlay}
               total={timelineLength}
               runs={runs}
-              onArrangeV1={onArrangeV1}
+              // Inside a nested timeline V1 is the one outside: it is cut there.
+              onArrangeV1={videoTimelines?.outer ? undefined : onArrangeV1}
+              whole={
+                !videoTimelines?.outer && onWholeEdit && {
+                  project: activeJob,
+                  apply: (change, label, captions) =>
+                    onWholeEdit((job) => {
+                      const { updates, render } = change(job);
+                      // Captions cut with the rest, in the same step (as saveVideoEditCaptions keeps them).
+                      return captions && !updates.subtitleEdits
+                        ? { updates: { ...updates, subtitleEdits: { ...job.subtitleEdits, [captionEditKey]: captionEdit ? { ...captionEdit, cues: captions } : { cues: captions, basis: fingerprint(videoEditAuto.srt) } } }, render }
+                        : { updates, render };
+                    }, label),
+                }
+              }
               snap={!activeJob.syncSnapOff}
               leadIn={activeJob.leadIn ?? 0}
               onLeadInChange={(seconds, trim) => onUpdateJobFields?.({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null, ...(trim !== undefined && { videoTrim: trim }) })}
@@ -7095,7 +7152,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               mainKeys={videoTransformKeys}
               markers={activeJob.syncMarkers || []}
               onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
-              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys || t.fx?.length || t.hdr ? { ...t, ...(keys && { keys }) } : null })}
+              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys || t.fx?.length || t.hdr || t.rendered?.length ? { ...t, ...(keys && { keys }) } : null })}
               media={activeJob.videoMedia ?? []}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
@@ -7710,11 +7767,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           loadReviewVideo={() => getReviewVideo(activeJob.id)}
           inserts={davinciInserts({
             fileStem: projectFileStem(activeJob),
-            inserts: activeJob.videoInserts,
+            // Resolve gets what is inside a nested timeline, clip by clip.
+            inserts: flatForResolve.inserts,
             videoTracks: activeJob.videoTracks,
             limit: Math.max(syncAudio?.timelineEnd ?? 0, runsEnd(activeJob.videoRuns ?? []), activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0),
-            edits: activeJob.syncEdits,
-            audioTracks: activeJob.syncAudioTracks,
+            edits: flatForResolve.edits,
+            audioTracks: flatForResolve.tracks,
             audioFiles: activeJob.syncAudioFiles,
           })}
           videoOff={Boolean(activeJob.videoTracks?.v1Off)}
@@ -7722,7 +7780,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           leadIn={activeJob.leadIn ?? 0}
           videoTransform={activeJob.videoTransform ?? null}
           frame={activeJob.videoFrame ? normalizeFrame(activeJob.videoFrame) : null}
-          leftOut={davinciLeftOut({ v1Fx: videoTransform.fx, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: activeJob.videoTexts, captionStyle: activeJob.captionStyle })}
+          leftOut={davinciLeftOut({ nests: flatForResolve.changed, v1Fx: videoTransform.fx, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: flatForResolve.texts, captionStyle: activeJob.captionStyle })}
           cut={activeJob.videoTrim ?? null}
           runs={activeJob.videoRuns ?? null}
           edits={activeJob.syncEdits}

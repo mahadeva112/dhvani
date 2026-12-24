@@ -649,7 +649,7 @@ export const cleanTransform = (raw) => {
   return { transform, ...(Object.keys(keys).length > 0 && { keys }) };
 };
 
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, runs = null, videoTransform = null, frame = null, onNote = null }) => {
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, runs = null, soundRuns = null, videoTransform = null, frame = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
@@ -684,10 +684,13 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   const kept = (len) => segs.reduce((sum, seg) => sum + Math.max(0, Math.min(len, seg.e) - seg.s), 0);
   const keptAll = segs.reduce((sum, seg) => sum + (seg.e - seg.s), 0);
   // V1's pieces rearranged in Video edit: stretches of the file, each where it is on the timeline. Unset, all of it from 0.
-  const pieces = runSettings(runs)?.map((run) => ({ at: near(run.at), end: near(run.at + run.to - run.from), from: near(run.from) }));
+  const inFrames = (list) => runSettings(list)?.map((run) => ({ at: near(run.at), end: near(run.at + run.to - run.from), from: near(run.from) })) ?? null;
+  const pieces = inFrames(runs);
+  // Its sound, where that is cut apart from the picture (J and L cuts).
+  const soundPieces = inFrames(soundRuns) ?? pieces;
   /** A file `len` frames long that plays with V1, inside one stretch of the cut: where each part goes (frames of the project) and what it reads. */
-  const withV1 = (len, seg) =>
-    (pieces ?? [{ at: 0, end: len, from: 0 }]).flatMap((p) => {
+  const withV1 = (len, seg, list = pieces) =>
+    (list ?? [{ at: 0, end: len, from: 0 }]).flatMap((p) => {
       const s = Math.max(seg.s, p.at);
       const e = Math.min(seg.e, p.end, p.at + len - p.from);
       return e > s ? [{ at: seg.p + s - seg.s, len: e - s, from: p.from + s - p.at }] : [];
@@ -701,7 +704,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     1,
     ...tracks.map((tr) => kept(frames(tr.duration))),
     videoLen,
-    guide ? kept(pieces ? Math.max(1, ...pieces.map((p) => p.end)) : frames(guide.duration)) : 0,
+    guide ? kept(soundPieces ? Math.max(1, ...soundPieces.map((p) => p.end)) : frames(guide.duration)) : 0,
     ...inserts.map((clip) => near(clip.start) + Math.max(1, near(clip.length))),
     ...insertSounds.map((part) => near(part.start) + Math.max(1, near((part.to - part.from) / soundSpeed(part)))),
     ...stills.map((still) => near(still.start) + Math.max(1, near(still.length)))
@@ -978,7 +981,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   }
   if (guide) {
     const guideFrames = frames(guide.duration);
-    const parts = segs.flatMap((seg) => withV1(guideFrames, seg));
+    const parts = segs.flatMap((seg) => withV1(guideFrames, seg, soundPieces));
     for (const [n, part] of (parts.length > 0 || pieces ? parts : [{ at: segs[0].p, len: Math.max(1, kept(guideFrames)), from: segs[0].s }]).entries()) {
       const { el, local } = anchor(part.at);
       const len = part.len;

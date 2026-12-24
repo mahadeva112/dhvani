@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Contrast, Pipette, Layers2 } from 'lucide-react';
+import { Contrast, Pipette, Layers2, PersonStanding } from 'lucide-react';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { LOOK_VERSIONS, showVersion, type KeyMath, type LookKey, type PictureFx, type VideoLook } from '../services/videoLooks';
 import { cleanPictureFx, grainSpan, sharpenKernel, vignetteLight } from '../server/lib/pictureTools.js';
@@ -131,7 +131,51 @@ const hueOf = ([r, g, b]: [number, number, number]) => {
 };
 const FIRST_KEY: LookKey = { hue: 120, range: 25, shift: 0, sat: 0, light: 0 };
 
-type Look = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version'>;
+type Look = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version' | 'only' | 'showOnly' | 'window'>;
+
+const SIDES = [[undefined, 'All'], ['person', 'Person'], ['background', 'Background']] as const;
+
+/** Which side of the person the look colours, and what is behind them blurred. */
+export function PersonCard<T extends Look>({ look, onChange }: { look: T; onChange: (look: T) => void }) {
+  const blur = look.fx?.blur ?? 0;
+  return (
+    <InspectorCard
+      icon={PersonStanding}
+      title="Person"
+      value={look.only === 'person' ? 'the person only' : look.only ? 'behind them only' : blur ? 'background blurred' : undefined}
+      foldable={false}
+      onReset={() => onChange({ ...look, only: undefined, showOnly: undefined, fx: cleanPictureFx({ ...look.fx, blur: 0 }) as PictureFx | undefined })}
+      resetDisabled={!look.only && !blur}
+      resetTip="The whole picture, nothing blurred"
+    >
+      <div className="flex items-center gap-2 text-[12px]">
+        <span className="w-[76px] shrink-0 text-slate-400">Applies to</span>
+        <div role="group" aria-label="Applies to" className="flex-1 flex rounded bg-[#0c0d0f] p-0.5">
+          {SIDES.map(([side, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={look.only === side}
+              disabled={Boolean(side && look.window)}
+              title={side && look.window ? 'Take the Window off first: a look has one or the other' : side ? `The look's colours on ${side === 'person' ? 'the person' : 'what is behind the person'} only` : 'The whole picture'}
+              onClick={() => onChange({ ...look, only: side, ...(!side && { showOnly: undefined }) })}
+              className={`flex-1 h-6 rounded text-[11px] cursor-default disabled:opacity-40 ${look.only === side ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <InspectorRange label="Blur behind" value={blur} min={0} max={1} step={0.01} shown={`${Math.round(blur * 100)} %`} onChange={(v) => onChange({ ...look, fx: cleanPictureFx({ ...look.fx, blur: v }) as PictureFx | undefined })} def={0} />
+      {look.only && (
+        <button type="button" aria-pressed={Boolean(look.showOnly)} onClick={() => onChange({ ...look, showOnly: look.showOnly ? undefined : true })} title="Only in the preview: the MP4 always has the whole picture" className={`self-start h-7 px-2.5 rounded-md text-[12px] cursor-default ${look.showOnly ? 'bg-amber-400 text-slate-950' : 'border border-edge text-slate-200 hover:bg-white/5'}`}>
+          {look.showOnly ? 'Showing where' : 'Show where'}
+        </button>
+      )}
+      {(look.only || blur > 0) && <p className="text-[11px] leading-snug text-slate-500">The person is cut out on this computer. It goes on the video this look lies on, under any clips over it.</p>}
+    </InspectorCard>
+  );
+}
 
 /** One colour, and Sharpen, vignette and grain, for a look on the lane or on a clip. */
 export function PictureToolCards<T extends Look>({ look, onChange, pickColour, picking = false }: { look: T; onChange: (look: T) => void; pickColour?: PickColour; picking?: boolean }) {

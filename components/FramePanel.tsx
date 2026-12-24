@@ -7,6 +7,9 @@ import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio
 import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLooks';
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
+import { PersonGrade } from './PersonGrade';
+import { SmoothCutLayer, type SmoothCut } from './SmoothCuts';
+import { personPasses } from '../services/personLook';
 import type { V1Fx } from '../services/v1Fx';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 
@@ -43,7 +46,16 @@ export const FramedPicture: React.FC<{
   cutFx?: CutFx[];
   /** V1's effects over stretches of it, on the video alone. */
   fx?: V1Fx[];
-}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [], fx }) => {
+  /** Grows as the person is cut out of V1's frames ahead of play. */
+  personVersion?: number;
+  /** V1's Smooth Cuts, with the frames made for them. */
+  smoothCuts?: SmoothCut[];
+  /** Stretches of V1 that play from their render, laid over V1's own picture; none of what is in them is drawn again. */
+  rendered?: { node: React.ReactNode; spans: { start: number; end: number }[] } | null;
+}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [], fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
+  const smooth = useRef<{ draw: (t: number) => ImageBitmap | null }>(null);
+  const smoothUp = useRef<ImageBitmap | null>(null);
+  const smoothing = smoothCuts.length > 0 && !pictureOff && <SmoothCutLayer ref={smooth} cuts={smoothCuts} />;
   const off = pictureOff ? ' invisible' : '';
   const keyed = hasKeys(moveKeys);
   const moveAt = (t: number) => moveCss(transformAt(move ?? { zoom: 1, x: 0, y: 0, rotation: 0 }, moveKeys, t));
@@ -52,16 +64,23 @@ export const FramedPicture: React.FC<{
   const inner = useRef<HTMLDivElement>(null);
   const graded = useRef<HTMLDivElement>(null);
   const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
-  const defs = useMemo(() => looks.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix]);
+  const defs = useMemo(() => looks.filter((l) => !l.only).map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix]);
+  // Looks on the person alone, or on what is behind them, go on the video itself, under the clips.
+  const passes = useMemo(
+    () => (pictureOff ? [] : (rendered?.spans ?? []).reduce((list, r) => list.flatMap((p) => (p.end <= r.start || p.start >= r.end ? [p] : [{ ...p, end: Math.min(p.end, r.start) }, { ...p, start: Math.max(p.start, r.end) }].filter((x) => x.end - x.start > 1e-3))), personPasses(looks))),
+    [looks, pictureOff, rendered?.spans]
+  );
+  const person = passes.length > 0 && <PersonGrade passes={passes} clock={clock} url={video.url} version={personVersion} over={() => smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />;
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
   const lastTime = useRef(clock.currentTime);
   const place = (t: number) => {
     lastTime.current = t;
+    smoothUp.current = smooth.current?.draw(t) ?? null;
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
     if (graded.current) {
       // Looks one over another (an adjustment clip over a grade) each draw on what the one before made, as the MP4 does.
-      const on = looksAt(looks, t);
+      const on = looksAt(looks, t).filter((l) => !l.only);
       for (const look of on) if(look.window){
         const mask=document.getElementById(prefix+'-'+look.id+'-window')
         const p=windowAt(look.window,t-look.start)
@@ -100,6 +119,9 @@ export const FramedPicture: React.FC<{
             <div className={`absolute inset-0 rounded-md ${moved ? 'overflow-hidden bg-black' : ''}`}>
               <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
                 <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${moved ? '' : ' rounded-md'}${off}`} />
+                {smoothing}
+                {person}
+                {!pictureOff && rendered?.node}
               </div>
             </div>
             {videoSize && insert}
@@ -122,6 +144,9 @@ export const FramedPicture: React.FC<{
               style={{ width: `${(videoSize.width / crop.width) * 100}%`, height: `${(videoSize.height / crop.height) * 100}%` }}
             >
               <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${off}`} />
+              {smoothing}
+              {person}
+              {!pictureOff && rendered?.node}
             </div>
           </div>
           {insert}

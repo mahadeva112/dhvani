@@ -58,6 +58,9 @@ import {
 } from 'lucide-react';
 import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineGrid, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { timecodeFps } from '../services/timecode';
+import { bladeTime, type SnapMark } from '../services/clipEdit';
+import { HeldAfter, type HeldRest } from './HeldAfter';
+import { TrimLine, type TrimLineStore } from './TrimMode';
 
 /** Video edit's playback keys, in its timecode's hover tip. */
 const VIDEO_PLAY_KEYS = 'Space: play or pause · J ◀ K ■ L ▶ (again: 2×, 4×, 8×) · K + J/L or ← →: one frame · Shift + ← →: a second\nI / O: where the MP4 starts and ends · Alt + X: clear them';
@@ -128,7 +131,7 @@ import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor }
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
 import { arrangePeaks } from '../services/waveform';
-import { nextRun, runAt, runEnd, runsEnd, type V1Runs } from '../services/v1Runs';
+import { nextRun, runAt, runEnd, runsEnd, soundRuns, type V1Runs } from '../services/v1Runs';
 import { videoInsertClipKey } from '../services/videoInsertAudio';
 import { rippleShifts } from '../services/rippleDelete';
 import { FADE_CURSOR, ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
@@ -1223,6 +1226,29 @@ const VIDEO_EDIT_PLAYING: { title: string; keys: [string, string][] } = {
   ],
 };
 
+/** Video edit's keys for every track at once. */
+const VIDEO_EDIT_WHOLE: { title: string; keys: [string, string][] } = {
+  title: 'Every track',
+  keys: [
+    ['Ctrl + Shift + B', 'Cut every track at the playhead (Blade: Shift + click cuts them there)'],
+    ['Y', 'Hold everything after the playhead: drag it, or , and . for a frame'],
+    ['Ctrl + Shift + ,  .', 'Swap the picked clip or V1 piece with the one before, after'],
+    ['Drag an edge on the Original', "V1's sound alone, before or after its picture (double-click: back with it)"],
+  ],
+};
+/** Trim mode, the Source viewer's five ways in, takes and nested timelines (Video edit). */
+const VIDEO_EDIT_MORE: { title: string; keys: [string, string][] } = {
+  title: 'Trim mode, and putting clips in',
+  keys: [
+    ['T', 'Trim mode on the cut nearest the playhead (a dub line picked: Retake)'],
+    ['J  L   K', 'There: run the cut earlier, later (again: faster), stop it'],
+    [',  .   U   Space', 'There: a frame, the next side, play round the cut'],
+    ['F9  F10  F12', 'From the Source viewer: Insert, Overwrite, Place on top'],
+    ['F11   Shift + F11', 'Replace the picked clip, Fit to Fill the gap or the picked clip'],
+    ['Alt + T', 'The takes of the picked clip'],
+    ['Ctrl + Shift + G', 'What is picked on a timeline of its own (double-click its clip to open it)'],
+  ],
+};
 const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
   {
     title: 'Playing',
@@ -1782,6 +1808,18 @@ export interface VideoTimelineBridge {
   mediaFile?: (id: string) => File | undefined;
   blade: boolean;
   setBlade: (on: boolean) => void;
+  /** Where the Blade's line is now: the lanes given from outside cut there. */
+  bladeT?: { current: number | null };
+  /** What that line lands on (the playhead, edges, cuts, markers); null with Snap off. */
+  bladeMarks?: () => SnapMark[] | null;
+  /** Shift + click with the Blade: every track cut there. */
+  cutAll?: (t: number) => void;
+  /** Everything after a time held together (Y), drawn over every track. */
+  held?: HeldRest | null;
+  /** Trim mode's cut, drawn over every track while it is on. */
+  trimLine?: TrimLineStore | null;
+  /** Drawn over the Original lane: V1's sound edges. */
+  sourceOver?: (clock: LaneClock) => React.ReactNode;
   /** Lines or clips of the sound were copied or cut: Ctrl + V is those now. */
   onCopied?: () => void;
   onPicked: (line: PickedDubLine | null) => void;
@@ -2149,7 +2187,7 @@ export const SyncEditTimeline: React.FC<{
   const bankPeaks = usePeaks(bankBuffer);
   const sourcePeaks = usePeaks(sourceBuffer);
   /** The Original lane's wave: the original as V1 plays it. */
-  const lanePeaks = useMemo(() => (runs && sourcePeaks ? arrangePeaks(sourcePeaks, runs) : sourcePeaks), [sourcePeaks, runs]);
+  const lanePeaks = useMemo(() => (runs && sourcePeaks ? arrangePeaks(sourcePeaks, soundRuns(runs)) : sourcePeaks), [sourcePeaks, runs]);
   // Each file on a track, its peaks worked out once per decoded buffer.
   const peaksOfBuffer = useRef(new WeakMap<AudioBuffer, PeakData | null>());
   const filePeaks = useMemo(() => {
@@ -2178,7 +2216,7 @@ export const SyncEditTimeline: React.FC<{
   // The bank's lines, then the original once for each clip of it on the dub, then each file once for each clip of it on a track.
   const sourceSeconds = sourceBuffer?.duration || sourceTotal;
   /** Where the original ends on the timeline. */
-  const originalEnd = runs ? runsEnd(runs) : sourceSeconds;
+  const originalEnd = runs ? runsEnd(soundRuns(runs)) : sourceSeconds;
   const tracks = useMemo(() => audio?.tracks ?? [], [audio?.tracks]);
   const trackFiles = useMemo(() => audio?.files ?? {}, [audio?.files]);
   const trackIds = useMemo(() => new Set(tracks.map((track) => track.id)), [tracks]);
@@ -2471,18 +2509,61 @@ export const SyncEditTimeline: React.FC<{
     else setOwnBlade(next);
   };
   /** Video edit's Blade: where the pointer is, drawn as a red line down every track. */
-  const [bladeAt, setBladeAt] = useState<{ x: number; t: number; pane: 'video' | 'audio' } | null>(null);
+  const [bladeAt, setBladeAt] = useState<{ x: number; t: number; on: string | null; all: boolean; cut: { top: number; bottom: number } | null } | null>(null);
+  // The timeline moved under a still pointer (scrolled, zoomed, played on): the line comes back with the next move, on its new time.
   useEffect(() => {
-    if (!blade) setBladeAt(null);
-  }, [blade]);
-  const bladeLine = (pane: 'video' | 'audio') =>
+    setBladeAt(null);
+    if (videoBridge?.bladeT) videoBridge.bladeT.current = null;
+  }, [blade, zoom.windowStart, windowSeconds]);
+  /** Where a click would cut, and which clip: a thin line down every track, the clip's own part of it solid. */
+  const pointBlade = (e: React.PointerEvent<HTMLElement>) => {
+    const lanes = zoom.lanesRef.current?.getBoundingClientRect();
+    const home = splitBoxRef.current;
+    const drop = () => {
+      if (videoBridge?.bladeT) videoBridge.bladeT.current = null;
+      setBladeAt(null);
+    };
+    if (!lanes || !home || e.clientX < lanes.left || e.clientX > lanes.right) return drop();
+    const perPx = windowSeconds / Math.max(1, lanes.width);
+    const from = zoom.viewStart();
+    const timeOf = (x: number) => from + (x - lanes.left) * perPx;
+    const under = (e.target as Element).closest?.<HTMLElement>('[data-blade], [data-part]') ?? null;
+    // Shift: every track is cut there, whatever is under the pointer.
+    const all = e.shiftKey && Boolean(videoBridge?.cutAll);
+    const box = !all && under && !(under.dataset.part && lockedParts.has(under.dataset.part)) ? under.getBoundingClientRect() : null;
+    // Never on the clip's own edge, nor off it: there is nothing to cut there.
+    const inside = (t: number) => !box || (t > timeOf(box.left) + 2 * perPx && t < timeOf(box.right) - 2 * perPx);
+    const marks = e.altKey ? null : videoBridge?.bladeMarks?.()?.filter((m) => inside(m.t)) ?? null;
+    const { t, on } = bladeTime(timeOf(e.clientX), marks, SNAP_PX * perPx, timecodeFps());
+    if (videoBridge?.bladeT) videoBridge.bladeT.current = t;
+    const edge = home.getBoundingClientRect();
+    const pane = under?.closest('[data-track-pane]')?.getBoundingClientRect();
+    const top = edge.top + home.clientTop;
+    setBladeAt({
+      x: lanes.left - edge.left - home.clientLeft + (t - from) / perPx,
+      t,
+      on,
+      all,
+      cut: all ? { top: Math.max(19, e.clientY - top - 24), bottom: home.clientHeight } : box && { top: Math.max(box.top, pane?.top ?? box.top) - top, bottom: Math.min(box.bottom, pane?.bottom ?? box.bottom) - top },
+    });
+  };
+  const bladeLine = () =>
     blade && bladeAt ? (
-      <div aria-hidden="true" className="absolute top-0 bottom-0 z-[45] pointer-events-none" style={{ left: bladeAt.x }}>
-        <div className="absolute top-0 bottom-0 -ml-px border-l-2 border-dashed border-rose-400" />
-        {pane === 'video' && (
-          <span className="absolute top-0.5 left-2 whitespace-nowrap rounded bg-rose-500 px-1.5 py-0.5 text-[10.5px] font-medium text-white shadow">
-            Click to cut here · {formatTime(Math.max(0, bladeAt.t))}
-          </span>
+      <div aria-hidden="true" data-blade-line="" className="absolute top-0 bottom-0 z-[45] pointer-events-none" style={{ left: bladeAt.x }}>
+        <span className={`absolute inset-y-0 border-l border-dashed ${bladeAt.on ? 'border-cyan-300/80' : 'border-white/35'}`} />
+        {bladeAt.cut && (
+          <>
+            <span className={`absolute -ml-px w-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.75)] ${bladeAt.on ? 'bg-cyan-300' : 'bg-white'}`} style={bladeAt.all ? { top: 0, bottom: 0 } : { top: bladeAt.cut.top, height: Math.max(0, bladeAt.cut.bottom - bladeAt.cut.top) }} />
+            <span
+              data-blade-time=""
+              className={`absolute left-1.5 whitespace-nowrap rounded bg-slate-950/95 px-1.5 text-[11px] leading-[17px] font-mono tabular-nums ${bladeAt.on ? 'text-cyan-100' : 'text-white'}`}
+              style={{ top: Math.max(0, bladeAt.cut.top - 19) }}
+            >
+              {formatTimecode(bladeAt.t)}
+              {bladeAt.on ? ` · ${bladeAt.on}` : ''}
+              {bladeAt.all ? ' · every track' : ''}
+            </span>
+          </>
         )}
       </div>
     ) : null;
@@ -3161,7 +3242,7 @@ export const SyncEditTimeline: React.FC<{
     if (keepGroup) setSelectedIds((ids) => [...ids.filter((x) => x !== chunk.part.id), chunk.part.id]);
     else setSelected(chunk.part.id);
     if (blade) {
-      const next = splitAt(committed, chunk, t);
+      const next = splitAt(committed, chunk, videoBridge?.bladeT?.current ?? t);
       if (next) commit(next, `Split line ${chunk.label}`);
       else say('Too close to the edge of the line to cut there.');
       return;
@@ -6836,6 +6917,7 @@ export const SyncEditTimeline: React.FC<{
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
               <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
             </div>
+            {videoBridge?.sourceOver?.({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
             {/* The picked piece of V1 has its sound with it (Mock A, 2026-12-24). */}
             {videoBridge?.pickedV1 && onScreen(videoBridge.pickedV1.start, videoBridge.pickedV1.end) && (
               <span
@@ -7061,17 +7143,23 @@ export const SyncEditTimeline: React.FC<{
         return (
           <div
             ref={splitBoxRef}
-            className="relative min-h-0 flex-auto flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
+            className={`relative min-h-0 flex-auto flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden ${blade ? 'blade-on' : ''}`}
             onPointerDown={unpickOnBlank(true)}
-            onPointerDownCapture={edgeScrollDown}
-            onPointerMove={blade ? (e) => {
-              const box = zoom.lanesRef.current?.getBoundingClientRect();
-              if (!box || e.clientX < box.left || e.clientX > box.right) return setBladeAt(null);
-              const x = e.clientX - box.left;
-              setBladeAt({ x, t: zoom.viewStart() + (x / Math.max(1, box.width)) * windowSeconds, pane: 'video' });
-            } : undefined}
+            onPointerDownCapture={(e) => {
+              if (videoBridge?.held && e.button === 0 && !(e.target as Element).closest('[data-held-after]')) videoBridge.held.onClear();
+              if (blade) pointBlade(e);
+              if (blade && e.button === 0 && e.shiftKey && videoBridge?.cutAll && videoBridge.bladeT?.current != null && !(e.target as Element).closest('[role="separator"], button')) {
+                e.stopPropagation();
+                e.preventDefault();
+                videoBridge.cutAll(videoBridge.bladeT.current);
+                return;
+              }
+              edgeScrollDown(e);
+            }}
+            onPointerMove={blade ? pointBlade : undefined}
             onPointerLeave={() => setBladeAt(null)}
           >
+            {bladeLine()}
             {videoBand && (
               <span
                 aria-hidden="true"
@@ -7084,9 +7172,30 @@ export const SyncEditTimeline: React.FC<{
               <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>{ruler}</div>
             </div>
             <div
-              className="grid min-h-0 flex-auto"
+              className="relative grid min-h-0 flex-auto"
               style={{ gridTemplateRows: split ? `minmax(0,${videoShare}fr) 5px minmax(0,${1 - videoShare}fr)` : '0px 0px minmax(0,1fr)' }}
             >
+              {/* Everything after a time held together (Y): one block over every track. */}
+              {videoBridge?.held && (
+                <div className={`grid ${headCols} absolute inset-0 z-[40] overflow-hidden custom-scrollbar [scrollbar-gutter:stable] pointer-events-none`} onWheel={pan}>
+                  <span />
+                  <div className="relative min-w-0 overflow-clip">
+                    <div ref={zoom.strip} className="absolute inset-0">
+                      <HeldAfter clock={{ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt }} held={videoBridge.held} />
+                    </div>
+                  </div>
+                </div>
+              )}
+              {videoBridge?.trimLine && (
+                <div className={`grid ${headCols} absolute inset-0 z-[41] overflow-hidden custom-scrollbar [scrollbar-gutter:stable] pointer-events-none`}>
+                  <span />
+                  <div className="relative min-w-0 overflow-clip">
+                    <div ref={zoom.strip} className="absolute inset-0">
+                      <TrimLine store={videoBridge.trimLine} clock={{ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt }} />
+                    </div>
+                  </div>
+                </div>
+              )}
               {/* The picture's area: the subtitles' part over its divider, then the video tracks. Until the divider is dragged, the free room is over the subtitles. */}
               <div className="min-h-0 flex flex-col">
                 {hasCaptions && (
@@ -7107,7 +7216,6 @@ export const SyncEditTimeline: React.FC<{
                           <TimelineGrid zoom={zoom} />
                           <div className="relative flex flex-col justify-end min-h-full">{rowsOf(captionItems)}</div>
                           {markerLines()}
-                          {bladeLine('video')}
                           <Playhead ref={playheadRef(4)} className="z-[25]" />
                         </div>
                       </div>
@@ -7163,7 +7271,6 @@ export const SyncEditTimeline: React.FC<{
                     <TimelineGrid zoom={zoom} />
                     <div className="relative flex flex-col justify-end min-h-full">{rowsOf(pictureItems)}</div>
                     {markerLines()}
-                    {bladeLine(hasCaptions ? 'audio' : 'video')}
                     <Playhead ref={playheadRef(0)} className="z-[25]" />
                   </div>
                 </div>
@@ -7220,7 +7327,6 @@ export const SyncEditTimeline: React.FC<{
                     <TimelineGrid zoom={zoom} />
                     {markerLines()}
                     {audioRows}
-                    {bladeLine('audio')}
                     <Playhead ref={playheadRef(1)} className="z-[25]" />
                   </div>
                 </div>
@@ -7457,7 +7563,7 @@ export const SyncEditTimeline: React.FC<{
           ) : (
             (() => {
               const hint: Hint | null = blade
-                ? { text: 'Click a line to cut it', keys: [['B', 'blade off']] }
+                ? { text: compactVideo ? 'Click to cut where the line is' : 'Click a line to cut it', keys: [...(compactVideo ? [['Shift', 'every track'], ['Alt', 'no snap']] as [string, string][] : []), ['B', 'blade off']] }
                 : hover && !compactVideo
                   ? ZONE_HINT[hover.zone]
                   : group.length > 1
@@ -7744,7 +7850,7 @@ export const SyncEditTimeline: React.FC<{
                 middle copies it (the line stays where it is, the copy goes where you drop it); Alt + Shift + drag slips the audio inside. With several lines picked, dragging one moves, fades or sets the gain of them all. To use the original's own voice (a laugh, a breath), drag across the Original lane to pick a stretch and drag it down onto the dub: all of it goes in, and dragged straight down it lands at its own time in the original.
               </p>
               <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-                {(compactVideo ? [VIDEO_EDIT_PLAYING, ...SHORTCUTS] : SHORTCUTS).map((section) => (
+                {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, ...SHORTCUTS] : SHORTCUTS).map((section) => (
                   <section key={section.title}>
                     <h5 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{section.title}</h5>
                     <dl className="flex flex-col">

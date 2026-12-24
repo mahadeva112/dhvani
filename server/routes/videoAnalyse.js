@@ -9,6 +9,9 @@ import { ApiError } from '../errors.js';
 import { soundOutline } from '../lib/soundOutline.js';
 import { makeReversed } from '../lib/clipReverse.js';
 import { storeSmallerCopy } from '../lib/smallerVideo.js';
+import { smoothFrames } from '../lib/smoothCut.js';
+import { ffmpegBinary } from '../lib/media.js';
+import { runWithProgress } from '../lib/smallerVideo.js';
 import { findScenes, makeProxyVideo, PROXY_HEIGHTS, SCENE_THRESHOLDS } from '../lib/videoAnalyse.js';
 
 export const videoAnalyseRouter = Router();
@@ -52,6 +55,34 @@ const lineReply = (req, res) => {
   };
   return { signal: controller.signal, send, progress, fail };
 };
+
+/**
+ * POST /api/media/smooth-cut { first, second, count } : two pictures of one
+ * size (JPEG, base64), the sides of a cut on V1; replies { frames } with the
+ * pictures between them, for the preview of a Smooth Cut.
+ */
+videoAnalyseRouter.post(
+  '/media/smooth-cut',
+  asyncHandler(async (req, res) => {
+    const { first, second } = req.body ?? {};
+    const count = Math.round(Number(req.body?.count));
+    if (![first, second].every((p) => typeof p === 'string' && p.startsWith('/9j/') && p.length < 6e6) || !(count >= 2 && count <= 24)) throw new ApiError('Those are not the two sides of a cut.', { status: 400, code: 'bad_smooth_cut' });
+    const binary = await ffmpegBinary();
+    if (!binary) throw new ApiError('A Smooth Cut needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+    const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'dhvani-smooth-'));
+    try {
+      const [a, b] = [path.join(dir, 'a.jpg'), path.join(dir, 'b.jpg')];
+      await Promise.all([fs.promises.writeFile(a, Buffer.from(first, 'base64')), fs.promises.writeFile(b, Buffer.from(second, 'base64'))]);
+      const files = await smoothFrames((args) => runWithProgress(binary, args), a, b, count, dir, 'between', 'jpg');
+      res.json({ frames: await Promise.all(files.map(async (f) => (await fs.promises.readFile(f)).toString('base64'))) });
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError('The frames between the two sides could not be made.', { status: 422, code: 'smooth_cut_failed' });
+    } finally {
+      await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  })
+);
 
 /**
  * PUT /api/media/scenes?level=normal — a video as the body. Replies with

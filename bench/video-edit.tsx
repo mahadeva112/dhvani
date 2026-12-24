@@ -25,7 +25,7 @@ import { VideoExportWindow } from '../components/VideoExportWindow';
 import { RenderQueueWindow } from '../components/RenderQueueWindow';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
 import { DEFAULT_SRT_OPTIONS, type SrtOptions } from '../services/srtService';
-import { DEFAULT_VIDEO_MIX, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, videoTimelineEnd, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
 import { scriptLinesOf } from '../services/scriptCuts';
 import type { TextItem } from '../services/textOverlay';
@@ -76,7 +76,7 @@ const REAL = new URLSearchParams(location.search).has('real');
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
 const ORIGINAL = REAL ? makeOriginal() : null;
 
-const RealTimeline: React.FC<{ dub: BenchDub; onDub: (patch: Partial<BenchDub>) => void; lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ dub, onDub, lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
+const RealTimeline: React.FC<{ total: number; dub: BenchDub; onDub: (patch: Partial<BenchDub>) => void; lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ total, dub, onDub, lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
   const edits = dub.syncEdits;
   const setEdits = (syncEdits: SyncEdits | null) => onDub({ syncEdits });
   const [snapOff, setSnapOff] = useState(false);
@@ -119,7 +119,7 @@ const RealTimeline: React.FC<{ dub: BenchDub; onDub: (patch: Partial<BenchDub>) 
       status={{ state: 'ready' }}
       onRetry={() => {}}
       sourceBuffer={ORIGINAL}
-      total={TOTAL}
+      total={Math.max(TOTAL, total)}
       targetLanguage="Hindi"
       currentTime={t}
       isPlaying={playing}
@@ -225,6 +225,8 @@ const Bench = () => {
     if (KEEP && screenText) localStorage.setItem('bench.screenText', JSON.stringify(screenText));
   }, [KEEP, screenText]);
   const [looks, setLooks] = useState<VideoLook[]>([]);
+  const [cutFx, setCutFxList] = useState<import('../services/cutFx').CutFx[]>([]);
+  (window as unknown as { benchCutFx: unknown }).benchCutFx = cutFx;
   const [captionStyle, setCaptionStyle] = useState(DEFAULT_CAPTION_STYLE);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
   const [mainKeys, setMainKeys] = useState<ClipKeys | null>(null);
@@ -244,8 +246,9 @@ const Bench = () => {
   })) as unknown as AudioSegment[];
   (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys, screenText, texts, tracks, captions, captionStyle, dub };
   /** App.tsx handleArrangeV1, on the bench's own state. */
+  const project = { ...dub, videoTrim: trim, videoInserts: inserts, videoTracks: tracks, videoTexts: texts, videoLooks: looks, videoTransform: { ...mainMove, keys: mainKeys }, subtitleEdits: { 'target:synced': { cues: captions, basis: '', ...(away.current && { away: away.current }) } } } as unknown as BatchJob;
   const onArrangeV1 = (map: TimeMap, how: ArrangeHow) => {
-    const out = arrangeV1({ ...dub, videoTrim: trim, videoInserts: inserts, videoTracks: tracks, videoTexts: texts, videoLooks: looks, videoTransform: { ...mainMove, keys: mainKeys }, subtitleEdits: { 'target:synced': { cues: captions, basis: '', ...(away.current && { away: away.current }) } } } as never, map, how) as Partial<BatchJob>;
+    const out = arrangeV1(project, map, how) as Partial<BatchJob>;
     if (!('videoRuns' in out)) return;
     onDub({ videoRuns: out.videoRuns ?? null, syncBank: (out.syncBank ?? dub.syncBank) as typeof bank, syncBaseReport: (out.syncBaseReport ?? dub.syncBaseReport) as typeof report, syncEdits: out.syncEdits ?? null });
     setTrim(out.videoTrim ?? null);
@@ -258,11 +261,31 @@ const Bench = () => {
       away.current = cues.away;
     }
   };
+  /** App.tsx handleWholeEdit, the same way. */
+  const onWhole = (change: (job: BatchJob) => { updates: Partial<BatchJob> }, label: string, cues?: EditedSubtitle[]) => {
+    const { updates: out } = change(project);
+    (window as unknown as { benchSteps: string[] }).benchSteps = [...((window as unknown as { benchSteps?: string[] }).benchSteps ?? []), label];
+    onDub({
+      ...('videoRuns' in out && { videoRuns: out.videoRuns ?? null }),
+      ...(out.syncBank && { syncBank: out.syncBank as typeof bank }),
+      ...(out.syncBaseReport && { syncBaseReport: out.syncBaseReport as typeof report }),
+      ...('syncEdits' in out && { syncEdits: out.syncEdits ?? null }),
+    });
+    if ('videoTrim' in out) setTrim(out.videoTrim ?? null);
+    if (out.videoInserts) setInserts(out.videoInserts);
+    if (out.videoTexts) setTexts(out.videoTexts);
+    if (out.videoLooks) setLooks(out.videoLooks);
+    const list = cues ?? out.subtitleEdits?.['target:synced']?.cues;
+    if (list) setCaptions(list);
+  };
   return (
     <V1RunsContext.Provider value={dub.videoRuns}>
     <VideoEditWindow
+      cutFx={cutFx}
+      onCutFxChange={setCutFxList}
       runs={dub.videoRuns}
       onArrangeV1={onArrangeV1}
+      whole={{ project, apply: onWhole }}
       captionsLinked={linked}
       onCaptionsLinkedChange={setLinked}
       video={{ url: BENCH_VIDEO, name: BENCH_VIDEO.split('/').pop() ?? 'video.mp4' }}
@@ -293,7 +316,7 @@ const Bench = () => {
       wordTiming={{ status: 'idle', retry: () => {} }}
       onSeek={seek}
       onTogglePlay={() => setPlaying((p) => !p)}
-      total={30}
+      total={videoTimelineEnd(inserts, Math.max(30, ...texts.map((x) => x.end)))}
       playbackRate={rate}
       onPlaybackRateChange={setRate}
       timelines={{
@@ -313,7 +336,7 @@ const Bench = () => {
         if (cut !== undefined) setTrim(cut);
       }}
       renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
-        <RealTimeline dub={dub} onDub={onDub} lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={seek} leadIn={leadIn} onLeadInChange={setLeadIn} playing={playing} getLiveTime={getLiveTime} />
+        <RealTimeline total={videoTimelineEnd(inserts, Math.max(0, ...texts.map((x) => x.end)))} dub={dub} onDub={onDub} lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={seek} leadIn={leadIn} onLeadInChange={setLeadIn} playing={playing} getLiveTime={getLiveTime} />
       ) : (
         <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={seek} />
       )}

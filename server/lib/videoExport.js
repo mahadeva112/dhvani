@@ -10,7 +10,9 @@ import { ApiError, badRequest } from '../errors.js';
 import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { cleanPictureFx, keyCube, keySettings as pickedColour, pictureFilters } from './pictureTools.js';
-import { arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
+import { personFilters } from './personFilters.js';
+import { smoothCount, smoothFrames, smoothSides } from './smoothCut.js';
+import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
@@ -32,9 +34,10 @@ export { keyValue };
 const ROOT = path.join(os.tmpdir(), 'dhvani-video-export');
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** The files a job may hold: source video, inserts, audio and caption pictures. */
-const FILE_NAME = /^(video\.(mp4|mov|mkv|webm|m4v|avi|mts|mpg|mpeg|wmv)|insert_\d{5}\.media|dub\.(wav|mp3|m4a)|track_\d{2,}\.(wav|mp3)|c_\d{5}\.png)$/i;
+const FILE_NAME = /^(video\.(mp4|mov|mkv|webm|m4v|avi|mts|mpg|mpeg|wmv)|insert_\d{5}\.media|cut_\d{5}\.ivf|dub\.(wav|mp3|m4a)|track_\d{2,}\.(wav|mp3)|c_\d{5}\.png)$/i;
 const CAPTION_FILE = /^c_\d{5}\.png$/;
 const INSERT_FILE = /^insert_\d{5}\.media$/;
+const CUT_FILE = /^cut_\d{5}\.ivf$/;
 
 export const QUALITIES = ['high', 'standard', 'small'];
 
@@ -506,8 +509,11 @@ export const insertSettings = (clip) => {
   const motionBlur = still === 'blur' ? 0 : Math.min(1, Math.max(0, value(clip.motionBlur, 0)));
   // Its own look (Clip inspector › Color): the same sums as a look on the Look lane, over all of it.
   const look1 = clip.look && still !== 'blur' ? lookSettings([{ ...clip.look, start: 0, end: LOOK_ALL }], 0, LOOK_ALL)[0] : null;
+  // One side of the person coloured, or what is behind them blurred, on the clip's own clock.
+  const person = clip.person && still !== 'blur' ? personLooks([{ ...clip.person, start: 0, end: LOOK_ALL }], 0, LOOK_ALL)[0] : null;
   return {
     ...(look1 && { grade: look1 }),
+    ...(person && { person }),
     ...((clip.slow === 'blend' || clip.slow === 'smooth') && !still && clip.freeze !== true && { slow: clip.slow }),
     speed: Math.min(4, Math.max(0.25, speed)),
     freeze: clip.freeze === true || Boolean(still),
@@ -691,6 +697,14 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   else if (steps) filters.push(rampSetpts(steps, from0));
   else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
   filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
+  // One side of the person coloured, and what is behind them blurred, on the file's own frames; `CUT_AT` is the cut's input once it has a number.
+  if (clip.person && clip.width > 0 && clip.height > 0) {
+    const p = clip.person;
+    const name = `pc${(personMade += 1)}`;
+    const box = { width: clip.width, height: clip.height, start: 0, end: span + 0.1, at: p.at - from0, only: p.only, blur: p.blur };
+    // In the chain's own middle: what comes in is named, and what goes out is what comes next.
+    filters.push([`null[${name}in]`, ...personFilters({ ...box, input: `[${name}in]`, mask: CUT_AT, output: '', name, grade: p.grade ? lookFilter({ ...p.grade, start: 0, end: LOOK_ALL }, 0) : '' })].join(';'));
+  }
   // A mask on the file's own frames, before it is cut to what lands in the frame (its shares are of the whole picture).
   const mask = clip.mask ? maskSettings(clip.mask) : null;
   if (mask) filters.push('format=rgba', maskFilter(mask));
@@ -903,8 +917,11 @@ export const mainFxFilters = (fx, at, { input, image = null, base, output, name,
   return out;
 };
 
+/** The decoder a see-through WebM needs: ffmpeg's own read VP8 and VP9 without what is clear. Null for any other file. */
+export const clearDecoder = (report) => (/alpha_mode\s*:\s*1/i.test(report || '') ? (/Video: vp9/i.test(report) ? 'libvpx-vp9' : /Video: vp8/i.test(report) ? 'libvpx' : null) : null);
+
 /** Cut effects on V1 (services/cutFx.ts): checked, in range, only those the stretch exported reaches. */
-const CUT_FX_KINDS = new Set(['whip', 'zoomBlur', 'lightLeak', 'flash', 'dip', 'glitch']);
+const CUT_FX_KINDS = new Set(['whip', 'zoomBlur', 'lightLeak', 'flash', 'dip', 'glitch', 'smooth']);
 export const cutFxSettings = (raw, start = 0, end = Infinity) => {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) throw new ApiError('The cut effects are invalid: export again.', { status: 400, code: 'export_bad_cutfx' });
@@ -975,6 +992,9 @@ export const cutFxFilters = (fx, start = 0, fps = 30, frameWidth = 1920, width =
   return out;
 };
 
+/** Stands in a clip's filters for the input that is its cut-out, until inputs are numbered. */
+const CUT_AT = '[CUT_AT]';
+let personMade = 0;
 let clearMade = 0;
 /** Sharpen, grain and vignette on a clip: they have no see-through, so the clip's own is set aside and put back after. */
 const clearKept = (fx) => {
@@ -1092,6 +1112,20 @@ export const lookSettings = (raw, start, end) => {
   return out;
 };
 
+/** The looks on one side of the person, and background blurs, from a request: each with the cut the page sent (server/lib/personFilters.js). */
+export const personLooks = (raw, start, end) => {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 200).flatMap((p) => {
+    const span = { start: Number(p?.start), end: Number(p?.end), at: Number(p?.at) };
+    if (!CUT_FILE.test(String(p?.file)) || !Object.values(span).every(Number.isFinite)) throw new ApiError('A cut-out of the person is missing: export again.', { status: 400, code: 'export_missing_cut' });
+    const only = p.only === 'person' || p.only === 'background' ? p.only : undefined;
+    const blur = Math.min(1, Math.max(0, Number(p.blur) || 0));
+    const grade = only && p.math ? lookSettings([{ ...p.math, start: span.start, end: span.end }], start, end)[0] : undefined;
+    if (!(span.end > start && span.start < end) || (!blur && !grade)) return [];
+    return [{ file: p.file, at: span.at, start: Math.max(span.start, start), end: Math.min(span.end, end), only, blur, ...(grade && { grade }) }];
+  });
+};
+
 /**
  * The stretches of an MP4 `duration` seconds long that are kept when `removed` (seconds on the
  * MP4's own clock, 0 at the trim's start) are left out: V1 pieces cut away in Video edit.
@@ -1162,7 +1196,7 @@ export const graphInFile = async (args, dir) => {
 };
 
 /** `dubReady`: the dub given is the finished sound of this very stretch (soundRender.js), so it is read from its start. */
-export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
+export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   // ReviewPicture holds V1's last frame under later clips. A trim may begin entirely in that tail.
   const extend = sourceDuration > 0 && start + duration > sourceDuration;
@@ -1187,8 +1221,16 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
   for (const entry of plans) {
     if (!entry.plan) continue;
     inputOf.set(entry, inputOf.size);
+    if (entry.clip.decoder) args.push('-c:v', entry.clip.decoder);
     if (entry.plan.seek > 0) args.push('-ss', entry.plan.seek.toFixed(3));
     args.push('-i', entry.clip.file);
+  }
+  // The person's cut-outs of clips, after the clips themselves.
+  const cutOf = new Map();
+  for (const entry of plans) {
+    if (!entry.plan || !entry.clip.person) continue;
+    cutOf.set(entry, inputOf.size + cutOf.size);
+    args.push('-i', entry.clip.person.file);
   }
   const pix = encoder?.pix || 'yuv420p';
   const filters = [];
@@ -1199,7 +1241,7 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
     mainIn = '[v1sdr]';
   }
   if (!copyVideo && !blank && !tailOnly) {
-    let next = captionsAt + (concat ? 1 : 0) + inputOf.size;
+    let next = captionsAt + (concat ? 1 : 0) + inputOf.size + cutOf.size;
     for (const [n, fx] of mainFx.entries()) {
       const at = mainFxSpan(fx, { start, end: start + duration, sourceDuration });
       if (!at) continue;
@@ -1214,6 +1256,23 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
       filters.push(...mainFxFilters(fx, at, { input, image, base: mainIn, output, name: `m${n}`, start, size: pictureSize ?? { width, height }, fps, hdr }));
       mainIn = output;
     }
+    // Smooth Cuts: the frames made between a cut's two sides, over the ones that were there.
+    for (const [n, fx] of cutFx.entries()) {
+      for (const [k, part] of (fx.smooth ?? []).entries()) {
+        args.push('-framerate', num(fps, 3), '-start_number', String(part.first), '-t', num(part.count / fps, 4), '-i', part.files);
+        const [seq, output] = [`[sm${n}_${k}]`, `[v1s${n}_${k}]`];
+        filters.push(`[${next++}:v]setpts=PTS-STARTPTS+${num(part.at - start, 5)}/TB${seq}`, `${mainIn}${seq}overlay=eof_action=pass:repeatlast=0:format=auto${output}`);
+        mainIn = output;
+      }
+    }
+    // Looks on the person alone, or behind them: on the video's own picture, before it is cut or moved.
+    for (const [n, p] of persons.entries()) {
+      args.push('-i', p.file);
+      const output = `[v1p${n}]`;
+      const size = pictureSize?.width ? pictureSize : { width, height };
+      filters.push(...personFilters({ input: mainIn, mask: `[${next++}:v]`, output, name: `vp${n}`, width: size.width, height: size.height, start: p.start - start, end: p.end - start, at: p.at - start, only: p.only, blur: p.blur, grade: p.grade ? lookFilter(p.grade, start) : '' }));
+      mainIn = output;
+    }
   }
   let videoOut = '0:v:0';
   // A window of the picture first (Frame), then the size of the MP4.
@@ -1224,7 +1283,7 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
     const v1Blur = blurFrames(mainBlur) > 1 ? `,tmix=frames=${blurFrames(mainBlur)}` : '';
     const hold = extend ? `,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},trim=duration=${duration.toFixed(3)}` : '';
     const last = tailOnly ? 'reverse,trim=end_frame=1,setpts=PTS-STARTPTS,' : '';
-    const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${hold}${v1Blur}${blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
+    const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
     const regional=looks.some(l=>l.window||l.denoise)
@@ -1243,9 +1302,11 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
       const { plan, clip } = entry;
       const input = captionsAt + (concat ? 1 : 0) + inputOf.get(entry);
       const layer = `[insert${index}]`;
-      filters.push(`[${input}:v]${plan.filters.join(',')}${layer}`);
+      const chain = cutOf.has(entry) ? plan.filters.join(',').replaceAll(CUT_AT, `[${captionsAt + (concat ? 1 : 0) + cutOf.get(entry)}:v]`) : plan.filters.join(',');
+      filters.push(`[${input}:v]${chain}${layer}`);
       const mode = BLENDS[clip.blend];
-      if (mode && mode !== 'normal') {
+      // On a clear ground there is nothing yet to mix with: laid as it is.
+      if (mode && mode !== 'normal' && !clear) {
         // A blend mode: the layer laid on a clear frame, mixed with the picture by the mode, and kept only where the layer shows (its alpha).
         filters.push(
           `${picture}split=2[ba${index}][bc${index}]`,
@@ -1289,7 +1350,9 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
         picture=next
       })
     }else if (graded && labelled) {
-      filters.push(`${picture}${graded}[graded]`);
+      // What is clear stays clear: the looks have no see-through of their own.
+      if (clear) filters.push(`${picture}format=rgba,split=2[gc0][ga0]`, '[ga0]alphaextract[gm0]', `[gc0]${graded}[gd0]`, '[gd0][gm0]alphamerge[graded]');
+      else filters.push(`${picture}${graded}[graded]`);
       picture = '[graded]';
     }
     // Cut effects on V1's cuts (whip, zoom blur, light leak, flash, dip), over the whole picture, under the captions.
@@ -1518,8 +1581,20 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const dir = jobDir(id, root);
   if (!dir || !fs.existsSync(dir)) throw new ApiError('That export is not there any more: export again.', { status: 404, code: 'export_gone' });
   const names = await fs.promises.readdir(dir);
-  const videoName = names.find((n) => /^video\./i.test(n));
+  let videoName = names.find((n) => /^video\./i.test(n));
   const dubName = names.find((n) => /^dub\./i.test(n));
+  // Nothing under the clips: a black video of the size and length asked for, whose frames only keep the time.
+  if (!videoName && request.nothingUnder && dubName) {
+    const under = request.nothingUnder;
+    const [w, h, rate] = [Number(request.width), Number(request.height), Number(under.fps)];
+    const seconds = Number(request.end);
+    if (![w, h, rate, seconds].every((n) => Number.isFinite(n) && n > 0) || w > 7680 || h > 4320 || rate > 120 || seconds > 6 * 3600) throw new ApiError('That is not a size and length a timeline can have.', { status: 400, code: 'bad_setting' });
+    const tool = await ffmpegBinary();
+    if (!tool) throw new ApiError('Making the MP4 needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
+    // Small: it is drawn over from edge to edge, at the size asked for.
+    await runWithProgress(tool, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=black:s=320x180:r=${exportFps(rate) ?? num(rate, 3)}`, '-t', (seconds + 0.2).toFixed(3), '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-pix_fmt', 'yuv420p', path.join(dir, 'video.mp4')], { signal });
+    videoName = 'video.mp4';
+  }
   if (!videoName || !dubName) throw new ApiError('The video or the dub did not arrive: export again.', { status: 400, code: 'export_missing_files' });
   let video = path.join(dir, videoName);
   const originalDub = path.join(dir, dubName);
@@ -1538,19 +1613,26 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     const size = clipPictureSize(videoReport);
     if (!size.width || !size.height) throw new ApiError('This video has no picture to export.', { status: 422, code: 'no_video' });
     onEncoder?.('Putting V1 in order');
-    video = await arrangeVideo(video, runs, {
+    const file = video;
+    const place = {
       dir,
       fps: reportFps(videoReport),
-      width: size.width,
-      height: size.height,
-      hasAudio: Boolean(readStreams(videoReport).audioCodec),
-      ...pictureFormat(videoReport),
       start: Math.max(0, Number(request.start) || 0),
       end: Number(request.end) > 0 ? Number(request.end) : undefined,
       run: (args, onTime) => runWithProgress(binary, args, { signal, onTime }),
       graph: (args) => graphInFile(args, dir),
+    };
+    video = await arrangeVideo(file, runs, {
+      ...place,
+      width: size.width,
+      height: size.height,
+      hasAudio: Boolean(readStreams(videoReport).audioCodec),
+      ...pictureFormat(videoReport),
       onShare: (share) => onProgress?.(share),
     });
+    // V1's sound cut apart from its picture (J and L cuts).
+    const soundRuns = runSettings(request.soundRuns);
+    if (soundRuns && readStreams(videoReport).audioCodec) video = await arrangeSound(file, video, soundRuns, place);
     onProgress?.(0);
     videoReport = (await mediaReport(video)) || '';
   }
@@ -1595,10 +1677,11 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   for (const clip of inserts) {
     if (!sizes.has(clip.file)) {
       const report = (await mediaReport(clip.file)) || '';
-      sizes.set(clip.file, { ...clipPictureSize(report), hdr: isHdr(report) });
+      sizes.set(clip.file, { ...clipPictureSize(report), hdr: isHdr(report), clear: clearDecoder(report) });
     }
     const size = sizes.get(clip.file);
     if (request.keepHdr !== true && size.hdr) clip.hdr = true;
+    if (size.clear) clip.decoder = size.clear;
     if (!size.width || !size.height) throw new ApiError(`A video clip (${path.basename(clip.file)}) has no picture to export.`, { status: 422, code: 'no_video' });
     Object.assign(clip, { width: size.width, height: size.height, ...(size.duration !== undefined && { duration: size.duration }) });
   }
@@ -1630,6 +1713,13 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
   const looks = lookSettings(request.looks, start, end);
   const cutFx = cutFxSettings(request.cutFx, start, end);
+  // Looks on one side of the person, V1's and the clips' own, each with its cut-out.
+  const persons = personLooks(request.persons, start, end);
+  for (const [n, p] of [...persons, ...inserts.flatMap((c) => (c.person ? [c.person] : []))].entries()) {
+    if (!names.includes(p.file)) throw new ApiError('A cut-out of the person is missing: export again.', { status: 400, code: 'export_missing_cut' });
+    p.file = path.join(dir, p.file);
+    if (p.grade) await writeLookFiles(p.grade, dir, `person_look_${n}`);
+  }
   // Each look's LUT as a .cube file beside the job, for lut3d.
   for (const [n, look] of looks.entries()) {
     await writeLookFiles(look, dir, `look_${n}`);
@@ -1652,25 +1742,67 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
   const transform = mainMoveFilters(request.transform, 2, 2, '', '', transformKeys) ? clipLook({ transform: request.transform ?? {} }).transform : null;
   const blank = request.pictureOff === true;
+  // Smooth Cuts: the last frame before each cut and the first after it, and the frames between them made from the two.
+  for (const [n, fx] of cutFx.entries()) {
+    if (fx.kind !== 'smooth' || blank) continue;
+    onEncoder?.('Smoothing the cuts');
+    try {
+      const side = smoothSides(fx.at, fx.seconds, Array.isArray(request.cuts) ? request.cuts.map((c) => ({ start: Number(c?.start), end: Number(c?.end) })) : []);
+      const frame = 1 / fps;
+      // On whole frames: `before` of them up to the cut, `after` from it on.
+      const [left, right] = [Math.round(side.left * fps), Math.round(side.right * fps)];
+      const count = smoothCount(side.half * 2, fps);
+      const before = Math.min(left - 1, Math.floor(count / 2));
+      const after = count - Math.floor(count / 2);
+      if (before < 1) continue;
+      const run = (args) => runWithProgress(binary, args, { signal });
+      const still = async (number, name) => {
+        const file = path.join(dir, name);
+        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', ((number + 0.5) * frame).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', HDR_TO_NORMAL] : []), file]);
+        if (!fs.existsSync(file)) throw new Error('no picture there');
+        return file;
+      };
+      const [first, second] = [await still(left - before - 1, `smooth_${n}_a.png`), await still(right + after, `smooth_${n}_b.png`)];
+      const total = before + after;
+      await smoothFrames(run, first, second, total, dir, `smooth_${n}`);
+      const files = path.join(dir, `smooth_${n}_%02d.png`);
+      fx.smooth = [
+        { files, first: 1, count: before, at: (left - before) * frame },
+        { files, first: before + 1, count: after, at: right * frame },
+      ];
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      logger.warn(`Could not smooth the cut at ${fx.at.toFixed(2)} s (${String(err.message).slice(0, 200)}); it stays a plain cut.`);
+    }
+  }
   const { dub, report: autoDialogue } = !blank && request.autoDialogue !== false
     ? await fitExportDialogue(video, originalDub, { signal, pauseOnly: request.pauseOnly === true })
     : { dub: originalDub, report: { state: 'off' } };
   // The format (pack 3): codec and its file type, frame rate, bitrate, sound.
   const codec = exportCodec(request.codec);
   const { ext, label: formatLabel } = EXPORT_CODECS[codec];
+  const clear = request.clear === true && blank && codec === 'vp9';
   const outFps = exportFps(request.fps);
   const mbps = Number(request.bitrateMbps);
   const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
-  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && mainFx.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && mainFx.length === 0 && persons.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
   // Set by the loudness pass below; a picture copied as it is finishes before that pass, with none.
   let loudness = null;
   const finish = async (encoderLabel) => {
+    // Rendered in place: it stays in the job, for the page to take.
+    if (request.keepHere === true) {
+      const target = path.join(dir, `made.${ext}`);
+      await fs.promises.rm(target, { force: true });
+      await fs.promises.rename(output, target);
+      onProgress?.(1);
+      return { path: '', bytes: (await fs.promises.stat(target)).size, encoder: encoderLabel, width, height, duration: keptSeconds + lead };
+    }
     await fs.promises.mkdir(folder, { recursive: true });
     // A name the user picked in the Save dialog (and agreed to replace) is kept; otherwise a free one.
     const target = request.replace === true ? path.join(folder, `${safeFileName(request.name, 'Dhvani video')}.${ext}`) : freeName(folder, request.name, ext);
@@ -1752,7 +1884,8 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     if (!measured) logger.warn('Loudness could not be measured (silent?); the MP4 keeps its own level.');
   }
 
-  const encoders = await workingEncoders(codec);
+  // See-through: VP9 with its alpha, a keyframe a second so it scrubs in the preview.
+  const encoders = clear ? [{ name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : await workingEncoders(codec);
   if (encoders.length === 0) throw new ApiError(codec === 'h264' ? 'No video encoder works here.' : `This computer's ffmpeg cannot make ${formatLabel}: pick H.264.`, { status: 503, code: 'no_encoder' });
   // H.265 and VP9 need about 60 % of H.264's bits for the same picture.
   const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'vp9' ? 0.6 : 1));
@@ -1763,7 +1896,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        await graphInFile(buildExportArgs({ video, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }), dir),
+        await graphInFile(buildExportArgs({ video, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }), dir),
         { signal, onTime }
       );
       return await finish(encoder.label);

@@ -1,4 +1,6 @@
+import type { TextItem } from './textOverlay.ts';
 import { insertTrack, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
+import type { VideoLook } from './videoLooks.ts';
 
 /*
  * Everyday edits of the clips over V1 (Mock A, 2026-12-24), as DaVinci
@@ -49,6 +51,61 @@ export const nearestMark = (edges: number[], marks: SnapMark[], within: number):
       if (Math.abs(by) < (best ? Math.abs(best.by) - 1e-9 : within)) best = { mark, by };
     }
   return best;
+};
+
+/**
+ * Where the Blade cuts for a pointer at `t`: on the mark near it (the playhead,
+ * another track's edge, a marker…), else on a whole frame. The line drawn and
+ * the cut made are both this time, so a cut lands where it was shown.
+ */
+export const bladeTime = (t: number, marks: SnapMark[] | null, within: number, rate: number): { t: number; on: string | null } => {
+  const near = marks && nearestMark([t], marks, within);
+  return near ? { t: Math.max(0, near.mark.t), on: near.mark.name } : { t: Math.max(0, Math.round(t * rate) / rate), on: null };
+};
+
+/**
+ * A clip and its neighbour on the track (`way` 1: the one after, -1: the one
+ * before) in each other's place, what is empty between them kept between
+ * them. Nothing else moves; a transition made for the old cut goes. Null at
+ * the end of the track.
+ */
+export const swapClips = (clips: VideoInsert[], id: string, way: 1 | -1): VideoInsert[] | null => {
+  const clip = clips.find((c) => c.id === id);
+  if (!clip) return null;
+  const row = clips.filter((c) => insertTrack(c) === insertTrack(clip)).sort((a, b) => a.start - b.start);
+  const at = row.indexOf(clip);
+  const [left, right] = way === 1 ? [clip, row[at + 1]] : [row[at - 1], clip];
+  if (!left || !right) return null;
+  const end = videoInsertEnd(right, Infinity);
+  const plain = { dissolve: undefined, dip: undefined, wipe: undefined };
+  return clips.map((c) =>
+    c === right ? { ...c, ...plain, start: left.start } : c === left ? { ...c, ...plain, start: cutMs(end - (videoInsertEnd(left, Infinity) - left.start)) } : c
+  );
+};
+
+const cutMs = (v: number) => Math.round(v * 1000) / 1000;
+/** The shortest half of a text or a look a cut may leave, seconds. */
+const MIN_HALF = 0.2;
+
+/**
+ * A text cut in two at `at`: the first half keeps its way in, the second its
+ * way out, so nothing plays twice at the cut. Null too near an end, and for a
+ * text whose animation runs over its whole time (it would start again).
+ */
+export const splitText = (item: TextItem, at: number, id: string): [TextItem, TextItem] | null => {
+  if (at < item.start + MIN_HALF - 1e-6 || at > item.end - MIN_HALF + 1e-6 || !textCuts(item)) return null;
+  const t = cutMs(at);
+  return [{ ...item, end: t, animOut: 'none' }, { ...item, id, start: t, animIn: 'none' }];
+};
+/** Whether a text can be cut in two: no animation, keyframe or word change is timed from its start. */
+export const textCuts = (item: TextItem): boolean => !(item.preset || item.build || item.keys || item.swaps?.length || item.comp || item.lottie || item.copy || item.kinetic);
+
+/** A look cut in two at `at`, its window's tracked points going on where they were; null too near an end. */
+export const splitLook = (look: VideoLook, at: number, id: string): [VideoLook, VideoLook] | null => {
+  if (at < look.start + MIN_HALF - 1e-6 || at > look.end - MIN_HALF + 1e-6) return null;
+  const t = cutMs(at);
+  const points = look.window?.points;
+  return [{ ...look, end: t }, { ...look, id, start: t, ...(points?.length && { window: { ...look.window!, points: points.map((p) => ({ ...p, t: p.t - (t - look.start) })) } }) }];
 };
 
 /** Where playing starts again and ends in a loop: the In–Out range when one is set, else what is picked, else all of it. */

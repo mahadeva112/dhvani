@@ -62,3 +62,34 @@ test('a real MP4: pieces in their new order, black in the gap, the original’s 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a real MP4 with a J cut: the next piece is heard before it is seen, and the picture keeps its cut', async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arrange-sound-'));
+  try {
+    const id = await startJob(root);
+    const dir = jobDir(id, root);
+    // Red with sound, then green silent: two seconds each.
+    await exec(binary, ['-hide_banner', '-loglevel', 'error', ...['red', 'lime'].flatMap((c) => ['-f', 'lavfi', '-i', `color=c=${c}:s=320x180:r=25:d=2`]), '-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*440*t)*lt(t,2)':s=48000:d=4", '-filter_complex', '[0][1]concat=n=2[v]', '-map', '[v]', '-map', '2:a', '-pix_fmt', 'yuv420p', path.join(dir, 'video.mp4')]);
+    await exec(binary, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono', '-t', '3', path.join(dir, 'dub.wav')]);
+    const runs = [{ at: 0, from: 2, to: 4, so: -1 }, { at: 2, from: 1, to: 2, si: -1 }];
+    const soundRuns = [{ at: 0, from: 2, to: 3 }, { at: 1, from: 0, to: 2 }];
+    const out = await renderVideoExport(id, { name: 'j', start: 0, end: 3, width: 320, height: 180, quality: 'small', originalDb: 0, duck: false, autoDialogue: false, runs, soundRuns }, { root, folder: path.join(root, 'out') });
+    assert.match(await mediaReport(out.path), /Duration: 00:00:03\.0/);
+    const at = async (s) => {
+      const { stdout } = await exec(binary, ['-hide_banner', '-loglevel', 'error', '-ss', String(s), '-i', out.path, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { encoding: 'buffer' });
+      return ['r', 'g', 'b'].filter((_, n) => stdout[n] > 120).join('');
+    };
+    assert.deepEqual([await at(0.5), await at(1.9), await at(2.1), await at(2.8)], ['g', 'g', 'r', 'r']);
+    const { stdout: pcm } = await exec(binary, ['-hide_banner', '-loglevel', 'error', '-i', out.path, '-ac', '1', '-ar', '8000', '-f', 's16le', '-'], { encoding: 'buffer', maxBuffer: 1e8 });
+    const loud = (from, to) => {
+      let peak = 0;
+      for (let i = Math.round(from * 8000); i < to * 8000; i++) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i * 2)));
+      return peak > 2000;
+    };
+    assert.deepEqual([loud(0.05, 0.95), loud(1.05, 1.2), loud(1.8, 2.1), loud(2.7, 2.95)], [false, true, true, true]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

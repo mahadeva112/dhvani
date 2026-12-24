@@ -95,3 +95,34 @@ test('V1 never cut trims too, never past its file or shorter than a piece can be
   assert.equal(editEdge(whole, 30, { kind: 'end', at: 0 }, 5), null);
   assert.deepEqual(spans(editEdge(whole, 30, { kind: 'start', at: 0 }, 99)!.runs), [[29.8, 29.8, 30]]);
 });
+
+test('V1\'s sound cut apart from the picture: rolled at a cut, kept through moves, back on the picture', async () => {
+  const { editSound, resetSound, soundRuns, soundLimits, swapMap } = await import('./v1Runs.ts');
+  const runs = [{ at: 0, from: 0, to: 10 }, { at: 10, from: 20, to: 30 }];
+  const pieces = piecesOf(runs, null);
+  assert.equal(soundRuns(runs), runs, 'the same list while none is');
+  // The next piece's sound starts 2 s before its picture (J cut).
+  const j = editSound(pieces, 60, { kind: 'roll', piece: 0 }, -2)!;
+  assert.deepEqual(j.runs, [{ at: 0, from: 0, to: 10, so: -2 }, { at: 10, from: 20, to: 30, si: -2 }]);
+  assert.deepEqual(soundRuns(j.runs), [{ at: 0, from: 0, to: 8 }, { at: 8, from: 18, to: 30 }]);
+  // The picture's own runs are as they were, and a swap takes the sounds' ends along.
+  const swapped = mapRuns(j.runs, swapMap({ start: 0, end: 10 }, { start: 10, end: 20 }));
+  assert.deepEqual(swapped, [{ at: 0, from: 20, to: 30, si: -2 }, { at: 10, from: 0, to: 10, so: -2 }]);
+  assert.deepEqual(soundRuns(swapped), [{ at: 0, from: 20, to: 30 }, { at: 10, from: 0, to: 8 }]);
+  assert.deepEqual(resetSound(piecesOf(j.runs, null), 60, 1), runs);
+  // Its end alone: silence after it, as far as there is sound; out again to the next piece's.
+  const short = editSound(pieces, 60, { kind: 'end', piece: 0 }, -3)!;
+  assert.deepEqual(soundRuns(short.runs), [{ at: 0, from: 0, to: 7 }, { at: 10, from: 20, to: 30 }]);
+  assert.deepEqual(soundLimits(piecesOf(short.runs, null), 60, { kind: 'end', piece: 0 }), [-6.8, 3]);
+  // On past the last picture, to the file's end.
+  assert.equal(editSound(pieces, 60, { kind: 'end', piece: 1 }, 99)!.by, 30);
+});
+
+test('a Blade cut in one stretch of the video holds a sound cut elsewhere, and joins again without it', async () => {
+  const { editSound, resetSound, savedRuns, soundRuns } = await import('./v1Runs.ts');
+  const pieces = piecesOf([{ at: 0, from: 0, to: 30 }], { splits: [12] });
+  const quiet = editSound(pieces, 30, { kind: 'start', piece: 1 }, 1.5)!;
+  assert.deepEqual(quiet.runs, [{ at: 0, from: 0, to: 12 }, { at: 12, from: 12, to: 30, si: 1.5 }]);
+  assert.deepEqual(soundRuns(quiet.runs), [{ at: 0, from: 0, to: 12 }, { at: 13.5, from: 13.5, to: 30 }]);
+  assert.equal(savedRuns(resetSound(piecesOf(quiet.runs, null), 30, 1), 30), null);
+});

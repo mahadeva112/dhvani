@@ -452,7 +452,7 @@ import {
 } from './services/voiceChangeService';
 import type { VoiceEffect } from './services/voiceEffects';
 import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
-import { runsEnd, type TimeMap } from './services/v1Runs';
+import { runsEnd, soundRuns, type TimeMap } from './services/v1Runs';
 import { type ArrangeHow, arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
@@ -2139,7 +2139,7 @@ export default function App() {
    * live dub's own engine, and its element runs on unheard as the clock.
    */
   const liveRuns = timelinePlaying ? activeJob?.videoRuns ?? null : null;
-  const liveBed = useMemo(() => (liveRuns ? bedClips(liveRuns) : []), [liveRuns]);
+  const liveBed = useMemo(() => (liveRuns ? bedClips(soundRuns(liveRuns)) : []), [liveRuns]);
   const liveRunsRef = useRef(liveRuns);
   liveRunsRef.current = liveRuns;
   const timelineModeRef = useRef(timelinePlaying);
@@ -2259,6 +2259,8 @@ export default function App() {
         ...(activeJob?.videoLooks ?? []).map(item => item.end),
         clipsEnd(liveDubClips),
         runsEnd(activeJob?.videoRuns ?? []),
+        // V1's sound let run on past its last picture.
+        runsEnd(soundRuns(activeJob?.videoRuns ?? [])),
         audioTimelineEnd(activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles),
         0
       ),
@@ -3891,21 +3893,29 @@ export default function App() {
    * along moves with them in one step, and the dub is rendered where its lines
    * are now. Undo puts all of it back.
    */
-  const handleArrangeV1 = (map: TimeMap, how: ArrangeHow, label: string) => {
+  const handleArrangeV1 = (map: TimeMap, how: ArrangeHow, label: string) =>
+    handleWholeEdit((job) => {
+      const updates = arrangeV1(job, map, how);
+      // With Link off the dub's file stays as it is.
+      return { updates, render: how.link };
+    }, label);
+
+  /**
+   * An edit of the whole timeline (services/wholeTimeline.ts): one change of
+   * the project and one step to undo; the dub is rendered again when it changed.
+   */
+  const handleWholeEdit = (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => {
     const job = queueRef.current.find((j) => j.id === activeJob?.id);
     if (!job) return;
-    const updates = arrangeV1(job, map, how);
+    const { updates, render } = change(job);
     if (Object.keys(updates).length === 0) return;
     updateJob(job.id, updates, { label });
-    if (!how.link || !updates.syncBank || !updates.syncBaseReport) return;
-    scheduleSyncEditRender(job.id, {
-      bank: updates.syncBank,
-      bankBlob: job.syncBankBlob,
-      baseReport: updates.syncBaseReport,
-      edits: updates.syncEdits ?? null,
-      sourceDuration: sourceDurationOf(job),
-      source: job.audioBuffer,
-    });
+    const bank = updates.syncBank ?? job.syncBank;
+    const baseReport = updates.syncBaseReport ?? job.syncBaseReport;
+    if (!bank || !baseReport || !('syncBank' in updates || 'syncEdits' in updates)) return;
+    const edits = 'syncEdits' in updates ? updates.syncEdits ?? null : job.syncEdits ?? null;
+    if (render === false || (render === undefined && JSON.stringify(withoutAudioClips(edits)) === JSON.stringify(withoutAudioClips(job.syncEdits)) && !updates.syncBank)) return;
+    scheduleSyncEditRender(job.id, { bank, bankBlob: job.syncBankBlob, baseReport, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer });
   };
 
   /**
@@ -8850,6 +8860,7 @@ export default function App() {
           onSyncFromScratch={handleSyncFromScratch}
           onSyncEditsChange={handleSyncEditsChange}
           onArrangeV1={handleArrangeV1}
+          onWholeEdit={handleWholeEdit}
           onVideoInsertsChange={handleVideoInsertsChange}
           syncAudio={
             activeJob?.syncBank
@@ -9014,7 +9025,11 @@ export default function App() {
           onCancelTranslation={activeJob ? () => cancelTranslation(activeJob.id) : undefined}
           onOpenPromptModal={() => setIsPromptModalOpen(true)}
           onOpenVoiceChanger={() => setIsVoiceChangerOpen(true)}
-          onChangeTimelines={(change, label) => activeJob && updateJobWith(activeJob.id, change, { label })}
+          onChangeTimelines={(change, label, buffers) => {
+            if (!activeJob) return;
+            if (buffers) setTrackBuffers((all) => ({ ...all, ...buffers }));
+            updateJobWith(activeJob.id, change, { label });
+          }}
           onChangeVoiceOf={(file, onDone) => {
             setVoiceChangeTake({ file, onDone });
             setIsVoiceChangerOpen(true);

@@ -1081,6 +1081,11 @@ export const useGenerateBoxes = ({
     addAtPlayhead,
     render,
     badge,
+    /** Every file made for a generated clip's spot, the shown one first. */
+    filesOf: (id: string): File[] => {
+      const info = takes[id];
+      return info ? [info.files[info.shown], ...info.files.filter((_, n) => n !== info.shown)] : [];
+    },
     popover,
     runningCount,
     /** Whether a track has boxes (its empty-lane hint hides). */

@@ -12,9 +12,11 @@ import type { TextItem } from '../services/textOverlay';
  */
 
 /** Stretches where any text is on T2, overlapping ones joined. */
-export const behindSpans = (texts: TextItem[]): { start: number; end: number }[] => {
-  const spans = texts
-    .filter((t) => t.behind && t.end > t.start)
+export const behindSpans = (texts: TextItem[]) => joinSpans(texts.filter((t) => t.behind));
+/** Stretches in time order, overlapping ones joined. */
+export const joinSpans = (list: { start: number; end: number }[]): { start: number; end: number }[] => {
+  const spans = list
+    .filter((t) => t.end > t.start)
     .map((t) => ({ start: t.start, end: t.end }))
     .sort((a, b) => a.start - b.start);
   const out: { start: number; end: number }[] = [];
@@ -125,7 +127,7 @@ export const PersonLaneBody: React.FC<{ clock: LaneClock; spans: { start: number
   <div className={`absolute inset-0 ${on ? '' : 'opacity-35'}`}>
     {spans.map((s) => {
       if (!clock.onScreen(s.start, s.end)) return null;
-      const check: SpanCheck = checks.get(spanId(s)) ?? { state: 'checking', done: 0, of: 1 };
+      const check: SpanCheck = checks.get(spanId(s)) ?? [...checks].find(([id]) => { const [a, b] = id.split('-').map(Number); return a <= s.start + 0.01 && b >= s.end - 0.01; })?.[1] ?? { state: 'checking', done: 0, of: 1 };
       const look =
         check.state === 'found'
           ? { cls: 'border-emerald-400/50 text-emerald-200 bg-[repeating-linear-gradient(135deg,rgba(52,211,153,.2)_0_6px,rgba(52,211,153,.07)_6px_12px)]', icon: <Check className="w-3 h-3 shrink-0" />, text: 'Person cut out', tip: 'Every frame here is cut and ready: texts on T2 go behind the person' }

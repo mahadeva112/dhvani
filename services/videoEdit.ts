@@ -6,6 +6,7 @@
 
 import { cleanV1Fx, withOldBlur, type V1Fx } from './v1Fx.ts';
 import { lookMath, normalizeLooks, type LookMath, type VideoLook } from './videoLooks.ts';
+import { personPass, type PersonPass } from './personLook.ts';
 import { COMP_START, cleanSound } from '../server/lib/soundMix.js';
 import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, TILT_DEPTH } from '../server/lib/clipFx.js';
 import { normalizeMask } from './clipMask.ts';
@@ -96,12 +97,18 @@ export interface VideoInsert {
   reversed?: { of: string; end: number };
   /** Turned off (D): it keeps its place on the timeline, but is not in the picture, the MP4 or (enabled) Resolve; its own sound is muted with it. */
   off?: boolean;
+  /** Other files for the same place, one of them playing (services/clipTakes.ts). */
+  takes?: import('./clipTakes').ClipTakes;
+  /** It plays one of the project's timelines, made into its file (services/nested.ts). */
+  nest?: import('./nested').NestRef;
+  /** A file made of it that plays in the preview in its stead (services/rendered.ts). */
+  rendered?: import('./rendered').ClipRender;
   /** Its own look: colours this clip only, wherever it goes (the Look lane colours whatever is under it). */
   look?: ClipLook | null;
 }
 export type SlowMotion = 'blend' | 'smooth';
 export const isSlowMotion = (v: unknown): v is SlowMotion => v === 'blend' || v === 'smooth';
-export type ClipLook = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version'>;
+export type ClipLook = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version' | 'only' | 'showOnly'>;
 
 /** The clips of the compound `id`, in time order. */
 export const compoundMembers = (clips: VideoInsert[], id: string) => clips.filter((c) => c.compound?.id === id).sort((a, b) => a.start - b.start || insertTrack(a) - insertTrack(b));
@@ -425,6 +432,8 @@ export interface ClipTransform {
   motionBlur?: number;
   /** V1 only: its effects over stretches of it (services/v1Fx.ts). */
   fx?: V1Fx[];
+  /** V1 only: stretches of it rendered, for the preview (services/rendered.ts). */
+  rendered?: import('./rendered').V1Render[];
   /** V1 only: an HDR video's own colours left as they are in the MP4 (brought to normal ones unless set). */
   hdr?: 'keep';
   /** Turned in depth (3D), degrees: forward or back about its across line (tiltX), sideways about its up line (tiltY); unset flat. */
@@ -471,6 +480,7 @@ export const mainTransform = (raw: Partial<ClipTransform> | null | undefined): C
   ...clipTransform({ transform: raw ?? null }),
   ...mainFx(withOldBlur(cleanV1Fx(raw?.fx), finite(raw?.motionBlur, 0))),
   ...(raw?.hdr === 'keep' && { hdr: 'keep' as const }),
+  ...(Array.isArray(raw?.rendered) && raw.rendered.length > 0 && { rendered: raw.rendered }),
 });
 /** Whether a size and place changes anything. */
 export const isMoved = ({ zoom, x, y, rotation }: ClipTransform) => Math.abs(zoom - 1) > 0.0005 || Math.abs(x) > 0.0005 || Math.abs(y) > 0.0005 || Math.abs(rotation % 360) > 0.005;
@@ -1136,17 +1146,20 @@ export interface InsertLayer {
   motionBlur?: number;
   /** Its own look, as the sums that draw it. */
   look?: LookMath;
+  /** What of its look goes on the person alone, or on what is behind them. */
+  person?: PersonPass;
   slow?: SlowMotion;
 }
 
-const looksKept = new WeakMap<object, LookMath | null>();
-/** A clip's own look as the sums that draw it; null with none, or one that changes nothing. */
-const clipLookOf = (clip: Pick<VideoInsert, 'look'>): LookMath | null => {
-  if (!clip.look) return null;
+const looksKept = new WeakMap<object, { look: LookMath | null; person: PersonPass | null }>();
+const NO_LOOK = { look: null, person: null };
+/** A clip's own look as the sums that draw it, on all of it and on the person alone; null for what it has none of. */
+const clipLookOf = (clip: Pick<VideoInsert, 'look'>): { look: LookMath | null; person: PersonPass | null } => {
+  if (!clip.look) return NO_LOOK;
   let math = looksKept.get(clip.look);
   if (math === undefined) {
     const look = normalizeLooks([{ ...clip.look, id: 'clip', start: 0, end: 1 }])[0];
-    math = look && look.strength > 0 ? lookMath(look) : null;
+    math = look && look.strength > 0 ? { look: look.only ? null : lookMath(look), person: personPass(look) } : NO_LOOK;
     looksKept.set(clip.look, math);
   }
   return math;
@@ -1218,7 +1231,8 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       }),
       ...(finite(clip.motionBlur, 0) > 0 && clip.still !== 'blur' && { motionBlur: within(finite(clip.motionBlur, 0), 0, 1) }),
       ...(isSlowMotion(clip.slow) && !clip.still && !clip.freeze && { slow: clip.slow }),
-      ...(clipLookOf(clip) && clip.still !== 'blur' && { look: clipLookOf(clip)! }),
+      ...(clipLookOf(clip).look && clip.still !== 'blur' && { look: clipLookOf(clip).look! }),
+      ...(clipLookOf(clip).person && clip.still !== 'blur' && { person: clipLookOf(clip).person! }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).

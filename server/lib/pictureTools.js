@@ -88,11 +88,11 @@ export const keySettings = (raw) => {
   return masks.every(Boolean) && matrix ? { masks, matrix } : null;
 };
 
-/** Sharpen, vignette and grain made safe, 0–1 each; undefined with none. */
+/** Sharpen, vignette, grain and background blur made safe, 0–1 each; undefined with none. */
 export const cleanPictureFx = (raw) => {
   if (!raw || typeof raw !== 'object') return undefined;
   const one = (v) => (fin(v) ? Math.round(within(v, 0, 1) * 100) / 100 : 0);
-  const out = { sharpen: one(raw.sharpen), vignette: one(raw.vignette), grain: one(raw.grain) };
+  const out = { sharpen: one(raw.sharpen), vignette: one(raw.vignette), grain: one(raw.grain), blur: one(raw.blur) };
   const kept = Object.fromEntries(Object.entries(out).filter(([, v]) => v > 0));
   return Object.keys(kept).length > 0 ? kept : undefined;
 };

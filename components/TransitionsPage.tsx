@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
+import { InspectorRange } from './InspectorCard';
+import { SmoothStrip } from './SmoothCuts';
+import type { SmoothFrames } from '../services/smoothCuts';
 import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
 import { startCardDrag } from './LibraryMarks';
 import { AddsTo, LibraryTile, TileGrid, TileHead } from './LibraryTile';
@@ -34,6 +37,7 @@ const TILES: { kind: TransitionKind; label: string; hint: string; swatch: string
 
 /** The V1 cut effects' tiles: how each looks at the cut. */
 const CUT_SWATCH: Record<CutFxKind, string> = {
+  smooth: `linear-gradient(90deg,${A},${A} 20%,${B} 80%,${B})`,
   whip: `linear-gradient(90deg,${A},${A}66 35%,${B}66 65%,${B})`,
   zoomBlur: `radial-gradient(circle at 50% 50%,${B} 15%,${B}88 35%,${A} 80%)`,
   lightLeak: `linear-gradient(90deg,${A},#ffb347 40%,#ff6f61 60%,${B})`,
@@ -176,7 +180,7 @@ export const TransitionsPage: React.FC<{
  * The transitions on V1's own cuts, as the Inspector shows them with V1 picked (2026-12-19,
  * docs/library-inspector-fix-mock.html): what is on the timeline is set where it is picked, not in the Library.
  */
-export const V1CutFxList: React.FC<{ cutFx: CutFx[]; onCutFx: (list: CutFx[]) => void; onSeek: (t: number) => void }> = ({ cutFx, onCutFx, onSeek }) =>
+export const V1CutFxList: React.FC<{ cutFx: CutFx[]; onCutFx: (list: CutFx[]) => void; onSeek: (t: number) => void; /** How a Smooth Cut's frames are coming, by its id. */ smooth?: Map<string, SmoothFrames>; /** Plays a cut over and over; null stops. */ onPlayCut?: (fx: CutFx | null) => void; playing?: string | null }> = ({ cutFx, onCutFx, onSeek, smooth, onPlayCut, playing = null }) =>
   cutFx.length === 0 ? (
     <p className="text-[11px] text-slate-500">None: V1's cuts are straight cuts. The Library's Transitions page puts one on the cut at the playhead.</p>
   ) : (
@@ -184,7 +188,8 @@ export const V1CutFxList: React.FC<{ cutFx: CutFx[]; onCutFx: (list: CutFx[]) =>
       {[...cutFx]
         .sort((a, b) => a.at - b.at)
         .map((fx) => (
-          <div key={fx.id} className="h-7 px-1 rounded-[3px] flex items-center gap-2 text-[11.5px] text-slate-200 hover:bg-white/[0.04]">
+          <React.Fragment key={fx.id}>
+          <div className="h-7 px-1 rounded-[3px] flex items-center gap-2 text-[11.5px] text-slate-200 hover:bg-white/[0.04]">
             <button type="button" onClick={() => onSeek(fx.at)} title="Go to this cut" className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-default">
               <span className="font-mono tabular-nums text-slate-400">{fmt(fx.at)}</span>
               <span className="flex-1 truncate">{CUT_FX.find((k) => k.kind === fx.kind)?.label}</span>
@@ -194,6 +199,23 @@ export const V1CutFxList: React.FC<{ cutFx: CutFx[]; onCutFx: (list: CutFx[]) =>
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+          {fx.kind === 'smooth' && (
+            <div className="flex flex-col gap-1 px-1 pb-2">
+              <InspectorRange label="Length" value={Math.round(fx.seconds * 25)} min={3} max={15} step={1} shown={`${Math.round(fx.seconds * 25)} fr`} onChange={(n) => onCutFx(setCutFx(cutFx, fx.at, 'smooth', n / 25))} def={7} />
+              {smooth?.get(fx.id)?.frames.length ? <SmoothStrip frames={smooth.get(fx.id)!.frames} /> : null}
+              <div className="flex flex-col items-start gap-1.5 text-[11px] leading-snug text-slate-400">
+                {onPlayCut && (
+                  <button type="button" aria-pressed={playing === fx.id} onClick={() => onPlayCut(playing === fx.id ? null : fx)} className={`h-7 px-2.5 rounded-md text-[12px] whitespace-nowrap cursor-default ${playing === fx.id ? 'bg-indigo-500 text-white' : 'border border-edge text-slate-200 hover:bg-white/5'}`}>
+                    {playing === fx.id ? 'Stop' : 'Play it'}
+                  </button>
+                )}
+                <span role="status" className={smooth?.get(fx.id)?.state === 'failed' ? 'text-amber-300' : ''}>
+                  {smooth?.get(fx.id)?.state === 'making' ? 'Making its frames…' : smooth?.get(fx.id)?.state === 'failed' ? `Its frames could not be made here: ${smooth.get(fx.id)?.note ?? ''}` : 'Best on one shot, one camera. Where much moved, a clip over the cut hides it better.'}
+                </span>
+              </div>
+            </div>
+          )}
+          </React.Fragment>
         ))}
     </div>
   );

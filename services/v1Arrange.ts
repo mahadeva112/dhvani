@@ -27,7 +27,7 @@ import { cutByMap, mapRuns, mostlyIn, movedTime, regionAt, runEnd, runsEnd, runs
  */
 
 /** Less of a sentence than this on the other side of a cut goes with the rest of it; more, and the sentence is cut there. */
-const SPLIT_SPEECH = 0.6;
+export const SPLIT_SPEECH = 0.6;
 const FRAME = 1 / 60;
 /** An end for a trim that cuts nothing off: every reader stops at the timeline's own. */
 const OPEN_END = 360000;
@@ -508,7 +508,7 @@ const backCaptions = (cues: EditedSubtitle[], away: AwayCaption[], runs: V1Runs,
   return { cues: back.length ? [...cues, ...back].sort((a, b) => a.start - b.start) : cues, away: waits };
 };
 
-type ArrangeJob = Pick<
+export type ArrangeJob = Pick<
   BatchJob,
   | 'syncBank' | 'syncBaseReport' | 'syncReport' | 'syncEdits' | 'syncTakes' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes' | 'syncMarkers' | 'subtitleEdits' | 'videoGenerations'
   | 'videoRuns' | 'videoTimelines' | 'videoTrim' | 'leadIn' | 'videoInserts' | 'videoTracks' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'captionStyle'
@@ -594,7 +594,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
       }),
     };
   if (job.videoTimelines)
-    out.videoTimelines = { ...job.videoTimelines, list: job.videoTimelines.list.map((t) => (t.held ? { ...t, held: mapFields(t.held, map, over, length, job.syncAudioFiles, lanes, grew) } : t)) };
+    out.videoTimelines = { ...job.videoTimelines, list: job.videoTimelines.list.map((t) => (t.held && !t.nest ? { ...t, held: mapFields(t.held, map, over, length, job.syncAudioFiles, lanes, grew) } : t)) };
   return out;
 };
 

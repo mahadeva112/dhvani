@@ -412,7 +412,7 @@ davinciRouter.post(
       }
       let xml;
       try {
-        xml = buildFcpxml({ title: String(title || 'Dhvani dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, runs: req.body?.runs ?? null, videoTransform: req.body?.videoTransform ?? null, frame: video ? req.body?.frame ?? null : null, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
+        xml = buildFcpxml({ title: String(title || 'Dhvani dub'), fps: String(fps), startTimecode, tracks: placed, video, guide, inserts, insertSounds, stills, runs: req.body?.runs ?? null, soundRuns: req.body?.soundRuns ?? null, videoTransform: req.body?.videoTransform ?? null, frame: video ? req.body?.frame ?? null : null, lead: Math.min(3600, Math.max(0, Number(req.body?.leadIn) || 0)), cut: videoCut(req.body?.cut), onNote: (note) => { if (!notes.includes(note)) notes.push(note); } });
       } catch (err) {
         throw badRequest(err.message);
       }

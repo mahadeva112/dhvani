@@ -163,6 +163,7 @@ export const holeRamp = (edge: number, grow: number) => {
 const holes = new WeakMap<PersonMask, Map<string, HTMLCanvasElement>>();
 
 /** The person as a picture whose opacity is the hole to cut, for one Edge and Grow; made once per mask and setting. */
+export const personPicture = (mask: PersonMask, edge: number, grow: number) => holePicture(mask, edge, grow);
 const holePicture = (mask: PersonMask, edge: number, grow: number): HTMLCanvasElement | null => {
   const key = `${edge.toFixed(2)}:${grow.toFixed(2)}`;
   let byKey = holes.get(mask);

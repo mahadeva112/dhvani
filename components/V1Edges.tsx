@@ -88,13 +88,23 @@ export const V1Edges: React.FC<{
   onPick: (piece: V1Piece) => void;
   onEdit: (edit: EdgeEdit, result: EdgeResult) => void;
   onJoin: (cut: number) => void;
-}> = ({ clock, pieces, source, picked, marks, view, onPick, onEdit, onJoin }) => {
+  /** A right-click on the cut between two pieces. */
+  onCutMenu?: (cut: number, x: number, y: number) => void;
+}> = ({ clock, pieces, source, picked, marks, view, onPick, onEdit, onJoin, onCutMenu }) => {
   const { pct, onScreen, timeAt } = clock;
-  const [drag, setDrag] = useState<{ edit: EdgeEdit; piece: V1Piece; result: EdgeResult | null; limits: [number, number]; on: string | null } | null>(null);
+  const [drag, setDrag] = useState<{ edit: EdgeEdit; piece: V1Piece; result: EdgeResult | null; limits: [number, number]; on: string | null; stuck: string | null } | null>(null);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
   const live = useRef({ timeAt, marks, onEdit });
   live.current = { timeAt, marks, onEdit };
+
+  /** What holds an edge that was pulled further: the file has no more video, or another piece is there. */
+  const stuckOn = (edit: EdgeEdit, piece: V1Piece, right: boolean): string | null => {
+    const last = piece.from + piece.end - piece.start;
+    if (edit.kind === 'end') return !right ? null : last > source - 0.01 || edgeLimits(pieces, source, edit)[1] > source - last - 1e-3 ? 'the video file ends here' : 'the next piece is here';
+    if (edit.kind === 'start') return right ? null : edgeLimits(pieces, source, edit)[0] < 1e-3 - piece.from ? 'the video file starts here' : 'the piece before is here';
+    return 'no more video for this cut';
+  };
 
   const press = (kind: EdgeEdit['kind'], piece: V1Piece) => (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
@@ -130,7 +140,9 @@ export const V1Edges: React.FC<{
       if (near) d += near.by;
       result = editEdge(pieces, source, edit, d);
       // Held by a limit, it is not on what it was near.
-      setDrag({ edit, piece, result, limits, on: near && Math.abs((result?.by ?? 0) - d) < 2e-3 ? near.mark.name : null });
+      const over = d - (result?.by ?? 0);
+      const stuck = Math.abs(over) < 0.5 / rate ? null : stuckOn(edit, piece, over > 0);
+      setDrag({ edit, piece, result, limits, on: near && Math.abs((result?.by ?? 0) - d) < 2e-3 ? near.mark.name : null, stuck });
       show();
     };
     const end = (keep: boolean) => {
@@ -210,6 +222,11 @@ export const V1Edges: React.FC<{
                 className={`${handle} z-[9] w-2 -ml-1 cursor-col-resize`}
                 style={{ left: `${pct(piece.end)}%` }}
                 onPointerDown={press('roll', piece)}
+                onContextMenu={onCutMenu && ((e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onCutMenu(piece.end, e.clientX, e.clientY);
+                })}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   onJoin(piece.end);
@@ -225,14 +242,14 @@ export const V1Edges: React.FC<{
           <span className="absolute top-0.5 bottom-0.5 z-[9] !pointer-events-none rounded-[3px] border border-dashed border-white/50" style={box(Math.max(0, edge + drag.limits[0]), edge + drag.limits[1])} />
           {/* What goes, dark; what comes back, blue. */}
           <span className={`absolute top-0 bottom-0 z-[10] !pointer-events-none ${out ? 'bg-[#2f62b3]/75' : 'bg-slate-950/75'}`} style={box(Math.min(edge, now), Math.max(edge, now))} />
-          <span className={`absolute top-0 bottom-0 z-[11] w-[2px] -ml-px !pointer-events-none ${drag.on ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ left: `${pct(now)}%` }} />
+          <span className={`absolute top-0 bottom-0 z-[11] w-[2px] -ml-px !pointer-events-none ${drag.stuck ? 'bg-rose-500' : drag.on ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ left: `${pct(now)}%` }} />
           <span
             data-v1-edge-by=""
-            className={`absolute bottom-0.5 z-[12] !pointer-events-none rounded bg-slate-950/90 px-1.5 text-[11px] font-mono tabular-nums text-amber-100 whitespace-nowrap ${by < 0 ? 'translate-x-1' : '-translate-x-full -ml-1'}`}
+            className={`absolute bottom-0.5 z-[12] !pointer-events-none rounded bg-slate-950/90 px-1.5 text-[11px] font-mono tabular-nums whitespace-nowrap ${drag.stuck ? 'text-rose-200' : 'text-amber-100'} ${by < 0 ? 'translate-x-1' : '-translate-x-full -ml-1'}`}
             style={{ left: `${pct(now)}%` }}
           >
             {by >= 0 ? '+' : '−'}
-            {Math.abs(by).toFixed(2)} s{drag.on ? ` · ${drag.on}` : ''}
+            {Math.abs(by).toFixed(2)} s{drag.stuck ? ` · ${drag.stuck}` : drag.on ? ` · ${drag.on}` : ''}
           </span>
         </>
       )}

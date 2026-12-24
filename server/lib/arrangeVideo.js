@@ -99,6 +99,48 @@ export const arrangeArgs = (video, pieces, { fps, width, height, hasAudio, pix =
   return args;
 };
 
+/** ffmpeg's arguments for the original's sound alone, some of its pieces back to back (J and L cuts: it is cut elsewhere than the picture). */
+export const arrangeSoundArgs = (video, pieces, { fps, sampleRate = 48000, output }) => {
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1'];
+  const filters = [];
+  let input = 0;
+  pieces.forEach((piece, n) => {
+    const seconds = piece.frames / fps;
+    if (piece.from === null) {
+      filters.push(`anullsrc=r=${sampleRate}:cl=stereo,atrim=duration=${sec(seconds)},asetpts=PTS-STARTPTS[a${n}]`);
+      return;
+    }
+    if (piece.from > 0) args.push('-ss', sec(piece.from));
+    args.push('-t', sec(seconds + 0.5), '-i', video);
+    filters.push(`[${input}:a:0]asetpts=PTS-STARTPTS,aresample=${sampleRate},aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${sec(seconds)},atrim=duration=${sec(seconds)},asetpts=PTS-STARTPTS[a${n}]`);
+    input++;
+  });
+  filters.push(`${pieces.map((_, n) => `[a${n}]`).join('')}concat=n=${pieces.length}:v=0:a=1[a]`);
+  args.push('-filter_complex', filters.join(';'), '-map', '[a]', '-c:a', 'pcm_s24le', '-y', output);
+  return args;
+};
+
+/**
+ * `arranged` (arrangeVideo's file) with the sound of `soundRuns` in place of
+ * its own: the picture is copied as it is.
+ */
+export const arrangeSound = async (video, arranged, soundRuns, { dir, run, start, end, fps, sampleRate, graph = async (args) => args }) => {
+  const pieces = arrangedPieces(soundRuns, fps, { start, end });
+  if (pieces.length === 0) return arranged;
+  const parts = [];
+  for (let i = 0; i < pieces.length; i += AT_ONCE) {
+    const output = path.join(dir, `arranged_sound_${parts.length}.mkv`);
+    await run(await graph(arrangeSoundArgs(video, pieces.slice(i, i + AT_ONCE), { fps, sampleRate, output })));
+    parts.push(output);
+  }
+  const list = path.join(dir, 'arranged_sound.ffconcat');
+  await fs.promises.writeFile(list, ['ffconcat version 1.0', ...parts.map((p) => `file '${path.basename(p)}'`)].join('\n'));
+  const output = path.join(dir, 'arranged_with_sound.mkv');
+  await run(['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', '-i', arranged, '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '1:a:0', '-c', 'copy', '-y', output]);
+  await Promise.all([arranged, ...parts].map((p) => fs.promises.rm(p, { force: true })));
+  return output;
+};
+
 /**
  * Makes `video` as V1 plays it, in `dir`, and gives the new file's path.
  * `run(args, onTime)` runs one ffmpeg; `onShare` hears how much is made.

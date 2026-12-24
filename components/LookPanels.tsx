@@ -11,7 +11,7 @@ import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindo
 import { LookSlider } from './TextLookSections';
 import { CurvesCard, LutCard } from './CurvesCard';
 import { HueCurvesCard } from './HueCurvesCard';
-import { KeyFilter, PictureFxFilter, PictureToolCards, VersionsRow, useMovingGrain, type PickColour } from './PictureTools';
+import { KeyFilter, PictureFxFilter, PersonCard, PictureToolCards, VersionsRow, useMovingGrain, type PickColour } from './PictureTools';
 import { hueMatrices } from '../services/hueCurves';
 import { windowMask } from '../server/lib/clipFx.js';
 
@@ -361,7 +361,9 @@ export const LookLaneBody: React.FC<{
   onToggle?: (id: string) => void;
   /** A press on a look picked with others: true when the group drag took it. */
   onGrab?: (id: string, e: React.PointerEvent<HTMLElement>) => boolean;
-}> = ({ clock: { pct, windowSeconds, onScreen, timeAt }, looks, pickedId, length, onPick, onChange, marked, shift = 0, onToggle, onGrab }) => {
+  /** The Blade is on: a click cuts the look there. */
+  onCut?: (id: string, t: number) => void;
+}> = ({ clock: { pct, windowSeconds, onScreen, timeAt }, looks, pickedId, length, onPick, onChange, marked, shift = 0, onToggle, onGrab, onCut }) => {
   const drag = useRef<LookDrag | null>(null);
   const [draft, setDraft] = useState<VideoLook[] | null>(null);
   const shown = (draft ?? looks).map((l) => (shift && marked?.has(l.id) ? { ...l, start: l.start + shift, end: l.end + shift } : l));
@@ -375,11 +377,13 @@ export const LookLaneBody: React.FC<{
           <div
             key={l.id}
             role="button"
+            data-blade=""
             tabIndex={-1}
             title={`${def.label} · ${Math.round(l.strength * 100)} %\n${fmt(l.start)} – ${fmt(l.end)}\n\nDrag to move it · drag an edge to change how long it lasts · click to set it`}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.stopPropagation();
+              if (onCut) return onCut(l.id, timeAt(e.clientX));
               if ((e.ctrlKey || e.metaKey) && onToggle) {
                 onToggle(l.id);
                 return;
@@ -624,6 +628,7 @@ export const LookInspector: React.FC<{
         />
         <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} def={1} />
       </InspectorCard>
+      <PersonCard look={look} onChange={onChange} />
       {/* A clip has no Effects tab of its own for these: right under its look. */}
       {clip && <PictureToolCards look={look} onChange={onChange} pickColour={pickColour} picking={picking} />}
       {grade && !wide && (
@@ -695,13 +700,14 @@ export const ClipColour: React.FC<{ pickColour?: PickColour; picking?: boolean; 
         />
       </InspectorCard>
       {/* A clip with no look has them too: the first one set makes a grade that changes nothing else. */}
+      <PersonCard<ClipLook> look={{ look: 'grade', strength: 1, grade: NEUTRAL_GRADE }} onChange={onChange} />
       <PictureToolCards<ClipLook> look={{ look: 'grade', strength: 1, grade: NEUTRAL_GRADE }} onChange={(look) => (look.fx || look.key) && onChange(look)} pickColour={pickColour} picking={picking} />
       {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
       </>
     );
   }
   const whole: VideoLook = { ...look, id: 'clip', start: 0, end: 1 };
-  const save = ({ look: id, strength, grade, key, fx, versions, version }: VideoLook) => onChange({ look: id, strength, ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(versions && { versions, version }) });
+  const save = ({ look: id, strength, grade, key, fx, versions, version, only, showOnly }: VideoLook) => onChange({ look: id, strength, ...(only && { only, ...(showOnly && { showOnly }) }), ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(versions && { versions, version }) });
   return (
     <>
       <LookInspector part="look" clip pickColour={pickColour} picking={picking} look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />

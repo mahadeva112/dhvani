@@ -15,6 +15,10 @@ export interface V1Run {
   at: number;
   from: number;
   to: number;
+  /** Its own sound trimmed apart from the picture (J and L cuts): it starts this much after the picture does (before, when negative). */
+  si?: number;
+  /** And ends this much after the picture's end (before, when negative). */
+  so?: number;
 }
 export type V1Runs = V1Run[];
 
@@ -33,13 +37,25 @@ const EPS = 1e-3;
 
 export const runEnd = (run: V1Run) => run.at + run.to - run.from;
 
+/** A run's or piece's own sound edges, kept only where they are not the picture's, inside the file, and with some sound left. */
+const ownSound = (si: number, so: number, from: number, to: number, length = 0): { si?: number; so?: number } => {
+  const a = ms(Math.max(-from, si || 0));
+  const b = ms(length > 0 ? Math.min(length - to, so || 0) : so || 0);
+  if (to + b - (from + a) < MIN_RUN) return {};
+  return { ...(Math.abs(a) > EPS && { si: a }), ...(Math.abs(b) > EPS && { so: b }) };
+};
+
 /** Saved runs made safe: in time order, none over another, inside the file, those that follow on joined. */
 export const cleanRuns = (raw: unknown, length: number): V1Runs => {
   if (!Array.isArray(raw)) return [];
   const list = raw
-    .map((r) => ({ at: Number(r?.at), from: Number(r?.from), to: Number(r?.to) }))
+    .map((r) => ({ at: Number(r?.at), from: Number(r?.from), to: Number(r?.to), si: Number(r?.si ?? 0), so: Number(r?.so ?? 0) }))
     .filter((r) => [r.at, r.from, r.to].every(Number.isFinite))
-    .map((r) => ({ at: ms(Math.max(0, r.at)), from: ms(Math.max(0, r.from)), to: ms(length > 0 ? Math.min(length, r.to) : r.to) }))
+    .map((r): V1Run => {
+      const from = ms(Math.max(0, r.from));
+      const to = ms(length > 0 ? Math.min(length, r.to) : r.to);
+      return { at: ms(Math.max(0, r.at)), from, to, ...ownSound(r.si, r.so, from, to, length) };
+    })
     .filter((r) => r.to - r.from >= MIN_RUN)
     .sort((a, b) => a.at - b.at);
   const out: V1Runs = [];
@@ -50,8 +66,13 @@ export const cleanRuns = (raw: unknown, length: number): V1Runs => {
       if (run.to - run.from - late < MIN_RUN) continue;
       run.at = ms(run.at + late);
       run.from = ms(run.from + late);
+      delete run.si;
     }
-    if (last && Math.abs(runEnd(last) - run.at) <= EPS && Math.abs(last.to - run.from) <= EPS) last.to = run.to;
+    // A cut where the sound is cut elsewhere than the picture stays one, though the picture runs on through it.
+    if (last && !last.so && !run.si && Math.abs(runEnd(last) - run.at) <= EPS && Math.abs(last.to - run.from) <= EPS) {
+      last.to = run.to;
+      if (run.so) last.so = run.so;
+    }
     else out.push(run);
   }
   return out;
@@ -62,7 +83,7 @@ export const runsOf = (runs: V1Runs | null | undefined, length: number): V1Runs 
 
 /** The runs to save: null while V1 is the whole file from 0. */
 export const savedRuns = (runs: V1Runs, length: number): V1Runs | null =>
-  runs.length === 1 && runs[0].at <= EPS && runs[0].from <= EPS && runs[0].to >= length - 2 * EPS ? null : runs;
+  runs.length === 1 && runs[0].at <= EPS && runs[0].from <= EPS && runs[0].to >= length - 2 * EPS && !runs[0].si && !runs[0].so ? null : runs;
 
 /** Where V1's last run ends on the timeline. */
 export const runsEnd = (runs: V1Runs) => runs.reduce((end, run) => Math.max(end, runEnd(run)), 0);
@@ -104,6 +125,40 @@ export const runGaps = (runs: V1Runs): { start: number; end: number }[] => {
     at = Math.max(at, runEnd(run));
   }
   return out;
+};
+
+/* ---------- V1's own sound, cut apart from its picture ---------- */
+
+/** What of the sound a run or piece plays, on the timeline. */
+export interface SoundSpan {
+  start: number;
+  end: number;
+}
+/**
+ * Where each stretch's own sound plays: with its picture, but for the ends
+ * trimmed on their own. One track, so none plays over another: a sound that
+ * was let run over its neighbour gives way when another piece comes there.
+ */
+export const soundSpans = (list: { start: number; end: number; from: number; si?: number; so?: number }[]): SoundSpan[] => {
+  const out = list.map((p) => ({ start: ms(Math.max(0, p.start + (p.si ?? 0))), end: ms(p.end + (p.so ?? 0)) }));
+  for (let i = 0; i + 1 < list.length; i++) {
+    const a = out[i];
+    const b = out[i + 1];
+    if (a.end <= b.start + EPS) continue;
+    const at = (list[i].so ?? 0) > 0 ? ((list[i + 1].si ?? 0) < 0 ? list[i + 1].start : b.start) : a.end;
+    a.end = Math.max(a.start, at);
+    b.start = Math.min(b.end, at);
+  }
+  return out;
+};
+/** What the original's sound plays: V1's runs, with the ends trimmed on their own. The very same list while none is. */
+export const soundRuns = <T extends V1Runs | null | undefined>(runs: T): T => {
+  if (!runs?.some((r) => r.si || r.so)) return runs;
+  const spans = soundSpans(runs.map((r) => ({ start: r.at, end: runEnd(r), from: r.from, si: r.si, so: r.so })));
+  return cleanRuns(
+    runs.map((r, n) => ({ at: spans[n].start, from: r.from + spans[n].start - r.at, to: r.to + spans[n].end - runEnd(r) })),
+    0
+  ) as T;
 };
 
 /* ---------- Maps ---------- */
@@ -166,10 +221,24 @@ export const insertMap = (a: number, b: number, at: number): TimeMap => {
     : tidyMap([region(0, a, 0), region(a, b, at - b), region(b, Math.max(at, b), -len), region(Math.max(at, b), Infinity, 0)]);
 };
 
-/** The runs after a map: each cut where its parts went different ways. */
+/** Everything from `at` on moved `by` later. */
+export const openMap = (at: number, by: number): TimeMap => tidyMap([region(0, at, 0), region(at, Infinity, by)]);
+/** Two stretches, one after the other, in each other's place; what is empty between them stays between them, and nothing else moves. */
+export const swapMap = (a: { start: number; end: number }, b: { start: number; end: number }): TimeMap =>
+  tidyMap([region(0, a.start, 0), region(a.start, a.end, b.end - a.end), region(a.end, b.start, b.end - b.start - (a.end - a.start)), region(b.start, b.end, a.start - b.start), region(b.end, Infinity, 0)]);
+
+/** The runs after a map: each cut where its parts went different ways. Its own sound's ends go with the part at that end. */
 export const mapRuns = (runs: V1Runs, map: TimeMap): V1Runs =>
   cleanRuns(
-    runs.flatMap((run) => cutByMap(map, run.at, runEnd(run)).map((p) => ({ at: p.start + p.by, from: run.from + p.start - run.at, to: run.from + p.end - run.at }))),
+    runs.flatMap((run) =>
+      cutByMap(map, run.at, runEnd(run)).map((p) => ({
+        at: p.start + p.by,
+        from: run.from + p.start - run.at,
+        to: run.from + p.end - run.at,
+        ...(run.si && Math.abs(p.start - run.at) < EPS && { si: run.si }),
+        ...(run.so && Math.abs(p.end - runEnd(run)) < EPS && { so: run.so }),
+      }))
+    ),
     0
   );
 
@@ -212,6 +281,9 @@ export interface V1Piece {
   from: number;
   /** Left out of the MP4, where it stays on the timeline (Cut out). */
   removed: boolean;
+  /** Its own sound's ends, where they are not the picture's (V1Run). */
+  si?: number;
+  so?: number;
 }
 
 /** V1's pieces in order: its runs, cut where the Blade cut them. In and Out cut nothing here. */
@@ -221,7 +293,14 @@ export const piecesOf = (runs: V1Runs, trim: { splits?: number[]; removed?: { st
     const edges = [run.at, ...(trim?.splits ?? []).filter((t) => t > run.at + MIN_RUN / 2 && t < end - MIN_RUN / 2), end];
     return edges.slice(0, -1).map((start, n) => {
       const mid = (start + edges[n + 1]) / 2;
-      return { start: ms(start), end: ms(edges[n + 1]), from: ms(run.from + start - run.at), removed: (trim?.removed ?? []).some((r) => mid > r.start && mid < r.end) };
+      return {
+        start: ms(start),
+        end: ms(edges[n + 1]),
+        from: ms(run.from + start - run.at),
+        removed: (trim?.removed ?? []).some((r) => mid > r.start && mid < r.end),
+        ...(run.si && n === 0 && { si: run.si }),
+        ...(run.so && n === edges.length - 2 && { so: run.so }),
+      };
     });
   });
 /** The cuts between pieces: the Blade's, and where a piece meets one from another place in the video. */
@@ -279,7 +358,54 @@ export const edgeLimits = (pieces: V1Piece[], source: number, edit: EdgeEdit): [
   return [-Math.min(spare, next.from), Math.min(after, Math.max(0, pieceLen(next) - MIN_PIECE))];
 };
 
-const openMap = (at: number, by: number): TimeMap => tidyMap([region(0, at, 0), region(at, Infinity, by)]);
+const runsOfPieces = (pieces: V1Piece[], source: number): V1Runs => cleanRuns(pieces.map((p) => ({ at: p.start, from: p.from, to: p.from + p.end - p.start, si: p.si, so: p.so })), source);
+
+/** An end of a piece's own sound, or (`roll`) the cut where its sound meets the next piece's. The picture stays. */
+export interface SoundEdit {
+  kind: 'start' | 'end' | 'roll';
+  /** Which of V1's pieces. */
+  piece: number;
+}
+/** How far that end can go, seconds before and after where it is: the file's own ends, the sounds beside it, and MIN_PIECE. */
+export const soundLimits = (pieces: V1Piece[], source: number, { kind, piece: n }: SoundEdit): [number, number] => {
+  const spans = soundSpans(pieces);
+  const mine = spans[n];
+  if (!mine) return [0, 0];
+  /** The moment of the file a piece's sound is at, at `t` of the timeline. */
+  const fileAt = (i: number, t: number) => pieces[i].from + t - pieces[i].start;
+  const spare = Math.max(0, mine.end - mine.start - MIN_PIECE);
+  const before = Math.max(0, fileAt(n, mine.start));
+  const after = Math.max(0, source - fileAt(n, mine.end));
+  if (kind === 'start') return [-Math.min(before, mine.start - (spans[n - 1]?.end ?? 0)), spare];
+  const next = spans[n + 1];
+  if (kind === 'end') return [-spare, next ? Math.min(after, Math.max(0, next.start - mine.end)) : after];
+  if (!next || next.start - mine.end > EPS) return [0, 0];
+  return [-Math.min(spare, Math.max(0, fileAt(n + 1, next.start))), Math.min(after, Math.max(0, next.end - next.start - MIN_PIECE))];
+};
+/** V1 with that end of its sound taken `d` seconds along; null when it changes nothing. The picture, the dub and everything else stay. */
+export const editSound = (pieces: V1Piece[], source: number, edit: SoundEdit, d: number): { runs: V1Runs; by: number } | null => {
+  const [lo, hi] = soundLimits(pieces, source, edit);
+  const by = ms(Math.min(hi, Math.max(lo, d)));
+  if (Math.abs(by) < EPS) return null;
+  const spans = soundSpans(pieces);
+  if (edit.kind === 'start') spans[edit.piece].start += by;
+  else spans[edit.piece].end += by;
+  if (edit.kind === 'roll') spans[edit.piece + 1].start += by;
+  const list = pieces.map((p, n) => ({ ...p, si: ms(spans[n].start - p.start), so: ms(spans[n].end - p.end) }));
+  return { runs: runsOfPieces(list, source), by };
+};
+/** V1 with the sounds of piece `n` and the next meeting at the picture's cut again. */
+export const meetSound = (pieces: V1Piece[], source: number, n: number): V1Runs =>
+  runsOfPieces(pieces.map((p, i) => ({ ...p, ...(i === n && { so: 0 }), ...(i === n + 1 && { si: 0 }) })), source);
+/** V1 with a piece's sound back on its picture; the sounds it meets there make room or come back too. */
+export const resetSound = (pieces: V1Piece[], source: number, n: number): V1Runs => {
+  const [mine, before, after] = [pieces[n], pieces[n - 1], pieces[n + 1]];
+  const touches = (a?: V1Piece, b?: V1Piece) => Boolean(a && b) && Math.abs(b!.start - a!.end) < EPS;
+  return runsOfPieces(
+    pieces.map((p, i) => ({ ...p, ...(i === n && { si: 0, so: 0 }), ...(i === n - 1 && touches(before, mine) && { so: 0 }), ...(i === n + 1 && touches(mine, after) && { si: 0 }) })),
+    source
+  );
+};
 
 /** V1 with an edge taken `d` seconds along; null when it changes nothing. Trimmed video is not lost: the edge brings it back. */
 export const editEdge = (pieces: V1Piece[], source: number, edit: EdgeEdit, d: number): EdgeResult | null => {
@@ -322,7 +448,7 @@ export const editEdge = (pieces: V1Piece[], source: number, edit: EdgeEdit, d: n
       grew = by > 0 ? { side: 'end', at: piece.end, by } : { side: 'start', at: piece.end, by: -by };
     }
   }
-  const runs = cleanRuns(list.map((p) => ({ at: p.start, from: p.from, to: p.from + p.end - p.start })), source);
+  const runs = runsOfPieces(list, source);
   const splits = list.slice(1).map((p) => ms(p.start)).filter((t) => runs.some((r) => t > r.at + EPS && t < runEnd(r) - EPS));
   return { runs, map, splits, piece: { start: ms(mine.start), end: ms(mine.end) }, by, grew };
 };

@@ -1,11 +1,37 @@
 import React, { useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, FileInput, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Copy, CornerUpLeft, FileInput, Layers2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PopupMenu } from './VideoInsertLane';
 import type { VideoInsert } from '../services/videoEdit';
+import type { NestMade } from '../services/nested';
+import type { TimelineFields } from '../services/timelines';
+import type { VideoInsertAudio } from '../services/videoInsertAudio';
+import type { AudioFileInfo } from '../services/syncEditModel';
+
+/** What Video edit can do with timelines inside timelines; the project does the rest. */
+export interface NestControls {
+  /** What the picked clips and texts would make, or null. */
+  fields: (clipIds: ReadonlySet<string>, textIds: ReadonlySet<string>) => TimelineFields | null;
+  /** The clips here whose timeline changed since their file was made. */
+  old: { clip: VideoInsert; name: string; fields: TimelineFields }[];
+  /** The project's sounds, for mixing one. */
+  files: Record<string, AudioFileInfo>;
+  load: (file: string) => Promise<AudioBuffer | null>;
+  has: (clip: VideoInsert) => boolean;
+  freeName: () => string;
+  onNest: (picked: { name: string; clipId: string; clipIds: ReadonlySet<string>; textIds: ReadonlySet<string> }, made: NestMade & { audio: VideoInsertAudio | null }) => void;
+  onAgain: (clipId: string, freshId: string, made: NestMade & { audio: VideoInsertAudio | null }) => void;
+  onOpen: (clipId: string) => void;
+  /** False when it cannot be. */
+  onApart: (clipId: string) => boolean;
+}
 
 export interface TimelineControls {
   current: string;
-  list: { id: string; name: string }[];
+  list: { id: string; name: string; /** Played by a clip on another (services/nested.ts). */ nest?: boolean }[];
+  /** The open one is played by a clip on another: that one, and going back to it. */
+  outer?: { name: string; onBack: () => void } | null;
+  /** Nested timelines: making, opening and taking apart. */
+  nests?: NestControls;
   onSwitch: (id: string) => void;
   /** A new one, opened: empty, or a copy of the open one. */
   onAdd: (copy: boolean) => void;
@@ -48,7 +74,16 @@ export const TimelineName: React.FC<{ name: string; timelines?: TimelineControls
       </span>
     );
   return (
-    <span className={middle}>
+    <span className={`${middle} flex items-center justify-center gap-0.5`}>
+      {timelines.outer && (
+        <>
+          <button type="button" onClick={timelines.outer.onBack} title={`Back to ${timelines.outer.name}`} className="max-w-[45%] h-5 px-1.5 rounded inline-flex items-center gap-1 text-teal-200 hover:bg-white/10 cursor-default">
+            <CornerUpLeft className="w-3 h-3 shrink-0" />
+            <span className="truncate">{timelines.outer.name}</span>
+          </button>
+          <ChevronRight className="w-3 h-3 shrink-0 text-slate-500" />
+        </>
+      )}
       <button
         ref={button}
         type="button"
@@ -72,7 +107,7 @@ export const TimelineName: React.FC<{ name: string; timelines?: TimelineControls
           label="Timelines"
           onClose={() => setMenu(null)}
           groups={[
-            timelines.list.map((t) => ({ label: t.name, icon: t.id === timelines.current ? Check : undefined, on: () => timelines.onSwitch(t.id), disabled: t.id === timelines.current })),
+            timelines.list.map((t) => ({ label: t.name, icon: t.id === timelines.current ? Check : t.nest ? Layers2 : undefined, on: () => timelines.onSwitch(t.id), disabled: t.id === timelines.current })),
             [
               { label: 'New timeline', icon: Plus, on: () => timelines.onAdd(false) },
               { label: 'Duplicate', icon: Copy, on: () => timelines.onAdd(true) },

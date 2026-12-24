@@ -26,6 +26,10 @@ export interface TimelineSlot {
   name: string;
   /** Null for the one that is open: its fields are the project's own. */
   held: TimelineFields | null;
+  /** Made of clips picked on another, and played there by one clip (services/nested.ts). */
+  nest?: boolean;
+  /** The timeline it was last opened from. */
+  from?: string;
 }
 export interface VideoTimelines {
   current: string;

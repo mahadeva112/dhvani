@@ -1,17 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Layers, Pause, Play, Replace, Scissors } from 'lucide-react';
+import { ArrowDownToLine, Gauge, Layers, Pause, Play, Replace, ReplaceAll, Scissors } from 'lucide-react';
 
 /*
  * Video edit's Source viewer: a file from the Media bin in the Program's
- * place, with its own play head, In and Out, and three ways onto the
- * timeline at the playhead (Resolve's F9 Insert, F10 Overwrite, F12 Place on
- * top). Its keys win over the window's own while it shows: I / O mark it, not
+ * place, with its own play head, In and Out, and five ways onto the
+ * timeline (Resolve's F9 Insert, F10 Overwrite, F11 Replace, Shift + F11 Fit
+ * to Fill, F12 Place on top). Its keys win over the window's own while it shows: I / O mark it, not
  * the MP4's trim.
  */
 
 /** 62.5 -> "1:02.50" */
 const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(2).padStart(5, '0')}`;
 
+export type PlaceMode = 'insert' | 'overwrite' | 'replace' | 'fit' | 'top';
 export type SourceMarks = { in: number; out: number | null };
 
 export const SourceViewer: React.FC<{
@@ -22,7 +23,9 @@ export const SourceViewer: React.FC<{
   /** The track Insert and Overwrite go to. */
   track: number;
   busy?: boolean;
-  onPlace: (mode: 'insert' | 'overwrite' | 'top', from: number, to: number) => void;
+  onPlace: (mode: PlaceMode, from: number, to: number) => void;
+  /** The pointer is on Replace or Fit to Fill: the timeline shows where In–Out would go; null when it leaves. */
+  onPreview?: (mode: PlaceMode | null, from: number, to: number) => void;
   /** Whether keys (Space, J K L, I, O, F9/F10/F12) go to this viewer; off while the Timeline viewer beside it is the one in use. */
   active?: boolean;
   /** Match frame: go to this moment; `n` changes each time it is asked. */
@@ -31,7 +34,7 @@ export const SourceViewer: React.FC<{
   onSubclip?: (from: number, to: number) => void;
   /** The file's name is shown above the viewer already (Turbo's dual viewer), so not on the picture. */
   named?: boolean;
-}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, active = true, named = false, at = null, onSubclip }) => {
+}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, onPreview, active = true, named = false, at = null, onSubclip }) => {
   const [url, setUrl] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -62,7 +65,8 @@ export const SourceViewer: React.FC<{
     if (v.paused) void v.play().catch(() => {});
     else v.pause();
   };
-  const place = (mode: 'insert' | 'overwrite' | 'top') => {
+  const place = (mode: PlaceMode) => {
+    onPreview?.(null, 0, 0);
     if (out - marks.in >= 0.1) onPlace(mode, marks.in, out);
   };
   const latest = useRef({ time, marks, duration, place, toggle, seek });
@@ -81,6 +85,7 @@ export const SourceViewer: React.FC<{
       else if (k === 'o' && !e.shiftKey) onMarks({ in: m.in, out: Math.max(now, m.in + 0.1) });
       else if (e.key === 'F9') go('insert');
       else if (e.key === 'F10') go('overwrite');
+      else if (e.key === 'F11') go(e.shiftKey ? 'fit' : 'replace');
       else if (e.key === 'F12') go('top');
       else if (e.key === ' ' || k === 'k' || k === 'l') {
         if (e.key === ' ' || (k === 'k') === !video.current?.paused) flip();
@@ -110,6 +115,10 @@ export const SourceViewer: React.FC<{
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', up);
   };
+  const preview = (mode: PlaceMode) => ({
+    onPointerEnter: () => onPreview?.(mode, marks.in, out),
+    onPointerLeave: () => onPreview?.(null, 0, 0),
+  });
   const button = 'h-7 px-2 rounded-md flex items-center gap-1.5 text-[11.5px] whitespace-nowrap cursor-default disabled:opacity-40';
   return (
     <div className="absolute inset-0 flex flex-col bg-black rounded-[13px] overflow-hidden">
@@ -140,7 +149,7 @@ export const SourceViewer: React.FC<{
           <span className="absolute inset-y-0 bg-emerald-400/20 border-x-2 border-emerald-400" style={{ left: share(marks.in), width: `calc(${share(out)} - ${share(marks.in)})` }} />
           <span className="absolute inset-y-0 w-0.5 -ml-px bg-red-500" style={{ left: share(time) }} />
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="@container"><div className="flex items-center gap-1.5 flex-wrap">
           <button type="button" onClick={toggle} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space, K, L)" className="w-7 h-7 rounded-full bg-white text-slate-950 grid place-items-center cursor-default">
             {playing ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
           </button>
@@ -154,22 +163,28 @@ export const SourceViewer: React.FC<{
             O {clock(out)}
           </button>
           <span className="flex-1" />
-          <span className="text-[11px] text-slate-500">at the playhead on V{track}</span>
+          <span className="hidden @[980px]:inline text-[11px] text-slate-500">at the playhead on V{track}</span>
           {onSubclip && (
             <button type="button" disabled={out - marks.in < 0.1} onClick={() => onSubclip(marks.in, out)} title="Keep In–Out in the bin as a clip of its own" className={`${button} border border-[#2a2c32] text-slate-200 hover:bg-white/5`}>
-              <Scissors className="w-3.5 h-3.5" /> Subclip
+              <Scissors className="w-3.5 h-3.5" /> <span className="hidden @[860px]:inline">Subclip</span>
             </button>
           )}
           <button type="button" disabled={busy} onClick={() => place('insert')} title={`Insert (F9): put In–Out at the playhead on V${track}; what comes after moves later`} className={`${button} bg-violet-500 hover:bg-violet-400 text-white`}>
-            <ArrowDownToLine className="w-3.5 h-3.5" /> Insert <kbd className="font-mono text-[10px] opacity-75">F9</kbd>
+            <ArrowDownToLine className="w-3.5 h-3.5" /> Insert <kbd className="hidden @[760px]:inline font-mono text-[10px] opacity-75">F9</kbd>
           </button>
           <button type="button" disabled={busy} onClick={() => place('overwrite')} title={`Overwrite (F10): put In–Out at the playhead on V${track}, over what is there`} className={`${button} border border-[#2a2c32] text-slate-100 hover:bg-slate-800`}>
-            <Replace className="w-3.5 h-3.5" /> Overwrite <kbd className="font-mono text-[10px] text-slate-500">F10</kbd>
+            <Replace className="w-3.5 h-3.5" /> Overwrite <kbd className="hidden @[760px]:inline font-mono text-[10px] text-slate-500">F10</kbd>
+          </button>
+          <button type="button" disabled={busy} {...preview('replace')} onClick={() => place('replace')} title="Replace (F11): the picked clip plays this from In instead, keeping its place, length, speed and effects" className={`${button} border border-[#2a2c32] text-slate-100 hover:bg-slate-800`}>
+            <ReplaceAll className="w-3.5 h-3.5" /> Replace <kbd className="hidden @[760px]:inline font-mono text-[10px] text-slate-500">F11</kbd>
+          </button>
+          <button type="button" disabled={busy} {...preview('fit')} onClick={() => place('fit')} title="Fit to Fill (Shift + F11): In to Out fills the gap at the playhead, or the picked clip's place, its speed set to fit" className={`${button} border border-[#2a2c32] text-slate-100 hover:bg-slate-800`}>
+            <Gauge className="w-3.5 h-3.5" /> Fit <kbd className="hidden @[760px]:inline font-mono text-[10px] text-slate-500">⇧F11</kbd>
           </button>
           <button type="button" disabled={busy} onClick={() => place('top')} title="Place on top (F12): put In–Out at the playhead on the first track with room" className={`${button} border border-[#2a2c32] text-slate-100 hover:bg-slate-800`}>
-            <Layers className="w-3.5 h-3.5" /> Place on top <kbd className="font-mono text-[10px] text-slate-500">F12</kbd>
+            <Layers className="w-3.5 h-3.5" /> <span className="hidden @[760px]:inline">On top</span> <kbd className="hidden @[760px]:inline font-mono text-[10px] text-slate-500">F12</kbd>
           </button>
-        </div>
+        </div></div>
       </div>
     </div>
   );

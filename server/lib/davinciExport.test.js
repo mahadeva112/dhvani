@@ -806,6 +806,10 @@ test("V1's pieces rearranged: each a clip where it is, reading its own place in 
   // Its own sound the same way.
   const guide = [...out.matchAll(/<asset-clip ref="s2"[^>]*start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number));
   assert.deepEqual(guide, [[150, 100], [0, 100]]);
+  // A J cut: the second piece's sound from 1 s earlier, over the gap; the picture as it was.
+  const early = make({ runs: [{ at: 0, from: 6, to: 10 }, { at: 6, from: 1, to: 4, si: -1 }], soundRuns: [{ at: 0, from: 6, to: 10 }, { at: 5, from: 0, to: 4 }] });
+  assert.deepEqual([...early.matchAll(/<asset-clip ref="s2"[^>]*start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number)), [[150, 100], [0, 100]]);
+  assert.deepEqual([...early.matchAll(/<asset-clip ref="s1"[^>]*offset="(\d+)\/25s" start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number)), [[90000, 150, 100], [90150, 25, 75]]);
   // With a piece left out of the export too, from 1 s to 2 s: the clip in two, the rest that much earlier.
   const cut = make({ cut: { start: 0, end: 10, removed: [{ start: 1, end: 2 }] } });
   assert.deepEqual([...cut.matchAll(/<asset-clip ref="s1"[^>]*offset="(\d+)\/25s" start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number)), [[90000, 150, 25], [90025, 200, 50], [90125, 0, 100]]);

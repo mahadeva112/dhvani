@@ -33,6 +33,8 @@ export interface PictureFx {
   sharpen?: number;
   vignette?: number;
   grain?: number;
+  /** What is behind the person blurred (services/personLook.ts). */
+  blur?: number;
 }
 /** The picked colour's sums (server/lib/pictureTools.js keyMath). */
 export interface KeyMath {
@@ -41,7 +43,7 @@ export interface KeyMath {
   show?: boolean;
 }
 /** What a version of a look keeps: all that is its look, not where it is. */
-export type LookVersion = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'nodes'>;
+export type LookVersion = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'nodes' | 'only'>;
 
 export type LookId = 'grade' | 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
 
@@ -149,6 +151,10 @@ export interface VideoLook {
   key?: LookKey;
   /** Sharpen, vignette, film grain. */
   fx?: PictureFx;
+  /** Colours only the person, or only what is behind them, in the video it lies on (services/personLook.ts); unset is all of it. */
+  only?: 'person' | 'background';
+  /** The preview shows where it goes. Never in the MP4. */
+  showOnly?: boolean;
   /** Up to three versions of it to go between; the one shown now is in the look itself. */
   versions?: (LookVersion | null)[];
   version?: number;
@@ -313,7 +319,7 @@ const bakedGrades=new WeakMap<VideoLook['nodes'] & object,{base:string;math:Look
 export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'key'|'fx'>):LookMath{
  const math=colourMath(v)
  const key=v.strength>0?cleanKey(v.key):undefined
- const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).map(([k,a])=>[k,(a??0)*Math.min(1,v.strength)]))):undefined
+ const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).filter(([k])=>k!=='blur').map(([k,a])=>[k,(a??0)*Math.min(1,v.strength)]))):undefined
  return key||fx?{...math,...(key&&{key:keyMath(key,Math.min(1,v.strength))}),...(fx&&{fx})}:math
 }
 function colourMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'>):LookMath{
@@ -365,7 +371,7 @@ const cleanVersions = (l: Partial<VideoLook>): Pick<VideoLook, 'versions' | 'ver
   return versions.some(Boolean) || version > 0 ? { versions, version } : null;
 };
 /** The look's own settings, as a version keeps them. */
-export const versionOf = ({ look, strength, grade, key, fx, nodes }: LookVersion): LookVersion => ({ look, strength, ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(nodes?.length && { nodes }) });
+export const versionOf = ({ look, strength, grade, key, fx, nodes, only }: LookVersion): LookVersion => ({ look, strength, ...(only && { only }), ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(nodes?.length && { nodes }) });
 /** The look with version `n` shown; what it was is kept in the version it leaves. A version never set starts as a copy of that. */
 export const showVersion = <T extends LookVersion & Pick<VideoLook, 'versions' | 'version'>>(look: T, n: number): T => {
   const now = look.version ?? 0;
@@ -373,7 +379,7 @@ export const showVersion = <T extends LookVersion & Pick<VideoLook, 'versions' |
   const kept = versionOf(look);
   const versions = Array.from({ length: LOOK_VERSIONS }, (_, i) => (i === now ? kept : look.versions?.[i] ?? null));
   const next = versions[n] ?? kept;
-  const { look: _l, strength: _s, grade: _g, key: _k, fx: _f, nodes: _n, ...rest } = look;
+  const { look: _l, strength: _s, grade: _g, key: _k, fx: _f, nodes: _n, only: _o, ...rest } = look;
   return { ...rest, ...versionOf(next), versions, version: n } as T;
 };
 
@@ -393,7 +399,7 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     })):[]
     const w=l.window
     const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.h>0?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.filter(p=>p&&[p.t,p.x,p.y].every(Number.isFinite)).slice(0,32).sort((a,b)=>a.t-b.t):undefined}:null
-    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...(cleanVersions(l) ?? {}) });
+    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...((l.only === 'person' || l.only === 'background') && { only: l.only, ...(l.showOnly === true && { showOnly: true }) }), ...(cleanVersions(l) ?? {}) });
   }
   return out.sort((a, b) => a.start - b.start);
 };
@@ -414,5 +420,5 @@ export const svgMatrixValues = ({ matrix: m }: LookMath) =>
 /** The looks the MP4 needs, inside the kept stretch [from, to): times as on the dub's clock, with their sums. */
 export const looksForExport = (looks: VideoLook[], from: number, to: number) =>
   looks
-    .filter((l) => l.end > from && l.start < to && l.strength > 0)
+    .filter((l) => l.end > from && l.start < to && l.strength > 0 && !l.only)
     .map((l) => ({ start: Math.max(l.start, from), end: Math.min(l.end, to), ...(l.window?{window:{...l.window,points:l.window.points?.map(p=>({...p,t:p.t+l.start}))}}:{}),...(l.denoise?{denoise:l.denoise}:{}), ...lookMath(l) }));

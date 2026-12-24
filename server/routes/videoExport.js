@@ -212,6 +212,8 @@ videoExportRouter.put(
     const id = req.params.id;
     if (!jobDir(id)) throw badRequest('That is not a video export.');
     const controller = new AbortController();
+    // Rendered in place: the file waits in the job until the page has taken it.
+    let kept = false;
     res.on('close', () => {
       if (!res.writableFinished) controller.abort();
     });
@@ -233,14 +235,27 @@ videoExportRouter.put(
           send({ progress: share });
         },
       });
-      madeHere.add(path.resolve(made.path));
+      kept = req.body?.keepHere === true;
+      if (!kept) madeHere.add(path.resolve(made.path));
       send({ done: true, ...made });
     } catch (err) {
       if (!controller.signal.aborted) send({ error: { message: err.message, code: err.code || 'export_failed' } });
     } finally {
-      await dropJob(id);
+      if (!kept) await dropJob(id);
       if (!res.writableEnded) res.end();
     }
+  })
+);
+
+/** GET /api/video-export/:id/made : the file a render in place left in its job; the page drops the job after. */
+videoExportRouter.get(
+  '/video-export/:id/made',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const dir = jobDir(req.params.id);
+    const file = dir && ['made.mp4', 'made.webm'].map((n) => path.join(dir, n)).find((f) => fs.existsSync(f));
+    if (!file) throw new ApiError('That render is not there any more.', { status: 404, code: 'export_gone' });
+    res.sendFile(file, { headers: { 'Content-Type': file.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Cache-Control': 'no-store' } });
   })
 );
 
