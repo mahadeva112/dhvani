@@ -41,7 +41,7 @@ export const saveAiAccess = (access: AiAccess) => {
 /** Tools that change a project or add one; the rest only look. */
 export const CHANGING_TOOLS = new Set([
   'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'paste_script', 'dub_sync',
-  'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'edit_text', 'kinetic_text', 'remove_text', 'edit_video_timeline', 'add_media', 'add_clip', 'v1_cut', 'video_tracks', 'lead_in', 'edit_only', 'cut_effects', 'generate_clip', 'audio_levels', 'export_davinci', 'make_smaller', 'export_project', 'export_video', 'export_srt',
+  'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'kinetic_text', 'remove_text', 'edit_video_timeline', 'add_media', 'add_clip', 'v1_cut', 'video_tracks', 'lead_in', 'edit_only', 'cut_effects', 'generate_clip', 'audio_levels', 'export_davinci', 'make_smaller', 'export_project', 'export_video', 'export_srt',
   'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take', 'auto_fix', 'auto_retake',
 ]);
 
@@ -77,6 +77,7 @@ const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
   if (tool === 'clips' || tool === 'looks' || tool === 'dub_lines' || tool === 'markers') return args.change !== undefined && args.change !== null;
   if (tool === 'screen_text' || tool === 'captions') return (args.action !== undefined && args.action !== 'read') || args.linked !== undefined;
   if (tool === 'caption_looks') return args.action !== undefined && args.action !== 'list';
+  if (tool === 'edit_text') return Object.keys((args.change as object) ?? {}).length > 0;
   if (tool === 'copy_animation') return args.action === 'look' || args.action === 'copy';
   return false;
 };

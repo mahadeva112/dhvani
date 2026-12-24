@@ -79,3 +79,15 @@ test('normalizeComp keeps a comp and drops what is not one', () => {
   assert.equal(c.layers.length, 2);
   assert.notEqual(c.layers[0].id, c.layers[1].id);
 });
+
+test('a key may name its ease: the comp keeps the curve, and an unknown name moves straight', () => {
+  const at = (e: unknown) => {
+    const comp = normalizeComp({ layers: [{ id: 'a', type: 'text', text: { text: 'x', size: 20 }, transform: { position: { k: [{ t: 0, v: [0, 0], e }, { t: 1, v: [100, 0] }] } } }] })!;
+    return propAt(comp.layers[0].transform!.position as never, null as never, 0.5) as unknown as number[];
+  };
+  assert.ok(at('outCubic')[0] > 80);
+  assert.deepEqual(at('easeOutCubic'), at('outCubic'));
+  assert.deepEqual(at('hold'), [0, 0]);
+  assert.deepEqual(at('nonsense'), [50, 0]);
+  assert.deepEqual(at([0.215, 0.61, 0.355, 1]), at('outCubic'));
+});

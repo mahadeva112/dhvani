@@ -37,8 +37,11 @@ export interface OverlayFrame {
   person: number | null;
 }
 
-/** Pictures a second while something comes in or goes: smooth enough to read as motion, few enough to send. */
-export const MOTION_FPS = 20;
+/** Pictures a second while something moves: a new one for each frame of a 30 fps video. */
+export const MOTION_FPS = 30;
+
+/** Pictures a second of a text that moves the whole time it shows: a motion comp's own rate (60 at most), or MOTION_FPS. */
+const movingFps = (t: TextItem) => (t.comp && !t.keys && !textKinetic(t) ? Math.min(60, t.comp.fps) : Math.max(MOTION_FPS, Math.min(60, t.comp?.fps ?? 0)));
 
 type Timed = { start: number; end: number };
 
@@ -143,7 +146,10 @@ export const overlayRun = (
       points.add(Math.round(Math.min(t.end, at0 + SWAP_SECONDS) * 1e6) / 1e6);
     }
     // A loop (or keyframes, words coming one at a time, or a drawn shape following them) moves the whole time it shows.
-    if (t.keys || t.lottie || t.comp || textKinetic(t) || (t.loop && t.loop !== 'none')) for (let at = t.start + 1 / MOTION_FPS; at < t.end - 1e-6; at += 1 / MOTION_FPS) points.add(Math.round(at * 1e6) / 1e6);
+    if (t.keys || t.lottie || t.comp || textKinetic(t) || (t.loop && t.loop !== 'none')) {
+      const rate = movingFps(t);
+      for (let k = 1; t.start + k / rate < t.end - 1e-6; k++) points.add(Math.round((t.start + k / rate) * 1e6) / 1e6);
+    }
     // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
     if (cutFps > 0 && t.behind) {
       const until = Math.min(t.end, trim.end);

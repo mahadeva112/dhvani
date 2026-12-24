@@ -82,7 +82,12 @@ export const EASES: Record<string, Ease> = {
 };
 export const easeOf = (e: unknown): Ease | undefined => {
   if (e === 'linear' || e === 'hold') return e;
-  if (typeof e === 'string' && EASES[e]) return EASES[e];
+  if (typeof e === 'string') {
+    // "easeOutCubic", as other tools write it, is outCubic here.
+    const short = e.replace(/^ease(In|Out)/, (_, way: string) => way.toLowerCase());
+    const name = [e, short].find((n) => Object.hasOwn(EASES, n));
+    return name ? EASES[name] : undefined;
+  }
   if (Array.isArray(e) && e.length === 4 && e.every((x) => typeof x === 'number' && Number.isFinite(x))) return e as [number, number, number, number];
   return undefined;
 };

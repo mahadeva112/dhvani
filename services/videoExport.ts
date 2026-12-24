@@ -265,7 +265,7 @@ export const exportVideoMp4 = async ({
         drawn++;
         onProgress?.({ phase: 'captions', share: drawn / run.frames.length, encoder: null });
       });
-      entries = run.entries.map((entry) => ({ file: `c_${pad5(entry.frame)}.png`, duration: Math.round(entry.duration * 1000) / 1000 }));
+      entries = run.entries.map((entry) => ({ file: `c_${pad5(entry.frame)}.png`, duration: Math.round(entry.duration * 1e6) / 1e6 }));
     }
 
     // Each clip's picture as the preview draws it (insertLayers): bottom track first, so each is laid over the ones under it; one copy of a file used by several clips.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ffmpegBinary } from './media.js';
 import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, joinKept, graphInFile, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
@@ -51,9 +51,31 @@ test('concatList names each picture with its seconds and the last one twice', ()
       { file: 'c_00000.png', duration: 1.5 },
       { file: 'c_00001.png', duration: 2 },
     ]),
-    "ffconcat version 1.0\nfile 'c_00000.png'\nduration 1.500\nfile 'c_00001.png'\nduration 2.000\nfile 'c_00001.png'\n"
+    "ffconcat version 1.0\nfile 'c_00000.png'\noption framerate 90000\nduration 1.500000\nfile 'c_00001.png'\noption framerate 90000\nduration 2.000000\nfile 'c_00001.png'\noption framerate 90000\n"
   );
   assert.equal(concatList([]), 'ffconcat version 1.0\n');
+});
+
+test('concatList: a long run of short pictures ends where it should, with no drift', () => {
+  const list = concatList(Array.from({ length: 900 }, (_, n) => ({ file: `c_${n}.png`, duration: 1 / 30 })));
+  const total = [...list.matchAll(/^duration (.+)$/gm)].reduce((s, m) => s + Number(m[1]), 0);
+  assert.ok(Math.abs(total - 30) < 1e-6, String(total));
+});
+
+test('ffmpeg shows every picture of a 30 a second run once in a 30 fps video', { timeout: 60_000 }, async () => {
+  const binary = await ffmpegBinary();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-run-'));
+  const run = (args) => execFileSync(binary, ['-v', 'error', '-y', ...args], { cwd: dir, encoding: 'utf8' });
+  try {
+    run(['-f', 'lavfi', '-i', 'testsrc2=s=160x90:r=30:d=2', 'c_%05d.png']);
+    fs.writeFileSync(path.join(dir, 'l.ffconcat'), concatList(Array.from({ length: 60 }, (_, n) => ({ file: `c_${String(n + 1).padStart(5, '0')}.png`, duration: 1 / 30 }))));
+    const out = run(['-f', 'lavfi', '-i', 'color=black:s=160x90:r=30:d=2', '-f', 'concat', '-safe', '0', '-i', 'l.ffconcat', '-filter_complex', '[1:v]format=rgba[c];[0:v][c]overlay=0:0:eof_action=pass', '-f', 'framemd5', '-']);
+    const sums = out.split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.split(',').pop().trim());
+    assert.equal(sums.length, 60);
+    assert.equal(new Set(sums).size, 60);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('buildExportArgs lays the captions over the picture and cuts both inputs', () => {

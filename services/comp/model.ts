@@ -4,6 +4,7 @@
  * After Effects way of building motion, stored as plain JSON in the project.
  * See docs/motion-comp-engine.md.
  */
+import { easeOf } from './value.ts';
 
 export type Vec = number[];
 /** '#rrggbb' or '#rrggbbaa'. */
@@ -494,6 +495,14 @@ const plain = (v: unknown, depth = 0, budget = { n: 0 }): unknown => {
       const c = plain(x, depth + 1, budget);
       if (c !== undefined) out[k] = c;
     }
+    // Keys may name their ease ("outCubic"): kept as its curve, which is what drawing takes; an unknown one is left out.
+    if (Array.isArray(out.k))
+      for (const key of out.k) {
+        if (!isObj(key) || key.t === undefined || key.e === undefined) continue;
+        const e = easeOf(key.e);
+        if (e) key.e = e;
+        else delete key.e;
+      }
     return out;
   }
   return undefined;

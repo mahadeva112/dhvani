@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captionRun, exportSize, overlayRun } from './videoExportPlan.ts';
 import { newTextItem } from './textOverlay.ts';
+import { normalizeComp } from './comp/model.ts';
 import { DEFAULT_CAPTION_STYLE } from './captionStyle.ts';
 
 const sum = (entries: { duration: number }[]) => entries.reduce((s, e) => s + e.duration, 0);
@@ -76,9 +77,9 @@ test('captionRun with no captions is one blank as long as the trim', () => {
 
 test('captionRun with motion: pictures while a caption comes in and goes, still in between', () => {
   const run = captionRun([{ start: 1, end: 3, text: 'a' }], [], { highlight: false, animIn: 'fade', animOut: 'fade', animSeconds: 0.2 }, { start: 0, end: 4 });
-  // 0.2 s at 20 a second: 4 coming in, 4 going, one still between, plus the blank.
+  // 0.2 s at 30 a second: 6 coming in, 6 going, one still between, plus the blank.
   const moving = run.frames.filter((f) => f.text && (f.inShare < 1 || f.outShare > 0));
-  assert.equal(moving.length, 8);
+  assert.equal(moving.length, 12);
   assert.ok(moving[0].inShare > 0 && moving[0].inShare < 0.3);
   assert.ok(run.frames.some((f) => f.text && f.inShare === 1 && f.outShare === 0));
   assert.ok(Math.abs(sum(run.entries) - 4) < 1e-9);
@@ -108,22 +109,22 @@ test('overlayRun lays texts and captions over each other, with the text moving i
     ]
   );
   const popping = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [{ ...title, animIn: 'pop', animSeconds: 0.2 }], { start: 0, end: 4 });
-  assert.equal(popping.frames.filter((f) => f.texts[0] && f.texts[0].inShare < 1).length, 4);
+  assert.equal(popping.frames.filter((f) => f.texts[0] && f.texts[0].inShare < 1).length, 6);
 });
 
 test('overlayRun: a looping text gets a picture every step it shows, and each turn reuses the first turn’s pictures', () => {
   const pulse = { ...newTextItem(0, 10, 'p'), start: 0, end: 4, animIn: 'none' as const, animOut: 'none' as const, loop: 'pulse' as const, loopSpeed: 1 };
   const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [pulse], { start: 0, end: 4 });
-  // One turn of a pulse is 1.3 s: 26 steps at 20 a second, so 26 pictures of it (and the blank) for all four seconds.
-  assert.equal(run.frames.length, 27);
+  // One turn of a pulse is 1.3 s: 39 steps at 30 a second, so 39 pictures of it (and the blank) for all four seconds.
+  assert.equal(run.frames.length, 40);
   assert.ok(Math.abs(sum(run.entries) - 4) < 1e-6);
-  assert.ok(run.entries.length >= 79);
+  assert.ok(run.entries.length >= 119);
 });
 
 test('overlayRun: going takes outSeconds, apart from coming in', () => {
   const item = { ...newTextItem(0, 10, 'o'), start: 0, end: 4, animIn: 'none' as const, animOut: 'dropout' as const, outSeconds: 0.5 };
   const run = overlayRun([], [], { highlight: false, animIn: 'none', animOut: 'none', animSeconds: 0.3 }, [item], { start: 0, end: 4 });
-  assert.equal(run.frames.filter((f) => f.texts[0] && f.texts[0].outShare > 0).length, 10);
+  assert.equal(run.frames.filter((f) => f.texts[0] && f.texts[0].outShare > 0).length, 15);
 });
 
 test('overlayRun: a text behind the person gets one picture per video frame, each cut from its own frame', () => {
@@ -165,4 +166,13 @@ test('an animated text and caption get a new picture every step while they move,
   assert.equal(steps(run.entries.slice(1, -1)).filter((n) => n === 2).length, 0);
   const captions = overlayRun([{ start: 1, end: 5, text: 'Hello there' }], [], { ...DEFAULT_CAPTION_STYLE, motion: 'rise' }, [], { start: 0, end: 7 });
   assert.equal(steps(captions.entries.slice(1, -1)).filter((n) => n === 2).length, 0);
+});
+
+test('a motion comp gets a picture for each of its own frames, wherever it starts', () => {
+  const at = (fps: number, start: number) => {
+    const comp = normalizeComp({ w: 100, h: 100, fps, duration: 3, layers: [{ id: 'a', type: 'text', text: { text: 'x', size: 20 } }] })!;
+    const item = { ...newTextItem(0, 10, 'm'), start, end: start + 2, animIn: 'none' as const, animOut: 'none' as const, comp };
+    return overlayRun([], [], DEFAULT_CAPTION_STYLE, [item], { start: 0, end: 5 }).frames.filter((f) => f.texts.length).length;
+  };
+  assert.deepEqual([at(30, 0), at(30, 1.37), at(24, 0.5), at(60, 0.5), at(120, 0.5)], [60, 60, 48, 120, 120]);
 });

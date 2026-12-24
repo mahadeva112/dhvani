@@ -23,6 +23,8 @@ test('access: off refuses all, look only refuses changes, edit allows all', () =
   assert.equal(accessRefusal('read', 'captions', { action: 'read' }), null);
   assert.match(accessRefusal('read', 'captions', { linked: false }) || '', /only look/);
   assert.match(accessRefusal('read', 'add_clip') || '', /only look/);
+  assert.equal(accessRefusal('read', 'edit_text', { textId: 'a', change: {} }), null);
+  assert.match(accessRefusal('read', 'edit_text', { textId: 'a', change: { size: 9 } }) || '', /only look/);
 });
 
 test('a project and its lines as the AI app reads them', () => {

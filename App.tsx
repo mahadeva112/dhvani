@@ -7395,7 +7395,8 @@ export default function App() {
         const was = (job.videoTexts || []).find((t) => t.id === id);
         if (!was) throw new Error(`No text ${id}; dhvani_app_project_status lists them.`);
         let change = args.change && typeof args.change === 'object' ? (args.change as Record<string, unknown>) : {};
-        if (!Object.keys(change).length) throw new Error('Give change: the fields to set.');
+        // Nothing to change: the text as it is (dhvani_app_edit_comp reads its comp so).
+        if (!Object.keys(change).length) return { text: was, note: 'Nothing changed: change holds the fields to set.' };
         if (asksForIcon(change)) change = withAgentIcon(change, await loadIcons());
         const { item, ignored } = changeText(was, change);
         updateJobWith(job.id, (j) => ({ videoTexts: (j.videoTexts || []).map((t) => (t.id === id ? item : t)).sort((a, b) => a.start - b.start) }), {

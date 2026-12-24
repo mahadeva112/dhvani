@@ -136,14 +136,23 @@ export const exportEncoderArgs = (encoder, rate, quality = 'standard', fixedRate
 /**
  * The run of caption pictures as an ffconcat list: each picture for its
  * seconds. The last is named twice, as the concat reader needs to keep the
- * last one's length.
+ * last one's length. ffmpeg reads a picture as a 25 fps video, and would move
+ * every change to a 1/25 s step (two pictures at once, one never seen): the
+ * rate given counts in 1/90000 s, which 24, 25, 29.97, 30 and 60 all divide.
  */
 export const concatList = (entries) => {
   const lines = ['ffconcat version 1.0'];
+  const name = (entry) => lines.push(`file '${entry.file}'`, 'option framerate 90000');
+  // Rounded where each ends, not each by itself, so a long run of short ones does not drift.
+  const us = (seconds) => Math.round(seconds * 1e6);
+  let at = 0;
   for (const entry of entries) {
-    lines.push(`file '${entry.file}'`, `duration ${Math.max(0.001, entry.duration).toFixed(3)}`);
+    const end = Math.max(at + 0.001, at + entry.duration);
+    name(entry);
+    lines.push(`duration ${((us(end) - us(at)) / 1e6).toFixed(6)}`);
+    at = end;
   }
-  if (entries.length > 0) lines.push(`file '${entries[entries.length - 1].file}'`);
+  if (entries.length > 0) name(entries[entries.length - 1]);
   return `${lines.join('\n')}\n`;
 };
 
