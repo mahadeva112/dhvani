@@ -295,7 +295,8 @@ so. A genuinely bad key still fails immediately.
 
 ### Changing it later
 
-The first-run screen only appears once. To change keys or switch engines afterwards, open **Voice
+The first-run screen only appears once, and **Continue without keys** closes it: opening projects,
+editing and export need no key. To change keys or switch engines afterwards, open **Voice
 Settings** in the header, expand **Advanced Settings**, and choose **API & Translation Engine**. The
 form opens prefilled with what is currently running and re-validates as you edit.
 
@@ -549,7 +550,7 @@ endpoint group, which drops the saved value and falls back to `.env`.
 **The setup screen never appears.**
 It only shows when the backend can save keys. It is hidden behind a reverse proxy, when
 `ALLOW_KEY_SETUP=false`, or once you have dismissed it — clear the site data to bring it back. Use
-environment variables in those cases.
+environment variables in those cases, or **API settings** in the app.
 
 **"Too many requests to the local DHVANI backend in one minute."**
 Something is retrying in a loop. Reload the page; raise `RATE_LIMIT_PER_MINUTE` if you legitimately
