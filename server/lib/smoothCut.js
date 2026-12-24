@@ -37,8 +37,10 @@ export const smoothArgs = (first, second, count, output) => {
     '-hide_banner', '-loglevel', 'error', '-y',
     // Each picture twice: the second pair of frames is the one between them.
     '-loop', '1', '-framerate', '2', '-t', '1', '-i', first, '-loop', '1', '-framerate', '2', '-t', '1', '-i', second,
-    '-filter_complex', `[0:v]format=yuv444p,setsar=1[a];[1:v]format=yuv444p,setsar=1[b];[a][b]concat=n=2:v=1,minterpolate=fps=${fps}:mi_mode=mci:mc_mode=obmc:me_mode=bilat:search_param=128:scd=none,select='between(n,${count + 2},${count * 2 + 1})',setpts=N/25/TB[v]`,
-    '-map', '[v]', '-r', '25', '-frames:v', String(count), '-start_number', '1', output,
+    '-filter_complex', `[0:v]format=yuv444p,setsar=1[a];[1:v]format=yuv444p,setsar=1[b];[a][b]concat=n=2:v=1,minterpolate=fps=${fps}:mi_mode=mci:mc_mode=obmc:me_mode=bilat:search_param=128:scd=none,select='between(n,${count + 2},${count * 2 + 1})',settb=1/25,setpts=N[v]`,
+    // One picture a frame, on a clock of their own: on the filter's coarser one two of them fell
+    // together, and a newer ffmpeg (Linux) then left one out.
+    '-map', '[v]', '-fps_mode', 'passthrough', '-frames:v', String(count), '-start_number', '1', output,
   ];
 };
 

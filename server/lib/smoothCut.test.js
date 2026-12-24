@@ -52,6 +52,16 @@ test('a real MP4: a picture that jumps glides across the cut instead', { timeout
     const middle = Array.from({ length: 10 }, (_, i) => along(45 + i));
     assert.ok(middle.every((x, i) => i === 0 || x >= middle[i - 1] - 1), `goes one way: ${middle}`);
     assert.ok(new Set(middle.filter((x) => x > 0 && x < 12)).size >= 4, `glides: ${middle}`);
+    // Each frame of its own: on the filter's clock two fell together, and ffmpeg 7 (Linux) then made one too few.
+    const pair = ['a', 'b'].map((n) => path.join(dir, `${n}.png`));
+    await exec(binary, ['-hide_banner', '-loglevel', 'error', '-i', path.join(dir, 'video.mp4'), '-vf', "select='eq(n,40)+eq(n,60)'", '-fps_mode', 'passthrough', '-frames:v', '2', path.join(dir, 'p%d.png')]);
+    fs.renameSync(path.join(dir, 'p1.png'), pair[0]);
+    fs.renameSync(path.join(dir, 'p2.png'), pair[1]);
+    for (const count of [2, 7, 8]) {
+      const made = await smoothFrames((args) => exec(binary, args), pair[0], pair[1], count, dir, `own${count}`);
+      assert.equal(new Set(made.map((f) => fs.readFileSync(f).toString('base64'))).size, count, `${count} different frames`);
+    }
+    fs.rmSync(pair[0]);
     const small = await smoothFrames((args) => exec(binary, args), path.join(dir, 'a.png'), path.join(dir, 'a.png'), 3, dir, 'x').catch((e) => e);
     assert.ok(small instanceof Error);
   } finally {
