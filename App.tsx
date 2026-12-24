@@ -501,8 +501,9 @@ const describePipelineError = (err: unknown): string => {
   if (err instanceof DhvaniApiError) {
     switch (err.code) {
       case 'missing_api_key':
+        return `This needs your ${err.provider === 'elevenlabs' ? 'ElevenLabs' : 'API'} key. Add it in Tools and settings (Ctrl K), API settings.`;
       case 'invalid_api_key':
-        return `${err.message} (Edit the .env file in the project folder, then restart the server.)`;
+        return `${err.message} Check the key in Tools and settings (Ctrl K), API settings.`;
       case 'backend_unreachable':
         return 'The local Dhvani backend is not running. Start it with "npm run dev" and try again.';
       case 'rate_limited':
@@ -1115,7 +1116,7 @@ export default function App() {
     saveCartesiaPrefs(prefs);
   }, []);
 
-  /** Set when the user chooses to configure keys via .env instead of the UI. */
+  /** Set when the user closes the first-run window to work without the missing keys. */
   const [setupDismissed, setSetupDismissed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dhvani_setup_dismissed') === 'true';
@@ -1389,10 +1390,9 @@ export default function App() {
 
     if (missing.length > 0) {
       return {
-        title: `Not configured yet: ${missing.join(' and ')}.`,
+        title: `No key yet for ${missing.join(' and ')}.`,
         detail: backendSettings?.canSaveKeys
-          ? 'Open API Settings in the header and enter your own keys. They are saved on this ' +
-            'computer, never reach the browser, and no .env file or restart is needed.'
+          ? 'Opening projects, editing and export work without it.'
           : 'This deployment has key setup disabled, so set these as environment variables on ' +
             'the host running Dhvani and restart it.',
       };
@@ -1502,7 +1502,9 @@ export default function App() {
     } catch {
       // ignore storage errors
     }
-  }, []);
+    // One of the two keys may have been saved before closing.
+    probeBackend().catch(() => {});
+  }, [probeBackend]);
 
   const handleSetupComplete = useCallback(() => {
     setSetupDismissed(false);
@@ -8345,7 +8347,7 @@ export default function App() {
       {sourceAudioUrl && <audio key={sourceAudioUrl} ref={sourceAudioRef} muted={activeStep === 2 && reviewMuted} src={sourceAudioUrl} preload="auto" />}
       {synthAudioUrl && <audio key={synthAudioUrl} ref={synthAudioRef} muted={activeStep === 2 && reviewMuted} src={synthAudioUrl} preload="auto" />}
 
-      <ErrorPopup />
+      <ErrorPopup onAddKey={backendSettings?.canSaveKeys ? () => setIsApiSettingsOpen(true) : undefined} />
       <ArchiveNotice />
       {clickupExpertOpen && (
         <ClickupExpertWindow
@@ -8580,7 +8582,7 @@ export default function App() {
               onClick={() => setIsApiSettingsOpen(true)}
               className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-semibold cursor-default"
             >
-              Open API settings
+              Add keys
             </button>
           )}
         </div>

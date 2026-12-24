@@ -34,6 +34,8 @@ import { originalsRouter } from './routes/originals.js';
 import { smallerVideoRouter } from './routes/smallerVideo.js';
 import { videoAnalyseRouter } from './routes/videoAnalyse.js';
 import { threeStepRouter } from './routes/threeStep.js';
+import { learnedRouter } from './routes/learned.js';
+import { openLearnedLines } from './lib/learnedLines.js';
 import { sweepSmaller } from './lib/smallerVideo.js';
 import { davinciRouter } from './routes/davinci.js';
 import { videoExportRouter } from './routes/videoExport.js';
@@ -233,6 +235,7 @@ app.use('/api', originalsRouter);
 app.use('/api', smallerVideoRouter);
 app.use('/api', videoAnalyseRouter);
 app.use('/api', threeStepRouter);
+app.use('/api', learnedRouter);
 app.use('/api', davinciRouter);
 app.use('/api', videoExportRouter);
 app.use('/api', videoToolsRouter);
@@ -283,6 +286,8 @@ app.use(errorHandler);
 
 // Voiced lines kept on disk, so a dub cut short resumes without paying for them again.
 openClipStore(path.join(CONFIG_DIR, 'voiced-clips'));
+// The user's own corrected lines, which new translations learn from.
+openLearnedLines(path.join(CONFIG_DIR, 'learned-lines.json'));
 
 const server = app.listen(config.port, config.host, () => {
   const url = `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`;

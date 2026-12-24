@@ -6,7 +6,7 @@ import {
   AlertCircle,
   RefreshCw,
   ShieldCheck,
-  Terminal,
+  X,
   Server,
   Cloud,
   CloudCog,
@@ -68,13 +68,13 @@ interface SetupWizardProps {
   keySource: KeyOrigins;
   /** Called once everything is in place so the app can re-probe the backend. */
   onComplete: () => void;
-  /** Lets the user dismiss and configure via environment variables instead. */
+  /** Closes the window as it is: on first run, the app opens without the missing keys. */
   onSkip: () => void;
   configFile: string | null;
   /**
-   * 'welcome' is the first-run screen with no way out but finishing or
-   * skipping. 'settings' is the same form reopened later to change things,
-   * so it gets a close button and reflects what is already configured.
+   * 'welcome' is the first-run screen, which can always be closed: opening
+   * projects, editing and exporting need no key. 'settings' is the same form
+   * reopened later to change things, reflecting what is already configured.
    */
   variant?: 'welcome' | 'settings';
   /** Where translation currently runs, shown in the settings variant. */
@@ -225,6 +225,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const detectTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isSaving, setIsSaving] = useState(false);
+  /** First run: one service was saved while the other still has no key. */
+  const [savedPart, setSavedPart] = useState(false);
   const [elevenLabsState, setElevenLabsState] = useState<FieldState>(null);
   const [geminiState, setGeminiState] = useState<FieldState>(null);
   const [translationState, setTranslationState] = useState<FieldState>(null);
@@ -547,6 +549,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
         // Reopened from settings, a partial save is still a real change worth
         // reflecting, even if the other half is not configured yet.
         onComplete();
+      } else if (elevenLabsReady || translatorReady) {
+        setSavedPart(true);
       }
     } catch (err: any) {
       reportError(err, { title: 'The settings could not be saved', safe: 'Nothing was saved — what you typed is still in the form.' });
@@ -741,7 +745,8 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
   const dirty: Record<StepId, boolean> = {
     transcribe: elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged || uploadFormatChanged,
     translate:
-      mode !== savedMode ||
+      // With no engine saved yet, the pick alone is nothing to save.
+      (savedMode !== null && mode !== savedMode) ||
       speedFieldsChanged ||
       (mode === 'vertex' ? vertexCred.trim().length > 0 || vertexFieldsChanged : mode === 'google' ? geminiKey.trim().length > 0 || geminiFieldsChanged : gatewayChanged),
     voice: engineChanged || (engine === 'cartesia' ? cartesiaKey.trim().length > 0 || cartesiaFieldsChanged : elevenLabsKey.trim().length > 0 || elevenLabsFieldsChanged),
@@ -903,6 +908,19 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [mediaOpen]);
+
+  // First run: Escape closes it too, unless something typed would be lost or a dropdown took the key.
+  const escapeRef = useRef<() => void>(() => {});
+  escapeRef.current = () => {
+    if (!isSettings && !unsaved && !isSaving) onSkip();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) escapeRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   /* --------------------------- Try it --------------------------- */
 
@@ -1777,7 +1795,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               Welcome to Dhvani
             </h2>
             <p className="hidden @md:block text-[12.5px] text-slate-400 mt-0.5 truncate">
-              {"Connect two services and you're ready to dub. Each key is checked as you paste it."}
+              Paste your keys to transcribe, translate and dub. Editing and export work without them.
             </p>
           </div>
           <div
@@ -1813,6 +1831,15 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               <span className="hidden @lg:inline">Re-check</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={onSkip}
+            aria-label="Close and open Dhvani"
+            title="Close and open Dhvani. Add keys later in Tools and settings (Ctrl K)."
+            className="shrink-0 w-9 h-9 -mr-1.5 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 cursor-default"
+          >
+            <X className="w-[18px] h-[18px]" />
+          </button>
         </div>
 
         {/* Body. The window keeps one height for every step; this scrolls only when the screen is too short for a step. */}
@@ -1839,15 +1866,9 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
 
         {/* Footer */}
         <div className="relative px-4 @xl:px-7 py-3.5 border-t border-edge bg-slate-950/50 flex flex-wrap items-center gap-x-4 gap-y-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onSkip}
-            className="flex-1 basis-56 min-w-0 text-left text-[12.5px] text-slate-400 hover:text-slate-200 transition-colors flex items-center gap-1.5 cursor-default"
-            title="Configure the keys yourself using a .env file or environment variables"
-          >
-            <Terminal className="w-3.5 h-3.5 shrink-0" />
-            <span>I&apos;ll use a .env file instead</span>
-          </button>
+          <p className="hidden @2xl:block flex-1 min-w-0 truncate text-[12px] text-slate-500">
+            You can add keys any time in Tools and settings (Ctrl K).
+          </p>
 
           <div className="ml-auto flex items-center gap-3">
             {unsaved && (
@@ -1856,6 +1877,13 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 Unsaved changes
               </span>
             )}
+            <button
+              type="button"
+              onClick={onSkip}
+              className="h-10 px-4 flex items-center rounded-xl border border-slate-700 text-[13px] font-medium text-slate-200 hover:text-white hover:bg-slate-800 transition-colors cursor-default"
+            >
+              {savedPart ? 'Skip the rest for now' : 'Continue without keys'}
+            </button>
             <button
               type="button"
               onClick={handleSave}

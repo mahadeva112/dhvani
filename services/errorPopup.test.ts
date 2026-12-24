@@ -100,3 +100,17 @@ test('a video too big for the server to send says what to do', () => {
   assert.match(report.steps[0], /Close Dhvani and open it again/);
   assert.match(report.steps[2], /MP3 or WAV/);
 });
+
+test('a key that is not set up yet reads as a step to do, and names the service', () => {
+  const report = explainError(apiError('ElevenLabs API key is not configured. Add it in API settings, or set ELEVENLABS_API_KEY.', { code: 'missing_api_key', provider: 'elevenlabs' }), {
+    title: 'Transcription failed',
+  });
+  assert.equal(report.missingKey, 'ElevenLabs');
+  assert.equal(report.title, 'This needs your ElevenLabs key');
+  assert.doesNotMatch(report.summary, /\.env|ELEVENLABS/);
+  assert.match(report.details, /missing_api_key/);
+  assert.equal(explainError(apiError('No.', { code: 'invalid_api_key', provider: 'elevenlabs' })).missingKey, null);
+  const noAddress = explainError(apiError('Enter the image server address.', { code: 'missing_gateway_url', provider: null }));
+  assert.equal(noAddress.missingKey, null);
+  assert.equal(noAddress.summary, 'Enter the image server address.');
+});

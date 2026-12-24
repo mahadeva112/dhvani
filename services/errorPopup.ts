@@ -21,6 +21,8 @@ export interface ErrorReport {
   steps: string[];
   /** A note that nothing was lost, when the caller knows that. */
   safe: string | null;
+  /** The service whose key is not set up yet; the popup then offers to add it. */
+  missingKey: string | null;
   /** Everything a support request needs, for Copy details. */
   details: string;
   /** Run the failed action again; offered as Try again. */
@@ -41,6 +43,7 @@ const PROVIDER_NAMES: Record<string, string> = {
   elevenlabs: 'ElevenLabs',
   gemini: 'Gemini',
   cartesia: 'Cartesia',
+  vertex: 'Vertex AI',
 };
 
 const providerName = (provider: string | null | undefined): string =>
@@ -204,6 +207,8 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
   const linkCode = (err as { name?: string } | null)?.name === 'LinkError' ? String((err as { code?: string }).code) : null;
   const code = api?.code || (tooBig ? 'too_big_to_decode' : linkCode || (storageFull ? 'disk_full' : 'unknown_error'));
   const provider = providerName(api?.provider);
+  // An image or video server without an address names no service: that one keeps its own words.
+  const missingKey = api?.provider && (code === 'missing_api_key' || code === 'missing_gateway_url') ? provider : null;
   const split = splitMessage(rawMessage);
   // The browser's own words ("Failed to write blobs (IOError)") stay, under what the server said.
   const { head, said } = storageFull ? { head: STORAGE_FULL, said: stripMarkup(rawMessage) } : split;
@@ -219,14 +224,16 @@ export const explainError = (err: unknown, options: ReportOptions = {}): ErrorRe
 
   return {
     id: nextId++,
-    title: options.title || 'Something went wrong',
-    summary: head,
+    // No key yet is a step left to do, not a failure.
+    title: missingKey ? `This needs your ${missingKey} key` : options.title || 'Something went wrong',
+    summary: missingKey ? 'Add it once and Dhvani keeps it on this computer. Editing and export work without it.' : head,
     serverSaid: said,
     // Without a retry there is no Try again button to point at.
     steps: options.steps ?? stepsFor(code, provider, api?.details ?? (tooBig ? (err as { details?: unknown }).details : undefined)).map((step) =>
       options.retry ? step : step.replace(/^Press Try again\./, 'Try again.').replace(/press Try again/g, 'try again')
     ),
     safe: options.safe || null,
+    missingKey,
     details,
     retry: options.retry,
   };

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Check, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, Copy, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 import { CenteredPanel } from './CenteredPanel';
 import { onErrorReport, reportError, type ErrorReport } from '../services/errorPopup';
 
@@ -7,7 +7,10 @@ import { onErrorReport, reportError, type ErrorReport } from '../services/errorP
  * The one window every error opens in, mounted once at the app root. A new
  * error replaces the one on screen; Close or Escape dismisses it.
  */
-export const ErrorPopup: React.FC = () => {
+export const ErrorPopup: React.FC<{
+  /** Opens API settings, offered when a key is missing. Left out where keys can't be saved from the app. */
+  onAddKey?: () => void;
+}> = ({ onAddKey }) => {
   const [report, setReport] = useState<ErrorReport | null>(null);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -54,8 +57,12 @@ export const ErrorPopup: React.FC = () => {
       {report && (
         <>
           <header className="flex items-start gap-3">
-            <span className="shrink-0 w-9 h-9 rounded-full bg-rose-500/15 text-rose-300 flex items-center justify-center">
-              <AlertCircle className="w-5 h-5" />
+            <span
+              className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center ${
+                report.missingKey ? 'bg-indigo-500/15 text-indigo-300' : 'bg-rose-500/15 text-rose-300'
+              }`}
+            >
+              {report.missingKey ? <KeyRound className="w-5 h-5" /> : <AlertCircle className="w-5 h-5" />}
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-semibold text-slate-50 leading-tight">{report.title}</h2>
@@ -109,7 +116,20 @@ export const ErrorPopup: React.FC = () => {
             >
               Close
             </button>
-            {report.retry && (
+            {report.missingKey && onAddKey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onAddKey();
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-[13px] font-semibold text-white bg-indigo-500 hover:bg-indigo-400"
+              >
+                <KeyRound className="w-3.5 h-3.5" />
+                Add key
+              </button>
+            )}
+            {report.retry && !(report.missingKey && onAddKey) && (
               <button
                 type="button"
                 onClick={retry}
