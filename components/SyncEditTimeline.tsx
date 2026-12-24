@@ -1795,6 +1795,8 @@ export interface VideoTimelineBridge {
   onMarquee?: (keys: string[], additive: boolean) => void;
   /** Every clip, text, look and caption of Video edit picked: with every dub line too, a drag moves the whole timeline. */
   wholePicked?: () => boolean;
+  /** The picked piece of V1: its own sound is outlined with it on the Original. */
+  pickedV1?: { start: number; end: number } | null;
   /**
    * V1's cut-off start, for that drag: past no lead-in, left goes on to cut
    * the start of the video. `most`: as far as it may go; `preview` while
@@ -6834,6 +6836,15 @@ export const SyncEditTimeline: React.FC<{
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
               <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
             </div>
+            {/* The picked piece of V1 has its sound with it (Mock A, 2026-12-24). */}
+            {videoBridge?.pickedV1 && onScreen(videoBridge.pickedV1.start, videoBridge.pickedV1.end) && (
+              <span
+                aria-hidden="true"
+                data-v1-sound=""
+                className="absolute top-0 bottom-0 z-[5] rounded-[3px] ring-2 ring-inset ring-amber-300/80 pointer-events-none"
+                style={{ left: `${pct(videoBridge.pickedV1.start)}%`, width: `${pct(videoBridge.pickedV1.end) - pct(videoBridge.pickedV1.start)}%` }}
+              />
+            )}
             {/* Edit timing (Mock B, 2026-12-19): the picked dub line's own stretch of the Original, outlined, so the pair reads as one without a colour per line */}
             {!compactVideo && pickedPair && onScreen(pickedPair.unit.srcStart, pickedPair.unit.srcEnd) && (
               <span

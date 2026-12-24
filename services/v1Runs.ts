@@ -227,3 +227,102 @@ export const piecesOf = (runs: V1Runs, trim: { splits?: number[]; removed?: { st
 /** The cuts between pieces: the Blade's, and where a piece meets one from another place in the video. */
 export const cutsOf = (runs: V1Runs, splits: number[] | undefined): number[] =>
   [...new Set([...(splits ?? []).filter((t) => runs.some((r) => t > r.at + EPS && t < runEnd(r) - EPS)), ...runs.slice(1).filter((r, n) => Math.abs(runEnd(runs[n]) - r.at) <= EPS).map((r) => r.at)])].sort((a, b) => a - b);
+
+/* ---------- Trimming a piece's edge, and rolling a cut (Mock A, 2026-12-24) ---------- */
+
+/** What is dragged: a piece's start or end, or the cut after a piece (`roll`). `at` is where that piece starts. */
+export interface EdgeEdit {
+  kind: 'start' | 'end' | 'roll';
+  at: number;
+  /** What comes after the piece moves along, so no gap is left and there is always room (Shift). */
+  ripple?: boolean;
+}
+/** The least a piece is trimmed to, seconds. */
+export const MIN_PIECE = 0.2;
+
+export interface EdgeResult {
+  runs: V1Runs;
+  /** Where each stretch of the old timeline went. What the edge brings back from the file is not in it. */
+  map: TimeMap;
+  /** The Blade's cuts after it. */
+  splits: number[];
+  /** The piece whose edge it was, after it. */
+  piece: { start: number; end: number };
+  /** How far it went: what was asked for, inside its limits. */
+  by: number;
+  /** The edge that went out: what it was before (after `map`), and the seconds of video it brought back. */
+  grew: Grown | null;
+}
+/** An `end` that was at `at` now ends `by` later, or a `start` that much earlier. */
+export interface Grown {
+  side: 'start' | 'end';
+  at: number;
+  by: number;
+}
+
+const pieceLen = (p: V1Piece) => p.end - p.start;
+const edgeParts = (pieces: V1Piece[], edit: EdgeEdit) => {
+  const n = pieces.findIndex((p) => Math.abs(p.start - edit.at) < EPS);
+  return n < 0 ? null : { n, piece: pieces[n], prev: pieces[n - 1], next: pieces[n + 1] };
+};
+
+/** How far an edge can go, seconds before and after where it is: the file's own ends, the pieces beside it, and MIN_PIECE. */
+export const edgeLimits = (pieces: V1Piece[], source: number, edit: EdgeEdit): [number, number] => {
+  const found = edgeParts(pieces, edit);
+  if (!found) return [0, 0];
+  const { piece, prev, next } = found;
+  const spare = Math.max(0, pieceLen(piece) - MIN_PIECE);
+  const after = Math.max(0, source - piece.from - pieceLen(piece));
+  if (edit.kind === 'start') return [-(edit.ripple ? piece.from : Math.min(piece.from, piece.start - (prev?.end ?? 0))), spare];
+  if (edit.kind === 'end') return [-spare, edit.ripple || !next ? after : Math.min(after, next.start - piece.end)];
+  if (!next || next.start - piece.end > EPS) return [0, 0];
+  return [-Math.min(spare, next.from), Math.min(after, Math.max(0, pieceLen(next) - MIN_PIECE))];
+};
+
+const openMap = (at: number, by: number): TimeMap => tidyMap([region(0, at, 0), region(at, Infinity, by)]);
+
+/** V1 with an edge taken `d` seconds along; null when it changes nothing. Trimmed video is not lost: the edge brings it back. */
+export const editEdge = (pieces: V1Piece[], source: number, edit: EdgeEdit, d: number): EdgeResult | null => {
+  const found = edgeParts(pieces, edit);
+  const [lo, hi] = edgeLimits(pieces, source, edit);
+  const by = ms(Math.min(hi, Math.max(lo, d)));
+  if (!found || Math.abs(by) < EPS) return null;
+  const { n, piece, next } = found;
+  const list = pieces.map((p) => ({ ...p }));
+  const mine = list[n];
+  let map: TimeMap = [region(0, Infinity, 0)];
+  let grew: Grown | null = null;
+  /** What comes after the piece, for a ripple. */
+  const later = (s: number) => list.slice(n + 1).forEach((p) => Object.assign(p, { start: p.start + s, end: p.end + s }));
+  if (edit.kind === 'start') {
+    mine.from += by;
+    if (edit.ripple) {
+      mine.end -= by;
+      later(-by);
+      map = by > 0 ? rippleMap(piece.start, piece.start + by) : openMap(piece.start, -by);
+      if (by < 0) grew = { side: 'start', at: ms(piece.start - by), by: -by };
+    } else {
+      mine.start += by;
+      if (by > 0) map = liftMap(piece.start, piece.start + by);
+      else grew = { side: 'start', at: piece.start, by: -by };
+    }
+  } else if (edit.kind === 'end') {
+    mine.end += by;
+    if (edit.ripple) {
+      later(by);
+      map = by < 0 ? rippleMap(piece.end + by, piece.end) : openMap(piece.end, by);
+    } else if (by < 0) map = liftMap(piece.end + by, piece.end);
+    if (by > 0) grew = { side: 'end', at: piece.end, by };
+  } else {
+    mine.end += by;
+    Object.assign(list[n + 1], { start: next!.start + by, from: next!.from + by });
+    // The Blade's cut in one stretch of the file: V1 plays the same on both sides, only the cut moves.
+    if (Math.abs(piece.from + pieceLen(piece) - next!.from) > EPS) {
+      map = by > 0 ? liftMap(piece.end, piece.end + by) : liftMap(piece.end + by, piece.end);
+      grew = by > 0 ? { side: 'end', at: piece.end, by } : { side: 'start', at: piece.end, by: -by };
+    }
+  }
+  const runs = cleanRuns(list.map((p) => ({ at: p.start, from: p.from, to: p.from + p.end - p.start })), source);
+  const splits = list.slice(1).map((p) => ms(p.start)).filter((t) => runs.some((r) => t > r.at + EPS && t < runEnd(r) - EPS));
+  return { runs, map, splits, piece: { start: ms(mine.start), end: ms(mine.end) }, by, grew };
+};

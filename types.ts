@@ -669,6 +669,13 @@ export interface SubtitleEdit {
   cues: EditedSubtitle[];
   /** A fingerprint of the automatic subtitles they were edited from: when it no longer matches, the dub or the settings changed since. */
   basis: string;
+  /** Captions that went when V1 was trimmed under them; the same edge brings them back (services/v1Arrange.ts). */
+  away?: AwayCaption[];
+}
+/** A caption taken off with its stretch of V1: its times on the video's own clock, and the dub line it was said with. */
+export interface AwayCaption {
+  cue: EditedSubtitle;
+  line?: string;
 }
 
 /** A marker on the Edit timing timeline: a time and the editor's note, as Resolve's markers. */

@@ -88,7 +88,9 @@ import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertSpeed, mediaName, 
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { MOTION_LABEL, PLACEMENT_LABEL, TITLE_ANIM_LABEL } from '../services/visualDirector';
 import type { ClipLook } from '../services/videoEdit';
-import { cutsOf, liftMap, piecesOf, rippleMap, runAt, runGaps, runsEnd, runsOf, sourceAt as v1SourceAt, timelineAt, type Drop, type TimeMap, type V1Runs } from '../services/v1Runs';
+import { cutsOf, editEdge, liftMap, piecesOf, rippleMap, runAt, runGaps, runsEnd, runsOf, sourceAt as v1SourceAt, timelineAt, type Drop, type EdgeEdit, type EdgeResult, type TimeMap, type V1Runs } from '../services/v1Runs';
+import type { ArrangeHow } from '../services/v1Arrange';
+import { edgeLabel, trimViewStore, V1Edges, V1TrimView } from './V1Edges';
 import { V1Pieces } from './V1Pieces';
 import { cuesFromSrtText, cuesFromWords, lookOfText, secondSubtitles, type PlainCue } from '../services/secondSubtitles';
 import { loopRange, nearestMark, type SnapMark } from '../services/clipEdit';
@@ -744,7 +746,7 @@ export const VideoEditWindow: React.FC<{
   /** V1's pieces where the user put them (services/v1Runs.ts); null while V1 is the whole video from 0. */
   runs?: V1Runs | null;
   /** V1's pieces moved, taken off or closed up, with what goes along (services/v1Arrange.ts). */
-  onArrangeV1?: (map: TimeMap, how: { source: number; length: number; link: boolean }, label: string) => void;
+  onArrangeV1?: (map: TimeMap, how: ArrangeHow, label: string) => void;
   /** The project, for its proxy (pack 8). */
   projectId?: string;
   /** The project's video file itself (the review video or the upload), for the proxy and Scene detect. */
@@ -2309,6 +2311,38 @@ export const VideoEditWindow: React.FC<{
   /** What a dragged piece lands on besides the other pieces: the playhead, clips and markers. None with Snap off. */
   const v1Marks = useRef((): number[] | null => null);
   v1Marks.current = () => (snap ? [clock.getLiveTime?.() ?? clock.currentTime, ...inserts.flatMap((c) => [c.start, videoInsertEnd(c, insertLimit)]), ...(markers ?? []).map((m) => m.time)] : null);
+  const trimView = useRef(trimViewStore()).current;
+  /** An edge of V1 dragged, or set by a key or the Inspector: the piece stays picked. */
+  const v1Edge = useRef((_edit: EdgeEdit, _result: EdgeResult) => {});
+  v1Edge.current = (edit, result) => {
+    const label = edgeLabel(edit);
+    const lines = () => new Set((dubActions.current?.spans() ?? []).map((s) => s.start)).size;
+    const had = lines();
+    onArrangeV1?.(result.map, { source: duration, length, link: captionsLinked, edge: result, ripple: edit.ripple }, label);
+    setV1Pick(result.piece);
+    setFocus('main');
+    const less = edit.kind === 'start' ? result.by > 0 : result.by < 0;
+    const s = `${Math.abs(result.by).toFixed(2)} s`;
+    setEditNote(
+      edit.kind === 'roll'
+        ? `V1's cut is ${s} ${result.by > 0 ? 'later' : 'earlier'}; the length is the same.${along}`
+        : less
+          ? `V1 piece ${s} shorter${edit.ripple ? ', and what came after it moved up' : ': black there in the MP4 where no clip is over it'}. Drag the edge back out to bring it back${captionsLinked && had > 0 ? ', with its dub and captions' : ''}.${along}`
+          : `V1 piece ${s} longer${edit.ripple ? ', and what came after it moved along' : ''}.${along}`
+    );
+  };
+  /** An edge of the picked piece moved `d` seconds. */
+  const nudgeV1 = (kind: 'start' | 'end', d: number) => {
+    if (!v1PickNow) return;
+    const asked: EdgeEdit = { kind, at: v1PickNow.start };
+    const result = editEdge(pieces, duration, asked, d);
+    if (result) v1Edge.current(asked, result);
+    else setEditNote(kind === 'start' ? 'The start of this piece cannot go further that way.' : 'The end of this piece cannot go further that way.');
+  };
+  /** What V1's edges land on, each by its name. */
+  const v1EdgeMarks = useRef((): SnapMark[] | null => null);
+  v1EdgeMarks.current = () =>
+    snap ? [{ t: clock.getLiveTime?.() ?? clock.currentTime, name: 'playhead' }, ...inserts.flatMap((c) => [{ t: c.start, name: 'clip start' }, { t: videoInsertEnd(c, insertLimit), name: 'clip end' }]), ...snapMarks.current()] : null;
   const wholePickedRef = useRef((): boolean => false);
   const v1Ops = useRef({ trim: (_edge: 'start' | 'end'): boolean => false, remove: (_close: boolean): boolean => false, gap: null as VideoSpan | null, split: (_at: number): boolean => false, toggle: (): boolean => false, join: (_at?: number): boolean => false, pickAt: (_t: number) => {}, picked: null as VideoSpan | null });
   v1Ops.current = {
@@ -2321,9 +2355,12 @@ export const VideoEditWindow: React.FC<{
       const at = Math.round((clock.getLiveTime?.() ?? clock.currentTime) * rate) / rate;
       const piece = pieces.find((p) => at > p.start + 0.1 && at < p.end - 0.1);
       if (!piece) return false;
+      const asked: EdgeEdit = { kind: edge, at: piece.start };
+      const result = editEdge(pieces, duration, asked, at - (edge === 'start' ? piece.start : piece.end));
+      if (!result || piece.removed) return false;
       const [from, to] = edge === 'start' ? [piece.start, at] : [at, piece.end];
-      arrange(liftMap(from, to), edge === 'start' ? 'Trim the start of a V1 piece' : 'Trim the end of a V1 piece', { start: edge === 'start' ? at : piece.start, end: edge === 'start' ? piece.end : at });
-      setEditNote(`V1 ${edge === 'start' ? 'starts' : 'ends'} at the playhead there: ${(to - from).toFixed(1)} s left empty. Click the gap and press Delete to close it.${along}`);
+      v1Edge.current(asked, result);
+      setEditNote(`V1 ${edge === 'start' ? 'starts' : 'ends'} at the playhead there: ${(to - from).toFixed(1)} s left empty. Drag the edge back out to bring it back, or click the gap and press Delete to close it.${along}`);
       return true;
     },
     remove: (close) => {
@@ -2394,7 +2431,8 @@ export const VideoEditWindow: React.FC<{
       return tries.length > 0;
     },
     pickAt: (t) => {
-      if (!trimNow.splits?.length) return;
+      // Never cut, it is one piece: a click picks all of it.
+      if (!onArrangeV1 && !trimNow.splits?.length) return;
       const piece = pieces.find((p) => t >= p.start && t < p.end);
       if (!piece) return;
       setV1Pick({ start: piece.start, end: piece.end });
@@ -2622,8 +2660,8 @@ export const VideoEditWindow: React.FC<{
           // linked clips move in Resolve (the lead-in to the right; past none to the left cuts its start). A click does nothing more.
           <div
             className="absolute top-0 bottom-0 z-[5] touch-none"
-            style={{ left: `${pct(0)}%`, width: `${pct(duration) - pct(0)}%` }}
-            title={'Drag to move the whole timeline: the video, its sound, the dub and the captions together · B or Ctrl + B cuts V1'}
+            style={{ left: `${pct(0)}%`, width: `${pct(v1End) - pct(0)}%` }}
+            title={'Click to pick it, and drag its edges to trim it\nDrag to move the whole timeline: the video, its sound, the dub and the captions together · B or Ctrl + B cuts V1'}
             onPointerDown={(e) => {
               if (e.button !== 0 || blade) return;
               // A click (no drag) lets go of whatever is picked, as a click off it anywhere does.
@@ -2672,7 +2710,7 @@ export const VideoEditWindow: React.FC<{
         {v1CutTimes.filter((t) => onScreen(t - 0.5, t + 0.5)).map((t) => (
           <span
             key={`cut${t}`}
-            className="absolute top-0 bottom-0 z-[7] w-2 -ml-1 flex justify-center cursor-default group/cut"
+            className={`absolute top-0 bottom-0 z-[7] w-2 -ml-1 flex justify-center cursor-default group/cut ${onArrangeV1 ? 'pointer-events-none' : ''}`}
             style={{ left: `${pct(t)}%` }}
             title={`V1 cut at ${formatTimecode(t)}. Double-click to join the two pieces (both kept, or both cut out).`}
             onPointerDown={(e) => e.stopPropagation()}
@@ -2684,8 +2722,24 @@ export const VideoEditWindow: React.FC<{
             <span className="w-[2px] h-full bg-white/85 group-hover/cut:bg-amber-200 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" />
           </span>
         ))}
-        {duration > 0 && onScreen(v1End, v1End + 1) && (
-          <span className="absolute top-0 bottom-0 right-0 bg-slate-950/80 pointer-events-none" style={{ left: `${pct(v1End)}%` }} title="The video ends here" />
+        {onArrangeV1 && duration > 0 && !blade && !v1Off && (
+          <V1Edges
+            clock={laneClock}
+            pieces={pieces}
+            source={duration}
+            picked={v1PickNow}
+            marks={() => v1EdgeMarks.current()}
+            view={trimView}
+            onPick={(piece) => {
+              groupApi.current.marquee([], false);
+              setV1Pick({ start: piece.start, end: piece.end });
+              setFocus('main');
+            }}
+            onEdit={(asked, result) => v1Edge.current(asked, result)}
+            onJoin={(cut) => v1Ops.current.join(cut)}
+          />
+        )}
+        {duration > 0 && onScreen(v1End, v1End + 1) && (          <span className="absolute top-0 bottom-0 right-0 bg-slate-950/80 pointer-events-none" style={{ left: `${pct(v1End)}%` }} title="The video ends here" />
         )}
         {/* V1 Transform's keyframes: drag along to move one, right-click to ease it, double-click opens V1's inspector. */}
         {keyTimes(v1Keys).map((k) => {
@@ -6074,6 +6128,26 @@ export const VideoEditWindow: React.FC<{
                           <div className="mt-1 font-mono text-[11.5px] tabular-nums text-slate-400">
                             {formatTimecode(v1PickNow.start)} – {formatTimecode(v1PickNow.end)}
                           </div>
+                          {onArrangeV1 && !out && (() => {
+                            const piece = pieces.find((p) => Math.abs(p.start - v1PickNow.start) < 1e-3);
+                            if (!piece) return null;
+                            const at = clock.currentTime;
+                            const small = 'h-6 min-w-6 px-1.5 rounded-md text-[11.5px] tabular-nums border border-edge text-slate-200 hover:bg-white/5';
+                            return (
+                              <div className="mt-2 flex flex-col gap-1.5 text-[11.5px]">
+                                {([['start', 'Start', piece.start, piece.from], ['end', 'End', piece.end, Math.max(0, duration - piece.from - (piece.end - piece.start))]] as const).map(([kind, name, edge, spare]) => (
+                                  <div key={kind} className="flex items-center gap-1">
+                                    <span className="flex-1 min-w-0 truncate text-slate-300" title="Video still there past this edge: drag the edge out to bring it back">
+                                      {name} <span className="text-slate-500 tabular-nums">· {spare.toFixed(1)} s spare</span>
+                                    </span>
+                                    <button type="button" className={small} aria-label={`${name} one frame earlier`} title="One frame earlier" onClick={() => nudgeV1(kind, -1 / timecodeFps())}>−1</button>
+                                    <button type="button" className={small} aria-label={`${name} one frame later`} title="One frame later" onClick={() => nudgeV1(kind, 1 / timecodeFps())}>+1</button>
+                                    <button type="button" className={small} title={`The ${kind} to the playhead`} onClick={() => nudgeV1(kind, at - edge)}>To playhead</button>
+                                  </div>
+                                ))}
+                              </div>
+                            );
+                          })()}
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             {inPieces && !out && (
                               <>
@@ -6085,14 +6159,14 @@ export const VideoEditWindow: React.FC<{
                                 </button>
                               </>
                             )}
-                            <button
+                            {(out || pieces.length > 1) && <button
                               type="button"
                               onClick={() => v1Ops.current.toggle()}
                               title={out ? 'Put this piece back in the MP4 (Delete)' : 'Leave this piece out of the MP4 and DaVinci only: the timeline keeps it, and nothing moves'}
                               className={`h-7 px-2.5 rounded-md text-[12px] border ${out ? 'font-medium border-emerald-500/50 text-emerald-200 hover:bg-emerald-500/10' : 'border-edge text-slate-300 hover:bg-white/5'}`}
                             >
                               {out ? 'Put back' : 'Leave out of MP4'}
-                            </button>
+                            </button>}
                             <button
                               type="button"
                               onClick={() => onSeek(v1PickNow.start)}
@@ -6590,6 +6664,7 @@ export const VideoEditWindow: React.FC<{
                     />
                   </div>
                 )}
+                <V1TrimView store={trimView} url={proxy.url ?? video.url} />
               </div>
               {scopesOpen && !deckOpen && (
                 <ColourScopes
@@ -7031,6 +7106,7 @@ export const VideoEditWindow: React.FC<{
                 clipLook: { value: laneView, options: LANE_VIEWS, onChange: (id) => setLaneView(id as LaneView) },
                 corner: { length: total, rate: playbackRate, back: shuttleShown?.dir === -1 ? shuttleShown.speed : 0 }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),
                 wholePicked,
+                pickedV1: v1PickNow,
                 cutStart: {
                   at: () => clampTrim(trim, length).start,
                   most: () => Math.max(0, clampTrim(trim, length).end - MIN_TRIM_SECONDS),

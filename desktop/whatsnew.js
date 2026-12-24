@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.39',
+    changes: [
+      'Video edit: click the main video (V1) to pick it, even before you cut it, and drag its edges to trim. Nothing is lost: drag the edge back out and the video returns with its dub and captions.',
+      'Shift + drag an edge and what comes after moves along, so no gap is left. Drag the cut between two pieces to move it, and see the picture on both sides as you go.',
+    ],
+  },
+  {
     version: '1.6.38',
     changes: [
       'Video edit: pieces of the video on V1 can be moved, with a gap between them if you like. Del leaves the gap, Shift + Del closes it. New keys: Shift + [ and ] trim to the playhead, D turns a clip off, Ctrl + D copies it.',

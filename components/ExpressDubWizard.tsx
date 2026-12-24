@@ -65,6 +65,7 @@ import { hasTranscript } from '../services/steps';
 import { isEditOnly } from '../services/editOnly';
 import { normalizeCutFx } from '../services/cutFx';
 import { runsEnd, sourceAt, timelineAt, type TimeMap } from '../services/v1Runs';
+import type { ArrangeHow } from '../services/v1Arrange';
 import { V1RunsContext } from './ReviewVideoPanel';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
@@ -685,7 +686,7 @@ interface ExpressDubWizardProps {
   /** Edit timing: the synced dub's lines changed by hand, with a name for the change. Omitted hides Edit timing. */
   /** With `captions`: the subtitles timed to the dub, moved, cut or joined with it, saved in the same step. */
   /** V1's pieces rearranged in Video edit, with what goes along (services/v1Arrange.ts). */
-  onArrangeV1?: (map: TimeMap, how: { source: number; length: number; link: boolean }, label: string) => void;
+  onArrangeV1?: (map: TimeMap, how: ArrangeHow, label: string) => void;
   onSyncEditsChange?: (edits: SyncEdits, label: string, tracks?: AudioTrack[], captions?: { subtitleEdits: Record<string, SubtitleEdit> | null }) => void;
   onVideoInsertsChange: ChangeVideoInserts;
   /** Edit timing's tracks of outside audio: their files, and mute and solo for listening. */

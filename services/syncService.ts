@@ -7,6 +7,7 @@ import { isCartesiaVoice, cartesiaDelivery, type CartesiaVoicePrefs } from './ca
 import { castPayload, fetchMixed } from './castService';
 import { keepTermsFor } from './glossaryService';
 import type { lockedLines, SyncBank } from './syncEditService';
+import type { AwayLine } from './v1Arrange.ts';
 import type { LinePart, PauseMark } from './linePlaces';
 import { ALLOWED_OVERFLOW, isShortSpeech, LENGTHEN_FILL, SUGGESTION_MARGIN, TIGHT_SHARE } from './fitThresholds';
 import { matchedLips, READ_SPREAD, sourceLipTimes, syllablesHeld, timeLine, type LinePauses, type LineTiming, type TimedWord } from './speechTiming';
@@ -274,6 +275,8 @@ export interface SyncUnitReport {
   moved?: number;
   /** Its original was taken off V1 with its piece: nothing of it plays, and nothing is wrong with it. */
   cutAway?: boolean;
+  /** What the line was before V1 was trimmed under it, for when that stretch of the video comes back (services/v1Arrange.ts). */
+  away?: AwayLine;
   /** Where the dub's first and last word landed; null if the line came back silent. */
   placedStart: number | null;
   placedEnd: number | null;

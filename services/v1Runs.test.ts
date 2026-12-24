@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanRuns, dropPiece, insertMap, liftMap, mapRuns, movedTime, rippleMap, runGaps, runsEnd, runsOf, savedRuns, shiftMap, sourceAt, timelineAt } from './v1Runs.ts';
+import { cleanRuns, dropPiece, edgeLimits, editEdge, piecesOf, insertMap, liftMap, mapRuns, movedTime, rippleMap, runGaps, runsEnd, runsOf, savedRuns, shiftMap, sourceAt, timelineAt, type V1Runs } from './v1Runs.ts';
 
 const whole = runsOf(null, 30);
 const cuts = [0, 5.5, 11, 17.4, 23.6, 30];
@@ -51,4 +51,47 @@ test('a drop: into an empty stretch as it is, between two pieces at the nearer c
 test('saved runs are made safe: overlaps trimmed, nonsense dropped, neighbours in the file joined', () => {
   assert.deepEqual(cleanRuns([{ at: 5, from: 5, to: 9 }, { at: 0, from: 0, to: 6 }, { at: 'x' }, { at: 20, from: 40, to: 50 }], 30), [{ at: 0, from: 0, to: 9 }]);
   assert.deepEqual(mapRuns(mapRuns(whole, shiftMap(23.6, 30, 33)), shiftMap(33, 39.4, 23.6)), whole);
+});
+
+const three = piecesOf([{ at: 0, from: 0, to: 10 }, { at: 10, from: 15, to: 20 }, { at: 15, from: 20, to: 28 }], null);
+const spans = (runs: V1Runs) => runs.map((r) => [r.at, r.from, r.to]);
+
+test('an edge trims and leaves a gap, and the same edge brings it back', () => {
+  const cut = editEdge(three, 30, { kind: 'end', at: 0 }, -3)!;
+  assert.deepEqual(spans(cut.runs)[0], [0, 0, 7]);
+  assert.deepEqual(cut.map, liftMap(7, 10));
+  assert.deepEqual(cut.piece, { start: 0, end: 7 });
+  const back = editEdge(piecesOf(cut.runs, null), 30, { kind: 'end', at: 0 }, 9)!;
+  assert.equal(back.by, 3, 'only as far as the next piece');
+  assert.deepEqual(spans(back.runs)[0], [0, 0, 10]);
+  assert.deepEqual(back.map, [{ start: 0, end: Infinity, by: 0 }]);
+  const head = editEdge(three, 30, { kind: 'start', at: 10 }, 2)!;
+  assert.deepEqual(spans(head.runs)[1], [12, 17, 28]);
+  assert.deepEqual(head.splits, [15], 'the cut between pieces that follow on in the file stays');
+});
+
+test('with ripple what comes after moves along, both ways, for either edge', () => {
+  assert.deepEqual(spans(editEdge(three, 30, { kind: 'end', at: 0, ripple: true }, -3)!.runs), [[0, 0, 7], [7, 15, 28]]);
+  assert.deepEqual(spans(editEdge(three, 30, { kind: 'end', at: 0, ripple: true }, 2)!.runs), [[0, 0, 12], [12, 15, 28]]);
+  const start = editEdge(three, 30, { kind: 'start', at: 10, ripple: true }, 2)!;
+  assert.deepEqual([spans(start.runs), start.splits, start.piece], [[[0, 0, 10], [10, 17, 28]], [13], { start: 10, end: 13 }]);
+  assert.deepEqual(spans(editEdge(three, 30, { kind: 'start', at: 10, ripple: true }, -4)!.runs), [[0, 0, 10], [10, 11, 28]]);
+});
+
+test('a cut rolls: one piece grows as the other shrinks, inside what the file has', () => {
+  const on = editEdge(three, 30, { kind: 'roll', at: 0 }, 2)!;
+  assert.deepEqual(spans(on.runs), [[0, 0, 12], [12, 17, 28]]);
+  assert.deepEqual(on.map, liftMap(10, 12));
+  assert.deepEqual(edgeLimits(three, 30, { kind: 'roll', at: 0 }), [-9.8, 4.8]);
+  // The Blade's cut in one stretch of the file: only the cut moves.
+  const blade = editEdge(piecesOf([{ at: 0, from: 0, to: 30 }], { splits: [12] }), 30, { kind: 'roll', at: 0 }, -2)!;
+  assert.deepEqual([spans(blade.runs), blade.splits, blade.map], [[[0, 0, 30]], [10], [{ start: 0, end: Infinity, by: 0 }]]);
+});
+
+test('V1 never cut trims too, never past its file or shorter than a piece can be', () => {
+  const whole = piecesOf([{ at: 0, from: 0, to: 30 }], null);
+  assert.equal(edgeLimits(whole, 30, { kind: 'start', at: 0 })[1], 29.8);
+  assert.equal(editEdge(whole, 30, { kind: 'start', at: 0 }, -5), null);
+  assert.equal(editEdge(whole, 30, { kind: 'end', at: 0 }, 5), null);
+  assert.deepEqual(spans(editEdge(whole, 30, { kind: 'start', at: 0 }, 99)!.runs), [[29.8, 29.8, 30]]);
 });

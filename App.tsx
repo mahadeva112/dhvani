@@ -421,7 +421,7 @@ import {
 import type { VoiceEffect } from './services/voiceEffects';
 import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
 import { runsEnd, type TimeMap } from './services/v1Runs';
-import { arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
+import { type ArrangeHow, arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
@@ -3855,7 +3855,7 @@ export default function App() {
    * along moves with them in one step, and the dub is rendered where its lines
    * are now. Undo puts all of it back.
    */
-  const handleArrangeV1 = (map: TimeMap, how: { source: number; length: number; link: boolean }, label: string) => {
+  const handleArrangeV1 = (map: TimeMap, how: ArrangeHow, label: string) => {
     const job = queueRef.current.find((j) => j.id === activeJob?.id);
     if (!job) return;
     const updates = arrangeV1(job, map, how);
