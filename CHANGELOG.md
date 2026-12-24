@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Sound
+
+- **Music is never turned down by itself.** Lower it while the dub speaks was on in every project; it is now a switch on the Music and the Original, off until you turn it on. Projects saved with it on open with it off, unless its amount was set by hand.
+- **One loud moment no longer lowers the whole dub.** A dub in one voice that peaks over 0 dB is kept as loud as it was set, in a 32-bit float WAV, as a dub in several voices already was.
+
 ### Dub many
 
 - **Several files into several languages, start to finish.** Under the drop area on the first page, and in Tools and settings. Files go down, languages across; untick what is not wanted, see the credits and the time, and start once.

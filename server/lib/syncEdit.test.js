@@ -225,3 +225,18 @@ test('a volume line (pack 6) turns a part up and down where its points say, noth
   const parts = checkParts([{ line: 0, from: 0, to: 10, startSample: 0, vol: [{ t: 1, db: -6 }, { t: 0, db: 99 }, { t: 'x', db: 0 }] }], { lines: [{ length: 100 }] });
   assert.deepEqual(parts[0].vol, [{ t: 0, db: 12 }, { t: 1, db: -6 }]);
 });
+
+test('one line turned up past full scale leaves every other line as loud as it was, in a float file', async () => {
+  const { bank } = await sync();
+  const parts = asSynced(bank);
+  const before = await renderEdits({ bank, arrays: lineArrays(bank), parts: checkParts(parts, bank), sourceDuration: 0 });
+  assert.equal(before.float, false, 'a dub within full scale stays 16-bit');
+  parts[1] = { ...parts[1], gainDb: 15 };
+  const after = await renderEdits({ bank, arrays: lineArrays(bank), parts: checkParts(parts, bank), sourceDuration: 0 });
+  assert.equal(after.float, true);
+  assert.ok(after.track.some((s) => s > 1), 'kept as summed');
+  for (const other of [bank.lines[0], bank.lines[2]]) {
+    const span = [other.startSample, other.startSample + other.length];
+    assert.deepEqual(after.track.subarray(...span), before.track.subarray(...span));
+  }
+});

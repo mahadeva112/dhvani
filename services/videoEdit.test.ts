@@ -753,3 +753,16 @@ test('sound set on the old master moves to the dub and the master EQ once, and s
   assert.deepEqual(normalizeVideoMix(once), once);
   assert.equal(normalizeVideoMix({ sound: { dub: { gain: 0, eq: [0, 0, 0, 0, 0] } } }).sound, undefined);
 });
+
+test('nothing is turned down under the dub unless the project asks for it', async () => {
+  const { duckedTracks, normalizeVideoMix } = await import('./videoEdit.ts');
+  assert.equal(normalizeVideoMix(null).duck, false);
+  // Saved while it was on in every project.
+  const old = normalizeVideoMix({ duck: true });
+  assert.deepEqual([old.duck, duckedTracks(old)], [false, []]);
+  // Its own switch, or a dip set by hand, keeps it.
+  assert.deepEqual(duckedTracks(normalizeVideoMix({ sound: { music: { duck: true } } })), ['music']);
+  const byHand = normalizeVideoMix({ duck: true, sound: { music: { duckDb: -6 } } });
+  assert.deepEqual(duckedTracks(byHand), ['music']);
+  assert.deepEqual(normalizeVideoMix(byHand), byHand);
+});

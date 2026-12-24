@@ -24,7 +24,7 @@ import { cancelledError } from './http.js';
 import { buildSyncUnits, unitGapAfter } from './syncUnits.js';
 import { resolveJoinSettings, dbToAmplitude } from './syncSettings.js';
 import { placeClips, measureSync } from './syncPlace.js';
-import { prepareClip, removeBreaths, dropEndBurst, shortenPauses, tightenSilences, composeCuts, applyCuts, renderTimeline, startAfterCut, TIGHT_BLEND_SECONDS } from './syncRender.js';
+import { prepareClip, removeBreaths, dropEndBurst, shortenPauses, tightenSilences, composeCuts, applyCuts, overFullScale, renderTimeline, startAfterCut, TIGHT_BLEND_SECONDS } from './syncRender.js';
 import { matchingGains } from './loudness.js';
 import { TTS_CONTEXT_CHARS, withSentenceEnd } from './ttsText.js';
 import { stripPauses } from './linePauses.js';
@@ -1402,8 +1402,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   const mixed = multiSpeaker
     ? mixSpeakers(renderClips, { sampleRate, length: sourceDuration, fadeSeconds: join.edgeFade, peak, gains: voiceGains, log })
     : null;
-  const track = mixed ? mixed.mix : renderTimeline(renderClips, { sampleRate, length: sourceDuration, fadeSeconds: join.edgeFade, log });
-  const float = Boolean(mixed) && mixed.report.peak === 'float';
+  const track = mixed ? mixed.mix : renderTimeline(renderClips, { sampleRate, length: sourceDuration, fadeSeconds: join.edgeFade, limitPeak: false, log });
+  // One voice peaking over full scale is kept as summed too, never turned down as a whole.
+  const float = mixed ? mixed.report.peak === 'float' : overFullScale(track);
   const { buffer, contentType } = await deps.encode(track, { float });
   const stems = [];
   if (mixed) {

@@ -688,6 +688,12 @@ export const clipEdges = (samples, { startLimit, endLimit, fadeLength, joinedSta
   return { from, to, fadeIn: Math.min(fadeIn, half), fadeOut: Math.min(fadeOut, half) };
 };
 
+/** Whether a mix peaks above full scale: 16-bit can't hold it, so it is written as 32-bit float, as summed. */
+export const overFullScale = (samples) => {
+  for (let i = 0; i < samples.length; i++) if (samples[i] > 1 || samples[i] < -1) return true;
+  return false;
+};
+
 /**
  * Renders placed clips into one mono track at least `length` seconds long.
  * `clips[i]` is `{ samples, position | startSample, maxStartShift?, gain?,

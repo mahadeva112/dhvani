@@ -1847,7 +1847,8 @@ export interface VideoMix {
   duckDb: number;
 }
 
-export const DEFAULT_VIDEO_MIX: VideoMix = { tracks: true, original: false, originalDb: -12, duck: true, duckDb: -9 };
+/** Nothing is turned down unless asked: the dip under speech was on by default until 2026-12-24, and pressed the music down 16 dB on a measured project. */
+export const DEFAULT_VIDEO_MIX: VideoMix = { tracks: true, original: false, originalDb: -12, duck: false, duckDb: -9 };
 
 /**
  * The dub's level, EQ, compressor, high-pass and gate were kept on the master
@@ -1869,10 +1870,25 @@ const withTrackSound = (mix: Partial<VideoMix>): Partial<VideoMix> => {
   return { ...mix, sound: { ...mix.sound, dub, master }, master: { ...m, voice: 0, bass: 0, mid: 0, treble: 0, threshold: 0, highPass: 0, gateDb: 0 } };
 };
 
+/** The tracks that dip while the dub speaks: only the ones switched on. */
+export const duckedTracks = (mix: Pick<VideoMix, 'sound'>) => (['original', 'music'] as const).filter((t) => mix.sound?.[t]?.duck);
+
+/**
+ * `duck` on the mix as a whole was on in every project saved before
+ * 2026-12-24, so it says nothing about what the user wanted: it is off, and a
+ * track dips only by its own switch. A track whose dip was set by hand keeps it.
+ */
+const withOwnDip = (mix: Partial<VideoMix>): Partial<VideoMix> => {
+  if (!mix.duck) return mix;
+  const sound = { ...mix.sound };
+  for (const t of ['original', 'music'] as const) if (sound[t]?.duckDb !== undefined && sound[t]?.duck === undefined) sound[t] = { ...sound[t], duck: true };
+  return { ...mix, sound, duck: false };
+};
+
 /** A saved mix made whole, its levels kept in range. */
 export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): VideoMix => {
   const d = DEFAULT_VIDEO_MIX;
-  const r = withTrackSound(raw || {});
+  const r = withOwnDip(withTrackSound(raw || {}));
   const sound = cleanSound(r.sound) as SoundSettings | undefined;
   const db = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
@@ -1888,7 +1904,7 @@ export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): Vi
     tracks: typeof r.tracks === 'boolean' ? r.tracks : d.tracks,
     original: typeof r.original === 'boolean' ? r.original : d.original,
     originalDb: db(r.originalDb, -40, 0, d.originalDb),
-    duck: typeof r.duck === 'boolean' ? r.duck : d.duck,
+    duck: false,
     duckDb: db(r.duckDb, -24, -3, d.duckDb),
   };
 };

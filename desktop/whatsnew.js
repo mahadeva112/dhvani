@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.37',
+    changes: [
+      'Music no longer gets quieter by itself while the dub speaks, in Video edit or in the MP4, old projects included. If you want it to, switch on Lower it while the dub speaks in Video edit, Audio, Mix, Music.',
+      'One loud moment no longer makes the whole dub quieter: every line stays as loud as you set it. In a project made before, change anything in Audio edit once to make its dub again.',
+    ],
+  },
+  {
     version: '1.6.36',
     changes: [
       'Export is one page now. Tick everything you want at the left, such as the video, subtitles, dub audio, DaVinci and the script, and one Export makes it all. Your ticks are remembered for the next dub.',

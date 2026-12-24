@@ -10,7 +10,7 @@ import { TakenError, clearRun, startRun, stopRun, type Made } from '../services/
 import { exportPlace, megabytes, type MakeAt } from '../services/exportPlace';
 import { addToQueue } from '../services/renderQueue';
 import type { CaptionCue, CaptionStyle } from '../services/captionStyle';
-import { keptLength, type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { duckedTracks, keptLength, type SaidWord, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 import type { VideoLook } from '../services/videoLooks';
@@ -273,7 +273,7 @@ export const VideoExportWindow: React.FC<{
 
   // The sound is set in the Mix tab; this window only says what it will be.
   const withTracks = mix.tracks;
-  const duck = mix.duck;
+  const dips = duckedTracks(mix).filter((t) => (t === 'music' ? withTracks && trackCount > 0 : mix.original));
   const kept = trim ?? { start: 0, end: length };
   // With a Frame, the MP4 is the window's shape: sized from the window, not the whole picture.
   const framed = frame && frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : null;
@@ -357,7 +357,7 @@ export const VideoExportWindow: React.FC<{
       transform,
       transformKeys,
       crop: framed && frame ? { width: framed.width, height: framed.height, path: cropPath(frame, videoSize, framed, kept) } : null,
-      duck,
+      duck: mix.duck,
       duckDb: mix.duckDb,
       master: mix.master,
       sound: mix.sound,
@@ -463,7 +463,7 @@ export const VideoExportWindow: React.FC<{
     (editOnly ? "The video's own sound" : 'The dub') +
     (withTracks && trackCount > 0 ? ` + ${trackCount} track${trackCount === 1 ? '' : 's'}` : '') +
     (mix.original && !editOnly ? ` + the video's own at ${mix.originalDb} dB` : '') +
-    (duck && ((withTracks && trackCount > 0) || mix.original) ? `, dipping ${mix.duckDb} dB under speech` : '');
+    (dips.length > 0 ? `, ${dips.map((t) => (t === 'music' ? 'music' : 'original')).join(' and ')} dipping under speech` : '');
   const shape = framed ?? videoSize;
   const size = videoSize ? exportSize(framed ?? videoSize, heightOf(settings)) : null;
   const proRes = settings.codec === 'prores';

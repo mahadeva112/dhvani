@@ -16,7 +16,7 @@
  * - a stretch changes the line's speed and keeps its pitch (ffmpeg's atempo,
  *   passed in as `stretch`); a gain and a fade change its level.
  */
-import { renderTimeline } from './syncRender.js';
+import { overFullScale, renderTimeline } from './syncRender.js';
 import { mixSpeakers } from './speakerMix.js';
 
 /** Speeds a part may be stretched to, as a share of how it was voiced. */
@@ -114,7 +114,10 @@ export const lineArrays = (bank) => bank.lines.map((line) => bank.samples.slice(
  * checkParts. `deps.stretch(samples, rate, { line, from, to })` returns the
  * samples played at `rate` with their pitch kept; it is only called for a
  * part that is stretched. Returns `{ track, stems?, report? }` as runSync
- * renders them: `stems` and the mix report with `multiSpeaker`.
+ * renders them: `stems` and the mix report with `multiSpeaker`. `float` says
+ * the file must be 32-bit float. One voice peaking over full scale is never
+ * turned down: one loud syllable took the whole dub down with it, up to the
+ * gain the user had just given the lines (2026-12-24).
  */
 export const renderEdits = async ({ bank, arrays, parts, sourceDuration = 0, edgeFade = 0, multiSpeaker = false, peak = 'float' }, deps = {}) => {
   const { sampleRate } = bank;
@@ -143,7 +146,8 @@ export const renderEdits = async ({ bank, arrays, parts, sourceDuration = 0, edg
   if (multiSpeaker) {
     const gains = new Map(Object.entries(bank.speakerGains || {}).filter(([, gain]) => Number.isFinite(gain)));
     const mixed = mixSpeakers(clips, { sampleRate, length: sourceDuration, fadeSeconds: edgeFade, peak, gains });
-    return { track: mixed.mix, stems: mixed.stems, report: mixed.report };
+    return { track: mixed.mix, stems: mixed.stems, report: mixed.report, float: mixed.report.peak === 'float' };
   }
-  return { track: renderTimeline(clips, { sampleRate, length: sourceDuration, fadeSeconds: edgeFade }) };
+  const track = renderTimeline(clips, { sampleRate, length: sourceDuration, fadeSeconds: edgeFade, limitPeak: false });
+  return { track, float: overFullScale(track) };
 };

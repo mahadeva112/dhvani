@@ -1836,7 +1836,7 @@ syncRouter.post(
     );
     // Replaced while it rendered: nobody will fetch it, so don't encode or keep it.
     if (gone) return;
-    const float = several && result.report.peak === 'float';
+    const { float } = result;
     const encode = encodeWav(entry.sampleRate);
     const mix = await encode(result.track, { float });
     const encodedStems = [];

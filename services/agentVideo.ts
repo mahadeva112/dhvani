@@ -1,17 +1,30 @@
 import type { BatchJob } from '../types.ts';
-import { cleanKeys, clipCrop, clipOpacity, mainKeys, mainTransform, normalizeVideoMix, withTransition, type TransitionKind } from './videoEdit.ts';
+import { cleanKeys, clipCrop, clipOpacity, mainKeys, mainTransform, duckedTracks, normalizeVideoMix, withTransition, type TransitionKind } from './videoEdit.ts';
 import { normalizeFrame } from './videoFrame.ts';
 
 export const videoState = (job: BatchJob) => ({
   projectId: job.id,
   trim: job.videoTrim ?? null,
   frame: normalizeFrame(job.videoFrame),
-  mix: normalizeVideoMix(job.videoMix),
+  mix: mixState(job.videoMix),
   // A picture behind V1's green screen can be megabytes: only that there is one.
   transform: { ...mainTransform(job.videoTransform), fx: mainTransform(job.videoTransform).fx?.map((e) => (e.bg?.image ? { ...e, bg: { image: '(a picture)' } } : e)), keys: mainKeys(job.videoTransform) },
   inserts: (job.videoInserts ?? []).map(({file,...clip}) => ({...clip, fileName:file.name})),
   looks: job.videoLooks ?? [],
 });
+
+/** The dip is each track's own switch; an AI app is told, and sets, one for both. */
+const mixState = (mix: BatchJob['videoMix']) => {
+  const own = normalizeVideoMix(mix);
+  return { ...own, duck: duckedTracks(own).length > 0 };
+};
+const editedMix = (had: BatchJob['videoMix'], change: NonNullable<BatchJob['videoMix']>) => {
+  const { duck, duckDb, ...rest } = change;
+  const mix = normalizeVideoMix({ ...normalizeVideoMix(had), ...rest, ...(duckDb !== undefined && { duckDb }) });
+  if (duck === undefined && duckDb === undefined) return mix;
+  const own = (track: 'original' | 'music') => ({ ...mix.sound?.[track], ...(duck !== undefined && { duck }), ...(duckDb !== undefined && { duckDb }) });
+  return normalizeVideoMix({ ...mix, sound: { ...mix.sound, original: own('original'), music: own('music') } });
+};
 
 type Insert = NonNullable<BatchJob['videoInserts']>[number];
 export interface TimelineChange {
@@ -38,7 +51,7 @@ export function timelinePatch(job:BatchJob, edit:TimelineChange): Partial<BatchJ
     } : null;
   }
   if (edit.frame !== undefined) patch.videoFrame = edit.frame ? normalizeFrame({...job.videoFrame,...edit.frame}) : null;
-  if (edit.mix !== undefined) patch.videoMix = edit.mix ? normalizeVideoMix({...job.videoMix,...edit.mix}) : null;
+  if (edit.mix !== undefined) patch.videoMix = edit.mix ? editedMix(job.videoMix, edit.mix) : null;
   if (edit.transform !== undefined) {
     const raw = {...job.videoTransform,...edit.transform};
     patch.videoTransform = edit.transform ? {...mainTransform(raw), keys:mainKeys(raw)} : null;

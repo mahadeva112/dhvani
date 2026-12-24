@@ -31,3 +31,12 @@ test('Reject unknown inserts, short trim and empty changes',()=>{
   assert.throws(()=>timelinePatch(project,{trim:{start:1,end:1.5}}));
   assert.throws(()=>timelinePatch(project,{}));
 });
+
+test('An AI app turns the dip under speech on and off on both tracks, and it is off until then',()=>{
+  const at = (edit: Parameters<typeof timelinePatch>[1], job = project) => ({...job,...timelinePatch(job,edit)}) as BatchJob;
+  assert.equal(videoState(project).mix.duck,false);
+  assert.equal(videoState(at({mix:{originalDb:-6}} as never)).mix.duck,false);
+  const on = at({mix:{duck:true}} as never);
+  assert.deepEqual([videoState(on).mix.duck,on.videoMix?.sound?.music?.duck],[true,true]);
+  assert.equal(videoState(at({mix:{duck:false}} as never,on)).mix.duck,false);
+});
