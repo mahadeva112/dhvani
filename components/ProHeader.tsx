@@ -22,8 +22,9 @@ import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
 import { BigFilesWindow, bigFilesSummary, openBigFiles, useReadByPath } from './BigFilesWindow';
-import { ALargeSmall, Columns2, Copy, HardDrive, Package, Plug } from 'lucide-react';
+import { ALargeSmall, Columns2, Copy, GraduationCap, HardDrive, Package, Plug } from 'lucide-react';
 import { openBatchWindow } from '../services/batchDub';
+import { openLearned } from '../services/learnedLines';
 import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { CenteredPanel } from './CenteredPanel';
@@ -467,6 +468,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: AlignLeft,
       tone: 'emerald',
       onOpen: onOpenCustomPrompt,
+    },
+    {
+      id: 'learned',
+      group: 'Settings',
+      label: 'Learned from your scripts',
+      hint: 'The lines and words you corrected, used in the next translation',
+      summary: null,
+      icon: GraduationCap,
+      tone: 'emerald',
+      onOpen: openLearned,
     },
     {
       id: 'app-size',

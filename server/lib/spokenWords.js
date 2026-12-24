@@ -11,6 +11,8 @@
  * sadhana): those are the translation style's call.
  */
 
+import { learnedWords } from './learnedLines.js';
+
 /**
  * By language: `{ word, forms?, say }`, `forms` being other spellings of the same word.
  * Hindi came from the user's corrections; the other eleven (2026-11-22) are
@@ -236,13 +238,20 @@ export const BOOKISH_WORDS = {
   ],
 };
 
+/** The app's list for `language`, then the words the user agreed to from their own corrections (learnedLines.js). */
+const wordsOf = (language) => {
+  const own = learnedWords(language);
+  const settled = new Set(own.map(({ word }) => word));
+  return [...(BOOKISH_WORDS[language] || []).filter(({ word }) => !settled.has(word)), ...own];
+};
+
 /** Where one word ends and the next starts, in any script: spaces, punctuation and the danda. */
 const BETWEEN_WORDS = /[\s.,;:!?।॥"'“”‘’()[\]{}…—–-]+/u;
 
 /** The bookish words `text` says, in `language`, each once: `{ word, said, say }`, `said` the spelling found. */
 export const bookishWordsIn = (text, language) => {
-  const list = BOOKISH_WORDS[language];
-  if (!list || !text) return [];
+  const list = text ? wordsOf(language) : [];
+  if (!list.length) return [];
   const tokens = new Set(String(text).split(BETWEEN_WORDS).filter(Boolean));
   const found = [];
   for (const entry of list) {
@@ -253,4 +262,4 @@ export const bookishWordsIn = (text, language) => {
 };
 
 /** The list as one line for a prompt ("नश्वरता → कि हम नश्वर हैं, …"), or '' for a language without one. */
-export const bookishLine = (language) => (BOOKISH_WORDS[language] || []).map(({ word, say }) => `${word} → ${say}`).join('; ');
+export const bookishLine = (language) => wordsOf(language).map(({ word, say }) => `${word} → ${say}`).join('; ');

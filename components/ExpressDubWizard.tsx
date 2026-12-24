@@ -76,6 +76,8 @@ import { retranslateCues, translationFraction, type RetranslateProgress } from '
 import { TargetScriptChoice } from './TargetScriptChoice';
 import { TranslationModeSelect, translationModeOptions, type TranslationMode, type TranslationModeOptions } from './TranslationModeSelect';
 import { ThreeStepWindow, type ThreeStepTab } from './ThreeStepWindow';
+import { LearnedWindow } from './LearnedWindow';
+import { OPEN_LEARNED_EVENT, scriptToTeach } from '../services/learnedLines';
 import { scrollWithin } from './scrollWithin';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import {
@@ -1835,6 +1837,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setReviewWindow(null);
     setThreeStepWindow(tab);
   };
+
+  // What Dhvani learned from the user's corrections (Review's translation panel and Tools open it).
+  const [learnedOpen, setLearnedOpen] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      setReviewWindow(null);
+      setLearnedOpen(true);
+    };
+    window.addEventListener(OPEN_LEARNED_EVENT, open);
+    return () => window.removeEventListener(OPEN_LEARNED_EVENT, open);
+  }, []);
 
   const retranslateFromReview = (mode: TranslationMode) => {
     if (!onRetranslateSegments || isTranslatingLanguage || segments.length === 0) return;
@@ -4696,6 +4709,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }}
             onOpenThreeStep={openThreeStep}
             hasThreeStepRun={Boolean(activeJob?.threeStepRun?.parts.length)}
+            onOpenLearned={() => {
+              setReviewWindow(null);
+              setLearnedOpen(true);
+            }}
           />
 
 
@@ -7812,6 +7829,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             handleUpdateLines(lines);
             onUpdateJobFields?.({ threeStepRun: run });
           }}
+        />
+      )}
+      {learnedOpen && (
+        <LearnedWindow
+          onClose={() => setLearnedOpen(false)}
+          targetLanguage={targetLanguage}
+          languages={languages}
+          script={activeJob && segments.length > 0 && !awaitingScript && !isTranslatingLanguage ? scriptToTeach(segments, activeJob) : null}
+          projectName={activeJob ? projectName(activeJob) : ''}
         />
       )}
       {backgroundWindow}

@@ -5,6 +5,7 @@ import { generateText } from '../textModel.js';
 import { lineSyllables } from '../../lib/syllables.js';
 import { scriptOf, toIsoCode } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
+import { learnedBlock } from '../../lib/learnedLines.js';
 import {
   cueIssues,
   issueScore,
@@ -534,7 +535,7 @@ const FAST_MEANING_CHECKS = {
   ],
 };
 
-const buildFastPrompt = ({ ids, sourceLanguage, targetLanguage, customPrompt, transcript, context, nearby, names, repairs, terms = [] }) => {
+const buildFastPrompt = ({ ids, texts = [], sourceLanguage, targetLanguage, customPrompt, transcript, context, nearby, names, repairs, terms = [] }) => {
   const script = scriptOf(targetLanguage);
   const guidance = FAST_LANGUAGE_GUIDANCE[toIsoCode(targetLanguage)];
   return `Translate this transcript into natural, spoken ${targetLanguage} for a dub.${script ? ` Use ${script} script.` : ''}
@@ -544,7 +545,7 @@ Translate each complete sentence as a native speaker would say it. Rebuild it in
 When an image or metaphor is figurative, say what the speaker means in this talk. Keep jokes and meaningful examples intact. When a joke hinges on two similar-sounding words, keep both in a form the audience can say if a natural equivalent would lose the punchline.
 Before returning each sentence, silently compare it with the source. Resolve unclear pronouns from the surrounding sentences and name what they refer to when needed. Preserve cause versus concession, the strength of the claim and the type of each concept (a path, a period, a practice and a place are distinct). Compare unfamiliar names sound by sound and preserve their syllables. Rewrite any phrase that sounds like translated prose, then confirm what it says is still the same. Return the final wording only.${guidance ? `\n${guidance}` : ''}
 Write the whole sentence before placing the source markers ${PAUSE_SPLIT} (a breath or pause) and ${SOFT_SPLIT} (a subtitle boundary) in order at the closest natural phrase breaks. Keep expressions, names and grammatical phrases together. The markers guide timing, never the word order.
-${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${termsBlock(terms)}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
+${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${termsBlock(terms)}${learnedBlock(targetLanguage, texts)}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
 
 ${transcript ? `FULL SOURCE TRANSCRIPT (JSON):\n${transcript}` : `WHOLE-TALK CONTEXT (ordered source sections, JSON):\n${JSON.stringify(context)}\n\nSOURCE SENTENCES AND NEIGHBORS (JSON):\n${JSON.stringify(nearby)}`}
 
@@ -574,7 +575,7 @@ HOW TO WRITE EACH SENTENCE
 7. Pick each word for the picture it gives a ${targetLanguage} listener, not only for its dictionary meaning: a word tied to another religion, kind of place or kind of person is wrong (a village temple is not a church, a mosque, a dargah or a mazar; a monk is not a priest). Never hedge with "X or Y" when X is the wrong picture: pick the right word.
 8. A person keeps one respect form every time they are spoken of (pronoun and verb forms, respectful or familiar), the one their first mention set, and the listener is addressed with one form of "you" throughout: a man in a story who "said" respectfully never turns familiar a sentence later.
 9. Indian-English turns of phrase are said by what they mean, never word for word: "somewhere" in "somewhere I felt it was wrong" means "deep down, in some way", not a place; "simply" means "just, for no other reason"; "what to do" means "nothing can be done"; "itself" and "only" often just stress a word. Say that meaning the way a ${targetLanguage} speaker would.
-${examples ? `\n${examples}\n(These examples show cue lines; here you write the whole sentence, so the same idea applies to the whole sentence.)\n` : ''}${marked ? `
+${examples ? `\n${examples}\n(These examples show cue lines; here you write the whole sentence, so the same idea applies to the whole sentence.)\n` : ''}${learnedBlock(targetLanguage, batch.map((u) => u.text))}${marked ? `
 MARKS IN THE ENGLISH
 - "${PAUSE_SPLIT}" is where the speaker stops, even for a short breath; the dub voice stops at the same moments, so before each stop it should be saying what the speaker said before it.
 - "${SOFT_SPLIT}" is where a subtitle line ends while the speaker talks on. It only says where the line breaks: it never binds the wording.
@@ -687,7 +688,7 @@ const writeFastBatch = async (batch, { generate, apiKey, models, names, ...promp
   for (let attempt = 0; attempt < 2 && pending.size; attempt += 1) {
     try {
       const prompt = buildFastPrompt({
-        ...promptOptions, ids: [...pending], repairs,
+        ...promptOptions, ids: [...pending], texts: [...pending].map((id) => checksById.get(id).text), repairs,
         names: [...new Set([...pending].flatMap((id) => checksById.get(id).names))],
       });
       const answer = await askJson(generate, prompt, { apiKey, models, temperature: 0.25 });

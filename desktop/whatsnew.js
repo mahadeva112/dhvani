@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.35',
+    changes: [
+      'Dhvani can learn from the scripts you correct. When a translation is right, open Learned from your scripts in Tools and press Learn from this script: the next translations into that language follow the way you write.',
+      'When you change the same word the same way in three sentences, Dhvani asks if it should always say it your way. You can take any sentence out again, or switch learning off for a language.',
+    ],
+  },
+  {
     version: '1.6.34',
     changes: [
       'Dhvani now opens without any keys. Press Continue without keys in the welcome window, and open projects, edit videos and export as usual.',
