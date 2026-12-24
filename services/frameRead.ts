@@ -62,3 +62,31 @@ export const readFramePixels = async (source: Blob | string, t: number, width = 
     if (typeof source !== 'string') URL.revokeObjectURL(url);
   }
 };
+
+/** The colour (0–1 each) of the picture under a point of the viewer, as its file has it; null with no picture there. */
+export const colourUnder = (stage: HTMLElement, x: number, y: number): [number, number, number] | null => {
+  // The last one drawn is the one on top. A clip that is not up now is hidden, and V1's second player waits as `standby`.
+  const drawn = [...stage.querySelectorAll<HTMLVideoElement | HTMLImageElement>('video, img')].reverse();
+  for (const el of drawn) {
+    if (getComputedStyle(el).visibility === 'hidden' || 'standby' in el.dataset) continue;
+    const box = el.getBoundingClientRect();
+    const [w, h] = el instanceof HTMLVideoElement ? [el.videoWidth, el.videoHeight] : [el.naturalWidth, el.naturalHeight];
+    if (!w || !h || !box.width || !box.height) continue;
+    // Shown whole inside its box (object-contain).
+    const scale = Math.min(box.width / w, box.height / h);
+    const px = (x - box.left - (box.width - w * scale) / 2) / scale;
+    const py = (y - box.top - (box.height - h * scale) / 2) / scale;
+    if (px < 0 || py < 0 || px >= w || py >= h) continue;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 5;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    const size = Math.max(5, Math.round(w / 200));
+    ctx.drawImage(el, Math.min(Math.max(0, px - size / 2), w - size), Math.min(Math.max(0, py - size / 2), h - size), size, size, 0, 0, 5, 5);
+    const data = ctx.getImageData(0, 0, 5, 5).data;
+    const sum = [0, 0, 0, 0];
+    for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 4; c++) sum[c] += data[i + c];
+    if (sum[3] < 25 * 128) continue;
+    return [sum[0] / 6375, sum[1] / 6375, sum[2] / 6375];
+  }
+  return null;
+};

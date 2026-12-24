@@ -128,7 +128,8 @@ export const useTrackMixer = (
    * own fader and meter. The original stays the clock even with the dub
    * soloed, so it then plays silenced (`silenceSource`).
    */
-  const live = useRef<{ route: Route | null; music: Route | null; active: boolean; silenceSource: () => boolean }>({ route: null, music: null, active: false, silenceSource: () => false });
+  /** `bed`: the original played by the live dub in V1's pieces; its element is then only the clock (`hush`). */
+  const live = useRef<{ route: Route | null; music: Route | null; bed: Route | null; active: boolean; hush: boolean; silenceSource: () => boolean }>({ route: null, music: null, bed: null, active: false, hush: false, silenceSource: () => false });
 
   useEffect(() => {
     try {
@@ -147,10 +148,11 @@ export const useTrackMixer = (
       const el = elements[track].current;
       const route = el && routes.current.get(el);
       if (!route) return;
-      const silenced = track === 'source' && live.current.active && live.current.silenceSource();
+      const silenced = track === 'source' && (live.current.hush || (live.current.active && live.current.silenceSource()));
       route.gain.gain.setTargetAtTime(silenced ? 0 : levelOf(track), ctx.currentTime, 0.015);
     });
     live.current.route?.gain.gain.setTargetAtTime(levelOf('synth'), ctx.currentTime, 0.015);
+    live.current.bed?.gain.gain.setTargetAtTime(levelOf('source'), ctx.currentTime, 0.015);
     // In Video edit the music is a track of its own (its strip in the Mixer); elsewhere it is part of the dub.
     live.current.music?.gain.gain.setTargetAtTime(monitorSound() ? 1 : levelOf('synth'), ctx.currentTime, 0.015);
   }, [elements]);
@@ -237,8 +239,9 @@ export const useTrackMixer = (
    * not played, and `silenceSource` says when the original is only the clock.
    */
   const setLive = useCallback(
-    (active: boolean, silenceSource: () => boolean) => {
+    (active: boolean, silenceSource: () => boolean, hush = false) => {
       live.current.active = active;
+      live.current.hush = hush;
       live.current.silenceSource = silenceSource;
       apply();
     },
@@ -246,7 +249,7 @@ export const useTrackMixer = (
   );
 
   /** Where the live dub plays into, and the music on its tracks (a bus of its own), through the dub's fader and meters; null without Web Audio. */
-  const liveOutput = useCallback((): { ctx: AudioContext; input: AudioNode; music: AudioNode } | null => {
+  const liveOutput = useCallback((): { ctx: AudioContext; input: AudioNode; music: AudioNode; bed: AudioNode } | null => {
     try {
       const ctx = contextOf();
       if (!live.current.route) {
@@ -260,9 +263,10 @@ export const useTrackMixer = (
         };
         live.current.route = routeTo(output.current!.voice);
         live.current.music = routeTo(output.current!.music);
+        live.current.bed = routeTo(output.current!.input);
         apply();
       }
-      return { ctx, input: live.current.route.gain, music: live.current.music!.gain };
+      return { ctx, input: live.current.route.gain, music: live.current.music!.gain, bed: live.current.bed!.gain };
     } catch (e) {
       console.warn('Live dub unavailable:', e);
       return null;
@@ -273,13 +277,13 @@ export const useTrackMixer = (
   const peakOf = useCallback(
     (track: MixerTrack): number => {
       const el = elements[track].current;
-      const liveRoute = track === 'synth' && live.current.active ? live.current.route : null;
+      const liveRoute = track === 'synth' && live.current.active ? live.current.route : track === 'source' && live.current.hush ? live.current.bed : null;
       const route = liveRoute || (el && routes.current.get(el));
       if (!route || (!liveRoute && el?.paused)) return 0;
       const size = route.analyser.fftSize;
       if (!buffers.current || buffers.current.length !== size) buffers.current = new Float32Array(size);
       let peak = 0;
-      for (const { analyser } of liveRoute && live.current.music ? [route, live.current.music] : [route]) {
+      for (const { analyser } of liveRoute && track === 'synth' && live.current.music ? [route, live.current.music] : [route]) {
         analyser.getFloatTimeDomainData(buffers.current);
         for (let i = 0; i < size; i++) peak = Math.max(peak, Math.abs(buffers.current[i]));
       }

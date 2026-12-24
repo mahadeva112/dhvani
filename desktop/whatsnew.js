@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.38',
+    changes: [
+      'Video edit: pieces of the video on V1 can be moved, with a gap between them if you like. Del leaves the gap, Shift + Del closes it. New keys: Shift + [ and ] trim to the playhead, D turns a clip off, Ctrl + D copies it.',
+      'Video edit: second subtitles (ST2), an adjustment clip that colours everything under it, and new picture tools: change just one colour, sharpen, vignette and grain.',
+      'The timeline is easier to read: clearer lines between tracks, time lines running down through them, and a divider under the subtitles that you can drag. How the video clips look is now in View options, at the left end of the timeline bar.',
+    ],
+  },
+  {
     version: '1.6.37',
     changes: [
       'Music no longer gets quieter by itself while the dub speaks, in Video edit or in the MP4, old projects included. If you want it to, switch on Lower it while the dub speaks in Video edit, Audio, Mix, Music.',

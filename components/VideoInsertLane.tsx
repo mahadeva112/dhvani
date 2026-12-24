@@ -1,11 +1,12 @@
-import { Crosshair, FolderOpen, Rewind } from 'lucide-react';
+import { Contrast, Crosshair, FolderOpen, Rewind } from 'lucide-react';
 import { makeReversed } from '../services/videoAnalyse';
 import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, ClipboardX, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { nearestMark, rippleDeleteClips, type SnapMark } from '../services/clipEdit';
+import { ArrowLeftToLine, ArrowRightToLine, Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, ClipboardX, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { useGenerateBoxes, type DirectorSource, type GenerateBox, type RegenerateHost } from './GenerateBoxes';
 import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
@@ -121,8 +122,8 @@ const ms = (t: number) => Math.round(t * 1000) / 1000;
 
 /**
  * What a press on a clip does, from where it lands (no modal tools, as in a
- * DAW): the top half moves it (with Alt it slides between its neighbours), the
- * bottom half slips what it plays, an edge trims (at a cut it rolls; with
+ * DAW): the top half moves it (with Alt a copy goes, as in Resolve; with
+ * Shift + Alt it slides between its neighbours), the bottom half slips what it plays, an edge trims (at a cut it rolls; with
  * Shift it ripples), and the white corner handles set its fades.
  */
 type DragMode = 'move' | 'start' | 'end' | 'slip' | 'fadeIn' | 'fadeOut';
@@ -135,6 +136,8 @@ interface Drag {
   moved: boolean;
   alt: boolean;
   shift: boolean;
+  /** Alt + drag: a copy goes along, the clip stays; the copy's id. */
+  copy?: string;
 }
 /** The clips as a drag has them: `plain` is an ordinary move, drawn with a ghost where it would land. */
 interface Draft {
@@ -156,6 +159,8 @@ export interface LaneGroup {
   toggle: (id: string) => void;
   /** Ctrl + X from the clip's menu: it, or everything picked with it. */
   cut?: (id: string) => void;
+  /** What a dragged edge lands on besides clips and the playhead: markers, V1's cuts, the dub's lines, captions, texts. */
+  marks?: () => SnapMark[];
 }
 
 /**
@@ -170,6 +175,8 @@ export interface ClipBin {
   keepFile: (file: File) => void;
   onMatchFrame: (clip: VideoInsert) => void;
   onFindInMedia: (clip: VideoInsert) => void;
+  /** An adjustment clip over the same stretch. */
+  onAdjust?: (clip: VideoInsert) => void;
 }
 
 export const useVideoInsertLanes = (
@@ -199,7 +206,7 @@ export const useVideoInsertLanes = (
     saved?: unknown;
     onSave?: (generations: VideoGenerations | null) => void;
     /** Regenerate in the dub language: the language, V1's video, the picture's shape, and where new words go. */
-    regenerate?: { language: string; videoUrl: string | null; aspect: number; onTexts: (add: TextItem[], remove: string[]) => void } | null;
+    regenerate?: { language: string; videoUrl: string | null; /** The moment of the video's file V1 plays at a time of the timeline. */ fileTime?: (t: number) => number; aspect: number; onTexts: (add: TextItem[], remove: string[]) => void } | null;
   },
   /** The Media bin beside it: the files a clip can go back to, and what a clip's menu opens. */
   bin?: ClipBin
@@ -229,6 +236,8 @@ export const useVideoInsertLanes = (
     }
   };
   const drag = useRef<Drag | null>(null);
+  /** What the dragged edge is on now: a line there, with its name. */
+  const snapHit = useRef<SnapMark | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   /** The right-click menu: where, and for which clip. */
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
@@ -584,6 +593,39 @@ export const useVideoInsertLanes = (
     change(clips.map((c) => (c.id === clip.id ? clip : c)));
   };
 
+  /** D: the clips `ids` off, or on again when the first is off already. */
+  const switchClips = (ids: ReadonlySet<string>): boolean => {
+    const own = clips.filter((c) => ids.has(c.id) && !isLocked(c));
+    if (own.length === 0) {
+      if (ids.size > 0) setMessage('That track is locked: unlock it to turn its clips off.');
+      return ids.size > 0;
+    }
+    const off = !own[0].off;
+    change(clips.map((c) => {
+      if (!own.includes(c)) return c;
+      const { off: _was, ...rest } = c;
+      return off ? { ...rest, off: true } : rest;
+    }));
+    const what = own.length === 1 ? own[0].file.name : `${own.length} clips`;
+    setMessage(off ? `${what} turned off: not in the picture or the MP4. D turns ${own.length === 1 ? 'it' : 'them'} on again.` : '');
+    return true;
+  };
+
+  /** Shift + [ or ]: the picked clip (else the top one under the playhead) starts or ends at the playhead. False with no clip there. */
+  const trimToPlayhead = (edge: 'start' | 'end'): boolean => {
+    const clip = clipUnderPlayhead();
+    if (!clip) return false;
+    const at = now();
+    if (at - clip.start < 0.1 || videoInsertEnd(clip, limit) - at < 0.1) {
+      setMessage('The playhead is on the edge of the clip already.');
+      return true;
+    }
+    setMessage('');
+    change(clips.map((c) => (c.id === clip.id ? trimVideoInsert(clip, edge, at, clips, limit) : c)));
+    pick(clip.id);
+    return true;
+  };
+
   const setSpeed = (id: string, speed: number) => {
     const clip = clips.find((c) => c.id === id);
     if (!clip || clip.freeze || isLocked(clip)) return;
@@ -647,10 +689,11 @@ export const useVideoInsertLanes = (
   };
 
   /** The clips `ids` (those on unlocked tracks) taken away together. */
-  const removeClips = (ids: ReadonlySet<string>) => {
+  /** `ripple`: what comes after them on their tracks moves up (Shift + Delete). */
+  const removeClips = (ids: ReadonlySet<string>, ripple = false) => {
     const gone = clips.filter((c) => ids.has(c.id) && !isLocked(c));
     if (gone.length === 0) return false;
-    change(clips.filter((c) => !gone.includes(c)));
+    change(ripple ? rippleDeleteClips(clips, new Set(gone.map((c) => c.id)), limit) : clips.filter((c) => !gone.includes(c)));
     if (picked && gone.some((c) => c.id === picked)) setPicked(null);
     return true;
   };
@@ -868,7 +911,7 @@ export const useVideoInsertLanes = (
         language: regenHost.language,
         aspect: regenHost.aspect,
         source: (from) => {
-          if (from === 'v1') return regenHost.videoUrl ? { url: regenHost.videoUrl, fileTime: (t) => t } : null;
+          if (from === 'v1') return regenHost.videoUrl ? { url: regenHost.videoUrl, fileTime: regenHost.fileTime ?? ((t) => t) } : null;
           const clip = latest.current.clips.find((c) => c.id === from);
           return clip ? { url: urlOf(clip.file), fileTime: (t) => insertFileTime(clip, t) } : null;
         },
@@ -1075,20 +1118,16 @@ export const useVideoInsertLanes = (
     return y < highest ? top + 1 : 2;
   };
 
-  const snap = (time: number, lane: LaneClock, ignore: string, x: number) => {
-    if (!snapOn) return time;
+  /** How far to move so the nearest of `edges` lands on something; 0 when nothing is near. `snapHit` says what it is on. */
+  const snapBy = (edges: number[], lane: LaneClock, ignore: string, x: number): number => {
+    snapHit.current = null;
+    if (!snapOn) return 0;
     const perPx = Math.abs(lane.timeAt(x + 1) - lane.timeAt(x)) || 0.01;
-    const marks = [0, now(), limit];
-    for (const other of clips) if (other.id !== ignore) marks.push(other.start, videoInsertEnd(other, limit));
-    let best = time;
-    let gap = SNAP_PX * perPx;
-    for (const mark of marks) {
-      if (Math.abs(mark - time) < gap) {
-        gap = Math.abs(mark - time);
-        best = mark;
-      }
-    }
-    return best;
+    const marks: SnapMark[] = [{ t: 0, name: 'start' }, { t: now(), name: 'playhead' }, { t: limit, name: 'end' }];
+    for (const other of clips) if (other.id !== ignore) marks.push({ t: other.start, name: 'clip start' }, { t: videoInsertEnd(other, limit), name: 'clip end' });
+    const hit = nearestMark(edges, [...marks, ...(group?.marks?.() ?? [])], SNAP_PX * perPx);
+    snapHit.current = hit?.mark ?? null;
+    return hit?.by ?? 0;
   };
 
   /** Where the drag puts the clips: measured from the clips as saved, not as the drag last drew them. */
@@ -1099,16 +1138,18 @@ export const useVideoInsertLanes = (
     const of = (list: VideoInsert[]): Draft => ({ list, clip: list.find((o) => o.id === clip.id) ?? clip, ok: true, plain: false });
     const end = videoInsertEnd(clip, limit);
     const length = end - clip.start;
-    switch (from.mode) {
+    switch (from.copy ? 'move' : from.mode) {
       case 'move': {
-        if (from.alt) return of(slideVideoInsert(clip, dt, clips, limit));
+        if (from.alt && !from.copy) return of(slideVideoInsert(clip, dt, clips, limit));
         let start = Math.max(0, from.start + dt);
-        const stop = start + length;
-        const snappedStart = snap(start, lane, clip.id, e.clientX);
-        const snappedEnd = snap(stop, lane, clip.id, e.clientX);
-        if (snappedStart !== start) start = snappedStart;
-        else if (snappedEnd !== stop) start = Math.max(0, start + snappedEnd - stop);
+        start = Math.max(0, start + snapBy([start, start + length], lane, from.copy ? '' : clip.id, e.clientX));
         const track = trackAtY(e.clientY);
+        if (from.copy) {
+          // The copy, not the clip: its transitions belong to the cut it was made from.
+          const copy: VideoInsert = { ...clip, id: from.copy, dissolve: undefined, dip: undefined, wipe: undefined };
+          const laid = locked.has(track) ? null : placeVideoInsert(copy, start, clips, Math.max(limit, start + length), track);
+          return laid ? { list: [...clips, laid], clip: laid, ok: true, plain: true } : { list: clips, clip: { ...copy, start: ms(start), track }, ok: false, plain: true };
+        }
         const placed = locked.has(track) ? null : placeVideoInsert(clip, start, clips, limit, track);
         return placed
           ? { list: clips.map((o) => (o.id === clip.id ? placed : o)), clip: placed, ok: true, plain: true }
@@ -1125,9 +1166,9 @@ export const useVideoInsertLanes = (
         return swap({ ...clip, fadeOut: v > 0.02 ? ms(v) : undefined });
       }
       default: {
-        const edge = from.mode;
+        const edge = from.mode === 'start' ? 'start' : 'end';
         const edgeAt = edge === 'start' ? clip.start : clip.start + insertLength(clip);
-        const to = snap(edgeAt + dt, lane, clip.id, e.clientX);
+        const to = edgeAt + dt + snapBy([edgeAt + dt], lane, clip.id, e.clientX);
         const d = to - edgeAt;
         if (from.shift) return of(rippleTrimVideoInsert(clip, edge, d, clips));
         const neighbour = edge === 'end' ? clipAfter(clip, clips, limit) : clipBefore(clip, clips, limit);
@@ -1157,7 +1198,9 @@ export const useVideoInsertLanes = (
         return;
       }
       e.currentTarget.setPointerCapture(e.pointerId);
-      drag.current = { id: clip.id, mode, x: e.clientX, y: e.clientY, start: clip.start, moved: false, alt: e.altKey, shift: e.shiftKey };
+      snapHit.current = null;
+      const body = mode === 'move' || mode === 'slip';
+      drag.current = { id: clip.id, mode, x: e.clientX, y: e.clientY, start: clip.start, moved: false, alt: e.altKey, shift: e.shiftKey, ...(body && e.altKey && !e.shiftKey && { copy: crypto.randomUUID() }) };
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const from = drag.current;
@@ -1170,6 +1213,7 @@ export const useVideoInsertLanes = (
       const from = drag.current;
       drag.current = null;
       setDraft(null);
+      snapHit.current = null;
       if (from?.id !== clip.id || from.mode !== mode) return;
       if (!from.moved) {
         if (mode === 'move' || mode === 'slip') onSeek(clip.start);
@@ -1185,10 +1229,13 @@ export const useVideoInsertLanes = (
         return;
       }
       setMessage('');
-      change(result.list);
+      // A copy has its own copy of the sound.
+      change(result.list, from.copy && linked && !clip.detached ? { splitFrom: { [from.copy]: clip.id } } : undefined);
+      if (from.copy) pick(from.copy);
     },
     onLostPointerCapture: () => {
       drag.current = null;
+      snapHit.current = null;
       setDraft(null);
     },
   });
@@ -1213,7 +1260,7 @@ export const useVideoInsertLanes = (
         className={`group absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
           ghost
             ? `border border-dashed ${ghost === 'ok' ? 'border-violet-300 bg-violet-500/25' : 'border-rose-400 bg-rose-500/20'} pointer-events-none`
-            : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-400 outline outline-2 -outline-offset-1 outline-amber-400 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : ''}`
+            : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-400 outline outline-2 -outline-offset-1 outline-amber-400 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : clip.off ? 'opacity-45 grayscale' : ''}`
         }`}
         style={{ left: `${lane.pct(clip.start)}%`, width: `${lane.pct(end) - lane.pct(clip.start)}%` }}
       >
@@ -1252,7 +1299,7 @@ export const useVideoInsertLanes = (
             )}
             <button
               type="button"
-              title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''}${speed !== 1 ? ` · ${Math.round(speed * 100)} %` : ''}${lock ? ' · on a locked track' : ' · Drag to move (Alt: slide between its neighbours), up or down to change track; the lower half slips; edges trim'}`}
+              title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''}${speed !== 1 ? ` · ${Math.round(speed * 100)} %` : ''}${lock ? ' · on a locked track' : ' · Drag to move (Alt: a copy; Shift + Alt: slide between its neighbours), up or down to change track; the lower half slips; edges trim'}`}
               className="relative flex-1 min-w-0 flex items-start text-[11px] text-left cursor-default touch-none select-none hover:bg-white/10"
               onClick={(e) => {
                 if (e.detail === 0) onSeek(clip.start);
@@ -1517,6 +1564,12 @@ export const useVideoInsertLanes = (
           {onTrack.map((clip) =>
             moving?.clip.id === clip.id && moving.ok && sameLane ? renderClip(moving.clip, lane) : renderClip(clip, lane, false, moving?.clip.id === clip.id)
           )}
+          {/* What the dragged edge is on, named: a dub line, a caption, a marker, V1's cut… */}
+          {draft && snapHit.current && insertTrack(draft.clip) === track && (
+            <span className="absolute inset-y-0 z-20 w-px bg-cyan-300 pointer-events-none" style={{ left: `${lane.pct(snapHit.current.t)}%` }}>
+              <span className="absolute left-1 bottom-0.5 px-1 rounded bg-[#0b0b0d] text-[11px] leading-[16px] text-cyan-100 whitespace-nowrap">{snapHit.current.name}</span>
+            </span>
+          )}
           {/* Transitions (cross dissolves, dips), over the cut they cross */}
           {onTrack.map((clip) => {
             const d = clip.dissolve ?? 0;
@@ -1634,11 +1687,17 @@ export const useVideoInsertLanes = (
             onClose={() => setMenu(null)}
             onSplit={() => cutAtPlayhead()}
             onDuplicate={() => duplicate(menuClip.id)}
+            onSwitch={() => switchClips(group && group.ids.has(menuClip.id) ? group.ids : new Set([menuClip.id]))}
+            onTrimTo={(edge) => {
+              const at = now();
+              change(clips.map((c) => (c.id === menuClip.id ? trimVideoInsert(menuClip, edge, at, clips, limit) : c)));
+            }}
             onDetach={() => toggleDetach(menuClip.id)}
             onReplace={() => replace(menuClip.id)}
             onReverse={() => void reverse(menuClip.id)}
             onMatchFrame={bin && (() => bin.onMatchFrame(menuClip))}
             onFindInMedia={bin && (() => bin.onFindInMedia(menuClip))}
+            onAdjust={bin?.onAdjust && (() => bin.onAdjust!(menuClip))}
             regenLanguage={gen.regen.language}
             onRegenerate={() => {
               const page = gen.regen.pageFor(menuClip.id);
@@ -1653,7 +1712,7 @@ export const useVideoInsertLanes = (
             }}
             onCut={group?.cut && (() => group.cut!(menuClip.id))}
             onDelete={(ripple) => {
-              change(ripple ? rippleDeleteVideoInsert(menuClip, clips, limit) : clips.filter((c) => c.id !== menuClip.id));
+              removeClips(group && group.ids.has(menuClip.id) ? group.ids : new Set([menuClip.id]), ripple);
               setPicked(null);
             }}
           />,
@@ -1730,6 +1789,8 @@ export const useVideoInsertLanes = (
     /** Opens a track's right-click menu (1 = V1, which only adds tracks above it). */
     openTrackMenu,
     duplicate,
+    switchClips,
+    trimToPlayhead,
     toggleDetach,
     replace,
     reverse,
@@ -1780,11 +1841,14 @@ const ClipMenu: React.FC<{
   onClose: () => void;
   onSplit: () => void;
   onDuplicate: () => void;
+  onSwitch: () => void;
+  onTrimTo: (edge: 'start' | 'end') => void;
   onDetach: () => void;
   onReplace: () => void;
   onReverse: () => void;
   onMatchFrame?: () => void;
   onFindInMedia?: () => void;
+  onAdjust?: () => void;
   regenLanguage: string;
   onRegenerate: () => void;
   /** Made again already (or being): the item opens its shots. */
@@ -1794,15 +1858,19 @@ const ClipMenu: React.FC<{
   onTransition: (kind: TransitionKind | null) => void;
   onCut?: () => void;
   onDelete: (ripple: boolean) => void;
-}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onDelete }) => {
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onSwitch, onTrimTo, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, onAdjust, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onDelete }) => {
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
     [
+      { label: 'Trim start to playhead', icon: ArrowRightToLine, shortcut: 'Shift [', on: () => onTrimTo('start'), disabled: locked || !playheadOn },
+      { label: 'Trim end to playhead', icon: ArrowLeftToLine, shortcut: 'Shift ]', on: () => onTrimTo('end'), disabled: locked || !playheadOn },
       { label: 'Split at playhead', icon: Scissors, shortcut: 'Ctrl B', on: onSplit, disabled: locked || !playheadOn },
       ...(onCut ? [{ label: 'Cut', icon: ClipboardX, shortcut: 'Ctrl X', on: onCut, disabled: locked }] : []),
-      { label: 'Duplicate', icon: Copy, on: onDuplicate },
+      { label: 'Duplicate', icon: Copy, shortcut: 'Ctrl D', on: onDuplicate },
+      { label: clip.off ? 'Turn on' : 'Turn off', icon: clip.off ? Eye : EyeOff, shortcut: 'D', on: onSwitch, disabled: locked },
       { label: clip.detached ? 'Link sound' : 'Detach sound', icon: clip.detached ? Link2 : Unlink2, on: onDetach, disabled: locked || clip.freeze || (!linked && !clip.detached) },
       { label: 'Replace…', icon: FileVideo, on: onReplace, disabled: locked },
+      ...(onAdjust ? [{ label: 'Adjustment clip over it', icon: Contrast, on: onAdjust }] : []),
       ...(regenLanguage ? [{ label: regenMade ? `Regenerate in ${regenLanguage}: shots…` : `Regenerate in ${regenLanguage}…`, icon: Languages, on: onRegenerate }] : []),
     ],
     [

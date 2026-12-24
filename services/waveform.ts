@@ -376,6 +376,47 @@ export const peaksBuilder = (rate: number, frames: number) => {
   };
 };
 
+/**
+ * The original's peaks as V1's pieces play it (services/v1Runs.ts): each
+ * stretch where it is on the timeline, silence between. Moved by whole blocks
+ * of the finest level (a millisecond and a half), as it is only drawn.
+ */
+export const arrangePeaks = (peaks: Peaks, runs: { at: number; from: number; to: number }[]): Peaks => {
+  const size = LEVEL_SIZES[0];
+  const { rate } = peaks;
+  const seconds = runs.reduce((end, r) => Math.max(end, r.at + r.to - r.from), 0);
+  const frames = Math.round(seconds * rate);
+  const block = (t: number) => Math.round((t * rate) / size);
+  const from = peaks.levels[0];
+  const max = new Int16Array(Math.ceil(frames / size));
+  const min = new Int16Array(max.length);
+  for (const run of runs) {
+    const src = block(run.from);
+    const count = Math.min(block(run.to) - src, from.max.length - src, max.length - block(run.at));
+    if (count <= 0) continue;
+    max.set(from.max.subarray(src, src + count), block(run.at));
+    min.set(from.min.subarray(src, src + count), block(run.at));
+  }
+  const out = withCoarserLevels({ size, max, min }, null, rate, frames);
+  // Zoomed in past the blocks: the samples themselves, inside one piece.
+  out.detail = async (a, b) => {
+    const run = runs.find((r) => a >= r.at - 1e-9 && b <= r.at + r.to - r.from + 1e-9);
+    if (!run) return null;
+    const by = run.from - run.at;
+    if (peaks.data) {
+      const i0 = Math.max(0, Math.floor((a + by) * rate));
+      const slice = peaks.data.subarray(i0, Math.min(peaks.data.length, Math.ceil((b + by) * rate)));
+      if (slice.length === 0 || slice.length > DETAIL_MAX_FRAMES) return null;
+      const builder = peaksBuilder(rate, slice.length);
+      builder.add(slice);
+      return { ...builder.done(slice), start: i0 / rate - by };
+    }
+    const detail = await peaks.detail?.(a + by, b + by);
+    return detail ? { ...detail, start: (detail.start ?? 0) - by } : null;
+  };
+  return out;
+};
+
 const readPeaks = (buffer: AudioBuffer): Peaks => {
   const data = buffer.getChannelData(0);
   const builder = peaksBuilder(buffer.sampleRate, data.length);

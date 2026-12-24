@@ -81,6 +81,7 @@ var measureEdits = (base, bank, edits, remeasure = []) => {
   const units = base.units.map((unit, n) => {
     const line = lineByKey.get(unit.key);
     if (!line || !edits?.[unit.key] && !again.has(unit.key)) return unit;
+    if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
     const span = spokenSpan(line, partsOf(edits, line, bank.sampleRate));
     const wordTiming = unit.wordTiming ? { status: "unavailable", reason: "Timing was edited or a take changed after verification. Sync again with word verification enabled." } : void 0;
     if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };

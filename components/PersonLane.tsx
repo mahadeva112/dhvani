@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { nextRun, runAt, type V1Runs } from '../services/v1Runs';
 import { Check, Eye, EyeOff, Loader2, PersonStanding, TriangleAlert } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
 import { PERSON_SEEN, cutFrameInto, frameAt, loadPersonCutout, maskStoreFor, openHiddenVideo, personShare, readFps } from '../services/personCutout';
@@ -40,12 +41,12 @@ const spanId = (s: { start: number; end: number }) => `${s.start.toFixed(2)}-${s
  * only draws them: the stretch at the playhead first. Says per stretch
  * whether a person was there; `version` grows as cuts come in.
  */
-export const usePersonPrepare = (url: string, spans: { start: number; end: number }[], playhead: number) => {
+export const usePersonPrepare = (url: string, spans: { start: number; end: number }[], playhead: number, runs: V1Runs | null = null) => {
   const [checks, setChecks] = useState<Map<string, SpanCheck>>(new Map());
   const [version, setVersion] = useState(0);
   const from = useRef(playhead);
   from.current = playhead;
-  const spanKey = spans.map(spanId).join(',');
+  const spanKey = spans.map(spanId).join(',') + (runs ? JSON.stringify(runs) : '');
   useEffect(() => {
     if (spans.length === 0) {
       setChecks(new Map());
@@ -73,8 +74,12 @@ export const usePersonPrepare = (url: string, spans: { start: number; end: numbe
         const order = [...spans].sort((a, b) => Number(a.end <= at) - Number(b.end <= at) || a.start - b.start);
         let budget = store.cap - 60;
         for (const s of order) {
-          const first = frameAt(s.start, fps);
-          const last = Math.max(first, frameAt(s.end - 1e-4, fps));
+          // The video's own frames under it: with V1 in pieces, those of the piece it starts on (the rest is cut while it plays).
+          const run = runs ? runAt(runs, s.start) ?? nextRun(runs, s.start) : null;
+          const from = run ? run.from + Math.max(0, s.start - run.at) : s.start;
+          const to = run ? Math.min(run.to, run.from + s.end - run.at) : s.end;
+          const first = frameAt(from, fps);
+          const last = Math.max(first, frameAt(to - 1e-4, fps));
           const of = last - first + 1;
           if (of + 1 > budget) {
             // Too long to keep ready: cut while it plays.

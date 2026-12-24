@@ -333,7 +333,7 @@ export interface Reframer {
  * Frame's keyframes that follow them. `job()` says what to look at now.
  */
 export const useReframer = (
-  job: () => { url: string; span: { start: number; end: number }; removed: { start: number; end: number }[]; shots: number[]; share: { across: number; down: number } } | null,
+  job: () => { url: string; span: { start: number; end: number }; removed: { start: number; end: number }[]; shots: number[]; share: { across: number; down: number }; /** The moment of the file at a time of the timeline, null in an empty stretch (services/v1Runs.ts sourceAt). */ at?: (t: number) => number | null } | null,
   onKeys: (keys: FrameKey[]) => void
 ): Reframer => {
   const [progress, setProgress] = useState<number | null>(null);
@@ -360,7 +360,9 @@ export const useReframer = (
         let seen = 0;
         for (let n = 0; n < times.length; n++) {
           if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
-          await seekVideo(video, times[n], controller.signal);
+          const moment = what.at ? what.at(times[n]) : times[n];
+          if (moment === null) continue;
+          await seekVideo(video, moment, controller.signal);
           const mask = cutPerson(segmenter, video, video.videoWidth, video.videoHeight);
           const at = mask ? subjectIn(mask, what.share.across) : null;
           if (at) seen++;
@@ -421,7 +423,7 @@ export interface TextTracker {
   progress: number | null;
   note: string | null;
   /** mode 'spot': the thing under x, y (anything: a hand, a ball, a sign) instead of the person. */
-  run: (what: { url: string; start: number; end: number; x: number; y: number; mode?: 'person' | 'spot' }, onKeys: (keys: { x: { t: number; v: number }[]; y: { t: number; v: number }[] }) => void) => void;
+  run: (what: { url: string; start: number; end: number; x: number; y: number; mode?: 'person' | 'spot'; at?: (t: number) => number | null }, onKeys: (keys: { x: { t: number; v: number }[]; y: { t: number; v: number }[] }) => void) => void;
   stop: () => void;
 }
 
@@ -430,13 +432,16 @@ export interface TextTracker {
  * person in each frame on this computer (the same cut-out as Behind person),
  * and gives the text x and y keyframes that keep it where it sits from them.
  */
-export const useTextTracker = (): TextTracker => {
+export const useTextTracker = (at?: (t: number) => number | null): TextTracker => {
+  const moment = useRef(at);
+  moment.current = at;
   const [progress, setProgress] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
-  const run = useCallback<TextTracker['run']>((what, onKeys) => {
+  const run = useCallback<TextTracker['run']>((asked, onKeys) => {
     if (abort.current) return;
+    const what = { ...asked, at: asked.at ?? moment.current };
     const controller = new AbortController();
     abort.current = controller;
     setNote(null);
@@ -458,7 +463,7 @@ export const useTextTracker = (): TextTracker => {
           for (let t = what.start; t < what.end - 1e-6; t += 1 / 15) steps.push(Math.round(t * 1000) / 1000);
           for (let n = 0; n < steps.length; n++) {
             if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
-            await seekVideo(video, Math.min(steps[n], Math.max(0, (video.duration || steps[n]) - 0.05)), controller.signal);
+            await seekVideo(video, Math.min(what.at?.(steps[n]) ?? steps[n], Math.max(0, (video.duration || steps[n]) - 0.05)), controller.signal);
             ctx.drawImage(video, 0, 0, w, h);
             frames.push({ t: steps[n], gray: grayOf(ctx.getImageData(0, 0, w, h).data, w, h) });
             if (n % 3 === 0) setProgress((n / steps.length) * 0.9);
@@ -481,7 +486,7 @@ export const useTextTracker = (): TextTracker => {
         const samples: SubjectSample[] = [];
         for (let n = 0; n < times.length; n++) {
           if (controller.signal.aborted) throw new DOMException('Stopped', 'AbortError');
-          await seekVideo(video, Math.min(times[n], Math.max(0, (video.duration || times[n]) - 0.05)), controller.signal);
+          await seekVideo(video, Math.min(what.at?.(times[n]) ?? times[n], Math.max(0, (video.duration || times[n]) - 0.05)), controller.signal);
           const mask = cutPerson(segmenter, video, video.videoWidth, video.videoHeight);
           const at = mask ? subjectIn(mask, 1) : null;
           samples.push({ t: times[n], x: at?.x ?? null, y: at?.y ?? null });

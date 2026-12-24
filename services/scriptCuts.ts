@@ -1,6 +1,7 @@
 import type { AudioSegment } from '../types';
 import { captionWordTimes, clampTrim, keptLength, MIN_TRIM_SECONDS, type VideoSpan, type VideoTrim } from './videoEdit.ts';
 import { retimeWords } from './transcriptEdit.ts';
+import { timelineAt, type V1Runs } from './v1Runs.ts';
 
 /*
  * Video edit's Script panel (2026-12-23, docs/video-edit-next-mocks.html, Mock A), the sums: words picked
@@ -72,14 +73,25 @@ const originalWords = (seg: AudioSegment): { words: ScriptWord[]; guessed: boole
  */
 export const scriptLinesOf = (
   segments: AudioSegment[],
-  { dubWords, synced, speakers = false }: { dubWords?: Map<string, (ScriptWord | null)[]> | null; synced?: AudioSegment[] | null; speakers?: boolean } = {}
+  { dubWords, synced, speakers = false, runs = null }: { dubWords?: Map<string, (ScriptWord | null)[]> | null; synced?: AudioSegment[] | null; speakers?: boolean; /** V1's pieces where the user put them: the original's words are heard where theirs is. */ runs?: V1Runs | null } = {}
 ): ScriptLine[] => {
   const placed = new Map((synced ?? []).map((seg) => [String(seg.id), seg]));
+  /** Words of the original where V1 plays them; those of a piece taken off are not heard. */
+  const heard = (words: ScriptWord[]) =>
+    runs
+      ? words.flatMap((w) => {
+          const start = timelineAt(runs, w.start);
+          return start === null ? [] : [{ ...w, start, end: start + w.end - w.start }];
+        })
+      : words;
   return [...segments]
     .sort((a, b) => a.startTime - b.startTime)
     .map((seg) => {
       const id = String(seg.id);
-      const { words, guessed, tight } = originalWords(seg);
+      const said = originalWords(seg);
+      const { guessed, tight } = said;
+      const words = heard(said.words);
+      const from = runs ? words[0]?.start ?? placed.get(id)?.startTime ?? seg.startTime : seg.startTime;
       const measured = dubWords?.get(id);
       const at = placed.get(id);
       const text = dubText(seg);
@@ -94,15 +106,16 @@ export const scriptLinesOf = (
       return {
         id,
         who: speakers ? (seg.speaker || '').trim() : '',
-        start: seg.startTime,
-        end: seg.endTime,
+        start: from,
+        end: from + seg.endTime - seg.startTime,
         original: words,
         dub,
         guessed: { original: guessed, dub: !measured && dub.length > 0 },
         ...(tight && { tight }),
       };
     })
-    .filter((line) => line.original.length > 0 || line.dub.length > 0);
+    .filter((line) => line.original.length > 0 || line.dub.length > 0)
+    .sort((a, b) => (runs ? a.start - b.start : 0));
 };
 
 /** Every word of one voice in time order, each with its place in the script. */

@@ -94,12 +94,14 @@ export interface VideoInsert {
   slow?: SlowMotion;
   /** Its file is a stretch of another turned round (Play backwards): that file, and the moment of it this one starts from. */
   reversed?: { of: string; end: number };
+  /** Turned off (D): it keeps its place on the timeline, but is not in the picture, the MP4 or (enabled) Resolve; its own sound is muted with it. */
+  off?: boolean;
   /** Its own look: colours this clip only, wherever it goes (the Look lane colours whatever is under it). */
   look?: ClipLook | null;
 }
 export type SlowMotion = 'blend' | 'smooth';
 export const isSlowMotion = (v: unknown): v is SlowMotion => v === 'blend' || v === 'smooth';
-export type ClipLook = Pick<VideoLook, 'look' | 'strength' | 'grade'>;
+export type ClipLook = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version'>;
 
 /** The clips of the compound `id`, in time order. */
 export const compoundMembers = (clips: VideoInsert[], id: string) => clips.filter((c) => c.compound?.id === id).sort((a, b) => a.start - b.start || insertTrack(a) - insertTrack(b));
@@ -578,7 +580,7 @@ export const topVideoTrack = (clips: VideoInsert[], tracks?: VideoTracks | null)
 /** The clips drawn in the picture, bottom track first, so each covers the ones under it. */
 export const visibleInserts = (clips: VideoInsert[], tracks?: VideoTracks | null): VideoInsert[] => {
   const hidden = new Set(tracks?.hidden ?? []);
-  return clips.filter((clip) => !hidden.has(insertTrack(clip))).sort((a, b) => insertTrack(a) - insertTrack(b) || a.start - b.start);
+  return clips.filter((clip) => !clip.off && !hidden.has(insertTrack(clip))).sort((a, b) => insertTrack(a) - insertTrack(b) || a.start - b.start);
 };
 
 /** The clip on top at `time`: the highest track's. */

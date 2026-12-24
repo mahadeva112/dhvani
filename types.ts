@@ -531,6 +531,8 @@ export interface BatchJob {
    * The project holds a silent dub with no lines; the video's own sound plays.
    */
   editOnly?: boolean;
+  /** V1's pieces where the user put them (services/v1Runs.ts); unset, the whole video from 0. Shared by every timeline, as the dub is. */
+  videoRuns?: import('./services/v1Runs').V1Runs | null;
   /** Effects on V1's cuts (whip, zoom blur, light leak, flash, dip): services/cutFx.ts. */
   videoCutFx?: import('./services/cutFx').CutFx[] | null;
   /** Video edit's own text over the picture (titles, names), drawn in its preview and MP4. */

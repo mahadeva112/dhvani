@@ -45,6 +45,7 @@ export const HISTORY_FIELDS = [
   'syncEpoch',
   'subtitleEdits',
   'captionStyle',
+  'videoRuns',
   'videoTrim',
   'leadIn',
   'videoMedia',
@@ -88,6 +89,7 @@ const OTHER_FIELDS = [
 const EXTRA_FIELDS = [
   'subtitleEdits',
   'captionStyle',
+  'videoRuns',
   'videoTrim',
   'leadIn',
   'videoMedia',
@@ -250,6 +252,8 @@ export const stateAt = (history: ProjectHistory, index = history.at): { state: P
       if (field in dub.extra) (state as Record<string, unknown>)[field] = pool[dub.extra[field]] ?? undefined;
       // A step from before there were several timelines is of the one there was.
       else if (field === 'videoTimelines') state.videoTimelines = undefined;
+      // One from before V1 could be rearranged has it whole.
+      else if (field === 'videoRuns') state.videoRuns = undefined;
     }
   }
   return { state, scriptOnly: false };
@@ -327,7 +331,11 @@ const isAt = (history: ProjectHistory, state: HistoryState) => {
   // A step from before Video edit and the rest took part in Undo says nothing about them.
   const { extra: nowExtra, ...nowDub } = packed.dub!;
   const { extra: stepExtra, ...stepDub } = step.dub;
-  return sameRefs({ ...nowDub, seed: null }, { ...stepDub, seed: null }) && (!stepExtra || sameRefs(nowExtra, stepExtra));
+  // Nor does one from before V1 could be rearranged, while V1 is whole.
+  const { videoRuns, ...restExtra } = nowExtra!;
+  const extraNow = stepExtra && !('videoRuns' in stepExtra) && (state.videoRuns ?? null) === null ? restExtra : { ...nowExtra };
+  void videoRuns;
+  return sameRefs({ ...nowDub, seed: null }, { ...stepDub, seed: null }) && (!stepExtra || sameRefs(extraNow, stepExtra));
 };
 
 /** The history with the project as it is now as a step of its own ("Other changes") when no step has it yet. */
@@ -690,6 +698,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('videoTransform')) return { label: 'V1 transform', key: 'videoTransform' };
   if (changed.includes('videoFrame')) return { label: 'Frame', key: 'videoFrame' };
   if (changed.includes('videoMix')) return { label: 'Video sound mix', key: 'videoMix' };
+  if (changed.includes('videoRuns')) return { label: 'V1 pieces' };
   if (changed.includes('videoTrim')) return { label: 'Video trim', key: 'videoTrim' };
   if (changed.includes('leadIn')) return { label: 'Lead-in', key: 'leadIn' };
   if (changed.includes('videoTracks')) return { label: 'Video tracks' };

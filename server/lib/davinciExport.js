@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { runSettings } from './arrangeVideo.js';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pathToFileURL } from 'node:url';
@@ -648,7 +649,7 @@ export const cleanTransform = (raw) => {
   return { transform, ...(Object.keys(keys).length > 0 && { keys }) };
 };
 
-export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, videoTransform = null, frame = null, onNote = null }) => {
+export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, runs = null, videoTransform = null, frame = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
   const t = (frames) => fcpTime(frames, fps);
@@ -682,7 +683,16 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   }
   const kept = (len) => segs.reduce((sum, seg) => sum + Math.max(0, Math.min(len, seg.e) - seg.s), 0);
   const keptAll = segs.reduce((sum, seg) => sum + (seg.e - seg.s), 0);
-  const videoFrames = video ? frames(video.duration) : 0;
+  // V1's pieces rearranged in Video edit: stretches of the file, each where it is on the timeline. Unset, all of it from 0.
+  const pieces = runSettings(runs)?.map((run) => ({ at: near(run.at), end: near(run.at + run.to - run.from), from: near(run.from) }));
+  /** A file `len` frames long that plays with V1, inside one stretch of the cut: where each part goes (frames of the project) and what it reads. */
+  const withV1 = (len, seg) =>
+    (pieces ?? [{ at: 0, end: len, from: 0 }]).flatMap((p) => {
+      const s = Math.max(seg.s, p.at);
+      const e = Math.min(seg.e, p.end, p.at + len - p.from);
+      return e > s ? [{ at: seg.p + s - seg.s, len: e - s, from: p.from + s - p.at }] : [];
+    });
+  const videoFrames = video ? (pieces ? Math.max(1, ...pieces.map((p) => p.end)) : frames(video.duration)) : 0;
   const videoLen = video ? Math.max(1, kept(videoFrames)) : 0;
   // The project's lead-in: this many frames of nothing before the video, every clip as much later.
   const leadF = Math.max(0, near(lead));
@@ -691,7 +701,7 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
     1,
     ...tracks.map((tr) => kept(frames(tr.duration))),
     videoLen,
-    guide ? kept(frames(guide.duration)) : 0,
+    guide ? kept(pieces ? Math.max(1, ...pieces.map((p) => p.end)) : frames(guide.duration)) : 0,
     ...inserts.map((clip) => near(clip.start) + Math.max(1, near(clip.length))),
     ...insertSounds.map((part) => near(part.start) + Math.max(1, near((part.to - part.from) / soundSpeed(part)))),
     ...stills.map((still) => near(still.start) + Math.max(1, near(still.length)))
@@ -800,16 +810,21 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   // With a lead-in, a gap that long comes first and the video after it.
   // Each kept stretch of the video is a clip of its own, back to back.
   const videoParts = video
-    ? segs.flatMap((seg) => {
-        const len = Math.max(0, Math.min(videoFrames, seg.e) - seg.s);
-        return len > 0 ? [{ kind: 'video', at: leadF + seg.p, len, start: (video.start || 0) + seg.s, children: [] }] : [];
-      })
+    ? segs.flatMap((seg) => withV1(frames(video.duration), seg).map((p) => ({ kind: 'video', at: leadF + p.at, len: p.len, start: (video.start || 0) + p.from, children: [] })))
     : [];
-  if (video && videoParts.length === 0) videoParts.push({ kind: 'video', at: leadF, len: videoLen, start: (video.start || 0) + segs[0].s, children: [] });
-  const spine = video
-    ? [...(leadF > 0 ? [{ kind: 'gap', at: 0, len: leadF, start: startFrames, children: [] }] : []), ...videoParts]
-    : [{ kind: 'gap', at: 0, len: length, start: startFrames, children: [] }];
-  if (video && length > leadF + videoLen) spine.push({ kind: 'gap', at: leadF + videoLen, len: length - leadF - videoLen, start: startFrames + leadF + videoLen, children: [] });
+  if (video && videoParts.length === 0 && !pieces) videoParts.push({ kind: 'video', at: leadF, len: videoLen, start: (video.start || 0) + segs[0].s, children: [] });
+  // Gaps before, between (V1's own empty stretches) and after the video's clips.
+  const spine = [];
+  const gapTo = (from, to) => {
+    if (to > from) spine.push({ kind: 'gap', at: from, len: to - from, start: startFrames + from, children: [] });
+  };
+  let filled = 0;
+  for (const part of videoParts) {
+    gapTo(filled, part.at);
+    spine.push(part);
+    filled = part.at + part.len;
+  }
+  gapTo(filled, length);
   /** The spine element a clip starting `frame` frames into the project (after the lead-in) hangs from, and that frame in its own time. */
   const anchor = (at) => {
     const frame = at + leadF;
@@ -963,12 +978,12 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
   }
   if (guide) {
     const guideFrames = frames(guide.duration);
-    const parts = segs.filter((seg) => Math.min(guideFrames, seg.e) > seg.s);
-    for (const [n, seg] of (parts.length > 0 ? parts : [segs[0]]).entries()) {
-      const { el, local } = anchor(seg.p);
-      const len = parts.length > 0 ? Math.min(guideFrames, seg.e) - seg.s : Math.max(1, kept(guideFrames));
+    const parts = segs.flatMap((seg) => withV1(guideFrames, seg));
+    for (const [n, part] of (parts.length > 0 || pieces ? parts : [{ at: segs[0].p, len: Math.max(1, kept(guideFrames)), from: segs[0].s }]).entries()) {
+      const { el, local } = anchor(part.at);
+      const len = part.len;
       el.children.push(
-        `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)${n > 0 ? ` ${n + 1}` : ''}" offset="${t(local)}" start="${t((guide.start || 0) + seg.s)}" duration="${t(Math.max(1, len))}" enabled="0" audioRole="dialogue"/>`
+        `<asset-clip ref="${guideId}" lane="${-(tracks.length + soundLanes + 1)}" name="Original (guide)${n > 0 ? ` ${n + 1}` : ''}" offset="${t(local)}" start="${t((guide.start || 0) + part.from)}" duration="${t(Math.max(1, len))}" enabled="0" audioRole="dialogue"/>`
       );
     }
   }

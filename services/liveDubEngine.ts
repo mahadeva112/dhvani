@@ -39,6 +39,8 @@ export interface LiveClip {
   file?: string;
   /** Its volume line (pack 6), points at seconds of the same clock as `bankFrom`. */
   vol?: VolumeKey[];
+  /** The original itself, on V1: it plays into the original's own output, not the dub's. */
+  bed?: boolean;
 }
 
 /** An audio clip's part as it plays, with its track's level (syncEditModel's audioParts). */
@@ -64,6 +66,34 @@ const KEEP_BEHIND = 10;
 const MAX_DRIFT = 0.05;
 /** Lead before the first part plays, so its start is never in the past. */
 const START_LEAD = 0.02;
+
+/** The original is read and played this much at a time: a long piece of V1 is never whole in memory. */
+const BED_SECONDS = 10;
+/** V1's pieces of the original (services/v1Runs.ts) as they play, in stretches back to back. */
+export const bedClips = (runs: { at: number; from: number; to: number }[]): LiveClip[] =>
+  runs.flatMap((run) => {
+    const n = Math.max(1, Math.ceil((run.to - run.from) / BED_SECONDS - 1e-9));
+    return Array.from({ length: n }, (_, k): LiveClip => {
+      const from = run.from + k * BED_SECONDS;
+      const to = k === n - 1 ? run.to : from + BED_SECONDS;
+      return {
+        id: `bed:${(run.at + from - run.from).toFixed(3)}:${from.toFixed(3)}:${to.toFixed(3)}`,
+        stretchKey: `original:bed:${from.toFixed(5)}:${to.toFixed(5)}`,
+        bankFrom: from,
+        bankTo: to,
+        start: run.at + from - run.from,
+        rate: 1,
+        gain: 1,
+        fadeIn: 0,
+        fadeOut: 0,
+        // Only the piece's own ends are cuts; the stretches inside it run on.
+        cutIn: k === 0,
+        cutOut: k === n - 1,
+        original: true,
+        bed: true,
+      };
+    });
+  });
 
 const clipLength = (clip: LiveClip) => (clip.bankTo - clip.bankFrom) / clip.rate;
 /** Where the last of `clips` ends, on the timeline. */
@@ -231,6 +261,7 @@ export class LiveDubEngine {
   private ctx: AudioContext;
   private output: AudioNode;
   private trackOutput: AudioNode;
+  private bedOutput: AudioNode;
   /** The bank decoded whole, or null when its parts are read from its file (`bankFile`). */
   private bank: AudioBuffer | null;
   private bankFile: SampleSource | null;
@@ -242,7 +273,8 @@ export class LiveDubEngine {
   private originalFile: SampleSource | null = null;
 
   /** `tracks`: where the audio clips on tracks play into, when not with the dub. */
-  constructor(ctx: AudioContext, output: AudioNode, bank: WaveAudio, tracks: AudioNode = output) {
+  constructor(ctx: AudioContext, output: AudioNode, bank: WaveAudio, tracks: AudioNode = output, bed: AudioNode = output) {
+    this.bedOutput = bed;
     this.ctx = ctx;
     this.output = output;
     this.trackOutput = tracks;
@@ -444,7 +476,7 @@ export class LiveDubEngine {
     const fade = this.ctx.createGain();
     source.connect(gain);
     gain.connect(fade);
-    fade.connect(clip.file ? this.trackOutput : this.output);
+    fade.connect(clip.file ? this.trackOutput : clip.bed ? this.bedOutput : this.output);
 
     /*
      * The envelope as one curve over what is left of the part: the user's

@@ -419,7 +419,9 @@ import {
   type VoiceChangeSettings,
 } from './services/voiceChangeService';
 import type { VoiceEffect } from './services/voiceEffects';
-import { LiveDubEngine, clipsEnd, liveClips } from './services/liveDubEngine';
+import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
+import { runsEnd, type TimeMap } from './services/v1Runs';
+import { arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
@@ -2096,6 +2098,14 @@ export default function App() {
   const timelinePlaying = playsSynced && Boolean(editTimingAudio && activeJob?.syncBank);
   const liveDub = timelinePlaying && playbackRate === 1;
   const liveInsertAudio = timelinePlaying && Boolean(activeJob?.syncAudioTracks?.length);
+  /*
+   * V1 in pieces (services/v1Runs.ts): the original plays from them, by the
+   * live dub's own engine, and its element runs on unheard as the clock.
+   */
+  const liveRuns = timelinePlaying ? activeJob?.videoRuns ?? null : null;
+  const liveBed = useMemo(() => (liveRuns ? bedClips(liveRuns) : []), [liveRuns]);
+  const liveRunsRef = useRef(liveRuns);
+  liveRunsRef.current = liveRuns;
   const timelineModeRef = useRef(timelinePlaying);
   timelineModeRef.current = timelinePlaying;
   const liveDubRef = useRef(liveDub);
@@ -2193,8 +2203,17 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [liveDub, liveInsertAudio, liveBank, activeJob?.syncEdits, activeJob?.syncBaseReport, activeJob?.audioBuffer, liveSilenced, activeJob?.syncAudioTracks, silencedTracks, trackFiles, soloing]
   );
-  const liveDubClipsRef = useRef(liveDubClips);
-  liveDubClipsRef.current = liveDubClips;
+  /** What the track picked in the player leaves of a mix: the original alone, the dub alone, or both. */
+  const heardClips = (dub: LiveClip[]): LiveClip[] => {
+    if (liveBed.length === 0) return dub;
+    const bed = trackMode === 'synth' || soloing ? [] : liveBed;
+    return [...(trackMode === 'source' ? [] : dub), ...bed].sort((a, b) => a.start - b.start);
+  };
+  const livePlays = useMemo(() => heardClips(liveDubClips), [liveDubClips, liveBed, trackMode, soloing]);
+  const heardClipsRef = useRef(heardClips);
+  heardClipsRef.current = heardClips;
+  const liveDubClipsRef = useRef(livePlays);
+  liveDubClipsRef.current = livePlays;
   /** Where Edit timing's timeline ends: its last clip, a muted track's too. */
   const liveEnd = useMemo(
     () =>
@@ -2203,10 +2222,11 @@ export default function App() {
         ...(activeJob?.videoTexts ?? []).map(item => item.end),
         ...(activeJob?.videoLooks ?? []).map(item => item.end),
         clipsEnd(liveDubClips),
+        runsEnd(activeJob?.videoRuns ?? []),
         audioTimelineEnd(activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles),
         0
       ),
-    [liveDubClips, activeJob?.videoInserts, activeJob?.videoTexts, activeJob?.videoLooks, activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles]
+    [liveDubClips, activeJob?.videoRuns, activeJob?.videoInserts, activeJob?.videoTexts, activeJob?.videoLooks, activeJob?.syncEdits, activeJob?.syncAudioTracks, trackFiles]
   );
   const liveEndRef = useRef(liveEnd);
   liveEndRef.current = liveEnd;
@@ -2243,7 +2263,7 @@ export default function App() {
     if (!engine || !input) return;
     engine.setClips(
       edits
-        ? liveClips(input.bank, edits, input.multiSpeaker, input.soloing ? [] : originalParts(edits, input.sourceDuration), input.silenced, input.trackParts(edits))
+        ? heardClipsRef.current(liveClips(input.bank, edits, input.multiSpeaker, input.soloing ? [] : originalParts(edits, input.sourceDuration), input.silenced, input.trackParts(edits)))
         : liveDubClipsRef.current
     );
   }, []);
@@ -2810,6 +2830,11 @@ export default function App() {
         return;
       }
       const heard = heardElement();
+      // V1 closed up is shorter than the video its element plays: the timeline ends at its last piece or clip.
+      if (liveRunsRef.current && heard && liveEndRef.current > 0 && heard.currentTime >= liveEndRef.current) {
+        pauseAll();
+        return;
+      }
       if (stopAtRef.current !== null && heard && heard.currentTime >= stopAtRef.current) {
         pauseAll();
         return;
@@ -2850,7 +2875,7 @@ export default function App() {
   const lastLiveRef = useRef({ liveDub, timelinePlaying });
   useEffect(() => {
     // The original is only the clock with the dub soloed in the player, or with anything soloed in Edit timing.
-    mixer.setLive(liveDub, () => playModeRef.current === 'synth' || soloingRef.current);
+    mixer.setLive(liveDub, () => playModeRef.current === 'synth' || soloingRef.current, Boolean(liveRuns));
     if (lastLiveRef.current.liveDub === liveDub && lastLiveRef.current.timelinePlaying === timelinePlaying) return;
     lastLiveRef.current = { liveDub, timelinePlaying };
     const past = overrunTime();
@@ -2876,16 +2901,16 @@ export default function App() {
     const at = past ?? wasHeard?.currentTime ?? currentTimeRef.current;
     pauseAll();
     startPlayback(mode, at);
-  }, [liveDub, timelinePlaying, soloing, mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
+  }, [liveDub, timelinePlaying, soloing, Boolean(liveRuns), mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
 
   useEffect(() => {
-    if (!(liveDub || liveInsertAudio) || !editTimingAudio) return;
+    if (!(liveDub || liveInsertAudio || liveRuns) || !editTimingAudio) return;
     let engine: LiveDubEngine | null = null;
     const tick = () => {
       const el = heardElement();
       // Past the end of the original the live dub runs on the page clock.
       const past = timelineModeRef.current && overrunRef.current?.at != null ? overrunTime() : null;
-      const on = isPlayingRef.current && playModeRef.current !== 'source' && (past !== null || (el && !el.paused && !el.seeking && el.readyState >= 3));
+      const on = isPlayingRef.current && (playModeRef.current !== 'source' || liveRunsRef.current !== null) && (past !== null || (el && !el.paused && !el.seeking && el.readyState >= 3));
       if (!on || !el) {
         engine?.stop();
         return;
@@ -2893,7 +2918,7 @@ export default function App() {
       if (!engine) {
         const out = mixer.liveOutput();
         if (!out) return;
-        engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music);
+        engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music, out.bed);
         engine.setOriginal(liveOriginalRef.current);
         engine.setFiles(trackBuffersRef.current);
         engine.setClips(liveDubClipsRef.current);
@@ -2909,11 +2934,11 @@ export default function App() {
       engine?.dispose();
       liveEngineRef.current = null;
     };
-  }, [liveDub, liveInsertAudio, editTimingAudio, heardElement, mixer.liveOutput, overrunTime]);
+  }, [liveDub, liveInsertAudio, Boolean(liveRuns), editTimingAudio, heardElement, mixer.liveOutput, overrunTime]);
 
   useEffect(() => {
-    liveEngineRef.current?.setClips(liveDubClips);
-  }, [liveDubClips]);
+    liveEngineRef.current?.setClips(livePlays);
+  }, [livePlays]);
   useEffect(() => {
     liveEngineRef.current?.setFiles(trackBuffersRef.current);
   }, [trackBuffers]);
@@ -3826,6 +3851,28 @@ export default function App() {
   };
 
   /**
+   * V1's pieces rearranged in Video edit (services/v1Arrange.ts): what goes
+   * along moves with them in one step, and the dub is rendered where its lines
+   * are now. Undo puts all of it back.
+   */
+  const handleArrangeV1 = (map: TimeMap, how: { source: number; length: number; link: boolean }, label: string) => {
+    const job = queueRef.current.find((j) => j.id === activeJob?.id);
+    if (!job) return;
+    const updates = arrangeV1(job, map, how);
+    if (Object.keys(updates).length === 0) return;
+    updateJob(job.id, updates, { label });
+    if (!how.link || !updates.syncBank || !updates.syncBaseReport) return;
+    scheduleSyncEditRender(job.id, {
+      bank: updates.syncBank,
+      bankBlob: job.syncBankBlob,
+      baseReport: updates.syncBaseReport,
+      edits: updates.syncEdits ?? null,
+      sourceDuration: sourceDurationOf(job),
+      source: job.audioBuffer,
+    });
+  };
+
+  /**
    * Auto-fix (services/autoDirector.ts) on a synced project: the lines that
    * don't fit get a better take they already have, or a small move or
    * stretch, all as one step in the history, rendered once. No word changes
@@ -4671,7 +4718,8 @@ export default function App() {
     const priorEdits = fresh
       ? Object.fromEntries(Object.entries(activeJob.syncEdits || {}).filter(([key]) => isClip(key)))
       : activeJob.syncEdits || null;
-    const locked = fresh ? {} : lockedLines(priorBank, priorEdits);
+    // Sync works on the video's own clock: a line held on a piece of V1 that was moved is held where it is said.
+    const locked = fresh ? {} : heldOnSource(lockedLines(priorBank, priorEdits), activeJob.syncBaseReport);
     // Takes picked in the takes panel are kept as they are, unless their words changed since.
     const picked = fresh ? undefined : pickedTakes(priorBank, activeJob.syncTakes, activeJob.syncPendingLines || []);
     // An edit render in flight belongs to the dub this sync replaces.
@@ -4796,7 +4844,7 @@ export default function App() {
       const { result: voiced, format: voicedFormat } = keptFormat
         ? { result: await voiceDub(keptFormat), format: keptFormat }
         : await voiceInAllowedQuality(voice.quality, refused, voiceDub, refuseQuality);
-      const { blob, stems, report, bank: syncedBank, bankBlob: placedBankBlob } = voiced;
+      const { blob, stems, report: voicedReport, bank: syncedBank, bankBlob: placedBankBlob } = voiced;
       // The bank remembers its format, so takes voiced for it later come back at its rate.
       const placedBank = { ...syncedBank, outputFormat: voicedFormat };
       setDubQualityNotices((all) => ({
@@ -4817,12 +4865,12 @@ export default function App() {
       };
       const moved = rebased.dropped.filter((key) => held.includes(key) && heldPlain(key));
       const dropped = rebased.dropped.filter((key) => !moved.includes(key));
-      if (report.audioDebug) {
-        const { lines, ...format } = report.audioDebug;
+      if (voicedReport.audioDebug) {
+        const { lines, ...format } = voicedReport.audioDebug;
         console.info('[sync audio]', format);
         console.table(lines.map(({ pauseCuts, ...line }) => ({ ...line, pauseCuts: pauseCuts.length })));
       }
-      setLastStabilityAdjustment(report.stabilityAdjustment ?? null);
+      setLastStabilityAdjustment(voicedReport.stabilityAdjustment ?? null);
 
       const url = URL.createObjectURL(blob);
       // Every line keeps its takes: copied from the last bank to the end of this one, the picked one still playing.
@@ -4835,7 +4883,7 @@ export default function App() {
             priorTakes: activeJob.syncTakes,
             bank: placedBank,
             bankBlob: placedBankBlob,
-            report,
+            report: voicedReport,
             bankId:
               typeof crypto !== 'undefined' && 'randomUUID' in crypto
                 ? crypto.randomUUID()
@@ -4857,11 +4905,18 @@ export default function App() {
         return null;
       });
       keptEdits = withCopies ? withCopies.edits ?? {} : moveCopyAudio(keptEdits, () => null) ?? {};
-      const edited = hasEdits(keptEdits);
-      const bank = withCopies?.bank ?? carried?.bank ?? placedBank;
+      const voicedOnto = withCopies?.bank ?? carried?.bank ?? placedBank;
       const bankBlob = withCopies?.bankBlob ?? carried?.bankBlob ?? placedBankBlob;
       // Lines kept as a voice-changed take stay so; a speaker dubbed in another voice since is no longer changed.
-      const keptTakes = fresh ? null : carried ? carried.takes : keptVoiceTakes(bank, report, activeJob.syncTakes);
+      const takesNow = fresh ? null : carried ? carried.takes : keptVoiceTakes(voicedOnto, voicedReport, activeJob.syncTakes);
+      // V1 in pieces: Sync placed the lines on the video's own clock, and each goes where its piece is now.
+      const runsNow = queueRef.current.find((job) => job.id === activeJob.id)?.videoRuns;
+      const onRuns = runsNow ? placeOnRuns({ bank: voicedOnto, base: voicedReport, edits: keptEdits, takes: takesNow }, runsNow) : null;
+      const bank = onRuns?.bank ?? voicedOnto;
+      const report = onRuns?.base ?? voicedReport;
+      const keptTakes = onRuns ? onRuns.takes ?? null : takesNow;
+      if (onRuns) keptEdits = onRuns.edits ?? {};
+      const edited = hasEdits(keptEdits);
       const projectNow = queueRef.current.find((job) => job.id === activeJob.id) || activeJob;
       const changedVoices = changedVoicesStill(activeJob, voice.voiceId);
       // Fit to this video after voicing swapped the settings: they are the project's settings for the next Sync too.
@@ -4914,7 +4969,7 @@ export default function App() {
       // The sync placed the locked lines' blocks; their edits are rendered over them now.
       // The speakers' levels are not in what the sync rendered either, so they are rendered over it too.
       const leveled = several && Object.keys(cleanSpeakerLevels(activeJob.syncSpeakerLevels)).length > 0;
-      if (edited || leveled) scheduleSyncEditRender(activeJob.id, { bank, bankBlob, baseReport: report, edits: edited ? keptEdits : null, sourceDuration, source: activeJob.audioBuffer }, 0);
+      if (edited || leveled || onRuns) scheduleSyncEditRender(activeJob.id, { bank, bankBlob, baseReport: report, edits: edited ? keptEdits : null, sourceDuration, source: activeJob.audioBuffer }, 0);
       // Lines voiced again of a speaker changed into another voice are changed into it too.
       const outOfVoice = changedVoices ? linesOutOfVoice(bank, report, keptTakes, changedVoices) : [];
       if (changedVoices && outOfVoice.length > 0) {
@@ -5556,6 +5611,9 @@ export default function App() {
       return;
     }
     try {
+      // Its piece of V1 may have been moved: the server places it on the video's own clock.
+      const moved = movedBy(base.units[n]);
+      const onSource = (span: typeof prev) => (span && moved ? { start: span.start - moved, end: span.end - moved } : span);
       const placed = await placeTakeLikeSync(
         {
           bank,
@@ -5568,14 +5626,14 @@ export default function App() {
           timingProtection: base.timingProtection,
           sourceDuration: sourceDurationOf(job),
           multiSpeaker: isMultiSpeaker(job.segments),
-          prev,
-          next,
+          prev: onSource(prev),
+          next: onSource(next),
         },
         { apiKey: elApiKey }
       );
       const now = stillAsPut();
       if (!now?.syncBank || !now.syncBaseReport) return;
-      const placedLine = placeTakeChunks({ bank: now.syncBank, edits: now.syncEdits, baseReport: now.syncBaseReport, key, take, chunks: placed.chunks });
+      const placedLine = placeTakeChunks({ bank: now.syncBank, edits: now.syncEdits, baseReport: now.syncBaseReport, key, take, chunks: moved ? placed.chunks.map((c) => ({ ...c, startSample: Math.max(0, c.startSample + Math.round(moved * bank.sampleRate)) })) : placed.chunks });
       if (!placedLine) return;
       updateJob(
         jobId,
@@ -8750,6 +8808,7 @@ export default function App() {
           onSyncChangedOnly={handleSyncChangedOnly}
           onSyncFromScratch={handleSyncFromScratch}
           onSyncEditsChange={handleSyncEditsChange}
+          onArrangeV1={handleArrangeV1}
           onVideoInsertsChange={handleVideoInsertsChange}
           syncAudio={
             activeJob?.syncBank

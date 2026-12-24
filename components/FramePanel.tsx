@@ -4,7 +4,7 @@ import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideo
 import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
-import { windowAt, lookAt, lookMath, type VideoLook } from '../services/videoLooks';
+import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLooks';
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import type { V1Fx } from '../services/v1Fx';
@@ -60,8 +60,9 @@ export const FramedPicture: React.FC<{
     lastTime.current = t;
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
     if (graded.current) {
-      const look = lookAt(looks, t);
-      if(look?.window){
+      // Looks one over another (an adjustment clip over a grade) each draw on what the one before made, as the MP4 does.
+      const on = looksAt(looks, t);
+      for (const look of on) if(look.window){
         const mask=document.getElementById(prefix+'-'+look.id+'-window')
         const p=windowAt(look.window,t-look.start)
         mask?.setAttribute('x',String(p.x-look.window.w/2));mask?.setAttribute('y',String(p.y-look.window.h/2))
@@ -72,7 +73,7 @@ export const FramedPicture: React.FC<{
         document.querySelector(`#${GLITCH_V1} [data-fx="red"]`)?.setAttribute('dx', fx.split.toFixed(1));
         document.querySelector(`#${GLITCH_V1} [data-fx="blue"]`)?.setAttribute('dx', (-fx.split).toFixed(1));
       }
-      const filter = [look && look.strength > 0 ? `url(#${prefix}-${look.id})` : '', fx?.filter ?? ''].filter(Boolean).join(' ');
+      const filter = [...on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`), fx?.filter ?? ''].filter(Boolean).join(' ');
       if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
       const zoom = fx?.transform ?? '';
       if (graded.current.style.transform !== zoom) graded.current.style.transform = zoom;
@@ -87,7 +88,7 @@ export const FramedPicture: React.FC<{
   if (!cropped || !crop || !videoSize) {
     return (
       <>
-        {defs.length > 0 && <LookFilters defs={defs} split={compare} />}
+        {defs.length > 0 && <LookFilters defs={defs} split={compare} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />}
         {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
         {/* The picture in a box of its own shape (the MP4's frame): a share of it is a share of the MP4, for looks' windows, cut effects and V1's moves alike. */}
         <div className="absolute inset-0 grid place-items-center [container-type:size]">
@@ -111,7 +112,7 @@ export const FramedPicture: React.FC<{
   return (
     <div className="absolute inset-0 grid place-items-center [container-type:size]">
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
-        {defs.length > 0 && <LookFilters defs={defs} split={compare} />}
+        {defs.length > 0 && <LookFilters defs={defs} split={compare} aspect={crop.width / crop.height} />}
         {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
         <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
           <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>

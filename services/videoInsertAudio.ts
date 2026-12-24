@@ -79,6 +79,11 @@ export const updateVideoInserts = (
       continue;
     }
     if (!edit?.audio || !linked || held(edit) || moved.detached || moved === clip) continue;
+    // Turned off or on: its sound goes quiet with it, and only what that muted is heard again.
+    if (Boolean(moved.off) !== Boolean(clip.off)) {
+      edits[key] = { ...edits[key], parts: edits[key].parts.map((part) => (moved.off ? (part.muted ? part : { ...part, muted: true, offWith: true }) : part.offWith ? { ...part, muted: false, offWith: undefined } : part)) };
+      audioChanged = true;
+    }
     const changed =
       moved.start !== clip.start || insertFrom(moved) !== insertFrom(clip) || videoInsertEnd(moved, limit) !== videoInsertEnd(clip, limit) || insertSpeed(moved) !== insertSpeed(clip) || Boolean(moved.freeze) !== Boolean(clip.freeze);
     if (!changed) continue;

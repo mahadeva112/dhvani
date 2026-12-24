@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NEUTRAL_GRADE, colorLean, lookAt, lookMath, normalizeGrade, looksForExport, newLook, normalizeLooks, svgMatrixValues, type VideoLook } from './videoLooks.ts';
+import { NEUTRAL_GRADE, colorLean, lookAt, lookMath, normalizeGrade, looksForExport, newLook, showVersion, normalizeLooks, svgMatrixValues, type VideoLook } from './videoLooks.ts';
 
 test('a look at no strength changes nothing, at full strength is the look itself', () => {
   assert.deepEqual(lookMath({ look: 'mono', strength: 0 }), { matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0], gamma: [1, 1, 1] });
@@ -117,3 +117,19 @@ test('parallel correction samples the original grade and survives a project relo
  assert.notDeepEqual(px(serial),px(parallel))
  assert.deepEqual(px(parallel),px(normalizeLooks([parallel])[0]))
 })
+
+test('a look keeps its picked colour, picture effects and versions through a save, and a version swap brings each back', () => {
+  const look = { id: 'a', start: 0, end: 5, look: 'grade' as const, strength: 1, key: { hue: 349, range: 25, shift: -120, sat: 0, light: 0 }, fx: { vignette: 0.5 } };
+  const two = showVersion(look, 1);
+  assert.deepEqual(two.fx, look.fx);
+  const changed = { ...two, fx: { sharpen: 1 }, key: undefined };
+  const [saved] = normalizeLooks(JSON.parse(JSON.stringify([changed])));
+  assert.deepEqual([saved.version, saved.fx, saved.key], [1, { sharpen: 1 }, undefined]);
+  const back = showVersion(saved, 0);
+  assert.deepEqual([back.version, back.fx, back.key, back.start, back.end], [0, look.fx, look.key, 0, 5]);
+  assert.deepEqual(showVersion(back, 1).fx, { sharpen: 1 });
+  // What the MP4 gets: the sums, at the look's strength, never its versions.
+  const [sent] = looksForExport([{ ...look, strength: 0.5 }], 0, 5) as unknown as Record<string, unknown>[];
+  assert.deepEqual(sent.fx, { vignette: 0.25 });
+  assert.ok(sent.key && !('versions' in sent));
+});

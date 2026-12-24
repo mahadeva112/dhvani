@@ -11,6 +11,7 @@
  * table. The scopes use the table itself.
  */
 
+import { keyPixel } from '../server/lib/pictureTools.js';
 import { huePixel } from './hueCurves.ts';
 
 /** A curve's points, x and y 0–1, in x order. */
@@ -280,6 +281,7 @@ export const lookPixel = (math: {
   curves?: GradeCurves;
   lut?: { name: string; size: number; data: string; strength: number };
   hues?: number[];
+  key?: { masks: number[][]; matrix: number[] };
 }): ((r: number, g: number, b: number) => [number, number, number]) => {
   const table = math.lut ? unpackLut(math.lut) : null;
   const lut = table ? lutAt(table, math.lut!.strength) : null;
@@ -297,7 +299,8 @@ export const lookPixel = (math: {
       const at = (t: number[], v: number) => t[Math.round(clamp01(v) * 255)];
       [r, g, b] = [at(curve.r, out[0]), at(curve.g, out[1]), at(curve.b, out[2])];
     } else [r, g, b] = out;
-    return math.hues ? huePixel(math.hues, r, g, b) : [r, g, b];
+    if (math.hues) [r, g, b] = huePixel(math.hues, r, g, b);
+    return math.key ? (keyPixel(math.key, r, g, b) as [number, number, number]) : [r, g, b];
   };
 };
 

@@ -270,6 +270,10 @@ export interface SyncUnitReport {
   sourceText: string;
   srcStart: number;
   srcEnd: number;
+  /** Seconds the line was moved with its piece of V1 (services/v1Arrange.ts): its original is said that much earlier in the video's own file. */
+  moved?: number;
+  /** Its original was taken off V1 with its piece: nothing of it plays, and nothing is wrong with it. */
+  cutAway?: boolean;
   /** Where the dub's first and last word landed; null if the line came back silent. */
   placedStart: number | null;
   placedEnd: number | null;

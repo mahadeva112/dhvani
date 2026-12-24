@@ -36,10 +36,11 @@ export function nestedBounds(clips: VideoInsert[], limit: number) {
   return { start, end, span: Math.max(0.1, end - start) };
 }
 
+import type { V1Runs } from './v1Runs.ts';
 import { v1Pieces, insertFrom, insertSpeed, type VideoTrim } from './videoEdit.ts';
 import { formatTimecodeAt } from './timecode.ts';
 /** Single-track CMX picture conform. Reel names link back to the original media. */
-export function pictureEdl(title: string, original: string, trim: VideoTrim, inserts: VideoInsert[], track: number, rate: number) {
+export function pictureEdl(title: string, original: string, trim: VideoTrim, inserts: VideoInsert[], track: number, rate: number, runs?: V1Runs | null) {
   const clean = (s: string) => s.replace(/[\r\n]/g, ' ');
   const lines = ['TITLE: ' + clean(title) + ' V' + track, 'FCM: NON-DROP FRAME', ''];
   const tc = (s: number) => formatTimecodeAt(Math.round(s * rate) / rate, rate);
@@ -62,7 +63,13 @@ export function pictureEdl(title: string, original: string, trim: VideoTrim, ins
     .sort((a, b) => a - b);
   for (const part of v1Pieces({ ...trim, splits })) {
     if (part.removed) continue;
-    if (track === 1) emit(original, part.start, cursor, part.end - part.start);
+    if (track === 1)
+      // Each piece of V1 under this part, from its own place in the file; an empty stretch is a gap in the list.
+      for (const run of runs ?? [{ at: 0, from: 0, to: Infinity }]) {
+        const start = Math.max(part.start, run.at),
+          end = Math.min(part.end, run.at + run.to - run.from);
+        if (end > start) emit(original, run.from + start - run.at, cursor + start - part.start, end - start);
+      }
     else
       for (const c of inserts.filter((c) => insertTrack(c) === track).sort((a, b) => a.start - b.start)) {
         const start = Math.max(c.start, part.start),

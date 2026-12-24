@@ -471,7 +471,7 @@ export const davinciInserts = ({
         start: clip.start,
         from: insertFrom(clip),
         length: end - clip.start,
-        enabled: !hidden.has(insertTrack(clip)),
+        enabled: !clip.off && !hidden.has(insertTrack(clip)),
         speed: insertSpeed(clip),
         freeze: Boolean(clip.freeze),
         opacity: clipOpacity(clip),
@@ -637,6 +637,7 @@ export const exportForDavinci = async ({
   stillsAs = 'still',
   leadIn = 0,
   cut = null,
+  runs = null,
   videoTransform = null,
   frame = null,
   notes = [],
@@ -672,6 +673,8 @@ export const exportForDavinci = async ({
   leadIn?: number;
   /** Video edit's cut of the original, in its seconds: only that stretch, from its own start. */
   cut?: { start: number; end: number; removed?: { start: number; end: number }[] } | null;
+  /** V1's pieces where the user put them (services/v1Runs.ts); null while V1 is whole. */
+  runs?: { at: number; from: number; to: number }[] | null;
   /** Video edit's V1 Transform: Resolve gets it on V1's clips. */
   videoTransform?: DavinciVideoTransform | null;
   /** Video edit's Frame: the timeline takes its shape (9:16…), every picture moved as its window is. */
@@ -800,6 +803,7 @@ export const exportForDavinci = async ({
       srt: srt && { name: srt.fileName, text: srt.text },
       leadIn: timeline && leadIn > 0 ? leadIn : undefined,
       cut: timeline && cut ? { start: cut.start, end: cut.end, ...(cut.removed?.length && { removed: cut.removed }) } : undefined,
+      runs: timeline && runs ? runs : undefined,
       videoTransform: timeline && video && videoTransform ? videoTransform : undefined,
       frame: timeline && framed ? { ratio: framed.ratio, x: framed.x, y: framed.y, keys: framed.keys } : undefined,
     },

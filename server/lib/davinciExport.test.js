@@ -794,3 +794,19 @@ test('rendered Resolve timeline links one finished movie and preserves the mixed
   }
   assert.throws(() => renderedTimeline('empty.mov',{}));
 });
+
+test("V1's pieces rearranged: each a clip where it is, reading its own place in the file, a gap where V1 is empty", () => {
+  const dir = path.join(os.tmpdir(), 'Dubs', 'Talk');
+  const video = { file: path.join(dir, 'Talk - original.mp4'), duration: 10, start: 0, hasVideo: true, hasAudio: true, width: 1280, height: 720, rate: '25', sampleRate: 48000, channels: 2 };
+  const make = (more) => buildFcpxml({ title: 'Talk', fps: '25', startTimecode: '01:00:00:00', tracks: [{ name: 'Dub', file: path.join(dir, 'Talk - dub.wav'), duration: 10, sampleRate: 48000, channels: 1, lines: [{ start: 6, end: 7, name: 'one' }] }], video, guide: video, runs: [{ at: 0, from: 6, to: 10 }, { at: 6, from: 0, to: 4 }], ...more });
+  const out = make({});
+  const v1 = [...out.matchAll(/<asset-clip ref="s1"[^>]*offset="(\d+)\/25s" start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number));
+  assert.deepEqual(v1, [[90000, 150, 100], [90150, 0, 100]]);
+  assert.match(out, /<gap name="Gap" offset="90100\/25s" start="90100\/25s" duration="50\/25s">/);
+  // Its own sound the same way.
+  const guide = [...out.matchAll(/<asset-clip ref="s2"[^>]*start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number));
+  assert.deepEqual(guide, [[150, 100], [0, 100]]);
+  // With a piece left out of the export too, from 1 s to 2 s: the clip in two, the rest that much earlier.
+  const cut = make({ cut: { start: 0, end: 10, removed: [{ start: 1, end: 2 }] } });
+  assert.deepEqual([...cut.matchAll(/<asset-clip ref="s1"[^>]*offset="(\d+)\/25s" start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number)), [[90000, 150, 25], [90025, 200, 50], [90125, 0, 100]]);
+});

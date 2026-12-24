@@ -593,6 +593,37 @@ export const TimelineZoomControls: React.FC<{ zoom: TimelineZoom }> = ({ zoom })
  * playhead there and a drag scrubs it along; the window holds still meanwhile
  * and follows playback again when the drag ends.
  */
+/** The ruler's steps at this zoom: the main ticks' times, their step, and what a timecode second lasts. */
+function mainTicks(zoom: TimelineZoom, rate: number, tc: boolean) {
+  const { windowStart, windowSeconds, ahead, behind, lead } = zoom;
+  // Timecode ticks fall on round timecodes, which at 29.97 sit a little after the round seconds (non-drop).
+  const base = timecodeBase(rate);
+  const scale = tc ? base / rate : 1;
+  const tcSteps = timecodeSteps(base);
+  const step = tc
+    ? tcSteps.find((s) => windowSeconds / s <= TIMECODE_MAX_TICKS) ?? tcSteps[tcSteps.length - 1]
+    : RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
+  const every = (s: number) => ticksBetween(Math.max(0, windowStart + lead - behind) / scale, (windowStart + lead + windowSeconds + ahead) / scale, s);
+  return { base, scale, step, every, ticks: every(step).map((t) => t * scale - lead) };
+}
+
+/**
+ * The ruler's main ticks carried down through the tracks, behind the clips, as
+ * DaVinci Resolve's (measured from the user's screenshot, 2026-12-24). It covers its box.
+ */
+export const TimelineGrid: React.FC<{ zoom: TimelineZoom; className?: string }> = ({ zoom, className = 'inset-0' }) => {
+  const rate = useTimecodeFps();
+  return (
+    <div aria-hidden="true" className={`absolute overflow-hidden pointer-events-none ${className}`}>
+      <div ref={zoom.strip} className="absolute inset-0">
+        {mainTicks(zoom, rate, true).ticks.map((t) => (
+          <span key={t} data-grid-line className="absolute inset-y-0 w-px" style={{ left: `${((t - zoom.windowStart) / zoom.windowSeconds) * 100}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export const TimelineRuler: React.FC<{
   zoom: TimelineZoom;
   onSeek: (time: number) => void;
@@ -601,7 +632,7 @@ export const TimelineRuler: React.FC<{
   /** With `marks`: labels in timecode (HH:MM:SS:FF), as Video edit's ruler, and frame ticks up close. */
   timecode?: boolean;
 }> = ({ zoom, onSeek, marks = false, timecode = false }) => {
-  const { windowStart, windowSeconds, ahead, behind, rulerRef } = zoom;
+  const { windowStart, windowSeconds, rulerRef } = zoom;
   // With a lead-in the ruler counts from its start, so ticks fall on round times of the programme, not of the original.
   const lead = zoom.lead;
   const scrubbing = useRef(false);
@@ -628,20 +659,13 @@ export const TimelineRuler: React.FC<{
 
   const tc = marks && timecode;
   const rate = useTimecodeFps();
-  // Timecode ticks fall on round timecodes, which at 29.97 sit a little after the round seconds (non-drop).
-  const base = timecodeBase(rate);
-  const scale = tc ? base / rate : 1;
-  const tcSteps = timecodeSteps(base);
-  const step = tc
-    ? tcSteps.find((s) => windowSeconds / s <= TIMECODE_MAX_TICKS) ?? tcSteps[tcSteps.length - 1]
-    : RULER_STEPS.find((s) => windowSeconds / s <= MAX_TICKS) ?? RULER_STEPS[RULER_STEPS.length - 1];
+  const { base, scale, step, every, ticks } = mainTicks(zoom, rate, tc);
   const decimals = tickDecimals(step);
   const label = (t: number) => (tc ? formatTimecode(t + lead) : decimals === 1 ? formatClock(t + lead).replace(/\.0$/, '') : formatClock(t + lead, decimals));
-  const ticks = ticksBetween(Math.max(0, windowStart + lead - behind) / scale, (windowStart + lead + windowSeconds + ahead) / scale, step).map((t) => t * scale - lead);
   // Smaller ticks between times: four of them, or (timecode) frames and round parts of a second.
   const minorStep = tc ? timecodeMinor(step, base) : step / 5;
   const minor = marks && minorStep > 0
-    ? ticksBetween(Math.max(0, windowStart + lead - behind) / scale, (windowStart + lead + windowSeconds + ahead) / scale, minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6).map((t) => t * scale - lead)
+    ? every(minorStep).filter((t) => Math.abs(t / step - Math.round(t / step)) > 1e-6).map((t) => t * scale - lead)
     : [];
 
   return (

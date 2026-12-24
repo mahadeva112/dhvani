@@ -13,7 +13,35 @@
  */
 
 import { cleanHues, hueCorners, type HueCurves } from './hueCurves.ts';
+import { cleanKey, cleanPictureFx, keyMath } from '../server/lib/pictureTools.js';
 import { lookPixel, packLut, cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
+
+/** One colour picked and changed, the rest left alone: its hue and how wide (degrees either side), and what becomes of it. */
+export interface LookKey {
+  hue: number;
+  range: number;
+  /** Degrees it turns round the wheel. */
+  shift: number;
+  /** -1 grey, 0 as it is, 1 twice as strong; -1 darker to 1 lighter. */
+  sat: number;
+  light: number;
+  /** The preview shows what is picked, the rest grey. Never in the MP4. */
+  show?: boolean;
+}
+/** Sharpen, vignette and film grain, 0–1 each. */
+export interface PictureFx {
+  sharpen?: number;
+  vignette?: number;
+  grain?: number;
+}
+/** The picked colour's sums (server/lib/pictureTools.js keyMath). */
+export interface KeyMath {
+  masks: number[][];
+  matrix: number[];
+  show?: boolean;
+}
+/** What a version of a look keeps: all that is its look, not where it is. */
+export type LookVersion = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'nodes'>;
 
 export type LookId = 'grade' | 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
 
@@ -117,6 +145,13 @@ export interface VideoLook {
   strength: number;
   /** Colour's settings (look 'grade'). */
   grade?: LookGrade;
+  /** One colour changed, after the rest of the look. */
+  key?: LookKey;
+  /** Sharpen, vignette, film grain. */
+  fx?: PictureFx;
+  /** Up to three versions of it to go between; the one shown now is in the look itself. */
+  versions?: (LookVersion | null)[];
+  version?: number;
 }
 
 /** A look's sums at its strength: what the preview and the MP4 both apply. */
@@ -132,6 +167,10 @@ export interface LookMath {
   lut?: PackedLut & { strength: number };
   /** Where the six pure colours go, after everything (services/hueCurves.ts hueCorners). */
   hues?: number[];
+  /** One colour changed, after everything (server/lib/pictureTools.js). */
+  key?: KeyMath;
+  /** Sharpen, vignette and grain at the look's strength. */
+  fx?: PictureFx;
 }
 
 const IDENTITY = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -270,7 +309,14 @@ const baseMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'strength'
 
 /** The look showing at `t`: the last one on the lane that covers it. */
 const bakedGrades=new WeakMap<VideoLook['nodes'] & object,{base:string;math:LookMath}>()
-export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'>):LookMath{
+/** The look's sums, its picked colour and picture effects with them. */
+export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'key'|'fx'>):LookMath{
+ const math=colourMath(v)
+ const key=v.strength>0?cleanKey(v.key):undefined
+ const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).map(([k,a])=>[k,(a??0)*Math.min(1,v.strength)]))):undefined
+ return key||fx?{...math,...(key&&{key:keyMath(key,Math.min(1,v.strength))}),...(fx&&{fx})}:math
+}
+function colourMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'>):LookMath{
  const {hues,...base}=baseMath(v)
  const whole=hues?{...base,hues}:base
  if(!v.nodes?.some(n=>!n.bypass&&n.strength)||!v.strength)return whole
@@ -302,6 +348,35 @@ export const lookAt = (looks: VideoLook[], t: number): VideoLook | null => {
   return null;
 };
 
+/** Every look at `t`, in the order they are drawn. */
+export const looksAt = (looks: VideoLook[], t: number): VideoLook[] => looks.filter((l) => t >= l.start && t < l.end);
+
+/** How many versions a look can have. */
+export const LOOK_VERSIONS = 3;
+const cleanVersions = (l: Partial<VideoLook>): Pick<VideoLook, 'versions' | 'version'> | null => {
+  if (!Array.isArray(l.versions)) return null;
+  const version = Math.min(LOOK_VERSIONS - 1, Math.max(0, Math.round(Number(l.version) || 0)));
+  const versions = Array.from({ length: LOOK_VERSIONS }, (_, n): LookVersion | null => {
+    const v = l.versions![n];
+    // Each checked as a look of its own; its own versions never nest.
+    const whole = v && typeof v === 'object' ? normalizeLooks([{ ...v, versions: undefined, window: undefined, id: 'v', start: 0, end: 1 }])[0] : undefined;
+    return whole ? versionOf(whole) : null;
+  });
+  return versions.some(Boolean) || version > 0 ? { versions, version } : null;
+};
+/** The look's own settings, as a version keeps them. */
+export const versionOf = ({ look, strength, grade, key, fx, nodes }: LookVersion): LookVersion => ({ look, strength, ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(nodes?.length && { nodes }) });
+/** The look with version `n` shown; what it was is kept in the version it leaves. A version never set starts as a copy of that. */
+export const showVersion = <T extends LookVersion & Pick<VideoLook, 'versions' | 'version'>>(look: T, n: number): T => {
+  const now = look.version ?? 0;
+  if (n === now) return look;
+  const kept = versionOf(look);
+  const versions = Array.from({ length: LOOK_VERSIONS }, (_, i) => (i === now ? kept : look.versions?.[i] ?? null));
+  const next = versions[n] ?? kept;
+  const { look: _l, strength: _s, grade: _g, key: _k, fx: _f, nodes: _n, ...rest } = look;
+  return { ...rest, ...versionOf(next), versions, version: n } as T;
+};
+
 /** A saved list made safe: known looks, real times, strength in range, in time order. */
 export const normalizeLooks = (raw: unknown): VideoLook[] => {
   if (!Array.isArray(raw)) return [];
@@ -318,7 +393,7 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     })):[]
     const w=l.window
     const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.h>0?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.filter(p=>p&&[p.t,p.x,p.y].every(Number.isFinite)).slice(0,32).sort((a,b)=>a.t-b.t):undefined}:null
-    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }) });
+    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...(cleanVersions(l) ?? {}) });
   }
   return out.sort((a, b) => a.start - b.start);
 };

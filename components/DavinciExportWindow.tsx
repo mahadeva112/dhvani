@@ -142,6 +142,8 @@ export const DavinciExportWindow: React.FC<{
   leftOut?: string[];
   /** Video edit's cut of the original (V1 trim): only that stretch goes on the timeline. */
   cut?: { start: number; end: number; removed?: { start: number; end: number }[] } | null;
+  /** V1's pieces where the user put them; null while V1 is whole. */
+  runs?: { at: number; from: number; to: number }[] | null;
   /** Edit timing's edits: the clips of the original put on the dub get clips of their own. */
   edits?: SyncEdits | null;
   /** The project's id: its folder and its Resolve name are kept for it. Absent = kept by file name. */
@@ -151,7 +153,7 @@ export const DavinciExportWindow: React.FC<{
   onError: (err: unknown) => void;
   /** An AI app's export (dhvani_app_export_davinci): runs by itself once the window is ready, into `folder` when given, and answers with the files. */
   auto?: { requestId: string; folder?: string; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
-}> = ({ open, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
+}> = ({ open, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, runs = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
   const ticked = useExportTicks().on.includes('davinci');
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
@@ -323,6 +325,7 @@ export const DavinciExportWindow: React.FC<{
       stillsAs: prefs.screenTextAs,
       leadIn,
       cut,
+      runs,
       videoTransform: videoOn ? videoTransform : null,
       frame: prefs.timeline ? frame : null,
       notes: leftOut,

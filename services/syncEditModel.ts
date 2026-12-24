@@ -76,6 +76,8 @@ export interface SyncEditPart {
   fadeIn: number;
   fadeOut: number;
   muted: boolean;
+  /** Muted because its video clip was turned off (D): heard again when that comes back on. */
+  offWith?: boolean;
   /** An Alt + drag copy in Edit timing: it plays, but the line is measured where its own parts are. */
   copy?: boolean;
   /** Its volume line (pack 6): points at times of the line (an audio clip's: of its file), on top of `gainDb`; unset plays as it is. */
@@ -430,6 +432,8 @@ export const measureEdits = (base: SyncReport, bank: SyncBank, edits: SyncEdits 
   const units: SyncUnitReport[] = base.units.map((unit, n) => {
     const line = lineByKey.get(unit.key);
     if (!line || (!edits?.[unit.key] && !again.has(unit.key))) return unit;
+    // Taken off with its piece of V1: not said, on purpose.
+    if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
     const span = spokenSpan(line, partsOf(edits, line, bank.sampleRate));
     const wordTiming = unit.wordTiming ? { status: 'unavailable' as const, reason: 'Timing was edited or a take changed after verification. Sync again with word verification enabled.' } : undefined;
     if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };

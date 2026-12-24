@@ -64,6 +64,8 @@ import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
 import { isEditOnly } from '../services/editOnly';
 import { normalizeCutFx } from '../services/cutFx';
+import { runsEnd, sourceAt, timelineAt, type TimeMap } from '../services/v1Runs';
+import { V1RunsContext } from './ReviewVideoPanel';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
 import { projectFileStem, projectName } from '../services/projects';
@@ -682,6 +684,8 @@ interface ExpressDubWizardProps {
   syncSettingsRequest?: number;
   /** Edit timing: the synced dub's lines changed by hand, with a name for the change. Omitted hides Edit timing. */
   /** With `captions`: the subtitles timed to the dub, moved, cut or joined with it, saved in the same step. */
+  /** V1's pieces rearranged in Video edit, with what goes along (services/v1Arrange.ts). */
+  onArrangeV1?: (map: TimeMap, how: { source: number; length: number; link: boolean }, label: string) => void;
   onSyncEditsChange?: (edits: SyncEdits, label: string, tracks?: AudioTrack[], captions?: { subtitleEdits: Record<string, SubtitleEdit> | null }) => void;
   onVideoInsertsChange: ChangeVideoInserts;
   /** Edit timing's tracks of outside audio: their files, and mute and solo for listening. */
@@ -927,6 +931,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onSyncOptionsChange,
   syncSettingsRequest = 0,
   onSyncEditsChange,
+  onArrangeV1,
   onVideoInsertsChange,
   syncAudio,
   fileMakers,
@@ -2112,8 +2117,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const makeCutList = async (track: number): Promise<MadeFile> => {
     if (!activeJob || !reviewVideo.video) throw new Error('The project has no video.');
     const seconds = await videoSeconds(reviewVideo.video.url);
-    const length = Math.max(seconds, activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport?.duration || 0, syncAudio?.timelineEnd ?? 0);
-    const text = pictureEdl(projectName(activeJob), reviewVideo.video.name, clampTrim(activeJob.videoTrim ?? null, length), activeJob.videoInserts ?? [], track, timecodeFps());
+    const length = Math.max(seconds, activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport?.duration || 0, runsEnd(activeJob.videoRuns ?? []), syncAudio?.timelineEnd ?? 0);
+    const text = pictureEdl(projectName(activeJob), reviewVideo.video.name, clampTrim(activeJob.videoTrim ?? null, length), activeJob.videoInserts ?? [], track, timecodeFps(), activeJob.videoRuns);
     return { blob: new Blob([text], { type: 'text/plain' }), ext: '.edl' };
   };
   /** A speaker's colour, for the DaVinci export's lanes. */
@@ -2250,12 +2255,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     () =>
       videoEditOpen
         ? {
-            lines: scriptLinesOf(segments, { ...(!editOnlyScript && { dubWords: voiceWords, synced: syncedCues }), speakers: multiSpeaker }),
+            lines: scriptLinesOf(segments, { ...(!editOnlyScript && { dubWords: voiceWords, synced: syncedCues }), speakers: multiSpeaker, runs: activeJob?.videoRuns }),
             language: activeJob?.detectedLanguage || activeJob?.sourceLanguage || '',
             dubbed: !editOnlyScript,
           }
         : undefined,
-    [videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage]
+    [activeJob?.videoRuns, videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage]
   );
   /** A drag of the dub in Video edit, frame by frame: Video edit alone reads it, so the Dub page is not drawn again on every frame. */
   const dubDrag = useMemo(makeDubDragFeed, []);
@@ -4139,7 +4144,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           const [info] = (await latest.syncAudio?.onImport([new File([floatWav(bufferChannels(sound), sound.sampleRate)], 'Background.wav', { type: 'audio/wav' })])) ?? [];
           if (!info) throw new Error('The background came back but could not be kept.');
           const now = latestJob.current;
-          const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info);
+          const kept = keepBackground(now.job?.syncEdits, now.job?.syncAudioTracks, info, now.job?.videoRuns);
           now.onSyncEditsChange?.(kept.edits, 'Keep background', kept.tracks);
           return { credits, format };
         }
@@ -6170,6 +6175,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         const totalLength = duration || dubBuffer?.duration || sourceBuffer?.duration || 0;
         const sourceLength = sourceBuffer?.duration || activeJob.audioMetadata?.duration || duration || 0;
         const syncedLength = dubBuffer?.duration || sourceLength;
+        // V1 in pieces: the timeline is as long as they are, or as the dub's last word when that is later.
+        const runs = activeJob.videoRuns ?? null;
+        const timelineLength = Math.max(
+          runs ? Math.max(runsEnd(runs), ...(report?.units ?? []).map((u) => u.placedEnd ?? 0)) : sourceLength || syncedLength,
+          syncAudio?.timelineEnd ?? 0
+        );
         const laneSpan = Math.max(sourceLength, syncedLength);
         const openVideoEdit = () => {
           if (trackMode === 'source') switchTrack('synth');
@@ -6711,7 +6722,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onDragEdits={videoEditOpen ? dubDrag.set : undefined}
                   onRetry={() => onRetrySyncEditRender?.()}
                   sourceBuffer={activeJob.audioBuffer}
-                  total={Math.max(sourceLength || syncedLength, syncAudio?.timelineEnd ?? 0)}
+                  runs={runs}
+                  total={timelineLength}
                   targetLanguage={targetLanguage}
                   currentTime={currentTime}
                   isPlaying={isPlaying}
@@ -6962,6 +6974,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               className="fixed inset-x-0 bottom-0 top-11 z-[45]"
               action={{ label: 'Go to Dub', run: () => setVideoEditOpen(false) }}
             >
+            <V1RunsContext.Provider value={runs}>
             <VideoEditWindow
               // Another timeline is another edit: the window starts afresh on it.
               key={`${activeJob.id}:${activeJob.videoTimelines?.current ?? 'main'}`}
@@ -7032,7 +7045,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               wordTiming={{ status: voice.status, retry: voice.retry }}
               onSeek={seekSource}
               onTogglePlay={onTogglePlay}
-              total={Math.max(sourceLength || syncedLength, syncAudio?.timelineEnd ?? 0)}
+              total={timelineLength}
+              runs={runs}
+              onArrangeV1={onArrangeV1}
               snap={!activeJob.syncSnapOff}
               leadIn={activeJob.leadIn ?? 0}
               onLeadInChange={(seconds, trim) => onUpdateJobFields?.({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null, ...(trim !== undefined && { videoTrim: trim }) })}
@@ -7118,6 +7133,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       words={videoEditSaidWords}
                       style={captionStyle}
                       trim={info.trim}
+                      runs={runs}
                       leadIn={activeJob.leadIn ?? 0}
                       length={info.length}
                       videoSize={info.videoSize}
@@ -7137,6 +7153,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </>
               )}
             />
+            </V1RunsContext.Provider>
             </CrashGuard>
           )}
           {report && !isSyncing && exportOpened('audio') && (
@@ -7152,6 +7169,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             />
           )}
           {report && (
+            <V1RunsContext.Provider value={runs}>
             <DubCheckWindow
               open={checkOpen && !isSyncing}
               onClose={() => setCheckOpen(false)}
@@ -7185,8 +7203,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 setSaveRequest((n) => n + 1);
               }}
             />
+            </V1RunsContext.Provider>
           )}
           {hasDub && reviewVideo.video && reviewVideoShown && !videoEditOpen && (
+            <V1RunsContext.Provider value={runs}>
             <ReviewVideoFloat
               video={reviewVideo.video}
               {...reviewClock}
@@ -7207,6 +7227,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onSeek={seekSource}
               onSpeed={onPlaybackRateChange}
             />
+            </V1RunsContext.Provider>
           )}
 
           {/* Once synced: what is left to act on, then voice and Sync side by side. Before the first dub this step is only passed through on the way to the progress page. */}
@@ -7678,7 +7699,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             fileStem: projectFileStem(activeJob),
             inserts: activeJob.videoInserts,
             videoTracks: activeJob.videoTracks,
-            limit: Math.max(syncAudio?.timelineEnd ?? 0, activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0),
+            limit: Math.max(syncAudio?.timelineEnd ?? 0, runsEnd(activeJob.videoRuns ?? []), activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || activeJob.syncReport.duration || 0),
             edits: activeJob.syncEdits,
             audioTracks: activeJob.syncAudioTracks,
             audioFiles: activeJob.syncAudioFiles,
@@ -7690,6 +7711,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           frame={activeJob.videoFrame ? normalizeFrame(activeJob.videoFrame) : null}
           leftOut={davinciLeftOut({ v1Fx: videoTransform.fx, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: activeJob.videoTexts, captionStyle: activeJob.captionStyle })}
           cut={activeJob.videoTrim ?? null}
+          runs={activeJob.videoRuns ?? null}
           edits={activeJob.syncEdits}
           projectKey={activeJob.id}
           onOpenLine={(key) => {

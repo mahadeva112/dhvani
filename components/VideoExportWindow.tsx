@@ -137,6 +137,8 @@ export const VideoExportWindow: React.FC<{
   style: CaptionStyle;
   /** The kept stretch, or null for the whole video. */
   trim: VideoTrim | null;
+  /** V1's pieces where the user put them; null while V1 is whole. */
+  runs?: import('../services/v1Runs').V1Runs | null;
   /** Seconds of black and silence before it all (the project's lead-in). */
   leadIn?: number;
   /** The video's length, for the whole of it. */
@@ -180,7 +182,7 @@ export const VideoExportWindow: React.FC<{
   queueInfo?: { jobId: string; project: string } | null;
   /** Edit only: no dub, so no lip sync; the sound is the video's own. */
   editOnly?: boolean;
-}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, videoUrl, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, videoUrl, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, runs = null, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   /** What the next export starts with: an AI app's or the queue's own, else the last one's. */
   const startWith = (): ExportSettings => {
     const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readExportSettings();
@@ -343,6 +345,7 @@ export const VideoExportWindow: React.FC<{
       style,
       burn: as.burn,
       trim: kept,
+      runs,
       leadIn,
       size: exportSize(framed ?? videoSize, heightOf(as)),
       quality: as.quality,

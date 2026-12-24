@@ -11,6 +11,7 @@ import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindo
 import { LookSlider } from './TextLookSections';
 import { CurvesCard, LutCard } from './CurvesCard';
 import { HueCurvesCard } from './HueCurvesCard';
+import { KeyFilter, PictureFxFilter, PictureToolCards, VersionsRow, useMovingGrain, type PickColour } from './PictureTools';
 import { hueMatrices } from '../services/hueCurves';
 import { windowMask } from '../server/lib/clipFx.js';
 
@@ -205,8 +206,11 @@ const tableValues = (t: number[]) => t.map((v) => v.toFixed(4)).join(' ');
  * the matrix, the straight line, gamma, then the curves. `split` (A|B) keeps
  * the left half as it was, to compare.
  */
-export const LookFilters: React.FC<{ defs: { id: string; math: LookMath;window?:VideoLook["window"] }[]; split?: boolean }> = ({ defs, split = false }) => (
-  <svg width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
+export const LookFilters: React.FC<{ defs: { id: string; math: LookMath;window?:VideoLook["window"] }[]; split?: boolean; /** The picture's width over its height: the vignette is round on it. */ aspect?: number }> = ({ defs, split = false, aspect }) => {
+  const svg = useRef<SVGSVGElement>(null);
+  useMovingGrain(svg, defs.some((d) => d.math.fx?.grain));
+  return (
+  <svg ref={svg} width="0" height="0" aria-hidden="true" className="absolute pointer-events-none">
     <defs>
       {defs.map(({ id, math,window:win }) => {
         const lut = math.lut ? previewLut(math.lut) : null;
@@ -244,6 +248,8 @@ export const LookFilters: React.FC<{ defs: { id: string; math: LookMath;window?:
               </feComponentTransfer>
             )}
             {math.hues && <HueFilter corners={math.hues} />}
+            {math.key && <KeyFilter math={math.key} />}
+            {math.fx && <PictureFxFilter fx={math.fx} aspect={aspect} />}
             {win && isMaskedWindow(win) && (
               <>
                 <feOffset dx="0" dy="0" result="looked" />
@@ -274,7 +280,8 @@ export const LookFilters: React.FC<{ defs: { id: string; math: LookMath;window?:
       })}
     </defs>
   </svg>
-);
+  );
+};
 
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -436,7 +443,7 @@ type GradeNode = NonNullable<VideoLook['nodes']>[number];
 
 /** The Look inspector: which look and how strong, its curves, its grade nodes, or its window. */
 export const LookInspector: React.FC<{
-  part: 'look' | 'curves' | 'nodes' | 'window';
+  part: 'look' | 'tools' | 'curves' | 'nodes' | 'window';
   /** The wide Color panel is open: the wheels are there, not here too. */
   wide?: boolean;
   /** A clip's own look (its Color tab): it goes where the clip goes, so it has no place, denoise or Remove of its own. */
@@ -451,19 +458,29 @@ export const LookInspector: React.FC<{
   colourNote?: string | null;
   /** The window's Track button and what it found. */
   tracking?: React.ReactNode;
+  /** A click on the picture gives the colour there (One colour's Pick). */
+  pickColour?: PickColour;
+  picking?: boolean;
   look: VideoLook;
   still: string | null;
   playhead: number;
   length: number;
   onChange: (look: VideoLook) => void;
   onDelete: () => void;
-}> = ({ part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
+}> = ({ pickColour, picking, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
   const grade = look.look === 'grade' ? normalizeGrade(look.grade) : null;
   const setGrade = (next: LookGrade) => onChange({ ...look, grade: next });
   const canStart = playhead < look.end - MIN_LOOK_SECONDS;
   const canEnd = playhead > look.start + MIN_LOOK_SECONDS && playhead <= length;
 
+  if (part === 'tools')
+    return (
+      <>
+        <PictureToolCards look={look} onChange={onChange} pickColour={pickColour} picking={picking} />
+        {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
+      </>
+    );
   if (part === 'curves')
     return grade ? (
       <>
@@ -582,6 +599,7 @@ export const LookInspector: React.FC<{
   return (
     <>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength, grade: look.grade }) }))} />
+      <VersionsRow look={look} onChange={onChange} />
       <InspectorCard icon={Contrast} title="Look" value={lookDef(look.look).label} foldable={false} onReset={() => onChange({ ...look, strength: 1 })} resetDisabled={look.strength >= 1} resetTip="Full strength again">
         <Select
           size="sm"
@@ -606,6 +624,8 @@ export const LookInspector: React.FC<{
         />
         <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} def={1} />
       </InspectorCard>
+      {/* A clip has no Effects tab of its own for these: right under its look. */}
+      {clip && <PictureToolCards look={look} onChange={onChange} pickColour={pickColour} picking={picking} />}
       {grade && !wide && (
         <InspectorCard icon={Contrast} title="Primaries" foldable={false} onReset={() => setGrade(neutralWheels(grade))} resetDisabled={!wheelsChanged(grade)} resetTip="All four back to none">
           <GradeWheels grade={grade} onChange={setGrade} />
@@ -658,9 +678,10 @@ export const LookInspector: React.FC<{
  * clip alone, that moves, is cut and copied with it. The same looks, wheels
  * and curves as the Look lane's, drawn by the same sums.
  */
-export const ClipColour: React.FC<{ look?: ClipLook | null; still: string | null; onChange: (look: ClipLook | undefined) => void; onBalance?: () => void; onMatch?: (to: 'before' | 'playhead') => void; colourNote?: string | null }> = ({ look, still, onChange, onBalance, onMatch, colourNote }) => {
+export const ClipColour: React.FC<{ pickColour?: PickColour; picking?: boolean; look?: ClipLook | null; still: string | null; onChange: (look: ClipLook | undefined) => void; onBalance?: () => void; onMatch?: (to: 'before' | 'playhead') => void; colourNote?: string | null }> = ({ pickColour, picking, look, still, onChange, onBalance, onMatch, colourNote }) => {
   if (!look) {
     return (
+      <>
       <InspectorCard icon={Contrast} title="Look on this clip" value="none" foldable={false}>
         <Select
           size="sm"
@@ -673,13 +694,17 @@ export const ClipColour: React.FC<{ look?: ClipLook | null; still: string | null
           options={LOOKS.map((l) => ({ value: l.id, label: l.label }))}
         />
       </InspectorCard>
+      {/* A clip with no look has them too: the first one set makes a grade that changes nothing else. */}
+      <PictureToolCards<ClipLook> look={{ look: 'grade', strength: 1, grade: NEUTRAL_GRADE }} onChange={(look) => (look.fx || look.key) && onChange(look)} pickColour={pickColour} picking={picking} />
+      {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
+      </>
     );
   }
   const whole: VideoLook = { ...look, id: 'clip', start: 0, end: 1 };
-  const save = ({ look: id, strength, grade }: VideoLook) => onChange({ look: id, strength, ...(grade && { grade }) });
+  const save = ({ look: id, strength, grade, key, fx, versions, version }: VideoLook) => onChange({ look: id, strength, ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(versions && { versions, version }) });
   return (
     <>
-      <LookInspector part="look" clip look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />
+      <LookInspector part="look" clip pickColour={pickColour} picking={picking} look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />
       {look.look === 'grade' && <LookInspector part="curves" clip look={whole} still={still} playhead={0} length={1} onChange={save} onDelete={() => onChange(undefined)} />}
       <button type="button" onClick={() => onChange(undefined)} className="self-start h-7 px-2.5 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1.5 cursor-default">
         <Trash2 className="w-3.5 h-3.5" /> No look on this clip

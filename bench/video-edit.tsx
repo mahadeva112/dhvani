@@ -16,7 +16,6 @@ import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from '../components/stepHeaderSlot';
 import { ExportFrame } from '../components/ExportFrame';
 import { setExportNav, showExport, useExportView } from '../components/ExportNav';
-import { CutListWindow, ProjectSaveWindow } from '../components/ExportExtras';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
 import { PresetShareWindow } from '../components/PresetShareWindow';
@@ -296,10 +295,6 @@ const Bench = () => {
         <>
           {slot && createPortal(<button type="button" data-export-button onClick={() => showExport('video')} className="order-last h-[30px] px-3 rounded-[7px] bg-indigo-500 text-[12.5px] font-semibold text-white">Export</button>, slot)}
           <ExportFrame />
-          {opened.includes('edl') && <CutListWindow tracks={[1, 2]} onSave={async () => {}} />}
-          {opened.includes('project') && (
-            <ProjectSaveWindow onSaveProject={async () => {}} script={{ title: 'Hindi script', onSave: () => {}, disabled: false, onScopeChange: () => {}, removedCount: 0 }} onExportTranscript={async (format) => ({ status: 'saved', name: `bench.${format}`, downloaded: true, format })} />
-          )}
           {opened.includes('video') && (
             <VideoExportWindow
               queueInfo={{ jobId: 'bench', project: 'Bench · Hindi' }}

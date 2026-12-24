@@ -49,13 +49,14 @@ import {
   Undo2,
   VolumeX,
   X,
+  Minus,
   ZoomIn,
   ZoomOut,
   FoldVertical,
   UnfoldVertical,
   Spline,
 } from 'lucide-react';
-import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
+import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineGrid, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { timecodeFps } from '../services/timecode';
 
 /** Video edit's playback keys, in its timecode's hover tip. */
@@ -126,6 +127,8 @@ import {
 import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor } from '../services/speakerLevels';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
+import { arrangePeaks } from '../services/waveform';
+import { nextRun, runAt, runEnd, runsEnd, type V1Runs } from '../services/v1Runs';
 import { videoInsertClipKey } from '../services/videoInsertAudio';
 import { rippleShifts } from '../services/rippleDelete';
 import { FADE_CURSOR, ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
@@ -322,6 +325,11 @@ const extraHeightKey = (laneKey: string) => `x:${laneKey}`;
 const TIMELINE_VIEW_KEY = 'dhvani.videoEdit.timelineView';
 /** Edit timing's own view choices (its clip colours), kept apart from Video edit's. */
 const EDIT_TIMING_VIEW_KEY = 'dhvani.editTiming.timelineView';
+/** Video edit: how tall the subtitle tracks' part was dragged (px); none, it is as tall as what is in it. */
+const CAPTIONS_PART_KEY = 'dhvani.videoEdit.captionsHeight';
+/** The least the divider under the subtitles leaves on either side of it (px). */
+const MIN_CAPTIONS_PART_PX = 24;
+const MIN_PICTURE_PART_PX = 36;
 const VIDEO_END_GUTTER = 0.08;
 /** Edit timing, on the whole track: a little room after the last clip, so its end is in sight. */
 const TIMING_END_GUTTER = 0.04;
@@ -1250,6 +1258,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['T', 'Takes'],
       ['D', 'Split at pauses'],
       ['Q', 'Tighten silences'],
+      ['Shift + [   Shift + ]', 'Start or end it at the playhead'],
       ['Del', 'Remove'],
       ['Shift + Del', 'Ripple delete: what is after it moves up'],
     ],
@@ -1748,6 +1757,8 @@ export interface DubLineActions {
   selectAll: () => void;
   /** Every line of the dub picked (after Ctrl + A). */
   allPicked: () => boolean;
+  /** Where each part of the dub plays, for other tracks' clips to land on. */
+  spans: () => { start: number; end: number }[];
   /** Everything picked and dragged from `clientX`: the whole timeline moves, by the project's lead-in. */
   leadDrag: (clientX: number, onClick?: () => void) => void;
   /**
@@ -1776,6 +1787,8 @@ export interface VideoTimelineBridge {
   onPicked: (line: PickedDubLine | null) => void;
   /** Filled in by the timeline on each draw. */
   actions: { current: DubLineActions | null };
+  /** How the video's clips are drawn on their tracks (stills all along, the ends only, the name): picked in View options. */
+  clipLook?: { value: string; options: { id: string; label: string; icon: React.ComponentType<{ className?: string }> }[]; onChange: (id: string) => void };
   /** What the corner over the heads shows under the playhead's timecode: the whole length, and the speed when it is not 1×. */
   corner?: { length: number; rate: number; /** J's backwards speed (0 when not going back). */ back?: number };
   /** A box dragged over empty lanes with `pick` (see the timeline's onVideoMarquee). */
@@ -1822,6 +1835,8 @@ export const SyncEditTimeline: React.FC<{
   onDragEdits?: (edits: SyncEdits | null) => void;
   onRetry: () => void;
   sourceBuffer: WaveAudio | null | undefined;
+  /** V1's pieces where the user put them (services/v1Runs.ts): the Original lane shows and gives them so. Null while V1 is whole. */
+  runs?: V1Runs | null;
   /** The source's length, which the dub is as long as. */
   total: number;
   targetLanguage: string;
@@ -1912,6 +1927,7 @@ export const SyncEditTimeline: React.FC<{
   onDragEdits,
   onRetry,
   sourceBuffer,
+  runs = null,
   total: sourceTotal,
   targetLanguage,
   currentTime,
@@ -2130,6 +2146,8 @@ export const SyncEditTimeline: React.FC<{
   }, [bankBlob]);
   const bankPeaks = usePeaks(bankBuffer);
   const sourcePeaks = usePeaks(sourceBuffer);
+  /** The Original lane's wave: the original as V1 plays it. */
+  const lanePeaks = useMemo(() => (runs && sourcePeaks ? arrangePeaks(sourcePeaks, runs) : sourcePeaks), [sourcePeaks, runs]);
   // Each file on a track, its peaks worked out once per decoded buffer.
   const peaksOfBuffer = useRef(new WeakMap<AudioBuffer, PeakData | null>());
   const filePeaks = useMemo(() => {
@@ -2157,6 +2175,8 @@ export const SyncEditTimeline: React.FC<{
 
   // The bank's lines, then the original once for each clip of it on the dub, then each file once for each clip of it on a track.
   const sourceSeconds = sourceBuffer?.duration || sourceTotal;
+  /** Where the original ends on the timeline. */
+  const originalEnd = runs ? runsEnd(runs) : sourceSeconds;
   const tracks = useMemo(() => audio?.tracks ?? [], [audio?.tracks]);
   const trackFiles = useMemo(() => audio?.files ?? {}, [audio?.files]);
   const trackIds = useMemo(() => new Set(tracks.map((track) => track.id)), [tracks]);
@@ -2376,6 +2396,28 @@ export const SyncEditTimeline: React.FC<{
   const [videoShare, setVideoShare] = useState(0.5);
   const splitDrag = useRef<{ y: number; share: number; height: number } | null>(null);
   const resizeSplit = (share: number) => setVideoShare(clamp(share, 0.15, 0.85));
+  // The divider under the subtitle tracks moves too, as DaVinci's (user, 2026-12-24): their part's height, kept per machine.
+  const captionsPartRef = useRef<HTMLDivElement>(null);
+  const captionsDrag = useRef<{ y: number; from: number } | null>(null);
+  const [captionsPx, setCaptionsPx] = useState<number | null>(() => {
+    try {
+      const px = Number(localStorage.getItem(CAPTIONS_PART_KEY));
+      return px > 0 ? px : null;
+    } catch {
+      return null;
+    }
+  });
+  const resizeCaptions = (px: number | null) => {
+    const room = captionsPartRef.current?.parentElement?.clientHeight ?? 0;
+    const next = px === null ? null : Math.round(clamp(px, MIN_CAPTIONS_PART_PX, Math.max(MIN_CAPTIONS_PART_PX, room - 5 - MIN_PICTURE_PART_PX)));
+    setCaptionsPx(next);
+    try {
+      if (next === null) localStorage.removeItem(CAPTIONS_PART_KEY);
+      else localStorage.setItem(CAPTIONS_PART_KEY, String(next));
+    } catch {
+      // Not kept: it holds until the window closes.
+    }
+  };
   // The video lanes already listen for the wheel (time, and zoom with Ctrl). The ruler and the audio lanes too;
   // the heads don't, so a wheel over the track names still moves the tracks up and down.
   const forwardWheel = useRef(zoom.onLanesWheel);
@@ -2601,6 +2643,7 @@ export const SyncEditTimeline: React.FC<{
   const snapTargets = useMemo(() => {
     const list: SnapTarget[] = [];
     baseReport.units.forEach((unit, n) => {
+      if (unit.cutAway) return;
       list.push({ t: unit.srcStart, kind: 'start', label: `original ${n + 1} start` }, { t: unit.srcEnd, kind: 'end', label: `original ${n + 1} end` });
     });
     return list;
@@ -2918,7 +2961,7 @@ export const SyncEditTimeline: React.FC<{
   const marquee = useRef<{ t0: number; lane0: number; keep: string[]; moved: boolean } | null>(null);
   /** The marquee: the time it spans and, with several speakers, the lanes it crosses. */
   const [band, setBand] = useState<{ from: number; to: number; laneFrom: number; laneTo: number } | null>(null);
-  /** Video edit: a box dragged over empty video, text and look lanes, in px of the lanes' box. */
+  /** Video edit: a box dragged over empty video, text and look lanes, in px of the whole timeline's box (it can cross the subtitles' divider). */
   const videoBox = useRef<{ x0: number; y0: number; t0: number; additive: boolean; moved: boolean } | null>(null);
   const videoMarquee = onVideoMarquee ?? videoBridge?.onMarquee;
   const [videoBand, setVideoBand] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
@@ -2931,11 +2974,13 @@ export const SyncEditTimeline: React.FC<{
   const moveVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
     const b = videoBox.current;
     const box = zoom.lanesRef.current?.getBoundingClientRect();
-    if (!b || !box) return;
+    const whole = splitBoxRef.current;
+    if (!b || !box || !whole) return;
+    const at = whole.getBoundingClientRect();
     if (!b.moved && Math.abs(e.clientX - b.x0) < 4 && Math.abs(e.clientY - b.y0) < 4) return;
     b.moved = true;
     const x0 = box.left + ((b.t0 - zoom.viewStart()) / windowSeconds) * box.width;
-    setVideoBand({ left: Math.min(x0, e.clientX) - box.left, top: Math.min(b.y0, e.clientY) - box.top, width: Math.abs(e.clientX - x0), height: Math.abs(e.clientY - b.y0) });
+    setVideoBand({ left: Math.min(x0, e.clientX) - at.left - whole.clientLeft, top: Math.min(b.y0, e.clientY) - at.top - whole.clientTop, width: Math.abs(e.clientX - x0), height: Math.abs(e.clientY - b.y0) });
   };
   const endVideoBox = (e: React.PointerEvent<HTMLDivElement>) => {
     const b = videoBox.current;
@@ -2953,7 +2998,7 @@ export const SyncEditTimeline: React.FC<{
     const hits: string[] = [];
     for (const lane of visibleExtraLanes ?? []) {
       if (!lane.pick) continue;
-      const row = zoom.lanesRef.current?.querySelector(`[data-lane-key="${CSS.escape(lane.key)}"]`);
+      const row = splitBoxRef.current?.querySelector(`[data-lane-key="${CSS.escape(lane.key)}"]`);
       const r = row?.getBoundingClientRect();
       if (!r || r.bottom < top || r.top > bottom) continue;
       for (const bar of lane.bars ?? []) if (bar.id && bar.start < to && bar.end > from) hits.push(`${lane.pick}:${bar.id}`);
@@ -4620,6 +4665,15 @@ export const SyncEditTimeline: React.FC<{
   /** Puts `length` seconds of the original from `from` on the dub at `start`, as a clip of its own. */
   const putOriginal = (from: number, length: number, start: number, over: string[]) => {
     if (dubLocked) return sayLocked(DUB_LOCK);
+    if (runs) {
+      // Picked on the timeline: the stretch of the file that plays there, as far as its piece of V1 goes.
+      const run = runAt(runs, from) ?? nextRun(runs, from);
+      const late = run ? Math.max(0, run.at - from) : length;
+      if (!run || late >= length) return say('V1 is empty there: there is no original to put on the dub.');
+      length = Math.min(length - late, runEnd(run) - Math.max(from, run.at));
+      start += late;
+      from = run.from + Math.max(0, from - run.at);
+    }
     const key = `${ORIGINAL_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
     const part: SyncEditPart = { id: newPartId(key), start, from, to: from + length, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
     commit(withParts(committed, key, [part]), `Put the original ${formatTime(from)} on the dub at ${formatTime(start)}`);
@@ -4679,14 +4733,17 @@ export const SyncEditTimeline: React.FC<{
       const unit = unitByKey.get(key);
       const line = lines.find((l) => l.key === key);
       if (!unit || !line) continue;
-      const from = clamp(unit.srcStart, 0, sourceSeconds);
-      const to = clamp(unit.srcEnd, from, sourceSeconds);
+      if (unit.cutAway) continue;
+      // In the original's own file its sentence is where it was before its piece of V1 moved.
+      const moved = unit.moved ?? 0;
+      const from = clamp(unit.srcStart - moved, 0, sourceSeconds);
+      const to = clamp(unit.srcEnd - moved, from, sourceSeconds);
       if (to - from < MIN_PART_SECONDS) continue;
       const parts = partsOf(next, line, rate);
       const stand = { line: key, muted: parts.filter((p) => !p.muted).map((p) => p.id), hadEdit: Boolean(next[key]), locked: next[key]?.locked ?? false };
       next = withParts(next, key, parts.map((p) => ({ ...p, muted: true })));
       const clipKey = `${ORIGINAL_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
-      const part: SyncEditPart = { id: newPartId(clipKey), start: from, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
+      const part: SyncEditPart = { id: newPartId(clipKey), start: from + moved, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
       next = { ...next, [clipKey]: { parts: [part], locked: true, standsFor: stand } };
       made.push(part.id);
       names.push(lineNumber(key));
@@ -4833,7 +4890,7 @@ export const SyncEditTimeline: React.FC<{
   const onOriginalPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     rootRef.current?.focus({ preventScroll: true });
-    const t = clamp(timeAt(e.clientX), 0, sourceSeconds);
+    const t = clamp(timeAt(e.clientX), 0, originalEnd);
     const onPick = pick && t >= pick.from && t <= pick.to;
     originalDrag.current = { kind: onPick ? 'carry' : 'pick', t0: t, at: timeAt(e.clientX), grab: onPick && pick ? t - pick.from : 0, moved: false };
     capture(e);
@@ -4842,7 +4899,7 @@ export const SyncEditTimeline: React.FC<{
     const d = originalDrag.current;
     if (!d) return;
     const width = laneRef.current?.getBoundingClientRect().width || 1;
-    const t = clamp(timeAt(e.clientX), 0, sourceSeconds);
+    const t = clamp(timeAt(e.clientX), 0, originalEnd);
     if (!d.moved && (Math.abs(t - d.t0) / windowSeconds) * width < 4 && !(d.kind === 'carry' && overDub(e.clientY))) return;
     d.moved = true;
     if (d.kind === 'pick') {
@@ -4950,6 +5007,23 @@ export const SyncEditTimeline: React.FC<{
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
   }, []);
+  /** Shift + [ or ]: the picked parts the playhead is in start or end there; what they play is not moved. */
+  const trimAtPlayhead = (edge: 'start' | 'end') => {
+    const at = getLiveTime?.() ?? currentTime;
+    const inside = group.filter((c) => at - c.part.start >= MIN_PART_SECONDS && partEnd(c.part) - at >= MIN_PART_SECONDS);
+    if (group.length === 0) return say('Pick a line first, then put the playhead where it should start or end.');
+    if (inside.length === 0) return say('Put the playhead inside the picked line.');
+    const lockedOne = inside.find((c) => (c.file ? lockedLanes?.includes(c.lane) : dubLocked));
+    if (lockedOne) return sayLocked(lockedOne.file ? lockedOne.lane : DUB_LOCK);
+    let next = committed;
+    for (const chunk of inside) {
+      const line = lines.find((l) => l.key === chunk.key);
+      if (!line) continue;
+      const moment = chunk.part.from + (at - chunk.part.start) * chunk.part.rate;
+      next = withParts(next, chunk.key, partsOf(next, line, rate).map((p) => (p.id !== chunk.part.id ? p : edge === 'start' ? { ...p, start: at, from: moment, fadeIn: 0 } : { ...p, to: moment, fadeOut: 0 })));
+    }
+    commit(next, `Trim the ${edge} of ${groupName(inside)} to the playhead`);
+  };
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return;
@@ -4973,7 +5047,8 @@ export const SyncEditTimeline: React.FC<{
     else if (key === 'F2') {
       if (current && group.length === 1) openProps(current.part.id);
       else say(current ? 'Pick one line to set its start, speed, gain and fades.' : 'Pick a line first.');
-    } else if (key === '?') setShowHelp(true);
+    } else if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) trimAtPlayhead(e.code === 'BracketLeft' ? 'start' : 'end');
+    else if (key === '?') setShowHelp(true);
     else if (key === ',' || key === '<') act.nudge(e.shiftKey ? -0.1 : -0.01);
     else if (key === '.' || key === '>') act.nudge(e.shiftKey ? 0.1 : 0.01);
     else if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -5185,6 +5260,7 @@ export const SyncEditTimeline: React.FC<{
       unpick: () => setSelected(null),
       selectAll: () => act.selectAll(),
       allPicked: allLinesPicked,
+      spans: () => chunks.filter((c) => !c.file && !c.part.muted).map((c) => ({ start: c.part.start, end: partEnd(c.part) })),
       leadDrag: startLeadDrag,
       shiftUnder: (spans, by, before) => {
         // A line goes when a caption sits on it (more than a graze), as linked clips move together in Resolve.
@@ -5234,7 +5310,7 @@ export const SyncEditTimeline: React.FC<{
     return { from, to, height: 9 + laneTops[n] + 8 };
   })();
   const originalSpans = useMemo(
-    () => baseReport.units.map((unit, n) => ({ from: unit.srcStart, to: unit.srcEnd, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })),
+    () => baseReport.units.filter((unit) => !unit.cutAway).map((unit, n) => ({ from: unit.srcStart, to: unit.srcEnd, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })),
     [baseReport, clipsByLine]
   );
   const statusColor = (chunk: Chunk) => (chunk.original ? laneHue(chunk) : landing(chunk.unit, tolerance).color);
@@ -5441,6 +5517,7 @@ export const SyncEditTimeline: React.FC<{
     return (
       <div
         ref={main ? laneRef : group === 'top' ? topRowRef : midRowRef}
+        data-lane-row
         className={`relative border-b border-edge bg-slate-950/70 ${lanes.length > 0 ? 'overflow-hidden' : ''} touch-none`}
         style={{ cursor: laneCursor, height: groupHeight(group) }}
         {...rowHandlers}
@@ -5781,10 +5858,17 @@ export const SyncEditTimeline: React.FC<{
   );
 
   const secondsOnScreen = windowSeconds < 1 ? `${Math.round(windowSeconds * 1000)} ms` : windowSeconds < 60 ? `${Math.round(windowSeconds)} s` : `${(windowSeconds / 60).toFixed(1)} min`;
+  const fitButton = (
+    <button type="button" onClick={zoom.fitAll} disabled={!zoom.zoomed} title="Fit: whole track (Shift + Z; again to zoom back)" aria-label="Fit" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
+      <Maximize2 className="w-3.5 h-3.5" />{compactVideo ? null : ' Fit'}
+    </button>
+  );
   const zoomGroup = (
     <div className={'vgroup flex items-center gap-px rounded-[9px] border border-edge bg-slate-950 p-[2px]'} role="group" aria-label="Zoom">
+      {/* Video edit: Fit first, then − slider +, as DaVinci's bar (user, 2026-12-24) */}
+      {compactVideo && fitButton}
       <button type="button" onClick={() => zoom.zoomBy(2)} disabled={!zoom.canZoomOut} title="Zoom out (−)" aria-label="Zoom out" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
-        <ZoomOut className="w-4 h-4" />
+        {compactVideo ? <Minus className="w-4 h-4" /> : <ZoomOut className="w-4 h-4" />}
       </button>
       {compactVideo ? (
         // Video edit (Mock A): a slider, as Resolve's, from past the whole video to a few frames; the playhead stays put.
@@ -5803,17 +5887,15 @@ export const SyncEditTimeline: React.FC<{
           aria-label="Zoom"
           aria-valuetext={secondsOnScreen}
           title={`Zoom · ${secondsOnScreen} on screen`}
-          className="w-24 mx-1 h-1 accent-indigo-400 cursor-default"
+          className="ve-slider w-28 cursor-default"
         />
       ) : (
         <span className="min-w-[3.5rem] text-center font-mono text-[11px] text-slate-400 tabular-nums" title="Seconds on screen">{secondsOnScreen}</span>
       )}
       <button type="button" onClick={() => zoom.zoomBy(0.5)} disabled={!zoom.canZoomIn} title="Zoom in (=)" aria-label="Zoom in" className="h-8 w-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default">
-        <ZoomIn className="w-4 h-4" />
+        {compactVideo ? <Plus className="w-4 h-4" /> : <ZoomIn className="w-4 h-4" />}
       </button>
-      <button type="button" onClick={zoom.fitAll} disabled={!zoom.zoomed} title="Fit: whole track (Shift + Z; again to zoom back)" aria-label="Fit" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
-        <Maximize2 className="w-3.5 h-3.5" />{compactVideo ? null : ' Fit'}
-      </button>
+      {!compactVideo && fitButton}
       {fullTools && <button type="button" onClick={zoomToPicked} disabled={!current && group.length === 0} title="Zoom to the picked line" aria-label="Zoom to the picked line" className={`h-8 ${compactVideo ? 'w-8 justify-center' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs text-slate-300 hover:text-white hover:bg-slate-800 disabled:opacity-35 cursor-default`}>
         <ScanSearch className="w-3.5 h-3.5" />{compactVideo ? null : ' Line'}
       </button>}
@@ -6095,7 +6177,8 @@ export const SyncEditTimeline: React.FC<{
         {/* Video edit (2026-12-18, docs/video-edit-davinci-replica-mock.html): three parts, as DaVinci's bar: the name and the view on the left, the tools in the middle, zoom and ⋯ on the right */}
         <div className={compactVideo ? 'flex min-w-0 items-center gap-2' : 'contents'}>
         {compactVideo ? (
-          transport ? <h3 className="sr-only">{title}</h3> : <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 mr-2" title={title}>Timeline</h3>
+          // Said once, over the picture: DaVinci's bar starts with its view button too (user, 2026-12-24).
+          <h3 className="sr-only">{title}</h3>
         ) : (
           // Mock E (2026-12-18): as Video edit's bar, the panel's name small at the left; the timecode is large in the corner over the heads.
           <h3 className="pl-1 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 whitespace-nowrap" title={title}>Audio edit</h3>
@@ -6125,11 +6208,32 @@ export const SyncEditTimeline: React.FC<{
                   ];
                   return (
                     <>
-                      <Select value={tv.value} onChange={(v) => pickView(v as TrackView)} options={options} ariaLabel="Tracks shown" title="Tracks on the timeline: each page picks its own; change it here" size="sm" searchable={false} className="w-[118px]" menuWidth={300} />
                       {/* Timeline View Options, as DaVinci's: every video track's or every audio track's height at once */}
-                      <TimelineDisclosure label="View options: track heights" iconOnly wide icon={<Rows3 className="w-4 h-4" />}>
+                      <TimelineDisclosure label="View options: how clips look, track heights" iconOnly wide align="start" icon={<Rows3 className="w-4 h-4" />}>
                         {() => (
                           <div className="w-full min-w-0 p-2 flex flex-col gap-3">
+                            {videoBridge?.clipLook && (
+                              <>
+                                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Video clips show</div>
+                                <div role="radiogroup" aria-label="Video clips show" className="grid grid-cols-3 gap-1.5">
+                                  {videoBridge.clipLook.options.map(({ id, label, icon: Icon }) => {
+                                    const on = videoBridge.clipLook?.value === id;
+                                    return (
+                                      <button
+                                        key={id}
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={on}
+                                        onClick={() => videoBridge.clipLook?.onChange(id)}
+                                        className={`!h-14 rounded-md border flex flex-col items-center justify-center gap-1.5 text-[11px] whitespace-nowrap cursor-default ${on ? 'border-slate-500 bg-white/[0.07] text-white' : 'border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
+                                      >
+                                        <Icon className="w-4 h-4" /> {label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
                             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Track height</div>
                             {([['Video tracks', videoHeightKeys], ['Audio tracks', audioHeightKeys]] as const).map(([label, keys]) =>
                               keys.length > 0 ? (
@@ -6138,7 +6242,7 @@ export const SyncEditTimeline: React.FC<{
                                     <span>{label}</span>
                                     <span className="font-mono tabular-nums text-slate-400">×{shareOf(keys).toFixed(1)}</span>
                                   </span>
-                                  <input type="range" min={0.5} max={3} step={0.1} value={Math.round(shareOf(keys) * 10) / 10} onChange={(e) => sizeTracks(keys, Number(e.target.value))} aria-label={`Height of the ${label.toLowerCase()}`} className="w-full accent-violet-400" />
+                                  <input type="range" min={0.5} max={3} step={0.1} value={Math.round(shareOf(keys) * 10) / 10} onChange={(e) => sizeTracks(keys, Number(e.target.value))} aria-label={`Height of the ${label.toLowerCase()}`} className="ve-slider w-full cursor-default" />
                                 </label>
                               ) : null
                             )}
@@ -6153,7 +6257,7 @@ export const SyncEditTimeline: React.FC<{
                           </div>
                         )}
                       </TimelineDisclosure>
-                      <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
+                      <Select value={tv.value} onChange={(v) => pickView(v as TrackView)} options={options} ariaLabel="Tracks shown" title="Tracks on the timeline: each page picks its own; change it here" size="sm" searchable={false} className="max-w-[150px]" menuWidth={300} />
                     </>
                   );
                 })() : (() => {
@@ -6305,7 +6409,6 @@ export const SyncEditTimeline: React.FC<{
           {!compactVideo && zoomGroup}
           {compactVideo && (
             <>
-              <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-1" />
               <TimelineDisclosure label="More: whole dub, shortcuts, reset" iconOnly icon={<MoreHorizontal className="w-4 h-4" />}>
                 {(close) => (
                   <>
@@ -6457,23 +6560,21 @@ export const SyncEditTimeline: React.FC<{
         /*
          * Resolve's bars across the timeline, in the heads and the lanes alike:
          * one under the subtitle tracks, one between the picture's tracks and the
-         * sound's (Video edit only).
+         * sound's (Video edit only). Both are dragged there: each part scrolls by itself.
          */
         const kindOfItem = (item: ExtraItem) => ('lane' in item ? item.lane.kind : item.lanes[0]?.kind);
         const captionsEndAt = compactVideo ? laneItems.findIndex((item, i) => i > 0 && kindOfItem(laneItems[i - 1]) === 'captions' && kindOfItem(item) !== 'captions') : -1;
         const trackDivider = (key: string) =>
           <div key={key} aria-hidden="true" data-track-divider className="h-[5px] shrink-0 border-y bg-[#3a3a3a] border-black" />;
-        const videoHeads = (
+        const captionItems = laneItems.slice(0, Math.max(0, captionsEndAt));
+        const pictureItems = laneItems.slice(Math.max(0, captionsEndAt));
+        const headsOf = (items: ExtraItem[]) => (
           <>
-          {laneItems.map((item, i) =>
+          {items.map((item) =>
             'lane' in item ? (
-              <React.Fragment key={`lane:${item.lane.key}`}>
-                {i === captionsEndAt && trackDivider('divider:captions')}
-                {extraHead(item.lane)}
-              </React.Fragment>
+              <React.Fragment key={`lane:${item.lane.key}`}>{extraHead(item.lane)}</React.Fragment>
             ) : (
               <React.Fragment key={`group:${item.group}`}>
-                {i === captionsEndAt && trackDivider('divider:captions')}
                 {groupHead(item.group, item.label, item.lanes.length, item.lanes[0].color ?? '#e879f9')}
                 {!isFolded(item.group) && item.lanes.map((lane) => extraHead(lane, true))}
               </React.Fragment>
@@ -6656,18 +6757,18 @@ export const SyncEditTimeline: React.FC<{
             <MarkerLines markers={markers} windowStart={windowStart} windowSeconds={windowSeconds} ahead={ahead} behind={behind} />
           </div>
         );
-        const videoRows = (
+        const rowsOf = (items: ExtraItem[]) => (
           <>
           {/* Lanes given from outside (Video edit: the video, the captions), on this clock; a group folds into one row */}
-          {laneItems.flatMap((item, i): ({ strip: { group: string; label: string; lanes: ExtraLane[] } } | { row: ExtraLane } | { divider: string })[] => [
-            ...(i === captionsEndAt ? [{ divider: 'divider:captions' }] : []),
-            ...('lane' in item ? [{ row: item.lane }] : [{ strip: item }, ...(isFolded(item.group) ? [] : item.lanes.map((row) => ({ row })))]),
-          ]).map((entry) => 'divider' in entry ? trackDivider(entry.divider) : 'strip' in entry ? groupStrip(entry.strip.group, entry.strip.label, entry.strip.lanes.map((l) => (l.bars ?? []).map((b) => ({ ...b, color: withAlpha(l.color ?? '#e879f9', 0.8), pick: b.id && l.onPickBar ? () => l.onPickBar?.(b.id!) : undefined })))) : ((lane) => (
+          {items.flatMap((item): ({ strip: { group: string; label: string; lanes: ExtraLane[] } } | { row: ExtraLane })[] =>
+            'lane' in item ? [{ row: item.lane }] : [{ strip: item }, ...(isFolded(item.group) ? [] : item.lanes.map((row) => ({ row })))]
+          ).map((entry) => 'strip' in entry ? groupStrip(entry.strip.group, entry.strip.label, entry.strip.lanes.map((l) => (l.bars ?? []).map((b) => ({ ...b, color: withAlpha(l.color ?? '#e879f9', 0.8), pick: b.id && l.onPickBar ? () => l.onPickBar?.(b.id!) : undefined })))) : ((lane) => (
             <div
               key={lane.key}
               data-lane-key={lane.key}
               data-video-drop={lane.fileDrop}
               data-video-track={lane.videoTrack}
+              data-lane-row
               className="relative border-b border-edge bg-slate-950/40 overflow-hidden"
               style={{ height: extraHeight(lane) }}
               title={
@@ -6720,6 +6821,7 @@ export const SyncEditTimeline: React.FC<{
           {/* Original: a click seeks, a drag picks a stretch to put on the dub */}
           {!dubFolded && <div
             ref={originalRowRef}
+            data-lane-row
             className="relative border-b border-edge bg-slate-950/50 overflow-hidden cursor-default touch-none"
             style={{ height: sourceHeight }}
             title="Drag across the original to pick a stretch, then drag it down onto the dub"
@@ -6730,7 +6832,7 @@ export const SyncEditTimeline: React.FC<{
           >
             <div ref={zoom.strip} className="absolute inset-0">
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
-              <WindowWaveform data={sourcePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
+              <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
             </div>
             {/* Edit timing (Mock B, 2026-12-19): the picked dub line's own stretch of the Original, outlined, so the pair reads as one without a colour per line */}
             {!compactVideo && pickedPair && onScreen(pickedPair.unit.srcStart, pickedPair.unit.srcEnd) && (
@@ -6751,7 +6853,7 @@ export const SyncEditTimeline: React.FC<{
               </span>
             )}
             {baseReport.units.map((unit, n) =>
-              onScreen(unit.srcStart, unit.srcEnd) ? (
+              !unit.cutAway && onScreen(unit.srcStart, unit.srcEnd) ? (
                 // Video edit and Edit timing (Mock D/E): the name in the band at the foot, number · what is said, cut off with …
                 <span
                   key={unit.key}
@@ -6918,7 +7020,7 @@ export const SyncEditTimeline: React.FC<{
             <div ref={fillGridRef} className={`grid ${headCols} pro-heads et-heads overflow-hidden`} onPointerDown={unpickOnBlank(true)}>
               <div className="ve-heads flex flex-col text-[11px] text-slate-400 border-r border-edge">
                 {timeCell}
-                {videoHeads}
+                {headsOf(laneItems)}
                 {audioHeads}
               </div>
         <div
@@ -6928,9 +7030,10 @@ export const SyncEditTimeline: React.FC<{
           onPointerDownCapture={edgeScrollDown}
           onWheel={wheelScroll(windowSeconds, (s) => zoom.smoothScrollTo(zoom.viewStart() + s))}
         >
+                <TimelineGrid zoom={zoom} className="inset-x-0 top-[32px] bottom-0" />
                 {ruler}
                 {markerLines()}
-                {videoRows}
+                {rowsOf(laneItems)}
                 {audioRows}
                 <Playhead ref={playheadRef(0)} cap={!compactVideo} className="z-[25]" />
               </div>
@@ -6943,10 +7046,11 @@ export const SyncEditTimeline: React.FC<{
         const heads = 've-heads flex flex-col text-[11px] text-slate-400 border-r border-edge';
         const pane = 'min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain custom-scrollbar [scrollbar-gutter:stable]';
         const split = laneItems.length > 0;
+        const hasCaptions = captionItems.length > 0;
         return (
           <div
             ref={splitBoxRef}
-            className="min-h-0 flex-auto flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
+            className="relative min-h-0 flex-auto flex flex-col rounded-xl border border-edge bg-slate-900/50 overflow-hidden"
             onPointerDown={unpickOnBlank(true)}
             onPointerDownCapture={edgeScrollDown}
             onPointerMove={blade ? (e) => {
@@ -6957,6 +7061,13 @@ export const SyncEditTimeline: React.FC<{
             } : undefined}
             onPointerLeave={() => setBladeAt(null)}
           >
+            {videoBand && (
+              <span
+                aria-hidden="true"
+                className="absolute z-40 pointer-events-none rounded-[2px] border border-sky-300/90 bg-sky-400/15"
+                style={{ left: videoBand.left, top: videoBand.top, width: videoBand.width, height: videoBand.height }}
+              />
+            )}
             <div className={`${grid} shrink-0 overflow-hidden custom-scrollbar [scrollbar-gutter:stable]`}>
               <div className={heads}>{timeCell}</div>
               <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>{ruler}</div>
@@ -6965,24 +7076,87 @@ export const SyncEditTimeline: React.FC<{
               className="grid min-h-0 flex-auto"
               style={{ gridTemplateRows: split ? `minmax(0,${videoShare}fr) 5px minmax(0,${1 - videoShare}fr)` : '0px 0px minmax(0,1fr)' }}
             >
+              {/* The picture's area: the subtitles' part over its divider, then the video tracks. Until the divider is dragged, the free room is over the subtitles. */}
+              <div className="min-h-0 flex flex-col">
+                {hasCaptions && (
+                  <>
+                    <div
+                      ref={captionsPartRef}
+                      data-track-pane="captions"
+                      className={`${pane} flex flex-col-reverse`}
+                      style={{
+                        flex: captionsPx === null ? '1 0 auto' : `0 1 ${captionsPx}px`,
+                        minHeight: MIN_CAPTIONS_PART_PX,
+                        maxHeight: `calc(100% - ${5 + MIN_PICTURE_PART_PX}px)`,
+                      }}
+                    >
+                      <div className={`${grid} shrink-0 min-h-full`}>
+                        <div className={`${heads} justify-end`} onWheel={wheelHeight}>{headsOf(captionItems)}</div>
+                        <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>
+                          <TimelineGrid zoom={zoom} />
+                          <div className="relative flex flex-col justify-end min-h-full">{rowsOf(captionItems)}</div>
+                          {markerLines()}
+                          {bladeLine('video')}
+                          <Playhead ref={playheadRef(4)} className="z-[25]" />
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      data-track-divider
+                      role="separator"
+                      aria-label="Subtitle and video track space"
+                      aria-orientation="horizontal"
+                      tabIndex={0}
+                      title="Drag to give the subtitle or the video tracks more room / double-click: back to its place"
+                      className="relative z-10 h-[5px] shrink-0 cursor-ns-resize select-none touch-none bg-[#3a3a3a] border-y border-black focus:outline-none"
+                      onPointerDown={(e) => {
+                        if (e.button !== 0) return;
+                        e.preventDefault();
+                        e.currentTarget.focus({ preventScroll: true });
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        captionsDrag.current = { y: e.clientY, from: captionsPartRef.current?.offsetHeight ?? 0 };
+                      }}
+                      onPointerMove={(e) => {
+                        const drag = captionsDrag.current;
+                        if (drag && e.clientY !== drag.y && e.currentTarget.hasPointerCapture(e.pointerId)) resizeCaptions(drag.from + e.clientY - drag.y);
+                      }}
+                      onLostPointerCapture={() => { captionsDrag.current = null; }}
+                      onDoubleClick={() => resizeCaptions(null)}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        resizeCaptions((captionsPartRef.current?.offsetHeight ?? 0) + (e.key === 'ArrowUp' ? -8 : 8));
+                      }}
+                    >
+                      {/* A taller unseen strip keeps it easy to grab, and the playhead goes on over it, as on the one below. */}
+                      <span aria-hidden="true" className="absolute inset-x-0 -top-1 -bottom-1 z-10" />
+                      <span aria-hidden="true" className={`grid ${headCols} absolute inset-x-0 -inset-y-px overflow-hidden custom-scrollbar [scrollbar-gutter:stable] pointer-events-none`}>
+                        <span />
+                        <span className="relative min-w-0">
+                          <Playhead ref={playheadRef(5)} />
+                        </span>
+                      </span>
+                    </div>
+                  </>
+                )}
               {/* Reverse only the scroll container so zero stays against the divider. */}
-              <div data-track-pane="video" className={`${pane} flex flex-col-reverse`}>
+              <div
+                data-track-pane="video"
+                className={`${pane} flex flex-col-reverse`}
+                style={{ flex: hasCaptions && captionsPx === null ? '0 1 auto' : '1 1 0%', minHeight: hasCaptions ? MIN_PICTURE_PART_PX : undefined }}
+              >
                 <div className={`${grid} shrink-0 min-h-full`}>
-                  <div className={`${heads} justify-end`} onWheel={wheelHeight}>{videoHeads}</div>
+                  <div className={`${heads} justify-end`} onWheel={wheelHeight}>{headsOf(pictureItems)}</div>
                   <div ref={zoom.lanesRef} className="relative min-w-0 select-none overflow-clip" onWheel={pan}>
-                    <div className="flex flex-col justify-end min-h-full">{videoRows}</div>
+                    <TimelineGrid zoom={zoom} />
+                    <div className="relative flex flex-col justify-end min-h-full">{rowsOf(pictureItems)}</div>
                     {markerLines()}
-                    {videoBand && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute z-40 pointer-events-none rounded-[2px] border border-sky-300/90 bg-sky-400/15"
-                        style={{ left: videoBand.left, top: videoBand.top, width: videoBand.width, height: videoBand.height }}
-                      />
-                    )}
-                    {bladeLine('video')}
+                    {bladeLine(hasCaptions ? 'audio' : 'video')}
                     <Playhead ref={playheadRef(0)} className="z-[25]" />
                   </div>
                 </div>
+              </div>
               </div>
               <div
                 role="separator"
@@ -7032,6 +7206,7 @@ export const SyncEditTimeline: React.FC<{
                 <div className={`${grid} min-h-full`}>
                   <div className={heads} onWheel={wheelHeight}>{audioHeads}</div>
                   <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>
+                    <TimelineGrid zoom={zoom} />
                     {markerLines()}
                     {audioRows}
                     {bladeLine('audio')}

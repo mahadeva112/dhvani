@@ -2,6 +2,7 @@ import { loadPictures, shadePictures } from './textDeco';
 import { DhvaniApiError, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
 import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
+import { sourceAt, type V1Runs } from './v1Runs';
 import { overlayRun, type ExportQuality } from './videoExportPlan';
 import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
@@ -88,6 +89,7 @@ export const exportVideoMp4 = async ({
   inserts,
   videoTracks = null,
   insertLimit,
+  runs = null,
   dub,
   autoDialogue = true,
   pauseOnly = false,
@@ -125,6 +127,8 @@ export const exportVideoMp4 = async ({
   /** Which video tracks are turned off: their clips are left out. */
   videoTracks?: VideoTracks | null;
   insertLimit?: number;
+  /** V1's pieces where the user put them (services/v1Runs.ts); null while V1 is whole. */
+  runs?: V1Runs | null;
   dub: Blob;
   autoDialogue?: boolean;
   pauseOnly?: boolean;
@@ -195,7 +199,10 @@ export const exportVideoMp4 = async ({
         const c = cutter;
         if (!c) return Promise.resolve(null);
         // The same frame, cut and softened as the preview draws it (frame by number, with the one before).
-        const next = cutting.then(() => cutFrameInto(c.store, c.segmenter, c.video, frameAt(v1SourceTime(transform?.fx, t).t, c.fps), signal));
+        // Nobody is in an empty stretch of V1.
+        const moment = sourceAt(runs, v1SourceTime(transform?.fx, t).t);
+        if (moment === null) return Promise.resolve(null);
+        const next = cutting.then(() => cutFrameInto(c.store, c.segmenter, c.video, frameAt(moment, c.fps), signal));
         cutting = next.catch(() => undefined);
         return next;
       };
@@ -314,6 +321,8 @@ export const exportVideoMp4 = async ({
       end: trim.end,
       // V1 pieces cut away in Video edit: the server leaves them out after drawing everything else.
       ...(trim.removed?.length && { cuts: trim.removed }),
+      // V1's pieces rearranged: the server makes the video as V1 plays it first.
+      ...(runs && { runs }),
       ...(format && {
         codec: format.codec,
         fps: format.fps,

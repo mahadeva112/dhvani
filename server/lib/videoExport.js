@@ -9,6 +9,8 @@ import { randomUUID } from 'node:crypto';
 import { ApiError, badRequest } from '../errors.js';
 import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
+import { cleanPictureFx, keyCube, keySettings as pickedColour, pictureFilters } from './pictureTools.js';
+import { arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
@@ -685,7 +687,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (mask) filters.push('format=rgba', maskFilter(mask));
   // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
   if (clip.chroma) filters.push('format=rgba', chromaGeq(chromaMatrix(cleanChroma(clip.chroma))));
-  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade));
+  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx)] : []));
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
@@ -964,7 +966,16 @@ export const cutFxFilters = (fx, start = 0, fps = 30, frameWidth = 1920, width =
   return out;
 };
 
-export const lookFilter = (look, start = 0) => {
+let clearMade = 0;
+/** Sharpen, grain and vignette on a clip: they have no see-through, so the clip's own is set aside and put back after. */
+const clearKept = (fx) => {
+  clearMade += 1;
+  const n = clearMade;
+  return `format=rgba,split=2[fxp${n}][fxa${n}];[fxa${n}]alphaextract[fxm${n}];[fxp${n}]${pictureFilters(fx)}[fxd${n}];[fxd${n}][fxm${n}]alphamerge,format=rgba`;
+};
+
+/** `fx: false`: without its sharpen, grain and vignette, which a clip gets with its see-through kept (clearKept). */
+export const lookFilter = (look, start = 0, { fx = true } = {}) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
   const m = look.matrix;
   const names = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'];
@@ -982,7 +993,10 @@ export const lookFilter = (look, start = 0) => {
   const curves = c ? `,curves=interp=pchip${['master', 'r', 'g', 'b'].filter((k) => c[k]).map((k) => `:${k === 'master' ? 'm' : k}='${curvePoints(c[k])}'`).join('')}:${on}` : '';
   // Hue curves last: the six pure colours moved, a 2-step LUT read in tetrahedra (services/hueCurves.ts).
   const hues = look.hueFile ? `,lut3d=file=${filterPath(look.hueFile)}:interp=tetrahedral:${on}` : '';
-  return `${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}`;
+  // One colour picked and changed, then sharpen, grain and vignette (server/lib/pictureTools.js).
+  const key = look.keyFile ? `,lut3d=file=${filterPath(look.keyFile)}:interp=tetrahedral:${on}` : '';
+  const picture = fx ? pictureFilters(look.fx, on) : '';
+  return `${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}${key}${picture ? `,${picture}` : ''}`;
 };
 
 /**
@@ -1064,7 +1078,7 @@ export const lookSettings = (raw, start, end) => {
     const w=look.window
     const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.w<=1&&w.h>0&&w.h<=1?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.slice(0,32).filter(p=>p&&[p.t,p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)):[]}:null
     const denoise=Number.isFinite(look.denoise)?Math.max(0,Math.min(10,look.denoise)):0
-    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }), ...(hues && { hues }) });
+    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }), ...(hues && { hues }), ...(pickedColour(look.key) && { key: pickedColour(look.key) }), ...(cleanPictureFx(look.fx) && { fx: cleanPictureFx(look.fx) }) });
   }
   return out;
 };
@@ -1466,6 +1480,10 @@ const writeLookFiles = async (look, dir, name) => {
     look.hueFile = path.join(dir, `${name}_hues.cube`);
     await fs.promises.writeFile(look.hueFile, hueCube(look.hues));
   }
+  if (look.key) {
+    look.keyFile = path.join(dir, `${name}_colour.cube`);
+    await fs.promises.writeFile(look.keyFile, keyCube(look.key));
+  }
   const w = look.window;
   if (w && (w.shape || w.soft || w.outside)) {
     look.maskFile = path.join(dir, `${name}_window.pgm`);
@@ -1494,7 +1512,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const videoName = names.find((n) => /^video\./i.test(n));
   const dubName = names.find((n) => /^dub\./i.test(n));
   if (!videoName || !dubName) throw new ApiError('The video or the dub did not arrive: export again.', { status: 400, code: 'export_missing_files' });
-  const video = path.join(dir, videoName);
+  let video = path.join(dir, videoName);
   const originalDub = path.join(dir, dubName);
   const tracks = names.filter((n) => /^track_\d{2,}\.(wav|mp3)$/i.test(n)).sort().map((n) => path.join(dir, n));
   // The video's own sound under the dub, when asked and when it has any.
@@ -1503,7 +1521,30 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   const binary = await ffmpegBinary();
   if (!binary) throw new ApiError('Making the MP4 needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
-  const videoReport = (await mediaReport(video)) || '';
+  let videoReport = (await mediaReport(video)) || '';
+  // V1's pieces rearranged: the video made as V1 plays it first, and everything below reads that.
+  const runs = runSettings(request.runs);
+  if (runs && runs.length === 0) throw new ApiError('V1 has nothing on it: put a piece of the video back before exporting.', { status: 400, code: 'export_all_cut' });
+  if (runs) {
+    const size = clipPictureSize(videoReport);
+    if (!size.width || !size.height) throw new ApiError('This video has no picture to export.', { status: 422, code: 'no_video' });
+    onEncoder?.('Putting V1 in order');
+    video = await arrangeVideo(video, runs, {
+      dir,
+      fps: reportFps(videoReport),
+      width: size.width,
+      height: size.height,
+      hasAudio: Boolean(readStreams(videoReport).audioCodec),
+      ...pictureFormat(videoReport),
+      start: Math.max(0, Number(request.start) || 0),
+      end: Number(request.end) > 0 ? Number(request.end) : undefined,
+      run: (args, onTime) => runWithProgress(binary, args, { signal, onTime }),
+      graph: (args) => graphInFile(args, dir),
+      onShare: (share) => onProgress?.(share),
+    });
+    onProgress?.(0);
+    videoReport = (await mediaReport(video)) || '';
+  }
   const streams = readStreams(videoReport);
   const fps = reportFps(videoReport);
   if (!streams.width || !streams.height) throw new ApiError('This video has no picture to export.', { status: 422, code: 'no_video' });
@@ -1614,7 +1655,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
-  const copyVideo = !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && mainFx.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && mainFx.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 

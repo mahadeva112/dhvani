@@ -166,6 +166,8 @@ export interface TextItem {
   cover?: TextCover;
   /** Set on a text that replaces words found in the video (the Screen page): what they said, and the script line its words came from. */
   screen?: { from: string; line?: number };
+  /** One of the second subtitle track (ST2, services/secondSubtitles.ts): a lane of its own under the captions. */
+  sub2?: boolean;
   /** Set on a text that copies a reference's animation (the Screen page's Copy animation): its own lane, by language. */
   copy?: TextCopy;
   /**
@@ -1013,6 +1015,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
               },
             }
           : {}),
+        ...(r.sub2 === true ? { sub2: true } : {}),
         ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
         ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
         ...(normalizeIcon(r.icon) ? { icon: normalizeIcon(r.icon) } : {}),

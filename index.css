@@ -345,6 +345,17 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 .ve-pro .vphead > button :is(svg.w-3\.5, svg.w-4), .ve-pro .vphead > * > button :is(svg.w-3\.5, svg.w-4) { width: 16px; height: 16px; }
 .ve-pro :is(.vphead, .ve-bar) [aria-pressed="true"] { background: rgba(255, 255, 255, 0.07); box-shadow: none; color: #fff; }
 .ve-pro .ve-bar .vgroup { border-color: transparent; background: transparent; }
+/* The bar's ends as DaVinci's (user, 2026-12-24): plain icons and words, no boxes, a thin line with a small light knob for the zoom. */
+.ve-pro .ve-bar button[aria-haspopup="listbox"],
+.ve-pro .ve-bar button[aria-controls][aria-expanded] { border-color: transparent; background: transparent; box-shadow: none; }
+.ve-pro .ve-bar button[aria-haspopup="listbox"]:hover,
+.ve-pro .ve-bar button[aria-controls][aria-expanded]:hover { background: rgba(255, 255, 255, 0.05); }
+.ve-pro .ve-bar :is(button[aria-haspopup="listbox"], button[aria-controls])[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); color: #fff; }
+.ve-pro .ve-slider { appearance: none; height: 16px; background: none; }
+.ve-pro .ve-slider::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: #45474f; }
+.ve-pro .ve-slider::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: #b9bbc3; box-shadow: 0 0 0 2px var(--color-slate-950); }
+.ve-pro .ve-slider:hover::-webkit-slider-thumb { background: #fff; }
+.ve-pro .ve-slider:focus-visible { outline: 1px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
 .ve-pro .ve-bar .vgroup > button, .ve-pro .ve-bar .vgroup > * > button { height: 28px; min-width: 28px; }
 /* Who speaks on the dub track shows while the pointer is over its head; the head stays as plain as the others. */
 :is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) > [data-speakers] { visibility: hidden; }
@@ -353,14 +364,14 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
  * says the kind (sound green); a head's level fader, and the dub's Colour switch, show only under the
  * pointer, so every head reads badge · M S · value; a pressed Solo is light grey, only Mute is red.
  */
-:is(.ve-pro, .et-panel) .pro-heads .calm-row > span.font-mono,
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > :is(span, button).font-mono,
 .et-panel .pro-heads .calm-row[data-badge]::before { color: var(--color-slate-300); background: var(--color-slate-800); box-shadow: inset 0 0 0 1px var(--color-slate-700); }
 :is(.ve-pro, .et-panel) .pro-heads [data-badge] [data-calm-dot] { background: #22a05a !important; }
 :is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) input[type="range"],
 :is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) [data-colour-switch] { visibility: hidden; }
 :is(.ve-pro, .et-panel) .pro-heads button[title^="Solo"][aria-pressed="true"] { background: var(--color-slate-200); border-color: var(--color-slate-200); color: #111; }
 .pro-heads .calm-row { position: relative; }
-.pro-heads .calm-row > span.font-mono,
+.pro-heads .calm-row > :is(span, button).font-mono,
 .pro-heads .calm-row[data-badge]::before {
   flex: none; width: 2.25rem; height: 1.25rem; border-radius: 5px;
   display: inline-flex; align-items: center; justify-content: center;
@@ -401,7 +412,7 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 /* "N Clips" at a sound head's foot, under the name; V1 and A1 lit, as DaVinci's patched tracks (mock, 2026-12-18). */
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > [data-clip-count] { position: absolute; left: calc(0.75rem + var(--patch)); top: 46px; line-height: 14px; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge="A1"]::before,
-:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-live] > span.font-mono { color: #f6c1c5; background: #4a2328; box-shadow: inset 0 0 0 1px #6b2e35; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-live] > :is(span, button).font-mono { color: #f6c1c5; background: #4a2328; box-shadow: inset 0 0 0 1px #6b2e35; }
 /* Picture, caption and text heads: one row when short; on a track tall enough, the name drops under a hairline. */
 :is(.ve-pro, .et-panel) .pro-heads .calm-row:not([data-badge]) { padding-left: calc(0.75rem + var(--patch)); flex-wrap: wrap; align-content: flex-start; padding-top: 1px; container-type: size; }
 /* A track made small never stacks its words on each other: what has no room hides (user, 2026-12-18). */
@@ -443,7 +454,7 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 :is(.ve-pro, .et-panel) .pro-heads [data-calm-dot],
 :is(.ve-pro, .et-panel) .pro-heads .calm-row > span.absolute.left-0,
 :is(.ve-pro, .et-panel) .pro-heads [data-group-head] > span.absolute.left-0 { left: 0; top: 0; bottom: 0; width: 3px; height: auto; border-radius: 0; }
-:is(.ve-pro, .et-panel) .pro-heads .calm-row > span.font-mono,
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > :is(span, button).font-mono,
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge]::before { color: #f1d9da; background: #48292b; box-shadow: inset 0 0 0 1px #963a34; border-radius: 3px; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row button:is([title^="Solo"], [title^="Mute"]):not([aria-pressed="true"]) { background: #33343a; border-color: transparent; color: #a7a9b0; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row button[title^="Mute"][aria-pressed="true"] { background: #e61b1b; border-color: #e61b1b; color: #fff; }
@@ -451,8 +462,20 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 :is(.ve-pro, .et-panel) .ve-heads [data-timecell] { background: #212126; border-color: var(--ve-line); }
 :is(.ve-pro, .et-panel) .ve-heads [data-timecell] :is(button, input, span) { color: #c9cbd2; }
 /* The top track of the picture pane (ST1 or the highest video track) is ruled on top too, heads and lanes, as DaVinci's (user, 2026-12-19) */
-.ve-pro [data-track-pane="video"] .ve-heads > :first-child,
-.ve-pro [data-track-pane="video"] .ve-heads + div > .flex.flex-col > :first-child { box-shadow: inset 0 1px 0 var(--ve-line); }
+.ve-pro :is([data-track-pane="video"], [data-track-pane="captions"]) .ve-heads > :first-child,
+.ve-pro :is([data-track-pane="video"], [data-track-pane="captions"]) .ve-heads + div > .flex.flex-col > :first-child { box-shadow: inset 0 1px 0 var(--ve-line); }
+/*
+ * The lines DaVinci has in the lanes themselves (user's Resolve 21 screenshot, 2026-12-24). There a line is lighter
+ * than the lane, with a darker pixel over it: the heads' #090909 was lost on our near-black lanes. The ruler's main
+ * ticks run down behind the clips ([data-grid-line]), so the lanes let them through and the box under them has the colour.
+ */
+:is(.ve-pro, .et-panel) .ve-heads + div { --ve-line: #2b2d33; }
+:is(.ve-pro, .et-panel) .ve-heads + div :is(.border-edge, .border-edge\/80) { border-color: var(--ve-line); }
+:is(.ve-pro, .et-panel) .ve-heads + div [data-lane-row] { background-color: transparent; box-shadow: inset 0 -1px 0 #0b0c0e; }
+:is(.ve-pro, .et-panel) .ve-heads + div [data-grid-line] { background: #25272c; }
+/* An empty strip under the ruler, and one between the subtitles' divider and the video tracks: each part has its own line on top (above). */
+.ve-pro :is([data-track-pane="video"], [data-track-pane="captions"]) .ve-heads,
+.ve-pro :is([data-track-pane="video"], [data-track-pane="captions"]) .ve-heads + div > .flex.flex-col { padding-top: 12px; }
 
 /* The top bar and the timeline bar keep their three parts on a wide window; on a narrow one they flow and wrap instead of sitting on each other. */
 @media (max-width: 1180px) {

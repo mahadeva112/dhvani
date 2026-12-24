@@ -131,13 +131,13 @@ export const backgroundOf = (job: WithTracks | null | undefined) => {
 };
 
 /** The edits and tracks with the file `file` kept as the background, under the dub from its start, at 0 dB. */
-export const keepBackground = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, file: { id: string; duration: number }) => ({
+export const keepBackground = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, file: { id: string; duration: number }, /** V1's pieces, when they were moved: the background plays in them, as the original does. */ runs?: { at: number; from: number; to: number }[] | null) => ({
   edits: {
     ...(edits ?? {}),
     [BACKGROUND_KEY]: {
       audio: { file: file.id, track: BACKGROUND_TRACK },
       locked: true,
-      parts: [{ id: `${BACKGROUND_KEY}#0`, start: 0, from: 0, to: file.duration, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false }],
+      parts: (runs ?? [{ at: 0, from: 0, to: file.duration }]).filter((r) => r.from < file.duration).map((r, n) => ({ id: `${BACKGROUND_KEY}#${n}`, start: r.at, from: r.from, to: Math.min(r.to, file.duration), rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false })),
     },
   } as SyncEdits,
   tracks: [...(tracks ?? []).filter((t) => t.id !== BACKGROUND_TRACK), { id: BACKGROUND_TRACK, name: 'Background', color: BACKGROUND_COLOR, gainDb: 0 }],
