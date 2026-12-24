@@ -34,7 +34,7 @@ for (let i = 0; i < W.length; i += 12) {
 const query = new URLSearchParams(location.search);
 const videoUrl = query.get('video');
 if (query.has('nav')) {
-  setExportNav({ title: 'Bench · Hindi', off: { queue: 'Nothing is in the queue' }, go: (kind) => console.log('go', kind) });
+  setExportNav({ title: 'Bench · Hindi', name: 'Bench - Hindi', off: {} });
   setArchiveProject('bench', null, 1, () => {});
 }
 
@@ -50,6 +50,7 @@ const Bench = () => {
     <ExportFrame />
     <SrtExportModal
       isOpen
+      large
       segments={segments}
       targetLanguage="Hindi"
       exportChoice={{ track: 'target', timing: 'original' }}
@@ -69,5 +70,6 @@ const Bench = () => {
   );
 };
 
-showExport('srt');
+showExport('srt', { only: true });
+showExport('cues');
 createRoot(document.getElementById('root')!).render(<Bench />);

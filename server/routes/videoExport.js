@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError, badRequest } from '../errors.js';
-import { dropJob, jobDir, jobFile, renderVideoExport, startJob, videosFolder } from '../lib/videoExport.js';
+import { dropJob, freeName, jobDir, jobFile, renderVideoExport, startJob, videosFolder } from '../lib/videoExport.js';
 import { runWithProgress } from '../lib/smallerVideo.js';
 import { ffmpegBinary, mediaReport } from '../lib/media.js';
 import { renderedTimeline, parseMediaInfo, safeFileName } from '../lib/davinciExport.js';
@@ -50,6 +51,54 @@ videoExportRouter.get(
   asyncHandler(async (req, res) => {
     localOnly(req);
     res.json({ folder: videosFolder() });
+  })
+);
+
+/** What the Export window saves beside the videos: the dub's sound, the subtitles, the project, the script, the cut list. */
+const SAVED_TYPES = new Set(['wav', 'mp3', 'flac', 'm4a', 'ogg', 'zip', 'srt', 'vtt', 'dhvani', 'json', 'txt', 'docx', 'csv', 'edl']);
+
+/**
+ * PUT /api/export/file?folder=…&name=… (the file as the body) : one file of an
+ * export, into the folder the user picked. A name already there is left as it
+ * is and this one gets a number. Written beside as .part and renamed, so a
+ * stopped export leaves no half file. Replies { path, bytes }.
+ */
+videoExportRouter.put(
+  '/export/file',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    const asked = String(req.query.name || '');
+    const ext = path.extname(asked).slice(1).toLowerCase();
+    if (!SAVED_TYPES.has(ext)) throw badRequest('That is not a file the Export window saves.');
+    const folder = (await folderOf(req.query.folder)) || videosFolder();
+    await fs.promises.mkdir(folder, { recursive: true });
+    const name = path.basename(asked, path.extname(asked));
+    const part = path.join(folder, `${safeFileName(name, 'Dhvani')}.${ext}.part-${randomUUID()}`);
+    let file;
+    try {
+      await pipeline(req, fs.createWriteStream(part));
+      // The free name is found once the file is whole, and taken in one step (a link fails when the name is there): two exports at once never share it.
+      for (;;) {
+        file = freeName(folder, name, ext);
+        try {
+          await fs.promises.link(part, file);
+          break;
+        } catch (err) {
+          if (err.code === 'EEXIST') continue;
+          // A drive without links (exFAT, some network folders).
+          await fs.promises.rename(part, file);
+          break;
+        }
+      }
+    } catch (err) {
+      if (err.code === 'ENOSPC') throw new ApiError('The disk is full: the file was not saved. Free some space and export again.', { status: 507, code: 'disk_full' });
+      if (err.code === 'EACCES' || err.code === 'EPERM') throw badRequest('Windows does not allow writing in that folder: pick another one.');
+      throw err;
+    } finally {
+      await fs.promises.rm(part, { force: true }).catch(() => {});
+    }
+    madeHere.add(path.resolve(file));
+    res.json({ path: file, bytes: (await fs.promises.stat(file)).size });
   })
 );
 

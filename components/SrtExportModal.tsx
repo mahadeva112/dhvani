@@ -1,5 +1,6 @@
-import { Choice } from './ExportParts';
-import { ExportPage, closeExport, useExportSlotReady, useExportView } from './ExportNav';
+import { Choice, FileTicks, Group, Pick, Row } from './ExportParts';
+import { ExportPage, closeExport, pickedFiles, showExport, useExportSlotReady, useExportTicks, useExportView, type ExportFile } from './ExportNav';
+import { fileOf } from '../services/exportPlace';
 import React, { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { ArchiveSaveTo } from './ArchiveSaveTo';
 import { saveToArchive } from '../services/archive';
@@ -19,6 +20,7 @@ import {
   resolveSubtitleTiming,
   buildSubtitleSegments,
   measuredSubtitleWords,
+  presetIdFor,
   subtitleFileLabel,
   generateTargetLanguageScript,
   TargetScriptFormat,
@@ -26,7 +28,7 @@ import {
   retimeSrt,
   saveSrtOptions,
 } from '../services/srtService';
-import { SubtitleSettings } from './SubtitleSettings';
+import { PRESET_LABELS, SubtitleSettings } from './SubtitleSettings';
 import { DEFAULT_MAX_CPS, cuesForExport, editedSrt, fingerprint, subtitleEditKey, subtitlesAsScript } from '../services/subtitleEdits';
 import { SubtitleEditor, loadMaxCps, saveMaxCps } from './SubtitleEditor';
 import { DUB_TIMING_LIMIT_MS, useDubWordTimings } from '../services/dubSubtitleTiming';
@@ -66,6 +68,8 @@ const parseSrt = (srt: string) =>
 
 interface SrtExportModalProps {
   isOpen: boolean;
+  /** The large page is open too, to check and edit the subtitles with the video. */
+  large?: boolean;
   /** The project's lead-in: subtitles timed to the dub come out this many seconds later, as the MP4 does. */
   leadIn?: number;
   /** Video edit's cut of the original: a synced file keeps only that stretch, like the MP4. */
@@ -166,6 +170,7 @@ function PreviewCaption({ lines, pictureAspect }: { lines: string[]; pictureAspe
 
 export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   isOpen: asked,
+  large: largeAsked = false,
   leadIn = 0,
   cut = null,
   segments,
@@ -186,11 +191,15 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   video = null,
 }) => {
   // Open once it has its place in the Export window, so what measures itself finds it there.
-  const placed = useExportSlotReady('srt');
+  const placed = useExportSlotReady('cues');
+  /** Its files can be made: it is in the list, ticked or looked at. */
   const isOpen = asked && placed;
-  /** Its tab is the one in view: only then does it play, and take Space. */
+  /** The large page, with the player and every subtitle. */
+  const largeOpen = isOpen && largeAsked;
+  /** The large page is the one in view: only then does it play, and take Space. */
   const view = useExportView();
-  const inView = view.kind === 'srt' && !view.closing;
+  const inView = view.kind === 'cues' && !view.closing;
+  const ticks = useExportTicks();
   const [options, setOptions] = useState<SrtOptions>(() => loadSrtOptions(initialOptions || DEFAULT_SRT_OPTIONS));
 
   const [copied, setCopied] = useState<boolean>(false);
@@ -214,11 +223,11 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const audioRef = useRef<HTMLAudioElement>(null);
   const [originalUrl, setOriginalUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!isOpen || !audio?.original) return setOriginalUrl(null);
+    if (!largeOpen || !audio?.original) return setOriginalUrl(null);
     const url = URL.createObjectURL(audio.original);
     setOriginalUrl(url);
     return () => URL.revokeObjectURL(url);
-  }, [isOpen, audio?.original]);
+  }, [largeOpen, audio?.original]);
   const playUrl = (syncMode === 'synced' ? audio?.synced : syncMode === 'dubbed' ? audio?.dubbed : originalUrl) || null;
   const listRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -301,7 +310,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   useEffect(() => {
     const el = audioRef.current;
     return () => el?.pause();
-  }, [playUrl, isOpen]);
+  }, [playUrl, largeOpen]);
   useEffect(() => {
     if (!inView) audioRef.current?.pause();
   }, [inView]);
@@ -322,7 +331,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const toggleRef = useRef(togglePlay);
   toggleRef.current = togglePlay;
   useEffect(() => {
-    if (!isOpen || !inView) return;
+    if (!largeOpen || !inView) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.code !== 'Space' || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
@@ -333,7 +342,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [isOpen, inView]);
+  }, [largeOpen, inView]);
 
   // Sync state if initialOptions changes
   useEffect(() => {
@@ -454,11 +463,11 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   // A 2-hour project has thousands of subtitles: only those in view are drawn.
   const previewRows = useWindowRows({
     scroller: listRef,
-    count: isOpen && !edit ? autoCues.length : 0,
+    count: largeOpen && !edit ? autoCues.length : 0,
     estimate: (i) => Math.max(1, autoCues[i]?.lines.length ?? 1) * 19.25 + 17,
     data: autoCues,
   });
-  previewList.current = isOpen && !edit ? { cues: autoCues, rows: previewRows } : null;
+  previewList.current = largeOpen && !edit ? { cues: autoCues, rows: previewRows } : null;
   // A row picked away from the view (Next, a seek) is scrolled to.
   useEffect(() => {
     if (!edit && !previewRows.isDrawn(previewIndex)) previewRows.scrollToRow(previewIndex, 'center');
@@ -597,7 +606,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   /** The settings column, put away for more room; kept for every project. */
   const [settingsChoice, setSettingsChoice] = useState(loadSettingsShown);
   // By the window's width as it opens: this component is there from the app's start, when the window may be another size.
-  const roomForSettings = useMemo(() => window.innerWidth >= ROOM_FOR_SETTINGS_PX, [isOpen]);
+  const roomForSettings = useMemo(() => window.innerWidth >= ROOM_FOR_SETTINGS_PX, [largeOpen]);
   const settingsShown = settingsChoice ?? roomForSettings;
   const setSettingsShown = (on: boolean) => {
     setSettingsChoice(on);
@@ -615,7 +624,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     const body = bodyRef.current;
     const frame = frameRef.current;
     const picture = pictureRef.current;
-    if (!isOpen || !body || !frame || !picture) return;
+    if (!largeOpen || !body || !frame || !picture) return;
     const fit = () => {
       const width = subtitlePreviewWidth({
         aspect: pictureAspect,
@@ -630,7 +639,11 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     observer.observe(body);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [isOpen, pictureAspect, settingsShown]);
+  }, [largeOpen, pictureAspect, settingsShown]);
+
+  /** Saved with the timing as it is, though the dub's words are still being found. */
+  const [roughIsFine, setRoughIsFine] = useState(false);
+  useEffect(() => setRoughIsFine(false), [syncMode, asked]);
 
   if (!isOpen) return null;
 
@@ -646,9 +659,85 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const widest = cues.reduce((m, c) => Math.max(m, ...c.lines.map((l) => l.length)), 0);
   const trackName = targetLanguage;
 
-  return (
+  // In the list: which files, how they are cut, and the way to the large page. Timed to the synced dub is what most want, so only the others say so in their name.
+  const timingName = syncMode === 'synced' ? '' : syncMode === 'dubbed' ? ' (dub timing)' : ' (original timing)';
+  const madeOf = (text: string, ext: string, type: string, role?: 'subtitles') =>
+    fileOf(async () => {
+      if (!outSrt) throw new Error('There are no subtitles to save.');
+      return { blob: new Blob([text], { type }), ext, role };
+    });
+  const files: ExportFile[] = [
+    { id: 'srt', tag: 'SRT', title: `${trackName} subtitles`, hint: 'For YouTube, Premiere and Resolve', name: (n) => `${n}${timingName}.srt`, make: madeOf(outSrt, '.srt', 'text/srt;charset=utf-8', 'subtitles') },
+    { id: 'vtt', tag: 'VTT', title: `${trackName} subtitles`, hint: 'For web pages', name: (n) => `${n}${timingName}.vtt`, make: madeOf(outVtt, '.vtt', 'text/vtt;charset=utf-8') },
+  ];
+  const presetId = presetIdFor(options);
+  const timedTo = { original: 'the original', synced: 'the synced dub', dubbed: 'the dub' }[syncMode];
+  const listPage = (
     <ExportPage
       kind="srt"
+      files={files}
+      about={`${pickedFiles('srt', { on: ['srt'], picks: ticks.picks }, { files, about: null, blocked: null }).map((f) => f.tag).join(' + ')} · timed to ${timedTo}`}
+      blocked={aligningDub && !roughIsFine ? `finding each word in the dub, ${timingSeconds} s` : null}
+    >
+      <FileTicks kind="srt" groups={[{ title: 'Files', files }]} />
+      <Group title="How they are cut">
+        <div className="xw-box">
+          <Row name="Preset" title={edit ? 'Edited by hand: the preset cuts them again only after Back to automatic' : undefined}>
+            <Pick
+              label="Subtitle preset"
+              value={presetId}
+              onChange={handleApplyPreset}
+              menuWidth={300}
+              options={[...(presetId === 'custom' ? [{ value: 'custom', label: 'Custom', description: 'Set on the large page' }] : []), ...SRT_PRESETS.map((p) => ({ value: p.id, label: PRESET_LABELS[p.id] || p.name, description: p.description }))]}
+            />
+          </Row>
+          <Row name="Timed to">
+            <Choice
+              label="Timed to"
+              value={syncMode}
+              onChange={(v) => setSyncMode(v as SubtitleTiming)}
+              options={[
+                { value: 'original', label: 'Original', title: 'Timed to the original speech' },
+                { value: 'synced', label: 'Synced dub', disabled: !hasSynced, title: 'Where Sync placed each line: matches the synced dub exactly' },
+                { value: 'dubbed', label: 'The dub', disabled: !hasSynthAudio, title: 'Timed to the dub as it was read, before Sync' },
+              ]}
+            />
+          </Row>
+          {aligningDub && !roughIsFine ? (
+            <Row name="Finding each word in the dub" hint="The subtitles are cut on them, so each one is on screen as it is said">
+              <button type="button" className="xw-b small" onClick={() => setRoughIsFine(true)}>
+                Save without waiting
+              </button>
+            </Row>
+          ) : syncMode !== 'original' && !edit && !hasExactTimings && cues.length > 0 ? (
+            <Row name="Rough timing" hint={dubTimingMessage ?? `${roughLineCount} ${roughLineCount === 1 ? 'line is' : 'lines are'} not cut on the words as they are heard`}>
+              {retryTiming && (
+                <button type="button" className="xw-b small" onClick={() => retryTiming()}>
+                  Try again
+                </button>
+              )}
+            </Row>
+          ) : null}
+        </div>
+      </Group>
+      <Group title="The lines" end={cues.length > 0 ? `${cues.length} subtitles · longest ${longest.toFixed(1)} s · widest ${widest} characters` : undefined}>
+        <div className="xw-box">
+          <Row name={edit ? 'Edited by hand' : 'Look at them with the video'} hint="Every other setting, editing by hand, Copy">
+            <button type="button" className="xw-b small" onClick={() => showExport('cues')}>
+              <Pencil className="w-3.5 h-3.5" /> Check and edit
+            </button>
+          </Row>
+        </div>
+      </Group>
+    </ExportPage>
+  );
+  if (!largeOpen) return listPage;
+
+  return (
+    <>
+    {listPage}
+    <ExportPage
+      kind="cues"
       footer={
         <>
           <ArchiveSaveTo role="subtitles" className="max-w-[24rem] !py-0.5 !rounded-lg" />
@@ -1030,5 +1119,6 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
           </div>
         </div>
     </ExportPage>
+    </>
   );
 };

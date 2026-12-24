@@ -221,6 +221,7 @@ function Bench() {
         {state.list === 'export' && (
           <SrtExportModal
             isOpen
+            large
             segments={segments}
             targetLanguage="Hindi"
             syncedSegments={segments}
@@ -253,7 +254,7 @@ function Bench() {
 
 /** The Export window on its Subtitles page. */
 function ExportOpen() {
-  React.useEffect(() => showExport('srt'), []);
+  React.useEffect(() => showExport('cues'), []);
   return <ExportFrame />;
 }
 

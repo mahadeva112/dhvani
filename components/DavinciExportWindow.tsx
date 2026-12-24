@@ -1,10 +1,12 @@
-import { ExportPage, closeExport } from './ExportNav';
-import { Choice, Group, Pick, Row, Switch } from './ExportParts';
+import { ExportPage, closeExport, flipListed, useExportTicks, type ExportFile } from './ExportNav';
+import { Choice, Group, More, Pick, Row, Switch, Tick } from './ExportParts';
+import { startRun, type Made } from '../services/exportRun';
+import type { MakeAt } from '../services/exportPlace';
 import { stillTracks, type ScreenStill } from '../services/screenTextStills';
 import type { VideoFrame } from '../services/videoFrame';
 import { archiveFolderFor, prepareArchive } from '../services/archive';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Flag, FolderOpen, FolderOutput, Loader2, RefreshCw, X } from 'lucide-react';
+import { Check, FolderOpen, RefreshCw, TriangleAlert } from 'lucide-react';
 import { DhvaniApiError } from '../services/apiClient';
 import type { SyncReport } from '../services/syncService';
 import type { SyncEdits } from '../services/syncEditModel';
@@ -92,17 +94,16 @@ const savePerProject = (id: string, patch: { folder?: string; name?: string }) =
   }
 };
 
-const sectionLabel = 'text-[10.5px] uppercase tracking-wider font-semibold text-slate-500';
-
 /**
  * Export for DaVinci Resolve: the synced dub as a folder Resolve's free
  * version imports with no scripts. An FCPXML timeline (each line a clip in
  * place, a track per speaker, problem lines marked), the dub as a WAV that
  * says its start timecode, and the subtitles as SRT.
  *
- * The window (Mock D · Expert) shows no timeline: Resolve opens its own. It
- * shows the package as a table of tracks, what Resolve gets, and the lines to
- * check with a thin strip of where they fall.
+ * It shows no timeline: Resolve opens its own. It shows the package as a list of
+ * tracks, what Resolve gets, and the lines to check with a thin strip of where
+ * they fall. The files go in a folder of their own, kept for the project, so
+ * that exporting again writes over the same ones and Resolve keeps its links.
  */
 export const DavinciExportWindow: React.FC<{
   open: boolean;
@@ -151,6 +152,7 @@ export const DavinciExportWindow: React.FC<{
   /** An AI app's export (dhvani_app_export_davinci): runs by itself once the window is ready, into `folder` when given, and answers with the files. */
   auto?: { requestId: string; folder?: string; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
 }> = ({ open, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
+  const ticked = useExportTicks().on.includes('davinci');
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
     setPrefs((p) => {
@@ -172,19 +174,10 @@ export const DavinciExportWindow: React.FC<{
     setResolveName(name);
     savePerProject(keyOf, { name: name.trim() === defaultName ? '' : name });
   };
-  const [busy, setBusy] = useState<string | null>(null);
   const [done, setDone] = useState<DavinciExportResult | null>(null);
-  /** What happened after the export: the path copied, Resolve started. */
-  const [after, setAfter] = useState<string | null>(null);
-  /** Resolve's own import (Studio or free) did not finish: the steps by hand are shown. */
-  const [oneClickFailed, setOneClickFailed] = useState(false);
-  /** Where a one-click export is: writing the files, then Resolve making the project. */
-  const [phase, setPhase] = useState<'idle' | 'files' | 'resolve'>('idle');
   /** What Resolve made, once a one-click export is done. */
   const [page, setPage] = useState<ResolvePage>('edit');
   const [opened, setOpened] = useState<{ page?: string | null; project: string; subtitles: 'timeline' | 'pool' | 'failed' | 'none'; saved?: boolean; folder?: string; newFolder?: string } | null>(null);
-  /** After a one-click export, its steps opened under the green line. */
-  const [stepsOpen, setStepsOpen] = useState(false);
   const [resolve, setResolve] = useState<ResolveStatus | null>(null);
   /** Resolve's Project Manager folders, read from its library on disk; null while they are read. */
   const [pmFolders, setPmFolders] = useState<{ found: boolean; folders: string[] } | null>(null);
@@ -196,7 +189,6 @@ export const DavinciExportWindow: React.FC<{
       .then(setPmFolders)
       .catch(() => setPmFolders({ found: false, folders: [] }));
   };
-  const abort = useRef<AbortController | null>(null);
   /** True once the look for Resolve came back, found or not; false while it runs. */
   const [resolveChecked, setResolveChecked] = useState(false);
   const checkResolve = () => {
@@ -211,11 +203,7 @@ export const DavinciExportWindow: React.FC<{
   useEffect(() => {
     if (!open) return;
     setDone(null);
-    setAfter(null);
-    setOneClickFailed(false);
-    setPhase('idle');
     setOpened(null);
-    setStepsOpen(false);
     setTypedFolder(null);
     checkResolve();
     readFolders();
@@ -237,7 +225,6 @@ export const DavinciExportWindow: React.FC<{
       live = false;
     };
   }, [open, fileStem, keyOf, defaultName]);
-  useEffect(() => () => abort.current?.abort(), []);
 
   const { tracks, perSpeakerPossible } = useMemo(
     () =>
@@ -300,155 +287,111 @@ export const DavinciExportWindow: React.FC<{
     : !resolveName.trim()
       ? 'Name the project for Resolve.'
     : !folder.trim()
-      ? 'Pick a folder.'
+      ? 'Give its files a folder.'
       : !tcOk
         ? `Start timecode must be HH:MM:SS:FF at ${prefs.fps} fps.`
         : files.length === 0
           ? 'Pick at least one file.'
           : null;
 
-  /** How an AI app's export ended, answered once the run is over. */
-  const autoOutcome = useRef<{ result?: unknown; error?: string } | null>(null);
-  const autoStarted = useRef<string | null>(null);
-  const autoRef = useRef(auto);
-  autoRef.current = auto;
-  const run = async (mode: 'studio' | 'free' | null = null) => {
-    if (blocked || !dub) return;
+  /** Writes the package, then opens Resolve or makes the project in it, as picked. */
+  const run = async (mode: 'studio' | 'free' | null, { signal, step }: { signal: MakeAt['signal']; step: MakeAt['step'] }): Promise<Made & { result: DavinciExportResult }> => {
+    if (blocked || !dub) throw new Error(blocked ?? 'The synced dub is not loaded yet.');
     const srtText = subtitlesOn ? buildSrt() : null;
-    abort.current = new AbortController();
-    setBusy('Starting…');
-    setAfter(null);
-    setOneClickFailed(false);
+    step('Starting…');
     setOpened(null);
-    setStepsOpen(false);
-    setPhase('files');
+    const videoBlob = videoOn ? (sourceIsVideo ? source : await (loadReviewVideo?.() ?? Promise.resolve(null))) : null;
+    if (videoOn && !videoBlob) throw new Error('The review video could not be read. Add it again on the Dub page, or export without the video.');
+    // Into the archive: its folder and template are made first, as every archive save does.
+    const archived = archiveFolderFor('Video Project');
+    if (archived && folder.trim().startsWith(archived)) await prepareArchive();
+    // Off: this export gets a folder of its own, and the files of the one before stay as they were.
+    const target = prefs.sameFiles ? folder.trim() : await freshDavinciFolder(folder.trim());
+    if (target !== folder.trim()) setFolder(target);
+    const notes: string[] = [];
+    const exportTo = (into: string) => exportForDavinci({
+      folder: into,
+      title: resolveName.trim(),
+      fileStem,
+      fps: prefs.fps,
+      fpsAuto,
+      video: videoBlob && videoFileName ? { fileName: videoFileName, blob: videoBlob } : null,
+      videoOff,
+      guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
+      inserts: picked,
+      stills,
+      stillsAs: prefs.screenTextAs,
+      leadIn,
+      cut,
+      videoTransform: videoOn ? videoTransform : null,
+      frame: prefs.timeline ? frame : null,
+      notes: leftOut,
+      timecode: prefs.timecode.trim(),
+      tracks,
+      timeline: prefs.timeline,
+      markers: prefs.markers,
+      audio: fullDub ? [{ fileName: dubFileName, blob: dub }] : [],
+      srt: srtText ? { fileName: srtFileName, text: srtText } : null,
+      onStep: step,
+      signal,
+    });
+    let result: DavinciExportResult;
     try {
-      const videoBlob = videoOn ? (sourceIsVideo ? source : await (loadReviewVideo?.() ?? Promise.resolve(null))) : null;
-      if (videoOn && !videoBlob) throw new Error('The review video could not be read. Add it again on the Dub page, or export without the video.');
-      // Into the archive: its folder and template are made first, as every archive save does.
-      const archived = archiveFolderFor('Video Project');
-      if (archived && folder.trim().startsWith(archived)) await prepareArchive();
-      // Off: this export gets a folder of its own, and the files of the one before stay as they were.
-      const target = prefs.sameFiles ? folder.trim() : await freshDavinciFolder(folder.trim());
-      if (target !== folder.trim()) setFolder(target);
-      const notes: string[] = [];
-      const exportTo = (into: string) => exportForDavinci({
-        folder: into,
-        title: resolveName.trim(),
-        fileStem,
-        fps: prefs.fps,
-        fpsAuto,
-        video: videoBlob && videoFileName ? { fileName: videoFileName, blob: videoBlob } : null,
-        videoOff,
-        guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
-        inserts: picked,
-        stills,
-        stillsAs: prefs.screenTextAs,
-        leadIn,
-        cut,
-        videoTransform: videoOn ? videoTransform : null,
-        frame: prefs.timeline ? frame : null,
-        notes: leftOut,
-        timecode: prefs.timecode.trim(),
-        tracks,
-        timeline: prefs.timeline,
-        markers: prefs.markers,
-        audio: fullDub ? [{ fileName: dubFileName, blob: dub }] : [],
-        srt: srtText ? { fileName: srtFileName, text: srtText } : null,
-        onStep: setBusy,
-        signal: abort.current?.signal,
-      });
-      let result: DavinciExportResult;
-      try {
-        result = await exportTo(target);
-      } catch (err) {
-        // Resolve holds a file of the last export open, so it can't be written over:
-        // this export goes to a new folder beside it, and the one Resolve has stays as it was.
-        if (!(err instanceof DhvaniApiError && err.code === 'file_in_use')) throw err;
-        setBusy('A file is open in Resolve: exporting to a new folder…');
-        const fresh = await freshDavinciFolder(target);
-        setFolder(fresh);
-        result = await exportTo(fresh);
-        notes.push(`A file was open in Resolve, so this export went to a new folder: ${fresh.split(/[\\/]/).pop()}`);
-      }
-      setDone(result);
-      autoOutcome.current = { result: { folder: result.folder, timeline: result.timeline, files: result.files, fps: result.fps, notes: result.notes } };
-      if (result.fpsFromVideo && result.fps !== prefs.fps) set({ fps: result.fps });
-      if (mode === 'studio' && result.timeline) {
-        setBusy('Opening in Resolve Studio… (it may take a minute while Resolve starts)');
-        setPhase('resolve');
-        try {
-          const opened = await openInResolveStudio({
-            timeline: result.timeline, page,
-            srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
-            name: resolveName.trim(),
-            fps: result.fps,
-            folder: resolveFolder,
-          });
-          setOpened(opened);
-          if (opened.page !== page) notes.push('Select ' + page + ' in Resolve to continue.');
-          notes.push(
-            `Opened in Resolve as "${opened.project}"${opened.folder ? ` in ${opened.folder.split('/').join(' › ')}` : ''}`,
-            opened.subtitles === 'timeline' ? 'subtitles on ST1' : opened.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : opened.subtitles === 'failed' ? 'subtitles not imported' : ''
-          );
-        } catch (err) {
-          notes.push('Not opened in Resolve');
-          setOneClickFailed(true);
-          onError(err);
-        }
-        setAfter(notes.filter(Boolean).join(' · ') || null);
-        return;
-      }
-      if (mode === 'free' && result.timeline) {
-        setBusy('Opening in DaVinci Resolve… leave Resolve alone until this finishes');
-        setPhase('resolve');
-        try {
-          const opened = await openInResolveFree({
-            timeline: result.timeline, page,
-            srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
-            name: resolveName.trim(),
-            fps: result.fps,
-            folder: resolveFolder,
-          });
-          setOpened(opened);
-          if (opened.page !== page) notes.push('Select ' + page + ' in Resolve to continue.');
-          notes.push(
-            `Opened in Resolve as "${opened.project}"${opened.folder ? ` in ${opened.folder.split('/').join(' › ')}` : ''}`,
-            opened.subtitles === 'timeline' ? 'subtitles on ST1' : opened.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : opened.subtitles === 'failed' ? 'subtitles not imported' : '',
-            opened.saved ? '' : 'save the project in Resolve'
-          );
-        } catch (err) {
-          notes.push('Not opened in Resolve: the files are exported, so File › Import › Timeline works by hand');
-          setOneClickFailed(true);
-          onError(err);
-        }
-        setAfter(notes.filter(Boolean).join(' · ') || null);
-        return;
-      }
-      if (prefs.copyPath && result.timeline) {
-        const copied = await copyText(result.timeline);
-        notes.push(copied ? 'Timeline path copied' : 'Could not copy the path');
-      }
-      if (prefs.openResolve && canOpenResolve) {
-        const opened = await openResolve().catch(() => null);
-        notes.push(!opened ? 'Resolve did not start' : opened.running ? 'Resolve is already open' : 'Resolve is starting');
-      }
-      setAfter(notes.join(' · ') || null);
+      result = await exportTo(target);
     } catch (err) {
-      if (autoStarted.current) autoOutcome.current = { error: err instanceof Error ? err.message : String(err) };
-      if ((err as Error)?.name !== 'AbortError' && !autoStarted.current) onError(err);
-    } finally {
-      setBusy(null);
-      setPhase('idle');
-      abort.current = null;
-      if (autoStarted.current && autoRef.current?.requestId === autoStarted.current) {
-        autoRef.current.onDone(autoOutcome.current ?? { error: 'The DaVinci export stopped.' });
-        autoStarted.current = null;
-        autoOutcome.current = null;
+      // Resolve holds a file of the last export open, so it can't be written over:
+      // this export goes to a new folder beside it, and the one Resolve has stays as it was.
+      if (!(err instanceof DhvaniApiError && err.code === 'file_in_use')) throw err;
+      step('A file is open in Resolve: exporting to a new folder…');
+      const fresh = await freshDavinciFolder(target);
+      setFolder(fresh);
+      result = await exportTo(fresh);
+      notes.push(`A file was open in Resolve, so this export went to a new folder: ${fresh.split(/[\\/]/).pop()}`);
+    }
+    setDone(result);
+    if (result.fpsFromVideo && result.fps !== prefs.fps) set({ fps: result.fps });
+    /** Resolve has the project already: nothing is left to import by hand. */
+    let imported = false;
+    if (mode && result.timeline) {
+      step(mode === 'studio' ? 'Opening in Resolve Studio… (it may take a minute while Resolve starts)' : 'Opening in DaVinci Resolve… leave Resolve alone until this finishes');
+      try {
+        const made = await (mode === 'studio' ? openInResolveStudio : openInResolveFree)({
+          timeline: result.timeline,
+          page,
+          srt: result.files.find((f) => /\.srt$/i.test(f)) || null,
+          name: resolveName.trim(),
+          fps: result.fps,
+          folder: resolveFolder,
+        });
+        setOpened(made);
+        imported = true;
+        notes.push(
+          `Opened in Resolve as "${made.project}"${made.folder ? ` in ${made.folder.split('/').join(' › ')}` : ''}`,
+          made.subtitles === 'timeline' ? 'subtitles on ST1' : made.subtitles === 'pool' ? 'subtitles in the Media Pool: drag them to the start' : made.subtitles === 'failed' ? 'subtitles not imported' : '',
+          made.page !== page ? `select ${page} in Resolve to continue` : '',
+          'saved' in made && !made.saved ? 'save the project in Resolve' : ''
+        );
+      } catch (err) {
+        notes.push('Not opened in Resolve: the files are exported, so File › Import › Timeline works by hand');
+        onError(err);
+      }
+    } else {
+      if (prefs.copyPath && result.timeline) notes.push((await copyText(result.timeline)) ? 'Timeline path copied' : 'Could not copy the path');
+      if (prefs.openResolve && canOpenResolve) {
+        const started = await openResolve().catch(() => null);
+        notes.push(!started ? 'Resolve did not start' : started.running ? 'Resolve is already open' : 'Resolve is starting');
       }
     }
+    return {
+      result,
+      name: `${result.folder.split(/[\\/]/).pop()} (${result.files.length} files)`,
+      note: [result.kept.length ? `${result.kept.length} unchanged` : '', result.fpsNote, ...result.notes, ...notes].filter(Boolean).join(' · '),
+      reveal: () => revealDavinciFolder(result.folder),
+      more: imported ? undefined : byHand,
+    };
   };
   // An AI app's export: into its folder, then run once everything it needs is there (or say what is missing).
+  const autoStarted = useRef<string | null>(null);
   useEffect(() => {
     if (!open || !auto || autoStarted.current === auto.requestId) return;
     if (auto.folder && folder !== auto.folder) {
@@ -458,19 +401,37 @@ export const DavinciExportWindow: React.FC<{
     if (!folder.trim()) return;
     const timer = window.setTimeout(() => {
       if (autoStarted.current === auto.requestId) return;
-      if (blocked || !dub) {
-        autoStarted.current = auto.requestId;
-        auto.onDone({ error: blocked || 'The synced dub is not loaded yet.' });
+      autoStarted.current = auto.requestId;
+      let result: DavinciExportResult | undefined;
+      const making =
+        blocked || !dub
+          ? null
+          : startRun([
+              {
+                kind: 'davinci',
+                name: folderName,
+                make: async (ctx) => {
+                  const made = await run(null, ctx);
+                  result = made.result;
+                  return made;
+                },
+              },
+            ]);
+      if (!making) {
+        auto.onDone({ error: blocked || 'Another export is still being made.' });
         return;
       }
-      autoStarted.current = auto.requestId;
-      void run(null);
+      void making.then(({ items }) =>
+        auto.onDone(
+          result
+            ? { result: { folder: result.folder, timeline: result.timeline, files: result.files, fps: result.fps, notes: result.notes } }
+            : { error: items[0]?.error ?? 'The DaVinci export stopped.' }
+        )
+      );
     }, 800);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, auto, folder, blocked, dub]);
-
-  const close = () => closeExport();
 
   // ── After export: files only, open Resolve, or a new project in Resolve (one click).
   const oneClickAvailable = prefs.timeline && (freeBridgeOffered || studioOffered);
@@ -544,7 +505,7 @@ export const DavinciExportWindow: React.FC<{
   const openCheck = (key: string) => {
     if (!onOpenLine) return;
     onOpenLine(key);
-    close();
+    closeExport();
   };
   const onCheckKey = (e: React.KeyboardEvent) => {
     if (!shownChecks.length) return;
@@ -662,11 +623,11 @@ export const DavinciExportWindow: React.FC<{
       </section>
     );
 
-  // ── Package (Mock D · Expert): each track as a row, its switch, the file it reads and what it is.
+  // ── Package: each track as a row, its tick and what it is; the file it reads is in its tip.
   const dubAudio = dub && /wav|wave/i.test(dub.type) ? 'WAV' : 'MP3';
   const insertMax = inserts?.clips.length ? Math.max(...inserts.clips.map((c) => c.track)) : 0;
   const firstSoundTrack = tracks.length + 1;
-  type PackRow = { key: string; on: boolean; toggle: (() => void) | null; code: string; name: string; file: string; detail: React.ReactNode };
+  type PackRow = { key: string; on: boolean; toggle: (() => void) | null; code: string; name: string; file: string; detail: string };
   const packRows: PackRow[] = [
     {
       key: 'timeline',
@@ -675,7 +636,7 @@ export const DavinciExportWindow: React.FC<{
       code: 'TL',
       name: 'Timeline',
       file: timelineName,
-      detail: 'FCPXML · each line a clip in place, named by its number and first words',
+      detail: 'FCPXML · each line a clip in place',
     },
     ...(hasSubtitles || prefs.subtitles
       ? [{ key: 'st1', on: subtitlesOn, toggle: hasSubtitles ? () => set({ subtitles: !prefs.subtitles }) : null, code: 'ST1', name: `Subtitles · ${subtitleLanguage || 'dub'}`, file: srtFileName, detail: hasSubtitles ? 'SRT · timed to the dub' : 'None for the synced dub yet' }]
@@ -705,18 +666,7 @@ export const DavinciExportWindow: React.FC<{
             code: `V${stillTrack}${textTrackCount > 1 ? `–V${stillTrack + textTrackCount - 1}` : ''}`,
             name: stillsGiven.every((st) => st.item.screen) ? 'Screen text' : stillsGiven.some((st) => st.item.screen) ? 'Texts and screen text' : 'Texts',
             file: `${stillsGiven.length} ${prefs.screenTextAs === 'clip' ? '.mov' : '.png'}`,
-            detail: (
-              <Choice
-                low
-                label="Texts as"
-                value={prefs.screenTextAs}
-                onChange={(v) => set({ screenTextAs: v })}
-                options={[
-                  { value: 'clip', label: 'Animated', title: 'The same motion as in Dhvani, each a .mov with a clear background (ProRes 4444)' },
-                  { value: 'still', label: 'Stills', title: 'One picture each that fades in and out: quicker to export' },
-                ]}
-              />
-            ),
+            detail: prefs.screenTextAs === 'clip' ? 'The same motion, each with a clear background' : 'A picture each that fades in and out',
           },
         ]
       : []),
@@ -727,18 +677,7 @@ export const DavinciExportWindow: React.FC<{
       code: `A1${prefs.timeline && tracks.length > 1 ? `–A${tracks.length}` : ''}`,
       name: prefs.timeline && tracks.length > 1 ? `Dub · ${tracks.length} speakers` : 'Dub',
       file: prefs.timeline ? (tracks.length > 1 ? `${tracks.length} files` : tracks[0]?.fileName || dubFileName) : dubFileName,
-      detail: (
-        <Choice
-          low
-          label="The dub's tracks"
-          value={perSpeakerPossible && prefs.perSpeaker ? 'speaker' : 'one'}
-          onChange={(v) => set({ perSpeaker: v === 'speaker' })}
-          options={[
-            { value: 'one', label: 'One track' },
-            { value: 'speaker', label: 'Per speaker', disabled: !perSpeakerPossible, title: perSpeakerPossible ? undefined : 'Needs 2 or more speakers with their own stems' },
-          ]}
-        />
-      ),
+      detail: tracks.length > 1 ? 'A track per speaker, each line a clip' : 'One track, each line a clip',
     },
     ...(addedSounds.length
       ? [
@@ -776,15 +715,33 @@ export const DavinciExportWindow: React.FC<{
   const packageView = (
     <Group title="Package" end={`${files.length} ${files.length === 1 ? 'file' : 'files'}`}>
       <div className="xw-box">
-        {packRows.map((r) => (
-          <div key={r.key} className={`xw-pack ${r.on ? '' : 'off'}`}>
-            <Switch low on={r.on} onChange={r.toggle ? () => r.toggle!() : undefined} label={r.name} />
-            <span className="code">{r.code}</span>
-            <span className="what" title={r.name}>{r.name}</span>
-            <span className="file" title={r.file}>{r.file}</span>
-            <span className="more" title={typeof r.detail === 'string' ? r.detail : undefined}>{r.detail}</span>
-          </div>
-        ))}
+        {packRows.map((row) => {
+          const on = ticked && row.on;
+          return (
+            <button
+              key={row.key}
+              type="button"
+              role="checkbox"
+              aria-checked={on}
+              disabled={ticked && !row.toggle}
+              title={row.file}
+              className={`xw-file ${on ? 'on' : ''}`}
+              onClick={() => {
+                // Nothing of it was asked for yet: the package is, with this in it.
+                if (!ticked) flipListed('davinci');
+                if (!ticked && row.on) return;
+                row.toggle?.();
+              }}
+            >
+              <Tick on={on} />
+              <span className="tag">{row.code}</span>
+              <span className="words">
+                <b>{row.name}</b>
+                <small>{row.detail}</small>
+              </span>
+            </button>
+          );
+        })}
       </div>
     </Group>
   );
@@ -834,6 +791,44 @@ export const DavinciExportWindow: React.FC<{
             options={[...(videoOn ? [{ value: 'auto', label: 'From the video' }] : []), ...DAVINCI_FPS.map((f) => ({ value: f, label: `${f} fps` }))]}
           />
         </Row>
+        <Row name="Dub tracks" title={perSpeakerPossible ? undefined : 'Needs 2 or more speakers with their own stems'}>
+          <Choice
+            low
+            label="The dub's tracks"
+            value={perSpeakerPossible && prefs.perSpeaker ? 'speaker' : 'one'}
+            onChange={(v) => set({ perSpeaker: v === 'speaker' })}
+            options={[
+              { value: 'one', label: 'One track' },
+              { value: 'speaker', label: 'Per speaker', disabled: !perSpeakerPossible },
+            ]}
+          />
+        </Row>
+        {stillsOn && (
+          <Row name="Texts as">
+            <Choice
+              low
+              label="Texts as"
+              value={prefs.screenTextAs}
+              onChange={(v) => set({ screenTextAs: v })}
+              options={[
+                { value: 'clip', label: 'Animated', title: 'The same motion as in Dhvani, each a .mov with a clear background (ProRes 4444)' },
+                { value: 'still', label: 'Stills', title: 'One picture each that fades in and out: quicker to export' },
+              ]}
+            />
+          </Row>
+        )}
+        <Row name="Checks as markers" title="Each line to check becomes a marker on the timeline, its note the issue">
+          {problemCount > 0 && <span className="text-[12px] tabular-nums text-amber-300">{problemCount}</span>}
+          <Switch label="Checks as markers in Resolve" on={prefs.markers && prefs.timeline} onChange={prefs.timeline ? (markers) => set({ markers }) : undefined} />
+        </Row>
+      </div>
+    </Group>
+  );
+
+  // ── What it comes to there, to match against its project settings.
+  const gets = (
+    <More title="What Resolve gets" value={`ends at ${tc(duration)}`}>
+      <div className="xw-box">
         <Row name="Ends at">
           <span className="value font-mono text-[12px]">{tc(duration)}</span>
         </Row>
@@ -855,12 +850,8 @@ export const DavinciExportWindow: React.FC<{
             <span className="value">{leadIn.toFixed(2)} s</span>
           </Row>
         )}
-        <Row name="Checks as markers" title="Each line to check becomes a marker on the timeline, its note the issue">
-          {problemCount > 0 && <span className="text-[12px] tabular-nums text-amber-300">{problemCount}</span>}
-          <Switch label="Checks as markers in Resolve" on={prefs.markers && prefs.timeline} onChange={prefs.timeline ? (markers) => set({ markers }) : undefined} />
-        </Row>
       </div>
-    </Group>
+    </More>
   );
 
   const afterNote =
@@ -905,7 +896,7 @@ export const DavinciExportWindow: React.FC<{
         {afterMode === 'project' && (
           <>
             <Row name="Open page" hint={page === 'fairlight' ? 'Use separate tracks for mixing. Dolby Atmos mastering requires Resolve Studio.' : undefined}>
-              <Pick label="Page to open in Resolve" value={page} onChange={(v) => setPage(v as ResolvePage)} disabled={!!busy} menuWidth={160} options={RESOLVE_PAGES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} />
+              <Pick label="Page to open in Resolve" value={page} onChange={(v) => setPage(v as ResolvePage)} menuWidth={160} options={RESOLVE_PAGES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} />
             </Row>
             <Row name="Folder" title="The folder in Resolve's Project Manager the new project goes in" hint={folderHint}>
               {typing ? (
@@ -954,6 +945,15 @@ export const DavinciExportWindow: React.FC<{
             </Row>
           </>
         )}
+        <div className="xw-row wide" title={folder}>
+          <span className="name">Files in</span>
+          <input value={folder} onChange={(e) => pickFolderFor(e.target.value)} spellCheck={false} aria-label="Folder of the DaVinci files" className={`xw-field flex-1 min-w-0 !text-[12px] ${folder.trim() ? '' : 'bad'}`} />
+          {pickFolder && (
+            <button type="button" onClick={() => pickFolder(folder).then((f) => f && pickFolderFor(f)).catch(() => {})} title="Pick its folder" aria-label="Pick its folder" className="xw-i">
+              <FolderOpen className="w-4 h-4" />
+            </button>
+          )}
+        </div>
         <Row name="Write over the same files" title={prefs.sameFiles ? 'Export again writes over the same files. Same names, so Resolve keeps its links.' : 'Each export gets a new folder beside this one.'}>
           <Switch label="Export again writes over the same files" on={prefs.sameFiles} onChange={(sameFiles) => set({ sameFiles })} />
         </Row>
@@ -967,175 +967,75 @@ export const DavinciExportWindow: React.FC<{
     </Group>
   );
 
-  // ── A one-click export's steps, and what Resolve made.
-  type StepState = 'done' | 'run' | 'wait' | 'off';
-  const stepRows: { name: string; detail?: string; state: StepState }[] = [
-    { name: 'Files written', detail: done ? `${done.files.length} files${done.kept.length ? `, ${done.kept.length} unchanged` : ''}` : busy || undefined, state: done ? 'done' : 'run' },
-    ...(resolveFolder.length > 0
-      ? [
-          {
-            name: 'Folder in Resolve',
-            detail: `${(opened?.folder ? opened.folder.split('/') : resolveFolder).join(' › ')}${opened?.newFolder ? ` · ${opened.newFolder.split('/').join(' › ')} made new` : ''}`,
-            state: (opened ? 'done' : phase === 'resolve' ? 'run' : 'wait') as StepState,
-          },
-        ]
-      : []),
-    {
-      name: oneClickMode === 'free' ? 'Dhvani script in Resolve: new project, timeline and media' : 'Resolve Studio: new project, timeline and media',
-      detail: opened ? `"${opened.project}"` : phase === 'resolve' ? 'Leave Resolve alone until this finishes' : undefined,
-      state: opened ? 'done' : phase === 'resolve' ? 'run' : 'wait',
-    },
-    ...(subtitlesOn
-      ? [
-          {
-            name: opened?.subtitles === 'pool' ? 'Subtitles in the Media Pool: drag them to the start' : opened?.subtitles === 'failed' ? 'Subtitles not imported' : 'Subtitles on ST1',
-            state: (opened ? (opened.subtitles === 'timeline' ? 'done' : 'off') : 'wait') as StepState,
-          },
-        ]
-      : []),
-    { name: opened && opened.saved === false ? 'Save the project in Resolve' : opened?.page ? opened.page + ' page open, project saved' : 'Project saved', state: opened ? (opened.saved === false ? 'off' : 'done') : 'wait' },
-  ];
-  const stepList = (
-    <div className="rounded-xl border border-edge bg-slate-950/40 px-3 py-2 grid grid-cols-1 md:grid-cols-2 gap-x-4">
-      {stepRows.map((st) => (
-        <div key={st.name} className="flex items-start gap-2.5 py-1">
-          <span className={`mt-0.5 w-4 h-4 shrink-0 ${st.state === 'done' ? 'text-emerald-400' : st.state === 'run' ? 'text-indigo-300' : st.state === 'off' ? 'text-amber-300' : 'text-slate-600'}`}>
-            {st.state === 'done' ? (
-              <Check className="w-4 h-4" />
-            ) : st.state === 'run' ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : st.state === 'off' ? (
-              <Flag className="w-4 h-4" />
-            ) : (
-              <span className="block w-2 h-2 m-1 rounded-full bg-current" />
-            )}
-          </span>
-          <span className="min-w-0">
-            <span className={`block text-[12.5px] ${st.state === 'wait' ? 'text-slate-500' : 'text-slate-200'}`}>{st.name}</span>
-            {st.detail && st.state !== 'wait' && <span className="block text-[11px] text-slate-500 truncate">{st.detail}</span>}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-  /** A one-click export running: its steps; done: one green line, the steps behind "Steps ▾". */
-  const running = Boolean(oneClickMode) && phase !== 'idle';
-  const openedOk = Boolean(oneClickMode) && phase === 'idle' && done !== null && opened !== null && !oneClickFailed;
-  const doneBar = openedOk && opened && (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[12.5px]">
-        <Check className="w-4 h-4 text-emerald-400 shrink-0" />
-        <span className="text-slate-100">
-          Opened in Resolve as <b>"{opened.project}"</b>
-        </span>
-        <span className="text-[11.5px] text-emerald-200/80 min-w-0 truncate">
-          {[opened.folder ? opened.folder.split('/').join(' › ') : '', done ? `${done.files.length} files` : '', opened.subtitles === 'timeline' ? 'subtitles on ST1' : '', opened.saved === false ? 'save the project in Resolve' : 'project saved'].filter(Boolean).join(' · ')}
-        </span>
-        <span className="ml-auto flex items-center gap-3">
-          {done && (
-            <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="text-[11.5px] text-indigo-300 hover:text-indigo-200 cursor-default">
-              Show the package folder
-            </button>
+  // ── What is left to do in Resolve once the files are there, when Dhvani does not do it itself.
+  const mono = (name: string) => <span className="font-mono text-slate-200">{name}</span>;
+  const byHand = (
+    <div className="text-[12.5px] leading-relaxed text-slate-300">
+      <div className="font-semibold text-slate-200 mb-0.5">Then in Resolve</div>
+      {prefs.timeline ? (
+        <>
+          <div>1. File › Import › Timeline, pick {mono(timelineName)}</div>
+          <div>2. Keep "Automatically import source clips into media pool" on</div>
+          <div>{videoOn ? '3. Your video is already on V1, under the dub' : '3. Put your video on V1 at the start, or copy the dub tracks into your edit'}</div>
+          {subtitlesOn && (
+            <div>
+              4. Subtitles: File › Import › Subtitle, pick {mono(srtFileName)}, then drag it to the timeline's very start ({prefs.timecode}).
+            </div>
           )}
-          <button type="button" onClick={() => setStepsOpen((v) => !v)} aria-expanded={stepsOpen} className="flex items-center gap-1 text-[11.5px] text-slate-300 hover:text-slate-100 cursor-default">
-            {stepRows.length} steps
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${stepsOpen ? 'rotate-180' : ''}`} />
-          </button>
-        </span>
-      </div>
-      {stepsOpen && stepList}
+        </>
+      ) : (
+        <>
+          <div>1. Import the files into the Media Pool</div>
+          <div>2. Right-click the dub › Insert Selected Clips to Timeline Using Timecode</div>
+          {subtitlesOn && (
+            <div>
+              3. Subtitles: File › Import › Subtitle, pick {mono(srtFileName)}, then drag it to the timeline's very start.
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 
-  const status = busy
-    ? busy
-    : done
-      ? [`Exported ${done.files.length} ${done.files.length === 1 ? 'file' : 'files'}${done.kept.length ? `, ${done.kept.length} unchanged` : ''}`, done.fpsNote, ...done.notes, after].filter(Boolean).join(' · ')
-      : blocked;
-  const primary = done && !busy ? 'Export again' : afterMode === 'project' ? 'Export to Resolve' : afterMode === 'open' ? 'Export and open' : 'Export package';
+  const folderName = folder.trim().split(/[\\/]/).pop() || title;
+  /** The whole package is one line of the export: its files belong together. */
+  const packed: ExportFile[] = [{ id: 'package', tag: 'Folder', title: 'DaVinci Resolve', count: files.length, name: () => `${folderName} (${files.length} files)`, make: (at) => run(oneClickMode, at) }];
 
   if (!open) return null;
   return (
     <ExportPage
       kind="davinci"
-      confirmClose={busy ? 'Stop the export for DaVinci Resolve?' : null}
-      onClose={() => abort.current?.abort()}
-      footer={
-        <>
-          <FolderOpen className="w-4 h-4 text-slate-500 shrink-0" />
-          <input value={folder} onChange={(e) => pickFolderFor(e.target.value)} spellCheck={false} aria-label="Export folder" className="xw-field flex-1 max-w-[34rem] !h-8 font-mono !text-[12px]" />
-          {pickFolder && (
-            <button type="button" onClick={() => pickFolder(folder).then((f) => f && pickFolderFor(f)).catch(() => {})} className="xw-b plain">
-              Change…
-            </button>
-          )}
-          {done && !busy && (
-            <button type="button" onClick={() => revealDavinciFolder(done.folder).catch(onError)} className="xw-b plain">
-              Open folder
-            </button>
-          )}
-          <span className="flex-1" />
-          <button type="button" onClick={() => run(oneClickMode)} disabled={Boolean(blocked) || Boolean(busy)} title={blocked ?? undefined} className="xw-b main">
-            {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-            {primary}
-          </button>
-        </>
-      }
+      files={packed}
+      about={`${files.length} ${files.length === 1 ? 'file' : 'files'}, ${afterMode === 'project' ? 'then a project in Resolve' : afterMode === 'open' ? 'then opens Resolve' : 'a folder of its own'}`}
+      blocked={auto ? null : blocked}
     >
-      <div className="xw-side">
-        <div>
-          {pendingCount > 0 && (
-            <p className="mt-2 text-[12.5px] leading-snug text-amber-300">
-              {pendingCount === 1 ? '1 line changed' : `${pendingCount} lines changed`} since the last Sync. The export is the dub as synced; Sync again first to take the change{pendingCount === 1 ? '' : 's'} in.
-            </p>
-          )}
-          {(running || doneBar) && <div className="mt-2">{running ? stepList : doneBar}</div>}
-          {status && (
-            <p role="status" className={`mt-2 flex items-start gap-2 text-[12.5px] leading-snug ${blocked && !busy && !done ? 'text-amber-300' : 'text-slate-400'}`}>
-              {busy && <Loader2 className="w-4 h-4 animate-spin shrink-0" />}
-              {done && !busy && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
-              <span className="min-w-0">{status}</span>
-            </p>
-          )}
-          {packageView}
-          {done && !busy && (afterMode !== 'project' || oneClickFailed) && (
-            <div className="xw-box mt-3 px-4 py-3 text-[12.5px] leading-relaxed text-slate-300">
-              <div className="font-semibold text-slate-200 mb-0.5">Then in Resolve</div>
-              <div className="!border-0">
-                {prefs.timeline ? (
-                  <>
-                    <div>
-                      1. File › Import › Timeline, pick <span className="font-mono text-slate-200">{timelineName}</span>
-                    </div>
-                    <div>2. Keep "Automatically import source clips into media pool" on</div>
-                    <div>{videoOn ? '3. Your video is already on V1, under the dub' : '3. Put your video on V1 at the start, or copy the dub tracks into your edit'}</div>
-                    {subtitlesOn && (
-                      <div>
-                        4. Subtitles: File › Import › Subtitle, pick <span className="font-mono text-slate-200">{srtFileName}</span>, then drag it to the timeline's very start ({prefs.timecode}).
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <div>1. Import the files into the Media Pool</div>
-                    <div>2. Right-click the dub › Insert Selected Clips to Timeline Using Timecode</div>
-                    {subtitlesOn && (
-                      <div>
-                        3. Subtitles: File › Import › Subtitle, pick <span className="font-mono text-slate-200">{srtFileName}</span>, then drag it to the timeline's very start.
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-          {checksView}
-        </div>
+      {pendingCount > 0 && (
+        <p className="mt-2 text-[12.5px] leading-snug text-amber-300">
+          {pendingCount === 1 ? '1 line changed' : `${pendingCount} lines changed`} since the last Sync. The export is the dub as synced; Sync again first to take the change{pendingCount === 1 ? '' : 's'} in.
+        </p>
+      )}
+      <div className="xw-two">
+        <div>{packageView}</div>
         <div>
           {resolveView}
           {afterView}
+          {gets}
         </div>
       </div>
+      {checks.length === 0 ? (
+        checksView
+      ) : (
+        <More
+          title={
+            <>
+              <TriangleAlert className="w-4 h-4 text-amber-300" /> {leftToCheck} {leftToCheck === 1 ? 'line' : 'lines'} to check
+            </>
+          }
+          value="Shown in Resolve as markers, if that is on"
+        >
+          {checksView}
+        </More>
+      )}
     </ExportPage>
   );
 };

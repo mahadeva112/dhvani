@@ -196,7 +196,7 @@ const Bench = () => {
   const slot = useStepHeaderSlot();
   const opened = useExportView().opened;
   useEffect(() => {
-    setExportNav({ title: 'Bench · Hindi', off: { davinci: 'Not in the bench', srt: 'Not in the bench', audio: 'Not in the bench' }, go: showExport });
+    setExportNav({ title: 'Bench · Hindi', name: 'Bench - Hindi', off: { davinci: 'Not in the bench', srt: 'Not in the bench', audio: 'Not in the bench' } });
     return () => setExportNav(null);
   }, []);
   const [drops, setDrops] = useState<string[]>([]);

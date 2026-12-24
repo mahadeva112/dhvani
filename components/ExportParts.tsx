@@ -1,6 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronRight, Download, Loader2 } from 'lucide-react';
+import { Check, ChevronRight, X } from 'lucide-react';
 import { Select, type SelectOption } from './Select';
+import { flipFile, pickedFiles, useExportTicks, type ExportFile, type ListKind } from './ExportNav';
 
 /* What the Export window's pages are made of (looks: ExportFrame.css). */
 
@@ -79,25 +80,58 @@ export const Switch: React.FC<{ on: boolean; onChange?: (on: boolean) => void; l
   <button type="button" role="switch" aria-checked={on} aria-label={label} title={title} disabled={!onChange} onClick={() => onChange?.(!on)} className={`xw-switch ${low ? 'low' : ''}`} />
 );
 
-/** A file a click saves: its format, what it is. `opens` for one that opens something instead. */
-export const FileRow: React.FC<{ tag: React.ReactNode; title: string; hint?: React.ReactNode; dot?: string; busy?: string | null; disabled?: boolean; opens?: boolean; tip?: string; onClick: () => void }> = ({
-  tag,
-  title,
-  hint,
-  dot,
-  busy,
-  disabled,
-  opens = false,
-  tip,
-  onClick,
-}) => (
-  <button type="button" className="xw-file" disabled={disabled || Boolean(busy)} title={tip} onClick={onClick}>
-    <span className="tag">{tag}</span>
-    {dot && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dot }} aria-hidden="true" />}
-    <span className="words">
-      <b>{busy || title}</b>
-      {hint && <small>{hint}</small>}
-    </span>
-    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : opens ? <ChevronRight className="w-4 h-4" /> : <Download className="w-4 h-4" />}
-  </button>
+/** A tick, or what became of what it asked for. */
+export const Tick: React.FC<{ on: boolean; state?: 'saved' | 'bad' }> = ({ on, state }) => (
+  <span className={`xw-tick ${state ?? (on ? 'on' : '')}`} aria-hidden="true">
+    {state === 'bad' ? <X /> : <Check />}
+  </span>
 );
+
+/** The files a kind can make, a tick each, in groups. */
+export const FileTicks: React.FC<{ kind: ListKind; groups: { title: string; end?: React.ReactNode; files: ExportFile[] }[]; /** Every file of the kind, when only some of its groups are drawn here. */ all?: ExportFile[] }> = ({ kind, groups, all }) => {
+  const ticks = useExportTicks();
+  const files = all ?? groups.flatMap((g) => g.files);
+  const there = files.map((f) => f.id);
+  const picked = pickedFiles(kind, ticks, { files, about: null, blocked: null }).map((f) => f.id);
+  return (
+    <>
+      {groups
+        .filter((g) => g.files.length > 0)
+        .map((g) => (
+          <Group key={g.title} title={g.title} end={g.end}>
+            <div className="xw-box">
+              {g.files.map((f) => {
+                const on = picked.includes(f.id);
+                return (
+                  <button key={f.id} type="button" role="checkbox" aria-checked={on} title={f.tip} className={`xw-file ${on ? 'on' : ''}`} onClick={() => flipFile(kind, f.id, there)}>
+                    <Tick on={on} />
+                    <span className="tag">{f.tag}</span>
+                    {f.dot && <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: f.dot }} aria-hidden="true" />}
+                    <span className="words">
+                      <b>{f.title}</b>
+                      {f.hint && <small>{f.hint}</small>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Group>
+        ))}
+    </>
+  );
+};
+
+/** What is seldom changed, folded away under one line. */
+export const More: React.FC<{ title?: React.ReactNode; value?: string; disabled?: boolean; children: React.ReactNode }> = ({ title = 'More', value, disabled = false, children }) => {
+  const [open, setOpen] = useState(false);
+  const shown = open && !disabled;
+  return (
+    <>
+      <button type="button" className="xw-more" aria-expanded={shown} disabled={disabled} onClick={() => setOpen(!open)}>
+        <ChevronRight className={`w-4 h-4 transition-transform ${shown ? 'rotate-90' : ''}`} /> {title}
+        {value && <span title={value}>{value}</span>}
+      </button>
+      {shown && children}
+    </>
+  );
+};

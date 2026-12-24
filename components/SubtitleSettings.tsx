@@ -12,7 +12,7 @@ import './SubtitleSettings.css';
  */
 
 /** Short names for the presets, which carry long ones for elsewhere. */
-const PRESET_LABELS: Record<string, string> = {
+export const PRESET_LABELS: Record<string, string> = {
   shorts_viral: 'Short-form',
   dynamic_5words: 'One line',
   youtube_standard: 'YouTube',

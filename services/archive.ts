@@ -208,19 +208,20 @@ const writeFile = async (file: NonNullable<ReturnType<typeof archiveFileFor>>, b
 /**
  * Writes an export into the archive when the open project's archive is on and
  * has a place for `role`. Answers null when it doesn't (the caller saves as
- * usual), else what happened. A file already there is not touched: the notice
- * offers Replace.
+ * usual), else what happened. A file already there is not touched, unless
+ * `replace`: the notice offers it. `quiet`: no notice, for one that says so itself.
  */
-export const saveToArchive = async (role: ArchiveRole | undefined | null, data: Blob | (() => Promise<Blob>)): Promise<{ status: 'saved'; saved: ArchiveSaved } | { status: 'exists' } | null> => {
+export const saveToArchive = async (role: ArchiveRole | undefined | null, data: Blob | (() => Promise<Blob>), { replace = false, quiet = false }: { replace?: boolean; quiet?: boolean } = {}): Promise<{ status: 'saved'; saved: ArchiveSaved } | { status: 'exists' } | null> => {
   const file = archiveFileFor(role);
   if (!file) return null;
   const blob = data instanceof Blob ? data : await data();
   try {
-    const saved = await writeFile(file, blob, false);
-    announce({ saved });
+    const saved = await writeFile(file, blob, replace);
+    if (!quiet) announce({ saved });
     return { status: 'saved', saved };
   } catch (err) {
     if (err instanceof DhvaniApiError && err.code === 'archive_exists') {
+      if (quiet) return { status: 'exists' };
       announce({
         exists: {
           name: file.name,
@@ -241,7 +242,7 @@ export const saveToArchive = async (role: ArchiveRole | undefined | null, data: 
 };
 
 // Every saveFileAs that names its role goes through the archive.
-setArchiveSaver(saveToArchive);
+setArchiveSaver((role, data) => saveToArchive(role, data));
 
 /** Shows a file or the archive folder in Explorer. */
 export const revealInArchive = (path: string) => apiJson('/archive/reveal', { body: { path } });

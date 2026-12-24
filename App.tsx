@@ -339,7 +339,6 @@ const readLastVoices = (): Partial<Record<VoiceEngine, string>> => {
 import {
   generateSrtContent,
   generateTargetLanguageScript,
-  downloadFile,
   TargetScriptFormat,
   loadSrtOptions,
   SrtOptions,
@@ -455,6 +454,8 @@ import { describeLineEdit, linesToHold, lockLines, pickedTakeName, releaseLines,
 import { transcriptFileName, transcriptParagraphs, transcriptSrt } from './services/transcriptExport';
 import { sameCuts } from './services/transcriptSegments';
 import { saveFileAs } from './services/saveFile';
+import type { ExportMakers, MadeFile } from './services/exportPlace';
+import { describeTimingProblem } from './services/transcriptExport';
 import { lastRoot as lastArchiveRoot, newArchive, saveToArchive, setArchiveProject, voiceCount, withCategory, type ArchiveRole, type ProjectArchive } from './services/archive';
 import { CLICKUP_CHANGED_EVENT, OPEN_CLICKUP_EXPERT_EVENT, keepTaskScript, projectClickup, type ClickupTask, type ProjectClickup } from './services/clickup';
 import { ClickupImportWindow } from './components/ClickupImportWindow';
@@ -5956,6 +5957,19 @@ export default function App() {
     [activeJob, updateJob]
   );
 
+  /** The same, for the Export window, which saves it itself. */
+  const makeTranscript = useCallback(
+    async (format: TranscriptFormat): Promise<MadeFile> => {
+      if (!activeJob) throw new Error('No project is open.');
+      if (format === 'txt') return { blob: new Blob([transcriptParagraphs(activeJob.segments, loadPassagePause())], { type: 'text/plain;charset=utf-8' }), ext: '.txt' };
+      if (format === 'json') return { blob: new Blob([exportProjectJson(activeJob, signoffsForJob(activeJob.id))], { type: 'application/json' }), ext: '.json' };
+      const srt = transcriptSrt(activeJob.segments);
+      if (srt.kind === 'blocked') throw new Error(`Fix the timing first: ${describeTimingProblem(srt.problems[0])}${srt.problems.length > 1 ? ` (and ${srt.problems.length - 1} more)` : ''}`);
+      return { blob: new Blob([srt.content], { type: 'application/x-subrip;charset=utf-8' }), ext: '.srt' };
+    },
+    [activeJob]
+  );
+
   /** Saves the open project's transcript as Dhvani JSON, paragraphs or subtitles. Never transcribes or translates. */
   const handleExportTranscript = useCallback(
     async (format: TranscriptFormat): Promise<TranscriptExportResult> => {
@@ -6061,51 +6075,49 @@ export default function App() {
     [activeJob, withLeadIn]
   );
 
-  // Download Master Lossless WAV
-  const handleDownloadMasterWav = useCallback(() => {
+  /** The dub as Sync made it, for the Export window and the button. */
+  const makeMasterWav = useCallback(async (): Promise<MadeFile> => {
     const dub = masterDubFile();
-    if (!dub) return;
+    if (!dub) throw new Error('The dub is not loaded yet.');
     const plain = !activeJob?.dubPart && !(activeJob?.leadIn && activeJob.leadIn > 0);
     // One voice: the dub is the archive's Voice1 (a dub of several voices is their mix, which the archive has no place for).
     const role: ArchiveRole | null = voiceCount(activeJob) === 1 && audioFileExtension(dub.file) === 'wav' ? 'voice1' : null;
-    (async () => {
-      const file = plain ? dub.file : await dubForDownload(dub.file);
-      if (await saveToArchive(role, file)) return;
-      saveAudioFile(file, `${dub.name}.${audioFileExtension(file)}`);
-    })().catch((err) => reportError(err, { title: 'Saving the dub failed', safe: 'The dub is unchanged.' }));
+    const blob = plain ? dub.file : await dubForDownload(dub.file);
+    return { blob, ext: `.${audioFileExtension(blob)}`, role };
   }, [masterDubFile, dubForDownload, activeJob]);
 
+  // Download Master Lossless WAV
+  const handleDownloadMasterWav = useCallback(() => {
+    if (!activeJob || !masterDubFile()) return;
+    makeMasterWav()
+      .then(async ({ blob, ext, role }) => {
+        if (await saveToArchive(role, blob)) return;
+        saveAudioFile(blob, `${projectFileStem(activeJob)}${ext}`);
+      })
+      .catch((err) => reportError(err, { title: 'Saving the dub failed', safe: 'The dub is unchanged.' }));
+  }, [masterDubFile, makeMasterWav, activeJob]);
+
   /**
-   * Saves the dub with the tracks of outside audio mixed in, rendered now at
+   * The dub with the tracks of outside audio mixed in, rendered now at
    * the dub's own rate as a 32-bit float WAV, so nothing clips and nothing is
    * turned down. The synced dub's own file stays the dub alone. As MP3, that
    * WAV is encoded at 320 kbps, its rate and channels kept.
    */
-  const handleDownloadWithTracks = useCallback(async (format: 'wav' | 'mp3' = 'wav') => {
+  const makeWithTracks = useCallback(async (format: 'wav' | 'mp3'): Promise<MadeFile> => {
     const job = activeJob;
-    if (!job?.syncBank || !job.syncBaseReport || !job.syncAudioTracks?.length) return;
-    const mp3 = format === 'mp3';
-    try {
-      const { blob } = await renderSyncEdits({
-        bank: withSpeakerLevels(job.syncBank, job.syncSpeakerLevels),
-        bankBlob: job.syncBankBlob,
-        edits: job.syncEdits || null,
-        report: job.syncBaseReport,
-        sourceDuration: sourceDurationOf(job),
-        source: job.audioBuffer,
-        tracks: { tracks: job.syncAudioTracks, files: trackFiles, buffers: trackBuffersRef.current },
-      });
-      const led = await withLeadIn(blob);
-      const file = mp3 && audioFileExtension(led) !== 'mp3' ? await apiPostBlobAudio('/audio/mp3', led) : led;
-      saveAudioFile(file, `${projectFileStem(job)} - dub and tracks.${mp3 ? 'mp3' : audioFileExtension(file)}`);
-    } catch (err) {
-      reportError(err, {
-        title: mp3 ? 'Saving the dub with its tracks as MP3 failed' : 'Saving the dub with its tracks failed',
-        safe: mp3
-          ? 'The dub and the tracks are unchanged; the WAV of Dub + tracks still works.'
-          : 'The dub and the tracks are unchanged; Download WAV still saves the dub alone.',
-      });
-    }
+    if (!job?.syncBank || !job.syncBaseReport || !job.syncAudioTracks?.length) throw new Error('There are no tracks to mix in.');
+    const { blob } = await renderSyncEdits({
+      bank: withSpeakerLevels(job.syncBank, job.syncSpeakerLevels),
+      bankBlob: job.syncBankBlob,
+      edits: job.syncEdits || null,
+      report: job.syncBaseReport,
+      sourceDuration: sourceDurationOf(job),
+      source: job.audioBuffer,
+      tracks: { tracks: job.syncAudioTracks, files: trackFiles, buffers: trackBuffersRef.current },
+    });
+    const led = await withLeadIn(blob);
+    const file = format === 'mp3' && audioFileExtension(led) !== 'mp3' ? await apiPostBlobAudio('/audio/mp3', led) : led;
+    return { blob: file, ext: format === 'mp3' ? '.mp3' : `.${audioFileExtension(file)}` };
   }, [activeJob, trackFiles, withLeadIn]);
 
   /**
@@ -6128,17 +6140,12 @@ export default function App() {
     return stems.filter((stem) => isTrackLane(stem.speaker)).map((stem) => stem.blob);
   }, [activeJob, trackFiles]);
 
-  /** Saves the dub as MP3. The dub stays WAV; only the saved copy is encoded. */
-  const handleDownloadMasterMp3 = useCallback(async () => {
+  /** The dub as MP3. The dub stays WAV; only the saved copy is encoded. */
+  const makeMasterMp3 = useCallback(async (): Promise<MadeFile> => {
     const dub = masterDubFile();
-    if (!dub) return;
-    try {
-      const file = await dubForDownload(dub.file);
-      const mp3 = audioFileExtension(file) === 'mp3' ? file : await apiPostBlobAudio('/audio/mp3', file);
-      saveAudioFile(mp3, `${dub.name}.mp3`);
-    } catch (err) {
-      reportError(err, { title: 'Saving the dub as MP3 failed', safe: 'The dub is unchanged; Download WAV still works.' });
-    }
+    if (!dub) throw new Error('The dub is not loaded yet.');
+    const file = await dubForDownload(dub.file);
+    return { blob: audioFileExtension(file) === 'mp3' ? file : await apiPostBlobAudio('/audio/mp3', file), ext: '.mp3' };
   }, [masterDubFile, dubForDownload]);
 
   /** Gives one speaker a voice of their own; null hands them back to the main voice. */
@@ -6201,31 +6208,33 @@ export default function App() {
     [activeJob, updateJob]
   );
 
+  /** One speaker's track of the dub. */
+  const makeStem = useCallback(
+    async (speaker: string): Promise<MadeFile> => {
+      // The Sync step hands out the synced dub's stems; every other step the dub's.
+      const stems = (playsSynced ? activeJob?.syncedStems : activeJob?.dubStems) ?? [];
+      const at = stems.findIndex((s) => s.speaker === speaker);
+      if (at < 0) throw new Error(`${speaker} has no track of their own in this dub.`);
+      // After the lead-in, so every stem lines up with the dub and the MP4.
+      const blob = await withLeadIn(stems[at].blob);
+      const ext = audioFileExtension(blob);
+      // Each speaker's track is a voice of the archive, in the dub's order.
+      return { blob, ext: `.${ext}`, role: ext === 'wav' ? `voice${at + 1}` : null };
+    },
+    [activeJob, playsSynced, withLeadIn]
+  );
+
   /** Saves one speaker's track of the dub. */
   const handleDownloadStem = useCallback(
     (speaker: string) => {
-      // The Sync step hands out the synced dub's stems; every other step the dub's.
-      const stems = playsSynced ? activeJob?.syncedStems : activeJob?.dubStems;
-      const stem = stems?.find((s) => s.speaker === speaker);
-      if (!stem) return;
-      // After the lead-in, so every stem lines up with the dub and the MP4.
-      const n = (stems?.findIndex((s) => s.speaker === speaker) ?? 0) + 1;
-      withLeadIn(stem.blob)
-        .then(async (blob) => {
-          // Each speaker's track is a voice of the archive, in the dub's order.
-          if (audioFileExtension(blob) === 'wav' && (await saveToArchive(`voice${n}`, blob))) return;
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${activeJob ? projectFileStem(activeJob) : 'Untitled dub'} - ${speaker.replace(/[^\p{L}\p{N}]+/gu, '_')}.${audioFileExtension(blob)}`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
+      makeStem(speaker)
+        .then(async ({ blob, ext, role }) => {
+          if (await saveToArchive(role, blob)) return;
+          saveAudioFile(blob, `${activeJob ? projectFileStem(activeJob) : 'Untitled dub'} - ${speaker.replace(/[^\p{L}\p{N}]+/gu, '_')}${ext}`);
         })
         .catch((err) => reportError(err, { title: 'Saving the stem failed', safe: 'The dub is unchanged.' }));
     },
-    [activeJob, playsSynced, withLeadIn]
+    [activeJob, makeStem]
   );
 
   // Download SubRip (.SRT) Subtitles
@@ -6251,10 +6260,10 @@ export default function App() {
       .catch((err) => reportError(err, { title: 'Saving the subtitles failed', safe: 'The project is unchanged.' }));
   }, [activeJob]);
 
-  // Download Targeted Language Script
-  const handleDownloadMasterScript = useCallback(
-    (format: TargetScriptFormat = 'dialogue', lines?: AudioSegment[]) => {
-      if (!activeJob || !activeJob.segments || activeJob.segments.length === 0) return;
+  /** The dub-language script in one of its text formats; the Word file is made on the Dub step. */
+  const makeScript = useCallback(
+    async (format: TargetScriptFormat, lines?: AudioSegment[]): Promise<MadeFile> => {
+      if (!activeJob?.segments?.length) throw new Error('This project has no script yet.');
       const targetLang = activeJob.language || selectedLanguage || 'Target Language';
       const scriptContent = generateTargetLanguageScript(
         lines ?? activeJob.segments,
@@ -6267,16 +6276,21 @@ export default function App() {
           audioDuration: activeJob.audioBuffer?.duration,
         }
       );
-      const name = projectFileStem(activeJob);
-      if (format === 'json') {
-        downloadFile(scriptContent, `${name} - script.json`, 'application/json');
-        return;
-      }
-      const ext = format === 'csv' ? 'csv' : 'txt';
-      const mime = format === 'csv' ? 'text/csv' : 'text/plain;charset=utf-8';
-      downloadFile(scriptContent, `${name} - script ${format}.${ext}`, mime);
+      const type = format === 'json' ? 'application/json' : format === 'csv' ? 'text/csv' : 'text/plain;charset=utf-8';
+      return { blob: new Blob([scriptContent], { type }), ext: format === 'json' ? '.json' : format === 'csv' ? '.csv' : '.txt' };
     },
     [activeJob, selectedLanguage]
+  );
+
+  // Download Targeted Language Script
+  const handleDownloadMasterScript = useCallback(
+    (format: TargetScriptFormat = 'dialogue', lines?: AudioSegment[]) => {
+      if (!activeJob?.segments?.length) return;
+      makeScript(format, lines)
+        .then(({ blob, ext }) => saveAudioFile(blob, `${projectFileStem(activeJob)} - script${format === 'json' ? '' : ` ${format}`}${ext}`))
+        .catch((err) => reportError(err, { title: 'Saving the script failed', safe: 'The script is unchanged.' }));
+    },
+    [activeJob, makeScript]
   );
 
   // Projects: only deleting one, or clearing them all, removes a project's files.
@@ -6296,17 +6310,23 @@ export default function App() {
    * open again later or elsewhere. `light`: without the original media, the
    * takes not playing and the undo history.
    */
+  const makeProject = useCallback(async (id: string, light: boolean): Promise<MadeFile> => {
+    const job = queueRef.current.find((j) => j.id === id);
+    if (!job) throw new Error('That project is not in Dhvani any more.');
+    // The banks of earlier Syncs, so Undo can go back past them in the opened project too.
+    const historyBanks = light ? [] : await getHistoryBanks(id).catch(() => []);
+    // The review video goes with a full project, not a light one.
+    const reviewVideo = light ? null : await getReviewVideo(id).catch(() => null);
+    const blob = await exportProject(job, signoffsForJob(id), { light, historyBanks, reviewVideo });
+    // The open project, whole: into its archive's Audio Project folder while the archive is on.
+    return { blob, ext: '.dhvani', role: !light && id === activeJobIdRef.current ? 'project' : null };
+  }, []);
   const handleExportProject = useCallback(async (id: string, { light = false }: { light?: boolean } = {}) => {
     const job = queueRef.current.find((j) => j.id === id);
     if (!job) return;
     try {
-      // The banks of earlier Syncs, so Undo can go back past them in the opened project too.
-      const historyBanks = light ? [] : await getHistoryBanks(id).catch(() => []);
-      // The review video goes with a full project, not a light one.
-      const reviewVideo = light ? null : await getReviewVideo(id).catch(() => null);
-      const blob = await exportProject(job, signoffsForJob(id), { light, historyBanks, reviewVideo });
-      // The open project, whole: into its archive's Audio Project folder while the archive is on.
-      if (!light && id === activeJobIdRef.current && (await saveToArchive('project', blob))) return;
+      const { blob, role } = await makeProject(id, light);
+      if (await saveToArchive(role, blob)) return;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -6319,7 +6339,20 @@ export default function App() {
     } catch (err) {
       reportError(err, { title: 'Exporting the project failed', safe: 'The project is unchanged.' });
     }
-  }, []);
+  }, [makeProject]);
+  /** What the Export window's files are made by; it puts them where the export goes. */
+  const fileMakers = useMemo<ExportMakers>(
+    () => ({
+      wav: makeMasterWav,
+      mp3: makeMasterMp3,
+      withTracks: makeWithTracks,
+      stem: makeStem,
+      script: makeScript,
+      transcript: makeTranscript,
+      project: (light) => makeProject(activeJobIdRef.current ?? '', light),
+    }),
+    [makeMasterWav, makeMasterMp3, makeWithTracks, makeStem, makeScript, makeTranscript, makeProject]
+  );
 
   /* Archive (Mock A + C): the open project's archive for the exports, the window and its checklist. */
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -8649,7 +8682,6 @@ export default function App() {
           videoEditStep={videoEditStep}
           onVideoEditStep={setVideoEditStep}
           onVideoEditLocked={setVideoEditLocked}
-          onExportProject={activeJob ? (light) => handleExportProject(activeJob.id, { light }) : undefined}
           activeJob={activeJob}
           onSyncOptionsChange={(projectId, options) => updateJob(projectId, { syncOptions: options })}
           syncSettingsRequest={syncSettingsRequest}
@@ -8729,7 +8761,7 @@ export default function App() {
                 }
               : undefined
           }
-          onDownloadWithTracks={handleDownloadWithTracks}
+          fileMakers={fileMakers}
           renderTrackStems={renderTrackStems}
           onUndoVoiceChange={handleUndoVoiceChange}
           syncEditStatus={syncEditStatus}
@@ -8828,7 +8860,6 @@ export default function App() {
           onPlaybackRateChange={setPlaybackRate}
           onResetSession={handleResetSession}
           onDownloadWav={handleDownloadMasterWav}
-          onDownloadMp3={handleDownloadMasterMp3}
           onCastChange={handleCastChange}
           onSpeakerProfileChange={handleSpeakerProfileChange}
           onApplySavedCast={handleApplySavedCast}

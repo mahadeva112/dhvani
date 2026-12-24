@@ -47,7 +47,8 @@ type SavePicker = (options: {
  */
 const pickerWrites = () => !/\bClaude\//.test((globalThis as { navigator?: { userAgent?: string } }).navigator?.userAgent ?? '');
 
-const download = (data: Blob, name: string) => {
+/** Hands a file to the browser's own download. */
+export const downloadBlob = (data: Blob, name: string) => {
   const url = URL.createObjectURL(data);
   const a = document.createElement('a');
   a.href = url;
@@ -76,7 +77,7 @@ export const saveFileAs = async (data: Blob | (() => Promise<Blob>), suggestedNa
       if (name === 'AbortError') return { status: 'cancelled' };
       // The page may not open the dialog here (no click to answer, or a policy): download instead.
       if (name !== 'SecurityError' && name !== 'NotAllowedError' && name !== 'TypeError') throw err;
-      download(await contents(), suggestedName);
+      downloadBlob(await contents(), suggestedName);
       return { status: 'saved', name: suggestedName, downloaded: true };
     }
     const blob = await contents();
@@ -88,7 +89,7 @@ export const saveFileAs = async (data: Blob | (() => Promise<Blob>), suggestedNa
       // to the file picked, leaving it empty: download instead, so the file still arrives whole.
       const name = (err as { name?: string } | null)?.name;
       if (name !== 'SecurityError' && name !== 'NotAllowedError') throw err;
-      download(blob, suggestedName);
+      downloadBlob(blob, suggestedName);
       return { status: 'saved', name: suggestedName, downloaded: true };
     }
     try {
@@ -101,11 +102,11 @@ export const saveFileAs = async (data: Blob | (() => Promise<Blob>), suggestedNa
     // A window that took the write but left the file empty: download it, so a whole copy arrives.
     const size = await handle.getFile?.().then((f) => f.size, () => null);
     if (size === 0 && blob.size > 0) {
-      download(blob, suggestedName);
+      downloadBlob(blob, suggestedName);
       return { status: 'saved', name: suggestedName, downloaded: true };
     }
     return { status: 'saved', name: handle.name, downloaded: false };
   }
-  download(await contents(), suggestedName);
+  downloadBlob(await contents(), suggestedName);
   return { status: 'saved', name: suggestedName, downloaded: true };
 };

@@ -1,23 +1,24 @@
-// The Export window with all seven of its pages (components/ExportFrame.tsx) on
+// The Export window with everything in its list (components/ExportFrame.tsx) on
 // made-up data: open bench/export-window.html on the "bench" server.
-//   ?tab=davinci    opens on that page     ?alone    the render queue with no dub on screen
-//   ?queue          puts four videos in the queue (kept on this computer: ?empty takes them out)
+//   ?at=davinci     opens on that one, alone ticked     ?again   opens as the Export button does
+//   ?alone    the render queue with no dub on screen     ?queue   puts four videos in the queue (?empty takes them out)
+//   ?fail     the MP3 cannot be saved     ?nosub   the dub has no lines to subtitle
+// Files are not written: what the backend would answer is made up here.
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { ExportFrame } from '../components/ExportFrame';
-import { setExportNav, showExport, useExportView, type ExportKind } from '../components/ExportNav';
+import { setExportNav, showExport, showExportAgain, useExportView, type ExportKind } from '../components/ExportNav';
 import { VideoExportWindow } from '../components/VideoExportWindow';
 import { DavinciExportWindow } from '../components/DavinciExportWindow';
 import { SrtExportModal } from '../components/SrtExportModal';
-import { SyncSettingsPanel, defaultSyncOptions } from '../components/SyncPanel';
-import { CutListWindow, ProjectSaveWindow } from '../components/ExportExtras';
+import { CutListPage, DubAudioPage, ProjectPage, ScriptPage } from '../components/ExportExtras';
 import { RenderQueueWindow } from '../components/RenderQueueWindow';
+import type { ExportMakers, MadeFile } from '../services/exportPlace';
 import { addToQueue, queueItems, removeFromQueue, setQueueRunning, updateQueueItem } from '../services/renderQueue';
 import { DEFAULT_SETTINGS } from '../services/exportPresets';
 import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
 import { DEFAULT_VIDEO_MIX } from '../services/videoEdit';
-import { setArchiveProject } from '../services/archive';
 import type { AudioSegment } from '../types';
 
 const query = new URLSearchParams(location.search);
@@ -32,7 +33,34 @@ const units = lines.map((l, i) => ({
 }));
 const report = { language: 'hi', duration: 29.5, tolerance: 0.3, summary: { lines: 10 }, units, join: {}, precision: 'balanced' } as never;
 const wav = new Blob([new Uint8Array(44)], { type: 'audio/wav' });
-const wait = (ms = 900) => new Promise<void>((done) => setTimeout(done, ms));
+const wait = (ms = 500) => new Promise<void>((done) => setTimeout(done, ms));
+
+// The answers of the backend: nothing is written, nothing leaves the page.
+const real = window.fetch.bind(window);
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const url = new URL(String(input instanceof Request ? input.url : input), location.href);
+  if (!url.pathname.startsWith('/api/')) return real(input, init);
+  if (url.pathname.endsWith('/export/file')) {
+    await wait(700);
+    const name = url.searchParams.get('name')!;
+    if (query.has('fail') && name.endsWith('.mp3')) return json({ error: { message: 'The disk is full: the file was not saved. Free some space and export again.', code: 'disk_full' } }, 507);
+    return json({ path: `${url.searchParams.get('folder')}\\${name}`, bytes: 2_400_000 });
+  }
+  if (url.pathname.endsWith('/video-export/folder')) return json({ folder: 'C:\\Users\\you\\Documents\\DHVANI\\Videos' });
+  if (url.pathname.endsWith('/davinci/folder')) return json({ folder: 'C:\\Users\\you\\Documents\\DHVANI\\For DaVinci\\Priya podcast' });
+  if (url.pathname.endsWith('/davinci/resolve')) return json({ installed: true, studio: false, running: true });
+  return json({}, 404);
+};
+
+const made = async (ext: string): Promise<MadeFile> => {
+  await wait(300);
+  return { blob: wav, ext };
+};
+const makers: ExportMakers = {
+  wav: () => made('.wav'), mp3: () => made('.mp3'), withTracks: (f) => made(`.${f}`), stem: () => made('.wav'),
+  script: (f) => made(f === 'json' ? '.json' : f === 'csv' ? '.csv' : '.txt'), transcript: (f) => made(`.${f}`), project: () => made('.dhvani'),
+};
 
 if (query.has('empty')) queueItems().slice().forEach((i) => removeFromQueue(i.id));
 if (query.has('queue') && queueItems().length === 0) {
@@ -47,18 +75,20 @@ const Bench = () => {
   const view = useExportView();
   const on = (kind: ExportKind) => view.opened.includes(kind);
   const [edits, setEdits] = useState({});
+  const [choice, setChoice] = useState({ track: 'target' as const, timing: 'synced' as const });
   const [heard, setHeard] = useState<'heard' | 'full'>('heard');
+  const open = () => (query.has('at') ? showExport(query.get('at') as ExportKind, { only: true }) : showExportAgain('video'));
   useEffect(() => {
     if (query.has('alone')) return showExport('queue');
-    setExportNav({ title: 'Priya podcast · Hindi', off: query.has('nosub') ? { srt: 'The dub has no lines to subtitle' } : {}, go: showExport });
-    showExport((query.get('tab') as ExportKind) || 'video');
+    setExportNav({ title: 'Priya podcast · Hindi', name: 'Priya podcast - Hindi', off: query.has('nosub') ? { srt: 'The dub has no lines to subtitle' } : {} });
+    open();
   }, []);
   return (
     <>
       <div className="fixed inset-0 flex flex-col bg-[#0c0d0e]">
         <header className="h-11 px-3 flex items-center bg-slate-900 text-slate-200 text-[13px]">
           Export window bench
-          <button type="button" data-export-button onClick={() => showExport('video')} className="ml-auto h-[30px] px-3 rounded-[7px] bg-indigo-500 text-white font-semibold">Export</button>
+          <button type="button" data-export-button onClick={() => showExportAgain('video')} className="ml-auto h-[30px] px-3 rounded-[7px] bg-indigo-500 text-white font-semibold">Export</button>
         </header>
         <img src="/docs/mock-assets/review-video-demo.webp" alt="" className="flex-1 min-h-0 object-contain p-6" />
       </div>
@@ -100,58 +130,36 @@ const Bench = () => {
         onError={(err) => console.error(err)}
       />
       <SrtExportModal
-        isOpen={on('srt')}
+        isOpen={on('srt') || on('cues')}
+        large={on('cues')}
         segments={segments}
         syncedSegments={segments}
         targetLanguage="Hindi"
-        exportChoice={{ track: 'target', timing: 'synced' }}
+        exportChoice={choice}
+        onExportChoiceChange={(next) => setChoice(next as never)}
         audio={{ original: null, synced: VIDEO }}
+        voice={{ words: null, status: 'idle' as never }}
         video={{ url: VIDEO, name: VIDEO } as never}
         subtitleEdits={edits}
         onSubtitleEditChange={(key, edit) => setEdits((all) => ({ ...all, [key]: edit ?? undefined }))}
       />
-      <div className="hidden">
-        <SyncSettingsPanel
-          {...({ variant: 'save', options: defaultSyncOptions(), onOptionsChange: () => {}, synced: true, hasDub: true, isSyncing: false, isCancelling: false, onSync: () => {}, onCancel: () => {}, onBack: () => {} } as never as React.ComponentProps<typeof SyncSettingsPanel>)}
-          onDownloadWav={() => {}}
-          onDownloadMp3={() => wait()}
-          onDownloadWithTracks={() => wait()}
-          stems={[{ speaker: 'Priya', color: '#6bb58c' }, { speaker: 'Arjun', color: '#d3a06c' }]}
-          onDownloadStem={() => {}}
-          onDownloadLines={() => wait()}
-          placedLineCount={10}
-          onOpenBackground={() => {}}
-          backgroundKept
-          onDownloadBackground={() => {}}
-          onExportVideo={() => showExport('video')}
-        />
-      </div>
-      {on('edl') && <CutListWindow tracks={[1, 2]} onSave={() => wait()} />}
-      {on('project') && (
-        <ProjectSaveWindow
-          onSaveProject={() => wait()}
-          script={{ title: 'Hindi script', onSave: () => {}, disabled: false, scope: heard, onScopeChange: setHeard, removedCount: 2 }}
-          onExportTranscript={async (format) => ({ status: 'saved', name: `bench.${format}`, downloaded: true, format })}
+      {on('audio') && (
+        <DubAudioPage
+          makers={makers}
+          withTracks
+          speakers={[{ speaker: 'Priya', color: '#6bb58c' }, { speaker: 'Arjun', color: '#d3a06c' }]}
+          lines={{ count: 10, make: () => made('.zip') }}
+          background={() => made('.wav')}
+          onOpenBackground={() => console.log('background')}
+          oldVoiceLines={query.has('old') ? [4, 9] : []}
         />
       )}
-      {on('queue') && (
-        <RenderQueueWindow
-          onRenderAll={() => {
-            const next = queueItems().find((i) => i.state === 'waiting');
-            setQueueRunning(true);
-            if (next) updateQueueItem(next.id, { state: 'running', phase: 'encode', share: 0.42 });
-          }}
-          onStop={() => {
-            setQueueRunning(false);
-            const now = queueItems().find((i) => i.state === 'running');
-            if (now) updateQueueItem(now.id, { state: 'stopped' });
-          }}
-          onError={(err) => console.error(err)}
-        />
-      )}
+      {on('project') && <ProjectPage makers={makers} />}
+      {on('script') && <ScriptPage makers={makers} title="Hindi script" has make={(f) => (f === 'docx' ? made('.docx') : makers.script(f))} scope={heard} onScopeChange={setHeard} removedCount={2} />}
+      {on('edl') && <CutListPage tracks={[1, 2]} make={() => made('.edl')} />}
+      {on('queue') && <RenderQueueWindow onRenderAll={() => setQueueRunning(true)} onStop={() => setQueueRunning(false)} onError={(err) => console.error(err)} />}
     </>
   );
 };
 
-if (query.has('archive')) setArchiveProject('bench', null, 1, () => {});
 createRoot(document.getElementById('root')!).render(<Bench />);
