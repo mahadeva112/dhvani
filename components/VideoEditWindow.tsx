@@ -1425,12 +1425,15 @@ export const VideoEditWindow: React.FC<{
       if (multiRef.current.length > 0 && !dubActions.current?.allPicked()) setMulti([]);
     }
   }, []);
+  /** Cut on a clip's menu: it, or everything picked with it; filled in further down. */
+  const cutClips = useRef<(id: string) => void>(() => {});
   const clipGroup = useMemo(
     () => ({
       ids: groupIds.clips,
       shift: groupShift,
       grab: (id: string, e: React.PointerEvent<HTMLElement>, lane: LaneClock) => groupApi.current.grab(`c:${id}`, e, lane),
       toggle: (id: string) => groupApi.current.toggle(`c:${id}`),
+      cut: (id: string) => cutClips.current(id),
     }),
     [groupIds, groupShift]
   );
@@ -1531,9 +1534,9 @@ export const VideoEditWindow: React.FC<{
   /** Link for its key (Ctrl + Shift + L), read when the key comes. */
   const linkKeys = useRef<{ linked: boolean; change?: (linked: boolean) => void }>({ linked: true });
   linkKeys.current = { linked: captionsLinked, change: onCaptionsLinkedChange };
-  const editKeys = useRef({ blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (): boolean => false });
+  const editKeys = useRef({ blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (_ripple: boolean): boolean => false });
   /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
-  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: () => {}, clear: () => {}, count: (): number => 0 });
+  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: () => {}, clear: () => {}, count: (): number => 0 });
   /**
    * J/K/L as Resolve's shuttle (pack 2, 2026-12-17). L plays, and again 2×, 4×, 8× (on the player's own speed);
    * J plays backwards the same way, by putting the playhead back a little every frame (the sound stays quiet,
@@ -1708,7 +1711,8 @@ export const VideoEditWindow: React.FC<{
         group.selectAll();
       }
       else if (onVideoThings && mod && !e.shiftKey && !e.altKey && k === 'c') group.copy();
-      else if (group.canPaste() && picking !== 'audio' && picking !== 'caption' && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
+      else if (onGroup && mod && !e.shiftKey && !e.altKey && k === 'x') group.cut();
+      else if (group.canPaste() && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
       else if (onGroup && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
       else if (group.count() > 1 && !mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) group.remove();
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
@@ -1718,6 +1722,8 @@ export const VideoEditWindow: React.FC<{
         const clipsCut = lane.cutAtPlayhead({ quiet: true });
         if (!v1Ops.current.split(at()) && !clipsCut) lane.cutAtPlayhead();
       }
+      // Lines and clips of the sound: Ctrl + C, X and V reach the timeline with the focus anywhere in the window.
+      else if (mod && !e.shiftKey && !e.altKey && !inTimeline && dubActions.current && ((picking === 'audio' && (k === 'c' || k === 'x')) || (k === 'v' && dubActions.current.hasCopied()))) done = dubActions.current.key(e);
       // Ctrl + T: a dissolve on the video clips; with a sound clip picked, Edit timing's crossfade (pack 6) has it.
       else if (mod && !e.shiftKey && !e.altKey && k === 't' && picking !== 'audio') lane.dissolveAtPlayhead();
       else if (mod && !e.shiftKey && !e.altKey && k === 'r') {
@@ -1741,7 +1747,7 @@ export const VideoEditWindow: React.FC<{
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'look') done = dropLook();
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'main' && v1Ops.current.picked) done = v1Ops.current.toggle();
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'audio') done = editKeys.current.remove();
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'audio') done = editKeys.current.remove(e.shiftKey);
       else if (e.shiftKey) done = false;
       else if (k === 'b') editKeys.current.setBlade(!editKeys.current.blade);
       else if (k === 'a') editKeys.current.setBlade(false);
@@ -3287,9 +3293,9 @@ export const VideoEditWindow: React.FC<{
       dubActions.current?.retake();
       return true;
     },
-    remove: () => {
+    remove: (ripple: boolean) => {
       if (!dubPicked) return false;
-      dubActions.current?.remove();
+      dubActions.current?.remove(ripple);
       return true;
     },
   };
@@ -3402,14 +3408,31 @@ export const VideoEditWindow: React.FC<{
     }
   };
   /** Copied clips, texts and looks, for Ctrl + V at the playhead. */
-  const copiedThings = useRef<{ clips: VideoInsert[]; texts: TextItem[]; looks: VideoLook[] } | null>(null);
+  const copiedThings = useRef<{ clips: VideoInsert[]; texts: TextItem[]; looks: VideoLook[]; /** Cut clips' own sound, to come back with them. */ sounds?: ReturnType<DubLineActions['soundsOf']> } | null>(null);
   const copyKeys = (keys: string[]) => {
     const { clips, texts: copiedTexts, looks: copiedLooks } = membersOf(keys);
     const m = { clips, texts: copiedTexts, looks: copiedLooks };
     if (m.clips.length + m.texts.length + m.looks.length === 0) return;
     copiedThings.current = m;
+    dubActions.current?.forgetCopied();
     const n = m.clips.length + m.texts.length + m.looks.length;
     setEditNote(`Copied ${n === 1 ? 'it' : `${n} things`}: Ctrl + V puts ${n === 1 ? 'it' : 'them'} at the playhead.`);
+  };
+  /** Ctrl + X: what is picked goes, and Ctrl + V puts it at the playhead. Clips on a locked track, and captions, stay. */
+  const cutKeys = (keys: string[]) => {
+    const { clips, texts: cutTexts, looks: cutLooks, captions: caps } = membersOf(keys);
+    const free = clips.filter((c) => !videoTracks?.locked?.includes(insertTrack(c)));
+    const n = free.length + cutTexts.length + cutLooks.length;
+    if (n === 0) {
+      if (clips.length > 0) setEditNote(`V${insertTrack(clips[0])} is locked: unlock it to cut its clips.`);
+      else if (caps.length > 0) setEditNote('A caption goes with its words: drag it to move it, or Delete takes it off.');
+      return;
+    }
+    copiedThings.current = { clips: free, texts: cutTexts, looks: cutLooks, sounds: dubActions.current?.soundsOf(free.map((c) => c.id)) };
+    dubActions.current?.forgetCopied();
+    removeKeys([...free.map((c) => `c:${c.id}`), ...cutTexts.map((t) => `t:${t.id}`), ...cutLooks.map((l) => `l:${l.id}`)]);
+    const stayed = clips.length - free.length + caps.length;
+    setEditNote(`Cut ${n === 1 ? 'it' : `${n} things`}: Ctrl + V puts ${n === 1 ? 'it' : 'them'} at the playhead.${stayed > 0 ? ` ${stayed} stayed: captions, and clips on a locked track, are not cut.` : ''}`);
   };
   const pasteCopied = () => {
     const c = copiedThings.current;
@@ -3419,7 +3442,7 @@ export const VideoEditWindow: React.FC<{
     const made: string[] = [];
     if (c.clips.length > 0) {
       const clipFirst = Math.min(...c.clips.map((x) => x.start));
-      made.push(...insertLane.pasteClips(c.clips, at + clipFirst - first).map((id) => `c:${id}`));
+      made.push(...insertLane.pasteClips(c.clips, at + clipFirst - first, c.sounds).map((id) => `c:${id}`));
     }
     if (c.texts.length > 0) {
       const fresh = c.texts.map((t) => {
@@ -3536,9 +3559,11 @@ export const VideoEditWindow: React.FC<{
       else if (!additive) letGoOfAll();
     },
   };
+  cutClips.current = (id) => cutKeys(keysFor(`c:${id}`));
   groupKeys.current = {
     selectAll: () => setPickedKeys([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`), ...captionsRef.current.map((_, n) => `s:${n}`)]),
     copy: () => copyKeys(pickedKeys()),
+    cut: () => cutKeys(pickedKeys()),
     paste: pasteCopied,
     canPaste: () => copiedThings.current !== null,
     nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames * FRAME_SECONDS),
@@ -3634,6 +3659,7 @@ export const VideoEditWindow: React.FC<{
             ...(item.comp ? [{ label: 'Open in Motion', icon: Orbit, on: () => openInMotion.current(item.id) }] : []),
             ...(item.copy?.graphic ? [{ label: 'Change in Copy animation', icon: Layers, on: () => { openPageRef.current('copy'); showGraphic(item.copy!.graphic!); } }] : []),
             { label: 'Duplicate after it', icon: CopyPlus, on: duplicate },
+            { label: 'Cut', icon: Scissors, shortcut: 'Ctrl X', on: () => cutKeys(keys) },
             { label: 'Copy', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) },
             paste,
           ],
@@ -6605,7 +6631,7 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: setTrackView },
-              { blade, setBlade, onPicked: onDubPicked, actions: dubActions,
+              { blade, setBlade, onPicked: onDubPicked, actions: dubActions, onCopied: () => (copiedThings.current = null),
                 mediaFile: (id) => media.find((item) => item.id === id)?.file ??
                   inserts.find((clip) => 'on:' + mediaKey(clip.file) === id)?.file,
                 corner: { length: total, rate: playbackRate, back: shuttleShown?.dir === -1 ? shuttleShown.speed : 0 }, onMarquee: (keys, additive) => groupApi.current.marquee(keys, additive),

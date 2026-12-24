@@ -5,7 +5,7 @@ import { maskCss } from '../services/clipMask';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
+import { Droplets, Layers, Image as ImageIcon, ArrowDown, ArrowUp, ArrowUpToLine, Blend, ChevronDown, ChevronUp, ClipboardX, Copy, Eye, EyeOff, Film, FileVideo, Gauge, ImagePlus, Languages, Link2, Lock, LockOpen, Plus, Scissors, Snowflake, Trash2, Unlink2, X } from 'lucide-react';
 import { useGenerateBoxes, type DirectorSource, type GenerateBox, type RegenerateHost } from './GenerateBoxes';
 import type { TextItem } from '../services/textOverlay';
 import { boxLook } from '../services/visualDirector';
@@ -75,7 +75,7 @@ import {
   type VideoGenerations,
   type VideoInsert,
   type VideoTracks, joinVideoInserts, mediaKey, turnedClip } from '../services/videoEdit';
-import type { ChangeVideoInserts, VideoInsertAudio } from '../services/videoInsertAudio';
+import type { ChangeVideoInserts, VideoInsertAudio, VideoInsertChange } from '../services/videoInsertAudio';
 import type { ReviewClock } from './ReviewVideoPanel';
 import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
@@ -154,6 +154,8 @@ export interface LaneGroup {
   grab: (id: string, e: React.PointerEvent<HTMLElement>, lane: LaneClock) => boolean;
   /** Ctrl + click: the clip in or out of what is picked. */
   toggle: (id: string) => void;
+  /** Ctrl + X from the clip's menu: it, or everything picked with it. */
+  cut?: (id: string) => void;
 }
 
 /**
@@ -265,7 +267,7 @@ export const useVideoInsertLanes = (
   const isLocked = (clip: VideoInsert) => locked.has(insertTrack(clip));
   const trackName = (track: number) => tracks?.names?.[track]?.trim() || `Video ${track}`;
   const now = () => clock.getLiveTime?.() ?? clock.currentTime;
-  const change = (next: VideoInsert[], extra?: { splitFrom?: Record<string, string> }, audio?: VideoInsertAudio[]) =>
+  const change = (next: VideoInsert[], extra?: { splitFrom?: Record<string, string>; sounds?: VideoInsertChange['sounds'] }, audio?: VideoInsertAudio[]) =>
     onChange(next, videoTimelineEnd(next, limit), audio, { linked, ...extra });
   const pick = (id: string) => {
     setPicked(id);
@@ -670,7 +672,7 @@ export const useVideoInsertLanes = (
     return true;
   };
   /** Copies of `sources` laid from `at`, gaps kept, each with its own copy of the sound; returns the copies' ids. */
-  const pasteClips = (sources: VideoInsert[], at: number): string[] => {
+  const pasteClips = (sources: VideoInsert[], at: number, cutSounds: NonNullable<VideoInsertChange['sounds']> = {}): string[] => {
     const made = pasteVideoInserts(sources, at, clips, Infinity, () => crypto.randomUUID(), tracks?.locked);
     if (made.length === 0) {
       if (sources.length > 0) setMessage('No room to paste the clips at the playhead.');
@@ -678,11 +680,14 @@ export const useVideoInsertLanes = (
     }
     setMessage(made.length < sources.length ? `${sources.length - made.length} of the clips had no room at the playhead.` : '');
     const splitFrom: Record<string, string> = {};
+    const sounds: NonNullable<VideoInsertChange['sounds']> = {};
     for (const { clip, from } of made) {
       const source = sources.find((c) => c.id === from);
-      if (linked && source && !source.detached) splitFrom[clip.id] = from;
+      // Cut, so no longer there to copy the sound from: it comes from what was cut.
+      if (source && !source.detached && cutSounds[from] && !clips.some((c) => c.id === from)) sounds[clip.id] = cutSounds[from];
+      else if (linked && source && !source.detached) splitFrom[clip.id] = from;
     }
-    change([...clips, ...made.map(({ clip }) => clip)], Object.keys(splitFrom).length > 0 ? { splitFrom } : undefined);
+    change([...clips, ...made.map(({ clip }) => clip)], Object.keys(splitFrom).length + Object.keys(sounds).length > 0 ? { splitFrom, sounds } : undefined);
     return made.map(({ clip }) => clip.id);
   };
 
@@ -1646,6 +1651,7 @@ export const useVideoInsertLanes = (
             onTransition={(kind) => {
               change(clips.map((c) => (c.id === menuClip.id ? withTransition(c, kind) : c)));
             }}
+            onCut={group?.cut && (() => group.cut!(menuClip.id))}
             onDelete={(ripple) => {
               change(ripple ? rippleDeleteVideoInsert(menuClip, clips, limit) : clips.filter((c) => c.id !== menuClip.id));
               setPicked(null);
@@ -1786,12 +1792,14 @@ const ClipMenu: React.FC<{
   onFreeze: () => void;
   onSpeedReset: () => void;
   onTransition: (kind: TransitionKind | null) => void;
+  onCut?: () => void;
   onDelete: (ripple: boolean) => void;
-}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onDelete }) => {
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onDelete }) => {
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
     [
       { label: 'Split at playhead', icon: Scissors, shortcut: 'Ctrl B', on: onSplit, disabled: locked || !playheadOn },
+      ...(onCut ? [{ label: 'Cut', icon: ClipboardX, shortcut: 'Ctrl X', on: onCut, disabled: locked }] : []),
       { label: 'Duplicate', icon: Copy, on: onDuplicate },
       { label: clip.detached ? 'Link sound' : 'Detach sound', icon: clip.detached ? Link2 : Unlink2, on: onDetach, disabled: locked || clip.freeze || (!linked && !clip.detached) },
       { label: 'Replace…', icon: FileVideo, on: onReplace, disabled: locked },

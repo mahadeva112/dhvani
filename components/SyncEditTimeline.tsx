@@ -40,6 +40,7 @@ import {
   Play,
   RotateCcw,
   ScanSearch,
+  Scissors,
   ScissorsLineDashed,
   SlidersHorizontal,
   SquareSplitHorizontal,
@@ -115,14 +116,18 @@ import {
   partLength,
   partsOf,
   partTime,
+  DUB_LOCK,
   SyncBank,
   type SyncBankLine,
   SyncEditPart,
   SyncEdits,
+  type SyncLineEdit,
 } from '../services/syncEditService';
 import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor } from '../services/speakerLevels';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
+import { videoInsertClipKey } from '../services/videoInsertAudio';
+import { rippleShifts } from '../services/rippleDelete';
 import { FADE_CURSOR, ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
 
 /** What a title tile dragged from Video edit's Titles page carries (TitlesPanel's TITLE_DRAG). */
@@ -1246,6 +1251,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['D', 'Split at pauses'],
       ['Q', 'Tighten silences'],
       ['Del', 'Remove'],
+      ['Shift + Del', 'Ripple delete: what is after it moves up'],
     ],
   },
   {
@@ -1266,6 +1272,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Scroll  Ctrl + scroll', 'Move, zoom'],
       ['Ctrl + Z  Ctrl + Shift + Z', 'Undo, redo'],
       ['Ctrl + C  Ctrl + V', 'Copy the picked lines or clips, paste at the playhead (a picked stretch of the original goes on the dub)'],
+      ['Ctrl + X', 'Cut the picked lines or clips: Ctrl + V puts them at the playhead'],
       ['Ctrl + D', 'Duplicate the picked lines or clips, right after them'],
     ],
   },
@@ -1273,7 +1280,8 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
     title: 'Tracks',
     keys: [
       ['Drop audio files', 'On a track: there. Elsewhere: a new track'],
-      ['Right-click a lane name', 'Add audio, add, rename, move, delete'],
+      ['Right-click a lane name', 'Add audio, add, rename, move, lock, delete'],
+      ['Padlock on a lane name', 'Lock the track: nothing on it moves, trims or cuts by hand'],
       ['Drag a clip up or down', 'Onto another track'],
       ['Drag a track’s name up or down', 'Move the track'],
       ['Scroll over the track names', 'See the tracks above and below'],
@@ -1378,7 +1386,7 @@ const formatLevel = (db: number) => `${db > 0 ? '+' : db < 0 ? '−' : ''}${Math
  * solo are for listening, while the dub plays live. The lane for clips of the
  * original has only its name.
  */
-const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: number; heard: boolean; live: boolean; height: number; badge?: string }> = ({
+const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: number; heard: boolean; live: boolean; height: number; badge?: string; lock?: React.ReactNode }> = ({
   name,
   lanes,
   lines,
@@ -1386,6 +1394,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
   live,
   height,
   badge,
+  lock,
 }) => {
   const saved = lanes.levels[name] ?? 0;
   // The fader moves freely while dragged; the level is set, and the file rendered, when it is let go.
@@ -1422,6 +1431,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
         <span data-calm-extra data-calm-count className="ml-auto shrink-0 text-[10px] text-slate-500 tabular-nums">
           {lines} {lines === 1 ? 'line' : 'lines'}
         </span>
+        {lock}
       </span>
       {lanes.captions[name] && height >= SHOW_CAPTION_PX && (
         <span data-calm-extra className="block text-[10px] text-slate-500 truncate" title={lanes.captions[name]}>
@@ -1499,11 +1509,13 @@ const TrackLaneHead: React.FC<{
   onDragStart: (e: React.PointerEvent<HTMLDivElement>) => void;
   /** This track is being dragged. */
   dragging: boolean;
+  /** Its padlock, when tracks can be locked. */
+  lock?: React.ReactNode;
   /** The first header of its row: no rule above it. */
   first?: boolean;
   /** Video edit: its badge (A3…), as Resolve numbers its audio tracks. */
   badge?: string;
-}> = ({ track, clips, caption, heard, monitor, renaming, onMonitor, onLevel, onRename, onStartRename, onMenu, height, onDragStart, dragging, first = false, badge }) => {
+}> = ({ track, clips, caption, heard, monitor, renaming, onMonitor, onLevel, onRename, onStartRename, onMenu, height, onDragStart, dragging, lock, first = false, badge }) => {
   const [db, setDb] = useState(track.gainDb);
   useEffect(() => setDb(track.gainDb), [track.gainDb]);
   const commit = (value: number) => {
@@ -1555,6 +1567,7 @@ const TrackLaneHead: React.FC<{
             {clips} {clips === 1 ? 'clip' : 'clips'}
           </span>
         )}
+        {!renaming && lock}
         <button
           type="button"
           aria-label={`${track.name}: track menu`}
@@ -1726,7 +1739,8 @@ export interface DubLineActions {
   join: () => void;
   mute: () => void;
   lock: () => void;
-  remove: () => void;
+  /** `ripple`: what is after it on its track moves up (Shift + Del). */
+  remove: (ripple?: boolean) => void;
   retake: () => void;
   set: (patch: Partial<Pick<SyncEditPart, 'rate' | 'gainDb' | 'fadeIn' | 'fadeOut'>>) => void;
   unpick: () => void;
@@ -1742,6 +1756,12 @@ export interface DubLineActions {
    * False when no line is under them or none can move.
    */
   shiftUnder: (spans: { from: number; to: number }[], by: number, before: (moved: number) => void) => boolean;
+  /** Lines or clips copied or cut here, for Ctrl + V. */
+  hasCopied: () => boolean;
+  /** Something of Video edit's was copied since: Ctrl + V is that. */
+  forgetCopied: () => void;
+  /** The own sound of the video clips `ids` and the track it is on, for a cut clip to get it back when pasted. */
+  soundsOf: (ids: string[]) => Record<string, { edit: SyncLineEdit; track: AudioTrack }>;
   /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
   key: (e: KeyboardEvent) => boolean;
 }
@@ -1751,6 +1771,8 @@ export interface VideoTimelineBridge {
   mediaFile?: (id: string) => File | undefined;
   blade: boolean;
   setBlade: (on: boolean) => void;
+  /** Lines or clips of the sound were copied or cut: Ctrl + V is those now. */
+  onCopied?: () => void;
   onPicked: (line: PickedDubLine | null) => void;
   /** Filled in by the timeline on each draw. */
   actions: { current: DubLineActions | null };
@@ -1840,6 +1862,10 @@ export const SyncEditTimeline: React.FC<{
   /** Snap (the magnet), when the project keeps it: on unless turned off. Without it the timeline keeps its own, on at first. */
   snap?: boolean;
   onSnapChange?: (on: boolean) => void;
+  /** Locked tracks, by lane (DUB_LOCK for the dub's own): nothing on them moves, trims or cuts by hand. */
+  lockedLanes?: string[] | null;
+  /** Without it, no track can be locked here. */
+  onLockedLanesChange?: (lanes: string[]) => void;
   /** Lanes above the Original, on the same clock (Video edit). Their heights can be dragged too, kept under `x:` + key. */
   extraLanes?: ExtraLane[];
   /**
@@ -1910,6 +1936,8 @@ export const SyncEditTimeline: React.FC<{
   onLeadInChange,
   onTrackHeightsChange,
   snap: snapKept,
+  lockedLanes,
+  onLockedLanesChange,
   onSnapChange,
   extraLanes,
   onVideoMarquee,
@@ -2311,6 +2339,26 @@ export const SyncEditTimeline: React.FC<{
     return out.sort((a, b) => a.part.start - b.part.start);
   }, [lines, view, rate, unitIndexByKey, unitByKey, multi, trackFiles]);
 
+  /*
+   * A locked track, as DaVinci Resolve's: its clips cannot be picked, moved,
+   * trimmed or cut by hand, and nothing is put on it. The dub's own lanes lock
+   * together, as they ripple together. Sync, retakes and Auto-fix still work.
+   */
+  const lockSet = useMemo(() => new Set(lockedLanes ?? []), [lockedLanes]);
+  const lockKeyOf = (lane: string) => (isTrackLane(lane) ? lane : DUB_LOCK);
+  const dubLocked = lockSet.has(DUB_LOCK);
+  const trackLocked = (id: string | null) => id !== null && lockSet.has(trackLane(id));
+  const lockedParts = useMemo(() => new Set(lockSet.size === 0 ? [] : chunks.filter((c) => lockSet.has(lockKeyOf(c.lane))).map((c) => c.part.id)), [chunks, lockSet]);
+  const lockName = (key: string) => (key === DUB_LOCK ? 'The dub' : trackById.get(trackOfLane(key) ?? '')?.name ?? 'The track');
+  const sayLocked = (key: string) => say(`${lockName(key)} is locked: unlock it (the padlock on its name) to change it.`);
+  const toggleLock = (key: string) => {
+    if (!onLockedLanesChange) return;
+    const on = !lockSet.has(key);
+    // Locks of tracks since deleted go too.
+    onLockedLanesChange([...[...lockSet].filter((k) => k !== key && (k === DUB_LOCK || trackById.has(trackOfLane(k) ?? ''))), ...(on ? [key] : [])]);
+    say(on ? `${lockName(key)} is locked: nothing on it moves, trims or cuts by hand.` : `${lockName(key)} is unlocked.`);
+  };
+
   const total = useMemo(() => Math.max(sourceTotal, ...chunks.map((c) => partEnd(c.part)), 1), [sourceTotal, chunks]);
   const mediaEnd = extraLanes?.reduce((end, lane) => Math.max(end, lane.mediaEnd ?? 0), total) ?? total;
   // Keep the scale steady under the pointer until a clip drag is committed.
@@ -2429,7 +2477,13 @@ export const SyncEditTimeline: React.FC<{
    * actions (split, join, align) work on; moves, nudges, gain, fades, mute,
    * lock, reset and remove work on all of them.
    */
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectedIds, setPickedIds] = useState<string[]>([]);
+  /** Parts on a locked track are never picked, so nothing that works on what is picked can change them. */
+  const setSelectedIds = (next: string[] | ((ids: string[]) => string[])) =>
+    setPickedIds((was) => {
+      const ids = typeof next === 'function' ? next(was) : next;
+      return lockedParts.size > 0 && ids.some((id) => lockedParts.has(id)) ? ids.filter((id) => !lockedParts.has(id)) : ids;
+    });
   const selected = selectedIds.length > 0 ? selectedIds[selectedIds.length - 1] : null;
   const setSelected = (id: string | null) => setSelectedIds(id ? [id] : []);
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -2462,11 +2516,11 @@ export const SyncEditTimeline: React.FC<{
   /** The line as the chunk plays it: its take, or a copy's own samples. */
   const lineOf = (chunk: Chunk) => partLine(lines[chunk.line], chunk.part);
   const lineSeconds = (chunk: Chunk) => lineOf(chunk).length / rate;
-  // A picked part that went away (undo, reset) is no longer picked.
+  // A picked part that went away (undo, reset), or whose track was locked, is no longer picked.
   useEffect(() => {
-    const still = selectedIds.filter((id) => chunks.some((c) => c.part.id === id));
+    const still = selectedIds.filter((id) => !lockedParts.has(id) && chunks.some((c) => c.part.id === id));
     if (still.length !== selectedIds.length) setSelectedIds(still);
-  }, [selectedIds, chunks]);
+  }, [selectedIds, chunks, lockedParts]);
   /** An Alt + drag copy is retaken on its own: its id goes with the line's key. */
   const copyIdOf = (chunk: Chunk) => (chunk.part.copy ? chunk.part.id : undefined);
   // An open retake window follows the picked line of the dub, or the picked copy. T or Takes opens it; selecting a range opens it with the words picked.
@@ -2620,6 +2674,7 @@ export const SyncEditTimeline: React.FC<{
   /** An audio clip's volume line drawn on it (pack 6). Through a ref, so the clips' props stay the same between renders. */
   const volumeRef = useRef<(chunk: Chunk, vol: VolumeKey[] | undefined) => void>(() => {});
   volumeRef.current = (chunk, vol) => {
+    if (lockedParts.has(chunk.part.id)) return sayLocked(lockKeyOf(chunk.lane));
     const { vol: _old, ...rest } = chunk.part;
     commit(replacePart(committed, chunk, vol?.length ? { ...rest, vol } : rest), `Set the volume line of ${chunk.file?.name ?? `clip ${chunk.label}`}`);
   };
@@ -3027,6 +3082,7 @@ export const SyncEditTimeline: React.FC<{
       setTakeRange(null);
       if (!under || under.chunk.original || under.chunk.part.muted) return say('Drag inside one audible dub line to select words.');
       const { chunk } = under;
+      if (lockedParts.has(chunk.part.id)) return sayLocked(lockKeyOf(chunk.lane));
       if (takesUnavailableKeys.includes(chunk.key)) return say('This line changed. Sync again before selecting its words.');
       setSelected(chunk.part.id);
       const start = clamp(t, chunk.part.start, partEnd(chunk.part));
@@ -3036,7 +3092,11 @@ export const SyncEditTimeline: React.FC<{
       return;
     }
     const additive = e.ctrlKey || e.metaKey;
-    if (!under) {
+    // A clip on a locked track is as empty lane: a click seeks, a drag picks what is not locked.
+    const held = under && lockedParts.has(under.chunk.part.id);
+    if (held) sayLocked(lockKeyOf(under.chunk.lane));
+    if (held && blade) return;
+    if (!under || held) {
       // A click seeks; a drag picks the parts it crosses (see onLanePointerMove).
       marquee.current = { t0: t, lane0: laneAt(e.clientY), keep: additive ? selectedIds : [], moved: false };
       capture(e);
@@ -3147,7 +3207,8 @@ export const SyncEditTimeline: React.FC<{
     const d = drag.current;
     if (!d) {
       // Not dragging: show what a drag here would do.
-      const under = partUnder(e.target);
+      const over = partUnder(e.target);
+      const under = over && !lockedParts.has(over.chunk.part.id) ? over : null;
       if (under) pointerTime.current = { id: under.chunk.part.id, at: timeAt(e.clientX) };
       else pointerTime.current = null;
       const zone = under && !blade ? zoneAt(under.el, under.chunk, e.clientX, e.clientY, e.altKey, e.shiftKey) : null;
@@ -3206,7 +3267,8 @@ export const SyncEditTimeline: React.FC<{
       const result = shiftedMany(base, d.group, delta, d.rippled, d.among);
       next = result.edits;
       // Clips on tracks go up or down onto the track under the pointer; lines of the dub stay on their lane.
-      const overTrack = d.group.every((c) => c.file) ? trackOfLane(laneNames[laneAt(e.clientY)] ?? '') : null;
+      const under = d.group.every((c) => c.file) ? trackOfLane(laneNames[laneAt(e.clientY)] ?? '') : null;
+      const overTrack = trackLocked(under) ? null : under;
       if (overTrack && d.group.some((c) => trackOfLane(c.lane) !== overTrack)) next = toTrack(next, d.group, overTrack);
       if (hit && !result.blocked) snapped = hit;
       const unit = baseReport.units[chunk.unitIndex];
@@ -3586,6 +3648,7 @@ export const SyncEditTimeline: React.FC<{
   /** The panel as D opens it ('keep': split only) or as Q does ('remove': tighten and close up). */
   const openPauses = async (silence: TightenSettings['silence'], wholeDub = false) => {
     if (!bankBuffer) return say('The lines are still loading.');
+    if (dubLocked) return sayLocked(DUB_LOCK);
     const picked = wholeDub ? [] : group.filter((c) => !c.original);
     const targets = picked.length > 0 ? picked : chunks.filter((c) => !c.original);
     if (targets.length === 0) return say(`Pick a dub line to ${silence === 'keep' ? 'split' : 'tighten'}: clips of the original are left as they are.`);
@@ -3662,6 +3725,20 @@ export const SyncEditTimeline: React.FC<{
 
   // ---- Actions ----
 
+  /** `base`, with `gone` taken off it already, closed up: what came after them on the same track moves up (rippleShifts). `skip`: clips that are gone too, giving their line back. */
+  const closedUp = (base: SyncEdits, gone: Chunk[], skip: string[]) => {
+    const shifts = rippleShifts(
+      chunks.filter((c) => !skip.includes(c.key)).map((c) => ({ id: c.part.id, start: c.part.start, end: partEnd(c.part), scope: rippleScope(c), muted: c.part.muted })),
+      new Set(gone.map((c) => c.part.id))
+    );
+    let edits = base;
+    for (const c of chunks) {
+      const by = shifts.get(c.part.id);
+      if (by) edits = replacePart(edits, c, { ...c.part, start: Math.max(0, c.part.start - by) });
+    }
+    return { edits, count: shifts.size, most: Math.max(0, ...shifts.values()) };
+  };
+
   const act = {
     split: () => {
       // At the pointer when it is over a line, as REAPER splits; otherwise at the playhead.
@@ -3670,7 +3747,7 @@ export const SyncEditTimeline: React.FC<{
       const target =
         pointed ??
         (current && currentTime > current.part.start && currentTime < partEnd(current.part) ? current : null) ??
-        chunks.find((c) => !c.part.muted && currentTime > c.part.start && currentTime < partEnd(c.part));
+        chunks.find((c) => !c.part.muted && !lockedParts.has(c.part.id) && currentTime > c.part.start && currentTime < partEnd(c.part));
       if (!target) return say('Point at a line, or put the playhead inside one, to split it there.');
       const next = splitAt(committed, target, at);
       if (!next) return say('Too close to the edge of the line to cut there.');
@@ -3708,7 +3785,7 @@ export const SyncEditTimeline: React.FC<{
       let next = withParts(committed, current.key, parts.map((p) => ({ ...p, start: Math.max(0, p.start + delta) })));
       if (ripple && delta > 0) {
         for (const c of chunks) {
-          if (ids.has(c.part.id) || c.part.start <= first.part.start) continue;
+          if (ids.has(c.part.id) || lockedParts.has(c.part.id) || c.part.start <= first.part.start) continue;
           next = withParts(next, c.key, partsOf(next, lineOf(c), rate).map((p) => (p.id === c.part.id ? { ...p, start: p.start + delta } : p)));
         }
       }
@@ -3738,7 +3815,7 @@ export const SyncEditTimeline: React.FC<{
           : `Unlocked: Sync again places ${one ? 'this line itself, and its' : 'these lines itself, and their'} edits go.`
       );
     },
-    remove: () => {
+    remove: (ripple = false) => {
       if (group.length === 0) return;
       // A clip standing in for a line, taken off whole, gives the line its dub back rather than leaving it silent.
       const picked = new Set(group.map((c) => c.part.id));
@@ -3746,7 +3823,18 @@ export const SyncEditTimeline: React.FC<{
         chunks.every((c) => c.key !== key || picked.has(c.part.id))
       );
       const rest = group.filter((c) => !stands.includes(c.key));
-      const next = backToDub(changeAll(committed, rest, () => null), stands).next;
+      let next = backToDub(changeAll(committed, rest, () => null), stands).next;
+      if (ripple && rest.length > 0) {
+        const rippled = closedUp(next, rest, stands);
+        next = rippled.edits;
+        commit(next, `Ripple delete ${groupName(rest)}`);
+        setSelected(null);
+        return say(
+          rippled.count === 0
+            ? 'Removed. Nothing after it had to move. Undo brings it back.'
+            : `Removed, and ${rippled.count === 1 ? 'the one after it' : `the ${rippled.count} after it`} moved up${rippled.most > 0 ? ` ${rippled.most.toFixed(2)} s` : ''}. Undo brings everything back.`
+        );
+      }
       commit(next, rest.length === 0 ? `Use the dub for ${stands.length === 1 ? `line ${lineNumber(committed[stands[0]].standsFor!.line)}` : `${stands.length} lines`}` : `Remove ${groupName(group)}`);
       setSelected(null);
       say(rest.length === 0 ? 'The dub plays there again. Undo brings the original back.' : 'Removed. Undo brings it back.');
@@ -3763,7 +3851,7 @@ export const SyncEditTimeline: React.FC<{
     },
     selectAll: () => {
       setSelectedIds(chunks.map((c) => c.part.id));
-      say(`${chunks.length} lines picked. Drag one to move them all; gain, fades and mute go to all of them.`);
+      say(chunks.length > lockedParts.size ? `${chunks.length - lockedParts.size} lines picked. Drag one to move them all; gain, fades and mute go to all of them.` : 'Every sound track is locked: nothing on them is picked.');
     },
     resetAll: () => {
       if (!hasEdits(committed)) return;
@@ -3925,8 +4013,8 @@ export const SyncEditTimeline: React.FC<{
     if (drag.current || marquee.current || rangeDrag.current) return;
     // The lane holds the pointer while pressed, so the part is found where the pointer is.
     const under = partUnder(document.elementFromPoint(e.clientX, e.clientY));
-    if (!under) {
-      // An empty spot, as Resolve's: the playhead here, a marker here, pick every line, and the tracks.
+    if (!under || lockedParts.has(under.chunk.part.id)) {
+      // An empty spot (or a clip on a locked track), as Resolve's: the playhead here, a marker here, pick every line, and the tracks.
       setMenu(null);
       setTrackMenu({ x: e.clientX, y: e.clientY, track: null, at: clamp(timeAt(e.clientX), zoom.start, zoom.extent) });
       return;
@@ -3954,7 +4042,7 @@ export const SyncEditTimeline: React.FC<{
   const onLaneDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (blade || rangeTool) return;
     const under = partUnder(document.elementFromPoint(e.clientX, e.clientY));
-    if (!under) return;
+    if (!under || lockedParts.has(under.chunk.part.id)) return;
     const zone = zoneAt(under.el, under.chunk, e.clientX, e.clientY, false);
     if ((zone === 'fadeIn' || zone === 'fadeOut') && under.chunk.part[zone] > 0) {
       const name = zone === 'fadeIn' ? 'fade in' : 'fade out';
@@ -4035,13 +4123,15 @@ export const SyncEditTimeline: React.FC<{
       },
       !several && { label: dub ? 'Line settings…' : 'Clip settings…', shortcut: 'F2', icon: <SlidersHorizontal className={icon} />, run: () => openProps(current.part.id) },
       'rule',
+      { label: 'Cut', shortcut: 'Ctrl + X', icon: <Scissors className={icon} />, run: () => cutParts() },
       { label: 'Copy', shortcut: 'Ctrl + C', icon: <Copy className={icon} />, run: () => copyParts() },
       { label: 'Duplicate', shortcut: 'Ctrl + D', icon: <CopyPlus className={icon} />, run: duplicate },
       clipboard.current !== null && { label: 'Paste', shortcut: 'Ctrl + V', icon: <ClipboardPaste className={icon} />, run: paste },
       !several && dub && onDownloadLine && current.unit && { label: 'Download line (WAV)', icon: <Download className={icon} />, run: () => onDownloadLine(current.key) },
       'rule',
       (dub || several) && { label: several ? 'Reset these lines' : 'Reset line', icon: <RotateCcw className={icon} />, run: act.reset },
-      { label: dub || several ? 'Remove' : current.file ? 'Remove clip' : 'Take off the dub', shortcut: 'Del', icon: <Trash2 className={icon} />, run: act.remove, danger: true },
+      { label: dub || several ? 'Remove' : current.file ? 'Remove clip' : 'Take off the dub', shortcut: 'Del', icon: <Trash2 className={icon} />, run: () => act.remove(), danger: true },
+      { label: 'Ripple delete', shortcut: 'Shift + Del', icon: <FoldHorizontal className={icon} />, run: () => act.remove(true), danger: true },
     ]);
     return { quick, list };
   };
@@ -4227,6 +4317,7 @@ export const SyncEditTimeline: React.FC<{
   const deleteTrack = (id: string) => {
     const track = trackById.get(id);
     if (!track) return;
+    if (trackLocked(id)) return sayLocked(trackLane(id));
     const gone = new Set(clipsOn(id).map(([key]) => key));
     const next = Object.fromEntries(Object.entries(committed).filter(([key]) => !gone.has(key)));
     commit(next, `Delete ${track.name}`, tracks.filter((t) => t.id !== id));
@@ -4245,6 +4336,7 @@ export const SyncEditTimeline: React.FC<{
   /** Puts `files` on track `trackId` (null: a new track at `index`) from `at`, end to end. */
   const addAudio = async (files: File[], at: number, trackId: string | null, index = tracks.length) => {
     if (!audio) return;
+    if (trackLocked(trackId)) return sayLocked(trackLane(trackId!));
     const wanted = files.filter(isAudioFile);
     if (wanted.length === 0) {
       say(files.length > 0 ? `${files[0].name} is not an audio file. Drop a WAV, MP3, FLAC, M4A or OGG.` : 'Drop an audio file.');
@@ -4305,7 +4397,7 @@ export const SyncEditTimeline: React.FC<{
     const { committed: base, tracks: list } = latest.current;
     const start = Math.max(0, at);
     const free = (id: string) => clipsOn(id, base).every(([, edit]) => edit.parts.every((p) => p.start >= start + info.duration - 1e-3 || p.start + partLength(p) <= start + 1e-3));
-    const held = list.find((t) => !t.videoInsertId && new RegExp(`^${name}( \\d+)?$`).test(t.name) && free(t.id));
+    const held = list.find((t) => !t.videoInsertId && !trackLocked(t.id) && new RegExp(`^${name}( \\d+)?$`).test(t.name) && free(t.id));
     const same = list.filter((t) => t.name.startsWith(name)).length;
     const track: AudioTrack = held ?? { id: newTrackId(), name: same ? `${name} ${same + 1}` : name, color: trackColor(list), gainDb: 0 };
     const key = `${AUDIO_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
@@ -4378,7 +4470,13 @@ export const SyncEditTimeline: React.FC<{
     fileInput.current?.click();
   };
 
-  /** What a track's menu offers; on the dub's own lanes, only adding. */
+  const lockEntry = (key: string): MenuItem => {
+    const on = lockSet.has(key);
+    const what = key === DUB_LOCK ? 'the dub' : 'track';
+    return { label: `${on ? 'Unlock' : 'Lock'} ${what}`, icon: on ? <LockOpen className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />, run: () => toggleLock(key) };
+  };
+
+  /** What a track's menu offers; on the dub's own lanes, adding and its lock. */
   const trackMenuEntries = (id: string | null, at?: number): MenuEntry[] => {
     const icon = 'w-3.5 h-3.5';
     const index = id ? tracks.findIndex((t) => t.id === id) : -1;
@@ -4395,7 +4493,7 @@ export const SyncEditTimeline: React.FC<{
               ...(chunks.length > 0
                 ? [{ label: 'Pick every line', shortcut: 'Ctrl A', icon: <ListChecks className={icon} />, run: () => {
                     setSelectedIds(chunks.map((c) => c.part.id));
-                    say(`${chunks.length} lines picked. Drag one to move them all; gain, fades and mute go to all of them.`);
+                    say(chunks.length > lockedParts.size ? `${chunks.length - lockedParts.size} lines picked. Drag one to move them all; gain, fades and mute go to all of them.` : 'Every sound track is locked: nothing on them is picked.');
                   } }]
                 : []),
             ];
@@ -4406,6 +4504,8 @@ export const SyncEditTimeline: React.FC<{
             ...background,
           ]
         : [];
+      // On the dub's name: its lock too.
+      if (at === undefined && onLockedLanesChange) add.push(...(add.length > 0 ? ['rule' as const] : []), lockEntry(DUB_LOCK));
       return here.length > 0 && add.length > 0 ? [...here, 'rule', ...add] : [...here, ...add];
     }
     const list: MenuEntry[] = [
@@ -4419,6 +4519,7 @@ export const SyncEditTimeline: React.FC<{
     const down = stepSlot(id, 1);
     if (up) list.push({ label: moveWords(id, up), icon: <ArrowUp className={icon} />, run: () => moveTrackTo(id, up) });
     if (down) list.push({ label: moveWords(id, down), icon: <ArrowDown className={icon} />, run: () => moveTrackTo(id, down) });
+    if (onLockedLanesChange) list.push('rule', lockEntry(trackLane(id)));
     list.push('rule', { label: 'Delete track', shortcut: 'Del', icon: <Trash2 className={icon} />, run: () => deleteTrack(id), danger: true });
     return list.filter((entry, n) => entry !== 'rule' || (n > 0 && n < list.length - 1 && list[n - 1] !== 'rule'));
   };
@@ -4485,7 +4586,7 @@ export const SyncEditTimeline: React.FC<{
     return () => root.removeEventListener('pointerdown', down, true);
   }, [pick]);
   /** What Ctrl + C copied: a stretch of the original, or picked lines and clips (each part as it was, with its line's key). */
-  const clipboard = useRef<{ kind: 'original'; from: number; to: number } | { kind: 'parts'; items: { key: string; part: SyncEditPart }[] } | null>(null);
+  const clipboard = useRef<{ kind: 'original'; from: number; to: number } | { kind: 'parts'; items: CopiedPart[]; cut?: boolean } | null>(null);
   /** Which was picked last, a stretch of the original or lines: what Ctrl + C copies when both are. */
   const lastPicked = useRef<'original' | 'parts'>('parts');
   useEffect(() => {
@@ -4518,6 +4619,7 @@ export const SyncEditTimeline: React.FC<{
 
   /** Puts `length` seconds of the original from `from` on the dub at `start`, as a clip of its own. */
   const putOriginal = (from: number, length: number, start: number, over: string[]) => {
+    if (dubLocked) return sayLocked(DUB_LOCK);
     const key = `${ORIGINAL_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
     const part: SyncEditPart = { id: newPartId(key), start, from, to: from + length, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
     commit(withParts(committed, key, [part]), `Put the original ${formatTime(from)} on the dub at ${formatTime(start)}`);
@@ -4616,8 +4718,13 @@ export const SyncEditTimeline: React.FC<{
     </ToolButton>
   );
 
+  /** A copied part: its line's or clip's key, and a clip's own file and track, to make the clip again once it is off the timeline. */
+  type CopiedPart = { key: string; part: SyncEditPart; clip?: Pick<SyncLineEdit, 'audio'> };
+  const copiedOf = (list: Chunk[]): CopiedPart[] =>
+    list.map((c) => ({ key: c.key, part: c.part, ...(isClip(c.key) && { clip: { ...(committed[c.key]?.audio && { audio: committed[c.key]!.audio }) } }) }));
   const copyPick = () => {
     if (!pick) return false;
+    videoBridge?.onCopied?.();
     clipboard.current = { kind: 'original', from: pick.from, to: pick.to };
     say(`Copied ${(pick.to - pick.from).toFixed(2)} s of the original. Ctrl + V puts it on the dub at the playhead.`);
     return true;
@@ -4634,24 +4741,45 @@ export const SyncEditTimeline: React.FC<{
    */
   const copyParts = () => {
     if (group.length === 0) return false;
-    clipboard.current = { kind: 'parts', items: group.map((c) => ({ key: c.key, part: c.part })) };
+    clipboard.current = { kind: 'parts', items: copiedOf(group) };
+    videoBridge?.onCopied?.();
     say(`Copied ${groupName(group)}. Ctrl + V puts ${group.length === 1 ? 'it' : 'them'} at the playhead, Ctrl + D right after.`);
     return true;
   };
+  /** Ctrl + X: the picked lines and clips go, and Ctrl + V puts them at the playhead. Pasted the first time they are the lines themselves, not copies. */
+  const cutParts = () => {
+    if (group.length === 0) return false;
+    const what = groupName(group);
+    const items = copiedOf(group);
+    const several = group.length > 1;
+    act.remove();
+    clipboard.current = { kind: 'parts', items, cut: true };
+    videoBridge?.onCopied?.();
+    say(`Cut ${what}. Ctrl + V puts ${several ? 'them' : 'it'} at the playhead; Undo brings ${several ? 'them' : 'it'} back.`);
+    return true;
+  };
   /** Copies of `items` with their first at `at`, the rest as far after it as they were; those whose line or clip is gone are left out. */
-  const placeCopies = (items: { key: string; part: SyncEditPart }[], at: number, label: string) => {
-    const known = new Set(lines.map((line) => line.key));
-    const usable = items.filter((item) => known.has(item.key));
+  const placeCopies = (items: CopiedPart[], at: number, label: string, cut = false) => {
+    const lineByKey = new Map(lines.map((line) => [line.key, line]));
+    // A clip taken off since can be made again from its file, as long as the file and its track are here.
+    const makes = ({ key, clip }: CopiedPart) => Boolean(clip) && (isOriginalClip(key) || Boolean(clip!.audio && trackFiles[clip!.audio.file] && trackById.has(clip!.audio.track)));
+    const usable = items.filter((item) => lineByKey.has(item.key) || makes(item));
     if (usable.length === 0) return say(items.length > 0 ? 'What was copied is no longer on the timeline.' : 'Pick a line or a clip, then Ctrl + C.');
+    const lockedLane = usable.map(({ key, clip }) => lockKeyOf(isAudioClip(key) ? trackLane((committed[key]?.audio ?? clip!.audio!).track) : '')).find((key) => lockSet.has(key));
+    if (lockedLane) return sayLocked(lockedLane);
     const first = Math.min(...usable.map((item) => item.part.start));
     const shift = Math.max(0, at) - first;
     let next = committed;
     const ids: string[] = [];
-    for (const { key, part } of usable) {
-      const line = lines.find((l) => l.key === key)!;
-      const copy: SyncEditPart = { ...part, id: newPartId(key), start: Math.max(0, part.start + shift), copy: true };
-      next = withParts(next, key, [...partsOf(next, line, rate), copy]);
-      ids.push(copy.id);
+    for (const { key, part, clip } of usable) {
+      const line = lineByKey.get(key);
+      if (!next[key] && clip) next = { ...next, [key]: { ...clip, parts: [], locked: true } };
+      const there = line && !clip ? partsOf(next, line, rate) : next[key]?.parts ?? [];
+      // Cut and not back yet: the line itself goes there. Pasted again, or copied, it is a copy.
+      const itself = cut && !there.some((p) => p.id === part.id);
+      const placed: SyncEditPart = { ...part, start: Math.max(0, part.start + shift), ...(!itself && { id: newPartId(key), copy: true }) };
+      next = withParts(next, key, [...there, placed]);
+      ids.push(placed.id);
     }
     const what = usable.length === 1 ? (isClip(usable[0].key) ? 'a clip' : 'a line') : `${usable.length} parts`;
     commit(next, `${label} ${what} at ${formatTime(Math.max(0, at))}`);
@@ -4662,14 +4790,14 @@ export const SyncEditTimeline: React.FC<{
   const paste = () => {
     const copied = clipboard.current;
     if (!copied) return say('Pick lines or clips (or drag across the original), then Ctrl + C to copy.');
-    if (copied.kind === 'parts') return placeCopies(copied.items, currentTime, 'Paste');
+    if (copied.kind === 'parts') return placeCopies(copied.items, currentTime, 'Paste', copied.cut);
     const place = placeOriginal(currentTime, copied.to - copied.from);
     putOriginal(copied.from, place.length, place.start, place.over);
   };
   const duplicate = () => {
     if (group.length === 0) return say('Pick a line or a clip to duplicate it.');
     placeCopies(
-      group.map((c) => ({ key: c.key, part: c.part })),
+      copiedOf(group),
       Math.max(...group.map((c) => partEnd(c.part))),
       'Duplicate'
     );
@@ -4833,6 +4961,7 @@ export const SyncEditTimeline: React.FC<{
       // The drag is over; the lines are back.
     } else if (tighten && !mod && (key === 'Enter' || key === 'Escape')) (key === 'Enter' ? applyTighten : closeTighten)();
     else if (mod && lower === 'c') done = copy();
+    else if (mod && !e.shiftKey && !e.altKey && lower === 'x') done = cutParts();
     else if (mod && lower === 'v') paste();
     else if (mod && lower === 'd') duplicate();
     else if (mod && lower === 'z') (e.shiftKey ? act.redo : act.undo)();
@@ -4872,7 +5001,7 @@ export const SyncEditTimeline: React.FC<{
     else if (lower === 't' && onOpenTakes) openTakes();
     else if (lower === 'd') (tighten?.settings.silence === 'keep' ? closeTighten : openSplit)();
     else if (lower === 'q') (tighten?.settings.silence === 'remove' ? closeTighten : openTighten)();
-    else if (key === 'Delete' || key === 'Backspace') act.remove();
+    else if (key === 'Delete' || key === 'Backspace') act.remove(e.shiftKey);
     else if (key === 'Escape') {
       setSelected(null);
       setPick(null);
@@ -5068,13 +5197,23 @@ export const SyncEditTimeline: React.FC<{
               return overlap > Math.min(0.05, (s.to - s.from) / 2);
             })
         );
-        if (under.length === 0 || Math.abs(by) < 0.0005) return false;
+        if (under.length === 0 || dubLocked || Math.abs(by) < 0.0005) return false;
         const result = shiftedMany(committed, under, by, false, chunks);
         if (Math.abs(result.moved) < 0.0005) return false;
         before(result.moved);
         commit(result.edits, `Move ${groupName(under)} ${formatShift(result.moved)} with ${spans.length === 1 ? 'its caption' : 'their captions'}`);
         return true;
       },
+      hasCopied: () => clipboard.current !== null,
+      forgetCopied: () => (clipboard.current = null),
+      soundsOf: (ids) =>
+        Object.fromEntries(
+          ids.flatMap((id) => {
+            const edit = committed[videoInsertClipKey(id)];
+            const track = trackById.get(edit?.audio?.track ?? '');
+            return edit && track ? [[id, { edit, track }]] : [];
+          })
+        ),
       key: (e) => {
         if (e.defaultPrevented) return false;
         onKeyDown(e as unknown as React.KeyboardEvent<HTMLDivElement>);
@@ -5411,6 +5550,19 @@ export const SyncEditTimeline: React.FC<{
           )}
         </div>
         {main && !bankPeaks && bankBlob && <span className="absolute right-2 bottom-1 text-[10px] text-slate-500 pointer-events-none">Drawing the waveforms…</span>}
+        {/* A locked track, hatched as in DaVinci */}
+        {lockSet.size > 0 &&
+          lanes
+            .filter((n) => laneHeights[n] > 0 && lockSet.has(lockKeyOf(laneNames[n])))
+            .map((n) => (
+              <span
+                key={`lock:${laneNames[n]}`}
+                aria-hidden="true"
+                data-locked-lane=""
+                className={`absolute left-0 right-0 z-[19] pointer-events-none ${geometry ? '' : 'top-0 bottom-0'}`}
+                style={{ background: 'repeating-linear-gradient(135deg, rgba(10,11,13,0.5) 0 5px, transparent 5px 11px)', ...(geometry && laneBox(n)) }}
+              />
+            ))}
         {/* A track being dragged up or down: its lane lit, and where it would go */}
         {dragged !== undefined && inRow(dragged) && (
           <span aria-hidden="true" className="absolute left-0 right-0 z-20 pointer-events-none bg-indigo-400/10" style={laneBox(dragged)} />
@@ -5433,6 +5585,26 @@ export const SyncEditTimeline: React.FC<{
   // Edit timing counts the Original's lines, drawn there as clips one by one; Video edit keeps its own count (the whole source is one clip there).
   const sourceClipCount = compactVideo ? Math.max(1, chunks.filter((c) => c.original && !c.file).length) : baseReport.units.length;
   const dubClipCount = chunks.filter((c) => !c.file && !c.original).length;
+  /** The padlock on a track's name, as on the picture's tracks. */
+  const lockButton = (key: string) => {
+    if (!onLockedLanesChange) return undefined;
+    const on = lockSet.has(key);
+    const name = key === DUB_LOCK ? 'the dub' : lockName(key);
+    return (
+      <button
+        type="button"
+        data-track-lock=""
+        aria-pressed={on}
+        data-on={on || undefined}
+        aria-label={`${on ? 'Unlock' : 'Lock'} ${name}`}
+        title={on ? `Locked: nothing on ${name === 'the dub' ? 'the dub' : 'this track'} moves, trims or cuts by hand. Click to unlock` : `Lock ${name}: nothing on it moves, trims or cuts by hand${key === DUB_LOCK ? '. Sync, retakes and Auto-fix still work' : ''}`}
+        onClick={() => toggleLock(key)}
+        className={`shrink-0 w-5 h-5 -my-1 rounded-md grid place-items-center hover:bg-slate-800 cursor-default ${on ? 'text-amber-300' : 'text-slate-500 hover:text-slate-100'}`}
+      >
+        {on ? <Lock className="w-3 h-3" /> : <LockOpen className="w-3 h-3" />}
+      </button>
+    );
+  };
   const trackHeadFor = (track: AudioTrack) => {
     const own = chunks.filter((c) => c.file && c.lane === trackLane(track.id));
     const first = own[0]?.file && trackFiles[own[0].file.id];
@@ -5455,6 +5627,7 @@ export const SyncEditTimeline: React.FC<{
         onMenu={(x, y) => setTrackMenu({ x, y, track: track.id })}
         onDragStart={(e) => startTrackDrag(e, track.id)}
         dragging={Boolean(trackDrag?.moved && trackDrag.id === track.id)}
+        lock={lockButton(trackLane(track.id))}
         first={false}
         badge={compactVideo ? `A${baseLanes.length + tracks.findIndex((t) => t.id === track.id) + 1}` : undefined}
         height={laneHeights[laneIndex.get(trackLane(track.id)) ?? 0]}
@@ -5785,7 +5958,7 @@ export const SyncEditTimeline: React.FC<{
               <Play className="w-3.5 h-3.5" />
             </IconButton>
             {current.original ? (
-              <IconButton label={current.file ? 'Remove clip' : 'Take off the dub'} shortcut="Del" onClick={act.remove}>
+              <IconButton label={current.file ? 'Remove clip' : 'Take off the dub'} shortcut="Del" onClick={() => act.remove()}>
                 <Trash2 className="w-3.5 h-3.5" />
               </IconButton>
             ) : (
@@ -6358,10 +6531,11 @@ export const SyncEditTimeline: React.FC<{
               {/* One Dub track: the whole dub's level, mute and solo; who speaks, by colour; a track each on a click */}
               <div data-badge="A1" className="calm-row px-2 py-1 flex flex-col justify-center gap-1 overflow-hidden" style={{ height: laneHeights[laneIndex.get('') ?? 0] }}>
                 {renderTrackHead ? (
-                  renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400')
+                  renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400', lockButton(DUB_LOCK))
                 ) : (
                   <span className="flex items-center gap-1.5">
                     <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
+                    {lockButton(DUB_LOCK)}
                   </span>
                 )}
                 {/* Video edit (Mock C) shows who speaks only while the pointer is over the head */}
@@ -6417,6 +6591,7 @@ export const SyncEditTimeline: React.FC<{
                   lines={chunks.filter((c) => c.lane === name && !c.part.muted).length}
                   heard={!silencedLanes.has(name)}
                   live={live}
+                  lock={lockButton(DUB_LOCK)}
                 />
               ))}
             </div>
@@ -6427,7 +6602,7 @@ export const SyncEditTimeline: React.FC<{
               style={{ height: laneHeights[laneIndex.get('') ?? 0] }}
               onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
             >
-              {renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400')}
+              {renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400', lockButton(DUB_LOCK))}
               {clipCountTag(dubClipCount)}
             </div>
           ) : (
@@ -6438,6 +6613,7 @@ export const SyncEditTimeline: React.FC<{
               onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
             >
               <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
+                    {lockButton(DUB_LOCK)}
               {clipCountTag(dubClipCount)}
             </div>
           )}

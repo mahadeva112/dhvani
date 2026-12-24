@@ -549,6 +549,8 @@ export interface BatchJob {
   syncTrackHeights?: Record<string, number> | null;
   /** Snap (the magnet) turned off: kept with the project and shared by Edit timing and Video edit. Unset = on. A view setting: not in the undo history. */
   syncSnapOff?: boolean | null;
+  /** Locked sound tracks (DUB_LOCK for the dub, else a track's lane): nothing on them changes by hand. A view setting: not in the undo history. */
+  syncLockedLanes?: string[] | null;
   /** Link off (Video edit): the dub and its captions move on their own. Unset = linked, each moving the other. A view setting: not in the undo history. */
   captionLinkOff?: boolean | null;
   /** The dub's words on each line's take, lined up once per take for captions on the voice (services/voiceWords.ts). Not in the undo history. */

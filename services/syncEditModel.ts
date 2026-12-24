@@ -196,6 +196,9 @@ export const isAudioClip = (key: string) => key.startsWith(AUDIO_CLIP_PREFIX);
 /** A clip rather than a line of the dub: of the original, or of a file from outside. */
 export const isClip = (key: string) => isOriginalClip(key) || isAudioClip(key);
 
+/** The dub's own lanes in a project's locked tracks (syncLockedLanes); an added track goes by its lane (trackLane). */
+export const DUB_LOCK = 'dub';
+
 /** One track of outside audio, as its lane shows it. */
 export interface AudioTrack {
   id: string;

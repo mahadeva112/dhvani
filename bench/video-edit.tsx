@@ -20,6 +20,7 @@ import { CutListWindow, ProjectSaveWindow } from '../components/ExportExtras';
 import '../index.css';
 import { VideoEditWindow } from '../components/VideoEditWindow';
 import { PresetShareWindow } from '../components/PresetShareWindow';
+import { TrackStrip } from '../components/TrackStrip';
 import { ProHeader } from '../components/ProHeader';
 import { VideoExportWindow } from '../components/VideoExportWindow';
 import { RenderQueueWindow } from '../components/RenderQueueWindow';
@@ -73,6 +74,7 @@ const ORIGINAL = REAL ? makeOriginal() : null;
 const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
   const [edits, setEdits] = useState<SyncEdits | null>(null);
   const [snapOff, setSnapOff] = useState(false);
+  const [locks, setLocks] = useState<string[]>([]);
   const [heights, setHeights] = useState<Record<string, number> | null>(null);
   // Audio tracks (pack 6): files dropped on empty space make a track, decoded here as the app does.
   const [audioTracks, setAudioTracks] = useState<AudioTrack[]>([]);
@@ -118,6 +120,7 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
       onSeek={onSeek}
       onPlayFrom={onSeek}
       onClose={() => {}}
+      renderTrackHead={(_track, label, dot, badge) => <TrackStrip label={label} dot={dot} badge={badge} level={{ db: 0, muted: false }} soloed={false} heard onLevelChange={() => {}} onSolo={() => {}} isPlaying={false} />}
       speakerLanes={speakerLanes}
       extraLanes={lanes}
       onDropVideo={onDropVideo}
@@ -127,6 +130,8 @@ const RealTimeline: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[], 
       videoBridge={videoBridge}
       snap={!snapOff}
       onSnapChange={(on) => setSnapOff(!on)}
+      lockedLanes={locks}
+      onLockedLanesChange={setLocks}
       leadIn={leadIn}
       onLeadInChange={onLeadInChange}
       trackHeights={heights}

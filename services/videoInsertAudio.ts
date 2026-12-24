@@ -1,5 +1,5 @@
 import type { BatchJob } from '../types';
-import { AUDIO_CLIP_PREFIX, type AudioFileRecord, type AudioTrack, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
+import { AUDIO_CLIP_PREFIX, trackLane, type AudioFileRecord, type AudioTrack, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
 import { insertFrom, insertSpeed, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 
 export interface VideoInsertAudio {
@@ -12,6 +12,8 @@ export interface VideoInsertChange {
   linked?: boolean;
   /** Clips cut from another, by new id: the half gets its sound from the clip it was cut from. */
   splitFrom?: Record<string, string>;
+  /** Clips cut and pasted back, by new id: the sound the cut one had and its track, as the cut one is no longer there to copy it from. */
+  sounds?: Record<string, { edit: SyncLineEdit; track: AudioTrack }>;
 }
 
 export type ChangeVideoInserts = (clips: VideoInsert[], limit: number, audio?: VideoInsertAudio[], change?: VideoInsertChange) => void;
@@ -44,11 +46,11 @@ const wholeParts = (key: string, clip: VideoInsert, audioDuration: number, limit
 
 /** One project change for the video clips and the sound they brought in. */
 export const updateVideoInserts = (
-  job: Pick<BatchJob, 'videoInserts' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles'>,
+  job: Pick<BatchJob, 'videoInserts' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes'>,
   clips: VideoInsert[],
   limit: number,
   recordings: AudioFileRecord[],
-  { linked = true, splitFrom = {} }: VideoInsertChange = {}
+  { linked = true, splitFrom = {}, sounds = {} }: VideoInsertChange = {}
 ): Partial<BatchJob> => {
   const previous = job.videoInserts ?? [];
   const before = new Map(previous.map((clip) => [clip.id, clip]));
@@ -58,14 +60,17 @@ export const updateVideoInserts = (
   const files = [...(job.syncAudioFiles ?? []), ...recordings];
   const durations = new Map(files.map((file) => [file.id, file.duration]));
   let audioChanged = false;
+  // Sound on a locked track stays as it is, as with Linked off.
+  const locked = new Set(job.syncLockedLanes ?? []);
+  const held = (edit?: SyncLineEdit) => Boolean(edit?.audio && locked.has(trackLane(edit.audio.track)));
 
   for (const clip of previous) {
     const key = videoInsertClipKey(clip.id);
     const edit = edits[key];
     const moved = byId.get(clip.id);
     if (!moved) {
-      // A detached clip's sound stays on its track when the picture goes.
-      if (clip.detached) continue;
+      // A detached clip's sound, or one on a locked track, stays on its track when the picture goes.
+      if (clip.detached || held(edit)) continue;
       delete edits[key];
       const used = new Set(Object.values(edits).map((other) => other.audio?.track));
       const remaining = tracks.filter((track) => track.videoInsertId !== clip.id || used.has(track.id));
@@ -73,7 +78,7 @@ export const updateVideoInserts = (
       tracks = remaining;
       continue;
     }
-    if (!edit?.audio || !linked || moved.detached || moved === clip) continue;
+    if (!edit?.audio || !linked || held(edit) || moved.detached || moved === clip) continue;
     const changed =
       moved.start !== clip.start || insertFrom(moved) !== insertFrom(clip) || videoInsertEnd(moved, limit) !== videoInsertEnd(clip, limit) || insertSpeed(moved) !== insertSpeed(clip) || Boolean(moved.freeze) !== Boolean(clip.freeze);
     if (!changed) continue;
@@ -93,12 +98,28 @@ export const updateVideoInserts = (
     const clip = byId.get(id);
     const parent = before.get(parentId);
     const edit = edits[videoInsertClipKey(parentId)];
-    if (!clip || before.has(id) || !parent?.id || parent.detached || !edit?.audio) continue;
+    if (!clip || before.has(id) || !parent?.id || parent.detached || !edit?.audio || held(edit)) continue;
     const duration = durations.get(edit.audio.file) ?? 0;
     const key = videoInsertClipKey(id);
     const parts = wholeParts(key, clip, duration, limit, edit.parts[0]);
     if (parts.length === 0) continue;
     edits[key] = { ...edit, parts };
+    audioChanged = true;
+  }
+
+  // A clip cut (Ctrl + X) and pasted: its sound comes back with it, on its own track, made again when that went too.
+  for (const [id, sound] of Object.entries(sounds)) {
+    const clip = byId.get(id);
+    if (!clip || before.has(id) || !sound.edit.audio) continue;
+    const key = videoInsertClipKey(id);
+    const parts = wholeParts(key, clip, durations.get(sound.edit.audio.file) ?? 0, limit, sound.edit.parts[0]);
+    if (parts.length === 0) continue;
+    let track = tracks.find((t) => t.id === sound.track.id && !locked.has(trackLane(t.id)));
+    if (!track) {
+      track = { ...sound.track, id: `video:${id}`, videoInsertId: id };
+      tracks = [...tracks, track];
+    }
+    edits[key] = { ...sound.edit, audio: { ...sound.edit.audio, track: track.id }, parts };
     audioChanged = true;
   }
 
