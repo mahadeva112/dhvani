@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.32',
+    changes: [
+      'Export: no more loading ring on the tab. While an MP4 is made and you look at another tab, a thin line under Video shows how far it is.',
+    ],
+  },
+  {
     version: '1.6.31',
     changes: [
       'Dub many, on the first page and in Tools: several files into several languages in one go, with the credits shown first and a limit you set. It works on by itself, also after a restart.',
