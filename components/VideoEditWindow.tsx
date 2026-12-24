@@ -103,6 +103,7 @@ import { mergeSubtitles, splitSubtitleAt, subtitleStats, type WordTime } from '.
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
+import { SayItPanel, useSayIt } from './SayItPanel';
 import { ReferenceViewer } from './ReferenceViewer';
 import { copyLaneOf, copyLanes } from '../services/motionCopy';
 import { CopyCompareViewer, CopyGraphicInspector, CopyGraphicPanel, CopyLayerBar, LayerEye, useCopyGraphic } from './CopyGraphic';
@@ -386,7 +387,7 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
  * looks. Script, Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
  */
 type SectionId = 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
-type PageId = PanelId | 'script' | 'screen' | 'copy' | 'suggest';
+type PageId = PanelId | 'script' | 'screen' | 'copy' | 'suggest' | 'say';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
   { id: 'media', label: 'Media', icon: MediaIcon, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
@@ -439,12 +440,13 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     id: 'ai',
     label: 'AI tools',
     icon: AiToolsIcon,
-    hint: 'Suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
+    hint: 'An animation said in words, suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
     pages: [
       { id: 'suggest', label: 'Suggestions' },
       { id: 'screen', label: 'Screen text' },
       { id: 'generate', label: 'Generate' },
       { id: 'copy', label: 'Copy animation' },
+      { id: 'say', label: 'Say it' },
     ],
   },
 ];
@@ -575,9 +577,9 @@ const readInspectorWidth = (): number | null => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; inspector: boolean; mix: boolean };
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: true, script: false, captions: false, screen: false, suggest: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, script: false, captions: false, screen: false, suggest: false, say: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -1976,13 +1978,14 @@ export const VideoEditWindow: React.FC<{
       const on = want === 'flip' ? !was[name] : want;
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
-      // The Library, the Script, the Captions panel, Screen text and Suggestions share the left: one at a time.
-      if (on && (name === 'library' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest')) {
+      // The Library, the Script, the Captions panel, Screen text, Suggestions and Say it share the left: one at a time.
+      if (on && (name === 'library' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say')) {
         next.library = name === 'library';
         next.script = name === 'script';
         next.captions = name === 'captions';
         next.screen = name === 'screen';
         next.suggest = name === 'suggest';
+        next.say = name === 'say';
       }
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
@@ -2190,7 +2193,7 @@ export const VideoEditWindow: React.FC<{
     keepInspectorWidth(null);
   };
   const rightShown = panels.inspector && !detachedInspector.detached ? inspectorShown : 0;
-  const leftOpen = pageOpen || panels.script || panels.captions || panels.screen || panels.suggest;
+  const leftOpen = pageOpen || panels.script || panels.captions || panels.screen || panels.suggest || panels.say;
   const libraryShown = Math.round(Math.min(leftOpen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
@@ -2618,6 +2621,25 @@ export const VideoEditWindow: React.FC<{
     [video.url, personVersion, videoSize, frame, personOn, showCut, v1, v1Keys]
   );
 
+  /** Say it (AI tools): a text's animation said in words; its draft shows on the picture and T1 while the page is open, and joins the project when kept. */
+  const sayIt = useSayIt({
+    texts: textsNow,
+    picked: focus === 'text' ? (textsNow.find((t) => t.id === selectedTextId) ?? null) : null,
+    playhead: clock.currentTime,
+    length,
+    aspect: () => {
+      const size = frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : videoSize;
+      return size ? size.width / size.height : aspect || 16 / 9;
+    },
+    onSeek,
+    onTextsChange: (next) => onTextsChange(next),
+    onKept: (id) => {
+      setSelectedTextId(id);
+      setFocus('text');
+    },
+  });
+  const sayDraft = panels.say ? sayIt.draft : null;
+  const sayHides = panels.say ? sayIt.hides : null;
   const lanes = useMemo<ExtraLane[]>(() => {
     const videoLane = (laneClock: LaneClock) => {
       const { pct, windowSeconds, onScreen, timeAt } = laneClock;
@@ -3091,6 +3113,16 @@ export const VideoEditWindow: React.FC<{
             </div>
           );
         })}
+        {/* Say it: the draft, over the text it changes or on its own; it takes no clicks, as it is not in the project yet */}
+        {which === 'front' && !copyLane && kineticRow === undefined && sayDraft && onScreen(sayDraft.start, sayDraft.end) && (
+          <div
+            data-say-draft=""
+            className="absolute top-1 bottom-1 z-10 min-w-[3px] rounded-[4px] border border-dashed border-indigo-300 bg-indigo-500/45 px-1.5 text-[10.5px] leading-[18px] text-white truncate pointer-events-none"
+            style={{ left: `${pct(sayDraft.start)}%`, width: `${((sayDraft.end - sayDraft.start) / windowSeconds) * 100}%` }}
+          >
+            Draft · {sayDraft.text.replace(/\n/g, ' ')}
+          </div>
+        )}
       </div>
       );
     };
@@ -3316,7 +3348,7 @@ export const VideoEditWindow: React.FC<{
         key: 'texts',
         label: 'T1',
         kind: 'text' as const,
-        visibility: { label: 'Text overlays', shownByDefault: textsNow.some((t) => !t.screen && !t.sub2 && !t.copy) },
+        visibility: { label: 'Text overlays', shownByDefault: Boolean(sayDraft) || textsNow.some((t) => !t.screen && !t.sub2 && !t.copy) },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
         bars: textsNow.filter((t) => !t.behind && !t.screen && !t.sub2 && !t.copy && !t.kinetic).map((t) => ({ start: t.start, end: t.end, id: t.id })),
@@ -3483,7 +3515,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, gaps, inPieces, v1CutTimes, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies]);
+  }, [pieces, gaps, inPieces, v1CutTimes, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -4291,7 +4323,7 @@ export const VideoEditWindow: React.FC<{
       }
     : {};
   /** The page open at the left, and the rail button it is under. */
-  const pageNow: PageId = panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
+  const pageNow: PageId = panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
   const section = sectionOf(pageNow);
   /** Audio's wide panel, while Audio is the section at the left. */
   const soundDeckOpen = wideSound && leftOpen && section.id === 'audio';
@@ -4303,7 +4335,7 @@ export const VideoEditWindow: React.FC<{
     setLastPage((was) => ({ ...was, [to]: page }));
     if (page === 'script') showPanel('script', true);
     else if (page === 'captions') showPanel('captions', true);
-    else if (page === 'suggest') showPanel('suggest', true);
+    else if (page === 'suggest' || page === 'say') showPanel(page, true);
     else if (page === 'screen' || page === 'copy') {
       setCopyPage(page === 'copy');
       showPanel('screen', true);
@@ -4327,6 +4359,7 @@ export const VideoEditWindow: React.FC<{
       if (panels.script) showPanel('script', false);
       else if (panels.captions) showPanel('captions', false);
       else if (panels.suggest) showPanel('suggest', false);
+      else if (panels.say) showPanel('say', false);
       else if (panels.screen) showPanel('screen', false);
       else showPanel('library', false);
       return;
@@ -5536,7 +5569,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : (
+              {panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (
@@ -6577,7 +6610,9 @@ export const VideoEditWindow: React.FC<{
                     platform={platform}
                     thirds={thirds}
                     texts={(() => {
-                      const own = (screen.before ? textsNow.filter((t) => !t.screen) : textsNow).filter((t) => t.id !== preview?.hideText);
+                      const own = (screen.before ? textsNow.filter((t) => !t.screen) : textsNow).filter((t) => t.id !== preview?.hideText && t.id !== sayHides);
+                      // Say it's draft at its own time while the video plays (in front: cutting the person out waits until it is kept).
+                      if (sayDraft && clock.isPlaying) return [...own, sayDraft.behind ? { ...sayDraft, behind: false } : sayDraft];
                       return preview?.text ? [...own, preview.text] : own;
                     })()}
                     selectedTextId={shown === 'text' ? selectedTextId : null}
@@ -6592,6 +6627,10 @@ export const VideoEditWindow: React.FC<{
                     person={personCut}
                   />
                   {/* An effect pointed at in the Library: the picked text (or a caption's words) doing it, over and over */}
+                  {/* Say it's draft while the video stands still: coming, staying and going, over and over */}
+                  {sayDraft && !clock.isPlaying && !preview && sayDraft.start <= clock.currentTime && clock.currentTime < sayDraft.end && (
+                    <TextMotionCanvas bare item={sayDraft} playing className="absolute inset-0 w-full h-full pointer-events-none" />
+                  )}
                   {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
                   {screenOpen && !copyPage && !framed && !refItem && <ScreenBoxes screen={screen} clock={runs ? { ...clock, currentTime: v1SourceAt(runs, clock.currentTime) ?? -1 } : clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
@@ -6599,12 +6638,12 @@ export const VideoEditWindow: React.FC<{
                 {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
                 {clock.currentTime < -0.001 && <div aria-hidden="true" className="absolute inset-0 bg-black pointer-events-none" />}
                 {/* What the pointer rests on in the Library: shown, not added (a click adds it) */}
-                {preview && (
+                {(preview || sayDraft) && (
                   <span
                     role="status"
                     className="absolute left-2 top-2 z-20 max-w-[60%] truncate px-1.5 h-5 leading-5 rounded-[2px] border border-white/25 bg-black/60 text-[10px] font-semibold uppercase tracking-[0.06em] text-white pointer-events-none"
                   >
-                    Preview · {preview.label}
+                    {preview ? `Preview · ${preview.label}` : `Draft${sayDraft?.behind ? ' · goes behind the person once kept' : ' · not kept yet'}`}
                   </span>
                 )}
                 {fullscreen && (
