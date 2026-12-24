@@ -9,8 +9,8 @@ name: Release
 # Windows and Linux publish as soon as they are built. GitHub's macOS machines
 # can take hours to come free (a job not picked up in 15 minutes is cancelled),
 # so nothing here waits for them: the macOS files join the same release when
-# they are ready. If only the macOS jobs were cancelled, rerun just those with
-# `gh run rerun <id> --failed`; the published release is not touched.
+# they are ready. If only the macOS jobs were cancelled, mac-retry.yml reruns
+# just those on its own; the published release is not touched.
 on:
   push:
     tags: ['v*.*.*']
