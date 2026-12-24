@@ -192,7 +192,9 @@ const Frame: React.FC = () => {
                 const { label, title, icon: TabIcon } = TABS[k];
                 const on = k === kind;
                 const why = on ? undefined : off[k];
-                const share = shares[k];
+                // Its own page shows how far it is; the tab says so only while another page is in view.
+                const share = on ? undefined : shares[k];
+                const made = share === undefined ? '' : ` · ${Math.round(share * 100)} % made`;
                 return (
                   <button
                     key={k}
@@ -203,15 +205,16 @@ const Frame: React.FC = () => {
                     aria-controls={`export-page-${k}`}
                     aria-disabled={why ? true : undefined}
                     tabIndex={on ? 0 : -1}
-                    title={why ?? `${title} (Ctrl + ${i + 1})`}
+                    title={why ?? `${title}${made} (Ctrl + ${i + 1})`}
                     onClick={() => go(k)}
                   >
                     <TabIcon className="w-5 h-5" />
                     {label}
-                    {share !== undefined ? (
-                      <span className="xw-ring" style={{ '--share': `${Math.round(share * 100)}%` } as React.CSSProperties} aria-label={`${Math.round(share * 100)} % made`} />
-                    ) : (
-                      k === 'queue' && waiting > 0 && <span className="xw-count">{waiting}</span>
+                    {k === 'queue' && waiting > 0 && <span className="xw-count">{waiting}</span>}
+                    {share !== undefined && (
+                      <span className="xw-line" aria-hidden="true">
+                        <i style={{ transform: `scaleX(${share})` }} />
+                      </span>
                     )}
                   </button>
                 );

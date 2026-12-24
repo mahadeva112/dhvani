@@ -96,15 +96,10 @@
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 2px rgb(0 0 0 / 0.4);
   transition: transform var(--slow) var(--go), width var(--slow) var(--go);
 }
-.xw-count, .xw-ring { position: absolute; top: 4px; left: calc(50% + 8px); }
-.xw-count { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--color-indigo-500); color: #fff; font-size: 10.5px; font-weight: 650; line-height: 16px; text-align: center; }
-.xw-ring {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: conic-gradient(var(--color-indigo-300) var(--share), #4a4d57 0);
-  mask: radial-gradient(circle, transparent 5px, #000 5.5px);
-}
+.xw-count { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--color-indigo-500); color: #fff; font-size: 10.5px; font-weight: 650; line-height: 16px; text-align: center; }
+/* How far a file is, under the name of a tab that is not in view. */
+.xw-line { position: absolute; left: calc(50% - 18px); bottom: 3px; width: 36px; height: 2px; border-radius: 1px; background: rgb(255 255 255 / 0.12); overflow: hidden; }
+.xw-line i { display: block; height: 100%; background: var(--color-indigo-300); transform-origin: left; transition: transform 0.3s linear; }
 
 /* The pages lie on each other, each as wide as itself and in the middle; one is in view. */
 .xw-body { position: relative; overflow: hidden; }
