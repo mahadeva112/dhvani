@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.42',
+    changes: [
+      'Video edit: AI tools has a new page, Say it. Write in any language what a text should do, such as "drops in, then glows", and see it on the picture as a draft. Say more to change it, and Keep to put it in the project. It uses your AI key.',
+      'Moving texts, captions and motion clips are smoother in the MP4: every frame of the video gets its own picture.',
+    ],
+  },
+  {
     version: '1.6.41',
     changes: [
       'Video edit: the two Link buttons in the timeline bar no longer look alike. The voice over a caption keeps the captions and the dub together; the chain keeps a clip and its own sound together.',
