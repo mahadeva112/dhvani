@@ -16,7 +16,7 @@ export interface LinkChoice {
   bytes: number;
   ext: string;
 }
-interface VideoInfo {
+export interface VideoInfo {
   kind: 'youtube' | 'drive';
   title: string;
   by: string;
@@ -24,7 +24,7 @@ interface VideoInfo {
   thumb: string | null;
   choices: LinkChoice[];
 }
-interface FolderInfo {
+export interface FolderInfo {
   kind: 'folder';
   title: string;
   by: string;

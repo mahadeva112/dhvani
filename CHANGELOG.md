@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Dub many
+
+- **Several files into several languages, start to finish.** Under the drop area on the first page, and in Tools and settings. Files go down, languages across; untick what is not wanted, see the credits and the time, and start once.
+- **It works by itself.** Each file is transcribed once, whatever the number of languages. Voices are picked by who speaks, Sadhguru always in Sadhguru's voice, or pick the men's and women's voices yourself. Then the translation, Dub & sync, Auto-fix, a last check, and the MP4, WAV, SRT and project file in a folder beside the source.
+- **Nothing over your credit limit.** A dub that would pass it is not voiced; raise the limit and it goes on.
+- **Stop for my check**, if you like: each translation waits to be read and changed before it is voiced.
+- **To hear.** Only the lines Dhvani is not sure of, original and dub side by side: say it sounds right, or have it read again in the same words. No word is ever changed.
+- **One that stops does not hold up the others**, and it goes on after a pause or a restart without paying again for lines already voiced. Close the window and it works on; the header shows how far it is.
+
 ### Export
 
 - **One Export window with its tabs at the top.** Video, DaVinci, Subtitles, Dub audio, Cut list, Project and Queue slide from one to another, and the window grows or shrinks to each. Before, every tab was a window of its own: the screen blinked and the window jumped at each click.

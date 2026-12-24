@@ -23,6 +23,7 @@ import { clickupRouter } from './routes/clickup.js';
 import { linkImportRouter } from './routes/linkImport.js';
 import { sweepDownloads } from './lib/linkImport.js';
 import { agentRouter } from './routes/agent.js';
+import { batchRouter, openBatch } from './routes/batch.js';
 import { cartesiaRouter } from './routes/cartesia.js';
 import { transliterateRouter } from './routes/transliterate.js';
 import { syncRouter } from './routes/sync.js';
@@ -185,6 +186,9 @@ if (config.rateLimitPerMinute > 0) {
         req.path === '/client-log' ||
         req.path === '/transliterate' ||
         req.path.startsWith('/settings') ||
+        // Dub many: the window asks how far it is all along; what it sends to a provider goes by the paid routes.
+        req.path === '/batch' ||
+        req.path.startsWith('/batch/') ||
         req.path === '/sync/edit/render' ||
         // MP4 export sends one PUT per caption picture (a 10-minute video has hundreds); all local ffmpeg work.
         (req.method === 'PUT' && /^\/video-export\/[^/]+\/files\/[^/]+$/.test(req.path)) ||
@@ -208,7 +212,7 @@ if (config.rateLimitPerMinute > 0) {
 app.use((req, _res, next) => {
   // An open original is read in hundreds of Ranges; only its upload and its closing are worth a line.
   const originalRead = req.method === 'GET' && req.path.startsWith('/api/media/originals/');
-  if (req.path !== '/api/health' && req.path !== '/api/client-log' && !originalRead) logger.info(`${req.method} ${req.path}`);
+  if (!(req.method === 'GET' && req.path === '/api/batch') && req.path !== '/api/health' && req.path !== '/api/client-log' && !originalRead) logger.info(`${req.method} ${req.path}`);
   next();
 });
 
@@ -240,6 +244,7 @@ app.use('/api', archiveRouter);
 app.use('/api', clickupRouter);
 app.use('/api', linkImportRouter);
 app.use('/api', agentRouter);
+app.use('/api', batchRouter);
 // Originals left by an app that quit with a project open: deleted in a minute unless a page still open holds them again.
 void sweepOriginals().catch(() => {});
 void sweepSmaller().catch(() => {});
@@ -308,6 +313,9 @@ const server = app.listen(config.port, config.host, () => {
     if (available) logger.info('ffmpeg detected — audio will be extracted from uploaded video.');
     else logger.warn('ffmpeg not found — video files will be uploaded to ElevenLabs as-is.');
   });
+
+  // Dub many: what was left when the app closed goes on.
+  openBatch().catch((err) => logger.error(`Dub many could not go on: ${err.message}`));
 
   if (hasBuild) logger.info(`Serving the production build from ${distDir}`);
   else logger.info(`No build found. Run the Vite dev server on port ${config.clientPort} for the UI.`);

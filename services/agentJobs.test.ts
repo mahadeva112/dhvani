@@ -40,6 +40,17 @@ test('a finished AI dub becomes a translated, synced project', () => {
   assert.equal(job.lastStep, 3);
 });
 
+test('what Auto-fix did in Dub many comes with the project', () => {
+  const made = data(['Speaker 1']);
+  const base = { units: [], summary: {} } as never;
+  const edits = { '1': { parts: [], locked: false, auto: 'x' } } as never;
+  const job = agentProject({ ...made, sync: { ...made.sync, baseReport: base, edits, takes: {} } }, files(), 'p3');
+  assert.equal(job.syncBaseReport, base);
+  assert.equal(job.syncReport, made.sync.report);
+  assert.equal(job.syncEdits, edits);
+  assert.deepEqual(job.syncTakes, {});
+});
+
 test('one speaker keeps no stems or mix', () => {
   const job = agentProject(data(['Speaker 1', 'Speaker 1']), files(), 'p2');
   assert.equal(job.syncedStems, null);

@@ -1736,7 +1736,7 @@ syncRouter.post(
     res.on('close', () => { gone = true; });
     return oneRenderAtATime(async () => {
     if (gone) return;
-    const { bankId, sampleRate, lines, speakerGains, parts, sourceDuration, edgeFade, multiSpeaker, peak, original } = req.body || {};
+    const { bankId, sampleRate, lines, speakerGains, parts, sourceDuration, edgeFade, multiSpeaker, peak, original, keep } = req.body || {};
     const entry = typeof bankId === 'string' ? bankFor(bankId) : null;
     if (!entry) throw new ApiError('The saved lines of this sync are not on the server.', { status: 404, code: 'edit_bank_missing' });
     if (Number(sampleRate) !== entry.sampleRate) {
@@ -1844,7 +1844,8 @@ syncRouter.post(
     if (gone) return;
     const audioId = keepResult(mix.buffer, mix.contentType);
     const stems = encodedStems.map((stem) => ({ speaker: stem.speaker, audioId: keepResult(stem.buffer, stem.contentType), contentType: stem.contentType }));
-    replaceEditResults([audioId, ...stems.map((stem) => stem.audioId)]);
+    // `keep`: Dub many's own render, which its next one or the window's must not take away before it is fetched.
+    if (keep !== true) replaceEditResults([audioId, ...stems.map((stem) => stem.audioId)]);
     res.json({ audioId, contentType: mix.contentType, stems, report: result.report ? { mix: result.report } : {} });
     });
   })

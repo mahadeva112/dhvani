@@ -3,6 +3,10 @@ import { RefreshCw, AlertTriangle, Languages, X } from 'lucide-react';
 import { ProHeader, DEFAULT_LANGUAGES, DEFAULT_TARGET_LANGUAGE, HeaderQuota } from './components/ProHeader';
 import { CLOSE_MOTION_EVENT } from './components/stepHeaderSlot';
 import { AgentJobsChip } from './components/AgentJobsChip';
+import { BatchDubChip, BatchDubWindow } from './components/BatchDubWindow';
+import { batchProject, batchProjectOpened } from './services/batchProject';
+import type { BatchDub } from './services/batchDub';
+import { closeBatchWindow } from './services/batchDub';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
 import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
@@ -6462,6 +6466,29 @@ export default function App() {
     [pauseAll, seekAll]
   );
 
+  /** A dub made by Dub many, opened: made a project here the first time, the same one after that. */
+  const handleOpenBatchDub = useCallback(
+    async (dub: BatchDub) => {
+      try {
+        let id = dub.projectId && queueRef.current.some((j) => j.id === dub.projectId) ? dub.projectId : null;
+        if (!id) {
+          const job = reviveSavedJob(await batchProject(dub.id));
+          await saveJobToStorage(job);
+          id = job.id;
+          setQueue((prev) => [job, ...prev.filter((j) => j.id !== job.id)].sort(byNewest));
+          await batchProjectOpened(dub.id, job.id);
+        }
+        closeBatchWindow();
+        pauseAll();
+        seekAll(0);
+        setActiveJobId(id);
+      } catch (err) {
+        reportError(err, { title: 'The dub could not be opened', safe: 'Its files are in its folder, and your projects are unchanged.' });
+      }
+    },
+    [pauseAll, seekAll]
+  );
+
   /** Opens a .dhvani file as a new project, beside the ones here, and switches to it. */
   const handleImportProject = useCallback(
     async (file: File) => {
@@ -8311,6 +8338,16 @@ export default function App() {
         />
       )}
       <ExportFrame />
+      <BatchDubWindow
+        voices={availableVoices}
+        voicesLoading={!voicesSettled}
+        mainVoice={activeVoiceEngine === 'elevenlabs' ? elVoiceId : null}
+        modelId={elModelId}
+        creditFactor={elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1}
+        creditsLeft={elevenLabsQuota && !elevenLabsQuota.extraCredit ? Math.max(0, elevenLabsQuota.limit - elevenLabsQuota.used) : null}
+        usedVoices={(language) => voicesUsedIn(queueRef.current, language)}
+        onOpenDub={handleOpenBatchDub}
+      />
       {renderQueueOpen && (
         <RenderQueueWindow
           onRenderAll={() => void runRenderQueue()}
@@ -8358,7 +8395,12 @@ export default function App() {
 
       {/* Streamlined Clean Header */}
       <ProHeader
-        agentChip={<AgentJobsChip onImport={handleAgentDubDone} onOpen={handleOpenAgentProject} />}
+        agentChip={
+          <>
+            <BatchDubChip />
+            <AgentJobsChip onImport={handleAgentDubDone} onOpen={handleOpenAgentProject} />
+          </>
+        }
         aiChip={
           <AiEditChip
             run={runAiCommand}

@@ -29,7 +29,7 @@ const PLAN_TTL_MS = 6 * 60 * 60 * 1000;
 const JOB_TTL_MS = 24 * 60 * 60 * 1000;
 const POLL_MS = 1000;
 /** Characters voiced for each source character: the dub language's length, plus retakes of lines cut off or too long. */
-const CREDIT_FACTOR = 1.5;
+export const CREDIT_FACTOR = 1.5;
 const OUTPUT_FORMATS = ['pcm_48000', 'mp3_44100_192', 'mp3_44100_128'];
 /** File-name codes for the common dub languages. */
 const ISO = { english: 'en', hindi: 'hi', bengali: 'bn', tamil: 'ta', telugu: 'te', kannada: 'kn', malayalam: 'ml', marathi: 'mr', gujarati: 'gu', punjabi: 'pa', odia: 'or', assamese: 'as', urdu: 'ur', nepali: 'ne', sanskrit: 'sa' };
@@ -63,6 +63,18 @@ export const speakersOf = (cues) => {
 export const estimateCredits = (cues) => {
   const chars = cues.reduce((sum, cue) => sum + String(cue.text || '').length, 0);
   return Math.ceil((chars * CREDIT_FACTOR) / 100) * 100;
+};
+
+/**
+ * ElevenLabs characters left on the account, from /elevenlabs/user: null when
+ * it is not known, or when the plan lets the account go past its limit (then
+ * a full allowance stops nothing).
+ */
+export const creditsLeft = (user) => {
+  const sub = user?.user?.subscription;
+  if (!user?.isValid || !sub || !Number.isFinite(sub.character_limit)) return null;
+  if (sub.can_extend_character_limit && sub.allowed_to_extend_character_limit) return null;
+  return Math.max(0, sub.character_limit - (sub.character_count || 0));
 };
 
 /** Minutes a dub of this length usually takes, low and high. */
@@ -168,7 +180,7 @@ const readAll = async (stream) => {
  * minutes, and a long Sync answers only when it is done.
  */
 export const loopback = (port) => {
-  const send = (route, { method = 'GET', json, fields, file } = {}) =>
+  const send = (route, { method = 'GET', json, fields, file, raw } = {}) =>
     new Promise((resolve, reject) => {
       const boundary = `----dhvani${randomUUID().replace(/-/g, '')}`;
       const headers = {};
@@ -176,6 +188,11 @@ export const loopback = (port) => {
       if (json !== undefined) {
         body = Buffer.from(JSON.stringify(json));
         headers['Content-Type'] = 'application/json';
+        headers['Content-Length'] = body.length;
+      } else if (raw) {
+        // A body sent as it is, such as a sync's bank.
+        body = raw.data;
+        headers['Content-Type'] = raw.type;
         headers['Content-Length'] = body.length;
       } else if (fields || file) {
         headers['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
@@ -290,7 +307,11 @@ const transcriptionSource = async (plan, extract) => {
   return { path: made, name: `${plan.name}${path.extname(made)}`, made };
 };
 
-const listen = async (plan, { api, extract = extractAudioTrack }) => {
+/**
+ * Transcribes `plan` ({ file, name, isVideo, size, sourceLanguage }) with its
+ * speakers: { cues, detectedLanguage, originalSrt, duration }.
+ */
+export const transcribeFile = async (plan, { api, extract = extractAudioTrack, onProgress }) => {
   const fields = {
     sourceLanguage: plan.sourceLanguage,
     targetLanguage: '',
@@ -303,22 +324,26 @@ const listen = async (plan, { api, extract = extractAudioTrack }) => {
   const source = await transcriptionSource(plan, extract);
   let result;
   try {
-    result = await api.stream('/pipeline/subtitles', { method: 'POST', fields, file: { field: 'file', path: source.path, name: source.name } });
+    result = await api.stream('/pipeline/subtitles', { method: 'POST', fields, file: { field: 'file', path: source.path, name: source.name } }, onProgress);
   } finally {
     if (source.made) await fs.promises.rm(source.made, { force: true }).catch(() => {});
   }
   const cues = Array.isArray(result.cues) ? result.cues.filter((cue) => String(cue.text || '').trim()) : [];
   if (cues.length === 0) throw new Error('No speech was found in that file.');
-  plan.cues = cues;
-  plan.detectedLanguage = result.detectedLanguage || '';
-  plan.originalSrt = result.originalSrt || '';
-  plan.duration = (await probeDuration(plan.file).catch(() => 0)) || Math.max(...cues.map((cue) => Number(cue.endTime) || 0));
-  plan.speakers = speakersOf(cues);
-  plan.credits = estimateCredits(cues);
+  return {
+    cues,
+    detectedLanguage: result.detectedLanguage || '',
+    originalSrt: result.originalSrt || '',
+    duration: (await probeDuration(plan.file).catch(() => 0)) || Math.max(...cues.map((cue) => Number(cue.endTime) || 0)),
+  };
+};
+
+const listen = async (plan, { api, extract }) => {
+  Object.assign(plan, await transcribeFile(plan, { api, extract }));
+  plan.speakers = speakersOf(plan.cues);
+  plan.credits = estimateCredits(plan.cues);
   try {
-    const user = await api.json('/elevenlabs/user');
-    const sub = user?.user?.subscription;
-    if (user?.isValid && sub && Number.isFinite(sub.character_limit)) plan.remaining = Math.max(0, sub.character_limit - (sub.character_count || 0));
+    plan.remaining = creditsLeft(await api.json('/elevenlabs/user'));
   } catch {
     // Not known; the dub can still start.
   }
@@ -498,7 +523,7 @@ const runFfmpeg = (args) =>
   });
 
 /** The source video with the dub as its sound. The picture is copied as it is when MP4 can hold it. */
-const muxVideo = async (video, audio, out) => {
+export const muxVideo = async (video, audio, out) => {
   const common = ['-hide_banner', '-loglevel', 'error', '-n', '-i', video, '-i', audio, '-map', '0:v:0', '-map', '1:a:0'];
   try {
     await runFfmpeg([...common, '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out]);
@@ -508,7 +533,119 @@ const muxVideo = async (video, audio, out) => {
   }
 };
 
-const extensionOf = (contentType) => (/mpeg|mp3/.test(contentType) ? '.mp3' : '.wav');
+export const extensionOf = (contentType) => (/mpeg|mp3/.test(contentType) ? '.mp3' : '.wav');
+
+/** The cues translated in full, sized for each voice's pace, as the app does. `onProgress(share, message)`. */
+export const translateCues = ({ cues, sourceLanguage, targetLanguage, voices, mainVoice, several, rates, jobId }, { api, onProgress }) => {
+  const sized = translationRates({ rates, voices, mainVoice, several });
+  return api.stream(
+    '/pipeline/retranslate',
+    {
+      method: 'POST',
+      json: {
+        cues,
+        sourceLanguage: sourceLanguage || '',
+        targetLanguage,
+        jobId,
+        ...(sized.voiceRate && { voiceRate: sized.voiceRate }),
+        ...(sized.speakerRates && { speakerRates: sized.speakerRates }),
+      },
+    },
+    (event) => {
+      if (event.type === 'progress') onProgress?.(event.batchCount ? event.batch / event.batchCount : 0, event.message);
+    }
+  );
+};
+
+const SYNC_PHASES = { units: 'Reading source timings', fitting: 'Checking which lines fit', placing: 'Placing every line', rendering: 'Rendering one file', checking: 'Checking the result' };
+
+/**
+ * Dub & sync with the app's default settings: { synced, outputFormat, fit }.
+ * `seed` the same as before reads the lines already voiced from the clips kept
+ * on disk. `onProgress(share, message, progress)`.
+ */
+export const syncTranslated = async (
+  { segments, duration, language, voices, mainVoice, several, rates, modelId, jobId, seed = Math.floor(Math.random() * 2 ** 31) },
+  { api, onProgress, log }
+) => {
+  // The join settings fitted to this video, as the app's Auto length does before a Sync.
+  const fitted = fitJoin({ segments, rates, voices, mainVoice, several, sourceDuration: duration });
+  const body = (outputFormat) => ({
+    segments,
+    sourceDuration: duration,
+    voiceId: mainVoice,
+    modelId,
+    outputFormat,
+    voiceSettings: null,
+    language,
+    seed,
+    precision: 'phrase',
+    join: fitted.join,
+    ...(fitted.refit && { refit: fitted.refit }),
+    suggest: false,
+    suggestLonger: false,
+    matchLoudness: false,
+    verifyWords: false,
+    timingProtection: 'warn',
+    steady: true,
+    tuneStability: true,
+    jobId,
+    ...(several && {
+      multiSpeaker: true,
+      cast: Object.fromEntries(Object.entries(voices).map(([speaker, voiceId]) => [speaker, { voiceId, modelId }])),
+    }),
+  });
+  const poll = setInterval(() => {
+    api
+      .json(`/sync/jobs/${encodeURIComponent(jobId)}`)
+      .then((progress) => {
+        if (!progress) return;
+        const voiced = progress.unitsToVoice ? progress.unitsVoiced / progress.unitsToVoice : 0;
+        const share = progress.phase === 'voicing' ? voiced * 0.8 : Math.min(1, ((progress.step || 1) - 1) / 6);
+        onProgress?.(share, progress.phase === 'voicing' && progress.unitsToVoice ? `Voicing ${progress.unitsVoiced} / ${progress.unitsToVoice} lines` : SYNC_PHASES[progress.phase], progress);
+      })
+      .catch(() => {});
+  }, POLL_MS);
+  try {
+    for (const format of OUTPUT_FORMATS) {
+      try {
+        const synced = await api.json('/sync', { method: 'POST', json: body(format) });
+        return { synced, outputFormat: format, fit: { preset: fitted.preset, kept: fitted.kept } };
+      } catch (err) {
+        if (err.code !== 'output_format_not_allowed' || format === OUTPUT_FORMATS.at(-1)) throw err;
+        log?.(`the plan refused ${format}; trying the next quality.`);
+      }
+    }
+  } finally {
+    clearInterval(poll);
+  }
+};
+
+/** A sync's dub, bank and stems written into `work`: what the window makes the project from. */
+export const saveSynced = async (synced, work, { api, outputFormat }) => {
+  const fetch = (audioId) => api.buffer(`/sync/audio/${encodeURIComponent(audioId)}`);
+  const mix = await fetch(synced.audioId);
+  const mixFile = `mix${extensionOf(mix.contentType)}`;
+  await fs.promises.writeFile(path.join(work, mixFile), mix.buffer);
+  const { audioId: bankAudioId, ...bank } = synced.bank || {};
+  const bankAudio = bankAudioId ? await fetch(bankAudioId) : null;
+  if (bankAudio) await fs.promises.writeFile(path.join(work, 'bank.bin'), bankAudio.buffer);
+  const stems = [];
+  for (const [n, stem] of (synced.stems || []).entries()) {
+    const audio = await fetch(stem.audioId);
+    const file = `stem-${n}${extensionOf(audio.contentType)}`;
+    await fs.promises.writeFile(path.join(work, file), audio.buffer);
+    stems.push({ speaker: stem.speaker, file, contentType: audio.contentType });
+  }
+  return {
+    report: synced.report,
+    bank: { ...bank, outputFormat },
+    bankContentType: bankAudio?.contentType || null,
+    mix: { file: mixFile, contentType: mix.contentType },
+    stems,
+    outputFormat,
+  };
+};
 
 const runDub = async (job, { api }) => {
   const { plan } = job;
@@ -550,27 +687,18 @@ const runDub = async (job, { api }) => {
       job.scriptFlags = (aligned.alignedCues || []).filter((cue) => cue.flag || cue.fit === 'none').length;
     }
     job.message = job.targetScript ? job.message : 'Translating…';
-    const sized = translationRates({ rates, voices: job.voices, mainVoice, several });
-    const translated = job.targetScript ? null : await api.stream(
-      '/pipeline/retranslate',
-      {
-        method: 'POST',
-        json: {
-          cues: plan.cues,
-          sourceLanguage: plan.sourceLanguage || '',
-          targetLanguage: plan.targetLanguage,
-          jobId: job.translationJobId,
-          ...(sized.voiceRate && { voiceRate: sized.voiceRate }),
-          ...(sized.speakerRates && { speakerRates: sized.speakerRates }),
-        },
-      },
-      (event) => {
-        if (event.type !== 'progress') return;
-        const share = event.batchCount ? event.batch / event.batchCount : 0;
-        job.percent = Math.max(job.percent, 3 + share * 27);
-        if (event.message) job.message = event.message;
-      }
-    );
+    const translated = job.targetScript
+      ? null
+      : await translateCues(
+          { cues: plan.cues, sourceLanguage: plan.sourceLanguage, targetLanguage: plan.targetLanguage, voices: job.voices, mainVoice, several, rates, jobId: job.translationJobId },
+          {
+            api,
+            onProgress: (share, message) => {
+              job.percent = Math.max(job.percent, 3 + share * 27);
+              if (message) job.message = message;
+            },
+          }
+        );
     checkCancelled(job);
     if (translated) {
       job.translated = translated.cues;
@@ -581,94 +709,28 @@ const runDub = async (job, { api }) => {
     setStep(job, 'voicing', 30, 'Voicing each line…');
     const segments = syncSegments(job.translated);
     const modelId = job.modelId;
-    // The join settings fitted to this video, as the app's Auto length does before a Sync.
-    const fitted = fitJoin({ segments, rates, voices: job.voices, mainVoice, several, sourceDuration: plan.duration });
-    job.fit = { preset: fitted.preset, kept: fitted.kept };
-    const body = (outputFormat) => ({
-      segments,
-      sourceDuration: plan.duration,
-      voiceId: mainVoice,
-      modelId,
-      outputFormat,
-      voiceSettings: null,
-      language: plan.targetLanguage,
-      seed: Math.floor(Math.random() * 2 ** 31),
-      precision: 'phrase',
-      join: fitted.join,
-      ...(fitted.refit && { refit: fitted.refit }),
-      suggest: false,
-      suggestLonger: false,
-      matchLoudness: false,
-      verifyWords: false,
-      timingProtection: 'warn',
-      steady: true,
-      tuneStability: true,
-      jobId: job.syncJobId,
-      ...(several && {
-        multiSpeaker: true,
-        cast: Object.fromEntries(Object.entries(job.voices).map(([speaker, voiceId]) => [speaker, { voiceId, modelId }])),
-      }),
-    });
-    const poll = setInterval(() => {
-      api
-        .json(`/sync/jobs/${encodeURIComponent(job.syncJobId)}`)
-        .then((progress) => {
-          if (job.phase !== 'voicing' || !progress) return;
-          const voiced = progress.unitsToVoice ? progress.unitsVoiced / progress.unitsToVoice : 0;
-          const share = progress.phase === 'voicing' ? voiced * 0.8 : Math.min(1, ((progress.step || 1) - 1) / 6);
+    const { synced, outputFormat, fit } = await syncTranslated(
+      { segments, duration: plan.duration, language: plan.targetLanguage, voices: job.voices, mainVoice, several, rates, modelId, jobId: job.syncJobId },
+      {
+        api,
+        log: (line) => logger.info(`Agent dub ${job.id}: ${line}`),
+        onProgress: (share, message) => {
+          if (job.phase !== 'voicing') return;
           job.percent = Math.max(job.percent, 30 + share * 60);
-          job.message =
-            progress.phase === 'voicing' && progress.unitsToVoice
-              ? `Voicing ${progress.unitsVoiced} / ${progress.unitsToVoice} lines`
-              : { units: 'Reading source timings', fitting: 'Checking which lines fit', placing: 'Placing every line', rendering: 'Rendering one file', checking: 'Checking the result' }[progress.phase] || job.message;
-        })
-        .catch(() => {});
-    }, POLL_MS);
-    let synced;
-    let outputFormat;
-    try {
-      for (const format of OUTPUT_FORMATS) {
-        try {
-          synced = await api.json('/sync', { method: 'POST', json: body(format) });
-          outputFormat = format;
-          break;
-        } catch (err) {
-          if (err.code !== 'output_format_not_allowed' || format === OUTPUT_FORMATS.at(-1)) throw err;
-          logger.info(`Agent dub ${job.id}: the plan refused ${format}; trying the next quality.`);
-        }
+          job.message = message || job.message;
+        },
       }
-    } finally {
-      clearInterval(poll);
-    }
+    );
+    job.fit = fit;
     checkCancelled(job);
 
     // 3. Files: the dub, its stems and bank for the project, subtitles, the video.
     setStep(job, 'files', 91, 'Writing the files…');
-    const mix = await api.buffer(`/sync/audio/${encodeURIComponent(synced.audioId)}`);
-    const mixFile = path.join(job.work, `mix${extensionOf(mix.contentType)}`);
-    await fs.promises.writeFile(mixFile, mix.buffer);
-    job.files.audio = await writeNew(path.join(job.outputDir, `${base}${extensionOf(mix.contentType)}`), mix.buffer);
-
-    const { audioId: bankAudioId, ...bank } = synced.bank || {};
-    const bankAudio = bankAudioId ? await api.buffer(`/sync/audio/${encodeURIComponent(bankAudioId)}`) : null;
-    if (bankAudio) await fs.promises.writeFile(path.join(job.work, 'bank.bin'), bankAudio.buffer);
-    const stems = [];
-    for (const [n, stem] of (synced.stems || []).entries()) {
-      const audio = await api.buffer(`/sync/audio/${encodeURIComponent(stem.audioId)}`);
-      const file = `stem-${n}${extensionOf(audio.contentType)}`;
-      await fs.promises.writeFile(path.join(job.work, file), audio.buffer);
-      stems.push({ speaker: stem.speaker, file, contentType: audio.contentType });
-    }
-    job.sync = {
-      report: synced.report,
-      bank: { ...bank, outputFormat },
-      bankContentType: bankAudio?.contentType || null,
-      mix: { file: path.basename(mixFile), contentType: mix.contentType },
-      stems,
-      outputFormat,
-      modelId,
-      mainVoice,
-    };
+    job.sync = { ...(await saveSynced(synced, job.work, { api, outputFormat })), modelId, mainVoice };
+    const mixFile = path.join(job.work, job.sync.mix.file);
+    const audioOut = path.join(job.outputDir, `${base}${extensionOf(job.sync.mix.contentType)}`);
+    await fs.promises.copyFile(mixFile, audioOut, fs.constants.COPYFILE_EXCL);
+    job.files.audio = audioOut;
 
     const subtitleCues = syncedCues(job.translated, synced.report);
     job.files.subtitles = await writeNew(path.join(job.outputDir, `${base}.srt`), serializeSrt(subtitleCues, { field: 'translatedText' }));

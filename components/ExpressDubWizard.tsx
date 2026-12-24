@@ -138,6 +138,7 @@ import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/
 import { SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { CastWindow, type CastWindowSpeaker } from './CastWindow';
 import { ProjectsStrip } from './ProjectsStrip';
+import { BatchDubStrip } from './BatchDubWindow';
 import { ClickupTasks } from './ClickupTasks';
 import type { ClickupTask } from '../services/clickup';
 import { MediaStrip } from './MediaStrip';
@@ -4591,6 +4592,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }
           />
           {smallerParts.below}
+          {/* Several files or languages at once (Dub many). */}
+          {!activeJob && <BatchDubStrip />}
           {/* No file yet: the header's Projects button sits here as a strip under the drop area, its width (Mock C). */}
           {!activeJob && onOpenProjects && (
             <ProjectsStrip projects={projects} onOpenProject={onOpenProject} onOpenAll={onOpenProjects} />

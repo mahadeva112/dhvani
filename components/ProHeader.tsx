@@ -22,7 +22,8 @@ import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
 import { BigFilesWindow, bigFilesSummary, openBigFiles, useReadByPath } from './BigFilesWindow';
-import { ALargeSmall, Columns2, HardDrive, Package, Plug } from 'lucide-react';
+import { ALargeSmall, Columns2, Copy, HardDrive, Package, Plug } from 'lucide-react';
+import { openBatchWindow } from '../services/batchDub';
 import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { CenteredPanel } from './CenteredPanel';
@@ -386,6 +387,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: Columns2,
       tone: 'indigo',
       onOpen: onOpenCompareTranslations,
+    },
+    {
+      id: 'dub-many',
+      group: 'Studio',
+      label: 'Dub many',
+      hint: 'Several files into several languages',
+      summary: null,
+      icon: Copy,
+      tone: 'indigo',
+      onOpen: openBatchWindow,
     },
     onOpenTextToSpeech && {
       id: 'tts',

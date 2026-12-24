@@ -1,5 +1,6 @@
 import { apiGet, apiGetAudio, apiJson, apiPutBlob } from './apiClient.ts';
 import type { PipelineCue } from './subtitleService';
+import type { SyncTakes } from './syncTakes';
 import type { AudioSegment, BatchJob, DubStem, ProcessingStatus, SpeakerVoice } from '../types';
 
 /**
@@ -52,6 +53,10 @@ export interface AgentImportData {
   voices: Record<string, string>;
   sync: {
     report: NonNullable<BatchJob['syncReport']>;
+    /** Dub many ran Auto-fix: Sync's own report, and what was changed since. */
+    baseReport?: NonNullable<BatchJob['syncReport']>;
+    edits?: BatchJob['syncEdits'];
+    takes?: SyncTakes | null;
     bank: NonNullable<BatchJob['syncBank']>;
     bankContentType: string | null;
     mix: { file: string; contentType: string };
@@ -138,12 +143,12 @@ export const agentProject = (
     syncedBlob: files.mix,
     syncedAudioBuffer: null,
     syncReport: data.sync.report,
-    syncBaseReport: data.sync.report,
+    syncBaseReport: data.sync.baseReport ?? data.sync.report,
     syncBank: data.sync.bank,
     syncBankBlob: files.bank,
     syncEpoch: newSyncId(),
-    syncEdits: null,
-    syncTakes: null,
+    syncEdits: data.sync.edits ?? null,
+    syncTakes: data.sync.takes ?? null,
     syncedStems: several ? files.stems : null,
     syncMix: several ? data.sync.report.mix || null : null,
     agent: { client: data.job.client, jobId: data.job.jobId },
