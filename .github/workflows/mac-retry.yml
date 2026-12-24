@@ -1,0 +1,42 @@
+name: Mac build retry
+
+# A release publishes Windows and Linux at once; the macOS files join when
+# GitHub has a macOS machine free (see release.yml). A build no machine picks
+# up in 15 minutes is cancelled for good, so this asks again until the Latest
+# release has its macOS files. No computer or chat has to stay open for it.
+#
+# To stop it: disable this workflow on the Actions page.
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only say what it would do
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: mac-retry
+
+jobs:
+  retry:
+    name: Rerun the macOS build if it was cancelled
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          sparse-checkout-cone-mode: false
+
+      - run: bash .github/scripts/retry-mac.sh
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
