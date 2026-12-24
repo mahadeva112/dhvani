@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { apiGet, apiJson, apiPutBlobWithProgress } from './apiClient.ts';
+import { dubCredits, dubMinutes, usualLimit } from './batchRules.ts';
 import { parseMediaLink } from '../server/lib/mediaLink.js';
 import type { FolderInfo, VideoInfo } from './linkImport';
 
@@ -53,6 +54,7 @@ export interface BatchDub {
 
 export interface BatchFile {
   id: string;
+  order: string;
   name: string;
   isVideo: boolean;
   duration: number;
@@ -66,6 +68,15 @@ export interface BatchFile {
 
 export type FileKind = 'mp4' | 'wav' | 'srt' | 'project';
 
+export interface BatchOrder {
+  id: string;
+  /** The AI app that asked; null for this window. */
+  client: string | null;
+  startedAt: number;
+  spent: number;
+  options: { ask: boolean; retake: boolean; limit: number | null; kinds: FileKind[]; creditFactor: number };
+}
+
 export interface Batch {
   id: string;
   startedAt: number;
@@ -73,7 +84,8 @@ export interface Batch {
   over: boolean;
   spent: number;
   lanes: number;
-  options: { ask: boolean; retake: boolean; limit: number | null; kinds: FileKind[]; creditFactor: number };
+  /** What was asked for, and by whom: the window, or an AI app. Each has its own settings and limit. */
+  orders: BatchOrder[];
   files: BatchFile[];
   dubs: BatchDub[];
 }
@@ -107,20 +119,7 @@ export interface BatchSetup {
 
 /* ---------- Rules (tested) ---------- */
 
-/** Characters spoken in a minute, about, and what a dub reads for each: its own length and the lines read twice. */
-const CHARS_PER_MINUTE = 900;
-const CREDITS_PER_CHAR = 1.5;
-const RETAKE_SHARE = 0.1;
-
-/** Credits one dub of a file takes, about. */
-export const dubCredits = (seconds: number, { retake, factor = 1 }: { retake: boolean; factor?: number }) =>
-  Math.round((Math.max(0, seconds) / 60) * CHARS_PER_MINUTE * CREDITS_PER_CHAR * factor * (retake ? 1 + RETAKE_SHARE : 1));
-
-/** Minutes one dub takes on its own, about. */
-export const dubMinutes = (seconds: number) => (Math.max(0, seconds) / 60) * 0.9 + 2;
-
-/** The limit set when the user gives none: a quarter over the estimate, rounded up. */
-export const usualLimit = (credits: number) => Math.max(1000, Math.ceil((credits * 1.25) / 1000) * 1000);
+export { dubCredits, dubMinutes, usualLimit };
 
 const STARTS: Record<BatchDubState, [number, number]> = {
   wait: [0, 0],
@@ -294,7 +293,7 @@ const dubPath = (id: string, rest: string) => `/batch/dubs/${encodeURIComponent(
 export const pauseBatch = () => act('/batch/pause');
 export const resumeBatch = () => act('/batch/resume');
 export const allowDubs = (ids?: string[]) => act('/batch/allow', ids ? { ids } : {});
-export const raiseLimit = (limit: number) => act('/batch/limit', { limit });
+export const raiseLimit = (order: string, limit: number) => act('/batch/limit', { order, limit });
 export const skipDub = (id: string) => act(dubPath(id, 'skip'));
 export const retryDub = (id: string) => act(dubPath(id, 'retry'));
 export const soundsRight = (id: string, key: string) => act(dubPath(id, 'right'), { key });

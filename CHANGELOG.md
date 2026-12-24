@@ -14,6 +14,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Nothing over your credit limit.** A dub that would pass it is not voiced; raise the limit and it goes on.
 - **Stop for my check**, if you like: each translation waits to be read and changed before it is voiced.
 - **To hear.** Only the lines Dhvani is not sure of, original and dub side by side: say it sounds right, or have it read again in the same words. No word is ever changed.
+- **From Claude, Codex, Antigravity and Cursor too.** Name the files or a folder and the languages in one message: the app shows the credits and the time, asks once, and Dhvani makes them all, also when the chat is closed. Several AI apps can ask at the same time, each with its own settings and limit.
 - **One that stops does not hold up the others**, and it goes on after a pause or a restart without paying again for lines already voiced. Close the window and it works on; the header shows how far it is.
 
 ### Export

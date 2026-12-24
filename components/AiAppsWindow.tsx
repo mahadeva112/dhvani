@@ -209,7 +209,7 @@ export const AiAppsWindow: React.FC = () => {
         </p>
         <p>
           What they can do: check the setup, list voices, transcribe a file, translate an SRT, speak a line, time a dub&apos;s subtitles,
-          make a whole dub and read the log. With Change projects they also work right here: open a file as a project, transcribe it, and
+          make a whole dub, dub many files into many languages at once, and read the log. With Change projects they also work right here: open a file as a project, transcribe it, and
           read and change its lines, with no upload by hand. Nothing is deleted or written over.
         </p>
         <p className="text-slate-500">ChatGPT in the browser cannot reach apps on this computer; use Codex instead.</p>

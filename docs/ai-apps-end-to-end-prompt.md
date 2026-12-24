@@ -88,3 +88,25 @@ Give me:
 - For a quick dub without review, the `dhvani_dub_plan` → `dhvani_dub_start` → `dhvani_dub_result` route also works, but it skips steps 6, 9 and 11–14, and its .srt has one subtitle per line with no size control.
 - `dhvani_app_export_srt` is new: it works only in a Dhvani build newer than 1.5.177. Letters are counted as they show on screen, so a Hindi or Bangla conjunct counts as one.
 - Claude also offers the shorter built-in commands `/dhvani-dub`, `/dhvani-review` and `/dhvani-deliver`; this prompt does all three in one go, with a budget and a final check.
+
+---
+
+# Many videos into many languages at once
+
+One message is enough. Keep the Dhvani app open; the chat may be closed once it has started.
+
+```text
+Use the Dhvani tools (dhvani_batch_*) to dub many videos at once.
+
+Videos (full paths, or one folder):  <D:\Videos\To dub>
+Languages:                           <Hindi, Bengali, Tamil>
+Most ElevenLabs credits to spend:    <200,000>
+Check each translation first?        <no>
+Files to make:                       <mp4, wav, srt, project>
+
+1. dhvani_batch_plan with all of them. Show me the dubs, the credits and the time, and wait for my yes.
+2. dhvani_batch_start once, with everything in that one call.
+3. dhvani_batch_status with waitSeconds 50 until it is finished or needs me; one short line each time.
+4. dhvani_batch_results: give me the folders, anything that stopped and why, and the lines I should hear.
+Never say yes for me, never change a translation I did not ask you to change, and never call a line right yourself.
+```

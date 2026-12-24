@@ -18,6 +18,7 @@
 import { registerVideo } from './video.js';
 import { registerVideoEditTools } from './videoEditTools.js';
 import { registerCompTools } from './compTools.js';
+import { registerBatchTools } from './batchTools.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -158,6 +159,7 @@ const INSTRUCTIONS = [
   '4. Only after the user agrees, dhvani_dub_start with the planId and a voice for every speaker. It returns a jobId at once.',
   '5. dhvani_dub_status with the jobId every 20-60 seconds until state is done, failed or cancelled. dhvani_dub_cancel stops it.',
   '6. dhvani_dub_result gives the files: the dub audio, its subtitles (.srt), the video with the dub (.mp4) and the project (.dhvani). The dub also opens in the Dhvani app as a project, for review and fixes.',
+  'Several files, or several languages, at once (Dub many): dhvani_batch_plan with all the files (or a folder) and languages; show the user the dubs, the credits and the time, and say that Dhvani picks the voices by who speaks (Sadhguru always in the Sadhguru voice) unless they want to choose the men\'s and women\'s; ask for one yes and a credit limit; then dhvani_batch_start once, never one call a file. It works on in Dhvani by itself, also after this chat is closed. Follow it with dhvani_batch_status (waitSeconds), then give the user the folders and the lines to hear from dhvani_batch_results. Use this, not dhvani_dub_start, whenever there is more than one dub to make.',
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new Dhvani folder beside the source; nothing is ever replaced.',
   'To work inside the open Dhvani app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
   'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_srt (sets the subtitle size the MP4 captions use too) → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
@@ -705,6 +707,7 @@ const busyWith = (status) =>
 // Changes a project in the window; the user can undo each call there.
 const IN_APP_CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 registerVideoEditTools(server, { tool, text, inApp, api, FREE, CHANGE: IN_APP_CHANGE });
+registerBatchTools(server, { tool, text, api, charged, budgetState, progressFor, clientLabel, FREE, PAID });
 registerCompTools(server, { tool, text, inApp, FREE, CHANGE: IN_APP_CHANGE });
 
 server.registerTool(

@@ -6,6 +6,7 @@
  * into server/lib/batchShared.js: `node scripts/build-batch-shared.mjs`, and a
  * test fails when that copy is behind.
  */
+export { dubCredits, dubMinutes, usualLimit } from './batchRules.ts';
 export { autoDirect } from './autoDirector.ts';
 export { notSameRead, planRetakes, takeSamples } from './autoRetake.ts';
 export { hasEdits, measureEdits, renderPayload } from './syncEditModel.ts';

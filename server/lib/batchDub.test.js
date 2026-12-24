@@ -58,6 +58,7 @@ const makeApi = ({ good = true, failLanguage = null, holdSync = null, tier = 'en
     },
     json: async (route, { json, method, raw } = {}) => {
       if (route === '/elevenlabs/voices') return { voices };
+      if (route === '/elevenlabs/models') return { models: [{ model_id: 'eleven_v4', token_cost_factor: 1 }, { model_id: 'half', token_cost_factor: 0.5 }] };
       if (route === '/elevenlabs/user') return { isValid: true, user: { subscription: { tier } } };
       if (route === '/gemini/speaker-voice') return { voice: 'man', kind: 'man', sure: 0.9, sadhguru: 0.95 };
       if (route === '/sync/voice-rate') return { characters: 140, speech: 10 };
@@ -222,6 +223,80 @@ test('a file sent from a browser has its dubs beside it, with no second DHVANI f
   assert.deepEqual(fs.readdirSync(folder).sort(), ['talk-hi', 'talk.wav']);
 });
 
+test('several AI apps at once: each has its own settings and limit, one transcript a file, nothing made twice', async () => {
+  const { root, files, api, queue } = setup(['talk.wav', 'song.wav']);
+  const [talk, song] = files;
+  const [claude, codex, same] = await Promise.allSettled([
+    queue.start({ client: 'Claude', files: [{ path: talk, languages: ['Hindi', 'Tamil'] }], options: { kinds: ['srt'], limit: 50000 } }),
+    queue.start({ client: 'Codex', files: [{ path: talk, languages: ['Telugu', 'Hindi'] }, { path: song, languages: ['Hindi'] }], options: { kinds: ['wav'], limit: 5 } }),
+    queue.start({ client: 'Claude', files: [{ path: talk, languages: ['Tamil'] }], options: {} }),
+  ]);
+  assert.equal(claude.status, 'fulfilled', claude.reason?.message);
+  assert.equal(codex.status, 'fulfilled', codex.reason?.message);
+  assert.match(same.reason.message, /being dubbed already/);
+  await over(queue);
+  const state = queue.state();
+  assert.deepEqual(state.orders.map((o) => o.client), ['Claude', 'Codex']);
+  assert.deepEqual(state.dubs.map((d) => [d.language, d.state]), [['Hindi', 'done'], ['Tamil', 'done'], ['Telugu', 'fail'], ['Hindi', 'fail'], ['Hindi', 'fail']]);
+  assert.equal(state.dubs[2].errorCode, 'batch_limit');
+  assert.equal(api.seen.transcribed, 2);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'DHVANI', 'talk-hi')), ['talk.hi.srt']);
+  assert.deepEqual(Object.keys(state.dubs[0].paths), ['srt']);
+  // Codex's limit is its own: Claude's order is as it was.
+  queue.setLimit(state.orders[1].id, 5000);
+  await over(queue);
+  assert.ok(queue.state().dubs.every((d) => d.state === 'done'));
+  // Each app has what it asked for, the same dub in two folders.
+  assert.deepEqual(fs.readdirSync(path.join(root, 'DHVANI', 'talk-hi-2')), ['talk.hi.wav']);
+  assert.equal(queue.state().orders[0].spent, SPOKEN.length * 6);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'DHVANI', 'song-hi')), ['song.hi.wav']);
+});
+
+test('a file asked for again uses the transcript it has; stopping one order leaves the other', async () => {
+  let hold = true;
+  const { files, api, queue } = setup(['talk.wav', 'song.wav'], { good: false, holdSync: () => (hold ? new Promise(() => {}) : Promise.resolve()), tier: 'free' });
+  await queue.start({ client: 'Claude', files: [{ path: files[0], languages: ['Hindi'] }], options: { retake: false } });
+  await until(() => queue.state().dubs[0].state === 'voicing');
+  const second = await queue.start({ client: 'Codex', files: [{ path: files[0], languages: ['Tamil'] }], options: { retake: false } });
+  await until(() => queue.state().dubs[1].state === 'queued');
+  assert.equal(api.seen.transcribed, 1);
+  hold = false;
+  queue.stopOrder(queue.state().orders[0].id);
+  await over(queue);
+  assert.deepEqual(queue.state().dubs.map((d) => d.state), ['skip', 'done']);
+  // Lines still to hear: that order stays when more is asked for, the stopped one goes.
+  assert.ok(queue.state().dubs[1].flags.length > 0);
+  await queue.start({ files: [{ path: files[1], languages: ['Hindi'] }], options: { retake: false } });
+  assert.deepEqual(queue.state().orders.map((o) => o.client), ['Codex', null]);
+  assert.equal(queue.state().orders[0].id, second.started.order);
+  await over(queue);
+});
+
+test('an estimate says what each file takes and why one cannot be dubbed, and spends nothing', async () => {
+  const { files, api, queue } = setup(['talk.wav']);
+  const said = await queue.estimate({ files: [{ path: files[0], languages: ['Hindi', 'Tamil'] }, { path: files[0] + '.gone', languages: ['Hindi'] }], options: { modelId: 'half', retake: false } });
+  assert.equal(said.dubs, 2);
+  assert.equal(said.credits, 270);
+  assert.equal(said.suggestedLimit, 1000);
+  assert.match(said.files[1].problem, /no file at/);
+  assert.equal(api.seen.transcribed, 0);
+  assert.equal(queue.state(), null);
+});
+
+test('no voice for the speaker: stopped before anything is voiced, and goes on once one is picked', async () => {
+  const { files, api, queue } = setup(['talk.wav']);
+  const json = api.json;
+  api.json = (route, options) => (route === '/gemini/speaker-voice' ? Promise.resolve({ voice: null, kind: null, sure: 0, sadhguru: 0 }) : json(route, options));
+  await queue.start({ files: [{ path: files[0], languages: ['Hindi'] }], options: {} });
+  await over(queue);
+  assert.equal(queue.state().dubs[0].errorCode, 'no_voice');
+  assert.equal(api.seen.synced.length, 0);
+  queue.retry(queue.state().dubs[0].id, { mainVoice: 'w1' });
+  await over(queue);
+  assert.equal(queue.state().dubs[0].state, 'done');
+  assert.equal(api.seen.synced[0].voiceId, 'w1');
+});
+
 test('one dub failing leaves the others, and Try again goes on with the same seed', async () => {
   const { files, api, queue } = setup(['talk.wav'], { failLanguage: 'Tamil' });
   await queue.start({ files: [{ path: files[0], languages: ['Hindi', 'Tamil', 'Telugu'] }], options: {} });
@@ -291,7 +366,9 @@ test('the credit limit stops a dub before it is voiced; a higher one lets it go 
   assert.deepEqual(states, ['done', 'fail']);
   assert.equal(queue.state().dubs.find((d) => d.state === 'fail').errorCode, 'batch_limit');
   assert.equal(api.seen.synced.length, 1);
-  queue.setLimit(100000);
+  const [order] = queue.state().orders;
+  assert.throws(() => queue.setLimit('gone', 100000), /not here any more/);
+  queue.setLimit(order.id, 100000);
   await over(queue);
   assert.deepEqual(queue.state().dubs.map((d) => d.state), ['done', 'done']);
 });
@@ -333,6 +410,7 @@ test('a dub left out while it is voiced lets the next one in', async () => {
   assert.deepEqual(queue.state().dubs.map((d) => d.state).sort(), ['done', 'skip']);
   assert.equal(queue.state().dubs.find((d) => d.id === id).state, 'skip');
   await assert.rejects(queue.start({ files: [] }), /at least one file/);
+  assert.deepEqual(queue.state().paused, false);
   await assert.rejects(queue.start({ files: [{ path: path.join(os.tmpdir(), 'gone-1.mp4'), languages: ['Hindi'] }] }), /no file at/);
   assert.equal(await queue.clear(), null);
   assert.equal(queue.state(), null);

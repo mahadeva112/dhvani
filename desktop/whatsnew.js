@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.31',
+    changes: [
+      'Dub many, on the first page and in Tools: several files into several languages in one go, with the credits shown first and a limit you set. It works on by itself, also after a restart.',
+      'Lines it is not sure of are listed to hear, original beside dub. The dub is the voice alone: the original music is not in its video yet.',
+      'Claude, Codex, Antigravity and Cursor can ask for many dubs in one message. Restart that app after this update.',
+    ],
+  },
+  {
     version: '1.6.30',
     changes: [
       'The voice changer shows every line of the dub: pick a voice for each speaker, try one line first, and hear it before and after. The cost shows before anything is sent.',

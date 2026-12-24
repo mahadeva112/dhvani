@@ -111,14 +111,17 @@ batchRouter.post(
 
 /** POST /api/batch/start { files: [{ path, languages }], options } */
 batchRouter.post('/batch/start', answer((req) => batch().start(req.body || {})));
+/** POST /api/batch/estimate { files: [{ path, languages }], options }: what it would take; nothing is spent. */
+batchRouter.post('/batch/estimate', wrap(async (req, res) => res.json(await batch().estimate(req.body || {}))));
+batchRouter.post('/batch/orders/:id/stop', answer((req) => batch().stopOrder(req.params.id)));
 batchRouter.post('/batch/pause', answer(() => batch().pause()));
 batchRouter.post('/batch/resume', answer(() => batch().resume()));
 batchRouter.post('/batch/allow', answer((req) => batch().allow(Array.isArray(req.body?.ids) ? req.body.ids : null)));
-batchRouter.post('/batch/limit', answer((req) => batch().setLimit(req.body?.limit)));
+batchRouter.post('/batch/limit', answer((req) => batch().setLimit(String(req.body?.order ?? ''), req.body?.limit)));
 batchRouter.delete('/batch', answer(() => batch().clear()));
 
 batchRouter.post('/batch/dubs/:id/skip', answer((req) => batch().skip(req.params.id)));
-batchRouter.post('/batch/dubs/:id/retry', answer((req) => batch().retry(req.params.id)));
+batchRouter.post('/batch/dubs/:id/retry', answer((req) => batch().retry(req.params.id, req.body?.voices)));
 batchRouter.post('/batch/dubs/:id/right', answer((req) => batch().soundsRight(req.params.id, String(req.body?.key ?? ''))));
 batchRouter.post('/batch/dubs/:id/read', answer((req) => batch().readFlagged(req.params.id, String(req.body?.key ?? ''))));
 

@@ -29,6 +29,7 @@ files:
   # DHVANI.exe; its packages come from the app's own node_modules.
   - mcp/server.js
   - mcp/compTools.js
+  - mcp/batchTools.js
   - services/comp/*.ts
   - '!services/comp/*.test.ts'
   - services/spotTrack.ts

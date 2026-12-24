@@ -1,5 +1,13 @@
 // Made by scripts/build-batch-shared.mjs from services/batchShared.ts. Change that, not this.
 
+// services/batchRules.ts
+var CHARS_PER_MINUTE = 900;
+var CREDITS_PER_CHAR = 1.5;
+var RETAKE_SHARE = 0.1;
+var dubCredits = (seconds, { retake, factor = 1 }) => Math.round(Math.max(0, seconds) / 60 * CHARS_PER_MINUTE * CREDITS_PER_CHAR * factor * (retake ? 1 + RETAKE_SHARE : 1));
+var dubMinutes = (seconds) => Math.max(0, seconds) / 60 * 0.9 + 2;
+var usualLimit = (credits) => Math.max(1e3, Math.ceil(credits * 1.25 / 1e3) * 1e3);
+
 // services/syncEditModel.ts
 var autoMark = (parts) => {
   const text = parts.map((p) => [p.start, p.from, p.to, p.rate, p.gainDb, p.fadeIn, p.fadeOut].map((n) => Math.round((n ?? 0) * 1e3)).join(",") + (p.muted ? "m" : "") + (p.copy ? "c" : "") + (p.vol?.length ? "v" + p.vol.map((k) => `${k.t}/${k.db}`).join("/") : "")).join(";");
@@ -1236,6 +1244,8 @@ export {
   appendToBank,
   autoCastPlan,
   autoDirect,
+  dubCredits,
+  dubMinutes,
   firstWordAt,
   genderOfPitch,
   hasEdits,
@@ -1252,5 +1262,6 @@ export {
   speakerIsSadhguru,
   takeFit,
   takeSamples,
-  takesOf
+  takesOf,
+  usualLimit
 };

@@ -8,6 +8,8 @@ import {
   appendToBank,
   autoCastPlan,
   autoDirect,
+  dubCredits,
+  dubMinutes,
   firstWordAt,
   genderOfPitch,
   hasEdits,
@@ -24,6 +26,7 @@ import {
   takeFit,
   takeSamples,
   takesOf,
+  usualLimit,
 } from './batchShared.js';
 import { ffmpegBinary, isSupportedMedia, isVideoFile, probeDuration } from './media.js';
 import { pcmToWav } from './wav.js';
@@ -44,8 +47,11 @@ import { logger } from '../logger.js';
  * again. No word is ever changed here: lines that still do not fit are listed
  * for the user to hear.
  *
- * There is one batch at a time. It stays, with what the window needs to open
- * its dubs, until the user starts another.
+ * There is one batch. What the window asks for and what AI apps ask for (Claude,
+ * Codex, Antigravity, through the MCP server) are orders in it, each with its
+ * own settings and credit limit, and they take turns. A finished order stays,
+ * with what the window needs to open its dubs, until another is asked for; one
+ * with lines still to hear stays longer.
  */
 
 /** Files listened to, and dubs translated, at the same time. */
@@ -64,6 +70,8 @@ const NOTICED_SECONDS = 0.3;
 /** A line that is over this long before the speaker stops leaves them talking in silence; less is only a shorter language. */
 const EARLY_SECONDS = 2;
 const MAX_FILES = 100;
+/** A finished order with lines nobody has heard is let go of after this long. */
+const KEEP_UNHEARD_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_LANGUAGES = 12;
 export const FILE_KINDS = ['mp4', 'wav', 'srt', 'project'];
 
@@ -183,7 +191,7 @@ const cleanOptions = (given = {}) => {
     women: id(given.women),
     mainVoice: id(given.mainVoice),
     modelId: typeof given.modelId === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(given.modelId) ? given.modelId : null,
-    creditFactor: Number.isFinite(factor) && factor > 0 && factor <= 5 ? factor : 1,
+    creditFactor: Number.isFinite(factor) && factor > 0 && factor <= 5 ? factor : null,
     used: Object.fromEntries(
       Object.entries(given.used && typeof given.used === 'object' ? given.used : {}).map(([language, ids]) => [language, (Array.isArray(ids) ? ids : []).map(id).filter(Boolean).slice(0, 200)])
     ),
@@ -257,6 +265,17 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
   };
 
   const fileOf = (dub) => S.files.find((f) => f.id === dub.fileId);
+  const orderOf = (item) => S.orders.find((o) => o.id === (item.order ?? fileOf(item).order));
+  /** What this dub's order asked for. */
+  const wish = (dub) => orderOf(dub).options;
+  const spend = (dub, credits) => {
+    const order = orderOf(dub);
+    order.spent += credits;
+  };
+  const creditsFree = (dub) => {
+    const order = orderOf(dub);
+    return order.options.limit === null ? Infinity : order.options.limit - order.spent - committed(dub);
+  };
   const dubOf = (id) => {
     const dub = S?.dubs.find((d) => d.id === id);
     if (!dub) throw fail('That dub is not here any more.', 404, 'batch_dub_gone');
@@ -324,6 +343,8 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     for (const file of S.files) {
       if (listening >= LISTEN_LANES) break;
       if (file.state !== 'wait' || !needsFile(file)) continue;
+      // Being listened to for another order: this one waits for that transcript.
+      if (S.files.some((f) => f !== file && f.state === 'now' && f.path === file.path)) continue;
       listening += 1;
       run(file, 'now', (check) => listen(file, check));
     }
@@ -360,6 +381,15 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
   };
 
   const listen = async (file, check) => {
+    // The same file asked for before, by whoever: its transcript is there already.
+    const twin = S.files.find((f) => f !== file && f.state === 'done' && f.path === file.path && f.size === file.size);
+    const heardBefore = twin && (await readJson(cuesFile(twin)).catch(() => null));
+    if (heardBefore) {
+      await writeJson(cuesFile(file), heardBefore);
+      check();
+      Object.assign(file, { state: 'done', progress: 1, duration: twin.duration, lines: twin.lines, speakers: twin.speakers, chars: twin.chars });
+      return;
+    }
     const made = await transcribeFile(
       { file: file.path, name: file.name, isVideo: file.isVideo, size: file.size, sourceLanguage: '' },
       { api, ...(extract && { extract }), onProgress: (event) => {
@@ -388,18 +418,18 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       heard: source.heard,
       voices: await voices(),
       language: dub.language,
-      mainVoice: S.options.mainVoice,
-      men: S.options.men,
-      women: S.options.women,
-      used: S.options.used[dub.language],
+      mainVoice: wish(dub).mainVoice,
+      men: wish(dub).men,
+      women: wish(dub).women,
+      used: wish(dub).used[dub.language],
     });
     dub.castNote = sharedVoiceNote(source.speakers, source.heard, dub.voices);
     check();
     const ids = [...new Set(Object.values(dub.voices))];
-    const key = (id) => `${dub.language}:${id}`;
+    const key = (id) => rateKey(dub, id);
     const unread = ids.filter((id) => !S.rates[key(id)]);
     if (unread.length) {
-      const read = await measureVoiceRates({ voiceIds: unread, language: dub.language, modelId: S.options.modelId }, { api, log: (line) => logger.warn(`Dub many: ${line}`) });
+      const read = await measureVoiceRates({ voiceIds: unread, language: dub.language, modelId: wish(dub).modelId }, { api, log: (line) => logger.warn(`Dub many: ${line}`) });
       for (const [id, rate] of Object.entries(read)) S.rates[key(id)] = rate;
       check();
     }
@@ -412,24 +442,27 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     await fs.promises.mkdir(dubDir(dub), { recursive: true });
     await writeJson(path.join(dubDir(dub), 'words.json'), { cues: translated.cues, srt: translated.translatedSrt || '' });
     check();
-    dub.state = S.options.ask ? 'ask' : 'queued';
+    dub.state = wish(dub).ask ? 'ask' : 'queued';
     dub.progress = 0;
   };
 
-  const ratesOf = (dub) => Object.fromEntries(Object.values(dub.voices).flatMap((id) => (S.rates[`${dub.language}:${id}`] ? [[id, S.rates[`${dub.language}:${id}`]]] : [])));
+  /** A voice's pace depends on the language and the model it reads with. */
+  const rateKey = (dub, id) => `${wish(dub).modelId}:${dub.language}:${id}`;
+  const ratesOf = (dub) => Object.fromEntries(Object.values(dub.voices).flatMap((id) => (S.rates[rateKey(dub, id)] ? [[id, S.rates[rateKey(dub, id)]]] : [])));
 
   /* ---------- A dub: voice ---------- */
 
-  const committed = (except) =>
-    S.dubs.filter((d) => d !== except && d.state === 'voicing').reduce((sum, d) => sum + (d.expected || 0), 0);
+  /** What the order's other dubs, being voiced now, are expected to take. */
+  const committed = (dub) =>
+    S.dubs.filter((d) => d !== dub && d.state === 'voicing' && orderOf(d) === orderOf(dub)).reduce((sum, d) => sum + (d.expected || 0), 0);
 
   const voice = async (dub, check) => {
     const file = fileOf(dub);
     const [source, words] = await Promise.all([readJson(cuesFile(file)), readJson(path.join(dubDir(dub), 'words.json'))]);
     const texts = words.cues.map((c) => c.translatedText || '');
-    const factor = S.options.creditFactor;
-    dub.expected = voicedCredits(texts, factor) + (S.options.retake ? Math.ceil(voicedCredits(texts, factor) * RETAKE_SHARE) : 0);
-    const free = S.options.limit === null ? Infinity : S.options.limit - S.spent - committed(dub);
+    const factor = wish(dub).creditFactor;
+    dub.expected = voicedCredits(texts, factor) + (wish(dub).retake ? Math.ceil(voicedCredits(texts, factor) * RETAKE_SHARE) : 0);
+    const free = creditsFree(dub);
     if (dub.expected > free) throw fail(`This dub needs about ${dub.expected.toLocaleString('en-US')} credits and ${Math.max(0, Math.round(free)).toLocaleString('en-US')} are left of your limit.`, 402, 'batch_limit');
     dub.seed ??= Math.floor(Math.random() * 2 ** 31);
     // Paused or left out while its words were read: nothing is asked of the voice.
@@ -439,7 +472,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     const mainVoice = dub.voices[source.speakers[0].name];
     const several = source.speakers.length > 1;
     const { synced, outputFormat } = await syncTranslated(
-      { segments: syncSegments(words.cues), duration: file.duration, language: dub.language, voices: dub.voices, mainVoice, several, rates: ratesOf(dub), modelId: S.options.modelId, jobId: dub.jobId, seed: dub.seed },
+      { segments: syncSegments(words.cues), duration: file.duration, language: dub.language, voices: dub.voices, mainVoice, several, rates: ratesOf(dub), modelId: wish(dub).modelId, jobId: dub.jobId, seed: dub.seed },
       {
         api,
         log: (line) => logger.info(`Dub many: ${file.name} → ${dub.language}: ${line}`),
@@ -451,10 +484,10 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       }
     );
     // Paid for whatever happens next, so it is counted even when the user has just stopped it.
-    if (S?.dubs.includes(dub)) S.spent += voicedCredits((synced.report?.units || []).map((u) => u.text), factor, synced.report?.summary?.retaken || 0);
+    if (S?.dubs.includes(dub)) spend(dub, voicedCredits((synced.report?.units || []).map((u) => u.text), factor, synced.report?.summary?.retaken || 0));
     check();
     const kept = await saveSynced(synced, dubDir(dub), { api, outputFormat });
-    await writeJson(path.join(dubDir(dub), 'dub.json'), { ...kept, baseReport: kept.report, edits: null, takes: null, modelId: S.options.modelId, mainVoice, several });
+    await writeJson(path.join(dubDir(dub), 'dub.json'), { ...kept, baseReport: kept.report, edits: null, takes: null, modelId: wish(dub).modelId, mainVoice, several });
     check();
     dub.voiced = true;
     if (dub.count) dub.count = [dub.count[1], dub.count[1]];
@@ -524,7 +557,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
         },
       })
     );
-    S.spent += voicedCredits([words], S.options.creditFactor);
+    spend(dub, voicedCredits([words], wish(dub).creditFactor));
     const added = await api.buffer(`/sync/audio/${encodeURIComponent(voiced.audioId)}`);
     const { sampleRate, float } = d.bank;
     const had = takesOf(d.takes, line, unit, sampleRate);
@@ -563,9 +596,9 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
 
   /** Lines a new read could bring in, read again in the same words, up to their share of the credits. */
   const readAgain = async (dub, d, outcome, check) => {
-    const factor = S.options.creditFactor;
+    const factor = wish(dub).creditFactor;
     const share = Math.max(RETAKE_LEAST, Math.ceil(voicedCredits(d.baseReport.units.map((u) => u.text), factor) * RETAKE_SHARE));
-    const ceiling = Math.min(share, S.options.limit === null ? Infinity : S.options.limit - S.spent - committed(dub));
+    const ceiling = Math.min(share, creditsFree(dub));
     const plans = planRetakes(outcome.left, d.baseReport, { perLine: RETAKES_PER_LINE, ceiling }, factor);
     const rejected = [];
     const retaken = {};
@@ -624,7 +657,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     if (!d.edits && !d.takes) {
       const outcome = direct(d);
       check();
-      if (S.options.retake) await readAgain(dub, d, outcome, check);
+      if (wish(dub).retake) await readAgain(dub, d, outcome, check);
     }
     check();
     dub.state = 'checking';
@@ -682,7 +715,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       await fs.promises.mkdir(dub.folder, { recursive: true });
       dub.files = {};
     }
-    const kinds = new Set(S.options.kinds);
+    const kinds = new Set(wish(dub).kinds);
     if (kinds.has('wav')) await put(dub, 'wav', extensionOf(d.mix.contentType), (to) => fs.promises.copyFile(mix, to));
     dub.progress = 0.3;
     if (kinds.has('srt')) await put(dub, 'srt', '.srt', (to) => fs.promises.writeFile(to, serializeSrt(syncedCues(cues, d.report), { field: 'translatedText' })));
@@ -752,6 +785,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     busy: d.busy || null,
     folder: d.folder || null,
     files: Object.keys(d.files || {}),
+    paths: Object.fromEntries(Object.entries(d.files || {}).map(([kind, f]) => [kind, f.path])),
     needsProject: d.state === 'done' && Boolean(d.wantsProject) && !d.files?.project,
     projectId: d.projectId || null,
   });
@@ -762,47 +796,135 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       startedAt: S.startedAt,
       paused: S.paused,
       over: S.dubs.every((d) => ENDED.has(d.state)),
-      spent: S.spent,
+      spent: S.orders.reduce((sum, o) => sum + o.spent, 0),
       lanes,
-      options: { ask: S.options.ask, retake: S.options.retake, limit: S.options.limit, kinds: S.options.kinds, creditFactor: S.options.creditFactor },
-      files: S.files.map((f) => ({ id: f.id, name: f.name, isVideo: f.isVideo, duration: f.duration, state: f.state, progress: f.progress || 0, lines: f.lines ?? null, speakers: f.speakers ?? null, chars: f.chars ?? null, error: f.error || null })),
+      orders: S.orders.map(({ id, client, startedAt, spent, options: { ask, retake, limit, kinds, creditFactor } }) => ({ id, client, startedAt, spent, options: { ask, retake, limit, kinds, creditFactor } })),
+      files: S.files.map((f) => ({ id: f.id, order: f.order, path: f.path, name: f.name, isVideo: f.isVideo, duration: f.duration, state: f.state, progress: f.progress || 0, lines: f.lines ?? null, speakers: f.speakers ?? null, chars: f.chars ?? null, error: f.error || null })),
       dubs: S.dubs.map(publicDub),
     };
 
-  let starting = false;
-  const start = async (given = {}) => {
-    if (starting) throw fail('Dub many is already starting.', 409, 'batch_running');
-    starting = true;
-    try {
-      return await begin(given);
-    } finally {
-      starting = false;
+  /** Credits a character costs on a model; 1 when it can't be told. */
+  const factorOf = async (modelId) => {
+    const { models = [] } = await api.json('/elevenlabs/models').catch(() => ({}));
+    const factor = Number(models.find((m) => m.model_id === modelId)?.token_cost_factor);
+    return factor > 0 ? factor : 1;
+  };
+
+  const languagesOf = (given) =>
+    [...new Set((Array.isArray(given) ? given : []).filter((l) => typeof l === 'string' && /^[\p{L} ()-]{2,40}$/u.test(l)))].slice(0, MAX_LANGUAGES);
+
+  /**
+   * What these files into these languages would take, for an AI app to show
+   * before anything is spent. A file that can't be dubbed is listed with why.
+   */
+  const estimate = async ({ files, options } = {}) => {
+    const clean = cleanOptions(options);
+    const factor = clean.creditFactor ?? (await factorOf(clean.modelId ?? defaults.modelId));
+    const user = await refreshLanes();
+    const listed = [];
+    for (const item of (Array.isArray(files) ? files : []).slice(0, MAX_FILES)) {
+      const languages = languagesOf(item?.languages);
+      try {
+        const file = await describe(item?.path);
+        listed.push({ path: file.path, name: file.name, seconds: Math.round(file.duration), languages, credits: dubCredits(file.duration, { retake: clean.retake, factor }) * languages.length });
+      } catch (err) {
+        listed.push({ path: String(item?.path || ''), languages: [], credits: 0, problem: err.message });
+      }
+    }
+    const good = listed.filter((f) => !f.problem && f.languages.length);
+    const credits = good.reduce((sum, f) => sum + f.credits, 0);
+    const waiting = (S?.dubs || []).filter((d) => !ENDED.has(d.state));
+    const minutes = (seconds, count) => (dubMinutes(seconds) * count) / lanes;
+    return {
+      files: listed,
+      dubs: good.reduce((sum, f) => sum + f.languages.length, 0),
+      credits,
+      suggestedLimit: usualLimit(credits),
+      creditsLeft: creditsLeft(user),
+      minutes: Math.max(1, Math.round(good.reduce((sum, f) => sum + minutes(f.seconds, f.languages.length), 0))),
+      ahead: waiting.length,
+    };
+  };
+
+  /**
+   * Finished orders nobody needs any more go, with their working files: none
+   * of their dubs stopped, all of their lines heard; or left for a week. The dubs themselves stay in their folders.
+   */
+  const prune = async () => {
+    const gone = S.orders.filter((order) => {
+      const dubs = S.dubs.filter((d) => orderOf(d) === order);
+      if (!dubs.every((d) => ENDED.has(d.state)) || dubs.some((d) => d.busy)) return false;
+      const unheard = dubs.some((d) => d.state === 'fail' || ((d.flags || []).some((f) => !f.ok) && !d.projectId));
+      return !unheard || Date.now() - Math.max(order.startedAt, ...dubs.map((d) => d.finishedAt || 0)) > KEEP_UNHEARD_MS;
+    });
+    for (const order of gone) {
+      const files = S.files.filter((f) => f.order === order.id);
+      const dubs = S.dubs.filter((d) => files.some((f) => f.id === d.fileId));
+      const rests = [...files.map(cuesFile), ...dubs.map(dubDir)];
+      S.dubs = S.dubs.filter((d) => !dubs.includes(d));
+      S.files = S.files.filter((f) => !files.includes(f));
+      S.orders = S.orders.filter((o) => o !== order);
+      for (const rest of rests) await fs.promises.rm(rest, { recursive: true, force: true }).catch(() => {});
     }
   };
 
-  const begin = async ({ files, options }) => {
-    if (S && !S.dubs.every((d) => ENDED.has(d.state))) throw fail('Dub many is still working. Wait for it, or stop it first.', 409, 'batch_running');
-    const asked = (Array.isArray(files) ? files : []).slice(0, MAX_FILES);
+  let starting = Promise.resolve();
+  /** Two that ask at the same moment are taken one after the other. */
+  const start = (given = {}) => {
+    const next = starting.then(() => begin(given));
+    starting = next.catch(() => {});
+    return next;
+  };
+
+  const begin = async ({ files, options, client }) => {
+    const asker = typeof client === 'string' && client.trim() ? client.trim().slice(0, 40) : null;
     const listed = [];
-    for (const [n, item] of asked.entries()) {
-      const languages = [...new Set((Array.isArray(item?.languages) ? item.languages : []).filter((l) => typeof l === 'string' && /^[\p{L} ()-]{2,40}$/u.test(l)))].slice(0, MAX_LANGUAGES);
-      if (languages.length) listed.push({ ...(await describe(item.path)), id: `f${n + 1}`, state: 'wait', progress: 0, languages });
+    let already = 0;
+    for (const item of (Array.isArray(files) ? files : []).slice(0, MAX_FILES)) {
+      const languages = languagesOf(item?.languages);
+      if (!languages.length) continue;
+      const file = await describe(item.path);
+      // Asked twice by the same one while it is being made: paid for once. Another app may want other files or settings, and gets its own.
+      const has = (language) =>
+        listed.some((f) => f.path === file.path && f.languages.includes(language)) ||
+        (S?.dubs || []).some((d) => d.language === language && fileOf(d).path === file.path && orderOf(d).client === asker && !ENDED.has(d.state));
+      const fresh = languages.filter((l) => !has(l));
+      already += languages.length - fresh.length;
+      if (fresh.length) listed.push({ ...file, state: 'wait', progress: 0, languages: fresh });
     }
-    if (!listed.length) throw fail('Pick at least one file and one language.');
+    if (!listed.length) throw already ? fail('All of these are being dubbed already.', 409, 'batch_already') : fail('Pick at least one file and one language.');
     const clean = cleanOptions(options);
     if (!clean.kinds.length) throw fail('Pick at least one kind of file to make.');
     clean.modelId ??= defaults.modelId || null;
+    clean.creditFactor ??= await factorOf(clean.modelId);
     const room = await space(path.dirname(dir));
     if (room?.low) throw fail(`${room.drive} is almost full. Make some room on it first: dubs are large files.`, 507, 'disk_full');
-    const old = S;
     voicesList = null;
-    const dubs = listed.flatMap((f) => f.languages.map((language, n) => ({ id: `${f.id}-${n + 1}-${languageTag(language)}`, fileId: f.id, language, state: 'wait', progress: 0 })));
-    S = { version: 1, id: randomUUID(), startedAt: Date.now(), paused: false, spent: 0, rates: {}, options: clean, files: listed.map(({ languages: _l, ...f }) => f), dubs };
+    S ??= { version: 2, id: randomUUID(), startedAt: Date.now(), paused: false, next: 1, rates: {}, orders: [], files: [], dubs: [] };
+    await prune();
+    // Nothing left from before: a pause then was about that.
+    if (!S.dubs.length) Object.assign(S, { paused: false, startedAt: Date.now() });
     await fs.promises.mkdir(placeOf(), { recursive: true });
+    const order = { id: randomUUID().slice(0, 8), client: asker, startedAt: Date.now(), spent: 0, options: clean };
+    S.orders.push(order);
+    for (const { languages, ...file } of listed) {
+      file.id = `f${S.next}`;
+      file.order = order.id;
+      S.next += 1;
+      S.files.push(file);
+      languages.forEach((language, n) => S.dubs.push({ id: `${file.id}-${n + 1}-${languageTag(language)}`, fileId: file.id, language, state: 'wait', progress: 0 }));
+    }
     await save();
-    if (old) await fs.promises.rm(path.join(dir, old.id), { recursive: true, force: true }).catch(() => {});
     await refreshLanes();
     pump();
+    return { ...state(), started: { order: order.id, already } };
+  };
+
+  /** Leaves out what is not made yet of one order; the others go on. */
+  const stopOrder = (id) => {
+    const order = S?.orders.find((o) => o.id === id);
+    if (!order) throw fail('That work is not here any more.', 404, 'batch_order_gone');
+    for (const dub of S.dubs) if (orderOf(dub) === order && !ENDED.has(dub.state)) skip(dub.id);
     return state();
   };
 
@@ -838,9 +960,12 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     return state();
   };
 
-  const retry = (id) => {
+  /** Goes on with a stopped dub; with `voices` ({ men, women, mainVoice }), its order has those from now on. */
+  const retry = (id, voicesGiven) => {
     const dub = dubOf(id);
     if (dub.state !== 'fail') return state();
+    const { men, women, mainVoice } = cleanOptions(voicesGiven || {});
+    Object.assign(wish(dub), men && { men }, women && { women }, mainVoice && { mainVoice });
     const file = fileOf(dub);
     if (file.state === 'fail') {
       // The file itself was the trouble: every dub of it goes on.
@@ -867,12 +992,14 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
   };
 
   /** A higher limit, and the dubs it had stopped go on. */
-  const setLimit = (value) => {
+  const setLimit = (orderId, value) => {
     if (!S) return null;
+    const order = S.orders.find((o) => o.id === orderId);
+    if (!order) throw fail('That work is not here any more.', 404, 'batch_order_gone');
     const limit = Math.floor(Number(value));
     if (!(limit > 0)) throw fail('Give the credit limit as a number.');
-    S.options.limit = limit;
-    for (const dub of S.dubs) if (dub.state === 'fail' && dub.errorCode === 'batch_limit') Object.assign(dub, { state: 'queued', error: null, errorCode: null });
+    order.options.limit = limit;
+    for (const dub of S.dubs) if (orderOf(dub) === order && dub.state === 'fail' && dub.errorCode === 'batch_limit') Object.assign(dub, { state: 'queued', error: null, errorCode: null });
     void save();
     pump();
     return state();
@@ -1017,7 +1144,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
   const open = () =>
     (opened ??= (async () => {
       const kept = await readJson(stateFile).catch(() => null);
-      if (!kept || kept.version !== 1 || S) return;
+      if (!kept || kept.version !== 2 || S) return;
       S = kept;
       for (const file of S.files) if (file.state === 'now') file.state = 'wait';
       for (const dub of S.dubs) {
@@ -1033,7 +1160,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
   /** Whether the batch has a dub made from this file. */
   const uses = (file) => Boolean(S?.files.some((f) => f.path === file));
 
-  return { open, state, uses, describe, start, pause, resume, skip, retry, allow, setLimit, wordsOf, setWords, soundsRight, readFlagged, clip, importData, fileFor, keepProject, setProject, folderOf, clear, settled: () => writes };
+  return { open, state, uses, describe, estimate, start, stopOrder, pause, resume, skip, retry, allow, setLimit, wordsOf, setWords, soundsRight, readFlagged, clip, importData, fileFor, keepProject, setProject, folderOf, clear, settled: () => writes };
 };
 
 /** Credits still on the account, null when it may go past its limit: for the window's estimate. */

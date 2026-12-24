@@ -204,13 +204,14 @@ const OneDub: React.FC<{ batch: Batch; dub: BatchDub; voices: Voice[]; player: P
   const running = STEPS.some((s) => s.id === dub.state);
   const left = flagsLeft(dub);
   const names = [...new Set(Object.values(dub.voices ?? {}))].map((id) => voices.find((v) => v.voice_id === id)?.name).filter(Boolean);
-  const needed = Math.ceil((batch.spent + dubCredits(file.duration, { retake: batch.options.retake, factor: batch.options.creditFactor })) / 1000) * 1000;
-  const higher = Math.max(needed, Math.ceil(((batch.options.limit ?? 0) * 1.25) / 1000) * 1000);
+  const order = batch.orders.find((o) => o.id === file.order)!;
+  const needed = Math.ceil((order.spent + dubCredits(file.duration, { retake: order.options.retake, factor: order.options.creditFactor })) / 1000) * 1000;
+  const higher = Math.max(needed, Math.ceil(((order.options.limit ?? 0) * 1.25) / 1000) * 1000);
   return (
     <div className="bd-one">
       <h3>{file.name}</h3>
       <p className="bd-num">
-        {[dub.language, clockText(file.duration), file.lines ? many(file.lines, 'line') : null].filter(Boolean).join(' · ')}
+        {[dub.language, clockText(file.duration), file.lines ? many(file.lines, 'line') : null, order.client && `from ${order.client}`].filter(Boolean).join(' · ')}
       </p>
       {names.length > 0 && <p className="bd-cut" title={names.join(', ')}>{names.join(', ')}</p>}
       <div className="bd-steps">
@@ -239,7 +240,7 @@ const OneDub: React.FC<{ batch: Batch; dub: BatchDub; voices: Voice[]; player: P
       <div className="bd-acts">
         {stopped &&
           (dub.errorCode === 'batch_limit' ? (
-            <button type="button" className="xw-b main small" onClick={() => void raiseLimit(higher)}>Raise the limit to {n(higher)}</button>
+            <button type="button" className="xw-b main small" onClick={() => void raiseLimit(order.id, higher)}>Raise the limit to {n(higher)}</button>
           ) : (
             <button type="button" className="xw-b main small" onClick={() => void retryDub(dub.id)}>Try again</button>
           ))}
@@ -516,7 +517,7 @@ const WorkGrid: React.FC<{ batch: Batch; picked: string | null; onPick: (id: str
                     ? `Transcribing${f.progress > 0 ? ` ${Math.round(f.progress * 100)}%` : '…'}`
                     : f.state === 'fail'
                       ? 'Could not be transcribed'
-                      : [clockText(f.duration), f.lines ? many(f.lines, 'line') : null, f.speakers ? many(f.speakers, 'speaker') : null].filter(Boolean).join(' · ')}
+                      : [clockText(f.duration), f.lines ? many(f.lines, 'line') : null, f.speakers ? many(f.speakers, 'speaker') : null, batch.orders.find((o) => o.id === f.order)?.client].filter(Boolean).join(' · ')}
                 </small>
               </div>
             </div>
