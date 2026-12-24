@@ -7103,10 +7103,16 @@ const CaptionCard: React.FC<{
   onGoTo: (time: number) => void;
 }> = ({ cue, maxCps, roomUntil, onStretch, hasNext, highlight, language, onHighlight, onText, onNudge, onMerge, onSplit, onDelete, onGoTo }) => {
   /** What is typed and not saved yet; saved on Enter or leaving the box. */
-  const [draft, setDraft] = useState<string | null>(null);
+  const [draft, setDraftState] = useState<string | null>(null);
+  // Read on leaving the box: a word finished by leaving it, or an Esc just before, is not drawn yet.
+  const draftRef = useRef<string | null>(null);
+  const setDraft = (value: string | null) => {
+    draftRef.current = value;
+    setDraftState(value);
+  };
   const text = draft ?? cue.text;
   const area = useRef<HTMLTextAreaElement>(null);
-  const save = (value = text) => {
+  const save = (value = draftRef.current ?? cue.text) => {
     if (value !== cue.text) onText(value);
     setDraft(null);
   };
@@ -7161,7 +7167,11 @@ const CaptionCard: React.FC<{
           spellCheck={false}
           rows={1}
           value={text}
-          onChange={setDraft}
+          onChange={(value) => {
+            setDraft(value);
+            // A word's spelling that lands after the box was left is saved at once, as leaving it saves.
+            if (document.activeElement !== area.current) save();
+          }}
           onEnter={(value) => {
             save(value);
             area.current?.blur();

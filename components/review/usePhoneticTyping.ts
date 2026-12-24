@@ -1,18 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import {
   bestPhoneticSpelling,
   findIndicLanguageConfig,
   getPhoneticSuggestions,
+  knownPhoneticSpelling,
+  rememberSpelling,
   swapPlacedWord,
   transliterateWordOffline,
 } from '../../services/indicTransliteration';
 
 const PHONETIC_KEY = 'dhvani_script_phonetic';
+/** How long Enter waits for a word's spelling to land before the offline one is used. */
+const ENTER_WAIT_MS = 700;
 /** Keys that end a Roman word and turn it into the script. */
 const ENDS_WORD = [' ', 'Enter', ',', '.', '?', '!', '।', '|'];
 /** The Roman word just before the caret; digits alone are left as they are. */
 const romanAt = (text: string, pos: number) => {
   const word = text.substring(0, pos).match(/([a-zA-Z0-9]+)$/)?.[1] ?? '';
+  return /[a-zA-Z]/.test(word) ? word : '';
+};
+
+/** The whole Roman word that begins at `start`; empty inside an expression tag ("[calm"), which stays English. */
+const romanFrom = (text: string, start: number) => {
+  if (/[a-zA-Z0-9]$/.test(text.substring(0, start)) || /\[[^\]]*$/.test(text.substring(0, start))) return '';
+  const word = text.substring(start).match(/^[a-zA-Z0-9]+/)?.[0] ?? '';
   return /[a-zA-Z]/.test(word) ? word : '';
 };
 
@@ -122,14 +134,17 @@ export function usePhoneticTyping(language: string) {
   const enabled = switchedOn && !!findIndicLanguageConfig(language);
   const [popup, setPopup] = useState<PhoneticPopup | null>(null);
   const latestLookup = useRef('');
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  // Keys pressed so far: a caret move put off until after a re-render is skipped when a key
-  // came in between (fast typing), which has already put the caret where it belongs.
-  const keyCount = useRef(0);
+  // The word Esc was pressed on: it stays in English when it ends.
+  const keptEnglish = useRef('');
+  // All of those: coming back to one later and adding a space or a comma leaves it in English too.
+  const keptWords = useRef(new Set<string>());
+  // The Roman word being typed, from its first typed letter until it is in the script: leaving it
+  // with a click ends it too. One that was only clicked into is not here, so it stays as it is.
+  const typing = useRef<{ ta: PhoneticField; setValue: (text: string) => void; start: number; word: string } | null>(null);
+  // An Enter waiting for its word's spelling: a second one is not taken as another split.
+  const finishing = useRef(false);
   // A word once in the script stays there, as with Google Input Tools: Backspace takes off one
   // letter (first the space after it), never the whole word back to Roman letters.
-
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   // The list is placed once, at the caret: when anything scrolls it would be left behind, so it closes.
   useEffect(() => {
@@ -150,19 +165,44 @@ export function usePhoneticTyping(language: string) {
   }, []);
 
   const lookUp = (ta: PhoneticField, word: string) => {
-    clearTimeout(timer.current);
+    if (word === keptEnglish.current) return;
+    keptEnglish.current = '';
+    if (latestLookup.current === word) return;
     latestLookup.current = word;
-    timer.current = setTimeout(async () => {
-      let list: string[];
-      try {
-        list = await getPhoneticSuggestions(word, language, 5);
-      } catch {
-        list = [transliterateWordOffline(word, language), word].filter(Boolean);
-      }
+    void getPhoneticSuggestions(word, language).then((suggestions) => {
       // A slower lookup for an earlier prefix must not replace the current word's list.
       if (latestLookup.current !== word || document.activeElement !== elementOf(ta)) return;
-      setPopup({ word, suggestions: list, selected: 0, ...caretPoint(ta) });
-    }, 90);
+      setPopup({ word, suggestions, selected: 0, ...caretPoint(ta) });
+    });
+  };
+
+  /**
+   * Writes the text and puts the caret in it at once. Left for later, the caret would wait at
+   * the end of the text, where a fast typist's next letter then lands.
+   */
+  const write = (ta: PhoneticField, setValue: (text: string) => void, text: string, caret: number) => {
+    const was = ta.value;
+    flushSync(() => setValue(text));
+    const place = () => {
+      ta.focus();
+      ta.setSelectionRange(caret, caret);
+    };
+    if (ta.value !== was) place();
+    // The box's owner writes it a little later: the caret goes in after it.
+    else setTimeout(place, 0);
+  };
+
+  /** The spelling a word gets now: the one picked in the list, Google's when it is here, else the offline one until it is. */
+  const spell = (roman: string): { text: string; final: boolean } => {
+    if (roman === keptEnglish.current) return { text: roman, final: true };
+    if (popup?.word === roman) return { text: popup.suggestions[popup.selected], final: true };
+    const known = knownPhoneticSpelling(roman, language);
+    if (known) return { text: known, final: true };
+    return { text: transliterateWordOffline(roman, language) || roman, final: false };
+  };
+
+  const keepIfKept = (roman: string) => {
+    if (!typing.current && keptWords.current.has(roman)) keptEnglish.current = roman;
   };
 
   /** Puts `converted` in place of the Roman word before the caret. */
@@ -171,16 +211,11 @@ export function usePhoneticTyping(language: string) {
     const pos = ta.selectionStart;
     const roman = romanAt(value, pos);
     if (!roman) return;
-    const start = pos - roman.length;
-    const before = value.substring(0, start) + converted + sep;
-    setValue(before + value.substring(pos));
+    const before = value.substring(0, pos - roman.length) + converted + sep;
+    typing.current = null;
+    rememberSpelling(roman, language, converted);
     dismiss();
-    const keys = keyCount.current;
-    setTimeout(() => {
-      if (keyCount.current !== keys) return;
-      ta.focus();
-      ta.setSelectionRange(before.length, before.length);
-    }, 0);
+    write(ta, setValue, before + value.substring(pos), before.length);
   };
 
   /**
@@ -190,19 +225,65 @@ export function usePhoneticTyping(language: string) {
   const upgradeLater = (ta: PhoneticField, setValue: (text: string) => void, roman: string, placed: string, start: number) => {
     void bestPhoneticSpelling(roman, language)
       .then((best) => {
+        rememberSpelling(roman, language, best);
         const swapped = swapPlacedWord(ta.value, start, placed, best);
         if (swapped === null) return;
         const focused = document.activeElement === elementOf(ta);
         const caret = ta.selectionStart;
         const shift = caret > start ? best.length - placed.length : 0;
-        setValue(swapped);
-        const keys = keyCount.current;
-        if (focused) setTimeout(() => keyCount.current === keys && ta.setSelectionRange(caret + shift, caret + shift), 0);
+        if (focused) write(ta, setValue, swapped, caret + shift);
+        else setValue(swapped);
       })
       .catch(() => {
         /* offline: the offline spelling stays */
       });
   };
+
+  /**
+   * Ends the word being typed when the caret went elsewhere without a Space: `put` gets the text with
+   * it in the script. `setValue` writes a better spelling that lands later, as after a Space.
+   */
+  const endTyping = (put: (text: string, grown: number, start: number) => void) => {
+    const word = typing.current;
+    typing.current = null;
+    if (!word || !enabled) return;
+    const value = word.ta.value;
+    const roman = romanFrom(value, word.start);
+    if (roman !== word.word || roman === keptEnglish.current) return;
+    const { text: converted, final } = spell(roman);
+    rememberSpelling(roman, language, converted);
+    put(value.substring(0, word.start) + converted + value.substring(word.start + roman.length), converted.length - roman.length, word.start);
+    if (!final) upgradeLater(word.ta, word.setValue, roman, converted, word.start);
+  };
+
+  /**
+   * For the box's onBlur: the word still being typed goes into the script, as a Space would put it.
+   * `put` writes the text where the box saves it some other way than its typing does.
+   */
+  const leave = (put?: (text: string) => void) => {
+    // Another window came to the front: the box still holds the typing, so the word goes on after it.
+    if (typing.current && document.activeElement === elementOf(typing.current.ta)) return;
+    const setValue = typing.current?.setValue;
+    // Written at once, so a box that saves itself on leaving finds the finished word in it.
+    endTyping((text) => (put ? put(text) : flushSync(() => setValue?.(text))));
+    dismiss();
+  };
+
+  // A click elsewhere in the same box ends the word too; the caret stays where the click put it.
+  useEffect(() => {
+    const clicked = () => {
+      const word = typing.current;
+      if (!word || document.activeElement !== elementOf(word.ta)) return;
+      const { selectionStart: from, selectionEnd: to } = word.ta;
+      if (from !== to || (from >= word.start && from <= word.start + word.word.length)) return;
+      endTyping((text, grown, start) => {
+        dismiss();
+        write(word.ta, word.setValue, text, from > start ? from + grown : from);
+      });
+    };
+    document.addEventListener('click', clicked);
+    return () => document.removeEventListener('click', clicked);
+  });
 
   const pick = (ta: PhoneticField, setValue: (text: string) => void, index: number) => {
     const choice = popup?.suggestions[index];
@@ -215,18 +296,36 @@ export function usePhoneticTyping(language: string) {
     setValue: (text: string) => void,
     ta: PhoneticField = e.currentTarget as HTMLTextAreaElement
   ): boolean => {
-    keyCount.current += 1;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
       e.preventDefault();
       toggle();
       return true;
     }
     if (!enabled) return false;
-
     const roman = romanAt(ta.value, ta.selectionStart);
+    // The word this letter makes is asked for as the key goes down, so its spelling is mostly here when the word ends.
+    if (/^[a-zA-Z]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      void getPhoneticSuggestions(roman + e.key, language);
+      const start = ta.selectionStart - roman.length;
+      const next = ta.value.substring(0, ta.selectionStart) + e.key + ta.value.substring(ta.selectionEnd);
+      typing.current = { ta, setValue, start, word: romanFrom(next, start) };
+    }
     const current = popup && popup.word === roman ? popup : null;
+    if (e.key === 'Escape') {
+      // Esc keeps the word as typed, its list open yet or still on its way. With no word being
+      // typed the key is the box's own, and leaving the box then changes nothing.
+      const keeps = roman && (current || typing.current);
+      typing.current = null;
+      if (keeps) {
+        e.preventDefault();
+        dismiss();
+        keptEnglish.current = roman;
+        keptWords.current.add(roman);
+        return true;
+      }
+    }
     if (current) {
-      if (/^[1-5]$/.test(e.key) && Number(e.key) <= current.suggestions.length) {
+      if (/^[1-9]$/.test(e.key) && Number(e.key) <= current.suggestions.length) {
         e.preventDefault();
         replaceWord(ta, setValue, current.suggestions[Number(e.key) - 1], ' ');
         return true;
@@ -242,21 +341,16 @@ export function usePhoneticTyping(language: string) {
         replaceWord(ta, setValue, current.suggestions[current.selected], ' ');
         return true;
       }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        dismiss();
-        return true;
-      }
     }
 
     if (ENDS_WORD.includes(e.key) && roman) {
       e.preventDefault();
       const sep = e.key === 'Enter' ? '\n' : (nativeMark(e.key, language, ta.value.substring(0, ta.selectionStart))?.put ?? e.key);
-      // Before the suggestions land, the offline spelling stands in until they do.
-      const converted = current ? current.suggestions[current.selected] : transliterateWordOffline(roman, language) || roman;
+      keepIfKept(roman);
+      const { text: converted, final } = spell(roman);
       const start = ta.selectionStart - roman.length;
       replaceWord(ta, setValue, converted, sep);
-      if (!current) upgradeLater(ta, setValue, roman, converted, start);
+      if (!final) upgradeLater(ta, setValue, roman, converted, start);
       return true;
     }
 
@@ -265,11 +359,7 @@ export function usePhoneticTyping(language: string) {
       e.preventDefault();
       dismiss();
       const before = ta.value.substring(0, ta.selectionStart - mark.cut) + mark.put;
-      setValue(before + ta.value.substring(ta.selectionEnd));
-      setTimeout(() => {
-        ta.focus();
-        ta.setSelectionRange(before.length, before.length);
-      }, 0);
+      write(ta, setValue, before + ta.value.substring(ta.selectionEnd), before.length);
       return true;
     }
     return false;
@@ -278,25 +368,54 @@ export function usePhoneticTyping(language: string) {
   const onKeyUp = (e: React.KeyboardEvent<HTMLElement>, ta: PhoneticField = e.currentTarget as HTMLTextAreaElement) => {
     if (!enabled || ['ArrowDown', 'ArrowUp', 'Tab', 'Escape', 'Enter'].includes(e.key)) return;
     const roman = romanAt(ta.value, ta.selectionStart);
+    // A letter taken off or put in changes the word that is being typed.
+    if (typing.current && roman && ta.selectionStart - roman.length === typing.current.start) {
+      typing.current.word = romanFrom(ta.value, typing.current.start);
+    }
     if (roman) lookUp(ta, roman);
-    else dismiss();
+    else {
+      keptEnglish.current = '';
+      dismiss();
+    }
   };
 
   /**
-   * The text with the Roman word before the caret already in the script, for a
-   * key the box uses itself (Enter splits a subtitle): null when there is none.
+   * For a key the box uses itself (Enter splits a subtitle): gives `then` the text with the Roman
+   * word before the caret already in the script, and where the caret is in it. The words go on to
+   * another place, where a later spelling cannot follow them, so one still on its way is waited for.
    */
-  const finishWord = (ta: PhoneticField): { value: string; caret: number } | null => {
-    if (!enabled) return null;
+  const finishWord = (ta: PhoneticField, then: (value: string, caret: number) => void) => {
+    if (finishing.current) return;
     const pos = ta.selectionStart;
-    const roman = romanAt(ta.value, pos);
-    if (!roman) return null;
-    const current = popup && popup.word === roman ? popup : null;
-    const converted = current ? current.suggestions[current.selected] : transliterateWordOffline(roman, language) || roman;
+    const roman = enabled ? romanAt(ta.value, pos) : '';
+    if (!roman) {
+      then(ta.value, pos);
+      return;
+    }
     const start = pos - roman.length;
+    const finish = (converted: string) => {
+      // Letters typed while it waited are after the caret, so they go with what follows it.
+      const now = ta.value;
+      if (now.substring(start, pos) === roman) then(now.substring(0, start) + converted + now.substring(pos), start + converted.length);
+      else then(now, ta.selectionStart);
+    };
+    keepIfKept(roman);
+    const { text, final } = spell(roman);
+    typing.current = null;
     dismiss();
-    return { value: ta.value.substring(0, start) + converted + ta.value.substring(pos), caret: start + converted.length };
+    if (final) {
+      rememberSpelling(roman, language, text);
+      finish(text);
+      return;
+    }
+    finishing.current = true;
+    const waited = new Promise<string>((resolve) => setTimeout(() => resolve(text), ENTER_WAIT_MS));
+    void Promise.race([bestPhoneticSpelling(roman, language), waited]).then((best) => {
+      finishing.current = false;
+      rememberSpelling(roman, language, best);
+      finish(best || text);
+    });
   };
 
-  return { enabled, toggle, popup, pick, dismiss, onKeyDown, onKeyUp, finishWord };
+  return { enabled, toggle, popup, pick, dismiss, leave, onKeyDown, onKeyUp, finishWord };
 }

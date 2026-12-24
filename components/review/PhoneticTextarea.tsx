@@ -42,7 +42,7 @@ export const PhoneticSpellings: React.FC<{
       </div>
       <div className="mt-1.5 flex gap-3 border-t border-edge px-1 pt-1 text-[10.5px] text-slate-500">
         <span>Space use</span>
-        <span>1–5 pick</span>
+        <span>1–{popup.suggestions.length} pick</span>
         <span>Esc keep English</span>
       </div>
     </div>,
@@ -85,9 +85,8 @@ export const PhoneticTextarea = forwardRef<HTMLTextAreaElement, Props>(({ value,
         onKeyDown={(e) => {
           if (onEnter && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            const done = rest.readOnly ? null : phonetic.finishWord(e.currentTarget);
-            if (done) onEnter(done.value, done.caret);
-            else onEnter(e.currentTarget.value, e.currentTarget.selectionStart);
+            if (rest.readOnly) onEnter(e.currentTarget.value, e.currentTarget.selectionStart);
+            else phonetic.finishWord(e.currentTarget, onEnter);
             return;
           }
           if (!rest.readOnly && phonetic.onKeyDown(e, onChange)) return;
@@ -98,7 +97,7 @@ export const PhoneticTextarea = forwardRef<HTMLTextAreaElement, Props>(({ value,
           onKeyUp?.(e);
         }}
         onBlur={(e) => {
-          phonetic.dismiss();
+          phonetic.leave();
           onBlur?.(e);
         }}
       />

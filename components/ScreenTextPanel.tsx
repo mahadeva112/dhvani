@@ -1164,7 +1164,7 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
           lang={screen.language || undefined}
           spellCheck={false}
           rows={Math.max(2, find.replace.split('\n').length)}
-          title={`Type in English letters for ${screen.language || 'the dub language'}: each word turns into its script at Space · 1–5 picks another spelling · Ctrl + G phonetic on or off`}
+          title={`Type in English letters for ${screen.language || 'the dub language'}: each word turns into its script at Space · a number picks another spelling · Ctrl + G phonetic on or off`}
           placeholder="Type in English letters, or pick a script line"
           className="w-full rounded-lg border border-violet-500/60 bg-black/30 px-2.5 py-2 text-[14px] text-slate-50 leading-snug resize-y outline-none focus:border-violet-400"
           style={{ fontFamily: '"Nirmala UI", "Noto Sans Devanagari", Inter, sans-serif' }}

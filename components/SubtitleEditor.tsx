@@ -232,6 +232,11 @@ function SubtitleCard({
     if (typed !== null && typed !== cue.text) onText(typed);
     setDraft(null);
   };
+  /** Phonetic typing's words; one that lands after the box was left is saved at once, as leaving it saves. */
+  const typeIn = (value: string) => {
+    setDraft(value);
+    if (document.activeElement !== ta.current) commit();
+  };
   // The buttons work on what is typed, saved or not.
   const take = () => {
     const now = text;
@@ -340,7 +345,9 @@ function SubtitleCard({
         onSelect={() => (caretSet.current = true)}
         onBlur={() => {
           setEditing(false);
-          phonetic.dismiss();
+          // Esc threw the typing away: its last word is not put back.
+          if (draftRef.current === null) phonetic.dismiss();
+          else phonetic.leave(setDraft);
           commit();
         }}
         onClick={(e) => e.stopPropagation()}
@@ -356,19 +363,18 @@ function SubtitleCard({
           if (shiftEnter) {
             // A line break inside this subtitle where the cursor is: saved at once (one undo step), the cursor kept after it.
             e.preventDefault();
-            const done = phonetic.finishWord(el);
-            const value = done ? done.value : el.value;
-            const from = done ? done.caret : el.selectionStart;
-            const to = done ? done.caret : el.selectionEnd;
-            const before = value.slice(0, from).replace(/[ \t]+$/, '');
-            const after = value.slice(to).replace(/^[ \t]+/, '');
-            const next = `${before}\n${after}`;
-            const at = before.length + 1;
-            setDraft(null);
-            onLineBreak(next);
-            requestAnimationFrame(() => {
-              ta.current?.focus();
-              ta.current?.setSelectionRange(at, at);
+            const picked = el.selectionEnd - el.selectionStart;
+            phonetic.finishWord(el, (value, caret) => {
+              const before = value.slice(0, caret).replace(/[ \t]+$/, '');
+              const after = value.slice(caret + picked).replace(/^[ \t]+/, '');
+              const next = `${before}\n${after}`;
+              const at = before.length + 1;
+              setDraft(null);
+              onLineBreak(next);
+              requestAnimationFrame(() => {
+                ta.current?.focus();
+                ta.current?.setSelectionRange(at, at);
+              });
             });
             return;
           }
@@ -376,12 +382,13 @@ function SubtitleCard({
           if (compact && plainEnter) {
             e.preventDefault();
             e.stopPropagation();
-            const done = phonetic.finishWord(el);
-            if (done) setDraft(done.value);
-            el.blur();
+            phonetic.finishWord(el, (value) => {
+              if (value !== text) setDraft(value);
+              el.blur();
+            });
             return;
           }
-          if (!splitKey && phonetic.onKeyDown(e, setDraft)) {
+          if (!splitKey && phonetic.onKeyDown(e, typeIn)) {
             // Esc closes the spellings, not the window.
             if (e.key === 'Escape') e.stopPropagation();
             return;
@@ -389,11 +396,10 @@ function SubtitleCard({
           if (splitKey) {
             e.preventDefault();
             e.stopPropagation();
-            const done = phonetic.finishWord(el);
-            if (done) {
+            phonetic.finishWord(el, (value, caret) => {
               setDraft(null);
-              onSplit(done.value, done.caret);
-            } else onSplit(take(), el.selectionStart);
+              onSplit(value, caret);
+            });
           } else if ((e.ctrlKey || e.metaKey) && key === 'm') {
             e.preventDefault();
             if (!last) onMerge(take());
@@ -672,13 +678,18 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
   const split = (i: number, text: string, caret: number | null) => {
     const cue = { ...cues[i], text };
     const n = String(i + 1).padStart(2, '0');
-    if (caret === null) return setNotice('Click in the text where the subtitle should split, then press Enter.');
+    // Not split: what was typed in it is still kept.
+    const notHere = (why?: string) => {
+      if (text !== cues[i].text) replace(i, 1, cue);
+      if (why) setNotice(why);
+    };
+    if (caret === null) return notHere('Click in the text where the subtitle should split, then press Enter.');
     const before = wordsBeforeCaret(text, caret);
     const total = text.split(/\s+/).filter(Boolean).length;
-    if (total < 2) return setNotice(`Subtitle ${n} has a single word, so there is nowhere to split it.`);
-    if (before === 0 || before >= total) return setNotice('Put the cursor between two words, then press Enter.');
+    if (total < 2) return notHere(`Subtitle ${n} has a single word, so there is nowhere to split it.`);
+    if (before === 0 || before >= total) return notHere('Put the cursor between two words, then press Enter.');
     const r = splitSubtitle(cue, before, limits, words);
-    if (!r) return;
+    if (!r) return notHere();
     replace(i, 1, r.first, r.second);
     setFresh(i + 1);
     setFocusAt(i + 1);
@@ -747,7 +758,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
                       ...(canPhonetic
                         ? ([
                             [['Ctrl', 'G'], `Phonetic typing ${phoneticOn ? 'on' : 'off'}`],
-                            [['1–5'], 'Pick a spelling'],
+                            [['1–6'], 'Pick a spelling (the last is English)'],
                           ] as [string[], string][])
                         : []),
                     ] as [string[], string][]

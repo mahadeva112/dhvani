@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { INDIC_LANGUAGES, swapPlacedWord, transliterateWordOffline } from './indicTransliteration.ts';
+import { INDIC_LANGUAGES, getPhoneticSuggestions, knownPhoneticSpelling, rememberSpelling, swapPlacedWord, transliterateTextSmart, transliterateWordOffline } from './indicTransliteration.ts';
 
 (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem: () => {}, removeItem: () => {} };
 
@@ -66,4 +66,99 @@ test('leaves the text alone when the word changed or moved', () => {
   assert.equal(swapPlacedWord('x എന്തെ', 0, 'എന്തെ', 'എന്റെ'), null);
   assert.equal(swapPlacedWord('എന്തെക', 0, 'എന്തെ', 'എന്റെ'), null);
   assert.equal(swapPlacedWord('', 0, 'എന്തെ', 'എന്റെ'), null);
+});
+
+// getPhoneticSuggestions
+const withGoogle = async (answer: (word: string) => string[], run: (asked: string[]) => Promise<void>) => {
+  const real = globalThis.fetch;
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    const word = new URL(url, 'http://localhost').searchParams.get('text') || '';
+    asked.push(word);
+    return new Response(JSON.stringify({ candidates: answer(word) }));
+  }) as typeof fetch;
+  try {
+    await run(asked);
+  } finally {
+    globalThis.fetch = real;
+  }
+};
+
+test("lists Google's spellings, then the word as typed", async () => {
+  await withGoogle(
+    () => ['വെള്ളം', 'വെല്ലം', 'വെളളം', 'വെള്ളം', 'വേലം'],
+    async (asked) => {
+      assert.equal(knownPhoneticSpelling('vellam', 'Malayalam'), null);
+      const list = await getPhoneticSuggestions('vellam', 'Malayalam');
+      assert.deepEqual(list, ['വെള്ളം', 'വെല്ലം', 'വെളളം', 'വേലം', 'vellam']);
+      assert.equal(knownPhoneticSpelling('Vellam', 'Malayalam'), 'വെള്ളം');
+      assert.equal((await getPhoneticSuggestions('Vellam', 'Malayalam')).at(-1), 'Vellam');
+      assert.deepEqual(asked, ['vellam']);
+    }
+  );
+});
+
+test('asks once for a word looked up twice at the same time', async () => {
+  await withGoogle(
+    () => ['ധ്യാനം'],
+    async (asked) => {
+      await Promise.all([getPhoneticSuggestions('dhyanam', 'Malayalam'), getPhoneticSuggestions('dhyanam', 'Malayalam')]);
+      assert.equal(asked.length, 1);
+    }
+  );
+});
+
+test('falls back to the offline spelling, and asks again next time', async () => {
+  await withGoogle(
+    () => [],
+    async (asked) => {
+      assert.deepEqual(await getPhoneticSuggestions('kutti', 'Malayalam'), ['കുട്ടി', 'kutti']);
+      assert.equal(knownPhoneticSpelling('kutti', 'Malayalam'), null);
+      await getPhoneticSuggestions('kutti', 'Malayalam');
+      assert.equal(asked.length, 2);
+    }
+  );
+});
+
+test("converting a whole line leaves every spelling in the word's list", async () => {
+  await withGoogle(
+    () => ['പട്ടു', 'പാട്ടു', 'പാട്ട്'],
+    async () => {
+      assert.equal(await transliterateTextSmart('pattu 2', 'Malayalam'), 'പട്ടു 2');
+      assert.equal((await getPhoneticSuggestions('pattu', 'Malayalam')).length, 4);
+    }
+  );
+});
+
+// offline Malayalam: whole words, beginnings with their endings, endings alone
+test('spells everyday Malayalam with no internet', () => {
+  const words: Record<string, string> = {
+    santhosham: 'സന്തോഷം', vellam: 'വെള്ളം', ellam: 'എല്ലാം', lokathil: 'ലോകത്തിൽ', lokathinte: 'ലോകത്തിന്റെ',
+    jeevithathil: 'ജീവിതത്തിൽ', kudikkanam: 'കുടിക്കണം', kaanan: 'കാണാൻ', chinthakal: 'ചിന്തകൾ', chodichu: 'ചോദിച്ചു',
+    paranju: 'പറഞ്ഞു', orkkuka: 'ഓർക്കുക', bodhathode: 'ബോധത്തോടെ', ningalkku: 'നിങ്ങൾക്ക്', manushyarude: 'മനുഷ്യരുടെ',
+    thudangam: 'തുടങ്ങാം', illaathe: 'ഇല്ലാതെ', athinte: 'അതിന്റെ', buddhi: 'ബുദ്ധി', prakruthiyumaayi: 'പ്രകൃതിയുമായി',
+    joli: 'ജോലി', jolikku: 'ജോലിക്ക്', pakshikal: 'പക്ഷികൾ', arogyamulla: 'ആരോഗ്യമുള്ള', Nalla: 'നല്ല',
+  };
+  for (const [roman, native] of Object.entries(words)) assert.equal(t(roman, 'Malayalam'), native.normalize('NFC'), roman);
+});
+
+test('reads capitals typed inside a Malayalam word as the exact letters', () => {
+  assert.equal(t('kaNi', 'Malayalam'), 'കണി');
+  assert.equal(t('paRa', 'Malayalam'), 'പറ');
+});
+
+test("a word Google spelled once is spelled so with no internet", async () => {
+  const before = t('thanalukal', 'Malayalam');
+  await withGoogle(
+    () => ['തണലുകൾ', 'തനലുകൾ'],
+    async () => {
+      await getPhoneticSuggestions('thanalukal', 'Malayalam');
+      assert.equal(t('thanalukal', 'Malayalam'), before, 'only looked up, not used');
+      rememberSpelling('thanalukal', 'Malayalam', 'xതനലുകൾ');
+      assert.equal(t('thanalukal', 'Malayalam'), before, "not one of Google's");
+      rememberSpelling('Thanalukal', 'Malayalam', 'തണലുകൾ');
+      assert.equal(t('thanalukal', 'Malayalam'), 'തണലുകൾ');
+      assert.notEqual(t('thanalukal', 'Hindi'), 'തണലുകൾ');
+    }
+  );
 });

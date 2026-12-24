@@ -305,7 +305,7 @@ export const PhoneticKeyboardModal: React.FC<PhoneticKeyboardModalProps> = ({
         <div className="px-5 sm:px-6 py-5 flex flex-col gap-3.5 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Typing pad</span>
-            <span className="text-[11.5px] text-slate-400">Pick a spelling with 1–5 · it carries on into the next word</span>
+            <span className="text-[11.5px] text-slate-400">Pick a spelling with its number · it carries on into the next word</span>
           </div>
 
           <div className="rounded-[14px] border border-slate-700 bg-slate-950/60 overflow-hidden focus-within:border-indigo-500 focus-within:ring-4 focus-within:ring-indigo-500/15">
@@ -328,7 +328,7 @@ export const PhoneticKeyboardModal: React.FC<PhoneticKeyboardModalProps> = ({
                 value={romanInput}
                 onChange={(e) => setRomanInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (/^[1-5]$/.test(e.key) && suggestions[+e.key - 1]) {
+                  if (/^[1-9]$/.test(e.key) && suggestions[+e.key - 1]) {
                     e.preventDefault();
                     pickSuggestion(suggestions[+e.key - 1]);
                   }

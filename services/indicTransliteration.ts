@@ -3,6 +3,8 @@
  * Supports: Hindi, Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Odia, Sanskrit
  */
 
+import { malayalamParts } from './malayalamOffline.ts';
+
 export interface IndicLanguageConfig {
   code: string;
   name: string;
@@ -347,6 +349,8 @@ interface ScriptRule {
   finalUVirama?: boolean;
   /** Malayalam: n in a word-final "anu" is this letter ("aanu" ആണ്). */
   finalAnuLetter?: string;
+  /** Malayalam: r and l before another consonant are chillu letters too ("orkkuka" ഓർക്കുക). */
+  midChillu?: boolean;
   /** Gurmukhi: consonants in a cluster stand side by side with no halant ("matlab" ਮਤਲਬ), a doubled one takes this sign ("patta" ਪੱਤਾ). */
   adhak?: string;
 }
@@ -559,11 +563,15 @@ const MALAYALAM_RULE: ScriptRule = {
   vowels: dravidianVowels({
     a: 'അ', aa: 'ആ', i: 'ഇ', ee: 'ഈ', u: 'ഉ', oo: 'ഊ', Ri: 'ഋ', e: 'എ', E: 'ഏ', ai: 'ഐ', o: 'ഒ', O: 'ഓ', au: 'ഔ',
   }),
-  matras: dravidianVowels({
-    a: '', aa: 'ാ', i: 'ി', ee: 'ീ', u: 'ു', oo: 'ൂ', Ri: 'ൃ', e: 'െ', E: 'േ', ai: 'ൈ', o: 'ൊ', O: 'ോ', au: 'ൗ',
-  }),
+  matras: {
+    ...dravidianVowels({
+      a: '', aa: 'ാ', i: 'ി', ee: 'ീ', u: 'ു', oo: 'ൂ', Ri: 'ൃ', e: 'െ', E: 'േ', ai: 'ൈ', o: 'ൊ', O: 'ോ', au: 'ൗ',
+    }),
+    // A final u that is said in full (malayalamOffline.ts), where "u" alone is the half one.
+    u_: 'ു',
+  },
   consonants: {
-    'ksh': 'ക്ഷ', 'gy': 'ജ്ഞ',
+    'ksh': 'ക്ഷ', 'gy': 'ഗ്യ',
     'kh': 'ഖ', 'gh': 'ഘ', 'chh': 'ഛ', 'ch': 'ച', 'jh': 'ഝ', 'th': 'ത', 'dh': 'ധ',
     'ph': 'ഫ', 'bh': 'ഭ', 'shh': 'ഷ', 'Sh': 'ഷ', 'sh': 'ശ', 'Th': 'ഠ', 'Dh': 'ഢ', 'zh': 'ഴ',
     'k': 'ക', 'g': 'ഗ', 'c': 'ച', 'j': 'ജ',
@@ -571,6 +579,7 @@ const MALAYALAM_RULE: ScriptRule = {
     // As Malayalam typists write it: t is ട ("kutti" കുട്ടി) and th is ത, nt is ന്റ ("ente" എന്റെ),
     // nd is ണ്ട ("undu" ഉണ്ട്), ng is ങ്ങ ("ningal" നിങ്ങൾ), nj is ഞ ("njan" ഞാൻ).
     'nth': 'ന്ത', 'ndh': 'ന്ധ', 'nt': 'ന്റ', 'nd': 'ണ്ട', 'ng': 'ങ്ങ', 'nk': 'ങ്ക', 'nj': 'ഞ',
+    'sth': 'സ്ഥ', 'sthr': 'സ്ത്ര', 'dhg': 'ദ്ഗ', 'dg': 'ദ്ഗ', 'ddh': 'ദ്ധ', 'tth': 'ത്ത',
     't': 'ട', 'd': 'ദ', 'n': 'ന', 'p': 'പ', 'f': 'ഫ', 'b': 'ബ', 'm': 'മ',
     'y': 'യ', 'r': 'ര', 'R': 'റ', 'l': 'ല', 'L': 'ള', 'v': 'വ', 'w': 'വ', 's': 'സ', 'h': 'ഹ', 'z': 'സ'
   },
@@ -586,6 +595,7 @@ const MALAYALAM_RULE: ScriptRule = {
   medialD: 'ട',
   finalUVirama: true,
   finalAnuLetter: 'ണ',
+  midChillu: true,
 };
 
 const GURMUKHI_RULE: ScriptRule = {
@@ -1054,6 +1064,46 @@ export function listAllUserCustomWords(langCode: string): { roman: string; nativ
   return Object.entries(dict).map(([roman, native]) => ({ roman, native }));
 }
 
+// The spellings Google gave for the words typed so far, by language: right again when it cannot be reached.
+const REMEMBERED_KEY = 'dhvani_phonetic_spellings';
+const REMEMBERED_WORDS = 4000;
+let remembered: Record<string, Record<string, string>> | null = null;
+let rememberTimer: ReturnType<typeof setTimeout> | undefined;
+
+function rememberedSpellings(): Record<string, Record<string, string>> {
+  if (!remembered) {
+    try {
+      remembered = JSON.parse(localStorage.getItem(REMEMBERED_KEY) || '{}') || {};
+    } catch {
+      remembered = {};
+    }
+  }
+  return remembered!;
+}
+
+/** Keeps the spelling a typed word went in with, if it is one of Google's, for when there is no internet. */
+export function rememberSpelling(word: string, language: string, native: string): void {
+  if (!onlineSpellings.get(spellingKey(word, language))?.includes(native) || /[a-zA-Z]/.test(native)) return;
+  const all = rememberedSpellings();
+  const { code } = getIndicLanguageConfig(language);
+  const roman = word.toLowerCase();
+  const words = (all[code] ??= {});
+  if (words[roman] === native) return;
+  // Written last, so the words not typed for the longest time are the ones that go.
+  delete words[roman];
+  words[roman] = native;
+  const roomless = Object.keys(words).length - REMEMBERED_WORDS;
+  if (roomless > 0) for (const old of Object.keys(words).slice(0, roomless)) delete words[old];
+  clearTimeout(rememberTimer);
+  rememberTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(REMEMBERED_KEY, JSON.stringify(all));
+    } catch {
+      /* no room: they are kept for this session */
+    }
+  }, 800);
+}
+
 const sortedKeyCache = new WeakMap<Record<string, string>, string[]>();
 
 function keysLongestFirst(table: Record<string, string>): string[] {
@@ -1117,10 +1167,22 @@ export function transliterateWordOffline(word: string, language: string): string
     return CURATED_INDIC_DICTIONARY.Hindi[lowerWord];
   }
 
+  // 3. What Google gave for this word before
+  const before = rememberedSpellings()[langConfig.code]?.[lowerWord];
+  if (before) return before;
+
   // A word typed in all capitals is emphasis or caps lock, not a run of retroflex letters.
   if (cleanWord.length > 1 && cleanWord === cleanWord.toUpperCase()) cleanWord = lowerWord;
 
   const rule = getRuleForLanguage(language);
+  // Malayalam: the beginning of a known word stands as one letter, "Q", before the rest of what was typed.
+  let stem = '';
+  if (rule === MALAYALAM_RULE) {
+    const parts = malayalamParts(cleanWord);
+    if (parts.whole) return parts.whole;
+    stem = parts.stem ?? '';
+    cleanWord = (stem && 'Q') + parts.rest;
+  }
   const lower = cleanWord.toLowerCase();
   const len = cleanWord.length;
   let result = '';
@@ -1147,7 +1209,7 @@ export function transliterateWordOffline(word: string, language: string): string
       continue;
     }
 
-    const consKey = matchKey(rule.consonants, cleanWord, lower, i);
+    const consKey = stem && i === 0 ? 'Q' : matchKey(rule.consonants, cleanWord, lower, i);
     if (consKey) {
       const start = i;
       i += consKey.length;
@@ -1161,7 +1223,7 @@ export function transliterateWordOffline(word: string, language: string): string
       const nextConsKey = atEnd || matraKey !== null ? null : matchKey(rule.consonants, cleanWord, lower, i);
       const before = lower.slice(0, start);
       const afterVowel = start > 0 && /[aeiou]$/.test(before);
-      let letter = rule.consonants[consKey];
+      let letter = consKey === 'Q' ? stem : rule.consonants[consKey];
 
       if (matraKey === null) {
         // n / m before a stop: सुंदर, हिंदी, ಬೆಂಗಳೂರು, ਪੰਜਾਬ
@@ -1173,6 +1235,10 @@ export function transliterateWordOffline(word: string, language: string): string
         // Bengali / Odia "ng" before a consonant or at the end: বাংলা, রং
         if (rule.ngIsAnusvara && consKey === 'ng' && start > 0) {
           result += rule.anusvara;
+          continue;
+        }
+        if (rule.midChillu && start > 0 && nextConsKey && /^[rlL]$/.test(consKey) && !/^[yvrlLR]/.test(nextConsKey)) {
+          result += rule.chillu![consKey];
           continue;
         }
         if (atEnd && start > 0) {
@@ -1195,7 +1261,7 @@ export function transliterateWordOffline(word: string, language: string): string
       if (rule.tamilN && consKey === 'n' && start > 0 && !(nextConsKey && /^[tdTD]/.test(nextConsKey))) {
         letter = rule.tamilN;
       }
-      if (rule.medialD && consKey === 'd' && afterVowel) letter = rule.medialD;
+      if (rule.medialD && consKey === 'd' && afterVowel && (matraKey !== null || !rule.midChillu)) letter = rule.medialD;
       if (rule.yAfterVowel && consKey === 'y' && afterVowel) letter = rule.yAfterVowel;
 
       const matraEnds = matraKey !== null && !isLetter(cleanWord[i + matraKey.length]);
@@ -1246,83 +1312,74 @@ export function transliterateTextOffline(text: string, language: string): string
   });
 }
 
-// In-Memory cache for online transliteration suggestions
-const suggestionCache = new Map<string, string[]>();
+// Google's spellings by language and word, kept for the session. Google reads capitals and small letters alike.
+const onlineSpellings = new Map<string, string[]>();
+// Lookups on their way, so a word asked for twice (as its last key goes down, then as it ends) is fetched once.
+const lookupsUnderWay = new Map<string, Promise<string[]>>();
+const ONLINE_CHOICES = 5;
+
+const spellingKey = (word: string, language: string) => `${getIndicLanguageConfig(language).itcCode}:${word.toLowerCase()}`;
+
+/** Google Input Tools' spellings of one Roman word, best first; empty when it cannot be reached. */
+function onlineCandidates(word: string, language: string): Promise<string[]> {
+  const key = spellingKey(word, language);
+  const known = onlineSpellings.get(key);
+  if (known) return Promise.resolve(known);
+  const underWay = lookupsUnderWay.get(key);
+  if (underWay) return underWay;
+  const lookup = (async () => {
+    try {
+      // Relayed by our server because the page's CSP (connect-src 'self') blocks calling Google from the browser.
+      const itc = getIndicLanguageConfig(language).itcCode;
+      const res = await fetch(`/api/transliterate?text=${encodeURIComponent(word)}&itc=${itc}&num=${ONLINE_CHOICES}`, {
+        signal: AbortSignal.timeout(3000),
+      });
+      const data: { candidates?: string[] } = res.ok ? await res.json() : {};
+      const candidates = data.candidates || [];
+      // An empty answer is not kept, so the word is looked up again once the network is back.
+      if (candidates.length > 0) onlineSpellings.set(key, candidates);
+      return candidates;
+    } catch {
+      return [];
+    } finally {
+      lookupsUnderWay.delete(key);
+    }
+  })();
+  lookupsUnderWay.set(key, lookup);
+  return lookup;
+}
+
+/** The user's own word, then the built-in one: both come before Google's. */
+function savedSpellings(word: string, language: string): string[] {
+  const { code, name } = getIndicLanguageConfig(language);
+  const lower = word.toLowerCase();
+  return [getUserCustomDictionary(code)[lower], CURATED_INDIC_DICTIONARY[name]?.[lower]].filter(Boolean);
+}
 
 /**
- * Fetches high-accuracy phonetic suggestions from Google Input Tools API + Curated Dict + Offline Fallbacks.
- * Returns numbered candidates with the original English word retained as a clean choice.
+ * Spellings of a Roman word, best first: the user's own, the built-in ones, then
+ * Google Input Tools'. The word as typed is always the last choice, as in
+ * Google's own list, so an English word can be kept.
  */
 export async function getPhoneticSuggestions(
   word: string,
   language: string,
-  numSuggestions: number = 5
+  numSuggestions: number = ONLINE_CHOICES
 ): Promise<string[]> {
   const trimmed = word.trim();
   if (!trimmed || !/[a-zA-Z]/.test(trimmed)) {
     return [trimmed];
   }
+  const online = await onlineCandidates(trimmed, language);
+  // The app's own rules only stand in for Google: beside its spellings theirs is mostly a wrong one.
+  const spellings = [...savedSpellings(trimmed, language), ...(online.length > 0 ? online : [transliterateWordOffline(trimmed, language)])];
+  const choices = [...new Set(spellings)].filter((s) => s && s !== trimmed).slice(0, numSuggestions);
+  return [...choices, trimmed];
+}
 
-  const langConfig = getIndicLanguageConfig(language);
-  const itc = langConfig.itcCode;
-  const lower = trimmed.toLowerCase();
-  const cacheKey = `${itc}:${lower}`;
-
-  if (suggestionCache.has(cacheKey)) {
-    return suggestionCache.get(cacheKey)!;
-  }
-
-  const candidatePool: string[] = [];
-
-  // 1. User Custom Dictionary
-  const userDict = getUserCustomDictionary(langConfig.code);
-  if (userDict[lower]) {
-    candidatePool.push(userDict[lower]);
-  }
-
-  // 2. Curated High-Frequency Indic Dictionary
-  if (CURATED_INDIC_DICTIONARY[langConfig.name] && CURATED_INDIC_DICTIONARY[langConfig.name][lower]) {
-    const curated = CURATED_INDIC_DICTIONARY[langConfig.name][lower];
-    if (!candidatePool.includes(curated)) {
-      candidatePool.push(curated);
-    }
-  }
-
-  // 3. Online Google Input Tools, relayed by our server because the page's CSP
-  // (connect-src 'self') blocks calling Google from the browser.
-  let reachedOnline = false;
-  try {
-    const url = `/api/transliterate?text=${encodeURIComponent(trimmed)}&itc=${itc}&num=${numSuggestions}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
-    if (res.ok) {
-      const data: { candidates?: string[] } = await res.json();
-      const googleCandidates = data.candidates || [];
-      reachedOnline = googleCandidates.length > 0;
-      for (const gc of googleCandidates) {
-        if (!candidatePool.includes(gc)) {
-          candidatePool.push(gc);
-        }
-      }
-    }
-  } catch {
-    // Network timeout or offline - gracefully proceed with local candidates
-  }
-
-  // 4. Offline Algorithmic Candidate
-  const offlineOption = transliterateWordOffline(trimmed, language);
-  if (offlineOption && !candidatePool.includes(offlineOption)) {
-    candidatePool.push(offlineOption);
-  }
-
-  // 5. Always include original Roman English token as an explicit option
-  if (!candidatePool.includes(trimmed)) {
-    candidatePool.push(trimmed);
-  }
-
-  const finalCandidates = candidatePool.slice(0, Math.max(numSuggestions, 5));
-  // An offline-only answer is not cached, so the word is looked up again once the network is back.
-  if (reachedOnline) suggestionCache.set(cacheKey, finalCandidates);
-  return finalCandidates;
+/** The first spelling of a word when it is known without waiting: saved, or already fetched. Null when it is still to come. */
+export function knownPhoneticSpelling(word: string, language: string): string | null {
+  return savedSpellings(word, language)[0] ?? onlineSpellings.get(spellingKey(word, language))?.[0] ?? null;
 }
 
 /**
@@ -1344,7 +1401,7 @@ export function swapPlacedWord(text: string, start: number, placed: string, best
 
 /** The spelling a typist who waited for the suggestions would get: the first of them. */
 export async function bestPhoneticSpelling(word: string, language: string): Promise<string> {
-  const list = await getPhoneticSuggestions(word, language, 5);
+  const list = await getPhoneticSuggestions(word, language);
   return list[0] || '';
 }
 
@@ -1358,8 +1415,9 @@ export async function transliterateTextSmart(text: string, language: string): Pr
   const convertedTokens = await Promise.all(
     tokens.map(async (token) => {
       if (/[a-zA-Z]/.test(token)) {
-        const suggestions = await getPhoneticSuggestions(token, language, 1);
-        return suggestions[0] || transliterateWordOffline(token, language);
+        const best = await bestPhoneticSpelling(token, language);
+        rememberSpelling(token, language, best);
+        return best;
       }
       return token;
     })

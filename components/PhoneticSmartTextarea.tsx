@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect } from 'react';
 import {
   Keyboard,
   Languages,
@@ -13,9 +13,6 @@ import {
 } from 'lucide-react';
 import {
   getIndicLanguageConfig,
-  getPhoneticSuggestions,
-  bestPhoneticSpelling,
-  swapPlacedWord,
   transliterateWordOffline,
   transliterateTextSmart,
   SCRIPT_PALETTES,
@@ -23,7 +20,8 @@ import {
   saveUserCustomWord,
 } from '../services/indicTransliteration';
 import { polishIndicDialogueWithAI } from '../services/geminiService';
-import { nativeMark, togglePhonetic, usePhoneticSwitch } from './review/usePhoneticTyping';
+import { PhoneticSpellings } from './review/PhoneticTextarea';
+import { usePhoneticTyping } from './review/usePhoneticTyping';
 
 export interface PhoneticSmartTextareaProps {
   value: string;
@@ -91,16 +89,9 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   quiet,
   onEnter,
 }) => {
-  // Enabled state for phonetic auto-transliteration (persisted or on by default)
-  const isPhoneticOn = usePhoneticSwitch();
-  const [currentWord, setCurrentWord] = useState<string>('');
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  // The Roman word the current suggestions were fetched for. Typing outruns the
-  // lookup, so without this a space could commit the spelling of a prefix.
-  const [suggestionsWord, setSuggestionsWord] = useState<string>('');
-  const latestLookupRef = useRef<string>('');
-  const [selectedCandidateIdx, setSelectedCandidateIdx] = useState<number>(0);
-  const [isLoadingSuggestions, setIsLoadingSuggestions] = useState<boolean>(false);
+  const phonetic = usePhoneticTyping(language);
+  const isPhoneticOn = phonetic.enabled;
+  const [isConverting, setIsConverting] = useState<boolean>(false);
 
   // AI Polish states — opt-in per cue, so it stays off until the reviewer asks
   const [isAiPolishOn, setIsAiPolishOn] = useState<boolean>(defaultAiPolish);
@@ -110,14 +101,6 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   // Quick Symbols Drawer / Popover
   const [showSymbols, setShowSymbols] = useState<boolean>(false);
 
-  // Debounce ref
-  const debounceTimeoutRef = useRef<any>(null);
-  // The latest onChange, for a word swapped once its suggestions land after a re-render.
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-  // Keys pressed so far: a caret move put off until after a re-render is skipped when a key
-  // came in between (fast typing), which has already put the caret where it belongs.
-  const keyCountRef = useRef(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // Grown to its text: measured on every change of words, size or width (a wrap can add a row).
   useLayoutEffect(() => {
@@ -136,260 +119,19 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   const langConfig = getIndicLanguageConfig(language);
   const scriptPalette = SCRIPT_PALETTES[langConfig.script] || SCRIPT_PALETTES.Devanagari;
 
-  // Global Ctrl+G / Cmd+G shortcut to toggle phonetic
-  const handleTogglePhonetic = () => {
-    togglePhonetic();
-    setSuggestions([]);
-    setCurrentWord('');
-  };
-
-  // Fetch suggestions when current word changes (debounced 100ms)
-  const fetchSuggestionsForWord = useCallback(
-    (word: string) => {
-      if (!isPhoneticOn || !word || !/[a-zA-Z]/.test(word)) {
-        setSuggestions([]);
-        return;
-      }
-
-      if (debounceTimeoutRef.current) {
-        clearTimeout(debounceTimeoutRef.current);
-      }
-
-      latestLookupRef.current = word;
-      debounceTimeoutRef.current = setTimeout(async () => {
-        setIsLoadingSuggestions(true);
-        let list: string[];
-        try {
-          list = await getPhoneticSuggestions(word, language, 5);
-        } catch {
-          list = [transliterateWordOffline(word, language), word].filter(Boolean);
-        }
-        try {
-          // A slower lookup for an earlier prefix must not replace the current word's list.
-          if (latestLookupRef.current !== word) return;
-          setSuggestions(list);
-          setSuggestionsWord(word);
-          setSelectedCandidateIdx(0);
-        } finally {
-          setIsLoadingSuggestions(false);
-        }
-      }, 90);
-    },
-    [isPhoneticOn, language]
-  );
-
-  // Commit chosen suggestion or word
-  const commitSuggestion = (suggested: string, separator: string = ' ') => {
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-
-    const pos = textarea.selectionStart;
-    const textBefore = value.substring(0, pos);
-    const textAfter = value.substring(pos);
-
-    const match = textBefore.match(/([a-zA-Z0-9]+)$/);
-    if (match && match[1]) {
-      const romanWord = match[1];
-      const wordStart = textBefore.length - romanWord.length;
-      const replacedBefore = textBefore.substring(0, wordStart) + suggested + separator;
-      const newFullText = replacedBefore + textAfter;
-
-      onChange(newFullText);
-      latestLookupRef.current = ''; // an in-flight lookup must not reopen the popup
-      setSuggestions([]);
-      setCurrentWord('');
-
-      const keys = keyCountRef.current;
-      setTimeout(() => {
-        if (textareaRef.current && keyCountRef.current === keys) {
-          const newPos = replacedBefore.length;
-          textareaRef.current.focus();
-          textareaRef.current.setSelectionRange(newPos, newPos);
-        }
-      }, 0);
-    }
-  };
-
-  // Handle Key Down
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    keyCountRef.current += 1;
-    // 1. Keyboard shortcut Ctrl+G or Cmd+G to toggle Indic Phonetic
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'g') {
-      e.preventDefault();
-      handleTogglePhonetic();
-      return;
-    }
-
     if (onEnter && e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      let caret = e.currentTarget.selectionStart;
-      let text = value;
-      const roman = isPhoneticOn ? value.substring(0, caret).match(/([a-zA-Z0-9]+)$/)?.[1] : undefined;
-      if (roman) {
-        const current = suggestions.length > 0 && suggestionsWord === roman;
-        const converted = current ? suggestions[selectedCandidateIdx] || suggestions[0] : transliterateWordOffline(roman, language) || roman;
-        text = value.substring(0, caret - roman.length) + converted + value.substring(caret);
-        caret += converted.length - roman.length;
-        latestLookupRef.current = '';
-        setSuggestions([]);
-        setCurrentWord('');
-      }
-      onEnter(text, caret);
+      phonetic.finishWord(e.currentTarget, onEnter);
       return;
     }
-
-    if (!isPhoneticOn) return;
-
-    // A word once in the script stays there, as with Google Input Tools: Backspace takes off
-    // one letter (first the space after it), never the whole word back to Roman letters.
-
-    // 3. When Suggestion Popup is Active (and still describes the word at the cursor)
-    const wordAtCursor = (() => {
-      const ta = textareaRef.current;
-      const m = ta ? value.substring(0, ta.selectionStart).match(/([a-zA-Z0-9]+)$/) : null;
-      return m ? m[1] : '';
-    })();
-    const suggestionsAreCurrent = suggestions.length > 0 && suggestionsWord === wordAtCursor;
-    if (suggestionsAreCurrent) {
-      // Number keys 1-5 select that candidate immediately
-      if (['1', '2', '3', '4', '5'].includes(e.key)) {
-        const idx = parseInt(e.key, 10) - 1;
-        if (idx < suggestions.length) {
-          e.preventDefault();
-          commitSuggestion(suggestions[idx], ' ');
-          return;
-        }
-      }
-
-      // Arrow Down
-      if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedCandidateIdx((prev) => (prev + 1) % suggestions.length);
-        return;
-      }
-
-      // Arrow Up
-      if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedCandidateIdx((prev) => (prev - 1 + suggestions.length) % suggestions.length);
-        return;
-      }
-
-      // Tab selects current active candidate
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        commitSuggestion(suggestions[selectedCandidateIdx] || suggestions[0], ' ');
-        return;
-      }
-
-      // Escape dismisses suggestions (keeps current Roman word)
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSuggestions([]);
-        setCurrentWord('');
-        return;
-      }
-    }
-
-    // 4. Space, Enter, or Punctuation commits transliteration
-    if (
-      e.key === ' ' ||
-      e.key === 'Enter' ||
-      e.key === ',' ||
-      e.key === '.' ||
-      e.key === '?' ||
-      e.key === '!' ||
-      e.key === '।' ||
-      e.key === '|'
-    ) {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-
-      const pos = textarea.selectionStart;
-      const textBefore = value.substring(0, pos);
-      const match = textBefore.match(/([a-zA-Z0-9]+)$/);
-
-      if (match && match[1]) {
-        e.preventDefault();
-        const sep = e.key === 'Enter' ? '\n' : (nativeMark(e.key, language, textBefore)?.put ?? e.key);
-
-        if (suggestionsAreCurrent) {
-          const chosen = suggestions[selectedCandidateIdx] || suggestions[0];
-          commitSuggestion(chosen, sep);
-        } else {
-          // Fallback to offline rule if suggestions haven't landed yet; their first choice
-          // takes its place when they do, if the word is still there as it was put in.
-          const roman = match[1];
-          const placed = transliterateWordOffline(roman, language) || roman;
-          const start = pos - roman.length;
-          commitSuggestion(placed, sep);
-          void bestPhoneticSpelling(roman, language)
-            .then((best) => {
-              const ta = textareaRef.current;
-              if (!ta) return;
-              const swapped = swapPlacedWord(ta.value, start, placed, best);
-              if (swapped === null) return;
-              const focused = document.activeElement === ta;
-              const caret = ta.selectionStart;
-              const shift = caret > start ? best.length - placed.length : 0;
-              onChangeRef.current(swapped);
-              const keys = keyCountRef.current;
-              if (focused) {
-                setTimeout(() => {
-                  if (keyCountRef.current === keys) textareaRef.current?.setSelectionRange(caret + shift, caret + shift);
-                }, 0);
-              }
-            })
-            .catch(() => {
-              /* offline: the offline spelling stays */
-            });
-        }
-        return;
-      }
-    }
-
-    // 5. A full stop or | typed on its own: the language's own mark
-    const mark = !e.ctrlKey && !e.metaKey && !e.altKey ? nativeMark(e.key, language, value.substring(0, e.currentTarget.selectionStart)) : null;
-    if (mark) {
-      e.preventDefault();
-      const textarea = e.currentTarget;
-      const before = value.substring(0, textarea.selectionStart - mark.cut) + mark.put;
-      onChange(before + value.substring(textarea.selectionEnd));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(before.length, before.length);
-      }, 0);
-    }
-  };
-
-  // Handle Key Up / Typing to discover active Roman word
-  const handleKeyUp = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!isPhoneticOn) return;
-
-    // Ignore navigation keys handled in keydown
-    if (['ArrowDown', 'ArrowUp', 'Tab', 'Escape', 'Enter'].includes(e.key)) return;
-
-    const textarea = textareaRef.current;
-    if (!textarea) return;
-
-    const pos = textarea.selectionStart;
-    const textBefore = value.substring(0, pos);
-    const match = textBefore.match(/([a-zA-Z0-9]+)$/);
-
-    if (match && match[1] && match[1].length >= 1) {
-      const word = match[1];
-      setCurrentWord(word);
-      fetchSuggestionsForWord(word);
-    } else {
-      setSuggestions([]);
-      setCurrentWord('');
-    }
+    phonetic.onKeyDown(e, onChange);
   };
 
   // Convert entire cue text (all Roman words)
   const handleConvertEntireText = async () => {
     if (!value) return;
-    setIsLoadingSuggestions(true);
+    setIsConverting(true);
     // Expression tags ([pause], [calm]) are English on purpose: only the words between them are converted.
     const parts = value.split(TAG_SPLIT);
     try {
@@ -398,7 +140,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
     } catch {
       onChange(parts.map((part, i) => (i % 2 === 1 || !/[a-zA-Z]/.test(part) ? part : transliterateWordOffline(part, language))).join(''));
     } finally {
-      setIsLoadingSuggestions(false);
+      setIsConverting(false);
     }
   };
 
@@ -468,7 +210,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           <button
             type="button"
             onClick={handleConvertEntireText}
-            disabled={isLoadingSuggestions}
+            disabled={isConverting}
             className="h-6 px-2 rounded-md border border-edge flex items-center gap-1 font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-default"
             title="Turn every English-letter word in this cue into the script"
           >
@@ -490,7 +232,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
 
           <button
             type="button"
-            onClick={handleTogglePhonetic}
+            onClick={phonetic.toggle}
             aria-pressed={isPhoneticOn}
             className={`h-6 px-2 rounded-md border flex items-center gap-1 font-medium transition-colors cursor-default ${
               isPhoneticOn ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-300' : 'border-edge text-slate-400 hover:text-slate-200'
@@ -536,7 +278,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
             <button
               type="button"
               onClick={handleConvertEntireText}
-              disabled={isLoadingSuggestions}
+              disabled={isConverting}
               className="h-6 px-2 rounded-md border border-edge flex items-center gap-1 font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-default"
               title="Turn every English-letter word in this cue into the script"
             >
@@ -618,7 +360,8 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
-          onKeyUp={handleKeyUp}
+          onKeyUp={(e) => phonetic.onKeyUp(e)}
+          onBlur={() => phonetic.leave()}
           rows={rows}
           style={fontSize ? { fontSize: `${fontSize}px` } : undefined}
           placeholder={
@@ -638,42 +381,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           }
         />
 
-        {/* Live Word Suggestions Popup (Candidate List with Number Keys 1-5) */}
-        {isPhoneticOn && suggestions.length > 0 && (
-          <div className="absolute left-1 -bottom-9 z-30 flex items-center gap-1 bg-white dark:bg-slate-900 border border-indigo-500 rounded-lg p-1 shadow-2xl shadow-indigo-950/40 animate-in fade-in zoom-in-95 duration-100 max-w-[95%] overflow-x-auto">
-            <span className="text-[10px] font-mono font-bold text-indigo-600 dark:text-indigo-400 px-1 shrink-0 flex items-center gap-1">
-              <Languages className="w-3 h-3" />
-              <span>Select:</span>
-            </span>
-
-            {suggestions.map((sugg, i) => {
-              const isSelected = i === selectedCandidateIdx;
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    commitSuggestion(sugg, ' ');
-                  }}
-                  className={`px-2 py-0.5 rounded text-xs font-serif transition-all flex items-center gap-1 shrink-0 ${
-                    isSelected
-                      ? 'bg-indigo-600 text-white font-bold shadow-xs scale-105'
-                      : 'bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
-                  }`}
-                  title={`Press ${i + 1} or Click to select "${sugg}"`}
-                >
-                  <span className="font-mono text-[9px] opacity-75 font-semibold">[{i + 1}]</span>
-                  <span className="text-xs">{sugg}</span>
-                </button>
-              );
-            })}
-
-            <span className="text-[9px] text-slate-400 px-1 hidden md:inline shrink-0">
-              (Press 1-5, Tab, or Space)
-            </span>
-          </div>
-        )}
+        <PhoneticSpellings phonetic={phonetic} area={textareaRef} onChange={onChange} lang={langConfig.code} />
       </div>
     </div>
   );

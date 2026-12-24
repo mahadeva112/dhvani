@@ -194,6 +194,12 @@ export function ScriptTableView({
   /** Takes what is typed: a cue is one line, so a line break becomes a space. Saved a second after typing stops. */
   const typed = (id: string) => (raw: string) => {
     const text = raw.replace(/[ \t]*\n[ \t]*/g, ' ');
+    // A word's spelling that lands after its line was left goes straight into its cue.
+    if (closedRef.current === id) {
+      const seg = latest.current.segOf(id);
+      if (seg) latest.current.save(seg, text, true);
+      return;
+    }
     setEdit((e) => (e && e.id === id ? { ...e, text } : e));
     clearTimeout(autosave.current);
     autosave.current = setTimeout(() => {
@@ -241,9 +247,11 @@ export function ScriptTableView({
   const close = (seg: AudioSegment) => {
     const id = String(seg.id);
     clearTimeout(autosave.current);
-    phonetic.dismiss();
+    let e = editRef.current;
+    // The word still being typed goes into the script first; Esc throws it away with the rest.
+    if (discardingRef.current === id || e?.id !== id) phonetic.dismiss();
+    else phonetic.leave((text) => (e = e && { ...e, text: text.replace(/[ \t]*\n[ \t]*/g, ' ') }));
     if (typingRef.current?.key === id) typingRef.current = null;
-    const e = editRef.current;
     closedRef.current = id;
     setEdit((cur) => (cur && cur.id === id ? null : cur));
     if (discardingRef.current === id) discardingRef.current = null;
@@ -717,7 +725,7 @@ export function ScriptTableView({
           </div>
           <div className="mt-1.5 flex gap-3 border-t border-edge px-1 pt-1 text-[10.5px] text-slate-500">
             <span>Space use</span>
-            <span>1–5 pick</span>
+            <span>1–{phonetic.popup.suggestions.length} pick</span>
             <span>Esc keep English</span>
           </div>
         </div>

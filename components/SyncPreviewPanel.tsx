@@ -1318,17 +1318,18 @@ const BarLineEditor: React.FC<{
   unit: SyncPreviewUnit;
   text: string;
   onChange: (text: string) => void;
-  onDone: (save: boolean) => void;
+  /** `text`: the words as they stand in the box. `late`: a word's better spelling that came after the box was left. */
+  onDone: (save: boolean, text: string, late?: boolean) => void;
   start: number;
   room: number;
   pct: (t: number) => number;
 }> = ({ unit, text, onChange, onDone, start, room, pct }) => {
   const area = useRef<HTMLTextAreaElement>(null);
-  const done = useRef(false);
+  const done = useRef<'saved' | 'dropped' | null>(null);
   const finish = (save: boolean) => {
     if (done.current) return;
-    done.current = true;
-    onDone(save);
+    done.current = save ? 'saved' : 'dropped';
+    onDone(save, area.current?.value ?? text);
   };
   const hue = hueOf(unit.index);
   const was = letterCount(unit.text);
@@ -1387,7 +1388,10 @@ const BarLineEditor: React.FC<{
           ref={area}
           aria-label={`Line ${unit.index + 1}: the dub's words`}
           value={text}
-          onChange={onChange}
+          onChange={(value) => {
+            if (!done.current) onChange(value);
+            else if (done.current === 'saved') onDone(true, value, true);
+          }}
           spellCheck={false}
           className="flex-1 min-h-0 w-full resize-none overflow-y-auto bg-transparent px-1.5 pt-0.5 leading-[1.15] text-slate-50 focus:outline-none"
           onKeyDown={(e) => {
@@ -1926,9 +1930,9 @@ export const DubEstimateLane: React.FC<{
               unit={u}
               text={editing.text}
               onChange={(text) => setEditing({ key: u.key, text })}
-              onDone={(save) => {
-                const text = editing.text.replace(/\s+/g, ' ').trim();
-                setEditing(null);
+              onDone={(save, typed, late) => {
+                const text = typed.replace(/\s+/g, ' ').trim();
+                if (!late) setEditing(null);
                 if (save && text && text !== u.text.trim()) onEditLine?.(u, text);
               }}
               start={start}
