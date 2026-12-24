@@ -321,7 +321,7 @@ export const fromReviewHistory = (
 };
 
 /** Whether the project is still as step `history.at` left it. */
-const isAt = (history: ProjectHistory, state: HistoryState) => {
+export const isAt = (history: ProjectHistory, state: HistoryState) => {
   const { ref } = writer(history.pool);
   const packed = pack(state, ref);
   const step = history.steps[history.at];
@@ -358,6 +358,14 @@ export const recordProjectStep = (
   let h = history ?? startProjectHistory(before, FIRST_STEP_LABEL, now);
   if (history && !isAt(history, before)) h = push(h, before, { label: 'Other changes', now });
   return push(h, after, { label, key, now });
+};
+
+/** The step the project is at, with `state` as what it left: something it was waiting for came in (a take's words timed). No step of its own, and the steps undone stay. */
+export const amendProjectStep = (history: ProjectHistory, state: HistoryState): ProjectHistory => {
+  const { pool, ref } = writer(history.pool);
+  const steps = [...history.steps];
+  steps[history.at] = { ...steps[history.at], ...pack(state, ref) };
+  return compact({ ...history, pool, steps });
 };
 
 const push = (history: ProjectHistory, state: HistoryState, { label, key, now }: { label: string; key?: string; now: number }): ProjectHistory => {

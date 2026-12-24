@@ -3,6 +3,8 @@ import type { AudioSegment, WordTimestamp } from '../types';
 import { apiUpload } from './apiClient';
 import type { SyncBank, SyncEdits } from './syncEditModel';
 import type { SyncTakes } from './syncTakes';
+import type { SyncUnitReport } from './syncService';
+import { withTakeWords } from './lineVoice';
 import {
   batchesOf,
   copyCuesOf,
@@ -50,7 +52,7 @@ export const useVoiceWords = ({
   projectId: string | null | undefined;
   bank: SyncBank | null | undefined;
   bankBlob: Blob | null | undefined;
-  units: { key: string; cueIds: (string | number)[] }[] | null | undefined;
+  units: SyncUnitReport[] | null | undefined;
   segments: AudioSegment[];
   edits: SyncEdits | null | undefined;
   /** Every line's takes: a copy retaken on its own is told by its take. */
@@ -75,7 +77,11 @@ export const useVoiceWords = ({
   }, [list, store, again]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const missing = useMemo(() => unknown.filter((item) => !refused.has(item.key)), [unknown, attempt]);
-  const words = useMemo(() => (bank ? wordsOnTimeline(lines, store, edits, bank.sampleRate, takes) : new Map<string, (VoiceWord | null)[]>()), [lines, store, edits, bank, takes]);
+  // A new take not lined up yet is timed by the words it came with: its captions are on the voice from the start.
+  const words = useMemo(
+    () => (bank ? wordsOnTimeline(lines, withTakeWords(store, lines, units, takes, bank.sampleRate), edits, bank.sampleRate, takes) : new Map<string, (VoiceWord | null)[]>()),
+    [lines, store, edits, bank, takes, units]
+  );
   const [status, setStatus] = useState<VoiceWordsStatus>('idle');
   /** Why the last lining up failed, as the server or ElevenLabs said it (a key without credits, no network…). */
   const [error, setError] = useState<string | null>(null);

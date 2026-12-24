@@ -257,6 +257,33 @@ const withHistoryStep = (
   const { history, dropped } = keepRecentSyncs(recorded, epoch);
   return { job: { ...withEpoch, projectHistory: history }, dropped };
 };
+/** The project with `patch`, as part of the step it is at: no step of its own to undo. */
+const withStepAmended = (job: BatchJob, patch: Partial<BatchJob>): BatchJob => {
+  const next = { ...job, ...patch };
+  const history = job.projectHistory;
+  return history && isAt(history, historyStateOf(job)) ? { ...next, projectHistory: amendProjectStep(history, historyStateOf(next)) } : next;
+};
+/** Where the project's dub says the words of its lines (services/lineVoice.ts). */
+const voicesOf = (job: BatchJob) =>
+  lineVoices({ bank: job.syncBank, units: job.syncBaseReport?.units ?? job.syncReport?.units, takes: job.syncTakes, segments: job.segments, store: job.voiceWords });
+/**
+ * The hand-edited synced subtitles put on their words once a new take's words
+ * are timed (settleCaptions); null when none was waiting. Not after an undo,
+ * nor while the project is being worked on.
+ */
+const captionsSettled = (job: BatchJob, updates: Partial<BatchJob>): BatchJob['subtitleEdits'] => {
+  const next = { ...job, ...updates };
+  const editKey = subtitleEditKey('target', 'synced');
+  const edit = next.subtitleEdits?.[editKey];
+  if (!next.syncBank || next.captionLinkOff || 'projectHistory' in updates || WORKING.has(next.status) || !edit?.cues.some((cue) => cue.awaits)) return null;
+  try {
+    const cues = settleCaptions(edit.cues, next.syncBank, next.syncEdits, voicesOf(next));
+    return cues ? { ...next.subtitleEdits, [editKey]: { ...edit, cues } } : null;
+  } catch (err) {
+    console.warn('The subtitles could not be put on the new take:', err);
+    return null;
+  }
+};
 /**
  * Any change to the dub (Edit timing, a retake, Sync again, Video edit)
  * takes the hand-edited synced subtitles with it, in the same step: each
@@ -268,6 +295,7 @@ const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>, said?:
   // Link off (Video edit): the captions stay where they are put, whatever the dub does.
   if (job.captionLinkOff) return updates;
   const srt = loadSrtOptions();
+  const after = { ...job, ...updates };
   try {
     const subtitleEdits = followCaptionEdits(
       job.subtitleEdits,
@@ -275,7 +303,8 @@ const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>, said?:
       { bank: job.syncBank, edits: job.syncEdits },
       { bank: 'syncBank' in updates ? updates.syncBank : job.syncBank, edits: 'syncEdits' in updates ? updates.syncEdits : job.syncEdits },
       { maxChars: Math.max(10, srt.maxCharsPerLine || 25), maxLines: Math.max(1, srt.maxLinesPerCue || 1), fill: srt.fillLines !== false },
-      said
+      said,
+      { was: voicesOf(job), now: voicesOf(after) }
     );
     return subtitleEdits ? { ...updates, subtitleEdits } : updates;
   } catch (err) {
@@ -343,7 +372,8 @@ import {
   loadSrtOptions,
   SrtOptions,
 } from './services/srtService';
-import { followCaptionEdits, rewordCaptions, type CaptionTimes } from './services/captionFollow';
+import { followCaptionEdits, rewordCaptions, settleCaptions, type CaptionTimes } from './services/captionFollow';
+import { lineVoices } from './services/lineVoice';
 import { rewordRows, wordingWithCopy, wordTokens } from './services/reword';
 import { lineCuesOf } from './services/voiceWords';
 import { subtitleEditKey } from './services/subtitleEdits';
@@ -375,12 +405,14 @@ import { canVoiceAs, lineSpeakerNow, renameVoicedSpeaker, speakerChangedLines } 
 import { autoCastPlan, hearSpeakerVoice, needVoices, sadhguruVoiceFor, voicesUsedIn, type AutoCastSpeaker, type HeardVoice } from './services/speakerVoice';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
+  amendProjectStep,
   catchUpProject,
   describeProjectChange,
   fromReviewHistory,
   HISTORY_FIELDS,
   historyEntries,
   historyLabels,
+  isAt,
   keepRecentSyncs,
   moveTo,
   recordProjectStep,
@@ -392,7 +424,7 @@ import {
 } from './services/projectHistory';
 import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { DUB_LOCK, audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
-import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, playedText, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, wordsOnCopies, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { roomForTake } from './services/takeRoom';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
@@ -1555,12 +1587,16 @@ export default function App() {
     setQueue((prev) =>
       prev.map((job) => {
         if (job.id === id) {
-          const updates = withCaptionsFollowing(job, change(job));
-          if (Object.keys(updates).length === 0) return job;
+          const followed = withCaptionsFollowing(job, change(job));
+          if (Object.keys(followed).length === 0) return job;
+          // Captions a new take left waiting for its words: in this change's own step, or in the step before when it makes none.
+          const settled = captionsSettled(job, followed);
+          const inStep = settled !== null && HISTORY_FIELDS.some((field) => field in followed);
+          const updates = inStep ? { ...followed, subtitleEdits: settled } : followed;
           // Opening a project or moving between its steps isn't working on it.
           const worksOnIt = Object.keys(updates).some((k) => !VIEW_FIELDS.has(k));
           const recorded = withHistoryStep(job, { ...job, ...updates, ...(worksOnIt ? { updatedAt: Date.now() } : {}) }, updates, step);
-          const updatedJob = recorded.job;
+          const updatedJob = settled && !inStep ? withStepAmended(recorded.job, { subtitleEdits: settled }) : recorded.job;
           // Another Sync's bank takes the place of this one: it is kept apart, for undo to come back to.
           const leaving = syncIdOf(job);
           const kept = leaving && leaving !== updatedJob.syncEpoch ? syncKeepOf(job) : null;
@@ -5572,7 +5608,7 @@ export default function App() {
         const newLine = bank.lines.find((l) => l.key === key);
         if (!newLine) return;
         const newWords = knownWords(take, base.units[n], bank.sampleRate) ?? spoken(await alignTakeWords(bank, job.syncBankBlob, newLine, take.text, { apiKey: elApiKey }));
-        const fit = fitTakeToParts({ key, oldParts, oldWords, newWords, takeSeconds: take.length / bank.sampleRate, prevEnd: prev?.end ?? null, nextStart: next?.start ?? null, cuts: take.gaps });
+        const fit = fitTakeToParts({ key, oldParts, oldWords, newWords, takeSeconds: take.length / bank.sampleRate, prevEnd: prev?.end ?? null, nextStart: next?.start ?? null, cuts: take.gaps, elsewhere: wordsOnCopies(before.syncEdits?.[key]?.parts, oldLine, oldWords) });
         const now = stillAsPut();
         if (!fit || !now?.syncBank || !now.syncBaseReport || now.syncEdits?.[key] !== job.syncEdits?.[key]) return;
         // Copies keep what they play (putTake gave them their own samples).
@@ -5689,6 +5725,7 @@ export default function App() {
           prevEnd: lineSpanIn(job.syncBank, job.syncEdits, job.syncBaseReport.units[n - 1]?.key)?.end ?? null,
           nextStart: lineSpanIn(job.syncBank, job.syncEdits, job.syncBaseReport.units[n + 1]?.key)?.start ?? null,
           cuts: take.gaps,
+          elsewhere: wordsOnCopies(job.syncEdits?.[key]?.parts, line, oldWords),
         });
         if (fit) {
           // Copies keep what they play (putTake gave them their own samples).
@@ -5728,7 +5765,10 @@ export default function App() {
       syncTakes: { ...job.syncTakes, [key]: { ...kept, active: takeId } },
     };
     // The subtitles edited by hand say its words too, in the same step.
-    const updates = otherWords ? withCaptionsReworded(job, changed, key, { from: unit.text, to: take.text, said: knownWords(take, unit, rate) }) : changed;
+    // So do they a word whose piece was taken out of the old take: the new one says it again.
+    const oldSaid = voicesOf(job)(key);
+    const played = oldSaid && playedText(oldSaid.tokens, oldSaid.words, partsOf(job.syncEdits, line, rate), line);
+    const updates = otherWords || played ? withCaptionsReworded(job, changed, key, { from: played ?? unit.text, to: take.text, said: knownWords(take, unit, rate) }) : changed;
     const render = { bank, bankBlob: job.syncBankBlob, baseReport, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer };
     return { updates, render, placed };
   };

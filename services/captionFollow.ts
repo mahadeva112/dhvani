@@ -1,6 +1,7 @@
 import type { EditedSubtitle } from '../types.ts';
 import { partLine, partsOf, partEnd, partTime, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
-import { GAP_CLOSE_SECONDS, vlen, wrapBalanced } from './subtitleCues.ts';
+import { vlen, wrapBalanced } from './subtitleCues.ts';
+import { carryStretch, stretchOf, wordsWithin, type LineVoices, type Stretch, type VoicesOver } from './lineVoice.ts';
 import { splitSubtitle } from './subtitleEdits.ts';
 import { stripPunctuation, stripSubtitleEllipses } from './subtitleText.ts';
 import { rewordTexts } from './reword.ts';
@@ -23,8 +24,10 @@ import { rewordTexts } from './reword.ts';
  * whose audio is gone from the line moves to a copy that still plays it.
  *
  * A line with new audio (a retake, or another Sync's bank) has other line
- * seconds: a caption's stretch is carried over by where it sat in the line's
- * speech, and it is neither cut nor joined, only put where its words are now.
+ * seconds: a caption goes where the new take says its words
+ * (services/lineVoice.ts), and it is neither cut nor joined. While the new
+ * take's words are not timed yet it goes by its share of the line's speech,
+ * marked (`awaits`), and is put on its words once they are (settleCaptions).
  * A take in other words changes the captions' words first (rewordCaptions).
  */
 
@@ -107,6 +110,35 @@ const lineTime = (p: SyncEditPart, t: number) => p.from + (t - p.start) * p.rate
 /** True when one part plays line time `at` with room on both sides: no cut there. */
 const playsThrough = (parts: SyncEditPart[], at: number) => parts.some((p) => p.from + MEET < at && at < p.to - MEET);
 
+/** Two takes this close (seconds) at every word are one reading, timed twice. */
+const SAME_READING = 0.15;
+/** One take put through the voice changer, say: the same length and speech, no word anywhere else. Every second of one is that second of the other. */
+const sameReading = (a: Line, b: Line, was: ReturnType<LineVoices>, now: ReturnType<LineVoices>) =>
+  a.length === b.length &&
+  a.lead === b.lead &&
+  a.speech === b.speech &&
+  (!was || !now ? was === now : was.words.length === now.words.length && was.words.every((word, n) => Math.abs(word.start - now.words[n].start) < SAME_READING && Math.abs(word.end - now.words[n].end) < SAME_READING));
+
+/** A caption whose place is the app's guess until its line's words are timed: one moved by hand since is where the user wants it. */
+const isWaiting = (cue: EditedSubtitle): cue is EditedSubtitle & { awaits: NonNullable<EditedSubtitle['awaits']> } =>
+  Boolean(cue.awaits && Math.abs(cue.awaits.start - cue.start) < EPS && Math.abs(cue.awaits.end - cue.end) < EPS);
+
+/** `pieces` without those after its last word, which play only the pause it was held over. */
+const withoutHeld = <P extends { l0: number }>(pieces: P[], heardTo: number | null): P[] => {
+  if (heardTo === null) return pieces;
+  const said = pieces.filter((piece) => piece.l0 < heardTo - EPS);
+  return said.length > 0 ? said : pieces;
+};
+
+/** Up to which of a caption's `words` each of its `groups` of pieces says, by where they are said; null when that is not known, or would leave one without words. */
+const wordShares = (words: string[], groups: Piece[][], said: ReturnType<LineVoices>, l0: number, l1: number): number[] | null => {
+  const span = said && wordsWithin(said.words, l0, l1);
+  if (!said || !span || span[1] - span[0] + 1 !== words.length) return null;
+  const mids = said.words.slice(span[0], span[1] + 1).map((word) => (word.start + word.end) / 2);
+  const upTo = groups.map((group, n) => (n === groups.length - 1 ? words.length : mids.filter((mid) => mid < groups[n + 1][0].l0).length));
+  return upTo.every((count, n) => count > (upTo[n - 1] ?? 0)) ? upTo : null;
+};
+
 /**
  * The captions moved, cut and joined as the dub went from `before` to
  * `after`; null when nothing about them changed.
@@ -120,7 +152,9 @@ export const followDubEdits = (
   /** The bank `after` is on, when it is not `bank` (Sync again, a retake). */
   afterBank: SyncBank = bank,
   /** Where captions of a line with new audio are said in it (seconds into the new take), when that is known (rewordCaptions). */
-  said?: CaptionTimes | null
+  said?: CaptionTimes | null,
+  /** Where the lines say their words, before and after. */
+  voices?: VoicesOver | null
 ): EditedSubtitle[] | null => {
   if (captions.length === 0) return null;
   const wasLayout = layoutWithCopies(bank, before);
@@ -180,13 +214,25 @@ export const followDubEdits = (
     let tail = Math.max(0, cue.end - Math.max(...over.map(partEnd)));
     const remap = remapped.has(key);
     const [heard0, heard1] = [l0, l1];
-    if (remap) {
-      const at = said?.get(cue);
+    /** Where its last word ends in the new take, when its words are known there. */
+    let heardTo: number | null = null;
+    let awaits: EditedSubtitle['awaits'];
+    const wasSaid = remap ? voices?.was(key) ?? null : null;
+    const nowSaid = remap ? voices?.now(key) ?? null : null;
+    if (remap && !(sameReading(oldLines.get(key)!, linesByKey.get(key)!, wasSaid, nowSaid) && !cue.awaits && !said?.has(cue))) {
+      const waiting = isWaiting(cue) && cue.awaits.line === key ? cue.awaits : null;
+      let at: Stretch | null = said?.get(cue) ?? null;
+      // Its place on the last take was only a guess: which words it says is what counts.
+      if (!at && nowSaid && waiting?.of === nowSaid.words.length) at = stretchOf(nowSaid.words, ...waiting.words);
+      if (!at && nowSaid && wasSaid && !waiting) at = carryStretch(wasSaid, nowSaid, l0, l1);
       if (at) {
-        [l0, l1] = at;
+        [l0, l1] = [at.from, at.to];
+        heardTo = at.heardTo;
         lead = 0;
         tail = 0;
       } else {
+        const words = waiting ? waiting.words : wasSaid && wordsWithin(wasSaid.words, l0, l1);
+        if (words && voices && !nowSaid) awaits = { line: key, hash: linesByKey.get(key)!.hash, words, of: waiting?.of ?? wasSaid!.words.length, start: 0, end: 0 };
         l0 = carry(key, l0);
         l1 = carry(key, l1);
       }
@@ -204,6 +250,8 @@ export const followDubEdits = (
       })
       .filter((piece): piece is Piece => piece !== null)
       .sort((a, b) => a.l0 - b.l0);
+    // Shown on to the next caption's word: that word's own piece, somewhere else, is not its.
+    pieces = withoutHeld(pieces, heardTo);
     if (pieces.length === 0) {
       // Gone from the line itself: a copy that still plays it, with no caption yet, takes it.
       const old = oldLines.get(key)!;
@@ -257,6 +305,7 @@ export const followDubEdits = (
     }
     const parts = cut ? groups : groups.length > 1 ? [biggest] : [groups.flat()];
     const weights = parts.map((g) => g.reduce((sum, piece) => sum + (piece.l1 - piece.l0), 0));
+    const shares = cut ? wordShares(words, parts, voices?.now(key) ?? null, l0, l1) : null;
     const total = weights.reduce((a, b) => a + b, 0) || 1;
     let used = 0;
     let share = 0;
@@ -266,16 +315,18 @@ export const followDubEdits = (
       if (cut) {
         share += weights[n];
         // Each piece gets words by its share of the line, at least one, leaving one for every piece after it.
-        const upTo = last ? words.length : Math.min(words.length - (parts.length - 1 - n), Math.max(used + 1, Math.round((share / total) * words.length)));
+        const upTo = shares ? shares[n] : last ? words.length : Math.min(words.length - (parts.length - 1 - n), Math.max(used + 1, Math.round((share / total) * words.length)));
         text = wrap(words.slice(used, upTo).join(' '), limits);
         used = upTo;
       }
       const start = Math.min(...group.map((piece) => piece.t0)) - (n === 0 ? lead : 0);
       const end = Math.max(...group.map((piece) => piece.t1)) + (last ? tail : 0);
-      const { auto: _auto, words: _words, ...kept } = cue;
+      const { auto: _auto, words: _words, awaits: _awaits, ...kept } = cue;
       // Where it belongs on the voice holds for the line's take and the caption's start: not for new audio or a later piece.
       const placedCue = cut ? { ...kept, start: Math.max(0, start), end, text } : { ...cue, start: Math.max(0, start), end };
       if (placedCue.voice && (remap || (cut && n > 0))) delete placedCue.voice;
+      if (remap) delete (placedCue as EditedSubtitle).awaits;
+      if (awaits) (placedCue as EditedSubtitle).awaits = awaits;
       placed.push({
         cue: placedCue,
         key,
@@ -319,7 +370,12 @@ export const followDubEdits = (
     if (prev && prev.heard !== undefined && prev.heard <= item.cue.start + EPS && prev.cue.end > item.cue.start && prev.was.end <= item.was.start + EPS) prev.cue = { ...prev.cue, end: item.cue.start };
     out.push(item);
   }
-  const next = out.map((item) => item.cue);
+  // A guess goes along with its line: it is still where the app put it, not moved by hand.
+  const next = out.map(({ cue, was }) => {
+    if (!cue.awaits || (cue.awaits === was.awaits && !isWaiting(was))) return cue;
+    if (cue.awaits.start === cue.start && cue.awaits.end === cue.end) return cue;
+    return { ...cue, awaits: { ...cue.awaits, start: cue.start, end: cue.end } };
+  });
   return JSON.stringify(next) === JSON.stringify(captions) ? null : next;
 };
 
@@ -406,8 +462,38 @@ export const captionsOverChangedLines = (cues: EditedSubtitle[], bank: SyncBank,
   return out;
 };
 
-/** Where captions are said in a line's new take, seconds into it, by the caption itself. */
-export type CaptionTimes = Map<EditedSubtitle, [number, number]>;
+/**
+ * The captions put on their words, now that their lines' words are timed:
+ * those a new take left where they were guessed to be (`awaits`). One moved
+ * by hand since stays where it was put. Null when nothing changed.
+ */
+export const settleCaptions = (cues: EditedSubtitle[], bank: SyncBank, edits: SyncEdits | null | undefined, now: LineVoices): EditedSubtitle[] | null => {
+  if (!cues.some((cue) => cue.awaits)) return null;
+  let changed = false;
+  const out = cues.map((cue) => {
+    if (!cue.awaits) return cue;
+    const { awaits, ...rest } = cue;
+    const line = bank.lines.find((l) => l.key === awaits.line);
+    const said = isWaiting(cue) && line?.hash === awaits.hash ? now(awaits.line) : undefined;
+    if (said === null) return cue;
+    changed = true;
+    if (!said || !line || said.words.length !== awaits.of) return rest;
+    const at = stretchOf(said.words, ...awaits.words);
+    const pieces = withoutHeld(
+      partsOf(edits, line, bank.sampleRate)
+        .filter((p) => !p.copy)
+        .map((p) => ({ p, l0: Math.max(at.from, p.from), l1: Math.min(at.to, p.to) }))
+        .filter(({ l0, l1 }) => l1 - l0 > EPS),
+      at.heardTo
+    );
+    if (pieces.length === 0) return rest;
+    return { ...rest, start: Math.max(0, Math.min(...pieces.map(({ p, l0 }) => partTime(p, l0)))), end: Math.max(...pieces.map(({ p, l1 }) => partTime(p, l1))) };
+  });
+  return changed ? out.sort((a, b) => a.start - b.start) : null;
+};
+
+/** Where captions are said in a line's new take, by the caption itself. */
+export type CaptionTimes = Map<EditedSubtitle, Stretch>;
 
 /**
  * The captions of line `key` once it is said in other words (a retake, or a
@@ -494,12 +580,8 @@ export const rewordCaptions = (
     times = new Map();
     let w = 0;
     for (const [n, cue] of line.entries()) {
-      const start = said[w].start;
+      times.set(cue, stretchOf(said, w, w + spoken[n] - 1));
       w += spoken[n];
-      const end = said[w - 1].end;
-      // A short pause before the next one is closed, as the automatic captions close it.
-      const next = said[w]?.start;
-      times.set(cue, [start, next !== undefined && next > end && next - end <= GAP_CLOSE_SECONDS ? next : end]);
     }
   }
   const gone = new Set(mine);
@@ -521,10 +603,11 @@ export const followCaptionEdits = <E extends { cues: EditedSubtitle[] }>(
   before: { bank: SyncBank | null | undefined; edits: SyncEdits | null | undefined },
   after: { bank: SyncBank | null | undefined; edits: SyncEdits | null | undefined },
   limits: CaptionLimits,
-  said?: CaptionTimes | null
+  said?: CaptionTimes | null,
+  voices?: VoicesOver | null
 ) => {
   const edit = subtitleEdits?.[key];
   if (!edit?.cues?.length || !before.bank || !after.bank) return null;
-  const cues = followDubEdits(edit.cues, before.bank, before.edits, after.edits, limits, after.bank, said);
+  const cues = followDubEdits(edit.cues, before.bank, before.edits, after.edits, limits, after.bank, said, voices);
   return cues ? ({ ...subtitleEdits, [key]: { ...edit, cues } } as Record<string, E>) : null;
 };

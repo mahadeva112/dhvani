@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.40',
+    changes: [
+      'After a retake, subtitles stay on the words: each one goes where the new take says it, also when you edited the subtitles by hand.',
+      'A retake no longer loses words. Every word of the line is heard, also when a piece of the old take was trimmed or deleted, and two pieces of a line no longer play over each other.',
+    ],
+  },
+  {
     version: '1.6.39',
     changes: [
       'Video edit: click the main video (V1) to pick it, even before you cut it, and drag its edges to trim. Nothing is lost: drag the edge back out and the video returns with its dub and captions.',

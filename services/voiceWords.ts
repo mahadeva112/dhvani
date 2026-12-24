@@ -137,15 +137,39 @@ export const keptStore = (store: VoiceWordStore, list: LineCues[]): VoiceWordSto
 
 const EPS = 1e-3;
 
-/** `word` where the first of `parts` that plays its middle plays it; null when none does. */
+/** A word whose middle fell in a pause taken out is still said by the part with this share of it: its timing was a little off. */
+const SAID_SHARE = 0.25;
+
+/** `word` where the first of `parts` that plays its middle plays it, else the one that plays a fair share of it; null when none does. */
 const heardIn = (parts: SyncEditPart[], word: WordTimestamp): VoiceWord | null => {
   const mid = word.end > word.start ? (word.start + word.end) / 2 : word.start;
-  const part = parts.find((p) => p.from - EPS <= mid && mid < p.to + EPS);
+  const share = (p: SyncEditPart) => (Math.min(word.end, p.to) - Math.max(word.start, p.from)) / (word.end - word.start);
+  const part =
+    parts.find((p) => p.from - EPS <= mid && mid < p.to + EPS) ??
+    (word.end > word.start ? parts.filter((p) => share(p) >= SAID_SHARE).sort((a, b) => share(b) - share(a))[0] : undefined);
   if (!part || part.muted) return null;
   const from = Math.min(Math.max(word.start, part.from), part.to);
   const to = Math.min(Math.max(word.end, part.from), part.to);
   return { text: word.text, start: partTime(part, from), end: Math.max(partTime(part, from), partTime(part, to)), part: part.id };
 };
+
+/**
+ * A word that could not be timed has no length, and sits where a pause is.
+ * With that pause taken out no part plays it, though the voice says it: it is
+ * shown with the word before it, when the words on both sides are heard.
+ */
+const withUntimed = (words: WordTimestamp[], heard: (VoiceWord | null)[]): (VoiceWord | null)[] =>
+  heard.map((word, i) => {
+    if (word || words[i].end - words[i].start > EPS) return word;
+    const timed = (n: number) => words[n].end - words[n].start > EPS;
+    let b = i - 1;
+    while (b >= 0 && !timed(b)) b--;
+    let a = i + 1;
+    while (a < words.length && !timed(a)) a++;
+    const before = heard[b];
+    const after = heard[a];
+    return before && after ? { text: words[i].text, start: before.end, end: before.end, part: before.part } : null;
+  });
 
 /** `word` of the line's take on a copy's own samples, before those are lined up: the same share of the speech. */
 const onCopy = (word: WordTimestamp, line: SyncBankLine, audio: NonNullable<SyncEditPart['audio']>): WordTimestamp => {
@@ -182,7 +206,7 @@ export const wordsOnTimeline = (
       if (!words?.length || words.length !== tokensOf(cue.text).length) return;
       out.set(
         cue.id,
-        words.map((word, i) => {
+        withUntimed(words, words.map((word, i) => {
           const heard = heardIn(parts, word);
           if (heard) return heard;
           for (const copy of copies) {
@@ -192,7 +216,7 @@ export const wordsOnTimeline = (
             if (inCopy) return inCopy;
           }
           return null;
-        })
+        }))
       );
     });
   }

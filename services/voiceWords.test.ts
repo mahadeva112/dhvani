@@ -101,6 +101,19 @@ test('a trimmed or muted word is not heard', () => {
   assert.deepEqual(wordsOnTimeline(list, store, muted, RATE).get('3'), [null, null]);
 });
 
+test('a pause taken out takes no word with it: one timed a little off, or not timed at all, is still shown', () => {
+  const edits: SyncEdits = { L1: { parts: [part('a', 10, 0, 1.25), part('b', 11.5, 2.6, 4)], locked: false } };
+  // "three" is said from 2.6, its timing 0.3 s early; its middle is in the pause taken out.
+  const early = { ...store, [list[0].key]: [store[list[0].key][0], [w('three', 2.3, 2.8), w('four', 2.9, 3.6)]] };
+  assert.deepEqual(segmentsOnVoice(segments, wordsOnTimeline(list, early, edits, RATE)).slice(0, 2).map((s) => s.textTarget), ['one two', 'three four']);
+  const untimed = { ...store, [list[0].key]: [[w('one', 0.2, 1.2), w('two', 2, 2)], store[list[0].key][1]] };
+  // Only a word between two heard ones: at the end of its cue it is not made up.
+  assert.equal(wordsOnTimeline(list, untimed, edits, RATE).get('1')![1], null);
+  const three = lineCuesOf(bank, [{ key: 'L1', cueIds: [1] }], [seg(1, 'one two three', 10, 14)]);
+  const words = wordsOnTimeline(three, { [three[0].key]: [[w('one', 0.2, 1.2), w('two', 2, 2), w('three', 2.7, 3)]] }, edits, RATE).get('1')!;
+  assert.deepEqual(words.map((word) => word?.text), ['one', 'two', 'three']);
+});
+
 test('cues are cut where the pieces of a line part: no subtitle runs over the gap', () => {
   const edits: SyncEdits = { L1: { parts: [part('a', 10, 0, 2.6), part('b', 15, 2.6, 4)], locked: false } };
   const words = wordsOnTimeline(list, store, edits, RATE);

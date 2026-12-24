@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendManyToBank, appendToBank, carryCopyAudio, carryTakes, compactBank, fitTakeToParts, knownWords, sayWords, syncTakeOf, syncTakeWords, phraseLine, phraseOf, pickedTakes, placeTakeChunks, putTake, takeFit, takeOnCopy, takeWav, takesOf, type SyncTake } from './syncTakes.ts';
+import { appendManyToBank, appendToBank, carryCopyAudio, carryTakes, compactBank, fitTakeToParts, knownWords, playedText, wordsOnCopies, sayWords, syncTakeOf, syncTakeWords, phraseLine, phraseOf, pickedTakes, placeTakeChunks, putTake, takeFit, takeOnCopy, takeWav, takesOf, type SyncTake } from './syncTakes.ts';
 import type { SyncBank, SyncBankLine } from './syncEditModel.ts';
 import type { SyncReport, SyncUnitReport } from './syncService.ts';
 import { measureEdits, partEnd, partsOf, renderPayload, spokenSpan, type SyncEditPart } from './syncEditModel.ts';
@@ -480,6 +480,39 @@ test('a take too long for its place moves into the room before it, and what stil
   // With no room before it either, it stays and says how far it runs over.
   const tight = fitTakeToParts({ key: '1', oldParts: OLD_PARTS, oldWords: OLD_WORDS, newWords: wordsAt(1.2, 0.3), takeSeconds: 10, prevEnd: 0.9, nextStart: 6 });
   assert.ok(tight && tight.over[0] > 0);
+  assert.ok(tight.parts[1].start >= tight.parts[0].start + tight.parts[0].to - tight.parts[0].from + 0.05 - 1e-9, 'the next part goes later: never two words at once');
+});
+
+test('every word of a used take is played, also one the old parts did not play', () => {
+  const words = wordsAt(0.4, 0.1);
+  const whole = (parts: SyncEditPart[], i: number) => parts.filter((p) => p.from <= words[i].start && words[i].end <= p.to).length;
+  const fitOf = (oldParts: SyncEditPart[], extra = {}) => fitTakeToParts({ key: '1', oldParts, oldWords: OLD_WORDS, newWords: words, takeSeconds: 3.4, prevEnd: 0.5, nextStart: 9, ...extra })!.parts;
+  // Word 4's middle in the pause taken out (its timing was off), word 3 trimmed off, and a whole piece gone.
+  const cases = {
+    'timing off': [OLD_PARTS[0], handPart(1, 3.35, 1.95, 3.2)],
+    trimmed: [handPart(0, 0.9, 0.1, 1.1), OLD_PARTS[1]],
+    'a piece gone': [handPart(0, 0.9, 0.1, 0.65), handPart(1, 3.85, 2.15, 3.2)],
+    'the start gone': [handPart(0, 0.9, 1.15, 1.65), handPart(1, 3.35, 1.65, 3.2)],
+  };
+  for (const [name, parts] of Object.entries(cases)) {
+    const got = fitOf(parts);
+    for (let i = 0; i < 6; i++) assert.equal(whole(got, i), 1, `${name}: word ${i + 1}, once`);
+    const [a, b] = [...got].sort((x, y) => x.start - y.start);
+    assert.ok(b.start >= a.start + a.to - a.from, `${name}: not two at once`);
+  }
+  // A word a copy says is not said twice, and a copy itself keeps to its own words.
+  const copy = handPart(9, 20, 0.7, 1.6, { copy: true });
+  const parts = [...cases['a piece gone'], copy];
+  const line1 = { bankStart: 0, length: 3400 };
+  const elsewhere = wordsOnCopies(parts, line1, OLD_WORDS);
+  assert.deepEqual(elsewhere, [false, true, true, false, false, false]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => whole(fitOf(parts, { elsewhere }), i)), [1, 0, 0, 1]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => whole(fitOf([cases['a piece gone'][0]], { only: true }), i)), [1, 0, 0, 0]);
+  // What the subtitles said before: without the words no part played.
+  const text = 'a b c d e f'.split(' ');
+  assert.equal(playedText(text, OLD_WORDS, cases['a piece gone'], line1), 'a e f');
+  assert.equal(playedText(text, OLD_WORDS, parts, line1), 'a b c e f');
+  assert.equal(playedText(text, OLD_WORDS, OLD_PARTS, line1), null);
 });
 
 test('a take in other words does not pair with the old parts', () => {

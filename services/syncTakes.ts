@@ -740,7 +740,7 @@ export const takeOnCopy = ({
   const audio = { bankStart: take.bankStart, length: take.length, lead: take.lead, speech: take.speech, gain: take.gain };
   const seconds = take.length / sampleRate;
   if (oldWords?.length && newWords?.length) {
-    const fit = fitTakeToParts({ key, oldParts: [{ ...copy, copy: false }], oldWords, newWords, takeSeconds: seconds, cuts: take.gaps });
+    const fit = fitTakeToParts({ key, oldParts: [{ ...copy, copy: false }], oldWords, newWords, takeSeconds: seconds, cuts: take.gaps, only: true });
     if (fit?.parts.length === 1) return { ...fit.parts[0], id: copy.id, copy: true, audio };
   }
   const half = seconds / 2;
@@ -760,6 +760,12 @@ export const takeOnCopy = ({
 
 /* ---------- A used take where the old take's parts were ---------- */
 
+/** Which of a line's `words` one of its copies says: a copy still playing the take the line had (`parts` as they were then). */
+export const wordsOnCopies = (parts: SyncEditPart[] | null | undefined, line: Pick<SyncBankLine, 'bankStart' | 'length'>, words: SpokenWord[]): boolean[] => {
+  const copies = (parts ?? []).filter((p) => p.copy && !p.muted && (!p.audio || (p.audio.bankStart === line.bankStart && p.audio.length === line.length)));
+  return words.map((w) => copies.some((p) => p.from <= (w.start + w.end) / 2 && (w.start + w.end) / 2 <= p.to));
+};
+
 /** The least room left between two parts of a line, or a part and the line next to it. */
 export const PART_GAP_SECONDS = 0.05;
 
@@ -768,6 +774,24 @@ export interface SpokenWord {
   start: number;
   end: number;
 }
+
+/** A word is still played by a part with its middle, or this share of it. */
+const PLAYED_SHARE = 0.25;
+
+/**
+ * What a line's `parts` play of it: `tokens` without the words of pieces that
+ * were trimmed or taken out. A muted part counts, as a take put in its place
+ * is muted too. Null when every word is played.
+ */
+export const playedText = (tokens: string[], words: SpokenWord[], parts: SyncEditPart[], line: Pick<SyncBankLine, 'bankStart' | 'length'>): string | null => {
+  const mine = parts.filter((p) => !p.audio || (p.audio.bankStart === line.bankStart && p.audio.length === line.length));
+  const played = tokens.filter((_, i) => {
+    const { start, end } = words[i];
+    const mid = (start + end) / 2;
+    return !(end > start) || mine.some((p) => (p.from <= mid && mid <= p.to) || Math.min(end, p.to) - Math.max(start, p.from) >= PLAYED_SHARE * (end - start));
+  });
+  return played.length < tokens.length && played.length > 0 ? played.join(' ') : null;
+};
 
 /**
  * A take used in place of one the user had cut and placed by hand: cut at
@@ -781,8 +805,15 @@ export interface SpokenWord {
  * same count), `takeSeconds` the new take's length, `prevEnd` and
  * `nextStart` where the lines either side end and start (null when there is
  * none). A part that would run into the next is moved earlier into the room
- * before it; one that still doesn't fit is left as it is, to be fixed by hand
- * (`over` says by how much). Null when the words don't pair up.
+ * before it; where that isn't enough the next part goes later (`over` says by
+ * how much), so no two words of the line are heard at once. The last part may
+ * still run into the next line: services/takeRoom.ts makes that room.
+ *
+ * Every word of the take is played: one no old part played (its timing a
+ * little off, or its piece trimmed or taken out of the old take) goes with
+ * the words before it, unless a copy says it (`elsewhere`, by word). `only`,
+ * for a copy: just the words the old part played. Null when the words don't
+ * pair up.
  */
 export const fitTakeToParts = ({
   key,
@@ -793,6 +824,8 @@ export const fitTakeToParts = ({
   prevEnd = null,
   nextStart = null,
   cuts,
+  elsewhere,
+  only = false,
 }: {
   key: string;
   oldParts: SyncEditPart[];
@@ -803,6 +836,8 @@ export const fitTakeToParts = ({
   nextStart?: number | null;
   /** Where the new take may be cut after each word but its last, in its silence (SyncTake.gaps); halfway through each pause when not given. */
   cuts?: number[];
+  elsewhere?: boolean[];
+  only?: boolean;
 }): { parts: SyncEditPart[]; moved: number[]; over: number[] } | null => {
   if (oldWords.length === 0 || oldWords.length !== newWords.length || !(takeSeconds > 0)) return null;
   const last = newWords.length - 1;
@@ -812,20 +847,46 @@ export const fitTakeToParts = ({
   const before = (w: number) => (w > 0 ? after(w - 1) : 0);
   const sorted = oldParts.filter((part) => !part.copy && part.rate > 0).sort((a, b) => a.start - b.start);
   const planned: { part: SyncEditPart; old: SyncEditPart }[] = [];
-  for (const old of sorted) {
-    // The words this part plays: those whose middle is inside it.
-    const inside = oldWords.map((w, i) => ({ i, mid: (w.start + w.end) / 2 })).filter(({ mid }) => mid >= old.from && mid <= old.to).map(({ i }) => i);
-    if (inside.length === 0) continue;
-    const a = inside[0];
-    const b = inside[inside.length - 1];
+  // The words each part plays: those whose middle is inside it.
+  const inside = sorted.map((old) => oldWords.flatMap((w, i) => ((w.start + w.end) / 2 >= old.from && (w.start + w.end) / 2 <= old.to ? [i] : [])));
+  const firstPlayed = inside.map((words) => words[0]);
+  if (!only) {
+    const placed = new Set(inside.flat());
+    const holding = (i: number) => inside.findIndex((words, p) => words.includes(i) && !sorted[p].muted);
+    /** The part with the nearest word before (or after) `i`; not past a word a copy says, unless `past`: a part plays all between its first word and its last. */
+    const near = (i: number, step: number, past = false) => {
+      for (let n = i + step; n >= 0 && n <= last; n += step) {
+        const p = holding(n);
+        if (p >= 0) return p;
+        if (placed.has(n) || (elsewhere?.[n] && !past)) return -1;
+      }
+      return -1;
+    };
+    for (let i = 0; i <= last; i++) {
+      if (placed.has(i) || elsewhere?.[i]) continue;
+      // The part some of it plays in, else the one with the word before it, else after it.
+      const over = sorted.map((p) => (p.muted ? 0 : Math.min(p.to, oldWords[i].end) - Math.max(p.from, oldWords[i].start)));
+      const most = Math.max(...over);
+      const next = over.indexOf(most) >= 0 && most > 0 ? inside[over.indexOf(most)] : null;
+      const to = next && (next.includes(i - 1) || next.includes(i + 1)) ? over.indexOf(most) : [near(i, -1), near(i, 1), near(i, -1, true), near(i, 1, true)].find((p) => p >= 0);
+      if (to === undefined) continue;
+      inside[to].push(i);
+      inside[to].sort((x, y) => x - y);
+      placed.add(i);
+    }
+  }
+  for (const [p, old] of sorted.entries()) {
+    if (inside[p].length === 0) continue;
+    const a = inside[p][0];
+    const b = inside[p][inside[p].length - 1];
     // As much before its first word and after its last as the old part kept, never into the next word.
     const lead = Math.max(0, oldWords[a].start - old.from);
     const tail = Math.max(0, old.to - oldWords[b].end);
     const from = Math.max(before(a), newWords[a].start - lead, 0);
     const to = Math.min(after(b), newWords[b].end + tail, takeSeconds);
     if (!(to > from)) continue;
-    // Its first word where the old part's first word played.
-    const start = partTime(old, oldWords[a].start) - (newWords[a].start - from);
+    // Its first word where the old part's first word played; one the old part had lost starts where that part did.
+    const start = partTime(old, a === firstPlayed[p] ? oldWords[a].start : Math.max(oldWords[a].start, old.from)) - (newWords[a].start - from);
     const half = (to - from) / 2;
     planned.push({
       old,
@@ -853,6 +914,9 @@ export const fitTakeToParts = ({
       part.start = 0;
     }
     end = part.start + (part.to - part.from);
+    // What it still runs over, the next part gives way to: later, never at the same time.
+    const after = planned[k + 1]?.part;
+    if (after && over[k] > 0) after.start = Math.max(after.start, end + PART_GAP_SECONDS);
   });
   return { parts: planned.map(({ part }) => part), moved, over };
 };

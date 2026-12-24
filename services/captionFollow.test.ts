@@ -193,3 +193,11 @@ test('a retake with more or fewer words: a caption too full is cut, one left emp
   const fewer = rewordCaptions(rows, bank, null, '1', { from: 'one two three four', to: 'one two' }, limits)!;
   assert.deepEqual(fewer.cues, [{ start: 0, end: 4, text: 'one two' }, rows[2]]);
 });
+
+test('a word whose piece was taken out comes back with a retake: the captions say it again', () => {
+  const held = [{ start: 0, end: 1, text: 'one' }, { start: 1, end: 2, text: 'four' }, rows[2]];
+  const next = rewordCaptions(held, bank, null, '1', { from: 'one four', to: 'one two three four' }, limits)!;
+  assert.equal(next.cues.map((c) => c.text).join(' '), 'one two three four five six');
+  // Captions that show it already stay as they are.
+  assert.equal(rewordCaptions(rows, bank, null, '1', { from: 'one four', to: 'one two three four' }, limits), null);
+});

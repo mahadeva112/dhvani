@@ -663,6 +663,13 @@ export interface EditedSubtitle {
    * line, seconds into the line's take where it starts, and that take's hash.
    */
   voice?: { line: string; at: number; hash: string };
+  /**
+   * Its line got a new take whose words are not timed yet, so its place is a
+   * guess (services/captionFollow.ts settleCaptions): the line, that take's
+   * hash, its first and last word among the line's `of` words, and the guess.
+   * Gone once the words are timed, or once it is moved by hand.
+   */
+  awaits?: { line: string; hash: string; words: [number, number]; of: number; start: number; end: number };
 }
 
 export interface SubtitleEdit {

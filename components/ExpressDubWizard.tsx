@@ -281,6 +281,7 @@ import { isAutoEdit, isClip, partLine, spokenSpan, type AudioTrack, type SyncEdi
 import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } from '../services/syncTakesService';
 import { TakesPanel } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
+import { lineVoices } from '../services/lineVoice';
 import { anchorCaptions, backOnVoice, captionsOverChangedLines, captionsReshaped, followDubEdits, voiceOffset } from '../services/captionFollow';
 import { smallerVideoParts, type SmallerRun } from './SmallerVideoStatus';
 
@@ -2263,6 +2264,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         : undefined,
     [activeJob?.videoRuns, videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage]
   );
+  /** Where the dub's lines say their words: a caption cut with its line is cut between the words said on either side. */
+  const dubVoices = useMemo(() => {
+    const now = lineVoices({
+      bank: activeJob?.syncBank,
+      units: activeJob?.syncBaseReport?.units ?? activeJob?.syncReport?.units,
+      takes: activeJob?.syncTakes,
+      segments,
+      store: activeJob?.voiceWords,
+    });
+    return { was: now, now };
+  }, [activeJob?.syncBank, activeJob?.syncBaseReport, activeJob?.syncReport, activeJob?.syncTakes, segments, activeJob?.voiceWords]);
   /** A drag of the dub in Video edit, frame by frame: Video edit alone reads it, so the Dub page is not drawn again on every frame. */
   const dubDrag = useMemo(makeDubDragFeed, []);
   /** Video edit's captions where a drag of the dub is taking them; null when they stay as they are. */
@@ -2275,7 +2287,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
         maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
         fill: srtOptions.fillLines !== false,
-      });
+      }, bank, null, dubVoices);
     } catch {
       return null;
     }
@@ -2384,7 +2396,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25),
         maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1),
         fill: srtOptions.fillLines !== false,
-      });
+      }, bank, null, dubVoices);
       if (next && (captionEdit || captionsReshaped(list, next))) {
         const kept = { ...(activeJob?.subtitleEdits || {}) };
         kept[captionEditKey] = captionEdit ? { ...captionEdit, cues: next } : { cues: next, basis: fingerprint(videoEditAuto.srt) };
