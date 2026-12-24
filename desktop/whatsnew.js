@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.44',
+    changes: [
+      'Smooth Cut now works on Linux too, where the cut stayed a plain one. On Windows it moves evenly from its very first picture.',
+    ],
+  },
+  {
     version: '1.6.43',
     changes: [
       'Video edit, putting clips in: Replace (F11) and Fit to Fill (Shift + F11), several takes in one clip (Alt + T), and picked clips as one clip with a timeline of its own (Ctrl + Shift + G). Swap two clips, cut every track at once (Ctrl + Shift + B), or hold everything after the playhead (Y).',
