@@ -233,3 +233,35 @@ test('audio range placement extends the timeline even when muted, without changi
   assert.equal(audioTimelineEnd(edits, [], files), 0);
   assert.throws(() => newAudioPlacement(file, 22, 'bad', 11));
 });
+
+test('a clip cut and pasted has its sound again, on its track made anew', () => {
+  const file = { name: 'b.mp4', size: 1 } as File;
+  const clip = { id: 'v', file, start: 2, duration: 8, from: 1, length: 4 };
+  const recording = { id: 'v', name: 'b.mp4', blob: null as unknown as Blob, duration: 8, sampleRate: RATE, channels: 1 };
+  const starting = { videoInserts: null, syncEdits: null, syncAudioTracks: null, syncAudioFiles: null };
+  const added = { ...starting, ...updateVideoInserts(starting, [clip], 20, [recording]) };
+  const key = `${AUDIO_CLIP_PREFIX}video:v`;
+  const louder = { ...added, syncEdits: { ...added.syncEdits!, [key]: { ...added.syncEdits![key], parts: [{ ...added.syncEdits![key].parts[0], gainDb: 3 }] } } };
+  const sounds = { w: { edit: louder.syncEdits[key], track: louder.syncAudioTracks![0] } };
+  const cut = { ...louder, ...updateVideoInserts(louder, [], 20, []) };
+  assert.equal(cut.syncEdits, null);
+  assert.equal(cut.syncAudioTracks, null);
+  const pasted = updateVideoInserts(cut, [{ ...clip, id: 'w', start: 9 }], 20, [], { sounds });
+  const [part] = pasted.syncEdits![`${AUDIO_CLIP_PREFIX}video:w`].parts;
+  assert.deepEqual([part.start, part.from, part.to, part.gainDb], [9, 1, 5, 3]);
+  assert.deepEqual(pasted.syncAudioTracks!.map((t) => [t.id, t.videoInsertId]), [['video:w', 'w']]);
+  // It is the new clip's own from now on: it goes when that goes.
+  assert.equal(updateVideoInserts({ ...cut, ...pasted }, [], 20, []).syncEdits, null);
+});
+
+test('sound on a locked track stays when its clip moves, is cut in two or goes', () => {
+  const file = { name: 'b.mp4', size: 1 } as File;
+  const clip = { id: 'v', file, start: 2, duration: 8, from: 0, length: 4 };
+  const recording = { id: 'v', name: 'b.mp4', blob: null as unknown as Blob, duration: 8, sampleRate: RATE, channels: 1 };
+  const starting = { videoInserts: null, syncEdits: null, syncAudioTracks: null, syncAudioFiles: null };
+  const job = { ...starting, ...updateVideoInserts(starting, [clip], 20, [recording]), syncLockedLanes: [trackLane('video:v')] };
+  assert.equal(updateVideoInserts(job, [{ ...clip, start: 7 }], 20, []).syncEdits, undefined);
+  assert.equal(updateVideoInserts(job, [{ ...clip, length: 2 }, { ...clip, id: 'h', start: 4, from: 2, length: 2 }], 20, [], { splitFrom: { h: 'v' } }).syncEdits, undefined);
+  assert.equal(updateVideoInserts(job, [], 20, []).syncEdits, undefined);
+  assert.ok(updateVideoInserts({ ...job, syncLockedLanes: null }, [{ ...clip, start: 7 }], 20, []).syncEdits);
+});

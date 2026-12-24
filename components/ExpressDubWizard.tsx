@@ -795,7 +795,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -6787,6 +6787,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   leadIn={activeJob.leadIn ?? 0}
                   onLeadInChange={onUpdateJobFields && ((seconds) => onUpdateJobFields({ leadIn: seconds > 0.0005 ? Math.round(seconds * 1000) / 1000 : null }))}
                   onSnapChange={onUpdateJobFields && ((on) => onUpdateJobFields({ syncSnapOff: on ? null : true }))}
+                  lockedLanes={activeJob.syncLockedLanes}
+                  onLockedLanesChange={onUpdateJobFields && ((lanes) => onUpdateJobFields({ syncLockedLanes: lanes.length > 0 ? lanes : null }))}
                   onOpenTakes={
                     renderTakes
                       ? (key, phrase, follow, copy) => {

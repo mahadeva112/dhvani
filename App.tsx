@@ -189,7 +189,7 @@ const ORIGINAL_SAFE = 'Your file on this computer is unchanged, and the project 
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -391,7 +391,7 @@ import {
   type ProjectHistory,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
-import { audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
+import { DUB_LOCK, audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
 import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { roomForTake } from './services/takeRoom';
@@ -7567,6 +7567,7 @@ export default function App() {
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
         const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        if (now.syncLockedLanes?.includes(DUB_LOCK)) throw new Error('The dub is locked in the app: ask the user to unlock it (the padlock on its name in the timeline) first.');
         const { edits, label } = changeLine({ ...ctx, edits: now.syncEdits ?? {} }, args.change as LineOp);
         aiLiveRef.current.handleSyncEditsChange(edits, `${client}: ${label}`);
         const n = Number((args.change as { line?: number }).line);
