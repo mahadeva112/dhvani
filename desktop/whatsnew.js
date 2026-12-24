@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.36',
+    changes: [
+      'Export is one page now. Tick everything you want at the left, such as the video, subtitles, dub audio, DaVinci and the script, and one Export makes it all. Your ticks are remembered for the next dub.',
+      'A file that fails does not stop the others, and Try again makes the ones that are missing.',
+      'Audio edit: Ctrl + X cuts lines and clips and Ctrl + V puts them at the playhead. Shift + Del removes them and closes the gap. The padlock on a track keeps everything on it in place.',
+    ],
+  },
+  {
     version: '1.6.35',
     changes: [
       'Dhvani can learn from the scripts you correct. When a translation is right, open Learned from your scripts in Tools and press Learn from this script: the next translations into that language follow the way you write.',
