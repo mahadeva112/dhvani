@@ -816,7 +816,7 @@ const ScriptBody: React.FC<{
         )}
       </div>
       <div className="px-4 py-2 border-t border-edge text-[11.5px] text-slate-500">
-        What the voice reads{pace.on ? ', pace and pauses included' : ''}. Click a line to open it in Review; its tags change there.
+        What the voice reads{pace.on ? ', pace and pauses included' : ''}. Click a line to open it in Review; the tag button at its end changes its tags.
       </div>
     </div>
   );

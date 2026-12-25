@@ -9,6 +9,8 @@ interface AnchoredPopoverProps {
   width: number;
   height: number;
   fitContent?: boolean;
+  /** Lets a menu opened inside it run past its edges instead of being cut. */
+  spill?: boolean;
   /** For screen readers. */
   label: string;
   children: React.ReactNode;
@@ -18,7 +20,7 @@ interface AnchoredPopoverProps {
  * A panel opened from a button: under it (over it when the window is short),
  * lined up with the button's nearer edge. A click outside or Esc closes it.
  */
-export const AnchoredPopover: React.FC<AnchoredPopoverProps> = ({ anchor, onClose, width, height, fitContent, label, children }) => {
+export const AnchoredPopover: React.FC<AnchoredPopoverProps> = ({ anchor, onClose, width, height, fitContent, spill = false, label, children }) => {
   const panelRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top?: number; bottom?: number; width: number; height: number } | null>(null);
   const closeRef = useRef(onClose);
@@ -88,7 +90,7 @@ export const AnchoredPopover: React.FC<AnchoredPopoverProps> = ({ anchor, onClos
       role="dialog"
       aria-label={label}
       style={{ position: 'fixed', left: place.left, top: place.top, bottom: place.bottom, width: place.width, height: fitContent ? undefined : place.height, maxHeight: fitContent ? place.height : undefined }}
-      className="z-[900] flex flex-col bg-[#16171a] rounded-2xl border border-slate-700/80 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] overflow-hidden animate-in fade-in zoom-in-95 duration-100"
+      className={`z-[900] flex flex-col bg-[#16171a] rounded-2xl border border-slate-700/80 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] ${spill ? '' : 'overflow-hidden'} animate-in fade-in zoom-in-95 duration-100`}
     >
       {children}
     </div>,

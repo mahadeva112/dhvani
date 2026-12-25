@@ -55,9 +55,11 @@ export interface PhoneticSmartTextareaProps {
    * faint shade on hover; a click starts editing in place, with only a thin
    * blue line on all four sides of the words, and a click outside ends it
    * (2026-12-06). The frame takes no room: its border is there, unseen, all
-   * along. 'open' keeps the old quiet frame. The words never move.
+   * along. 'open' keeps the old quiet frame. 'plain' never draws a box, hovered
+   * or typed in: a click only puts the caret in the words (Review's rows,
+   * 2026-12-25). The words never move.
    */
-  quiet?: 'line' | 'open';
+  quiet?: 'line' | 'open' | 'plain';
   /**
    * Takes plain Enter for the list's own use (Review splits the line there):
    * the Roman word before the caret is put in the script first. Gets the text
@@ -375,7 +377,9 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
               ? `block w-[calc(100%+1.25rem)] -mx-2.5 px-2.5 py-0.5 overflow-hidden rounded-lg border text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,background-color,box-shadow] ${
                   quiet === 'open'
                     ? 'border-slate-700 bg-slate-950 focus:border-indigo-500 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500/20'
-                    : 'border-transparent bg-transparent hover:bg-slate-800/40 focus:border-indigo-400/70 focus:bg-transparent'
+                    : quiet === 'plain'
+                      ? 'border-transparent bg-transparent'
+                      : 'border-transparent bg-transparent hover:bg-slate-800/40 focus:border-indigo-400/70 focus:bg-transparent'
                 } ${className}`
               : `w-full ${autoGrow ? 'px-2.5 py-1.5 overflow-hidden' : 'p-2.5'} rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,box-shadow] shadow-inner ${className}`
           }

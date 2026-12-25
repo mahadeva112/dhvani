@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Ear, Lock, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { Ear, Lock, Pause, Play, RotateCcw, Tag, X } from 'lucide-react';
 import type { AudioSegment } from '../../types';
 import type { VoiceExpression } from '../../services/elevenLabsService';
 import type { ExpressionLine } from '../../services/expressionTags';
 import { PERFORMANCE_TAG_GROUPS } from '../../server/lib/sourceSections.js';
+import { AnchoredPopover } from '../AnchoredPopover';
 import { heardTags, insertTagAt, linePieces, originalAt, pauseSeconds, pauseTag, removeTagAt, sourceLinePieces } from '../../services/lineTags';
 
 /**
- * Tagging Review's open line by hand, from the original (Mock A): the
+ * Tagging a Review line by hand, from the original (Mock A), in a small window
+ * its tag button opens (LineTagsButton): a click on the line only types. The
  * original line with its pauses and ▶, and the dub line word by word with a
  * place between every two words. A click there offers first what the
  * original speaker did at that spot (a tag heard there, the pause they made),
@@ -77,19 +79,25 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
   const [custom, setCustom] = useState('');
   const [query, setQuery] = useState('');
   const menu = useRef<HTMLDivElement>(null);
+  /** The word menu opens up, or leftwards, where the window has no room for it. */
+  const [menuSide, setMenuSide] = useState({ up: false, left: false });
   useEffect(() => {
     if (menuAt === null) return;
     const close = (e: PointerEvent) => {
       if (!menu.current?.contains(e.target as Node)) setMenuAt(null);
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuAt(null);
+      if (e.key !== 'Escape') return;
+      // Esc closes the menu first; the window it is in stays.
+      e.preventDefault();
+      setMenuAt(null);
     };
-    window.addEventListener('pointerdown', close);
-    window.addEventListener('keydown', key);
+    // Heard on the way down: the window it is in keeps its clicks to itself.
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', key, true);
     return () => {
-      window.removeEventListener('pointerdown', close);
-      window.removeEventListener('keydown', key);
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', key, true);
     };
   }, [menuAt]);
   useEffect(() => setCustom(''), [menuAt]);
@@ -126,7 +134,11 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
       <span key={`gap-${at}`} className="relative inline-block align-middle" ref={open ? menu : undefined}>
         <button
           type="button"
-          onClick={() => setMenuAt(open ? null : at)}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setMenuSide({ up: window.innerHeight - r.bottom < 300 && r.top > 300, left: r.left + 250 > window.innerWidth });
+            setMenuAt(open ? null : at);
+          }}
           className={`group relative inline-flex h-[19px] w-[9px] items-center justify-center rounded-sm ${open ? 'bg-indigo-500/25' : 'hover:bg-indigo-500/15'}`}
           title={hint.length ? `The original here: ${hint.map((t) => `[${t}]`).join(' ')}. Click to add a tag.` : 'Add a tag here'}
           aria-label={at === wordCount ? 'Add a tag at the end' : `Add a tag before word ${at + 1}`}
@@ -134,7 +146,7 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
           <span className={`block h-3 w-[2px] rounded-full ${open ? 'bg-indigo-300' : hint.length ? 'bg-amber-400/70' : 'bg-transparent group-hover:bg-indigo-400/70'}`} />
         </button>
         {open && (
-          <div className="absolute left-0 top-[22px] z-40 w-60 max-h-72 overflow-y-auto rounded-lg border border-edge bg-slate-900 p-1 text-[11.5px] shadow-xl">
+          <div className={`absolute ${menuSide.left ? 'right-0' : 'left-0'} ${menuSide.up ? 'bottom-[22px]' : 'top-[22px]'} z-40 w-60 max-h-72 overflow-y-auto rounded-lg border border-edge bg-slate-900 p-1 text-[11.5px] shadow-xl`}>
             <input
               autoFocus
               value={query}
@@ -259,7 +271,7 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
   }
 
   return (
-    <div className="mt-2 rounded-lg border border-edge bg-slate-950/40 px-2.5 py-2 text-[11.5px]" onClick={(e) => e.stopPropagation()}>
+    <div className="px-3 py-2.5 text-[11.5px]" onClick={(e) => e.stopPropagation()}>
       {/* The original: ▶, its words, and where the speaker paused. */}
       <div className="flex items-start gap-2">
         <button
@@ -356,5 +368,40 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
         {takesTags && !mine && !entry && !listening && !fading && <span className="text-slate-500">Click between two words to add a tag</span>}
       </div>
     </div>
+  );
+};
+
+/**
+ * The tag button at the end of a Review line: shown on the picked or hovered
+ * row, green with the user's own tags, violet with heard ones. Its window
+ * floats, so neither picking a line nor tagging it moves the rows.
+ */
+export const LineTagsButton: React.FC<
+  LineTagEditorProps & { open: boolean; onOpenChange: (open: boolean) => void; /** The row is picked: the button stays in view. */ shown: boolean }
+> = ({ open, onOpenChange, shown, ...editor }) => {
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const tagged = Boolean(editor.entry && heardTags(editor.entry.text).length > 0);
+  const tone = editor.tagsOff || !tagged ? 'text-slate-500' : editor.entry?.mine ? 'text-emerald-400' : 'text-indigo-300';
+  return (
+    <>
+      <button
+        ref={setButton}
+        type="button"
+        onClick={() => onOpenChange(!open)}
+        aria-label="Tags of this line"
+        aria-expanded={open}
+        title={editor.tagsOff ? 'Tags of this line (tags are off: not voiced)' : 'Tags of this line'}
+        className={`flex h-[22px] w-[22px] items-center justify-center rounded-md cursor-default hover:bg-slate-800 hover:text-slate-100 ${
+          open ? 'bg-slate-800 text-slate-100' : `${tone} ${shown ? '' : 'invisible group-hover:visible group-focus-within:visible'}`
+        }`}
+      >
+        <Tag className="h-3.5 w-3.5" />
+      </button>
+      {open && (
+        <AnchoredPopover anchor={button} onClose={() => onOpenChange(false)} width={580} height={440} fitContent spill label="Tags of this line">
+          <LineTagEditor {...editor} />
+        </AnchoredPopover>
+      )}
+    </>
   );
 };

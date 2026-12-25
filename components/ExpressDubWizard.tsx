@@ -214,7 +214,7 @@ import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '
 import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, SourceLineLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
-import { LineTagEditor } from './review/LineTagEditor';
+import { LineTagsButton } from './review/LineTagEditor';
 import { BulkTagBar } from './review/BulkTagBar';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
 import { applyFit, planFit, type FitFix, type FitItem } from '../services/fitLines';
@@ -1103,6 +1103,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const lineBox = Math.round(reviewFontPx * 1.625) + 6;
   /** The cue being worked on: only its row shows counts, the fit meter and the wording buttons. */
   const [openCueId, setOpenCueId] = useState<string | null>(null);
+  /** The line whose tags are open, from the tag button at its end. */
+  const [tagLineId, setTagLineId] = useState<string | null>(null);
   /** The Tags window (Match the original's pace and pauses), open over Review. */
   const [tagsOpen, setTagsOpen] = useState(false);
   /** Which tab the column beside Review's list shows while the video is docked and Tags or Grammar is open. */
@@ -3532,7 +3534,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
   /*
    * "See tags" under Expression on the Dub page: Review opens on the first line
-   * Natural put a tag in (else the first heard line), its chips showing. The
+   * Natural put a tag in (else the first heard line), its tags open. The
    * scroll waits for Review's list to be on screen.
    */
   const tagsCueToShow = useRef<string | null>(null);
@@ -3547,11 +3549,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const heard = expressionOfLine ? segs.filter((seg) => expressionOfLine(seg)) : [];
     const first = heard.find((seg) => tagsInLine(expressionOfLine!(seg)!.text).length > 0) ?? heard[0] ?? segs[0];
     setVoiceOpen(false);
+    setDubSettingsOpen(false);
     setReviewMode('table');
     setPacingFilter('all');
     setStepOverride(2);
     if (!first) return;
     setOpenCueId(String(first.id));
+    setTagLineId(String(first.id));
     onSeek(first.startTime);
     tagsCueToShow.current = String(first.id);
   };
@@ -5842,7 +5846,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     {!cuesStacked && originalCell}
 
                     {/* Translation */}
-                    {/* No box around the words until the row is open or typed in; a cut or placed pill sits at the line's end (Mock A, 2026-11-27) */}
+                    {/* No box around the words, not even while typing (2026-12-25); a cut or placed pill sits at the line's end (Mock A, 2026-11-27) */}
                     <div className={`relative min-w-0 ${cuesStacked ? 'col-start-2 row-start-2' : 'col-span-2 md:col-span-1'}`} data-review-text>
                       <div className="flex items-start gap-3">
                         <div className="flex-1 min-w-0">
@@ -5860,7 +5864,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             autoGrow
                             placeholder={`${targetLanguage} line`}
                             bare
-                            quiet="line"
+                            quiet="plain"
                             fontSize={reviewFontPx}
                             // Enter splits the cue at the cursor, as in a subtitle editor; typing goes on in the second half.
                             onEnter={
@@ -5889,6 +5893,37 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         {lineFit && hasSyncFitPills(lineFit) && (
                           <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
                             <SyncFitPills unit={lineFit.unit} cuesLabel={lineFit.cuesLabel} placed={lineFit.placed} onResetTrim={lineFit.onResetTrim} />
+                          </span>
+                        )}
+                        {/* Its tags, in a window of their own: a click on the line only types, and the row never grows (2026-12-25). */}
+                        {expressionOfLine && onExpressionLineChange && tgtText.trim() && (
+                          <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
+                            <LineTagsButton
+                              shown={isOpen}
+                              open={tagLineId === String(seg.id)}
+                              onOpenChange={(open) => setTagLineId(open ? String(seg.id) : null)}
+                              segment={seg}
+                              text={tgtText}
+                              entry={expressionOfLine(seg)}
+                              old={oldExpressionOfLine?.(seg) ?? null}
+                              heard={heardOfLine?.(seg) ?? null}
+                              listening={expressionPrep?.state === 'listening'}
+                              takesTags={takesCues}
+                              onChange={(tagged) => onExpressionLineChange(seg, tagged)}
+                              onReset={onExpressionLineReset ? () => onExpressionLineReset(seg) : undefined}
+                              onHear={onHearLine ? () => onHearLine(seg) : undefined}
+                              hearing={hearingLine?.id === String(seg.id) && !hearingLine.error}
+                              hearError={hearingLine?.id === String(seg.id) ? hearingLine.error ?? null : null}
+                              playing={isCuePlaying}
+                              onPlayOriginal={() => {
+                                setPlayingSegmentId(seg.id);
+                                onPlaySegmentSolo(seg);
+                                setTimeout(() => setPlayingSegmentId(null), seg.duration * 1000 + 500);
+                              }}
+                              expression={voiceExpression}
+                              onExpressionChange={takesCues && onVoiceExpressionChange && !isSyncing ? onVoiceExpressionChange : undefined}
+                              tagsOff={tagsOff}
+                            />
                           </span>
                         )}
                       </div>
@@ -5921,33 +5956,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </div>
                         );
                       })()}
-                      {isOpen && expressionOfLine && onExpressionLineChange && tgtText.trim() && (
-                        <LineTagEditor
-                          segment={seg}
-                          text={tgtText}
-                          entry={expressionOfLine(seg)}
-                          old={oldExpressionOfLine?.(seg) ?? null}
-                          heard={heardOfLine?.(seg) ?? null}
-                          listening={expressionPrep?.state === 'listening'}
-                          takesTags={takesCues}
-                          onChange={(tagged) => onExpressionLineChange(seg, tagged)}
-                          onReset={onExpressionLineReset ? () => onExpressionLineReset(seg) : undefined}
-                          onHear={onHearLine ? () => onHearLine(seg) : undefined}
-                          hearing={hearingLine?.id === String(seg.id) && !hearingLine.error}
-                          hearError={hearingLine?.id === String(seg.id) ? hearingLine.error ?? null : null}
-                          playing={isCuePlaying}
-                          onPlayOriginal={() => {
-                            setPlayingSegmentId(seg.id);
-                            onPlaySegmentSolo(seg);
-                            setTimeout(() => setPlayingSegmentId(null), seg.duration * 1000 + 500);
-                          }}
-                          expression={voiceExpression}
-                          onExpressionChange={takesCues && onVoiceExpressionChange && !isSyncing ? onVoiceExpressionChange : undefined}
-                          tagsOff={tagsOff}
-                        />
-                      )}
-                      {/* Every other line still being heard says so while its tags come. */}
-                      {!isOpen && expressionPrep?.state === 'listening' && expressionOfLine && tgtText.trim() && !expressionOfLine(seg) && (
+                      {/* A line still being heard says so while its tags come. */}
+                      {expressionPrep?.state === 'listening' && expressionOfLine && tgtText.trim() && !expressionOfLine(seg) && (
                         <div className="mt-1">
                           <ExpressionLineHearing updating={Boolean(oldExpressionOfLine?.(seg))} />
                         </div>
