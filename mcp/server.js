@@ -162,8 +162,9 @@ const INSTRUCTIONS = [
   'Several files, or several languages, at once (Dub many): dhvani_batch_plan with all the files (or a folder) and languages; show the user the dubs, the credits and the time, and say that Dhvani picks the voices by who speaks (Sadhguru always in the Sadhguru voice) unless they want to choose the men\'s and women\'s; ask for one yes and a credit limit; then dhvani_batch_start once, never one call a file. It works on in Dhvani by itself, also after this chat is closed. Follow it with dhvani_batch_status (waitSeconds), then give the user the folders and the lines to hear from dhvani_batch_results. Use this, not dhvani_dub_start, whenever there is more than one dub to make.',
   'The dub uses the app\'s default settings and never changes the translated words during sync. Files go in a new Dhvani folder beside the source; nothing is ever replaced.',
   'To work inside the open Dhvani app instead (no files to upload by hand): dhvani_app_projects lists its projects, dhvani_app_import opens a file as a new project, dhvani_app_transcribe transcribes it, dhvani_app_read_lines reads a project\'s lines and dhvani_app_edit_lines changes them. Every change shows in the app at once and the user can undo it there. The app must be open.',
-  'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_srt (sets the subtitle size the MP4 captions use too) → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
+  'The whole job in the app: dhvani_app_import (separate stems: dialogue, blank video, music) → dhvani_app_transcribe → dhvani_app_paste_script (a proofread script) → dhvani_app_check_script (meaning, natural flow, pauses; ask first) → dhvani_app_mark_pauses → dhvani_app_set_voices (the user picks) → dhvani_app_dub_sync (credits: ask first) → dhvani_app_retake_lines for lines whose words changed → dhvani_app_add_music → dhvani_app_caption_style / dhvani_app_add_text → dhvani_app_export_srt (sets the subtitle size the MP4 captions use too) → dhvani_app_export_video and dhvani_app_export_project. Long steps return at once: follow dhvani_app_project_status.',
   'Review your own work after each dub: dhvani_app_sync_report lists the lines that do not fit (too long, short, late, silent, cut off) and dhvani_app_qa_report the delivery problems (untranslated, reading speed, glossary, script). dhvani_app_auto_fix fixes what timing can, free and without changing words; dhvani_app_auto_retake reads the lines it left again in the same words (credits: ask first). For the rest, propose the fixes to the user; after they agree, dhvani_app_edit_lines, then dhvani_app_retake_lines for those lines (credits: ask first), then check the report again. dhvani_app_undo takes back the last AI change.',
+  'When you write or change dub lines yourself: say exactly what the original says (never drop meaning to fit the time), in the word order a native speaker of the dub language uses, and split a sentence over its lines where that language pauses, never between a word and its ending, a possessor and what it has, or a day and its month. A clean QA report does not mean the meaning was checked: rules marked unchecked say so. dhvani_app_check_script reads the lines against the original.',
   'Before a translation, look at dhvani_glossary and add the names and terms the user wants kept (dhvani_glossary_add). dhvani_app_translate translates in the app. For delivery, dhvani_app_read_line_tags / dhvani_app_set_line_tags place expression tags on lines (the words never change). After a retake, dhvani_app_list_takes shows every take of a line and how it fits; dhvani_app_use_take plays the one that fits best.',
   'To wait for long work, use dhvani_app_wait (a project) or dhvani_dub_wait (a whole dub) instead of asking for the status again and again: each waits up to 50 s and reports progress. If the user gives a credit ceiling, set it with dhvani_credit_limit; the voicing tools then refuse a call that would go over it.',
 ].join('\n');
@@ -896,6 +897,28 @@ server.registerTool(
 );
 
 server.registerTool(
+  'dhvani_app_check_script',
+  {
+    title: 'Check meaning and flow in Dhvani',
+    description:
+      'Reads dub lines against the original, as Check meaning and flow in Review does, whoever wrote them: meaning lost, added or changed, ' +
+      "word order that follows the original, and the speaker's pauses falling inside a phrase. Works in every dub language. Changes no line: it returns what is wrong " +
+      'and, where a safe one was found, a fix by line that was read a second time. Reads only the lines not checked as they are now, unless lines or again is given. ' +
+      'Returns at once; follow dhvani_app_project_status until task.state is done, the findings are in task.result. ' +
+      'Spends the text model, two calls for about 24 lines: tell the user how many lines and ask first. read: false is free: it gives what is known already and the pauses found without the model.',
+    inputSchema: {
+      projectId: z.string().optional(),
+      lines: z.array(z.number().int().min(1)).optional().describe('Line numbers, as dhvani_app_read_lines gives them. Leave out for every line not checked yet.'),
+      again: z.boolean().default(false).describe('Read lines again that were checked already.'),
+      read: z.boolean().default(true).describe('false: only what is known already, free.'),
+      limit: z.number().int().min(1).max(1000).default(200),
+    },
+    annotations: PAID,
+  },
+  tool(async ({ projectId, lines, again, read, limit }) => text(await inApp('check_script', { projectId, lines, again, read, limit })))
+);
+
+server.registerTool(
   'dhvani_app_paste_script',
   {
     title: 'Place a proofread script in Dhvani',
@@ -1061,7 +1084,8 @@ server.registerTool(
     title: 'QA check',
     description:
       "Runs Dhvani's pre-delivery QA on a project's lines, as the QA page does: untranslated lines, reading speed, line length, " +
-      'timing, do-not-translate and house glossary terms, wrong script, speaker coverage. Returns each rule (pass, warn, block, skipped) and ' +
+      'timing, do-not-translate and house glossary terms, wrong script, speaker coverage, a pause inside a phrase, and what dhvani_app_check_script found in meaning and flow. ' +
+      'Returns each rule (pass, warn, block, skipped, or unchecked: nobody has read those lines, so never tell the user they are right) and ' +
       'the findings by line, with a safe fix where the rule has one. Blocking findings stop sign-off. Free; changes nothing.',
     inputSchema: {
       projectId: z.string().optional(),
@@ -1574,7 +1598,7 @@ server.registerPrompt(
         `1. dhvani_app_import (filePath${videoPath ? `, videoPath ${videoPath}` : ''}${musicPath ? `, musicPath ${musicPath}` : ''}, dubLanguage ${language}), then dhvani_app_transcribe and dhvani_app_wait until it is done.`,
         '2. Show me the speakers with a sample line each. Ask me for a voice per speaker (dhvani_voices); never guess a gender. Then dhvani_app_set_voices.',
         '3. dhvani_glossary: ask me whether names or terms in the transcript should be kept; add only the ones I agree to. Then dhvani_app_translate and dhvani_app_wait.',
-        '4. dhvani_app_qa_report: show me the blocking findings and fix only what I agree to (dhvani_app_edit_lines). Then dhvani_app_mark_pauses.',
+        '4. dhvani_app_qa_report: show me the blocking findings and fix only what I agree to (dhvani_app_edit_lines). If lines are not checked for meaning, ask me whether to run dhvani_app_check_script. Then dhvani_app_mark_pauses.',
         '5. Tell me the credit estimate and what dhvani_credits says is left; dhvani_app_dub_sync only after I agree. dhvani_app_wait until done.',
         '6. Review: dhvani_app_sync_report, then the dhvani-review steps.',
       ].join('\n')
@@ -1615,7 +1639,7 @@ server.registerPrompt(
     say(
       [
         `Finish ${projectId ? `project ${projectId}` : 'the project open in Dhvani'} for delivery${folder ? `, into ${folder}` : ''}.`,
-        '1. dhvani_app_qa_report: if anything blocks, stop and show me.',
+        '1. dhvani_app_qa_report: if anything blocks, stop and show me. Tell me too when lines are not checked for meaning.',
         '2. dhvani_app_add_music if the project has music waiting. Ask me how the captions should look; dhvani_app_caption_style, and any titles or lower thirds I ask for with dhvani_app_add_text.',
         `3. Ask me the subtitle size (a preset or letters per line, lines, seconds); dhvani_app_export_srt with it${folder ? ` into ${folder}` : ''}. If tooLong lists subtitles, show me them before going on.`,
         `4. dhvani_app_export_video${folder ? ` and dhvani_app_export_project into ${folder}` : ' and dhvani_app_export_project'}, dhvani_app_wait for each, then give me the paths.`,

@@ -33,6 +33,7 @@ const DOING: Record<string, string> = {
   transcribe: 'starting a transcription',
   set_voices: 'setting voices',
   mark_pauses: 'marking pauses',
+  check_script: 'checking meaning and flow',
   paste_script: 'placing a script',
   dub_sync: 'starting Dub & sync',
   retake_lines: 'retaking lines',

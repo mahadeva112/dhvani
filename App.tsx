@@ -7,8 +7,9 @@ import { BatchDubChip, BatchDubWindow } from './components/BatchDubWindow';
 import { batchProject, batchProjectOpened } from './services/batchProject';
 import type { BatchDub } from './services/batchDub';
 import { closeBatchWindow } from './services/batchDub';
+import { allFindings, checkableLines, checkedLines, chosenWords, runScriptCheck, withMovedWords } from './services/scriptCheck';
 import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
-import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
 import { alignCustomScriptWithGemini } from './services/geminiService';
@@ -7138,7 +7139,8 @@ export default function App() {
             (current) => {
               const made = current.segments === job.segments ? { segments, changes } : applyLineEdits(current.segments, args.edits as LineEdit[], busyCueIds());
               // The first words on a waiting transcript make it a project with a script, in the same step.
-              return { ...withReviewStep(current, made.segments), ...scriptFromLineEdits(current, made.segments, made.changes) };
+              const check = withMovedWords(current.scriptCheck, current.segments, made.segments, current.language || selectedLanguage);
+              return { ...withReviewStep(current, made.segments), ...scriptFromLineEdits(current, made.segments, made.changes), ...(check !== current.scriptCheck && { scriptCheck: check }) };
             },
             { label, key: undoKey }
           );
@@ -7235,6 +7237,44 @@ export default function App() {
         });
         return { ...summaryOf(job), next: `Marking pauses in ${asked.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
       }
+      case 'check_script': {
+        const job = projectFor(args.projectId);
+        const language = job.language || selectedLanguage;
+        const checkable = checkableLines(job.segments || []);
+        if (!checkable.length) throw new Error('This project has no lines with both the original and the dub words yet.');
+        const read = checkedLines(job.scriptCheck, job.segments, language);
+        const numbers = Array.isArray(args.lines) ? new Set(args.lines.map(Number)) : null;
+        const openNow = (j: BatchJob) => {
+          const done = checkedLines(j.scriptCheck, j.segments, language);
+          return scriptCheckForAi(j, allFindings(j.scriptCheck, j.segments, language, { maxCps: loadQaConfig().maxCps }), checkableLines(j.segments).filter((seg) => !done.has(String(seg.id))).length, Number(args.limit) || undefined);
+        };
+        const nowOf = () => queueRef.current.find((j) => j.id === job.id) ?? job;
+        // Only what is known already: free.
+        if (args.read === false) return openNow(job);
+        const ids = new Set(
+          checkable.filter((seg) => (numbers ? numbers.has(job.segments.indexOf(seg) + 1) : args.again === true || !read.has(String(seg.id)))).map((seg) => String(seg.id))
+        );
+        if (numbers && !ids.size) throw new Error('None of those lines has both the original and the dub words. Give line numbers as dhvani_app_read_lines numbers them.');
+        if (!ids.size) return { ...openNow(job), note: 'Every line was checked already as it is now. again: true reads them once more.' };
+        runAiTask(job.id, 'checking meaning and flow', async () => {
+          const { lines, unread } = await runScriptCheck(job.segments, ids, {
+            language,
+            sourceLanguage: job.detectedLanguage || job.sourceLanguage || '',
+            keep: chosenWords(getGlossaryTerms(), language),
+            from: job.scriptCheck,
+            genderOf: (seg) => job.speakerProfiles?.[seg.speaker || '']?.gender,
+            onPart: (check) =>
+              updateJobWith(job.id, (j) => {
+                // What the user said is right while this ran stays.
+                const right = new Set((j.scriptCheck?.findings ?? []).filter((f) => f.dismissed).map((f) => f.id));
+                return { scriptCheck: { ...check, pausesRight: j.scriptCheck?.language === language ? j.scriptCheck.pausesRight : check.pausesRight, findings: check.findings.map((f) => (right.has(f.id) ? { ...f, dismissed: true } : f)) } };
+              }),
+          });
+          await new Promise((resolve) => setTimeout(resolve, 100));
+          return { read: lines - unread, ...(unread > 0 && { notRead: unread }), ...openNow(nowOf()) };
+        });
+        return { ...summaryOf(job), next: `Reading ${ids.size} line(s) against the original. Ask dhvani_app_project_status until task.state is done; what was found is in task.result.` };
+      }
       case 'paste_script': {
         const job = projectFor(args.projectId);
         const raw = typeof args.script === 'string' ? args.script : '';
@@ -7276,7 +7316,9 @@ export default function App() {
         const now = summaryOf(job);
         if (now.waitingForUser) return { ...now, dubVersionBefore: before, note: 'The user has hand edits; Dhvani asks them in the app first. Tell the user, then follow dhvani_app_project_status.' };
         if (!now.dubbing) throw new Error('Dub & sync did not start. Check the voices (dhvani_app_set_voices) and the keys in Dhvani.');
-        return { ...now, ...(voicesPicked && { voicesPicked }), dubVersionBefore: before, next: 'Dubbing. Ask dhvani_app_project_status every 20-60 s until dubbing is false; a new dubVersion means it worked, the same one means it failed (the app shows why).' };
+        const checkedNow = checkedLines(job.scriptCheck, job.segments, job.language || selectedLanguage);
+        const meaning = uncheckedNote(checkableLines(job.segments).filter((seg) => !checkedNow.has(String(seg.id))).length);
+        return { ...now, ...(voicesPicked && { voicesPicked }), ...(meaning && { meaning }), dubVersionBefore: before, next: 'Dubbing. Ask dhvani_app_project_status every 20-60 s until dubbing is false; a new dubVersion means it worked, the same one means it failed (the app shows why).' };
       }
       case 'retake_lines': {
         const job = projectFor(args.projectId);
@@ -7854,7 +7896,7 @@ export default function App() {
       case 'qa_report': {
         const job = projectFor(args.projectId);
         if (!job.segments?.length) throw new Error('This project has no lines yet. Transcribe it first.');
-        const report = runQa(job.segments, { language: job.language || selectedLanguage, glossary: getGlossaryTerms(), config: loadQaConfig() });
+        const report = runQa(job.segments, { language: job.language || selectedLanguage, glossary: getGlossaryTerms(), config: loadQaConfig(), scriptCheck: job.scriptCheck, doubts: job.translationDoubts });
         return qaForAi(job, report, Number(args.limit) || undefined);
       }
       case 'sync_report': {

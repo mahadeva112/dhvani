@@ -59,6 +59,7 @@ import {
 } from 'lucide-react';
 import { DubCheckWindow } from './DubCheckWindow';
 import { FitLinesWindow } from './FitLinesWindow';
+import type { ScriptCheck, ScriptFinding } from '../types';
 import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions, type TranslationDoubt } from '../types';
 import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
@@ -138,6 +139,8 @@ import { PaceChips, TagsButton, TagsPanel, TagsWindowBody, type PaceView } from 
 import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon, menuRow } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
 import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
+import { ScriptCheckButton, ScriptCheckPanel, type ScriptCheckScope } from './review/ScriptCheckPanel';
+import { allFindings, checkableLines, checkedLines, chosenWords, pauseFindings, runScriptCheck, withDismissed, withMovedWords } from '../services/scriptCheck';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
 import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
 import { SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
@@ -810,7 +813,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'scriptCheck' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1117,7 +1120,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The Tags window (Match the original's pace and pauses), open over Review. */
   const [tagsOpen, setTagsOpen] = useState(false);
   /** Which tab the column beside Review's list shows while the video is docked and Tags or Grammar is open. */
-  const [sideTab, setSideTab] = useState<'video' | 'grammar'>('video');
+  const [sideTab, setSideTab] = useState<'video' | 'grammar' | 'script'>('video');
   /** The Tags button and its dropdown: a click outside it closes the dropdown. */
   const tagsBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -3179,6 +3182,112 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     markGrammar([fix.id], 'open');
   };
   /*
+    Check meaning & flow: reads the dub against the original, whoever wrote it.
+    Only when the user asks; what it finds stays with the project, and the
+    script changes only on Accept (services/scriptCheck.ts).
+  */
+  const scriptCheck = activeJob?.scriptCheck ?? null;
+  const [scriptPanel, setScriptPanel] = useState<{ running: { done: number; of: number } | null; error: string | null; handled: ScriptFinding[] } | null>(null);
+  const scriptAbort = useRef<AbortController | null>(null);
+  /** The check as it is while parts still come in, ahead of the next render. */
+  const latestCheck = useRef<ScriptCheck | null>(scriptCheck);
+  latestCheck.current = scriptCheck;
+  useEffect(() => {
+    // Another project: what was read so far is on the one it belongs to already.
+    scriptAbort.current?.abort();
+    setScriptPanel(null);
+  }, [activeJob?.id]);
+  const checkable = useMemo(() => checkableLines(segments), [segments]);
+  const uncheckedIds = useMemo(() => {
+    const read = checkedLines(scriptCheck, segments, targetLanguage);
+    return new Set(checkable.map((seg) => String(seg.id)).filter((id) => !read.has(id)));
+  }, [scriptCheck, segments, checkable, targetLanguage]);
+  const saveScriptCheck = (check: ScriptCheck) => {
+    latestCheck.current = check;
+    onUpdateJobFields?.({ scriptCheck: check });
+  };
+  const showScriptPanel = () => {
+    setScriptPanel((p) => p ?? { running: null, error: null, handled: [] });
+    setSideTab('script');
+  };
+  const startScriptCheck = async (scope: ScriptCheckScope) => {
+    const ids =
+      scope === 'unchecked'
+        ? uncheckedIds
+        : new Set((scope === 'picked' ? segments.filter((seg) => selectedCues.has(String(seg.id))) : scope === 'shown' ? filteredSegments : segments).map((seg) => String(seg.id)));
+    scriptAbort.current?.abort();
+    const abort = new AbortController();
+    scriptAbort.current = abort;
+    setScriptPanel({ running: { done: 0, of: [...ids].length }, error: null, handled: [] });
+    setSideTab('script');
+    try {
+      const { lines, unread } = await runScriptCheck(latestSegments.current, ids, {
+        language: targetLanguage,
+        sourceLanguage: activeJob?.detectedLanguage || activeJob?.sourceLanguage || '',
+        keep: chosenWords(glossaryTerms, targetLanguage),
+        from: latestCheck.current,
+        genderOf: (seg) => activeJob?.speakerProfiles?.[speakerOf(seg)]?.gender,
+        signal: abort.signal,
+        onPart: (check, progress) => {
+          if (abort.signal.aborted) return;
+          // "Looks right" pressed while parts come in stays.
+          const right = new Set((latestCheck.current?.findings ?? []).filter((f) => f.dismissed).map((f) => f.id));
+          saveScriptCheck({ ...check, pausesRight: latestCheck.current?.pausesRight, findings: check.findings.map((f) => (right.has(f.id) ? { ...f, dismissed: true } : f)) });
+          setScriptPanel((p) => p && { ...p, running: { done: progress.done, of: progress.of } });
+        },
+      });
+      if (abort.signal.aborted) return;
+      setScriptPanel((p) => p && {
+        ...p,
+        running: null,
+        error: lines === 0 ? 'There are no lines with words on both sides to check.' : unread > 0 ? `${unread} line${unread === 1 ? ' was' : 's were'} not read: the text model left ${unread === 1 ? 'it' : 'them'} out. Check again to try ${unread === 1 ? 'it' : 'them'}.` : null,
+      });
+    } catch (err) {
+      if (abort.signal.aborted) return;
+      setScriptPanel((p) => p && { ...p, running: null, error: `${(err instanceof Error ? err.message : 'The check failed').trim().replace(/[.\s]+$/, '')}. What was read before it stopped is kept.` });
+    }
+  };
+  const stopScriptCheck = () => {
+    scriptAbort.current?.abort();
+    setScriptPanel((p) => p && { ...p, running: null, error: 'Stopped. What was read so far is kept.' });
+  };
+  const closeScriptPanel = () => {
+    scriptAbort.current?.abort();
+    setScriptPanel(null);
+  };
+  const acceptFindings = (findings: ScriptFinding[]) => {
+    const now = new Map(latestSegments.current.map((seg) => [String(seg.id), getTargetText(seg).trim()]));
+    const done: ScriptFinding[] = [];
+    const changes: { id: string; text: string }[] = [];
+    for (const f of findings) {
+      // A line edited since, or changed by a fix just before this one, keeps what it says.
+      if (!f.lines.every((l) => now.get(l.id) === l.before.trim())) continue;
+      for (const l of f.lines) {
+        if (l.after === undefined || l.after === l.before) continue;
+        changes.push({ id: l.id, text: l.after });
+        now.set(l.id, l.after.trim());
+      }
+      done.push(f);
+    }
+    if (!changes.length) return;
+    const before = latestSegments.current;
+    handleUpdateLines(changes);
+    const moved = withMovedWords(latestCheck.current, before, latestSegments.current, targetLanguage);
+    if (moved && moved !== latestCheck.current) saveScriptCheck(moved);
+    setScriptPanel((p) => p && { ...p, handled: [...done, ...p.handled] });
+  };
+  const dismissFinding = (finding: ScriptFinding) => {
+    saveScriptCheck(withDismissed(latestCheck.current, finding, targetLanguage));
+    setScriptPanel((p) => p && { ...p, handled: [finding, ...p.handled] });
+  };
+  const undoFinding = (finding: ScriptFinding) => {
+    const now = new Map(latestSegments.current.map((seg) => [String(seg.id), getTargetText(seg).trim()]));
+    if (finding.lines.some((l) => l.after !== undefined && l.after !== l.before) && finding.lines.every((l) => now.get(l.id) === (l.after ?? l.before).trim())) {
+      handleUpdateLines(finding.lines.filter((l) => l.after !== undefined).map((l) => ({ id: l.id, text: l.before })));
+    } else saveScriptCheck(withDismissed(latestCheck.current, finding, targetLanguage, false));
+    setScriptPanel((p) => p && { ...p, handled: p.handled.filter((f) => f.id !== finding.id) });
+  };
+  /*
     Mark pauses: the original's pauses put into lines that have no marks for
     them, words unchanged, so the positions can be reviewed before Sync.
   */
@@ -3406,10 +3515,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }, [linePreview, unmarkedLines, noPlaceForMarks]);
 
   /** A side panel beside Review's list: Tags, Grammar, or both (one above the other). */
-  const sidePanelOpen = Boolean(grammar);
+  const sidePanelOpen = Boolean(grammar || scriptPanel);
   /** With the video docked, Tags and Grammar are tabs in its column; the tab picked, or the next one still open. */
   const sideTabs = reviewVideoDocked && sidePanelOpen;
-  const shownTab: 'video' | 'grammar' = !sideTabs ? 'video' : sideTab === 'video' ? 'video' : grammar ? 'grammar' : 'video';
+  const shownTab: 'video' | 'grammar' | 'script' =
+    !sideTabs || sideTab === 'video' ? 'video' : sideTab === 'script' ? (scriptPanel ? 'script' : 'grammar') : grammar ? 'grammar' : 'script';
   const grammarOpenIds = useMemo(
     () => new Set(grammar && !grammar.running ? grammar.fixes.filter((f) => (grammar.states[f.id] ?? 'open') === 'open').map((f) => f.id) : []),
     [grammar]
@@ -3451,9 +3561,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [qaConfig] = useQaConfig();
   const { signoff: qaSignoff } = useSignoff(activeJob?.id ?? null, targetLanguage);
   const qaReport = useMemo(
-    () => runQa(segments, { language: targetLanguage, glossary: glossaryTerms, config: qaConfig }),
-    [segments, targetLanguage, glossaryTerms, qaConfig]
+    () => runQa(segments, { language: targetLanguage, glossary: glossaryTerms, config: qaConfig, scriptCheck, doubts: activeJob?.translationDoubts }),
+    [segments, targetLanguage, glossaryTerms, qaConfig, scriptCheck, activeJob?.translationDoubts]
   );
+  const scriptFindings = useMemo(() => allFindings(scriptCheck, segments, targetLanguage, { maxCps: qaConfig.maxCps }), [scriptCheck, segments, targetLanguage, qaConfig.maxCps]);
+  const codePauses = useMemo(() => pauseFindings(segments, targetLanguage).length, [segments, targetLanguage]);
+  const scriptOpenIds = useMemo(() => new Set(scriptPanel ? scriptFindings.flatMap((f) => f.lines.map((l) => l.id)) : []), [scriptPanel, scriptFindings]);
   /** What ElevenLabs is asked to voice, which is what a dub is billed on. */
   const dubCharacterCount = useMemo(
     () => segments.reduce((sum, seg) => sum + getTargetText(seg).length, 0),
@@ -5318,6 +5431,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         busy={Boolean(grammar?.running)}
                         onStart={startGrammarCheck}
                       />
+                      <ScriptCheckButton
+                        unchecked={uncheckedIds.size}
+                        picked={selectedCues.size}
+                        shown={filteredSegments.length}
+                        total={checkable.length}
+                        pauses={codePauses}
+                        language={targetLanguage}
+                        busy={Boolean(scriptPanel?.running)}
+                        onStart={startScriptCheck}
+                        onShow={showScriptPanel}
+                      />
 
                       {/* Tags: under its button, as Check grammar's choices open; it stays put and closes on a click outside or Esc. */}
                       {paceView && (
@@ -5535,7 +5659,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               fileName={activeJob.file?.name}
               segments={segments}
               targetLanguage={targetLanguage}
+              scriptCheck={scriptCheck}
+              doubts={activeJob.translationDoubts}
               onUpdateSegment={onUpdateSegment}
+              onUpdateLines={handleUpdateLines}
+              onCheckScript={showScriptPanel}
               onJumpToCue={handleJumpToCue}
             />
           )}
@@ -5843,6 +5971,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           >
                             AI
                           </span>
+                        )}
+                        {scriptOpenIds.has(String(seg.id)) && (
+                          <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-rose-400 align-middle" title="Something to look at in the Meaning and flow panel" />
                         )}
                         {grammarOpenIds.has(String(seg.id)) && (
                           <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-amber-400 align-middle" title="Grammar fix waiting in the Grammar panel" />
@@ -6162,10 +6293,39 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     />
                   </aside>
               );
+              const scriptAside = scriptPanel && (
+                <aside aria-label="Meaning and flow" className="relative flex-1 flex flex-col min-h-[28rem] lg:min-h-0 bg-slate-900/90 border border-edge rounded-2xl overflow-clip">
+                  <ScriptCheckPanel
+                    running={scriptPanel.running}
+                    error={scriptPanel.error}
+                    findings={scriptFindings}
+                    handled={scriptPanel.handled}
+                    unchecked={uncheckedIds.size}
+                    total={checkable.length}
+                    textOf={(id) => {
+                      const seg = segments.find((s) => String(s.id) === id);
+                      return seg ? getTargetText(seg) : null;
+                    }}
+                    cueLabel={(id) => `#${String((cueIndexById.get(id) ?? 0) + 1).padStart(2, '0')}`}
+                    fontSize={Math.max(13, reviewFontPx - 2)}
+                    onAccept={acceptFindings}
+                    onDismiss={dismissFinding}
+                    onUndo={undoFinding}
+                    onJump={(id) => {
+                      const seg = segments.find((s) => String(s.id) === id);
+                      if (seg) handleJumpToCue(seg);
+                    }}
+                    onCheck={() => startScriptCheck('unchecked')}
+                    onStop={stopScriptCheck}
+                    onClose={closeScriptPanel}
+                  />
+                </aside>
+              );
               if (!reviewVideoDocked) {
-                return grammarAside || null;
+                // One column: the panel opened last.
+                return (sideTab === 'script' ? scriptAside || grammarAside : grammarAside || scriptAside) || null;
               }
-              const tab = (id: 'video' | 'grammar', label: React.ReactNode, title: string) => (
+              const tab = (id: 'video' | 'grammar' | 'script', label: React.ReactNode, title: string) => (
                 <button
                   key={id}
                   type="button"
@@ -6199,6 +6359,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             )}
                           </>,
                           'Grammar fixes, with the video small above'
+                        )}
+                      {scriptPanel &&
+                        tab(
+                          'script',
+                          <>
+                            Meaning
+                            {scriptPanel.running ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              scriptFindings.length > 0 && (
+                                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500/20 text-amber-200 text-[10.5px] font-semibold tabular-nums flex items-center justify-center">{scriptFindings.length}</span>
+                              )
+                            )}
+                          </>,
+                          'Meaning, flow and pauses, with the video small above'
                         )}
                     </div>
                   )}
@@ -6239,6 +6414,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     onDropFile={reviewVideo.add}
                   />
                   {shownTab === 'grammar' && grammarAside}
+                  {shownTab === 'script' && scriptAside}
                 </div>
               );
             })()}

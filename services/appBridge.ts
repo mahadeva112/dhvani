@@ -1,5 +1,5 @@
 import { apiGet, apiJson } from './apiClient.ts';
-import type { AudioSegment, BatchJob } from '../types';
+import type { AudioSegment, BatchJob, ScriptFinding } from '../types';
 import type { QaReport } from './qaService.ts';
 import type { GlossaryTerm } from './glossaryService.ts';
 import { expressionLineKey, handTagsOf, heardOf, lineText, PERFORMANCE_TAGS, wordsOf, type ExpressionTags } from './expressionTags.ts';
@@ -40,7 +40,7 @@ export const saveAiAccess = (access: AiAccess) => {
 
 /** Tools that change a project or add one; the rest only look. */
 export const CHANGING_TOOLS = new Set([
-  'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'paste_script', 'dub_sync',
+  'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'check_script', 'paste_script', 'dub_sync',
   'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'kinetic_text', 'remove_text', 'edit_video_timeline', 'add_media', 'add_clip', 'v1_cut', 'video_tracks', 'lead_in', 'edit_only', 'cut_effects', 'generate_clip', 'audio_levels', 'export_davinci', 'make_smaller', 'export_project', 'export_video', 'export_srt',
   'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take', 'auto_fix', 'auto_retake',
 ]);
@@ -227,6 +227,40 @@ export const linesWithoutDub = (segments: AudioSegment[]) => segments.flatMap((s
 /* ------------------------------------------------- self-review reports -- */
 
 /** The QA report as an AI app reads it: rules, then findings by line, at most `limit`. */
+/** Line number → its new words, for a fix on several lines. */
+const fixLines = (job: BatchJob, lines: { id: string; text: string }[]) => {
+  const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
+  return lines.map((l) => ({ line: lineOf.get(l.id), text: l.text }));
+};
+
+/** What to tell an AI app about lines nobody has read against the original, or null when all were. */
+export const uncheckedNote = (count: number): string | null =>
+  count > 0
+    ? `${count} line(s) have not been checked for meaning: whether they say what the original says, and sound natural, is not known. dhvani_app_check_script reads them (text model cost: ask the user first).`
+    : null;
+
+/** What Check meaning & flow has open on a project, by line number, for an AI app. */
+export const scriptCheckForAi = (job: BatchJob, findings: ScriptFinding[], unchecked: number, limit = 200) => {
+  const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
+  return {
+    found: findings.length,
+    findings: findings.slice(0, limit).map((f) => {
+      const changed = f.lines.filter((l) => l.after !== undefined && l.after !== l.before);
+      return {
+        lines: f.lines.map((l) => lineOf.get(l.id)),
+        problems: f.problems,
+        ...(f.says && { saysNow: f.says }),
+        ...(changed.length ? { fix: changed.map((l) => ({ line: lineOf.get(l.id), text: l.after })) } : { fix: null }),
+      };
+    }),
+    ...(findings.length > limit && { more: findings.length - limit }),
+    uncheckedLines: unchecked,
+    note: findings.length
+      ? 'Nothing was changed. Show the user what was found; after they agree, dhvani_app_edit_lines with the fix, all lines of one finding together. A line written in other words than the fix counts as not checked again. fix null: no safe wording was found, so propose one yourself and check those lines again.'
+      : 'Nothing was found on the lines that were read.',
+  };
+};
+
 export const qaForAi = (job: BatchJob, report: QaReport, limit = 200) => {
   const findings = report.findings.slice(0, limit).map((f) => ({
     line: f.cueNumber,
@@ -235,7 +269,8 @@ export const qaForAi = (job: BatchJob, report: QaReport, limit = 200) => {
     title: f.title,
     detail: f.detail,
     ...(f.match ? { match: f.match } : {}),
-    ...(f.fix ? { fix: f.fix.nextTarget } : {}),
+    ...(f.fix && !f.fix.lines ? { fix: f.fix.nextTarget } : {}),
+    ...(f.fix?.lines ? { fixLines: fixLines(job, f.fix.lines) } : {}),
   }));
   return {
     projectId: job.id,
@@ -243,12 +278,18 @@ export const qaForAi = (job: BatchJob, report: QaReport, limit = 200) => {
     lines: report.cueCount,
     blocking: report.blockingCount,
     warnings: report.warningCount,
+    uncheckedLines: report.uncheckedLines,
     rules: report.rules.map((r) => ({ rule: r.id, status: r.status, findings: r.findingCount, detail: r.detail })),
     findings,
     ...(report.findings.length > limit ? { more: report.findings.length - limit } : {}),
-    note: report.blockingCount
-      ? 'Blocking findings stand between this dub and sign-off. A fix is offered only where the rule can make one safely: show it to the user, then dhvani_app_edit_lines.'
-      : 'Nothing blocks sign-off.',
+    note: [
+      report.blockingCount
+        ? 'Blocking findings stand between this dub and sign-off. A fix is offered only where the rule can make one safely: show it to the user, then dhvani_app_edit_lines.'
+        : 'Nothing blocks sign-off.',
+      uncheckedNote(report.uncheckedLines),
+    ]
+      .filter(Boolean)
+      .join(' '),
   };
 };
 

@@ -602,6 +602,8 @@ export interface BatchJob {
   translationTerms?: { targetLanguage: string; promptKey: string; terms: { english: string; translated: string }[]; brief: Record<string, unknown> | null } | null;
   /** Lines the last translation's meaning check still doubts (Review marks them; the user decides). */
   translationDoubts?: TranslationDoubt[] | null;
+  /** Check meaning & flow: which lines were read against the original, and what was found (services/scriptCheck.ts). */
+  scriptCheck?: ScriptCheck | null;
   /** The last 3-Step Script translation's steps (Steps window); cleared when another mode translates. */
   threeStepRun?: ThreeStepRun | null;
   /**
@@ -707,6 +709,33 @@ export interface TranslationDoubt {
   cueIds: string[];
   english: string;
   problem: string;
+}
+
+/** What a script check finds: the meaning changed, the sentence follows the original's order, or the voice stops inside a phrase. */
+export type ScriptFindingKind = 'meaning' | 'flow' | 'pause';
+
+/** One sentence of the dub script with a problem. */
+export interface ScriptFinding {
+  id: string;
+  /** What its dub words literally say, in English. */
+  says?: string;
+  problems: { kind: ScriptFindingKind; what: string }[];
+  /** The sentence's lines as they were read; `after` on those its fix changes, on none when no safe fix was found. */
+  lines: { id: string; before: string; after?: string }[];
+  /** The user read it and said the line is right. */
+  dismissed?: boolean;
+}
+
+/** What Check meaning & flow has read in a project, and found. */
+export interface ScriptCheck {
+  /** The dub language it was read in; another one starts anew. */
+  language: string;
+  /** Line id → the line's words when it was read (services/scriptCheck.ts lineKey); several, with spaces between, after words moved over. */
+  checked: Record<string, string>;
+  findings: ScriptFinding[];
+  /** Stops found in code that the user said are right (pauseName). */
+  pausesRight?: string[];
+  at?: number;
 }
 
 /** One part of a 3-Step Script translation: its cues and what each of the team's three prompts answered. */

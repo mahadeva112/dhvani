@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { FlowArrow } from './FlowArrow';
 import {
   AlertTriangle,
+  BookOpenCheck,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -18,7 +19,7 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
-import { AudioSegment } from '../types';
+import type { AudioSegment, ScriptCheck, TranslationDoubt } from '../types';
 import {
   QaFinding,
   QaReport,
@@ -49,7 +50,15 @@ interface QaCockpitProps {
   fileName?: string;
   segments: AudioSegment[];
   targetLanguage: string;
+  /** What Check meaning & flow has read of this script. */
+  scriptCheck?: ScriptCheck | null;
+  /** What the translation's own check still doubts. */
+  doubts?: TranslationDoubt[] | null;
   onUpdateSegment: (id: string | number, updates: Partial<AudioSegment>) => void;
+  /** Several lines at once, for a fix that spans a sentence. */
+  onUpdateLines: (lines: { id: string; text: string }[]) => void;
+  /** Opens Meaning and flow beside the cues. */
+  onCheckScript: () => void;
   /** Move the player and the cue list to this cue. */
   onJumpToCue: (segment: AudioSegment) => void;
 }
@@ -85,7 +94,11 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
   fileName,
   segments,
   targetLanguage,
+  scriptCheck,
+  doubts,
   onUpdateSegment,
+  onUpdateLines,
+  onCheckScript,
   onJumpToCue,
 }) => {
   const { terms, add: addTerm, remove: removeTerm } = useGlossaryTerms();
@@ -102,8 +115,8 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
   const [toast, setToast] = useState<string | null>(null);
 
   const report: QaReport = useMemo(
-    () => runQa(segments, { language: targetLanguage, glossary: terms, config }),
-    [segments, targetLanguage, terms, config]
+    () => runQa(segments, { language: targetLanguage, glossary: terms, config, scriptCheck, doubts }),
+    [segments, targetLanguage, terms, config, scriptCheck, doubts]
   );
 
   const overrides = signoff?.overrides || {};
@@ -143,10 +156,12 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
 
   const applyFix = (finding: QaFinding) => {
     if (!finding.fix) return;
-    onUpdateSegment(finding.segmentId, {
-      textTarget: finding.fix.nextTarget,
-      targetText: finding.fix.nextTarget,
-    });
+    if (finding.fix.lines) onUpdateLines(finding.fix.lines);
+    else
+      onUpdateSegment(finding.segmentId, {
+        textTarget: finding.fix.nextTarget,
+        targetText: finding.fix.nextTarget,
+      });
     invalidateHumanStages(jobId, targetLanguage);
     refresh();
     flash(`Cue ${finding.cueNumber} corrected — signatures cleared for re-review.`);
@@ -219,7 +234,7 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
           text: `Signed, but ${openBlocking.length} blocking ${openBlocking.length === 1 ? 'issue has' : 'issues have'} appeared since. The signatures no longer cover this script.`,
         }
       : machinePassed
-        ? { tone: 'text-indigo-300', Icon: CheckCircle2, text: 'Automated checks passed. Waiting on a reviewer to sign.' }
+        ? { tone: 'text-indigo-300', Icon: CheckCircle2, text: report.uncheckedLines > 0 ? 'Timing and script checks passed. The meaning of some lines has not been checked.' : 'Automated checks passed. Waiting on a reviewer to sign.' }
         : {
             tone: 'text-rose-300',
             Icon: XCircle,
@@ -250,11 +265,21 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
             <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300">
               {report.counts.pass} checks passed
             </span>
+            {report.uncheckedLines > 0 && report.counts.skipped < report.rules.length && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-amber-500/40 text-amber-300">
+                {report.uncheckedLines} {report.uncheckedLines === 1 ? 'line' : 'lines'} not checked for meaning
+              </span>
+            )}
             {waivedCount > 0 && (
               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold border border-slate-700 text-slate-400">{waivedCount} waived</span>
             )}
           </div>
           <span className="ml-auto text-[11.5px] text-slate-500">Checked {relativeTime(report.generatedAt)}</span>
+          {report.uncheckedLines > 0 && (
+            <button type="button" onClick={onCheckScript} title="Opens Meaning and flow beside the cues" className={small}>
+              <BookOpenCheck className="w-3.5 h-3.5" /> Check meaning
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -348,14 +373,14 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
 
             {visibleFindings.length === 0 ? (
               <p className="flex items-center gap-2 px-3 py-6 justify-center rounded-xl border border-dashed border-edge text-[12.5px] text-slate-400">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                Nothing flagged here.{report.counts.skipped > 0 ? ' Some checks did not run; see all checks below.' : ''}
+                {report.uncheckedLines > 0 ? <AlertTriangle className="w-4 h-4 text-amber-400" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                Nothing flagged here.{report.uncheckedLines > 0 ? ' The meaning has not been checked on every line.' : report.counts.skipped > 0 ? ' Some checks did not run; see all checks below.' : ''}
               </p>
             ) : (
               visibleFindings.map((finding) => {
                 const waived = overrides[finding.id];
                 const segment = segmentById.get(String(finding.segmentId));
-                const target = segment ? segment.textTarget || segment.targetText || '' : '';
+                const target = finding.target ?? (segment ? segment.textTarget || segment.targetText || '' : '');
                 const source = segment ? segment.textSource || segment.originalText || '' : '';
                 const blocking = finding.severity === 'block';
                 return (
@@ -445,6 +470,7 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
               <summary className="list-none cursor-default flex items-center gap-1.5 text-[12.5px] text-slate-400 hover:text-slate-200 select-none">
                 <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" />
                 All {report.rules.length} checks
+                {report.counts.unchecked > 0 && <span className="text-amber-300">· {report.counts.unchecked} not checked</span>}
                 {report.counts.skipped > 0 && <span className="text-slate-500">· {report.counts.skipped} not run</span>}
               </summary>
               <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-1.5 mt-2.5">
@@ -456,7 +482,9 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
                         ? 'bg-amber-400'
                         : rule.status === 'block'
                           ? 'bg-rose-400'
-                          : 'bg-slate-600';
+                          : rule.status === 'unchecked'
+                            ? 'border border-amber-400'
+                            : 'bg-slate-600';
                   return (
                     <div key={rule.id} className="flex items-start gap-2 px-2.5 py-2 rounded-[9px] bg-slate-950/60" title={rule.description}>
                       <span className={`w-[7px] h-[7px] rounded-full mt-1.5 shrink-0 ${dot}`} />

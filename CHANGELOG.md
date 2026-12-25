@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Meaning, natural flow and pauses
+
+- **Check meaning and flow**, beside Check grammar in Review, for any script in any dub language, whoever wrote it. It reads each line against the original and shows what was lost or changed, sentences built in the original's word order, and pauses that fall inside a phrase. A fix is offered only after a second read found it says exactly what the original says; nothing changes until you accept it. It uses your text model, and runs only when you ask.
+- **Pauses inside a phrase are found for free**, in all twelve Indian dub languages: between a word and its ending, a possessor and what it has, a day and its month. The fix moves words to the line beside it and changes none.
+- **QA says what nobody checked.** Meaning and natural flow are Not checked until every line was read as it is now, and an edited line goes back to it. What the translation itself was still unsure of is listed there too.
+- **AI apps are told as well.** They can run the same check, and QA and Dub & sync tell them how many lines nobody has read against the original.
+
 ### Your projects
 
 - **The project worked on last is on top.** The list goes by the date each row shows; before, it went by the date the project was made. The Newest first button turns it the other way round until the window is closed.

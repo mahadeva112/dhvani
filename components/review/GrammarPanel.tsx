@@ -101,7 +101,8 @@ export function GrammarCheckButton({
   );
 }
 
-function FixText({ from, to, fontSize }: { from: string; to: string; fontSize: number }) {
+/** A line with a fix in it: the words that go struck out, the new ones marked. */
+export function FixText({ from, to, fontSize }: { from: string; to: string; fontSize: number }) {
   return (
     <div className="leading-[1.7] break-words [overflow-wrap:anywhere] text-slate-100" style={{ fontSize }}>
       {diffWords(from, to).map((p, n) =>

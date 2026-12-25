@@ -334,6 +334,7 @@ const JSON_KEPT = [
   'untranslatedCueIds',
   'translationTerms',
   'translationDoubts',
+  'scriptCheck',
   'threeStepRun',
 ] as const satisfies readonly (keyof BatchJob)[];
 

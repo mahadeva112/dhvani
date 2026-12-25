@@ -4,6 +4,7 @@ import { ApiError } from '../errors.js';
 import { translateCueTexts, alignScriptToCuesDetailed, polishIndicText } from '../providers/gemini/translation.js';
 import { logger } from '../logger.js';
 import { markPauses } from '../providers/gemini/pauseMarks.js';
+import { checkScript, MAX_CHECK_LINES } from '../lib/scriptCheck.js';
 import { parseSrt, serializeSrt, retextCues, assertTimingsPreserved } from '../lib/srt.js';
 
 export const translationRouter = Router();
@@ -215,5 +216,26 @@ translationRouter.post(
       asked: outcome.asked,
       model: outcome.modelUsed,
     });
+  })
+);
+
+/**
+ * POST /api/translation/check-script
+ *
+ * Review's Check meaning & flow: reads one part of a dub script against its
+ * original (scriptCheck.js). Takes `lines` (`{ id, text, sourceText,
+ * pauseAfter, speaker?, context? }`, in order; `context` ones are only read
+ * along), the two languages and `keep`, the glossary's own dub words. Answers
+ * `checked` (ids really read), `findings` (`{ ids, says, problems, lines }`)
+ * and `unread`. The script is never changed here.
+ */
+translationRouter.post(
+  '/translation/check-script',
+  asyncHandler(async (req, res) => {
+    const { lines, language, sourceLanguage, keep } = req.body || {};
+    if (!Array.isArray(lines) || lines.length === 0) throw new ApiError('There are no lines to check.', { status: 400, code: 'no_text' });
+    if (lines.length > MAX_CHECK_LINES) throw new ApiError(`At most ${MAX_CHECK_LINES} lines can be checked at once.`, { status: 400, code: 'too_many_lines' });
+    const name = (value) => (typeof value === 'string' ? value.slice(0, 60) : '');
+    res.json(await checkScript({ lines, language: name(language), sourceLanguage: name(sourceLanguage), keep }, { apiKey: geminiKey(req) }));
   })
 );

@@ -9,15 +9,21 @@
  *
  * Rules that cannot be judged (no source text at all, no glossary for this
  * language) report `skipped` rather than a false pass: a check nobody ran is
- * not a check that passed.
+ * not a check that passed. For the same reason the meaning and the flow of
+ * the script are `unchecked` until Check meaning & flow has read every line as
+ * it is now (services/scriptCheck.ts): code can count seconds and letters, it
+ * can't tell whether a line says what the original says.
  */
 
 import { useEffect, useState } from 'react';
-import { AudioSegment } from '../types';
-import { GlossaryTerm } from './glossaryService';
+import type { AudioSegment, ScriptCheck, ScriptFindingKind, TranslationDoubt } from '../types';
+import type { GlossaryTerm } from './glossaryService';
+import { allFindings, checkableLines, checkedLines } from './scriptCheck.ts';
+import { knowsPhrases } from '../server/lib/phraseBreaks.js';
 
 export type QaSeverity = 'warn' | 'block';
-export type QaStatus = 'pass' | 'warn' | 'block' | 'skipped';
+/** `unchecked`: nobody has read these lines yet. Not a pass, and not a fault either. */
+export type QaStatus = 'pass' | 'warn' | 'block' | 'skipped' | 'unchecked';
 
 export type QaRuleId =
   | 'timing-integrity'
@@ -30,7 +36,10 @@ export type QaRuleId =
   | 'preferred-terms'
   | 'script-purity'
   | 'latin-digits'
-  | 'speaker-coverage';
+  | 'speaker-coverage'
+  | 'meaning'
+  | 'natural-flow'
+  | 'phrase-pauses';
 
 export interface QaRuleConfig {
   /** Characters per second a viewer can comfortably read. */
@@ -71,7 +80,9 @@ export interface QaFinding {
   /** The offending substring of the target text, for highlighting. */
   match?: string;
   /** A one-click correction, when the rule can produce one safely. */
-  fix?: { label: string; nextTarget: string };
+  /** The dub words to show, when the finding is about several cues. */
+  target?: string;
+  fix?: { label: string; nextTarget: string; /** Every line the fix changes, when it is more than this one. */ lines?: { id: string; text: string }[] };
 }
 
 export interface QaRuleResult {
@@ -92,7 +103,9 @@ export interface QaReport {
   cueCount: number;
   rules: QaRuleResult[];
   findings: QaFinding[];
-  counts: { pass: number; warn: number; block: number; skipped: number };
+  counts: { pass: number; warn: number; block: number; skipped: number; unchecked: number };
+  /** Dub lines whose meaning and flow nobody has read as they are now. */
+  uncheckedLines: number;
   blockingCount: number;
   warningCount: number;
 }
@@ -213,6 +226,24 @@ interface RuleDefinition {
 
 const RULES: RuleDefinition[] = [
   {
+    id: 'meaning',
+    label: 'Says what the original says',
+    description: 'Check meaning & flow read every line against its original.',
+    severity: 'warn',
+  },
+  {
+    id: 'natural-flow',
+    label: 'Sounds natural',
+    description: 'No sentence keeps the word order of the original.',
+    severity: 'warn',
+  },
+  {
+    id: 'phrase-pauses',
+    label: 'No phrase cut by a pause',
+    description: 'The voice never stops between a word and the ending that belongs to it.',
+    severity: 'warn',
+  },
+  {
     id: 'timing-integrity',
     label: 'Timestamps well formed',
     description: 'Every cue ends after it starts and carries a real duration.',
@@ -284,6 +315,10 @@ export interface RunQaOptions {
   language: string;
   glossary?: GlossaryTerm[];
   config?: Partial<QaRuleConfig>;
+  /** What Check meaning & flow has read (BatchJob.scriptCheck). */
+  scriptCheck?: ScriptCheck | null;
+  /** What the translation's own check still doubts (BatchJob.translationDoubts). */
+  doubts?: TranslationDoubt[] | null;
 }
 
 export function runQa(segments: AudioSegment[], options: RunQaOptions): QaReport {
@@ -561,6 +596,61 @@ export function runQa(segments: AudioSegment[], options: RunQaOptions): QaReport
     }
   });
 
+  // Meaning, flow and pauses: what was read, what was found, and what nobody read.
+  const checkable = checkableLines(cues);
+  const read = checkedLines(options.scriptCheck, cues, language);
+  const uncheckedLines = checkable.filter((seg) => !read.has(String(seg.id))).length;
+  const numberOf = new Map(cues.map((seg, i) => [String(seg.id), i]));
+  const RULE_OF: Record<ScriptFindingKind, QaRuleId> = { meaning: 'meaning', flow: 'natural-flow', pause: 'phrase-pauses' };
+  const TITLE_OF: Record<ScriptFindingKind, string> = { meaning: 'may not say what the original says', flow: 'does not sound natural', pause: 'stops inside a phrase' };
+  for (const found of allFindings(options.scriptCheck, cues, language, { maxCps: config.maxCps })) {
+    const at = numberOf.get(found.lines[0].id);
+    if (at === undefined) continue;
+    const lines = found.lines.filter((l) => l.after !== undefined && l.after !== l.before).map((l) => ({ id: l.id, text: l.after as string }));
+    const cueNumbers = found.lines.length > 1 ? `Cues ${at + 1}–${(numberOf.get(found.lines[found.lines.length - 1].id) ?? at) + 1}` : `Cue ${at + 1}`;
+    found.problems.forEach((problem, n) =>
+      push({
+        key: `${found.id}:${n}`,
+        ruleId: RULE_OF[problem.kind],
+        severity: 'warn',
+        segmentId: cues[at].id,
+        cueNumber: at + 1,
+        startTime: cues[at].startTime,
+        endTime: cues[at].endTime,
+        title: `${cueNumbers} ${found.lines.length > 1 ? TITLE_OF[problem.kind].replace('does not', 'do not').replace('stops', 'stop') : TITLE_OF[problem.kind]}`,
+        detail: problem.what,
+        ...(found.lines.length > 1 && { target: found.lines.map((l) => l.before).join(' / ') }),
+        // One fix mends the whole sentence, so it stands on its first problem only.
+        ...(n === 0 && lines.length ? { fix: { label: 'Use this wording', nextTarget: found.lines.map((l) => l.after ?? l.before).join(' / '), lines } } : {}),
+      })
+    );
+  }
+  for (const doubt of options.doubts ?? []) {
+    // Read again since: the newer answer stands.
+    if (doubt.cueIds.every((id) => read.has(String(id)))) continue;
+    const at = numberOf.get(String(doubt.cueIds[0]));
+    if (at === undefined) continue;
+    push({
+      key: 'doubt',
+      ruleId: 'meaning',
+      severity: 'warn',
+      segmentId: cues[at].id,
+      cueNumber: at + 1,
+      startTime: cues[at].startTime,
+      endTime: cues[at].endTime,
+      title: `Cue ${at + 1} was still in doubt when it was translated`,
+      detail: doubt.problem,
+    });
+  }
+  if (!checkable.length) {
+    const reason = anySourceText ? 'No dub lines yet' : 'No source transcript to compare against';
+    skipped.set('meaning', reason);
+    skipped.set('natural-flow', reason);
+  }
+  if (!knowsPhrases(language) && uncheckedLines === checkable.length) {
+    skipped.set('phrase-pauses', language ? `Check meaning & flow looks for these in ${language}` : 'No target language selected');
+  }
+
   if (!anySourceText) {
     skipped.set('translation-coverage', 'No source transcript to compare against');
     skipped.set('locked-terms', 'No source transcript to compare against');
@@ -576,6 +666,13 @@ export function runQa(segments: AudioSegment[], options: RunQaOptions): QaReport
     const own = visibleFindings.filter((f) => f.ruleId === rule.id);
     if (skipReason) {
       return { ...rule, status: 'skipped' as QaStatus, findingCount: 0, detail: skipReason };
+    }
+    const unread = rule.id === 'meaning' || rule.id === 'natural-flow' ? uncheckedLines : 0;
+    if (unread > 0) {
+      const waiting = unread === checkable.length ? `Not checked: ${unread} ${unread === 1 ? 'line' : 'lines'}` : `${unread} of ${checkable.length} lines not checked`;
+      return own.length
+        ? { ...rule, status: rule.severity as QaStatus, findingCount: own.length, detail: `${own.length} flagged · ${waiting.charAt(0).toLowerCase()}${waiting.slice(1)}` }
+        : { ...rule, status: 'unchecked' as QaStatus, findingCount: 0, detail: waiting };
     }
     if (own.length === 0) {
       return {
@@ -598,7 +695,7 @@ export function runQa(segments: AudioSegment[], options: RunQaOptions): QaReport
       acc[r.status] += 1;
       return acc;
     },
-    { pass: 0, warn: 0, block: 0, skipped: 0 }
+    { pass: 0, warn: 0, block: 0, skipped: 0, unchecked: 0 }
   );
 
   return {
@@ -612,6 +709,7 @@ export function runQa(segments: AudioSegment[], options: RunQaOptions): QaReport
         a.cueNumber - b.cueNumber
     ),
     counts,
+    uncheckedLines,
     blockingCount: visibleFindings.filter((f) => f.severity === 'block').length,
     warningCount: visibleFindings.filter((f) => f.severity === 'warn').length,
   };

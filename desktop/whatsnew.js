@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.52',
+    changes: [
+      'Review: Check meaning and flow, beside Check grammar. It reads any dub script against the original, in every dub language, whoever wrote it, and shows meaning that was lost or changed, unnatural word order and pauses in the wrong place. It uses your text model, and nothing changes until you press Accept.',
+      'Pauses that cut a phrase in two are found for free. The fix only moves words to the line beside it.',
+      'QA now says Not checked when nobody has read a line for meaning. An edited line goes back to Not checked.',
+    ],
+  },
+  {
     version: '1.6.51',
     changes: [
       'AI tools, Story: the texts now find their own place. They keep off faces, logos and words already in the video, and choose a calm part of the picture. Move one by hand and it stays; Place, Auto in the Super text card gives the choice back.',
