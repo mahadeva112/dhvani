@@ -91,6 +91,8 @@ import { useLiveFrame } from './useLiveTime';
 import { KeyEaseMenu } from './KeyedRange';
 import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
+import { noteVideo, videoErrorText } from '../services/videoWatch';
+import { useVideoWatch } from './useVideoWatch';
 
 export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -2391,6 +2393,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const followState = useRef(createFollowState());
+  const watch = useVideoWatch('a clip on a track', url, () => video.current);
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   // A speed ramp: its file's time at each moment, in the same steps the MP4 takes.
@@ -2419,10 +2422,12 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
       const k = cropAt(layer.crop, layer.keys, t);
       v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
     }
-    if (v.readyState < 1 || v.seeking) return;
     const inside = t >= layer.start && t < layer.end;
     const duration = v.duration || 0;
     const raw = layer.freeze ? layer.from : steps ? layer.from + rampSource(steps, Math.max(0, t - layer.start)) : layer.from + Math.max(0, t - layer.start) * layer.speed;
+    // For the watch: a speed ramp may hold a frame on purpose, so one is not expected to move.
+    watch.expected.current = { playing: clock.isPlaying && inside && !layer.freeze && !steps && layer.speed > 0.1 && !(duration && raw >= duration - 0.05), clock: t };
+    if (v.readyState < 1 || v.seeking) return;
     // Past its file's end (a dissolve's tail) it holds the last frame.
     const target = Math.max(0, Math.min(raw, duration > 0 ? duration - 0.04 : raw));
     // The clock stopped while playing (its audio is waiting): hold this frame, no seek, until it moves.
@@ -2466,6 +2471,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           seekLanded(followState.current);
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
+        onError={(e) => noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget)}
         className="block max-w-none"
         style={{
           width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',

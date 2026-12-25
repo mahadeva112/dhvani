@@ -5,6 +5,7 @@ const os = require('node:os');
 const { fork, execFile, spawn } = require('node:child_process');
 const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electronNet, contentTracing } = require('electron');
 const { summarizeFreezeTrace, describeFreezeMemory, FREEZE_TRACE_CATEGORIES } = require('./freezeTrace.cjs');
+const { DECODERS_SCRIPT, describeDecoders, describeGraphicsCards, videoNotes } = require('./videoReport.cjs');
 const sbs = require('./sideBySide.cjs');
 const { createNewest } = require('./newestUpdate.cjs');
 const { createClosing } = require('./closing.cjs');
@@ -1739,7 +1740,14 @@ const describeComputer = async () => {
       .join(', ')
   );
   const gpu = app.getGPUFeatureStatus();
-  add('Graphics', `canvas ${gpu['2d_canvas']}, compositing ${gpu.gpu_compositing}, webgl ${gpu.webgl}`);
+  add('Graphics', `canvas ${gpu['2d_canvas']}, compositing ${gpu.gpu_compositing}, webgl ${gpu.webgl}, video decode ${gpu.video_decode}`);
+  // Which part plays a video: a picture the processor has to decode by itself is the one that stutters. 2 s at most each.
+  const soon = (work) => Promise.race([Promise.resolve(work).catch(() => null), new Promise((resolve) => setTimeout(() => resolve(null), 2000))]);
+  add('Graphics card', describeGraphicsCards(await soon(app.getGPUInfo('basic'))));
+  add(
+    'Video decoded by',
+    describeDecoders(await soon(mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.executeJavaScript(DECODERS_SCRIPT, false) : null)) || 'the page did not answer'
+  );
   add('Electron', `${process.versions.electron} (Chrome ${process.versions.chrome})`);
   add('App running for', `${Math.round(process.uptime() / 60)} min`);
   add('Engine', backend ? `running (pid ${backend.pid}, port ${enginePort})` : 'not running');
@@ -1762,6 +1770,7 @@ const saveProblemReport = async () => {
     const file = path.join(app.getPath('downloads'), `DHVANI-problem-report-${stamp}.txt`);
     const log = fs.existsSync(logFile) ? readTail(logFile, REPORT_LOG_BYTES) : '(no log yet)';
     const hangs = log.split('\n').filter((l) => l.startsWith('[hang]'));
+    const videos = videoNotes(log);
     const report = [
       'Dhvani problem report',
       `Saved ${new Date().toString()}`,
@@ -1770,6 +1779,9 @@ const saveProblemReport = async () => {
       '',
       `Freeze notes in this log: ${hangs.filter((l) => l.includes('has not answered')).length}`,
       ...hangs.slice(-20),
+      '',
+      `Video notes in this log: ${videos.length}`,
+      ...videos.slice(-20),
       '',
       `--- End of backend.log (last ${mb(REPORT_LOG_BYTES)} at most) ---`,
       log,

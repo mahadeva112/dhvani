@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.48',
+    changes: [
+      'Help, Save problem report: when a video does not open, stands still while the sound plays, or stutters, the report now says so and why, with its codec and size. The name of the file is left out.',
+      'The report also says which graphics card the computer has, and whether that card or the processor plays H.264, HEVC, VP9 and AV1.',
+    ],
+  },
+  {
     version: '1.6.47',
     changes: [
       'Memory, in Tools: tell Dhvani how you work, in any language, such as "subtitles never more than two lines", and new projects start that way, from the translation to the export. It also asks when you change the same word in three lines or choose the same thing in three projects. Nothing is kept without your yes.',

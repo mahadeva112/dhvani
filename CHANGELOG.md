@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Problem report
+
+- **It tells of video now.** A video that does not open, stands still while the sound plays, or stutters is written in the problem report, with its codec and size and whether the file could be read. The file's name is left out.
+- **What decodes video on the computer.** The graphics card, its driver, and for H.264, HEVC, VP9 and AV1 whether the graphics card or the processor plays it.
+
 ### Sound
 
 - **Music is never turned down by itself.** Lower it while the dub speaks was on in every project; it is now a switch on the Music and the Original, off until you turn it on. Projects saved with it on open with it off, unless its amount was set by hand.

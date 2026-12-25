@@ -8,6 +8,8 @@ import { clockStalled, createFollowState, followClock, seekLanded } from '../ser
 import { deleteReviewVideo, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
 import { isVideoFile } from '../services/davinciExport';
+import { noteVideo, noteVideoNotRead, videoErrorText } from '../services/videoWatch';
+import { useVideoWatch } from './useVideoWatch';
 
 /**
  * The video shown for review: one picked for it, kept with its project until
@@ -114,7 +116,10 @@ export const useReviewVideo = (projectId: string | undefined) => {
         // One picked while it was being read stays.
         if (live && file && !urlRef.current) show(file);
       })
-      .catch(console.warn);
+      .catch((err) => {
+        console.warn(err);
+        noteVideoNotRead('the one kept with the project could not be read', err);
+      });
     return () => {
       live = false;
       show(null);
@@ -213,6 +218,7 @@ export const ReviewPicture: React.FC<
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const followState = useRef(createFollowState());
   const lastTime = useRef(currentTime);
+  const watch = useVideoWatch('the project\'s video', video.url, () => ref.current);
 
   useEffect(() => {
     setError(null);
@@ -257,6 +263,9 @@ export const ReviewPicture: React.FC<
     }
     const v = ref.current;
     if (v) effects.draw(v, box.current, t);
+    // Whether it should be moving now, for the watch: not on an empty stretch, a held frame or past its end.
+    const before = watch.expected.current.clock;
+    watch.expected.current = { playing: isPlaying && !(runs && !run) && source.rate > 0.1 && !(v?.duration && (run ? run.from + source.t - run.at : source.t) >= v.duration), clock: t };
     if (!v || error || v.readyState < 1 || v.seeking) return;
     if (runs && !run) {
       if (!v.paused) v.pause();
@@ -274,7 +283,9 @@ export const ReviewPicture: React.FC<
     const playing = isPlaying && !past;
     if (playing && v.paused) v.play().catch(() => {});
     if (!playing && !v.paused) v.pause();
-    followClock(v, target, playing, Math.min(16, Math.max(0.0625, playbackRate * source.rate)), followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
+    const did = followClock(v, target, playing, Math.min(16, Math.max(0.0625, playbackRate * source.rate)), followState.current, performance.now(), v.duration || Number.POSITIVE_INFINITY);
+    // A jump while the clock ran on evenly: the picture had fallen behind, nobody moved the playhead.
+    if (did === 'seek' && playing && !runs && !fx?.length && Math.abs(t - before) < 0.25) watch.jumped();
   };
 
   // The player's own clock drives it: every frame while playing, on each change while paused.
@@ -343,7 +354,11 @@ export const ReviewPicture: React.FC<
           if (!isPlaying) follow(lastTime.current);
         }}
         onEnded={(e) => e.currentTarget.pause()}
-        onError={(e) => e.currentTarget === ref.current && setError(ERROR_TEXT[e.currentTarget.error?.code ?? 0] || "This video can't be opened.")}
+        onError={(e) => {
+          const v = e.currentTarget;
+          noteVideo("the project's video", video.url, videoErrorText(v.error), v);
+          if (v === ref.current) setError(ERROR_TEXT[v.error?.code ?? 0] || "This video can't be opened.");
+        }}
       />
       ))}
       {error && (

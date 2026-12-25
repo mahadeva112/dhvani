@@ -18,6 +18,7 @@ directories:
 files:
   - desktop/main.cjs
   - desktop/freezeTrace.cjs
+  - desktop/videoReport.cjs
   - desktop/sideBySide.cjs
   - desktop/newestUpdate.cjs
   - desktop/closing.cjs
