@@ -42,6 +42,8 @@ const waiting = new Map();
 const media = new Map();
 /** Windows that ask for commands, by id: when each first and last asked, and its turn in the order the user used them. */
 const windows = new Map();
+/** Windows that said they are gone: a request of theirs that arrives late takes nothing. */
+const goneWindows = new Set();
 let seenAt = 0;
 let retryTimer = null;
 /** Counts uses, so the latest one always wins even within one millisecond. */
@@ -112,7 +114,24 @@ const deliver = () => {
 
 /** The user used this window (it came to the front): commands go to it from now on. */
 export const windowUsed = (windowId = '') => {
+  if (goneWindows.has(String(windowId))) return;
   noteWindow(String(windowId), true);
+  deliver();
+};
+
+/**
+ * This window is gone (reloaded or closed): its waiting request takes nothing
+ * more, and the next command goes to a window that is there. One it is still
+ * carrying out stays its own, or it would be done twice.
+ */
+export const windowGone = (windowId = '') => {
+  const id = String(windowId);
+  if (!id) return;
+  goneWindows.add(id);
+  if (goneWindows.size > 200) goneWindows.delete(goneWindows.values().next().value);
+  for (const entry of takers.filter((t) => t.windowId === id)) entry.take(null);
+  for (let at = takers.length - 1; at >= 0; at -= 1) if (takers[at].windowId === id) takers.splice(at, 1);
+  windows.delete(id);
   deliver();
 };
 
@@ -146,6 +165,7 @@ export const callWindow = (tool, args = {}, { client = 'AI app', timeoutMs = CAL
  * request was dropped on the way): it goes back to the front of the line.
  */
 export const nextCommand = (waitMs = WAIT_MS, onClose, windowId = '', { used = false } = {}) => {
+  if (goneWindows.has(windowId)) return Promise.resolve(null);
   seenAt = Date.now();
   noteWindow(windowId, used, seenAt);
   if (windowId) {
@@ -235,10 +255,10 @@ export const mediaFile = (token) => {
 const DHVANI_DIR = (sub) => path.join(os.homedir(), 'Documents', 'DHVANI', sub);
 
 /** File kinds the window may hand back for an AI app, and where each goes when no folder is given. */
-const SAVED_KINDS = { '.dhvani': 'Projects', '.srt': 'Subtitles', '.vtt': 'Subtitles' };
+const SAVED_KINDS = { '.dhvani': 'Projects', '.srt': 'Subtitles', '.vtt': 'Subtitles', '.txt': 'Transcripts' };
 
 /**
- * Where a file an AI app asked for goes (a .dhvani project, an .srt or .vtt):
+ * Where a file an AI app asked for goes (a .dhvani project, an .srt or .vtt, a .txt transcript):
  * the folder given (absolute, there already) or Documents\DHVANI\Projects
  * (Subtitles for subtitles), under a name no file there has yet — nothing is
  * ever written over.
@@ -277,6 +297,7 @@ export const _reset = () => {
   waiting.clear();
   media.clear();
   windows.clear();
+  goneWindows.clear();
   uses = 0;
   clearTimeout(retryTimer);
   retryTimer = null;

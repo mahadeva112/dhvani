@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessRefusal, applyLineEdits, autoFixForAi, glossaryTermFrom, lineTagsForAi, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptFromLineEdits, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
+import { runBridgeLoop, accessRefusal, applyLineEdits, autoFixForAi, glossaryTermFrom, lineTagsForAi, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptFromLineEdits, syncForAi, tagEdits, takesForAi } from './appBridge.ts';
 import { expressionLineKey } from './expressionTags.ts';
 import type { QaReport } from './qaService.ts';
 import type { AutoFixOutcome } from './autoDirector.ts';
@@ -25,6 +25,10 @@ test('access: off refuses all, look only refuses changes, edit allows all', () =
   assert.match(accessRefusal('read', 'add_clip') || '', /only look/);
   assert.equal(accessRefusal('read', 'edit_text', { textId: 'a', change: {} }), null);
   assert.match(accessRefusal('read', 'edit_text', { textId: 'a', change: { size: 9 } }) || '', /only look/);
+  for (const [tool, args] of [['v1_pieces', { action: 'read' }], ['story', {}], ['v1_effects', {}], ['sound', {}], ['grammar', { lines: [1] }], ['learned', { action: 'check' }], ['clickup', { action: 'comments' }], ['archive', {}]] as const)
+    assert.equal(accessRefusal('read', tool, args), null, tool);
+  for (const [tool, args] of [['v1_pieces', { action: 'move' }], ['story', { action: 'make' }], ['v1_effects', { clear: true }], ['sound', { set: {} }], ['grammar', { fixes: [] }], ['learned', { action: 'learn' }], ['clickup', { action: 'comment' }], ['archive', { action: 'save' }], ['voice_changer', { action: 'change' }], ['import_link', {}], ['rename_project', {}], ['fill_clip', {}], ['say_it', {}]] as const)
+    assert.match(accessRefusal('read', tool, args) || '', /only look/, tool);
 });
 
 test('a project and its lines as the AI app reads them', () => {
@@ -224,4 +228,58 @@ test('the first dub words on a waiting transcript make them the user\'s script; 
   assert.equal(scriptFromLineEdits({ targetSource: 'translated' }, some.segments, some.changes), null);
   assert.equal(scriptFromLineEdits({ targetSource: 'custom' }, some.segments, some.changes), null);
   assert.equal(scriptFromLineEdits({}, some.segments, some.changes), null);
+});
+
+test('a command whose answer was turned away is answered again, never done twice', async () => {
+  const g = globalThis as Record<string, any>;
+  const kept = { window: g.window, document: g.document, fetch: g.fetch };
+  const events = { addEventListener() {}, removeEventListener() {} };
+  g.window = events;
+  g.document = { ...events, hasFocus: () => false, visibilityState: 'visible' };
+  const command = { id: 'c1', tool: 'v1_pieces', args: {}, client: 'Claude' };
+  const replies: unknown[] = [];
+  const stop = new AbortController();
+  let asked = 0;
+  g.fetch = async (url: string, init?: RequestInit) => {
+    const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+    if (String(url).includes('/reply/')) {
+      // The first answer is turned away, as a full request limit does.
+      if (replies.push(JSON.parse(String(init?.body))) === 1) return json({ error: { message: 'Too many', code: 'local_rate_limited' } }, 429);
+      return json({ taken: true });
+    }
+    // The backend hands the same command out again before it is done with it.
+    if (++asked <= 2) return json(command);
+    stop.abort();
+    return json(null);
+  };
+  let runs = 0;
+  try {
+    await runBridgeLoop(async () => ({ runs: ++runs }), () => true, stop.signal);
+  } finally {
+    Object.assign(g, kept);
+  }
+  assert.equal(runs, 1);
+  assert.equal(replies.length, 3);
+  assert.deepEqual(replies[2], { ok: true, result: { runs: 1 } });
+});
+
+test('a loop stopped in the middle of a command still answers it, and says its window is gone', async () => {
+  const g = globalThis as Record<string, any>;
+  const kept = { window: g.window, document: g.document, fetch: g.fetch };
+  const events = { addEventListener() {}, removeEventListener() {} };
+  g.window = events;
+  g.document = { ...events, hasFocus: () => false, visibilityState: 'visible' };
+  const stop = new AbortController();
+  const asked: string[] = [];
+  g.fetch = async (url: string) => {
+    asked.push(String(url).replace(/[?].*/, '').replace('/api/agent/app/', ''));
+    const next = String(url).includes('/next');
+    return new Response(JSON.stringify(next ? { id: 'c9', tool: 'v1_cut', args: {}, client: 'Claude' } : {}), { headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    await runBridgeLoop(async () => stop.abort(), () => true, stop.signal);
+  } finally {
+    Object.assign(g, kept);
+  }
+  assert.deepEqual(asked, ['next', 'gone', 'reply/c9']);
 });

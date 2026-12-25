@@ -19,7 +19,7 @@ import {
   setProjectFile,
   loopback,
 } from '../lib/agentDub.js';
-import { callWindow, nextCommand, windowUsed, replyTo, offerMedia, mediaFile, windowOpen, projectFileTarget as appProjectTarget } from '../lib/appBridge.js';
+import { callWindow, nextCommand, windowGone, windowUsed, replyTo, offerMedia, mediaFile, windowOpen, projectFileTarget as appProjectTarget } from '../lib/appBridge.js';
 
 /**
  * Whole dubs for AI apps (the dhvani MCP server) and the window that picks
@@ -174,7 +174,7 @@ agentRouter.post(
     if (tool === 'add_music' && given.filePath) given = { ...given, music: offerMedia(given.filePath) };
     if (tool === 'add_video' && given.filePath) given = { ...given, video: offerMedia(given.filePath) };
     // Video edit's Media bin and clips take pictures too (a logo, a still).
-    if ((tool === 'add_media' || tool === 'add_clip') && given.filePath) given = { ...given, file: offerMedia(given.filePath, { images: true }) };
+    if (['add_media', 'add_clip', 'fill_clip', 'clip_takes'].includes(tool) && given.filePath) given = { ...given, file: offerMedia(given.filePath, { images: true }) };
     res.json({ result: await callWindow(tool, given, { client }) });
   })
 );
@@ -201,6 +201,15 @@ agentRouter.post(
   })
 );
 
+/** POST /api/agent/app/gone?window=id: this window was reloaded or closed, so no command waits for it. */
+agentRouter.post(
+  '/agent/app/gone',
+  wrap(async (req, res) => {
+    windowGone(String(req.query.window || '').slice(0, 64));
+    res.json({ ok: true });
+  })
+);
+
 /** POST /api/agent/app/reply/:id { ok, result?, error? } */
 agentRouter.post(
   '/agent/app/reply/:id',
@@ -217,11 +226,11 @@ agentRouter.get(
   })
 );
 
-/** PUT /api/agent/app/subtitles?folder=&name=&kind=srt|vtt: subtitles the window cut for an AI app, under a name not taken. */
+/** PUT /api/agent/app/subtitles?folder=&name=&kind=srt|vtt|txt: subtitles or a transcript the window made for an AI app, under a name not taken. */
 agentRouter.put(
   '/agent/app/subtitles',
   wrap(async (req, res) => {
-    const target = appProjectTarget(req.query.folder, req.query.name, req.query.kind === 'vtt' ? '.vtt' : '.srt');
+    const target = appProjectTarget(req.query.folder, req.query.name, req.query.kind === 'vtt' ? '.vtt' : req.query.kind === 'txt' ? '.txt' : '.srt');
     await fs.promises.writeFile(target, await new Promise((resolve, reject) => {
       const parts = [];
       req.on('data', (chunk) => parts.push(chunk));

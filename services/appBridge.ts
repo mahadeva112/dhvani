@@ -43,6 +43,7 @@ export const CHANGING_TOOLS = new Set([
   'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'check_script', 'paste_script', 'dub_sync',
   'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'kinetic_text', 'remove_text', 'edit_video_timeline', 'add_media', 'add_clip', 'v1_cut', 'video_tracks', 'lead_in', 'edit_only', 'cut_effects', 'generate_clip', 'audio_levels', 'export_davinci', 'make_smaller', 'export_project', 'export_video', 'export_srt',
   'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take', 'auto_fix', 'auto_retake',
+  'fill_clip', 'reverse_clip', 'say_it', 'export_transcript', 'import_link', 'rename_project',
 ]);
 
 /*
@@ -71,17 +72,28 @@ export const settleAiExport = (requestId: string, outcome: { result?: unknown; e
   else waiter.resolve(outcome.result ?? null);
 };
 
-/** Why this access refuses the tool, or null when it may run. */
+/** What these tools' actions only read; every other action changes something. */
+const READING: Record<string, string[]> = {
+  v1_pieces: [], clip_takes: [], render_in_place: [], timelines: [], script_cuts: [], story: [], my_style: [], memory: [], voice_changer: [], archive: [],
+  learned: ['check'],
+  clickup: ['tasks', 'task', 'comments', 'time'],
+};
+
 /** Tools that only look unless asked for a change: the change is in `change`, or an action other than reading. */
 const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
   if (tool === 'clips' || tool === 'looks' || tool === 'dub_lines' || tool === 'markers') return args.change !== undefined && args.change !== null;
   if (tool === 'screen_text' || tool === 'captions') return (args.action !== undefined && args.action !== 'read') || args.linked !== undefined;
+  if (tool in READING) return args.action !== undefined && args.action !== 'read' && !READING[tool].includes(String(args.action));
+  if (tool === 'v1_effects') return Boolean(args.set) || args.clear === true;
+  if (tool === 'sound') return Boolean(args.set);
+  if (tool === 'grammar') return Array.isArray(args.fixes);
   if (tool === 'caption_looks') return args.action !== undefined && args.action !== 'list';
   if (tool === 'edit_text') return Object.keys((args.change as object) ?? {}).length > 0;
   if (tool === 'copy_animation') return args.action === 'look' || args.action === 'copy';
   return false;
 };
 
+/** Why this access refuses the tool, or null when it may run. */
 export const accessRefusal = (access: AiAccess, tool: string, args: Record<string, unknown> = {}): string | null => {
   if (access === 'off') return 'AI apps are turned off in Dhvani (Tools → Use from AI apps). Ask the user to allow them there.';
   if (access === 'read' && (CHANGING_TOOLS.has(tool) || changesWith(tool, args))) {
@@ -554,6 +566,19 @@ export interface BridgeCommand {
 
 const WAIT_MS = 25_000;
 
+/** Sends a command's answer, again after a moment when it did not arrive: a command left unanswered is handed out once more. */
+const sendAnswer = async (id: string, body: object, signal: AbortSignal) => {
+  for (const wait of [0, 500, 2000, 5000]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    // Tried once even when the loop has stopped meanwhile: the work is done, and the AI app waits for it.
+    if (wait && signal.aborted) return;
+    try {
+      await apiJson(`/agent/app/reply/${encodeURIComponent(id)}`, { body, retry: false });
+      return;
+    } catch {}
+  }
+};
+
 /**
  * Takes commands from the backend for as long as `live()` holds, one at a
  * time, and answers each. A backend that is not there (a browser away from
@@ -565,6 +590,8 @@ export const runBridgeLoop = async (
   signal: AbortSignal
 ) => {
   let quietFor = 0;
+  /** The last command and its answer: handed out again, it is answered again, never done twice. */
+  let last: { id: string; answer: { ok: boolean; result?: unknown; error?: string } } | null = null;
   // Names this window to the backend, so a command lost on the way comes back to it.
   const windowId = Math.random().toString(36).slice(2, 12);
   // With two windows open on one backend, commands go only to the one the
@@ -573,10 +600,21 @@ export const runBridgeLoop = async (
     if (document.visibilityState === 'hidden') return;
     void apiJson(`/agent/app/used?window=${windowId}`, { retry: false }).catch(() => {});
   };
+  // A reload or a close: without this the backend keeps handing commands to a window that is no longer there.
+  const gone = (event?: PageTransitionEvent) => {
+    // Kept by the browser to come back to (Back): the same window goes on then.
+    if (event?.persisted) return;
+    try {
+      void fetch(`/api/agent/app/gone?window=${windowId}`, { method: 'POST', keepalive: true }).catch(() => {});
+    } catch {}
+  };
   window.addEventListener('focus', used);
+  window.addEventListener('pagehide', gone);
   document.addEventListener('visibilitychange', used);
   signal.addEventListener('abort', () => {
+    gone();
     window.removeEventListener('focus', used);
+    window.removeEventListener('pagehide', gone);
     document.removeEventListener('visibilitychange', used);
   });
   while (live() && !signal.aborted) {
@@ -592,12 +630,17 @@ export const runBridgeLoop = async (
       continue;
     }
     if (!command || typeof command !== 'object' || !command.id) continue;
+    if (last?.id === command.id) {
+      await sendAnswer(command.id, last.answer, signal);
+      continue;
+    }
     let answer: { ok: boolean; result?: unknown; error?: string };
     try {
       answer = { ok: true, result: await run(command) };
     } catch (err) {
       answer = { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
-    await apiJson(`/agent/app/reply/${encodeURIComponent(command.id)}`, { body: answer, retry: false }).catch(() => {});
+    last = { id: command.id, answer };
+    await sendAnswer(command.id, answer, signal);
   }
 };

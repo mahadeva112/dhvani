@@ -14,8 +14,8 @@ import { bestMatch, copiedText, exactMatch, matchMotion, type MotionMatch } from
 export const lookOptions = () => LOOKS.map((l) => ({ id: l.id, label: l.label }));
 
 export type LookChange =
-  | { action: 'add'; look: string; start: number; end?: number; strength?: number; grade?: Record<string, unknown> }
-  | { action: 'edit'; id: string; look?: string; start?: number; end?: number; strength?: number; grade?: Record<string, unknown> }
+  | { action: 'add'; look: string; start: number; end?: number; strength?: number; grade?: Record<string, unknown>; only?: unknown; fx?: unknown }
+  | { action: 'edit'; id: string; look?: string; start?: number; end?: number; strength?: number; grade?: Record<string, unknown>; only?: unknown; fx?: unknown }
   | { action: 'remove'; id: string };
 
 /** The looks after `change`, made safe by normalizeLooks (so an AI can never save one the MP4 could not draw). */
@@ -27,6 +27,17 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
     if (!hit) throw new Error(`No look ${v}. Looks: ${[...ids].join(', ')}.`);
     return hit.id as LookId;
   };
+  /** Only the person or what is behind them, and the picture effects (sharpen, blur…); null takes either off. */
+  const more = (was: VideoLook, { only, fx }: { only?: unknown; fx?: unknown }): VideoLook => {
+    if (only !== undefined && only !== null && only !== 'person' && only !== 'background') throw new Error('only is person, background or null.');
+    if (fx !== undefined && fx !== null && typeof fx !== 'object') throw new Error('fx is an object such as {blur: 0.5}, or null.');
+    const next = { ...was };
+    if (only === null) delete next.only;
+    else if (only) next.only = only as VideoLook['only'];
+    if (fx === null) delete next.fx;
+    else if (fx) next.fx = { ...(was.fx ?? {}), ...(fx as object) } as VideoLook['fx'];
+    return next;
+  };
   let id: string;
   let next: VideoLook[];
   if (change.action === 'add') {
@@ -34,12 +45,12 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
     id = made.id;
     next = [
       ...looks,
-      {
+      more({
         ...made,
         ...(change.end !== undefined ? { end: change.end } : {}),
         ...(change.strength !== undefined ? { strength: change.strength } : {}),
         ...(change.grade ? { grade: { ...made.grade, ...change.grade } as VideoLook['grade'] } : {}),
-      },
+      }, change),
     ];
   } else {
     const was = looks.find((l) => l.id === change.id);
@@ -53,14 +64,14 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
       next = looks.map((l) =>
         l.id !== was.id
           ? l
-          : {
+          : more({
               ...l,
               look,
               start,
               end: change.end ?? (change.start !== undefined ? start + len : was.end),
               ...(change.strength !== undefined ? { strength: change.strength } : {}),
               ...(change.grade ? { grade: { ...(l.grade ?? {}), ...change.grade } as VideoLook['grade'] } : {}),
-            }
+            }, change)
       );
     }
   }

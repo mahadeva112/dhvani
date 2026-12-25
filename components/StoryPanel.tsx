@@ -3,7 +3,6 @@ import { Check, ChevronLeft, ChevronRight, FolderPlus, Loader2, Minus, Plus, Rep
 import type { BatchJob } from '../types';
 import { reportError } from '../services/errorPopup';
 import { MY_STYLE_EVENT, loadMyStyle, remember, storeMyStyle, styleOf, type Habit, type Learned, type Style, type Trait } from '../services/myStyle';
-import { loadTimelineAudio } from '../services/originalAudio';
 import {
   STORY_START,
   startSeconds,
@@ -14,7 +13,6 @@ import {
   discardStory,
   dropPart,
   fileLetter,
-  hookOf,
   keepStory,
   learnFromStory,
   lookOf,
@@ -26,27 +24,23 @@ import {
   remakeStory,
   resizePart,
   settleOffer,
-  stillsFor,
   superText,
   keepTextChoice,
   lastTextChoice,
   swapPicture,
   versionsOf,
   waitingStories,
-  withPlaces,
-  type MadeStory,
   type SeenFile,
   type SpokenWord,
   type StoryLook,
   type StoryOptions,
   type StoryPart,
-  type StorySource,
   type VideoStory,
 } from '../services/story';
 import { SUPER_LOOKS } from '../services/superLooks';
 import { readUnder } from '../services/pictureRead';
-import { hearFootage, measureText, planStory, seeFootage, tellFootage } from '../services/storyApi';
-import type { AudioFileRecord } from '../services/syncEditModel';
+import { measureText } from '../services/storyApi';
+import { roomForTexts, runStory, storyCost, storySources, withSeen, type Footage, type Phase } from '../services/storyRun';
 import type { TextItem } from '../services/textOverlay';
 import { VIDEO_ACCEPT, kindOf } from '../services/timelineMedia';
 import { mediaKey, videoInsertEnd, type MediaItem } from '../services/videoEdit';
@@ -80,14 +74,6 @@ export interface StoryDesk {
   words: () => { words: SpokenWord[]; language: string } | null;
 }
 
-interface Footage {
-  key: string;
-  name: string;
-  duration: number;
-  thumb?: string | null;
-  file: File;
-}
-type Phase = 'see' | 'hear' | 'tell' | 'plan' | 'sound' | 'place';
 const PHASES: Record<Phase, string> = { see: 'Looking through the footage', hear: 'Hearing what is said', tell: 'Seeing what is in each shot', plan: 'Planning the story', sound: 'Putting it on the timeline', place: 'Finding room for the words in the picture' };
 const USE_KEY = 'dhvani.myStyle.use';
 const readUse = () => {
@@ -225,34 +211,13 @@ export const useStory = ({
   useEffect(() => () => task.current?.abort(), []);
   const seenOf = (key: string) => latest.current.kept?.seen?.find((f) => f.key === key);
   /** What the next film still costs: stills for the AI to see, seconds for ElevenLabs to hear. */
-  const cost = useMemo(() => {
-    const shares = stillsFor(chosen.map((f) => f.duration));
-    const ownWords = desk?.words();
-    let stills = 0;
-    let hear = 0;
-    chosen.forEach((f, i) => {
-      const seen = kept?.seen?.find((x) => x.key === f.key);
-      if (!seen?.told) stills += seen?.looks.length ?? shares[i];
-      if (seen?.words == null && seen?.sound !== false && !(own?.key === f.key && ownWords)) hear += f.duration;
-    });
-    return { stills, hear };
+  const cost = useMemo(
+    () => storyCost(chosen, kept?.seen, own && desk?.words() ? own.key : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kept, footage, own, asking]);
+    [kept, footage, own, asking]
+  );
 
-  const sourcesFor = (files: SeenFile[]): Record<string, StorySource> =>
-    Object.fromEntries(
-      files.flatMap((f, i) => {
-        const it = latest.current.footage.find((x) => x.key === f.key);
-        return it ? [[fileLetter(i), { file: it.file, duration: f.duration, width: f.width, height: f.height, looks: f.looks, sound: f.sound ? { id: `story:${f.key}`, duration: f.duration } : null }]] : [];
-      })
-    );
-
-  /** Each text where the picture has room for it. A place the user has told or taught is theirs, and nothing is looked for. */
-  const roomFor = async (made: MadeStory, look: Style, files: SeenFile[], frame: number, signal: AbortSignal, onProgress?: (share: number) => void): Promise<MadeStory> => {
-    const texts = made.fields.videoTexts ?? [];
-    if (look.place || !texts.length) return made;
-    return withPlaces(made, await readUnder(texts, made.fields.videoInserts ?? [], files, frame, { signal, onProgress }), frame, measureText, look.size !== undefined);
-  };
+  const sourcesFor = (files: SeenFile[]) => storySources(files, latest.current.footage);
 
   const run = async (another: boolean) => {
     if (!desk || task.current) return;
@@ -261,85 +226,27 @@ export const useStory = ({
     const { signal } = ctrl;
     setAsking(false);
     setNote(null);
-    const keep = (files: SeenFile[]) => {
-      const keys = new Set(files.map((f) => f.key));
-      desk.save({ ...latest.current.kept, seen: [...(latest.current.kept?.seen ?? []).filter((f) => !keys.has(f.key)), ...files] });
-    };
     try {
-      const picked = another && film ? latest.current.footage.filter((f) => film.story.files.includes(f.key)) : chosen;
-      const shares = stillsFor(picked.map((f) => f.duration));
-      const total = picked.reduce((n, f) => n + f.duration, 0) || 1;
-      let files: SeenFile[] = [];
-      let done = 0;
-      for (const [i, f] of picked.entries()) {
-        const before = seenOf(f.key);
-        if (before) files = [...files, before];
-        else {
-          setWork({ phase: 'see', share: done / total, seen: files });
-          const seen = await seeFootage(f.file, f.key, shares[i], { signal, onProgress: (share) => setWork({ phase: 'see', share: (done + share * f.duration) / total, seen: files }) });
-          files = [...files, seen];
-          keep([seen]);
-        }
-        done += f.duration;
-        setWork({ phase: 'see', share: done / total, seen: files });
-      }
+      const other = another && film ? film.story : null;
       const ownWords = desk.words();
-      if (own && ownWords) files = files.map((f) => (f.key === own.key && !f.words ? { ...f, ...ownWords } : f));
-      const quiet = files.filter((f) => f.sound && !f.words);
-      if (listen)
-        for (const [n, f] of quiet.entries()) {
-          setWork({ phase: 'hear', share: n / quiet.length, seen: files });
-          const heard = await hearFootage(picked.find((p) => p.key === f.key)!.file, signal);
-          files = files.map((x) => (x.key === f.key ? { ...x, ...heard } : x));
-          keep(files);
-        }
-      if (files.some((f) => !f.told)) {
-        setWork({ phase: 'tell', share: 0, seen: files });
-        files = await tellFootage(files, { signal, onFile: (seen) => setWork({ phase: 'tell', share: seen.flatMap((f) => f.looks).filter((l) => l.what).length / Math.max(1, seen.flatMap((f) => f.looks).length), seen }) });
-        keep(files);
-      }
-      setWork({ phase: 'plan', share: 0, seen: files });
-      const shape = another && film ? film.story.shape : options.shape;
-      const versions = another && film && project ? versionsOf(project, film.story) : [];
-      const plan = await planStory(
-        files,
-        { ...options, shape, tall: aspectOf(shape, sourceAspect) < 1 },
-        { signal, letters: files.map((_, i) => fileLetter(i)), pace: typeof style.pace === 'number' ? style.pace : undefined, before: versions.map((v) => hookOf(v.story!.parts)).filter(Boolean) }
+      const { made, plan, files, shape, group, version, name, sounds, buffers } = await runStory(
+        {
+          footage: other ? latest.current.footage.filter((f) => other.files.includes(f.key)) : chosen,
+          seen: latest.current.kept?.seen,
+          known: own && ownWords ? { key: own.key, ...ownWords } : null,
+          listen,
+          options: other ? { ...options, shape: other.shape } : options,
+          sourceAspect,
+          style,
+          versions: other && project ? versionsOf(project, other).map((v) => v.story!) : [],
+          group: other ? other.group : crypto.randomUUID(),
+          haveSounds: () => latest.current.project?.syncAudioFiles,
+          mix: () => latest.current.project?.videoMix,
+          dubbed: desk.dubbed,
+        },
+        { signal, onWork: setWork, keep: (seen) => desk.save(withSeen(latest.current.kept, seen)) }
       );
-      const sources = sourcesFor(files);
-      // Only the footage that is heard is read for its sound, and only once for the project.
-      setWork({ phase: 'sound', share: 0, seen: files });
-      const heardIn = [...new Set(plan.parts.flatMap((p) => (p.voice ? [p.voice.file] : p.pictures.map((x) => x.file))))].filter((id) => sources[id]?.sound);
-      const sounds: AudioFileRecord[] = [];
-      const buffers: Record<string, AudioBuffer> = {};
-      for (const [n, id] of heardIn.entries()) {
-        const src = sources[id];
-        setWork({ phase: 'sound', share: n / heardIn.length, seen: files });
-        const there = latest.current.project?.syncAudioFiles?.find((s) => s.id === src.sound!.id);
-        if (there) {
-          src.sound = { id: there.id, duration: there.duration };
-          continue;
-        }
-        const read = await loadTimelineAudio(src.file, src.duration, signal);
-        if (!read) {
-          src.sound = null;
-          continue;
-        }
-        const { buffer, blob } = read;
-        src.sound = { id: src.sound!.id, duration: buffer.duration };
-        sounds.push({ id: src.sound.id, name: src.file.name, blob, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels });
-        buffers[src.sound.id] = buffer;
-      }
-      signal.throwIfAborted();
       const mine = useMine && inUse > 0;
-      const group = another && film ? film.story.group : crypto.randomUUID();
-      const version = Math.max(0, ...versions.map((v) => v.story!.version)) + 1;
-      const drawn = makeStory(plan, sources, { group, shape, aspect: aspectOf(shape, sourceAspect), style: { ...style, ...(options.words !== 'ai' && { noAi: true }) }, look: options.look, measure: measureText, dubbed: desk.dubbed, mix: latest.current.project?.videoMix, newId: () => crypto.randomUUID() });
-      if (!drawn.parts.length) throw new Error('No picture of the plan could be put on the timeline.');
-      setWork({ phase: 'place', share: 0, seen: files });
-      const made = await roomFor(drawn, style, files, aspectOf(shape, sourceAspect), signal, (share) => setWork({ phase: 'place', share, seen: files }));
-      signal.throwIfAborted();
-      const name = plan.title ? `Story: ${plan.title}${version > 1 ? ` ${version}` : ''}` : `Story ${version}`;
       task.current = null;
       desk.apply((job) => addStory(job, desk.first, made, { id: crypto.randomUUID(), name, group, version, plan, files: files.map((f) => f.key), shape, mine, look: options.look, sounds }), another ? 'Another version of the story' : 'Make a story', Object.keys(buffers).length ? buffers : undefined);
       setFresh(false);
@@ -451,7 +358,7 @@ export const useStory = ({
     const way: Style = { ...(mine ? styleOf(traits) : {}), ...toldStyle, ...(options.words !== 'ai' && { noAi: true }) };
     const drawn = makeStory(plan, sourcesFor(seen), { group, shape, aspect, style: way, look, measure: measureText, dubbed: desk.dubbed, mix: project?.videoMix, newId: () => crypto.randomUUID() });
     const id = film.slot.id;
-    const made = await looking((signal) => roomFor(drawn, way, seen, aspect, signal)).catch(() => drawn);
+    const made = await looking((signal) => roomForTexts(drawn, way, seen, aspect, signal)).catch(() => drawn);
     // Another timeline was opened meanwhile: it is not this draft's place any more.
     if (!made || (latest.current.project && openStory(latest.current.project)?.slot.id !== id)) return;
     desk.apply((job) => remakeStory(job, desk.first, made, crypto.randomUUID(), mine), mine ? 'The story in my style' : 'The story without my style');

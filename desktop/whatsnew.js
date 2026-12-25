@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.53',
+    changes: [
+      'Use from AI apps: Claude, Codex, Antigravity and Cursor can now do nearly everything in Dhvani. New for them: Story, Say it, Memory, the voice changer, cutting by words and pauses, V1 pieces and effects, EQ and master, timelines, clip takes, Check grammar, YouTube and Drive links, ClickUp and the archive. Deleting a project stays yours to do.',
+      'An AI app’s edit is never done twice when it sends many in a row, and its first one after the window reloads no longer waits.',
+      'Video edit: a cut on V1 no longer shortens it when its pieces were moved past the end of the video.',
+    ],
+  },
+  {
     version: '1.6.52',
     changes: [
       'Review: Check meaning and flow, beside Check grammar. It reads any dub script against the original, in every dub language, whoever wrote it, and shows meaning that was lost or changed, unnatural word order and pauses in the wrong place. It uses your text model, and nothing changes until you press Accept.',

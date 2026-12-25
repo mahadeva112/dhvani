@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### AI apps
+
+- **Nearly everything in Dhvani can now be done from Claude, Codex, Antigravity and Cursor.** Twenty-one new tools: V1's pieces and effects, EQ, compressor and master, Fit to Fill and Replace, takes of a clip, backwards, render in place, timelines and nested timelines, cutting by words, pauses and filler words, Story, My style, Memory, Say it, the voice changer, Check grammar, the original transcript as a file, Learned from your scripts, a dub from a YouTube or Drive link, ClickUp, the archive, and a project's name. Deleting a project stays yours to do.
+- **Looks and Screen text do more there too**: a look on only the person or only the background, sharpen, vignette, grain and blur, Smooth Cut, and finding the words in the picture without opening its page first.
+- **A command is never done twice.** After many commands in a minute, an answer could be turned away, and the window did the same edit again.
+- **The first command after the window is reloaded is answered at once**, not ten seconds later.
+- **A cut on V1 no longer shortens it** when its pieces were moved past the end of the video.
+
 ### Meaning, natural flow and pauses
 
 - **Check meaning and flow**, beside Check grammar in Review, for any script in any dub language, whoever wrote it. It reads each line against the original and shows what was lost or changed, sentences built in the original's word order, and pauses that fall inside a phrase. A fix is offered only after a second read found it says exactly what the original says; nothing changes until you accept it. It uses your text model, and runs only when you ask.

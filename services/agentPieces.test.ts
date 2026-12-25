@@ -1,0 +1,74 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { BatchJob } from '../types.ts';
+import { openFillers, openPauses, pieceEdit, scriptCut, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces.ts';
+import { normalizeVideoMix } from './videoEdit.ts';
+import type { ScriptLine } from './scriptCuts.ts';
+
+/** A 30 s video cut at 10 and 20. */
+const job = { id: 'a', videoTrim: { start: 0, end: 30, splits: [10, 20] } } as unknown as BatchJob;
+const op = (given: PieceOp, on = job) => pieceEdit(on, 30, given);
+
+test('V1 reads as its pieces, numbered in order', () => {
+  const v1 = v1State(job, 30);
+  assert.deepEqual(v1.pieces.map((p) => [p.piece, p.start, p.end, p.videoFrom]), [[1, 0, 10, 0], [2, 10, 20, 10], [3, 20, 30, 20]]);
+  assert.deepEqual(v1.gaps, []);
+  assert.equal(v1.end, 30);
+});
+
+test('Each piece edit names what it does, and changes nothing itself', () => {
+  const before = JSON.stringify(job);
+  for (const given of [{ op: 'move', piece: 2, to: 40 }, { op: 'swap', piece: 1, other: 2 }, { op: 'delete', piece: 2, ripple: true }, { op: 'trim', piece: 2, side: 'end', by: -2 }] as PieceOp[]) {
+    const done = op(given);
+    assert.ok(done.label, given.op);
+    assert.ok('map' in done && done.map, given.op);
+  }
+  assert.equal(JSON.stringify(job), before);
+});
+
+test('A piece that is not there, or an op nobody knows, is refused in words', () => {
+  assert.throws(() => op({ op: 'delete', piece: 9 }), /piece/i);
+  assert.throws(() => op({ op: 'fly', piece: 1 }), /action|op/i);
+  assert.throws(() => op({ op: 'trim', piece: 1, side: 'end' }), /by/);
+});
+
+test('V1 effects go on a stretch, are read back, and come off', () => {
+  const on = withV1Effects(null, { start: 2, end: 8 }, { motionBlur: 0.5 });
+  const [fx] = v1EffectsState(on);
+  assert.equal(fx.motionBlur, 0.5);
+  assert.deepEqual([fx.start, fx.end], [2, 8]);
+  assert.deepEqual(v1EffectsState(withV1Effects(on, { start: 2, end: 8 }, {}, true)), []);
+});
+
+test('Sound settings are kept beside what was there, and null takes one off', () => {
+  const on = withSound({ original: true, originalDb: -9 }, 'dub', { eq: [0, 1, 2, 0, -1] });
+  assert.deepEqual(normalizeVideoMix(on).sound?.dub?.eq, [0, 1, 2, 0, -1]);
+  assert.equal(normalizeVideoMix(on).originalDb, -9);
+  assert.equal(normalizeVideoMix(withSound(on, 'dub', { eq: null })).sound?.dub?.eq, undefined);
+  assert.throws(() => withSound(null, 'dub', { eq: [1, 2] }), /eq/);
+  assert.throws(() => withSound(null, 'dub', { duck: true }), /dip under/);
+  assert.throws(() => withSound(null, 'nobody', { eq: null }), /track/);
+});
+
+const word = (text: string, start: number, end: number) => ({ text, start, end });
+const lines = [
+  { id: '1', who: '', start: 0, end: 3, original: [word('So', 0, 0.4), word('um', 0.6, 0.9), word('listen', 1, 1.5)], dub: [], guessed: { original: false, dub: false } },
+  { id: '2', who: '', start: 6, end: 8, original: [word('Life', 6, 6.5), word('is', 6.6, 6.8), word('good', 7, 7.6)], dub: [], guessed: { original: false, dub: false } },
+] as unknown as ScriptLine[];
+const ctx: CutCtx = { lines, trim: null, length: 10, dubbed: false, language: 'en', fps: 25 };
+
+test('Words are cut by their numbers and put back whole', () => {
+  const { trim, cut } = scriptCut(ctx, 'original', { action: 'cut', words: [{ line: 2, from: 2, to: 3 }] });
+  assert.ok(cut > 0.5 && cut < 2, String(cut));
+  const back = scriptCut({ ...ctx, trim }, 'original', { action: 'put_all_back' });
+  assert.equal(back.trim, null);
+  assert.throws(() => scriptCut(ctx, 'original', { action: 'cut', words: [{ line: 7, from: 1, to: 1 }] }), /line/i);
+});
+
+test('Pauses and filler words are found, and gone once cut', () => {
+  assert.equal(openPauses(ctx, 'original', 0.8, 0.2).length >= 1, true);
+  const pauses = scriptCut(ctx, 'original', { action: 'cut_pauses', min: 0.8, keep: 0.2 });
+  assert.equal(openPauses({ ...ctx, trim: pauses.trim }, 'original', 0.8, 0.2).length, 0);
+  assert.equal(JSON.stringify(openFillers(ctx)).includes('um'), true);
+  assert.ok(scriptCut(ctx, 'original', { action: 'cut_fillers' }).cut > 0);
+});
