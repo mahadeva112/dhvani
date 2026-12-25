@@ -14,18 +14,18 @@ import { cleanV1Fx, setV1Fx, v1FxOn, v1SourceTime, type V1FxSettings } from '../
 import type { CardFocus } from './ClipFxCards';
 import { CompEditor, type Backdrop } from './CompEditor';
 import {buildPreset} from '../services/comp/presets'
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
 import { ArrowLeftRight, FileText, Repeat, Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
-import { ScrollText } from 'lucide-react';
+import { ScrollText, SquareDashedMousePointer } from 'lucide-react';
 import { CaptionPresetBar } from './CaptionPresetBar';
 import { ScriptPanel } from './ScriptPanel';
 import type { ScriptLine, ScriptVoice } from '../services/scriptCuts';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
-import { AiToolsIcon, AudioIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
+import { AiToolsIcon, AudioIcon, ChatIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
 import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, motionKindCounts, type MotionTarget } from './MotionPanel';
@@ -91,7 +91,7 @@ import { loudnessLog, setMonitorClock, setMonitorSound } from '../services/sound
 import { fpsLabel } from '../services/timecode';
 import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
-import { easeAt, keyTimes, moveKeyTime, withEase } from '../services/videoEdit';
+import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, keyBase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
 import { useDetachedPanel,useOptimizedMedia } from './EditTools'
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
@@ -123,6 +123,11 @@ import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
 import { SayItPanel, useSayIt } from './SayItPanel';
+import { ChatDraftInspector, comparable, EditChatPanel, NewChatButton, useEditChat } from './EditChatPanel';
+import { ChatCompare, MarkPlace } from './EditChatViewer';
+import { clipOf, clipsWithDrafts, type ChatDraft, type ChatLine } from '../services/editChat';
+import { chatFor, type FrameShot } from '../services/editChatStore';
+import { updateVideoInserts } from '../services/videoInsertAudio';
 import { StoryPanel, useStory, type StoryDesk } from './StoryPanel';
 import { SuperTextCard } from './SuperTextCard';
 import { ReferenceViewer } from './ReferenceViewer';
@@ -407,9 +412,10 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
  * kind of work, each with its pages. Left is what you add; the Inspector, right, is how the picked thing
  * looks. Script, Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
  */
-type SectionId = 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
-type PageId = PanelId | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story';
+type SectionId = 'chat' | 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
+type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
+  { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line', pages: [{ id: 'chat', label: 'Chat' }] },
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
   { id: 'media', label: 'Media', icon: MediaIcon, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
   {
@@ -602,9 +608,10 @@ const readInspectorWidth = (): number | null => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; inspector: boolean; mix: boolean };
+const NO_DRAFTS: ChatDraft[] = [];
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: true, script: false, captions: false, screen: false, suggest: false, say: false, story: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -1626,6 +1633,12 @@ export const VideoEditWindow: React.FC<{
     setRoundPlay(null);
     setTrimCut(null);
   };
+  /** Chat: its drafts, laid over the project while its panel is open. The rest of it is set up below (useEditChat). */
+  const chatStore = chatFor(projectId ?? projectName ?? 'project');
+  const chatDrafts = useSyncExternalStore(chatStore.subscribe, () => chatStore.get().drafts);
+  const chatPicked = useSyncExternalStore(chatStore.subscribe, () => chatStore.get().picked);
+  const chatShown = panels.chat ? chatDrafts : NO_DRAFTS;
+  const pickChatDraft = useRef((_id: string) => {});
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation, {
     fileByKey: (key) => media.find((m) => mediaKey(m.file) === key)?.file,
     keepFile: (file) => void keepInBin(file),
@@ -1645,6 +1658,11 @@ export const VideoEditWindow: React.FC<{
     render: { share: renderShare, start: renderClip, stop: (id) => renders.stop(nesting.has(id) ? NESTING : id) },
     onTrimCut: (clip) => openTrim.current({ track: insertTrack(clip), at: clip.start }),
     trim: { on: Boolean(trimCut), flip: () => (trimCut ? closeTrim() : openTrim.current()) },
+    drafts: chatShown.flatMap((d) => {
+      if (d.kind !== 'picture') return [];
+      const clip = clipOf(d, insertLimit);
+      return [{ id: d.id, track: insertTrack(clip), start: clip.start, end: videoInsertEnd(clip, insertLimit), label: d.versions[d.at].name || 'Picture', picked: d.id === chatPicked, onPick: () => pickChatDraft.current(d.id) }];
+    }),
   }, bladeT);
   // Re-read the timeline end between appends, even for rapid clicks across audio and video.
   useEffect(() => {
@@ -2071,9 +2089,10 @@ export const VideoEditWindow: React.FC<{
       const on = want === 'flip' ? !was[name] : want;
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
-      // The Library, the Script, the Captions panel, Screen text, Suggestions, Say it and Story share the left: one at a time.
-      if (on && (name === 'library' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story')) {
+      // The Library, the Chat, the Script, the Captions panel, Screen text, Suggestions, Say it and Story share the left: one at a time.
+      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story')) {
         next.library = name === 'library';
+        next.chat = name === 'chat';
         next.script = name === 'script';
         next.captions = name === 'captions';
         next.screen = name === 'screen';
@@ -2287,7 +2306,7 @@ export const VideoEditWindow: React.FC<{
     keepInspectorWidth(null);
   };
   const rightShown = panels.inspector && !detachedInspector.detached ? inspectorShown : 0;
-  const leftOpen = pageOpen || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story;
+  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story;
   const libraryShown = Math.round(Math.min(leftOpen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
@@ -2946,6 +2965,109 @@ export const VideoEditWindow: React.FC<{
     onPickClip: (id) => insertLane.pick(id),
   });
   const storyOpen = Boolean(story.film);
+  /** Chat (docs/chat-box-mock.html, Mock A): pictures and words said, made as drafts, kept as one step. */
+  const chatLines = useMemo<ChatLine[]>(() => {
+    const voice = script?.dubbed ? 'dub' : 'original';
+    const said = (script?.lines ?? []).map((l, n) => {
+      const words = l[voice];
+      return { n: n + 1, start: words[0]?.start ?? l.start, end: words.at(-1)?.end ?? l.end, text: words.map((w) => w.text).join(l.tight && voice === 'original' ? '' : ' ').trim() };
+    }).filter((l) => l.text && l.end > l.start);
+    return said.length ? said : captions.map(({ start, end, text }, n) => ({ n: n + 1, start, end, text: text.replace(/\s+/g, ' ').trim() })).filter((l) => l.text);
+  }, [script?.lines, script?.dubbed, captions]);
+  const shownOver = (t: number) =>
+    visibleInserts(inserts, videoTracks).filter((c) => !c.off && c.still !== 'blur' && c.start <= t && t < videoInsertEnd(c, insertLimit)).sort((a, b) => insertTrack(b) - insertTrack(a))[0] ?? null;
+  /** The moving picture shown at `t`: the video clip on top there, else V1 through the Frame; its look is left out, as the look lies over the new picture too. */
+  const takeChatFrame = async (t: number): Promise<FrameShot> => {
+    const top = shownOver(t);
+    if (top) {
+      const url = URL.createObjectURL(top.file);
+      try {
+        return { file: await frameFromVideo(url, insertFileTime(top, t), 1920), t, look: { transform: transformAt(clipTransform(top), top.keys, t - keyBase(top)), ...(top.crop ? { crop: top.crop } : {}) } };
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    const at = v1SourceAt(runs, v1SourceTime(v1.fx, t).t);
+    if (at === null || at === undefined) throw new Error('V1 shows nothing at the playhead.');
+    const el = await openHiddenVideo(video.url);
+    try {
+      await seekVideo(el, at);
+      const size = { width: el.videoWidth, height: el.videoHeight };
+      const win = frame.ratio !== 'source' ? cropSize(size, frame.ratio) : null;
+      const blob = await snapshotPng(el, win && { ...cropOrigin(size, win, centreAt(frame, t)), ...win }, null, transformAt(v1, v1Keys, t));
+      return { file: new File([blob], `Frame ${t.toFixed(2)}.png`, { type: 'image/png' }), t, look: {} };
+    } finally {
+      el.removeAttribute('src');
+      el.load();
+    }
+  };
+  const chatTop = panels.chat ? shownOver(clock.currentTime) : null;
+  const canTakeFrame = chatTop ? !chatTop.still : Boolean(video.url) && !videoTracks?.v1Off && (v1SourceAt(runs, clock.currentTime) ?? null) !== null;
+  const chat = useEditChat({
+    projectId: projectId ?? projectName ?? 'project',
+    place: {
+      clips: inserts,
+      texts: textsNow,
+      tracks: videoTracks,
+      length: insertLimit,
+      aspect: (() => {
+        const size = frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : videoSize;
+        return size ? size.width / size.height : aspect || 16 / 9;
+      })(),
+      playhead: clock.currentTime,
+      lines: chatLines,
+    },
+    pickedId: focus === 'clip' ? (insertLane.picked?.id ?? null) : focus === 'text' ? selectedTextId : null,
+    takeFrame: canTakeFrame ? takeChatFrame : null,
+    onSeek,
+    onKeep: (clips, nextTexts, last) => {
+      const texts = graphicsNow.current.length ? refitCopies(nextTexts, graphicsNow.current) : nextTexts;
+      // One step however much it is, so one Ctrl + Z takes all of it back.
+      if (whole) whole.apply((job) => ({ updates: { ...(clips !== inserts && updateVideoInserts(job, clips, insertLimit, [], { linked: true })), ...(nextTexts !== textsNow && { videoTexts: texts }) } }), 'Chat');
+      else {
+        if (clips !== inserts) onInsertsChange(clips, insertLimit, undefined, { linked: true });
+        if (nextTexts !== textsNow) onTextsChange(nextTexts);
+      }
+      if (last?.kind === 'text') {
+        setSelectedTextId(last.id);
+        setFocus('text');
+      } else if (last) insertLane.pick(last.id);
+    },
+  });
+  pickChatDraft.current = chat.pick;
+  const chatDraft = panels.chat ? chat.picked : null;
+  // Something of the project picked: the Inspector is for that again.
+  const projectPick = focus === 'clip' ? `c${insertLane.picked?.id}` : focus === 'text' ? `t${selectedTextId}` : focus ? `${focus}${picked}${selectedLookId}` : '';
+  useEffect(() => {
+    if (projectPick && chatStore.get().picked) chatStore.set({ picked: null });
+  }, [projectPick]);
+  const [chatCompare, setChatCompare] = useState(false);
+  const chatMarking = panels.chat && chat.state.marking;
+  // The draft picked is brought into sight among the tracks: up or down in its own list only.
+  useEffect(() => {
+    if (!panels.chat || !chatPicked) return;
+    const bar = document.querySelector<HTMLElement>(`[data-chat-draft="${CSS.escape(chatPicked)}"]`);
+    let list = bar?.parentElement ?? null;
+    while (list && !(list.scrollHeight > list.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(list).overflowY))) list = list.parentElement;
+    if (!bar || !list) return;
+    const at = bar.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    if (at.top < box.top) list.scrollTop -= box.top - at.top + 4;
+    else if (at.bottom > box.bottom) list.scrollTop += at.bottom - box.bottom + 4;
+  }, [panels.chat, chatPicked, chatShown.length]);
+  useEffect(() => {
+    if (!chatMarking) return;
+    const stop = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      chatStore.set({ marking: false });
+    };
+    window.addEventListener('keydown', stop, true);
+    return () => window.removeEventListener('keydown', stop, true);
+  }, [chatMarking, chatStore]);
+  const chatTexts = useMemo(() => chatShown.flatMap((d) => (d.kind === 'text' ? [d.item] : [])), [chatShown]);
+  const chatHides = useMemo(() => new Set(chatTexts.map((t) => t.id)), [chatTexts]);
   const sayDraft = panels.say ? sayIt.draft : null;
   const sayHides = panels.say ? sayIt.hides : null;
   const lanes = useMemo<ExtraLane[]>(() => {
@@ -3480,6 +3602,21 @@ export const VideoEditWindow: React.FC<{
             Draft · {sayDraft.text.replace(/\n/g, ' ')}
           </div>
         )}
+        {/* Chat's words, not kept yet: a click picks one, and the Inspector shows it */}
+        {which === 'front' && !copyLane && kineticRow === undefined && chatTexts.map((t) => onScreen(t.start, t.end) && (
+          <button
+            key={t.id}
+            type="button"
+            data-chat-draft={t.id}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => pickChatDraft.current(t.id)}
+            title="A draft of the Chat, not in the project yet"
+            className={`absolute top-1 bottom-1 z-10 min-w-[3px] rounded-[4px] border border-dashed px-1.5 text-left text-[10.5px] leading-[18px] text-white truncate cursor-default ${t.id === chatPicked ? 'border-white bg-indigo-500/70' : 'border-indigo-300 bg-indigo-500/45'}`}
+            style={{ left: `${pct(t.start)}%`, width: `${((t.end - t.start) / windowSeconds) * 100}%` }}
+          >
+            Draft · {t.text.replace(/\n/g, ' ')}
+          </button>
+        ))}
       </div>
       );
     };
@@ -3716,7 +3853,7 @@ export const VideoEditWindow: React.FC<{
         key: 'texts',
         label: 'T1',
         kind: 'text' as const,
-        visibility: { label: 'Text overlays', shownByDefault: Boolean(sayDraft) || textsNow.some((t) => !t.screen && !t.sub2 && !t.copy) },
+        visibility: { label: 'Text overlays', shownByDefault: Boolean(sayDraft) || chatTexts.length > 0 || textsNow.some((t) => !t.screen && !t.sub2 && !t.copy) },
         height: TEXT_LANE_HEIGHT,
         group: TEXT_GROUP,
         bars: textsNow.filter((t) => !t.behind && !t.screen && !t.sub2 && !t.copy && !t.kinetic).map((t) => ({ start: t.start, end: t.end, id: t.id })),
@@ -3883,7 +4020,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, gaps, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen]);
+  }, [pieces, gaps, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -4716,7 +4853,7 @@ export const VideoEditWindow: React.FC<{
       }
     : {};
   /** The page open at the left, and the rail button it is under. */
-  const pageNow: PageId = panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
+  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
   const section = sectionOf(pageNow);
   /** Audio's wide panel, while Audio is the section at the left. */
   const soundDeckOpen = wideSound && leftOpen && section.id === 'audio';
@@ -4726,7 +4863,8 @@ export const VideoEditWindow: React.FC<{
     setLibraryQuery('');
     setSearchKind(null);
     setLastPage((was) => ({ ...was, [to]: page }));
-    if (page === 'script') showPanel('script', true);
+    if (page === 'chat') showPanel('chat', true);
+    else if (page === 'script') showPanel('script', true);
     else if (page === 'captions') showPanel('captions', true);
     else if (page === 'suggest' || page === 'say' || page === 'story') showPanel(page, true);
     else if (page === 'screen' || page === 'copy') {
@@ -4749,7 +4887,8 @@ export const VideoEditWindow: React.FC<{
   /** A rail button: its last page; a second click puts the panel away and leaves the rail. */
   const openSection = (id: SectionId) => {
     if (leftOpen && section.id === id) {
-      if (panels.script) showPanel('script', false);
+      if (panels.chat) showPanel('chat', false);
+      else if (panels.script) showPanel('script', false);
       else if (panels.captions) showPanel('captions', false);
       else if (panels.suggest) showPanel('suggest', false);
       else if (panels.say) showPanel('say', false);
@@ -5980,6 +6119,9 @@ export const VideoEditWindow: React.FC<{
                     >
                       <Icon className="w-[20px] h-[20px]" />
                       <span className="max-w-full px-0.5 truncate text-[10px] leading-none">{label}</span>
+                      {id === 'chat' && !on && (chatDrafts.length > 0 || chat.state.busy) && (
+                        <span className="absolute right-1.5 top-1 w-1.5 h-1.5 rounded-full bg-indigo-400" title={chat.state.busy ? 'Still working on what you said' : 'Changes in the Chat wait to be kept'} />
+                      )}
                     </button>
                   );
                 })}
@@ -6032,6 +6174,7 @@ export const VideoEditWindow: React.FC<{
                     {effectsView === 'list' ? <LayoutGrid className="w-4 h-4" /> : <List className="w-4 h-4" />}
                   </button>
                 )}
+                {panels.chat && <NewChatButton host={chat} />}
                 {tallButton('library')}
               </div>
               {(section.pages.length > 1 || (pageOpen && SEARCH_SECTIONS.includes(section.id))) && (
@@ -6088,7 +6231,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : (
+              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (
@@ -6299,9 +6442,11 @@ export const VideoEditWindow: React.FC<{
               />
               <div className="vphead h-7 shrink-0 flex items-center gap-2 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
                 {/* Mock D: no coloured kind icon; the name says what is picked */}
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{copyOpen ? 'Copy animation' : screenFind ? 'Screen text' : shown === 'clip' ? 'Clip' : shown === 'text' ? (pickedText?.icon ? 'Icon' : 'Text') : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
-                <span className={`text-[11px] text-slate-500 truncate ${identity ? 'hidden' : ''}`}>
-                  {copyOpen
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 shrink-0">{chatDraft ? 'Chat' : copyOpen ? 'Copy animation' : screenFind ? 'Screen text' : shown === 'clip' ? 'Clip' : shown === 'text' ? (pickedText?.icon ? 'Icon' : 'Text') : shown === 'caption' ? 'Caption' : shown === 'look' ? 'Look' : shown === 'main' ? 'Video' : shown === 'audio' ? 'Audio' : 'Project'}</span>
+                <span className={`text-[11px] text-slate-500 truncate ${identity && !chatDraft ? 'hidden' : ''}`}>
+                  {chatDraft
+                    ? 'Draft'
+                    : copyOpen
                     ? copyG.graphic?.name
                     : screenFind
                     ? `${shownScreen.state.finds.indexOf(screenFind) + 1} of ${shownScreen.state.finds.length}`
@@ -6341,6 +6486,8 @@ export const VideoEditWindow: React.FC<{
                   </button>
                 )}
               </div>
+              {chatDraft && <ChatDraftInspector d={chatDraft} host={chat} />}
+              {!chatDraft && (
               <CrashGuard name="The Inspector" resetKey={shown ?? 'project'}>
               {multi.length > 1 && (
                 <div role="status" className="shrink-0 flex items-center gap-2 px-3 py-1.5 border-b border-edge bg-sky-500/10 text-[11.5px] text-sky-100">
@@ -7030,6 +7177,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               </CrashGuard>
+              )}
             </aside>
   );
   return createPortal(
@@ -7174,14 +7322,19 @@ export const VideoEditWindow: React.FC<{
                   videoSize={videoSize}
                   onAspect={setAspect}
                   insert={
-                    inserts.length > 0 ? (
+                    inserts.length > 0 || chatShown.length > 0 ? (
+                      <>
                       <VideoInsertPicture
-                        clips={poolTools.playback((preview?.inserts ?? inserts).map(asRendered))}
+                        clips={poolTools.playback((preview?.inserts ?? clipsWithDrafts(chatShown, inserts, insertLimit)).map(asRendered))}
                         limit={insertLimit}
                         clock={clock}
                         tracks={videoTracks}
                         picked={focus === 'clip' && insertLane.picked ? { id: insertLane.picked.id, onChange: insertLane.updateClip } : null}
                       />
+                      {chatCompare && !preview && comparable(chatDraft) && chatDraft.clip.start <= clock.currentTime && clock.currentTime < videoInsertEnd(chatDraft.clip, insertLimit) && (
+                        <ChatCompare d={chatDraft} limit={insertLimit} draw={(clip) => <VideoInsertPicture clips={[clip]} limit={insertLimit} clock={clock} tracks={null} picked={null} />} />
+                      )}
+                      </>
                     ) : undefined
                   }
                   looks={preview?.look ? [...looks, preview.look] : looks}
@@ -7216,7 +7369,8 @@ export const VideoEditWindow: React.FC<{
                     platform={platform}
                     thirds={thirds}
                     texts={(() => {
-                      const own = (screen.before ? textsNow.filter((t) => !t.screen) : textsNow).filter((t) => t.id !== preview?.hideText && t.id !== sayHides);
+                      const own = (screen.before ? textsNow.filter((t) => !t.screen) : textsNow).filter((t) => t.id !== preview?.hideText && t.id !== sayHides && !chatHides.has(t.id));
+                      own.push(...chatTexts);
                       // Say it's draft at its own time while the video plays (in front: cutting the person out waits until it is kept).
                       if (sayDraft && clock.isPlaying) return [...own, sayDraft.behind ? { ...sayDraft, behind: false } : sayDraft];
                       return preview?.text ? [...own, preview.text] : own;
@@ -7237,6 +7391,7 @@ export const VideoEditWindow: React.FC<{
                   {sayDraft && !clock.isPlaying && !preview && sayDraft.start <= clock.currentTime && clock.currentTime < sayDraft.end && (
                     <TextMotionCanvas bare item={sayDraft} playing className="absolute inset-0 w-full h-full pointer-events-none" />
                   )}
+                  {panels.chat && <MarkPlace aspect={pictureShape()} mark={chat.state.mark} marking={chat.state.marking} onMark={(mark) => chatStore.set({ mark })} onEnd={() => chatStore.set({ marking: false })} />}
                   {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}
                   {screenOpen && !copyPage && !framed && !refItem && <ScreenBoxes screen={screen} clock={runs ? { ...clock, currentTime: v1SourceAt(runs, clock.currentTime) ?? -1 } : clock} aspect={videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9} />}
                 </FramedPicture>
@@ -7244,7 +7399,7 @@ export const VideoEditWindow: React.FC<{
                 {/* Before the original's 0, in the lead-in: black, as the MP4 starts */}
                 {clock.currentTime < -0.001 && <div aria-hidden="true" className="absolute inset-0 bg-black pointer-events-none" />}
                 {/* What the pointer rests on in the Library: shown, not added (a click adds it) */}
-                {(preview || sayDraft) && (
+                {(preview || sayDraft || chatShown.length > 0) && (
                   <span
                     role="status"
                     className="absolute left-2 top-2 z-20 max-w-[60%] truncate px-1.5 h-5 leading-5 rounded-[2px] border border-white/25 bg-black/60 text-[10px] font-semibold uppercase tracking-[0.06em] text-white pointer-events-none"
@@ -7363,6 +7518,18 @@ export const VideoEditWindow: React.FC<{
                   </button>
                 )}
                 <span aria-hidden="true" className="w-px h-4 bg-white/15 mx-0.5" />
+                {panels.chat && (
+                  <button type="button" aria-pressed={chatMarking} onClick={() => chatStore.set({ marking: !chatMarking })} title={chatMarking ? 'Drag over a place on the picture (Esc stops)' : 'Mark a place on the picture: what you say next changes only that place'} className={`${chip} gap-1 px-1.5 ${chatMarking ? 'text-white bg-indigo-500/50' : ''}`}>
+                    <SquareDashedMousePointer className="w-3.5 h-3.5" />
+                    Mark
+                  </button>
+                )}
+                {panels.chat && comparable(chatDraft) && (
+                  <button type="button" aria-pressed={chatCompare} onClick={() => setChatCompare((v) => !v)} title="The picture before and after its last change, either side of a line to drag" className={`${chip} gap-1 px-1.5 ${chatCompare ? 'text-white bg-indigo-500/50' : ''}`}>
+                    <Columns2 className="w-3.5 h-3.5" />
+                    Compare
+                  </button>
+                )}
                 {anyBehind && (
                   <button
                     type="button"

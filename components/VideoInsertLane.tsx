@@ -200,6 +200,8 @@ export interface ClipBin {
   render?: { share: (id: string) => number | null; start: (clip: VideoInsert) => void; stop: (id: string) => void };
   /** Trim mode's button, beside the Blade. */
   trim?: { on: boolean; flip: () => void };
+  /** The Chat's pictures that are not kept yet, drawn dashed over the tracks. */
+  drafts?: { id: string; track: number; start: number; end: number; label: string; picked: boolean; onPick: () => void }[];
 }
 
 export const useVideoInsertLanes = (
@@ -1782,6 +1784,20 @@ export const useVideoInsertLanes = (
               {fill.label}
             </span>
           )}
+          {bin?.drafts?.map((d) => d.track === track && lane.onScreen(d.start, d.end) && (
+            <button
+              key={d.id}
+              type="button"
+              data-chat-draft={d.id}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={d.onPick}
+              title="A draft of the Chat, not in the project yet"
+              className={`absolute inset-y-0.5 z-20 min-w-[3px] rounded-[3px] border-[1.5px] border-dashed px-1.5 text-left text-[11px] text-white truncate cursor-default ${d.picked ? 'border-white bg-indigo-600' : 'border-indigo-300 bg-indigo-800'}`}
+              style={{ left: `${lane.pct(d.start)}%`, width: `${lane.pct(d.end) - lane.pct(d.start)}%` }}
+            >
+              Draft · {d.label}
+            </button>
+          ))}
           {/* What the dragged edge is on, named: a dub line, a caption, a marker, V1's cut… */}
           {draft?.trim && insertTrack(draft.clip) === track && (
             <span className={`absolute inset-y-0 z-20 w-[2px] -ml-px pointer-events-none ${draft.trim.stuck ? 'bg-rose-500' : snapHit.current ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ left: `${lane.pct(draft.trim.at)}%` }}>
@@ -1851,8 +1867,9 @@ export const useVideoInsertLanes = (
   // No V2 lane while it is bare: dropping or putting a video brings it, and a file
   // dragged over the window shows it as somewhere to drop.
   // A Generate box shows its track too, even a new one above the top.
-  const bare = v2Hidden && !draggingFile && gen.boxes.length === 0 && !fill;
-  const highest = Math.max(top, fill?.track ?? 2, ...gen.boxes.map((box) => box.track));
+  const drafts = bin?.drafts ?? [];
+  const bare = v2Hidden && !draggingFile && gen.boxes.length === 0 && !fill && drafts.length === 0;
+  const highest = Math.max(top, fill?.track ?? 2, ...gen.boxes.map((box) => box.track), ...drafts.map((d) => d.track));
   const lanes: ExtraLane[] = [];
   if (!bare) for (let track = highest; track >= 2; track--) lanes.push(trackLane(track));
 

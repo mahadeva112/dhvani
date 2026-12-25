@@ -54,7 +54,7 @@ const requestBody = (req, schema) => {
   return parsed.data;
 };
 
-const generationConfig = (kind, picked) => {
+export const generationConfig = (kind, picked) => {
   const image = kind === 'image';
   const { url, apiKey, imageModel, videoModel, animationModel } = image ? config.mediaGeneration : config.videoGeneration;
   const section = image ? 'Image generation' : 'Video generation';
@@ -64,7 +64,7 @@ const generationConfig = (kind, picked) => {
   return { gateway: { url: image ? mediaGatewayUrl(url) : videoGatewayUrl(url), apiKey }, model };
 };
 
-const referenceImage = (reference) => {
+export const referenceImage = (reference) => {
   if (!reference) return undefined;
   const bytes = Buffer.from(reference, 'base64');
   const type = imageMime(bytes);

@@ -70,8 +70,8 @@ export const imageMime = (bytes) => {
   return null;
 };
 
-export const generateGatewayImage = async (gateway, model, prompt, signal) => {
-  const result = await readJson(await ask(gateway, '/images/generations', jsonPost({ model, prompt, n: 1 }), 300_000, signal));
+/** The picture in an images reply: its bytes, or fetched from the address it gives. */
+const readImage = async (gateway, result, signal) => {
   const image = result?.data?.[0];
   if (typeof image?.b64_json === 'string') {
     const bytes = Buffer.from(image.b64_json, 'base64');
@@ -90,6 +90,34 @@ export const generateGatewayImage = async (gateway, model, prompt, signal) => {
     }
   }
   throw invalidReply('The media gateway did not return a PNG, JPEG, or WebP image.');
+};
+
+export const generateGatewayImage = async (gateway, model, prompt, signal) =>
+  readImage(gateway, await readJson(await ask(gateway, '/images/generations', jsonPost({ model, prompt, n: 1 }), 300_000, signal)), signal);
+
+/**
+ * Pictures given to the model with what to change: the first is the one
+ * changed, any others are to go by. OpenAI's way of asking (/images/edits),
+ * which LiteLLM also has for Gemini's picture models. Each is sent as
+ * `image`, as LiteLLM reads several.
+ */
+export const editGatewayImage = async (gateway, model, prompt, pictures, signal) => {
+  const body = new FormData();
+  body.set('model', model);
+  body.set('prompt', prompt);
+  body.set('n', '1');
+  pictures.forEach(({ bytes, type }, n) => body.append('image', new Blob([bytes], { type }), `picture-${n + 1}.${type.split('/')[1]}`));
+  let response;
+  try {
+    response = await ask(gateway, '/images/edits', { method: 'POST', body }, 300_000, signal);
+  } catch (error) {
+    // The gateway, or this model on it, has no way to change a picture: said plainly, not as a broken address.
+    if (error instanceof ApiError && [404, 405, 501].includes(error.upstreamStatus ?? error.status)) {
+      throw new ApiError(`This gateway cannot change pictures with ${model}. Pick another picture model under the chat box. ${error.message}`, { status: 400, code: 'image_edit_unsupported', provider, upstreamStatus: error.upstreamStatus });
+    }
+    throw error;
+  }
+  return readImage(gateway, await readJson(response), signal);
 };
 
 const parseVideo = (result, apiKey) => {

@@ -47,6 +47,7 @@ test('image, video and translation use separate gateway settings', async (t) => 
   const { config, saveStoredKeys } = await import('../env.js');
   const { mediaGenerationRouter } = await import('./mediaGeneration.js');
   const { settingsRouter } = await import('./settings.js');
+  const { editChatRouter } = await import('./editChat.js');
 
   const providerRequests = [];
   const gateway = await listen(t, async (req, res) => {
@@ -63,7 +64,9 @@ test('image, video and translation use separate gateway settings', async (t) => 
       res.writeHead(200, { 'Content-Type': 'video/mp4' }).end(video);
     } else {
       res.setHeader('Content-Type', 'application/json');
-      if (endpoint === '/v1/images/generations') {
+      if (endpoint === '/v1/images/edits' && body.get('model') === 'image-alias') {
+        res.end(JSON.stringify({ data: [{ b64_json: png.toString('base64') }] }));
+      } else if (endpoint === '/v1/images/generations') {
         const image = body.prompt === 'image URL' ? { url: `${gateway}/image-file` } : { b64_json: png.toString('base64') };
         res.end(JSON.stringify({ data: [image] }));
       } else if (endpoint === '/v1/models' || endpoint === '/other/v1/models') {
@@ -82,7 +85,7 @@ test('image, video and translation use separate gateway settings', async (t) => 
 
   const app = express();
   app.use(express.json());
-  app.use('/api', settingsRouter, mediaGenerationRouter);
+  app.use('/api', settingsRouter, mediaGenerationRouter, editChatRouter);
   app.use((error, _req, res, _next) => res.status(error.status || 500).json(error.toJSON?.() || { error: { message: error.message } }));
   const api = `${await listen(t, app)}/api`;
   const settingsUrl = `${api}/settings/media-generation`;
@@ -171,6 +174,33 @@ test('image, video and translation use separate gateway settings', async (t) => 
       input: Buffer.from(await reel.arrayBuffer()), encoding: 'utf8',
     });
     assert.match(probe.stderr, /360x640/, 'cropped to fill the timeline picture');
+  });
+
+  await t.test('Chat makes a picture, and changes one by sending it', async () => {
+    const chat = `${api}/edit-chat/picture`;
+    const made = await post(chat, { prompt: 'image bytes', aspect: 16 / 9 });
+    assert.equal(made.status, 200);
+    assert.deepEqual(Buffer.from(await made.arrayBuffer()), png);
+    assert.equal(providerRequests.at(-1).path, '/v1/images/generations');
+    assert.match(providerRequests.at(-1).body.prompt, /16:9/);
+
+    const picture = png.toString('base64');
+    const changed = await post(chat, { prompt: 'make it night', aspect: 1, picture, reference: picture, marked: '40% to 60% across' });
+    assert.equal(changed.status, 200, await changed.clone().text());
+    const sent = providerRequests.at(-1);
+    assert.equal(sent.path, '/v1/images/edits');
+    assert.equal(sent.auth, 'Bearer media-only-key');
+    assert.equal(sent.body.getAll('image').length, 2);
+    assert.deepEqual(Buffer.from(await sent.body.getAll('image')[0].arrayBuffer()), png);
+    assert.match(sent.body.get('prompt'), /40% to 60% across[^]*make it night$/);
+
+    const before = providerRequests.length;
+    assert.equal((await post(chat, { prompt: 'x', aspect: 1, picture: Buffer.alloc(60).toString('base64') })).status, 400, 'not a picture');
+    assert.equal(providerRequests.length, before);
+    const cannot = await post(chat, { prompt: 'x', aspect: 1, picture, model: 'text-only' });
+    assert.equal(cannot.status, 400);
+    assert.match((await cannot.json()).error.message, /cannot change pictures with text-only/);
+    assert.equal(providerRequests.length, before + 1, 'asked once, never paid for twice');
   });
 
   const videoResponse = await post(`${mediaUrl}/video`, { kind: 'video', prompt: 'move the camera' });

@@ -6,6 +6,16 @@ import { createAppIcon } from './createAppIcon';
  */
 const DIAMONDS = 'M5 12l3 3-3 3-3-3zM15 2l3 3-3 3-3-3z';
 
+/** Talking with the editor: what is said, in a speech bubble. */
+export const ChatIcon = createAppIcon({
+  name: 'rail-chat',
+  size: 20,
+  node: [
+    ['path', { d: 'M4.75 3.75h10.5a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2h-5l-4 3v-3h-1.5a2 2 0 0 1-2-2v-6.5a2 2 0 0 1 2-2z' }],
+    ['path', { d: 'M6.25 7.75h7.5M6.25 10.75h4.5' }],
+  ],
+});
+
 /** Videos and pictures brought in: a pile of clips. */
 export const MediaIcon = createAppIcon({
   name: 'rail-media',

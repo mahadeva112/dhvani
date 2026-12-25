@@ -1,0 +1,167 @@
+/**
+ * Chat (Video edit): the user says in their own words what should be on the
+ * video; the model turns one sentence into a list of steps the app can do.
+ * It makes nothing itself: pictures are made and changed by the picture model
+ * (routes/editChat.js), texts are ordinary text clips (services/sayIt.ts
+ * checks their words again), and all of it stays a draft until it is kept.
+ *
+ * What was not understood, or cannot be done here, always comes back in "not":
+ * a part of the sentence is never dropped in silence.
+ */
+import { SAY_FIELDS } from './sayIt.js';
+
+export const MAX_CHAT = 2000;
+/** The most one sentence may do at once. */
+export const MAX_STEPS = 8;
+const ZOOMS = ['in', 'out', 'left', 'right', 'none'];
+/** An own animation in layers is Say it's work: here a text gets the ready ones. */
+const TEXT_FIELDS = SAY_FIELDS.filter((k) => !['build', 'words', 'keys', 'start', 'end'].includes(k));
+
+const line = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
+const isNum = (value) => value !== null && value !== '' && typeof value !== 'boolean' && Number.isFinite(Number(value));
+const num = (value, fallback) => (isNum(value) ? Number(value) : fallback);
+const list = (raw, max) => (Array.isArray(raw) ? raw : []).slice(0, max);
+
+/** The request made safe; null when nothing was said. */
+export const chatRequest = (body) => {
+  const say = typeof body?.say === 'string' ? body.say.trim().slice(0, MAX_CHAT) : '';
+  if (!say) return null;
+  const spoken = (raw) => {
+    const text = line(raw?.text, 400);
+    return text && num(raw?.end, 0) > num(raw?.start, 0) ? { n: Math.max(1, Math.round(num(raw.n, 1))), start: num(raw.start, 0), end: num(raw.end, 0), text } : null;
+  };
+  const options = (raw) =>
+    list(raw, 200)
+      .map((o) => ({ id: line(o?.id, 40), label: line(o?.label, 60) }))
+      .filter((o) => o.id);
+  const o = body?.options ?? {};
+  return {
+    say,
+    before: list(body?.before, 200).slice(-8).map((t) => ({ said: line(t?.said, 400), did: line(t?.did, 400) })).filter((t) => t.said),
+    line: spoken(body?.line),
+    lines: list(body?.lines, 12).map(spoken).filter(Boolean),
+    things: list(body?.things, 40)
+      .map((t) => ({
+        id: line(t?.id, 60),
+        kind: t?.kind === 'text' ? 'text' : 'picture',
+        name: line(t?.name, 120),
+        start: num(t?.start, 0),
+        end: num(t?.end, 0),
+        ...(t?.draft === true ? { draft: true } : {}),
+        ...(t?.picked === true ? { picked: true } : {}),
+        ...(ZOOMS.includes(t?.zoom) ? { zoom: t.zoom } : {}),
+        ...(t?.now && typeof t.now === 'object' && !Array.isArray(t.now) ? { now: t.now } : {}),
+      }))
+      .filter((t) => t.id),
+    frame: body?.frame === true,
+    canFrame: body?.canFrame !== false,
+    marked: line(body?.marked, 200),
+    reference: body?.reference === true,
+    aspect: Math.min(4, Math.max(0.25, num(body?.aspect, 16 / 9))),
+    playhead: Math.max(0, num(body?.playhead, 0)),
+    length: Math.max(0.5, num(body?.length, 10)),
+    options: { effects: options(o.effects), animIn: options(o.animIn), animOut: options(o.animOut), loops: options(o.loops), fontKinds: options(o.fontKinds) },
+  };
+};
+
+const named = (items) => items.map((o) => (o.label && o.label.toLowerCase() !== o.id.toLowerCase() ? `${o.id} (${o.label})` : o.id)).join(', ');
+const secs = (n) => n.toFixed(2);
+
+export const chatPrompt = (r) => `You are an expert video editor's assistant. The user talks to you in any language or mix (Bangla, Hindi, English, or these typed in Latin letters). Turn what they say into steps for the video.
+
+THE VIDEO: width ÷ height is ${r.aspect.toFixed(3)}, ${secs(r.length)} s long; the playhead is at ${secs(r.playhead)} s.
+${r.line ? `THE LINE AT THE PLAYHEAD ("this line", "here"): line ${r.line.n}, ${secs(r.line.start)} to ${secs(r.line.end)} s: """${r.line.text}"""` : 'No line is spoken at the playhead: "here" is from the playhead on.'}
+${r.lines.length ? `LINES NEAR IT:\n${r.lines.map((l) => `- line ${l.n}, ${secs(l.start)} to ${secs(l.end)} s: ${l.text}`).join('\n')}` : ''}
+${r.things.length ? `WHAT IS THERE AND CAN BE CHANGED ("draft": made in this chat, not kept yet; "picked": the user has it picked, "it" and "this" usually mean it):\n${r.things.map((t) => JSON.stringify(t)).join('\n')}` : 'NOTHING IS THERE YET THAT CAN BE CHANGED.'}
+${r.frame ? 'THE USER GAVE THE VIDEO’S OWN FRAME AT THE PLAYHEAD to change: a change of the picture is about it ("of":"frame").' : ''}
+${r.marked ? `THE USER MARKED A PLACE on the picture: ${r.marked}. "this", "here" and "it" in a picture change mean what is in that place.` : ''}
+${r.reference ? 'THE USER ADDED A PICTURE OF THEIR OWN: the picture model sees it too ("like this picture", "these colours").' : ''}
+${r.before.length ? `\nBEFORE, oldest first (all done already, never again):\n${r.before.map((t) => `- user: ${t.said}\n  done: ${t.did || 'nothing'}`).join('\n')}` : ''}
+
+WHAT THE USER SAYS NOW:
+"""
+${r.say}
+"""
+
+STEPS you can give, in the order they should happen (at most ${MAX_STEPS}):
+1. A new picture over the video:
+   {"do":"picture","name":"1 to 3 words in the user's language","prompt":"what is in the picture, in English","zoom":Z,"start":seconds,"end":seconds}
+   The prompt is for a picture model: the subject, the place, the light, the mood, photographic unless another style is said. No text in the picture unless asked for.
+2. A picture changed (day to night, take something away, put something in, other colours):
+   {"do":"edit","of":ID${r.canFrame ? ' or "frame"' : ''},"name":"1 to 3 words: what it becomes","prompt":"in English: exactly what to change, and nothing else"}
+   "of" is the id of a picture above${r.canFrame ? ', or "frame" for the video’s own picture at the playhead' : ''}.
+3. A picture moved, held longer or shorter, or its slow zoom changed: {"do":"move","of":ID,"zoom":Z,"start":seconds,"end":seconds} (only what changes).
+4. A text: {"do":"text","of":ID of a text above, or null for a new one,"start":seconds,"end":seconds,"change":{…}}
+   change holds only what is asked for:
+   - text: ONLY words the user gave for it, letter for letter (usually in quotes). Never write, translate, correct or add a word. Without words given, leave it out: a new text then shows the line's own words.
+   - x, y: its middle, 0 to 1 across and down. size: letter height in % of the picture's height, 2 to 30 (a title 9 to 15).
+   - color, accent: "#rrggbb" (accent is the look's second colour). effect: ${named(r.options.effects) || 'plain'}.
+   - fontKind: ${named(r.options.fontKinds) || 'sans'}. bold: true or false. rotation: degrees. behind: true puts it behind the person.
+   - animIn: ${named(r.options.animIn) || 'fade'}. animSeconds: 0.1 to 1.5. animOut: ${named(r.options.animOut) || 'fade'}. outSeconds: 0.1 to 1.5. loop: ${named(r.options.loops) || 'none'}. loopSpeed: 0.25 to 3.
+5. A draft above taken away: {"do":"remove","of":ID}. Only what has "draft":true; anything else goes in "not" (the user picks it and presses Delete).
+Z is "in" (slowly closer), "out" (slowly away), "left" or "right" (gliding across) or "none". Leave zoom out when it is not spoken of.
+Leave start and end out for the line at the playhead (or 4 seconds from the playhead when there is none); give them when another line or time is named.
+
+RULES
+- One sentence may hold several wishes: do every one of them. "Put a river here, zoom in slowly, yellow words on top" is a picture with "zoom":"in" and a text.
+- A new picture replaces nothing: to change the one that is there, use "edit" with its id, never a new "picture".
+- Several changes of the same picture in one sentence are ONE "edit"; what a new picture should be like all goes in its one prompt.
+- People in a picture: never a change of anyone's face, body, age, clothes or pose, and never a picture of a real, named person. Put such a wish in "not" and say why. What is around them may change.
+- Cutting the video, its sound, its captions, the dub and exporting are not done here: put them in "not".
+- Every part of the sentence you did not turn into a step goes in "not", in the user's own words with a short reason. Nothing is left out in silence.
+- Fill "ask" (and give no steps) only when you cannot tell what is wanted.
+
+ANSWER with ONLY this JSON:
+{"reply":"what you did, one or two short plain sentences","steps":[…],"not":["…"],"ask":""}
+"reply", "not" and "ask" are in the language and script the user wrote in.`;
+
+const spanOf = (raw) => ({ ...(isNum(raw.start) ? { start: Math.max(0, Number(raw.start)) } : {}), ...(isNum(raw.end) ? { end: Math.max(0, Number(raw.end)) } : {}) });
+
+/** The model's answer made safe: only steps the app has, on things that are there. */
+export const readChat = (answer, request) => {
+  const raw = Array.isArray(answer) ? answer[0] : answer;
+  const kindOf = new Map((request?.things ?? []).map((t) => [t.id, t.kind]));
+  const drafts = new Set((request?.things ?? []).filter((t) => t.draft).map((t) => t.id));
+  const not = list(raw?.not, 8).map((s) => line(s, 300)).filter(Boolean);
+  const steps = [];
+  let lost = 0;
+  for (const s of list(raw?.steps, 40)) {
+    const of = typeof s?.of === 'string' ? s.of.trim() : '';
+    const prompt = typeof s?.prompt === 'string' ? s.prompt.trim().slice(0, 4000) : '';
+    const name = line(s?.name, 60);
+    const zoom = ZOOMS.includes(s?.zoom) ? { zoom: s.zoom } : {};
+    let step = null;
+    if (s?.do === 'picture' && prompt) step = { do: 'picture', name, prompt, ...zoom, ...spanOf(s) };
+    else if (s?.do === 'edit' && prompt && (of === 'frame' ? request?.canFrame !== false : kindOf.get(of) === 'picture')) step = { do: 'edit', of, name, prompt };
+    else if (s?.do === 'move' && kindOf.get(of) === 'picture') {
+      const change = { ...zoom, ...spanOf(s) };
+      if (Object.keys(change).length) step = { do: 'move', of, ...change };
+    } else if (s?.do === 'text' && (!of || kindOf.get(of) === 'text')) {
+      const given = s.change && typeof s.change === 'object' && !Array.isArray(s.change) ? s.change : {};
+      const change = Object.fromEntries(TEXT_FIELDS.filter((k) => Object.hasOwn(given, k) && given[k] !== undefined && given[k] !== null).map((k) => [k, given[k]]));
+      if (!of || Object.keys(change).length || isNum(s.start) || isNum(s.end)) step = { do: 'text', of: of || null, change, ...spanOf(s) };
+    } else if (s?.do === 'remove' && drafts.has(of)) step = { do: 'remove', of };
+    if (step && steps.length < MAX_STEPS) steps.push(step);
+    else lost++;
+  }
+  // `lost`: steps the app could not take; the chat says so (services/editChat.ts).
+  return { reply: line(raw?.reply, 600), steps, not, ask: line(raw?.ask, 300), lost };
+};
+
+/** What the picture model is told: the change, and everything that must stay. */
+export const picturePrompt = ({ prompt, marked, reference }) =>
+  [
+    'Change the first picture exactly as asked, and give back the whole picture in the same size, shape and framing.',
+    marked ? `The change is only in this place of the picture: ${marked}. Everything outside it stays exactly as it is.` : 'Everything that is not named stays exactly as it is: the composition, the things in it, their places.',
+    reference ? 'The second picture is only for reference (its colours, light, style, or the thing named); do not copy it in whole.' : '',
+    'Never change the face, body, age, clothes or pose of any person in it, and add no words.',
+    `THE CHANGE: ${prompt}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+/** A new picture's prompt with the shape it will be shown in: the gateway's request has no size every model takes. */
+export const newPicturePrompt = (prompt, aspect) => {
+  const shape = aspect > 1.2 ? `wide, landscape (${aspect > 1.6 ? '16:9' : '4:3'})` : aspect < 0.85 ? `tall, portrait (${aspect < 0.65 ? '9:16' : '4:5'})` : 'square (1:1)';
+  return `${prompt}\n\nThe picture is ${shape} and fills the whole frame, with no border and no words in it unless asked for above. No real, named person.`;
+};
