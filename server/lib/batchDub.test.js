@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -40,10 +40,11 @@ const syncAnswer = (good) => {
 const silence = (samples) => pcmToWav(Buffer.alloc(samples * 2), { sampleRate: RATE });
 
 const makeApi = ({ good = true, failLanguage = null, holdSync = null, tier = 'enterprise', takeSpeech = 2.9 } = {}) => {
-  const seen = { transcribed: 0, translated: [], synced: [], takes: 0, rendered: 0, cancelled: 0, banks: 0, most: 0, now: 0 };
+  const seen = { transcribed: 0, translated: [], synced: [], takes: 0, rendered: 0, cancelled: 0, strayCancels: 0, banks: 0, most: 0, now: 0 };
   let bankSamples = 0;
   let refuseBank = true;
-  let stopSync = null;
+  /** Syncs held now, by their job, as the server knows them: a cancel stops the one it names and no other. */
+  const held = new Map();
   const api = {
     seen,
     failLanguage,
@@ -67,10 +68,11 @@ const makeApi = ({ good = true, failLanguage = null, holdSync = null, tier = 'en
         seen.most = Math.max(seen.most, seen.now);
         try {
           if (json.language === api.failLanguage) throw Object.assign(new Error('ElevenLabs stopped answering.'), { code: 'upstream' });
-          if (holdSync) await Promise.race([holdSync(), new Promise((_, no) => (stopSync = () => no(Object.assign(new Error('stopped'), { code: 'cancelled' }))))]);
+          if (holdSync) await Promise.race([holdSync(), new Promise((_, no) => held.set(json.jobId, () => no(Object.assign(new Error('stopped'), { code: 'cancelled' }))))]);
           else await new Promise((r) => setTimeout(r, 15));
         } finally {
           seen.now -= 1;
+          held.delete(json.jobId);
         }
         seen.synced.push({ language: json.language, seed: json.seed, voiceId: json.voiceId, words: json.segments.map((s) => s.textTarget) });
         const made = syncAnswer(good);
@@ -78,10 +80,13 @@ const makeApi = ({ good = true, failLanguage = null, holdSync = null, tier = 'en
         return made;
       }
       if (route.endsWith('/cancel')) {
-        if (!stopSync) throw Object.assign(new Error('No sync with that id is running.'), { code: 'sync_not_found' });
+        const stop = held.get(decodeURIComponent(route.split('/').at(-2)));
+        if (!stop) {
+          seen.strayCancels += 1;
+          throw Object.assign(new Error('No sync with that id is running.'), { code: 'sync_not_found' });
+        }
         seen.cancelled += 1;
-        stopSync();
-        stopSync = null;
+        stop();
         return {};
       }
       if (route.startsWith('/sync/jobs/')) return { phase: 'voicing', unitsVoiced: 1, unitsToVoice: 3 };
@@ -117,6 +122,10 @@ const makeApi = ({ good = true, failLanguage = null, holdSync = null, tier = 'en
   return api;
 };
 
+/** Every queue a test made. One still holding a voice asks after it for ever, so a test that fails half way would never let the file end. */
+const made = [];
+afterEach(() => Promise.all(made.splice(0).map((queue) => queue.clear())));
+
 const setup = (names = ['talk.mp4'], options = {}) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-batch-test-'));
   const files = names.map((name) => {
@@ -125,14 +134,17 @@ const setup = (names = ['talk.mp4'], options = {}) => {
     return file;
   });
   const api = makeApi(options);
-  const make = (over = api) =>
-    createBatchQueue({
+  const make = (over = api) => {
+    const queue = createBatchQueue({
       dir: path.join(root, 'queue'),
       api: over,
       extract: async () => null,
       defaults: { modelId: 'eleven_v4' },
       tools: { sound: async () => Buffer.alloc(32000), mux: async (_video, _audio, out) => fs.writeFileSync(out, 'mp4'), probe: async () => 12, space: async () => null },
     });
+    made.push(queue);
+    return queue;
+  };
   return { root, files, api, make, queue: make() };
 };
 const until = async (check, what = 'it', ms = 5000) => {
@@ -394,8 +406,23 @@ test('pause stops the voice, resume goes on; a restart does too', async () => {
   assert.deepEqual(next.state().dubs.map((d) => d.state), ['done', 'done']);
   assert.equal(later.seen.transcribed, 0);
   assert.equal(later.seen.translated.length, 0);
-  // The queue from before is still holding its voice: let it go, so nothing is left asking.
-  await queue.clear();
+});
+
+test('paused before anything is asked of the voice: nothing is there to stop, and it goes on when resumed', async () => {
+  const { files, api, queue } = setup(['talk.wav']);
+  await queue.start({ files: [{ path: files[0], languages: ['Hindi'] }], options: { ask: true } });
+  await until(() => queue.state().dubs[0].state === 'ask');
+  // In one go, so the pause comes while the voice's words are still being read.
+  queue.allow();
+  assert.equal(queue.state().dubs[0].state, 'voicing');
+  queue.pause();
+  await until(() => queue.state().dubs[0].state === 'queued', 'the voice to stop');
+  assert.equal(api.seen.synced.length, 0);
+  queue.resume();
+  await over(queue);
+  assert.equal(queue.state().dubs[0].state, 'done', queue.state().dubs[0].error);
+  assert.equal(api.seen.synced.length, 1);
+  assert.equal(api.seen.cancelled + api.seen.strayCancels, 0, 'no other job was asked to stop');
 });
 
 test('a dub left out while it is voiced lets the next one in', async () => {

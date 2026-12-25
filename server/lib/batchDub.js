@@ -458,6 +458,8 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     S.dubs.filter((d) => d !== dub && d.state === 'voicing' && orderOf(d) === orderOf(dub)).reduce((sum, d) => sum + (d.expected || 0), 0);
 
   const voice = async (dub, check) => {
+    // Nothing is asked of the voice yet: the id here is the translation's (or an earlier sync's), and a pause must not go on asking to stop that one after the dub has gone on.
+    dub.jobId = null;
     const file = fileOf(dub);
     const [source, words] = await Promise.all([readJson(cuesFile(file)), readJson(path.join(dubDir(dub), 'words.json'))]);
     const texts = words.cues.map((c) => c.translatedText || '');
