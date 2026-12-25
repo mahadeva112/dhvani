@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.47',
+    changes: [
+      'Memory, in Tools: tell Dhvani how you work, in any language, such as "subtitles never more than two lines", and new projects start that way, from the translation to the export. It also asks when you change the same word in three lines or choose the same thing in three projects. Nothing is kept without your yes.',
+      'Video edit: AI tools has a new page, Story. Give it raw footage: it looks at every shot, hears what is said and drafts a short film with big moving texts in the speaker\'s own words, on a timeline of its own. Change what you like, then Keep. It uses your AI key, and ElevenLabs to hear the footage.',
+      'My style: Story sees which looks you choose again and again, and asks whether to use them in your next film.',
+    ],
+  },
+  {
     version: '1.6.46',
     changes: [
       'ClickUp takes one line on the first page, as Projects does. All tasks opens a window with everything: people on the left, tasks grouped by status in ClickUp\'s own colours, with the day, the script and who works on each, and a box to find a task.',
