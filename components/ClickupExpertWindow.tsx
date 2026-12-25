@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, ExternalLink, ListChecks, Loader2, PanelRightClose, PanelRightOpen, Play, RefreshCw, Search, Send, Square, X } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ExternalLink, ListChecks, Loader2, PanelRightClose, PanelRightOpen, Play, RefreshCw, Search, Send, Square, X } from 'lucide-react';
 import { ToolWindow } from './ToolWindow';
 import { Select, type SelectOption } from './Select';
-import { KindPill, StatusPill } from './ClickupTasks';
+import { Avatar, DueMark, PlatformTile, ScriptMark, StatusBar, StatusName, TasksEmpty, TasksLoading, kindOf, taskPeople } from './ClickupTasks';
 import type { BatchJob } from '../types';
 import { jobStage } from '../services/projects';
 import {
@@ -29,7 +29,8 @@ import {
 /*
  * ClickUp expert view (Mock A+C, 2026-12-17): the Monthly Calendar as a
  * dense table on the left (views, search, sort, group by status, many tasks
- * picked at once) and the picked task in full on the right (fields edited in
+ * picked at once; restyled 2026-12-25 with the parts of From ClickUp) and the
+ * picked task in full on the right (fields edited in
  * place, comments, Logs, time). Keyboard first: J/K move, X picks, Space hides
  * the panel, Enter opens the task in Dhvani. A status changes only when the
  * user picks one and presses Move.
@@ -64,14 +65,6 @@ const addDays = (iso: string, n: number) => {
   d.setDate(d.getDate() + n);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const dueText = (iso: string) => {
-  if (!iso) return '';
-  const t = today();
-  if (iso === t) return 'Today';
-  if (iso === addDays(t, 1)) return 'Tomorrow';
-  return new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-};
-const dueTone = (iso: string) => (!iso ? 'text-slate-600' : iso < today() ? 'text-rose-300' : iso === today() ? 'text-amber-300' : 'text-slate-300');
 const dayText = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const ago = (ms: number) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
@@ -97,16 +90,6 @@ const typing = (el: EventTarget | null) => {
 
 const Kbd: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <kbd className="inline-flex items-center h-[17px] px-1 rounded border border-slate-700 border-b-2 bg-slate-900 font-mono text-[10.5px] text-slate-400">{children}</kbd>
-);
-
-const Avatar: React.FC<{ initials: string; color?: string; title?: string }> = ({ initials, color, title }) => (
-  <span
-    title={title}
-    className="w-5 h-5 shrink-0 rounded-full inline-flex items-center justify-center text-[9.5px] font-bold text-slate-950"
-    style={{ background: color || '#8b8e98' }}
-  >
-    {initials.slice(0, 2)}
-  </span>
 );
 
 /** Where the task's project stands in Dhvani. */
@@ -274,6 +257,15 @@ export const ClickupExpertWindow: React.FC<{
       .filter((s) => by.has(s))
       .map((s) => ({ status: s, rows: by.get(s)! }));
   }, [shown, groupBy, statusOrder]);
+  /** The view's tasks by status, for the bar on top. */
+  const barParts = useMemo(
+    () =>
+      [...statusOrder]
+        .reverse()
+        .map((status) => ({ status, count: shown.filter((t) => t.status === status).length, color: statusColor(status) || '#87909e' }))
+        .filter((x) => x.count > 0),
+    [statusOrder, shown, statusColor]
+  );
   const flat = useMemo(() => groups.flatMap((g) => g.rows), [groups]);
 
   // Always one row in hand while there are rows.
@@ -365,7 +357,7 @@ export const ClickupExpertWindow: React.FC<{
 
   const sortBy = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: 1 }));
   const sortHead = (k: SortKey, label: string) => (
-    <th className="px-2 py-2 text-left font-semibold whitespace-nowrap">
+    <th className="px-2 text-left font-medium whitespace-nowrap">
       <button type="button" onClick={() => sortBy(k)} className={`inline-flex items-center gap-1 cursor-default hover:text-slate-200 ${sort.key === k ? 'text-slate-200' : ''}`}>
         {label}
         {sort.key === k && (sort.dir === 1 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />)}
@@ -373,8 +365,12 @@ export const ClickupExpertWindow: React.FC<{
     </th>
   );
 
-  const wide = !panel; // Video, People and Logged come back when the panel hides.
-  const cols = wide ? 10 : 7;
+  const wide = !panel; // People and Logged come back when the panel hides.
+  const grouped = groupBy === 'status';
+  // A narrow window keeps the title and the day; the panel has the rest.
+  const extra = panel ? 'max-lg:hidden' : 'max-md:hidden';
+  // Under status headers the Status column would only say the same again.
+  const cols = 6 + (grouped ? 0 : 1) + (wide ? 2 : 0);
   const statusOptions: SelectOption[] = statusOrder.map((s) => ({ value: s, label: s, color: statusColor(s) || undefined }));
 
   return (
@@ -383,13 +379,13 @@ export const ClickupExpertWindow: React.FC<{
       title="ClickUp"
       subtitle={`Monthly Calendar · ${tasks ? `${tasks.length} tasks` : 'reading…'}`}
       icon={ListChecks}
-      tone="violet"
+      tone="indigo"
       widthClassName="max-w-[96rem]"
       heightClassName="h-[90vh]"
       bodyScrolls={false}
       headerExtra={
         <div className="flex items-center gap-1.5">
-          <label className="h-8 w-[15rem] px-2.5 rounded-lg border border-edge bg-slate-950/60 flex items-center gap-2 text-slate-500 focus-within:border-violet-500/60">
+          <label className="h-8 w-[15rem] px-2.5 rounded-lg border border-edge bg-slate-950/60 flex items-center gap-2 text-slate-500 focus-within:border-indigo-500/60">
             <Search className="w-3.5 h-3.5 shrink-0" />
             <input
               ref={searchRef}
@@ -412,7 +408,7 @@ export const ClickupExpertWindow: React.FC<{
             onClick={() => setPanel((p) => !p)}
             title={panel ? 'Hide the task panel (Space)' : 'Show the task panel (Space)'}
             aria-label={panel ? 'Hide the task panel' : 'Show the task panel'}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-default ${panel ? 'bg-violet-500/15 text-violet-200' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-default ${panel ? 'bg-indigo-500/15 text-indigo-200' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
           >
             {panel ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
           </button>
@@ -458,90 +454,102 @@ export const ClickupExpertWindow: React.FC<{
     >
       <div className="flex-1 min-h-0 flex flex-col">
         {/* Views */}
-        <div className="shrink-0 flex items-end gap-0.5 px-3 border-b border-edge bg-slate-900 overflow-x-auto">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              onClick={() => setView(v.id)}
-              className={`h-9 px-3 -mb-px border-b-2 text-[12.5px] whitespace-nowrap cursor-default flex items-center gap-1.5 ${
-                view === v.id ? 'border-violet-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {v.label} <span className="text-[11px] text-slate-500 tabular-nums">{tasks ? viewCounts.get(v.id) : ''}</span>
-            </button>
-          ))}
-          <span className="flex-1" />
-          <span className="self-center flex items-center gap-2 py-1.5">
-            <span className="text-[12px] text-slate-500">Group by</span>
-            <Select
-              value={groupBy}
-              onChange={(v) => setGroupBy(v as 'status' | 'none')}
-              options={[
-                { value: 'status', label: 'Status' },
-                { value: 'none', label: 'None' },
-              ]}
-              segmented
-              size="sm"
-              ariaLabel="Group by"
-            />
-          </span>
+        <div className="shrink-0 px-5 pt-4 pb-2.5 border-b border-edge">
+          <StatusBar parts={barParts} />
+          <div className="mt-2.5 flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+            {VIEWS.map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => setView(v.id)}
+                aria-pressed={view === v.id}
+                className={`shrink-0 h-7 px-2.5 rounded-lg text-[12px] whitespace-nowrap transition-colors cursor-default flex items-center gap-1.5 ${
+                  view === v.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+                }`}
+              >
+                {v.label} <span className="text-[11.5px] text-slate-500 tabular-nums">{tasks ? viewCounts.get(v.id) : ''}</span>
+              </button>
+            ))}
+            <span className="flex-1" />
+            <span className="shrink-0 flex items-center gap-2">
+              <span className="text-[12px] text-slate-500">Group by</span>
+              <Select
+                value={groupBy}
+                onChange={(v) => {
+                  setGroupBy(v as 'status' | 'none');
+                  // The Status column goes with the grouping: sort by day again.
+                  if (v === 'status' && sort.key === 'status') setSort({ key: 'due', dir: 1 });
+                }}
+                options={[
+                  { value: 'status', label: 'Status' },
+                  { value: 'none', label: 'None' },
+                ]}
+                segmented
+                size="sm"
+                ariaLabel="Group by"
+              />
+            </span>
+          </div>
         </div>
 
         <div className="flex-1 min-h-0 flex">
           {/* Table */}
           <div className="relative flex-1 min-w-0 flex flex-col">
-            <div ref={tableRef} className="flex-1 min-h-0 overflow-auto">
-              {error && <p className="px-4 py-3 text-[12.5px] text-rose-300">{error}</p>}
-              {!tasks && !error && (
-                <p className="px-4 py-3 text-[12.5px] text-slate-500 flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading ClickUp…
-                </p>
+            <div ref={tableRef} className="flex-1 min-h-0 overflow-auto [scrollbar-width:thin] flex flex-col">
+              {error && (
+                <div role="alert" className="shrink-0 mx-5 my-3 flex items-center gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.05] px-3 py-2.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span className="min-w-0 flex-1 text-[12.5px] text-slate-300 truncate" title={error}>
+                    {error}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void load(true)}
+                    disabled={loading}
+                    className="shrink-0 h-8 px-3 rounded-lg border border-edge bg-white/[0.03] hover:bg-white/[0.07] text-[12px] font-medium text-slate-200 disabled:opacity-50 cursor-default"
+                  >
+                    {loading ? 'Trying…' : 'Try again'}
+                  </button>
+                </div>
               )}
-              {tasks && (
-                <table className="w-full border-collapse text-[12.5px]">
-                  <thead className="sticky top-0 z-10 bg-slate-950 text-[11px] uppercase tracking-[.03em] text-slate-500">
-                    <tr className="border-b border-edge">
-                      <th className="w-8 pl-3 pr-1 py-2 text-left">
+              {!tasks && !error && <TasksLoading />}
+              {tasks && flat.length === 0 && (
+                <TasksEmpty searching={Boolean(query.trim())}>{query.trim() ? `No task matches "${query.trim()}".` : 'Nothing in this view.'}</TasksEmpty>
+              )}
+              {tasks && flat.length > 0 && (
+                <table className="w-full border-separate border-spacing-0 text-[12.5px]">
+                  <thead className="sticky top-0 z-10 bg-slate-900 text-[11.5px] text-slate-500">
+                    <tr className="h-8">
+                      <th className="w-9 pl-5 pr-1 text-left">
                         <button
                           type="button"
                           role="checkbox"
                           aria-checked={allPicked}
                           aria-label="Pick every task shown"
                           onClick={() => setPicked(allPicked ? new Set() : new Set(flat.map((t) => t.id)))}
-                          className={`w-[15px] h-[15px] rounded border-[1.5px] flex items-center justify-center cursor-default ${allPicked ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}
+                          className={`w-[15px] h-[15px] rounded border-[1.5px] flex items-center justify-center cursor-default ${allPicked ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-slate-600 hover:border-slate-400'}`}
                         >
                           {allPicked && <Check className="w-2.5 h-2.5" strokeWidth={3.5} />}
                         </button>
                       </th>
-                      {sortHead('status', 'Status')}
-                      {sortHead('due', 'Due')}
                       {sortHead('name', 'Task')}
-                      <th className="px-2 py-2 text-left font-semibold">Type</th>
-                      <th className="px-2 py-2 text-left font-semibold">Script</th>
-                      {wide && <th className="px-2 py-2 text-left font-semibold">Video</th>}
-                      {wide && <th className="px-2 py-2 text-left font-semibold">People</th>}
-                      <th className="px-2 py-2 text-left font-semibold whitespace-nowrap">In Dhvani</th>
-                      {wide && <th className="px-2 pr-3 py-2 text-left font-semibold">Logged</th>}
+                      {!grouped && sortHead('status', 'Status')}
+                      <th className={`px-2 text-left font-medium ${extra}`}>Type</th>
+                      {sortHead('due', 'Due')}
+                      <th className={`px-2 text-left font-medium ${extra}`}>Script</th>
+                      {wide && <th className={`px-2 text-left font-medium ${extra}`}>People</th>}
+                      <th className={`px-2 text-left font-medium whitespace-nowrap ${extra}`}>In Dhvani</th>
+                      {wide && <th className={`px-2 pr-5 text-left font-medium ${extra}`}>Logged</th>}
                     </tr>
                   </thead>
                   <tbody>
-                    {flat.length === 0 && (
-                      <tr>
-                        <td colSpan={cols} className="px-4 py-6 text-center text-slate-500">
-                          {query ? 'No task matches.' : 'Nothing in this view.'}
-                        </td>
-                      </tr>
-                    )}
                     {groups.map((g) => (
                       <React.Fragment key={g.status || 'all'}>
                         {g.status && (
-                          <tr className="bg-slate-900 border-b border-edge">
-                            <td colSpan={cols} className="pl-3 py-1.5">
-                              <span className="inline-flex items-center gap-2">
-                                <StatusPill status={g.status} color={statusColor(g.status)} />
-                                <span className="text-[11.5px] text-slate-500 tabular-nums">{g.rows.length}</span>
-                              </span>
+                          <tr>
+                            <td colSpan={cols} className="sticky top-8 z-[5] h-9 pl-5 bg-slate-900 text-[12px] font-semibold text-slate-300">
+                              <StatusName status={g.status} color={statusColor(g.status)} />
+                              <span className="ml-2 font-normal text-slate-500 tabular-nums">{g.rows.length}</span>
                             </td>
                           </tr>
                         )}
@@ -555,9 +563,10 @@ export const ClickupExpertWindow: React.FC<{
                               data-task={t.id}
                               onClick={() => setCurId(t.id)}
                               onDoubleClick={() => onOpenTask(t)}
-                              className={`h-[34px] border-b border-edge/70 cursor-default ${isPicked ? 'bg-violet-500/[0.09]' : isCur ? 'bg-white/[0.045]' : 'hover:bg-white/[0.025]'}`}
+                              // Clear of the sticky headers when the keys move up to it.
+                              className={`h-10 scroll-mt-[4.25rem] cursor-default transition-colors ${isPicked ? 'bg-indigo-500/[0.12]' : isCur ? 'bg-white/[0.06]' : 'hover:bg-white/[0.03]'}`}
                             >
-                              <td className={`pl-3 pr-1 ${isCur ? 'shadow-[inset_2px_0_0_#8b5cf6]' : ''}`}>
+                              <td className={`pl-5 pr-1 ${isCur ? 'shadow-[inset_2px_0_0_var(--color-indigo-500)]' : ''}`}>
                                 <button
                                   type="button"
                                   role="checkbox"
@@ -567,44 +576,44 @@ export const ClickupExpertWindow: React.FC<{
                                     e.stopPropagation();
                                     togglePick(t.id, e.shiftKey);
                                   }}
-                                  className={`w-[15px] h-[15px] rounded border-[1.5px] flex items-center justify-center cursor-default ${isPicked ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600 hover:border-slate-400'}`}
+                                  className={`w-[15px] h-[15px] rounded border-[1.5px] flex items-center justify-center cursor-default ${isPicked ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-slate-600 hover:border-slate-400'}`}
                                 >
                                   {isPicked && <Check className="w-2.5 h-2.5" strokeWidth={3.5} />}
                                 </button>
                               </td>
-                              <td className="px-2 whitespace-nowrap">
-                                <StatusPill status={t.status} color={t.statusColor} />
-                              </td>
-                              <td className={`px-2 whitespace-nowrap tabular-nums ${dueTone(t.due)}`}>{dueText(t.due) || '—'}</td>
                               <td className="px-2 max-w-0 w-full">
-                                <span className="block truncate text-slate-100" title={t.name}>
-                                  {t.englishTitle || t.name}
-                                  {t.localTitle && <span className="text-slate-500"> · {t.localTitle}</span>}
+                                <span className="flex items-center gap-2.5">
+                                  <PlatformTile platform={t.video.platform} linked={Boolean(t.video.id)} small />
+                                  <span className="min-w-0 truncate leading-6 font-medium text-slate-100" title={t.localTitle ? `${t.name}\n${t.localTitle}` : t.name}>
+                                    {t.englishTitle || t.name}
+                                    {t.localTitle && <span className="font-normal text-slate-500"> · {t.localTitle}</span>}
+                                  </span>
                                 </span>
                               </td>
-                              <td className="px-2 whitespace-nowrap">
-                                <KindPill kind={t.kind} platform={t.video.platform} />
-                              </td>
-                              <td className="px-2 whitespace-nowrap">{hasScript(t) ? <span className="text-emerald-300">✓ Script</span> : <span className="text-slate-600">—</span>}</td>
-                              {wide && (
-                                <td className="px-2 whitespace-nowrap">
-                                  {t.video.id ? (
-                                    <span className="text-emerald-300">{t.video.platform === 'IG' ? 'Instagram' : 'YouTube'}</span>
-                                  ) : (
-                                    <span className="text-rose-300">No link</span>
-                                  )}
+                              {!grouped && (
+                                <td className="px-2 text-[12px] text-slate-300">
+                                  <StatusName status={t.status} color={t.statusColor} />
                                 </td>
                               )}
+                              <td className={`px-2 whitespace-nowrap text-[12px] text-slate-400 ${extra}`}>{kindOf(t)}</td>
+                              <td className="px-2">
+                                <DueMark due={t.due} />
+                              </td>
+                              <td className={`px-2 ${extra}`}>
+                                <ScriptMark task={t} />
+                              </td>
                               {wide && (
-                                <td className="px-2 whitespace-nowrap">
-                                  <span className="flex -space-x-1">
-                                    {(t.assignees ?? []).slice(0, 3).map((a) => (
-                                      <Avatar key={a.name} initials={a.initials} color={a.color} title={a.name} />
-                                    ))}
+                                <td className={`px-2 ${extra}`}>
+                                  <span className="flex -space-x-1.5">
+                                    {taskPeople(t)
+                                      .slice(0, 3)
+                                      .map((a) => (
+                                        <Avatar key={a.name} person={a} title={a.roles.length ? `${a.name}: ${a.roles.join(', ')}` : a.name} className="ring-2 ring-slate-900" />
+                                      ))}
                                   </span>
                                 </td>
                               )}
-                              <td className="px-2 whitespace-nowrap">
+                              <td className={`px-2 whitespace-nowrap text-[12px] ${extra}`}>
                                 {job ? (
                                   <button
                                     type="button"
@@ -622,7 +631,7 @@ export const ClickupExpertWindow: React.FC<{
                                 )}
                               </td>
                               {wide && (
-                                <td className="px-2 pr-3 whitespace-nowrap">
+                                <td className={`px-2 pr-5 whitespace-nowrap text-[12px] ${extra}`}>
                                   <LoggedCell job={job} />
                                 </td>
                               )}
@@ -718,7 +727,7 @@ const BatchBar: React.FC<{
   };
 
   const btn = 'h-7 px-2.5 rounded-lg border border-slate-700 hover:bg-slate-800 text-[12px] text-slate-200 inline-flex items-center gap-1.5 cursor-default disabled:opacity-40';
-  const pri = 'h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default disabled:opacity-40';
+  const pri = 'h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default disabled:opacity-40';
   return (
     <div className="absolute left-1/2 -translate-x-1/2 bottom-3 z-20 max-w-[calc(100%-1.5rem)] flex flex-col items-center gap-1.5">
       {note && (
@@ -750,7 +759,7 @@ const BatchBar: React.FC<{
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && text.trim() && void run('log')}
               placeholder="A line for each task's Logs"
-              className="w-[18rem] h-7 px-2.5 rounded-lg bg-slate-950/60 border border-edge text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500/60"
+              className="w-[18rem] h-7 px-2.5 rounded-lg bg-slate-950/60 border border-edge text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60"
             />
             <button type="button" className={pri} disabled={!text.trim()} onClick={() => void run('log')}>
               Log {tasks.length}
@@ -827,6 +836,7 @@ const TaskPanel: React.FC<{
     }
   };
 
+  const people = taskPeople(task);
   const tabs: { id: Tab; label: string }[] = [
     { id: 'fields', label: 'Fields' },
     { id: 'comments', label: comments ? `Comments ${comments.length}` : 'Comments' },
@@ -836,27 +846,42 @@ const TaskPanel: React.FC<{
 
   return (
     <>
-      <div className="shrink-0 px-4 pt-3 pb-3 border-b border-edge">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <StatusPill status={task.status} color={task.statusColor} />
-          <KindPill kind={task.kind} platform={task.video.platform} />
-          {task.due && <span className={`text-[11.5px] tabular-nums ${dueTone(task.due)}`}>{dueText(task.due)}</span>}
-          {task.language && <span className="text-[11.5px] text-slate-500">· {task.language}</span>}
-          <span className="flex-1" />
-          <button type="button" onClick={() => openOutside(task.url)} title="Open in ClickUp" aria-label="Open in ClickUp" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
-          <button type="button" onClick={onHide} title="Hide the panel (Space)" aria-label="Hide the panel" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
-            <X className="w-3.5 h-3.5" />
-          </button>
+      <div className="shrink-0 p-4 border-b border-edge">
+        <div className="flex items-start gap-3">
+          <PlatformTile platform={task.video.platform} linked={Boolean(task.video.id)} />
+          <span className="min-w-0 flex-1">
+            <h3 className="text-[14.5px] font-semibold text-white leading-snug">{task.englishTitle || task.name}</h3>
+            {task.localTitle && <p className="mt-0.5 text-[12.5px] leading-5 text-slate-400">{task.localTitle}</p>}
+          </span>
+          <span className="shrink-0 -mr-1.5 flex">
+            <button type="button" onClick={() => openOutside(task.url)} title="Open in ClickUp" aria-label="Open in ClickUp" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" onClick={onHide} title="Hide the panel (Space)" aria-label="Hide the panel" className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-default">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </span>
         </div>
-        <h3 className="mt-2 text-[15px] font-semibold text-white leading-snug">{task.englishTitle || task.name}</h3>
-        {task.localTitle && <p className="text-[12.5px] text-slate-400">{task.localTitle}</p>}
+        <div className="mt-2.5 flex items-center gap-x-3.5 gap-y-1.5 flex-wrap text-[12px] text-slate-400">
+          <span>
+            {kindOf(task)}
+            {task.language && ` · ${task.language}`}
+          </span>
+          <DueMark due={task.due} />
+          <ScriptMark task={task} />
+          {people.length > 0 && (
+            <span className="flex -space-x-1.5">
+              {people.map((a) => (
+                <Avatar key={a.name} person={a} title={a.roles.length ? `${a.name}: ${a.roles.join(', ')}` : a.name} className="ring-2 ring-slate-900" />
+              ))}
+            </span>
+          )}
+        </div>
         <div className="mt-2.5 flex items-center gap-1.5">
           <button
             type="button"
             onClick={onOpenTask}
-            className="flex-1 h-8 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12.5px] font-semibold cursor-default"
+            className="flex-1 h-8 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12.5px] font-semibold cursor-default"
           >
             {job ? 'Open again' : 'Open in Dhvani'}
           </button>
@@ -874,7 +899,7 @@ const TaskPanel: React.FC<{
               type="button"
               onClick={() => void doMove()}
               disabled={moving}
-              className="h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default"
+              className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default"
             >
               {moving && <Loader2 className="w-3 h-3 animate-spin" />}
               Move
@@ -884,7 +909,7 @@ const TaskPanel: React.FC<{
         {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
       </div>
 
-      <div className="shrink-0 flex border-b border-edge" role="tablist">
+      <div className="shrink-0 flex gap-1 px-3 py-2 border-b border-edge" role="tablist">
         {tabs.map((t) => (
           <button
             key={t.id}
@@ -892,14 +917,14 @@ const TaskPanel: React.FC<{
             role="tab"
             aria-selected={tab === t.id}
             onClick={() => onTab(t.id)}
-            className={`flex-1 h-9 -mb-px border-b-2 text-[12px] whitespace-nowrap cursor-default ${tab === t.id ? 'border-violet-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+            className={`flex-1 h-7 px-1 rounded-lg text-[12px] whitespace-nowrap transition-colors cursor-default ${tab === t.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'}`}
           >
             {t.label}
           </button>
         ))}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto">
+      <div className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:thin]">
         {tab === 'fields' && <FieldsTab task={task} editKey={editKey} onChanged={(t) => onChanged(t, false)} />}
         {tab === 'comments' && (
           <CommentsTab task={task} comments={comments} commentRef={commentRef} onComments={setComments} />
@@ -959,7 +984,7 @@ const FieldsTab: React.FC<{ task: ClickupTask; editKey: number; onChanged: (t: C
         const isEditing = editing === f.id;
         const isLink = /^https?:\/\//.test(f.text);
         return (
-          <div key={f.id} className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-2 py-1.5 border-b border-dashed border-slate-800 last:border-0 items-start">
+          <div key={f.id} className="grid grid-cols-[8.5rem_minmax(0,1fr)] gap-2 py-1.5 border-b border-edge/60 last:border-0 items-start">
             <span className="text-[12px] text-slate-500 pt-1 break-words">{f.name}</span>
             {f.editable && f.type === 'drop_down' ? (
               <Select
@@ -990,7 +1015,7 @@ const FieldsTab: React.FC<{ task: ClickupTask; editKey: number; onChanged: (t: C
                   }
                 }}
                 onBlur={() => !saving && setEditing(null)}
-                className="w-full px-2 py-1 rounded-md bg-violet-500/[0.06] border border-violet-500/55 text-[12.5px] text-slate-100 focus:outline-none resize-none"
+                className="w-full px-2 py-1 rounded-md bg-indigo-500/[0.06] border border-indigo-500/55 text-[12.5px] text-slate-100 focus:outline-none resize-none"
               />
             ) : (
               <span className="min-w-0 flex items-start gap-1.5">
@@ -1000,7 +1025,7 @@ const FieldsTab: React.FC<{ task: ClickupTask; editKey: number; onChanged: (t: C
                   disabled={!f.editable}
                   title={f.editable ? 'Click to edit' : 'Cannot be changed from Dhvani'}
                   className={`min-w-0 flex-1 text-left px-1.5 py-1 -mx-1.5 rounded-md text-[12.5px] cursor-default ${f.editable ? 'hover:bg-white/[0.04]' : ''} ${
-                    isLink ? 'text-emerald-300 truncate' : f.text ? 'text-slate-100 whitespace-pre-wrap break-words' : 'text-slate-600'
+                    isLink ? 'text-indigo-300 truncate' : f.text ? 'text-slate-100 whitespace-pre-wrap break-words' : 'text-slate-600'
                   }`}
                 >
                   {f.text ? (f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text) : '—'}
@@ -1073,7 +1098,7 @@ const CommentsTab: React.FC<{
       {comments?.map((c) => (
         <div key={c.id} className="px-4 py-2.5 border-b border-edge/70">
           <div className="flex items-center gap-1.5 text-[11.5px] text-slate-500">
-            <Avatar initials={c.initials} color={c.color} />
+            <Avatar person={{ initials: c.initials.slice(0, 2), color: c.color }} />
             <span className="font-semibold text-slate-200">{c.user}</span>· {ago(c.at)}
           </div>
           <p className="mt-1 text-[12.5px] text-slate-100 whitespace-pre-wrap break-words">{c.text}</p>
@@ -1093,7 +1118,7 @@ const CommentsTab: React.FC<{
           }}
           rows={3}
           placeholder="Write a comment…"
-          className="w-full px-2.5 py-2 rounded-lg bg-slate-950/60 border border-edge text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500/60 resize-none"
+          className="w-full px-2.5 py-2 rounded-lg bg-slate-950/60 border border-edge text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60 resize-none"
         />
         <div className="mt-1.5 flex items-center gap-2">
           <span className="text-[11.5px] text-slate-500 flex items-center gap-1">
@@ -1105,7 +1130,7 @@ const CommentsTab: React.FC<{
             type="button"
             onClick={() => void send()}
             disabled={!text.trim() || sending}
-            className="h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default"
+            className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default"
           >
             {sending ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
             Comment
@@ -1150,13 +1175,13 @@ const LogsTab: React.FC<{ task: ClickupTask; statuses: SelectOption[]; onChanged
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && text.trim() && void log()}
           placeholder="Add a line on top…"
-          className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950/60 border border-edge text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-violet-500/60"
+          className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-slate-950/60 border border-edge text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-500/60"
         />
         <button
           type="button"
           onClick={() => void log()}
           disabled={(!text.trim() && moveTo === KEEP) || busy}
-          className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default"
+          className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default"
         >
           {busy && <Loader2 className="w-3 h-3 animate-spin" />}
           Log
@@ -1167,10 +1192,10 @@ const LogsTab: React.FC<{ task: ClickupTask; statuses: SelectOption[]; onChanged
         <Select value={moveTo} onChange={setMoveTo} options={[{ value: KEEP, label: 'Keep the status' }, ...statuses]} size="sm" ariaLabel="And move to" className="flex-1 min-w-0" menuWidth={240} />
       </div>
       {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
-      <p className="mt-3 mb-1 text-[11px] uppercase tracking-[.04em] text-slate-500 font-semibold">Logs · newest first</p>
+      <p className="mt-3 mb-1 text-[12px] text-slate-300 font-semibold">Logs · newest first</p>
       {lines.length === 0 && <p className="text-[12.5px] text-slate-500">Nothing logged yet.</p>}
       {lines.map((l, i) => (
-        <p key={i} className="py-1 border-b border-dashed border-slate-800 last:border-0 text-[12.5px] text-slate-200 break-words">
+        <p key={i} className="py-1 border-b border-edge/60 last:border-0 text-[12.5px] text-slate-200 break-words">
           {l}
         </p>
       ))}
@@ -1221,7 +1246,7 @@ const TimeTab: React.FC<{ task: ClickupTask; time: ClickupTime | null; onTime: (
               <Square className="w-3 h-3" /> Stop
             </button>
           ) : (
-            <button type="button" onClick={() => void timer('start')} disabled={busy} className="h-7 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default disabled:opacity-40">
+            <button type="button" onClick={() => void timer('start')} disabled={busy} className="h-7 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-default disabled:opacity-40">
               <Play className="w-3 h-3" /> Start timer
             </button>
           )}
@@ -1235,7 +1260,7 @@ const TimeTab: React.FC<{ task: ClickupTask; time: ClickupTime | null; onTime: (
         <span>Everyone, in all</span>
         <span className="font-mono tabular-nums">{hm(time.total)}</span>
       </div>
-      <p className="mt-3 mb-1 text-[11px] uppercase tracking-[.04em] text-slate-500 font-semibold">Yours · last 90 days</p>
+      <p className="mt-3 mb-1 text-[12px] text-slate-300 font-semibold">Yours · last 90 days</p>
       {mine.length === 0 && <p className="text-[12.5px] text-slate-500">No time of yours here yet.</p>}
       {mine.map((e) => (
         <div key={e.id} className="flex justify-between gap-3 py-1 text-[12.5px] text-slate-300">
