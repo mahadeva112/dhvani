@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.51',
+    changes: [
+      'AI tools, Story: the texts now find their own place. They keep off faces, logos and words already in the video, and choose a calm part of the picture. Move one by hand and it stays; Place, Auto in the Super text card gives the choice back.',
+      'Five designs for the super text: Cinema, Headline, Highlight, Soft and Side bar. All come in calmly, word after word, with no pops or slides.',
+      'Text in: show the super text in another language, such as Hindi, while the voice stays as it is.',
+    ],
+  },
+  {
     version: '1.6.50',
     changes: [
       'Your projects: the one you worked on last is always on top when the window opens. The new Newest first button turns the list round, oldest first.',
