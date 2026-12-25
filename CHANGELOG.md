@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Chat in Video edit
+
+- **Say what should be on the video, and it is made there.** Chat is the first page of the rail, with the Inspector open beside it. One sentence can ask for several things: a new picture, a slow zoom, words on top. They go on the line at the playhead, or on the line or time you name.
+- **Pictures are changed by saying so**, by sending the picture itself to the picture model. Every change is a version to go back to; Compare shows before and after either side of a line; Mark a place limits the change to it; a picture of your own can be given to go by. The video's own frame can be changed too, and lies over the video as a still.
+- **Nothing is in the project until Keep.** Drafts are dashed on the timeline and can be changed in the Inspector or taken back one by one. Keep is one step to undo. Drafts not kept are gone when Dhvani is closed.
+- **What could not be done is said**, and the face and body of people in a picture are never changed.
+
 ### AI apps
 
 - **Nearly everything in Dhvani can now be done from Claude, Codex, Antigravity and Cursor.** Twenty-one new tools: V1's pieces and effects, EQ, compressor and master, Fit to Fill and Replace, takes of a clip, backwards, render in place, timelines and nested timelines, cutting by words, pauses and filler words, Story, My style, Memory, Say it, the voice changer, Check grammar, the original transcript as a file, Learned from your scripts, a dub from a YouTube or Drive link, ClickUp, the archive, and a project's name. Deleting a project stays yours to do.

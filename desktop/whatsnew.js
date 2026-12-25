@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.54',
+    changes: [
+      'Video edit: Chat, first in the row on the left. Say what should be on the video, such as “put a river here, zoom in slowly, yellow words on top”, and it is made on the line at the playhead. Everything is a draft until you press Keep, and one Ctrl+Z takes it back.',
+      'Change a picture by saying so: make it night, or take the pole away. Mark a place to change only that, Compare before and after, and go back to any version. The video’s own frame can be changed too, as a still picture. It uses your picture model, which must be able to change pictures.',
+      'The Chat tells you what it could not do. It never changes the face or body of a person in a picture.',
+    ],
+  },
+  {
     version: '1.6.53',
     changes: [
       'Use from AI apps: Claude, Codex, Antigravity and Cursor can now do nearly everything in Dhvani. New for them: Story, Say it, Memory, the voice changer, cutting by words and pauses, V1 pieces and effects, EQ and master, timelines, clip takes, Check grammar, YouTube and Drive links, ClickUp and the archive. Deleting a project stays yours to do.',
