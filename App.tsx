@@ -8,8 +8,11 @@ import { batchProject, batchProjectOpened } from './services/batchProject';
 import type { BatchDub } from './services/batchDub';
 import { closeBatchWindow } from './services/batchDub';
 import { allFindings, checkableLines, checkedLines, chosenWords, runScriptCheck, withMovedWords } from './services/scriptCheck';
-import { AiEditChip, AiMarksContext, type AiMarks } from './components/AiEditChip';
-import { applyLineEdits, autoFixForAi, busyCueIds, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { AiEditChip, AI_STOPPED, AiMarksContext, type AiMarks } from './components/AiEditChip';
+import { AiWorkContext, type AiWorkActions } from './components/AiWorkParts';
+import { changesBetween, putBack, spanOfLine, type AiChange } from './services/aiChanges';
+import { aiWork, doingOf } from './services/aiWork';
+import { applyLineEdits, autoFixForAi, busyCueIds, changesProject, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
 import { alignCustomScriptWithGemini } from './services/geminiService';
@@ -292,6 +295,24 @@ const captionsSettled = (job: BatchJob, updates: Partial<BatchJob>): BatchJob['s
  * caption stays on the words it shows. A change that sets the subtitles itself,
  * or the history (undo, redo), is left as it is.
  */
+/** The user's own hand is on this change: it runs inside a click, a key or a drop (an answer of the backend is none of these). */
+const byHand = () => {
+  const event = typeof window === 'undefined' ? undefined : window.event;
+  return Boolean(event?.isTrusted && /^(pointer|mouse|key|click|dblclick|input|change|drop|drag|paste|cut|contextmenu|submit)/.test(event.type));
+};
+
+/** Who makes a change to project `id` now: the AI app at work on it, the user while it works, or nobody to tell of (no AI app there). */
+const changedBy = (id: string, label?: string): 'ai' | 'user' | null => {
+  const work = aiWork.get().works[id];
+  if (!work) return null;
+  if (label?.startsWith(`${work.client}: `)) return 'ai';
+  if (byHand()) return 'user';
+  if (work.doing || work.task?.state === 'running') return 'ai';
+  // Just after a click or a key: a change that waited a moment (typing). Else what its call left to finish (a take placed, room made for it).
+  if (navigator.userActivation?.isActive) return 'user';
+  return Date.now() - work.at < 8000 ? 'ai' : null;
+};
+
 const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>, said?: CaptionTimes | null): Partial<BatchJob> => {
   if (!('syncEdits' in updates || 'syncBank' in updates) || 'subtitleEdits' in updates || 'projectHistory' in updates) return updates;
   // Link off (Video edit): the captions stay where they are put, whatever the dub does.
@@ -1589,6 +1610,28 @@ export default function App() {
   // Update storage & state helper
   /** Changes a project, worked out from the project as it is now rather than as the last render saw it. */
   const updateJobWith = useCallback((id: string, change: (job: BatchJob) => Partial<BatchJob>, step: { label?: string; key?: string } = {}) => {
+    // An AI app at work here: what it changes is shown thing by thing, and what the user changes meanwhile is told to it.
+    const who = changedBy(id, step.label);
+    let seen: [BatchJob, BatchJob] | null = null;
+    const tell = (before: BatchJob, after: BatchJob, updates: Partial<BatchJob>) => {
+      // Undo and Redo go through here too: whether a change stands is read from the project itself.
+      if (!who || 'projectHistory' in updates || !HISTORY_FIELDS.some((field) => field in updates)) return;
+      const first = seen === null;
+      seen = [before, after];
+      if (!first) return;
+      queueMicrotask(() => {
+        const work = aiWork.get().works[id];
+        if (!seen || !work) return;
+        try {
+          const changes = changesBetween(seen[0], seen[1], { label: step.label });
+          if (who === 'ai') aiWork.changed(id, work.projectName, work.client, changes);
+          else aiWork.userChanged(id, changes.map((c) => c.title));
+        } catch (err) {
+          // Only what is shown of it: the change itself is made.
+          console.warn('The AI app\'s change could not be told apart:', err);
+        }
+      });
+    };
     setQueue((prev) =>
       prev.map((job) => {
         if (job.id === id) {
@@ -1602,6 +1645,7 @@ export default function App() {
           const worksOnIt = Object.keys(updates).some((k) => !VIEW_FIELDS.has(k));
           const recorded = withHistoryStep(job, { ...job, ...updates, ...(worksOnIt ? { updatedAt: Date.now() } : {}) }, updates, step);
           const updatedJob = settled && !inStep ? withStepAmended(recorded.job, { subtitleEdits: settled }) : recorded.job;
+          tell(job, updatedJob, updates);
           // Another Sync's bank takes the place of this one: it is kept apart, for undo to come back to.
           const leaving = syncIdOf(job);
           const kept = leaving && leaving !== updatedJob.syncEpoch ? syncKeepOf(job) : null;
@@ -6923,12 +6967,18 @@ export default function App() {
     if (now?.state === 'running') throw new Error(`This project is still busy with ${now.kind}. Ask dhvani_app_project_status until it is done.`);
     const task = { kind, state: 'running' as const, startedAt: Date.now() };
     aiTasksRef.current[jobId] = task;
+    aiWork.taskStarted(jobId, kind);
     void work().then(
       (result) => {
-        if (aiTasksRef.current[jobId] === task) aiTasksRef.current[jobId] = { ...task, state: 'done', result };
+        if (aiTasksRef.current[jobId] !== task) return;
+        aiTasksRef.current[jobId] = { ...task, state: 'done', result };
+        aiWork.taskEnded(jobId, { result });
       },
       (err) => {
-        if (aiTasksRef.current[jobId] === task) aiTasksRef.current[jobId] = { ...task, state: 'failed', error: err instanceof Error ? err.message : String(err) };
+        if (aiTasksRef.current[jobId] !== task) return;
+        const error = err instanceof Error ? err.message : String(err);
+        aiTasksRef.current[jobId] = { ...task, state: 'failed', error };
+        aiWork.taskEnded(jobId, { error });
       }
     );
   };
@@ -7114,6 +7164,138 @@ export default function App() {
     queueStopRef.current = true;
     window.dispatchEvent(new CustomEvent('dhvani:queue-stop'));
   };
+
+  /** The user pressed Pause: a call that changes something waits, for as long as the AI app waits for an answer. */
+  const untilGoingOn = async () => {
+    const until = Date.now() + 90_000;
+    while (aiWork.get().paused && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 200));
+    if (aiWork.get().stopped) throw new Error(AI_STOPPED);
+    if (aiWork.get().paused) throw new Error('The user paused you in Dhvani. Nothing was changed by this call: wait a while, then make the same call again.');
+  };
+
+  /**
+   * A call as the user sees it (Mock A, 2026-12-25): what it does shows while
+   * it runs, every change it makes is told apart (updateJobWith), and the AI
+   * app hears what the user changed or skipped meanwhile.
+   */
+  const runAiTracked = async (command: BridgeCommand): Promise<unknown> => {
+    const { tool, client } = command;
+    const args = (command.args ?? {}) as Record<string, unknown>;
+    if (tool === 'list_projects' || tool === 'glossary') return runAiCommand(command);
+    // A file being opened has no project yet.
+    const job = tool === 'import_media' || tool === 'import_link' ? undefined : queueRef.current.find((j) => j.id === (typeof args.projectId === 'string' && args.projectId ? args.projectId : activeJobIdRef.current));
+    const id = job?.id ?? '';
+    const name = job ? projectFileStem(job) : 'Dhvani';
+    if (tool === 'plan' || tool === 'ask' || tool === 'ask_state') {
+      const { id: projectId } = projectFor(args.projectId);
+      if (tool === 'ask_state') return aiWork.answerTo(projectId, String(args.askId ?? ''));
+      aiWork.begin(projectId, name, client, null);
+      if (tool === 'ask') {
+        const { id: askId } = aiWork.ask(projectId, { text: args.question, choices: args.choices, at: args.at ?? lineSpanOf(projectId, args)?.start });
+        return { askId, state: 'waiting' };
+      }
+      return planForAi(projectId, args);
+    }
+    const changing = changesProject(tool, args);
+    if (changing) await untilGoingOn();
+    if (tool === 'project_status') {
+      const status = await runAiCommand(command);
+      return withUserDid(id, status);
+    }
+    aiWork.begin(id, name, client, changing ? doingOf(tool, args) : null, changing ? null : doingOf(tool, args, false));
+    try {
+      const result = await runAiCommand(command);
+      if (tool === 'dub_sync') aiWork.taskStarted(id, 'Dub & sync');
+      if (tool === 'transcribe') aiWork.taskStarted(id, 'transcribing');
+      aiWork.end(id);
+      return withUserDid(id, result);
+    } catch (err) {
+      aiWork.end(id, changing ? doingOf(tool, args) : null);
+      throw err;
+    }
+  };
+  /** What the user changed while the AI app worked, with its next answer, so it leaves that alone. */
+  const withUserDid = (projectId: string, result: unknown) => {
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return result;
+    const did = aiWork.takeUserDid(projectId);
+    return did.length ? { ...result, userChanged: did, userChangedNote: 'The user changed or put these back by hand while you worked. Leave them as they are unless they ask.' } : result;
+  };
+  /** Where line `n` is on the timeline: its place in the dub, or in the original before there is one. */
+  const lineSpanOf = (projectId: string, { line: n, dubLine }: { line?: unknown; dubLine?: unknown }) => {
+    const job = queueRef.current.find((j) => j.id === projectId);
+    const said = typeof dubLine === 'number' ? job?.syncBaseReport?.units[dubLine - 1] : undefined;
+    if (job && said) return spanOfLine(job, said.key);
+    const seg = typeof n === 'number' ? job?.segments[n - 1] : undefined;
+    if (!job || !seg) return null;
+    const unit = job.syncBaseReport?.units.find((u) => u.cueIds.some((c) => String(c) === String(seg.id)));
+    return (unit && spanOfLine(job, unit.key)) || { start: seg.startTime, end: seg.endTime };
+  };
+  const planForAi = (projectId: string, args: Record<string, unknown>) => {
+    const told = (more: object) => {
+      const skipped = aiWork.stepsOf(projectId).filter((s) => s.state === 'skipped').map((s) => s.step);
+      return withUserDid(projectId, { steps: aiWork.stepsOf(projectId), ...(skipped.length && { skippedByUser: skipped, skipNote: 'The user took these steps out: do not do them.' }), ...more });
+    };
+    switch (args.action) {
+      case 'now': {
+        const step = aiWork.step(projectId, Number(args.step), args.why);
+        return told(step.state === 'skipped' ? { skip: true, note: `The user took step ${step.id} out. Go on to the next one.` } : { note: 'Shown to the user. Do it now.' });
+      }
+      case 'done':
+        aiWork.finish(projectId, args.summary);
+        return told({ note: 'The user can look through every change, put any one back, and press Keep.' });
+      case 'read':
+        return told({});
+      default:
+        aiWork.plan(projectId, args.goal, args.steps, (step) => lineSpanOf(projectId, step));
+        return told({ note: 'Shown on the timeline; the user can take a step out before you reach it. Before each step call action now with its number.' });
+    }
+  };
+
+  /**
+   * An AI app's changes put back (or done again), those alone, in one step of
+   * the history: one the user changed since stays as it is. Returns how many.
+   */
+  const putBackAi = (projectId: string, ids: string[], to: 'before' | 'after' = 'before'): number => {
+    const job = queueRef.current.find((j) => j.id === projectId);
+    const work = aiWork.get().works[projectId];
+    if (!job || !work) return 0;
+    if (syncRunRef.current?.projectId === projectId || aiLiveRef.current.syncTakesBusy?.jobId === projectId || WORKING.has(job.status)) {
+      reportError(new Error('A dub or a retake is running on this project. Put it back when that is done.'), { title: 'Not put back yet', safe: 'Nothing was changed.' });
+      return 0;
+    }
+    const chosen = work.changes.filter((c) => ids.includes(c.id));
+    const { updates, dub, done } = putBack(job, chosen, to);
+    if (done.length === 0) return 0;
+    if (updates.segments && !updates.syncPendingLines) Object.assign(updates, syncPendingAfter(job, updates.segments));
+    const next = { ...job, ...updates };
+    if (dub && next.syncBank && next.syncBaseReport) updates.syncReport = measureEdits(next.syncBaseReport, next.syncBank, next.syncEdits);
+    const what = done.length === 1 ? done[0].title : `${done.length} changes`;
+    updateJob(projectId, updates, { label: `${what} ${to === 'before' ? 'put back' : 'done again'}`, key: `put-back-${Date.now()}` });
+    if (dub && next.syncBank && next.syncBaseReport) {
+      scheduleSyncEditRender(projectId, { bank: next.syncBank, bankBlob: job.syncBankBlob, baseReport: next.syncBaseReport, edits: next.syncEdits ?? null, sourceDuration: sourceDurationOf(job), source: job.audioBuffer }, 0);
+    }
+    return done.length;
+  };
+  const showAiChange = (projectId: string, change: AiChange) => {
+    handleOpenAgentProject(projectId);
+    if (!change.cueId) return;
+    handleStepChange(2);
+    window.setTimeout(() => document.getElementById(`cue-card-${change.cueId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
+  };
+  const aiActionsRef = useRef<AiWorkActions>({ putBack: putBackAi, show: showAiChange });
+  aiActionsRef.current = { putBack: putBackAi, show: showAiChange };
+  const aiActions = useMemo<AiWorkActions>(() => ({ putBack: (...a) => aiActionsRef.current.putBack(...a), show: (...a) => aiActionsRef.current.show(...a) }), []);
+
+  // A dub or a transcription an AI app started runs on after its call: how far it is, and when it is over.
+  useEffect(() => {
+    for (const { projectId, task } of Object.values(aiWork.get().works)) {
+      if (task?.state !== 'running') continue;
+      if (task.kind === 'Dub & sync') {
+        if (syncingJobId === projectId) aiWork.taskShare(projectId, syncProgress ? syncFraction(syncProgress) : null);
+        else if (!dubQueue.some((d) => d.jobId === projectId) && syncGuard?.jobId !== projectId) aiWork.taskEnded(projectId);
+      } else if (task.kind === 'transcribing' && !(projectId in transcriptions) && hasTranscript(queueRef.current.find((j) => j.id === projectId)?.segments || [])) aiWork.taskEnded(projectId);
+    }
+  }, [syncingJobId, syncProgress, dubQueue, syncGuard, transcriptions]);
 
   const runAiCommand = async ({ tool, args, client }: BridgeCommand): Promise<unknown> => {
     switch (tool) {
@@ -8698,24 +8880,9 @@ export default function App() {
         }
         aiChip={
           <AiEditChip
-            run={runAiCommand}
-            onUndo={(projectId, undoKey) => {
-              const job = queueRef.current.find((j) => j.id === projectId);
-              const history = job ? projectHistoryOf(job) : null;
-              if (!job || !history || history.steps[history.at]?.key !== undoKey) {
-                reportError(new Error('The project was changed after the AI app changed it, so Undo here would take back that later change. Use the undo history to go back.'), {
-                  title: 'Not undone',
-                  safe: 'Nothing was changed.',
-                });
-                return;
-              }
-              void goToHistoryStepRef.current(projectId, -1, { pastDub: true });
-            }}
-            onShow={(projectId, cueId) => {
-              handleOpenAgentProject(projectId);
-              handleStepChange(2);
-              window.setTimeout(() => document.getElementById(`cue-card-${cueId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
-            }}
+            run={runAiTracked}
+            job={(projectId) => queueRef.current.find((j) => j.id === projectId) ?? null}
+            actions={aiActions}
           />
         }
         activeJob={activeJob}
@@ -8936,7 +9103,7 @@ export default function App() {
 
       {/* Main Express Dubbing Studio */}
       <main className="flex-1 flex flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8 2xl:px-10 w-full mx-auto min-w-0">
-        <AiMarksContext.Provider value={activeAiMarks}>
+        <AiMarksContext.Provider value={activeAiMarks}><AiWorkContext.Provider value={aiActions}>
         <CrashGuard name="This page" size="page" resetKey={`${activeJobId}:${activeStep}`}>
         <ExpressDubWizard
           rememberedVoices={appMemory.voices}
@@ -9191,7 +9358,7 @@ export default function App() {
           onSensitivityChange={activeJobHasTranscript ? undefined : handleSensitivityChange}
         />
         </CrashGuard>
-        </AiMarksContext.Provider>
+        </AiWorkContext.Provider></AiMarksContext.Provider>
       </main>
 
       {/* ElevenLabs still dubbing after the script page was left (Compare: Dhvani's lines came first). */}

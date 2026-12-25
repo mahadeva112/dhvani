@@ -4,6 +4,8 @@ import type { ExportSettings } from '../services/exportPresets';
 import { useVideoTimecodeFps } from './useVideoTimecodeFps';
 import { AiMarksContext } from './AiEditChip';
 import { settleAiExport } from '../services/appBridge';
+import { aiWork, wholeShare } from '../services/aiWork';
+import { useAiBefore } from './AiWorkParts';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from './stepHeaderSlot';
 import { splitCueAtDub } from '../services/cueEdit';
@@ -1021,7 +1023,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onDownloadWav,
   onDownloadSrt,
   onDownloadScript,
-  onUpdateJobFields,
+  onUpdateJobFields: updateJobFields,
   isCompact = true,
   customPrompt,
   promptPresetId,
@@ -1063,6 +1065,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onMixPeakChange,
   onDownloadStem,
 }) => {
+  // While the user holds Before (an AI app's bar), what is on screen is not the project: nothing drawn from it may be saved.
+  const onUpdateJobFields = useMemo<typeof updateJobFields>(() => updateJobFields && ((patch) => { if (!aiWork.get().before) updateJobFields(patch); }), [updateJobFields]);
+  const changeInserts = useCallback<ChangeVideoInserts>((...given) => (aiWork.get().before ? undefined : onVideoInsertsChange(...given)), [onVideoInsertsChange]);
   const aiMarks = useContext(AiMarksContext);
   const [playingSegmentId, setPlayingSegmentId] = useState<string | number | null>(null);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
@@ -1222,7 +1227,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       setVideoEditOpen(true);
       // The render queue's own page stays in view while it makes its files here.
       if (ask.queueItemId) openExportBehind('video');
-      else showExport('video', { only: true });
+      // An AI app's is made behind, with no window: its bar says how far it is (AiWorkParts), and the user works on.
     };
     window.addEventListener('dhvani:ai-export-mp4', onAsk);
     return () => window.removeEventListener('dhvani:ai-export-mp4', onAsk);
@@ -2310,19 +2315,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return { srt: cues.length ? generateSrtContent(cues, srtOptions) : '', words: measuredSubtitleWords(cues, srtOptions) };
   }, [videoEditOpen, syncedCues, segments, srtOptions, voiceWords]);
   /** How the captions look, and the dub's measured words for lighting the word being said (measured only while that is on). */
-  const captionStyle = useMemo(() => normalizeCaptionStyle(activeJob?.captionStyle), [activeJob?.captionStyle]);
+  // What the picture is drawn from: the project, or while the user holds Before in an AI app's bar, the project before its work.
+  const aiBefore = useAiBefore(activeJob);
+  const pictureJob = aiBefore && activeJob ? { ...activeJob, ...aiBefore } : activeJob;
+  const captionStyle = useMemo(() => normalizeCaptionStyle(pictureJob?.captionStyle), [pictureJob?.captionStyle]);
   /** How the MP4 mixes its sound, set in Video edit's Mix tab. */
   const videoMix = useMemo(() => normalizeVideoMix(activeJob?.videoMix), [activeJob?.videoMix]);
   /** Video edit's own text over the picture. */
-  const videoTexts = useMemo(() => normalizeTextItems(activeJob?.videoTexts), [activeJob?.videoTexts]);
+  const videoTexts = useMemo(() => normalizeTextItems(pictureJob?.videoTexts), [pictureJob?.videoTexts]);
   /** Video edit's Frame: the MP4's shape and its window. */
-  const videoFrame = useMemo(() => normalizeFrame(activeJob?.videoFrame), [activeJob?.videoFrame]);
+  const videoFrame = useMemo(() => normalizeFrame(pictureJob?.videoFrame), [pictureJob?.videoFrame]);
   /** Video edit's Looks: colour grades on the Look lane. */
-  const videoLooks = useMemo(() => normalizeLooks(activeJob?.videoLooks), [activeJob?.videoLooks]);
-  const videoCutFx = useMemo(() => normalizeCutFx(activeJob?.videoCutFx), [activeJob?.videoCutFx]);
+  const videoLooks = useMemo(() => normalizeLooks(pictureJob?.videoLooks), [pictureJob?.videoLooks]);
+  const videoCutFx = useMemo(() => normalizeCutFx(pictureJob?.videoCutFx), [pictureJob?.videoCutFx]);
   /** Video edit's V1 Transform. */
-  const videoTransform = useMemo(() => mainTransform(activeJob?.videoTransform), [activeJob?.videoTransform]);
-  const videoTransformKeys = useMemo(() => mainKeys(activeJob?.videoTransform), [activeJob?.videoTransform]);
+  const videoTransform = useMemo(() => mainTransform(pictureJob?.videoTransform), [pictureJob?.videoTransform]);
+  const videoTransformKeys = useMemo(() => mainKeys(pictureJob?.videoTransform), [pictureJob?.videoTransform]);
   /** The dub's words as the captions are cut on them, for lighting the word being said. */
   const videoEditSaidWords = useMemo(
     () => (videoEditOpen ? [...videoEditAuto.words].sort((a, b) => a.start - b.start) : []),
@@ -7275,9 +7283,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 if (seg) onUpdateSegment(seg.id, { textTarget: text, targetText: text });
               }}
               video={reviewVideo.video}
-              inserts={activeJob.videoInserts ?? []}
-              onInsertsChange={onVideoInsertsChange}
-              videoTracks={activeJob.videoTracks}
+              aiProject={activeJob}
+              inserts={pictureJob?.videoInserts ?? []}
+              onInsertsChange={changeInserts}
+              videoTracks={pictureJob?.videoTracks}
               onVideoTracksChange={(videoTracks) => onUpdateJobFields?.({ videoTracks })}
               fullscreenBlocked={exportView.kind !== null}
               clock={reviewClock}
@@ -7381,7 +7390,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onTrimChange={(videoTrim) => onUpdateJobFields?.({ videoTrim })}
               renderExport={(info) => (
                 <>
-                  {exportOpened('video') && reviewVideo.video && (
+                  {(exportOpened('video') || (aiExport && !aiExport.queueItemId && aiExport.jobId === activeJob.id)) && reviewVideo.video && (
                     <VideoExportWindow
                       key={exportKey.current}
                       queueInfo={{ jobId: activeJob.id, project: `${projectFileStem(activeJob)} · ${targetLanguage}` }}
@@ -7396,10 +7405,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               queueItemId: aiExport.queueItemId,
                               onProgress: aiExport.queueItemId
                                 ? (p) => updateQueueItem(aiExport.queueItemId!, { phase: p.phase, share: p.share })
-                                : undefined,
+                                : (p) => aiWork.taskShare(aiExport.jobId, wholeShare(p.phase, p.share)),
                               onDone: (outcome) => {
                                 settleAiExport(aiExport.requestId, outcome);
-                                // The queue goes on to the next: this page closes; an AI app's stays to show the file.
+                                // The queue goes on to the next: this page closes.
                                 if (aiExport.queueItemId) dropExport('video');
                                 setAiExport(null);
                               },

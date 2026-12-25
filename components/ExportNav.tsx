@@ -122,11 +122,12 @@ export const showExport = (kind: ExportKind, { only = false }: { only?: boolean 
     withDub = nav !== null;
     const last = readTicks();
     const first = isListed(kind) ? [kind] : kind === 'cues' ? (['srt'] as ListKind[]) : [];
+    // An MP4 an AI app is having made goes on without the window: it is shown, not stopped.
     onlyKind = only ? first[0] ?? null : null;
     // Last time's, when this project can make any of it.
     lastTime = !only && last !== null && last.on.some(canExport);
     ticks = lastTime ? last! : { on: first, picks: last?.picks ?? {} };
-    clearRun();
+    if (!currentRun()?.going) clearRun();
     startPlace(nav?.name ?? '');
   }
   setView(showPage(view, kind));

@@ -1820,6 +1820,8 @@ export interface VideoTimelineBridge {
   held?: HeldRest | null;
   /** Trim mode's cut, drawn over every track while it is on. */
   trimLine?: TrimLineStore | null;
+  /** A track of its own under all the others, always in sight (an AI app's work): its height for the seconds on screen. */
+  foot?: { head: React.ReactNode; height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
   /** Drawn over the Original lane: V1's sound edges. */
   sourceOver?: (clock: LaneClock) => React.ReactNode;
   /** Lines or clips of the sound were copied or cut: Ctrl + V is those now. */
@@ -7205,6 +7207,14 @@ export const SyncEditTimeline: React.FC<{
                   </div>
                 </div>
               )}
+              {videoBridge?.foot && (
+                <div className={`grid ${headCols} absolute inset-0 z-[39] overflow-hidden custom-scrollbar [scrollbar-gutter:stable] pointer-events-none`}>
+                  <span />
+                  <div className="relative min-w-0 overflow-clip">
+                    <div ref={zoom.strip} className="absolute inset-0">{videoBridge.foot.over({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}</div>
+                  </div>
+                </div>
+              )}
               {/* The picture's area: the subtitles' part over its divider, then the video tracks. Until the divider is dragged, the free room is over the subtitles. */}
               <div className="min-h-0 flex flex-col">
                 {hasCaptions && (
@@ -7341,6 +7351,18 @@ export const SyncEditTimeline: React.FC<{
                 </div>
               </div>
             </div>
+            {videoBridge?.foot && (
+              <div data-ai-ui="" data-ai-lane="" className={`${grid} shrink-0 overflow-hidden custom-scrollbar [scrollbar-gutter:stable] border-t border-black`}>
+                <div className={heads}>
+                  <div className="relative pl-5 pr-1.5 flex items-center gap-1.5 overflow-hidden text-[12px]" style={{ height: videoBridge.foot.height(windowSeconds) }}>{videoBridge.foot.head}</div>
+                </div>
+                <div data-clock-wheel className="relative min-w-0 select-none overflow-clip bg-[#e08a6a]/[0.06]" onWheel={pan}>
+                  <TimelineGrid zoom={zoom} />
+                  <div ref={zoom.strip} className="absolute inset-0">{videoBridge.foot.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}</div>
+                  <Playhead ref={playheadRef(6)} className="z-[25]" />
+                </div>
+              </div>
+            )}
           </div>
         );
       })()}

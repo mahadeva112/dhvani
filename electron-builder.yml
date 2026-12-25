@@ -32,6 +32,7 @@ files:
   - mcp/compTools.js
   - mcp/batchTools.js
   - mcp/moreTools.js
+  - mcp/workTools.js
   - services/comp/*.ts
   - '!services/comp/*.test.ts'
   - services/spotTrack.ts

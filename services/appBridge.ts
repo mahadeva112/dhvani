@@ -93,10 +93,13 @@ const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
   return false;
 };
 
+/** Whether this call changes a project (or adds one); the rest only look, and are not listed as work. */
+export const changesProject = (tool: string, args: Record<string, unknown> = {}): boolean => CHANGING_TOOLS.has(tool) || changesWith(tool, args);
+
 /** Why this access refuses the tool, or null when it may run. */
 export const accessRefusal = (access: AiAccess, tool: string, args: Record<string, unknown> = {}): string | null => {
   if (access === 'off') return 'AI apps are turned off in Dhvani (Tools → Use from AI apps). Ask the user to allow them there.';
-  if (access === 'read' && (CHANGING_TOOLS.has(tool) || changesWith(tool, args))) {
+  if (access === 'read' && changesProject(tool, args)) {
     return 'Dhvani lets AI apps only look at projects (Tools → Use from AI apps → Look only). Ask the user to allow changes there.';
   }
   return null;

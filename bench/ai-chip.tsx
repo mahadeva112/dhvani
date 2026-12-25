@@ -45,6 +45,6 @@ createRoot(document.getElementById('root')!).render(
     <div className="flex items-center gap-3 h-12 px-4 rounded-lg border border-slate-800 bg-slate-900 text-slate-400 text-sm">
       <b className="text-slate-100">Dhvani</b><span>Project</span>
     </div>
-    <AiEditChip run={run as never} onUndo={() => {}} onShow={() => {}} />
+    <AiEditChip run={run as never} job={() => null} actions={{ putBack: () => 1, show: () => {} }} />
   </div>
 );

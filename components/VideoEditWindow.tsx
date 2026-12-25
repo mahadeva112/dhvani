@@ -25,6 +25,7 @@ import { ScriptPanel } from './ScriptPanel';
 import type { ScriptLine, ScriptVoice } from '../services/scriptCuts';
 import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
+import { AiBar, useAiFollow, useAiLane } from './AiWorkParts';
 import { AiToolsIcon, AudioIcon, ChatIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
 import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
@@ -786,6 +787,8 @@ export const VideoEditWindow: React.FC<{
     project: BatchJob;
     apply: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string, captions?: EditedSubtitle[]) => void;
   };
+  /** The project as it is now, for an AI app's work on it (also inside a nested timeline). */
+  aiProject?: BatchJob;
   /** The project, for its proxy (pack 8). */
   projectId?: string;
   /** The project's video file itself (the review video or the upload), for the proxy and Scene detect. */
@@ -841,6 +844,7 @@ export const VideoEditWindow: React.FC<{
   snap = true,
   leadIn = 0,
   onLeadInChange,
+  aiProject,
   renderTimeline,
   onChangeVoiceOf,
   timelines,
@@ -1182,12 +1186,14 @@ export const VideoEditWindow: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const timelineBoxRef = useRef<HTMLElement>(null);
+  /** What an AI app's track takes of it, not kept with the height. */
+  const aiRoomRef = useRef(0);
   const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const y0 = e.clientY;
     // From the height it is drawn at: fewer tracks than the room kept draw it shorter.
-    const h0 = timelineBoxRef.current?.getBoundingClientRect().height ?? timelineHeight;
+    const h0 = (timelineBoxRef.current?.getBoundingClientRect().height ?? timelineHeight) - aiRoomRef.current;
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     let moved = false;
@@ -1221,6 +1227,21 @@ export const VideoEditWindow: React.FC<{
       // Kept for this window only.
     }
   };
+  /** An AI app at work on this project: its track under the dub, and the picture going where it works. */
+  const aiFollow = useAiFollow(aiProject?.id, onSeek, clock.isPlaying);
+  const aiLane = useAiLane(aiProject, aiFollow.hand, onSeek);
+  // The timeline is taller by that track while it is there, so it hides none of the others.
+  const [aiRoom, setAiRoom] = useState(0);
+  const aiTrack = aiLane !== null;
+  useEffect(() => {
+    const lane = aiTrack ? timelineBoxRef.current?.querySelector<HTMLElement>('[data-ai-lane]') : null;
+    if (!lane) return setAiRoom(0);
+    const watch = new ResizeObserver(() => setAiRoom(lane.offsetHeight));
+    watch.observe(lane);
+    return () => watch.disconnect();
+  }, [aiTrack]);
+  aiRoomRef.current = aiRoom;
+  const timelineTall = aiRoom ? fitTimeline(timelineHeight + aiRoom) : timelineHeight;
   const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
   /** Pack 8: the proxy the Program plays in place of a big video (exports read the original). */
   const poolTools=useOptimizedMedia(media)
@@ -7284,6 +7305,7 @@ export const VideoEditWindow: React.FC<{
             {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
             <section
               aria-label="Program"
+              data-ai-follow={aiFollow.following && aiLane ? '' : undefined}
               className={`${PANEL} relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden [container-type:size]`}
             >
               <div className="order-2 relative flex-1 min-h-0">
@@ -7824,6 +7846,7 @@ export const VideoEditWindow: React.FC<{
             {!tall.inspector && detachedInspector.render(inspectorAside)}
           </div>
 
+          {aiProject && <AiBar job={aiProject} onSeek={onSeek} />}
           {/* The border between the top and the timeline: drag it to give either more room */}
           <div
             role="separator"
@@ -7845,7 +7868,7 @@ export const VideoEditWindow: React.FC<{
             ref={timelineBoxRef}
             aria-label="Timeline"
             className={`${PANEL} flex shrink-0 min-h-0`}
-            style={timelineDragged ? { height: timelineHeight } : { maxHeight: timelineHeight }}
+            style={timelineDragged ? { height: timelineTall } : { maxHeight: timelineTall }}
           >
             <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
             <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
@@ -7926,7 +7949,7 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: setTrackView },
-              { openOn: storyOpen && trim ? { start: trim.start, end: trim.end } : null,
+              { foot: aiLane, openOn: storyOpen && trim ? { start: trim.start, end: trim.end } : null,
                 blade, setBlade, bladeT, bladeMarks: () => v1EdgeMarks.current(),
                 cutAll: whole && ((t) => wholeOps.current.cutAll(t)),
                 trimLine: trimCut && roundPlay === null ? trimLine : null,
