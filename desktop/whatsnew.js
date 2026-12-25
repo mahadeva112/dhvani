@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.46',
+    changes: [
+      'ClickUp takes one line on the first page, as Projects does. All tasks opens a window with everything: people on the left, tasks grouped by status in ClickUp\'s own colours, with the day, the script and who works on each, and a box to find a task.',
+      'The ClickUp Expert view has the same look, and its People column now shows who dubs, proofreads and edits.',
+    ],
+  },
+  {
     version: '1.6.45',
     changes: [
       'Review: click a line and type, right where the words are. No box opens around it or under it, and the lines never move.',
