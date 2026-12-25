@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Captions, Check, Film, FolderOpen, Languages, Loader2, MessageSquare, Mic, NotebookPen, Pencil, Search, Trash2, Upload } from 'lucide-react';
+import { AudioLines, Captions, Check, Film, FolderOpen, Languages, Loader2, MessageSquare, Mic, NotebookPen, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
 import type { Voice } from '../services/elevenLabsService';
 import { reportError } from '../services/errorPopup';
 import { fetchLearned, openLearned, settleWord, type LearnedWord } from '../services/learnedLines';
@@ -15,6 +15,7 @@ import {
   type MemoryArea,
   type MemoryItem,
   type Told,
+  type ToldEntry,
 } from '../services/memory';
 import { MY_STYLE_EVENT, loadMyStyle, storeMyStyle, withTrait, type KeyLook, type Trait } from '../services/myStyle';
 import { TEXT_INS } from '../services/textOverlay';
@@ -241,23 +242,30 @@ export const MemoryWindow: React.FC<{ memory: AppMemory; voices: Voice[]; onClos
     }
   };
   const keep = async () => {
-    if (!told?.entry) return;
-    const { area, text, scope, set } = told.entry;
+    if (!told?.entries.length) return;
+    let left = told;
     try {
-      const item = await m.keep({ area, text, scope, how: 'told', seen: '', ...(set && { set }) }, told.replaces);
-      setTold(null);
+      while (left.entries.length) {
+        const [{ area, text, scope, set }, ...rest] = left.entries;
+        const item = await m.keep({ area, text, scope, how: 'told', seen: '', ...(set && { set }) }, left.replaces);
+        setFresh(item.id);
+        // One that could not be saved stays here, with those after it.
+        left = { ...left, entries: rest, replaces: [] };
+        setTold(rest.length ? left : null);
+      }
+      const areas = new Set(told.entries.map((e) => e.area));
+      setPage(areas.size === 1 ? told.entries[0].area : 'told');
       setSay('');
-      setFresh(item.id);
-      setPage(area);
       setNote('Remembered');
     } catch (err) {
       fail(err);
     }
   };
-  const entry = told?.entry;
-  const gone = entry ? memory.items.filter((it) => told!.replaces.includes(it.id)) : [];
+  const entries = told?.entries ?? [];
+  const gone = entries.length ? memory.items.filter((it) => told!.replaces.includes(it.id)) : [];
   // A setting belongs to its step; a wish in words can be moved between the two that read them.
-  const areas = entry && !entry.set ? MEMORY_AREAS.filter((a) => a.id === 'tr' || a.id === 'edit') : MEMORY_AREAS.filter((a) => a.id === entry?.area);
+  const areasOf = (entry: ToldEntry) => MEMORY_AREAS.filter((a) => (entry.set ? a.id === entry.area : a.id === 'tr' || a.id === 'edit'));
+  const alter = (n: number, change: Partial<ToldEntry>) => setTold((now) => now && { ...now, entries: now.entries.map((e, i) => (i === n ? { ...e, ...change } : e)) });
 
   const saveFile = () => {
     const { name, text } = memoryFile(memory.items);
@@ -379,36 +387,48 @@ export const MemoryWindow: React.FC<{ memory: AppMemory; voices: Voice[]; onClos
           </form>
           {told ? (
             <div role="status" className="rounded-lg border border-indigo-400/50 bg-indigo-500/10 px-3.5 py-3 flex flex-col gap-2.5">
-              {entry ? (
+              {entries.length ? (
                 <>
-                  <div className="flex items-start gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[11.5px] text-slate-400">I understood</p>
-                      <p className="text-[14px] font-semibold text-slate-100 [overflow-wrap:anywhere]">{entry.text}</p>
-                    </div>
+                  <div className="flex items-center gap-3">
+                    <p className="flex-1 min-w-0 text-[11.5px] text-slate-400">{entries.length > 1 ? `I understood ${entries.length} things` : 'I understood'}</p>
                     <button type="button" onClick={() => { setTold(null); box.current?.focus(); }} className="h-8 px-3 rounded-lg border border-slate-700 text-[12.5px] text-slate-200 hover:bg-slate-800 cursor-default">
                       Not right
                     </button>
                     <button type="button" onClick={() => void keep()} className="h-8 px-3.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-[12.5px] font-semibold text-white cursor-default">
-                      Keep it
+                      {entries.length > 1 ? `Keep ${entries.length}` : 'Keep it'}
                     </button>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-400">
-                    <span className="w-14 shrink-0">Used in</span>
-                    {areas.map((a) => (
-                      <button key={a.id} type="button" aria-pressed={entry.area === a.id} onClick={() => setTold({ ...told, entry: { ...entry, area: a.id } })} className={chip(entry.area === a.id)}>
-                        {a.label}
-                      </button>
+                  <div className="flex flex-col gap-3 max-h-[38vh] overflow-y-auto">
+                    {entries.map((entry, n) => (
+                      <div key={n} role="group" aria-label={entry.text} className={`flex flex-col gap-2 ${n ? 'border-t border-indigo-400/25 pt-3' : ''}`}>
+                        <div className="flex items-start gap-2">
+                          <p className="flex-1 min-w-0 text-[14px] font-semibold text-slate-100 [overflow-wrap:anywhere]">{entry.text}</p>
+                          {entries.length > 1 && (
+                            <button type="button" onClick={() => setTold((now) => now && { ...now, entries: now.entries.filter((_, i) => i !== n) })} aria-label={`Leave out: ${entry.text}`} title="Leave this one out" className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:bg-slate-800 hover:text-white cursor-default">
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-400">
+                          <span className="w-14 shrink-0">Used in</span>
+                          {areasOf(entry).map((a) => (
+                            <button key={a.id} type="button" aria-pressed={entry.area === a.id} onClick={() => alter(n, { area: a.id })} className={chip(entry.area === a.id)}>
+                              {a.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-400">
+                          <span className="w-14 shrink-0">For</span>
+                          {scopesFor(about, entry.scope).map((s) => (
+                            <button key={s.value} type="button" aria-pressed={entry.scope === s.value} onClick={() => alter(n, { scope: s.value })} className={chip(entry.scope === s.value)}>
+                              {s.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-400">
-                    <span className="w-14 shrink-0">For</span>
-                    {scopesFor(about, entry.scope).map((s) => (
-                      <button key={s.value} type="button" aria-pressed={entry.scope === s.value} onClick={() => setTold({ ...told, entry: { ...entry, scope: s.value } })} className={chip(entry.scope === s.value)}>
-                        {s.label}
-                      </button>
-                    ))}
-                  </div>
+                  {told.ask && <p className="text-[12px] leading-relaxed text-amber-200">{told.ask}</p>}
                   {gone.length > 0 && (
                     <p className="flex items-center gap-2 text-[12px] text-amber-300">
                       <span className="min-w-0">Takes the place of {gone.map((it) => `“${it.text}”`).join(', ')}</span>

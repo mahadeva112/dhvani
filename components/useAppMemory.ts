@@ -32,6 +32,7 @@ import { askHabit, askWord, givesWay, noted, notedInDub, notedInExport, wordHabi
 import { projectName } from '../services/projects';
 import { speakerOf } from '../services/speakers';
 import { isSadhguruName, isSadhguruVoice } from '../services/speakerVoice';
+import { hasTranscript } from '../services/steps';
 import { DEFAULT_SRT_OPTIONS, loadSrtOptions, saveSrtOptions, type SrtOptions } from '../services/srtService';
 import { measureText } from '../services/storyApi';
 import { openStory } from '../services/story';
@@ -186,7 +187,8 @@ export const useAppMemory = ({
   }, [job?.id, isNew, memory.items, memory.on, about]);
 
   // Said once, at the start: with the first line of a transcript the work goes on, and the card is out of its way.
-  const working = Boolean(job?.segments?.length) || Boolean(job?.syncEpoch);
+  // Reading the sound leaves a line with no words in it: that is not yet one.
+  const working = hasTranscript(job?.segments ?? []) || Boolean(job?.syncEpoch);
   useEffect(() => {
     if (working) setStarted(null);
   }, [working]);

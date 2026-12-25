@@ -100,13 +100,18 @@ test('a translation carries the wishes in its style', async () => {
   assert.match(seen, /Speak to the listener as आप/);
 });
 
-test('what was said becomes one entry, or a question; only what is there is replaced', () => {
+test('what was said becomes entries, or a question; only what is there is replaced', () => {
   assert.equal(tellRequest({ say: ' ' }), null);
   const asked = tellRequest({ say: 'Subtitle দুই লাইনের বেশি না', language: 'Hindi', voices: [{ id: 'v1', name: 'Meera' }, {}], now: [{ id: 'm1', text: 'One line', scope: 'all' }] });
   const prompt = tellPrompt(asked);
   for (const s of [/দুই লাইনের/, /v1 = Meera/, /m1\tall\tOne line/, /"kind":"srt"/]) assert.match(prompt, s);
-  const told = readTold({ entry: { area: 'subs', text: 'সর্বোচ্চ দুই লাইন', scope: 'all', set: { kind: 'srt', options: { maxLinesPerCue: 2 } } }, replaces: ['m1', 'zz'], ask: '' }, asked);
-  assert.deepEqual([told.entry.area, told.entry.set.options.maxLinesPerCue, told.replaces], ['subs', 2, ['m1']]);
-  assert.deepEqual(readTold({ entry: null, ask: 'কোন ভয়েস?' }, asked), { entry: null, replaces: [], ask: 'কোন ভয়েস?' });
-  assert.equal(readTold({ entry: { area: 'exp', text: 'send the file by mail' } }, asked).entry, null);
+  const lines = { area: 'subs', text: 'সর্বোচ্চ দুই লাইন', scope: 'all', set: { kind: 'srt', options: { maxLinesPerCue: 2 } } };
+  const told = readTold({ entries: [lines], replaces: ['m1', 'zz'], ask: '' }, asked);
+  assert.deepEqual([told.entries.length, told.entries[0].area, told.entries[0].set.options.maxLinesPerCue, told.replaces], [1, 'subs', 2, ['m1']]);
+  // Two things in one sentence are two entries, each with its own setting; a model that answers with one still works.
+  const both = readTold({ entries: [{ area: 'edit', text: 'লেখা হলুদ', set: { kind: 'style', key: 'color', value: '#ffd400' } }, { area: 'edit', text: 'লেখা নিচে', set: { kind: 'style', key: 'place', value: { h: 'center', v: 'bottom' } } }, null] }, asked);
+  assert.deepEqual(both.entries.map((e) => e.set.key), ['color', 'place']);
+  assert.equal(readTold({ entry: lines }, asked).entries.length, 1);
+  assert.deepEqual(readTold({ entries: [], replaces: ['m1'], ask: 'কোন ভয়েস?' }, asked), { entries: [], replaces: [], ask: 'কোন ভয়েস?' });
+  assert.deepEqual(readTold({ entries: [{ area: 'exp', text: 'send the file by mail' }] }, asked).entries, []);
 });

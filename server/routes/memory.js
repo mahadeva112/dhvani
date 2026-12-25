@@ -21,7 +21,7 @@ memoryRouter.put('/memory', (req, res) => {
   res.json(kept);
 });
 
-/** POST /api/memory/understand (tellRequest) → `{ entry, replaces, ask }`. Keeps nothing: the user says yes first. */
+/** POST /api/memory/understand (tellRequest) → `{ entries, replaces, ask }`. Keeps nothing: the user says yes first. */
 memoryRouter.post(
   '/memory/understand',
   asyncHandler(async (req, res) => {

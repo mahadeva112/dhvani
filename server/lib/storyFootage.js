@@ -19,6 +19,8 @@ import { readStreams, runWithProgress } from './smallerVideo.js';
 export const GREY = { width: 96, height: 54, fps: 10 };
 /** A shot shorter than this is a flash. */
 export const MIN_SHOT = 0.6;
+/** Two cuts closer than this are one: a camera's flash, a whip. Farther apart, what is between them is a shot too short to use, kept off the one after it. */
+const FLASH = 0.3;
 /** A stretch the AI judges by one still is never made shorter than this; long footage gets longer ones. */
 const LOOK_SECONDS = 8;
 /** Stills taken at once: each is its own ffmpeg that seeks to its moment. */
@@ -103,7 +105,7 @@ export const cutsIn = (frames, fps = GREY.fps) => {
     for (let k = Math.max(1, i - 4); k <= Math.min(frames.length - 1, i + 4); k++) if (k !== i) around = Math.max(around, frames[k].change);
     if (d < 1.8 * around && d < 55) continue;
     const at = i / fps;
-    if (at < MIN_SHOT || frames.length / fps - at < MIN_SHOT || (cuts.length && at - cuts[cuts.length - 1] < MIN_SHOT)) continue;
+    if (at < MIN_SHOT || frames.length / fps - at < MIN_SHOT || (cuts.length && at - cuts[cuts.length - 1] < FLASH)) continue;
     cuts.push(at);
   }
   return cuts;
@@ -151,7 +153,7 @@ export const stillArgs = (input, at, output) => [
   '-hide_banner', '-nostats', '-loglevel', 'error',
   '-ss', at.toFixed(3), '-i', input,
   '-map', '0:v:0', '-frames:v', '1',
-  '-vf', 'scale=320:180:force_original_aspect_ratio=decrease:flags=bicubic,format=yuvj420p', '-q:v', '5',
+  '-vf', 'scale=320:320:force_original_aspect_ratio=decrease:flags=bicubic,format=yuvj420p', '-q:v', '5',
   '-y', output,
 ];
 

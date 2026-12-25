@@ -81,7 +81,7 @@ storyRouter.post(
     const lines = storyLines(asked.files);
     const started = Date.now();
     const { response } = await generateText({
-      contents: { role: 'user', parts: [{ text: `${wishesBlock('edit', asked.language)}\n${storyPrompt(asked, lines)}`.trim() }] },
+      contents: { role: 'user', parts: [{ text: `${wishesBlock('edit', asked.textLanguage || asked.language)}\n${storyPrompt(asked, lines)}`.trim() }] },
       generationConfig: { responseMimeType: 'application/json', temperature: asked.before.length ? 0.9 : 0.6 },
       apiKey: apiKey(req),
     });

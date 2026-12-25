@@ -97,10 +97,16 @@ export const fontInstalled = (font: string): boolean => {
   if (known !== undefined) return known;
   const c = ctx();
   if (!c) return true;
-  const latin = 'mmmmmmmmmmlliWWwwQq@#0123456789';
-  const has = ['monospace', 'serif'].some((generic) => Math.abs(widthIn(c, `${quote(font)}, ${generic}`, latin) - widthIn(c, generic, latin)) > 0.05);
+  const has = fontOnComputer(font);
   installedCache.set(font, has);
   return has;
+};
+/** The same, measured now and not remembered: for before the app's own fonts are added. */
+export const fontOnComputer = (font: string): boolean => {
+  const c = ctx();
+  if (!c) return true;
+  const latin = 'mmmmmmmmmmlliWWwwQq@#0123456789';
+  return ['monospace', 'serif'].some((generic) => Math.abs(widthIn(c, `${quote(font)}, ${generic}`, latin) - widthIn(c, generic, latin)) > 0.05);
 };
 
 const drawsCache = new Map<string, boolean>();

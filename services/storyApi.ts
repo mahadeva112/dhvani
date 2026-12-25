@@ -48,7 +48,8 @@ export const hearFootage = async (file: File, signal: AbortSignal): Promise<{ wo
   }
 };
 
-const SHEET = { cols: 3, rows: 3, width: 320, height: 180, perAsk: 6 };
+/** Nine stills a sheet, six sheets a question. A tall still gets a tall cell, or the AI would see it a third of the size. */
+const SHEET = { cells: 9, perAsk: 6, wide: { cols: 3, width: 320, height: 180 }, tall: { cols: 5, width: 180, height: 320 } };
 const picture = (jpeg: string) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -59,18 +60,20 @@ const picture = (jpeg: string) =>
 
 /** Nine stills on one sheet, each with its name on it, so the AI cannot mix them up. */
 const sheetOf = async (cells: { id: string; still: string }[]): Promise<{ ids: string[]; image: string }> => {
+  const images = await Promise.all(cells.map((c) => picture(c.still)));
+  const { cols, width, height } = images.filter((i) => i.height > i.width).length > images.length / 2 ? SHEET.tall : SHEET.wide;
   const canvas = document.createElement('canvas');
-  canvas.width = SHEET.cols * SHEET.width;
-  canvas.height = Math.ceil(cells.length / SHEET.cols) * SHEET.height;
+  canvas.width = cols * width;
+  canvas.height = Math.ceil(cells.length / cols) * height;
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#101114';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   for (const [n, cell] of cells.entries()) {
-    const img = await picture(cell.still);
-    const x = (n % SHEET.cols) * SHEET.width;
-    const y = Math.floor(n / SHEET.cols) * SHEET.height;
-    const k = Math.min(SHEET.width / img.width, SHEET.height / img.height);
-    ctx.drawImage(img, x + (SHEET.width - img.width * k) / 2, y + (SHEET.height - img.height * k) / 2, img.width * k, img.height * k);
+    const img = images[n];
+    const x = (n % cols) * width;
+    const y = Math.floor(n / cols) * height;
+    const k = Math.min(width / img.width, height / img.height);
+    ctx.drawImage(img, x + (width - img.width * k) / 2, y + (height - img.height * k) / 2, img.width * k, img.height * k);
     ctx.font = 'bold 20px Arial, sans-serif';
     const w = ctx.measureText(cell.id).width + 14;
     ctx.fillStyle = '#000000';
@@ -85,11 +88,11 @@ const sheetOf = async (cells: { id: string; still: string }[]): Promise<{ ids: s
 export const tellFootage = async (files: SeenFile[], { signal, onFile }: { signal: AbortSignal; onFile: (files: SeenFile[]) => void }): Promise<SeenFile[]> => {
   const cells = files.flatMap((f, i) => (f.told ? [] : f.looks.map((l, n) => ({ id: lookName(i, n), file: f, look: l, still: l.still }))));
   const told = new Map<string, Pick<StoryLook, 'what' | 'x' | 'y' | 'speaker' | 'use' | 'why'>>();
-  const each = SHEET.cols * SHEET.rows * SHEET.perAsk;
+  const each = SHEET.cells * SHEET.perAsk;
   for (let at = 0; at < cells.length; at += each) {
     const part = cells.slice(at, at + each);
     const sheets = [];
-    for (let k = 0; k < part.length; k += SHEET.cols * SHEET.rows) sheets.push(await sheetOf(part.slice(k, k + SHEET.cols * SHEET.rows)));
+    for (let k = 0; k < part.length; k += SHEET.cells) sheets.push(await sheetOf(part.slice(k, k + SHEET.cells)));
     const { looks } = await apiJson<{ looks: ({ id: string } & Pick<StoryLook, 'what' | 'x' | 'y' | 'speaker' | 'use' | 'why'>)[] }>('/story/describe', {
       body: { sheets, looks: part.map(({ id, look, file }) => ({ id, seconds: look.to - look.from, light: look.light, shake: look.shake, said: saidIn(file.words, look.from, look.to) })) },
       signal,
@@ -112,6 +115,7 @@ export const planStory = (files: SeenFile[], options: StoryOptions & { tall: boo
       words: options.words,
       about: options.about,
       language: files.find((f) => f.words?.length)?.language ?? '',
+      textLanguage: options.language ?? '',
       pace: pace ?? 0,
       before,
     },

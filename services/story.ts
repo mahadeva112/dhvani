@@ -2,7 +2,9 @@ import type { BatchJob } from '../types';
 import { faceFor } from './fontKinds.ts';
 import { learnFrom, sizeFor, styleClips, styleLooks, styleText, type Box, type FilmState, type Learned, type Style } from './myStyle.ts';
 import type { AudioFileRecord, AudioTrack, SyncEdits, SyncEditPart } from './syncEditModel.ts';
+import { START_LOOK, lookStyle, superLookOf, type SuperLookId } from './superLooks.ts';
 import { newTextItem, type TextItem } from './textOverlay.ts';
+import { choosePlaces, type FrameRead, type TextRoom, type TextSpot } from './textPlace.ts';
 import { addTimeline, freeName, switchTimeline, timelinesOf, type TimelineFields, type TimelineSlot } from './timelines.ts';
 import { insertFrom, insertLength, mediaKey, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
@@ -62,9 +64,32 @@ export interface StoryOptions {
   /** The video's own shape, or a tall film cut from it. */
   shape: 'source' | '9:16';
   words: StoryWords;
+  /** The language of the words on screen; '' for as they are said. */
+  language?: string;
+  /** The design of the words on screen (services/superLooks.ts). */
+  look?: SuperLookId;
   about: string;
 }
-export const STORY_START: StoryOptions = { seconds: 45, shape: 'source', words: 'ai', about: '' };
+export const STORY_START: StoryOptions = { seconds: 45, shape: 'source', words: 'ai', language: '', look: START_LOOK, about: '' };
+/** The language and design last picked, for the next project's story too. */
+const TEXT_KEY = 'dhvani.story.text';
+export const lastTextChoice = (): Pick<StoryOptions, 'language' | 'look'> => {
+  try {
+    const { language, look } = JSON.parse(localStorage.getItem(TEXT_KEY) || '{}');
+    return { ...(typeof language === 'string' && { language }), ...((look === 'plain' || superLookOf(look)) && { look }) };
+  } catch {
+    return {};
+  }
+};
+export const keepTextChoice = ({ language, look }: Pick<StoryOptions, 'language' | 'look'>) => {
+  try {
+    localStorage.setItem(TEXT_KEY, JSON.stringify({ language, look }));
+  } catch {
+    // Kept with this project only.
+  }
+};
+/** The length first offered for this much footage (seconds): never a film longer than what there is to cut. 0 is Auto. */
+export const startSeconds = (footage: number): number => (footage <= 0 || footage > 50 ? STORY_START.seconds : footage > 22 ? 20 : 0);
 /** What the project keeps of Story besides its timelines. */
 export interface VideoStory {
   seen?: SeenFile[];
@@ -81,7 +106,8 @@ export interface StoryPlan {
     why: string;
     voice: { file: string; from: number; to: number; text: string } | null;
     pictures: { file: string; look: string | null; from: number; seconds: number; speaker: boolean }[];
-    text: { words: string; key: string; ai: boolean; at: number } | null;
+    /** `said`: the speaker's own words, when `words` are those in another language. */
+    text: { words: string; key: string; ai: boolean; at: number; said?: string } | null;
   }[];
 }
 
@@ -117,7 +143,22 @@ export interface StoryDraft {
   shape: StoryOptions['shape'];
   /** My style was used. */
   mine: boolean;
+  /** The design its texts were made in; absent on a draft from before there were any. */
+  look?: SuperLookId;
+  /** The texts the app found a place for, by what is in the picture, and that place. One moved by hand is the user's: it is left there. */
+  auto?: Record<string, AutoPlace>;
   kept?: boolean;
+}
+export interface AutoPlace {
+  x: number;
+  y: number;
+  /** Its size there, and what it is before it was brought down for the place. */
+  size: number;
+  full: number;
+  /** The side its design sets it to. */
+  side: TextRoom['side'];
+  /** The user has set its size: it is never brought down. */
+  own?: boolean;
 }
 
 export type StoryJob = Pick<BatchJob, 'videoTrim' | 'leadIn' | 'videoInserts' | 'videoTracks' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'captionStyle' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'videoTimelines'>;
@@ -138,7 +179,8 @@ export const lookName = (file: number, look: number) => `${fileLetter(file)}${lo
 /** How many stills each file gets of `most` in all, by its length: at least one, a long one no more than the rest leave it. */
 export const stillsFor = (durations: number[], most = 96): number[] => {
   const total = durations.reduce((n, d) => n + d, 0) || 1;
-  const want = durations.map((d) => Math.max(1, Math.min(Math.ceil(d / 8) + 6, Math.floor((d / total) * most))));
+  // Short footage may be cut fast: room for a shot every second or so. A long take uses only what it needs of it.
+  const want = durations.map((d) => Math.max(1, Math.min(Math.max(Math.ceil(d / 8) + 6, Math.min(24, Math.ceil(d * 0.8))), Math.floor((d / total) * most))));
   return want;
 };
 
@@ -205,14 +247,41 @@ const plainText = (id: string, words: string, start: number, end: number, aspect
 };
 const START_PLACE = { h: 'center', v: 'bottom', mx: 0, my: 0.09 } as const;
 
-/** The super text of a part: the words, then the user's own way over the plain one. */
-export const superText = (id: string, words: string, key: string, span: { start: number; end: number }, style: Style, aspect: number, measure: MeasureText): TextItem =>
-  styleText(plainText(id, words, span.start, span.end, aspect), key, { place: START_PLACE, ...style }, aspect, (t) => measure(t, aspect));
+/** The widest a designed text may be, as a share of the picture. */
+const WIDEST = 0.86;
+/** The super text of a part: the words in the story's design, then the user's own way over it. */
+export const superText = (id: string, words: string, key: string, span: { start: number; end: number }, style: Style, aspect: number, measure: MeasureText, look?: SuperLookId, /** Over shots that change fast. */ quick = false): TextItem => {
+  const drawn: Style = { place: START_PLACE, ...lookStyle(look, words, key), ...style };
+  // A short text is not half gone before it has come in.
+  const motion = drawn.motion as Partial<TextItem> | undefined;
+  // Word after word takes as long as it takes to read them; a whole block coming in is only waited for.
+  if (look && !style.motion && motion?.animSeconds) drawn.motion = { ...motion, animSeconds: Math.min(motion.animSeconds * (quick ? 0.75 : 1), ms((span.end - span.start) * (motion.animIn === 'settle' ? 0.5 : 0.22))) };
+  const made = (size?: number) => styleText(plainText(id, words, span.start, span.end, aspect), key, size ? { ...drawn, size } : drawn, aspect, (t) => measure(t, aspect));
+  let item = made();
+  // A design's key word is large: a long one is made to fit. A size the user has taught is theirs.
+  if (typeof drawn.size !== 'number' || style.size !== undefined) return item;
+  // Again while needed: smaller letters may break into other lines.
+  let size = drawn.size;
+  for (let i = 0; i < 6 && size > 2.5; i++) {
+    const { w } = measure(item, aspect);
+    if (w <= WIDEST) break;
+    size = Math.max(2.5, (size * WIDEST) / w - 0.05);
+    item = made(size);
+  }
+  return item;
+};
 
-/** When a part's text shows: from when its first word is said, never flashing by. */
+/** The least time a text needs to be read in, where its part has it. */
+const READ = 2;
+/** When a part's text shows: from when its first word is said, a little sooner when too little of the part is left to read it in. */
 const textSpan = (start: number, end: number, at: number) => {
   const last = end - 0.1;
-  return { start: ms(Math.max(start + 0.1, Math.min(start + at - 0.05, last - 1.2))), end: ms(last) };
+  return { start: ms(Math.max(start + 0.1, Math.min(start + at - 0.05, last - READ))), end: ms(last) };
+};
+/** A text that would come in a blink after a cut (or before one) comes with it. */
+const onCut = (span: { start: number; end: number }, cuts: number[]) => {
+  const near = cuts.filter((t) => Math.abs(t - span.start) <= 0.25 && span.end - t >= 1).sort((a, b) => Math.abs(a - span.start) - Math.abs(b - span.start))[0];
+  return near === undefined ? span : { ...span, start: ms(near) };
 };
 
 export interface MadeStory {
@@ -220,13 +289,14 @@ export interface MadeStory {
   parts: StoryPart[];
   base: StoryDraft['base'];
   seconds: number;
+  auto?: StoryDraft['auto'];
 }
 
 /** The plan as a timeline: clips on V2, the voice and the sound of the place on tracks of their own, the texts over them. */
 export const makeStory = (
   plan: StoryPlan,
   sources: Record<string, StorySource>,
-  { group, shape, aspect, style, measure, dubbed, mix, newId }: { group: string; shape: StoryOptions['shape']; aspect: number; style: Style; measure: MeasureText; /** The project has a dub: it is silent on this timeline. */ dubbed: boolean; mix?: BatchJob['videoMix']; newId: () => string }
+  { group, shape, aspect, style, look, measure, dubbed, mix, newId }: { group: string; shape: StoryOptions['shape']; aspect: number; style: Style; look?: SuperLookId; measure: MeasureText; /** The project has a dub: it is silent on this timeline. */ dubbed: boolean; mix?: BatchJob['videoMix']; newId: () => string }
 ): MadeStory => {
   let clips: VideoInsert[] = [];
   const texts: TextItem[] = [];
@@ -241,8 +311,8 @@ export const makeStory = (
       const src = sources[pic.file];
       if (!src) continue;
       const middle = pic.from + pic.seconds / 2;
-      const look = src.looks.find((l) => middle >= l.from && middle < l.to);
-      const transform = fillFrame(src.width, src.height, aspect, look ?? { x: 0.5, y: 0.5 });
+      const shot = src.looks.find((l) => middle >= l.from && middle < l.to);
+      const transform = fillFrame(src.width, src.height, aspect, shot ?? { x: 0.5, y: 0.5 });
       own.push({ id: newId(), file: src.file, duration: src.duration, start: ms(at), from: ms(pic.from), length: ms(pic.seconds), ...(transform && { transform }) });
       at = ms(at + pic.seconds);
     }
@@ -266,7 +336,7 @@ export const makeStory = (
     if (p.text?.ai) {
       if (!style.noAi) Object.assign(part, { offer: p.text.words, key: p.text.key });
     } else if (p.text) {
-      const item = superText(newId(), p.text.words, p.text.key, textSpan(start, at, p.text.at), style, aspect, measure);
+      const item = superText(newId(), p.text.words, p.text.key, onCut(textSpan(start, at, p.text.at), own.map((c) => c.start)), style, aspect, measure, look, (at - start) / own.length < 1.1);
       texts.push(item);
       Object.assign(part, { text: item.id, key: p.text.key });
     }
@@ -295,13 +365,13 @@ export const makeStory = (
 };
 
 /** The project with the made story on a new timeline, open. `sounds`: the footage's sound files it plays, added once. */
-export const addStory = (job: StoryJob, first: string, made: MadeStory, { id, name, sounds, ...told }: { id: string; name: string; sounds: AudioFileRecord[] } & Pick<StoryDraft, 'group' | 'version' | 'plan' | 'files' | 'shape' | 'mine'>): Partial<BatchJob> => {
+export const addStory = (job: StoryJob, first: string, made: MadeStory, { id, name, sounds, ...told }: { id: string; name: string; sounds: AudioFileRecord[] } & Pick<StoryDraft, 'group' | 'version' | 'plan' | 'files' | 'shape' | 'mine' | 'look'>): Partial<BatchJob> => {
   const { current, list } = timelinesOf(job, first);
   const open = list.find((t) => t.id === current)?.story;
   // Another version is made while one is open: both go back to where the first was made from.
   const from = open && open.group === told.group ? open.from : current;
   const out = addTimeline(job, first, { id, name: list.some((t) => t.name === name) ? freeName(list, name) : name, fields: made.fields });
-  const story: StoryDraft = { ...told, from, parts: made.parts, base: made.base };
+  const story: StoryDraft = { ...told, from, parts: made.parts, base: made.base, ...(made.auto && { auto: made.auto }) };
   const have = new Set((job.syncAudioFiles ?? []).map((f) => f.id));
   const fresh = sounds.filter((s) => !have.has(s.id));
   return {
@@ -315,10 +385,89 @@ export const addStory = (job: StoryJob, first: string, made: MadeStory, { id, na
 export const remakeStory = (job: StoryJob, first: string, made: MadeStory, id: string, mine: boolean): Partial<BatchJob> => {
   const now = openStory(job);
   if (!now) return {};
-  const { group, version, plan, files, shape } = now.story;
+  const { group, version, plan, files, shape, look } = now.story;
   const without = { ...job, videoTimelines: { ...job.videoTimelines!, list: job.videoTimelines!.list.map((t) => (t.id === now.slot.id ? { ...t, name: '' } : t)) } };
-  const out = addStory(without, first, made, { id, name: now.slot.name, group, version, plan, files, shape, mine, sounds: [] });
+  const out = addStory(without, first, made, { id, name: now.slot.name, group, version, plan, files, shape, mine, look, sounds: [] });
   return { ...out, videoTimelines: { ...out.videoTimelines!, list: out.videoTimelines!.list.filter((t) => t.id !== now.slot.id) } };
+};
+
+/* ---------- a place for each text ---------- */
+
+/** Where the app put a text, while it is still there. */
+export const autoOf = (story: Pick<StoryDraft, 'auto'>, item: Pick<TextItem, 'id' | 'x' | 'y'>): AutoPlace | null => {
+  const a = story.auto?.[item.id];
+  return a && Math.abs(a.x - item.x) < 0.003 && Math.abs(a.y - item.y) < 0.003 ? a : null;
+};
+/** The soft dark halo of a design, as strong as the picture there needs it. A text without one (a plate, the user's own finish) keeps its look. */
+const haloFor = (shade: TextItem['shade'], need: number): TextItem['shade'] =>
+  shade?.glow?.on && shade.glow.color === '#000000' ? { ...shade, glow: { ...shade.glow, size: ms(1.2 + need * 1.1), strength: ms(0.4 + need * 0.45) } } : shade;
+
+/** What is asked for each text: from its size before it was ever brought down. */
+export const placeTexts = (
+  texts: TextItem[],
+  frames: Map<string, FrameRead[]>,
+  { auto, aspect, measure, own, before }: { auto?: StoryDraft['auto']; aspect: number; measure: MeasureText; /** Texts whose size is the user's. */ own?: ReadonlySet<string>; before?: { x: number; y: number } }
+): { texts: TextItem[]; auto: Record<string, AutoPlace> } => {
+  const asked = [...texts].sort((a, b) => a.start - b.start).map((t) => {
+    const was = auto?.[t.id];
+    const same = was && Math.abs(was.size - t.size) < 0.02;
+    const side = t.shade?.align === 'left' || t.shade?.align === 'right' ? (same ? was.side : t.shade.align) : same ? was.side : 'center';
+    return { item: t, full: same ? was.full : t.size, side, own: Boolean(own?.has(t.id) || (same && was.own)) };
+  });
+  const spots = choosePlaces(
+    asked.map(({ item, full, side, own: fixed }) => ({ ...measure({ ...item, size: full }, aspect), side, smaller: !fixed, frames: frames.get(item.id) ?? [] })),
+    aspect,
+    before
+  );
+  const placed: Record<string, AutoPlace> = {};
+  const next = new Map<string, TextItem>();
+  asked.forEach(({ item, full, side, own: fixed }, i) => {
+    const spot: TextSpot | null = spots[i];
+    if (!spot) return;
+    const size = Math.round(full * spot.size * 100) / 100;
+    next.set(item.id, { ...item, x: spot.x, y: spot.y, size, shade: { ...haloFor(item.shade, spot.shade), align: spot.side } });
+    placed[item.id] = { x: spot.x, y: spot.y, size, full, side, ...(fixed && { own: true }) };
+  });
+  return { texts: texts.map((t) => next.get(t.id) ?? t), auto: placed };
+};
+
+/** A film just made, its texts where there is room for them. */
+export const withPlaces = (made: MadeStory, frames: Map<string, FrameRead[]>, aspect: number, measure: MeasureText, ownSize: boolean): MadeStory => {
+  const texts = made.fields.videoTexts ?? [];
+  const placed = placeTexts(texts, frames, { aspect, measure, own: ownSize ? new Set(texts.map((t) => t.id)) : undefined });
+  return { ...made, fields: { ...made.fields, videoTexts: texts.length ? placed.texts : null }, base: { ...made.base, texts: placed.texts }, auto: placed.auto };
+};
+
+/**
+ * Places found for texts of the open story, put on it. What the draft was made
+ * as goes along (`base`), so a place the app chose is never taken for a habit
+ * of the user's.
+ */
+export const applyPlaces = (job: StoryJob, placed: { texts: TextItem[]; auto: Record<string, AutoPlace> }): Partial<BatchJob> | null => {
+  const now = openStory(job);
+  if (!now) return null;
+  const to = new Map(placed.texts.filter((t) => placed.auto[t.id]).map((t) => [t.id, t]));
+  // Changed while its place was looked for: that place was for another text.
+  for (const t of job.videoTexts ?? []) {
+    const p = to.get(t.id);
+    if (p && (t.text !== p.text || t.start !== p.start || t.end !== p.end)) to.delete(t.id);
+  }
+  if (!(job.videoTexts ?? []).some((t) => to.has(t.id))) return null;
+  const put = (t: TextItem, size: number): TextItem => {
+    const p = to.get(t.id)!;
+    const glow = t.shade?.glow?.on && p.shade?.glow ? { glow: p.shade.glow } : {};
+    return { ...t, x: p.x, y: p.y, size, shade: { ...t.shade, align: p.shade?.align, ...glow } };
+  };
+  const share = (id: string) => placed.auto[id].size / placed.auto[id].full;
+  const before = (id: string) => (now.story.auto?.[id] ? now.story.auto[id].size / now.story.auto[id].full : 1);
+  return {
+    videoTexts: job.videoTexts!.map((t) => (to.has(t.id) ? put(t, placed.auto[t.id].size) : t)),
+    ...withDraft(job, (s) => ({
+      ...s,
+      auto: { ...s.auto, ...Object.fromEntries(Object.entries(placed.auto).filter(([id]) => to.has(id))) },
+      base: { ...s.base, texts: s.base.texts.map((t) => (to.has(t.id) ? put(t, Math.round((t.size / before(t.id)) * share(t.id) * 100) / 100) : t)) },
+    })),
+  };
 };
 
 /* ---------- the open story ---------- */
@@ -433,7 +582,7 @@ export const settleOffer = (job: StoryJob, partId: string, use: boolean, make: (
   const part = openStory(job)?.story.parts.find((p) => p.id === partId);
   const now = part && partNow(part, job.videoInserts ?? []);
   if (!part?.offer) return {};
-  const item = use && now ? make(part.offer, part.key ?? '', textSpan(now.start, now.end, 0.3)) : null;
+  const item = use && now ? make(part.offer, part.key ?? '', onCut(textSpan(now.start, now.end, 0.3), (job.videoInserts ?? []).map((c) => c.start))) : null;
   return {
     ...(item && { videoTexts: [...(job.videoTexts ?? []), item].sort((a, b) => a.start - b.start) }),
     // Taken as it was offered: only what is changed on it afterwards is the user's own hand.

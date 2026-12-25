@@ -21,6 +21,10 @@ const MAX_LINES = 900;
 /** The shortest and longest a picture stays. */
 const MIN_PICTURE = 0.8;
 const MAX_PICTURE = 12;
+/** Less than this is a flash, not a picture. */
+const SHORTEST = 0.5;
+/** A shot put in where the plan had too few stays no longer than this. */
+const SPARE_PICTURE = 4;
 /** Kept off each end of a stretch: the pass over the footage finds a cut to a tenth of a second. */
 const EDGE = 0.12;
 /** Room left round the words heard, when nobody speaks there. */
@@ -138,6 +142,8 @@ export const storyRequest = (body) => {
     words: ['own', 'ai', 'none'].includes(body?.words) ? body.words : 'own',
     about: clean(body?.about, 600),
     language: clean(body?.language, 40),
+    /** The language of the words on screen; '' for as they are said. */
+    textLanguage: clean(body?.textLanguage, 40),
     /** The user's own way (My style): how long a picture stays. */
     pace: num(body?.pace, 0, MAX_PICTURE, 0),
     /** Films made of this footage before: their first words or pictures, so the next one is another film. */
@@ -151,7 +157,7 @@ export const storyLines = (files) => {
   return lines.slice(0, MAX_LINES).map((l, i) => ({ ...l, id: `S${i + 1}` }));
 };
 
-export const storyPrompt = ({ files, seconds, shape, words, about, language, pace, before }, lines) => {
+export const storyPrompt = ({ files, seconds, shape, words, about, language, textLanguage, pace, before }, lines) => {
   const looks = files.flatMap((f) => f.looks.filter((l) => l.use).map((l) => ({ ...l, file: f.id })));
   const row = (l) => `${l.id}\t${l.from.toFixed(1)}-${l.to.toFixed(1)}\t${l.what}${l.why ? ` (${l.why})` : ''}${l.speaker ? '\tSPEAKER' : ''}`;
   const target = seconds
@@ -162,9 +168,14 @@ export const storyPrompt = ({ files, seconds, shape, words, about, language, pac
     words === 'none'
       ? '"text" and "key" are always "".'
       : `"text": the few strong words shown big on screen in this part.
-  - When something is heard: 2 to 7 words COPIED EXACTLY from what is heard in this part, letter for letter, in the same order, in their own language and script. Never translate, reword or add a word. Leave "" when the picture says enough.
-  - When nothing is heard: ${words === 'ai' ? `your own 2 to 5 words${language ? ` in ${language}` : lines.length ? ' in the language spoken in the footage' : ''}, plain and true to the picture (no facts, names or numbers you were not given), or "".` : '"".'}
-- "key": the one word, or the few words next to each other, of "text" that carry it, copied from it.`;
+  - When something is heard: 2 to 7 words COPIED EXACTLY from what is heard in this part, letter for letter, in the same order, in their own language and script. Never translate, reword or add a word. Leave "" when the picture says enough.${textLanguage ? ` These only mark the moment; people read "shown".` : ''}
+  - When nothing is heard: ${words === 'ai' ? `your own 2 to 5 words${textLanguage || language ? ` in ${textLanguage || language}` : lines.length ? ' in the language spoken in the footage' : ''}, plain and true to the picture (no facts, names or numbers you were not given), or "".` : '"".'}
+${
+          textLanguage
+            ? `- "shown": "text" as it is read on screen, in ${textLanguage} and its own script. The same meaning, nothing added, left out or made stronger, but said as a good ${textLanguage} title writer would: 1 to 6 short, natural words, never word for word, whole and right on their own, with names and sacred terms as ${textLanguage} speakers write them. When "text" is already ${textLanguage}, the same as "text". "" when "text" is "".
+`
+            : ''
+        }- "key": the one word, or the few words next to each other, of "${textLanguage ? 'shown' : 'text'}" that carry it, copied from it. It is drawn large on a line of its own, so take it from the start or the end, with what belongs to it ("sacred night", not "sacred"), and never leave one small word alone.`;
   return `You are an expert film editor and storyteller. From raw footage you cut a short film people watch to its end. Plan it.
 
 THE FILM: ${target}, shape ${shape}, about ${parts} parts.${about ? `\nWHAT THE USER WANTS PEOPLE TO FEEL OR LEARN: """${about}"""` : ''}
@@ -187,11 +198,11 @@ FOR EACH PART GIVE:
 - "role": one of ${ROLES.join(', ')}.
 - "why": in one plain English sentence, why this is here (shown to the user).
 - "voice": what is heard: {"lines":["S3"],"say":"the exact words to be heard"}. "lines" are rows next to each other from one file; "say" is copied from them, to hear only a piece of them ("" for all). null when only the picture speaks.
-- "pictures": what is seen, in order: {"look":"A3","from":12.5,"seconds":2.4} ("from" in its file's own seconds, inside that stretch), or {"speaker":true,"seconds":2} for the speaker saying the part's words. ${pace ? `This user keeps a picture about ${pace} seconds: hold to that.` : 'A picture stays 1.5 to 5 seconds.'} Over longer speech lay other pictures that show what is said, and come back to the speaker for what matters. Never use a SPEAKER stretch under other words. Do not show the same moment twice. With no voice, the pictures' seconds are the part's length.
+- "pictures": what is seen, in order: {"look":"A3","from":12.5,"seconds":2.4} ("from" in its file's own seconds, inside that stretch), or {"speaker":true,"seconds":2} for the speaker saying the part's words. ${pace ? `This user keeps a picture about ${pace} seconds: hold to that.` : 'A picture stays 1.5 to 5 seconds; of a shorter stretch use all.'}${lines.length ? ' With a voice, the pictures together last as long as its words.' : ''}${lines.length && !looks.some((l) => l.speaker) ? ' Nobody is seen speaking in this footage: never use {"speaker":true}, cover all the words with other pictures.' : ''} Over longer speech lay other pictures that show what is said, and come back to the speaker for what matters. Never use a SPEAKER stretch under other words. Do not show the same moment twice. With no voice, the pictures' seconds are the part's length.
 - ${textRules}
 ${before.length ? `\nTHE USER HAS SEEN THESE AND WANTS ANOTHER FILM from the same footage, with another hook and another order:\n${before.map((b) => `- ${b}`).join('\n')}\n` : ''}
 Respond with ONLY this JSON:
-{"title":"2 to 4 words","parts":[{"role":"Hook","why":"...","voice":{"lines":["S3"],"say":""},"pictures":[{"speaker":true,"seconds":3}],"text":"...","key":"..."}]}`;
+{"title":"2 to 4 words","parts":[{"role":"Hook","why":"...","voice":{"lines":["S3"],"say":""},"pictures":[{"speaker":true,"seconds":3}],"text":"..."${textLanguage && words !== 'none' ? ',"shown":"..."' : ''},"key":"..."}]}`;
 };
 
 /* ---------- the plan made exact ---------- */
@@ -210,6 +221,8 @@ export const findSaid = (words, say) => {
   for (let s = 0; s + want.length <= at.length; s++) if (want.every((w, k) => have[at[s + k]] === w)) return [at[s], at[s + want.length - 1]];
   return null;
 };
+
+const unquoted = (value) => clean(value, 160).replace(/^[“”"'‘’«»]+|[“”"'‘’«»]+$/g, '').trim();
 
 /** What a part's voice is, to the hundredth: from which file, from where to where, and its words. */
 const readVoice = (raw, lines, files) => {
@@ -237,7 +250,7 @@ const readVoice = (raw, lines, files) => {
  * The pictures of a part, made to fill it exactly. The speaker's own picture
  * runs with the voice, so lips and words stay together wherever it comes in.
  */
-const readPictures = (raw, voice, looks, used) => {
+const readPictures = (raw, voice, looks, used, named) => {
   const long = voice ? voice.to - voice.from : Infinity;
   const out = [];
   let at = 0;
@@ -263,7 +276,7 @@ const readPictures = (raw, voice, looks, used) => {
     if (!look) continue;
     const [lo, hi] = [look.from + EDGE, look.to - EDGE];
     const room = hi - lo;
-    if (room < 0.5) continue;
+    if (room < SHORTEST) continue;
     const take = Math.min(seconds, room);
     let from = Math.min(Math.max(num(p?.from, 0, 1e6, lo), lo), hi - take);
     // Shown already: the rest of the stretch, when it has any.
@@ -277,6 +290,31 @@ const readPictures = (raw, voice, looks, used) => {
     push({ file: look.file, look: look.id, from: ms(from), seconds: ms(take), speaker: false });
   }
   if (!voice) return out;
+  // Too few pictures, and nobody is seen saying these words: the best use is a shot the film has not shown.
+  const under = () => looks.find((l) => l.file === voice.file && voice.from + at >= l.from - 0.05 && voice.from + at < l.to);
+  const fill = (look) => {
+    const room = look.to - look.from - 2 * EDGE;
+    if (room < SHORTEST) return;
+    // Less left than a picture needs: the one before it gives some of its time.
+    const last = out[out.length - 1];
+    const short = SHORTEST - (long - at);
+    if (short > 0) {
+      if (!last || last.speaker || last.seconds - short < SHORTEST) return;
+      last.seconds = ms(last.seconds - short);
+      at = ms(at - short);
+    }
+    const from = look.from + EDGE;
+    const take = Math.min(room, long - at, SPARE_PICTURE);
+    used.push({ look: look.id, from, to: from + take });
+    push({ file: look.file, look: look.id, from: ms(from), seconds: ms(take), speaker: false });
+  };
+  const free = (look) => look.use && !look.speaker && !out.some((p) => p.look === look.id);
+  for (const look of looks) {
+    if (long - at <= EDGE || under()?.speaker) break;
+    if (free(look) && !named.has(look.id) && !used.some((u) => u.look === look.id)) fill(look);
+  }
+  // Nothing new is left, and what ran under the words cannot be used: a good shot seen again, the longest first.
+  if (long - at > EDGE && under()?.use === false) for (const look of looks.filter(free).sort((a, b) => b.to - b.from - (a.to - a.from))) if (long - at > EDGE) fill(look);
   // What no picture covers is the speaker; a crumb goes to the picture before it.
   const left = ms(long - at);
   if (left > 0.001) {
@@ -299,21 +337,27 @@ export const readStory = (answer, request, lines) => {
   const used = [];
   const heard = new Set();
   const parts = [];
+  /** Shots the plan has a place for: never taken to fill another part. */
+  const named = new Set(list(answer?.parts ?? answer).flatMap((p) => list(p?.pictures).map((x) => clean(x?.look, 12))));
   for (const p of list(answer?.parts ?? answer).slice(0, 40)) {
     let voice = p?.voice ? readVoice(p.voice, lines, files) : null;
     // Heard once: a line the film already has goes on as a picture.
     const key = voice && `${voice.file}:${voice.from}`;
     if (voice && heard.has(key)) voice = null;
     if (voice) heard.add(key);
-    const pictures = readPictures(p?.pictures, voice, looks, used);
+    const pictures = readPictures(p?.pictures, voice, looks, used, named);
     if (!pictures.length) continue;
     let text = null;
-    const given = wanted === 'none' ? '' : clean(p?.text, 160).replace(/^[“”"'‘’«»]+|[“”"'‘’«»]+$/g, '').trim();
+    const given = wanted === 'none' ? '' : unquoted(p?.text);
     if (given && voice) {
       const at = findSaid(voice.words, given);
       // Words the speaker did not say just so are never shown as theirs.
       if (at) text = { words: voice.words.slice(at[0], at[1] + 1).map((w) => w.text).join(' ').replace(/[।.,;:…]+$/u, ''), key: '', ai: false, at: ms(Math.max(0, voice.words[at[0]].start - voice.from)) };
     } else if (given && wanted === 'ai') text = { words: given, key: '', ai: true, at: 0 };
+    // In the language asked for: the moment stays the spoken words'. Without it, they are shown as said.
+    const inTheirs = request.textLanguage && text ? unquoted(p?.shown).replace(/[।.,;:…]+$/u, '') : '';
+    if (inTheirs && !text.ai && bareWords(inTheirs).join(' ') !== bareWords(text.words).join(' ')) text = { ...text, words: inTheirs, said: text.words };
+    else if (inTheirs && text.ai) text.words = inTheirs;
     if (text) {
       const strong = clean(p?.key, 120);
       const shown = text.words.split(/\s+/).map((w) => ({ text: w }));

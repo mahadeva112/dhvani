@@ -202,7 +202,7 @@ export const tellRequest = (body) => {
   };
 };
 
-export const tellPrompt = ({ say, language, people, voices, exports, motions, now }) => `You keep the memory of a dubbing and video editing app. Its user tells you, in any language or mix (Bangla, Hindi, English, or these typed in Latin letters), one thing to remember for all later work. Turn it into ONE entry.
+export const tellPrompt = ({ say, language, people, voices, exports, motions, now }) => `You keep the memory of a dubbing and video editing app. Its user tells you, in any language or mix (Bangla, Hindi, English, or these typed in Latin letters), what to remember for all later work. Turn it into entries: ONE for each separate thing ("yellow, and at the bottom" is two: a colour and a place). Most often it is one; at most four.
 
 THE USER SAYS: """${say}"""
 
@@ -226,7 +226,7 @@ WHAT THE APP CAN DO WITH IT. Use the first that fits.
 2. A wish in words (no "set"), only for these two areas:
 - "tr": translations and rewordings (how to address people, register, a term and how to write it, what to keep in English, sentence manner).
 - "edit": films the app plans, words on screen, suggested pictures.
-3. Neither: the app cannot do it by itself (sound mixing, colours of the app, starting work alone, sending files). Then leave "entry" null and say so in "ask".
+3. Neither: the app cannot do it by itself (sound mixing, colours of the app, starting work alone, sending files). Then leave it out of "entries" and say so in "ask".
 
 Voices: ${voices.map((v) => `${v.id} = ${v.name}`).join('; ') || '(none)'}
 Export files: ${exports.map((v) => `${v.id} = ${v.name}`).join('; ') || '(none)'}
@@ -240,14 +240,18 @@ WHAT IS IN MEMORY ALREADY: ${now.length ? `\n${now.map((it) => `${it.id}\t${it.s
 "replaces": the ids of those the new one contradicts or makes needless, for the same projects; [] for none.
 
 Respond with ONLY this JSON:
-{"entry":{"area":"src|tr|dub|subs|edit|exp","text":"…","scope":"all","set":null},"replaces":[],"ask":""}
-"ask" is one short sentence in the user's language: what is unclear, or that the app cannot do it. "" when the entry is right. Never guess at a wish that could mean two different things: ask.`;
+{"entries":[{"area":"src|tr|dub|subs|edit|exp","text":"…","scope":"all","set":null}],"replaces":[],"ask":""}
+"ask" is one short sentence in the user's language: what is unclear, or that the app cannot do it. "" when the entries are right. Never guess at a wish that could mean two different things: ask.`;
 
-/** The model's answer made safe: an entry (no id yet) or a question. */
+/** The model's answer made safe: entries (no ids yet), a question, or both. */
 export const readTold = (answer, { now = [] } = {}) => {
-  const raw = answer?.entry && typeof answer.entry === 'object' ? answer.entry : null;
-  const entry = raw && cleanItem({ ...raw, id: 'new', how: 'told', on: true });
+  const entries = (Array.isArray(answer?.entries) ? answer.entries : [answer?.entry])
+    .filter((raw) => raw && typeof raw === 'object')
+    .map((raw) => cleanItem({ ...raw, id: 'new', how: 'told', on: true }))
+    .filter(Boolean)
+    .slice(0, 4)
+    .map(({ area, text: words, scope, set }) => ({ area, text: words, scope, ...(set && { set }) }));
   const ids = new Set(now.map((it) => it.id));
   const ask = text(answer?.ask, 300);
-  return { entry: entry ? { area: entry.area, text: entry.text, scope: entry.scope, ...(entry.set && { set: entry.set }) } : null, replaces: list(answer?.replaces).filter((id) => ids.has(id)), ask };
+  return { entries, replaces: entries.length ? list(answer?.replaces).filter((id) => ids.has(id)) : [], ask };
 };

@@ -49,6 +49,7 @@ export type TextIn =
   | 'lzoom'
   | 'words'
   | 'longfade'
+  | 'settle'
   | 'swing'
   | 'drift'
   | 'mask'
@@ -717,6 +718,7 @@ export const TEXT_INS: TextMotionDef<TextIn>[] = [
   { id: 'lzoom', label: 'Letter zoom', family: 'Letters', by: 'letters' },
   { id: 'words', label: 'Word by word', family: 'Letters', by: 'words' },
   { id: 'longfade', label: 'Long fade', family: 'Elegant' },
+  { id: 'settle', label: 'Settle', family: 'Elegant', by: 'words' },
   { id: 'swing', label: 'Soft swing', family: 'Elegant' },
   { id: 'drift', label: 'Title drift', family: 'Elegant' },
   { id: 'mask', label: 'Mask rise', family: 'Elegant' },
@@ -1502,6 +1504,9 @@ export const inPose = (id: TextIn, p: number): Partial<Pose> => {
       return { revealX: e };
     case 'longfade':
       return { alpha: smooth(p) };
+    // Its words come one by one (unitIn); what is behind them (a bar, a plate) comes softly with the first.
+    case 'settle':
+      return { alpha: smooth(Math.min(1, p / 0.4)) };
     case 'swing':
       return { rot: -0.28 * (1 - e), alpha: e };
     case 'drift':
@@ -1618,6 +1623,8 @@ const unitIn = (id: TextIn, p: number, k: number, n: number, step = 1): Partial<
   const spread = Math.min(0.92, 0.6 * step);
   const local = n <= 1 ? p : clamp01((p - (k / n) * spread) / (1 - spread));
   const e = easeOut(local);
+  // Each word out of a soft blur into its place, the next already on its way: quiet, never a jump.
+  if (id === 'settle') return { blur: (1 - e) * 0.28, dy: (1 - e) * 0.2, alpha: smooth(Math.min(1, local * 1.25)), byWord: true };
   if (id === 'cascade') return { dy: -(1 - e), alpha: e };
   if (id === 'lrise') return { dy: (1 - e) * 0.9, alpha: e };
   if (id === 'lzoom') return { scale: Math.max(0.001, easeOutBack(local)), alpha: Math.min(1, local * 3) };
@@ -1868,6 +1875,12 @@ const paintRun = (ctx: CanvasRenderingContext2D, item: TextItem, text: string, x
       break;
     }
     case 'split': {
+      // One colour is one fill: two halves of it would show a hair line where they meet.
+      if (item.accent === item.color) {
+        ctx.fillStyle = item.color;
+        ctx.fillText(text, x, y);
+        break;
+      }
       // Top half in the text colour, bottom half in the effect colour, a hard line between.
       const wide = Math.max(fontPx, ctx.measureText(text).width) * 2 + fontPx * 4;
       ctx.save();
@@ -2274,7 +2287,7 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
       for (const [lineAt, l] of laid.entries()) {
         const y = y0 + l.lh / 2;
         let x = lineLeft(cx, l.lw);
-        for (const it of l.items) {
+        for (const [nth, it] of l.items.entries()) {
           const look = looks[it.index] ?? {};
           const own: TextItem = {
             ...item,
@@ -2309,8 +2322,22 @@ const richTextLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: nu
           const left = -it.raw / 2;
           if (look.box) {
             ctx.save();
+            // A plate settles in with its own word.
+            if (item.animIn === 'settle' && unit && units.length === 1) ctx.globalAlpha *= Math.min(1, unit(k, letters, it.index, total, 0, 1).alpha);
             ctx.fillStyle = look.box;
-            roundRect(ctx, left - it.px * 0.25, -it.px * 0.62, it.raw + it.px * 0.5, it.px * 1.24, it.px * 0.12);
+            // The signs over and under an Indian letter are on the plate too; one height for the script, so words side by side match.
+            const [up, down] = /[\u0900-\u0dff]/.test(it.word) ? [0.92, 0.72] : [0.62, 0.62];
+            // Plates that meet are one: each ends half way to the next, so that no seam shows while they fade.
+            const meets = (n: typeof it | undefined) => Boolean(n && !wp && looks[n.index]?.box === look.box && n.px === it.px && l.space < it.px * 0.5 && !wordPoseAt(looks[n.index] ?? {}, ms));
+            const [before, after] = [meets(l.items[nth - 1]), meets(l.items[nth + 1])];
+            if (before || after) {
+              const edge = (it.width / wideOf(it.index) + l.space / wideOf(it.index)) / 2;
+              ctx.beginPath();
+              ctx.rect(before ? -edge : -it.raw - it.px, -it.px * 2, (before ? edge : it.raw + it.px) + (after ? edge + 0.5 : it.raw + it.px), it.px * 4);
+              ctx.clip();
+            }
+            const [out, end] = [before ? 0.6 : 0.25, after ? 0.6 : 0.25];
+            roundRect(ctx, left - it.px * out, -it.px * up, it.raw + it.px * (out + end), it.px * (up + down), it.px * 0.12);
             ctx.restore();
           }
           // Its own glow (always on), the text's glow, and a glow its keys light.
@@ -3258,6 +3285,23 @@ const titleLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: numbe
  * Returns the block's box (for picking it on the preview), or null when
  * nothing shows.
  */
+let sheetKept: CanvasRenderingContext2D | null = null;
+/** An empty sheet of `ctx`'s size, laid as it is; null where there is none to draw on (tests). One is kept: a fade asks for it every frame. */
+const sheetLike = (ctx: CanvasRenderingContext2D): CanvasRenderingContext2D | null => {
+  if (typeof ctx.getTransform !== 'function' || !ctx.canvas) return null;
+  const { width, height } = ctx.canvas;
+  if (sheetKept?.canvas.width !== width || sheetKept.canvas.height !== height) {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(width, height) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width, height }) : null;
+    sheetKept = (canvas?.getContext('2d') as CanvasRenderingContext2D | null | undefined) ?? null;
+  }
+  if (!sheetKept) return null;
+  sheetKept.reset?.();
+  sheetKept.setTransform(1, 0, 0, 1, 0, 0);
+  sheetKept.clearRect(0, 0, width, height);
+  sheetKept.setTransform(ctx.getTransform());
+  return sheetKept;
+};
+
 /**
  * A text turned in depth (3D): drawn flat on a frame-sized layer, then laid
  * on the picture in thin strips, each where perspective puts it (the same
@@ -3402,8 +3446,8 @@ const drawFlat = (
     : null;
 
   ctx.save();
-  const layoutOf = (it: TextItem): Layout =>
-    titled ? titleLayout(ctx, it, width, height) : it.icon ? iconLayout(ctx, it, height) : it.words && Object.keys(it.words).length && !it.frame ? richTextLayout(ctx, it, width, height, motion.ms) : textLayout(ctx, it, width, height);
+  const layoutOf = (it: TextItem, on = ctx): Layout =>
+    titled ? titleLayout(on, it, width, height) : it.icon ? iconLayout(on, it, height) : it.words && Object.keys(it.words).length && !it.frame ? richTextLayout(on, it, width, height, motion.ms) : textLayout(on, it, width, height);
   let layout = layoutOf(item);
   ctx.restore();
   const cx = item.x * width;
@@ -3520,7 +3564,21 @@ const drawFlat = (
       layout.paint(cx, cy, pose.glow, unit, inWords);
       ctx.restore();
     }
-  } else layout.paint(cx, cy, pose.glow, unit, inWords);
+  } else {
+    // Half seen, letters that join show every joint (Hindi's head line most of all): such a text is drawn whole on a sheet of its own, and the sheet faded.
+    const sheet = item.animIn === 'settle' && inWords && ctx.globalAlpha < 0.995 ? sheetLike(ctx) : null;
+    if (sheet) {
+      sheet.save();
+      const drawn = layoutOf(item, sheet);
+      sheet.restore();
+      if (Math.abs(pose.spacing + tracking) > 0.001 || wordGap) setTextSpacing(sheet, (pose.spacing + tracking) * f, wordGap * f, item.text);
+      drawn.paint(cx, cy, pose.glow, unit, inWords);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(sheet.canvas, 0, 0);
+      ctx.restore();
+    } else layout.paint(cx, cy, pose.glow, unit, inWords);
+  }
   DRAW_SHARE = 1;
   // A shine: a slanted light band across the letters (drawn again in white inside the band).
   if (pose.shine !== undefined && pose.shine > 0 && pose.shine < 1 && !titled) {

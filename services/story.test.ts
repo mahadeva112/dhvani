@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { keyLookOf, keySpan, learnFrom, placeOf, remember, styleOf, withKey, withTrait, type FilmState, type Trait } from './myStyle.ts';
-import { addStory, discardStory, dropPart, fillFrame, keepStory, learnFromStory, makeStory, openStory, partNow, partRoom, remakeStory, resizePart, settleOffer, setPartKey, stillsFor, superText, swapPicture, versionsOf, type MeasureText, type StoryJob, type StoryLook, type StoryPlan, type StorySource } from './story.ts';
+import { addStory, applyPlaces, autoOf, discardStory, dropPart, fillFrame, keepStory, learnFromStory, makeStory, openStory, partNow, partRoom, placeTexts, remakeStory, resizePart, settleOffer, setPartKey, startSeconds, stillsFor, superText, swapPicture, versionsOf, withPlaces, type MeasureText, type StoryJob, type StoryLook, type StoryPlan, type StorySource } from './story.ts';
 import { newTextItem, type TextItem } from './textOverlay.ts';
+import { SUPER_LOOKS } from './superLooks.ts';
+import { gridOf, type FrameRead } from './textPlace.ts';
 import { insertLength, mediaKey, videoInsertEnd } from './videoEdit.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 
@@ -204,4 +206,73 @@ test('stills are shared by length, every file getting some', () => {
   const n = stillsFor([1500, 60, 4], 96);
   assert.ok(n[0] > 80 && n[1] >= 1 && n[2] >= 1);
   assert.deepEqual(stillsFor([10], 96), [8]);
+  // Half a minute cut fast has a shot a second: all of them are looked at.
+  assert.deepEqual(stillsFor([30], 96), [24]);
+});
+
+test('the length first offered is never longer than the footage', () => {
+  assert.deepEqual([0, 12, 30, 45, 200].map(startSeconds), [45, 0, 20, 20, 45]);
+});
+
+/* ----- a place for each text (services/textPlace.ts) ----- */
+const seenAs = (busyFrom: number): FrameRead => {
+  const { cols, rows } = gridOf(WIDE);
+  const busy = new Float32Array(cols * rows);
+  for (let i = Math.floor(busyFrom * rows) * cols; i < busy.length; i++) busy[i] = 0.4;
+  return { cols, rows, faces: [], body: new Float32Array(cols * rows), busy, light: new Float32Array(cols * rows), marks: new Float32Array(cols * rows), words: new Float32Array(cols * rows) };
+};
+const under = (texts: TextItem[], from: number) => new Map(texts.map((t) => [t.id, [seenAs(from)]]));
+
+test('a film’s texts go where the picture has room, and the app’s own choice is no habit of the user’s', () => {
+  const made = withPlaces(make({}), under(make({}).fields.videoTexts!, 0.45), WIDE, measure, false);
+  const job = { ...EMPTY, ...addStory(EMPTY, 'Main', made, { id: 't1', name: 'Story', group: 'g', version: 1, ...told, sounds: [] }) } as StoryJob;
+  const story = openStory(job)!.story;
+  for (const t of job.videoTexts!) {
+    assert.ok(t.y + measure(t, WIDE).h / 2 < 0.5, `${t.y}`);
+    assert.ok(autoOf(story, t));
+  }
+  assert.deepEqual(learnFromStory(job, WIDE, measure).habits, []);
+});
+
+test('a text moved by hand is the user’s: no longer the app’s, and only then learned from', () => {
+  const made = withPlaces(make({}), under(make({}).fields.videoTexts!, 0.45), WIDE, measure, false);
+  const job = { ...EMPTY, ...addStory(EMPTY, 'Main', made, { id: 't1', name: 'Story', group: 'g', version: 1, ...told, sounds: [] }) } as StoryJob;
+  const [first] = job.videoTexts!;
+  const moved = apply(job, { videoTexts: job.videoTexts!.map((t) => ({ ...t, y: 0.8 })) });
+  assert.equal(autoOf(openStory(moved)!.story, { ...first, y: 0.8 }), null);
+  assert.ok(learnFromStory(moved, WIDE, measure).habits.length + learnFromStory(moved, WIDE, measure).once.length > 0);
+});
+
+test('looked for again, a place comes back to the text’s own size, and one changed meanwhile is left', () => {
+  const job = drafted();
+  const texts = job.videoTexts!;
+  const found = placeTexts(texts, under(texts, 0.45), { aspect: WIDE, measure });
+  const small = { ...found, auto: { ...found.auto, [texts[0].id]: { ...found.auto[texts[0].id], size: 4, full: texts[0].size } }, texts: found.texts.map((t) => (t.id === texts[0].id ? { ...t, size: 4 } : t)) };
+  const there = apply(job, applyPlaces(job, small));
+  assert.equal(there.videoTexts![0].size, 4);
+  const again = placeTexts(there.videoTexts!, under(texts, 1), { auto: openStory(there)!.story.auto, aspect: WIDE, measure });
+  assert.equal(again.texts[0].size, texts[0].size);
+  assert.deepEqual(learnFromStory(apply(there, applyPlaces(there, again)), WIDE, measure).habits, []);
+  const typed = apply(job, { videoTexts: texts.map((t, i) => (i ? t : { ...t, text: 'other words' })) });
+  const put = apply(typed, applyPlaces(typed, found));
+  assert.deepEqual([put.videoTexts![0].x, put.videoTexts![0].y], [texts[0].x, texts[0].y]);
+  assert.equal(applyPlaces(job, { texts: [], auto: {} }), null);
+});
+
+test('a text whose picture could not be read stays where its design puts it; no design moves by more than a soft fade', () => {
+  const plain = make({});
+  const made = withPlaces(plain, new Map(), WIDE, measure, false);
+  assert.deepEqual(made.fields.videoTexts, plain.fields.videoTexts);
+  for (const { id } of SUPER_LOOKS) {
+    const t = superText('a', 'one sacred night', 'sacred night', { start: 0, end: 1.4 }, {}, WIDE, measure, id);
+    assert.deepEqual([t.animIn, t.animOut, t.loop ?? 'none'], ['settle', 'fade', 'none'], id);
+    assert.ok(t.animSeconds! <= 0.7, `${id} ${t.animSeconds}`);
+  }
+});
+
+test('a text that is all key word has a plate its Indian signs fit on', () => {
+  const plate = (words: string) => superText('t', words, words, { start: 0, end: 3 }, {}, 9 / 16, measure, 'highlight').shade?.box;
+  assert.equal(plate('महाशिवरात्रि')?.on, true);
+  assert.ok((plate('महाशिवरात्रि')?.padY ?? 0) >= 0.3);
+  assert.ok((plate('Shiva')?.padY ?? 1) < 0.2);
 });

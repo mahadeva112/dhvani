@@ -316,9 +316,10 @@ export const changeMemory = (change: (now: Memory) => Memory): Promise<void> => 
 
 export const addItems = (now: Memory, fresh: MemoryItem[], replaces: string[] = []): Memory => ({ ...now, items: [...fresh, ...now.items.filter((it) => !replaces.includes(it.id) && !fresh.some((f) => f.id === it.id))] });
 
-/** What was told, understood: an entry to say yes to, or a question. */
+export interface ToldEntry { area: MemoryArea; text: string; scope: string; set?: MemorySet }
+/** What was told, understood: an entry for each thing in it to say yes to, or a question. */
 export interface Told {
-  entry: { area: MemoryArea; text: string; scope: string; set?: MemorySet } | null;
+  entries: ToldEntry[];
   replaces: string[];
   ask: string;
 }
@@ -327,13 +328,17 @@ export const understand = async (
   signal?: AbortSignal
 ): Promise<Told> => {
   const told = await apiJson<Told>('/memory/understand', { body, signal, retry: false });
-  const { entry } = told;
-  if (!entry?.set) return told;
-  const set = cleanSet(entry.set, { voices: new Map(body.voices.map((v) => [v.id, v.name])), motions: new Set(body.motions.map((m) => m.id)) });
-  if (set) return { ...told, entry: { ...entry, set } };
-  // A setting it got wrong is no setting: a wish in words where one can be, else nothing.
-  const { set: _wrong, ...wish } = entry;
-  return wish.area === 'tr' || wish.area === 'edit' ? { ...told, entry: wish } : { entry: null, replaces: [], ask: told.ask || 'Dhvani could not turn that into a setting it has. Say it another way.' };
+  const known = { voices: new Map(body.voices.map((v) => [v.id, v.name])), motions: new Set(body.motions.map((m) => m.id)) };
+  const entries = told.entries.flatMap((entry): ToldEntry[] => {
+    if (!entry.set) return [entry];
+    const set = cleanSet(entry.set, known);
+    if (set) return [{ ...entry, set }];
+    // A setting it got wrong is no setting: a wish in words where one can be, else nothing.
+    const { set: _wrong, ...wish } = entry;
+    return wish.area === 'tr' || wish.area === 'edit' ? [wish] : [];
+  });
+  const lost = told.entries.length > entries.length;
+  return { entries, replaces: entries.length ? told.replaces : [], ask: told.ask || (lost ? 'Dhvani could not turn that into a setting it has. Say it another way.' : '') };
 };
 
 /** Every request from here on is about this project (server/routes/memory.js reads it). */

@@ -6,7 +6,10 @@ import { MY_STYLE_EVENT, loadMyStyle, remember, storeMyStyle, styleOf, type Habi
 import { loadTimelineAudio } from '../services/originalAudio';
 import {
   STORY_START,
+  startSeconds,
   addStory,
+  applyPlaces,
+  autoOf,
   aspectOf,
   discardStory,
   dropPart,
@@ -19,14 +22,19 @@ import {
   openStory,
   partNow,
   partRoom,
+  placeTexts,
   remakeStory,
   resizePart,
   settleOffer,
   stillsFor,
   superText,
+  keepTextChoice,
+  lastTextChoice,
   swapPicture,
   versionsOf,
   waitingStories,
+  withPlaces,
+  type MadeStory,
   type SeenFile,
   type SpokenWord,
   type StoryLook,
@@ -35,12 +43,17 @@ import {
   type StorySource,
   type VideoStory,
 } from '../services/story';
+import { SUPER_LOOKS } from '../services/superLooks';
+import { readUnder } from '../services/pictureRead';
 import { hearFootage, measureText, planStory, seeFootage, tellFootage } from '../services/storyApi';
 import type { AudioFileRecord } from '../services/syncEditModel';
+import type { TextItem } from '../services/textOverlay';
 import { VIDEO_ACCEPT, kindOf } from '../services/timelineMedia';
 import { mediaKey, videoInsertEnd, type MediaItem } from '../services/videoEdit';
 import { Segmented } from './InspectorCard';
 import { readMedia } from './MediaBin';
+import { DEFAULT_LANGUAGES } from './ProHeader';
+import { Select, languageOptions } from './Select';
 import { LearnedFromVideo, MyStyleWindow } from './StoryWindows';
 
 /*
@@ -74,8 +87,8 @@ interface Footage {
   thumb?: string | null;
   file: File;
 }
-type Phase = 'see' | 'hear' | 'tell' | 'plan' | 'sound';
-const PHASES: Record<Phase, string> = { see: 'Looking through the footage', hear: 'Hearing what is said', tell: 'Seeing what is in each shot', plan: 'Planning the story', sound: 'Putting it on the timeline' };
+type Phase = 'see' | 'hear' | 'tell' | 'plan' | 'sound' | 'place';
+const PHASES: Record<Phase, string> = { see: 'Looking through the footage', hear: 'Hearing what is said', tell: 'Seeing what is in each shot', plan: 'Planning the story', sound: 'Putting it on the timeline', place: 'Finding room for the words in the picture' };
 const USE_KEY = 'dhvani.myStyle.use';
 const readUse = () => {
   try {
@@ -119,9 +132,7 @@ export const useStory = ({
 }) => {
   const project = desk?.project;
   const kept = project?.videoStory ?? null;
-  const options: StoryOptions = { ...STORY_START, ...kept?.options };
   const film = project ? openStory(project) : null;
-  const aspect = aspectOf(film?.story.shape ?? options.shape, sourceAspect);
 
   /* ----- the footage ----- */
   const [own, setOwn] = useState<Footage | null>(null);
@@ -149,6 +160,8 @@ export const useStory = ({
   }, [own, media]);
   const out = new Set(kept?.out ?? []);
   const chosen = footage.filter((f) => !out.has(f.key));
+  const options: StoryOptions = { ...STORY_START, ...lastTextChoice(), seconds: startSeconds(chosen.reduce((n, f) => n + f.duration, 0)), ...kept?.options };
+  const aspect = aspectOf(film?.story.shape ?? options.shape, sourceAspect);
   const save = (patch: Partial<VideoStory>) => desk?.save({ ...latest.current.kept, ...patch });
   const latest = useRef({ kept, footage, project, media });
   latest.current = { kept, footage, project, media };
@@ -219,7 +232,7 @@ export const useStory = ({
     let hear = 0;
     chosen.forEach((f, i) => {
       const seen = kept?.seen?.find((x) => x.key === f.key);
-      if (!seen?.told) stills += seen?.looks.length ?? Math.min(shares[i], Math.max(1, Math.round(f.duration / 8)));
+      if (!seen?.told) stills += seen?.looks.length ?? shares[i];
       if (seen?.words == null && seen?.sound !== false && !(own?.key === f.key && ownWords)) hear += f.duration;
     });
     return { stills, hear };
@@ -233,6 +246,13 @@ export const useStory = ({
         return it ? [[fileLetter(i), { file: it.file, duration: f.duration, width: f.width, height: f.height, looks: f.looks, sound: f.sound ? { id: `story:${f.key}`, duration: f.duration } : null }]] : [];
       })
     );
+
+  /** Each text where the picture has room for it. A place the user has told or taught is theirs, and nothing is looked for. */
+  const roomFor = async (made: MadeStory, look: Style, files: SeenFile[], frame: number, signal: AbortSignal, onProgress?: (share: number) => void): Promise<MadeStory> => {
+    const texts = made.fields.videoTexts ?? [];
+    if (look.place || !texts.length) return made;
+    return withPlaces(made, await readUnder(texts, made.fields.videoInserts ?? [], files, frame, { signal, onProgress }), frame, measureText, look.size !== undefined);
+  };
 
   const run = async (another: boolean) => {
     if (!desk || task.current) return;
@@ -314,11 +334,14 @@ export const useStory = ({
       const mine = useMine && inUse > 0;
       const group = another && film ? film.story.group : crypto.randomUUID();
       const version = Math.max(0, ...versions.map((v) => v.story!.version)) + 1;
-      const made = makeStory(plan, sources, { group, shape, aspect: aspectOf(shape, sourceAspect), style: { ...style, ...(options.words !== 'ai' && { noAi: true }) }, measure: measureText, dubbed: desk.dubbed, mix: latest.current.project?.videoMix, newId: () => crypto.randomUUID() });
-      if (!made.parts.length) throw new Error('No picture of the plan could be put on the timeline.');
+      const drawn = makeStory(plan, sources, { group, shape, aspect: aspectOf(shape, sourceAspect), style: { ...style, ...(options.words !== 'ai' && { noAi: true }) }, look: options.look, measure: measureText, dubbed: desk.dubbed, mix: latest.current.project?.videoMix, newId: () => crypto.randomUUID() });
+      if (!drawn.parts.length) throw new Error('No picture of the plan could be put on the timeline.');
+      setWork({ phase: 'place', share: 0, seen: files });
+      const made = await roomFor(drawn, style, files, aspectOf(shape, sourceAspect), signal, (share) => setWork({ phase: 'place', share, seen: files }));
+      signal.throwIfAborted();
       const name = plan.title ? `Story: ${plan.title}${version > 1 ? ` ${version}` : ''}` : `Story ${version}`;
       task.current = null;
-      desk.apply((job) => addStory(job, desk.first, made, { id: crypto.randomUUID(), name, group, version, plan, files: files.map((f) => f.key), shape, mine, sounds }), another ? 'Another version of the story' : 'Make a story', Object.keys(buffers).length ? buffers : undefined);
+      desk.apply((job) => addStory(job, desk.first, made, { id: crypto.randomUUID(), name, group, version, plan, files: files.map((f) => f.key), shape, mine, look: options.look, sounds }), another ? 'Another version of the story' : 'Make a story', Object.keys(buffers).length ? buffers : undefined);
       setFresh(false);
     } catch (err) {
       if (!signal.aborted) reportError(err, { title: 'The story could not be made', safe: 'Nothing on your timelines was changed. What was seen and heard already is kept for the next try.' });
@@ -344,6 +367,57 @@ export const useStory = ({
   const here = parts.find((p) => playhead >= p.start - 0.01 && playhead < p.end - 0.01) ?? parts[0] ?? null;
   const clipHere = here ? (here.clips.find((c) => playhead >= c.start - 0.01 && playhead < videoInsertEnd(c, Infinity) - 0.01) ?? here.clips[0]) : null;
   const change = (label: string, fn: (job: BatchJob) => Partial<BatchJob> | null) => desk?.apply((job) => fn(job) ?? {}, label);
+  /* ----- a place for the texts ----- */
+  const placing = useRef<AbortController | null>(null);
+  const [finding, setFinding] = useState(false);
+  useEffect(() => () => placing.current?.abort(), []);
+  /** One look for places at a time; null when it was called off. */
+  const looking = async <T,>(what: (signal: AbortSignal) => Promise<T>): Promise<T | null> => {
+    placing.current?.abort();
+    const ctrl = new AbortController();
+    placing.current = ctrl;
+    setFinding(true);
+    try {
+      return await what(ctrl.signal);
+    } catch (err) {
+      if (ctrl.signal.aborted) return null;
+      throw err;
+    } finally {
+      if (placing.current === ctrl) {
+        placing.current = null;
+        setFinding(false);
+      }
+    }
+  };
+  /** Texts to find a place for, once the change that asks for it is on the timeline; `own`: their size is the user's. */
+  const [wanted, setWanted] = useState<{ ids: string[]; own: boolean } | null>(null);
+  const autoPlace = (ids: string[], own = false) => setWanted((w) => ({ ids: [...new Set([...(w?.ids ?? []), ...ids])], own: own || Boolean(w?.own) }));
+  useEffect(() => {
+    if (!wanted) return;
+    // Settled first: a size being dragged asks at every step.
+    const timer = setTimeout(() => {
+      setWanted(null);
+      const { project: job, kept: story } = latest.current;
+      const open = job && openStory(job);
+      if (!job || !open) return;
+      const all = job.videoTexts ?? [];
+      const texts = all.filter((t) => wanted.ids.includes(t.id));
+      if (!texts.length) return;
+      const first = Math.min(...texts.map((t) => t.start));
+      const before = all.filter((t) => t.start < first && !wanted.ids.includes(t.id)).sort((a, b) => b.start - a.start)[0];
+      void looking(async (signal) => {
+        const frames = await readUnder(texts, job.videoInserts ?? [], story?.seen ?? [], aspect, { signal });
+        const placed = placeTexts(texts, frames, { auto: open.story.auto, aspect, measure: measureText, own: wanted.own ? new Set(wanted.ids) : undefined, before });
+        const there = latest.current.project;
+        if (!there || openStory(there)?.slot.id !== open.slot.id) return;
+        if (Object.keys(placed.auto).length) desk?.apply((now) => applyPlaces(now, placed) ?? {}, 'Find room for the words');
+        else setNote('The picture under this text could not be read, so it stays where it is.');
+      }).catch((err) => reportError(err, { title: 'No place could be found for the words', safe: 'They stay where they are.' }));
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+
   const go = (part: StoryPart, clipId?: string) => {
     const at = parts.find((p) => p.part.id === part.id);
     if (!at) return;
@@ -371,10 +445,15 @@ export const useStory = ({
     else setNote('The story is one of your timelines now.');
   };
   const canRemake = Boolean(film && !film.story.kept && inUse > 0 && !learned.habits.length && !learned.once.length && seen.length === film.story.files.length);
-  const remake = (mine: boolean) => {
-    if (!film || !desk || mine === film.story.mine) return;
-    const { plan, group, shape } = film.story;
-    const made = makeStory(plan, sourcesFor(seen), { group, shape, aspect, style: { ...(mine ? styleOf(traits) : {}), ...toldStyle, ...(options.words !== 'ai' && { noAi: true }) }, measure: measureText, dubbed: desk.dubbed, mix: project?.videoMix, newId: () => crypto.randomUUID() });
+  const remake = async (mine: boolean) => {
+    if (!film || !desk || mine === film.story.mine || placing.current) return;
+    const { plan, group, shape, look } = film.story;
+    const way: Style = { ...(mine ? styleOf(traits) : {}), ...toldStyle, ...(options.words !== 'ai' && { noAi: true }) };
+    const drawn = makeStory(plan, sourcesFor(seen), { group, shape, aspect, style: way, look, measure: measureText, dubbed: desk.dubbed, mix: project?.videoMix, newId: () => crypto.randomUUID() });
+    const id = film.slot.id;
+    const made = await looking((signal) => roomFor(drawn, way, seen, aspect, signal)).catch(() => drawn);
+    // Another timeline was opened meanwhile: it is not this draft's place any more.
+    if (!made || (latest.current.project && openStory(latest.current.project)?.slot.id !== id)) return;
     desk.apply((job) => remakeStory(job, desk.first, made, crypto.randomUUID(), mine), mine ? 'The story in my style' : 'The story without my style');
   };
   const swap = (file: SeenFile, look: StoryLook) => {
@@ -382,13 +461,19 @@ export const useStory = ({
     if (!clipHere || !here || !it) return setNote('That file is not in the Media bin any more.');
     if (project && !swapPicture(project, clipHere.id, { file: it.file, ...file }, look, aspect)) return setNote('That shot is shorter than this picture.');
     change('Another picture in the story', (job) => swapPicture(job, clipHere.id, { file: it.file, duration: file.duration, width: file.width, height: file.height }, look, aspect));
+    // What is under a text now is another picture: its place is looked for again, unless the user put it there.
+    const under = film ? (project?.videoTexts ?? []).filter((t) => t.start < videoInsertEnd(clipHere, Infinity) && t.end > clipHere.start && autoOf(film.story, t)).map((t) => t.id) : [];
+    if (under.length) autoPlace(under);
     setNote(`${here.part.role} shows “${look.what || 'this shot'}” now.`);
   };
 
   return {
     ready: Boolean(desk),
     options,
-    setOptions: (patch: Partial<StoryOptions>) => save({ options: { ...options, ...patch } }),
+    setOptions: (patch: Partial<StoryOptions>) => {
+      if (patch.language !== undefined || patch.look) keepTextChoice({ ...options, ...patch });
+      save({ options: { ...options, ...patch } });
+    },
     sourceAspect,
     footage,
     out,
@@ -422,8 +507,14 @@ export const useStory = ({
     go,
     resize: (part: StoryPart, by: number) => change(by > 0 ? 'Longer part' : 'Shorter part', (job) => resizePart(job, part.id, by)),
     drop: (part: StoryPart) => change(`Take out ${part.role}`, (job) => dropPart(job, part.id)),
-    offer: (part: StoryPart, use: boolean) =>
-      change(use ? 'Use the AI’s words' : 'Leave the AI’s words out', (job) => settleOffer(job, part.id, use, (words, key, span) => superText(crypto.randomUUID(), words, key, span, offerStyle, aspect, measureText))),
+    offer: (part: StoryPart, use: boolean) => {
+      const id = crypto.randomUUID();
+      change(use ? 'Use the AI’s words' : 'Leave the AI’s words out', (job) => settleOffer(job, part.id, use, (words, key, span) => superText(id, words, key, span, offerStyle, aspect, measureText, film?.story.look)));
+      if (use && !offerStyle.place) autoPlace([id], offerStyle.size !== undefined);
+    },
+    autoPlace,
+    finding: finding || wanted !== null,
+    isAuto: (item: TextItem) => Boolean(film && autoOf(film.story, item)),
     lookOf: (clipId: string) => {
       const clip = inserts.find((c) => c.id === clipId);
       return clip ? lookOf(clip, kept?.seen ?? []) : null;
@@ -514,6 +605,8 @@ const StyleRow: React.FC<{ s: StoryTool }> = ({ s }) => (
   </div>
 );
 
+const LOOKS = [...SUPER_LOOKS.map((l) => ({ value: l.id, label: l.label, description: l.hint })), { value: 'plain', label: 'Plain', description: 'White letters with a soft shadow' }];
+
 const Raw: React.FC<{ s: StoryTool }> = ({ s }) => {
   const input = useRef<HTMLInputElement>(null);
   const [about, setAbout] = useState(s.options.about);
@@ -565,6 +658,16 @@ const Raw: React.FC<{ s: StoryTool }> = ({ s }) => {
         <Line label="Super text">
           <Segmented<StoryOptions['words']> value={s.options.words} options={[['own', 'As said'], ['ai', '+ AI’s'], ['none', 'None']]} onChange={(words) => s.setOptions({ words })} label="Words on the picture" />
         </Line>
+        {s.options.words !== 'none' && (
+          <>
+            <Line label="Text in">
+              <Select size="sm" className="w-full" ariaLabel="The language of the words on the picture" value={s.options.language ?? ''} onChange={(language) => s.setOptions({ language })} options={[{ value: '', label: 'As spoken' }, ...languageOptions(DEFAULT_LANGUAGES)]} />
+            </Line>
+            <Line label="Design">
+              <Select size="sm" className="w-full" ariaLabel="The design of the words on the picture" value={s.options.look ?? 'plain'} onChange={(look) => s.setOptions({ look: look as StoryOptions['look'] })} options={LOOKS} />
+            </Line>
+          </>
+        )}
         <textarea
           value={about}
           rows={2}
@@ -578,7 +681,7 @@ const Raw: React.FC<{ s: StoryTool }> = ({ s }) => {
         {s.asking && (
           <div role="group" aria-label="What it costs" className="rounded-md border border-indigo-400/50 bg-indigo-500/10 p-2.5 flex flex-col gap-2 text-[11.5px] leading-relaxed text-slate-200">
             <span className="font-semibold">This uses your keys</span>
-            {s.cost.stills > 0 && <span>Your AI sees about {s.cost.stills} stills and plans the film.</span>}
+            {s.cost.stills > 0 && <span>Your AI sees up to {s.cost.stills} stills and plans the film.</span>}
             {s.cost.hear > 0 && (
               <span className="flex items-start gap-2">
                 <Switch on={s.listen} onChange={s.setListen} label="Hear what is said" />
@@ -635,7 +738,7 @@ const Working: React.FC<{ s: StoryTool }> = ({ s }) => {
         <span className="block h-1 rounded-full bg-slate-800 overflow-hidden">
           <span className={`block h-full bg-indigo-400 transition-[width] ${phase === 'plan' ? 'animate-pulse' : ''}`} style={{ width: `${phase === 'plan' ? 100 : Math.round(share * 100)}%` }} />
         </span>
-        <span className="text-[11px] text-slate-400">{count > 0 ? `${count} shot${count === 1 ? '' : 's'} seen${left ? ` · ${left} left out` : ''}` : 'On this computer; nothing is sent yet'}</span>
+        <span className="text-[11px] text-slate-400">{phase === 'place' ? 'On this computer, away from faces and logos' : count > 0 ? `${count} shot${count === 1 ? '' : 's'} seen${left ? ` · ${left} left out` : ''}` : 'On this computer; nothing is sent yet'}</span>
         <Shots files={seen} />
       </div>
       <Foot>

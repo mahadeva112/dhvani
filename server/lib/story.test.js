@@ -73,6 +73,23 @@ test('the AI’s own words only where nobody speaks, and only when asked for', (
   assert.equal(plan(quiet, { words: 'none' })[0].text, null);
 });
 
+test('words asked for in another language are shown in it, held to what was said', () => {
+  const part = (more) => [{ voice: { lines: ['S1'] }, pictures: [{ speaker: true, seconds: 3 }], text: 'পথ জিজ্ঞেস করে না', ...more }];
+  const hindi = { textLanguage: 'Hindi' };
+  const [p] = plan(part({ shown: '“रास्ता नहीं पूछती।”', key: 'रास्ता' }), hindi);
+  assert.deepEqual([p.text.words, p.text.key, p.text.ai, p.text.said], ['रास्ता नहीं पूछती', 'रास्ता', false, 'পথ জিজ্ঞেস করে না']);
+  assert.ok(p.text.at > 0);
+  // Said by nobody: not shown, however good. No translation came back: as said.
+  assert.equal(plan(part({ text: 'নদী সব জানে', shown: 'नदी सब जानती है' }), hindi)[0].text, null);
+  assert.equal(plan(part({}), hindi)[0].text.words, 'পথ জিজ্ঞেস করে না');
+  // Not asked for: a translation is never taken.
+  assert.equal(plan(part({ shown: 'रास्ता नहीं पूछती' }))[0].text.words, 'পথ জিজ্ঞেস করে না');
+  const asked = (more) => storyPrompt(storyRequest(body(more)), []);
+  assert.match(asked(hindi), /"shown": "text" as it is read on screen, in Hindi/);
+  assert.doesNotMatch(asked({}), /shown"/);
+  assert.doesNotMatch(asked({ ...hindi, words: 'none' }), /"shown"/);
+});
+
 test('a picture stays inside its shot, is not shown twice, and one left out is never used', () => {
   const parts = plan([
     { voice: null, pictures: [{ look: 'B1', from: 5, seconds: 4 }] },
@@ -136,4 +153,35 @@ test('a long take is looked at in several places, and never more than asked', ()
   const hour = looksIn([], 3600, 30);
   assert.ok(hour.length <= 30 && hour.length > 20 && hour.at(-1).to === 3600);
   assert.equal(looksIn(Array.from({ length: 99 }, (_, i) => i + 1), 100, 10).length, 10);
+});
+
+test('words with too few pictures, and nobody seen saying them, get shots the film has not shown', () => {
+  const files = [{ id: 'A', duration: 12, looks: [look('A1', 0, 2), look('A2', 2, 4), look('A3', 4, 6), look('A4', 6, 9), look('A5', 9, 12, { speaker: true })], words: said('one two three four five six seven eight nine ten.', 0.5, 0.8) }];
+  const request = storyRequest(body({ files }));
+  assert.match(storyPrompt(storyRequest(body({ files: [{ ...files[0], looks: files[0].looks.slice(0, 4) }] })), storyLines(request.files)), /never use \{"speaker":true\}/);
+  const [p, q] = readStory({ title: 'x', parts: [{ role: 'Hook', voice: { lines: ['S1'], say: '' }, pictures: [{ look: 'A1', from: 0, seconds: 1.7 }] }, { role: 'Ending', voice: null, pictures: [{ look: 'A3', from: 4, seconds: 1.5 }] }] }, request, storyLines(request.files)).parts;
+  // A3 is kept for the part that asked for it, and somebody speaking is never put under other words.
+  assert.deepEqual(p.pictures.slice(0, 3).map((x) => x.look), ['A1', 'A2', 'A4']);
+  assert.ok(p.pictures.every((x) => x.speaker || x.look !== 'A5'));
+  assert.ok(Math.abs(seconds(p) - (p.voice.to - p.voice.from)) < 0.01);
+  assert.equal(q.pictures[0].look, 'A3');
+});
+
+test('a blurred shot is never what fills a gap in the pictures', () => {
+  const files = [{ id: 'A', duration: 10, looks: [look('A1', 0, 1.6), look('A2', 1.6, 5, { use: false }), look('A3', 5, 5.8), look('A4', 6, 9)], words: said('one two three four.', 0.5, 0.8) }];
+  const request = storyRequest(body({ files }));
+  const voice = { lines: ['S1'], say: '' };
+  const pictures = (used) => readStory({ title: 'x', parts: used }, request, storyLines(request.files)).parts;
+  // Half a second is left, or less: the unused short shot takes it, with time from the one before.
+  const [p] = pictures([{ role: 'Hook', voice, pictures: [{ look: 'A4', from: 6, seconds: 3 }] }]);
+  assert.deepEqual(p.pictures.map((x) => [x.look, x.speaker]), [['A4', false], ['A1', false]]);
+  assert.ok(p.pictures.every((x) => x.seconds >= 0.5) && Math.abs(seconds(p) - (p.voice.to - p.voice.from)) < 0.01);
+  // Every shot is in the film already: one of them again, never the blurred one under the words.
+  const [, q] = pictures([{ role: 'Hook', voice: null, pictures: [{ look: 'A4', from: 6, seconds: 2.7 }, { look: 'A3', from: 5, seconds: 0.8 }] }, { role: 'Ending', voice, pictures: [{ look: 'A1', from: 0, seconds: 1.4 }] }]);
+  assert.deepEqual(q.pictures.map((x) => [x.look, x.speaker]), [['A1', false], ['A4', false]]);
+});
+
+test('a shot too short to use is not the start of the one after it', () => {
+  const frames = Array.from({ length: 60 }, (_, i) => ({ light: 90, change: [20, 25].includes(i) ? 40 : 1, dx: 0, dy: 0 }));
+  assert.deepEqual(looksIn(cutsIn(frames), 6, 9).map((l) => [l.from, l.to]), [[0, 2], [2.5, 6]]);
 });
