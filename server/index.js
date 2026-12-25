@@ -198,6 +198,9 @@ if (config.rateLimitPerMinute > 0) {
         // Dub many: the window asks how far it is all along; what it sends to a provider goes by the paid routes.
         req.path === '/batch' ||
         req.path.startsWith('/batch/') ||
+        // AI apps working in the window: each call is three local requests, and an answer turned away here had the window do its command twice.
+        // What a command sends to a provider goes by the paid routes, which count.
+        req.path.startsWith('/agent/app/') ||
         req.path === '/sync/edit/render' ||
         // MP4 export sends one PUT per caption picture (a 10-minute video has hundreds); all local ffmpeg work.
         (req.method === 'PUT' && /^\/video-export\/[^/]+\/files\/[^/]+$/.test(req.path)) ||

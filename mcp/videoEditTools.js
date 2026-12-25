@@ -83,7 +83,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'Effects on the video\'s own cuts',
     'Transitions on V1\'s cuts, where two shots of the one video meet (clips on V2 and up use dhvani_app_edit_video_timeline insert.transition instead). ' +
       'kind: whip (smeared sideways like a fast pan), zoomBlur (rushes in big and soft), lightLeak (warm burst of light), flash (white), dip (to black); ' +
-      'strongest on the cut, gone seconds/2 either side (0.1-3, default 0.5). action read (the effects, V1\'s cuts and the kinds), set {at, kind or null ' +
+      'smooth (Smooth Cut: hides a jump cut by blending the picture across it). They are strongest on the cut, gone seconds/2 either side (0.1-3, default 0.5). action read (the effects, V1\'s cuts and the kinds), set {at, kind or null ' +
       'to take it off, seconds?} (any time, cut or not), all {kind, seconds?} (on every V1 cut). Free.',
     { projectId, action: z.enum(['read', 'set', 'all']).optional(), at: z.number().min(0).optional(), kind: z.string().nullable().optional(), seconds: z.number().min(0.1).max(3).optional() },
     CHANGE,
@@ -111,8 +111,9 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'dhvani_app_looks',
     'Colour looks',
     'Colour grades over stretches of the video (shown in Video edit and the MP4). Without change: the looks and the ones on offer (warm, cool, tealOrange, golden, ' +
-      'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?} | {action: edit, id, look?, start?, end?, strength?, grade?} ' +
-      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100. Free.',
+      'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?, only?, fx?} | {action: edit, id, look?, start?, end?, strength?, grade?, only?, fx?} ' +
+      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100. ' +
+      'only: person or background (the look touches only the person, or only what is behind them; null is all of it). fx: {sharpen, vignette, grain, blur} each 0-1. Free.',
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,
     (a) => inApp('looks', a)
@@ -139,10 +140,10 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
   reg(
     'dhvani_app_screen_text',
     'Words burned into the video',
-    'The Screen page\'s finds (words seen in the video) and their replacements. action read lists them (finding them needs the Screen page in Video edit, ' +
-      'which reads the picture); set {findId, replace (the new words) or skip true/false}; apply {findIds?} puts the replacements over the video as texts, ' +
+    'The Screen page\'s finds (words seen in the video) and their replacements. action find reads the picture and finds them (returns at once; follow ' +
+      'dhvani_app_project_status until task.state is done; it may use the AI models set in Dhvani); read lists them; set {findId, replace (the new words) or skip true/false}; apply {findIds?} puts the replacements over the video as texts, ' +
       'hiding the old words with a band of the colour behind them. Free.',
-    { projectId, action: z.enum(['read', 'set', 'apply']).optional(), findId: z.string().optional(), replace: z.string().optional(), skip: z.boolean().optional(), findIds: z.array(z.string()).optional() },
+    { projectId, action: z.enum(['read', 'find', 'set', 'apply']).optional(), findId: z.string().optional(), replace: z.string().optional(), skip: z.boolean().optional(), findIds: z.array(z.string()).optional() },
     CHANGE,
     (a) => inApp('screen_text', a)
   );

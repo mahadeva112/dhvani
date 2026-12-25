@@ -83,6 +83,7 @@ import { decodedBuffer, isStreamedAudio, type StreamedAudio, type WaveAudio } fr
 import { closeOriginal, loadOriginal } from './services/originalAudio';
 import { wavWithSilenceBefore } from './services/audioDownloads';
 import { backgroundOf, floatWav, keepBackground } from './services/backgroundStems';
+import type { AiMoreLive } from './services/agentMore';
 import { timelinePatch, videoState, type TimelineChange } from './services/agentVideo';
 import { updateVideoInserts, type ChangeVideoInserts } from './services/videoInsertAudio';
 import { transcribeOnly } from './services/geminiService';
@@ -3277,6 +3278,7 @@ export default function App() {
     await addProject(file, { extra: { clickup: projectClickup(task), archive, ...(language ? { language } : {}) } });
     const added = queueRef.current.find((j) => !before.has(j.id));
     if (added && script) keepTaskScript(added.id, script);
+    return added ?? null;
   };
 
   /**
@@ -6910,6 +6912,8 @@ export default function App() {
   };
   const aiLiveRef = useRef(aiLive);
   aiLiveRef.current = aiLive;
+  /** The same for services/agentMore.ts; set below, where its handlers are. */
+  const aiMoreLiveRef = useRef<AiMoreLive | null>(null);
   /** Long work an AI app started (dub, retake, script, MP4), by project: how it went, for project_status. */
   const aiTasksRef = useRef<Record<string, { kind: string; state: 'running' | 'done' | 'failed'; startedAt: number; result?: unknown; error?: string }>>({});
   /** Music an AI app brought with a file, kept until the project has a dub to lay it under. */
@@ -7000,7 +7004,9 @@ export default function App() {
   };
 
   /** How long Video edit's timeline is for clips and V1's cuts: the video's (the source's) length, as Video edit and the DaVinci export take it. */
+  /** As long as Video edit has it: V1's pieces may end after the video itself does. */
   const videoLimitOf = (job: BatchJob) => Math.max(
+    runsEnd(job.videoRuns ?? []),
     videoTimelineEnd(job.videoInserts ?? [], job.audioBuffer?.duration || job.audioMetadata?.duration || job.syncReport?.duration || 0),
     audioTimelineEnd(job.syncEdits, job.syncAudioTracks, Object.fromEntries((job.syncAudioFiles ?? []).map(file => [file.id, file])))
   );
@@ -7693,7 +7699,22 @@ export default function App() {
             ...(done.banded ? { note: `${done.banded} would be hidden by a clean plate; here they are hidden by a band of colour. Apply them again in the Screen page for the plate.` } : {}),
           };
         }
-        throw new Error('action is read, set or apply.');
+        if (action === 'find') {
+          const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+          if (!hasPicture) throw new Error('This project has no video, so there is no picture to read.');
+          await openForAi(job);
+          await waitFor(() => aiLiveRef.current.activeId === job.id);
+          handleStepChange(3);
+          const requestId = `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+          runAiTask(job.id, 'finding words in the picture', async () => {
+            const answer = waitAiExport(requestId);
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('dhvani:ai-copy-look', { detail: { requestId, jobId: job.id, ref: '', watch: false } })), 400);
+            const { found } = (await answer) as { found?: number };
+            return { found, next: 'action read lists them.' };
+          });
+          return { started: true, next: 'Ask dhvani_app_project_status until task.state is done, then action read.' };
+        }
+        throw new Error('action is read, find, set or apply.');
       }
       case 'copy_animation': {
         const job = projectFor(args.projectId);
@@ -8080,8 +8101,51 @@ export default function App() {
         if (!placed) throw new Error('Dhvani did not put that take in the dub; the app may show why.');
         return { ...takesForAi(queueRef.current.find((j) => j.id === job.id) ?? job, [Number(args.line)])[0], note: 'That take plays in the dub now. The user can undo it in the app.' };
       }
-      default:
-        throw new Error(`Dhvani does not know the command ${tool}. Update the Dhvani app.`);
+      default: {
+        const { AI_MORE } = await import('./services/agentMore');
+        if (!Object.hasOwn(AI_MORE, tool)) throw new Error(`Dhvani does not know the command ${tool}. Update the Dhvani app.`);
+        const now = (id: string) => queueRef.current.find((j) => j.id === id);
+        return AI_MORE[tool]({
+          args,
+          client,
+          projectFor,
+          now,
+          open: async (job) => {
+            await openForAi(job);
+            if (!(await waitFor(() => aiLiveRef.current.activeId === job.id))) throw new Error('The project did not open in Dhvani.');
+            // One more render: the handlers read then are the open project's.
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            return now(job.id) ?? job;
+          },
+          update: updateJobWith,
+          save: (id, fields) => updateJob(id, fields),
+          task: runAiTask,
+          buffers: (more) => setTrackBuffers((all) => ({ ...all, ...more })),
+          bufferOf: (id) => trackBuffersRef.current[id],
+          limitOf: videoLimitOf,
+          videoOf: async (job) => (await getReviewVideo(job.id).catch(() => null)) ?? (job.file?.type?.startsWith('video/') ? job.file : null),
+          languageOf: (job) => job.language || selectedLanguage,
+          pauseOf: loadPassagePause,
+          editLines: (projectId, edits) => runAiCommand({ id: '', tool: 'edit_lines', args: { projectId, edits }, client }),
+          addFile: async (file, language) => {
+            const [job] = (await handleAddFilesToQueue([file])) || [];
+            if (!job) throw new Error('Dhvani could not open that file.');
+            updateJob(job.id, { agent: { client, jobId: 'import' }, ...(language ? { language } : {}) });
+            await openForAi(job);
+            return now(job.id) ?? job;
+          },
+          addTaskVideo: async (file, task) => {
+            const job = await handleOpenFromClickup(file, task, null);
+            if (!job) throw new Error('Dhvani could not open that file.');
+            await openForAi(job);
+            return now(job.id) ?? job;
+          },
+          live: () => {
+            if (!aiMoreLiveRef.current) throw new Error('Dhvani is still starting. Try again in a moment.');
+            return aiMoreLiveRef.current;
+          },
+        });
+      }
     }
   };
 
@@ -8381,6 +8445,20 @@ export default function App() {
   /** Voice changer: lines to check, listened to and kept. */
   const handleVoiceChangerKeep = (keys: string[]) => {
     if (activeJob) updateJob(activeJob.id, { syncTakes: keepCheckedLines(activeJob.syncTakes, keys) }, { label: 'Changed line kept' });
+  };
+
+  aiMoreLiveRef.current = {
+    handleArrangeV1,
+    handleWholeEdit,
+    handleVideoInsertsChange,
+    handleVoiceChangerRun,
+    handleVoiceChangerBack,
+    handleVoiceChangerKeep,
+    fileMakers,
+    availableVoices,
+    memoryKeep: appMemory.keep,
+    memoryAbout: appMemory.about,
+    memoryStyle: appMemory.styleFor,
   };
 
   /**

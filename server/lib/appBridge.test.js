@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { callWindow, nextCommand, windowUsed, chosenWindow, replyTo, offerMedia, mediaFile, windowOpen, _reset } from './appBridge.js';
+import { callWindow, nextCommand, windowGone, windowUsed, chosenWindow, replyTo, offerMedia, mediaFile, windowOpen, _reset } from './appBridge.js';
 
 beforeEach(() => _reset());
 
@@ -151,4 +151,30 @@ test('a window busy with a long command keeps the next one; it is not handed to 
   assert.equal(got.tool, 'project_status');
   replyTo(got.id, { ok: true, result: 'ok' });
   assert.equal(await next, 'ok');
+});
+
+test('a reloaded window says it is gone: the next command goes to the new one at once', async () => {
+  _reset();
+  const old = nextCommand(5000, undefined, 'old', { used: true });
+  const fresh = nextCommand(5000, undefined, 'new');
+  windowGone('old');
+  assert.equal(await old, null);
+  // Its request can arrive after the news that it is gone (a proxy between them).
+  assert.equal(await nextCommand(5000, undefined, 'old', { used: true }), null);
+  const call = callWindow('projects', {});
+  const command = await fresh;
+  assert.equal(command.tool, 'projects');
+  replyTo(command.id, { ok: true, result: 1 });
+  assert.equal(await call, 1);
+});
+
+test('a window that goes while busy keeps its command: it is not done twice', async () => {
+  _reset();
+  const taken = nextCommand(5000, undefined, 'busy');
+  const call = callWindow('v1_cut', {});
+  const command = await taken;
+  windowGone('busy');
+  assert.equal(await nextCommand(20, undefined, 'new'), null);
+  replyTo(command.id, { ok: true, result: 'done' });
+  assert.equal(await call, 'done');
 });
