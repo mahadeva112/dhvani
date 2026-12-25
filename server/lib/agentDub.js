@@ -536,7 +536,7 @@ export const muxVideo = async (video, audio, out) => {
 export const extensionOf = (contentType) => (/mpeg|mp3/.test(contentType) ? '.mp3' : '.wav');
 
 /** The cues translated in full, sized for each voice's pace, as the app does. `onProgress(share, message)`. */
-export const translateCues = ({ cues, sourceLanguage, targetLanguage, voices, mainVoice, several, rates, jobId }, { api, onProgress }) => {
+export const translateCues = ({ cues, sourceLanguage, targetLanguage, voices, mainVoice, several, rates, jobId, people = [] }, { api, onProgress }) => {
   const sized = translationRates({ rates, voices, mainVoice, several });
   return api.stream(
     '/pipeline/retranslate',
@@ -547,6 +547,8 @@ export const translateCues = ({ cues, sourceLanguage, targetLanguage, voices, ma
         sourceLanguage: sourceLanguage || '',
         targetLanguage,
         jobId,
+        // Who is known to speak, beside the cues' own names: the memory kept for them is used.
+        ...(people.length > 0 && { people }),
         ...(sized.voiceRate && { voiceRate: sized.voiceRate }),
         ...(sized.speakerRates && { speakerRates: sized.speakerRates }),
       },

@@ -7,13 +7,14 @@
  */
 
 import type { SrtOptions } from './srtService';
+import { MY_STYLE_EVENT, MY_STYLE_KEY, isTrait } from './myStyle.ts';
 import { PROMPT_SETS_EVENT, PROMPT_SETS_KEY, isPromptSet } from './threeStep.ts';
 
 export const PRESET_FILE_FORMAT = 'dhvani-presets';
 export const PRESET_FILE_EXTENSION = '.dhvanipreset';
 export const PRESETS_IMPORTED_EVENT = 'dhvani:presets-imported';
 
-export type PresetKind = 'captionLooks' | 'textLooks' | 'srtPresets' | 'syncPresets' | 'translationPrompts' | 'threeStepPrompts' | 'glossary';
+export type PresetKind = 'captionLooks' | 'textLooks' | 'myStyle' | 'srtPresets' | 'syncPresets' | 'translationPrompts' | 'threeStepPrompts' | 'glossary';
 
 type Item = Record<string, unknown>;
 
@@ -77,6 +78,16 @@ export const PRESET_KINDS: KindSpec[] = [
     nameField: 'label',
     valid: (p) => str(p.id) && str(p.label) && isObj(p.look),
     newId: (n) => `tl${stamp()}${n}`,
+  },
+  {
+    kind: 'myStyle',
+    label: 'My style',
+    hint: 'What Story learned from your edits (Video edit → AI tools → Story)',
+    storageKey: MY_STYLE_KEY,
+    nameField: 'name',
+    valid: (p) => isTrait(p),
+    newId: (n) => `st${stamp()}${n}`,
+    events: [MY_STYLE_EVENT],
   },
   {
     kind: 'srtPresets',

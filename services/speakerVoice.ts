@@ -220,13 +220,14 @@ export interface AutoCastPlan {
  * Sadhguru voice (the dub language's own first); everyone else a voice of
  * their kind (a man's, a woman's, a child's, a crowd's), all different, from
  * the engine in use, those of the user's last dubs in the language (`used`)
- * first, then the dub language's own. A voice the user picked
+ * first, then the dub language's own. A speaker the app's memory has a voice
+ * for (`remembered`, by name) gets that one. A voice the user picked
  * is kept; a speaker of unknown kind is left as they are.
  */
 export const autoCastPlan = (
   speakers: AutoCastSpeaker[],
   voices: Voice[],
-  { language, engine, used = [] }: { language: string; engine: Engine; used?: string[] }
+  { language, engine, used = [], remembered = {} }: { language: string; engine: Engine; used?: string[]; remembered?: Record<string, string> }
 ): AutoCastPlan => {
   const plan: AutoCastPlan = { voices: {}, sadhguru: [], missing: [] };
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
@@ -255,6 +256,13 @@ export const autoCastPlan = (
       continue;
     }
     if (s.picked) continue;
+    // The user said whose voice this is, whatever is heard: used while it is on the account and on this engine.
+    const kept = byId.get(remembered[s.name.trim().toLowerCase()] ?? '');
+    if (kept && onEngine(kept, engine)) {
+      taken.add(kept.voice_id);
+      if (s.voiceId !== kept.voice_id) plan.voices[s.name] = kept.voice_id;
+      continue;
+    }
     const kind: SpeakerKind | null = s.heard?.kind ?? s.gender ?? null;
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;

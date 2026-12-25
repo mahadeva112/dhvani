@@ -231,6 +231,9 @@ import { SaveScriptMenu, type ScriptScope } from './SaveScriptMenu';
 import { DOCX_MIME, buildScriptDocx, scriptDocxFileName, scriptDocxRows } from '../services/scriptDocx';
 import { saveFileAs } from '../services/saveFile';
 import { pictureEdl } from '../services/editWorkspace';
+import type { StoryDesk } from './StoryPanel';
+import type { Style } from '../services/myStyle';
+import { SRT_OPTIONS_EVENT } from './useAppMemory';
 import { addTimeline, freeName, removeTimeline, renameTimeline, switchTimeline, timelinesOf } from '../services/timelines';
 import { fieldsFor, flattenNests, nestAgain, nestPicked, oldNests, openNested, outerOf, takeApart } from '../services/nested';
 import type { NestControls } from './TimelineName';
@@ -806,7 +809,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -860,6 +863,9 @@ interface ExpressDubWizardProps {
   /** One speaker's gender or own settings; null clears their own settings and keeps the gender. */
   onSpeakerProfileChange?: (speaker: string, patch: Partial<SpeakerProfile> | null) => void;
   /** A saved cast put on the speakers of the same name. */
+  /** The memory's voices, by speaker in small letters, for Auto cast; and its looks for Story, in a wide or a tall film. */
+  rememberedVoices?: Record<string, string>;
+  memoryStyle?: (tall: boolean) => Style;
   onApplySavedCast?: (next: { cast: Record<string, SpeakerVoice>; speakerProfiles: Record<string, SpeakerProfile> }) => void;
   /** Renames a speaker on every cue; a name already in use merges the two. */
   onRenameSpeaker?: (from: string, to: string) => void;
@@ -1045,6 +1051,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onSensitivityChange,
   onCastChange,
   onSpeakerProfileChange,
+  rememberedVoices,
+  memoryStyle,
   onApplySavedCast,
   onRenameSpeaker,
   mixPeak = 'float',
@@ -1310,6 +1318,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     leaveExport();
   }, [activeJob?.id, activeStep]);
   const [srtOptions, setSrtOptions] = useState<SrtOptions>(() => loadSrtOptions());
+  // Set by the memory as a project starts.
+  useEffect(() => {
+    const again = () => setSrtOptions(loadSrtOptions());
+    window.addEventListener(SRT_OPTIONS_EVENT, again);
+    return () => window.removeEventListener(SRT_OPTIONS_EVENT, again);
+  }, []);
   /** The language and timing last chosen in Export subtitles, shown on the Export subtitles button. */
   const [subtitleChoice, setSubtitleChoice] = useState<SubtitleExportChoice>(loadSubtitleExportChoice);
   const [exportSuccessMessage, setExportSuccessMessage] = useState<string | null>(null);
@@ -2159,6 +2173,25 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       onBringIn: (name: string, videoInserts: NonNullable<BatchJob['videoInserts']>) => onChangeTimelines((job) => addTimeline(job, firstTimeline, { id: crypto.randomUUID(), name: list.some((t) => t.name === name) ? freeName(list, name) : name, fields: { videoInserts } }), `Bring in ${name}`),
     };
   }, [activeJob, onChangeTimelines, firstTimeline, syncAudio?.buffers]);
+  /** What Story (Video edit's AI tools) needs of the project. */
+  const storyDesk = useMemo<StoryDesk | undefined>(
+    () =>
+      activeJob && onChangeTimelines && onUpdateJobFields
+        ? {
+            project: activeJob,
+            first: firstTimeline,
+            dubbed: !isEditOnly(activeJob),
+            apply: onChangeTimelines,
+            save: (videoStory) => onUpdateJobFields({ videoStory }),
+            memoryStyle,
+            words: () => {
+              const said = (activeJob.segments ?? []).flatMap((s) => (s.words ?? []).map((w) => ({ text: w.text, start: w.start, end: w.end })));
+              return said.length > 0 ? { words: said, language: activeJob.detectedLanguage || activeJob.sourceLanguage || '' } : null;
+            },
+          }
+        : undefined,
+    [activeJob, onChangeTimelines, onUpdateJobFields, firstTimeline, memoryStyle]
+  );
   /** V1's cuts, or a clip track's, as a CMX 3600 list: as Video edit has them now. */
   const makeCutList = async (track: number): Promise<MadeFile> => {
     if (!activeJob || !reviewVideo.video) throw new Error('The project has no video.');
@@ -3820,7 +3853,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         picked: !isMain && Boolean(own) && !(activeJob.cast?.[s.name]?.auto && activeJob.cast[s.name].auto !== targetLanguage),
       };
     });
-    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine, used: usedVoices?.() });
+    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine, used: usedVoices?.(), remembered: rememberedVoices });
     const cast = { ...(activeJob.cast || {}) };
     for (const [name, voiceId] of Object.entries(plan.voices)) {
       if (name === leadSpeaker && !leadOwnVoice) onElVoiceIdChange(voiceId);
@@ -7047,6 +7080,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               timelines={videoTimelines}
               projectId={activeJob.id}
               videoFile={async () => (await getReviewVideo(activeJob.id).catch(() => null)) ?? (activeJob.file && isVideoFile(activeJob.file) ? activeJob.file : null)}
+              storyDesk={storyDesk}
               monitor={mixerLevels && onMixerLevelChange && hasDubAudio ? {levels:mixerLevels,set:onMixerLevelChange,solo:trackMode,hear:switchTrack}:undefined}
               aiCopyLook={aiCopyLook}
               onAiCopyLookDone={(requestId, outcome) => {

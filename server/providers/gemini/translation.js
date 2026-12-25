@@ -6,6 +6,7 @@ import { generateText } from '../textModel.js';
 import { alignScript } from '../../lib/scriptAlign.js';
 import { scriptOf } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
+import { wishesBlock } from '../../lib/memory.js';
 import {
   cueIssues,
   longIssues,
@@ -1000,7 +1001,7 @@ export const translateCueTexts = async (
   const ownRates = cleanSpeakerRates(speakerRates);
   const genders = cleanSpeakerGenders(speakerGenders);
 
-  customPrompt = withoutThreeStepNotes(customPrompt);
+  customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
 
   const translatable = cues
     .map((cue) => {

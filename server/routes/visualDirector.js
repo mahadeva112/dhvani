@@ -5,6 +5,7 @@ import { generateText } from '../providers/textModel.js';
 import { parseJsonResponse } from '../providers/gemini/client.js';
 import { imageMime } from '../providers/mediaGateway.js';
 import { logger } from '../logger.js';
+import { wishesBlock } from '../lib/memory.js';
 import {
   DENSITIES,
   describeRefsPrompt,
@@ -43,7 +44,7 @@ visualDirectorRouter.post(
     if (!want.pictures && !want.titles) throw badRequest('Pick pictures, titles or both to suggest.');
     const started = Date.now();
     const { response } = await generateText({
-      contents: { role: 'user', parts: [{ text: visualPlanPrompt({ lines, language, density, aspect, bible, refs, want }) }] },
+      contents: { role: 'user', parts: [{ text: `${wishesBlock('edit', language)}\n${visualPlanPrompt({ lines, language, density, aspect, bible, refs, want })}`.trim() }] },
       generationConfig: { responseMimeType: 'application/json', temperature: 0.4 },
       apiKey: apiKey(req),
     });

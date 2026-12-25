@@ -30,6 +30,8 @@ export interface TimelineSlot {
   nest?: boolean;
   /** The timeline it was last opened from. */
   from?: string;
+  /** Made by Story from raw footage: its parts, and how it was drafted (services/story.ts). */
+  story?: import('./story.ts').StoryDraft;
 }
 export interface VideoTimelines {
   current: string;

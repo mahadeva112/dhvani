@@ -186,6 +186,8 @@ export const startExport = () => {
   const forOne = onlyKind !== null && ticks.on.length === 1 && ticks.on[0] === onlyKind;
   keepTicks(forOne ? { on: readTicks()?.on ?? [], picks: next.picks } : next);
   keepFolder();
+  // The memory looks at what is made of each project (components/useAppMemory.ts).
+  if (!forOne) window.dispatchEvent(new CustomEvent('dhvani:exported', { detail: { ticks: next, files: kinds.flatMap((kind) => pickedFiles(kind, ticks, offers[kind]).map((f) => f.title)) } }));
   return startRun(jobs);
 };
 

@@ -22,9 +22,11 @@ import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
 import { BigFilesWindow, bigFilesSummary, openBigFiles, useReadByPath } from './BigFilesWindow';
-import { ALargeSmall, Columns2, Copy, GraduationCap, HardDrive, Package, Plug } from 'lucide-react';
+import { ALargeSmall, Columns2, Copy, GraduationCap, HardDrive, NotebookPen, Package, Plug } from 'lucide-react';
 import { openBatchWindow } from '../services/batchDub';
 import { openLearned } from '../services/learnedLines';
+import { useMemory } from '../services/memory';
+import { openMemory } from './MemoryWindow';
 import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { CenteredPanel } from './CenteredPanel';
@@ -368,6 +370,8 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const { apps: aiApps } = useAiApps();
   const appSpacing = useAppSpacing();
   const readByPath = useReadByPath();
+  const memory = useMemory();
+  const memorySummary = !memory.on ? 'Off' : memory.items.length ? `${memory.items.length} thing${memory.items.length === 1 ? '' : 's'} remembered` : 'Nothing told yet';
   const hubItems: ToolsHubItem[] = [
     onOpenPhoneticKeyboard && {
       id: 'keyboard',
@@ -468,6 +472,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: AlignLeft,
       tone: 'emerald',
       onOpen: onOpenCustomPrompt,
+    },
+    {
+      id: 'memory',
+      group: 'Settings',
+      label: 'Memory',
+      hint: 'What Dhvani knows about how you work, from the translation to the export: tell it, change it, forget it',
+      summary: memorySummary,
+      icon: NotebookPen,
+      tone: 'indigo',
+      onOpen: openMemory,
     },
     {
       id: 'learned',

@@ -170,6 +170,7 @@ export const lightJob = async (job: BatchJob, bankId = newBankId()): Promise<Bat
     syncAudioFiles: null,
     videoInserts: null,
     videoGenerations: null,
+    videoStory: null,
     videoTracks: null,
     videoMedia: null,
     syncEdits: edits && hasEdits(withoutAudioClips(edits)) ? withoutAudioClips(edits) : null,
@@ -290,7 +291,8 @@ export const importProject = async (
   } catch (err) {
     console.warn("The project's undo history could not be shared with its script:", err);
   }
-  return { job: { ...job, ...shared, id: newId }, signoffs, needsMedia, historyBanks, reviewVideo };
+  // Begun on another computer, with that one's memory: this one's settings are not put over the work in it.
+  return { job: { ...job, ...shared, id: newId, memory: undefined }, signoffs, needsMedia, historyBanks, reviewVideo };
 };
 
 /** The name a project's file is saved under. */

@@ -33,6 +33,7 @@ import { pcmToWav } from './wav.js';
 import { diskSpace } from './diskSpace.js';
 import { serializeSrt } from './srt.js';
 import { logger } from '../logger.js';
+import { memoryVoices } from './memory.js';
 
 /**
  * "Dub many": several files into several languages, start to finish, on the
@@ -98,7 +99,7 @@ const kindName = { man: 'man', woman: 'woman', child: 'child', crowd: 'crowd', s
 export const castSpeakers = ({ speakers, heard, voices, language, mainVoice = null, men = null, women = null, used = [] }) => {
   const known = new Set(voices.map((v) => v.voice_id));
   const main = known.has(mainVoice) ? mainVoice : null;
-  const options = { language, engine: 'elevenlabs', used };
+  const options = { language, engine: 'elevenlabs', used, remembered: memoryVoices(language) };
   const list = speakers.map((s, i) => ({ name: s.name, heard: heard?.[s.name] ?? null, ...(i === 0 && main && { voiceId: main }) }));
   for (const [kind, voiceId] of [['man', men], ['woman', women]]) {
     // One from ElevenLabs' public library is not on the account's list yet; it is added when it first reads.
@@ -435,7 +436,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     }
     dub.jobId = `batch-${randomUUID()}`;
     const translated = await translateCues(
-      { cues: source.cues, sourceLanguage: source.detectedLanguage || '', targetLanguage: dub.language, voices: dub.voices, mainVoice: dub.voices[source.speakers[0].name], several: source.speakers.length > 1, rates: ratesOf(dub), jobId: dub.jobId },
+      { cues: source.cues, sourceLanguage: source.detectedLanguage || '', targetLanguage: dub.language, voices: dub.voices, mainVoice: dub.voices[source.speakers[0].name], several: source.speakers.length > 1, rates: ratesOf(dub), jobId: dub.jobId, people: source.speakers.some((s) => speakerIsSadhguru(s.name, source.heard?.[s.name])) ? ['Sadhguru'] : [] },
       { api, onProgress: (share) => (dub.progress = Math.max(dub.progress, share)) }
     );
     check();

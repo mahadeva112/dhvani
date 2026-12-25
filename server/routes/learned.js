@@ -3,6 +3,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
 import { BOOKISH_WORDS } from '../lib/spokenWords.js';
 import { countNew, forgetPair, learnPairs, learnedFor, setLearnedUse, settleWord, teachingPairs } from '../lib/learnedLines.js';
+import { memoryWords } from '../lib/memory.js';
 import { buildNaturalUnits } from '../providers/gemini/naturalTranslation.js';
 
 /**
@@ -20,7 +21,7 @@ const languageOf = (value) => {
 
 /** A language as the window shows it; the app's own list is left out of the words it offers. */
 const shown = (language) =>
-  learnedFor(language, { known: (BOOKISH_WORDS[language] || []).flatMap(({ word, forms = [] }) => [word, ...forms]) });
+  learnedFor(language, { known: [...(BOOKISH_WORDS[language] || []).flatMap(({ word, forms = [] }) => [word, ...forms]), ...memoryWords(language).map(({ word }) => word)] });
 
 /** Cues as sentences, the way a translation writes them: `{ text, line, end }`. */
 const sentencesOf = (cues) => {

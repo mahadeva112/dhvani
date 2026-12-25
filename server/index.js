@@ -35,6 +35,8 @@ import { smallerVideoRouter } from './routes/smallerVideo.js';
 import { videoAnalyseRouter } from './routes/videoAnalyse.js';
 import { threeStepRouter } from './routes/threeStep.js';
 import { learnedRouter } from './routes/learned.js';
+import { memoryContext, memoryRouter } from './routes/memory.js';
+import { openMemory } from './lib/memory.js';
 import { openLearnedLines } from './lib/learnedLines.js';
 import { sweepSmaller } from './lib/smallerVideo.js';
 import { davinciRouter } from './routes/davinci.js';
@@ -43,6 +45,7 @@ import { videoToolsRouter } from './routes/videoTools.js';
 import { mediaGenerationRouter } from './routes/mediaGeneration.js';
 import { visualDirectorRouter } from './routes/visualDirector.js';
 import { sayItRouter } from './routes/sayIt.js';
+import { storyRouter } from './routes/story.js';
 import { regenerateRouter } from './routes/regenerate.js';
 import { sweepOriginals } from './lib/originals.js';
 import { ffmpegAvailable } from './lib/media.js';
@@ -153,7 +156,7 @@ app.use(
       // browser reports a clean CORS failure instead of a 500.
       return callback(null, false);
     },
-    allowedHeaders: ['Content-Type', 'x-elevenlabs-key', 'x-gemini-key', 'x-cartesia-key'],
+    allowedHeaders: ['Content-Type', 'x-elevenlabs-key', 'x-gemini-key', 'x-cartesia-key', 'x-dhvani-memory'],
     // Read by the app to say what was changed about a voice's saved stability.
     exposedHeaders: ['X-Dhvani-Stability-Adjustment'],
   })
@@ -161,6 +164,8 @@ app.use(
 
 // Cue lists for a long recording can be sizeable, hence the generous JSON limit.
 app.use(express.json({ limit: '32mb' }));
+// Which project a request is about, so what it asks an AI follows the memory for that one.
+app.use('/api', memoryContext);
 app.use(express.urlencoded({ extended: true, limit: '32mb' }));
 
 /*
@@ -237,12 +242,14 @@ app.use('/api', smallerVideoRouter);
 app.use('/api', videoAnalyseRouter);
 app.use('/api', threeStepRouter);
 app.use('/api', learnedRouter);
+app.use('/api', memoryRouter);
 app.use('/api', davinciRouter);
 app.use('/api', videoExportRouter);
 app.use('/api', videoToolsRouter);
 app.use('/api', mediaGenerationRouter);
 app.use('/api', visualDirectorRouter);
 app.use('/api', sayItRouter);
+app.use('/api', storyRouter);
 app.use('/api', regenerateRouter);
 app.use('/api', screenTextRouter);
 app.use('/api', archiveRouter);
@@ -290,6 +297,8 @@ app.use(errorHandler);
 openClipStore(path.join(CONFIG_DIR, 'voiced-clips'));
 // The user's own corrected lines, which new translations learn from.
 openLearnedLines(path.join(CONFIG_DIR, 'learned-lines.json'));
+// How the user works, told or seen (lib/memory.js).
+openMemory(path.join(CONFIG_DIR, 'memory.json'));
 
 const server = app.listen(config.port, config.host, () => {
   const url = `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`;

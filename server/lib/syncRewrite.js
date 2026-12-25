@@ -44,6 +44,7 @@ import { writeEffort, reviewEffort } from '../providers/gemini/translation.js';
 import { parseJsonResponse } from '../providers/gemini/client.js';
 import { normalizePauses, pauseSeconds, PAUSE_MARK, stripPauses } from './linePauses.js';
 import { lineSyllables } from './syllables.js';
+import { wishesBlock } from './memory.js';
 
 /**
  * A rewrite shorter than this share of the length asked for has probably been
@@ -249,7 +250,7 @@ Rules:
 - It must sound like natural spoken ${language || 'language'}, as the speaker would say it.
 - Keep names, numbers and key terms exactly.
 ${keepNote(text, keep)}- Do not add anything that is not in the original line.
-${sourceText ? `\nOriginal line (for meaning):\n${sourceText}\n` : ''}${contextNote(context)}${examplesNote(examples)}${
+${sourceText ? `\nOriginal line (for meaning):\n${sourceText}\n` : ''}${contextNote(context)}${wishesBlock('tr', language)}${examplesNote(examples)}${
   avoid.length > 0
     ? `\nThese wordings were already offered and not taken. Write a different one:\n${avoid.slice(-MAX_AVOID).map((line) => `- ${line}`).join('\n')}\n`
     : ''
@@ -274,7 +275,7 @@ Rules:
 - It must sound like natural spoken ${language || 'language'}, as the speaker would say it.
 - Keep names, numbers and key terms exactly.
 ${keepNote(text, keep)}- Do not add any idea, fact or example that is not in the original line. Do not pad with filler sounds, repetition or empty phrases.
-${sourceText ? `\nOriginal line (for meaning):\n${sourceText}\n` : ''}${contextNote(context)}${examplesNote(examples)}${
+${sourceText ? `\nOriginal line (for meaning):\n${sourceText}\n` : ''}${contextNote(context)}${wishesBlock('tr', language)}${examplesNote(examples)}${
   avoid.length > 0
     ? `\nThese wordings were already offered and not taken. Write a different one:\n${avoid.slice(-MAX_AVOID).map((line) => `- ${line}`).join('\n')}\n`
     : ''
@@ -307,7 +308,7 @@ Rules:
 - It must sound like natural spoken ${language || 'language'}, as the speaker would say it.
 - Keep names, numbers and key terms exactly.
 ${keepNote(text, keep)}- Change the words or their order, not what is said.
-${sourceText ? `\nOriginal line (for meaning):\n${sourceText}\n` : ''}${contextNote(context)}${examplesNote(examples)}${
+${sourceText ? `\nOriginal line (for meaning):\n${sourceText}\n` : ''}${contextNote(context)}${wishesBlock('tr', language)}${examplesNote(examples)}${
   avoid.length > 0
     ? `\nThese wordings were already offered and not taken. Write a different one:\n${avoid.slice(-MAX_AVOID).map((line) => `- ${line}`).join('\n')}\n`
     : ''
@@ -645,7 +646,7 @@ ${keepNote(text, keep)}- differ clearly from the others${avoid.length > 0 ? ' an
 
 Make them different in kind:
 ${styles.map((style, i) => `${i + 1}. ${style}`).join('\n')}
-${sourceText ? `\nOriginal line (the authority on meaning):\n${sourceText}\n` : ''}${contextNote(context)}${examplesNote(examples)}${
+${sourceText ? `\nOriginal line (the authority on meaning):\n${sourceText}\n` : ''}${contextNote(context)}${wishesBlock('tr', language)}${examplesNote(examples)}${
     avoid.length > 0
       ? `\nThese wordings were already offered and not taken. Do not repeat them:\n${avoid.slice(-MAX_AVOID_OPTIONS).map((line) => `- ${line}`).join('\n')}\n`
       : ''

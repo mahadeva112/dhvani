@@ -19,6 +19,7 @@ import { ApiError } from '../../errors.js';
 import { logger } from '../../logger.js';
 import { lineSyllables } from '../../lib/syllables.js';
 import { lostNegation } from '../../lib/translationChecks.js';
+import { memoryWords, wishesBlock } from '../../lib/memory.js';
 import { generateText } from '../textModel.js';
 import { parseJsonResponse } from './client.js';
 import { writeEffort } from './translation.js';
@@ -99,6 +100,13 @@ export const promptFor = (prompts, step, targetLanguage, notes) => {
   const prompt = stepPrompt(prompts, step);
   const inLanguage = prompt === TEAM_PROMPTS[step] ? teamPromptIn(prompt, step, targetLanguage) : withExamples(prompt, targetLanguage);
   return withNotes(withLanguage(inLanguage, targetLanguage), notes);
+};
+
+/** What this user told the app to always do (lib/memory.js), over the team's prompt: their wishes, and the words they say one way. */
+const standing = (targetLanguage) => {
+  const words = memoryWords(targetLanguage).map(({ word, say }) => `- ${word} → ${say}`);
+  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}`;
+  return block && `${block.trim()}\n\n`;
 };
 
 const wordsOf = (text) => String(text ?? '').trim().split(/\s+/).filter(Boolean);
@@ -311,18 +319,18 @@ const runBatch = async (batch, context) => {
   let one = { text: given.step1 ?? '' };
   if (from <= 1) {
     say(`Batch ${number}: Step 1 of 3, translating...`);
-    one = await ask(generate, `${promptFor(prompts, 'step1', targetLanguage, notes)}\n${table}`, { ...options, models: modelsFor(options, 'step1') });
+    one = await ask(generate, `${standing(targetLanguage)}${promptFor(prompts, 'step1', targetLanguage, notes)}\n${table}`, { ...options, models: modelsFor(options, 'step1') });
     if (truncated(one.text) && batch.length > 8) return splitAndRun(batch, context);
   }
   let two = { text: given.step2 ?? '' };
   if (from <= 2) {
     say(`Batch ${number}: Step 2 of 3, reviewing...`);
-    two = await ask(generate, `${promptFor(prompts, 'step2', targetLanguage, notes)}\n${one.text}`, { ...options, models: modelsFor(options, 'step2') });
+    two = await ask(generate, `${standing(targetLanguage)}${promptFor(prompts, 'step2', targetLanguage, notes)}\n${one.text}`, { ...options, models: modelsFor(options, 'step2') });
   }
   let three = { text: given.step3 ?? '' };
   if (from <= 3) {
     say(`Batch ${number}: Step 3 of 3, proofing and shortening...`);
-    three = await ask(generate, `${promptFor(prompts, 'step3', targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
+    three = await ask(generate, `${standing(targetLanguage)}${promptFor(prompts, 'step3', targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
     if (truncated(three.text) && batch.length > 8 && from <= 1) return splitAndRun(batch, context);
   }
   const script = cleanScript(three.text, [...new Set(batch.map((c) => c.speaker))]);

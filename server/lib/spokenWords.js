@@ -12,6 +12,7 @@
  */
 
 import { learnedWords } from './learnedLines.js';
+import { memoryWords } from './memory.js';
 
 /**
  * By language: `{ word, forms?, say }`, `forms` being other spellings of the same word.
@@ -240,7 +241,9 @@ export const BOOKISH_WORDS = {
 
 /** The app's list for `language`, then the words the user agreed to from their own corrections (learnedLines.js). */
 const wordsOf = (language) => {
-  const own = learnedWords(language);
+  // The memory's come last and win: they are the newest, and may be for this project's people alone.
+  const remembered = memoryWords(language);
+  const own = [...learnedWords(language).filter(({ word }) => !remembered.some((w) => w.word === word)), ...remembered];
   const settled = new Set(own.map(({ word }) => word));
   return [...(BOOKISH_WORDS[language] || []).filter(({ word }) => !settled.has(word)), ...own];
 };

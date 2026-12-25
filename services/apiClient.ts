@@ -37,6 +37,12 @@ export class DhvaniApiError extends Error {
 }
 
 /** Builds the optional per-request key override headers. */
+/** Which project the work is about, for the memory (services/memory.ts): sent with every request. */
+let memoryHeader = '';
+export const setMemoryHeader = (value: string) => {
+  memoryHeader = value;
+};
+
 const keyHeaders = (keys?: { elevenLabsKey?: string; geminiKey?: string }): Record<string, string> => {
   const headers: Record<string, string> = {};
   if (keys?.elevenLabsKey && !isServerManagedKey(keys.elevenLabsKey)) {
@@ -45,6 +51,7 @@ const keyHeaders = (keys?: { elevenLabsKey?: string; geminiKey?: string }): Reco
   if (keys?.geminiKey && !isServerManagedKey(keys.geminiKey)) {
     headers['x-gemini-key'] = keys.geminiKey.trim();
   }
+  if (memoryHeader) headers['x-dhvani-memory'] = memoryHeader;
   return headers;
 };
 

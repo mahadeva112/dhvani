@@ -6,6 +6,7 @@ import { lineSyllables } from '../../lib/syllables.js';
 import { scriptOf, toIsoCode } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import { learnedBlock } from '../../lib/learnedLines.js';
+import { wishesBlock } from '../../lib/memory.js';
 import {
   cueIssues,
   issueScore,
@@ -1002,7 +1003,7 @@ export const translateNatural = async (
   { sourceLanguage = '', targetLanguage, customPrompt = '', apiKey, models, onProgress, voiceRate, speakerRates, speakerGenders, generate = generateText, quick = false, batchSize = quick ? FAST_BATCH : NATURAL_BATCH, thorough = false, resumeFrom = null, onBatchDone, savedTerms = null, meaningFirst = false, secondDraft = false } = {}
 ) => {
   if (!targetLanguage) throw new ApiError('No target language was selected for translation.', { status: 400, code: 'missing_target_language' });
-  customPrompt = withoutThreeStepNotes(customPrompt);
+  customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
   const rate = cleanVoiceRate(voiceRate);
   const ownRates = cleanSpeakerRates(speakerRates);
   const genders = cleanSpeakerGenders(speakerGenders);

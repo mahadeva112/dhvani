@@ -6,6 +6,7 @@ import { borrowOriginal } from '../lib/originals.js';
 import { runSubtitlePipeline } from '../lib/pipeline.js';
 import { ApiError } from '../errors.js';
 import { logger } from '../logger.js';
+import { alsoPeople } from '../lib/memory.js';
 import {
   startTranslationJob,
   updateTranslationJob,
@@ -173,6 +174,7 @@ pipelineRouter.post(
       text: String(cue.text ?? cue.textSource ?? '').trim(),
       words: Array.isArray(cue.words) ? cue.words : [],
     }));
+    alsoPeople([...sourceCues.map((cue) => cue.speaker), ...(Array.isArray(req.body.people) ? req.body.people : [])]);
     const previousById = quick
       ? new Map(sourceCues.map((cue, index) => [cue.id, cues[index]]))
       : new Map();

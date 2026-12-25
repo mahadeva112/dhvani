@@ -1202,7 +1202,7 @@ var madeForOtherLanguage = (voice, language) => {
   return Object.entries(INDIAN_LANGUAGE_CODES).some(([name, code]) => name !== language && (code === label || namesLanguage(voice, name)));
 };
 var sadhguruVoiceFor = (voices, { language, engine, used = [] }) => voices.map((voice, order) => ({ voice, order })).filter(({ voice }) => onEngine(voice, engine) && isSadhguruVoice(voice)).sort((a, b) => languageScore(b.voice, language) - languageScore(a.voice, language) || usedRank(used, a.voice) - usedRank(used, b.voice) || a.order - b.order)[0]?.voice ?? null;
-var autoCastPlan = (speakers, voices, { language, engine, used = [] }) => {
+var autoCastPlan = (speakers, voices, { language, engine, used = [], remembered = {} }) => {
   const plan = { voices: {}, sadhguru: [], missing: [] };
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
   const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine, used });
@@ -1224,6 +1224,12 @@ var autoCastPlan = (speakers, voices, { language, engine, used = [] }) => {
       continue;
     }
     if (s.picked) continue;
+    const kept = byId.get(remembered[s.name.trim().toLowerCase()] ?? "");
+    if (kept && onEngine(kept, engine)) {
+      taken.add(kept.voice_id);
+      if (s.voiceId !== kept.voice_id) plan.voices[s.name] = kept.voice_id;
+      continue;
+    }
     const kind = s.heard?.kind ?? s.gender ?? null;
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;

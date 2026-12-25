@@ -189,7 +189,7 @@ const ORIGINAL_SAFE = 'Your file on this computer is unchanged, and the project 
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup', 'memory']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -402,6 +402,9 @@ import {
 } from './services/dubAudioQuality';
 import { lineTextNow, notPending, pendingForSync, rewordedOnly, syncPendingAfter } from './services/syncPending';
 import { canVoiceAs, lineSpeakerNow, renameVoicedSpeaker, speakerChangedLines } from './services/speakerChange';
+import { useAppMemory } from './components/useAppMemory';
+import { MemoryCorner } from './components/MemoryCorner';
+import { MemoryWindow, OPEN_MEMORY_EVENT } from './components/MemoryWindow';
 import { autoCastPlan, hearSpeakerVoice, needVoices, sadhguruVoiceFor, voicesUsedIn, type AutoCastSpeaker, type HeardVoice } from './services/speakerVoice';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
@@ -1622,6 +1625,29 @@ export default function App() {
     (id: string, updates: Partial<BatchJob>, step?: { label?: string; key?: string }) => updateJobWith(id, () => updates, step),
     [updateJobWith]
   );
+
+  /** What the app knows of how the user works, at work in the open project (Tools and settings › Memory). */
+  const appMemory = useAppMemory({
+    job: activeJob,
+    language: selectedLanguage,
+    voices: availableVoices,
+    mainVoice: elVoiceId,
+    expression: voiceExpression,
+    onExpression: handleVoiceExpressionChange,
+    updateJob,
+    updateJobWith,
+  });
+  const memoryRef = useRef(appMemory);
+  memoryRef.current = appMemory;
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      setMemoryOpen(true);
+      memoryRef.current.seenStart();
+    };
+    window.addEventListener(OPEN_MEMORY_EVENT, open);
+    return () => window.removeEventListener(OPEN_MEMORY_EVENT, open);
+  }, []);
 
   /** Saves the project whose save failed again, as it is now. */
   const retrySave = useCallback(() => {
@@ -3322,6 +3348,8 @@ export default function App() {
         errorMsg: null,
         // Nothing is translated on upload; the user chooses once the transcript is in.
         targetSource: 'pending',
+        // It starts with the settings the memory has for it (components/useAppMemory.ts).
+        memory: { off: [] },
         ...(smallerVideo ? { smallerVideo } : {}),
         ...(fileLink ? { fileLink } : {}),
         ...(extra ?? {}),
@@ -6808,6 +6836,7 @@ export default function App() {
           srtBlob: null,
           synthAudioBuffer: null,
           errorMsg: null,
+          memory: { off: [] },
         };
 
         try {
@@ -6920,7 +6949,7 @@ export default function App() {
     const need = needVoices(job, { mainVoice: availableVoices.find((v) => v.voice_id === mainId), language });
     if (!need.lead && need.speakers.length === 0) return null;
     const used = voicesUsedIn(queueRef.current, language, jobId);
-    const options = { language, engine: activeVoiceEngine, used };
+    const options = { language, engine: activeVoiceEngine, used, remembered: memoryRef.current.voices };
     const heard: Record<string, HeardVoice | null> = {};
     const waiting = [...need.speakers];
     const signal = AbortSignal.timeout(20_000);
@@ -8049,6 +8078,7 @@ export default function App() {
         srtBlob: null,
         synthAudioBuffer: null,
         errorMsg: null,
+        memory: { off: [] },
       };
       try {
         const { metadata, segments } = await analyzeAudio(newAudioFile);
@@ -8789,6 +8819,8 @@ export default function App() {
         <AiMarksContext.Provider value={activeAiMarks}>
         <CrashGuard name="This page" size="page" resetKey={`${activeJobId}:${activeStep}`}>
         <ExpressDubWizard
+          rememberedVoices={appMemory.voices}
+          memoryStyle={appMemory.styleFor}
           activeStep={activeStep}
           onStepChange={handleStepChange}
           videoEditStep={videoEditStep}
@@ -9069,6 +9101,8 @@ export default function App() {
           onClose={() => setCompareOpen(false)}
         />
       )}
+
+      {memoryOpen ? <MemoryWindow memory={appMemory} voices={availableVoices} onClose={() => setMemoryOpen(false)} /> : <MemoryCorner memory={appMemory} />}
 
       {/* Voice Changer Studio Modal */}
       <VoiceChangerModal

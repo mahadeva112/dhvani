@@ -3,6 +3,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { badRequest } from '../errors.js';
 import { generateText } from '../providers/textModel.js';
 import { parseJsonResponse } from '../providers/gemini/client.js';
+import { wishesBlock } from '../lib/memory.js';
 import { readScreenText, readScreenTranslations, screenSpotPrompt, screenTextPrompt, screenTranslatePrompt } from '../lib/screenText.js';
 
 /** Video edit's Screen page: read the text in a sheet of frames, and translate found texts when asked. */
@@ -42,7 +43,7 @@ screenTextRouter.post(
     const language = typeof req.body?.language === 'string' && req.body.language.trim() ? req.body.language.trim().slice(0, 40) : '';
     if (!texts.length || !language) throw badRequest('Send the texts and the language to translate them into.');
     const { response } = await generateText({
-      contents: { role: 'user', parts: [{ text: screenTranslatePrompt(texts, language) }] },
+      contents: { role: 'user', parts: [{ text: `${wishesBlock('tr', language)}\n${screenTranslatePrompt(texts, language)}`.trim() }] },
       generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
       // Short titles: little thinking (without this one text took over half a minute).
       effort: 'low',

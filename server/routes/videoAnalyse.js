@@ -23,7 +23,7 @@ const SCENE_DIR = path.join(os.tmpdir(), 'dhvani-scenes');
  * `{ uploaded }`, `{ progress }` (0..1), then `{ done, … }` or `{ error }`.
  * Closing the request stops the work and deletes its files.
  */
-const lineReply = (req, res) => {
+export const lineReply = (req, res) => {
   const controller = new AbortController();
   req.on('aborted', () => controller.abort());
   res.on('close', () => {

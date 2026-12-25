@@ -1805,6 +1805,8 @@ export interface DubLineActions {
 
 /** Video edit's hold on the dub's lanes: one Blade for every track, and the picked line for its Inspector. */
 export interface VideoTimelineBridge {
+  /** The stretch on screen when the timeline opens (a short film on a long video's timeline); null for all of it. */
+  openOn?: { start: number; end: number } | null;
   mediaFile?: (id: string) => File | undefined;
   blade: boolean;
   setBlade: (on: boolean) => void;
@@ -2432,6 +2434,13 @@ export const SyncEditTimeline: React.FC<{
   // The lead-in while everything is dragged: shown at once, saved on the drop.
   const [leadDraft, setLeadDraft] = useState<number | null>(null);
   const zoom = useTimelineZoom(viewEnd, currentTime, { smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, playing: isPlaying, lead: leadDraft ?? leadIn });
+  const openOn = useRef(videoBridge?.openOn ?? null);
+  useLayoutEffect(() => {
+    const at = openOn.current;
+    if (at && at.end - at.start < viewEnd * 0.6) zoom.zoomTo((at.end - at.start) * 1.08, at.start, 0);
+    // Once, as it opens: from then on the zoom is the user's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const splitBoxRef = useRef<HTMLDivElement>(null);
   const [videoShare, setVideoShare] = useState(0.5);
   const splitDrag = useRef<{ y: number; share: number; height: number } | null>(null);
