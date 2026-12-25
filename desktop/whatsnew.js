@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.45',
+    changes: [
+      'Review: click a line and type, right where the words are. No box opens around it or under it, and the lines never move.',
+      'Review: the tags of a line open from the small tag button at its end, in a window of their own.',
+    ],
+  },
+  {
     version: '1.6.44',
     changes: [
       'Smooth Cut now works on Linux too, where the cut stayed a plain one. On Windows it moves evenly from its very first picture.',
