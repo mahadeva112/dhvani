@@ -45,13 +45,6 @@
       "port": 5195
     },
     {
-      "//": "The motion comp branch built from its own worktree (dhvani-comp-preview), with its own backend.",
-      "name": "comp-preview",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "../dhvani-comp-preview", "start"],
-      "autoPort": true
-    },
-    {
       "name": "subtitle-mock",
       "runtimeExecutable": "npx",
       "runtimeArgs": ["vite", "--port", "5199", "--strictPort"],
