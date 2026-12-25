@@ -250,6 +250,7 @@ import { useGlossaryTerms } from '../services/glossaryService';
 import { choicesFor, rememberChoice } from '../services/wordingChoices';
 import { useSignoff } from '../services/signoffService';
 import { ScriptTableView, type LinePacing } from './review/ScriptTableView';
+import { openScriptLine } from './review/scriptDoc';
 import { findIndicLanguageConfig } from '../services/indicTransliteration';
 import { CueEditButtons, CueEditNotice, PickableWords, useCueEditing, useReviewUndoKeys, type ReviewUndo } from './review/CueEditBar';
 import { reviewHistoryLabels } from '../services/reviewHistory';
@@ -1433,12 +1434,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // The Script view saves a passage's lines together; onUpdateSegment in a loop would keep only the last one.
   const handleUpdateLines = (lines: { id: string | number; text: string }[]) => {
     const byId = new Map(lines.map((l) => [String(l.id), l.text]));
-    onReplaceSegments(
-      latestSegments.current.map((seg) => {
-        const text = byId.get(String(seg.id));
-        return text === undefined ? seg : { ...seg, textTarget: text, targetText: text };
-      })
-    );
+    // Kept here at once: a cut saves the typing before it first, and the second change must hold the first.
+    latestSegments.current = latestSegments.current.map((seg) => {
+      const text = byId.get(String(seg.id));
+      return text === undefined ? seg : { ...seg, textTarget: text, targetText: text };
+    });
+    onReplaceSegments(latestSegments.current);
   };
 
   const scrollToTop = () => {
@@ -3616,7 +3617,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         : null;
     if (line) {
       line.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      line.focus({ preventScroll: true });
+      openScriptLine(line);
       return;
     }
     setReviewMode('table');

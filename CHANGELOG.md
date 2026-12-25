@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review
+
+- **The Script view is one document.** Select across lines and paragraphs, cut, copy, paste, delete and drag, as in any document; before, every sentence was a box of its own. Words stay on their own line's time unless you move them.
+- **Move a line before or after another.** Drag it, cut and paste it between two others, or Alt + Shift + ↑ / ↓. The lines it passes move over, so none is left without words. Next to another speaker's lines nothing moves over: the words go only into the line you drop them in.
+- **Undo takes back a cut, a paste or a move in one step**, and the caret goes to what came back.
+- **The bar of signs under the script is gone.** Right-click has cut, copy, paste, move, play from this line and the on-screen keyboard; the keys are under Shortcuts.
+
 ### Problem report
 
 - **It tells of video now.** A video that does not open, stands still while the sound plays, or stutters is written in the problem report, with its codec and size and whether the file could be read. The file's name is left out.

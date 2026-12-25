@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.49',
+    changes: [
+      'Review, Script view: the dub is now one page to write on, as in a document. Select across sentences and paragraphs, cut, copy, paste, delete, or drag words to another place. One Ctrl+Z takes a cut, a paste or a move back.',
+      'Put a line before or after another: drag it, cut it and paste it between two lines, or press Alt+Shift+Up or Down. The lines it passes move over.',
+      'The row of signs and buttons under the script is gone. Right-click has cut, copy, paste, move, play from this line and the on-screen keyboard.',
+    ],
+  },
+  {
     version: '1.6.48',
     changes: [
       'Help, Save problem report: when a video does not open, stands still while the sound plays, or stutters, the report now says so and why, with its codec and size. The name of the file is left out.',

@@ -81,7 +81,7 @@ export interface PhoneticPopup {
 
 /**
  * What phonetic typing needs of the box being typed in: a textarea, or a line
- * of text typed in place (see inlineField), which brings its own caret point.
+ * of text typed in place (see scriptDoc), which brings its own caret point.
  */
 export interface PhoneticField {
   readonly value: string;
@@ -93,9 +93,12 @@ export interface PhoneticField {
   element?: Element;
   /** Window position just below the caret. */
   caretPoint?(): { x: number; y: number };
+  /** True while the caret is in it, for a field that shares its element with others (a line of the Script view). */
+  holdsCaret?(): boolean;
 }
 
 const elementOf = (field: PhoneticField) => field.element ?? (field as unknown as Element);
+const holdsCaret = (field: PhoneticField) => (field.holdsCaret ? field.holdsCaret() : document.activeElement === elementOf(field));
 
 /** Window position just below the caret of a textarea, measured on an invisible copy of it. */
 const textareaCaretPoint = (ta: HTMLTextAreaElement) => {
@@ -171,7 +174,7 @@ export function usePhoneticTyping(language: string) {
     latestLookup.current = word;
     void getPhoneticSuggestions(word, language).then((suggestions) => {
       // A slower lookup for an earlier prefix must not replace the current word's list.
-      if (latestLookup.current !== word || document.activeElement !== elementOf(ta)) return;
+      if (latestLookup.current !== word || !holdsCaret(ta)) return;
       setPopup({ word, suggestions, selected: 0, ...caretPoint(ta) });
     });
   };
@@ -228,7 +231,7 @@ export function usePhoneticTyping(language: string) {
         rememberSpelling(roman, language, best);
         const swapped = swapPlacedWord(ta.value, start, placed, best);
         if (swapped === null) return;
-        const focused = document.activeElement === elementOf(ta);
+        const focused = holdsCaret(ta);
         const caret = ta.selectionStart;
         const shift = caret > start ? best.length - placed.length : 0;
         if (focused) write(ta, setValue, swapped, caret + shift);
@@ -262,7 +265,7 @@ export function usePhoneticTyping(language: string) {
    */
   const leave = (put?: (text: string) => void) => {
     // Another window came to the front: the box still holds the typing, so the word goes on after it.
-    if (typing.current && document.activeElement === elementOf(typing.current.ta)) return;
+    if (typing.current && holdsCaret(typing.current.ta)) return;
     const setValue = typing.current?.setValue;
     // Written at once, so a box that saves itself on leaving finds the finished word in it.
     endTyping((text) => (put ? put(text) : flushSync(() => setValue?.(text))));
@@ -273,7 +276,7 @@ export function usePhoneticTyping(language: string) {
   useEffect(() => {
     const clicked = () => {
       const word = typing.current;
-      if (!word || document.activeElement !== elementOf(word.ta)) return;
+      if (!word || !holdsCaret(word.ta)) return;
       const { selectionStart: from, selectionEnd: to } = word.ta;
       if (from !== to || (from >= word.start && from <= word.start + word.word.length)) return;
       endTyping((text, grown, start) => {

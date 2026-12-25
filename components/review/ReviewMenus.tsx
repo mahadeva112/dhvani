@@ -270,6 +270,16 @@ const REVIEW_KEYS: { group: string; keys: [string[], string][] }[] = [
     ],
   },
   {
+    group: 'Script view',
+    keys: [
+      [['Ctrl', 'Space'], 'Play this line, or pause'],
+      [['↵'], 'Go to the next line'],
+      [['Alt', 'Shift', '↑↓'], 'Move the line up or down'],
+      [['Ctrl', 'X', 'V'], 'Cut a line and paste it between two others'],
+      [['Ctrl', 'drag'], 'Copy what is selected (drag alone moves it)'],
+    ],
+  },
+  {
     group: 'List',
     keys: [
       [['Ctrl', 'F'], 'Find'],

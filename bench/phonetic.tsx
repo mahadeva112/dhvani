@@ -10,6 +10,7 @@ import { PhoneticSmartTextarea } from '../components/PhoneticSmartTextarea';
 import { PhoneticTextarea } from '../components/review/PhoneticTextarea';
 import { SubtitleEditor } from '../components/SubtitleEditor';
 import { ScriptTableView } from '../components/review/ScriptTableView';
+import { lineText, scriptLines, writeSelection } from '../components/review/scriptDoc';
 import type { EditedSubtitle } from '../services/subtitleEdits';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -20,6 +21,13 @@ async function typeInto(id: string, text: string, gap = 70) {
   await typeLetters(el, text, gap);
   return el.value;
 }
+/** The Script view's dub column, with the caret at the end of its first line. */
+const openScript = () => {
+  const host = document.querySelector<HTMLElement>('[data-dub-script]')!;
+  const end = { line: 0, at: lineText(scriptLines(host)[0]).length };
+  writeSelection(host, { from: end, to: end });
+  return host;
+};
 async function typeLetters(el: HTMLElement, text: string, gap: number, hold = Math.min(gap * 0.7, 60)) {
   if (document.activeElement !== el) el.focus();
   for (const ch of text) {
@@ -127,9 +135,8 @@ async function check(gap = 70) {
   // A network slower than the typist: the box is left before the last spelling lands.
   const real = window.fetch;
   window.fetch = (async (...a: Parameters<typeof fetch>) => (await wait(1200), real(...a))) as typeof fetch;
-  const table = document.querySelector<HTMLElement>('[data-dub-cue]');
-  if (table) {
-    table.focus();
+  const table = openScript();
+  {
     await typeLetters(table, 'kuttikal bhakshanam kazhikkunnu ', gap);
     table.blur();
   }
@@ -146,7 +153,7 @@ Object.assign(window, { check });
 /** Leaving a box with no Space after the last word, and typing with no internet. Click into the page first. */
 async function checkLeaving(gap = 60) {
   const q = (id: string) => document.querySelector<HTMLTextAreaElement>(`[data-box="${id}"] textarea`)!;
-  const table = document.querySelector<HTMLElement>('[data-dub-cue]')!;
+  const table = document.querySelector<HTMLElement>('[data-dub-script]')!;
   const saved = () => document.querySelector('[data-saved] li')!.textContent;
   const out: Record<string, unknown> = {};
   await typeInto('area', 'njan vellam', gap);
@@ -159,7 +166,7 @@ async function checkLeaving(gap = 60) {
   await typeInto('subs', 'nalla dhyanam', gap);
   q('subs').blur();
   out.subs = (await settled('subs'))[0];
-  table.focus();
+  openScript();
   await typeLetters(table, 'enikku yoga', gap);
   table.blur();
   await wait(700);
@@ -190,7 +197,7 @@ async function checkLeaving(gap = 60) {
   q('area').setSelectionRange(q('area').value.length, q('area').value.length);
   await typeInto('area', ' kuttikal', gap);
   q('area').blur();
-  table.focus();
+  openScript();
   await typeLetters(table, ' bhakshanam', gap);
   table.blur();
   await wait(2000);

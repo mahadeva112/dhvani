@@ -9,6 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import '../index.css';
 import { ScriptTableView, type LinePacing } from '../components/review/ScriptTableView';
+import { openScriptLine } from '../components/review/scriptDoc';
 import { SubtitleEditor } from '../components/SubtitleEditor';
 import { TranscriptSegmentEditor } from '../components/TranscriptSegmentEditor';
 import { CustomScriptAlignModal } from '../components/CustomScriptAlignModal';
@@ -122,6 +123,7 @@ function Bench() {
       const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
       Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(field, field.value + 'क');
     } else {
+      openScriptLine(field);
       field.textContent = (field.textContent || '') + 'क';
     }
     flushSync(() => field.dispatchEvent(new InputEvent('input', { bubbles: true, data: 'क', inputType: 'insertText' })));
