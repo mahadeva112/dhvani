@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### An AI app's work, shown where it happens
+
+- **Its own track in Video edit**, under the dub: dashed for what it will do, filled for what it did, solid for a question. One line over the timeline says what it does and why, with Pause and Stop. Outside Video edit the same is in the small panel.
+- **Every change can be put back alone**, or all in one step; one you changed since is left as it is. Hold: before shows the picture as it was (the sound stays), Show each goes through them, Keep clears the track. A whole new dub is gone back to from the history.
+- **Two new tools for AI apps**: `dhvani_app_plan` shows the steps before they are done, and one you take out is not done; `dhvani_app_ask` asks you with buttons over the timeline while other work goes on.
+- **An MP4 for an AI app is made without the Export window**, so you can work on. Its line shows one true percentage and no longer says finished while the file is still being made; Stop ends it.
+
 ### Chat in Video edit
 
 - **Say what should be on the video, and it is made there.** Chat is the first page of the rail, with the Inspector open beside it. One sentence can ask for several things: a new picture, a slow zoom, words on top. They go on the line at the playhead, or on the line or time you name.

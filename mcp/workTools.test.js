@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,3 +43,5 @@ test('The window knows the commands, and the shapes are checked', () => {
   const ask = z.object(tools.get('dhvani_app_ask').inputSchema);
   assert.equal(ask.safeParse({ question: 'x', choices: ['one'] }).success, false);
 });
+
+test('The packaged app has the file', () => assert.match(readFileSync(new URL('../electron-builder.yml', import.meta.url), 'utf8'), /mcp\/workTools\.js/));

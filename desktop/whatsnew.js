@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.55',
+    changes: [
+      'Use from AI apps: when Claude or another AI app works in Dhvani, you now see it where it happens. In Video edit it has a track of its own under the dub, and one line over the timeline says what it does and why, with Pause and Stop.',
+      'Put back any one change it made and keep the rest. Hold a button to see the picture as it was before, go through the changes one by one, then press Keep. What you changed yourself is left alone.',
+      'It can show its plan first, so you can take a step out, and ask you a question over the timeline, such as before spending credits.',
+      'An MP4 an AI app asks for is made while you go on working. The line shows how far it really is, and no longer says finished too early.',
+    ],
+  },
+  {
     version: '1.6.54',
     changes: [
       'Video edit: Chat, first in the row on the left. Say what should be on the video, such as “put a river here, zoom in slowly, yellow words on top”, and it is made on the line at the playhead. Everything is a draft until you press Keep, and one Ctrl+Z takes it back.',
