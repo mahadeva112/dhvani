@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMenuMotion } from './useMenuMotion';
 import { Pipette, Plus } from 'lucide-react';
 
 /*
@@ -250,7 +251,8 @@ export const ColorPicker: React.FC<{
   // Half the swatch, whole and odd or even as it is, so the plus sits on pixels in its middle.
   const plus = 2 * Math.round(size / 4) + (size % 2);
   const [open, setOpen] = useState(false);
-  const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const { shown, motion, onAnimationEnd } = useMenuMotion(open);
+  const [place, setPlace] = useState<{ left: number; top: number; origin: string } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
@@ -261,9 +263,10 @@ export const ColorPicker: React.FC<{
     const w = p?.offsetWidth ?? 232;
     const h = p?.offsetHeight ?? 260;
     const below = b.bottom + 6;
-    const top = below + h > window.innerHeight - 8 ? Math.max(8, b.top - 6 - h) : below;
+    const up = below + h > window.innerHeight - 8;
+    const top = up ? Math.max(8, b.top - 6 - h) : below;
     const left = Math.min(Math.max(8, b.left + b.width / 2 - w / 2), window.innerWidth - w - 8);
-    setPlace({ left, top });
+    setPlace({ left, top, origin: up ? 'bottom' : 'top' });
   }, []);
   useLayoutEffect(() => {
     if (open) measure();
@@ -323,14 +326,15 @@ export const ColorPicker: React.FC<{
           </span>
         )}
       </button>
-      {open &&
+      {shown &&
         createPortal(
           <div
             ref={panel}
             role="dialog"
             aria-label={label}
-            style={{ position: 'fixed', left: place?.left ?? -9999, top: place?.top ?? -9999 }}
-            className="z-[1000] rounded-xl border border-edge bg-[#16171a] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] animate-in fade-in zoom-in-95 duration-100"
+            onAnimationEnd={onAnimationEnd}
+            style={{ position: 'fixed', left: place?.left ?? -9999, top: place?.top ?? -9999, transformOrigin: place?.origin }}
+            className={`z-[1000] rounded-xl border border-edge bg-[#16171a] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] ${motion}`}
           >
             <ColorPanel value={value} onChange={onChange} label={label} />
           </div>,

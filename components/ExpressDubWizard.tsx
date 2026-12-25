@@ -6914,7 +6914,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           );
         }
 
-        /** Once synced, on the row over the timeline, at its right: Edit (opens Edit timing). Undo stays on Ctrl + Z here; the history list lives in Edit timing. */
+        /** Once synced, a quiet button in the dock beside Sync again: what the last sync came to. */
         const syncReport = report && !isSyncing ? (
           <SyncStatusBar
             key={activeJob.id}
@@ -6928,6 +6928,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             part="popover"
           />
         ) : null;
+        /** Once synced, on the row over the timeline, at its right: Audio edit and Video edit. Undo stays on Ctrl + Z here; the history list lives in Edit timing. */
         const syncTools = canEditTiming ? (
           <>
             {!activeJob.syncBank && activeJob.syncBeforeVoiceChange && onUndoVoiceChange && (
@@ -6973,9 +6974,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             >
               <Film className="w-3.5 h-3.5" /> Video edit
             </button>
-            {syncReport}
           </>
-        ) : syncReport;
+        ) : null;
 
         /** Edit timing: in the player, or with `extraLanes` (the video, the captions) inside Video edit. */
         const renderTimingEditor = (extraLanes?: ExtraLane[], onDropVideo?: (files: File[], time: number, track?: number) => void, extraTools?: React.ReactNode, transport?: React.ReactNode, trackView?: { value: TrackView; onChange: (view: TrackView) => void }, videoBridge?: VideoTimelineBridge, onDropTitle?: (id: string, time: number) => void) => {
@@ -7243,7 +7243,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               {report && !isSyncing && (
                 <div className={timingOpen && !videoEditOpen ? 'flex flex-wrap items-center gap-2 px-3 py-2 border-t border-black/50 bg-slate-900' : 'flex flex-wrap items-center gap-2 pt-3 border-t border-edge'}>
                   {syncActions}
-                  {timingOpen && syncReport}
+                  {syncReport}
                   <span className="flex-1 min-w-[1rem]" />
                   {saveActions}
                 </div>

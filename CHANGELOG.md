@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Menus that open smoothly
+
+- **Dropdowns, dates, colours, the project list, View and Hints in Review, and the panels that open from a button** grow out of their button and fade out when closed. They used to appear at once: the motion they asked for was never in the app.
+- **Sync report is beside Sync again**, as a quiet button, with its amber dot when something needs a look. Over the timeline there is only Audio edit and Video edit.
+
 ### An AI app's work, shown where it happens
 
 - **Its own track in Video edit**, under the dub: dashed for what it will do, filled for what it did, solid for a question. One line over the timeline says what it does and why, with Pause and Stop. Outside Video edit the same is in the small panel.

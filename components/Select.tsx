@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMenuMotion } from './useMenuMotion';
 import { Check, ChevronDown, Search } from 'lucide-react';
 
 export interface SelectOption {
@@ -123,6 +124,7 @@ export const Select: React.FC<SelectProps> = ({
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const [place, setPlace] = useState<{ left: number; top: number; width: number; up: boolean; maxHeight: number } | null>(null);
+  const { shown, motion, onAnimationEnd } = useMenuMotion(open);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -130,8 +132,9 @@ export const Select: React.FC<SelectProps> = ({
   const listId = useId();
 
   const current = options.find((o) => o.value === value);
+  // Read as it opens and kept until it is gone, so the rows don't move while it fades out.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const recent = useMemo(() => recentProp ?? readRecent(rememberAs), [recentProp, rememberAs, open]);
+  const recent = useMemo(() => recentProp ?? readRecent(rememberAs), [recentProp, rememberAs, shown]);
   const canSearch = searchable ?? options.length > 7;
 
   // Recent first (while nothing is typed), then everything that matches.
@@ -154,9 +157,9 @@ export const Select: React.FC<SelectProps> = ({
   }, [options, query, recent]);
   const flat = useMemo(() => rows.flatMap((g) => g.items), [rows]);
 
+  // What was typed stays until it opens again (openMenu clears it): the list fades out as it was.
   const close = (refocus = true) => {
     setOpen(false);
-    setQuery('');
     if (refocus) buttonRef.current?.focus();
   };
   const pick = (o: SelectOption | undefined) => {
@@ -237,6 +240,7 @@ export const Select: React.FC<SelectProps> = ({
   }, [open, place === null]);
 
   const onMenuKey = (e: React.KeyboardEvent) => {
+    if (!open) return;
     // The keys belong to the list while it is open, not to a window behind it.
     e.stopPropagation();
     if (e.key === 'Escape') {
@@ -294,19 +298,21 @@ export const Select: React.FC<SelectProps> = ({
 
   let n = -1;
   const menu =
-    open && place
+    shown && place
       ? createPortal(
           <div
             ref={menuRef}
             tabIndex={-1}
             onKeyDown={onMenuKey}
+            onAnimationEnd={onAnimationEnd}
             style={{
               position: 'fixed',
               left: place.left,
               width: place.width,
+              transformOrigin: place.up ? 'bottom left' : 'top left',
               ...(place.up ? { bottom: window.innerHeight - place.top } : { top: place.top }),
             }}
-            className="z-[1000] rounded-xl border border-edge bg-[#16171a] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col focus:outline-none animate-in fade-in zoom-in-95 duration-100"
+            className={`z-[1000] rounded-xl border border-edge bg-[#16171a] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col focus:outline-none ${motion}`}
           >
             {canSearch && (
               <div className="shrink-0 flex items-center gap-2 px-3 h-10 border-b border-edge">

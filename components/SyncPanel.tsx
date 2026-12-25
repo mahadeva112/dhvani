@@ -484,25 +484,23 @@ export const SyncStatusBar: React.FC<{
         aria-expanded={Boolean(anchor)}
         aria-haspopup="dialog"
         title={warning ? 'Sync report with warnings' : 'Sync report'}
-        className="h-8 px-3 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:text-white hover:bg-slate-800 aria-expanded:bg-slate-800 cursor-default flex items-center gap-1.5"
+        className="h-8 px-2.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 hover:bg-slate-800 aria-expanded:bg-slate-800 aria-expanded:text-slate-100 whitespace-nowrap transition-colors cursor-default flex items-center gap-1.5"
         onClick={e => setAnchor(anchor ? null : e.currentTarget)}
       >
         <ChartColumn className="w-3.5 h-3.5" /> Sync report
-        {warning && !anchor && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-300" />}
-        <ChevronDown className={`w-3.5 h-3.5 ${anchor ? 'rotate-180' : ''}`} />
+        {warning && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-amber-300" />}
       </button>
-      {anchor && (
-        <AnchoredPopover anchor={anchor} onClose={() => setAnchor(null)} label="Sync report" width={570} height={460} fitContent>
-          <div className="flex items-center justify-between px-4 py-2">
-            <span className="text-xs font-semibold text-slate-300">Sync report</span>
-            <button type="button" autoFocus aria-label="Close sync report" className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
-              onClick={() => { setAnchor(null); anchor.focus(); }}>
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="min-h-0 overflow-y-auto custom-scrollbar">{content}</div>
-        </AnchoredPopover>
-      )}
+      {/* Always here, so it can fade out after its anchor is gone. */}
+      <AnchoredPopover anchor={anchor} onClose={() => setAnchor(null)} label="Sync report" width={570} height={460} fitContent>
+        <div className="flex items-center justify-between px-4 py-2">
+          <span className="text-xs font-semibold text-slate-300">Sync report</span>
+          <button type="button" autoFocus aria-label="Close sync report" className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800"
+            onClick={() => { setAnchor(null); anchor?.focus(); }}>
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="min-h-0 overflow-y-auto custom-scrollbar">{content}</div>
+      </AnchoredPopover>
     </>
   );
 };

@@ -17,6 +17,7 @@ import {
   Speech,
   Download,
   RefreshCw, ListVideo, ChevronDown } from 'lucide-react';
+import { useMenuMotion } from './useMenuMotion';
 import { queueLeft } from '../services/renderQueue';
 import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
@@ -656,6 +657,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   // The project name opens a short list of projects; All projects opens the full window.
   const [projectMenuOpen, setProjectMenuOpen] = React.useState(false);
   const projectMenuRef = React.useRef<HTMLDivElement>(null);
+  const projectMenuMotion = useMenuMotion(projectMenuOpen);
   React.useEffect(() => {
     if (!projectMenuOpen) return;
     const onDown = (e: PointerEvent) => {
@@ -727,10 +729,11 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                   <ChevronDown className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${projectMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
 
-                {projectMenuOpen && (
+                {projectMenuMotion.shown && (
                   <div
                     role="menu"
-                    className="absolute left-0 top-[calc(100%+6px)] w-[19rem] p-1.5 rounded-[10px] border border-slate-700/70 bg-[#12151c] shadow-2xl shadow-black/50 animate-in fade-in zoom-in-95 duration-100 origin-top-left"
+                    onAnimationEnd={projectMenuMotion.onAnimationEnd}
+                    className={`absolute left-0 top-[calc(100%+6px)] w-[19rem] p-1.5 rounded-[10px] border border-slate-700/70 bg-[#12151c] shadow-2xl shadow-black/50 ${projectMenuMotion.motion} origin-top-left`}
                   >
                     <div className="px-2 pt-1 pb-1.5 text-[11px] text-slate-500">
                       Projects{projects.length > 0 ? ` · ${projects.length}` : ''}

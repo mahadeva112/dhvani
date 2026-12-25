@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.56',
+    changes: [
+      'Menus and small windows now open and close smoothly: dropdowns, dates, colours, the project list, Sync report, and View and Hints in Review.',
+      'Dub page: Sync report is now a quiet button beside Sync again. The row above has only Audio edit and Video edit.',
+    ],
+  },
+  {
     version: '1.6.55',
     changes: [
       'Use from AI apps: when Claude or another AI app works in Dhvani, you now see it where it happens. In Video edit it has a track of its own under the dub, and one line over the timeline says what it does and why, with Pause and Stop.',

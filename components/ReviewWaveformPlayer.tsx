@@ -18,6 +18,7 @@ import {
   Check,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { useMenuMotion } from './useMenuMotion';
 import { AudioSegment } from '../types';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { computePeaks, drawCentreLine, drawPeaks, WaveStyle, type WaveAudio } from '../services/waveform';
@@ -329,7 +330,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       return !on;
     });
   /** Where the bar's menus open: under it, or over it once the player sits at the page's bottom. */
-  const menuPlace = docked ? 'bottom-full mb-1.5' : 'top-full mt-1.5';
+  const menuPlace = docked ? 'bottom-full mb-1.5 origin-bottom-right' : 'top-full mt-1.5 origin-top-right';
   /*
    * Two clocks for two jobs. Playheads and the played colour move every frame
    * through refs (applyFrame below), so they sit on the frame being painted
@@ -443,6 +444,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     else setOwnLoop(on);
   };
   const [showHelp, setShowHelp] = useState(false);
+  const helpMotion = useMenuMotion(showHelp);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [showMini, setShowMini] = useState(false);
   // While the bar shows, the page ends that much further down, so the last cues can still be scrolled clear of it.
@@ -999,6 +1001,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   const helpRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<HTMLDivElement>(null);
   const [showView, setShowView] = useState(false);
+  const viewMotion = useMenuMotion(showView);
   useEffect(() => {
     if (!showHelp && !showView) return;
     const onDown = (e: PointerEvent) => {
@@ -1160,11 +1163,12 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               >
                 <CircleHelp className="w-3.5 h-3.5" />
               </button>
-              {showHelp && (
+              {helpMotion.shown && (
                 <div
                   role="dialog"
+                  onAnimationEnd={helpMotion.onAnimationEnd}
                   aria-label="Hints"
-                  className={`absolute right-0 ${menuPlace} z-30 w-72 p-3 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 text-[11.5px] text-slate-300 animate-in fade-in zoom-in-95 duration-100`}
+                  className={`absolute right-0 ${menuPlace} z-30 w-72 p-3 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 text-[11.5px] text-slate-300 ${helpMotion.motion}`}
                 >
                   <div className="grid gap-1.5">
                     {keyHints.map(([keys, label]) => (
@@ -1287,11 +1291,12 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               >
                 <Eye className="w-3.5 h-3.5" /> View <ChevronDown className="w-3 h-3" />
               </button>
-              {showView && (
+              {viewMotion.shown && (
                 <div
                   role="menu"
+                  onAnimationEnd={viewMotion.onAnimationEnd}
                   aria-label="What the lanes show"
-                  className={`absolute right-0 ${menuPlace} z-30 w-64 p-1.5 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 animate-in fade-in zoom-in-95 duration-100`}
+                  className={`absolute right-0 ${menuPlace} z-30 w-64 p-1.5 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 ${viewMotion.motion}`}
                 >
                   {laneSwitch && (
                     <div className="px-2 pt-1 pb-2 mb-1 border-b border-edge">

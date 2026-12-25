@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMenuMotion } from './useMenuMotion';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 
 /*
@@ -39,6 +40,7 @@ export const DatePicker: React.FC<Props> = ({ value, onChange, mode = 'date', ar
   const [view, setView] = useState<'days' | 'months' | 'years'>(mode === 'month' ? 'months' : 'days');
   const [cursor, setCursor] = useState(picked ?? today);
   const [place, setPlace] = useState<{ left: number; top: number; up: boolean } | null>(null);
+  const { shown: cardShown, motion, onAnimationEnd } = useMenuMotion(open);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const W = 280;
@@ -50,7 +52,6 @@ export const DatePicker: React.FC<Props> = ({ value, onChange, mode = 'date', ar
   };
   const close = (focus = true) => {
     setOpen(false);
-    setPlace(null);
     if (focus) buttonRef.current?.focus();
   };
 
@@ -123,6 +124,7 @@ export const DatePicker: React.FC<Props> = ({ value, onChange, mode = 'date', ar
   const step = (dir: 1 | -1) => (view === 'days' ? moveMonths(dir) : view === 'months' ? setCursor({ ...cursor, y: cursor.y + dir }) : setCursor({ ...cursor, y: cursor.y + dir * 12 }));
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (!open) return;
     e.stopPropagation();
     const k = e.key;
     if (k === 'Escape') return e.preventDefault(), close();
@@ -262,22 +264,23 @@ export const DatePicker: React.FC<Props> = ({ value, onChange, mode = 'date', ar
   );
 
   const card =
-    open && place
+    cardShown && place
       ? createPortal(
           <div
             ref={(el) => {
-              // Keys go to the card as soon as it shows.
-              if (el && cardRef.current !== el) setTimeout(() => el.focus(), 0);
+              // Keys go to the card as soon as it shows; not while it fades out.
+              if (el && open && cardRef.current !== el) setTimeout(() => el.focus(), 0);
               cardRef.current = el;
             }}
             tabIndex={-1}
             role="dialog"
             aria-label={ariaLabel ?? 'Pick a date'}
             onKeyDown={onKey}
+            onAnimationEnd={onAnimationEnd}
             // Clicks keep focus on the card, so the keys still work after a click swaps the grid.
             onMouseDown={(e) => e.preventDefault()}
-            style={{ position: 'fixed', left: place.left, width: W, ...(place.up ? { bottom: window.innerHeight - place.top } : { top: place.top }) }}
-            className="z-[1000] rounded-xl border border-edge bg-[#16171a] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] p-3 focus:outline-none animate-in fade-in zoom-in-95 duration-100 select-none"
+            style={{ position: 'fixed', left: place.left, width: W, transformOrigin: place.up ? 'bottom left' : 'top left', ...(place.up ? { bottom: window.innerHeight - place.top } : { top: place.top }) }}
+            className={`z-[1000] rounded-xl border border-edge bg-[#16171a] shadow-[0_24px_60px_-12px_rgba(0,0,0,0.95)] p-3 focus:outline-none ${motion} select-none`}
           >
             <div className="flex items-center justify-between mb-2">
               <button
