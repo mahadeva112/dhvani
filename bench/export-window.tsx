@@ -90,7 +90,7 @@ const Bench = () => {
           Export window bench
           <button type="button" data-export-button onClick={() => showExportAgain('video')} className="ml-auto h-[30px] px-3 rounded-[7px] bg-indigo-500 text-white font-semibold">Export</button>
         </header>
-        <img src="/docs/mock-assets/review-video-demo.webp" alt="" className="flex-1 min-h-0 object-contain p-6" />
+        <img src="/docs/mock-assets/review-video-demo.webp" alt="Sadhguru" className="flex-1 min-h-0 object-contain p-6" />
       </div>
       <ExportFrame />
       {on('video') && (

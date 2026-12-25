@@ -262,7 +262,7 @@ const Mock = () => {
           </div>
         </aside>
         <section className="flex-1 min-w-0 rounded-[13px] border border-edge bg-black relative overflow-hidden">
-          <img src="/docs/mock-assets/review-video-demo.webp" alt="" className="absolute inset-0 w-full h-full object-contain" />
+          <img src="/docs/mock-assets/review-video-demo.webp" alt="Sadhguru" className="absolute inset-0 w-full h-full object-contain" />
           <span className="absolute left-1/2 -translate-x-1/2 bottom-6 px-3 py-1 rounded bg-black/60 text-[18px] text-white">हर भाषा की अपनी लय है</span>
         </section>
       </div>
