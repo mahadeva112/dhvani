@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Your projects
+
+- **The project worked on last is on top.** The list goes by the date each row shows; before, it went by the date the project was made. The Newest first button turns it the other way round until the window is closed.
+
 ### Review
 
 - **The Script view is one document.** Select across lines and paragraphs, cut, copy, paste, delete and drag, as in any document; before, every sentence was a box of its own. Words stay on their own line's time unless you move them.

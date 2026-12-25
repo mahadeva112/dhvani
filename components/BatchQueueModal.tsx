@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FlowArrow } from './FlowArrow';
 import {
@@ -17,9 +17,12 @@ import {
   FileDown,
   FileUp,
   Minimize2,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
 } from 'lucide-react';
 import { BatchJob } from '../types';
 import { jobStage, projectName, projectWhen, StageKind } from '../services/projects';
+import { projectsByDate } from '../services/projectOrder';
 import { ProjectNameField } from './ProjectNameField';
 import { PROJECT_FILE_EXTENSION } from '../services/projectArchive';
 import JSZip from 'jszip';
@@ -96,6 +99,13 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
   const [exportChoiceId, setExportChoiceId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
+
+  // The newest is on top each time the window opens; the other way round lasts until it closes.
+  const [order, setOrder] = useState<'newest' | 'oldest'>('newest');
+  useEffect(() => {
+    if (!isOpen) setOrder('newest');
+  }, [isOpen]);
+  const listed = useMemo(() => projectsByDate(queue, order), [queue, order]);
 
   const completedJobs = queue.filter((j) => jobStage(j).kind === 'dubbed');
 
@@ -383,13 +393,24 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
                     ))}
                 </div>
               </div>
+              {queue.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setOrder(order === 'newest' ? 'oldest' : 'newest')}
+                  className="h-[34px] px-3 flex items-center gap-1.5 rounded-[9px] border border-edge bg-slate-900 hover:bg-slate-800 text-[12.5px] font-medium text-slate-200 shrink-0 cursor-default"
+                  title={`By the date last worked on. Click for ${order === 'newest' ? 'oldest' : 'newest'} first`}
+                >
+                  {order === 'newest' ? <ArrowDownWideNarrow className="w-3.5 h-3.5" /> : <ArrowUpNarrowWide className="w-3.5 h-3.5" />}
+                  {order === 'newest' ? 'Newest first' : 'Oldest first'}
+                </button>
+              )}
               {importButton()}
               {addButton()}
             </div>
 
             {/* Files */}
             <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar px-3 py-2.5 flex flex-col gap-1.5">
-              {queue.map((job) => {
+              {listed.map((job) => {
                 const stage = jobStage(job);
                 const isOpenJob = job.id === activeJobId;
                 const name = projectName(job);

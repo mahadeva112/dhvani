@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.50',
+    changes: [
+      'Your projects: the one you worked on last is always on top when the window opens. The new Newest first button turns the list round, oldest first.',
+    ],
+  },
+  {
     version: '1.6.49',
     changes: [
       'Review, Script view: the dub is now one page to write on, as in a document. Select across sentences and paragraphs, cut, copy, paste, delete, or drag words to another place. One Ctrl+Z takes a cut, a paste or a move back.',
