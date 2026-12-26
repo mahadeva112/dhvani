@@ -190,7 +190,7 @@ const ORIGINAL_SAFE = 'Your file on this computer is unchanged, and the project 
 /** Milliseconds after the last edit before Natural is heard in the background. */
 const EXPRESSION_WAIT_MS = 3000;
 
-const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup', 'memory']);
+const VIEW_FIELDS = new Set<string>(['audioBuffer', 'synthAudioBuffer', 'syncedAudioBuffer', 'lastStep', 'syncOptions', 'syncTrackHeights', 'syncSnapOff', 'syncLockedLanes', 'captionLinkOff', 'voiceWords', 'expressionTags', 'translationRun', 'archive', 'clickup', 'memory', 'syncRenderDue']);
 
 /** A new id for a Sync's bank (syncEpoch), or a bank the server is to be sent. */
 const newSyncId = () =>
@@ -585,6 +585,13 @@ const untranslatedWarning = (count: number) =>
   count ? `${count} cue(s) kept their previous text. Timestamps are unchanged — translate just those again.` : null;
 
 const SYNC_EDIT_RENDER_DELAY_MS = 600;
+/**
+ * The same while the dub plays live from its lines: every edit is heard at
+ * once without the file, so the file waits for a real pause in the work.
+ * Rendering a long dub after each edit kept the engine and the disk busy all
+ * the time. What needs the file asks for it (dubReady).
+ */
+const LIVE_EDIT_RENDER_DELAY_MS = 4000;
 
 /** The doubts kept from before plus a translation's new ones; null when there are none. */
 const keepDoubts = (kept: TranslationDoubt[], fresh: TranslationDoubt[]) => {
@@ -606,6 +613,7 @@ const NEW_SCRIPT_RESET: Partial<BatchJob> = {
   syncBankBlob: null,
   syncTakes: null,
   syncEdits: null,
+  syncRenderDue: false,
   syncBaseReport: null,
   syncBeforeVoiceChange: null,
   syncChangedVoices: null,
@@ -1146,7 +1154,7 @@ export default function App() {
     []
   );
   /** Each project's edit render, waiting or running; one project's never stops another's. */
-  const syncEditRunsRef = useRef<Record<string, { timer: number | null; controller: AbortController | null }>>({});
+  const syncEditRunsRef = useRef<Record<string, { timer: number | null; controller: AbortController | null; begin: () => Promise<void> }>>({});
   /** The transcriptions in flight, by project: what cancelling each needs, and its stage message. */
   const transcribeRunsRef = useRef<Record<string, AbortController>>({});
   const [transcriptions, setTranscriptions] = useState<Record<string, string>>({});
@@ -1610,7 +1618,9 @@ export default function App() {
     setQueue((prev) =>
       prev.map((job) => {
         if (job.id === id) {
-          const followed = withCaptionsFollowing(job, change(job));
+          const asked = withCaptionsFollowing(job, change(job));
+          // A dub file put in the project is the dub as it is now: no render of it is due any more.
+          const followed = 'syncedBlob' in asked && job.syncRenderDue && !('syncRenderDue' in asked) ? { ...asked, syncRenderDue: false } : asked;
           if (Object.keys(followed).length === 0) return job;
           // Captions a new take left waiting for its words: in this change's own step, or in the step before when it makes none.
           const settled = captionsSettled(job, followed);
@@ -3924,18 +3934,21 @@ export default function App() {
   const scheduleSyncEditRender = (
     jobId: string,
     input: { bank: NonNullable<BatchJob['syncBank']>; bankBlob: Blob | null | undefined; baseReport: NonNullable<BatchJob['syncReport']>; edits: SyncEdits | null; sourceDuration: number; source: WaveAudio | null | undefined },
-    delay = SYNC_EDIT_RENDER_DELAY_MS
+    delay = liveDubRef.current && jobId === activeJobIdRef.current ? LIVE_EDIT_RENDER_DELAY_MS : SYNC_EDIT_RENDER_DELAY_MS
   ) => {
     cancelSyncEditRender(jobId);
     // No line and no dub edit (Edit only's silent dub): its file is already right, and its empty bank is nothing to render.
     if (!dubHasAudioToRender(input.bank, input.edits)) {
+      updateJobWith(jobId, (job) => (job.syncRenderDue ? { syncRenderDue: false } : {}));
       setSyncEditStatus(jobId, { state: 'ready' });
       return;
     }
+    // Saved with the project: closed before the render, it is made when the project is next open.
+    updateJobWith(jobId, (job) => (job.syncRenderDue ? {} : { syncRenderDue: true }));
     setSyncEditStatus(jobId, { state: 'pending' });
-    const timer = window.setTimeout(async () => {
+    const begin = async () => {
       const controller = new AbortController();
-      syncEditRunsRef.current[jobId] = { timer: null, controller };
+      syncEditRunsRef.current[jobId] = { timer: null, controller, begin };
       setSyncEditStatus(jobId, { state: 'rendering' });
       try {
         // Each speaker's level from their lane, as the project has it when the render starts.
@@ -3976,9 +3989,57 @@ export default function App() {
       } finally {
         if (syncEditRunsRef.current[jobId]?.controller === controller) delete syncEditRunsRef.current[jobId];
       }
-    }, delay);
-    syncEditRunsRef.current[jobId] = { timer, controller: null };
+    };
+    syncEditRunsRef.current[jobId] = { timer: window.setTimeout(begin, delay), controller: null, begin };
   };
+
+  /** Starts a render that is still waiting for a pause in the edits. */
+  const startWaitingRender = (jobId: string) => {
+    const run = syncEditRunsRef.current[jobId];
+    if (!run || run.timer === null) return;
+    window.clearTimeout(run.timer);
+    void run.begin();
+  };
+
+  /**
+   * The project once its dub's file has every edit in it, for whatever saves
+   * or sends that file. Throws when the edits could not be put in it, so an
+   * older dub is never handed out as the newest.
+   */
+  const dubReady = async (jobId: string): Promise<BatchJob> => {
+    const jobNow = () => queueRef.current.find((j) => j.id === jobId);
+    // Without its lines the dub is a file, with nothing to render into it.
+    const due = () => Boolean(jobNow()?.syncRenderDue && jobNow()?.syncBank);
+    if (due() && !syncEditRunsRef.current[jobId]) renderDubOf(jobId);
+    const until = Date.now() + 10 * 60_000;
+    while (syncEditRunsRef.current[jobId] && Date.now() < until) {
+      // Another edit meanwhile waits again: it is not waited for a second time.
+      startWaitingRender(jobId);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    // The project as the finished render left it reaches queueRef with the next drawing of the page.
+    await waitFor(() => !due());
+    const job = jobNow();
+    if (!job) throw new Error('That project is not in Dhvani any more.');
+    if (due()) throw new Error('Your last edits could not be put into the dub. Press Try again on the timeline, then save it again.');
+    return job;
+  };
+
+  // The file is wanted soon when the dub no longer plays live, and for the project left behind and the voice changer.
+  useEffect(() => {
+    for (const id of Object.keys(syncEditRunsRef.current)) {
+      if (!liveDub || id !== activeJobId || isVoiceChangerOpen || isQueueModalOpen) startWaitingRender(id);
+    }
+  }, [liveDub, activeJobId, isVoiceChangerOpen, isQueueModalOpen, syncEditStatus.state]);
+
+  // Edits the dub's file never got (Dhvani closed first, or a Sync that was then stopped): it is rendered now.
+  useEffect(() => {
+    if (!activeJob?.syncRenderDue || syncEditRunsRef.current[activeJob.id] || syncEditStatus.state === 'error') return;
+    if (WORKING.has(activeJob.status) || syncRunRef.current?.projectId === activeJob.id) return;
+    // Clips of the original on the dub are cut from the original: once it is here.
+    if (!activeJob.audioBuffer && originalParts(activeJob.syncEdits, sourceDurationOf(activeJob)).length > 0) return;
+    renderDubOf(activeJob.id);
+  }, [activeJob?.id, activeJob?.syncRenderDue, activeJob?.audioBuffer, activeJob?.status, syncEditStatus.state]);
 
   /**
    * Edit timing changed a line, or a track (with `tracks`, the tracks as they
@@ -6060,7 +6121,8 @@ export default function App() {
       }),
     });
     if (bank && base) {
-      scheduleSyncEditRender(jobId, { bank, bankBlob, baseReport: base, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer }, 0);
+      // Undo pressed again and again within one Sync is like any other edit; another Sync's dub is rendered at once.
+      scheduleSyncEditRender(jobId, { bank, bankBlob, baseReport: base, edits, sourceDuration: sourceDurationOf(now), source: now.audioBuffer }, sameSync ? undefined : 0);
     } else {
       setSyncEditStatus(jobId, { state: 'ready' });
       if (fileUrl && file) {
@@ -6255,14 +6317,21 @@ export default function App() {
   );
 
   /** The dub to save: the synced dub, else a dub made before Dub and Sync were one step. */
-  const masterDubFile = useCallback((): { file: Blob; name: string } | null => {
-    if (!activeJob) return null;
-    const blob = playsSynced ? activeJob.syncedBlob : activeJob.synthesizedBlob;
-    const buffer = playsSynced ? activeJob.syncedAudioBuffer : activeJob.synthAudioBuffer;
+  const masterDubFile = useCallback((job: BatchJob | null | undefined = activeJob): { file: Blob; name: string } | null => {
+    if (!job) return null;
+    const blob = playsSynced ? job.syncedBlob : job.synthesizedBlob;
+    const buffer = playsSynced ? job.syncedAudioBuffer : job.synthAudioBuffer;
     const decoded = decodedBuffer(buffer);
     const file = blob || (decoded ? audioBufferToWav(decoded) : null);
-    return file && { file, name: projectFileStem(activeJob) };
+    return file && { file, name: projectFileStem(job) };
   }, [activeJob, playsSynced]);
+  const dubReadyRef = useRef(dubReady);
+  dubReadyRef.current = dubReady;
+  /** The same with every edit in it, for a file to save. */
+  const readyDubFile = useCallback(
+    async () => masterDubFile(activeJob && playsSynced ? await dubReadyRef.current(activeJob.id) : activeJob),
+    [masterDubFile, activeJob, playsSynced]
+  );
 
   /** The project's lead-in before a saved sound: its samples kept as they are when it is a WAV, else decoded and written as a float WAV. */
   const withLeadIn = useCallback(
@@ -6311,14 +6380,14 @@ export default function App() {
 
   /** The dub as Sync made it, for the Export window and the button. */
   const makeMasterWav = useCallback(async (): Promise<MadeFile> => {
-    const dub = masterDubFile();
+    const dub = await readyDubFile();
     if (!dub) throw new Error('The dub is not loaded yet.');
     const plain = !activeJob?.dubPart && !(activeJob?.leadIn && activeJob.leadIn > 0);
     // One voice: the dub is the archive's Voice1 (a dub of several voices is their mix, which the archive has no place for).
     const role: ArchiveRole | null = voiceCount(activeJob) === 1 && audioFileExtension(dub.file) === 'wav' ? 'voice1' : null;
     const blob = plain ? dub.file : await dubForDownload(dub.file);
     return { blob, ext: `.${audioFileExtension(blob)}`, role };
-  }, [masterDubFile, dubForDownload, activeJob]);
+  }, [readyDubFile, dubForDownload, activeJob]);
 
   // Download Master Lossless WAV
   const handleDownloadMasterWav = useCallback(() => {
@@ -6376,11 +6445,11 @@ export default function App() {
 
   /** The dub as MP3. The dub stays WAV; only the saved copy is encoded. */
   const makeMasterMp3 = useCallback(async (): Promise<MadeFile> => {
-    const dub = masterDubFile();
+    const dub = await readyDubFile();
     if (!dub) throw new Error('The dub is not loaded yet.');
     const file = await dubForDownload(dub.file);
     return { blob: audioFileExtension(file) === 'mp3' ? file : await apiPostBlobAudio('/audio/mp3', file), ext: '.mp3' };
-  }, [masterDubFile, dubForDownload]);
+  }, [readyDubFile, dubForDownload]);
 
   /** Gives one speaker a voice of their own; null hands them back to the main voice. */
   const handleCastChange = useCallback(
@@ -6446,7 +6515,7 @@ export default function App() {
   const makeStem = useCallback(
     async (speaker: string): Promise<MadeFile> => {
       // The Sync step hands out the synced dub's stems; every other step the dub's.
-      const stems = (playsSynced ? activeJob?.syncedStems : activeJob?.dubStems) ?? [];
+      const stems = (activeJob && playsSynced ? (await dubReadyRef.current(activeJob.id)).syncedStems : activeJob?.dubStems) ?? [];
       const at = stems.findIndex((s) => s.speaker === speaker);
       if (at < 0) throw new Error(`${speaker} has no track of their own in this dub.`);
       // After the lead-in, so every stem lines up with the dub and the MP4.
@@ -6545,7 +6614,9 @@ export default function App() {
    * takes not playing and the undo history.
    */
   const makeProject = useCallback(async (id: string, light: boolean): Promise<MadeFile> => {
-    const job = queueRef.current.find((j) => j.id === id);
+    // With its edits in the dub's file; one that could not be rendered goes with the edits still to render, and is when it is opened.
+    const ready = await dubReadyRef.current(id).catch(() => null);
+    const job = ready ?? queueRef.current.find((j) => j.id === id);
     if (!job) throw new Error('That project is not in Dhvani any more.');
     // The banks of earlier Syncs, so Undo can go back past them in the opened project too.
     const historyBanks = light ? [] : await getHistoryBanks(id).catch(() => []);
@@ -7187,6 +7258,7 @@ export default function App() {
           if (!hasPicture) throw new Error('This project has no video to make the file from.');
           await openForAi(job);
           await waitFor(() => aiLiveRef.current.activeId === job.id);
+          await dubReady(job.id);
           handleStepChange(3);
           const requestId = `q${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
           const answer = waitAiExport(requestId);
@@ -8076,6 +8148,7 @@ export default function App() {
         if (!job.syncedBlob || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
+        await dubReady(job.id);
         const requestId = `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         const answer = waitAiExport(requestId);
         window.dispatchEvent(new CustomEvent('dhvani:ai-export-davinci', { detail: { requestId, jobId: job.id, ...(typeof args.folder === 'string' && args.folder ? { folder: args.folder } : {}) } }));
@@ -8105,7 +8178,7 @@ export default function App() {
         const job = projectFor(args.projectId);
         const folder = typeof args.folder === 'string' && args.folder ? args.folder : '';
         runAiTask(job.id, 'saving the project file', async () => {
-          const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+          const now = (await dubReady(job.id).catch(() => null)) ?? queueRef.current.find((j) => j.id === job.id) ?? job;
           const reviewVideo = await getReviewVideo(now.id).catch(() => null);
           const blob = await exportProject(now, signoffsForJob(now.id), { reviewVideo });
           const query = new URLSearchParams({ name: projectFileStem(now), ...(folder ? { folder } : {}) });
@@ -8125,6 +8198,7 @@ export default function App() {
         const requestId = `x${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
         const quality = (['high', 'standard', 'small'] as const).find((q) => q === args.quality) ?? 'standard';
         runAiTask(job.id, 'making the MP4', async () => {
+          await dubReady(job.id);
           const result = waitAiExport(requestId);
           window.setTimeout(
             () => window.dispatchEvent(new CustomEvent('dhvani:ai-export-mp4', { detail: { requestId, jobId: job.id, name: typeof args.name === 'string' ? args.name : '', folder: typeof args.folder === 'string' ? args.folder : '', quality } })),
@@ -9251,6 +9325,7 @@ export default function App() {
           renderTrackStems={renderTrackStems}
           onUndoVoiceChange={handleUndoVoiceChange}
           syncEditStatus={syncEditStatus}
+          onDubReady={dubReady}
           syncEditLive={liveDub}
           onEditTimingAudio={setEditTimingAudio}
           onSyncEditDraft={handleSyncEditDraft}

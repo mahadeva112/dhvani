@@ -1,7 +1,9 @@
 import { BatchJob } from "../types";
+import { putFilesBack, takeFilesApart } from "./filesApart";
 import { trackSave } from "./pendingSaves";
 import { fromStoredHistory, isStoredHistory, toStoredHistory } from "./projectHistory";
 import { openLinked, savedVideo } from "./fileLinks";
+import { saveLanes } from "./saveLanes";
 
 const DB_NAME = "DhvaniDB";
 const STORE_NAME = "jobs";
@@ -9,7 +11,9 @@ const STORE_NAME = "jobs";
 const HISTORY_STORE = "historyBanks";
 /** The video added for review, one per project: a copy, so it is there after a restart even if the original moves. */
 const REVIEW_VIDEO_STORE = "reviewVideos";
-const DB_VERSION = 3;
+/** The files of the projects, a row each (services/filesApart.ts), written once and let go when their project no longer holds them. */
+const FILE_STORE = "projectFiles";
+const DB_VERSION = 4;
 /**
  * Where a project's undo history is kept on disk, in its stored form
  * (services/projectHistory.ts); `projectHistory` itself is left empty there,
@@ -36,11 +40,20 @@ const openDB = (): Promise<IDBDatabase> => {
       if (!db.objectStoreNames.contains(REVIEW_VIDEO_STORE)) {
         db.createObjectStore(REVIEW_VIDEO_STORE, { keyPath: "id" });
       }
+      // Projects saved before hold their files themselves, and go on doing so until their next save.
+      if (!db.objectStoreNames.contains(FILE_STORE)) {
+        db.createObjectStore(FILE_STORE, { keyPath: "id" });
+      }
     };
 
     request.onsuccess = (event) => {
-      resolve((event.target as IDBOpenDBRequest).result);
+      const db = (event.target as IDBOpenDBRequest).result;
+      // A newer Dhvani in another tab waits for this one to let go of the storage.
+      db.onversionchange = () => db.close();
+      resolve(db);
     };
+
+    request.onblocked = () => console.warn("Dhvani's storage is held by another open Dhvani tab; close or reload it.");
 
     request.onerror = (event) => {
       reject((event.target as IDBOpenDBRequest).error);
@@ -52,18 +65,25 @@ const openDB = (): Promise<IDBDatabase> => {
  * Saves or updates a job in IndexedDB.
  * We must strip non-serializable fields like AudioBuffers and object URLs (which are useless after reload).
  */
-export const saveJobToStorage = (job: BatchJob): Promise<void> => trackSave(writeJob(job));
+export const saveJobToStorage = (job: BatchJob): Promise<void> => trackSave(lanes.save(job.id, job));
 
 /** True while a big video is being added as a smaller copy: its original is only in memory. */
 export const isAddingSmaller = (job: Pick<BatchJob, "smallerVideo">) =>
   job.smallerVideo?.mode === "adding" && job.smallerVideo.state === "running";
 
+// '|' then '}' : every key `${jobId}|…` sorts between them (the ids after it are letters, digits and dashes).
+const rowsOf = (jobId: string) => IDBKeyRange.bound(`${jobId}|`, `${jobId}|}`);
+const fileKey = (jobId: string, fileId: string) => `${jobId}|${fileId}`;
+
+/**
+ * Writes a project: its record, and the files in it that are not on disk
+ * yet, together. Either all of it is written or none, so what was there
+ * before (a project saved with its files inside it, too) is only replaced by
+ * a whole one.
+ */
 const writeJob = async (job: BatchJob): Promise<void> => {
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction([STORE_NAME], "readwrite");
-    const store = transaction.objectStore(STORE_NAME);
-
     // A big video kept as a link (fileLinks.ts) is saved as the link only, while the project's file is
     // still that very file; a file put in its place since (a smaller copy, a changed voice) is saved as before.
     const video = savedVideo(job);
@@ -89,14 +109,41 @@ const writeJob = async (job: BatchJob): Promise<void> => {
       [STORED_HISTORY]: job.projectHistory ? toStoredHistory(job.projectHistory) : null,
     };
 
-    const request = store.put(serializableJob);
+    const { record, files } = takeFilesApart(serializableJob);
+
+    const transaction = db.transaction([STORE_NAME, FILE_STORE], "readwrite");
+    const store = transaction.objectStore(FILE_STORE);
+    let failure: unknown = null;
+    const onDisk = store.getAllKeys(rowsOf(job.id));
+    onDisk.onsuccess = () => {
+      try {
+        const kept = new Set(onDisk.result);
+        for (const [id, file] of files) {
+          const key = fileKey(job.id, id);
+          if (!kept.delete(key)) store.put({ id: key, jobId: job.id, file });
+        }
+        // What is left the project no longer holds, its undo history included.
+        for (const key of kept) store.delete(key);
+        transaction.objectStore(STORE_NAME).put(record);
+      } catch (err) {
+        failure = err;
+        transaction.abort();
+      }
+    };
 
     // Saved only once the transaction completes: a put that succeeded can still be lost if it is cut short.
-    transaction.oncomplete = () => resolve();
-    transaction.onerror = () => reject(transaction.error ?? request.error);
-    transaction.onabort = () => reject(transaction.error ?? request.error);
+    transaction.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    transaction.onabort = () => {
+      db.close();
+      reject(failure ?? transaction.error ?? new Error("The project could not be written."));
+    };
   });
 };
+
+const lanes = saveLanes(writeJob);
 
 /**
  * A project as read from disk, its undo history back in the form the app
@@ -131,14 +178,20 @@ export interface StoredJobs {
  */
 export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
   const db = await openDB();
-  const read = <T>(run: (store: IDBObjectStore) => IDBRequest<T>) =>
+  const read = <T>(run: (store: IDBObjectStore) => IDBRequest<T>, name = STORE_NAME) =>
     new Promise<T>((resolve, reject) => {
-      const request = run(db.transaction([STORE_NAME], "readonly").objectStore(STORE_NAME));
+      const request = run(db.transaction([name], "readonly").objectStore(name));
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
+  /** A project's files by id, each a handle: nothing of them is read into memory. */
+  const withFiles = async (job: BatchJob) => {
+    const rows = await read((store) => store.getAll(rowsOf(job.id)) as IDBRequest<{ id: string; file: Blob }[]>, FILE_STORE);
+    return putFilesBack(job, new Map(rows.map((row) => [row.id.slice(job.id.length + 1), row.file])));
+  };
   try {
-    return { jobs: await withLinkedFiles((await read((store) => store.getAll() as IDBRequest<BatchJob[]>)).map(fromDisk)), unreadable: [] };
+    const stored = await Promise.all((await read((store) => store.getAll() as IDBRequest<BatchJob[]>)).map(withFiles));
+    return { jobs: await withLinkedFiles(stored.map(fromDisk)), unreadable: [] };
   } catch (err) {
     console.warn("Projects could not be read together; reading them one at a time:", err);
   }
@@ -148,7 +201,7 @@ export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
   for (const key of keys) {
     try {
       const job = await read((store) => store.get(key) as IDBRequest<BatchJob | undefined>);
-      if (job) jobs.push(fromDisk(job));
+      if (job) jobs.push(fromDisk(await withFiles(job)));
     } catch (err) {
       console.warn(`Project ${String(key)} could not be read:`, err);
       unreadable.push(String(key));
@@ -175,11 +228,14 @@ const withLinkedFiles = (jobs: BatchJob[]) =>
  * Deletes a specific job by ID, the banks its history kept and its review video.
  */
 export const deleteJobFromStorage = async (id: string): Promise<void> => {
+  // A save still waiting would bring the project back.
+  await lanes.clear(id);
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction([STORE_NAME, HISTORY_STORE, REVIEW_VIDEO_STORE], "readwrite");
+    const transaction = db.transaction([STORE_NAME, FILE_STORE, HISTORY_STORE, REVIEW_VIDEO_STORE], "readwrite");
     transaction.objectStore(STORE_NAME).delete(id);
-    transaction.objectStore(HISTORY_STORE).delete(historyRange(id));
+    transaction.objectStore(FILE_STORE).delete(rowsOf(id));
+    transaction.objectStore(HISTORY_STORE).delete(rowsOf(id));
     transaction.objectStore(REVIEW_VIDEO_STORE).delete(id);
     transaction.objectStore(REVIEW_VIDEO_STORE).delete(proxyKey(id));
     transaction.oncomplete = () => resolve();
@@ -196,8 +252,6 @@ export interface HistoryBank {
 }
 
 const historyKey = (jobId: string, epoch: string) => `${jobId}|${epoch}`;
-// '|' then '}' : every key `${jobId}|…` sorts between them (epoch ids are letters, digits and dashes).
-const historyRange = (jobId: string) => IDBKeyRange.bound(`${jobId}|`, `${jobId}|}`);
 
 const historyRequest = async <T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
   const db = await openDB();
@@ -231,7 +285,7 @@ export const deleteHistoryBanks = async (jobId: string, epochs: string[]): Promi
 
 /** Every bank kept for a project's history, for a project file. */
 export const getHistoryBanks = async (jobId: string): Promise<HistoryBank[]> => {
-  const rows = await historyRequest<{ epoch: string; blob: Blob; kind: "bank" | "file" }[]>("readonly", (store) => store.getAll(historyRange(jobId)));
+  const rows = await historyRequest<{ epoch: string; blob: Blob; kind: "bank" | "file" }[]>("readonly", (store) => store.getAll(rowsOf(jobId)));
   return rows.map((row) => ({ epoch: row.epoch, blob: row.blob, kind: row.kind }));
 };
 
@@ -239,10 +293,12 @@ export const getHistoryBanks = async (jobId: string): Promise<HistoryBank[]> => 
  * Clears all jobs.
  */
 export const clearAllJobsFromStorage = async (): Promise<void> => {
+  await lanes.clear();
   const db = await openDB();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction([STORE_NAME, HISTORY_STORE, REVIEW_VIDEO_STORE], "readwrite");
+    const transaction = db.transaction([STORE_NAME, FILE_STORE, HISTORY_STORE, REVIEW_VIDEO_STORE], "readwrite");
     transaction.objectStore(STORE_NAME).clear();
+    transaction.objectStore(FILE_STORE).clear();
     transaction.objectStore(HISTORY_STORE).clear();
     transaction.objectStore(REVIEW_VIDEO_STORE).clear();
     transaction.oncomplete = () => resolve();
