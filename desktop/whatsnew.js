@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.59',
+    changes: [
+      'Hindi translation always says "वो", never "वह" or "वे", and writes जरूरत, सिर्फ and खास without the dot. ड़ and ढ़ stay as they are. It works in every translation mode; other languages do not change.',
+      'A Hindi script you pasted, and projects you already translated, keep their own spelling.',
+    ],
+  },
+  {
     version: '1.6.58',
     changes: [
       'Audio edit is one page now: every line with its original and dub words side by side, the video beside them, and the timeline under both. Click a line to go to it, double-click to play it.',
