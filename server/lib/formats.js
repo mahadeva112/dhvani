@@ -109,13 +109,14 @@ ${now ? `\nThey are CHANGING this format. Give only what changes; null takes a p
     "keyColor": "#rrggbb" (that word's colour),
     "weight": "regular"|"bold"|"black",
     "size": letter height in % of the picture, 2 to 15 (about 5 is usual; big 7, very big 9),
-    "font": a font's name, only when they name one,
+    "font": a font's name, only when they name one for every language,
     "behind": "none"|"box"|"strip",
     "comesIn": "none"|"fade"|"pop"|"slide"|"words" (a word at a time),
     "words": most words in a line, 1 to 15,
     "lines": lines at once, 1 to 3
   }
 - "title": {"seconds": how long, "color": "#rrggbb", "size": % of the picture, "place": "top"|"middle"|"bottom"}: a title at the start. Its words are asked for with each video.
+- "fonts": {"Hindi": "Vesper Libre", "Gujarati": {"title": "Rasa"}}: a font they name for a language (its English name), for the title and captions together or one of them; null puts a language back to the best font for it. Leave out languages they did not name: each gets a good font by itself.
 - "logo": {"seconds": how long at the end, "where": "end"|"all", "size": "small"|"medium"|"large"|"full" (fills the picture, as an end card)}
 - "zoomCutEvery": seconds between small jumps nearer and back, 1 to 30 ("a cut every 5 seconds")
 - "look": the picture's colour, one of: ${looks.map((l) => `"${l.id}" (${l.label})`).join(', ') || '(none)'}

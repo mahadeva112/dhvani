@@ -1,8 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import type { BatchJob } from '../types';
 import { apiGet, apiJson } from './apiClient.ts';
+import { fontDrawsScript, fontInstalled, textScript } from './fontScript.ts';
 import { isEditOnly } from './editOnly.ts';
-import { LOGO_SIZES, SAID_LOOKS, cleanFormat, partsOfSpec, readFormat, type EditFormat, type FormatCues, type FormatParts, type PutContext } from './formats.ts';
+import { LOGO_SIZES, SAID_LOOKS, cleanFormat, partsOfSpec, readFormat, withLanguageFonts, type EditFormat, type FormatCues, type FormatParts, type PutContext } from './formats.ts';
+import { FONT_LANGUAGES, fontLanguage, languageOfWords } from './languageFonts.ts';
 import { loadSrtOptions, saveSrtOptions, type SrtOptions } from './srtService.ts';
 import { syncedSegments } from './syncService.ts';
 
@@ -79,7 +81,8 @@ export const understandFormat = async (say: string, on: { parts: FormatParts; ru
     signal,
     retry: false,
   });
-  return { name: said.name, parts: partsOfSpec(said.spec, on?.parts), rules: said.rules || on?.rules || '', ask: said.ask };
+  const parts = partsOfSpec(said.spec, on?.parts);
+  return { name: said.name, parts: on ? parts : withLanguageFonts(parts), rules: said.rules || on?.rules || '', ask: said.ask };
 };
 
 /* ---------- the logo's picture ---------- */
@@ -126,9 +129,22 @@ export const putCues = ({ words, lines, seconds, chars }: FormatCues) => {
   saveSrtOptions({ ...now, maxWordsPerLine: words ?? now.maxWordsPerLine, maxLinesPerCue: lines ?? now.maxLinesPerCue, maxDurationSeconds: seconds ?? now.maxDurationSeconds, maxCharsPerLine: chars ?? now.maxCharsPerLine });
 };
 
+/** Whether a font of this computer draws a language's own letters. */
+export const drawsLanguage = (font: string, language: string): boolean => {
+  const script = textScript(FONT_LANGUAGES[language]?.words);
+  return script ? fontDrawsScript(font, script) : fontInstalled(font);
+};
+/** The fonts a project was given, for the language they are on; the system's own face was never picked. */
+const fontsOf = (job: BatchJob, parts: FormatParts): FormatParts => {
+  const language = fontLanguage(job.language);
+  const picked = (font: string | undefined, l: string | null): Record<string, string> => (l && font && !/^nirmala/i.test(font) && drawsLanguage(font, l) ? { [l]: font } : {});
+  const title = parts.title && job.videoTexts?.find((t) => t.x === parts.title!.x && t.y === parts.title!.y);
+  return { ...parts, fonts: { title: picked(parts.title?.look.font, languageOfWords(textScript(title?.text)?.name ?? null, language)), captions: picked(parts.captions?.font, language) } };
+};
 /** A project's format, the logo's picture in it. */
 export const formatOfProject = async (job: BatchJob, length: number): Promise<FormatParts> => {
-  const { parts, logoFile: file } = readFormat(job, { length, cues: cuesNow() });
+  const { parts: read, logoFile: file } = readFormat(job, { length, cues: cuesNow() });
+  const parts = fontsOf(job, read);
   if (!parts.logo || !file) return parts;
   return { ...parts, logo: { ...parts.logo, data: await logoData(file).catch(() => '') } };
 };
@@ -137,7 +153,7 @@ export const putContext = (job: BatchJob, format: EditFormat, length: number, wo
   const segments = job.segments ?? [];
   // Edit only has a silent dub with no lines in it: what is said is the video's own transcript.
   const said = job.syncReport && !isEditOnly(job) ? syncedSegments(segments, job.syncReport) : segments;
-  return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), cues: cuesNow(), logo: logoFile(format.parts), newId: () => crypto.randomUUID() };
+  return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), language: fontLanguage(job.language), draws: drawsLanguage, cues: cuesNow(), logo: logoFile(format.parts), newId: () => crypto.randomUUID() };
 };
 
 /* ---------- as a file, for the team ---------- */

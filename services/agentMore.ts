@@ -32,7 +32,7 @@ import { changeMemory, loadMemory, memoryNow, understand, type MemoryItem } from
 import { loadMyStyle, storeMyStyle, styleOf, withTrait, type Style } from './myStyle';
 import { nestPicked, openNested, fieldsFor, outerOf, takeApart } from './nested';
 import { makeNest } from './nestMake';
-import { FORMAT_ROWS, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, rowText, takeOffFormat, withoutRows, type EditFormat, type FormatParts, type RowId } from './formats';
+import { FORMAT_ROWS, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, rowText, takeOffFormat, withLanguageFonts, withoutRows, type EditFormat, type FormatParts, type RowId } from './formats';
 import { deleteFormat, formatOfProject, loadFormats, putContext, saveFormat, withLogo } from './formatStore';
 import { projectName } from './projects';
 import { renderState, v1Ready, type V1Parts, type V1Render } from './rendered';
@@ -760,7 +760,7 @@ const formats = async (m: AiMore) => {
     const fromProject = action === 'look' || m.args.fromProject === true;
     const job = fromProject ? m.projectFor(m.args.projectId) : null;
     const read = job ? await formatOfProject(job, m.limitOf(job)) : {};
-    const parts = withoutRows(partsOfSpec(m.args.spec, read), off);
+    const parts = withoutRows(job ? partsOfSpec(m.args.spec, read) : withLanguageFonts(partsOfSpec(m.args.spec, read)), off);
     if (action === 'look') return { project: projectName(job!), has: formatRows(parts), note: 'Nothing is saved yet. Ask the user which of these belong to the format, then save with fromProject true, name, and leaveOut for the rest.' };
     return keep({ id: crypto.randomUUID(), name: free(str(m.args.name)), from: job ? 'project' : 'ai', source: job ? projectName(job) : '', at: Date.now(), parts: await pictured(parts), rules: str(m.args.rules) });
   }

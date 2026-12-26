@@ -5,6 +5,8 @@ import { DEFAULT_CAPTION_STYLE, normalizeCaptionStyle, type CaptionStyle } from 
 import { applyTextPreset, presetOfText, type TextPresetLook } from './textPresets.ts';
 import { newTextItem, normalizeTextItems, type TextItem } from './textOverlay.ts';
 import { clampTrim, cleanKeys, insertTrack, mainKeys, stillClip, topVideoTrack, videoInsertEnd, type ClipTransform, type Keyframe, type VideoInsert } from './videoEdit.ts';
+import { FONT_LANGUAGES, cleanLanguageFonts, fontFor, languageFontsText, languageOfWords, saidFonts, type LanguageFonts } from './languageFonts.ts';
+import { textScript } from './fontScript.ts';
 import { LOOKS, normalizeLooks, versionOf, type LookId, type LookVersion, type VideoLook } from './videoLooks.ts';
 
 /*
@@ -49,6 +51,8 @@ export interface FormatParts {
   captions?: Partial<CaptionStyle>;
   cues?: FormatCues;
   title?: FormatTitle;
+  /** The font of each dub language, for the title and the captions: it comes before the fonts in `captions` and `title`. */
+  fonts?: LanguageFonts;
   logo?: FormatLogo;
   /** V1 goes a little nearer and back, about this often, where a line starts. */
   pace?: { seconds: number; zoom: number };
@@ -90,7 +94,7 @@ const held = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o)
 
 /* ---------- what a format is made of, row by row ---------- */
 
-export type RowId = 'place' | 'color' | 'key' | 'letters' | 'behind' | 'motion' | 'cues' | 'title' | 'logo' | 'pace' | 'look' | 'music';
+export type RowId = 'place' | 'color' | 'key' | 'letters' | 'behind' | 'motion' | 'cues' | 'title' | 'fonts' | 'logo' | 'pace' | 'look' | 'music';
 const CAPTION_ROWS: Partial<Record<RowId, readonly (keyof CaptionStyle)[]>> = {
   place: ['place', 'margin', 'offsetX'],
   color: ['color'],
@@ -108,6 +112,7 @@ export const FORMAT_ROWS: { id: RowId; label: string }[] = [
   { id: 'motion', label: 'Movement' },
   { id: 'cues', label: 'Words a line' },
   { id: 'title', label: 'Title' },
+  { id: 'fonts', label: 'Font by language' },
   { id: 'logo', label: 'Logo' },
   { id: 'pace', label: 'Zoom cut' },
   { id: 'look', label: 'Picture colour' },
@@ -161,7 +166,7 @@ export const rowText = (parts: FormatParts, id: RowId): string => {
       return rule ? `${rule}${c.highlightColor ? `, ${colorName(c.highlightColor).toLowerCase()}` : ''}` : 'None';
     }
     case 'letters':
-      return [c.font, c.weight && { regular: 'regular', bold: 'bold', black: 'extra bold' }[c.weight], c.size && `${Math.round(c.size * 10) / 10}% tall`].filter(Boolean).join(', ');
+      return [!parts.fonts && c.font, c.weight && { regular: 'regular', bold: 'bold', black: 'extra bold' }[c.weight], c.size && `${Math.round(c.size * 10) / 10}% tall`].filter(Boolean).join(', ');
     case 'behind':
       return [c.background && { none: 'No box', box: 'A box', strip: 'A strip' }[c.background], c.outline ? 'outline' : '', c.shadow && c.shadow !== 'none' ? `${c.shadow} shadow` : ''].filter(Boolean).join(', ') || 'None';
     case 'motion':
@@ -170,6 +175,8 @@ export const rowText = (parts: FormatParts, id: RowId): string => {
       return [parts.cues!.words && `${parts.cues!.words} words`, parts.cues!.lines && `${parts.cues!.lines} ${parts.cues!.lines === 1 ? 'line' : 'lines'}`].filter(Boolean).join(', ');
     case 'title':
       return `At the start, ${secs(parts.title!.seconds)}`;
+    case 'fonts':
+      return languageFontsText(parts.fonts!);
     case 'logo':
       return `${parts.logo!.all ? 'On the whole video' : `At the end, ${secs(parts.logo!.seconds)}`}${parts.logo!.data ? '' : ', no picture yet'}`;
     case 'pace':
@@ -248,6 +255,7 @@ export const cleanParts = (raw: unknown): FormatParts => {
     captions: cleanCaptions(r.captions),
     cues: cues.words || cues.lines ? cues : undefined,
     title: cleanTitle(r.title),
+    fonts: cleanLanguageFonts(r.fonts),
     logo: cleanLogo(r.logo),
     pace: pace ? { seconds: pace, zoom: finite(p.zoom, 1.03, 2) ?? 1.15 } : undefined,
     look: cleanLook(r.look),
@@ -290,6 +298,8 @@ export interface FormatSpec {
     lines?: number;
   };
   title?: { seconds?: number; color?: string; size?: number; place?: 'top' | 'middle' | 'bottom' };
+  /** By language, for the title and captions alike or each its own. */
+  fonts?: Record<string, string | { title?: string | null; captions?: string | null } | null>;
   logo?: { seconds?: number; where?: 'end' | 'all'; size?: LogoSize };
   zoomCutEvery?: number;
   look?: string;
@@ -338,6 +348,11 @@ export const partsOfSpec = (raw: unknown, on: FormatParts = {}): FormatParts => 
     const look = { ...(was?.look ?? { size: 9, bold: true, effect: 'plain', animIn: 'fade', animOut: 'fade' }), ...(isHex(t.color) && { color: t.color }), ...(finite(t.size, 2, 30) && { size: t.size }) };
     next.title = { look, x: was?.x ?? 0.5, y: TITLE_Y[t.place as keyof typeof TITLE_Y] ?? was?.y ?? 0.2, seconds: t.seconds ?? was?.seconds ?? 3 };
   }
+  if (s.fonts === null) delete next.fonts;
+  else if (s.fonts !== undefined) next.fonts = saidFonts(s.fonts, on.fonts);
+  // A caption font named for no language is meant for all of them.
+  const everywhere = s.captions && on.fonts && s.fonts === undefined ? obj(s.captions).font : undefined;
+  if (typeof everywhere === 'string') next.fonts = saidFonts(Object.fromEntries(Object.keys(FONT_LANGUAGES).map((l) => [l, { captions: everywhere }])), on.fonts);
   if (s.logo === null) delete next.logo;
   else if (s.logo) {
     const l = obj(s.logo);
@@ -351,6 +366,10 @@ export const partsOfSpec = (raw: unknown, on: FormatParts = {}): FormatParts => 
   else if (s.musicDb !== undefined) next.music = { gainDb: s.musicDb };
   return cleanParts(next);
 };
+
+/** A new format's words are set in the best font of each language, unless it names a font of its own. */
+export const withLanguageFonts = (parts: FormatParts): FormatParts =>
+  parts.fonts || parts.captions?.font || !(parts.captions || parts.title) ? parts : { ...parts, fonts: { title: {}, captions: {} } };
 
 /** The looks a format can be told in one word (a colour set by hand comes only from a project). */
 export const SAID_LOOKS: { id: LookId; label: string }[] = LOOKS.filter((l) => l.id !== 'grade').map(({ id, label }) => ({ id, label }));
@@ -436,6 +455,10 @@ export interface PutContext {
   /** The title's words; without them no title is put on. */
   title?: string;
   sub?: string;
+  /** The dub language, as FONT_LANGUAGES names it; null for one that is not there. */
+  language?: string | null;
+  /** Whether this computer has a font that draws the language. */
+  draws?: (font: string, language: string) => boolean;
   /** The logo as a file, made from its data. */
   logo?: File | null;
   newId: () => string;
@@ -482,12 +505,22 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
   const { start, end } = span(job, ctx.length);
   const said = (id: RowId) => `${FORMAT_ROWS.find((r) => r.id === id)!.label}: ${rowText(parts, id)}`;
 
-  if (parts.captions) {
-    const put = normalizeCaptionStyle({ ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...parts.captions });
+  // Each language in its own font, else the one the format names.
+  const setIn: string[] = [];
+  const fontOf = (use: 'title' | 'captions', language: string | null | undefined) => {
+    if (!parts.fonts || !language || !ctx.draws) return {};
+    const { font, missing } = fontFor(parts.fonts, use, language, ctx.draws);
+    if (missing) needs.push({ row: 'fonts', text: `${missing} is not on this computer or has no ${language} letters: ${font} is used` });
+    setIn.push(`${language} ${use} in ${font}`);
+    return { font };
+  };
+
+  if (parts.captions || (parts.fonts && ctx.language && ctx.draws)) {
+    const put = normalizeCaptionStyle({ ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...parts.captions, ...fontOf('captions', ctx.language) });
     updates.captionStyle = put;
     on.captions = { put, was: job.captionStyle ?? null };
     for (const { id } of FORMAT_ROWS) if (CAPTION_ROWS[id] && hasRow(parts, id)) done.push(said(id));
-    if (ctx.captioned === false) needs.push({ row: 'place', text: 'Captions: this video has none to show; their look waits for a dub' });
+    if (parts.captions && ctx.captioned === false) needs.push({ row: 'place', text: 'Captions: this video has none to show; their look waits for a dub' });
   }
   // The limits as they were before this format, or the one it takes the place of.
   const cuesNow = off.cues ?? ctx.cues;
@@ -503,12 +536,13 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     if (words) {
       const from = ms(start);
       const base: TextItem = { ...newTextItem(from, ctx.length, ctx.newId()), text: words, sub: ctx.sub?.trim() ?? '', x: parts.title.x, y: parts.title.y, start: from, end: ms(Math.min(end, from + parts.title.seconds)) };
-      const text = applyTextPreset(base, parts.title.look);
+      const text = { ...applyTextPreset(base, parts.title.look), ...fontOf('title', languageOfWords(textScript(words)?.name ?? null, ctx.language ?? null)) };
       updates.videoTexts = [...(job.videoTexts ?? []), text].sort((a, b) => a.start - b.start);
       on.textId = text.id;
       done.push(said('title'));
     } else needs.push({ row: 'title', text: 'The title’s words' });
   }
+  if (setIn.length) done.push(`Fonts: ${setIn.join(', ')}`);
   if (parts.logo) {
     const { all, seconds, transform, opacity, fadeIn, fadeOut } = parts.logo;
     if (ctx.logo) {

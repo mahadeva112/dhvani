@@ -102,6 +102,8 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
       words: z.number().int().min(1).max(15).optional().describe('Most words in a line.'), lines: z.number().int().min(1).max(3).optional(),
     }).nullable().optional(),
     title: z.object({ seconds: z.number().min(0.5).max(30).optional(), color: hex.optional(), size: z.number().min(2).max(30).optional(), place: z.enum(['top', 'middle', 'bottom']).optional() }).nullable().optional().describe('A title at the start; its words come with each video.'),
+    fonts: z.record(z.string(), z.union([z.string().max(80), z.object({ title: z.string().max(80).nullable().optional(), captions: z.string().max(80).nullable().optional() })]).nullable()).nullable().optional()
+      .describe('Fonts by dub language, only the ones the user names: {"Hindi": "Vesper Libre", "Gujarati": {"title": "Rasa"}}. Every other language gets the best font for it by itself; null puts one back to that.'),
     logo: z.object({ seconds: z.number().min(0.5).max(30).optional(), where: z.enum(['end', 'all']).optional(), size: z.enum(['small', 'medium', 'large', 'full']).optional() }).nullable().optional().describe('Its picture: filePath.'),
     zoomCutEvery: z.number().min(1).max(30).nullable().optional().describe('Seconds between small jumps nearer and back, where lines start.'),
     look: z.enum(['warm', 'cool', 'mono', 'sepia', 'vivid', 'faded', 'tealOrange', 'golden', 'night']).nullable().optional(), lookStrength: z.number().min(0).max(1).optional(),
@@ -117,7 +119,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     { projectId, action: z.enum(['read', 'use', 'take_off', 'keep', 'look', 'save', 'change', 'delete']).optional(), format: z.string().max(80).optional().describe('Its name or formatId.'),
       name: z.string().max(60).optional().describe('For save, or a new name for change.'), title: z.string().max(200).optional().describe('The title\'s words, from the user.'), sub: z.string().max(200).optional(),
       spec: formatSpec.optional(), rules: z.string().max(2000).optional(), fromProject: z.boolean().optional(),
-      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'behind', 'motion', 'cues', 'title', 'logo', 'pace', 'look', 'music'])).optional(),
+      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'behind', 'motion', 'cues', 'title', 'fonts', 'logo', 'pace', 'look', 'music'])).optional(),
       filePath: z.string().optional().describe('Absolute path of the logo\'s picture, for save and change.') });
   plain('dhvani_app_say_it', 'say_it', 'Animate a text by saying it',
     'Makes or changes one text on the picture from a sentence, such as: "Inner Peace" drops in letter by letter, gold, stays 3 seconds. Words to show go in quotes. ' +

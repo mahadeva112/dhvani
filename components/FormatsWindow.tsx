@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardList, Film, FolderOpen, ImagePlus, Loader2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ClipboardList, Film, FolderOpen, ImagePlus, Loader2, MessageSquare, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { DEFAULT_CAPTION_STYLE, drawCaption, normalizeCaptionStyle } from '../services/captionStyle';
 import { reportError } from '../services/errorPopup';
 import { FORMAT_ROWS, KEY_WORDS, LOGO_SIZES, SAID_LOOKS, cleanFormat, formatSummary, hasRow, partsOfSpec, rowText, withoutRows, type EditFormat, type FormatParts, type RowId } from '../services/formats';
-import { changeFormats, deleteFormat, formatOfProject, formatsFile, loadFormats, readFormatsFile, saveFormat, showFormatOnVideo, understandFormat, useFormats, withLogo } from '../services/formatStore';
+import { FONT_LANGUAGES, fontFor, fontLanguage } from '../services/languageFonts';
+import { changeFormats, deleteFormat, drawsLanguage, formatOfProject, formatsFile, loadFormats, readFormatsFile, saveFormat, showFormatOnVideo, understandFormat, useFormats, withLogo } from '../services/formatStore';
 import { projectName } from '../services/projects';
 import { drawTextItem, newTextItem } from '../services/textOverlay';
 import { applyTextPreset } from '../services/textPresets';
 import { lookMath, svgMatrixValues } from '../services/videoLooks';
 import { ColorPicker } from './ColorPicker';
+import { FontSelect } from './FontSelect';
 import { Select } from './Select';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 
@@ -31,7 +33,7 @@ const Switch: React.FC<{ on: boolean; onChange: (on: boolean) => void; label: st
 );
 
 /** How the format looks: its colour on a plain picture, the title, a caption and the logo. */
-export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; className?: string }> = ({ parts, tall = false, className = '' }) => {
+export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; className?: string; /** The dub language its words are shown in. */ language?: string }> = ({ parts, tall = false, className = '', language = 'English' }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const [logo, setLogo] = useState<HTMLImageElement | null>(null);
   const data = parts.logo?.data ?? '';
@@ -51,6 +53,7 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
     const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
     [canvas.width, canvas.height] = [w, h];
     const words = Math.max(1, Math.min(8, parts.cues?.words ?? 4));
+    const latin = language === 'English';
     const draw = () => {
       const sky = ctx.createLinearGradient(0, 0, 0, h);
       sky.addColorStop(0, '#6f87a8');
@@ -71,7 +74,8 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
       ctx.putImageData(picture, 0, 0);
     }
     if (parts.title) {
-      const item = applyTextPreset({ ...newTextItem(0, 10, 'p'), text: 'Your title', x: parts.title.x, y: parts.title.y }, parts.title.look);
+      const item = applyTextPreset({ ...newTextItem(0, 10, 'p'), text: latin ? 'Your title' : FONT_LANGUAGES[language].own, x: parts.title.x, y: parts.title.y }, parts.title.look);
+      if (parts.fonts) item.font = fontFor(parts.fonts, 'title', language, drawsLanguage).font;
       ctx.save();
       drawTextItem(ctx, item, w, h);
       ctx.restore();
@@ -84,13 +88,13 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
       ctx.drawImage(logo, w / 2 + (parts.logo?.transform?.x ?? 0) * w - (logo.width * fit) / 2, h / 2 + (parts.logo?.transform?.y ?? 0) * h - (logo.height * fit) / 2, logo.width * fit, logo.height * fit);
       ctx.globalAlpha = 1;
     }
-    const style = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...parts.captions });
-    const line = 'The river never asks the way to the sea'.split(' ').slice(0, words);
+    const style = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...parts.captions, ...(parts.fonts && { font: fontFor(parts.fonts, 'captions', language, drawsLanguage).font }) });
+    const line = (latin ? 'The river never asks the way to the sea' : FONT_LANGUAGES[language].words).split(' ').slice(0, words);
     const key = style.autoWord === 'longest' ? line.reduce((best, x, i) => (x.length > line[best].length ? i : best), 0) : style.autoWord === 'last' ? line.length - 1 : style.highlight ? Math.min(1, line.length - 1) : -1;
     ctx.save();
     drawCaption(ctx, line.join(' '), { ...style, highlight: key >= 0, animIn: 'none', animOut: 'none' }, w, h, key);
     ctx.restore();
-  }, [parts, logo, tall]);
+  }, [parts, logo, tall, language]);
   return <canvas ref={ref} aria-hidden="true" className={`block rounded-lg bg-slate-800 ${tall ? 'aspect-[9/16]' : 'aspect-video'} ${className}`} />;
 };
 
@@ -104,6 +108,7 @@ const START: Partial<Record<RowId, unknown>> = {
   motion: { captions: { comesIn: 'fade' } },
   cues: { captions: { words: 5, lines: 1 } },
   title: { title: { seconds: 3 } },
+  fonts: { fonts: {} },
   logo: { logo: { seconds: 2 } },
   pace: { zoomCutEvery: 5 },
   look: { look: 'warm' },
@@ -203,6 +208,37 @@ const HINTS: Partial<Record<RowId, string>> = {
   music: 'Of the music a project has; none is added',
 };
 
+/** A language's two fonts: what is used, picked by hand or the best there is. */
+const LanguageFontRows: React.FC<{ parts: FormatParts; language: string; onLanguage: (l: string) => void; onSay: (spec: unknown) => void }> = ({ parts, language, onLanguage, onSay }) => {
+  const fonts = parts.fonts!;
+  return (
+    <div className="basis-full flex flex-wrap items-end gap-2">
+      <label className="flex flex-col gap-1 text-[11.5px] text-slate-500">
+        Language
+        <Select size="sm" className="w-[9.5rem]" ariaLabel="The language the fonts are for" value={language} onChange={onLanguage} options={Object.entries(FONT_LANGUAGES).map(([l, { own }]) => ({ value: l, label: l, hint: own === l ? undefined : own }))} />
+      </label>
+      {(['title', 'captions'] as const).map((use) => {
+        const { font, missing } = fontFor(fonts, use, language, drawsLanguage);
+        const picked = fonts[use][language];
+        return (
+          <div key={use} className="flex flex-col gap-1 text-[11.5px] text-slate-500 min-w-0">
+            <span className="flex items-center gap-1.5">
+              {use === 'title' ? 'Title' : 'Captions'}
+              {picked && (
+                <button type="button" onClick={() => onSay({ fonts: { [language]: { [use]: null } } })} title={`Back to the best font for ${language}`} aria-label={`${use === 'title' ? 'Title' : 'Captions'}: back to the best font for ${language}`} className="text-slate-500 hover:text-slate-200 cursor-default">
+                  <RotateCcw size={11} />
+                </button>
+              )}
+            </span>
+            <FontSelect value={font} sample={FONT_LANGUAGES[language].words} ariaLabel={`${use === 'title' ? 'Title' : 'Caption'} font for ${language}`} className="w-[11rem]" onChange={(f) => onSay({ fonts: { [language]: { [use]: f } } })} />
+            {missing && <span className="text-amber-200/80">{missing} is not on this computer</span>}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 interface Draft {
   id: string | null;
   name: string;
@@ -230,6 +266,7 @@ export const FormatsWindow: React.FC<{
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [asked, setAsked] = useState<string | null>(null);
+  const [language, setLanguage] = useState(() => fontLanguage(project?.language) ?? 'Hindi');
   const [tall, setTall] = useState(project?.videoFrame?.ratio === '9:16');
   const asking = useRef<AbortController | null>(null);
   const logoInput = useRef<HTMLInputElement>(null);
@@ -458,7 +495,8 @@ export const FormatsWindow: React.FC<{
                         {on ? (HINTS[id] ?? rowText(shown, id)) : 'Each video keeps its own'}
                       </p>
                     </div>
-                    {on && (
+                    {on && id === 'fonts' && <LanguageFontRows parts={shown} language={language} onLanguage={setLanguage} onSay={change} />}
+                    {on && id !== 'fonts' && (
                       <div className="ml-auto flex items-center justify-end gap-2 shrink-0">
                         <Controls id={id} parts={shown} onSay={change} onLogo={() => logoInput.current?.click()} />
                       </div>
@@ -476,7 +514,7 @@ export const FormatsWindow: React.FC<{
           </div>
           <div className="min-h-0 border-l border-slate-800 p-4 flex flex-col gap-3 max-md:border-l-0 max-md:border-t">
             <div className="flex-1 min-h-0 flex items-start justify-center">
-              <FormatPicture parts={shown} tall={tall} className={tall ? 'h-full max-h-[24rem]' : 'w-full'} />
+              <FormatPicture parts={shown} tall={tall} language={shown.fonts ? language : undefined} className={tall ? 'h-full max-h-[24rem]' : 'w-full'} />
             </div>
             <Select size="sm" searchable={false} ariaLabel="The preview’s shape" value={tall ? 'tall' : 'wide'} onChange={(v) => setTall(v === 'tall')} options={[{ value: 'wide', label: 'On a wide video' }, { value: 'tall', label: 'On a reel (9:16)' }]} />
             {sayBox}

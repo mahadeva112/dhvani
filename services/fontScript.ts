@@ -54,7 +54,7 @@ export const textScript = (text: string | undefined | null): TextScript | null =
  * Mac. Offered in the caption font list when this computer has them.
  */
 export const SCRIPT_FONTS: Record<string, string[]> = {
-  Devanagari: ['Khand', 'Teko', 'Nirmala UI', 'Mangal', 'Aparajita', 'Kokila', 'Utsaah', 'Sanskrit Text', 'Kohinoor Devanagari', 'ITF Devanagari', 'Devanagari Sangam MN', 'Devanagari MT', 'Shree Devanagari 714', 'Noto Sans Devanagari', 'Noto Serif Devanagari', 'Poppins', 'Hind', 'Mukta', 'Baloo 2', 'Tiro Devanagari Hindi'],
+  Devanagari: ['Vesper Libre', 'Eczar', 'Khand', 'Teko', 'Nirmala UI', 'Mangal', 'Aparajita', 'Kokila', 'Utsaah', 'Sanskrit Text', 'Kohinoor Devanagari', 'ITF Devanagari', 'Devanagari Sangam MN', 'Devanagari MT', 'Shree Devanagari 714', 'Noto Sans Devanagari', 'Noto Serif Devanagari', 'Poppins', 'Hind', 'Mukta', 'Baloo 2', 'Tiro Devanagari Hindi'],
   Bengali: [
     'Nirmala UI', 'Vrinda', 'Shonar Bangla', 'Kohinoor Bangla', 'Bangla Sangam MN', 'Bangla MN',
     'Noto Sans Bengali', 'Noto Sans Bengali Black', 'Noto Sans Bengali ExtraBold', 'Noto Sans Bengali Condensed Black', 'Noto Sans Bengali ExtraCondensed Black',
@@ -62,13 +62,13 @@ export const SCRIPT_FONTS: Record<string, string[]> = {
     'Hind Siliguri', 'Baloo Da 2', 'Tiro Bangla', 'Anek Bangla', 'Galada', 'Atma', 'Mina',
     'Li Alinur Projapoti Unicode', 'Li Mustafa Sa. Unicode', 'Li Niladri Moitree Unicode', 'Li Niladri Nodia Unicode', 'Li Badhon Dinlipi', 'FN Kothakoli Unicode', 'SolaimanLipi', 'Kalpurush',
   ],
-  Gurmukhi: ['Nirmala UI', 'Raavi', 'Gurmukhi Sangam MN', 'Gurmukhi MN', 'Noto Sans Gurmukhi', 'Mukta Mahee'],
-  Gujarati: ['Nirmala UI', 'Shruti', 'Kohinoor Gujarati', 'Gujarati Sangam MN', 'Gujarati MT', 'Noto Sans Gujarati', 'Hind Vadodara'],
-  Odia: ['Nirmala UI', 'Kalinga', 'Oriya Sangam MN', 'Noto Sans Oriya'],
-  Tamil: ['Nirmala UI', 'Latha', 'Vijaya', 'Tamil Sangam MN', 'Tamil MN', 'InaiMathi', 'Noto Sans Tamil', 'Mukta Malar', 'Catamaran'],
-  Telugu: ['Nirmala UI', 'Gautami', 'Vani', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Telugu', 'Hind Guntur'],
-  Kannada: ['Nirmala UI', 'Tunga', 'Kannada Sangam MN', 'Kannada MN', 'Noto Sans Kannada'],
-  Malayalam: ['Nirmala UI', 'Kartika', 'Malayalam Sangam MN', 'Malayalam MN', 'Noto Sans Malayalam', 'Manjari'],
+  Gurmukhi: ['Nirmala UI', 'Raavi', 'Gurmukhi Sangam MN', 'Gurmukhi MN', 'Noto Sans Gurmukhi', 'Noto Serif Gurmukhi', 'Tiro Gurmukhi', 'Mukta Mahee'],
+  Gujarati: ['Nirmala UI', 'Shruti', 'Kohinoor Gujarati', 'Gujarati Sangam MN', 'Gujarati MT', 'Noto Sans Gujarati', 'Hind Vadodara', 'Rasa', 'Noto Serif Gujarati', 'Mukta Vaani'],
+  Odia: ['Nirmala UI', 'Kalinga', 'Oriya Sangam MN', 'Noto Sans Oriya', 'Noto Serif Oriya', 'Anek Odia'],
+  Tamil: ['Nirmala UI', 'Latha', 'Vijaya', 'Tamil Sangam MN', 'Tamil MN', 'InaiMathi', 'Noto Sans Tamil', 'Noto Serif Tamil', 'Tiro Tamil', 'Mukta Malar', 'Catamaran'],
+  Telugu: ['Nirmala UI', 'Gautami', 'Vani', 'Kohinoor Telugu', 'Telugu Sangam MN', 'Noto Sans Telugu', 'Noto Serif Telugu', 'Tiro Telugu', 'Ramabhadra', 'Anek Telugu', 'Hind Guntur'],
+  Kannada: ['Nirmala UI', 'Tunga', 'Kannada Sangam MN', 'Kannada MN', 'Noto Sans Kannada', 'Noto Serif Kannada', 'Tiro Kannada', 'Anek Kannada'],
+  Malayalam: ['Nirmala UI', 'Kartika', 'Malayalam Sangam MN', 'Malayalam MN', 'Noto Sans Malayalam', 'Noto Serif Malayalam', 'Anek Malayalam', 'Manjari'],
   Sinhala: ['Nirmala UI', 'Iskoola Pota', 'Sinhala Sangam MN', 'Noto Sans Sinhala'],
   Arabic: ['Segoe UI', 'Arial', 'Tahoma', 'Traditional Arabic', 'Simplified Arabic', 'Urdu Typesetting', 'Geeza Pro', 'Noto Nastaliq Urdu', 'Noto Sans Arabic'],
 };
