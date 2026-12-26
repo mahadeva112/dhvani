@@ -2193,6 +2193,8 @@ export default function App() {
   const mixerElements = useMemo(() => ({ source: sourceAudioRef, synth: synthAudioRef }), []);
   const mixer = useTrackMixer(mixerElements, activeStep === 3);
   const wakeMixer = mixer.wake;
+  /** Part of each <audio>'s key: a dead sound context takes its elements with it (useTrackMixer). */
+  const soundGeneration = mixer.generation;
 
   /*
    * While Edit timing is open, the dub is played live from the sync's lines
@@ -2384,7 +2386,7 @@ export default function App() {
   useEffect(() => {
     if (sourceAudioRef.current) sourceAudioRef.current.playbackRate = playbackRate;
     if (synthAudioRef.current) synthAudioRef.current.playbackRate = playbackRate;
-  }, [playbackRate, sourceAudioUrl, synthAudioUrl]);
+  }, [playbackRate, sourceAudioUrl, synthAudioUrl, soundGeneration]);
 
   /*
    * The dub URL whose buffer is being decoded, so the effect below and the
@@ -2526,6 +2528,8 @@ export default function App() {
   currentTimeRef.current = currentTime;
   /** A position, on the heard clock, where playback stops by itself: the end of a solo cue. */
   const stopAtRef = useRef<number | null>(null);
+  /** Playing was cut by a dead sound context: where to play on, and where to stop, once there is a new one. */
+  const playOnRef = useRef<{ at: number; stopAt: number | null } | null>(null);
   /*
    * Edit timing runs on past the end of the original, as a DAW's timeline
    * does: music laid past it is reached and heard (user report, 2026-12-07).
@@ -2838,8 +2842,8 @@ export default function App() {
         el.removeEventListener('play', onPlay);
       });
     };
-    // The URLs too: each <audio> is keyed by its URL, so a new file is a new element.
-  }, [sourceAudioUrl, synthAudioUrl, elementsFor, heardElement, pauseAll, setPlaying, startPlayback, startOverrun]);
+    // The URLs too: each <audio> is keyed by its URL (and the sound's generation), so a new file is a new element.
+  }, [sourceAudioUrl, synthAudioUrl, soundGeneration, elementsFor, heardElement, pauseAll, setPlaying, startPlayback, startOverrun]);
 
   /*
    * A new file under a track (a new dub, a sync result, another job) is a
@@ -2896,7 +2900,7 @@ export default function App() {
     if (el.readyState >= 1) restore();
     else el.addEventListener('loadedmetadata', restore, { once: true });
     return () => el.removeEventListener('loadedmetadata', restore);
-  }, [sourceAudioUrl, synthAudioUrl, pauseAll, mixer.prepare]);
+  }, [sourceAudioUrl, synthAudioUrl, soundGeneration, pauseAll, mixer.prepare]);
 
   /*
    * While playing, every frame: stop a solo cue exactly at its end, and in
@@ -2909,13 +2913,7 @@ export default function App() {
     let frame = 0;
     let lastLock = 0;
     let lastShown = 0;
-    let lastWake = 0;
     const tick = (now: number) => {
-      // The audio context stopped under a playing element freezes its time: start it again (useTrackMixer).
-      if (now - lastWake > 250) {
-        lastWake = now;
-        wakeMixer();
-      }
       const run = timelineModeRef.current ? overrunRef.current : null;
       if (run && run.at !== null) {
         // Past the end of the original: the page clock moves the playhead, and stops at the last clip.
@@ -2975,7 +2973,44 @@ export default function App() {
       cancelAnimationFrame(frame);
       if (synthAudioRef.current) synthAudioRef.current.playbackRate = playbackRateRef.current;
     };
-  }, [isPlaying, heardElement, pauseAll, overrunTime, startPlayback, wakeMixer]);
+  }, [isPlaying, heardElement, pauseAll, overrunTime, startPlayback]);
+
+  /*
+   * The audio context stopped under a playing element freezes its time: start
+   * it again (useTrackMixer). On a timer, not on the frames above: a window
+   * that is minimized or covered draws none, and the sound can die there too.
+   */
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = window.setInterval(() => {
+      if (!isPlayingRef.current) return;
+      const at = (timelineModeRef.current ? overrunTime() : null) ?? heardElement()?.currentTime ?? currentTimeRef.current;
+      const stopAt = stopAtRef.current;
+      if (!wakeMixer()) return;
+      // It was dead and is given up: the new elements play on from here (the effect below).
+      playOnRef.current = { at, stopAt };
+      pauseAll();
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, heardElement, pauseAll, overrunTime, wakeMixer]);
+
+  /** New elements after a dead sound context: they start where the old ones stood. */
+  useEffect(() => {
+    if (!playOnRef.current) return;
+    const els = [sourceAudioRef.current, synthAudioRef.current].filter((el): el is HTMLAudioElement => Boolean(el));
+    const go = () => {
+      const on = playOnRef.current;
+      // Their length first: without it every place is past the original's end (sourceEnd).
+      if (!on || els.some((el) => el.readyState < 1)) return;
+      playOnRef.current = null;
+      if (isPlayingRef.current) return;
+      startPlayback(playModeRef.current, on.at);
+      stopAtRef.current = on.stopAt;
+    };
+    els.forEach((el) => el.addEventListener('loadedmetadata', go));
+    go();
+    return () => els.forEach((el) => el.removeEventListener('loadedmetadata', go));
+  }, [soundGeneration, startPlayback]);
 
   /*
    * The live dub: turned on or off while playing, playback carries on from
@@ -3044,7 +3079,7 @@ export default function App() {
       engine?.dispose();
       liveEngineRef.current = null;
     };
-  }, [liveDub, liveInsertAudio, Boolean(liveRuns), editTimingAudio, heardElement, mixer.liveOutput, overrunTime]);
+  }, [liveDub, liveInsertAudio, Boolean(liveRuns), editTimingAudio, heardElement, mixer.liveOutput, soundGeneration, overrunTime]);
 
   useEffect(() => {
     liveEngineRef.current?.setClips(livePlays);
@@ -8813,8 +8848,8 @@ export default function App() {
     >
       {/* Hidden Audio Elements for Reference & Synth */}
       {/* Keyed by URL: a new file is a new element, so no stale position or pending play carries over. */}
-      {sourceAudioUrl && <audio key={sourceAudioUrl} ref={sourceAudioRef} muted={activeStep === 2 && reviewMuted} src={sourceAudioUrl} preload="auto" />}
-      {synthAudioUrl && <audio key={synthAudioUrl} ref={synthAudioRef} muted={activeStep === 2 && reviewMuted} src={synthAudioUrl} preload="auto" />}
+      {sourceAudioUrl && <audio key={`${soundGeneration}:${sourceAudioUrl}`} ref={sourceAudioRef} muted={activeStep === 2 && reviewMuted} src={sourceAudioUrl} preload="auto" />}
+      {synthAudioUrl && <audio key={`${soundGeneration}:${synthAudioUrl}`} ref={synthAudioRef} muted={activeStep === 2 && reviewMuted} src={synthAudioUrl} preload="auto" />}
 
       <ErrorPopup onAddKey={backendSettings?.canSaveKeys ? () => setIsApiSettingsOpen(true) : undefined} />
       <ArchiveNotice />

@@ -13,10 +13,10 @@ export function studioOutput(ctx: BaseAudioContext) {
   let loading: Promise<void> | null = null;
   let through = false;
   const tellClock = () => worklet?.port.postMessage({ clock: { ...monitorClock(), at: ctx.currentTime } });
-  onMonitorClock(tellClock);
+  const offClock = onMonitorClock(tellClock);
   const quieten = (on: boolean) => buses.forEach((bus) => bus.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.01));
   if (monitorHush()) quieten(true);
-  onMonitorHush(quieten);
+  const offHush = onMonitorHush(quieten);
   const route = (on: boolean) => {
     if (on === through) return;
     through = on;
@@ -54,9 +54,16 @@ export function studioOutput(ctx: BaseAudioContext) {
       })
       .catch((err) => console.warn('Sound settings cannot be heard while playing here:', err));
   };
-  return { input, voice, music, apply };
+  /** The context is given up: its buses hear nothing more. */
+  const dispose = () => {
+    offClock();
+    offHush();
+  };
+  return { input, voice, music, apply, dispose };
 }
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { logToBackend } from '../services/apiClient';
+import { createSoundClockWatch } from '../services/soundClock';
 
 /**
  * The player's listening levels: a fader and a mute for the original and for
@@ -98,6 +105,9 @@ const readLevels = (): MixerLevels => {
   }
 };
 
+/** Contexts given up, kept so that clearing them from memory never closes one. */
+const deadContexts: AudioContext[] = [];
+
 interface Route {
   gain: GainNode;
   analyser: AnalyserNode;
@@ -116,6 +126,9 @@ export const useTrackMixer = (
   const [levels, setLevels] = useState<MixerLevels>(readLevels);
   const ctxRef = useRef<AudioContext | null>(null);
   const output=useRef<ReturnType<typeof studioOutput>|null>(null)
+  const clockWatch = useRef(createSoundClockWatch());
+  /** Goes up when a dead context is given up. An element stays tied to its first context, so the app makes new ones (their key). */
+  const [generation, setGeneration] = useState(0);
   const routes = useRef(new Map<HTMLAudioElement, Route>());
   const buffers = useRef<Float32Array | null>(null);
   const levelsRef = useRef(levels);
@@ -184,18 +197,43 @@ export const useTrackMixer = (
    * anything routed is playing, a context that stops is started again.
    */
   const playingThrough = () => [...routes.current.keys()].some((el) => el.isConnected && !el.paused) || live.current.active;
-  /** Starts the context again if something should be heard through it. Cheap: call it as often as needed. */
-  const wake = useCallback(() => {
+  /**
+   * Starts the context again if something should be heard through it. Cheap:
+   * call it as often as needed while playing. True when the context was dead
+   * (it says "running" but its clock stands still, services/soundClock.ts)
+   * and was given up: `generation` goes up, and the caller plays on with the
+   * new elements.
+   */
+  const wake = useCallback((): boolean => {
     const ctx = ctxRef.current;
-    if (!ctx || ctx.state === 'running' || ctx.state === 'closed' || !playingThrough()) return;
-    console.warn(`Player audio was ${ctx.state}: starting it again`);
-    ctx.resume().catch(() => {});
+    if (!ctx || ctx.state === 'closed' || !playingThrough()) return false;
+    if (ctx.state !== 'running') {
+      console.warn(`Player audio was ${ctx.state}: starting it again`);
+      ctx.resume().catch(() => {});
+      return false;
+    }
+    if (!clockWatch.current.look(ctx.currentTime, performance.now())) return false;
+    logToBackend("Player: the sound said it was running but its clock stood still, and held the picture; it was started anew.");
+    ctx.removeEventListener('statechange', onStateChange);
+    output.current?.dispose();
+    output.current = null;
+    ctxRef.current = null;
+    routes.current.clear();
+    live.current.route = live.current.music = live.current.bed = null;
+    // Never closed or suspended: on a dead context either call holds the whole page for good (measured, Electron 44).
+    deadContexts.push(ctx);
+    setGeneration((n) => n + 1);
+    return true;
   }, []);
+  /** Only the app's timer, which knows where playing was, may give a context up. */
+  const onStateChange = useCallback(() => {
+    if (ctxRef.current?.state !== 'running') wake();
+  }, [wake]);
 
   const contextOf = () => {
     if (!ctxRef.current) {
       const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-      ctx.addEventListener('statechange', wake);
+      ctx.addEventListener('statechange', onStateChange);
       output.current=studioOutput(ctx)
       output.current.apply(monitorSound());
       ctxRef.current = ctx;
@@ -319,5 +357,5 @@ export const useTrackMixer = (
     setLevels((prev) => ({ ...prev, [track]: { ...prev[track], ...patch } }));
   }, []);
 
-  return { levels, setLevel, prepare, peakOf, mainPeak, setLive, liveOutput, wake };
+  return { levels, setLevel, prepare, peakOf, mainPeak, setLive, liveOutput, wake, generation };
 };

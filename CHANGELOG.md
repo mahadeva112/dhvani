@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Playing never stays stuck
+
+- **When the computer's sound stops answering inside the app, Dhvani starts it again by itself** and plays on from the same place, after about two seconds. Play used to show as on while the time stood at 0:00 and no video played in any project, until the page was loaded again. The problem report now says when it happened.
+
 ### A voice you pick stays
 
 - **Dub & sync and Auto cast never change a voice you picked**, whatever language it was made for, and on Sadhguru too. Dub & sync used to change a Sadhguru voice of another Indian language for the dub language's own, even one just picked by hand. Speakers you picked nothing for still get a voice by themselves.

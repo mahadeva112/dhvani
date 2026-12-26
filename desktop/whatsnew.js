@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.62',
+    changes: [
+      'Playing never stays stuck. When the sound stops answering inside Dhvani, it starts again by itself after about two seconds and plays on from the same place. Before, Play showed as on, the time stood still, and no video played until the page was loaded again.',
+    ],
+  },
+  {
     version: '1.6.61',
     changes: [
       'A voice you pick stays. Dub & sync and Auto cast never change it, whatever its language, and each project keeps its own main voice. Speakers you picked nothing for still get a voice by themselves.',
