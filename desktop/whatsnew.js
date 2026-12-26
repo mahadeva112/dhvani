@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.65',
+    changes: [
+      'Six ready-made formats: Miracle of Mind, Sadhguru Reel, Quote, Key word, Clean and Long talk. Each sets its own font, letter size and words a line for all twelve Indian dub languages, on reels, square and wide videos. Tools › Formats: use one as it is, or copy it to add your logo and change anything.',
+      'Their fonts come with Dhvani, so a video looks the same on every computer. You can still pick your own.',
+      'Words a line set by a format now belong to that project only. A logo keeps its own colour over a black and white picture.',
+    ],
+  },
+  {
     version: '1.6.64',
     changes: [
       'Formats: save how a whole video is edited under one name (captions, title, logo, bottom fade, end card, zoom cuts, colour, music level) and put it on any other video. Say it in words or take it from a project you edited: Tools › Formats, or AI tools › Format in Video edit.',
