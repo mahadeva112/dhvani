@@ -110,7 +110,7 @@ test('Auto cast: Sadhguru always gets the Sadhguru voice, others a voice of thei
   assert.deepEqual(plan.sadhguru, ['Speaker 1']);
   assert.deepEqual(plan.missing, []);
 
-  // A named Sadhguru is fixed even over a voice picked by hand; other picks stay.
+  // A named Sadhguru is fixed over a voice Dhvani picked before; other picks stay.
   const named = autoCastPlan(
     [
       { name: 'Sadhguru', voiceId: 'm2', picked: true },
@@ -121,6 +121,20 @@ test('Auto cast: Sadhguru always gets the Sadhguru voice, others a voice of thei
     { language: 'English', engine: 'elevenlabs' }
   );
   assert.deepEqual(named.voices, { Sadhguru: 'sg-en', Guest: 'm1' });
+
+  // What the user chose stays, on Sadhguru too, and in any language; only the others are picked.
+  const mine = autoCastPlan(
+    [
+      { name: 'Sadhguru', heard: heard('man', 'man', 0.95), voiceId: 'm1', byHand: true },
+      { name: 'Asker', heard: heard('woman', 'woman'), byHand: true },
+      { name: 'Guest', heard: heard('man', 'man') },
+    ],
+    voices,
+    { language: 'Hindi', engine: 'elevenlabs' }
+  );
+  assert.deepEqual(mine.voices, { Guest: 'm2' });
+  // Set to a woman in the Cast, heard as a man: a woman's voice.
+  assert.deepEqual(autoCastPlan([{ name: 'Asker', gender: 'woman', heard: heard('man', 'man') }], voices, { language: 'Hindi', engine: 'elevenlabs' }).voices, { Asker: 'w1' });
 
   // Nothing of a kind on the account: said, not guessed.
   const none = autoCastPlan([{ name: 'A', heard: heard('crowd') }], voices.slice(0, 5), { language: 'Hindi', engine: 'elevenlabs' });
@@ -174,6 +188,9 @@ test('before a dub: who still needs a voice', async () => {
 
   assert.deepEqual(need({}), { lead: null, speakers: ['Host', 'Asker'] });
   assert.deepEqual(need({}, wrong).lead, 'Sadhguru');
+  // The main voice picked in this project stays, whatever language it was made for; one left from another project does not.
+  assert.deepEqual(need({ mainVoicePicked: 'sg-ml' }, wrong).lead, null);
+  assert.deepEqual(need({ mainVoicePicked: 'sg-hi' }, wrong).lead, 'Sadhguru');
   // Picked by hand: kept in any language. Picked by Dhvani: kept in its own language only.
   assert.deepEqual(need({ cast: { Host: { voiceId: 'm1' }, Asker: { voiceId: 'w1', auto: 'Hindi' } } }).speakers, []);
   assert.deepEqual(need({ cast: { Host: { voiceId: 'm1' }, Asker: { voiceId: 'w1', auto: 'Tamil' } } }).speakers, ['Asker']);

@@ -1206,7 +1206,7 @@ var autoCastPlan = (speakers, voices, { language, engine, used = [], remembered 
   const plan = { voices: {}, sadhguru: [], missing: [] };
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
   const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine, used });
-  const taken = new Set(speakers.filter((s) => s.picked && s.voiceId && !speakerIsSadhguru(s.name, s.heard)).map((s) => s.voiceId));
+  const taken = new Set(speakers.filter((s) => s.voiceId && (s.byHand || s.picked && !speakerIsSadhguru(s.name, s.heard))).map((s) => s.voiceId));
   const indianDub = Boolean(INDIAN_LANGUAGE_CODES[language]);
   const pick = (kind, gender) => {
     const pool = voices.map((voice, order) => ({ voice, order })).filter(({ voice }) => onEngine(voice, engine) && !taken.has(voice.voice_id) && !isSadhguruVoice(voice) && voiceKind(voice) === kind);
@@ -1214,6 +1214,7 @@ var autoCastPlan = (speakers, voices, { language, engine, used = [], remembered 
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {
+    if (s.byHand) continue;
     const now = s.voiceId ? byId.get(s.voiceId) : void 0;
     const stillSadhguru = Boolean(s.heard?.byPitch && s.heard.kind === "man" && now && isSadhguruVoice(now));
     if (speakerIsSadhguru(s.name, s.heard) || stillSadhguru) {
@@ -1230,7 +1231,8 @@ var autoCastPlan = (speakers, voices, { language, engine, used = [], remembered 
       if (s.voiceId !== kept.voice_id) plan.voices[s.name] = kept.voice_id;
       continue;
     }
-    const kind = s.heard?.kind ?? s.gender ?? null;
+    const heardKind = s.heard?.kind ?? null;
+    const kind = heardKind === "child" || heardKind === "crowd" ? heardKind : s.gender ?? heardKind;
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;
     if (now && !isSadhguruVoice(now) && voiceKind(now) === kind && !taken.has(now.voice_id)) {

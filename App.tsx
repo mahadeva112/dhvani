@@ -3153,6 +3153,12 @@ export default function App() {
     } catch {}
   };
 
+  /** The main voice, picked by the user: the open project keeps it, and nothing changes it for another. */
+  const handleMainVoicePick = (id: string) => {
+    handleElVoiceIdChange(id);
+    if (activeJob && activeJob.mainVoicePicked !== id) updateJob(activeJob.id, { mainVoicePicked: id });
+  };
+
   /*
    * Cartesia can only be on once its key is set up. Until the backend has
    * answered, the saved choice stands, so a reload does not flip it.
@@ -3191,6 +3197,8 @@ export default function App() {
       localStorage.setItem(VOICE_ENGINE_STORAGE_KEY, engine);
     } catch {}
     if (engineOfVoice(elVoiceId) === engine) return;
+    // The voice picked here is on the other engine, which the user has just switched off.
+    if (activeJob?.mainVoicePicked) updateJob(activeJob.id, { mainVoicePicked: undefined });
     const next = pickVoiceFor(
       engine,
       availableVoices.filter((voice) => engineOfVoice(voice.voice_id) === engine)
@@ -3222,6 +3230,22 @@ export default function App() {
     if (next && next !== elVoiceId) handleElVoiceIdChange(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVoiceEngine, engineVoices, elVoiceId]);
+
+  // The main voice is one for the whole app: a project with its own pick brings it back when it is opened.
+  const pickedMainVoice = activeJob?.mainVoicePicked;
+  useEffect(() => {
+    if (!pickedMainVoice || pickedMainVoice === elVoiceId || !availableVoices.some((voice) => voice.voice_id === pickedMainVoice)) return;
+    const engine = engineOfVoice(pickedMainVoice);
+    if (engine === 'cartesia' && !cartesiaConfigured) return;
+    if (engine !== voiceEngine) {
+      setVoiceEngine(engine);
+      try {
+        localStorage.setItem(VOICE_ENGINE_STORAGE_KEY, engine);
+      } catch {}
+    }
+    handleElVoiceIdChange(pickedMainVoice);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJob?.id, pickedMainVoice, availableVoices, cartesiaConfigured]);
 
   const handleElModelIdChange = (model: string) => {
     setElModelId(model);
@@ -6993,7 +7017,8 @@ export default function App() {
    * Before a dub is voiced: each speaker without a voice is heard in the
    * original and given one of who they are, and a Sadhguru voice made for
    * another language is changed for the dub language's. Returns what it did, in
-   * words, or null when every voice was already there. It never stops a dub: a
+   * words, or null when every voice was already there. A voice the user picked
+   * is never changed, whatever language it was made for. It never stops a dub: a
    * speaker it could not hear reads in the main voice, and it says so.
    */
   const castBeforeDub = async (jobId: string): Promise<string | null> => {
@@ -7002,7 +7027,9 @@ export default function App() {
     const language = job.language || selectedLanguage;
     const mainId = aiLiveRef.current.elVoiceId;
     const need = needVoices(job, { mainVoice: availableVoices.find((v) => v.voice_id === mainId), language });
-    if (!need.lead && need.speakers.length === 0) return null;
+    // Opened a moment ago: the project's own pick may not be the main voice yet.
+    const ownMain = job.mainVoicePicked && job.mainVoicePicked !== mainId && availableVoices.some((v) => v.voice_id === job.mainVoicePicked && engineOfVoice(v.voice_id) === activeVoiceEngine) ? job.mainVoicePicked : null;
+    if (!ownMain && !need.lead && need.speakers.length === 0) return null;
     const used = voicesUsedIn(queueRef.current, language, jobId);
     const options = { language, engine: activeVoiceEngine, used, remembered: memoryRef.current.voices };
     const heard: Record<string, HeardVoice | null> = {};
@@ -7016,7 +7043,7 @@ export default function App() {
         }
       })
     );
-    const newMain = need.lead ? sadhguruVoiceFor(availableVoices, options)?.voice_id ?? null : null;
+    const newMain = ownMain ?? (need.lead ? sadhguruVoiceFor(availableVoices, options)?.voice_id ?? null : null);
     // The voices others have are listed too, so none of them is handed out twice.
     const list: AutoCastSpeaker[] = [
       { name: '', voiceId: newMain ?? mainId, picked: true },
@@ -9128,7 +9155,8 @@ export default function App() {
           languages={DEFAULT_LANGUAGES}
           pipelineStatus={pipelineStatus}
           elVoiceId={elVoiceId}
-          onElVoiceIdChange={handleElVoiceIdChange}
+          onElVoiceIdChange={handleMainVoicePick}
+          onAutoMainVoice={handleElVoiceIdChange}
           availableVoices={engineVoices}
           voicesLoading={!voicesSettled}
           voiceEngine={activeVoiceEngine}
@@ -9477,7 +9505,7 @@ export default function App() {
         onClose={() => setIsVoiceSettingsOpen(false)}
         elApiKey={elApiKey}
         elVoiceId={elVoiceId}
-        onElVoiceIdChange={handleElVoiceIdChange}
+        onElVoiceIdChange={handleMainVoicePick}
         elModelId={elModelId}
         onElModelIdChange={handleElModelIdChange}
         elVoiceSettings={elVoiceSettings}

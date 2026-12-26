@@ -488,6 +488,8 @@ export interface BatchJob {
 
   /** The voice each speaker is dubbed with, by speaker name. A speaker not in it gets the main voice. */
   cast?: Record<string, SpeakerVoice>;
+  /** The main voice the user picked in this project: it is never changed for another. Unset, Dhvani may pick one. */
+  mainVoicePicked?: string;
   /** Each speaker's gender and own voice settings, by speaker name, as set in the Cast. */
   speakerProfiles?: Record<string, SpeakerProfile>;
   /**

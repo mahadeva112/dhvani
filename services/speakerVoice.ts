@@ -204,8 +204,10 @@ export interface AutoCastSpeaker {
   gender?: SpeakerGender;
   /** Their voice now: their own, or the main voice for the lead; absent when they borrow the lead's. */
   voiceId?: string;
-  /** True when the user picked this voice for them; Auto cast keeps it (unless it must be Sadhguru's). */
+  /** True when this voice stays: Auto cast keeps it (unless it must be Sadhguru's). */
   picked?: boolean;
+  /** True when the user chose their voice themself: Auto cast never changes it, Sadhguru's or not. */
+  byHand?: boolean;
 }
 
 /** Auto cast's answer: the voice each changed speaker gets, and who it found nothing for. */
@@ -222,7 +224,8 @@ export interface AutoCastPlan {
  * the engine in use, those of the user's last dubs in the language (`used`)
  * first, then the dub language's own. A speaker the app's memory has a voice
  * for (`remembered`, by name) gets that one. A voice the user picked
- * is kept; a speaker of unknown kind is left as they are.
+ * (`byHand`) is kept, whoever it is on; a speaker of unknown kind is left as
+ * they are.
  */
 export const autoCastPlan = (
   speakers: AutoCastSpeaker[],
@@ -233,7 +236,7 @@ export const autoCastPlan = (
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
   const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine, used });
   // Voices already someone's that stay theirs: no one else gets them.
-  const taken = new Set(speakers.filter((s) => s.picked && s.voiceId && !speakerIsSadhguru(s.name, s.heard)).map((s) => s.voiceId!));
+  const taken = new Set(speakers.filter((s) => s.voiceId && (s.byHand || (s.picked && !speakerIsSadhguru(s.name, s.heard)))).map((s) => s.voiceId!));
   const indianDub = Boolean(INDIAN_LANGUAGE_CODES[language]);
   const pick = (kind: SpeakerKind, gender: SpeakerGender | null): Voice | null => {
     const pool = voices
@@ -245,6 +248,7 @@ export const autoCastPlan = (
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {
+    if (s.byHand) continue;
     const now = s.voiceId ? byId.get(s.voiceId) : undefined;
     // Pitch cannot tell Sadhguru from another man: whoever reads in his voice now is taken to be him.
     const stillSadhguru = Boolean(s.heard?.byPitch && s.heard.kind === 'man' && now && isSadhguruVoice(now));
@@ -263,7 +267,9 @@ export const autoCastPlan = (
       if (s.voiceId !== kept.voice_id) plan.voices[s.name] = kept.voice_id;
       continue;
     }
-    const kind: SpeakerKind | null = s.heard?.kind ?? s.gender ?? null;
+    // Man or woman as the Cast says wins over what is heard; a child or a crowd is only ever heard.
+    const heardKind = s.heard?.kind ?? null;
+    const kind: SpeakerKind | null = heardKind === 'child' || heardKind === 'crowd' ? heardKind : s.gender ?? heardKind;
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;
     // A voice they already have that is of their kind (the main voice on the lead) stays.
@@ -341,12 +347,12 @@ export const pickDistinctVoices = (
 /**
  * Who still needs a voice when a dub is about to start: `speakers` with none of
  * their own (or one Dhvani picked for another dub language), and `lead` when the
- * main voice is a Sadhguru voice made for another language. The lead speaks in
- * the main voice; so do speakers the user handed back to it, and, in a project
+ * main voice is a Sadhguru voice made for another language that the user did not
+ * pick in this project. The lead speaks in the main voice; so do speakers the user handed back to it, and, in a project
  * dubbed before, those already in that dub.
  */
 export const needVoices = (
-  job: Pick<BatchJob, 'segments' | 'cast' | 'speakerProfiles' | 'syncBank'>,
+  job: Pick<BatchJob, 'segments' | 'cast' | 'speakerProfiles' | 'syncBank' | 'mainVoicePicked'>,
   { mainVoice, language }: { mainVoice?: Voice | null; language: string }
 ): { lead: string | null; speakers: string[] } => {
   const all = listSpeakers(job.segments).sort((a, b) => b.share - a.share);
@@ -355,7 +361,7 @@ export const needVoices = (
   const own = (name: string): SpeakerVoice | undefined => job.cast?.[name];
   const profile = (name: string): SpeakerProfile | undefined => job.speakerProfiles?.[name];
   return {
-    lead: lead && !own(lead)?.voiceId && !job.syncBank && mainVoice && isSadhguruVoice(mainVoice) && madeForOtherLanguage(mainVoice, language) ? lead : null,
+    lead: lead && !own(lead)?.voiceId && !job.syncBank && mainVoice && mainVoice.voice_id !== job.mainVoicePicked && isSadhguruVoice(mainVoice) && madeForOtherLanguage(mainVoice, language) ? lead : null,
     speakers: all
       .slice(1)
       .map((s) => s.name)

@@ -41,6 +41,8 @@ export interface CastWindowSpeaker {
   voiceId: string | null;
   /** Dhvani picked it, not the user. */
   auto?: boolean;
+  /** The voice they have was not picked by the user here, so Dhvani may change it: they can say it stays. */
+  canKeep?: boolean;
   /** Without a voice: whose they speak in, when the user chose that. */
   like?: string | null;
   /** Without a voice, and rightly so: "Kept as is". */
@@ -325,7 +327,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
     };
   }, []);
   const use = async (v: CastVoice) => {
-    if (!speaker || adding || v.id === speaker.voiceId) return;
+    if (!speaker || adding || (v.id === speaker.voiceId && !speaker.canKeep)) return;
     setPickedId(v.id);
     setAddError(null);
     let id = v.id;
@@ -409,6 +411,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
 
   if (!speaker) return null;
   const inUse = picked?.id === speaker.voiceId;
+  const canKeep = inUse && Boolean(speaker.canKeep);
 
   return (
     <div
@@ -782,15 +785,15 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
               <button
                 type="button"
                 onClick={() => void use(picked)}
-                disabled={inUse || adding || Boolean(picked.library?.blocked)}
-                title={picked.library ? 'Adds it to your ElevenLabs account first' : undefined}
+                disabled={(inUse && !canKeep) || adding || Boolean(picked.library?.blocked)}
+                title={canKeep ? 'In use now. Kept, it is never changed by itself' : picked.library ? 'Adds it to your ElevenLabs account first' : undefined}
                 className="h-9 px-[18px] rounded-[9px] bg-indigo-500 hover:bg-indigo-600 text-[13px] font-semibold text-white disabled:bg-slate-800 disabled:text-slate-400 cursor-default"
               >
                 {adding
                   ? 'Adding…'
                   : alone
-                    ? inUse ? 'In use' : picked.library ? 'Add and use' : 'Use this voice'
-                    : `${inUse ? 'In use' : picked.library ? 'Add and use' : 'Use'} for ${speaker.label}`}
+                    ? canKeep ? 'Keep this voice' : inUse ? 'In use' : picked.library ? 'Add and use' : 'Use this voice'
+                    : `${canKeep ? 'Keep' : inUse ? 'In use' : picked.library ? 'Add and use' : 'Use'} for ${speaker.label}`}
               </button>
             </span>
           </>

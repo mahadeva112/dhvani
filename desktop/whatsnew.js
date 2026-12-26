@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.61',
+    changes: [
+      'A voice you pick stays. Dub & sync and Auto cast never change it, whatever its language, and each project keeps its own main voice. Speakers you picked nothing for still get a voice by themselves.',
+      'Cast: Keep makes a voice that is already there yours. A speaker you set to Man or Woman always gets such a voice.',
+    ],
+  },
+  {
     version: '1.6.60',
     changes: [
       'Dub & sync starts the dub at once. The window that listed lines too long for their place, and looked for shorter wordings first, is gone. Auto-fix still brings lines in after the dub, and your words stay as they are.',

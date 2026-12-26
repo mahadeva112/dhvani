@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### A voice you pick stays
+
+- **Dub & sync and Auto cast never change a voice you picked**, whatever language it was made for, and on Sadhguru too. Dub & sync used to change a Sadhguru voice of another Indian language for the dub language's own, even one just picked by hand. Speakers you picked nothing for still get a voice by themselves.
+- **Each project keeps the main voice you picked in it** and brings it back when you open it. Picking one in another project no longer changes it here.
+- **Keep for a speaker**, in the Cast window: a voice that is already there, but that you did not pick yourself, can be made yours with one press.
+- **A speaker you set to Man or Woman gets such a voice**, also when the original was heard as the other.
+
 ### Hindi, written one way
 
 - **A Hindi translation always says "वो"**, never "वह" or "वे", and writes borrowed words without the dot: जरूरत, सिर्फ, खास. ड़ and ढ़ keep theirs (लड़का, पढ़ना). It holds in Natural, Fast, Full and 3-Step Script and in every style: the prompts ask for it, and the app makes sure of it after. No other language changes.

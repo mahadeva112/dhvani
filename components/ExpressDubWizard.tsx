@@ -605,7 +605,10 @@ interface ExpressDubWizardProps {
   /** Live stage message from the transcription/translation pipeline. */
   pipelineStatus?: string;
   elVoiceId: string;
+  /** The user picked the main voice: this project keeps it. */
   onElVoiceIdChange: (v: string) => void;
+  /** Auto cast gave the lead a voice: it may change again. */
+  onAutoMainVoice: (v: string) => void;
   /** Voices of the engine that is on; the other engine's voices are not offered. */
   availableVoices: Voice[];
   /** The voice library has not arrived yet; the picker shows placeholders. */
@@ -902,6 +905,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   pipelineStatus = '',
   elVoiceId,
   onElVoiceIdChange,
+  onAutoMainVoice,
   availableVoices,
   voicesLoading = false,
   voiceEngine = 'elevenlabs',
@@ -4009,7 +4013,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return { gender, voices: suggestSpeakerVoices(availableVoices, gender, { language: targetLanguage, engine: voiceEngine, taken }) };
   };
   // Auto cast: Sadhguru always gets the Sadhguru voice; everyone else a voice of who they are
-  // (a man's, a woman's, a child's, a crowd's), heard in the original. A voice picked by hand stays.
+  // (a man's, a woman's, a child's, a crowd's), heard in the original. A voice picked by hand stays, Sadhguru's too.
   const [autoCasting, setAutoCasting] = useState(false);
   const [autoCastNote, setAutoCastNote] = useState<string | null>(null);
   useEffect(() => setAutoCastNote(null), [activeJob?.id]);
@@ -4027,6 +4031,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         heard: heardVoice(s.name),
         gender: activeJob.speakerProfiles?.[s.name]?.gender,
         voiceId: isMain ? elVoiceId : own,
+        // Chosen by the user, the main voice included, or handed back to it: it stays.
+        byHand: isMain
+          ? Boolean(elVoiceId) && activeJob.mainVoicePicked === elVoiceId
+          : own ? !activeJob.cast?.[s.name]?.auto : Boolean(activeJob.speakerProfiles?.[s.name]?.likeMain),
         // One Dhvani picked for another dub language is picked anew.
         picked: !isMain && Boolean(own) && !(activeJob.cast?.[s.name]?.auto && activeJob.cast[s.name].auto !== targetLanguage),
       };
@@ -4034,7 +4042,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine, used: usedVoices?.(), remembered: rememberedVoices });
     const cast = { ...(activeJob.cast || {}) };
     for (const [name, voiceId] of Object.entries(plan.voices)) {
-      if (name === leadSpeaker && !leadOwnVoice) onElVoiceIdChange(voiceId);
+      if (name === leadSpeaker && !leadOwnVoice) onAutoMainVoice(voiceId);
       else cast[name] = { voiceId, auto: targetLanguage };
     }
     // The gender heard goes to the translation too, where none was set.
@@ -4705,7 +4713,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     : [
         // The main voice has a row of its own when no speaker's row is it.
         ...(leadOwnVoice || setupSpeakers.length === 0
-          ? [{ name: '', label: 'Main voice', color: '#8b8e98', share: null, who: '', voiceId: elVoiceId || null }]
+          ? [{ name: '', label: 'Main voice', color: '#8b8e98', share: null, who: '', voiceId: elVoiceId || null, canKeep: Boolean(activeJob && elVoiceId) && activeJob?.mainVoicePicked !== elVoiceId }]
           : []),
         ...setupSpeakers.map((s): CastWindowSpeaker => {
           const isMain = s.name === leadSpeaker && !leadOwnVoice;
@@ -4729,6 +4737,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             sadhguru,
             voiceId,
             auto: Boolean(own?.auto),
+            canKeep: isMain ? Boolean(elVoiceId) && activeJob?.mainVoicePicked !== elVoiceId : Boolean(own?.auto),
             like: !voiceId && profile?.likeMain ? borrowedFrom ?? 'the main voice' : null,
             sameAs: voiceId ? sharedVoices.find((g) => g.least.name === s.name)?.others[0] ?? null : null,
             onLikeLead: own?.voiceId && onCastChange ? () => onCastChange(s.name, null) : undefined,
