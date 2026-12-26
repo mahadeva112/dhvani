@@ -19,6 +19,7 @@
 import { logger } from '../logger.js';
 import { generateText } from '../providers/textModel.js';
 import { SPEAKER_GENDERS } from './speakerGender.js';
+import { staysInHouse } from './hindiWriting.js';
 import { reviewEffort } from '../providers/gemini/translation.js';
 import { parseJsonResponse } from '../providers/gemini/client.js';
 
@@ -112,7 +113,8 @@ Respond with ONLY this JSON, listing only lines that have a mistake:
 
 /** One batch: its fixes, each passed by acceptFix. */
 const checkBatch = async (lines, language, { apiKey, generate, effort }) => {
-  const { response } = await generate({
+  // A script without nuktas is spelled so on purpose: a fix that only puts them back is no change.
+  const { response } = await staysInHouse(generate, lines.map((l) => l.text), language)({
     contents: { role: 'user', parts: [{ text: buildGrammarPrompt({ lines, language }) }] },
     generationConfig: { responseMimeType: 'application/json', temperature: 0 },
     ...(effort && { effort }),

@@ -17,6 +17,8 @@
  * on or back, and the user accepts it or not.
  */
 
+import { withoutNukta } from './hindiWriting.js';
+
 /** A silence between two cues at least this long is heard as a stop (translationPauses.js). */
 export const BREAK_PAUSE_SECONDS = 0.3;
 /** The most words a repair moves over the stop. */
@@ -111,7 +113,7 @@ const RULES = {
  * of one, where they are most likely the ending of the word before.
  */
 const REPAIR = {
-  Hindi: { end: words('अपना अपनी अपने इस उस इन उन ये वे वह यह एक दो दोनों हर कई कुछ सब सभी बहुत बड़ा बड़ी बड़े खास ख़ास ज़्यादा सबसे किसी किस जिस पहले न नहीं सिर्फ़ ना'), start: words('पर साथ बीच बाद पास लिए तरह ओर वजह बारे') },
+  Hindi: { end: words('अपना अपनी अपने इस उस इन उन ये वो वे वह यह एक दो दोनों हर कई कुछ सब सभी बहुत बड़ा बड़ी बड़े खास ख़ास ज़्यादा ज्यादा सबसे किसी किस जिस पहले न नहीं सिर्फ़ सिर्फ ना'), start: words('पर साथ बीच बाद पास लिए तरह ओर वजह बारे') },
   Bengali: { end: words('এই সেই ওই এক একটা একটি দুই দুটো প্রতিটি প্রতি সব খুব অনেক কিছু কোনো কোন সবচেয়ে নিজের না শুধু'), start: words('মধ্যে সঙ্গে সাথে কাছে মতো মত দিকে পরে নিয়ে দিয়ে না') },
   Assamese: { end: words('এই সেই এটা এক দুটা প্ৰতিটো সকলো বহুত বৰ কিছু কোনো আটাইতকৈ নিজৰ'), start: words('মাজত লগত কাৰণে দৰে ফালে পিছত নাই') },
   Odia: { end: words('ଏହି ସେହି ଏଇ ସେଇ ଏକ ଗୋଟିଏ ଦୁଇ ପ୍ରତି ସବୁ ବହୁତ କିଛି କୌଣସି ନିଜର'), start: words('ମଧ୍ୟରେ ସହ ସହିତ ପାଖରେ ଭଳି ପରି ପରେ ନାହିଁ') },
@@ -141,6 +143,8 @@ const monthsOf = (language) => {
     try {
       const form = new Intl.DateTimeFormat(`${ISO[language]}-u-ca-gregory`, { month: 'long', timeZone: 'UTC' });
       names = new Set(Array.from({ length: 12 }, (_, m) => nfc(form.format(new Date(Date.UTC(2024, m, 15))))));
+      // फरवरी as well as फ़रवरी: a translated script has no nukta there.
+      if (language === 'Hindi') names = new Set([...names].flatMap((name) => [name, withoutNukta(name)]));
     } catch {}
     monthsCache.set(language, names);
   }

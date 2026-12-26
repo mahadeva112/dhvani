@@ -13,13 +13,16 @@
  * builds by hand (Step1_Input_Timed_English.txt), made here from the cues.
  * Step 3 answers with paragraphs; one more call cuts that script onto the
  * cues with the same words, checked letter for letter, else it is cut by
- * time share. Nothing in the script is changed after Step 3.
+ * time share. Nothing in the script is changed after Step 3, but in Hindi for
+ * the house writing (hindiWriting.js), before it is cut. A Step 3 the user wrote
+ * themself is placed as it is.
  */
 import { ApiError } from '../../errors.js';
 import { logger } from '../../logger.js';
 import { lineSyllables } from '../../lib/syllables.js';
 import { lostNegation } from '../../lib/translationChecks.js';
 import { memoryWords, wishesBlock } from '../../lib/memory.js';
+import { inHouseWriting, writingRule } from '../../lib/hindiWriting.js';
 import { generateText } from '../textModel.js';
 import { parseJsonResponse } from './client.js';
 import { writeEffort } from './translation.js';
@@ -102,10 +105,11 @@ export const promptFor = (prompts, step, targetLanguage, notes) => {
   return withNotes(withLanguage(inLanguage, targetLanguage), notes);
 };
 
-/** What this user told the app to always do (lib/memory.js), over the team's prompt: their wishes, and the words they say one way. */
+/** What goes over the team's prompt: what this user told the app to always do (lib/memory.js: their wishes, and the words they say one way), and Hindi's rules of writing. */
 const standing = (targetLanguage) => {
   const words = memoryWords(targetLanguage).map(({ word, say }) => `- ${word} → ${say}`);
-  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}`;
+  const rule = writingRule(targetLanguage);
+  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}${rule && `\n${rule}\n`}`;
   return block && `${block.trim()}\n\n`;
 };
 
@@ -333,7 +337,8 @@ const runBatch = async (batch, context) => {
     three = await ask(generate, `${standing(targetLanguage)}${promptFor(prompts, 'step3', targetLanguage, notes)}\n${two.text}`, { ...options, models: modelsFor(options, 'step3') });
     if (truncated(three.text) && batch.length > 8 && from <= 1) return splitAndRun(batch, context);
   }
-  const script = cleanScript(three.text, [...new Set(batch.map((c) => c.speaker))]);
+  const written = cleanScript(three.text, [...new Set(batch.map((c) => c.speaker))]);
+  const script = from <= 3 ? inHouseWriting(written, targetLanguage) : written;
   if (!script) throw new ApiError('Step 3 came back without a script.', { status: 502, code: 'bad_model_output', retryable: true });
 
   say(`Batch ${number}: placing the script on the lines...`);

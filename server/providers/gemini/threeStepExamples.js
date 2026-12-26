@@ -22,6 +22,7 @@
  */
 import { lineSyllables } from '../../lib/syllables.js';
 import { bookishLine } from '../../lib/spokenWords.js';
+import { withoutNukta } from '../../lib/hindiWriting.js';
 
 /** The two segments of the sync fit example: seconds spoken, gap after, English. */
 export const FIT_SOURCE = [
@@ -371,6 +372,13 @@ const nameOf = (targetLanguage) => {
 };
 
 /**
+ * An example as it is sent: Hindi without its nuktas (hindiWriting.js). Its
+ * "वह" stays, as it stands only in the written forms shown as what not to say.
+ * The list above keeps the nuktas, so prompts saved with them are still found.
+ */
+const asSent = (language, text) => (language === 'Hindi' ? withoutNukta(text) : text);
+
+/**
  * The prompt with its examples in `targetLanguage`. An example is swapped only
  * where it stands word for word as the app wrote it (in Telugu or any other
  * dub language), so one the user edited in their own prompts stays theirs. A
@@ -381,9 +389,12 @@ export const withExamples = (prompt, targetLanguage) => {
   if (!language) return prompt;
   let out = prompt;
   for (const block of BLOCKS) {
-    const wanted = block(language, STEP_EXAMPLES[language]);
+    const wanted = asSent(language, block(language, STEP_EXAMPLES[language]));
     for (const other of STEP_EXAMPLE_LANGUAGES) {
-      if (other !== language) out = out.replaceAll(block(other, STEP_EXAMPLES[other]), () => wanted);
+      const first = block(other, STEP_EXAMPLES[other]);
+      for (const was of new Set([first, asSent(other, first)])) {
+        if (was !== wanted) out = out.replaceAll(was, () => wanted);
+      }
     }
   }
   return out;
@@ -412,7 +423,7 @@ export const teamPromptIn = (prompt, step, targetLanguage) => {
   if (!language) return prompt;
   let out = withExamples(prompt, language);
   for (const { before, text } of NEW_EXAMPLES[step] || []) {
-    out = out.replace(before, () => `\n${text(language, STEP_EXAMPLES[language])}\n${before}`);
+    out = out.replace(before, () => `\n${asSent(language, text(language, STEP_EXAMPLES[language]))}\n${before}`);
   }
   return out;
 };

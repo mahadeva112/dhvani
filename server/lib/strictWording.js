@@ -20,8 +20,9 @@ import { logger } from '../logger.js';
 import { generateText } from '../providers/textModel.js';
 import { writeEffort, reviewEffort } from '../providers/gemini/translation.js';
 import { parseJsonResponse } from '../providers/gemini/client.js';
-import { checkMeaning, contextNote, keptTerms, lengthNote, missingTerms, targetSyllables, tooDeepCut } from './syncRewrite.js';
+import { checkMeaning, contextNote, keptTerms, lengthNote, linesOf, missingTerms, targetSyllables, tooDeepCut } from './syncRewrite.js';
 import { lineSyllables } from './syllables.js';
+import { staysInHouse } from './hindiWriting.js';
 import { addsNegation, lineNegates, lostNegation } from './translationChecks.js';
 
 /** Tries at one line: the first, and one that is told what was wrong. */
@@ -117,6 +118,7 @@ export const strictShorter = async (
   { text: asked, sourceText = '', language, targetChars, context = null, keep = [] },
   { apiKey, generate = generateText } = {}
 ) => {
+  generate = staysInHouse(generate, linesOf(asked, context), language);
   const text = String(asked || '').replace(/\s+/g, ' ').trim();
   const refuse = (reason) => ({ line: null, backTranslation: null, reason });
   if (tooDeepCut(text, targetChars)) return refuse('deep');

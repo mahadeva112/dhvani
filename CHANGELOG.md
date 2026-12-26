@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Hindi, written one way
+
+- **A Hindi translation always says "वो"**, never "वह" or "वे", and writes borrowed words without the dot: जरूरत, सिर्फ, खास. ड़ and ढ़ keep theirs (लड़का, पढ़ना). It holds in Natural, Fast, Full and 3-Step Script and in every style: the prompts ask for it, and the app makes sure of it after. No other language changes.
+- **Check grammar, Check meaning and flow, and a line said shorter or longer** keep to it in a script written that way. A script you pasted, or a Step 3 you wrote yourself, keeps its own spelling.
+
 ### Audio edit: lines, video and Mixer on one page
 
 - **The lines and the video sit over the timeline.** Every line shows its original and dub words side by side; the words are underlined as they are said. A click goes to a line, a double-click plays it. Lines, Meters, Video and Mixer each open and close from the top row, and the bar between the two halves drags.

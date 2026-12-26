@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { writingRule } from '../../lib/hindiWriting.js';
 import {
   segmentTable,
   scriptBatches,
@@ -84,16 +85,16 @@ test('a run sends the three prompts in order, each with the step before, and pla
       'English text\n...\n\nHindi Script for Tuning\nपहला',
       '=== English transcript ===\n...\n=== Hindi dubbing script ===\nदूसरा',
       'Sadhguru: मैं हर वक्त अपनी ज़िंदगी पर... दोबारा सोचता हूँ। क्यों नहीं?',
-      JSON.stringify({ pieces: [{ id: '1', text: 'मैं हर वक्त अपनी ज़िंदगी पर...' }, { id: '2', text: 'दोबारा सोचता हूँ।' }, { id: '3', text: 'क्यों नहीं?' }] }),
+      JSON.stringify({ pieces: [{ id: '1', text: 'मैं हर वक्त अपनी जिंदगी पर...' }, { id: '2', text: 'दोबारा सोचता हूँ।' }, { id: '3', text: 'क्यों नहीं?' }] }),
     ][sent.length - 1];
     return { response: { text: reply }, modelUsed: 'test-model' };
   };
   const out = await translateThreeStep(cues, { targetLanguage: 'Hindi', generate });
   assert.equal(sent.length, 4);
-  assert.ok(sent[0].startsWith(promptFor(null, 'step1', 'Hindi')) && sent[0].includes(TABLE_HEADER));
-  assert.ok(sent[1].startsWith(promptFor(null, 'step2', 'Hindi')) && sent[1].endsWith('पहला'));
-  assert.ok(sent[2].startsWith(promptFor(null, 'step3', 'Hindi')) && sent[2].endsWith('दूसरा'));
-  assert.deepEqual([...out.translations.values()], ['मैं हर वक्त अपनी ज़िंदगी पर...', 'दोबारा सोचता हूँ।', 'क्यों नहीं?']);
+  assert.ok(sent[0].startsWith(`${writingRule('Hindi')}\n\n${promptFor(null, 'step1', 'Hindi')}`) && sent[0].includes(TABLE_HEADER));
+  assert.ok(sent[1].startsWith(`${writingRule('Hindi')}\n\n${promptFor(null, 'step2', 'Hindi')}`) && sent[1].endsWith('पहला'));
+  assert.ok(sent[2].startsWith(`${writingRule('Hindi')}\n\n${promptFor(null, 'step3', 'Hindi')}`) && sent[2].endsWith('दूसरा'));
+  assert.deepEqual([...out.translations.values()], ['मैं हर वक्त अपनी जिंदगी पर...', 'दोबारा सोचता हूँ।', 'क्यों नहीं?']);
   assert.deepEqual(out.missingIds, []);
   assert.equal(out.modelUsed, 'test-model');
   assert.equal(out.steps.length, 1);
@@ -153,7 +154,7 @@ test('running again from Step 3 sends the edited Step 2 and skips the steps befo
   };
   const out = await continueThreeStep(cues, { targetLanguage: 'Hindi', from: 3, step1: 'old one', step2: 'my edited step 2', generate });
   assert.equal(sent.length, 2);
-  assert.ok(sent[0].startsWith(promptFor(null, 'step3', 'Hindi')) && sent[0].endsWith('my edited step 2'));
+  assert.ok(sent[0].startsWith(`${writingRule('Hindi')}\n\n${promptFor(null, 'step3', 'Hindi')}`) && sent[0].endsWith('my edited step 2'));
   assert.deepEqual(out.translations, { 1: 'एक...', 2: 'दो' });
   assert.equal(out.steps.step1, 'old one');
   assert.equal(out.steps.step2, 'my edited step 2');
