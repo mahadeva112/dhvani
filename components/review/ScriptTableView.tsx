@@ -38,6 +38,9 @@ export interface LinePacing {
   endsEarlyBy: number | null;
 }
 
+/** A line while its fit is not shown. */
+const NO_PACE: LinePacing = { level: 'natural', cps: 0, endsEarlyBy: null };
+
 const formatTime = (sec: number) => {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
@@ -111,8 +114,8 @@ interface ScriptTableViewProps {
   getTargetText: (seg: AudioSegment) => string;
   /** Writes several cues' dub lines in one change. */
   onUpdateLines: (lines: { id: string | number; text: string }[]) => void;
-  /** How a line fits its cue, worked out from the text being typed. */
-  getPacing: (seg: AudioSegment, text: string) => LinePacing;
+  /** How a line fits its cue, worked out from the text being typed: for the red and amber behind it and the counts beside its paragraph; none leaves the script plain (Review's Fit button is off). */
+  getPacing?: (seg: AudioSegment, text: string) => LinePacing;
   /** What the lines marked fast are called: "too fast" by characters, "too long" by the Sync fit. */
   fastLabel?: string;
   activeSegmentId: string | number | null;
@@ -696,7 +699,7 @@ export function ScriptTableView({
       );
     });
 
-  const pacesOf = new Map(shown.map((p) => [p.key, p.cues.map((seg) => getPacing(seg, textNow(seg)))] as const));
+  const pacesOf = new Map(shown.map((p) => [p.key, p.cues.map((seg) => (getPacing ? getPacing(seg, textNow(seg)) : NO_PACE))] as const));
   const rows = Math.max(1, shown.length);
   const head = `border-b border-slate-700/70 bg-slate-950/60 py-2 text-left text-[11px] font-semibold text-slate-400 ${narrow ? 'px-2' : 'px-3'}`;
   const cell = (n: number, key: string) => `${n > 0 ? 'border-t border-slate-700/70' : ''} ${key === activeKey ? 'bg-indigo-500/[0.06]' : ''}`;

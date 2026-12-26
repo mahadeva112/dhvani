@@ -336,6 +336,13 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 /* Edit timing's bar as Video edit's (Mock E, 2026-12-18): plain 28 px tools with 18 px icons, white when on. */
 .et-panel .et-bar button:not([role^="menuitem"], .et-menu *) { height: 28px; min-width: 28px; }
 .et-panel .et-bar button:not([role^="menuitem"], .et-menu *) :is(svg.w-3\.5, svg.w-4) { width: 18px; height: 18px; }
+/* Its tracks and its list of lines scroll with a thin grey bar, not the app's indigo one. */
+:is(.et-lanes, .ae-list)::-webkit-scrollbar { width: 8px; }
+:is(.et-lanes, .ae-list)::-webkit-scrollbar-track { background: transparent; border: 0; }
+:is(.et-lanes, .ae-list)::-webkit-scrollbar-thumb { background: #3f4047; border: 2px solid transparent; background-clip: padding-box; border-radius: 4px; }
+:is(.et-lanes, .ae-list)::-webkit-scrollbar-thumb:hover { background: #5b5d66; background-clip: padding-box; }
+/* A narrow window: its named tools keep only their icons, so the three parts never run into each other (2026-12-26). */
+@media (max-width: 1240px) { .et-panel .et-bar [data-bar-label] { display: none; } }
 .et-panel .et-bar [aria-pressed="true"] { background: rgba(255, 255, 255, 0.07); box-shadow: none; color: #fff; }
 /* Dropdowns and segment switches at DaVinci's control height. */
 .ve-pro button[aria-haspopup="listbox"]:not(.group\/chip) { height: 26px; }
@@ -361,11 +368,11 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 .ve-pro .ve-bar button[aria-haspopup="listbox"]:hover,
 .ve-pro .ve-bar button[aria-controls][aria-expanded]:hover { background: rgba(255, 255, 255, 0.05); }
 .ve-pro .ve-bar :is(button[aria-haspopup="listbox"], button[aria-controls])[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); color: #fff; }
-.ve-pro .ve-slider { appearance: none; height: 16px; background: none; }
-.ve-pro .ve-slider::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: #45474f; }
-.ve-pro .ve-slider::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: #b9bbc3; box-shadow: 0 0 0 2px var(--color-slate-950); }
-.ve-pro .ve-slider:hover::-webkit-slider-thumb { background: #fff; }
-.ve-pro .ve-slider:focus-visible { outline: 1px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
+:is(.ve-pro, .et-panel) .ve-slider { appearance: none; height: 16px; background: none; }
+:is(.ve-pro, .et-panel) .ve-slider::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: #45474f; }
+:is(.ve-pro, .et-panel) .ve-slider::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: #b9bbc3; box-shadow: 0 0 0 2px var(--color-slate-950); }
+:is(.ve-pro, .et-panel) .ve-slider:hover::-webkit-slider-thumb { background: #fff; }
+:is(.ve-pro, .et-panel) .ve-slider:focus-visible { outline: 1px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
 .ve-pro .ve-bar .vgroup > button, .ve-pro .ve-bar .vgroup > * > button { height: 28px; min-width: 28px; }
 /* Who speaks on the dub track shows while the pointer is over its head; the head stays as plain as the others. */
 :is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) > [data-speakers] { visibility: hidden; }
@@ -409,8 +416,10 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge]::before { left: calc(0.75rem + var(--patch)); top: 5px; transform: none; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col { justify-content: flex-start; padding-top: 4px; gap: 3px; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col { justify-content: flex-start; padding-top: 4px; gap: 3px; }
-:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> button):not([data-speakers]),
-:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> button):not([data-speakers]) { order: -1; min-height: 20px; }
+/* The one Dub track's head holds its two rows in a box of their own: that box brings the 4 px. */
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col:has(> div.flex-col) { padding-top: 0; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> button):not([data-speakers], :has(> .truncate)),
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> button):not([data-speakers], :has(> .truncate)) { order: -1; min-height: 20px; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] span:has(> button) > button[title^="Solo"] { order: -1; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> .truncate),
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> .truncate) {

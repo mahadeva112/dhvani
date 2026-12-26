@@ -292,9 +292,32 @@ export const useTrackMixer = (
     [elements]
   );
 
+  /** What comes out right now, 0 to 1: the original, the dub and the music added sample by sample. */
+  const mainPeak = useCallback((): number => {
+    const all: AnalyserNode[] = [];
+    for (const track of ['source', 'synth'] as const) {
+      const el = elements[track].current;
+      const liveRoute = track === 'synth' && live.current.active ? live.current.route : track === 'source' && live.current.hush ? live.current.bed : null;
+      const route = liveRoute || (el && !el.paused && routes.current.get(el));
+      if (route) all.push(route.analyser);
+      if (track === 'synth' && liveRoute && live.current.music) all.push(live.current.music.analyser);
+    }
+    if (all.length === 0) return 0;
+    const size = all[0].fftSize;
+    if (!buffers.current || buffers.current.length !== size) buffers.current = new Float32Array(size);
+    const sum = new Float32Array(size);
+    for (const analyser of all) {
+      analyser.getFloatTimeDomainData(buffers.current);
+      for (let i = 0; i < size; i++) sum[i] += buffers.current[i];
+    }
+    let peak = 0;
+    for (let i = 0; i < size; i++) peak = Math.max(peak, Math.abs(sum[i]));
+    return peak;
+  }, [elements]);
+
   const setLevel = useCallback((track: MixerTrack, patch: Partial<TrackLevel>) => {
     setLevels((prev) => ({ ...prev, [track]: { ...prev[track], ...patch } }));
   }, []);
 
-  return { levels, setLevel, prepare, peakOf, setLive, liveOutput, wake };
+  return { levels, setLevel, prepare, peakOf, mainPeak, setLive, liveOutput, wake };
 };

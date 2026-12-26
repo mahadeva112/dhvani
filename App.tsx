@@ -9257,6 +9257,7 @@ export default function App() {
           mixerLevels={mixer.levels}
           onMixerLevelChange={mixer.setLevel}
           getTrackPeak={mixer.peakOf}
+          getMainPeak={mixer.mainPeak}
           getLiveTime={getLiveTime}
           voiceExpression={voiceExpression}
           onVoiceExpressionChange={(expression: VoiceExpression) => {

@@ -12,6 +12,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A Hindi translation always says "वो"**, never "वह" or "वे", and writes borrowed words without the dot: जरूरत, सिर्फ, खास. ड़ and ढ़ keep theirs (लड़का, पढ़ना). It holds in Natural, Fast, Full and 3-Step Script and in every style: the prompts ask for it, and the app makes sure of it after. No other language changes.
 - **Check grammar, Check meaning and flow, and a line said shorter or longer** keep to it in a script written that way. A script you pasted, or a Step 3 you wrote yourself, keeps its own spelling.
 
+### Audio edit: lines, video and Mixer on one page
+
+- **The lines and the video sit over the timeline.** Every line shows its original and dub words side by side; the words are underlined as they are said. A click goes to a line, a double-click plays it. Lines, Meters, Video and Mixer each open and close from the top row, and the bar between the two halves drags.
+- **Mixer opens from its button**, with a fader, mute, solo and meter for the original, the dub, each speaker and each audio track, and the level of everything together.
+- **The page fills the window.** Speakers' tracks share the height evenly; when there are more tracks than fit they scroll, with the ruler and the original kept in sight.
+
+### Review: Fit on a button
+
+- **How each line fits its time shows only when Fit is on** (the timer icon over the list, in Cues and Script). Too long, tight and ends early used to be marked all the time in Script, and in Cues a guess came up under the lines and went as soon as the real fit was worked out. With Fit off no line has a coloured edge or a row of its own for its fit; its buttons still come on hover. Off at first; the choice is kept.
+
 ### Menus that open smoothly
 
 - **Dropdowns, dates, colours, the project list, View and Hints in Review, and the panels that open from a button** grow out of their button and fade out when closed. They used to appear at once: the motion they asked for was never in the app.
