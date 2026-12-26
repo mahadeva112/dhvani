@@ -58,6 +58,7 @@ import {
   Upload,
   AudioLines,
   ClipboardCheck,
+  Timer,
 } from 'lucide-react';
 import { DubCheckWindow } from './DubCheckWindow';
 import { FitLinesWindow } from './FitLinesWindow';
@@ -217,7 +218,7 @@ import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPre
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
 import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, SourceLineLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
-import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
+import { FitNote, SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
 import { LineTagsButton } from './review/LineTagEditor';
 import { BulkTagBar } from './review/BulkTagBar';
@@ -328,6 +329,8 @@ const REVIEW_FONT_MAX = 22;
 const REVIEW_FONT_DEFAULT = 17;
 /** Review's line details, Simple or Detailed, kept on this computer. */
 const REVIEW_DETAILS_KEY = 'dhvani_review_details';
+/** Review's Fit button: whether the lines say how they fit their time. Off until asked for. */
+const REVIEW_FIT_KEY = 'dhvani.review.fit.v1';
 /**
  * Cues view rows: stacked (default) or one line. A new key since stacked became the default (2026-12-06),
  * so every computer opens stacked once after the update, whatever was picked before; a pick made after it is kept.
@@ -1153,6 +1156,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setReviewDetailedState(on);
     try {
       localStorage.setItem(REVIEW_DETAILS_KEY, on ? 'detailed' : 'simple');
+    } catch {}
+  };
+  /** Fit (2026-12-26): too long, tight and ends early, told on the lines in Cues and Script. Off by default, as in Check the dub. */
+  const [reviewFitShown, setReviewFitShown] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(REVIEW_FIT_KEY) === 'on';
+    } catch {
+      return false;
+    }
+  });
+  const toggleReviewFit = () => {
+    const on = !reviewFitShown;
+    setReviewFitShown(on);
+    try {
+      localStorage.setItem(REVIEW_FIT_KEY, on ? 'on' : 'off');
     } catch {}
   };
   /** Stacked cue rows (2026-12-06): speaker left; time, dub line and original under each other. Stacked is the default. */
@@ -2907,6 +2925,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return withLinePlaces(rated, segments, draft, pauseCuts);
   };
   const linePreview = useMemo(() => judgeLines(syncPreview.preview, syncOptions.join, placeDrag, stretchDraft), [syncPreview.preview, segments, estimateMethod, syllablesPerSecond, syllableRateOf, pausesOf, placeDrag, stretchDraft, syncOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The fit is still being worked out: nothing is said about any line yet, rather than a guess that goes a moment later. */
+  const fitPending = !linePreview && !syncPreview.error && !isSyncing;
   /** The dub bar picked on the Dub step's preview timeline, for trimming. */
   const [selectedLineKey, setSelectedLineKey] = useState<string | null>(null);
   /** Pro's Background window (Keep background), from Save the dub or a track's menu in Edit timing. */
@@ -5451,6 +5471,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         onShow={showScriptPanel}
                       />
 
+                      {/* Fit: how each line fits its time, on the lines themselves, only while this is on. */}
+                      <div className="group relative">
+                        <button type="button" aria-pressed={reviewFitShown} aria-label="Fit" onClick={toggleReviewFit} className={toolIcon(reviewFitShown)}>
+                          {reviewFitShown && fitPending && syncPreview.loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Timer className="w-4 h-4" />}
+                        </button>
+                        <ToolTip title={reviewFitShown ? 'Hide fit' : 'Show fit'} detail="Lines too long, tight or ending early" />
+                      </div>
+
                       {/* Tags: under its button, as Check grammar's choices open; it stays put and closes on a click outside or Esc. */}
                       {paceView && (
                         <div ref={tagsBox} className="relative">
@@ -5688,12 +5716,18 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               getSourceText={getSourceText}
               getTargetText={getTargetText}
               onUpdateLines={handleUpdateLines}
-              getPacing={(seg, text) => {
-                const pace = cuePace(seg, text);
-                return pace.lineKey
-                  ? { level: pace.level, cps: pace.cps, endsEarlyBy: pace.endsEarly ? pace.underflow : null, lineKey: pace.lineKey }
-                  : linePacingOf(seg, text);
-              }}
+              getPacing={
+                reviewFitShown && !fitPending
+                  ? (seg, text) => {
+                      const pace = cuePace(seg, text);
+                      return pace.lineKey
+                        ? { level: pace.level, cps: pace.cps, endsEarlyBy: pace.endsEarly ? pace.underflow : null, lineKey: pace.lineKey }
+                        : linePreview
+                          ? { level: 'natural', cps: pace.cps, endsEarlyBy: null }
+                          : linePacingOf(seg, text);
+                    }
+                  : undefined
+              }
               fastLabel={linePreview ? 'too long' : 'too fast'}
               activeSegmentId={activeSegmentId}
               isPlaying={isPlaying}
@@ -5748,19 +5782,23 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 const showDetail = isOpen || reviewDetailed;
                 // Changed by an AI app and not undone (Mock A): a blue edge and an AI mark with the old words.
                 const aiMark = aiMarks.get(String(seg.id));
-                // A line to fix gets a coloured edge on every cue it spans: red too long, blue ends early.
+                // With Fit on, a line to fix gets a coloured edge on every cue it spans: red too long, blue ends early.
                 const unitHere = linePreview ? unitOfCue.get(String(seg.id)) : undefined;
-                const fixEdge = unitHere
+                const fixEdge = !reviewFitShown
+                  ? ''
+                  : unitHere
                   ? needsFix(unitHere)
                     ? unitHere.status === 'short'
                       ? 'bg-sky-400'
                       : 'bg-rose-400'
                     : ''
-                  : pace.level === 'fast'
-                    ? 'bg-rose-400'
-                    : pace.endsEarly
-                      ? 'bg-sky-400'
-                      : '';
+                  : fitPending || linePreview
+                    ? ''
+                    : pace.level === 'fast'
+                      ? 'bg-rose-400'
+                      : pace.endsEarly
+                        ? 'bg-sky-400'
+                        : '';
                 // A sync line can span several cues: its fit and rewording sit once, under its last cue; its pills beside the words.
                 const lineFit = (() => {
                   if (!linePreview) return null;
@@ -6136,12 +6174,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         </div>
                       )}
                       {(() => {
-                        if (linePreview) return lineFit ? <SyncFitStrip {...lineFit} pillsBeside /> : null;
+                        if (linePreview)
+                          return lineFit ? (
+                            <>
+                              {reviewFitShown && <FitNote unit={lineFit.unit} kept={lineFit.fix.state.kind !== 'idle' && lineFit.fix.state.kind !== 'error'} />}
+                              <SyncFitStrip {...lineFit} pillsBeside quiet={!reviewFitShown} />
+                            </>
+                          ) : null;
                         // Until the line fit is worked out, each cue is judged on its own.
                         const { cps: lineCps, ...line } = reviewLineOf(seg, tgtText, srcText);
                         // Edit it myself edits the line where it is, in its own words: no box opens under it.
                         const fix = { ...reviewFixes.controlsFor(line), onEdit: () => focusCueText(seg.id, 'end') };
-                        const flagged = line.status === 'long' || line.status === 'short';
+                        // A guess by the cue alone would come up under the lines and go a moment later, once the real fit is in.
+                        if (fitPending && fix.state.kind === 'idle') return null;
+                        const flagged = reviewFitShown && (line.status === 'long' || line.status === 'short');
                         if (!flagged && fix.state.kind === 'idle')
                           return isOpen || reviewDetailed ? <WordingButtons unit={line} onSuggest={fix.onSuggest} icons className={isOpen ? 'mt-1.5' : hoverWordings} /> : null;
                         const started = fix.state.kind !== 'idle' && fix.state.kind !== 'error';

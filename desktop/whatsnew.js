@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.57',
+    changes: [
+      'Review: red, yellow and blue marks no longer flash on the lines and go. How each line fits its time now shows only when you press Fit, the timer icon above the list, in Cues and in Script.',
+    ],
+  },
+  {
     version: '1.6.56',
     changes: [
       'Menus and small windows now open and close smoothly: dropdowns, dates, colours, the project list, Sync report, and View and Hints in Review.',

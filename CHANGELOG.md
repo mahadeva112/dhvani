@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review: Fit on a button
+
+- **How each line fits its time shows only when Fit is on** (the timer icon over the list, in Cues and Script). Too long, tight and ends early used to be marked all the time in Script, and in Cues a guess came up under the lines and went as soon as the real fit was worked out. With Fit off no line has a coloured edge or a row of its own for its fit; its buttons still come on hover. Off at first; the choice is kept.
+
 ### Menus that open smoothly
 
 - **Dropdowns, dates, colours, the project list, View and Hints in Review, and the panels that open from a button** grow out of their button and fade out when closed. They used to appear at once: the motion they asked for was never in the app.
