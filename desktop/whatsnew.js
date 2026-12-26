@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.64',
+    changes: [
+      'Formats: save how a whole video is edited under one name (captions, title, logo, bottom fade, end card, zoom cuts, colour, music level) and put it on any other video. Say it in words or take it from a project you edited: Tools › Formats, or AI tools › Format in Video edit.',
+      'A format gives each dub language its own title and caption font, from the fonts on your computer, and you can change them. The words and the dub never change.',
+      'Claude, Codex and other AI apps can save, change and use your formats by name.',
+    ],
+  },
+  {
     version: '1.6.63',
     changes: [
       "Fit to the voice's speed is always there now, on the Translate card and in the Re-translate window, and works before a voice is picked too. Lines still too long are said shorter without losing meaning, and after Sync may play up to 1.15× faster. Turn it off and lines keep their natural length.",
