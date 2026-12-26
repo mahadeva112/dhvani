@@ -61,7 +61,6 @@ import {
   Timer,
 } from 'lucide-react';
 import { DubCheckWindow } from './DubCheckWindow';
-import { FitLinesWindow } from './FitLinesWindow';
 import type { ScriptCheck, ScriptFinding } from '../types';
 import { AudioSegment, BatchJob, EditedSubtitle, MixPeakMode, ProcessingStatus, SpeakerProfile, SpeakerVoice, SubtitleEdit, TargetSource, TrackSwitchOptions, type TranslationDoubt } from '../types';
 import { MeaningDoubt } from './review/MeaningDoubt';
@@ -202,7 +201,6 @@ import {
   suggestLongerLine,
   suggestRewordedLine,
   checkWording,
-  askSameMeaningShorter,
   syncedSegments,
   TYPICAL_CHARS_PER_SECOND,
   withLineTargets,
@@ -225,7 +223,6 @@ import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type Exp
 import { LineTagsButton } from './review/LineTagEditor';
 import { BulkTagBar } from './review/BulkTagBar';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
-import { applyFit, planFit, type FitFix, type FitItem } from '../services/fitLines';
 import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseSkip } from '../services/linePlaces';
 import type { WordingRequest } from './TakesPanel';
 import type { ChangedVoice, RetakeVoiceProgress } from '../services/changedVoices';
@@ -4163,65 +4160,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [activeStep, reviewMode]);
-  /** Lines that would run past their place, found when Dub & sync was pressed: the Fit lines window, before anything is voiced. */
-  const [fitCheck, setFitCheck] = useState<{ jobId: string; items: FitItem[]; total: number; options: SyncOptions } | null>(null);
-  const [checkingFit, setCheckingFit] = useState(false);
-  /** The dub waiting for the fixes to be in the script; `from` is the script without them. */
-  const [dubOnceFitted, setDubOnceFitted] = useState<{ jobId: string; from: AudioSegment[]; options: SyncOptions } | null>(null);
-  const closeFitCheck = useCallback(() => setFitCheck(null), []);
-  /** Starts the dub and shows its progress. */
-  const dubNow = (options: SyncOptions) => {
-    onSyncDub?.(options);
-    setStepOverride(3);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  /** Times every line as this dub will place it; the dub starts at once when they all fit, else the Fit lines window opens. */
-  const checkLinesThenDub = async (options: SyncOptions) => {
-    if (!activeJob) return;
-    const jobId = activeJob.id;
-    setCheckingFit(true);
-    try {
-      const preview = await previewSync({
-        segments,
-        precision: options.precision,
-        join: options.join,
-        charsPerSecond: previewRate,
-        speakerRates: previewSpeakerRates,
-        placedShare,
-        sourceDuration: activeJob.audioBuffer?.duration || 0,
-      });
-      const units = judgeLines(preview, options.join)?.units ?? [];
-      const items = planFit(units, ALLOWED_OVERFLOW[options.precision] ?? ALLOWED_OVERFLOW.phrase);
-      if (items.length === 0) dubNow(options);
-      else setFitCheck({ jobId, items, total: units.length, options });
-    } catch (err) {
-      reportError(err, { title: 'The lines could not be timed, so the dub did not start', safe: 'Nothing was voiced or changed. Press Dub & sync to try again.' });
-    } finally {
-      setCheckingFit(false);
-    }
-  };
-  /** The fixes taken in the Fit lines window go into the script as one change (one Undo), then the dub starts. */
-  const dubFitted = (fixes: FitFix[]) => {
-    if (!fitCheck) return;
-    const { jobId, options } = fitCheck;
-    setFitCheck(null);
-    if (fixes.length === 0) return dubNow(options);
-    setDubOnceFitted({ jobId, from: segments, options });
-    onReplaceSegments(applyFit(segments, fixes, distributeLineText));
-  };
-  useEffect(() => {
-    if (!dubOnceFitted) return;
-    if (dubOnceFitted.jobId !== activeJob?.id) return setDubOnceFitted(null);
-    if (segments === dubOnceFitted.from) return;
-    setDubOnceFitted(null);
-    dubNow(dubOnceFitted.options);
-  }, [dubOnceFitted, segments, activeJob?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** The first dub of a script is checked line by line before it is voiced; a dub made again, or resumed, has its lines voiced already. */
-  const checksLinesFirst = !hasSyncReport && !activeJob?.syncInterrupted;
   /** Dub & sync from any step: Sync's fit first, then the dub. One Even out loudness, on the voice panel, for every dub. */
   const fitThenDub = () => {
     if (!onSyncDub) return;
-    void syncWithFit({ ...syncOptions, matchLoudness: dubMatchLoudness }, checksLinesFirst ? (options) => void checkLinesThenDub(options) : onSyncDub);
+    void syncWithFit({ ...syncOptions, matchLoudness: dubMatchLoudness }, onSyncDub);
   };
   const fitThenDubRef = useRef(fitThenDub);
   fitThenDubRef.current = fitThenDub;
@@ -4230,7 +4172,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [pickingVoices, setPickingVoices] = useState(false);
   /** Dub & sync pressed: a speaker without a voice gets one first, so nobody is read in someone else's. */
   const startDub = async () => {
-    if (!onSyncDub || !activeJob || checkingFit || pickingVoices) return;
+    if (!onSyncDub || !activeJob || pickingVoices) return;
     const jobId = activeJob.id;
     setPickingVoices(true);
     try {
@@ -4246,7 +4188,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       setPickingVoices(false);
     }
     // Another project was opened meanwhile: its dub was not asked for.
-    if (openJobRef.current === jobId) fitThenDubRef.current();
+    if (openJobRef.current !== jobId) return;
+    fitThenDubRef.current();
+    setStepOverride(3);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const dubBlockedReason = !onSyncDub ? 'Dubbing is not available.' : segments.length === 0 ? 'There are no cues to dub yet.' : null;
   /** Speakers sharing one voice sound alike: said on the Voice button and before Dub & sync. */
@@ -6311,13 +6256,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      if (!isSyncing && !hasSyncReport) void startDub();
-                      // The Dub step opens once the lines are checked and the dub starts.
-                      if (!isSyncing && checksLinesFirst) return;
+                      // The dub opens the Dub step itself, once every speaker has a voice.
+                      if (!isSyncing && !hasSyncReport) return void startDub();
                       setStepOverride(3);
                       window.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
-                    disabled={activeJob.segments.length === 0 || openUpTo < 3 || (!isSyncing && !hasSyncReport && (Boolean(dubBlockedReason) || autoFitting || checkingFit || pickingVoices || Boolean(dubOnceFitted)))}
+                    disabled={activeJob.segments.length === 0 || openUpTo < 3 || (!isSyncing && !hasSyncReport && (Boolean(dubBlockedReason) || autoFitting || pickingVoices))}
                     title={
                       openUpTo < 3
                         ? lockedWhy[3]
@@ -6327,7 +6271,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             [
                               activeJob.syncInterrupted
                                 ? 'Voices only the lines the last dub did not reach.'
-                                : 'Checks that every line fits its place, then voices them and places them on the original.',
+                                : 'Voices every line and places it on the original.',
                               `Uses about ${dubCharacterCount.toLocaleString()} ElevenLabs characters.`,
                               voiceWarn && 'Some speakers share one voice, so they will sound alike: give each their own in Dub settings.',
                             ]
@@ -6346,8 +6290,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       </>
                     ) : (
                       <>
-                        {autoFitting || checkingFit || pickingVoices ? <RefreshCw className="w-4 h-4 animate-spin" /> : activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                        {activeJob.syncInterrupted ? 'Resume dub' : pickingVoices ? 'Picking voices' : autoFitting || checkingFit ? 'Checking the lines' : 'Dub & sync'}
+                        {autoFitting || pickingVoices ? <RefreshCw className="w-4 h-4 animate-spin" /> : activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
+                        {activeJob.syncInterrupted ? 'Resume dub' : pickingVoices ? 'Picking voices' : autoFitting ? 'Checking the lines' : 'Dub & sync'}
                       </>
                     )}
                   </button>
@@ -6516,22 +6460,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         </div>
       )}
 
-      <FitLinesWindow
-        items={fitCheck && fitCheck.jobId === activeJob?.id ? fitCheck.items : null}
-        totalLines={fitCheck?.total ?? 0}
-        allowed={ALLOWED_OVERFLOW[fitCheck?.options.precision ?? 'phrase'] ?? ALLOWED_OVERFLOW.phrase}
-        onAsk={({ unit, targetChars }, signal) =>
-          askSameMeaningShorter({ text: unit.text, sourceText: unit.sourceText, language: targetLanguage, targetChars, context: lineContextOf(unit.cueIds, unit.speaker) }, { signal })
-        }
-        numberOf={cueRangeOf}
-        onClose={closeFitCheck}
-        onOpenLine={(unit) => {
-          closeFitCheck();
-          const seg = segments.find((s) => String(s.id) === String(unit.cueIds[0]));
-          if (seg) handleJumpToCue(seg);
-        }}
-        onDub={dubFitted}
-      />
       {/* ========================================================================= */}
       {/* STEP 3: DUB (voice the script, sync it to the original, then edit it) */}
       {/* ========================================================================= */}

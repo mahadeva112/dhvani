@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.60',
+    changes: [
+      'Dub & sync starts the dub at once. The window that listed lines too long for their place, and looked for shorter wordings first, is gone. Auto-fix still brings lines in after the dub, and your words stay as they are.',
+    ],
+  },
+  {
     version: '1.6.59',
     changes: [
       'Hindi translation always says "वो", never "वह" or "वे", and writes जरूरत, सिर्फ and खास without the dot. ड़ and ढ़ stay as they are. It works in every translation mode; other languages do not change.',

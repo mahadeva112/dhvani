@@ -30,7 +30,6 @@ import { previewSync } from '../lib/syncPreview.js';
 import { fitJoinSettings } from '../lib/syncFit.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob, detachDubJob, dubJobOutcome } from '../lib/dubJobs.js';
 import { logger } from '../logger.js';
-import { strictShorter } from '../lib/strictWording.js';
 import { config } from '../env.js';
 import { addDeliveryCuesToPassages } from '../lib/deliveryCues.js';
 import { alignmentText, cueSpans, cutDubTakes } from '../lib/dubTakes.js';
@@ -1573,34 +1572,6 @@ syncRouter.post(
       { apiKey: req.get('x-gemini-key') || undefined }
     );
     res.json({ ok: result.ok, issues: result.issues, backTranslation: result.backTranslation ?? null });
-  })
-);
-
-/**
- * POST /api/sync/fit-wording — before a dub, a shorter wording of one line
- * that says exactly the same, or none (strictWording.js). Body: `{ text,
- * sourceText, language, targetChars, context, keep }`. Replies `{ line,
- * backTranslation, reason }`; `line` is null unless two meaning checks passed.
- * The script is never changed here.
- */
-syncRouter.post(
-  '/sync/fit-wording',
-  asyncHandler(async (req, res) => {
-    const { text, sourceText, language, targetChars, context, keep } = req.body || {};
-    if (typeof text !== 'string' || !text.trim()) throw new ApiError('There is no line to shorten.', { status: 400, code: 'no_text' });
-    res.json(
-      await strictShorter(
-        {
-          text,
-          sourceText: typeof sourceText === 'string' ? sourceText : '',
-          language,
-          targetChars: Math.max(1, Math.min(text.length, Math.floor(Number(targetChars) || text.length * 0.9))),
-          context: lineContextOf(context),
-          keep: keepTermsOf(keep),
-        },
-        { apiKey: req.get('x-gemini-key') || undefined }
-      )
-    );
   })
 );
 

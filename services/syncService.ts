@@ -1117,22 +1117,6 @@ const askForLines = async (path: string, request: LineRequest, signal?: AbortSig
     }));
 };
 
-/**
- * Before a dub: a shorter wording of a line that says exactly the same, or
- * null. Two meaning checks passed it on the server (strictWording.js); one
- * that failed never comes back. `reason` says why there is none.
- */
-export const askSameMeaningShorter = async (
-  request: Pick<LineRequest, 'text' | 'sourceText' | 'language' | 'targetChars' | 'context'>,
-  { signal }: { signal?: AbortSignal } = {}
-): Promise<{ text: string | null; backTranslation?: string; reason?: 'deep' | 'none' | 'length' | 'meaning' }> => {
-  const { line, backTranslation, reason } = await apiJson<{ line: string | null; backTranslation: string | null; reason: 'deep' | 'none' | 'length' | 'meaning' | null }>(
-    '/sync/fit-wording',
-    { body: { ...request, keep: keepTermsFor(request.language || '') }, signal }
-  );
-  return { text: line, ...(backTranslation && { backTranslation }), ...(reason && { reason }) };
-};
-
 /** Shorter wordings of one line from the text model; empty when it had nothing usable. */
 export const suggestShorterLine = (request: LineRequest, { signal }: { signal?: AbortSignal } = {}): Promise<LineSuggestion[]> =>
   askForLines('/sync/shorten', request, signal);
