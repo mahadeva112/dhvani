@@ -163,7 +163,7 @@ import { ReviewVideoDock, type ReviewDockLine } from './review/ReviewVideoDock';
 import { useLiveTime } from './useLiveTime';
 import { makeDubDragFeed } from './useDubDrag';
 import { TrackStrip } from './TrackStrip';
-import type { MixerLevels, MixerTrack, TrackLevel } from './useTrackMixer';
+import { MAX_DB, MIN_DB, type MixerLevels, type MixerTrack, type TrackLevel } from './useTrackMixer';
 import { useFavoriteVoices } from '../services/favoriteVoicesService';
 import { PhoneticSmartTextarea } from './PhoneticSmartTextarea';
 import { SrtExportModal } from './SrtExportModal';
@@ -178,6 +178,8 @@ import { SyncProgressPage, useSyncPageView, useSyncRun } from './SyncProgressPag
 import { SyncAlignmentView } from './SyncAlignmentView';
 import { LinePair } from './LinePair';
 import { TimingLineCard } from './TimingLineCard';
+import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditPanels, useFillWindow } from './AudioEditPanels';
+import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { describeChange, joinPresetLabel, pickLengthByHand, presetName } from './SyncJoinSettings';
 import { presetSuggestion, type SyncJoinPreset } from '../services/syncPresets';
 import { lineTextNow } from '../services/syncPending';
@@ -804,6 +806,8 @@ interface ExpressDubWizardProps {
   onMixerLevelChange?: (track: MixerTrack, patch: Partial<TrackLevel>) => void;
   /** A track's peak level right now, 0 to 1, for its meter. */
   getTrackPeak?: (track: MixerTrack) => number;
+  /** What comes out right now, 0 to 1: the original, the dub and the music together. */
+  getMainPeak?: () => number;
   onReviewMute?: (muted: boolean) => void;
   /** Video edit open over the Dub step: the bar's fourth step, held by the app. */
   videoEditStep: boolean;
@@ -1016,6 +1020,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   mixerLevels,
   onMixerLevelChange,
   getTrackPeak,
+  getMainPeak,
   onReviewMute,
   videoEditStep: videoEditOpen,
   onVideoEditStep: setVideoEditOpen,
@@ -2984,6 +2989,40 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     },
     [cueLines]
   );
+  /*
+   * Audio edit's panels (Mock 1 + Mixer, 2026-12-26): the lines, the video and the meters over the timeline, the
+   * Mixer beside it. The page fills the window, so the timeline is always in sight under them.
+   */
+  const { panels: editPanels, change: changeEditPanels } = useAudioEditPanels();
+  const audioEditRef = useRef<HTMLElement>(null);
+  const audioEditHeight = useFillWindow(audioEditRef, activeStep === 3 && editingTiming && !videoEditOpen && hasDubAudio);
+  /** A line clicked in the list, for the timeline to pick and go to. */
+  const [linePick, setLinePick] = useState<{ key: string; n: number; play?: boolean } | null>(null);
+  const askLine = (key: string, play = false) => setLinePick((was) => ({ key, play, n: (was?.n ?? 0) + 1 }));
+  const [clipsByLine, setClipsByLine] = useState(false);
+  const [tracksHeight, setTracksHeight] = useState<number | undefined>(undefined);
+  const editReport = editingTiming ? activeJob?.syncReport : undefined;
+  const editLines = useMemo<AudioEditLine[]>(() => {
+    if (!editReport) return [];
+    const cueById = new Map(segments.map((seg) => [String(seg.id), seg]));
+    const colorOf = new Map(speakers.map((s) => [s.name, s.color]));
+    return editReport.units.map((unit) => {
+      const cues = unit.cueIds.flatMap((id) => cueById.get(String(id)) ?? []);
+      return {
+        key: unit.key,
+        number: unit.index + 1,
+        hue: clipsByLine ? hueOf(unit.index) : null,
+        start: unit.placedStart,
+        end: unit.placedEnd,
+        srcStart: unit.srcStart,
+        srcEnd: unit.srcEnd,
+        source: cues.length ? cues.map(getSourceText).join(' ') : unit.sourceText ?? '',
+        dub: cues.length ? cues.map(getTargetText).join(' ') : unit.text ?? '',
+        ...(multiSpeaker && unit.speaker && { speaker: unit.speaker, speakerColor: colorOf.get(unit.speaker) }),
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editReport, segments, clipsByLine, multiSpeaker, speakers]);
   /** Each track's meter reading, kept between renders so the meters don't restart. */
   const trackPeaks = useMemo(
     () => ({
@@ -6872,16 +6911,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         /** Once synced, the player is the zoomable sync timeline, with the mixer on its lanes and its own transport. */
         const syncedPlayer = Boolean(report) && !timingOpen;
         /** Speed and the review video, on whichever transport the player shows. */
+        const speedSelect = (
+          <Select
+            value={String(playbackRate)}
+            onChange={(v) => onPlaybackRateChange(Number(v))}
+            ariaLabel="Playback speed"
+            size="sm"
+            className="w-[4.5rem] font-mono"
+            options={[0.75, 1, 1.25, 1.5].map((r) => ({ value: String(r), label: `${r}×` }))}
+          />
+        );
         const playerExtras = (
           <>
-            <Select
-              value={String(playbackRate)}
-              onChange={(v) => onPlaybackRateChange(Number(v))}
-              ariaLabel="Playback speed"
-              size="sm"
-              className="w-[4.5rem] font-mono"
-              options={[0.75, 1, 1.25, 1.5].map((r) => ({ value: String(r), label: `${r}×` }))}
-            />
+            {speedSelect}
             {!reviewVideo.video && (
               <button
                 type="button"
@@ -6929,9 +6971,32 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <ChevronsRight className="w-4 h-4" />
               </button>
             </span>
-            {playerExtras}
+            {/* The video is one of the page's panels here (2026-12-26). */}
+            {speedSelect}
           </span>
         );
+        /** The two faders of the player, as the Mixer's strips: how loud they are heard here; the files stay as they are. */
+        const mixStrip = (track: MixerTrack, name: string) => {
+          const level = mixerLevels![track];
+          const soloed = trackMode === track;
+          return {
+            key: track,
+            name,
+            db: level.db,
+            min: MIN_DB,
+            max: MAX_DB,
+            hint: 'How loud you hear it here; no file changes.',
+            muted: level.muted,
+            soloed,
+            heard: !level.muted && (trackMode === 'both' || soloed),
+            live: true,
+            onDb: (db: number) => onMixerLevelChange?.(track, { db }),
+            onMute: () => onMixerLevelChange?.(track, { muted: !level.muted }),
+            onSolo: () => switchTrack(soloed ? 'both' : track),
+            getPeak: trackPeaks[track],
+          };
+        };
+        const hasMixer = Boolean(mixerLevels && onMixerLevelChange);
 
         // While Dub & sync runs, and right after it finishes: what it is doing, with no settings.
         if (syncPage.show && !syncPage.done) {
@@ -7092,6 +7157,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     return (
                       <TimingLineCard
                         bar
+                        wordless={editPanels.lines}
                         unit={unit}
                         picked={isPicked}
                         label={isPicked ? slot.label : null}
@@ -7105,6 +7171,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       />
                     );
                   }}
+                  bareBar={!extraLanes}
+                  pickRequest={extraLanes ? undefined : linePick}
+                  onClipsByLine={extraLanes ? undefined : setClipsByLine}
+                  onTracksHeight={extraLanes ? undefined : setTracksHeight}
+                  mixer={
+                    !extraLanes && hasMixer && editPanels.mixer
+                      ? { source: mixStrip('source', 'Original'), synth: mixStrip('synth', `${targetLanguage} dub`), getMain: getMainPeak }
+                      : null
+                  }
                   title={extraLanes ? 'Timeline' : undefined}
                   renderTrackHead={mixerLevels ? renderTrackHead : undefined}
                   speakerLanes={
@@ -7148,6 +7223,75 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           );
         };
 
+        /** Audio edit's row of panels and what they show, over its timeline. */
+        const renderAudioEditTop = () => {
+          const dubClock = { currentTime, isPlaying, getLiveTime, playbackRate };
+          const page = audioEditHeight ?? 700;
+          const height = topHeight(page, editPanels.share, tracksHeight);
+          const video = editPanels.video && !reviewVideoShown ? reviewVideo.video : null;
+          return (
+            <>
+              <AudioEditHeader
+                panels={editPanels}
+                onChange={changeEditPanels}
+                hasVideo={Boolean(reviewVideo.video)}
+                videoOut={Boolean(reviewVideo.video) && reviewVideoShown}
+                onAddVideo={() => {
+                  changeEditPanels({ video: true });
+                  reviewVideo.pick();
+                }}
+                onVideoBack={() => {
+                  setReviewVideoShown(false);
+                  changeEditPanels({ video: true });
+                }}
+                hasMixer={hasMixer}
+                onDone={() => setEditingTiming(false)}
+              />
+              {(editPanels.lines || video) && (
+                <>
+                  <div className="flex min-h-[100px]" style={{ height }}>
+                    {editPanels.lines && (
+                      <AudioEditLines lines={editLines} language={targetLanguage} pickedKey={timingPickedKey} time={dubClock} onGo={(key) => askLine(key)} onPlay={(key) => askLine(key, true)} />
+                    )}
+                    {video && (
+                      <V1RunsContext.Provider value={runs}>
+                        <AudioEditVideo
+                          video={video}
+                          picture={reviewClock}
+                          time={dubClock}
+                          lines={editLines}
+                          height={height}
+                          alone={!editPanels.lines}
+                          words={editPanels.words}
+                          onWords={(words) => changeEditPanels({ words })}
+                          onOut={() => {
+                            // The window opens now, inside the click; a browser blocks one opened later.
+                            reserveReviewWindow();
+                            setReviewVideoShown(true);
+                          }}
+                          onReplace={() => reviewVideo.pick()}
+                          onTogglePlay={onTogglePlay}
+                        />
+                      </V1RunsContext.Provider>
+                    )}
+                    {editPanels.meters && hasMixer && (
+                      <AudioEditMeters
+                        meters={(['source', 'synth'] as const).map((track) => ({
+                          label: track === 'source' ? 'SRC' : 'Dub',
+                          name: track === 'source' ? 'Original' : `${targetLanguage} dub`,
+                          on: isPlaying && mixStrip(track, '').heard,
+                          getPeak: trackPeaks[track],
+                        }))}
+                      />
+                    )}
+                  </div>
+                  <AudioEditSplit page={page} top={height} onShare={(share) => changeEditPanels({ share })} />
+                </>
+              )}
+            </>
+          );
+        };
+
         return (
         <div className="flex-1 flex flex-col gap-4 animate-in fade-in duration-200">
           {!hasDub && syncReport && <div className="flex justify-end">{syncReport}</div>}
@@ -7155,11 +7299,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           {/* Transport: the lines worth a listen play through it; once synced, the original over the synced dub */}
           {hasDub && (
             <section
+              ref={audioEditRef}
               aria-label="Player"
               data-menu-bounds=""
+              // Audio edit fills the window and no more (2026-12-26): its own parts scroll, the page does not.
+              style={timingOpen && !videoEditOpen && audioEditHeight ? { height: audioEditHeight, flex: 'none' } : undefined}
               // Edit timing (Mock C): the timeline, the line card and the dock as one DaVinci panel, split by dark lines, not cards.
               className={timingOpen && !videoEditOpen ? 'flex-1 bg-slate-900 border border-black/50 rounded-lg flex flex-col overflow-hidden' : 'bg-slate-900/90 border border-edge rounded-2xl px-4 py-3 flex flex-col gap-3'}
             >
+              {timingOpen && !videoEditOpen && renderAudioEditTop()}
               {timingOpen && !videoEditOpen && renderTimingEditor(undefined, undefined, undefined, timingTransport)}
               {report && renderTakes && timingTakesUnit && (
                 <FloatingWindow
@@ -7287,7 +7435,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               )}
               {/* The dock, once synced: what the next Sync uses on the left, what the dub is saved as on the right. */}
               {report && !isSyncing && (
-                <div className={timingOpen && !videoEditOpen ? 'flex flex-wrap items-center gap-2 px-3 py-2 border-t border-black/50 bg-slate-900' : 'flex flex-wrap items-center gap-2 pt-3 border-t border-edge'}>
+                <div className={timingOpen && !videoEditOpen ? 'shrink-0 flex flex-wrap items-center gap-2 px-3 py-1.5 border-t border-black/50 bg-slate-900' : 'flex flex-wrap items-center gap-2 pt-3 border-t border-edge'}>
                   {syncActions}
                   {syncReport}
                   <span className="flex-1 min-w-[1rem]" />

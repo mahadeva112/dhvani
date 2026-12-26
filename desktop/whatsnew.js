@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.58',
+    changes: [
+      'Audio edit is one page now: every line with its original and dub words side by side, the video beside them, and the timeline under both. Click a line to go to it, double-click to play it.',
+      'Audio edit has a Mixer: press its button for a fader, mute, solo and meter for the original, the dub, each speaker and each audio track.',
+      'Lines, Meters, Video and Mixer open and close from the top row. Drag the bar in the middle to give the lines or the timeline more room.',
+    ],
+  },
+  {
     version: '1.6.57',
     changes: [
       'Review: red, yellow and blue marks no longer flash on the lines and go. How each line fits its time now shows only when you press Fit, the timer icon above the list, in Cues and in Script.',

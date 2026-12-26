@@ -33,7 +33,9 @@ export const TimingLineCard: React.FC<{
   hue?: string | null;
   /** With `bar`: the picked line's fields, after its words. */
   fields?: React.ReactNode;
-}> = ({ unit, source, dub, currentTime, isPlaying, onTakes, flat = false, picked = false, bar = false, label = null, hue: chipHue = null, fields = null }) => {
+  /** With `bar`: the page's list of lines is open and has the words, so this row leaves them out and is lower. */
+  wordless?: boolean;
+}> = ({ unit, source, dub, currentTime, isPlaying, onTakes, flat = false, picked = false, bar = false, label = null, hue: chipHue = null, fields = null, wordless = false }) => {
   if (bar && !unit) return null;
   const box = flat ? 'h-[96px] bg-slate-900' : 'h-[112px] rounded-xl border border-edge bg-slate-950';
   const edge = flat ? 'border-black/50' : 'border-edge';
@@ -77,10 +79,10 @@ export const TimingLineCard: React.FC<{
       <section
         aria-label="Line"
         aria-live="polite"
-        className="min-h-[52px] shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-3 py-1 border-t border-black/50 bg-slate-900 min-w-0"
+        className={`${wordless ? 'min-h-[40px]' : 'min-h-[52px]'} shrink-0 flex flex-wrap items-center gap-x-3.5 gap-y-1 px-3 py-1 border-t border-black/50 bg-slate-900 min-w-0`}
         title={[source, dub].filter(Boolean).join('\n')}
       >
-        <div className="w-[9.5rem] shrink-0 flex flex-col gap-1" title={state}>
+        <div className={`shrink-0 flex ${wordless ? 'items-center gap-3' : 'w-[9.5rem] flex-col gap-1'}`} title={state}>
           <span className="flex items-center gap-2 min-w-0">
             {isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" aria-label="Playing" />}
             <span className="rounded px-1.5 font-mono text-[11px] font-semibold leading-[18px] text-slate-950 whitespace-nowrap" style={{ background: chipHue ?? hue }}>
@@ -94,14 +96,15 @@ export const TimingLineCard: React.FC<{
             </span>
           )}
         </div>
-        <div className="flex-1 min-w-[12rem] flex flex-col pl-3.5 border-l border-edge">
+        {!wordless && <div className="flex-1 min-w-[12rem] flex flex-col pl-3.5 border-l border-edge">
           <span className="text-[11px] leading-[16px] text-slate-400 truncate">{words(source, srcFrac, 'text-slate-400', 'text-slate-300', 'text-slate-500')}</span>
           {/* 14 px with a 21 px line, so Devanagari and Bangla matras are not cut */}
           <span className="text-[14px] leading-[21px] font-medium truncate">
             {words(dub, frac, 'text-slate-100', 'text-white underline decoration-2 underline-offset-[5px]', 'text-slate-500')}
           </span>
-        </div>
+        </div>}
         {picked && fields && <div className="pl-3.5 border-l border-edge">{fields}</div>}
+        {wordless && <span className="flex-1" />}
         {fit && (
           <span className={`font-mono text-[11px] tabular-nums ${unit.inSync ? 'text-emerald-300' : 'text-amber-300'}`} title="Where the dub starts against the original: + is late">
             {fit}

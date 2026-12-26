@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Audio edit: lines, video and Mixer on one page
+
+- **The lines and the video sit over the timeline.** Every line shows its original and dub words side by side; the words are underlined as they are said. A click goes to a line, a double-click plays it. Lines, Meters, Video and Mixer each open and close from the top row, and the bar between the two halves drags.
+- **Mixer opens from its button**, with a fader, mute, solo and meter for the original, the dub, each speaker and each audio track, and the level of everything together.
+- **The page fills the window.** Speakers' tracks share the height evenly; when there are more tracks than fit they scroll, with the ruler and the original kept in sight.
+
 ### Review: Fit on a button
 
 - **How each line fits its time shows only when Fit is on** (the timer icon over the list, in Cues and Script). Too long, tight and ends early used to be marked all the time in Script, and in Cues a guess came up under the lines and went as soon as the real fit was worked out. With Fit off no line has a coloured edge or a row of its own for its fit; its buttons still come on hover. Off at first; the choice is kept.
