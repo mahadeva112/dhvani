@@ -40,5 +40,5 @@ test('what the user has taught goes over a design; no design is the plain text',
 
 test('the fonts that come with the app are there, with their licences', () => {
   for (const f of BUNDLED_FONTS) assert.ok(existsSync(new URL(`../public/${f.file}`, import.meta.url)), f.file);
-  assert.ok(existsSync(new URL('../public/fonts/OFL-Eczar-Hind-Tiro.txt', import.meta.url)));
+  for (const licence of ['OFL-Eczar-Hind-Tiro.txt', 'OFL-Indian-languages.txt']) assert.ok(existsSync(new URL(`../public/fonts/${licence}`, import.meta.url)), licence);
 });

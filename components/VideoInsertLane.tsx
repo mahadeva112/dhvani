@@ -2613,8 +2613,10 @@ export const VideoInsertPicture: React.FC<{
   tracks?: VideoTracks | null;
   /** The clip picked on its lane, and how to save it: a blur box gets a frame to drag on the picture. */
   picked?: { id: string; onChange: (clip: VideoInsert) => void } | null;
-}> = ({ clips, limit, clock, tracks, picked = null }) => {
-  const layers = useMemo(() => insertLayers(clips, limit, tracks), [clips, limit, tracks]);
+  /** Only the clips that keep their own colour, or only the others: the first go over the picture's colour, the rest under it. */
+  own?: boolean;
+}> = ({ clips, limit, clock, tracks, picked = null, own }) => {
+  const layers = useMemo(() => insertLayers(clips, limit, tracks).filter((l) => own === undefined || Boolean(l.ownColor) === own), [clips, limit, tracks, own]);
   const near = (t: number) =>
     layers
       .filter((l) => l.end > t - 0.5 && l.start < t + MOUNT_AHEAD)

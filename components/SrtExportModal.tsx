@@ -200,7 +200,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   const view = useExportView();
   const inView = view.kind === 'cues' && !view.closing;
   const ticks = useExportTicks();
-  const [options, setOptions] = useState<SrtOptions>(() => loadSrtOptions(initialOptions || DEFAULT_SRT_OPTIONS));
+  const [options, setOptions] = useState<SrtOptions>(() => initialOptions ?? loadSrtOptions());
 
   const [copied, setCopied] = useState<boolean>(false);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -351,13 +351,11 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     }
   }, [initialOptions]);
 
-  // Save to localStorage & notify parent
+  // The page that opened it keeps them (a project can have limits of its own); alone, they are kept here.
   const handleUpdateOptions = (newOptions: SrtOptions) => {
     setOptions(newOptions);
-    saveSrtOptions(newOptions);
-    if (onOptionsChange) {
-      onOptionsChange(newOptions);
-    }
+    if (onOptionsChange) onOptionsChange(newOptions);
+    else saveSrtOptions(newOptions);
   };
 
   const handleApplyPreset = (presetId: string) => {

@@ -37,6 +37,38 @@ export const FONT_LANGUAGES: Record<string, FontLanguage> = {
   Tamil: { script: 'Tamil', own: 'தமிழ்', words: 'நதி வானம் பூமி சூரியன்', title: ['Noto Serif Tamil', 'Tiro Tamil', 'Mukta Malar'], captions: ['Mukta Malar', 'Noto Sans Tamil'] },
   Telugu: { script: 'Telugu', own: 'తెలుగు', words: 'నది ఆకాశం భూమి సూర్యుడు', title: ['Noto Serif Telugu', 'Tiro Telugu', 'Ramabhadra'], captions: ['Hind Guntur', 'Anek Telugu', 'Noto Sans Telugu'] },
 };
+/**
+ * How big a language is set beside Hindi at the same size, and how much goes
+ * on a line: Tamil and Malayalam words are long, Telugu, Kannada and Odia
+ * letters reach further up and down.
+ */
+export interface LanguageFit {
+  title: number;
+  captions: number;
+  /** Line height against the letter height. */
+  line: number;
+  /** Its share of the words a line. */
+  words: number;
+  /** Room added between words in its title face, in em. */
+  gap?: number;
+}
+const DEVANAGARI_FIT: LanguageFit = { title: 1, captions: 1, line: 1.3, words: 1 };
+const BENGALI_FIT: LanguageFit = { title: 0.92, captions: 1, line: 1.35, words: 1 };
+export const LANGUAGE_FIT: Record<string, LanguageFit> = {
+  Assamese: BENGALI_FIT,
+  Bengali: BENGALI_FIT,
+  Gujarati: { title: 1.12, captions: 1, line: 1.25, words: 1 },
+  Hindi: DEVANAGARI_FIT,
+  Kannada: { title: 0.86, captions: 1, line: 1.5, words: 0.75, gap: 0.12 },
+  Malayalam: { title: 0.76, captions: 0.9, line: 1.45, words: 0.5 },
+  Marathi: DEVANAGARI_FIT,
+  Nepali: DEVANAGARI_FIT,
+  Odia: { title: 0.92, captions: 1, line: 1.45, words: 1, gap: -0.1 },
+  Punjabi: { title: 0.92, captions: 1, line: 1.35, words: 1 },
+  Tamil: { title: 0.8, captions: 0.88, line: 1.4, words: 0.75 },
+  Telugu: { title: 0.86, captions: 1, line: 1.5, words: 0.75 },
+};
+
 /** The system's own Indian face: it draws them all, on every Windows computer. */
 const LAST = 'Nirmala UI';
 

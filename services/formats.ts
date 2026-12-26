@@ -5,7 +5,7 @@ import { DEFAULT_CAPTION_STYLE, normalizeCaptionStyle, type CaptionStyle } from 
 import { applyTextPreset, presetOfText, type TextPresetLook } from './textPresets.ts';
 import { newTextItem, normalizeTextItems, type TextItem } from './textOverlay.ts';
 import { clampTrim, cleanKeys, insertTrack, mainKeys, stillClip, topVideoTrack, videoInsertEnd, type ClipTransform, type Keyframe, type VideoInsert } from './videoEdit.ts';
-import { FONT_LANGUAGES, cleanLanguageFonts, fontFor, languageFontsText, languageOfWords, saidFonts, type LanguageFonts } from './languageFonts.ts';
+import { FONT_LANGUAGES, LANGUAGE_FIT, cleanLanguageFonts, fontFor, languageFontsText, languageOfWords, saidFonts, type LanguageFonts } from './languageFonts.ts';
 import { textScript } from './fontScript.ts';
 import { updateVideoInserts } from './videoInsertAudio.ts';
 import type { AudioFileRecord } from './syncEditModel.ts';
@@ -23,7 +23,7 @@ import { LOOKS, normalizeLooks, versionOf, type LookId, type LookVersion, type V
  * a zoom on V1) is written over.
  */
 
-/** The limits its captions are cut by (srtService): the app keeps these for every project. */
+/** The limits its captions are cut by (srtService srtOptionsFor): the project's own once a format is on it. */
 export interface FormatCues {
   words?: number;
   lines?: number;
@@ -71,6 +71,19 @@ export interface FormatCard {
   fadeIn?: number;
   fadeOut?: number;
 }
+/** Sizes and places for one shape of picture; what it leaves out is as the format has it. */
+export interface FormatPlace {
+  /** The captions: letter height, and how far from the edge, in % of the picture's height. */
+  size?: number;
+  margin?: number;
+  /** Words a line. */
+  words?: number;
+  titleSize?: number;
+  titleY?: number;
+}
+/** Up to 7:10 a reel, up to 6:5 a square, else wide. */
+export type PictureShape = 'tall' | 'square' | 'wide';
+export const pictureShape = (aspect: number): PictureShape => (aspect < 0.7 ? 'tall' : aspect < 1.2 ? 'square' : 'wide');
 export interface FormatParts {
   /** Only what the format says; the rest stays as the video's captions have it. */
   captions?: Partial<CaptionStyle>;
@@ -80,6 +93,8 @@ export interface FormatParts {
   title?: FormatTitle;
   /** The font of each dub language, for the title and the captions: it comes before the fonts in `captions` and `title`. */
   fonts?: LanguageFonts;
+  /** Sizes, line spacing and words a line suited to the dub language (languageFonts.ts), and to the picture's shape where it says so. */
+  fit?: { shapes?: Partial<Record<PictureShape, FormatPlace>> };
   logo?: FormatLogo;
   fade?: FormatFade;
   card?: FormatCard;
@@ -91,7 +106,8 @@ export interface FormatParts {
 export interface EditFormat {
   id: string;
   name: string;
-  from: 'said' | 'project' | 'ai';
+  /** ready: one that comes with Dhvani (readyFormats.ts). */
+  from: 'said' | 'project' | 'ai' | 'ready';
   /** The project it was read from. */
   source: string;
   at: number;
@@ -116,7 +132,8 @@ export interface PutFormat {
   captions?: { put: Partial<CaptionStyle>; was: Partial<CaptionStyle> | null };
   zoom?: Keyframe[];
   music?: { track: string; put: number; was: number };
-  cues?: { put: FormatCues; was: FormatCues };
+  /** The project's own caption limits; `was` null when it had none. */
+  cues?: { put: FormatCues; was: FormatCues | null };
 }
 
 const finite = (v: unknown, lo: number, hi: number): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
@@ -124,12 +141,13 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const ms = (s: number) => Math.round(s * 1000) / 1000;
+const tenth = (n: number) => Math.round(n * 10) / 10;
 /** Without the parts that hold nothing. */
 const held = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 
 /* ---------- what a format is made of, row by row ---------- */
 
-export type RowId = 'place' | 'color' | 'key' | 'letters' | 'caps' | 'behind' | 'motion' | 'cues' | 'title' | 'fonts' | 'logo' | 'fade' | 'card' | 'pace' | 'look' | 'music';
+export type RowId = 'place' | 'color' | 'key' | 'letters' | 'caps' | 'behind' | 'motion' | 'cues' | 'title' | 'fonts' | 'fit' | 'logo' | 'fade' | 'card' | 'pace' | 'look' | 'music';
 const CAPTION_ROWS: Partial<Record<RowId, readonly (keyof CaptionStyle)[]>> = {
   place: ['place', 'margin', 'offsetX'],
   color: ['color'],
@@ -149,6 +167,7 @@ export const FORMAT_ROWS: { id: RowId; label: string }[] = [
   { id: 'cues', label: 'Words a line' },
   { id: 'title', label: 'Title' },
   { id: 'fonts', label: 'Font by language' },
+  { id: 'fit', label: 'Size by language' },
   { id: 'logo', label: 'Logo' },
   { id: 'fade', label: 'Bottom fade' },
   { id: 'card', label: 'End card' },
@@ -220,6 +239,8 @@ export const rowText = (parts: FormatParts, id: RowId): string => {
       return `At the start, ${secs(parts.title!.seconds)}`;
     case 'fonts':
       return languageFontsText(parts.fonts!);
+    case 'fit':
+      return parts.fit!.shapes ? 'Suited to each language and picture shape' : 'Suited to each language';
     case 'logo':
       return `${parts.logo!.all ? 'On the whole video' : `At the end, ${secs(parts.logo!.seconds)}`}${parts.logo!.data ? '' : ', no picture yet'}`;
     case 'fade':
@@ -313,6 +334,17 @@ const cleanCard = (raw: unknown): FormatCard | undefined => {
     fadeOut: finite(r.fadeOut, 0, 5),
   });
 };
+const cleanFit = (raw: unknown): FormatParts['fit'] => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const given = obj(obj(raw).shapes);
+  const shapes: Partial<Record<PictureShape, FormatPlace>> = {};
+  for (const shape of ['tall', 'square', 'wide'] as const) {
+    const s = obj(given[shape]);
+    const place = held({ size: finite(s.size, 2, 15), margin: finite(s.margin, 0, 45), words: finite(s.words, 1, 15), titleSize: finite(s.titleSize, 2, 30), titleY: finite(s.titleY, 0, 1) });
+    if (Object.keys(place).length) shapes[shape] = place;
+  }
+  return Object.keys(shapes).length ? { shapes } : {};
+};
 export const cleanParts = (raw: unknown): FormatParts => {
   const r = obj(raw);
   const [c, p, m, d] = [obj(r.cues), obj(r.pace), obj(r.music), obj(r.fade)];
@@ -328,6 +360,7 @@ export const cleanParts = (raw: unknown): FormatParts => {
     cues: cues.words || cues.lines ? cues : undefined,
     title: cleanTitle(r.title),
     fonts: cleanLanguageFonts(r.fonts),
+    fit: cleanFit(r.fit),
     logo: cleanLogo(r.logo),
     fade: r.fade && typeof r.fade === 'object' ? { height: finite(d.height, 0.1, 1) ?? FADE_HEIGHTS.medium, strength: finite(d.strength, 0.1, 1) ?? FADE_STRENGTHS.medium } : undefined,
     card: cleanCard(r.card),
@@ -375,6 +408,8 @@ export interface FormatSpec {
   title?: { seconds?: number; color?: string; size?: number; place?: 'top' | 'middle' | 'bottom' };
   /** By language, for the title and captions alike or each its own. */
   fonts?: Record<string, string | { title?: string | null; captions?: string | null } | null>;
+  /** Sizes and words a line suited to each language. */
+  fit?: boolean;
   logo?: { seconds?: number; where?: 'end' | 'all'; size?: LogoSize; place?: LogoPlace };
   fade?: { height?: keyof typeof FADE_HEIGHTS; strength?: keyof typeof FADE_STRENGTHS };
   card?: { seconds?: number };
@@ -447,6 +482,11 @@ export const partsOfSpec = (raw: unknown, on: FormatParts = {}): FormatParts => 
   // A caption font named for no language is meant for all of them.
   const everywhere = s.captions && on.fonts && s.fonts === undefined ? obj(s.captions).font : undefined;
   if (typeof everywhere === 'string') next.fonts = saidFonts(Object.fromEntries(Object.keys(FONT_LANGUAGES).map((l) => [l, { captions: everywhere }])), on.fonts);
+  if (s.fit === null || s.fit === false) delete next.fit;
+  else if (s.fit === true) next.fit = on.fit ?? {};
+  // A size, place or number of words that is said is meant for every shape of picture.
+  const [saidCaptions, saidTitle] = [obj(s.captions), obj(s.title)];
+  if (next.fit && on.fit?.shapes && [saidCaptions.place, saidCaptions.size, saidCaptions.words, saidTitle.place, saidTitle.size].some((v) => v !== undefined)) next.fit = {};
   if (s.logo === null) delete next.logo;
   else if (s.logo) {
     const l = obj(s.logo);
@@ -484,7 +524,7 @@ export const SAID_LOOKS: { id: LookId; label: string }[] = LOOKS.filter((l) => l
 
 /* ---------- read from an edited project ---------- */
 
-type FormatJob = Pick<BatchJob, 'captionStyle' | 'videoTexts' | 'videoInserts' | 'videoTracks' | 'videoTrim' | 'videoLooks' | 'videoTransform' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes' | 'videoFormat'>;
+type FormatJob = Pick<BatchJob, 'captionStyle' | 'videoTexts' | 'videoInserts' | 'videoTracks' | 'videoTrim' | 'videoLooks' | 'videoTransform' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes' | 'videoFormat' | 'captionCues'>;
 
 /** The stretch the MP4 has. */
 const span = (job: Pick<FormatJob, 'videoTrim'>, length: number) => (job.videoTrim ? clampTrim(job.videoTrim, length) : { start: 0, end: length });
@@ -554,6 +594,37 @@ export const readFormat = (job: FormatJob, { length, cues }: { length: number; c
 
 /* ---------- put on a video ---------- */
 
+/** A format as it is for one language and shape of picture: its sizes, places, line spacing and words a line, where it says they fit (`fit`). */
+export const fitted = (parts: FormatParts, { language, titleLanguage = language, aspect, shade }: { language?: string | null; titleLanguage?: string | null; aspect?: number; /** The fine look the captions have already, kept where the format has none. */ shade?: CaptionStyle['shade'] }): FormatParts => {
+  if (!parts.fit) return parts;
+  const place = (aspect && parts.fit.shapes?.[pictureShape(aspect)]) || {};
+  const [own, ownTitle] = [LANGUAGE_FIT[language ?? ''], LANGUAGE_FIT[titleLanguage ?? '']];
+  const next: FormatParts = { ...parts };
+  const size = place.size ?? parts.captions?.size;
+  if (parts.captions && size !== undefined) {
+    // A book face used for the captions has its words as far apart as in a title.
+    const gap = own?.gap && parts.fonts?.captions[language!] === FONT_LANGUAGES[language!].title[0] ? own.gap : undefined;
+    next.captions = {
+      ...parts.captions,
+      size: tenth(size * (own?.captions ?? 1)),
+      ...(place.margin !== undefined && { margin: place.margin }),
+      ...(own && { shade: held({ ...(parts.captions.shade ?? shade), lineHeight: own.line, ...(gap && { wordSpacing: gap }) }) }),
+    };
+  }
+  const words = place.words ?? parts.cues?.words;
+  if (parts.cues && words) next.cues = { ...parts.cues, words: Math.max(1, Math.round(words * (own?.words ?? 1))) };
+  if (parts.title) {
+    const { look } = parts.title;
+    const base = place.titleSize ?? look.size;
+    next.title = {
+      ...parts.title,
+      y: place.titleY ?? parts.title.y,
+      look: { ...look, ...(base !== undefined && { size: tenth(base * (ownTitle?.title ?? 1)) }), ...(ownTitle && { shade: held({ ...look.shade, lineHeight: ownTitle.line, ...(ownTitle.gap && { wordSpacing: ownTitle.gap }) }) }) },
+    };
+  }
+  return next;
+};
+
 /** Where V1 changes its size: the start of a line, about every `every` seconds, never in the middle of what is said. */
 export const zoomTimes = (starts: number[], every: number, from: number, to: number): number[] => {
   const at = [...new Set(starts.map(ms))].filter((t) => t > from + 0.5 && t < to - 0.5).sort((a, b) => a - b);
@@ -574,7 +645,7 @@ export interface PutContext {
   starts: number[];
   /** Whether the video has captions to show. An Edit only video has none: their look is set all the same, and said to be waiting. */
   captioned?: boolean;
-  /** The caption limits the app has now. */
+  /** The caption limits the app has; a project's own are over them. */
   cues: FormatCues;
   /** The title's words; without them no title is put on. */
   title?: string;
@@ -583,6 +654,8 @@ export interface PutContext {
   language?: string | null;
   /** Whether this computer has a font that draws the language. */
   draws?: (font: string, language: string) => boolean;
+  /** The picture's shape, width / height. */
+  aspect?: number;
   /** The logo as a file, made from its data. */
   logo?: File | null;
   /** The bottom fade as a picture in the video's shape. */
@@ -603,9 +676,9 @@ export interface PutResult {
 }
 
 /** The project with the format on it gone again: only what was put there, and only where nobody changed it since. */
-export const takeOffFormat = (job: FormatJob): { updates: Partial<FormatJob>; render: boolean; cues: FormatCues | null } => {
+export const takeOffFormat = (job: FormatJob): { updates: Partial<FormatJob>; render: boolean } => {
   const on = job.videoFormat;
-  if (!on || on.kept) return { updates: {}, render: false, cues: null };
+  if (!on || on.kept) return { updates: {}, render: false };
   const updates: Partial<FormatJob> = { videoFormat: null };
   if (on.textId) updates.videoTexts = (job.videoTexts ?? []).filter((t) => t.id !== on.textId);
   const clips = job.videoInserts ?? [];
@@ -613,6 +686,7 @@ export const takeOffFormat = (job: FormatJob): { updates: Partial<FormatJob>; re
   // A video card's own sound goes with it.
   if (left.length < clips.length) Object.assign(updates, updateVideoInserts(job, left, Infinity, []));
   if (on.lookId) updates.videoLooks = (job.videoLooks ?? []).filter((l) => l.id !== on.lookId);
+  if (on.cues && same(job.captionCues, on.cues.put)) updates.captionCues = on.cues.was;
   if (on.captions && same(job.captionStyle, on.captions.put)) updates.captionStyle = on.captions.was;
   if (on.zoom) {
     const { zoom, ...rest } = cleanKeys(job.videoTransform?.keys) ?? {};
@@ -625,14 +699,16 @@ export const takeOffFormat = (job: FormatJob): { updates: Partial<FormatJob>; re
     updates.syncAudioTracks = tracks!.map((t) => (t === track ? { ...t, gainDb: on.music!.was } : t));
     updates.syncEdits = 'syncEdits' in updates ? updates.syncEdits : job.syncEdits;
   }
-  return { updates, render, cues: on.cues?.was ?? null };
+  return { updates, render };
 };
 
 /** The format on a project, in the place of one put on before and not kept. */
 export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): PutResult => {
   const off = takeOffFormat(was);
   const job = { ...was, ...off.updates } as FormatJob;
-  const { parts } = format;
+  const words = ctx.title?.trim() ?? '';
+  const titleLanguage = languageOfWords(textScript(words)?.name ?? null, ctx.language ?? null);
+  const parts = fitted(format.parts, { language: ctx.language, titleLanguage, aspect: ctx.aspect, shade: job.captionStyle?.shade });
   const updates: Partial<FormatJob> = { ...off.updates };
   const on: PutFormat = { id: format.id, name: format.name };
   const done: string[] = [];
@@ -666,27 +742,29 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     for (const { id } of FORMAT_ROWS) if ((CAPTION_ROWS[id] || id === 'caps') && hasRow(parts, id)) done.push(said(id));
     if ((parts.captions || parts.caps) && ctx.captioned === false) needs.push({ row: 'place', text: 'Captions: this video has none to show; their look waits for a dub' });
   }
-  // The limits as they were before this format, or the one it takes the place of.
-  const cuesNow = off.cues ?? ctx.cues;
   if (parts.cues) {
+    const cuesNow = { ...ctx.cues, ...job.captionCues };
     const { words = cuesNow.words, lines = cuesNow.lines, seconds = cuesNow.seconds } = parts.cues;
     // Room for that many words: said in words, a format names no letters.
     const chars = parts.cues.chars ?? Math.max(cuesNow.chars ?? 0, Math.min(50, (words ?? 5) * 8));
-    on.cues = { put: { words, lines, seconds, chars }, was: cuesNow };
+    on.cues = { put: { words, lines, seconds, chars }, was: job.captionCues ?? null };
+    updates.captionCues = on.cues.put;
     done.push(said('cues'));
   }
   if (parts.title) {
-    const words = ctx.title?.trim();
     if (words) {
       const from = ms(start);
       const base: TextItem = { ...newTextItem(from, length, ctx.newId()), text: words, sub: ctx.sub?.trim() ?? '', x: parts.title.x, y: parts.title.y, start: from, end: ms(Math.min(end, from + parts.title.seconds)) };
-      const text = { ...applyTextPreset(base, parts.title.look), ...fontOf('title', languageOfWords(textScript(words)?.name ?? null, ctx.language ?? null)) };
+      const text = { ...applyTextPreset(base, parts.title.look), ...fontOf('title', titleLanguage) };
+      // Lines broken by hand stay as they are.
+      if (words.includes('\n') && text.shade?.lines) text.shade = { ...text.shade, lines: 'keep' };
       updates.videoTexts = [...(job.videoTexts ?? []), text].sort((a, b) => a.start - b.start);
       on.textId = text.id;
       done.push(said('title'));
     } else needs.push({ row: 'title', text: 'The title’s words' });
   }
   if (setIn.length) done.push(`Fonts: ${setIn.join(', ')}`);
+  if (parts.fit && ctx.language && LANGUAGE_FIT[ctx.language]) done.push(`Sizes and words a line: for ${ctx.language}`);
   // Each over the one before: the fade, the logo on it, the card over both.
   let clips = job.videoInserts ?? [];
   const add = (fresh: VideoInsert, limit: number) => {
@@ -702,9 +780,9 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     const { all, seconds, transform, opacity, fadeIn, fadeOut } = parts.logo;
     if (ctx.logo) {
       const from = all ? start : Math.max(start, end - seconds);
-      on.clipId = add(stillClip(ctx.newId(), ctx.logo, from, 2, 'image', ms(end - from), held({ transform, opacity, fadeIn, fadeOut })), end);
+      on.clipId = add(stillClip(ctx.newId(), ctx.logo, from, 2, 'image', ms(end - from), { ...held({ transform, opacity, fadeIn, fadeOut }), ownColor: true }), end);
       done.push(said('logo'));
-    } else needs.push({ row: 'logo', text: 'The logo’s picture: add it to the format' });
+    } else needs.push({ row: 'logo', text: format.from === 'ready' ? 'The logo’s picture: copy this format and add it to the copy' : 'The logo’s picture: add it to the format' });
   }
   let sound: AudioFileRecord[] = [];
   if (parts.card) {
@@ -766,16 +844,4 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
   }
   updates.videoFormat = on;
   return { updates, render, done, needs };
-};
-
-/**
- * The caption limits the app should have now that a project's format went from
- * `was` to `is`: put on, taken off, or either by Undo. The limits are the
- * app's, not the project's, so Undo alone would leave them. Null when they
- * stay, as they do once the user has set them by hand.
- */
-export const cuesAfter = (was: PutFormat | null | undefined, is: PutFormat | null | undefined, now: FormatCues): FormatCues | null => {
-  if (is?.cues) return same(is.cues.put, was?.cues?.put) || same(is.cues.put, now) ? null : is.cues.put;
-  if (!was?.cues || (is && was.kept) || !same(now, was.cues.put)) return null;
-  return was.cues.was;
 };

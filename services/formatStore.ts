@@ -3,10 +3,11 @@ import type { BatchJob } from '../types';
 import { apiGet, apiGetBlob, apiJson, apiPutBlob } from './apiClient.ts';
 import { fontDrawsScript, fontInstalled, textScript } from './fontScript.ts';
 import { isEditOnly } from './editOnly.ts';
-import { LOGO_SIZES, SAID_LOOKS, cleanFormat, cleanParts, fadeName, partsOfSpec, readFormat, withLanguageFonts, type EditFormat, type FormatCues, type FormatParts, type PutContext } from './formats.ts';
+import { LOGO_SIZES, SAID_LOOKS, cleanFormat, cleanParts, fadeName, findFormat, partsOfSpec, readFormat, withLanguageFonts, type EditFormat, type FormatParts, type PutContext } from './formats.ts';
 import { FONT_LANGUAGES, fontLanguage, languageOfWords } from './languageFonts.ts';
 import { loadTimelineAudio } from './originalAudio.ts';
-import { loadSrtOptions, saveSrtOptions, type SrtOptions } from './srtService.ts';
+import { READY_FORMATS } from './readyFormats.ts';
+import { cuesOf, loadSrtOptions, srtOptionsFor } from './srtService.ts';
 import { syncedSegments } from './syncService.ts';
 
 /*
@@ -30,6 +31,10 @@ const subscribe = (l: () => void) => {
   return () => void listeners.delete(l);
 };
 export const formatsNow = () => kept.formats;
+/** The user's own first, then the ones that come with Dhvani. */
+export const withReady = (own: EditFormat[]) => [...own, ...READY_FORMATS];
+/** The format a name means among all of them: the user's own comes before one that comes with Dhvani. */
+export const findAnyFormat = (own: EditFormat[], asked: string) => findFormat(withReady(own), asked) ?? findFormat(own, asked) ?? findFormat(READY_FORMATS, asked);
 export const useFormats = () => useSyncExternalStore(subscribe, formatsNow);
 export const loadFormats = async () => {
   show(await apiGet<Kept>('/formats'));
@@ -208,14 +213,6 @@ const framePicture = (name: string, aspect: number, paint: (ctx: CanvasRendering
 
 /* ---------- on a project ---------- */
 
-const cuesOf = (o: SrtOptions): FormatCues => ({ words: o.maxWordsPerLine, lines: o.maxLinesPerCue, seconds: o.maxDurationSeconds, chars: o.maxCharsPerLine });
-export const cuesNow = () => cuesOf(loadSrtOptions());
-/** Gives the app these caption limits; the caller tells the page (SRT_OPTIONS_EVENT). */
-export const putCues = ({ words, lines, seconds, chars }: FormatCues) => {
-  const now = loadSrtOptions();
-  saveSrtOptions({ ...now, maxWordsPerLine: words ?? now.maxWordsPerLine, maxLinesPerCue: lines ?? now.maxLinesPerCue, maxDurationSeconds: seconds ?? now.maxDurationSeconds, maxCharsPerLine: chars ?? now.maxCharsPerLine });
-};
-
 /** Whether a font of this computer draws a language's own letters. */
 export const drawsLanguage = (font: string, language: string): boolean => {
   const script = textScript(FONT_LANGUAGES[language]?.words);
@@ -230,7 +227,7 @@ const fontsOf = (job: BatchJob, parts: FormatParts): FormatParts => {
 };
 /** A project's format, its logo's picture and its end card in it. */
 export const formatOfProject = async (job: BatchJob, length: number): Promise<FormatParts> => {
-  const { parts: read, logoFile: file, cardFile } = readFormat(job, { length, cues: cuesNow() });
+  const { parts: read, logoFile: file, cardFile } = readFormat(job, { length, cues: cuesOf(srtOptionsFor(job)) });
   let parts = fontsOf(job, read);
   if (parts.card && cardFile) {
     const was = parts.card;
@@ -247,7 +244,7 @@ export const putContext = (job: BatchJob, format: EditFormat, length: number, { 
   const { fade } = format.parts;
   // Edit only has a silent dub with no lines in it: what is said is the video's own transcript.
   const said = job.syncReport && !isEditOnly(job) ? syncedSegments(segments, job.syncReport) : segments;
-  return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), language: fontLanguage(job.language), draws: drawsLanguage, cues: cuesNow(), logo: logoFile(format.parts), fade: fade ? framePicture(fadeName(fade.height), aspect, (ctx, w, h) => paintFade(ctx, fade.height, 1, w, h)) : null, black: words.card ? framePicture('Black.png', aspect, (ctx, w, h) => ctx.fillRect(0, 0, w, h)) : null, newId: () => crypto.randomUUID() };
+  return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), language: fontLanguage(job.language), draws: drawsLanguage, aspect, cues: cuesOf(loadSrtOptions()), logo: logoFile(format.parts), fade: fade ? framePicture(fadeName(fade.height), aspect, (ctx, w, h) => paintFade(ctx, fade.height, 1, w, h)) : null, black: words.card ? framePicture('Black.png', aspect, (ctx, w, h) => ctx.fillRect(0, 0, w, h)) : null, newId: () => crypto.randomUUID() };
 };
 
 /* ---------- as a file, for the team ---------- */

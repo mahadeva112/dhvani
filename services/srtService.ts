@@ -1,4 +1,5 @@
-import { AudioSegment, SubtitleConfiguration, WordTimestamp } from "../types";
+import type { AudioSegment, BatchJob, SubtitleConfiguration, WordTimestamp } from "../types";
+import type { FormatCues } from "./formats";
 import { segmentsOnVoice, type VoiceWord } from "./voiceWords";
 import { buildScriptFile } from "./scriptShare";
 import { buildCues, frameCues, sanitizeCues, vlen, CueBudget, TimedCue, TimedWord } from "./subtitleCues";
@@ -110,6 +111,14 @@ export const loadSrtOptions = (fallback: SrtOptions = DEFAULT_SRT_OPTIONS): SrtO
   } catch {}
   return fallback;
 };
+
+/** The limits of these options, as a format and a project keep them. */
+export const cuesOf = (o: SrtOptions): FormatCues => ({ words: o.maxWordsPerLine, lines: o.maxLinesPerCue, seconds: o.maxDurationSeconds, chars: o.maxCharsPerLine });
+/** The options with a project's own limits over them. */
+export const withCues = (o: SrtOptions, cues: FormatCues | null | undefined): SrtOptions =>
+  cues ? { ...o, maxWordsPerLine: cues.words ?? o.maxWordsPerLine, maxLinesPerCue: cues.lines ?? o.maxLinesPerCue, maxDurationSeconds: cues.seconds ?? o.maxDurationSeconds, maxCharsPerLine: cues.chars ?? o.maxCharsPerLine } : o;
+/** What a project's captions are cut by: the app's options, with the limits a format gave this project alone. */
+export const srtOptionsFor = (job: Pick<BatchJob, 'captionCues'> | null | undefined): SrtOptions => withCues(loadSrtOptions(), job?.captionCues);
 
 const pickLimits = ({ maxWordsPerLine, maxLinesPerCue, maxCharsPerLine, maxDurationSeconds }: SrtOptions) => ({
   maxWordsPerLine,

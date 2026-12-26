@@ -507,6 +507,8 @@ export interface BatchJob {
   videoGenerations?: import('./services/videoEdit').VideoGenerations | null;
   /** The app's memory in this project: what is off in it, and the settings it started with (services/memory.ts). */
   memory?: import('./services/memory').ProjectMemory;
+  /** The caption limits of this project alone (words a line, lines at once), as a format set them; unset, the app's own hold (srtService srtOptionsFor). */
+  captionCues?: import('./services/formats').FormatCues | null;
   /** The format on this video (services/formats.ts): what it put here, and what was there before, until it is kept. */
   videoFormat?: import('./services/formats').PutFormat | null;
   /** Video edit's Story: the raw footage as it was looked through and what was asked for (services/story.ts); the films are timelines. */

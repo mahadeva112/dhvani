@@ -12,9 +12,9 @@ import { isAudioClip } from './syncEditModel.ts';
  */
 
 /** What makes a timeline: the picture's edit, its sound mix and how captions look. */
-export const TIMELINE_FIELDS = ['videoTrim', 'leadIn', 'videoInserts', 'videoTracks', 'videoMix', 'videoTexts', 'videoFrame', 'videoLooks', 'videoCutFx', 'videoTransform', 'videoFormat', 'captionStyle'] as const satisfies readonly (keyof BatchJob)[];
+export const TIMELINE_FIELDS = ['videoTrim', 'leadIn', 'videoInserts', 'videoTracks', 'videoMix', 'videoTexts', 'videoFrame', 'videoLooks', 'videoCutFx', 'videoTransform', 'videoFormat', 'captionStyle', 'captionCues'] as const satisfies readonly (keyof BatchJob)[];
 /** What a new, empty timeline starts with from the one it was made in. */
-const KEPT = new Set<string>(['leadIn', 'videoMix', 'captionStyle']);
+const KEPT = new Set<string>(['leadIn', 'videoMix', 'captionStyle', 'captionCues']);
 
 export type TimelineFields = Partial<Pick<BatchJob, (typeof TIMELINE_FIELDS)[number]>> & {
   /** The added sounds: their clips and tracks. */

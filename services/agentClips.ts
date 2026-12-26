@@ -65,6 +65,7 @@ export const clipsState = (
     ...(c.opacity !== undefined ? { opacity: c.opacity } : {}),
     ...(c.blend ? { blend: c.blend } : {}),
     ...(c.detached ? { detached: true } : {}),
+    ...(c.ownColor ? { ownColor: true } : {}),
     ...(c.stabilise ? { stabilise: true } : {}),
     ...(c.mask ? { mask: c.mask } : {}),
     ...(c.transform ? { transform: c.transform } : {}),
@@ -98,6 +99,8 @@ export type ClipOp =
       fadeOut?: number;
       blend?: string;
       stabilise?: boolean;
+      /** The video's picture colour leaves it as it is (a logo). */
+      ownColor?: boolean;
       mask?: unknown;
       detached?: boolean;
       blur?: number;
@@ -178,6 +181,7 @@ export const changeClip = (
         if (!isBlendMode(change.blend)) throw new Error('blend is normal, screen, multiply, overlay or add.');
         next.blend = change.blend === 'normal' ? undefined : change.blend;
       }
+      if (change.ownColor !== undefined) next.ownColor = change.ownColor || undefined;
       if (change.stabilise !== undefined) next.stabilise = change.stabilise || undefined;
       if (change.mask !== undefined) next.mask = change.mask === null ? undefined : normalizeMask(change.mask) ?? undefined;
       if (change.detached !== undefined) next.detached = change.detached || undefined;

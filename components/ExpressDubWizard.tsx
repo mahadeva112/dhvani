@@ -115,6 +115,8 @@ import {
   SrtOptions,
   loadSrtOptions,
   saveSrtOptions,
+  cuesOf,
+  withCues,
   adjustSegmentsForDubbedTimeline,
   SubtitleExportChoice,
   loadSubtitleExportChoice,
@@ -823,7 +825,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'scriptCheck' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'captionCues' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'scriptCheck' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -1346,13 +1348,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setVideoEditOpen(false);
     leaveExport();
   }, [activeJob?.id, activeStep]);
-  const [srtOptions, setSrtOptions] = useState<SrtOptions>(() => loadSrtOptions());
+  const [appSrtOptions, setAppSrtOptions] = useState<SrtOptions>(() => loadSrtOptions());
   // Set by the memory as a project starts.
   useEffect(() => {
-    const again = () => setSrtOptions(loadSrtOptions());
+    const again = () => setAppSrtOptions(loadSrtOptions());
     window.addEventListener(SRT_OPTIONS_EVENT, again);
     return () => window.removeEventListener(SRT_OPTIONS_EVENT, again);
   }, []);
+  /** What this project's captions are cut by: a format gives a project limits of its own. */
+  const captionCues = activeJob?.captionCues ?? null;
+  const srtOptions = useMemo(() => withCues(appSrtOptions, captionCues), [appSrtOptions, captionCues]);
+  const changeSrtOptions = (options: SrtOptions) => {
+    const own = captionCues && onUpdateJobFields;
+    // The project's own limits stay with it; the rest is the app's, for every project.
+    if (own && JSON.stringify(cuesOf(options)) !== JSON.stringify(cuesOf(srtOptions))) own({ captionCues: cuesOf(options) });
+    const next = own ? withCues(options, cuesOf(appSrtOptions)) : options;
+    setAppSrtOptions(next);
+    saveSrtOptions(next);
+  };
   /** The language and timing last chosen in Export subtitles, shown on the Export subtitles button. */
   const [subtitleChoice, setSubtitleChoice] = useState<SubtitleExportChoice>(loadSubtitleExportChoice);
   const [exportSuccessMessage, setExportSuccessMessage] = useState<string | null>(null);
@@ -2286,8 +2299,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     if (!activeJob || activeJob.id !== jobId) throw new Error('The project was not open when the subtitles were to be cut.');
     const options = aiSrtOptions(srtOptions, args, { presets: SRT_PRESETS, withLineCount, frameRates: SUBTITLE_FRAME_RATES });
     if (JSON.stringify(options) !== JSON.stringify(srtOptions)) {
-      setSrtOptions(options);
-      saveSrtOptions(options);
+      changeSrtOptions(options);
     }
     const srt = syncedSrtWith(options);
     if (!srt) throw new Error('This project has no synced dub lines to cut subtitles from. Run dhvani_app_dub_sync first.');
@@ -7450,10 +7462,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onRedo={reviewUndo.redo}
               captionLimits={{ maxChars: srtOptions.maxCharsPerLine, maxLines: srtOptions.maxLinesPerCue }}
               srtOptions={srtOptions}
-              onSrtOptionsChange={(options) => {
-                setSrtOptions(options);
-                saveSrtOptions(options);
-              }}
+              onSrtOptionsChange={changeSrtOptions}
               captionWords={videoEditSaidWords}
               captionStyle={captionStyle}
               onCaptionStyleChange={(style) => onUpdateJobFields?.({ captionStyle: style })}
@@ -8176,7 +8185,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         targetLanguage={targetLanguage}
         fileStem={activeJob ? projectFileStem(activeJob) : undefined}
         initialOptions={srtOptions}
-        onOptionsChange={(newOpts) => setSrtOptions(newOpts)}
+        onOptionsChange={changeSrtOptions}
         synthAudioDuration={activeJob?.synthAudioBuffer?.duration}
         hasSynthAudio={!!activeJob?.synthesizedAudioUrl}
         syncedSegments={syncedCues}

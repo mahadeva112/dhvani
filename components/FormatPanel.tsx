@@ -3,7 +3,8 @@ import { Check, CircleAlert } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { reportError } from '../services/errorPopup';
 import { formatSummary, putFormat, takeOffFormat, type PutResult } from '../services/formats';
-import { USE_FORMAT_EVENT, cardOf, loadFormats, openFormatsWindow, pickFormat, pickedFormat, putContext, useFormats } from '../services/formatStore';
+import { USE_FORMAT_EVENT, cardOf, loadFormats, openFormatsWindow, pickFormat, pickedFormat, putContext, useFormats, withReady } from '../services/formatStore';
+import { aboutReady } from '../services/readyFormats';
 import { Select } from './Select';
 
 /*
@@ -28,7 +29,8 @@ export const FormatPanel: React.FC<{
   const now = useRef({ project, length, aspect });
   now.current = { project, length, aspect };
   const [busy, setBusy] = useState(false);
-  const formats = useFormats();
+  const own = useFormats();
+  const formats = withReady(own);
   const [pick, setPick] = useState(pickedFormat);
   const [title, setTitle] = useState('');
   const [sub, setSub] = useState('');
@@ -74,9 +76,7 @@ export const FormatPanel: React.FC<{
   };
   return (
     <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar flex flex-col gap-3 p-2.5 [&>*]:shrink-0">
-      {!format ? (
-        <p className="text-[12px] leading-relaxed text-slate-400">No format yet. Say how your videos are edited, or save how this one is.</p>
-      ) : (
+      {format && (
         <>
           <Select
             size="sm"
@@ -87,9 +87,9 @@ export const FormatPanel: React.FC<{
               setPick(id);
               pickFormat(id);
             }}
-            options={formats.map((f) => ({ value: f.id, label: f.name }))}
+            options={formats.map((f) => ({ value: f.id, label: f.name, group: f.from === 'ready' ? 'Ready-made' : 'Yours' }))}
           />
-          <p className="text-[11.5px] leading-relaxed text-slate-400">{formatSummary(format)}</p>
+          <p className="text-[11.5px] leading-relaxed text-slate-400">{aboutReady(format.id) || formatSummary(format)}</p>
           {format.parts.title && (
             <label className="flex flex-col gap-1 text-[11px] text-slate-400">
               The title’s words

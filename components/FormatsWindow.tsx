@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ClipboardList, Film, FolderOpen, ImagePlus, Loader2, MessageSquare, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ClipboardList, Copy, Film, FolderOpen, ImagePlus, Loader2, MessageSquare, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { DEFAULT_CAPTION_STYLE, drawCaption, normalizeCaptionStyle } from '../services/captionStyle';
 import { reportError } from '../services/errorPopup';
-import { FADE_HEIGHTS, FADE_STRENGTHS, FORMAT_ROWS, KEY_WORDS, LOGO_PLACES, LOGO_SIZES, SAID_LOOKS, cleanFormat, formatSummary, hasRow, logoPlace, partsOfSpec, rowText, withoutRows, type EditFormat, type FormatParts, type RowId } from '../services/formats';
+import { FADE_HEIGHTS, FADE_STRENGTHS, FORMAT_ROWS, KEY_WORDS, LOGO_PLACES, LOGO_SIZES, SAID_LOOKS, cleanFormat, fitted, formatSummary, hasRow, logoPlace, partsOfSpec, rowText, withoutRows, type EditFormat, type FormatParts, type RowId } from '../services/formats';
 import { FONT_LANGUAGES, fontFor, fontLanguage } from '../services/languageFonts';
 import { changeFormats, deleteFormat, drawsLanguage, formatOfProject, formatsFile, loadFormats, paintFade, readFormatsFile, saveFormat, showFormatOnVideo, understandFormat, useFormats, withCard, withLogo } from '../services/formatStore';
 import { projectName } from '../services/projects';
+import { READY_FORMATS, aboutReady, isWideReady } from '../services/readyFormats';
 import { drawTextItem, newTextItem } from '../services/textOverlay';
 import { applyTextPreset } from '../services/textPresets';
 import { lookMath, svgMatrixValues } from '../services/videoLooks';
@@ -33,8 +34,9 @@ const Switch: React.FC<{ on: boolean; onChange: (on: boolean) => void; label: st
 );
 
 /** How the format looks: its colour on a plain picture, the title, a caption and the logo. */
-export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; className?: string; /** The dub language its words are shown in. */ language?: string }> = ({ parts, tall = false, className = '', language = 'English' }) => {
+export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; className?: string; /** The dub language its words are shown in. */ language?: string }> = ({ parts: format, tall = false, className = '', language = 'English' }) => {
   const ref = useRef<HTMLCanvasElement>(null);
+  const parts = useMemo(() => fitted(format, { language, aspect: tall ? 9 / 16 : 16 / 9 }), [format, language, tall]);
   const [logo, setLogo] = useState<HTMLImageElement | null>(null);
   const data = parts.logo?.data ?? '';
   useEffect(() => {
@@ -64,15 +66,7 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
     };
     draw();
     if (parts.fade) paintFade(ctx, parts.fade.height, parts.fade.strength, w, h);
-    const zoom = parts.logo?.transform?.zoom ?? 1;
-    // An end card has the picture to itself, after all of this.
-    if (logo && (parts.logo?.all || zoom < 0.9)) {
-      const fit = Math.min(w / logo.width, h / logo.height) * zoom;
-      ctx.globalAlpha = parts.logo?.opacity ?? 1;
-      ctx.drawImage(logo, w / 2 + (parts.logo?.transform?.x ?? 0) * w - (logo.width * fit) / 2, h / 2 + (parts.logo?.transform?.y ?? 0) * h - (logo.height * fit) / 2, logo.width * fit, logo.height * fit);
-      ctx.globalAlpha = 1;
-    }
-    // As in the video: the colour is on the logo and the fade too, not on the title and the captions.
+    // As in the video: the colour is on the picture and the fade, not on the logo, the title and the captions.
     if (parts.look) {
       const m = svgMatrixValues(lookMath(parts.look)).split(' ').map(Number);
       const picture = ctx.getImageData(0, 0, w, h);
@@ -82,6 +76,14 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
         for (let c = 0; c < 3; c++) d[i + c] = 255 * (m[c * 5] * r + m[c * 5 + 1] * g + m[c * 5 + 2] * b + m[c * 5 + 4]);
       }
       ctx.putImageData(picture, 0, 0);
+    }
+    const zoom = parts.logo?.transform?.zoom ?? 1;
+    // An end card has the picture to itself, after all of this.
+    if (logo && (parts.logo?.all || zoom < 0.9)) {
+      const fit = Math.min(w / logo.width, h / logo.height) * zoom;
+      ctx.globalAlpha = parts.logo?.opacity ?? 1;
+      ctx.drawImage(logo, w / 2 + (parts.logo?.transform?.x ?? 0) * w - (logo.width * fit) / 2, h / 2 + (parts.logo?.transform?.y ?? 0) * h - (logo.height * fit) / 2, logo.width * fit, logo.height * fit);
+      ctx.globalAlpha = 1;
     }
     if (parts.title) {
       const item = applyTextPreset({ ...newTextItem(0, 10, 'p'), text: latin ? 'Your title' : FONT_LANGUAGES[language].own, x: parts.title.x, y: parts.title.y }, parts.title.look);
@@ -112,6 +114,7 @@ const START: Partial<Record<RowId, unknown>> = {
   cues: { captions: { words: 5, lines: 1 } },
   title: { title: { seconds: 3 } },
   fonts: { fonts: {} },
+  fit: { fit: true },
   logo: { logo: { seconds: 2 } },
   fade: { fade: {} },
   card: { card: {} },
@@ -231,8 +234,9 @@ const Controls: React.FC<{ id: RowId; parts: FormatParts; onSay: (spec: unknown)
 };
 
 const HINTS: Partial<Record<RowId, string>> = {
-  cues: 'The app’s caption setting: other projects get it too',
+  cues: 'For this format’s videos; other projects keep the app’s own',
   title: 'Its words are asked for with each video',
+  fit: 'Letter size, line spacing and words a line that suit each language',
   caps: 'English and other Latin letters; Indian scripts have none',
   fade: 'Black from the bottom, under the captions and the logo',
   card: 'After the video ends, so nothing is covered',
@@ -359,6 +363,18 @@ export const FormatsWindow: React.FC<{
         asking.current = null;
         setBusy(false);
       }
+    }
+  };
+  /** One that comes with Dhvani stays as it is: what is changed is a copy. */
+  const copy = (f: EditFormat) => {
+    setTall(!isWideReady(f.id));
+    setDraft({ id: null, name: freeName(f.name), from: 'said', source: '', parts: f.parts, off: new Set(), rules: f.rules, ask: '' });
+  };
+  const freeName = (name: string) => {
+    const has = new Set(formats.map((f) => f.name.toLowerCase()));
+    for (let n = 1; ; n++) {
+      const free = n === 1 ? `My ${name}` : `My ${name} ${n}`;
+      if (!has.has(free.toLowerCase())) return free;
     }
   };
   const edit = (f: EditFormat) => setDraft({ id: f.id, name: f.name, from: f.from, source: f.source, parts: f.parts, off: new Set(), rules: f.rules, ask: '' });
@@ -548,7 +564,7 @@ export const FormatsWindow: React.FC<{
           </div>
           <div className="min-h-0 border-l border-slate-800 p-4 flex flex-col gap-3 max-md:border-l-0 max-md:border-t">
             <div className="flex-1 min-h-0 flex items-start justify-center">
-              <FormatPicture parts={shown} tall={tall} language={shown.fonts ? language : undefined} className={tall ? 'h-full max-h-[24rem]' : 'w-full'} />
+              <FormatPicture parts={shown} tall={tall} language={shown.fonts || shown.fit ? language : undefined} className={tall ? 'h-full max-h-[24rem]' : 'w-full'} />
             </div>
             <Select size="sm" searchable={false} ariaLabel="The preview’s shape" value={tall ? 'tall' : 'wide'} onChange={(v) => setTall(v === 'tall')} options={[{ value: 'wide', label: 'On a wide video' }, { value: 'tall', label: 'On a reel (9:16)' }]} />
             {sayBox}
@@ -582,7 +598,7 @@ export const FormatsWindow: React.FC<{
             <Plus className="w-4 h-4" aria-hidden="true" />
             New format
           </button>
-          {!formats.length && <p className="py-6 text-[13px] leading-relaxed text-slate-400">No format yet. Say how your videos are edited, or read it from a project you have finished.</p>}
+          {formats.length > 0 && <h3 className="text-[12.5px] font-semibold text-slate-300">Yours</h3>}
           {formats.map((f) => (
             <article key={f.id} data-format={f.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 flex items-center gap-3.5">
               <FormatPicture parts={f.parts} className="w-36 shrink-0" />
@@ -631,6 +647,40 @@ export const FormatsWindow: React.FC<{
               )}
             </article>
           ))}
+          <div className={`flex items-center justify-between gap-3 ${formats.length ? 'pt-3' : ''}`}>
+            <h3 className="text-[12.5px] font-semibold text-slate-300">Ready-made</h3>
+            <Select size="sm" className="w-[9.5rem]" ariaLabel="The language the ready-made formats are shown in" value={language} onChange={setLanguage} options={Object.entries(FONT_LANGUAGES).map(([l, { own }]) => ({ value: l, label: l, hint: own === l ? undefined : own }))} />
+          </div>
+          <div className="grid grid-cols-2 max-md:grid-cols-1 gap-3">
+            {READY_FORMATS.map((f) => (
+              <article key={f.id} data-format={f.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 flex gap-3.5">
+                <FormatPicture parts={f.parts} tall={!isWideReady(f.id)} language={language} className={isWideReady(f.id) ? 'w-40 self-center shrink-0' : 'w-[6.5rem] shrink-0'} />
+                <div className="flex-1 min-w-0 flex flex-col">
+                  <h4 className="text-[13.5px] font-semibold text-slate-100 truncate">{f.name}</h4>
+                  <p className="text-[12px] leading-relaxed text-slate-400">{aboutReady(f.id)}</p>
+                  <div className="mt-auto pt-2 flex flex-wrap items-center gap-1.5">
+                    {canUse && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          showFormatOnVideo(f.id);
+                        }}
+                        className={toolSecondaryButton}
+                      >
+                        <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                        Use
+                      </button>
+                    )}
+                    <button type="button" onClick={() => copy(f)} title="Make it yours: add the logo, change anything" className={toolSecondaryButton}>
+                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      Copy and change
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       )}
     </ToolWindow>

@@ -291,6 +291,20 @@ test('buildExportArgs grades the picture and its clips under the captions, and n
   assert.match(layered, /\[graded\]\[cap\]overlay/);
 });
 
+test('a clip that keeps its own colour is laid over the looks, the others under them', () => {
+  const look = { start: 4, end: 6, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] };
+  const inserts = [{ file: 'logo.media', start: 1, end: 9, ownColor: true }, { file: 'b.media', start: 1, end: 4 }];
+  const args = (looks) => buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', looks, duration: 10, width: 1280, height: 720, inserts, encoder: X264, output: 'o.mp4' }).join(' ');
+  const coloured = args([look]);
+  assert.match(coloured, /\[picture1\]colorchannelmixer=[^;]*\[graded\];/);
+  assert.match(coloured, /\[graded\]\[insert0\]overlay[^;]*\[picture0\]/);
+  assert.match(coloured, /\[picture0\]\[cap\]overlay/);
+  // With no look they keep their order.
+  assert.match(args([]), /\[picture0\]\[insert1\]overlay[^;]*\[picture1\]/);
+  assert.equal(insertSettings({ ownColor: true }).ownColor, true);
+  assert.equal('ownColor' in insertSettings({ ownColor: 'yes' }), false);
+});
+
 test('lookSettings keeps looks inside the trim, holds sums in range and refuses broken ones', () => {
   const ok = { start: 2, end: 20, matrix: [9, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 5] };
   const [kept, ...rest] = lookSettings([ok, { ...ok, start: 30, end: 40 }], 5, 15);

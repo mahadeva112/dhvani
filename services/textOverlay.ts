@@ -2036,12 +2036,17 @@ const textLayout = (ctx: CanvasRenderingContext2D, item: TextItem, width: number
           const em = shapeEm(item, fontPx);
           const px = box.padX * em;
           const py = box.padY * em;
-          if (box.cover === 'line')
+          if (box.cover === 'line') {
+            // Every line's box alike: from the highest letter of them all to the lowest.
+            const drawn = box.ink ? lines.map((l) => ctx.measureText(l)) : [];
+            const up = box.ink ? Math.max(...drawn.map((m) => m.actualBoundingBoxAscent)) : fontPx / 2;
+            const down = box.ink ? Math.max(...drawn.map((m) => m.actualBoundingBoxDescent)) : fontPx / 2;
             widths.forEach((lw, n) => {
               if (!lines[n].trim()) return;
               const y = top + lineHeight * (n + 0.5);
-              paintBox(ctx, lineLeft(cx, lw) - px, y - fontPx / 2 - py, lw + px * 2, fontPx + py * 2, em, box);
+              paintBox(ctx, lineLeft(cx, lw) - px, y - up - py, lw + px * 2, up + down + py * 2, em, box);
             });
+          }
           else if (box.cover === 'strip') paintBox(ctx, 0, (frame?.h ? cy - boxH / 2 : top) - py, width, (frame?.h ? boxH : h) + py * 2, em, { ...box, round: 0 });
           else if (frame) paintBox(ctx, cx - boxW / 2, cy - boxH / 2, boxW, boxH, em, box);
           else paintBox(ctx, cx - w / 2 - px, top - py, w + px * 2, h + py * 2, em, box);

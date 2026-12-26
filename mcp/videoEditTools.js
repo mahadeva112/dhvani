@@ -20,7 +20,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
       'start, end, from, speed…), the Media bin, V1\'s pieces and cuts, and the video tracks. change.op is one of: move {clipId, start?, track?}, ' +
       'trim {clipId, edge: start|end, at}, split {clipId, at}, join {clipId} (with the touching piece after it), speed {clipId, speed 0.25-4}, ' +
       'freeze {clipId, at} (a 2 s freeze frame there), delete {clipId, ripple?}, set {clipId, fadeIn?, fadeOut?, blend?: normal|screen|multiply|overlay|add, ' +
-      'stabilise?, detached? (its sound no longer follows), blur?, box? {w,h} for a blur box, mask? {shape: ellipse|rect, x, y, w, h (shares of the clip\'s ' +
+      'stabilise?, ownColor? (a logo keeps its colour under a picture look), detached? (its sound no longer follows), blur?, box? {w,h} for a blur box, mask? {shape: ellipse|rect, x, y, w, h (shares of the clip\'s ' +
       'picture), feather 0-0.5, invert?} or null, transform? {zoom, x, y, rotation, tiltX, tiltY (3D tilt, degrees -80..80)}, crop? {left,right,top,bottom}, ' +
       'keys? {zoom|x|y|rotation|tiltX|tiltY|opacity|crop…: [{t, v, e}]} (seconds from where its file\'s start would be), ' +
       'ramp? [{t (seconds into the clip), v (speed 0.1-8)}] (speed ramp; its sound goes silent), chroma? {color (#00ff00 green screen), strength 0-1, spill 0-1}, ' +

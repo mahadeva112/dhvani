@@ -263,12 +263,17 @@ export const ClipPanel: React.FC<{
       <InspectorCard
         icon={Layers}
         title="Composite"
-        value={clipBlend(clip) === 'normal' ? 'Normal' : clipBlend(clip)}
-        open={clipBlend(clip) !== 'normal'}
-        onReset={() => onChange({ ...clip, blend: undefined })}
-        resetDisabled={clipBlend(clip) === 'normal'}
+        value={clipBlend(clip) === 'normal' ? (clip.ownColor ? 'Own colour' : 'Normal') : clipBlend(clip)}
+        open={clipBlend(clip) !== 'normal' || Boolean(clip.ownColor)}
+        onReset={() => onChange({ ...clip, blend: undefined, ownColor: undefined })}
+        resetDisabled={clipBlend(clip) === 'normal' && !clip.ownColor}
         resetTip="Normal again"
       >
+        <InspectorRow label="Keep its own colour">
+          <span title="The video's picture colour (Mono, Warm…) leaves this clip as it is, as for a logo. It is then drawn over the coloured picture">
+            <InspectorToggle label="Keep its own colour" on={Boolean(clip.ownColor)} onChange={(on) => onChange({ ...clip, ownColor: on || undefined })} />
+          </span>
+        </InspectorRow>
         <div className="flex items-center gap-1.5 text-[12px]">
           <span className="w-[76px] shrink-0 text-slate-400" title="How its picture mixes with what is under it (Resolve's Composite Mode)">Blend</span>
           <Select

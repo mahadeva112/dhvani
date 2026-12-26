@@ -527,6 +527,7 @@ export const insertSettings = (clip) => {
     ...(still && { still }),
     ...(box && { box, blur }),
     ...(blend && { blend }),
+    ...(clip.ownColor === true && still !== 'blur' && { ownColor: true }),
     ...(stabilise && { stabilise }),
     ...(mask && still !== 'blur' && { mask }),
     ...(ramp && { ramp }),
@@ -1291,13 +1292,15 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
     let picture = '[base]';
-    for (const [index, entry] of plans.entries()) {
+    // One that keeps its own colour goes on after the looks; with none on the video every clip keeps its place.
+    const after = (entry) => looks.length > 0 && Boolean(entry.clip.ownColor);
+    const lay = (entry, index) => {
       const composite = `[picture${index}]`;
       if (entry.blur) {
         // A blur box: the picture so far, a piece of it blurred and laid back.
         filters.push(`${picture}split=2[bp${index}][bq${index}]`, `[bq${index}]${entry.blur.filters.join(',')}[bb${index}]`, `[bp${index}][bb${index}]${entry.blur.overlay}${composite}`);
         picture = composite;
-        continue;
+        return;
       }
       const { plan, clip } = entry;
       const input = captionsAt + (concat ? 1 : 0) + inputOf.get(entry);
@@ -1320,7 +1323,8 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
         );
       } else filters.push(`${picture}${layer}${plan.overlay}${composite}`);
       picture = composite;
-    }
+    };
+    for (const [index, entry] of plans.entries()) if (!after(entry)) lay(entry, index);
     // Looks over the whole picture (clips included), under the captions.
     const graded = looks.map((look) => lookFilter(look, start)).join(',');
     if(regional){
@@ -1355,6 +1359,7 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
       else filters.push(`${picture}${graded}[graded]`);
       picture = '[graded]';
     }
+    for (const [index, entry] of plans.entries()) if (after(entry)) lay(entry, index);
     // Cut effects on V1's cuts (whip, zoom blur, light leak, flash, dip), over the whole picture, under the captions.
     const cutChain = cutFx.flatMap((fx) => cutFxFilters(fx, start, fps, width, width, height)).join(',');
     if (cutChain) {

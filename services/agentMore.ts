@@ -33,7 +33,8 @@ import { loadMyStyle, storeMyStyle, styleOf, withTrait, type Style } from './myS
 import { nestPicked, openNested, fieldsFor, outerOf, takeApart } from './nested';
 import { makeNest } from './nestMake';
 import { FORMAT_ROWS, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, rowText, takeOffFormat, withLanguageFonts, withoutRows, type EditFormat, type FormatParts, type RowId } from './formats';
-import { cardOf, deleteFormat, formatOfProject, loadFormats, putContext, saveFormat, withCard, withLogo } from './formatStore';
+import { cardOf, deleteFormat, findAnyFormat, formatOfProject, loadFormats, putContext, saveFormat, withCard, withLogo, withReady } from './formatStore';
+import { READY_FORMATS, aboutReady } from './readyFormats';
 import { projectName } from './projects';
 import { renderState, v1Ready, type V1Parts, type V1Render } from './rendered';
 import { makeClipRender, makeV1Render } from './renderMake';
@@ -729,6 +730,7 @@ const formatRows = (parts: FormatParts) => Object.fromEntries(FORMAT_ROWS.filter
 const formatShown = (f: EditFormat) => ({
   formatId: f.id,
   name: f.name,
+  ...(f.from === 'ready' && { readyMade: 'Comes with Dhvani: use it as it is, or change with a new name saves a copy.' }),
   ...(f.source && { readFrom: f.source }),
   has: formatRows(f.parts),
   ...(f.rules && { rules: f.rules }),
@@ -739,11 +741,12 @@ const formats = async (m: AiMore) => {
   const all = await loadFormats();
   const asked = str(m.args.format);
   const one = (): EditFormat => {
-    const found = findFormat(all, asked);
-    if (!found) throw new Error(`${asked ? `No one format is called “${asked}”` : 'Give format: its name'}. ${all.length ? `There are: ${all.map((f) => f.name).join(', ')}.` : 'None is saved yet.'}`);
+    const found = findAnyFormat(all, asked);
+    if (!found) throw new Error(`${asked ? `No one format is called “${asked}”` : 'Give format: its name'}. There are: ${withReady(all).map((f) => f.name).join(', ')}.`);
     return found;
   };
-  if (action === 'read') return asked ? formatShown(one()) : { formats: all.map((f) => ({ formatId: f.id, name: f.name, summary: formatSummary(f), ...(f.rules && { rules: f.rules }) })) };
+  const listed = (f: EditFormat) => ({ formatId: f.id, name: f.name, summary: formatSummary(f), ...(f.rules && { rules: f.rules }) });
+  if (action === 'read') return asked ? formatShown(one()) : { formats: all.map(listed), readyMade: READY_FORMATS.map((f) => ({ ...listed(f), about: aboutReady(f.id) })) };
 
   const off = new Set((Array.isArray(m.args.leaveOut) ? m.args.leaveOut : []).filter((id): id is RowId => FORMAT_ROWS.some((r) => r.id === id)));
   const pictured = async (given: FormatParts) => {
@@ -770,10 +773,13 @@ const formats = async (m: AiMore) => {
   if (action === 'change') {
     const was = one();
     const name = str(m.args.name);
-    return keep({ ...was, name: name ? free(name, was.id) : was.name, at: Date.now(), parts: await pictured(withoutRows(partsOfSpec(m.args.spec, was.parts), off)), rules: typeof m.args.rules === 'string' ? m.args.rules : was.rules });
+    const copy = was.from === 'ready';
+    if (copy && !name) throw new Error(`“${was.name}” comes with Dhvani and stays as it is. Give name to save a changed copy of it as the user's own.`);
+    return keep({ ...was, ...(copy && { id: crypto.randomUUID(), from: 'ai' as const }), name: name ? free(name, was.id) : was.name, at: Date.now(), parts: await pictured(withoutRows(partsOfSpec(m.args.spec, was.parts), off)), rules: typeof m.args.rules === 'string' ? m.args.rules : was.rules });
   }
   if (action === 'delete') {
     const gone = one();
+    if (gone.from === 'ready') throw new Error(`“${gone.name}” comes with Dhvani and cannot be deleted.`);
     await deleteFormat(gone.id);
     return { deleted: gone.name };
   }
@@ -782,7 +788,7 @@ const formats = async (m: AiMore) => {
   const card = format ? await cardOf(format.parts) : null;
   const given = m.projectFor(m.args.projectId);
   const ratio = (given.videoFrame?.ratio ?? 'source') as FrameRatio;
-  const video = format?.parts.fade ? await m.videoOf(given) : null;
+  const video = format && (format.parts.fade || format.parts.card || format.parts.fit) ? await m.videoOf(given) : null;
   const shape = cropSize((video && (await sizeOf(video).catch(() => null))) || { width: 1920, height: 1080 }, ratio);
   const job = await m.open(m.projectFor(m.args.projectId));
   if (job.videoTimelines?.list.some((t) => t.id === job.videoTimelines!.current && t.nest)) throw new Error('A nested timeline is open: go back to the timeline it is in first (dhvani_app_timelines, action back).');
@@ -1091,8 +1097,9 @@ const archive = async (m: AiMore) => {
   throw new Error('action is read, set or save.');
 };
 const subtitlesOf = async (m: AiMore, job: BatchJob): Promise<Blob> => {
-  const { generateSrtContent, loadSrtOptions } = await import('./srtService');
-  return new Blob([generateSrtContent((m.now(job.id) ?? job).segments, loadSrtOptions())], { type: 'text/srt' });
+  const { generateSrtContent, srtOptionsFor } = await import('./srtService');
+  const now = m.now(job.id) ?? job;
+  return new Blob([generateSrtContent(now.segments, srtOptionsFor(now))], { type: 'text/srt' });
 };
 
 /** A download the backend finished (POST /link/jobs), opened as a project. */

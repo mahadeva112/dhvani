@@ -104,6 +104,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     title: z.object({ seconds: z.number().min(0.5).max(30).optional(), color: hex.optional(), size: z.number().min(2).max(30).optional(), place: z.enum(['top', 'middle', 'bottom']).optional() }).nullable().optional().describe('A title at the start; its words come with each video.'),
     fonts: z.record(z.string(), z.union([z.string().max(80), z.object({ title: z.string().max(80).nullable().optional(), captions: z.string().max(80).nullable().optional() })]).nullable()).nullable().optional()
       .describe('Fonts by dub language, only the ones the user names: {"Hindi": "Vesper Libre", "Gujarati": {"title": "Rasa"}}. Every other language gets the best font for it by itself; null puts one back to that.'),
+    fit: z.boolean().nullable().optional().describe('Letter sizes, line spacing and words a line suited to each dub language.'),
     logo: z.object({ seconds: z.number().min(0.5).max(30).optional(), where: z.enum(['end', 'all']).optional(), size: z.enum(['small', 'medium', 'large', 'full']).optional(), place: z.enum(['center', 'topRight', 'topLeft', 'bottomRight', 'bottomLeft']).optional() }).nullable().optional().describe('Its picture: filePath.'),
     fade: z.object({ height: z.enum(['low', 'medium', 'high']).optional(), strength: z.enum(['soft', 'medium', 'dark']).optional() }).nullable().optional().describe('The picture going to black at the bottom, behind the captions; {} for a usual one.'),
     card: z.object({ seconds: z.number().min(0.5).max(60).optional() }).nullable().optional().describe('An end card after the video ends, a picture or a short video: cardPath.'),
@@ -113,15 +114,15 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
   });
   plain('dhvani_app_formats', 'formats', 'Formats: a whole edit under one name',
     'A format is how a whole video is edited (captions, title, logo, bottom fade, end card, zoom cuts, colour, music level, and rules in words), kept under one name in Dhvani for every chat and project. ' +
-      'When the user names a format ("make this in Sadhguru Reel"), read it and use it. action read {format?}: all of them, or one in full; ' +
+      'When the user names a format ("make this in Sadhguru Reel"), read it and use it. action read {format?}: all of them, or one in full (readyMade ones come with Dhvani, made for all twelve Indian dub languages: suggest them when the user has none); ' +
       'use {format, title?, sub?, projectId?}: puts it on a video as one step of Undo and answers with done, needs (ask the user) and rules (follow them yourself with the other tools); ' +
       'take_off or keep (after the user has seen it); look {projectId?}: what an edited project would give as a format, saving nothing; ' +
-      'save {name, spec, rules?} from what the user said, or save {name, fromProject: true, leaveOut?, rules?} from a project; change {format, spec?, rules?, name?, leaveOut?} (null in spec takes a part out); delete {format} (only when the user asks). ' +
+      'save {name, spec, rules?} from what the user said, or save {name, fromProject: true, leaveOut?, rules?} from a project; change {format, spec?, rules?, name?, leaveOut?} (null in spec takes a part out; a readyMade one is never changed: with name, a changed copy is saved); delete {format} (only when the user asks). ' +
       'Save or change only when the user asks, after showing them what will be saved; put in spec only what they said, and what no value holds in rules. When they ask to change something on a video that has a format, ask whether they mean this video or the format. The words and the dub never change. Free.',
     { projectId, action: z.enum(['read', 'use', 'take_off', 'keep', 'look', 'save', 'change', 'delete']).optional(), format: z.string().max(80).optional().describe('Its name or formatId.'),
       name: z.string().max(60).optional().describe('For save, or a new name for change.'), title: z.string().max(200).optional().describe('The title\'s words, from the user.'), sub: z.string().max(200).optional(),
       spec: formatSpec.optional(), rules: z.string().max(2000).optional(), fromProject: z.boolean().optional(),
-      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'caps', 'behind', 'motion', 'cues', 'title', 'fonts', 'logo', 'fade', 'card', 'pace', 'look', 'music'])).optional(),
+      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'caps', 'behind', 'motion', 'cues', 'title', 'fonts', 'fit', 'logo', 'fade', 'card', 'pace', 'look', 'music'])).optional(),
       filePath: z.string().optional().describe('Absolute path of the logo\'s picture, for save and change.'),
       cardPath: z.string().optional().describe('Absolute path of the end card\'s picture or video, for save and change.') });
   plain('dhvani_app_say_it', 'say_it', 'Animate a text by saying it',

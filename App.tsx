@@ -313,7 +313,7 @@ const withCaptionsFollowing = (job: BatchJob, updates: Partial<BatchJob>, said?:
   if (!('syncEdits' in updates || 'syncBank' in updates) || 'subtitleEdits' in updates || 'projectHistory' in updates) return updates;
   // Link off (Video edit): the captions stay where they are put, whatever the dub does.
   if (job.captionLinkOff) return updates;
-  const srt = loadSrtOptions();
+  const srt = srtOptionsFor(job);
   const after = { ...job, ...updates };
   try {
     const subtitleEdits = followCaptionEdits(
@@ -347,7 +347,7 @@ const withCaptionsReworded = (
   const editKey = subtitleEditKey('target', 'synced');
   const edit = job.subtitleEdits?.[editKey];
   if (!edit?.cues?.length || !job.syncBank || wording.from === wording.to) return updates;
-  const srt = loadSrtOptions();
+  const srt = srtOptionsFor(job);
   try {
     const next = rewordCaptions(edit.cues, job.syncBank, job.syncEdits, key, wording, {
       maxChars: Math.max(10, srt.maxCharsPerLine || 25),
@@ -388,7 +388,7 @@ import {
   generateSrtContent,
   generateTargetLanguageScript,
   TargetScriptFormat,
-  loadSrtOptions,
+  srtOptionsFor,
   SrtOptions,
 } from './services/srtService';
 import { followCaptionEdits, rewordCaptions, settleCaptions, type CaptionTimes } from './services/captionFollow';
@@ -426,7 +426,6 @@ import { MemoryCorner } from './components/MemoryCorner';
 import { MemoryWindow, OPEN_MEMORY_EVENT } from './components/MemoryWindow';
 import { FormatsWindow } from './components/FormatsWindow';
 import { OPEN_FORMATS_EVENT, USE_FORMAT_EVENT } from './services/formatStore';
-import { useFormatCues } from './components/useFormatCues';
 import { autoCastPlan, hearSpeakerVoice, needVoices, sadhguruVoiceFor, voicesUsedIn, type AutoCastSpeaker, type HeardVoice } from './services/speakerVoice';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
@@ -1671,7 +1670,6 @@ export default function App() {
     return () => window.removeEventListener(OPEN_MEMORY_EVENT, open);
   }, []);
 
-  useFormatCues(activeJob);
   /** The Formats window (Tools and settings › Formats, Video edit's Format page). */
   const [formatsOpen, setFormatsOpen] = useState<'list' | 'project' | null>(null);
   const toVideoEdit = useRef(() => {});
@@ -6476,7 +6474,7 @@ export default function App() {
   // Download SubRip (.SRT) Subtitles
   const handleDownloadMasterSrt = useCallback(() => {
     if (!activeJob) return;
-    const srtOpts = loadSrtOptions();
+    const srtOpts = srtOptionsFor(activeJob);
     // Dub only part: the subtitles of the cut video, on its own clock.
     const part = activeJob.dubPart;
     const srtContent = generateSrtContent(part ? shiftToPart(activeJob.segments, partSpan(activeJob.segments, part)) : activeJob.segments, srtOpts);

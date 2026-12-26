@@ -147,6 +147,7 @@ ${now ? `\nThey are CHANGING this format. Give only what changes; null takes a p
   }
 - "title": {"seconds": how long, "color": "#rrggbb", "size": % of the picture, "place": "top"|"middle"|"bottom"}: a title at the start. Its words are asked for with each video.
 - "fonts": {"Hindi": "Vesper Libre", "Gujarati": {"title": "Rasa"}}: a font they name for a language (its English name), for the title and captions together or one of them; null puts a language back to the best font for it. Leave out languages they did not name: each gets a good font by itself.
+- "fit": true: letter sizes and words a line suited to each language, only when they ask for that.
 - "logo": {"seconds": how long at the end, "where": "end"|"all", "size": "small"|"medium"|"large"|"full" (fills the picture), "place": "center"|"topRight"|"topLeft"|"bottomRight"|"bottomLeft"}
 - "fade": {"height": "low"|"medium"|"high", "strength": "soft"|"medium"|"dark"}: the picture going to black at the bottom, behind the captions. {} when they only say there is one.
 - "card": {"seconds": how long}: an end card, a picture or video on its own after the video ("end screen", "outro"). {} when they give no time. A small logo at the end is "logo", not this.

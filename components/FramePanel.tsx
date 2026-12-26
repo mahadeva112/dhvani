@@ -33,6 +33,8 @@ export const FramedPicture: React.FC<{
   videoSize: { width: number; height: number } | null;
   onAspect: (aspect: number) => void;
   insert?: React.ReactNode;
+  /** Clips that keep their own colour: over the looks, under the cut effects. */
+  insertOver?: React.ReactNode;
   looks?: VideoLook[];
   move?: ClipTransform | null;
   /** V1's keyframes (the dub's clock): the move then changes as the video plays. */
@@ -52,7 +54,7 @@ export const FramedPicture: React.FC<{
   smoothCuts?: SmoothCut[];
   /** Stretches of V1 that play from their render, laid over V1's own picture; none of what is in them is drawn again. */
   rendered?: { node: React.ReactNode; spans: { start: number; end: number }[] } | null;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [], fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
+}> = ({ video, clock, frame, videoSize, onAspect, insert, insertOver, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [], fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
   const smooth = useRef<{ draw: (t: number) => ImageBitmap | null }>(null);
   const smoothUp = useRef<ImageBitmap | null>(null);
   const smoothing = smoothCuts.length > 0 && !pictureOff && <SmoothCutLayer ref={smooth} cuts={smoothCuts} />;
@@ -63,6 +65,8 @@ export const FramedPicture: React.FC<{
   const mover = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const graded = useRef<HTMLDivElement>(null);
+  /** Round the graded picture and what keeps its own colour: the cut effects are on both. */
+  const whole = useRef<HTMLDivElement>(null);
   const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
   const defs = useMemo(() => looks.filter((l) => !l.only).map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix]);
   // Looks on the person alone, or on what is behind them, go on the video itself, under the clips.
@@ -78,7 +82,7 @@ export const FramedPicture: React.FC<{
     lastTime.current = t;
     smoothUp.current = smooth.current?.draw(t) ?? null;
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
-    if (graded.current) {
+    if (graded.current && whole.current) {
       // Looks one over another (an adjustment clip over a grade) each draw on what the one before made, as the MP4 does.
       const on = looksAt(looks, t).filter((l) => !l.only);
       for (const look of on) if(look.window){
@@ -92,10 +96,12 @@ export const FramedPicture: React.FC<{
         document.querySelector(`#${GLITCH_V1} [data-fx="red"]`)?.setAttribute('dx', fx.split.toFixed(1));
         document.querySelector(`#${GLITCH_V1} [data-fx="blue"]`)?.setAttribute('dx', (-fx.split).toFixed(1));
       }
-      const filter = [...on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`), fx?.filter ?? ''].filter(Boolean).join(' ');
+      const filter = on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`).join(' ');
       if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
+      const over = fx?.filter ?? '';
+      if (whole.current.style.filter !== over) whole.current.style.filter = over;
       const zoom = fx?.transform ?? '';
-      if (graded.current.style.transform !== zoom) graded.current.style.transform = zoom;
+      if (whole.current.style.transform !== zoom) whole.current.style.transform = zoom;
     }
     if (!inner.current || !cropped || !crop || !videoSize) return;
     const { left, top } = cropOrigin(videoSize, crop, centreAt(frame, t));
@@ -112,19 +118,22 @@ export const FramedPicture: React.FC<{
         {/* The picture in a box of its own shape (the MP4's frame): a share of it is a share of the MP4, for looks' windows, cut effects and V1's moves alike. */}
         <div className="absolute inset-0 grid place-items-center [container-type:size]">
           <div
-            ref={graded}
+            ref={whole}
             className={videoSize ? 'relative' : 'absolute inset-0'}
             style={videoSize ? { width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` } : undefined}
           >
-            <div className={`absolute inset-0 rounded-md ${moved ? 'overflow-hidden bg-black' : ''}`}>
-              <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
-                <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${moved ? '' : ' rounded-md'}${off}`} />
-                {smoothing}
-                {person}
-                {!pictureOff && rendered?.node}
+            <div ref={graded} className="absolute inset-0">
+              <div className={`absolute inset-0 rounded-md ${moved ? 'overflow-hidden bg-black' : ''}`}>
+                <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
+                  <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${moved ? '' : ' rounded-md'}${off}`} />
+                  {smoothing}
+                  {person}
+                  {!pictureOff && rendered?.node}
+                </div>
               </div>
+              {videoSize && insert}
             </div>
-            {videoSize && insert}
+            {videoSize && insertOver}
           </div>
         </div>
         {children}
@@ -136,6 +145,7 @@ export const FramedPicture: React.FC<{
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
         {defs.length > 0 && <LookFilters defs={defs} split={compare} aspect={crop.width / crop.height} />}
         {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
+        <div ref={whole} className="absolute inset-0">
         <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
           <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
             <div
@@ -150,6 +160,8 @@ export const FramedPicture: React.FC<{
             </div>
           </div>
           {insert}
+        </div>
+          {insertOver}
         </div>
         {children}
       </div>

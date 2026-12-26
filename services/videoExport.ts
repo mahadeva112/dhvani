@@ -461,6 +461,7 @@ export const exportVideoMp4 = async ({
         box: layer.box,
         blur: layer.blur,
         blend: layer.blend,
+        ownColor: layer.ownColor,
         stabilise: layer.stabilise,
         mask: layer.mask,
         // Effects (server/lib/clipFx.js), on the layer's own clock.

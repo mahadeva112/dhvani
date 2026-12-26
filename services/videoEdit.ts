@@ -74,6 +74,8 @@ export interface VideoInsert {
   blur?: number;
   /** How its picture mixes with what is under it; unset is Normal. */
   blend?: BlendMode;
+  /** A picture colour (the Look lane) leaves it as it is: a red logo stays red on a black and white video. It is then drawn over the coloured picture. */
+  ownColor?: boolean;
   /** Steadied in the MP4 (ffmpeg vidstab, two passes); the preview shows it as it is. */
   stabilise?: boolean;
   /** Only part of its picture shows: an ellipse or rectangle, soft-edged, or all but it (services/clipMask.ts). */
@@ -1135,6 +1137,8 @@ export interface InsertLayer {
   blur?: number;
   /** How it mixes with what is under it; unset is Normal. */
   blend?: BlendMode;
+  /** Drawn after the looks, which leave it as it is. */
+  ownColor?: boolean;
   stabilise?: boolean;
   mask?: import('./clipMask').ClipMask;
   /** A speed ramp on the layer's own clock (seconds after `start`): its file's time is `from` + rampSource(…). */
@@ -1220,6 +1224,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       ...(clip.still && { still: clip.still }),
       ...(clip.still === 'blur' && { box: blurBox(clip), blur: within(finite(clip.blur, 0.5), 0, 1) }),
       ...(clipBlend(clip) !== 'normal' && clip.still !== 'blur' && { blend: clipBlend(clip) }),
+      ...(clip.ownColor && clip.still !== 'blur' && { ownColor: true }),
       ...(clip.stabilise && !clip.still && { stabilise: true }),
       ...(normalizeMask(clip.mask) && clip.still !== 'blur' && { mask: normalizeMask(clip.mask) }),
       // Effects, on the layer's own clock: it may start a little before the clip does (a dissolve's lead).

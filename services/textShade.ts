@@ -71,6 +71,8 @@ export interface ShadeBox {
   padX: number;
   padY: number;
   cover: BoxCover;
+  /** One box per line only: round the letters as they are drawn, so every script sits in its middle (Hindi and Bengali reach up, Tamil down); padY is then from the letters' own edge. */
+  ink?: boolean;
   /** A line round the box, in em (0 for none). */
   border: number;
   borderColor: string;
@@ -185,6 +187,7 @@ export const normalizeShade = (raw: unknown): TextShade | undefined => {
       padX: num(b.padX, -0.5, 4) ?? 0.35,
       padY: num(b.padY, -0.5, 3) ?? 0.12,
       cover: pick(b.cover, ['line', 'block', 'strip'] as const) ?? 'line',
+      ...(b.ink === true && { ink: true }),
       border: num(b.border, 0, 0.5) ?? 0,
       borderColor: col(b.borderColor, '#ffffff'),
     };

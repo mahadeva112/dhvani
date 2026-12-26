@@ -29,7 +29,7 @@ window.addEventListener('keydown', (e) => {
   if (!editable) e.preventDefault();
 });
 
-// The narrow Hindi headline faces Dhvani brings (Khand, Teko), ready before any text is drawn.
+// The faces Dhvani brings for titles and captions in the dub languages, ready before any text is drawn.
 void loadBundledFonts();
 const root = ReactDOM.createRoot(rootElement);
 root.render(

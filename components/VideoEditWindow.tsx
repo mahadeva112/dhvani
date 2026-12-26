@@ -5954,6 +5954,8 @@ export const VideoEditWindow: React.FC<{
     return { spans: v1Good.map(({ start, end }) => ({ start, end })), node: <VideoInsertPicture clips={over} limit={insertLimit} clock={clock} /> };
     // The clock is a new object every tick; its players read it themselves.
   }, [v1GoodKey, insertLimit, clock]);
+  // A logo that keeps its own colour is drawn over the coloured picture; with no colour on the video every clip keeps its place.
+  const ownColored = (looks.length > 0 || Boolean(preview?.look)) && (preview?.inserts ?? inserts).some((c) => c.ownColor);
   const v1Now = useRef({ v1, keys: v1Keys, change: onMainTransformChange, parts: v1Parts, runs });
   v1Now.current = { v1, keys: v1Keys, change: onMainTransformChange, parts: v1Parts, runs };
   const v1RenderId = (piece: VideoSpan) => `v1:${piece.start.toFixed(2)}-${piece.end.toFixed(2)}`;
@@ -7362,6 +7364,7 @@ export const VideoEditWindow: React.FC<{
                       <>
                       <VideoInsertPicture
                         clips={poolTools.playback((preview?.inserts ?? clipsWithDrafts(chatShown, inserts, insertLimit)).map(asRendered))}
+                        own={ownColored ? false : undefined}
                         limit={insertLimit}
                         clock={clock}
                         tracks={videoTracks}
@@ -7373,6 +7376,7 @@ export const VideoEditWindow: React.FC<{
                       </>
                     ) : undefined
                   }
+                  insertOver={ownColored ? <VideoInsertPicture own clips={poolTools.playback((preview?.inserts ?? inserts).map(asRendered))} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
                   looks={preview?.look ? [...looks, preview.look] : looks}
                   cutFx={preview?.cutFx ?? cutFx}
                   move={v1}

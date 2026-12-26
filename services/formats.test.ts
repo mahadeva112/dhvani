@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFormat, cuesAfter, findFormat, formatSummary, hasRow, logoPlace, partsOfSpec, putFormat, readFormat, rowText, takeOffFormat, withoutRows, zoomTimes, type EditFormat, type PutContext } from './formats.ts';
+import { cleanFormat, findFormat, fitted, formatSummary, hasRow, logoPlace, partsOfSpec, putFormat, readFormat, rowText, takeOffFormat, withoutRows, zoomTimes, type EditFormat, type PutContext } from './formats.ts';
 import { DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './captionStyle.ts';
 import { newTextItem } from './textOverlay.ts';
 import { insertTrack, stillClip } from './videoEdit.ts';
@@ -83,7 +83,7 @@ test('put on a video: captions, title, logo, zoom cuts, colour and music in one 
   assert.equal(updates.captionStyle!.color, '#fde047');
   assert.deepEqual([updates.videoTexts![0].text, updates.videoTexts![0].start, updates.videoTexts![0].end], ['নদীর গল্প', 0, 3]);
   const [logo] = updates.videoInserts!;
-  assert.deepEqual([logo.start, logo.length, logo.still], [58, 2, 'image']);
+  assert.deepEqual([logo.start, logo.length, logo.still, logo.ownColor], [58, 2, 'image', true]);
   assert.deepEqual([updates.videoLooks![0].look, updates.videoLooks![0].start, updates.videoLooks![0].end], ['warm', 0, 60]);
   const zoom = updates.videoTransform!.keys!.zoom!;
   assert.ok(zoom.length > 5 && zoom.every((k) => k.e === 'hold'));
@@ -123,7 +123,8 @@ test('taken off, the project is as it was; what was changed since stays', () => 
   assert.equal(back.videoTransform!.keys, null);
   assert.equal(back.syncAudioTracks![0].gainDb, -12);
   assert.equal(back.videoFormat, null);
-  assert.deepEqual([off.render, off.cues!.words], [true, 8]);
+  assert.equal(on.captionCues!.words, 4);
+  assert.deepEqual([off.render, back.captionCues], [true, null]);
 
   const touched = { ...on, captionStyle: { ...on.captionStyle!, color: '#ffffff' } } as Job;
   assert.equal('captionStyle' in takeOffFormat(touched).updates, false);
@@ -141,7 +142,7 @@ test('another format takes the place of one not kept, and remembers what was the
   assert.equal(second.syncAudioTracks![0].gainDb, -12);
   const off = takeOffFormat(second);
   assert.equal(apply(second, off.updates).captionStyle, null);
-  assert.equal(off.cues!.words, 8);
+  assert.deepEqual([second.captionCues!.words, apply(second, off.updates).captionCues], [6, null]);
 });
 
 test('read from a project it was put on, a format comes back the same', () => {
@@ -166,17 +167,32 @@ test('a plain project gives only its captions', () => {
   assert.equal(shown.parts.logo, undefined);
 });
 
-test('the caption limits follow the format, also by Undo, until they are set by hand', () => {
-  const was = { words: 8, lines: 2, seconds: 6, chars: 42 };
-  const on = putFormat(empty(), format(), ctx({ cues: was })).updates.videoFormat!;
-  const put = on.cues!.put;
-  assert.deepEqual(cuesAfter(null, on, was), put);
-  assert.equal(cuesAfter(on, { ...on, kept: true }, put), null);
-  assert.deepEqual(cuesAfter(on, null, put), was);
-  assert.equal(cuesAfter(on, null, { ...put, words: 6 }), null);
-  const bare = { id: 'f2', name: 'Other' };
-  assert.deepEqual(cuesAfter(on, bare, put), was);
-  assert.equal(cuesAfter({ ...on, kept: true }, bare, put), null);
+test('words a line are this project’s alone: its own are given back, and hand-set ones stay', () => {
+  const own = { words: 3, lines: 2, chars: 30, seconds: 4 };
+  const job = empty({ captionCues: own });
+  const on = apply(job, putFormat(job, format(), ctx()).updates);
+  assert.deepEqual([on.captionCues!.words, on.captionCues!.lines, on.captionCues!.seconds], [4, 1, 4]);
+  assert.deepEqual(takeOffFormat(on).updates.captionCues, own);
+  const touched = { ...on, captionCues: { ...on.captionCues, words: 6 } } as Job;
+  assert.equal('captionCues' in takeOffFormat(touched).updates, false);
+  // A format that says nothing of them leaves the project with the app's.
+  assert.equal('captionCues' in putFormat(empty(), format(partsOfSpec({ title: { seconds: 3 } })), ctx()).updates, false);
+});
+
+test('fitted to a language and a shape: sizes, line spacing, words a line and places', () => {
+  const parts = cleanFormat({ id: 'f', name: 'x', parts: { captions: { size: 5, margin: 20 }, cues: { words: 4, lines: 1 }, title: { look: { size: 10 }, x: 0.5, y: 0.2, seconds: 3 }, fit: { shapes: { wide: { size: 6, margin: 8, titleY: 0.3 } } } } })!.parts;
+  const tamil = fitted(parts, { language: 'Tamil', aspect: 9 / 16 });
+  assert.deepEqual([tamil.captions!.size, tamil.captions!.margin, tamil.captions!.shade!.lineHeight, tamil.cues!.words, tamil.title!.look.size, tamil.title!.y], [4.4, 20, 1.4, 3, 8, 0.2]);
+  const wide = fitted(parts, { language: 'English', aspect: 16 / 9 });
+  assert.deepEqual([wide.captions!.size, wide.captions!.margin, wide.cues!.words, wide.title!.look.size, wide.title!.y], [6, 8, 4, 10, 0.3]);
+  // The look the captions had is kept where the format has none of its own.
+  assert.equal(fitted(parts, { language: 'Hindi', shade: { italic: true } }).captions!.shade!.italic, true);
+  const { fit: _, ...plain } = parts;
+  assert.equal(fitted(plain, { language: 'Tamil', aspect: 1 }), plain);
+  // A size that is said is meant for every shape.
+  assert.deepEqual(partsOfSpec({ captions: { size: 7 } }, parts).fit, {});
+  assert.deepEqual(partsOfSpec({ captions: { color: '#ffffff' } }, parts).fit, parts.fit);
+  assert.equal(partsOfSpec({ fit: null }, parts).fit, undefined);
 });
 
 test('zoom cuts fall where lines start, about as often as asked', () => {
