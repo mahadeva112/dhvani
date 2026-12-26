@@ -37,6 +37,8 @@ import { kindOf, pauseFloor, linePauses, chunkLine } from './chunkSync.js';
 import { takeDiffers } from './takeChecks.js';
 import { readStoredClip, storeClip } from './clipStore.js';
 import { refitAfterVoicing } from './syncRefit.js';
+import { wordsBeforeCuts, wordsAfterCuts } from './cutWords.js';
+import { cueOffsets, driftSummary } from './syncDrift.js';
 
 /**
  * How tight the sync must be. `tolerance` is how far a line's first word may
@@ -134,6 +136,31 @@ const BEST_TAKE_OFFSET = 200;
 /** Forced alignments by take and text: a take aligned once isn't sent again on the next sync. */
 const ALIGNMENT_CACHE_LIMIT = 2000;
 const alignmentCache = new Map();
+const keepAlignment = (key, words) => {
+  alignmentCache.delete(key);
+  alignmentCache.set(key, words);
+  if (alignmentCache.size > ALIGNMENT_CACHE_LIMIT) alignmentCache.delete(alignmentCache.keys().next().value);
+};
+
+/** The word times of takes as voiced, kept on disk beside the clips, so a take is timed once, also across a restart. */
+const wordsKey = (key) => createHash('sha256').update(`words|${key}`).digest('hex');
+const recallWords = async (key) => {
+  if (alignmentCache.has(key)) return alignmentCache.get(key);
+  const stored = await readStoredClip(wordsKey(key));
+  if (!stored) return null;
+  try {
+    const words = JSON.parse(stored.toString('utf8'));
+    if (!Array.isArray(words) || words.length === 0) return null;
+    keepAlignment(key, words);
+    return words;
+  } catch {
+    return null;
+  }
+};
+const rememberWords = (key, words) => {
+  keepAlignment(key, words);
+  storeClip(wordsKey(key), Buffer.from(JSON.stringify(words))).catch(() => {});
+};
 
 /** Times a line the voice cut off mid-word is voiced again before it is reported instead. */
 export const MAX_RETAKES = 2;
@@ -278,7 +305,14 @@ const mapLimit = async (items, limit, fn) => {
  * deciding how a mix above full scale is handled and `matchLoudness` giving
  * one gain per speaker instead of one per line.
  *
+ * With `trial` (Chunk sync only) the lines are placed and measured and nothing
+ * more: no audio is rendered or encoded and no wording asked for, and only
+ * `{ report }` comes back. Best sync (syncTune.js) tries join settings with it.
+ *
  * `deps`:
+ * - `fitted` a Map that keeps each take as prepared, for runs over the same takes (optional);
+ * - `wordsOf(samples)` → the word times known of a take from `dubTakes`, used before any alignment is paid for; given only to
+ *   a run that is to spend nothing (optional);
  * - `voiceLines(lines, { voice, onLine, readCount })` → `[Buffer]`, voicing `[{ text, previousText, nextText, seed }]` in order
  *   with `voice`; `readCount` is how many lines the whole dub has, so a retake of one line is voiced
  *   with the same settings as the rest of the read;
@@ -327,6 +361,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     timingProtection = 'warn',
     takeChoices = {},
     declinedTakes = [],
+    trial = false,
   } = params;
   const precision = SYNC_PRECISION[params.precision] ? params.precision : 'phrase';
   const { tolerance, allowedOverflow } = SYNC_PRECISION[precision];
@@ -344,6 +379,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     onProgress({ ...progress });
   };
   report({});
+  if (trial && !chunked) throw new ApiError('Only Chunk sync can be tried without voicing.', { status: 400, code: 'trial_needs_chunks' });
 
   // 1. Units
   const units = buildSyncUnits(segments, join).filter((unit) => hasWords(unit.text));
@@ -453,6 +489,14 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     }
     const voicedTake = taken[i] || (await deps.decode(buffers[i]));
     voicedLength[i] = voicedTake.length;
+    const fitKey = deps.fitted ? JSON.stringify([clipHash(voicedTake), join.dropEndBursts, join.removeBreaths, join.breathReduction, join.tailFloorDb, join.tailHold, taken[i] ? 1 : stretchOf[i]]) : null;
+    const known = fitKey ? deps.fitted.get(fitKey) : null;
+    if (known) {
+      endBurstDropped[i] = known.dropped;
+      breathsRemoved[i] = known.removed;
+      clips[i] = known.clip ? { ...known.clip } : null;
+      return;
+    }
     // A sound the voice began just as the take ended would play as a cut: the take ends in the silence before it.
     const ended = join.dropEndBursts ? dropEndBurst(voicedTake, sampleRate) : { samples: voicedTake, dropped: 0 };
     endBurstDropped[i] = ended.dropped;
@@ -461,6 +505,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     breathsRemoved[i] = removed;
     const samples = !taken[i] && stretchOf[i] !== 1 ? await deps.stretch(kept, stretchOf[i]) : kept;
     clips[i] = prepareClip(samples, sampleRate, { tailQuiet: dbToAmplitude(join.tailFloorDb), tailHold: join.tailHold });
+    if (fitKey) deps.fitted.set(fitKey, { dropped: ended.dropped, removed, clip: clips[i] ? { ...clips[i] } : null });
   };
 
   /**
@@ -724,6 +769,45 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     }
   });
 
+  /**
+   * Line `samples`' words, by forced alignment, checked to cover `text`; from
+   * the cache when this take was aligned before. For line `i` as it stands,
+   * also when it was aligned with other pauses cut out of it: the times of
+   * the take as voiced are kept, and worked out from there (cutWords.js).
+   */
+  const alignedWords = async (samples, text, i = null) => {
+    const key = `${clipHash(samples)}|${text}`;
+    if (alignmentCache.has(key)) return alignmentCache.get(key);
+    const cuts = i === null ? null : pauseCuts.get(i) || [];
+    const voicedKey = i === null ? null : `${hashes[i]}|${text}`;
+    if (voicedKey) {
+      const voiced = await recallWords(voicedKey);
+      const known = voiced && wordsAfterCuts(voiced, cuts, sampleRate);
+      if (known) {
+        try {
+          const checked = validateAlignedWords(known, text, samples.length / sampleRate);
+          keepAlignment(key, checked);
+          return checked;
+        } catch {
+          // Times that no longer cover the line are asked for again.
+        }
+      }
+      // A run that spends nothing: the words of a line cut anew from the dub are where the dub's own times have them.
+      const inDub = taken[i] && !picked[i] ? deps.wordsOf?.(taken[i]) : null;
+      if (inDub) {
+        const from = clips[i].start / sampleRate;
+        const placed = wordsAfterCuts(inDub.map((word) => ({ ...word, start: Math.max(0, word.start - from), end: word.end - from })), cuts, sampleRate);
+        if (placed) return validateAlignedWords(placed, text, samples.length / sampleRate);
+      }
+    }
+    if (!deps.align) throw new Error('Word alignment is unavailable.');
+    const { words } = await deps.align({ samples, text, sampleRate });
+    const checked = validateAlignedWords(words, text, samples.length / sampleRate);
+    keepAlignment(key, checked);
+    if (voicedKey) rememberWords(voicedKey, wordsBeforeCuts(checked, cuts, sampleRate));
+    return checked;
+  };
+
   // A line still too long once its pauses are shortened tightens its silences:
   // its tail, then the pauses between its words, measured against its own
   // room tone (see tightenSilences). With checkCutWords, forced alignment
@@ -750,10 +834,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       let protect = [];
       if (join.checkCutWords) {
         try {
-          if (!deps.align) throw new Error('Word alignment is unavailable.');
-          const { words } = await deps.align({ samples: clips[i].samples, text: units[i].text, sampleRate });
+          const words = await alignedWords(clips[i].samples, units[i].text, i);
           checkCancelled();
-          protect = validateAlignedWords(words, units[i].text, clips[i].samples.length / sampleRate)
+          protect = words
             .filter((word) => /[\p{L}\p{N}]/u.test(String(word.text ?? '')))
             .map((word) => ({ start: Math.floor(word.start * sampleRate), end: Math.ceil(word.end * sampleRate) }));
         } catch (error) {
@@ -777,18 +860,6 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
 
   // Chunk sync times every line's words once, with checkCutWords: no split is
   // made inside a word, and a line whose words can't be timed stays whole.
-  /** Line `samples`' words, by forced alignment, checked to cover `text`; from the cache when this take was aligned before. */
-  const alignedWords = async (samples, text) => {
-    const key = `${clipHash(samples)}|${text}`;
-    if (alignmentCache.has(key)) return alignmentCache.get(key);
-    if (!deps.align) throw new Error('Word alignment is unavailable.');
-    const { words } = await deps.align({ samples, text, sampleRate });
-    const checked = validateAlignedWords(words, text, samples.length / sampleRate);
-    alignmentCache.delete(key);
-    alignmentCache.set(key, checked);
-    if (alignmentCache.size > ALIGNMENT_CACHE_LIMIT) alignmentCache.delete(alignmentCache.keys().next().value);
-    return checked;
-  };
   const chunkWords = new Map();
   // A line the user cut, or one to cut at the original's pauses, is timed word by word all the same: its cuts go between its words.
   const isCut = (i) => Boolean(places[i]?.cuts.length) || autoCuts[i].length > 0;
@@ -799,7 +870,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     await mapLimit(toAlign, 6, async (i) => {
       checkCancelled();
       try {
-        const words = await alignedWords(clips[i].samples, units[i].text);
+        const words = await alignedWords(clips[i].samples, units[i].text, i);
         checkCancelled();
         chunkWords.set(i, words);
       } catch (error) {
@@ -1013,7 +1084,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     await mapLimit(toCheck, 2, async (i) => {
       checkCancelled();
       try {
-        const words = await alignedWords(clips[i].samples, units[i].text);
+        const words = await alignedWords(clips[i].samples, units[i].text, i);
         checkCancelled();
         wordTimings.set(i, words);
         // Only checked: the line is placed exactly as it would be with the check off.
@@ -1390,8 +1461,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   }
   // The gains are worked out here rather than inside the render so the bank can
   // carry them, and an edit render of the same lines comes out the same.
-  const lineGains = !multiSpeaker && matchLoudness ? matchingGains(placedClips.map((clip) => clip.samples), sampleRate) : placedClips.map(() => 1);
-  const voiceGains = multiSpeaker && matchLoudness ? speakerGains(placedClips, sampleRate) : new Map();
+  const lineGains = !multiSpeaker && matchLoudness && !trial ? matchingGains(placedClips.map((clip) => clip.samples), sampleRate) : placedClips.map(() => 1);
+  const voiceGains = multiSpeaker && matchLoudness && !trial ? speakerGains(placedClips, sampleRate) : new Map();
   // Chunk sync renders each chunk where it was placed, as views of its line, as Edit timing renders split parts.
   const chunkStart = (chunk) => Math.max(0, Math.round(chunk.start * sampleRate));
   const renderClips = chunked
@@ -1399,13 +1470,13 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
         chunkPlan.get(i).map((chunk) => ({ samples: clips[i].samples.subarray(chunk.from, chunk.to), startSample: chunkStart(chunk), speaker: placedClips[n].speaker, gain: lineGains[n] }))
       )
     : placedClips.map((clip, n) => ({ ...clip, gain: lineGains[n] }));
-  const mixed = multiSpeaker
+  const mixed = multiSpeaker && !trial
     ? mixSpeakers(renderClips, { sampleRate, length: sourceDuration, fadeSeconds: join.edgeFade, peak, gains: voiceGains, log })
     : null;
-  const track = mixed ? mixed.mix : renderTimeline(renderClips, { sampleRate, length: sourceDuration, fadeSeconds: join.edgeFade, limitPeak: false, log });
+  const track = trial ? null : mixed ? mixed.mix : renderTimeline(renderClips, { sampleRate, length: sourceDuration, fadeSeconds: join.edgeFade, limitPeak: false, log });
   // One voice peaking over full scale is kept as summed too, never turned down as a whole.
-  const float = mixed ? mixed.report.peak === 'float' : overFullScale(track);
-  const { buffer, contentType } = await deps.encode(track, { float });
+  const float = mixed ? mixed.report.peak === 'float' : !trial && overFullScale(track);
+  const { buffer, contentType } = trial ? {} : await deps.encode(track, { float });
   const stems = [];
   if (mixed) {
     for (const stem of mixed.stems) stems.push({ speaker: stem.speaker, ...(await deps.encode(stem.samples, { float })) });
@@ -1413,9 +1484,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   checkCancelled();
 
   // The bank: every placed line exactly as the render took it, one after another.
-  const bankSamples = new Float32Array(placedClips.reduce((sum, clip) => sum + clip.samples.length, 0));
+  const bankSamples = new Float32Array(trial ? 0 : placedClips.reduce((sum, clip) => sum + clip.samples.length, 0));
   let bankAt = 0;
-  const bankLines = placedIndex.map((i, n) => {
+  const bankLines = trial ? [] : placedIndex.map((i, n) => {
     const clip = placedClips[n];
     const bankStart = bankAt;
     bankSamples.set(clip.samples, bankAt);
@@ -1562,8 +1633,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   // A line that would lose more than a third of itself to fit needs its timing changed, not fewer words.
   const deepCut = units.map((unit, i) => exceeded[i] && tooDeepCut(unit.text, targetChars[i]));
   const asks = [
-    ...(suggest && deps.shorten ? tooLong.filter((i) => !deepCut[i]).map((i) => ({ i, ask: deps.shorten })) : []),
-    ...(suggestLonger && deps.lengthen ? tooShort.map((i) => ({ i, ask: deps.lengthen })) : []),
+    ...(suggest && !trial && deps.shorten ? tooLong.filter((i) => !deepCut[i]).map((i) => ({ i, ask: deps.shorten })) : []),
+    ...(suggestLonger && !trial && deps.lengthen ? tooShort.map((i) => ({ i, ask: deps.lengthen })) : []),
   ];
   // The lines either side and the speaker, so a line is reworded as part of the conversation.
   const contextOf = (i) => ({
@@ -1600,6 +1671,17 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   }
 
   const cueById = new Map(segments.map((cue) => [cue.id, cue]));
+  // Chunk sync times every line's words: how far each cue inside a line is from the original (syncDrift.js).
+  const lineCues = (i) => units[i].cueIds.map((id) => cueById.get(id)).filter(Boolean).sort((a, b) => a.startTime - b.startTime);
+  const offsetsOf = units.map((_, i) => {
+    if (!chunked || !chunkPlan.has(i) || !wordTimings.has(i) || lockOf[i]) return null;
+    const chunks = chunkPlan.get(i);
+    const at = (t) => {
+      const chunk = chunks.findLast((c) => c.from <= t * sampleRate + 1) ?? chunks[0];
+      return chunkStart(chunk) / sampleRate + t - chunk.from / sampleRate;
+    };
+    return cueOffsets(wordTimings.get(i).map((word) => ({ text: word.text, start: at(word.start), end: at(word.end) })), lineCues(i));
+  });
   const verifiedTiming = new Map();
   if (verifyWords) placedIndex.forEach((i, n) => {
     const words = wordTimings.get(i);
@@ -1662,6 +1744,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       silenceTightened: silenceTightened.get(i) || 0,
       // Chunk sync: the chunks the line was placed as, and how much faster it was read to fit (Fit by voice speed).
       ...(chunkPlan.has(i) && { chunks: chunkPlan.get(i).length }),
+      // Each cue in the line: seconds the dub starts and ends it after the original (+) or before it (-).
+      ...(offsetsOf[i] && { cueOffsets: offsetsOf[i] }),
       // Cut at the original's pauses: where it was, how (at the voice's own pause or a quiet point), and where not, why.
       ...(sourceCutsMade.has(i) && { sourceCuts: sourceCutsMade.get(i) }),
       ...(speedFits.has(i) && { speedFit: speedFits.get(i) }),
@@ -1720,7 +1804,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       // Fit to this video after voicing: the band the voice really read in, and whether the settings were swapped.
       ...(refitted && { refit: { status: refitted.status, from: refitted.from, to: refitted.to, ratio: refitted.ratio, inSync: refitted.inSync } }),
       timingProtection: timingProtection === 'strict' ? 'strict' : 'warn',
-      duration: track.length / sampleRate,
+      duration: trial ? dubEnd : track.length / sampleRate,
       summary: {
         ...summary,
         lines: units.length,
@@ -1740,6 +1824,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
         cutChecksFailed: cutCheckErrors.size,
         // Seconds the dub runs past the original's end (0 when it ends in time).
         endsPastVideo,
+        // How far the cues inside the lines are from the original, where their words are timed.
+        ...(chunked && { drift: driftSummary(unitReports, tolerance) }),
         ...(chunked && { chunkSync: true, chunks: [...chunkPlan.values()].reduce((sum, chunks) => sum + chunks.length, 0), speedFitted: speedFits.size, speedFitUnsupported: speedUnfollowed.size,
           // Cuts at the original's pauses made, and those that weren't.
           sourceCuts: [...sourceCutsMade.values()].reduce((sum, cuts) => sum + cuts.made.length, 0),

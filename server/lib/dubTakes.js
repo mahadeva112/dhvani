@@ -157,9 +157,9 @@ export const silentCut = (samples, from, to, { quiet, sampleRate, gapFrom = from
  * (EDGE_SLOP_SECONDS), and a line the voice ran straight into or out of, with
  * no silence to cut in, is voiced again on its own (`noPause(i)` is told)
  * rather than cut through a word. `quiet` is the level (linear) at or below
- * which the dub is silent.
+ * which the dub is silent. `onCut(i, from)` is told the sample a unit is cut from.
  */
-export const cutDubTakes = ({ units, spans, usable, samples, sampleRate, quiet = silenceLevel(samples, sampleRate), noPause }) => {
+export const cutDubTakes = ({ units, spans, usable, samples, sampleRate, quiet = silenceLevel(samples, sampleRate), noPause, onCut }) => {
   const all = [...spans.entries()].map(([id, span]) => ({ id, ...span }));
   const slop = EDGE_SLOP_SECONDS;
   const at = (seconds) => seconds * sampleRate;
@@ -205,6 +205,7 @@ export const cutDubTakes = ({ units, spans, usable, samples, sampleRate, quiet =
       noPause?.(i);
       return null;
     }
+    onCut?.(i, from);
     return samples.slice(from, to);
   });
 };

@@ -244,6 +244,8 @@ export const audioDebugEnabled = (): boolean => {
 
 /** One synced line: a group of cues spoken as one phrase. Times are in seconds. */
 export interface SyncUnitReport {
+  /** Chunk sync: each cue in the line, seconds the dub starts and ends it after the original (+) or before it (-), as Sync placed it. */
+  cueOffsets?: { id: string; start: number; end: number }[];
   voiceId?: string;
   /** Why the line could not meet its timing limits (Strict, a protected pause or a lock), or null; the dub is made either way. */
   timingConflict?: string | null;
@@ -365,7 +367,24 @@ export interface SyncUnitReport {
   readWords?: [string, number, number][];
 }
 
+/** How far the cues inside the dub's lines are from the original, in seconds (server/lib/syncDrift.js). */
+export interface SyncDrift {
+  cues: number;
+  timed: number;
+  untimed: number;
+  onTime: number;
+  median: number;
+  p90: number;
+  max: number;
+  overHalf: number;
+  overOne: number;
+  overTwo: number;
+  cost: number;
+}
+
 export interface SyncReport {
+  /** This sync on the server, for Best sync to place its takes again (POST /api/sync/tune). */
+  syncRun?: string;
   language?: string;
   timingProtection?: 'warn' | 'strict';
   precision: SyncPrecision;
@@ -384,6 +403,8 @@ export interface SyncReport {
   /** Length of the synced dub. */
   duration: number;
   summary: {
+    /** Chunk sync: how far each cue is from the original, not only each line's first word. */
+    drift?: SyncDrift;
     /** Lines flagged with a timing conflict. */
     timingConflicts?: number;
     wordTimingMeasured?: number;
@@ -477,6 +498,8 @@ export interface SyncProgress {
 type SyncCue = AudioSegment & { sourcePauseText?: string };
 
 export interface SyncRequest {
+  /** Only the takes the dub has: a line without one is an error (`would_voice`), nothing is voiced. */
+  voiceNothing?: boolean;
   /** Fit to this video once the lines are voiced (SyncOptions.refit). */
   refit?: SyncOptions['refit'];
   verifyWords?: boolean;

@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The best sync, found by itself
+
+- **An AI app can now find the best sync settings for a dub.** Ask Claude for the best sync: it tries many settings on the voice you already have, measures every cue inside every line, and keeps the closest. No line is voiced and no word is changed. If the dub does not come out better, the one before comes back.
+- **The sync report looks inside the lines.** A line could count as in sync by its first word while its last part was seconds away from the speaker. Those lines are listed now, with how far off each part is.
+- **Sentences end where their lines do.** An AI app can divide the script over the lines again, word for word the same, so the dub finds its place after each sentence.
+- **A line's words are timed once.** Syncing again with other settings no longer pays ElevenLabs to time the same voice again, also after a restart.
+
 ### Playing never stays stuck
 
 - **When the computer's sound stops answering inside the app, Dhvani starts it again by itself** and plays on from the same place, after about two seconds. Play used to show as on while the time stood at 0:00 and no video played in any project, until the page was loaded again. The problem report now says when it happened.

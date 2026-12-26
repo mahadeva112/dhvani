@@ -349,7 +349,7 @@ const DOING: Record<string, string> = {
   story: 'Making the story', my_style: 'Reading your style', memory: 'Looking at the memory', formats: 'Working with a format', say_it: 'Making an animation', voice_changer: 'Changing the voice', grammar: 'Checking the grammar',
   learned: 'Looking at what was learned', clickup: 'Working in ClickUp', archive: 'Working in the archive', import_link: 'Opening a link', rename_project: 'Renaming the project',
   export_davinci: 'Exporting for DaVinci', make_smaller: 'Making the video smaller', export_project: 'Saving the project file', export_video: 'Starting the MP4', export_srt: 'Saving the subtitles',
-  export_transcript: 'Saving the transcript', sync_report: 'Checking the dub', qa_report: 'Checking the lines', undo: 'Taking its change back', translate: 'Translating', glossary: 'Reading the glossary',
+  export_transcript: 'Saving the transcript', sync_report: 'Checking the dub', sync_settings: 'Setting how lines are synced', tune_sync: 'Finding the best sync', balance_lines: 'Dividing the script over the lines', qa_report: 'Checking the lines', undo: 'Taking its change back', translate: 'Translating', glossary: 'Reading the glossary',
   glossary_add: 'Adding to the glossary', glossary_remove: 'Removing from the glossary', read_line_tags: 'Reading the tags', set_line_tags: 'Tagging the lines', list_takes: 'Looking at the takes', use_take: 'Choosing a take',
   plan: 'Planning', ask: 'Asking you', ask_state: 'Waiting for you',
 };

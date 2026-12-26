@@ -1,3 +1,4 @@
+import { driftForAi } from './agentSync.ts';
 import { apiGet, apiJson } from './apiClient.ts';
 import type { AudioSegment, BatchJob, ScriptFinding } from '../types';
 import type { QaReport } from './qaService.ts';
@@ -84,6 +85,8 @@ const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
   if (tool === 'clips' || tool === 'looks' || tool === 'dub_lines' || tool === 'markers') return args.change !== undefined && args.change !== null;
   if (tool === 'screen_text' || tool === 'captions') return (args.action !== undefined && args.action !== 'read') || args.linked !== undefined;
   if (tool in READING) return args.action !== undefined && args.action !== 'read' && !READING[tool].includes(String(args.action));
+  if (tool === 'sync_settings') return Boolean(args.set);
+  if (tool === 'tune_sync' || tool === 'balance_lines') return args.apply === true || args.refresh === true;
   if (tool === 'v1_effects') return Boolean(args.set) || args.clear === true;
   if (tool === 'sound') return Boolean(args.set);
   if (tool === 'grammar') return Array.isArray(args.fixes);
@@ -308,7 +311,7 @@ export const qaForAi = (job: BatchJob, report: QaReport, limit = 200) => {
   };
 };
 
-export type SyncProblem = 'silent' | 'cut_off' | 'too_long' | 'too_short' | 'late' | 'off_sync' | 'tight_join' | 'timing_conflict' | 'changed_since_dub' | 'speaker_changed';
+export type SyncProblem = 'silent' | 'cut_off' | 'too_long' | 'too_short' | 'late' | 'off_sync' | 'drifts_inside' | 'tight_join' | 'timing_conflict' | 'changed_since_dub' | 'speaker_changed';
 
 /**
  * Every dubbed line that needs a look, with the line numbers Review uses and
@@ -322,7 +325,17 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
   const pendingWords = new Set((job.syncPendingWords || []).map(String));
   // Lines given to another speaker since they were voiced: the dub still plays them in the old voice.
   const speakerChanged = new Map(speakerChangedLines(job.segments || [], job.syncBank, job.syncBaseReport).map((c) => [String(c.key), c]));
+  const placedBySync = new Map((job.syncBaseReport?.units ?? []).map((u) => [u.key, u.placedStart]));
+  /** The cues inside a line more than half a second off, though its first word may be on time; moved with the line when it was moved since. */
+  const driftOf = (u: (typeof report.units)[number]) => {
+    const from = placedBySync.get(u.key);
+    const moved = u.placedStart !== null && from !== null && from !== undefined ? u.placedStart - from : 0;
+    return (u.cueOffsets ?? [])
+      .map((cue) => ({ line: lineOf.get(cue.id), off: round(cue.start + moved) }))
+      .filter((cue): cue is { line: number; off: number } => cue.line !== undefined && Math.abs(cue.off) > 0.5);
+  };
   const lines = report.units.map((u) => {
+    const drifted = driftOf(u);
     const numbers = u.cueIds.map((id) => lineOf.get(String(id))).filter((n): n is number => n !== undefined);
     const problems: SyncProblem[] = [];
     if (u.silent) problems.push('silent');
@@ -331,6 +344,7 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
     if (u.short) problems.push('too_short');
     if (u.late) problems.push('late');
     if (!u.inSync && !u.silent && !u.exceeded && !u.short && !u.late) problems.push('off_sync');
+    if (drifted.length) problems.push('drifts_inside');
     if (u.tightJoin) problems.push('tight_join');
     if (u.timingConflict) problems.push('timing_conflict');
     if (pending.has(String(u.key))) problems.push('changed_since_dub');
@@ -349,7 +363,7 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
           ? u.deepCut ? 'too long to reword: change its timing in the app' : u.suggestion ? 'reword shorter (suggestion), then retake' : 'reword shorter, then retake, or retake faster'
           : u.short
             ? u.suggestion ? 'reword fuller (suggestion), then retake' : 'reword fuller, then retake, or retake slower'
-            : u.late || !u.inSync ? 'look in Review' : null;
+            : u.late || !u.inSync ? 'look in Review' : drifted.length ? 'dhvani_app_tune_sync (settings), or dhvani_app_balance_lines before the next Dub & sync' : null;
     return {
       lines: numbers,
       key: u.key,
@@ -361,6 +375,7 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
       placedStart: u.placedStart === null ? null : round(u.placedStart),
       placedEnd: u.placedEnd === null ? null : round(u.placedEnd),
       ...(u.offset !== null && Number.isFinite(u.offset) ? { offset: round(u.offset) } : {}),
+      ...(drifted.length ? { cuesOff: drifted } : {}),
       ...(u.exceeded ? { tooLongBy: round(u.exceededBy) } : {}),
       ...(u.short ? { tooShortBy: round(u.shortBy) } : {}),
       ...(u.targetChars ? { targetChars: u.targetChars } : {}),
@@ -386,12 +401,14 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
       tightJoins: s.tightJoins,
       changedSinceDub: pending.size,
       speakerChanged: speakerChanged.size,
+      ...(s.drift && { cues: driftForAi(s.drift) }),
       medianError: round(s.medianError),
       maxError: round(s.maxError),
     },
     lines: shown.slice(0, limit),
     ...(shown.length > limit ? { more: shown.length - limit } : {}),
     note:
+      'inSync looks at each line\'s first word; cues looks at every cue inside the lines, as Sync placed them. ' +
       'Words are never changed by Sync: a suggestion is only offered. Show the user what you would change; dhvani_app_edit_lines changes the words, ' +
       'then dhvani_app_retake_lines voices those lines again (credits: ask first).',
   };

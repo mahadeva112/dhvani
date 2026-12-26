@@ -42,6 +42,9 @@ user names). Ask before translating, then `dhvani_app_translate`, wait, and
 **3. Review the translation.** Run the **translation-reviewer** agent with the
 projectId and language. Show the user its table. Apply only the lines the user
 accepts (`dhvani_app_edit_lines`), then read those lines back to confirm.
+Then run the **sync-expert** agent with "before the dub": it divides the same
+words over the lines so sentences end where lines do. `dhvani_app_mark_pauses`
+again after it, for the lines it divided.
 
 **4. Cast.** Run the **voice-caster** agent. Show its table and questions. When
 the user has chosen a voice for every speaker, `dhvani_app_set_voices` with
@@ -52,7 +55,9 @@ exactly those ids.
 
 **6. Sync.** Run the **sync-expert** agent (pass the export and original video
 paths and close-up ranges if the user gave them). Show what it fixed and what
-is left. For "retake" lines: ask (credits), then `dhvani_app_retake_lines`.
+is left. If it says `refresh` is needed, ask (a small ElevenLabs cost for
+timing the words once), then `dhvani_app_tune_sync` with `refresh: true, apply:
+true`. For "retake" lines: ask (credits), then `dhvani_app_retake_lines`.
 For "wording" lines: show Sync's suggested wording; where Sync made none, run
 the **translation-reviewer** on just those lines, asking for a wording of the
 same meaning that is longer or shorter by the seconds the sync-expert gave.
@@ -90,7 +95,7 @@ after the user agrees.
 |---|---|
 | translation-reviewer | step 3 |
 | voice-caster | step 4 |
-| sync-expert | step 6 (and after each retake round) |
+| sync-expert | step 3 (before the dub), step 6 (and after each retake round) |
 | qc-listen-back | step 8 |
 | caption-designer | step 7, when the user wants the MP4 with burned-in captions (or any video + .srt) |
 | motion-copy | when the user gives a reference video whose text animation they want; ask them for the words first |

@@ -16,6 +16,8 @@ import { synthesizeLines as synthesizeCartesiaLines, toCartesiaOutputFormat } fr
 import { decodeAudio, encodeAudio, ffmpegAvailable, parseOutputFormat, timeStretch, wavToMp3 } from '../lib/media.js';
 import { pcmToWav, floatToWav, parseWav } from '../lib/wav.js';
 import { runSync, cachedClip, rememberClip, clipHash, lineKey } from '../lib/syncDub.js';
+import { tuneSync } from '../lib/syncTune.js';
+import { readStoredClip, storeClip } from '../lib/clipStore.js';
 import { TAKE_DIRECTIONS, MAX_TAKES_PER_REQUEST, continuousCut, directedSettings, fitTake, phraseCut, phraseWords, readSpans, splicePhrase, takeGain } from '../lib/syncTakes.js';
 import { resolveJoinSettings } from '../lib/syncSettings.js';
 import { prepareClip, silenceLevel } from '../lib/syncRender.js';
@@ -32,7 +34,7 @@ import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob, 
 import { logger } from '../logger.js';
 import { config } from '../env.js';
 import { addDeliveryCuesToPassages } from '../lib/deliveryCues.js';
-import { alignmentText, cueSpans, cutDubTakes } from '../lib/dubTakes.js';
+import { alignmentText, cueSpans, cutDubTakes, lettersOf } from '../lib/dubTakes.js';
 import { forceAlign } from '../providers/elevenlabs/alignment.js';
 import { buildSyncUnits } from '../lib/syncUnits.js';
 import { validateAlignedWords } from '../lib/syncWordTiming.js';
@@ -338,7 +340,7 @@ const cleanDub = (value) => {
  * still reads as the dub said it. Any failure (another sample rate, words the
  * alignment can't place) leaves every line to be voiced, as before.
  */
-const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal }) => async (units) => {
+const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal, offline = false, onTakes }) => async (units) => {
   const entry = dubFor(dub.dubId);
   if (!entry) return [];
   if (entry.sampleRate !== sampleRate) {
@@ -347,9 +349,20 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal }) => async (u
   }
   const key = createHash('sha256').update(JSON.stringify(dub.cues)).digest('hex');
   if (!entry.spans.has(key)) {
+    // Aligned before this server started: the times are kept beside the clips, so a whole read is paid for once.
+    const storeKey = createHash('sha256').update('dub-words|').update(entry.buffer).update(key).digest('hex');
+    const stored = await readStoredClip(storeKey);
+    let known = null;
     try {
-      const { words } = await forceAlign({ buffer: entry.buffer, text: alignmentText(dub.cues) }, { apiKey, signal });
+      known = stored ? JSON.parse(stored.toString('utf8')) : null;
+    } catch {}
+    // A run that may spend nothing doesn't have the dub aligned either.
+    if (offline && !Array.isArray(known)) throw new ApiError('The server no longer has this sync. Sync once more, then try again.', { status: 409, code: 'sync_run_missing' });
+    try {
+      const words = Array.isArray(known) ? known : (await forceAlign({ buffer: entry.buffer, text: alignmentText(dub.cues) }, { apiKey, signal })).words;
       const spans = cueSpans(words, dub.cues);
+      if (spans && words !== known) storeClip(storeKey, Buffer.from(JSON.stringify(words))).catch(() => {});
+      (entry.words ??= new Map()).set(key, words);
       if (!spans) logger.info('The dub could not be lined up with its script; every line is voiced again.');
       entry.spans.set(key, spans);
     } catch (err) {
@@ -367,6 +380,7 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal }) => async (u
   // The dub's own silence level (room tone for a cloned voice), measured once per dub.
   entry.quiet ??= silenceLevel(entry.samples, sampleRate);
   let unpaused = 0;
+  const cutFrom = [];
   const takes = cutDubTakes({
     units,
     spans,
@@ -375,11 +389,39 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal }) => async (u
     sampleRate,
     quiet: entry.quiet,
     noPause: () => unpaused++,
+    onCut: (i, from) => (cutFrom[i] = from),
   });
+  onTakes?.(takes, entry.words?.get(key) ?? null, cutFrom, units);
   if (unpaused > 0) {
     logger.info(`${unpaused} line${unpaused === 1 ? '' : 's'} of the read ran into a neighbour with no silence to cut in; voiced again on their own.`);
   }
   return takes;
+};
+
+/**
+ * The words of `text` in a take cut from the dub at sample `from`, `length`
+ * samples long, by the times forced alignment gave the whole dub; null when
+ * the words there don't spell the line.
+ */
+export const wordsInTake = (words, from, length, sampleRate, text) => {
+  const start = from / sampleRate;
+  const end = (from + length) / sampleRate;
+  const inside = words
+    .filter((word) => lettersOf(word.text) && (word.start + word.end) / 2 >= start && (word.start + word.end) / 2 <= end)
+    .map((word) => ({ text: word.text, start: Math.max(0, word.start - start), end: Math.min(length / sampleRate, word.end - start) }))
+    .filter((word) => word.end > word.start);
+  return inside.map((word) => lettersOf(word.text)).join('') === lettersOf(text) ? inside : null;
+};
+
+/** Remembers the words of takes cut from a read: `keep` is dubTakesWith's `onTakes`, `of` a take's words or null. */
+const wordsOfRead = (sampleRate) => {
+  const known = new WeakMap();
+  return {
+    keep: (takes, words, from, units) => {
+      if (words) takes.forEach((take, i) => take && known.set(take, wordsInTake(words, from[i], take.length, sampleRate, units[i].text)));
+    },
+    of: (samples) => known.get(samples) ?? null,
+  };
 };
 
 /** A sync's locked lines, as the app sends them back: only what runSync reads. */
@@ -518,6 +560,7 @@ syncRouter.post(
       picked,
       takeChoices,
       declinedTakes,
+      voiceNothing,
     } = req.body || {};
 
     if (!Array.isArray(segments) || segments.length === 0) {
@@ -587,7 +630,8 @@ syncRouter.post(
     const voiceWith = voiceLinesWith({ apiKey, cartesiaKey, language, signal: controller.signal });
     // What was changed about the main voice's saved stability, reported with the sync.
     let stabilityAdjustment = cartesia ? null : adjustments.get(adjustmentKey(voice)) ?? null;
-    const voiceLines = (lines, { voice: lineVoice, onLine, readCount }) =>
+    // Best sync places the takes the dub has: asked for one it doesn't have, it stops before anything is paid for.
+    const voiceLines = voiceNothing === true ? refuseToVoice : (lines, { voice: lineVoice, onLine, readCount }) =>
       voiceWith(lines, {
         voice: lineVoice || voice,
         onLine,
@@ -600,39 +644,51 @@ syncRouter.post(
       });
 
     try {
+      // As it is run, so Best sync can place the same lines again (keepSyncRun).
+      const cued = new Map();
+      const readWords = wordsOfRead(sampleRate);
+      const run = {
+        segments: lineSegments,
+        sourceDuration: Number(sourceDuration) || 0,
+        sampleRate,
+        precision,
+        join,
+        refit: cleanRefit(refit),
+        verifyWords: verifyWords === true,
+        timingProtection: timingProtection === 'strict' ? 'strict' : 'warn',
+        suggest: suggest === true,
+        suggestLonger: suggestLonger === true,
+        keep: keepTermsOf(keep),
+        language,
+        voice,
+        voiceFor,
+        multiSpeaker: several,
+        peak: MIX_PEAK_MODES.includes(peak) ? peak : 'float',
+        lineSeeds: cleanLineSeeds(lineSeeds),
+        lineTakes: cleanLineTakes(lineTakes),
+        takeChoices: cleanTakeChoices(takeChoices),
+        declinedTakes: Array.isArray(declinedTakes) ? declinedTakes.filter((key) => typeof key === 'string' && key.length <= 128).slice(0, 20000) : [],
+        matchLoudness: matchLoudness === true,
+        locked: cleanLocked(locked),
+        holdLocked: holdLocked === true,
+        debug: audioDebug,
+      };
       const result = await runSync(
-        {
-          segments: lineSegments,
-          sourceDuration: Number(sourceDuration) || 0,
-          sampleRate,
-          precision,
-          join,
-          refit: cleanRefit(refit),
-          verifyWords: verifyWords === true,
-          timingProtection: timingProtection === 'strict' ? 'strict' : 'warn',
-          suggest: suggest === true,
-          suggestLonger: suggestLonger === true,
-          keep: keepTermsOf(keep),
-          language,
-          voice,
-          voiceFor,
-          multiSpeaker: several,
-          peak: MIX_PEAK_MODES.includes(peak) ? peak : 'float',
-          lineSeeds: cleanLineSeeds(lineSeeds),
-          lineTakes: cleanLineTakes(lineTakes),
-          takeChoices: cleanTakeChoices(takeChoices),
-          declinedTakes: Array.isArray(declinedTakes) ? declinedTakes.filter((key) => typeof key === 'string' && key.length <= 128).slice(0, 20000) : [],
-          matchLoudness: matchLoudness === true,
-          locked: cleanLocked(locked),
-          holdLocked: holdLocked === true,
-          debug: audioDebug,
-        },
+        run,
         {
           voiceLines,
-          cue: cueLines,
-          dubTakes: fromDub
-            ? dubTakesWith({ dub: fromDub, segments, sampleRate, apiKey, signal: controller.signal })
+          cue: cueLines
+            ? async (texts) => {
+                const answer = await cueLines(texts);
+                if (Array.isArray(answer) && answer.length === texts.length) texts.forEach((text, i) => cued.set(text, answer[i]));
+                return answer;
+              }
             : undefined,
+          dubTakes: fromDub
+            ? dubTakesWith({ dub: fromDub, segments, sampleRate, apiKey, signal: controller.signal, onTakes: voiceNothing === true ? readWords.keep : undefined })
+            : undefined,
+          // Placed again by Best sync: timed by the read's own times, as it was measured, not by a new alignment.
+          ...(voiceNothing === true && { wordsOf: readWords.of }),
           pickedTakes: pickedBank ? pickedTakesWith(pickedTakes, pickedBank) : undefined,
           decode: (buffer) => decodeAudio(buffer, format),
           // A line the user stretched on Review's dub lane, read at that speed with its pitch kept.
@@ -672,6 +728,8 @@ syncRouter.post(
         report: {
           ...result.report,
           stabilityAdjustment,
+          // What Best sync places again with other settings (POST /api/sync/tune).
+          syncRun: keepSyncRun({ run, cued, format, hasFfmpeg, dub: fromDub, segments, picked: pickedTakes }),
           // An offered take is fetched on its own, like the dub, to listen to beside the line in the dub.
           units: result.report.units.map((unit) => {
             const offer = (result.offers || []).find((o) => o.key === unit.key && !o.rejected);
@@ -706,6 +764,106 @@ syncRouter.post(
         return;
       }
       throw err;
+    }
+  })
+);
+
+/** The voice of a run that may not voice anything. */
+const refuseToVoice = async (lines) => {
+  throw new ApiError(`${lines.length} line${lines.length === 1 ? ' has' : 's have'} no take for these settings and would have to be voiced.`, { status: 409, code: 'would_voice' });
+};
+
+/**
+ * The last syncs, as they were asked for, by `report.syncRun`: what Best sync
+ * needs to place the same takes again. Words and settings only; the takes
+ * are read again from where they are kept.
+ */
+const SYNC_RUNS_LIMIT = 6;
+const syncRuns = new Map();
+const keepSyncRun = (entry) => {
+  const id = randomUUID();
+  syncRuns.set(id, entry);
+  if (syncRuns.size > SYNC_RUNS_LIMIT) syncRuns.delete(syncRuns.keys().next().value);
+  return id;
+};
+
+/**
+ * POST /api/sync/tune — Best sync: tries join settings on the takes of a
+ * finished sync and says which place it closest to the original (see
+ * syncTune.js). Body: `{ syncRun, join, also, locked, jobId }`: `syncRun` from that
+ * sync's report, `join` the settings it was made with, `also` other settings
+ * to try, `locked` the lines the user holds in place now, as for a sync. Nothing is voiced, aligned or worded, so nothing is spent, and
+ * nothing is changed: the app applies what comes back, or not. 409
+ * `sync_run_missing` when this server no longer has the sync (it was
+ * restarted): one more Sync, from the takes it has, brings it back.
+ */
+syncRouter.post(
+  '/sync/tune',
+  asyncHandler(async (req, res) => {
+    const { syncRun, join, also, locked, jobId } = req.body || {};
+    const entry = typeof syncRun === 'string' ? syncRuns.get(syncRun) : null;
+    const missing = () => new ApiError('The server no longer has this sync. Sync once more, then try again.', { status: 409, code: 'sync_run_missing' });
+    if (!entry) throw missing();
+    const { run, cued, format, hasFfmpeg, dub, segments, picked } = entry;
+    if (dub && !dubFor(dub.dubId)) throw missing();
+    const bank = picked ? bankFor(picked.bankId) : null;
+    if (picked && !bank) throw missing();
+
+    const job = startDubJob(jobId, { phase: 'tuning', tries: 0, mostTries: 0 });
+    const controller = job?.controller || new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished && !detachDubJob(jobId, {})) controller.abort();
+    });
+    const { signal } = controller;
+    const { sampleRate } = run;
+
+    // Everything read once and used in every try: the clips decoded, and each take as prepared.
+    const decoded = new Map();
+    const fitted = new Map();
+    const readWords = wordsOfRead(sampleRate);
+    const deps = {
+      fitted,
+      voiceLines: refuseToVoice,
+      // The cues the lines were voiced with (Expressive); a line made anew by other settings has none, and no take either.
+      cue: cued.size > 0 ? async (texts) => texts.map((text) => cued.get(text) ?? text) : undefined,
+      wordsOf: readWords.of,
+      dubTakes: dub ? dubTakesWith({ dub, segments, sampleRate, signal, offline: true, onTakes: readWords.keep }) : undefined,
+      pickedTakes: bank ? pickedTakesWith(picked, bank) : undefined,
+      decode: async (buffer) => {
+        const key = createHash('sha1').update(buffer).digest('hex');
+        if (!decoded.has(key)) decoded.set(key, await decodeAudio(buffer, format));
+        return decoded.get(key);
+      },
+      stretch: hasFfmpeg ? (samples, rate) => timeStretch(samples, sampleRate, rate) : undefined,
+      encode: async () => ({}),
+      align: async () => {
+        throw new Error('The words of this line are not timed.');
+      },
+    };
+    try {
+      const result = await tuneSync(
+        { join, also: (Array.isArray(also) ? also : []).filter((one) => one && typeof one === 'object').slice(0, 10) },
+        async (settings) => {
+          // Room for the rest of the server between two tries.
+          await new Promise((resolve) => setImmediate(resolve));
+          const { report } = await runSync({ ...run, locked: locked === undefined ? run.locked : cleanLocked(locked), join: settings, refit: null, trial: true, verifyWords: false, debug: false }, deps, { signal });
+          return report;
+        },
+        {
+          checkCancelled: () => {
+            if (signal.aborted) throw cancelledError('Best sync');
+          },
+          onProgress: (progress) => job && updateDubJob(jobId, progress),
+        }
+      );
+      logger.info(
+        `Best sync: ${result.tries} tries; cues over 2 s off ${result.before.drift.overTwo} -> ${result.after.drift.overTwo}, on time ${result.before.drift.onTime} -> ${result.after.drift.onTime} of ${result.after.drift.cues}.`
+      );
+      if (job) finishDubJob(jobId, 'done', { status: 200, body: result });
+      if (!res.writableEnded && !res.destroyed) res.json(result);
+    } catch (err) {
+      if (job) finishDubJob(jobId, signal.aborted ? 'cancelled' : 'failed', syncErrorOutcome(err, signal.aborted));
+      if (!res.destroyed) throw err;
     }
   })
 );
