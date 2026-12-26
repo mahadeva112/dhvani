@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.67',
+    changes: [
+      'Claude can find the best sync for a dub. Ask it for the best sync: it tries many settings on the voice you already have, measures every part of every line, and keeps the closest. No line is voiced again and no word is changed. If the new one is not better, the dub before comes back.',
+      'It can also divide your script over the lines again, word for word the same, so a sentence ends where its line does. Best before Dub & sync.',
+      'The sync report Claude reads now shows lines that start on time but drift inside, and by how much.',
+    ],
+  },
+  {
     version: '1.6.66',
     changes: [
       'Editing long projects is much lighter: the video and the dub audio are written to disk only when they change, not again at every edit.',
