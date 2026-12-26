@@ -7,6 +7,8 @@ import { newTextItem, normalizeTextItems, type TextItem } from './textOverlay.ts
 import { clampTrim, cleanKeys, insertTrack, mainKeys, stillClip, topVideoTrack, videoInsertEnd, type ClipTransform, type Keyframe, type VideoInsert } from './videoEdit.ts';
 import { FONT_LANGUAGES, cleanLanguageFonts, fontFor, languageFontsText, languageOfWords, saidFonts, type LanguageFonts } from './languageFonts.ts';
 import { textScript } from './fontScript.ts';
+import { updateVideoInserts } from './videoInsertAudio.ts';
+import type { AudioFileRecord } from './syncEditModel.ts';
 import { LOOKS, normalizeLooks, versionOf, type LookId, type LookVersion, type VideoLook } from './videoLooks.ts';
 
 /*
@@ -46,14 +48,41 @@ export interface FormatLogo {
   fadeIn?: number;
   fadeOut?: number;
 }
+/** The picture going to black towards the bottom, under the captions, so light letters can be read. */
+export interface FormatFade {
+  /** How much of the picture's height it takes, from the bottom. */
+  height: number;
+  /** How black it is at the bottom edge, 0-1. */
+  strength: number;
+}
+/** What comes after the video: a picture or a short video, on its own. */
+export interface FormatCard {
+  name: string;
+  kind: 'image' | 'video';
+  /** Its file as the server keeps it (server/lib/formats.js); '' until one is given. */
+  file: string;
+  /** A small still of it, as a data URL, to show it by. */
+  data: string;
+  seconds: number;
+  /** A video's whole length, and where in it the card starts. */
+  duration?: number;
+  from?: number;
+  transform?: Partial<ClipTransform>;
+  fadeIn?: number;
+  fadeOut?: number;
+}
 export interface FormatParts {
   /** Only what the format says; the rest stays as the video's captions have it. */
   captions?: Partial<CaptionStyle>;
+  /** Captions in capital letters; scripts without capitals stay as they are. */
+  caps?: true;
   cues?: FormatCues;
   title?: FormatTitle;
   /** The font of each dub language, for the title and the captions: it comes before the fonts in `captions` and `title`. */
   fonts?: LanguageFonts;
   logo?: FormatLogo;
+  fade?: FormatFade;
+  card?: FormatCard;
   /** V1 goes a little nearer and back, about this often, where a line starts. */
   pace?: { seconds: number; zoom: number };
   look?: LookVersion;
@@ -77,6 +106,12 @@ export interface PutFormat {
   kept?: boolean;
   textId?: string;
   clipId?: string;
+  fadeId?: string;
+  cardId?: string;
+  /** The black behind the card. */
+  blackId?: string;
+  /** How long the video was before the card made it longer. */
+  cardAt?: number;
   lookId?: string;
   captions?: { put: Partial<CaptionStyle>; was: Partial<CaptionStyle> | null };
   zoom?: Keyframe[];
@@ -94,7 +129,7 @@ const held = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o)
 
 /* ---------- what a format is made of, row by row ---------- */
 
-export type RowId = 'place' | 'color' | 'key' | 'letters' | 'behind' | 'motion' | 'cues' | 'title' | 'fonts' | 'logo' | 'pace' | 'look' | 'music';
+export type RowId = 'place' | 'color' | 'key' | 'letters' | 'caps' | 'behind' | 'motion' | 'cues' | 'title' | 'fonts' | 'logo' | 'fade' | 'card' | 'pace' | 'look' | 'music';
 const CAPTION_ROWS: Partial<Record<RowId, readonly (keyof CaptionStyle)[]>> = {
   place: ['place', 'margin', 'offsetX'],
   color: ['color'],
@@ -108,12 +143,15 @@ export const FORMAT_ROWS: { id: RowId; label: string }[] = [
   { id: 'color', label: 'Colour' },
   { id: 'key', label: 'Key word' },
   { id: 'letters', label: 'Letters' },
+  { id: 'caps', label: 'Capitals' },
   { id: 'behind', label: 'Behind them' },
   { id: 'motion', label: 'Movement' },
   { id: 'cues', label: 'Words a line' },
   { id: 'title', label: 'Title' },
   { id: 'fonts', label: 'Font by language' },
   { id: 'logo', label: 'Logo' },
+  { id: 'fade', label: 'Bottom fade' },
+  { id: 'card', label: 'End card' },
   { id: 'pace', label: 'Zoom cut' },
   { id: 'look', label: 'Picture colour' },
   { id: 'music', label: 'Music level' },
@@ -150,6 +188,9 @@ export const colorName = (hex: string): string => {
 };
 const dB = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n * 10) / 10} dB`;
 const secs = (n: number) => `${Math.round(n * 10) / 10} s`;
+/** How high and how dark a bottom fade is said to be. */
+export const FADE_HEIGHTS = { low: 0.3, medium: 0.45, high: 0.65 } as const;
+export const FADE_STRENGTHS = { soft: 0.5, medium: 0.75, dark: 0.95 } as const;
 export const KEY_WORDS = { off: 'None', last: 'The last word', longest: 'The longest word', numbers: 'Numbers' } as const;
 
 /** One row in words; '' when the format does not have it. */
@@ -167,6 +208,8 @@ export const rowText = (parts: FormatParts, id: RowId): string => {
     }
     case 'letters':
       return [!parts.fonts && c.font, c.weight && { regular: 'regular', bold: 'bold', black: 'extra bold' }[c.weight], c.size && `${Math.round(c.size * 10) / 10}% tall`].filter(Boolean).join(', ');
+    case 'caps':
+      return 'ALL IN CAPITALS';
     case 'behind':
       return [c.background && { none: 'No box', box: 'A box', strip: 'A strip' }[c.background], c.outline ? 'outline' : '', c.shadow && c.shadow !== 'none' ? `${c.shadow} shadow` : ''].filter(Boolean).join(', ') || 'None';
     case 'motion':
@@ -179,6 +222,10 @@ export const rowText = (parts: FormatParts, id: RowId): string => {
       return languageFontsText(parts.fonts!);
     case 'logo':
       return `${parts.logo!.all ? 'On the whole video' : `At the end, ${secs(parts.logo!.seconds)}`}${parts.logo!.data ? '' : ', no picture yet'}`;
+    case 'fade':
+      return `${Math.round(parts.fade!.height * 100)}% of the picture, ${Math.round(parts.fade!.strength * 100)}% black`;
+    case 'card':
+      return `After the end, ${secs(parts.card!.seconds)}${parts.card!.file ? '' : ', no picture or video yet'}`;
     case 'pace':
       return `About every ${secs(parts.pace!.seconds)}`;
     case 'look':
@@ -190,11 +237,13 @@ export const rowText = (parts: FormatParts, id: RowId): string => {
 /** A format in one line, for a list. */
 export const formatSummary = (f: EditFormat): string => {
   const c = f.parts.captions;
-  const captions = [c?.color && colorName(c.color).toLowerCase(), c?.place, f.parts.cues?.words && `${f.parts.cues.words} words a line`].filter(Boolean).join(', ');
+  const captions = [c?.color && colorName(c.color).toLowerCase(), f.parts.caps && 'capitals', c?.place, f.parts.cues?.words && `${f.parts.cues.words} words a line`].filter(Boolean).join(', ');
   return [
     captions && `Captions: ${captions}`,
     f.parts.title && 'title',
     f.parts.logo && 'logo',
+    f.parts.fade && 'bottom fade',
+    f.parts.card && 'end card',
     f.parts.pace && `zoom cut every ${secs(f.parts.pace.seconds)}`,
     f.parts.look && rowText(f.parts, 'look').toLowerCase(),
     f.parts.music && `music ${dB(f.parts.music.gainDb)}`,
@@ -242,9 +291,31 @@ const cleanLogo = (raw: unknown): FormatLogo | undefined => {
     fadeOut: finite(r.fadeOut, 0, 5),
   });
 };
+/** A card's file as the server names it: what is in it, and its kind. */
+const CARD_FILE = /^[0-9a-f]{40}\.(png|jpg|webp|mp4|mov|webm)$/;
+const cleanCard = (raw: unknown): FormatCard | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = obj(raw);
+  const kind = r.kind === 'video' ? 'video' : 'image';
+  const duration = kind === 'video' ? finite(r.duration, 0.1, 3600) : undefined;
+  const from = duration ? finite(r.from, 0, Math.max(0, duration - 0.1)) : undefined;
+  const long = duration ? duration - (from ?? 0) : 60;
+  return held({
+    name: str(r.name, 120) || 'End card',
+    kind,
+    file: typeof r.file === 'string' && CARD_FILE.test(r.file) && (kind === 'image' || duration) ? r.file : '',
+    data: typeof r.data === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(r.data) ? r.data : '',
+    seconds: ms(finite(r.seconds, Math.min(0.5, long), Math.min(60, long)) ?? Math.min(duration ? 60 : 3, long)),
+    duration,
+    from: from || undefined,
+    transform: cleanTransform(r.transform),
+    fadeIn: finite(r.fadeIn, 0, 5),
+    fadeOut: finite(r.fadeOut, 0, 5),
+  });
+};
 export const cleanParts = (raw: unknown): FormatParts => {
   const r = obj(raw);
-  const [c, p, m] = [obj(r.cues), obj(r.pace), obj(r.music)];
+  const [c, p, m, d] = [obj(r.cues), obj(r.pace), obj(r.music), obj(r.fade)];
   const whole = (v: unknown, lo: number, hi: number) => {
     const n = finite(v, lo, hi);
     return n === undefined ? undefined : Math.round(n);
@@ -253,10 +324,13 @@ export const cleanParts = (raw: unknown): FormatParts => {
   const [pace, gainDb] = [finite(p.seconds, 1, 30), finite(m.gainDb, -48, 12)];
   return held({
     captions: cleanCaptions(r.captions),
+    caps: r.caps === true ? true : undefined,
     cues: cues.words || cues.lines ? cues : undefined,
     title: cleanTitle(r.title),
     fonts: cleanLanguageFonts(r.fonts),
     logo: cleanLogo(r.logo),
+    fade: r.fade && typeof r.fade === 'object' ? { height: finite(d.height, 0.1, 1) ?? FADE_HEIGHTS.medium, strength: finite(d.strength, 0.1, 1) ?? FADE_STRENGTHS.medium } : undefined,
+    card: cleanCard(r.card),
     pace: pace ? { seconds: pace, zoom: finite(p.zoom, 1.03, 2) ?? 1.15 } : undefined,
     look: cleanLook(r.look),
     music: gainDb === undefined ? undefined : { gainDb },
@@ -292,6 +366,7 @@ export interface FormatSpec {
     weight?: 'regular' | 'bold' | 'black';
     size?: number;
     font?: string;
+    capitals?: boolean;
     behind?: 'none' | 'box' | 'strip';
     comesIn?: 'none' | 'fade' | 'pop' | 'slide' | 'words';
     words?: number;
@@ -300,7 +375,9 @@ export interface FormatSpec {
   title?: { seconds?: number; color?: string; size?: number; place?: 'top' | 'middle' | 'bottom' };
   /** By language, for the title and captions alike or each its own. */
   fonts?: Record<string, string | { title?: string | null; captions?: string | null } | null>;
-  logo?: { seconds?: number; where?: 'end' | 'all'; size?: LogoSize };
+  logo?: { seconds?: number; where?: 'end' | 'all'; size?: LogoSize; place?: LogoPlace };
+  fade?: { height?: keyof typeof FADE_HEIGHTS; strength?: keyof typeof FADE_STRENGTHS };
+  card?: { seconds?: number };
   zoomCutEvery?: number;
   look?: string;
   lookStrength?: number;
@@ -309,6 +386,20 @@ export interface FormatSpec {
 /** How big a logo is: its zoom, where 1 fills the picture as far as its shape lets it. */
 export const LOGO_SIZES = { small: 0.2, medium: 0.4, large: 0.65, full: 1 } as const;
 export type LogoSize = keyof typeof LOGO_SIZES;
+/** Where a logo sits: which way from the middle. */
+export const LOGO_PLACES = { center: [0, 0], topRight: [1, -1], topLeft: [-1, -1], bottomRight: [1, 1], bottomLeft: [-1, 1] } as const;
+export type LogoPlace = keyof typeof LOGO_PLACES;
+/** That place for a logo this big, in from the edges whatever its shape or the video's. */
+const placed = (place: LogoPlace, zoom: number) => {
+  const out = Math.max(0, 0.46 - zoom / 2);
+  return { zoom, x: ms(LOGO_PLACES[place][0] * out), y: ms(LOGO_PLACES[place][1] * out) };
+};
+/** The place a logo has; null when it was put somewhere by hand. */
+export const logoPlace = (t: FormatLogo['transform']): LogoPlace | null =>
+  (Object.keys(LOGO_PLACES) as LogoPlace[]).find((p) => {
+    const at = placed(p, t?.zoom ?? 1);
+    return Math.abs(at.x - (t?.x ?? 0)) < 0.005 && Math.abs(at.y - (t?.y ?? 0)) < 0.005;
+  }) ?? null;
 const TITLE_Y = { top: 0.2, middle: 0.5, bottom: 0.8 };
 const isHex = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 /**
@@ -321,6 +412,7 @@ export const partsOfSpec = (raw: unknown, on: FormatParts = {}): FormatParts => 
   if ('captions' in s) {
     if (s.captions === null) {
       delete next.captions;
+      delete next.caps;
       delete next.cues;
     } else {
       const c = obj(s.captions);
@@ -334,6 +426,8 @@ export const partsOfSpec = (raw: unknown, on: FormatParts = {}): FormatParts => 
       put('weight', c.weight);
       put('size', c.size);
       put('font', c.font);
+      if (c.capitals === true) next.caps = true;
+      else if (c.capitals === false || c.capitals === null) delete next.caps;
       if (c.behind === 'none') Object.assign(captions, { background: 'none', ...(captions.outline === undefined && { outline: 4, outlineColor: '#000000', shadow: 'soft' }) });
       else put('background', c.behind);
       if (typeof c.comesIn === 'string') Object.assign(captions, { animIn: c.comesIn, motion: '' });
@@ -356,8 +450,22 @@ export const partsOfSpec = (raw: unknown, on: FormatParts = {}): FormatParts => 
   if (s.logo === null) delete next.logo;
   else if (s.logo) {
     const l = obj(s.logo);
-    next.logo = { name: 'Logo', data: '', ...on.logo, seconds: l.seconds ?? on.logo?.seconds ?? 2, all: l.where ? l.where === 'all' : (on.logo?.all ?? false), ...(typeof l.size === 'string' && l.size in LOGO_SIZES && { transform: { ...on.logo?.transform, zoom: LOGO_SIZES[l.size as LogoSize] } }) };
+    const was = on.logo?.transform;
+    const all = l.where ? l.where === 'all' : (on.logo?.all ?? false);
+    next.logo = { name: 'Logo', data: '', ...on.logo, seconds: l.seconds ?? on.logo?.seconds ?? 2, all };
+    const size = LOGO_SIZES[l.size as LogoSize] as number | undefined;
+    // On the whole video it is small and in a corner, unless said or set otherwise.
+    const place = (l.place as string) in LOGO_PLACES ? (l.place as LogoPlace) : was ? logoPlace(was) : all ? 'topRight' : 'center';
+    const zoom = size ?? was?.zoom ?? (all ? LOGO_SIZES.small : l.place ? LOGO_SIZES.medium : undefined);
+    if (zoom !== undefined) (next.logo as FormatLogo).transform = { ...was, ...(place ? placed(place, zoom) : { zoom }) };
   }
+  if (s.fade === null) delete next.fade;
+  else if (s.fade) {
+    const f = obj(s.fade);
+    next.fade = { height: FADE_HEIGHTS[f.height as keyof typeof FADE_HEIGHTS] ?? on.fade?.height, strength: FADE_STRENGTHS[f.strength as keyof typeof FADE_STRENGTHS] ?? on.fade?.strength };
+  }
+  if (s.card === null) delete next.card;
+  else if (s.card) next.card = { ...on.card, seconds: obj(s.card).seconds ?? on.card?.seconds };
   if (s.zoomCutEvery === null) delete next.pace;
   else if (s.zoomCutEvery !== undefined) next.pace = { zoom: 1.15, ...on.pace, seconds: s.zoomCutEvery };
   if (s.look === null) delete next.look;
@@ -376,7 +484,7 @@ export const SAID_LOOKS: { id: LookId; label: string }[] = LOOKS.filter((l) => l
 
 /* ---------- read from an edited project ---------- */
 
-type FormatJob = Pick<BatchJob, 'captionStyle' | 'videoTexts' | 'videoInserts' | 'videoTracks' | 'videoTrim' | 'videoLooks' | 'videoTransform' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'videoFormat'>;
+type FormatJob = Pick<BatchJob, 'captionStyle' | 'videoTexts' | 'videoInserts' | 'videoTracks' | 'videoTrim' | 'videoLooks' | 'videoTransform' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes' | 'videoFormat'>;
 
 /** The stretch the MP4 has. */
 const span = (job: Pick<FormatJob, 'videoTrim'>, length: number) => (job.videoTrim ? clampTrim(job.videoTrim, length) : { start: 0, end: length });
@@ -397,34 +505,50 @@ const zoomPace = (job: FormatJob) => {
   const zoom = Math.max(...jumps.map((k) => k.v)) / Math.max(0.05, Math.min(...jumps.map((k) => k.v)));
   return zoom > 1.02 ? { seconds: ms(middle(jumps.slice(1).map((k, i) => k.t - jumps[i].t))), zoom: ms(zoom) } : undefined;
 };
+/** A bottom fade is a picture like any other on the timeline; its name says how high it is. */
+export const fadeName = (height: number) => `Bottom fade ${Math.round(height * 100)}.png`;
+const fadeHeight = (c: VideoInsert) => (c.still === 'image' ? Number(/^Bottom fade (\d+)\.png$/.exec(c.file.name)?.[1]) / 100 || null : null);
 const plainText = (t: TextItem) => !t.comp && !t.lottie && !t.icon && !t.sub2 && !t.kinetic && Boolean(t.text.trim());
 
 /**
- * A project's format, from its own numbers, and the logo's file for the
- * caller to put in it. What the project does not have is left out.
+ * A project's format, from its own numbers, and the files of its logo and end
+ * card for the caller to put in it. What the project does not have is left out.
  */
-export const readFormat = (job: FormatJob, { length, cues }: { length: number; cues: FormatCues }): { parts: FormatParts; logoFile: File | null } => {
+export const readFormat = (job: FormatJob, { length, cues }: { length: number; cues: FormatCues }): { parts: FormatParts; logoFile: File | null; cardFile: File | null } => {
   const { start, end } = span(job, length);
   const long = Math.max(0.1, end - start);
   const title = normalizeTextItems(job.videoTexts ?? [])
     .filter((t) => plainText(t) && t.start < start + Math.min(5, long * 0.2) && t.end - t.start < Math.max(10, long / 2))
     .sort((a, b) => b.size - a.size)[0];
-  const shown = (job.videoInserts ?? []).filter((c) => c.still === 'image' && !c.off && c.start < end);
+  const clips = (job.videoInserts ?? []).filter((c) => !c.off && c.start < end);
   const lasts = (c: VideoInsert) => videoInsertEnd(c, end) - Math.max(start, c.start);
-  const logo = shown.find((c) => lasts(c) > long * 0.8) ?? shown.filter((c) => videoInsertEnd(c, end) > end - 0.6 && lasts(c) < Math.max(8, long * 0.2)).sort((a, b) => insertTrack(b) - insertTrack(a))[0];
+  const fade = clips.find((c) => fadeHeight(c) && lasts(c) > long / 2);
+  const last = clips.filter((c) => videoInsertEnd(c, end) > end - 0.6 && lasts(c) < Math.max(8, long * 0.2)).sort((a, b) => insertTrack(b) - insertTrack(a));
+  // At the end and as big as the picture, it is a card; smaller, a logo. One a format put on is what the format said it is.
+  const card = last.find((c) => (c.still === 'image' || (!c.still && !c.freeze)) && c.id !== job.videoFormat?.clipId && (c.id === job.videoFormat?.cardId || (c.transform?.zoom ?? 1) >= 0.9));
+  const shown = clips.filter((c) => c.still === 'image' && c !== fade && c !== card);
+  const until = card ? card.start : end;
+  const logo = shown.find((c) => videoInsertEnd(c, until) - Math.max(start, c.start) > (until - start) * 0.8) ?? shown.filter((c) => videoInsertEnd(c, end) > until - 0.6 && lasts(c) < Math.max(8, long * 0.2)).sort((a, b) => insertTrack(b) - insertTrack(a))[0];
+  const always = logo && lasts(logo) > (until - start) * 0.8;
+  const { shade, ...style } = normalizeCaptionStyle(job.captionStyle ?? DEFAULT_CAPTION_STYLE);
+  const { textCase, ...rest } = shade ?? {};
   const look = normalizeLooks(job.videoLooks).find((l) => !l.window && l.strength > 0 && Math.min(end, l.end) - Math.max(start, l.start) > long * 0.6);
   const music = musicTrack(job, long);
   return {
     parts: cleanParts({
-      captions: normalizeCaptionStyle(job.captionStyle ?? DEFAULT_CAPTION_STYLE),
+      captions: { ...style, ...(textCase === 'upper' ? Object.keys(rest).length && { shade: rest } : shade && { shade }) },
+      caps: textCase === 'upper',
       cues,
       ...(title && { title: { look: presetOfText(title), x: title.x, y: title.y, seconds: ms(title.end - Math.max(start, title.start)) } }),
-      ...(logo && { logo: { name: logo.file.name, data: '', seconds: ms(lasts(logo)), all: lasts(logo) > long * 0.8, transform: logo.transform, opacity: logo.opacity, fadeIn: logo.fadeIn, fadeOut: logo.fadeOut } }),
+      ...(logo && { logo: { name: logo.file.name, data: '', seconds: ms(lasts(logo)), all: always, transform: logo.transform, opacity: logo.opacity, fadeIn: logo.fadeIn, fadeOut: logo.fadeOut } }),
+      ...(fade && { fade: { height: fadeHeight(fade), strength: fade.opacity ?? 1 } }),
+      ...(card && { card: { name: card.file.name, kind: card.still ? 'image' : 'video', seconds: ms(lasts(card)), ...(!card.still && { duration: card.duration, from: card.from }), transform: card.transform, fadeIn: card.fadeIn, fadeOut: card.fadeOut } }),
       pace: zoomPace(job),
       ...(look && { look: versionOf(look) }),
       ...(music && { music: { gainDb: music.gainDb } }),
     }),
     logoFile: logo?.file ?? null,
+    cardFile: card?.file ?? null,
   };
 };
 
@@ -461,6 +585,12 @@ export interface PutContext {
   draws?: (font: string, language: string) => boolean;
   /** The logo as a file, made from its data. */
   logo?: File | null;
+  /** The bottom fade as a picture in the video's shape. */
+  fade?: File | null;
+  /** A black picture, to go behind the end card. */
+  black?: File | null;
+  /** The end card's file, and a video's own sound. */
+  card?: { file: File; sound: Omit<AudioFileRecord, 'id'> | null } | null;
   newId: () => string;
 }
 export interface PutResult {
@@ -478,19 +608,24 @@ export const takeOffFormat = (job: FormatJob): { updates: Partial<FormatJob>; re
   if (!on || on.kept) return { updates: {}, render: false, cues: null };
   const updates: Partial<FormatJob> = { videoFormat: null };
   if (on.textId) updates.videoTexts = (job.videoTexts ?? []).filter((t) => t.id !== on.textId);
-  if (on.clipId) updates.videoInserts = (job.videoInserts ?? []).filter((c) => c.id !== on.clipId);
+  const clips = job.videoInserts ?? [];
+  const left = clips.filter((c) => c.id !== on.clipId && c.id !== on.fadeId && c.id !== on.cardId && c.id !== on.blackId);
+  // A video card's own sound goes with it.
+  if (left.length < clips.length) Object.assign(updates, updateVideoInserts(job, left, Infinity, []));
   if (on.lookId) updates.videoLooks = (job.videoLooks ?? []).filter((l) => l.id !== on.lookId);
   if (on.captions && same(job.captionStyle, on.captions.put)) updates.captionStyle = on.captions.was;
   if (on.zoom) {
     const { zoom, ...rest } = cleanKeys(job.videoTransform?.keys) ?? {};
     if (same(zoom, on.zoom)) updates.videoTransform = { ...job.videoTransform, keys: Object.keys(rest).length ? rest : null };
   }
-  const track = on.music && job.syncAudioTracks?.find((t) => t.id === on.music!.track);
-  if (track && track.gainDb === on.music!.put) {
-    updates.syncAudioTracks = job.syncAudioTracks!.map((t) => (t === track ? { ...t, gainDb: on.music!.was } : t));
-    updates.syncEdits = job.syncEdits;
+  const tracks = 'syncAudioTracks' in updates ? updates.syncAudioTracks : job.syncAudioTracks;
+  const track = on.music && tracks?.find((t) => t.id === on.music!.track);
+  const render = Boolean(track && track.gainDb === on.music!.put);
+  if (render) {
+    updates.syncAudioTracks = tracks!.map((t) => (t === track ? { ...t, gainDb: on.music!.was } : t));
+    updates.syncEdits = 'syncEdits' in updates ? updates.syncEdits : job.syncEdits;
   }
-  return { updates, render: Boolean(updates.syncAudioTracks), cues: on.cues?.was ?? null };
+  return { updates, render, cues: on.cues?.was ?? null };
 };
 
 /** The format on a project, in the place of one put on before and not kept. */
@@ -502,7 +637,15 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
   const on: PutFormat = { id: format.id, name: format.name };
   const done: string[] = [];
   const needs: PutResult['needs'] = [];
-  const { start, end } = span(job, ctx.length);
+  // Without the last card, the video is as long as it was before it.
+  const before = was.videoInserts?.find((c) => c.id === was.videoFormat?.cardId);
+  const longer = off.updates.videoFormat === null && before && videoInsertEnd(before, Infinity) > ctx.length - 0.05;
+  const length = longer && was.videoFormat?.cardAt ? Math.max(was.videoFormat.cardAt, ...(job.videoInserts ?? []).map((c) => videoInsertEnd(c, ctx.length))) : ctx.length;
+  const { start, end: whole } = span(job, length);
+  // A card comes after the video. One cut short by its trim has no after: the card is over its last seconds.
+  const over = Boolean(job.videoTrim);
+  const cardFrom = parts.card && ctx.card ? (over ? Math.max(start, whole - parts.card.seconds) : whole) : null;
+  const end = cardFrom ?? whole;
   const said = (id: RowId) => `${FORMAT_ROWS.find((r) => r.id === id)!.label}: ${rowText(parts, id)}`;
 
   // Each language in its own font, else the one the format names.
@@ -515,12 +658,13 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     return { font };
   };
 
-  if (parts.captions || (parts.fonts && ctx.language && ctx.draws)) {
-    const put = normalizeCaptionStyle({ ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...parts.captions, ...fontOf('captions', ctx.language) });
+  if (parts.captions || parts.caps || (parts.fonts && ctx.language && ctx.draws)) {
+    const style = { ...(job.captionStyle ?? DEFAULT_CAPTION_STYLE), ...parts.captions, ...fontOf('captions', ctx.language) };
+    const put = normalizeCaptionStyle(parts.caps ? { ...style, shade: { ...style.shade, textCase: 'upper' } } : style);
     updates.captionStyle = put;
     on.captions = { put, was: job.captionStyle ?? null };
-    for (const { id } of FORMAT_ROWS) if (CAPTION_ROWS[id] && hasRow(parts, id)) done.push(said(id));
-    if (parts.captions && ctx.captioned === false) needs.push({ row: 'place', text: 'Captions: this video has none to show; their look waits for a dub' });
+    for (const { id } of FORMAT_ROWS) if ((CAPTION_ROWS[id] || id === 'caps') && hasRow(parts, id)) done.push(said(id));
+    if ((parts.captions || parts.caps) && ctx.captioned === false) needs.push({ row: 'place', text: 'Captions: this video has none to show; their look waits for a dub' });
   }
   // The limits as they were before this format, or the one it takes the place of.
   const cuesNow = off.cues ?? ctx.cues;
@@ -535,7 +679,7 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     const words = ctx.title?.trim();
     if (words) {
       const from = ms(start);
-      const base: TextItem = { ...newTextItem(from, ctx.length, ctx.newId()), text: words, sub: ctx.sub?.trim() ?? '', x: parts.title.x, y: parts.title.y, start: from, end: ms(Math.min(end, from + parts.title.seconds)) };
+      const base: TextItem = { ...newTextItem(from, length, ctx.newId()), text: words, sub: ctx.sub?.trim() ?? '', x: parts.title.x, y: parts.title.y, start: from, end: ms(Math.min(end, from + parts.title.seconds)) };
       const text = { ...applyTextPreset(base, parts.title.look), ...fontOf('title', languageOfWords(textScript(words)?.name ?? null, ctx.language ?? null)) };
       updates.videoTexts = [...(job.videoTexts ?? []), text].sort((a, b) => a.start - b.start);
       on.textId = text.id;
@@ -543,18 +687,42 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     } else needs.push({ row: 'title', text: 'The title’s words' });
   }
   if (setIn.length) done.push(`Fonts: ${setIn.join(', ')}`);
+  // Each over the one before: the fade, the logo on it, the card over both.
+  let clips = job.videoInserts ?? [];
+  const add = (fresh: VideoInsert, limit: number) => {
+    const clip = placeNewClip(clips, { ...fresh, track: clips.length ? topVideoTrack(clips, job.videoTracks) : 2 }, limit, job.videoTracks);
+    clips = [...clips, clip];
+    return clip.id;
+  };
+  if (parts.fade && ctx.fade) {
+    on.fadeId = add(stillClip(ctx.newId(), ctx.fade, start, 2, 'image', ms(end - start), { opacity: parts.fade.strength }), end);
+    done.push(said('fade'));
+  }
   if (parts.logo) {
     const { all, seconds, transform, opacity, fadeIn, fadeOut } = parts.logo;
     if (ctx.logo) {
       const from = all ? start : Math.max(start, end - seconds);
-      const clips = job.videoInserts ?? [];
-      const fresh = stillClip(ctx.newId(), ctx.logo, from, clips.length ? topVideoTrack(clips, job.videoTracks) : 2, 'image', ms(end - from), held({ transform, opacity, fadeIn, fadeOut }));
-      const clip = placeNewClip(clips, fresh, end, job.videoTracks);
-      updates.videoInserts = [...clips, clip];
-      on.clipId = clip.id;
+      on.clipId = add(stillClip(ctx.newId(), ctx.logo, from, 2, 'image', ms(end - from), held({ transform, opacity, fadeIn, fadeOut })), end);
       done.push(said('logo'));
     } else needs.push({ row: 'logo', text: 'The logo’s picture: add it to the format' });
   }
+  let sound: AudioFileRecord[] = [];
+  if (parts.card) {
+    const { kind, seconds, duration, from, transform, fadeIn, fadeOut } = parts.card;
+    if (cardFrom !== null && ctx.card) {
+      const id = ctx.newId();
+      const extra = held({ transform, fadeIn, fadeOut });
+      // A card of another shape, or see-through, would show the video's last picture around it.
+      if (ctx.black) on.blackId = add(stillClip(ctx.newId(), ctx.black, cardFrom, 2, 'solid', seconds, { color: '#000000' }), cardFrom + seconds);
+      add(kind === 'video' ? { id, file: ctx.card.file, start: ms(cardFrom), duration: duration!, length: seconds, ...(from && { from }), ...extra } : stillClip(id, ctx.card.file, cardFrom, 2, 'image', seconds, extra), cardFrom + seconds);
+      on.cardId = id;
+      on.cardAt = length;
+      if (ctx.card.sound) sound = [{ ...ctx.card.sound, id }];
+      done.push(over ? `End card: over the last ${secs(seconds)}` : said('card'));
+      if (over) needs.push({ row: 'card', text: 'The end card covers the last seconds: this video is trimmed, so there is no room after it' });
+    } else needs.push({ row: 'card', text: 'The end card’s picture or video: add it to the format' });
+  }
+  if (on.fadeId || on.clipId || on.cardId) Object.assign(updates, updateVideoInserts(job, clips, Infinity, sound));
   if (parts.pace) {
     const { zoom: own, ...keys } = cleanKeys(job.videoTransform?.keys) ?? {};
     if (own?.length) needs.push({ row: 'pace', text: 'V1 has a zoom of its own here: left as it is' });
@@ -587,9 +755,9 @@ export const putFormat = (was: FormatJob, format: EditFormat, ctx: PutContext): 
     else {
       const { gainDb } = parts.music;
       if (track.gainDb !== gainDb) {
-        updates.syncAudioTracks = job.syncAudioTracks!.map((t) => (t === track ? { ...t, gainDb } : t));
+        updates.syncAudioTracks = (updates.syncAudioTracks ?? job.syncAudioTracks!).map((t) => (t.id === track.id ? { ...t, gainDb } : t));
         // In the same change, so the dub is made again with it.
-        updates.syncEdits = job.syncEdits;
+        updates.syncEdits = updates.syncEdits ?? job.syncEdits;
         on.music = { track: track.id, put: gainDb, was: track.gainDb };
         render = true;
       }

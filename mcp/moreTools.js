@@ -97,20 +97,22 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     captions: z.object({
       place: z.enum(['bottom', 'middle', 'top']).optional(), color: hex.optional(),
       keyWord: z.enum(['longest', 'last', 'numbers', 'said', 'off']).optional().describe('One word of each caption in keyColor; said: the word being said.'), keyColor: hex.optional(),
-      weight: z.enum(['regular', 'bold', 'black']).optional(), size: z.number().min(2).max(15).optional().describe('% of the picture; 5 is usual.'), font: z.string().max(80).optional(),
+      weight: z.enum(['regular', 'bold', 'black']).optional(), size: z.number().min(2).max(15).optional().describe('% of the picture; 5 is usual.'), font: z.string().max(80).optional(), capitals: z.boolean().optional().describe('All in capital letters.'),
       behind: z.enum(['none', 'box', 'strip']).optional(), comesIn: z.enum(['none', 'fade', 'pop', 'slide', 'words']).optional(),
       words: z.number().int().min(1).max(15).optional().describe('Most words in a line.'), lines: z.number().int().min(1).max(3).optional(),
     }).nullable().optional(),
     title: z.object({ seconds: z.number().min(0.5).max(30).optional(), color: hex.optional(), size: z.number().min(2).max(30).optional(), place: z.enum(['top', 'middle', 'bottom']).optional() }).nullable().optional().describe('A title at the start; its words come with each video.'),
     fonts: z.record(z.string(), z.union([z.string().max(80), z.object({ title: z.string().max(80).nullable().optional(), captions: z.string().max(80).nullable().optional() })]).nullable()).nullable().optional()
       .describe('Fonts by dub language, only the ones the user names: {"Hindi": "Vesper Libre", "Gujarati": {"title": "Rasa"}}. Every other language gets the best font for it by itself; null puts one back to that.'),
-    logo: z.object({ seconds: z.number().min(0.5).max(30).optional(), where: z.enum(['end', 'all']).optional(), size: z.enum(['small', 'medium', 'large', 'full']).optional() }).nullable().optional().describe('Its picture: filePath.'),
+    logo: z.object({ seconds: z.number().min(0.5).max(30).optional(), where: z.enum(['end', 'all']).optional(), size: z.enum(['small', 'medium', 'large', 'full']).optional(), place: z.enum(['center', 'topRight', 'topLeft', 'bottomRight', 'bottomLeft']).optional() }).nullable().optional().describe('Its picture: filePath.'),
+    fade: z.object({ height: z.enum(['low', 'medium', 'high']).optional(), strength: z.enum(['soft', 'medium', 'dark']).optional() }).nullable().optional().describe('The picture going to black at the bottom, behind the captions; {} for a usual one.'),
+    card: z.object({ seconds: z.number().min(0.5).max(60).optional() }).nullable().optional().describe('An end card after the video ends, a picture or a short video: cardPath.'),
     zoomCutEvery: z.number().min(1).max(30).nullable().optional().describe('Seconds between small jumps nearer and back, where lines start.'),
     look: z.enum(['warm', 'cool', 'mono', 'sepia', 'vivid', 'faded', 'tealOrange', 'golden', 'night']).nullable().optional(), lookStrength: z.number().min(0).max(1).optional(),
     musicDb: z.number().min(-48).max(12).nullable().optional().describe('Soft -20, medium -14, loud -8.'),
   });
   plain('dhvani_app_formats', 'formats', 'Formats: a whole edit under one name',
-    'A format is how a whole video is edited (captions, title, logo, zoom cuts, colour, music level, and rules in words), kept under one name in Dhvani for every chat and project. ' +
+    'A format is how a whole video is edited (captions, title, logo, bottom fade, end card, zoom cuts, colour, music level, and rules in words), kept under one name in Dhvani for every chat and project. ' +
       'When the user names a format ("make this in Sadhguru Reel"), read it and use it. action read {format?}: all of them, or one in full; ' +
       'use {format, title?, sub?, projectId?}: puts it on a video as one step of Undo and answers with done, needs (ask the user) and rules (follow them yourself with the other tools); ' +
       'take_off or keep (after the user has seen it); look {projectId?}: what an edited project would give as a format, saving nothing; ' +
@@ -119,8 +121,9 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     { projectId, action: z.enum(['read', 'use', 'take_off', 'keep', 'look', 'save', 'change', 'delete']).optional(), format: z.string().max(80).optional().describe('Its name or formatId.'),
       name: z.string().max(60).optional().describe('For save, or a new name for change.'), title: z.string().max(200).optional().describe('The title\'s words, from the user.'), sub: z.string().max(200).optional(),
       spec: formatSpec.optional(), rules: z.string().max(2000).optional(), fromProject: z.boolean().optional(),
-      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'behind', 'motion', 'cues', 'title', 'fonts', 'logo', 'pace', 'look', 'music'])).optional(),
-      filePath: z.string().optional().describe('Absolute path of the logo\'s picture, for save and change.') });
+      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'caps', 'behind', 'motion', 'cues', 'title', 'fonts', 'logo', 'fade', 'card', 'pace', 'look', 'music'])).optional(),
+      filePath: z.string().optional().describe('Absolute path of the logo\'s picture, for save and change.'),
+      cardPath: z.string().optional().describe('Absolute path of the end card\'s picture or video, for save and change.') });
   plain('dhvani_app_say_it', 'say_it', 'Animate a text by saying it',
     'Makes or changes one text on the picture from a sentence, such as: "Inner Peace" drops in letter by letter, gold, stays 3 seconds. Words to show go in quotes. ' +
       'say with textId changes that text; without it a new one is made at at. quick (slower, faster, bigger, smaller) with textId needs no model. Otherwise it uses the AI model set in Dhvani.',

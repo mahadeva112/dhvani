@@ -33,7 +33,7 @@ import { loadMyStyle, storeMyStyle, styleOf, withTrait, type Style } from './myS
 import { nestPicked, openNested, fieldsFor, outerOf, takeApart } from './nested';
 import { makeNest } from './nestMake';
 import { FORMAT_ROWS, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, rowText, takeOffFormat, withLanguageFonts, withoutRows, type EditFormat, type FormatParts, type RowId } from './formats';
-import { deleteFormat, formatOfProject, loadFormats, putContext, saveFormat, withLogo } from './formatStore';
+import { cardOf, deleteFormat, formatOfProject, loadFormats, putContext, saveFormat, withCard, withLogo } from './formatStore';
 import { projectName } from './projects';
 import { renderState, v1Ready, type V1Parts, type V1Render } from './rendered';
 import { makeClipRender, makeV1Render } from './renderMake';
@@ -732,7 +732,7 @@ const formatShown = (f: EditFormat) => ({
   ...(f.source && { readFrom: f.source }),
   has: formatRows(f.parts),
   ...(f.rules && { rules: f.rules }),
-  ...((f.parts.title || (f.parts.logo && !f.parts.logo.data)) && { asksFor: [...(f.parts.title ? ['the title’s words, with each video'] : []), ...(f.parts.logo && !f.parts.logo.data ? ['the logo’s picture (change with filePath)'] : [])] }),
+  ...((f.parts.title || (f.parts.logo && !f.parts.logo.data) || (f.parts.card && !f.parts.card.file)) && { asksFor: [...(f.parts.title ? ['the title’s words, with each video'] : []), ...(f.parts.logo && !f.parts.logo.data ? ['the logo’s picture (change with filePath)'] : []), ...(f.parts.card && !f.parts.card.file ? ['the end card’s picture or video (change with cardPath)'] : [])] }),
 });
 const formats = async (m: AiMore) => {
   const action = str(m.args.action) || 'read';
@@ -746,7 +746,10 @@ const formats = async (m: AiMore) => {
   if (action === 'read') return asked ? formatShown(one()) : { formats: all.map((f) => ({ formatId: f.id, name: f.name, summary: formatSummary(f), ...(f.rules && { rules: f.rules }) })) };
 
   const off = new Set((Array.isArray(m.args.leaveOut) ? m.args.leaveOut : []).filter((id): id is RowId => FORMAT_ROWS.some((r) => r.id === id)));
-  const pictured = async (parts: FormatParts) => (m.args.file ? withLogo(parts, await fileFrom(m.args.file)) : parts);
+  const pictured = async (given: FormatParts) => {
+    const parts = m.args.file ? await withLogo(given, await fileFrom(m.args.file)) : given;
+    return m.args.card ? withCard(parts, await fileFrom(m.args.card)) : parts;
+  };
   const free = (name: string, but?: string) => {
     if (!name) throw new Error('Give name: what the format is called.');
     if (all.some((f) => f.id !== but && f.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is a format called “${name}” already. Change that one (action change), or take another name.`);
@@ -776,10 +779,15 @@ const formats = async (m: AiMore) => {
   }
   if (action !== 'use' && action !== 'take_off' && action !== 'keep') throw new Error('action is read, look, save, change, use, take_off, keep or delete.');
   const format = action === 'use' ? one() : null;
+  const card = format ? await cardOf(format.parts) : null;
+  const given = m.projectFor(m.args.projectId);
+  const ratio = (given.videoFrame?.ratio ?? 'source') as FrameRatio;
+  const video = format?.parts.fade ? await m.videoOf(given) : null;
+  const shape = cropSize((video && (await sizeOf(video).catch(() => null))) || { width: 1920, height: 1080 }, ratio);
   const job = await m.open(m.projectFor(m.args.projectId));
   if (job.videoTimelines?.list.some((t) => t.id === job.videoTimelines!.current && t.nest)) throw new Error('A nested timeline is open: go back to the timeline it is in first (dhvani_app_timelines, action back).');
   if (format) {
-    const put = putFormat(job, format, putContext(job, format, m.limitOf(job), { title: str(m.args.title), sub: str(m.args.sub) }));
+    const put = putFormat(job, format, putContext(job, format, m.limitOf(job), { title: str(m.args.title), sub: str(m.args.sub), card, aspect: shape.width / shape.height }));
     m.live().handleWholeEdit(() => ({ updates: put.updates, render: put.render }), `${m.client}: format ${format.name}`);
     await settled(m, job);
     return {

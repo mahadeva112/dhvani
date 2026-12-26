@@ -3,9 +3,9 @@ import { ClipboardList, Film, FolderOpen, ImagePlus, Loader2, MessageSquare, Pen
 import type { BatchJob } from '../types';
 import { DEFAULT_CAPTION_STYLE, drawCaption, normalizeCaptionStyle } from '../services/captionStyle';
 import { reportError } from '../services/errorPopup';
-import { FORMAT_ROWS, KEY_WORDS, LOGO_SIZES, SAID_LOOKS, cleanFormat, formatSummary, hasRow, partsOfSpec, rowText, withoutRows, type EditFormat, type FormatParts, type RowId } from '../services/formats';
+import { FADE_HEIGHTS, FADE_STRENGTHS, FORMAT_ROWS, KEY_WORDS, LOGO_PLACES, LOGO_SIZES, SAID_LOOKS, cleanFormat, formatSummary, hasRow, logoPlace, partsOfSpec, rowText, withoutRows, type EditFormat, type FormatParts, type RowId } from '../services/formats';
 import { FONT_LANGUAGES, fontFor, fontLanguage } from '../services/languageFonts';
-import { changeFormats, deleteFormat, drawsLanguage, formatOfProject, formatsFile, loadFormats, readFormatsFile, saveFormat, showFormatOnVideo, understandFormat, useFormats, withLogo } from '../services/formatStore';
+import { changeFormats, deleteFormat, drawsLanguage, formatOfProject, formatsFile, loadFormats, paintFade, readFormatsFile, saveFormat, showFormatOnVideo, understandFormat, useFormats, withCard, withLogo } from '../services/formatStore';
 import { projectName } from '../services/projects';
 import { drawTextItem, newTextItem } from '../services/textOverlay';
 import { applyTextPreset } from '../services/textPresets';
@@ -63,6 +63,16 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
       ctx.fillRect(0, 0, w, h);
     };
     draw();
+    if (parts.fade) paintFade(ctx, parts.fade.height, parts.fade.strength, w, h);
+    const zoom = parts.logo?.transform?.zoom ?? 1;
+    // An end card has the picture to itself, after all of this.
+    if (logo && (parts.logo?.all || zoom < 0.9)) {
+      const fit = Math.min(w / logo.width, h / logo.height) * zoom;
+      ctx.globalAlpha = parts.logo?.opacity ?? 1;
+      ctx.drawImage(logo, w / 2 + (parts.logo?.transform?.x ?? 0) * w - (logo.width * fit) / 2, h / 2 + (parts.logo?.transform?.y ?? 0) * h - (logo.height * fit) / 2, logo.width * fit, logo.height * fit);
+      ctx.globalAlpha = 1;
+    }
+    // As in the video: the colour is on the logo and the fade too, not on the title and the captions.
     if (parts.look) {
       const m = svgMatrixValues(lookMath(parts.look)).split(' ').map(Number);
       const picture = ctx.getImageData(0, 0, w, h);
@@ -80,15 +90,7 @@ export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; class
       drawTextItem(ctx, item, w, h);
       ctx.restore();
     }
-    const zoom = parts.logo?.transform?.zoom ?? 1;
-    // An end card has the picture to itself, after all of this.
-    if (logo && (parts.logo?.all || zoom < 0.9)) {
-      const fit = Math.min(w / logo.width, h / logo.height) * zoom;
-      ctx.globalAlpha = parts.logo?.opacity ?? 1;
-      ctx.drawImage(logo, w / 2 + (parts.logo?.transform?.x ?? 0) * w - (logo.width * fit) / 2, h / 2 + (parts.logo?.transform?.y ?? 0) * h - (logo.height * fit) / 2, logo.width * fit, logo.height * fit);
-      ctx.globalAlpha = 1;
-    }
-    const style = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...parts.captions, ...(parts.fonts && { font: fontFor(parts.fonts, 'captions', language, drawsLanguage).font }) });
+    const style = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...parts.captions, ...(parts.caps && { shade: { ...parts.captions?.shade, textCase: 'upper' } }), ...(parts.fonts && { font: fontFor(parts.fonts, 'captions', language, drawsLanguage).font }) });
     const line = (latin ? 'The river never asks the way to the sea' : FONT_LANGUAGES[language].words).split(' ').slice(0, words);
     const key = style.autoWord === 'longest' ? line.reduce((best, x, i) => (x.length > line[best].length ? i : best), 0) : style.autoWord === 'last' ? line.length - 1 : style.highlight ? Math.min(1, line.length - 1) : -1;
     ctx.save();
@@ -104,31 +106,35 @@ const START: Partial<Record<RowId, unknown>> = {
   color: { captions: { color: '#ffffff' } },
   key: { captions: { keyWord: 'longest', keyColor: '#fcd34d' } },
   letters: { captions: { weight: 'bold', size: 5.2 } },
+  caps: { captions: { capitals: true } },
   behind: { captions: { behind: 'box' } },
   motion: { captions: { comesIn: 'fade' } },
   cues: { captions: { words: 5, lines: 1 } },
   title: { title: { seconds: 3 } },
   fonts: { fonts: {} },
   logo: { logo: { seconds: 2 } },
+  fade: { fade: {} },
+  card: { card: {} },
   pace: { zoomCutEvery: 5 },
   look: { look: 'warm' },
   music: { musicDb: -14 },
 };
+const PLACES: Record<keyof typeof LOGO_PLACES, string> = { center: 'Centre', topRight: 'Top right', topLeft: 'Top left', bottomRight: 'Bottom right', bottomLeft: 'Bottom left' };
 const options = (list: Record<string, string>, own?: string | null) => [...(own ? [{ value: '', label: own }] : []), ...Object.entries(list).map(([value, label]) => ({ value, label }))];
 
-const Seconds: React.FC<{ value: number; label: string; min?: number; onChange: (s: number) => void }> = ({ value, label, min = 0.5, onChange }) => (
+const Seconds: React.FC<{ value: number; label: string; min?: number; max?: number; onChange: (s: number) => void }> = ({ value, label, min = 0.5, max = 30, onChange }) => (
   <span className="flex items-center gap-1.5 text-[12px] text-slate-400">
     <input
       type="number"
       min={min}
-      max={30}
+      max={max}
       step={0.5}
       defaultValue={value}
       key={value}
       aria-label={label}
       onBlur={(e) => {
         const n = Number(e.target.value);
-        if (n >= min && n <= 30) onChange(n);
+        if (n >= min && n <= max) onChange(n);
         else e.target.value = String(value);
       }}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
@@ -139,11 +145,22 @@ const Seconds: React.FC<{ value: number; label: string; min?: number; onChange: 
 );
 
 /** One part's own controls. What cannot be set here (a font, an own animation) is said in words. */
-const Controls: React.FC<{ id: RowId; parts: FormatParts; onSay: (spec: unknown) => void; onLogo: () => void }> = ({ id, parts, onSay, onLogo }) => {
+const Controls: React.FC<{ id: RowId; parts: FormatParts; onSay: (spec: unknown) => void; onFile: (row: 'logo' | 'card') => void }> = ({ id, parts, onSay, onFile }) => {
   const c = parts.captions ?? {};
   const pick = (value: string, list: ReturnType<typeof options>, label: string, onChange: (v: string) => void) => (
     <Select size="sm" className="min-w-[6.5rem]" searchable={false} ariaLabel={label} value={value} options={list} onChange={(v) => v && onChange(v)} />
   );
+  const picture = (row: 'logo' | 'card', data: string, has: boolean, add: string) => (
+    <>
+      {data && <img src={data} alt="" className="h-7 max-w-[3.5rem] object-contain rounded" />}
+      <button type="button" onClick={() => onFile(row)} className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default">
+        <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+        {has ? 'Change' : add}
+      </button>
+    </>
+  );
+  /** The name whose number is this one; '' for one set by hand. */
+  const named = (list: Record<string, number>, n: number) => Object.entries(list).find(([, v]) => Math.abs(v - n) < 0.01)?.[0] ?? '';
   switch (id) {
     case 'place':
       return pick(c.place ?? 'bottom', options({ bottom: 'Bottom', middle: 'Middle', top: 'Top' }), 'Where captions are', (place) => onSay({ captions: { place } }));
@@ -174,21 +191,33 @@ const Controls: React.FC<{ id: RowId; parts: FormatParts; onSay: (spec: unknown)
     case 'title':
       return <Seconds value={parts.title!.seconds} label="How long the title stays" onChange={(seconds) => onSay({ title: { seconds } })} />;
     case 'logo': {
-      const zoom = parts.logo!.transform?.zoom ?? 1;
-      const size = Object.entries(LOGO_SIZES).find(([, z]) => Math.abs(z - zoom) < 0.01)?.[0] ?? '';
+      const size = named(LOGO_SIZES, parts.logo!.transform?.zoom ?? 1);
       return (
         <>
-          {parts.logo!.data && <img src={parts.logo!.data} alt="" className="h-7 max-w-[3.5rem] object-contain rounded" />}
-          <button type="button" onClick={onLogo} className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default">
-            <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
-            {parts.logo!.data ? 'Change' : 'Add the picture'}
-          </button>
+          {picture('logo', parts.logo!.data, Boolean(parts.logo!.data), 'Add the picture')}
           {pick(parts.logo!.all ? 'all' : 'end', options({ end: 'At the end', all: 'Whole video' }), 'When the logo shows', (where) => onSay({ logo: { where } }))}
           {pick(size, options({ small: 'Small', medium: 'Medium', large: 'Large', full: 'Full' }, size ? null : 'Its own size'), 'How big the logo is', (s) => onSay({ logo: { size: s } }))}
+          {pick(logoPlace(parts.logo!.transform) ?? '', options(PLACES, logoPlace(parts.logo!.transform) ? null : 'Its own place'), 'Where the logo is', (place) => onSay({ logo: { place } }))}
           {!parts.logo!.all && <Seconds value={parts.logo!.seconds} label="How long the logo stays" onChange={(seconds) => onSay({ logo: { seconds } })} />}
         </>
       );
     }
+    case 'fade': {
+      const [height, strength] = [named(FADE_HEIGHTS, parts.fade!.height), named(FADE_STRENGTHS, parts.fade!.strength)];
+      return (
+        <>
+          {pick(height, options({ low: 'Low', medium: 'Medium', high: 'High' }, height ? null : 'Its own height'), 'How high the fade goes', (v) => onSay({ fade: { height: v } }))}
+          {pick(strength, options({ soft: 'Soft', medium: 'Darker', dark: 'Black' }, strength ? null : 'Its own strength'), 'How dark the fade is', (v) => onSay({ fade: { strength: v } }))}
+        </>
+      );
+    }
+    case 'card':
+      return (
+        <>
+          {picture('card', parts.card!.data, Boolean(parts.card!.file), 'Add a picture or video')}
+          <Seconds value={Math.round(parts.card!.seconds * 10) / 10} max={parts.card!.duration ? Math.ceil(parts.card!.duration * 10) / 10 : 30} label="How long the end card stays" onChange={(seconds) => onSay({ card: { seconds } })} />
+        </>
+      );
     case 'pace':
       return <Seconds value={parts.pace!.seconds} min={1} label="Seconds between zoom cuts" onChange={(zoomCutEvery) => onSay({ zoomCutEvery })} />;
     case 'look':
@@ -204,6 +233,9 @@ const Controls: React.FC<{ id: RowId; parts: FormatParts; onSay: (spec: unknown)
 const HINTS: Partial<Record<RowId, string>> = {
   cues: 'The app’s caption setting: other projects get it too',
   title: 'Its words are asked for with each video',
+  caps: 'English and other Latin letters; Indian scripts have none',
+  fade: 'Black from the bottom, under the captions and the logo',
+  card: 'After the video ends, so nothing is covered',
   pace: 'V1 goes a little nearer and back, where a line starts',
   music: 'Of the music a project has; none is added',
 };
@@ -270,6 +302,7 @@ export const FormatsWindow: React.FC<{
   const [tall, setTall] = useState(project?.videoFrame?.ratio === '9:16');
   const asking = useRef<AbortController | null>(null);
   const logoInput = useRef<HTMLInputElement>(null);
+  const cardInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   useEffect(() => () => asking.current?.abort(), []);
   const fail = (err: unknown, title: string) => reportError(err, { title, safe: 'Your saved formats are unchanged.' });
@@ -351,17 +384,17 @@ export const FormatsWindow: React.FC<{
       fail(err, 'The format could not be saved');
     }
   };
-  const takeLogo = async (file: File | undefined) => {
+  const takeFile = async (row: 'logo' | 'card', file: File | undefined) => {
     if (!file) return;
     try {
-      const { logo } = await withLogo(draft?.parts ?? {}, file);
-      setDraft((d) => (d?.parts.logo ? { ...d, parts: { ...d.parts, logo } } : d));
+      const read = await (row === 'logo' ? withLogo : withCard)(draft?.parts ?? {}, file);
+      setDraft((d) => (d?.parts[row] ? { ...d, parts: { ...d.parts, [row]: read[row] } } : d));
     } catch (err) {
-      fail(err, 'The logo could not be added');
+      fail(err, row === 'logo' ? 'The logo could not be added' : 'The end card could not be added');
     }
   };
-  const saveFile = () => {
-    const { name, text } = formatsFile(formats);
+  const saveFile = async () => {
+    const { name, text } = await formatsFile(formats);
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     Object.assign(document.createElement('a'), { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -369,7 +402,7 @@ export const FormatsWindow: React.FC<{
   const openFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const found = readFormatsFile(await file.text(), () => crypto.randomUUID());
+      const found = await readFormatsFile(await file.text(), () => crypto.randomUUID());
       const has = new Set(formats.map((f) => f.name.toLowerCase()));
       const fresh = found.filter((f) => !has.has(f.name.toLowerCase()));
       if (fresh.length) await changeFormats((now) => [...fresh, ...now]);
@@ -461,7 +494,7 @@ export const FormatsWindow: React.FC<{
             <button type="button" onClick={() => fileInput.current?.click()} title="Add a colleague’s formats beside yours" className={toolSecondaryButton}>
               Open a file
             </button>
-            <button type="button" disabled={!formats.length} onClick={saveFile} title="A file to give your team" className={toolSecondaryButton}>
+            <button type="button" disabled={!formats.length} onClick={() => void saveFile().catch((err) => fail(err, 'The file could not be made'))} title="A file to give your team" className={toolSecondaryButton}>
               Save as a file
             </button>
             <button type="button" onClick={onClose} className={toolPrimaryButton}>
@@ -498,14 +531,15 @@ export const FormatsWindow: React.FC<{
                     {on && id === 'fonts' && <LanguageFontRows parts={shown} language={language} onLanguage={setLanguage} onSay={change} />}
                     {on && id !== 'fonts' && (
                       <div className="ml-auto flex items-center justify-end gap-2 shrink-0">
-                        <Controls id={id} parts={shown} onSay={change} onLogo={() => logoInput.current?.click()} />
+                        <Controls id={id} parts={shown} onSay={change} onFile={(row) => (row === 'logo' ? logoInput : cardInput).current?.click()} />
                       </div>
                     )}
                   </div>
                 );
               })}
             </div>
-            <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void takeLogo(e.target.files?.[0]); e.target.value = ''; }} />
+            <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void takeFile('logo', e.target.files?.[0]); e.target.value = ''; }} />
+            <input ref={cardInput} type="file" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,.m4v" hidden onChange={(e) => { void takeFile('card', e.target.files?.[0]); e.target.value = ''; }} />
             <label className="flex flex-col gap-1 text-[12px] text-slate-400">
               Anything else, in words
               <textarea value={draft.rules} maxLength={2000} rows={3} onChange={(e) => setDraft({ ...draft, rules: e.target.value })} placeholder="One yellow word in a reel, never more" className={`${field} !h-auto py-2 leading-relaxed resize-none`} />

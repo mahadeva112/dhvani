@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFormat, cuesAfter, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, readFormat, rowText, takeOffFormat, withoutRows, zoomTimes, type EditFormat, type PutContext } from './formats.ts';
+import { cleanFormat, cuesAfter, findFormat, formatSummary, hasRow, logoPlace, partsOfSpec, putFormat, readFormat, rowText, takeOffFormat, withoutRows, zoomTimes, type EditFormat, type PutContext } from './formats.ts';
 import { DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './captionStyle.ts';
 import { newTextItem } from './textOverlay.ts';
-import { stillClip } from './videoEdit.ts';
+import { insertTrack, stillClip } from './videoEdit.ts';
 
 type Job = Parameters<typeof putFormat>[0];
 const SAID = {
@@ -117,7 +117,7 @@ test('taken off, the project is as it was; what was changed since stays', () => 
   const off = takeOffFormat(on);
   const back = apply(on, off.updates);
   assert.deepEqual(back.videoTexts, [mine]);
-  assert.deepEqual(back.videoInserts, []);
+  assert.deepEqual(back.videoInserts, null);
   assert.deepEqual(back.videoLooks, []);
   assert.equal(back.captionStyle, null);
   assert.equal(back.videoTransform!.keys, null);
@@ -137,7 +137,7 @@ test('another format takes the place of one not kept, and remembers what was the
   const put = putFormat(first, other, ctx({ cues: { words: 4, lines: 1, chars: 42, seconds: 6 }, newId: () => 'z' }));
   const second = apply(first, put.updates);
   assert.deepEqual(second.videoTexts!.map((t) => t.id), ['z']);
-  assert.deepEqual([second.videoInserts, second.videoLooks], [[], []]);
+  assert.deepEqual([second.videoInserts, second.videoLooks], [null, []]);
   assert.equal(second.syncAudioTracks![0].gainDb, -12);
   const off = takeOffFormat(second);
   assert.equal(apply(second, off.updates).captionStyle, null);
@@ -193,4 +193,112 @@ test('a video with no captions or lines says so, and a logo is no bigger than as
   assert.ok(!putFormat(empty(), format(), ctx({ captioned: true })).needs.some((n) => n.row === 'place'));
   const medium = partsOfSpec({ logo: { size: 'medium' } }, partsOfSpec(SAID));
   assert.equal(medium.logo!.transform!.zoom, 0.4);
+});
+
+/* ---------- capitals, the bottom fade and the end card ---------- */
+
+const CARD = `${'a'.repeat(40)}.mp4`;
+const reel = (more: object = {}) =>
+  format(partsOfSpec({ captions: { place: 'bottom', capitals: true }, logo: { where: 'all', size: 'small' }, fade: { strength: 'dark' }, look: 'mono' }, { card: { name: 'End.mp4', kind: 'video', file: CARD, data: '', duration: 3.2, seconds: 3.2, ...more } }));
+const mp4 = () => new File([new Uint8Array([1])], 'End.mp4', { type: 'video/mp4' });
+const sound = { name: 'End.mp4', blob: new Blob([]), duration: 3.2, sampleRate: 48000, channels: 2 };
+const reelCtx = (more: Partial<PutContext> = {}) => ctx({ fade: new File([new Uint8Array([1])], 'Bottom fade 45.png', { type: 'image/png' }), card: { file: mp4(), sound }, black: new File([new Uint8Array([1])], 'Black.png', { type: 'image/png' }), ...more });
+
+test('capitals, a fade and a card are said, changed and taken out', () => {
+  const { parts } = reel();
+  assert.equal(parts.caps, true);
+  assert.deepEqual(parts.fade, { height: 0.45, strength: 0.95 });
+  assert.equal(rowText(parts, 'card'), 'After the end, 3.2 s');
+  assert.match(formatSummary(reel()), /capitals.*bottom fade.*end card/);
+  assert.equal(partsOfSpec({ captions: { capitals: false } }, parts).caps, undefined);
+  assert.equal(partsOfSpec({ fade: { height: 'high' } }, parts).fade!.strength, 0.95);
+  assert.deepEqual(Object.keys(partsOfSpec({ fade: null, card: null, captions: null }, parts)).sort(), ['logo', 'look']);
+  assert.equal(rowText(partsOfSpec({ card: {} }), 'card'), 'After the end, 3 s, no picture or video yet');
+  // Never longer than the video is, nor a file named by anyone else.
+  assert.equal(reel({ seconds: 9 }).parts.card!.seconds, 3.2);
+  assert.equal(reel({ file: '../secret.mp4' }).parts.card!.file, '');
+  assert.equal(hasRow(withoutRows(parts, new Set(['caps'] as const)), 'caps'), false);
+});
+
+test('the fade is under the logo, the card comes after the end with its sound, and nothing of the video is under it', () => {
+  const own = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, shade: { italic: true } });
+  const job = empty({ captionStyle: own });
+  const { updates, needs, render } = putFormat(job, reel(), reelCtx());
+  assert.deepEqual(needs, []);
+  assert.equal(render, false);
+  assert.deepEqual([updates.captionStyle!.shade!.textCase, updates.captionStyle!.shade!.italic], ['upper', true]);
+  const on = updates.videoFormat!;
+  const clip = (id?: string) => updates.videoInserts!.find((c) => c.id === id)!;
+  const [fade, logo, card] = [clip(on.fadeId), clip(on.clipId), clip(on.cardId)];
+  assert.ok(insertTrack(fade) < insertTrack(logo));
+  assert.deepEqual([fade.start, fade.length, fade.opacity], [0, 60, 0.95]);
+  assert.deepEqual([logo.start, logo.length], [0, 60]);
+  assert.deepEqual([card.start, card.length, card.still], [60, 3.2, undefined]);
+  const black = clip(on.blackId);
+  assert.deepEqual([black.still, black.start, black.length, insertTrack(black) < insertTrack(card)], ['solid', 60, 3.2, true]);
+  assert.equal(updates.videoLooks![0].end, 60);
+  assert.equal(Object.values(updates.syncEdits!)[0].parts[0].start, 60);
+  assert.equal(updates.syncAudioTracks![0].videoInsertId, card.id);
+});
+
+test('a logo on the whole video goes in a corner, and keeps it when its size changes', () => {
+  const all = partsOfSpec({ logo: { where: 'all' } });
+  assert.deepEqual([all.logo!.transform!.zoom, logoPlace(all.logo!.transform)], [0.2, 'topRight']);
+  const left = partsOfSpec({ logo: { place: 'topLeft', size: 'medium' } }, all);
+  assert.ok(left.logo!.transform!.x! < 0 && left.logo!.transform!.y! < 0);
+  assert.equal(logoPlace(partsOfSpec({ logo: { size: 'small' } }, left).logo!.transform), 'topLeft');
+  // Put somewhere by hand, it stays there.
+  const own = partsOfSpec({ logo: { size: 'large' } }, { logo: { ...all.logo!, transform: { zoom: 0.3, x: 0.1, y: 0.05 } } });
+  assert.deepEqual([own.logo!.transform!.x, own.logo!.transform!.zoom], [0.1, 0.65]);
+});
+
+test('put on again the card stays where it was, and taken off its sound goes too', () => {
+  const job = empty(music());
+  const on = apply(job, putFormat(job, reel(), reelCtx()).updates);
+  let n = 0;
+  const again = apply(on, putFormat(on, reel(), reelCtx({ length: 63.2, newId: () => `again${++n}` })).updates);
+  assert.equal(again.videoInserts!.length, 4);
+  assert.equal(again.videoInserts!.find((c) => c.id === again.videoFormat!.cardId)!.start, 60);
+  assert.equal(again.syncAudioTracks!.length, 2);
+  const off = takeOffFormat(again);
+  assert.equal(off.render, false);
+  const back = apply(again, off.updates);
+  assert.deepEqual([back.videoInserts, back.syncAudioTracks!.map((t) => t.id), Object.keys(back.syncEdits!)], [null, ['background'], ['audio:background']]);
+});
+
+test('with a music level too, the card’s sound and the level both go on and come off', () => {
+  const job = empty(music());
+  const both = cleanFormat({ ...reel(), parts: { ...reel().parts, music: { gainDb: -20 } } })!;
+  const put = putFormat(job, both, reelCtx());
+  const on = apply(job, put.updates);
+  assert.equal(put.render, true);
+  assert.deepEqual(on.syncAudioTracks!.map((t) => t.gainDb), [-20, 0]);
+  assert.equal(Object.keys(on.syncEdits!).length, 2);
+  const off = takeOffFormat(on);
+  assert.equal(off.render, true);
+  assert.deepEqual(apply(on, off.updates).syncAudioTracks!.map((t) => t.gainDb), [-12]);
+});
+
+test('a trimmed video has its card over the last seconds, and a missing one is asked for', () => {
+  const trimmed = putFormat(empty({ videoTrim: { start: 5, end: 40 } }), reel(), reelCtx());
+  const card = trimmed.updates.videoInserts!.find((c) => c.id === trimmed.updates.videoFormat!.cardId)!;
+  assert.equal(card.start, 36.8);
+  assert.ok(trimmed.needs.some((x) => x.row === 'card' && /trimmed/.test(x.text)));
+  const without = putFormat(empty(), reel(), reelCtx({ card: null }));
+  assert.ok(without.needs.some((x) => x.row === 'card' && /add it to the format/.test(x.text)));
+  assert.equal(without.updates.videoInserts!.length, 2);
+});
+
+test('capitals, fade, corner logo and card are read back from a project, also one no format was put on', () => {
+  const job = empty();
+  const on = apply(job, putFormat(job, reel(), reelCtx()).updates);
+  for (const videoFormat of [on.videoFormat, null]) {
+    const { parts, cardFile, logoFile } = readFormat({ ...on, videoFormat }, { length: 63.2, cues: {} });
+    assert.equal(parts.caps, true);
+    assert.equal(parts.captions!.shade?.textCase, undefined);
+    assert.deepEqual(parts.fade, { height: 0.45, strength: 0.95 });
+    assert.deepEqual([parts.logo!.all, parts.logo!.transform!.zoom, logoFile!.name], [true, 0.2, 'logo.png']);
+    assert.deepEqual([parts.card!.kind, parts.card!.seconds, parts.card!.duration, cardFile!.name], ['video', 3.2, 3.2, 'End.mp4']);
+    assert.equal(parts.look!.look, 'mono');
+  }
 });

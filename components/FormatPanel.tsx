@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { reportError } from '../services/errorPopup';
 import { formatSummary, putFormat, takeOffFormat, type PutResult } from '../services/formats';
-import { USE_FORMAT_EVENT, loadFormats, openFormatsWindow, pickFormat, pickedFormat, putContext, useFormats } from '../services/formatStore';
+import { USE_FORMAT_EVENT, cardOf, loadFormats, openFormatsWindow, pickFormat, pickedFormat, putContext, useFormats } from '../services/formatStore';
 import { Select } from './Select';
 
 /*
@@ -20,8 +20,14 @@ export const FormatPanel: React.FC<{
   project: BatchJob | null;
   /** The timeline, seconds. */
   length: number;
+  /** The picture's shape, width / height. */
+  aspect: number;
   apply: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => void;
-}> = ({ project, length, apply }) => {
+}> = ({ project, length, aspect, apply }) => {
+  // As they are when the end card's file has come, not when it was asked for.
+  const now = useRef({ project, length, aspect });
+  now.current = { project, length, aspect };
+  const [busy, setBusy] = useState(false);
   const formats = useFormats();
   const [pick, setPick] = useState(pickedFormat);
   const [title, setTitle] = useState('');
@@ -49,14 +55,21 @@ export const FormatPanel: React.FC<{
   if (!project) return <p className="p-3 text-[12px] leading-relaxed text-slate-400">Formats go on a whole timeline. Go back to the timeline this one is in.</p>;
   const format = formats.find((f) => f.id === pick) ?? formats[0] ?? null;
   const trying = Boolean(on && !on.kept);
-  const use = () => {
-    if (!format) return;
+  const use = async () => {
+    if (!format || busy) return;
+    setBusy(true);
     try {
-      const put = putFormat(project, format, putContext(project, format, length, { title, sub }));
+      const card = await cardOf(format.parts);
+      const at = now.current;
+      // Another project or timeline was opened meanwhile: nothing goes on it.
+      if (at.project?.id !== project.id || at.project.videoTimelines?.current !== project.videoTimelines?.current) return;
+      const put = putFormat(at.project, format, putContext(at.project, format, at.length, { title, sub, card, aspect: at.aspect }));
       setSaid({ done: put.done, needs: put.needs });
       apply(() => ({ updates: put.updates, render: put.render }), `Format: ${format.name}`);
     } catch (err) {
       reportError(err, { title: 'The format could not be put on', safe: 'Your video is unchanged.' });
+    } finally {
+      setBusy(false);
     }
   };
   return (
@@ -80,14 +93,14 @@ export const FormatPanel: React.FC<{
           {format.parts.title && (
             <label className="flex flex-col gap-1 text-[11px] text-slate-400">
               The title’s words
-              <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && use()} placeholder="Left out when empty" className={field} />
+              <input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void use()} placeholder="Left out when empty" className={field} />
               {format.parts.title.look.title && format.parts.title.look.title !== 'none' && (
                 <input value={sub} maxLength={200} onChange={(e) => setSub(e.target.value)} placeholder="Second line" aria-label="The title’s second line" className={field} />
               )}
             </label>
           )}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={use} className={trying ? quietButton : mainButton}>
+            <button type="button" onClick={() => void use()} disabled={busy} className={trying ? quietButton : mainButton}>
               {trying && on?.id === format.id ? 'Put on again' : 'Use on this video'}
             </button>
           </div>

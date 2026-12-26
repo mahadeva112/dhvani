@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react';
 import type { BatchJob } from '../types';
-import { apiGet, apiJson } from './apiClient.ts';
+import { apiGet, apiGetBlob, apiJson, apiPutBlob } from './apiClient.ts';
 import { fontDrawsScript, fontInstalled, textScript } from './fontScript.ts';
 import { isEditOnly } from './editOnly.ts';
-import { LOGO_SIZES, SAID_LOOKS, cleanFormat, partsOfSpec, readFormat, withLanguageFonts, type EditFormat, type FormatCues, type FormatParts, type PutContext } from './formats.ts';
+import { LOGO_SIZES, SAID_LOOKS, cleanFormat, cleanParts, fadeName, partsOfSpec, readFormat, withLanguageFonts, type EditFormat, type FormatCues, type FormatParts, type PutContext } from './formats.ts';
 import { FONT_LANGUAGES, fontLanguage, languageOfWords } from './languageFonts.ts';
+import { loadTimelineAudio } from './originalAudio.ts';
 import { loadSrtOptions, saveSrtOptions, type SrtOptions } from './srtService.ts';
 import { syncedSegments } from './syncService.ts';
 
@@ -75,7 +76,7 @@ export interface Said {
 }
 /** What the user said, as a format's parts; over `on` when they are changing one. Uses the AI model set in Dhvani. */
 export const understandFormat = async (say: string, on: { parts: FormatParts; rules: string } | null, signal?: AbortSignal): Promise<Said> => {
-  const now = on && { ...on.parts, logo: on.parts.logo && { ...on.parts.logo, data: undefined }, rules: on.rules };
+  const now = on && { ...on.parts, logo: on.parts.logo && { ...on.parts.logo, data: undefined }, card: on.parts.card && { seconds: on.parts.card.seconds }, rules: on.rules };
   const said = await apiJson<{ name: string; spec: unknown; rules: string; ask: string }>('/formats/understand', {
     body: { say, looks: SAID_LOOKS, names: formatsNow().map((f) => f.name), ...(now && { now }) },
     signal,
@@ -119,6 +120,92 @@ export const logoFile = (parts: FormatParts): File | null => {
   return new File([bytes], `${name.replace(/\.[^.]+$/, '') || 'Logo'}.${type.slice(6).replace('jpeg', 'jpg')}`, { type });
 };
 
+/* ---------- the end card's file ---------- */
+
+/** Biggest end card, bytes: they are a few seconds long. */
+const CARD_BYTES = 100_000_000;
+const stillOf = (picture: CanvasImageSource, w: number, h: number) => {
+  const canvas = document.createElement('canvas');
+  const share = Math.min(1, 320 / Math.max(w, h));
+  canvas.width = Math.max(1, Math.round(w * share));
+  canvas.height = Math.max(1, Math.round(h * share));
+  canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/png');
+};
+/** A video's length and a still from its middle; null when it cannot be read here. */
+const readCardVideo = (file: File) =>
+  new Promise<{ duration: number; data: string } | null>((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement('video');
+    const done = (v: { duration: number; data: string } | null) => {
+      clearTimeout(timer);
+      el.onloadeddata = el.onseeked = el.onerror = null;
+      el.removeAttribute('src');
+      el.load();
+      URL.revokeObjectURL(url);
+      resolve(v);
+    };
+    const timer = setTimeout(() => done(null), 15000);
+    el.muted = true;
+    el.preload = 'auto';
+    el.onerror = () => done(null);
+    el.onloadeddata = () => {
+      if (!(el.duration > 0) || !Number.isFinite(el.duration) || !el.videoWidth) return done(null);
+      el.onseeked = () => done({ duration: el.duration, data: stillOf(el, el.videoWidth, el.videoHeight) });
+      el.currentTime = el.duration / 2;
+    };
+    el.src = url;
+  });
+/** A picture or a short video given for a format's end card, kept beside the formats. */
+export const withCard = async (parts: FormatParts, file: File): Promise<FormatParts> => {
+  if (file.size > CARD_BYTES) throw new Error(`${file.name} is over 100 MB. An end card is a few seconds: use a smaller file.`);
+  const video = file.type.startsWith('video/') || /\.(mp4|mov|m4v|webm)$/i.test(file.name);
+  const picture = video ? null : await createImageBitmap(file).catch(() => null);
+  const read = video ? await readCardVideo(file) : picture && { duration: undefined, data: stillOf(picture, picture.width, picture.height) };
+  picture?.close();
+  if (!read) throw new Error(`${file.name} could not be read. Use a PNG, JPG or WebP picture, or an MP4, MOV or WebM video.`);
+  const { id } = await apiPutBlob<{ id: string }>(`/formats/cards?name=${encodeURIComponent(`card${/\.[^.]+$/.exec(file.name)?.[0] ?? (video ? '.mp4' : '.png')}`)}`, file);
+  // A picture stays as long as it did; a video plays whole.
+  const seconds = video ? read.duration! : parts.card?.kind === 'image' ? parts.card.seconds : 3;
+  return cleanParts({ ...parts, card: { name: file.name, kind: video ? 'video' : 'image', file: id, data: read.data, duration: read.duration, seconds } });
+};
+/** The end card for a timeline, a video's sound with it; null when the format has none, or its file is gone. */
+export const cardOf = async ({ card }: FormatParts): Promise<PutContext['card']> => {
+  if (!card?.file) return null;
+  const blob = await apiGetBlob(`/formats/cards/${card.file}`).catch((err) => {
+    if (err?.status === 404) return null;
+    throw err;
+  });
+  if (!blob) return null;
+  const ext = card.file.slice(card.file.lastIndexOf('.'));
+  const type = blob.type || (card.kind === 'video' ? 'video/mp4' : 'image/png');
+  const file = new File([blob], `${card.name.replace(/\.[^.]+$/, '') || 'End card'}${ext}`, { type });
+  const heard = card.kind === 'video' ? await loadTimelineAudio(file, card.duration ?? 0, new AbortController().signal).catch(() => null) : null;
+  return { file, sound: heard && { name: file.name, blob: heard.blob, duration: heard.buffer.duration, sampleRate: heard.buffer.sampleRate, channels: heard.buffer.numberOfChannels } };
+};
+
+/* ---------- the bottom fade ---------- */
+
+/** Paints it over a w × h picture: nothing at its top, black at the bottom edge, with no line where it starts. */
+export const paintFade = (ctx: CanvasRenderingContext2D, height: number, strength: number, w: number, h: number) => {
+  const shade = ctx.createLinearGradient(0, h * (1 - height), 0, h);
+  for (let i = 0; i <= 12; i++) {
+    const t = i / 12;
+    shade.addColorStop(t, `rgba(0,0,0,${(strength * t * t * (3 - 2 * t)).toFixed(4)})`);
+  }
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, h * (1 - height), w, h * height);
+};
+/** A picture in the video's own shape, so it goes from edge to edge. */
+const framePicture = (name: string, aspect: number, paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): File => {
+  const canvas = document.createElement('canvas');
+  canvas.height = aspect < 1 ? 1280 : 720;
+  canvas.width = Math.max(2, Math.round(canvas.height * aspect));
+  paint(canvas.getContext('2d')!, canvas.width, canvas.height);
+  const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0));
+  return new File([bytes], name, { type: 'image/png' });
+};
+
 /* ---------- on a project ---------- */
 
 const cuesOf = (o: SrtOptions): FormatCues => ({ words: o.maxWordsPerLine, lines: o.maxLinesPerCue, seconds: o.maxDurationSeconds, chars: o.maxCharsPerLine });
@@ -141,38 +228,76 @@ const fontsOf = (job: BatchJob, parts: FormatParts): FormatParts => {
   const title = parts.title && job.videoTexts?.find((t) => t.x === parts.title!.x && t.y === parts.title!.y);
   return { ...parts, fonts: { title: picked(parts.title?.look.font, languageOfWords(textScript(title?.text)?.name ?? null, language)), captions: picked(parts.captions?.font, language) } };
 };
-/** A project's format, the logo's picture in it. */
+/** A project's format, its logo's picture and its end card in it. */
 export const formatOfProject = async (job: BatchJob, length: number): Promise<FormatParts> => {
-  const { parts: read, logoFile: file } = readFormat(job, { length, cues: cuesNow() });
-  const parts = fontsOf(job, read);
+  const { parts: read, logoFile: file, cardFile } = readFormat(job, { length, cues: cuesNow() });
+  let parts = fontsOf(job, read);
+  if (parts.card && cardFile) {
+    const was = parts.card;
+    // One that cannot be kept leaves its row asking for a file.
+    const kept = await withCard(parts, cardFile).catch(() => null);
+    if (kept) parts = cleanParts({ ...parts, card: { ...kept.card, ...was, file: kept.card!.file, data: kept.card!.data } });
+  }
   if (!parts.logo || !file) return parts;
   return { ...parts, logo: { ...parts.logo, data: await logoData(file).catch(() => '') } };
 };
 /** What putting `format` on a project needs from it. */
-export const putContext = (job: BatchJob, format: EditFormat, length: number, words: { title?: string; sub?: string }): PutContext => {
+export const putContext = (job: BatchJob, format: EditFormat, length: number, { aspect, ...words }: Pick<PutContext, 'title' | 'sub' | 'card'> & { /** The picture's shape, width / height. */ aspect: number }): PutContext => {
   const segments = job.segments ?? [];
+  const { fade } = format.parts;
   // Edit only has a silent dub with no lines in it: what is said is the video's own transcript.
   const said = job.syncReport && !isEditOnly(job) ? syncedSegments(segments, job.syncReport) : segments;
-  return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), language: fontLanguage(job.language), draws: drawsLanguage, cues: cuesNow(), logo: logoFile(format.parts), newId: () => crypto.randomUUID() };
+  return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), language: fontLanguage(job.language), draws: drawsLanguage, cues: cuesNow(), logo: logoFile(format.parts), fade: fade ? framePicture(fadeName(fade.height), aspect, (ctx, w, h) => paintFade(ctx, fade.height, 1, w, h)) : null, black: words.card ? framePicture('Black.png', aspect, (ctx, w, h) => ctx.fillRect(0, 0, w, h)) : null, newId: () => crypto.randomUUID() };
 };
 
 /* ---------- as a file, for the team ---------- */
 
 const FILE_FORMAT = 'dhvani-formats';
-export const formatsFile = (formats: EditFormat[], now = new Date()) => ({
-  name: formats.length === 1 ? `${formats[0].name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Format'}.dhvaniformat.json` : `dhvani-formats-${now.toISOString().slice(0, 10)}.json`,
-  text: JSON.stringify({ format: FILE_FORMAT, version: 1, formats }, null, 1),
-});
+/** A data URL's bytes; fetch() of one is refused by the app's own page rules. */
+const blobOf = (url: string) => {
+  const [head, body] = url.split(',');
+  return new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: /^data:([^;]+)/.exec(head)?.[1] ?? '' });
+};
+const dataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+/** The formats as one file, their end cards in it. */
+export const formatsFile = async (formats: EditFormat[], now = new Date()) => {
+  const cards: Record<string, string> = {};
+  for (const { parts } of formats) {
+    const id = parts.card?.file;
+    if (id && !cards[id]) cards[id] = await apiGetBlob(`/formats/cards/${id}`).then(dataUrl).catch(() => '');
+  }
+  return {
+    name: formats.length === 1 ? `${formats[0].name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Format'}.dhvaniformat.json` : `dhvani-formats-${now.toISOString().slice(0, 10)}.json`,
+    text: JSON.stringify({ format: FILE_FORMAT, version: 1, formats, cards }, null, 1),
+  };
+};
 /** A colleague's formats, to add beside one's own. */
-export const readFormatsFile = (text: string, newId: () => string): EditFormat[] => {
-  let data: { format?: string; formats?: unknown[] } | null;
+export const readFormatsFile = async (text: string, newId: () => string): Promise<EditFormat[]> => {
+  let data: { format?: string; formats?: unknown[]; cards?: Record<string, string> } | null;
   try {
     data = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
     data = null;
   }
   if (data?.format !== FILE_FORMAT || !Array.isArray(data.formats)) throw new Error('This is not a Dhvani formats file.');
-  return data.formats.map(cleanFormat).filter((f): f is EditFormat => f !== null).map((f) => ({ ...f, id: newId() }));
+  const found = data.formats.map(cleanFormat).filter((f): f is EditFormat => f !== null).map((f) => ({ ...f, id: newId() }));
+  for (const f of found) {
+    const { card } = f.parts;
+    if (!card?.file) continue;
+    const given = data.cards?.[card.file];
+    // Kept here under the name its bytes give it; without them the format asks for the card.
+    const id = typeof given === 'string' && /^data:[\w/.+-]+;base64,/.test(given)
+      ? await Promise.resolve(given).then(blobOf).then((blob) => apiPutBlob<{ id: string }>(`/formats/cards?name=${card.file}`, blob)).then((r) => r.id).catch(() => '')
+      : '';
+    f.parts = { ...f.parts, card: { ...card, file: id } };
+  }
+  return found;
 };
 
 /* ---------- opened from anywhere ---------- */

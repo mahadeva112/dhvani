@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openFormats, readFormats, readSaid, sayPrompt, sayRequest, writeFormats } from './formats.js';
+import { cardPath, keepCard, openFormats, readFormats, readSaid, sayPrompt, sayRequest, writeFormats } from './formats.js';
 
 const at = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-formats-')), 'formats.json');
 const one = (id, name = id) => ({ id, name, from: 'said', source: '', at: 1, parts: { music: { gainDb: -20 } }, rules: '' });
@@ -52,4 +52,23 @@ test('what is said goes to the model with the looks it may pick and the format b
 test('an answer of the wrong shape gives nothing to save', () => {
   assert.deepEqual(readSaid(null), { name: '', spec: {}, rules: '', ask: '' });
   assert.deepEqual(readSaid({ name: 'Reel', spec: [1], rules: ['a', 2, 'b'], ask: 5 }), { name: 'Reel', spec: {}, rules: 'a\nb', ask: '' });
+});
+
+test('an end card’s file is kept once, only its own kinds, and goes with the last format that has it', () => {
+  const file = at();
+  openFormats(file);
+  const id = keepCard('End.MP4', Buffer.from('film'));
+  assert.match(id, /^[0-9a-f]{40}\.mp4$/);
+  assert.equal(keepCard('other.mp4', Buffer.from('film')), id);
+  assert.equal(keepCard('run.exe', Buffer.from('x')), null);
+  assert.equal(keepCard('a.png', Buffer.alloc(0)), null);
+  assert.equal(cardPath('../formats.json'), null);
+  const card = (name) => ({ ...one(name), parts: { card: { file: id } } });
+  writeFormats({ formats: [card('a'), card('b')] }, 0);
+  writeFormats({ formats: [card('b')] }, 1);
+  assert.equal(fs.readFileSync(cardPath(id), 'utf8'), 'film');
+  writeFormats({ formats: [] }, 2);
+  assert.equal(cardPath(id), null);
+  openFormats(null);
+  assert.equal(keepCard('End.mp4', Buffer.from('film')), null);
 });

@@ -8,6 +8,7 @@
  * user's.
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '../logger.js';
@@ -68,9 +69,34 @@ export const readFormats = () => {
   }
 };
 
+/* ---------- the end cards' files ---------- */
+
+/** Beside formats.json, each named by what is in it: a card two formats have is kept once. */
+const cardsFolder = () => path.join(path.dirname(file), 'format-cards');
+const CARD_FILE = /^[0-9a-f]{40}\.(png|jpg|webp|mp4|mov|webm)$/;
+export const cardPath = (id) => {
+  if (!file || !CARD_FILE.test(id)) return null;
+  const target = path.join(cardsFolder(), id);
+  return fs.existsSync(target) ? target : null;
+};
+/** Keeps a card's picture or video; null when it is not a kind that can be one. */
+export const keepCard = (name, data) => {
+  const id = `${crypto.createHash('sha1').update(data).digest('hex')}${path.extname(String(name)).toLowerCase().replace('.jpeg', '.jpg').replace('.m4v', '.mp4')}`;
+  if (!file || !data.length || !CARD_FILE.test(id)) return null;
+  const target = path.join(cardsFolder(), id);
+  if (fs.existsSync(target)) return id;
+  fs.mkdirSync(cardsFolder(), { recursive: true });
+  const temporary = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(temporary, data);
+  fs.renameSync(temporary, target);
+  return id;
+};
+const cardsOf = (data) => new Set(data.formats.map((f) => f.parts.card?.file).filter((id) => CARD_FILE.test(id ?? '')));
+
 /** Keeps `next`, made of the formats at `rev`. Null when they were changed since: the caller reads them again and makes its change on those. */
 export const writeFormats = (next, rev) => {
-  if (readFormats().rev !== rev) return null;
+  const was = readFormats();
+  if (was.rev !== rev) return null;
   const data = { ...cleanAll(next), rev: rev + 1 };
   if (!file) return data;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -79,6 +105,9 @@ export const writeFormats = (next, rev) => {
   fs.writeFileSync(temporary, JSON.stringify(data));
   fs.renameSync(temporary, file);
   cache = { mtime: null, data: null };
+  // A card no format has any more goes; a video it was put on has its own copy.
+  const used = cardsOf(data);
+  for (const id of cardsOf(was)) if (!used.has(id)) fs.rmSync(path.join(cardsFolder(), id), { force: true });
   return data;
 };
 
@@ -110,6 +139,7 @@ ${now ? `\nThey are CHANGING this format. Give only what changes; null takes a p
     "weight": "regular"|"bold"|"black",
     "size": letter height in % of the picture, 2 to 15 (about 5 is usual; big 7, very big 9),
     "font": a font's name, only when they name one for every language,
+    "capitals": true (all in capital letters) or false,
     "behind": "none"|"box"|"strip",
     "comesIn": "none"|"fade"|"pop"|"slide"|"words" (a word at a time),
     "words": most words in a line, 1 to 15,
@@ -117,7 +147,9 @@ ${now ? `\nThey are CHANGING this format. Give only what changes; null takes a p
   }
 - "title": {"seconds": how long, "color": "#rrggbb", "size": % of the picture, "place": "top"|"middle"|"bottom"}: a title at the start. Its words are asked for with each video.
 - "fonts": {"Hindi": "Vesper Libre", "Gujarati": {"title": "Rasa"}}: a font they name for a language (its English name), for the title and captions together or one of them; null puts a language back to the best font for it. Leave out languages they did not name: each gets a good font by itself.
-- "logo": {"seconds": how long at the end, "where": "end"|"all", "size": "small"|"medium"|"large"|"full" (fills the picture, as an end card)}
+- "logo": {"seconds": how long at the end, "where": "end"|"all", "size": "small"|"medium"|"large"|"full" (fills the picture), "place": "center"|"topRight"|"topLeft"|"bottomRight"|"bottomLeft"}
+- "fade": {"height": "low"|"medium"|"high", "strength": "soft"|"medium"|"dark"}: the picture going to black at the bottom, behind the captions. {} when they only say there is one.
+- "card": {"seconds": how long}: an end card, a picture or video on its own after the video ("end screen", "outro"). {} when they give no time. A small logo at the end is "logo", not this.
 - "zoomCutEvery": seconds between small jumps nearer and back, 1 to 30 ("a cut every 5 seconds")
 - "look": the picture's colour, one of: ${looks.map((l) => `"${l.id}" (${l.label})`).join(', ') || '(none)'}
 - "lookStrength": 0 to 1
