@@ -123,6 +123,8 @@ import { mergeSubtitles, splitSubtitleAt, subtitleStats, type WordTime } from '.
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
+import { USE_FORMAT_EVENT, formatPageAsked } from '../services/formatStore';
+import { FormatPanel } from './FormatPanel';
 import { SayItPanel, useSayIt } from './SayItPanel';
 import { ChatDraftInspector, comparable, EditChatPanel, NewChatButton, useEditChat } from './EditChatPanel';
 import { ChatCompare, MarkPlace } from './EditChatViewer';
@@ -414,7 +416,7 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
  * looks. Script, Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
  */
 type SectionId = 'chat' | 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
-type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story';
+type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
   { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line', pages: [{ id: 'chat', label: 'Chat' }] },
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
@@ -468,7 +470,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     id: 'ai',
     label: 'AI tools',
     icon: AiToolsIcon,
-    hint: 'A film made from raw footage, an animation said in words, suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
+    hint: 'A film made from raw footage, a saved format put on this video, an animation said in words, suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
     pages: [
       { id: 'story', label: 'Story' },
       { id: 'suggest', label: 'Suggestions' },
@@ -476,6 +478,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
       { id: 'generate', label: 'Generate' },
       { id: 'copy', label: 'Copy animation' },
       { id: 'say', label: 'Say it' },
+      { id: 'format', label: 'Format' },
     ],
   },
 ];
@@ -609,10 +612,10 @@ const readInspectorWidth = (): number | null => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; format: boolean; inspector: boolean; mix: boolean };
 const NO_DRAFTS: ChatDraft[] = [];
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, format: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -2110,8 +2113,8 @@ export const VideoEditWindow: React.FC<{
       const on = want === 'flip' ? !was[name] : want;
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
-      // The Library, the Chat, the Script, the Captions panel, Screen text, Suggestions, Say it and Story share the left: one at a time.
-      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story')) {
+      // The Library, the Chat, the Script, the Captions panel, Screen text, Suggestions, Say it, Story and Format share the left: one at a time.
+      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story' || name === 'format')) {
         next.library = name === 'library';
         next.chat = name === 'chat';
         next.script = name === 'script';
@@ -2120,6 +2123,7 @@ export const VideoEditWindow: React.FC<{
         next.suggest = name === 'suggest';
         next.say = name === 'say';
         next.story = name === 'story';
+        next.format = name === 'format';
       }
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
@@ -2327,7 +2331,7 @@ export const VideoEditWindow: React.FC<{
     keepInspectorWidth(null);
   };
   const rightShown = panels.inspector && !detachedInspector.detached ? inspectorShown : 0;
-  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story;
+  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story || panels.format;
   const libraryShown = Math.round(Math.min(leftOpen ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
   const keepInspectorWidth = (w: number | null) => {
     try {
@@ -4874,7 +4878,7 @@ export const VideoEditWindow: React.FC<{
       }
     : {};
   /** The page open at the left, and the rail button it is under. */
-  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
+  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.format ? 'format' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
   const section = sectionOf(pageNow);
   /** Audio's wide panel, while Audio is the section at the left. */
   const soundDeckOpen = wideSound && leftOpen && section.id === 'audio';
@@ -4887,7 +4891,7 @@ export const VideoEditWindow: React.FC<{
     if (page === 'chat') showPanel('chat', true);
     else if (page === 'script') showPanel('script', true);
     else if (page === 'captions') showPanel('captions', true);
-    else if (page === 'suggest' || page === 'say' || page === 'story') showPanel(page, true);
+    else if (page === 'suggest' || page === 'say' || page === 'story' || page === 'format') showPanel(page, true);
     else if (page === 'screen' || page === 'copy') {
       setCopyPage(page === 'copy');
       showPanel('screen', true);
@@ -4905,6 +4909,15 @@ export const VideoEditWindow: React.FC<{
     }
   };
   openPageRef.current = openPage;
+  // The Formats window's Use on this video: now, or as Video edit opens for it.
+  useEffect(() => {
+    const onFormat = () => {
+      if (formatPageAsked()) openPageRef.current('format');
+    };
+    onFormat();
+    window.addEventListener(USE_FORMAT_EVENT, onFormat);
+    return () => window.removeEventListener(USE_FORMAT_EVENT, onFormat);
+  }, []);
   /** A rail button: its last page; a second click puts the panel away and leaves the rail. */
   const openSection = (id: SectionId) => {
     if (leftOpen && section.id === id) {
@@ -4914,6 +4927,7 @@ export const VideoEditWindow: React.FC<{
       else if (panels.suggest) showPanel('suggest', false);
       else if (panels.say) showPanel('say', false);
       else if (panels.story) showPanel('story', false);
+      else if (panels.format) showPanel('format', false);
       else if (panels.screen) showPanel('screen', false);
       else showPanel('library', false);
       return;
@@ -6252,7 +6266,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : (
+              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} apply={(change, label) => whole?.apply(change, label)} /> : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (

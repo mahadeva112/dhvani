@@ -32,6 +32,8 @@ import { changeMemory, loadMemory, memoryNow, understand, type MemoryItem } from
 import { loadMyStyle, storeMyStyle, styleOf, withTrait, type Style } from './myStyle';
 import { nestPicked, openNested, fieldsFor, outerOf, takeApart } from './nested';
 import { makeNest } from './nestMake';
+import { FORMAT_ROWS, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, rowText, takeOffFormat, withoutRows, type EditFormat, type FormatParts, type RowId } from './formats';
+import { deleteFormat, formatOfProject, loadFormats, putContext, saveFormat, withLogo } from './formatStore';
 import { projectName } from './projects';
 import { renderState, v1Ready, type V1Parts, type V1Render } from './rendered';
 import { makeClipRender, makeV1Render } from './renderMake';
@@ -722,6 +724,86 @@ const memory = async (m: AiMore) => {
   return state();
 };
 
+/** A format's parts in words, as the Formats window shows them. */
+const formatRows = (parts: FormatParts) => Object.fromEntries(FORMAT_ROWS.filter((r) => hasRow(parts, r.id)).map((r) => [r.label, rowText(parts, r.id)]));
+const formatShown = (f: EditFormat) => ({
+  formatId: f.id,
+  name: f.name,
+  ...(f.source && { readFrom: f.source }),
+  has: formatRows(f.parts),
+  ...(f.rules && { rules: f.rules }),
+  ...((f.parts.title || (f.parts.logo && !f.parts.logo.data)) && { asksFor: [...(f.parts.title ? ['the title’s words, with each video'] : []), ...(f.parts.logo && !f.parts.logo.data ? ['the logo’s picture (change with filePath)'] : [])] }),
+});
+const formats = async (m: AiMore) => {
+  const action = str(m.args.action) || 'read';
+  const all = await loadFormats();
+  const asked = str(m.args.format);
+  const one = (): EditFormat => {
+    const found = findFormat(all, asked);
+    if (!found) throw new Error(`${asked ? `No one format is called “${asked}”` : 'Give format: its name'}. ${all.length ? `There are: ${all.map((f) => f.name).join(', ')}.` : 'None is saved yet.'}`);
+    return found;
+  };
+  if (action === 'read') return asked ? formatShown(one()) : { formats: all.map((f) => ({ formatId: f.id, name: f.name, summary: formatSummary(f), ...(f.rules && { rules: f.rules }) })) };
+
+  const off = new Set((Array.isArray(m.args.leaveOut) ? m.args.leaveOut : []).filter((id): id is RowId => FORMAT_ROWS.some((r) => r.id === id)));
+  const pictured = async (parts: FormatParts) => (m.args.file ? withLogo(parts, await fileFrom(m.args.file)) : parts);
+  const free = (name: string, but?: string) => {
+    if (!name) throw new Error('Give name: what the format is called.');
+    if (all.some((f) => f.id !== but && f.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is a format called “${name}” already. Change that one (action change), or take another name.`);
+    return name;
+  };
+  const keep = async (format: EditFormat) => {
+    await saveFormat(format);
+    return { saved: formatShown(findFormat(await loadFormats(), format.id) ?? format), note: 'Tell the user what was saved, as written here.' };
+  };
+  if (action === 'look' || action === 'save') {
+    const fromProject = action === 'look' || m.args.fromProject === true;
+    const job = fromProject ? m.projectFor(m.args.projectId) : null;
+    const read = job ? await formatOfProject(job, m.limitOf(job)) : {};
+    const parts = withoutRows(partsOfSpec(m.args.spec, read), off);
+    if (action === 'look') return { project: projectName(job!), has: formatRows(parts), note: 'Nothing is saved yet. Ask the user which of these belong to the format, then save with fromProject true, name, and leaveOut for the rest.' };
+    return keep({ id: crypto.randomUUID(), name: free(str(m.args.name)), from: job ? 'project' : 'ai', source: job ? projectName(job) : '', at: Date.now(), parts: await pictured(parts), rules: str(m.args.rules) });
+  }
+  if (action === 'change') {
+    const was = one();
+    const name = str(m.args.name);
+    return keep({ ...was, name: name ? free(name, was.id) : was.name, at: Date.now(), parts: await pictured(withoutRows(partsOfSpec(m.args.spec, was.parts), off)), rules: typeof m.args.rules === 'string' ? m.args.rules : was.rules });
+  }
+  if (action === 'delete') {
+    const gone = one();
+    await deleteFormat(gone.id);
+    return { deleted: gone.name };
+  }
+  if (action !== 'use' && action !== 'take_off' && action !== 'keep') throw new Error('action is read, look, save, change, use, take_off, keep or delete.');
+  const format = action === 'use' ? one() : null;
+  const job = await m.open(m.projectFor(m.args.projectId));
+  if (job.videoTimelines?.list.some((t) => t.id === job.videoTimelines!.current && t.nest)) throw new Error('A nested timeline is open: go back to the timeline it is in first (dhvani_app_timelines, action back).');
+  if (format) {
+    const put = putFormat(job, format, putContext(job, format, m.limitOf(job), { title: str(m.args.title), sub: str(m.args.sub) }));
+    m.live().handleWholeEdit(() => ({ updates: put.updates, render: put.render }), `${m.client}: format ${format.name}`);
+    await settled(m, job);
+    return {
+      projectId: job.id,
+      format: format.name,
+      done: put.done,
+      needs: put.needs.map((n) => n.text),
+      ...(format.rules && { rules: format.rules, note: 'The app did what is in done. The rules are for you: follow them now with the other tools. Ask the user for what is in needs; for the title, use again with title.' }),
+      ...(!format.rules && put.needs.length && { note: 'Ask the user for what is in needs; for the title, use again with title.' }),
+      undo: 'dhvani_app_undo, or action take_off until it is kept.',
+    };
+  }
+  const on = job.videoFormat;
+  if (!on || on.kept) throw new Error('There is no format on this video that is not kept yet.');
+  if (action === 'keep') {
+    m.update(job.id, (now) => (now.videoFormat ? { videoFormat: { ...now.videoFormat, kept: true } } : {}), step(m, `keep the format ${on.name}`));
+    return { kept: on.name };
+  }
+  const gone = takeOffFormat(job);
+  m.live().handleWholeEdit(() => ({ updates: gone.updates, render: gone.render }), `${m.client}: format ${on.name} off`);
+  await settled(m, job);
+  return { takenOff: on.name, note: 'What was changed by hand since it was put on stays.' };
+};
+
 const sayIt = async (m: AiMore) => {
   const job = m.projectFor(m.args.projectId);
   const texts = job.videoTexts ?? [];
@@ -1039,6 +1121,7 @@ export const AI_MORE: Record<string, (m: AiMore) => Promise<unknown>> = {
   story,
   my_style: myStyle,
   memory,
+  formats,
   say_it: sayIt,
   voice_changer: voiceChanger,
   grammar,

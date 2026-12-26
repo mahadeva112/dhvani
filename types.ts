@@ -507,6 +507,8 @@ export interface BatchJob {
   videoGenerations?: import('./services/videoEdit').VideoGenerations | null;
   /** The app's memory in this project: what is off in it, and the settings it started with (services/memory.ts). */
   memory?: import('./services/memory').ProjectMemory;
+  /** The format on this video (services/formats.ts): what it put here, and what was there before, until it is kept. */
+  videoFormat?: import('./services/formats').PutFormat | null;
   /** Video edit's Story: the raw footage as it was looked through and what was asked for (services/story.ts); the films are timelines. */
   videoStory?: import('./services/story').VideoStory | null;
   /** Video edit's timelines when there are several (services/timelines.ts): the open one's fields are the project's own. */

@@ -346,7 +346,7 @@ const DOING: Record<string, string> = {
   looks: 'Colouring', generate_clip: 'Making a clip', screen_text: 'Replacing the text on screen', copy_animation: 'Copying the animation', dub_lines: 'Changing the dub lines',
   audio_levels: 'Setting the levels', sound: 'Setting the sound', captions: 'Changing the captions', caption_looks: 'Setting a caption look', markers: 'Setting markers', fill_clip: 'Fitting a clip into its place',
   clip_takes: 'Choosing a take of a clip', reverse_clip: 'Turning a clip round', render_in_place: 'Making a clip play smoothly', timelines: 'Changing the timelines', script_cuts: 'Cutting by the words',
-  story: 'Making the story', my_style: 'Reading your style', memory: 'Looking at the memory', say_it: 'Making an animation', voice_changer: 'Changing the voice', grammar: 'Checking the grammar',
+  story: 'Making the story', my_style: 'Reading your style', memory: 'Looking at the memory', formats: 'Working with a format', say_it: 'Making an animation', voice_changer: 'Changing the voice', grammar: 'Checking the grammar',
   learned: 'Looking at what was learned', clickup: 'Working in ClickUp', archive: 'Working in the archive', import_link: 'Opening a link', rename_project: 'Renaming the project',
   export_davinci: 'Exporting for DaVinci', make_smaller: 'Making the video smaller', export_project: 'Saving the project file', export_video: 'Starting the MP4', export_srt: 'Saving the subtitles',
   export_transcript: 'Saving the transcript', sync_report: 'Checking the dub', qa_report: 'Checking the lines', undo: 'Taking its change back', translate: 'Translating', glossary: 'Reading the glossary',

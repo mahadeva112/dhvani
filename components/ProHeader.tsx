@@ -23,11 +23,12 @@ import { BatchJob, ProcessingStatus } from '../types';
 import { UpdateControl, UpdateLogo, openUpdates, updatesSupported, useUpdateState } from './UpdateControl';
 import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing } from './AppSize';
 import { BigFilesWindow, bigFilesSummary, openBigFiles, useReadByPath } from './BigFilesWindow';
-import { ALargeSmall, Columns2, Copy, GraduationCap, HardDrive, NotebookPen, Package, Plug } from 'lucide-react';
+import { ALargeSmall, ClipboardList, Columns2, Copy, GraduationCap, HardDrive, NotebookPen, Package, Plug } from 'lucide-react';
 import { openBatchWindow } from '../services/batchDub';
 import { openLearned } from '../services/learnedLines';
 import { useMemory } from '../services/memory';
 import { openMemory } from './MemoryWindow';
+import { openFormatsWindow } from '../services/formatStore';
 import { PresetShareWindow, openPresetShare, presetShareSummary } from './PresetShareWindow';
 import { AiAppsWindow, aiAppsSummary, aiAppsSupported, openAiApps, useAiApps } from './AiAppsWindow';
 import { CenteredPanel } from './CenteredPanel';
@@ -483,6 +484,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       icon: NotebookPen,
       tone: 'indigo',
       onOpen: openMemory,
+    },
+    {
+      id: 'formats',
+      group: 'Settings',
+      label: 'Formats',
+      hint: 'How a whole video is edited (captions, title, logo, colour), saved under one name and put on other videos',
+      summary: null,
+      icon: ClipboardList,
+      tone: 'indigo',
+      onOpen: () => openFormatsWindow(),
     },
     {
       id: 'learned',

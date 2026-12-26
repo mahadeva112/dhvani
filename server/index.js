@@ -37,6 +37,8 @@ import { threeStepRouter } from './routes/threeStep.js';
 import { learnedRouter } from './routes/learned.js';
 import { memoryContext, memoryRouter } from './routes/memory.js';
 import { openMemory } from './lib/memory.js';
+import { formatsRouter } from './routes/formats.js';
+import { openFormats } from './lib/formats.js';
 import { openLearnedLines } from './lib/learnedLines.js';
 import { sweepSmaller } from './lib/smallerVideo.js';
 import { davinciRouter } from './routes/davinci.js';
@@ -247,6 +249,7 @@ app.use('/api', videoAnalyseRouter);
 app.use('/api', threeStepRouter);
 app.use('/api', learnedRouter);
 app.use('/api', memoryRouter);
+app.use('/api', formatsRouter);
 app.use('/api', davinciRouter);
 app.use('/api', videoExportRouter);
 app.use('/api', videoToolsRouter);
@@ -304,6 +307,8 @@ openClipStore(path.join(CONFIG_DIR, 'voiced-clips'));
 openLearnedLines(path.join(CONFIG_DIR, 'learned-lines.json'));
 // How the user works, told or seen (lib/memory.js).
 openMemory(path.join(CONFIG_DIR, 'memory.json'));
+// How whole videos are edited, by name (lib/formats.js).
+openFormats(path.join(CONFIG_DIR, 'formats.json'));
 
 const server = app.listen(config.port, config.host, () => {
   const url = `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`;

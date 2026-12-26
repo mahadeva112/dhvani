@@ -74,7 +74,7 @@ export const settleAiExport = (requestId: string, outcome: { result?: unknown; e
 
 /** What these tools' actions only read; every other action changes something. */
 const READING: Record<string, string[]> = {
-  v1_pieces: [], clip_takes: [], render_in_place: [], timelines: [], script_cuts: [], story: [], my_style: [], memory: [], voice_changer: [], archive: [],
+  v1_pieces: [], clip_takes: [], render_in_place: [], timelines: [], script_cuts: [], story: [], my_style: [], memory: [], formats: ['look'], voice_changer: [], archive: [],
   learned: ['check'],
   clickup: ['tasks', 'task', 'comments', 'time'],
 };

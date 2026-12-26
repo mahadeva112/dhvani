@@ -1,0 +1,566 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ClipboardList, Film, FolderOpen, ImagePlus, Loader2, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { BatchJob } from '../types';
+import { DEFAULT_CAPTION_STYLE, drawCaption, normalizeCaptionStyle } from '../services/captionStyle';
+import { reportError } from '../services/errorPopup';
+import { FORMAT_ROWS, KEY_WORDS, LOGO_SIZES, SAID_LOOKS, cleanFormat, formatSummary, hasRow, partsOfSpec, rowText, withoutRows, type EditFormat, type FormatParts, type RowId } from '../services/formats';
+import { changeFormats, deleteFormat, formatOfProject, formatsFile, loadFormats, readFormatsFile, saveFormat, showFormatOnVideo, understandFormat, useFormats, withLogo } from '../services/formatStore';
+import { projectName } from '../services/projects';
+import { drawTextItem, newTextItem } from '../services/textOverlay';
+import { applyTextPreset } from '../services/textPresets';
+import { lookMath, svgMatrixValues } from '../services/videoLooks';
+import { ColorPicker } from './ColorPicker';
+import { Select } from './Select';
+import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
+
+/*
+ * Tools and settings › Formats (2026-12-26, docs/formats-mock.html): a whole
+ * edit kept under one name. A new one is said in words or read from the open
+ * project; either way what Dhvani understood is shown part by part, on a
+ * picture of it, and nothing is kept before Save format.
+ */
+
+const field = 'h-8 rounded-lg border border-slate-700 bg-slate-950/70 px-2.5 text-[12.5px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400';
+const iconButton = 'w-7 h-7 rounded-lg grid place-items-center text-slate-500 hover:bg-slate-800 hover:text-slate-100 cursor-default';
+const EXAMPLE = 'ক্যাপশন নিচে হলুদ, এক লাইনে ৪ শব্দ, শুরুতে ৩ সেকেন্ড বড় টাইটেল, শেষে লোগো, মিউজিক আস্তে';
+
+const Switch: React.FC<{ on: boolean; onChange: (on: boolean) => void; label: string }> = ({ on, onChange, label }) => (
+  <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} className={`relative w-[34px] h-5 rounded-full shrink-0 transition-colors cursor-default ${on ? 'bg-indigo-500' : 'bg-slate-700'}`}>
+    <span className={`absolute top-[3px] w-3.5 h-3.5 rounded-full bg-white transition-all ${on ? 'left-[17px]' : 'left-[3px]'}`} />
+  </button>
+);
+
+/** How the format looks: its colour on a plain picture, the title, a caption and the logo. */
+export const FormatPicture: React.FC<{ parts: FormatParts; tall?: boolean; className?: string }> = ({ parts, tall = false, className = '' }) => {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [logo, setLogo] = useState<HTMLImageElement | null>(null);
+  const data = parts.logo?.data ?? '';
+  useEffect(() => {
+    setLogo(null);
+    if (!data) return;
+    const img = new Image();
+    img.onload = () => setLogo(img);
+    img.src = data;
+    return () => void (img.onload = null);
+  }, [data]);
+  useEffect(() => {
+    const canvas = ref.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || !canvas.clientWidth) return;
+    const ratio = window.devicePixelRatio || 1;
+    const [w, h] = [Math.round(canvas.clientWidth * ratio), Math.round(canvas.clientHeight * ratio)];
+    [canvas.width, canvas.height] = [w, h];
+    const words = Math.max(1, Math.min(8, parts.cues?.words ?? 4));
+    const draw = () => {
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, '#6f87a8');
+      sky.addColorStop(0.6, '#a9a28f');
+      sky.addColorStop(1, '#4d5a48');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+    };
+    draw();
+    if (parts.look) {
+      const m = svgMatrixValues(lookMath(parts.look)).split(' ').map(Number);
+      const picture = ctx.getImageData(0, 0, w, h);
+      const d = picture.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const [r, g, b] = [d[i] / 255, d[i + 1] / 255, d[i + 2] / 255];
+        for (let c = 0; c < 3; c++) d[i + c] = 255 * (m[c * 5] * r + m[c * 5 + 1] * g + m[c * 5 + 2] * b + m[c * 5 + 4]);
+      }
+      ctx.putImageData(picture, 0, 0);
+    }
+    if (parts.title) {
+      const item = applyTextPreset({ ...newTextItem(0, 10, 'p'), text: 'Your title', x: parts.title.x, y: parts.title.y }, parts.title.look);
+      ctx.save();
+      drawTextItem(ctx, item, w, h);
+      ctx.restore();
+    }
+    const zoom = parts.logo?.transform?.zoom ?? 1;
+    // An end card has the picture to itself, after all of this.
+    if (logo && (parts.logo?.all || zoom < 0.9)) {
+      const fit = Math.min(w / logo.width, h / logo.height) * zoom;
+      ctx.globalAlpha = parts.logo?.opacity ?? 1;
+      ctx.drawImage(logo, w / 2 + (parts.logo?.transform?.x ?? 0) * w - (logo.width * fit) / 2, h / 2 + (parts.logo?.transform?.y ?? 0) * h - (logo.height * fit) / 2, logo.width * fit, logo.height * fit);
+      ctx.globalAlpha = 1;
+    }
+    const style = normalizeCaptionStyle({ ...DEFAULT_CAPTION_STYLE, ...parts.captions });
+    const line = 'The river never asks the way to the sea'.split(' ').slice(0, words);
+    const key = style.autoWord === 'longest' ? line.reduce((best, x, i) => (x.length > line[best].length ? i : best), 0) : style.autoWord === 'last' ? line.length - 1 : style.highlight ? Math.min(1, line.length - 1) : -1;
+    ctx.save();
+    drawCaption(ctx, line.join(' '), { ...style, highlight: key >= 0, animIn: 'none', animOut: 'none' }, w, h, key);
+    ctx.restore();
+  }, [parts, logo, tall]);
+  return <canvas ref={ref} aria-hidden="true" className={`block rounded-lg bg-slate-800 ${tall ? 'aspect-[9/16]' : 'aspect-video'} ${className}`} />;
+};
+
+/** What a part starts as when it is switched on without ever being said. */
+const START: Partial<Record<RowId, unknown>> = {
+  place: { captions: { place: 'bottom' } },
+  color: { captions: { color: '#ffffff' } },
+  key: { captions: { keyWord: 'longest', keyColor: '#fcd34d' } },
+  letters: { captions: { weight: 'bold', size: 5.2 } },
+  behind: { captions: { behind: 'box' } },
+  motion: { captions: { comesIn: 'fade' } },
+  cues: { captions: { words: 5, lines: 1 } },
+  title: { title: { seconds: 3 } },
+  logo: { logo: { seconds: 2 } },
+  pace: { zoomCutEvery: 5 },
+  look: { look: 'warm' },
+  music: { musicDb: -14 },
+};
+const options = (list: Record<string, string>, own?: string | null) => [...(own ? [{ value: '', label: own }] : []), ...Object.entries(list).map(([value, label]) => ({ value, label }))];
+
+const Seconds: React.FC<{ value: number; label: string; min?: number; onChange: (s: number) => void }> = ({ value, label, min = 0.5, onChange }) => (
+  <span className="flex items-center gap-1.5 text-[12px] text-slate-400">
+    <input
+      type="number"
+      min={min}
+      max={30}
+      step={0.5}
+      defaultValue={value}
+      key={value}
+      aria-label={label}
+      onBlur={(e) => {
+        const n = Number(e.target.value);
+        if (n >= min && n <= 30) onChange(n);
+        else e.target.value = String(value);
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      className={`${field} w-[4.5rem] tabular-nums`}
+    />
+    s
+  </span>
+);
+
+/** One part's own controls. What cannot be set here (a font, an own animation) is said in words. */
+const Controls: React.FC<{ id: RowId; parts: FormatParts; onSay: (spec: unknown) => void; onLogo: () => void }> = ({ id, parts, onSay, onLogo }) => {
+  const c = parts.captions ?? {};
+  const pick = (value: string, list: ReturnType<typeof options>, label: string, onChange: (v: string) => void) => (
+    <Select size="sm" className="min-w-[6.5rem]" searchable={false} ariaLabel={label} value={value} options={list} onChange={(v) => v && onChange(v)} />
+  );
+  switch (id) {
+    case 'place':
+      return pick(c.place ?? 'bottom', options({ bottom: 'Bottom', middle: 'Middle', top: 'Top' }), 'Where captions are', (place) => onSay({ captions: { place } }));
+    case 'color':
+      return <ColorPicker value={c.color ?? '#ffffff'} onChange={(color) => onSay({ captions: { color } })} label="Caption colour" />;
+    case 'key':
+      return (
+        <>
+          {pick(c.highlight ? 'said' : (c.autoWord ?? 'off'), options({ ...KEY_WORDS, said: 'The word being said' }), 'Which word stands out', (keyWord) => onSay({ captions: { keyWord } }))}
+          {(c.highlight || (c.autoWord && c.autoWord !== 'off')) && <ColorPicker value={c.highlightColor ?? '#fcd34d'} onChange={(keyColor) => onSay({ captions: { keyColor } })} label="That word’s colour" />}
+        </>
+      );
+    case 'letters':
+      return pick(c.weight ?? 'bold', options({ regular: 'Regular', bold: 'Bold', black: 'Extra bold' }), 'How heavy the letters are', (weight) => onSay({ captions: { weight } }));
+    case 'behind':
+      return pick(c.background ?? 'box', options({ none: 'No box', box: 'A box', strip: 'A strip' }), 'What is behind the letters', (behind) => onSay({ captions: { behind } }));
+    case 'motion': {
+      const own = c.smart?.on || c.motion || c.pattern?.ids.length ? rowText(parts, 'motion') : null;
+      return pick(own ? '' : (c.animIn ?? 'none'), options({ none: 'None', fade: 'Fade', pop: 'Pop', slide: 'Slide', words: 'Word by word' }, own), 'How captions come in', (comesIn) => onSay({ captions: { comesIn } }));
+    }
+    case 'cues':
+      return (
+        <>
+          {pick(String(parts.cues?.words ?? 5), Array.from({ length: 15 }, (_, i) => ({ value: String(i + 1), label: `${i + 1} ${i ? 'words' : 'word'}` })), 'Most words in a line', (n) => onSay({ captions: { words: Number(n) } }))}
+          {pick(String(parts.cues?.lines ?? 1), options({ 1: '1 line', 2: '2 lines', 3: '3 lines' }), 'Lines at once', (n) => onSay({ captions: { lines: Number(n) } }))}
+        </>
+      );
+    case 'title':
+      return <Seconds value={parts.title!.seconds} label="How long the title stays" onChange={(seconds) => onSay({ title: { seconds } })} />;
+    case 'logo': {
+      const zoom = parts.logo!.transform?.zoom ?? 1;
+      const size = Object.entries(LOGO_SIZES).find(([, z]) => Math.abs(z - zoom) < 0.01)?.[0] ?? '';
+      return (
+        <>
+          {parts.logo!.data && <img src={parts.logo!.data} alt="" className="h-7 max-w-[3.5rem] object-contain rounded" />}
+          <button type="button" onClick={onLogo} className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg border border-slate-700 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default">
+            <ImagePlus className="w-3.5 h-3.5" aria-hidden="true" />
+            {parts.logo!.data ? 'Change' : 'Add the picture'}
+          </button>
+          {pick(parts.logo!.all ? 'all' : 'end', options({ end: 'At the end', all: 'Whole video' }), 'When the logo shows', (where) => onSay({ logo: { where } }))}
+          {pick(size, options({ small: 'Small', medium: 'Medium', large: 'Large', full: 'Full' }, size ? null : 'Its own size'), 'How big the logo is', (s) => onSay({ logo: { size: s } }))}
+          {!parts.logo!.all && <Seconds value={parts.logo!.seconds} label="How long the logo stays" onChange={(seconds) => onSay({ logo: { seconds } })} />}
+        </>
+      );
+    }
+    case 'pace':
+      return <Seconds value={parts.pace!.seconds} min={1} label="Seconds between zoom cuts" onChange={(zoomCutEvery) => onSay({ zoomCutEvery })} />;
+    case 'look':
+      return pick(SAID_LOOKS.some((l) => l.id === parts.look!.look) ? parts.look!.look : '', options(Object.fromEntries(SAID_LOOKS.map((l) => [l.id, l.label])), parts.look!.look === 'grade' ? 'Its own colour' : null), 'The picture’s colour', (look) => onSay({ look }));
+    case 'music': {
+      const db = parts.music!.gainDb;
+      const known: Record<string, string> = { '-20': 'Soft', '-14': 'Medium', '-8': 'Loud' };
+      return pick(known[String(db)] ? String(db) : '', options(known, known[String(db)] ? null : rowText(parts, 'music')), 'How loud the music is', (v) => onSay({ musicDb: Number(v) }));
+    }
+  }
+};
+
+const HINTS: Partial<Record<RowId, string>> = {
+  cues: 'The app’s caption setting: other projects get it too',
+  title: 'Its words are asked for with each video',
+  pace: 'V1 goes a little nearer and back, where a line starts',
+  music: 'Of the music a project has; none is added',
+};
+
+interface Draft {
+  id: string | null;
+  name: string;
+  from: EditFormat['from'];
+  source: string;
+  parts: FormatParts;
+  off: Set<RowId>;
+  rules: string;
+  ask: string;
+}
+
+export const FormatsWindow: React.FC<{
+  project: BatchJob | null;
+  /** How long the open project's timeline is. */
+  length: number;
+  start: 'list' | 'project';
+  /** Video edit can be opened on the open project. */
+  canUse: boolean;
+  onClose: () => void;
+}> = ({ project, length, start, canUse, onClose }) => {
+  const formats = useFormats();
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [making, setMaking] = useState(false);
+  const [say, setSay] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [tall, setTall] = useState(project?.videoFrame?.ratio === '9:16');
+  const asking = useRef<AbortController | null>(null);
+  const logoInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => asking.current?.abort(), []);
+  const fail = (err: unknown, title: string) => reportError(err, { title, safe: 'Your saved formats are unchanged.' });
+  useEffect(() => {
+    void loadFormats().catch((err) => fail(err, 'The formats could not be read'));
+    if (start === 'project') void readProject();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const back = () => {
+    asking.current?.abort();
+    setDraft(null);
+    setMaking(false);
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      e.stopPropagation();
+      if (draft || making) back();
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [draft, making, onClose]);
+
+  const readProject = async () => {
+    if (!project) return;
+    setBusy(true);
+    try {
+      const parts = await formatOfProject(project, length);
+      setDraft({ id: null, name: '', from: 'project', source: projectName(project), parts, off: new Set(), rules: '', ask: '' });
+    } catch (err) {
+      fail(err, 'The project’s format could not be read');
+    } finally {
+      setBusy(false);
+    }
+  };
+  /** A new one from what was said, or the open draft changed by it. */
+  const read = async () => {
+    if (!say.trim() || busy) return;
+    const ctrl = new AbortController();
+    asking.current = ctrl;
+    setBusy(true);
+    try {
+      const said = await understandFormat(say.trim(), draft, ctrl.signal);
+      if (ctrl.signal.aborted) return;
+      if (draft) setDraft({ ...draft, parts: said.parts, rules: said.rules, ask: said.ask, off: new Set([...draft.off].filter((id) => rowText(said.parts, id) === rowText(draft.parts, id))) });
+      else setDraft({ id: null, name: said.name, from: 'said', source: '', parts: said.parts, off: new Set(), rules: said.rules, ask: said.ask });
+      setSay('');
+    } catch (err) {
+      if (!ctrl.signal.aborted) fail(err, 'Dhvani could not read that');
+    } finally {
+      if (asking.current === ctrl) {
+        asking.current = null;
+        setBusy(false);
+      }
+    }
+  };
+  const edit = (f: EditFormat) => setDraft({ id: f.id, name: f.name, from: f.from, source: f.source, parts: f.parts, off: new Set(), rules: f.rules, ask: '' });
+  const change = (spec: unknown) => setDraft((d) => d && { ...d, parts: partsOfSpec(spec, d.parts) });
+  const turn = (id: RowId, on: boolean) =>
+    setDraft((d) => {
+      if (!d) return d;
+      const off = new Set(d.off);
+      if (!on) off.add(id);
+      else off.delete(id);
+      return { ...d, off, parts: on && !hasRow(d.parts, id) ? partsOfSpec(START[id], d.parts) : d.parts };
+    });
+  const shown = useMemo(() => (draft ? withoutRows(draft.parts, draft.off) : {}), [draft]);
+  const taken = draft && formats.some((f) => f.id !== draft.id && f.name.toLowerCase() === draft.name.trim().toLowerCase());
+  const ready = draft && !taken ? cleanFormat({ id: draft.id ?? 'new', name: draft.name, from: draft.from, source: draft.source, parts: shown, rules: draft.rules }) : null;
+  const save = async () => {
+    if (!ready) return;
+    try {
+      await saveFormat({ ...ready, id: draft!.id ?? crypto.randomUUID(), at: Date.now() });
+      setNote(`${ready.name} is saved`);
+      back();
+    } catch (err) {
+      fail(err, 'The format could not be saved');
+    }
+  };
+  const takeLogo = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const { logo } = await withLogo(draft?.parts ?? {}, file);
+      setDraft((d) => (d?.parts.logo ? { ...d, parts: { ...d.parts, logo } } : d));
+    } catch (err) {
+      fail(err, 'The logo could not be added');
+    }
+  };
+  const saveFile = () => {
+    const { name, text } = formatsFile(formats);
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    Object.assign(document.createElement('a'), { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+  const openFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const found = readFormatsFile(await file.text(), () => crypto.randomUUID());
+      const has = new Set(formats.map((f) => f.name.toLowerCase()));
+      const fresh = found.filter((f) => !has.has(f.name.toLowerCase()));
+      if (fresh.length) await changeFormats((now) => [...fresh, ...now]);
+      const left = found.length - fresh.length;
+      setNote([fresh.length ? `${fresh.length} added from ${file.name}` : '', left ? `${left} left out: a format of that name is here already` : ''].filter(Boolean).join('. ') || 'There was no format in that file');
+    } catch (err) {
+      fail(err, 'That file could not be opened');
+    }
+  };
+
+  const sayBox = (
+    <form
+      className="flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void read();
+      }}
+    >
+      <textarea
+        value={say}
+        rows={draft ? 2 : 3}
+        maxLength={1500}
+        autoFocus={!draft}
+        onChange={(e) => setSay(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          void read();
+        }}
+        placeholder={draft ? 'Change it in words' : 'Say how such a video is edited, in any language'}
+        aria-label={draft ? 'Change the format in words' : 'Say how the video is edited'}
+        className={`${field} flex-1 min-w-0 !h-auto py-2 leading-relaxed resize-none`}
+      />
+      <button type="submit" disabled={!say.trim() || busy} title="Uses your AI key; nothing is kept before you save" className={`${toolPrimaryButton} self-end`}>
+        {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+        {busy ? 'Reading…' : draft ? 'Change' : 'Read it'}
+      </button>
+    </form>
+  );
+
+  const way = (Icon: React.ComponentType<{ className?: string }>, title: string, text: string, body: React.ReactNode) => (
+    <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 flex flex-col gap-3">
+      <div className="flex items-start gap-3">
+        <Icon className="w-4 h-4 mt-0.5 text-indigo-300 shrink-0" />
+        <div className="min-w-0">
+          <h3 className="text-[13.5px] font-semibold text-slate-100">{title}</h3>
+          <p className="text-[12px] leading-relaxed text-slate-400">{text}</p>
+        </div>
+      </div>
+      {body}
+    </section>
+  );
+
+  return (
+    <ToolWindow
+      onClose={onClose}
+      title={draft ? (draft.id ? draft.name || 'Format' : 'New format') : making ? 'New format' : 'Formats'}
+      subtitle={draft ? (draft.source ? `Read from ${draft.source}. Turn off what is only that video’s` : 'What Dhvani understood. Turn off what each video should keep its own way') : 'How a whole video is edited, under one name, for any video later'}
+      icon={ClipboardList}
+      tone="indigo"
+      widthClassName="max-w-[58rem]"
+      heightClassName="h-[42rem]"
+      bodyScrolls={false}
+      closeOnBackdrop={!draft}
+      footer={
+        draft ? (
+          <>
+            <button type="button" onClick={back} className={toolTextButton}>
+              Back
+            </button>
+            <span className="flex-1 min-w-0 text-right text-[12px] text-amber-300 truncate">{taken ? 'Another format has this name' : ''}</span>
+            <button type="button" onClick={() => void save()} disabled={!ready} className={toolPrimaryButton}>
+              Save format
+            </button>
+          </>
+        ) : making ? (
+          <>
+            <button type="button" onClick={back} className={toolTextButton}>
+              Back
+            </button>
+            <span className="flex-1" />
+          </>
+        ) : (
+          <>
+            <span role="status" className="flex-1 min-w-0 text-[12.5px] text-slate-400 truncate">
+              {note ?? 'Kept on this computer. AI apps use them by name.'}
+            </span>
+            <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ''; }} />
+            <button type="button" onClick={() => fileInput.current?.click()} title="Add a colleague’s formats beside yours" className={toolSecondaryButton}>
+              Open a file
+            </button>
+            <button type="button" disabled={!formats.length} onClick={saveFile} title="A file to give your team" className={toolSecondaryButton}>
+              Save as a file
+            </button>
+            <button type="button" onClick={onClose} className={toolPrimaryButton}>
+              Done
+            </button>
+          </>
+        )
+      }
+    >
+      {draft ? (
+        <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_17rem] max-md:grid-cols-1 max-md:overflow-y-auto">
+          <div className="min-h-0 md:overflow-y-auto custom-scrollbar p-5 flex flex-col gap-3 [&>*]:shrink-0">
+            <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+              Name
+              <input value={draft.name} maxLength={60} placeholder="Sadhguru Reel" onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={`${field} h-9 text-[13px]`} />
+            </label>
+            {draft.ask && (
+              <p role="status" className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12.5px] leading-relaxed text-amber-200">
+                {draft.ask}
+              </p>
+            )}
+            <div className="flex flex-col divide-y divide-slate-800 rounded-xl border border-slate-800">
+              {FORMAT_ROWS.map(({ id, label }) => {
+                const on = hasRow(shown, id);
+                return (
+                  <div key={id} data-row={id} className="min-h-[2.9rem] px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <Switch on={on} onChange={(v) => turn(id, v)} label={label} />
+                    <div className={`flex-1 min-w-[9rem] ${on ? '' : 'opacity-60'}`}>
+                      <p className="text-[12.5px] font-medium text-slate-100">{label}</p>
+                      <p className="text-[11.5px] text-slate-500 truncate" title={on ? HINTS[id] : undefined}>
+                        {on ? (HINTS[id] ?? rowText(shown, id)) : 'Each video keeps its own'}
+                      </p>
+                    </div>
+                    {on && (
+                      <div className="ml-auto flex items-center justify-end gap-2 shrink-0">
+                        <Controls id={id} parts={shown} onSay={change} onLogo={() => logoInput.current?.click()} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <input ref={logoInput} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { void takeLogo(e.target.files?.[0]); e.target.value = ''; }} />
+            <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+              Anything else, in words
+              <textarea value={draft.rules} maxLength={2000} rows={3} onChange={(e) => setDraft({ ...draft, rules: e.target.value })} placeholder="One yellow word in a reel, never more" className={`${field} !h-auto py-2 leading-relaxed resize-none`} />
+              <span className="text-[11.5px] text-slate-500">AI apps such as Claude and Codex follow this. Dhvani itself only does the parts above.</span>
+            </label>
+          </div>
+          <div className="min-h-0 border-l border-slate-800 p-4 flex flex-col gap-3 max-md:border-l-0 max-md:border-t">
+            <div className="flex-1 min-h-0 flex items-start justify-center">
+              <FormatPicture parts={shown} tall={tall} className={tall ? 'h-full max-h-[24rem]' : 'w-full'} />
+            </div>
+            <Select size="sm" searchable={false} ariaLabel="The preview’s shape" value={tall ? 'tall' : 'wide'} onChange={(v) => setTall(v === 'tall')} options={[{ value: 'wide', label: 'On a wide video' }, { value: 'tall', label: 'On a reel (9:16)' }]} />
+            {sayBox}
+          </div>
+        </div>
+      ) : making ? (
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 flex flex-col gap-3 [&>*]:shrink-0">
+          {way(
+            MessageSquare,
+            'Say it',
+            'Only what you say goes in; every video keeps its own of the rest.',
+            <>
+              {sayBox}
+              <button type="button" onClick={() => setSay(EXAMPLE)} className="self-start border-l-2 border-slate-700 hover:border-indigo-400 pl-2 text-left text-[12px] leading-relaxed !whitespace-normal text-slate-400 hover:text-slate-100 cursor-default">
+                {EXAMPLE}
+              </button>
+            </>
+          )}
+          {way(
+            FolderOpen,
+            'From the open project',
+            project ? `Reads how ${projectName(project)} is edited, exactly as it is. No AI is used.` : 'Open a project that is edited the way you like first.',
+            <button type="button" onClick={() => void readProject()} disabled={!project || busy} className={`${toolSecondaryButton} self-start`}>
+              Read this project
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-5 flex flex-col gap-3 [&>*]:shrink-0">
+          <button type="button" onClick={() => { setNote(null); setMaking(true); }} className={`${toolSecondaryButton} self-start`}>
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            New format
+          </button>
+          {!formats.length && <p className="py-6 text-[13px] leading-relaxed text-slate-400">No format yet. Say how your videos are edited, or read it from a project you have finished.</p>}
+          {formats.map((f) => (
+            <article key={f.id} data-format={f.id} className="rounded-xl border border-slate-800 bg-slate-950/40 p-3 flex items-center gap-3.5">
+              <FormatPicture parts={f.parts} className="w-36 shrink-0" />
+              <div className="flex-1 min-w-0">
+                <h3 className="text-[13.5px] font-semibold text-slate-100 truncate">{f.name}</h3>
+                <p className="text-[12px] leading-relaxed text-slate-400">{formatSummary(f)}</p>
+                {f.rules && <p className="text-[12px] text-slate-500 truncate" title={f.rules}>{f.rules}</p>}
+              </div>
+              {asked === f.id ? (
+                <div className="flex items-center gap-2">
+                  <span className="text-[12px] text-slate-300">Delete it?</span>
+                  <button type="button" onClick={() => setAsked(null)} className={toolTextButton}>Keep</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAsked(null);
+                      void deleteFormat(f.id).then(() => setNote(`${f.name} is deleted`), (err) => fail(err, 'The format could not be deleted'));
+                    }}
+                    className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-500 text-[12.5px] font-semibold text-white cursor-default"
+                  >
+                    Delete
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1">
+                  {canUse && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        showFormatOnVideo(f.id);
+                      }}
+                      className={toolSecondaryButton}
+                    >
+                      <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                      Use on this video
+                    </button>
+                  )}
+                  <button type="button" onClick={() => edit(f)} title="Change it" aria-label={`Change ${f.name}`} className={iconButton}>
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                  <button type="button" onClick={() => setAsked(f.id)} title="Delete it" aria-label={`Delete ${f.name}`} className={iconButton}>
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </ToolWindow>
+  );
+};

@@ -1,8 +1,8 @@
 /*
  * The rest of the Dhvani app for AI apps (services/agentMore.ts does the
  * work in the window): V1's pieces and effects, sound settings, Fit to Fill,
- * takes, renders, timelines, cutting by words, Story, My style, Memory, Say
- * it, the voice changer, grammar, the transcript as a file, learned lines,
+ * takes, renders, timelines, cutting by words, Story, My style, Memory,
+ * Formats, Say it, the voice changer, grammar, the transcript as a file, learned lines,
  * a dub from a link, ClickUp, the archive and a project's name.
  */
 
@@ -92,6 +92,33 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     'Dhvani\'s memory of the user\'s wishes (voices, words, export settings…), used in every project. action read; tell {say} (what the user said, in their words; uses an AI model); ' +
       'on, off or forget {itemId}; use {on} (the whole memory). Remember only what the user asked to be remembered.',
     { action: z.enum(['read', 'tell', 'on', 'off', 'forget', 'use']).optional(), say: z.string().max(2000).optional(), itemId: z.string().optional(), on: z.boolean().optional() }, OUTSIDE);
+  const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
+  const formatSpec = z.object({
+    captions: z.object({
+      place: z.enum(['bottom', 'middle', 'top']).optional(), color: hex.optional(),
+      keyWord: z.enum(['longest', 'last', 'numbers', 'said', 'off']).optional().describe('One word of each caption in keyColor; said: the word being said.'), keyColor: hex.optional(),
+      weight: z.enum(['regular', 'bold', 'black']).optional(), size: z.number().min(2).max(15).optional().describe('% of the picture; 5 is usual.'), font: z.string().max(80).optional(),
+      behind: z.enum(['none', 'box', 'strip']).optional(), comesIn: z.enum(['none', 'fade', 'pop', 'slide', 'words']).optional(),
+      words: z.number().int().min(1).max(15).optional().describe('Most words in a line.'), lines: z.number().int().min(1).max(3).optional(),
+    }).nullable().optional(),
+    title: z.object({ seconds: z.number().min(0.5).max(30).optional(), color: hex.optional(), size: z.number().min(2).max(30).optional(), place: z.enum(['top', 'middle', 'bottom']).optional() }).nullable().optional().describe('A title at the start; its words come with each video.'),
+    logo: z.object({ seconds: z.number().min(0.5).max(30).optional(), where: z.enum(['end', 'all']).optional(), size: z.enum(['small', 'medium', 'large', 'full']).optional() }).nullable().optional().describe('Its picture: filePath.'),
+    zoomCutEvery: z.number().min(1).max(30).nullable().optional().describe('Seconds between small jumps nearer and back, where lines start.'),
+    look: z.enum(['warm', 'cool', 'mono', 'sepia', 'vivid', 'faded', 'tealOrange', 'golden', 'night']).nullable().optional(), lookStrength: z.number().min(0).max(1).optional(),
+    musicDb: z.number().min(-48).max(12).nullable().optional().describe('Soft -20, medium -14, loud -8.'),
+  });
+  plain('dhvani_app_formats', 'formats', 'Formats: a whole edit under one name',
+    'A format is how a whole video is edited (captions, title, logo, zoom cuts, colour, music level, and rules in words), kept under one name in Dhvani for every chat and project. ' +
+      'When the user names a format ("make this in Sadhguru Reel"), read it and use it. action read {format?}: all of them, or one in full; ' +
+      'use {format, title?, sub?, projectId?}: puts it on a video as one step of Undo and answers with done, needs (ask the user) and rules (follow them yourself with the other tools); ' +
+      'take_off or keep (after the user has seen it); look {projectId?}: what an edited project would give as a format, saving nothing; ' +
+      'save {name, spec, rules?} from what the user said, or save {name, fromProject: true, leaveOut?, rules?} from a project; change {format, spec?, rules?, name?, leaveOut?} (null in spec takes a part out); delete {format} (only when the user asks). ' +
+      'Save or change only when the user asks, after showing them what will be saved; put in spec only what they said, and what no value holds in rules. When they ask to change something on a video that has a format, ask whether they mean this video or the format. The words and the dub never change. Free.',
+    { projectId, action: z.enum(['read', 'use', 'take_off', 'keep', 'look', 'save', 'change', 'delete']).optional(), format: z.string().max(80).optional().describe('Its name or formatId.'),
+      name: z.string().max(60).optional().describe('For save, or a new name for change.'), title: z.string().max(200).optional().describe('The title\'s words, from the user.'), sub: z.string().max(200).optional(),
+      spec: formatSpec.optional(), rules: z.string().max(2000).optional(), fromProject: z.boolean().optional(),
+      leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'behind', 'motion', 'cues', 'title', 'logo', 'pace', 'look', 'music'])).optional(),
+      filePath: z.string().optional().describe('Absolute path of the logo\'s picture, for save and change.') });
   plain('dhvani_app_say_it', 'say_it', 'Animate a text by saying it',
     'Makes or changes one text on the picture from a sentence, such as: "Inner Peace" drops in letter by letter, gold, stays 3 seconds. Words to show go in quotes. ' +
       'say with textId changes that text; without it a new one is made at at. quick (slower, faster, bigger, smaller) with textId needs no model. Otherwise it uses the AI model set in Dhvani.',

@@ -424,6 +424,9 @@ import { canVoiceAs, lineSpeakerNow, renameVoicedSpeaker, speakerChangedLines } 
 import { useAppMemory } from './components/useAppMemory';
 import { MemoryCorner } from './components/MemoryCorner';
 import { MemoryWindow, OPEN_MEMORY_EVENT } from './components/MemoryWindow';
+import { FormatsWindow } from './components/FormatsWindow';
+import { OPEN_FORMATS_EVENT, USE_FORMAT_EVENT } from './services/formatStore';
+import { useFormatCues } from './components/useFormatCues';
 import { autoCastPlan, hearSpeakerVoice, needVoices, sadhguruVoiceFor, voicesUsedIn, type AutoCastSpeaker, type HeardVoice } from './services/speakerVoice';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
@@ -1668,6 +1671,21 @@ export default function App() {
     return () => window.removeEventListener(OPEN_MEMORY_EVENT, open);
   }, []);
 
+  useFormatCues(activeJob);
+  /** The Formats window (Tools and settings › Formats, Video edit's Format page). */
+  const [formatsOpen, setFormatsOpen] = useState<'list' | 'project' | null>(null);
+  const toVideoEdit = useRef(() => {});
+  useEffect(() => {
+    const open = (e: Event) => setFormatsOpen((e as CustomEvent).detail?.start === 'project' ? 'project' : 'list');
+    const use = () => toVideoEdit.current();
+    window.addEventListener(OPEN_FORMATS_EVENT, open);
+    window.addEventListener(USE_FORMAT_EVENT, use);
+    return () => {
+      window.removeEventListener(OPEN_FORMATS_EVENT, open);
+      window.removeEventListener(USE_FORMAT_EVENT, use);
+    };
+  }, []);
+
   /** Saves the project whose save failed again, as it is now. */
   const retrySave = useCallback(() => {
     const job = saveFailure && queueRef.current.find((j) => j.id === saveFailure.jobId);
@@ -1706,6 +1724,8 @@ export default function App() {
     },
     [activeJob, updateJob, stepGate.upTo, activeStep, videoEditLocked]
   );
+  // Asked for by an event, so read as it is then.
+  toVideoEdit.current = () => handleStepChange(4);
 
   /**
    * The dub language picked. It only sets the language: lines already
@@ -9423,6 +9443,15 @@ export default function App() {
         />
       )}
 
+      {formatsOpen && (
+        <FormatsWindow
+          project={activeJob}
+          length={activeJob ? videoLimitOf(activeJob) : 0}
+          start={formatsOpen}
+          canUse={Boolean(activeJob) && !videoEditLocked && stepGate.upTo >= 3}
+          onClose={() => setFormatsOpen(null)}
+        />
+      )}
       {memoryOpen ? <MemoryWindow memory={appMemory} voices={availableVoices} onClose={() => setMemoryOpen(false)} /> : <MemoryCorner memory={appMemory} />}
 
       {/* Voice Changer Studio Modal */}

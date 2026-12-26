@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openFormats, readFormats, readSaid, sayPrompt, sayRequest, writeFormats } from './formats.js';
+
+const at = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-formats-')), 'formats.json');
+const one = (id, name = id) => ({ id, name, from: 'said', source: '', at: 1, parts: { music: { gainDb: -20 } }, rules: '' });
+
+test('nothing is kept until a file is named', () => {
+  openFormats(null);
+  assert.deepEqual(readFormats(), { rev: 0, formats: [] });
+});
+
+test('formats are kept and read again, and a change made on an old copy is refused', () => {
+  const file = at();
+  openFormats(file);
+  assert.equal(writeFormats({ formats: [one('a', 'নদী')] }, 0).rev, 1);
+  assert.equal(readFormats().formats[0].name, 'নদী');
+  assert.equal(writeFormats({ formats: [] }, 0), null);
+  assert.equal(readFormats().formats.length, 1);
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['formats.json']);
+  openFormats(null);
+});
+
+test('a broken file is put aside, never written over', () => {
+  const file = at();
+  fs.writeFileSync(file, '{ half');
+  openFormats(file);
+  assert.deepEqual(readFormats().formats, []);
+  assert.ok(fs.readdirSync(path.dirname(file)).some((n) => n.includes('.broken-')));
+  openFormats(null);
+});
+
+test('a format with no name, no parts or twice the same id is left out', () => {
+  openFormats(null);
+  const kept = writeFormats({ formats: [one('a'), one('a', 'again'), { id: 'b' }, { ...one('c'), name: ' ' }] }, 0);
+  assert.deepEqual(kept.formats.map((f) => f.name), ['a']);
+});
+
+test('what is said goes to the model with the looks it may pick and the format being changed', () => {
+  assert.equal(sayRequest({ say: '  ' }), null);
+  const asked = sayRequest({ say: 'ক্যাপশন হলুদ', looks: [{ id: 'warm', label: 'Warm' }], now: { musicDb: -20 }, names: ['Reel'] });
+  const prompt = sayPrompt(asked);
+  assert.match(prompt, /ক্যাপশন হলুদ/);
+  assert.match(prompt, /"warm" \(Warm\)/);
+  assert.match(prompt, /CHANGING this format[\s\S]*-20/);
+  assert.doesNotMatch(sayPrompt(sayRequest({ say: 'x' })), /CHANGING/);
+});
+
+test('an answer of the wrong shape gives nothing to save', () => {
+  assert.deepEqual(readSaid(null), { name: '', spec: {}, rules: '', ask: '' });
+  assert.deepEqual(readSaid({ name: 'Reel', spec: [1], rules: ['a', 2, 'b'], ask: 5 }), { name: 'Reel', spec: {}, rules: 'a\nb', ask: '' });
+});
