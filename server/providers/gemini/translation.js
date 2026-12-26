@@ -7,6 +7,7 @@ import { alignScript } from '../../lib/scriptAlign.js';
 import { scriptOf } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import { wishesBlock } from '../../lib/memory.js';
+import { inHouseWriting, writesInHouse } from '../../lib/hindiWriting.js';
 import {
   cueIssues,
   longIssues,
@@ -1002,6 +1003,8 @@ export const translateCueTexts = async (
   const genders = cleanSpeakerGenders(speakerGenders);
 
   customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
+  // Hindi: every answer in the house writing (hindiWriting.js), before any check compares it.
+  generate = writesInHouse(generate, targetLanguage);
 
   const translatable = cues
     .map((cue) => {
@@ -1031,7 +1034,8 @@ export const translateCueTexts = async (
   const batches = sentenceBatches(translatable, Math.max(MIN_BATCH, batchSize || config.translationBatchSize));
   const options = { sourceLanguage, targetLanguage, customPrompt, apiKey, models, onProgress, generate, resumeFrom, onBatchDone };
   const outcome = fast ? await translateBatchesFast(batches, translatable, options) : await translateBatchesChecked(batches, translatable, { ...options, check });
-  return { ...outcome, ...readBack(translatable, outcome.translations) };
+  const translations = new Map([...outcome.translations].map(([id, line]) => [id, inHouseWriting(line, targetLanguage)]));
+  return { ...outcome, ...readBack(translatable, translations) };
 };
 
 /**

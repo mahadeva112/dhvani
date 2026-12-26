@@ -29,7 +29,7 @@ export const BOOKISH_WORDS = {
     { word: 'समयबद्ध', say: 'समय सीमित है' },
     { word: 'व्यवस्थित', say: 'ढंग से / सलीके से' },
     { word: 'यदि', say: 'अगर' },
-    { word: 'केवल', say: 'सिर्फ़ / बस' },
+    { word: 'केवल', say: 'सिर्फ / बस' },
     { word: 'किंतु', forms: ['किन्तु'], say: 'लेकिन / पर' },
     { word: 'परंतु', forms: ['परन्तु'], say: 'लेकिन / पर' },
     { word: 'अतः', say: 'इसलिए' },
@@ -48,7 +48,7 @@ export const BOOKISH_WORDS = {
     { word: 'प्रत्येक', say: 'हर' },
     { word: 'प्रारंभ', forms: ['प्रारम्भ'], say: 'शुरू' },
     { word: 'हेतु', say: 'के लिए' },
-    { word: 'अवश्य', say: 'ज़रूर' },
+    { word: 'अवश्य', say: 'जरूर' },
     { word: 'कदापि', say: 'कभी नहीं' },
   ],
   Bengali: [

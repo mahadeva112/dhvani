@@ -7,6 +7,7 @@ import { scriptOf, toIsoCode } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import { learnedBlock } from '../../lib/learnedLines.js';
 import { wishesBlock } from '../../lib/memory.js';
+import { inHouseWriting, writesInHouse, writingRule } from '../../lib/hindiWriting.js';
 import {
   cueIssues,
   issueScore,
@@ -544,7 +545,7 @@ ${sourceLanguage && sourceLanguage !== 'Auto Detect' ? `Source language: ${sourc
 Read all the supplied context before translating. Use it to understand what's being said, who speaks to whom, and what pronouns, idioms and callbacks refer to. Keep names, terms and forms of address consistent where the relationship stays the same. Use any speaker gender supplied for self-reference where the language calls for it. Follow the user's style over any style suggested by a context summary.
 Translate each complete sentence as a native speaker would say it. Rebuild it in ${targetLanguage}'s own word order, using everyday spoken phrases and the meaning of idioms in context. Avoid word-for-word translation and source-language sentence structure. Use the register requested by the user, with everyday spoken language as the default. Preserve every idea, fact, name, number, negation, level of certainty and emphasis. Keep dialogue, examples, meaningful repetitions and sound notes such as [laughs]. Write numbers as the voice would say them. Use the syllable count, when given, as a soft guide for speech.
 When an image or metaphor is figurative, say what the speaker means in this talk. Keep jokes and meaningful examples intact. When a joke hinges on two similar-sounding words, keep both in a form the audience can say if a natural equivalent would lose the punchline.
-Before returning each sentence, silently compare it with the source. Resolve unclear pronouns from the surrounding sentences and name what they refer to when needed. Preserve cause versus concession, the strength of the claim and the type of each concept (a path, a period, a practice and a place are distinct). Compare unfamiliar names sound by sound and preserve their syllables. Rewrite any phrase that sounds like translated prose, then confirm what it says is still the same. Return the final wording only.${guidance ? `\n${guidance}` : ''}
+Before returning each sentence, silently compare it with the source. Resolve unclear pronouns from the surrounding sentences and name what they refer to when needed. Preserve cause versus concession, the strength of the claim and the type of each concept (a path, a period, a practice and a place are distinct). Compare unfamiliar names sound by sound and preserve their syllables. Rewrite any phrase that sounds like translated prose, then confirm what it says is still the same. Return the final wording only.${guidance ? `\n${guidance}` : ''}${writingRule(targetLanguage) ? `\n${writingRule(targetLanguage)}` : ''}
 Write the whole sentence before placing the source markers ${PAUSE_SPLIT} (a breath or pause) and ${SOFT_SPLIT} (a subtitle boundary) in order at the closest natural phrase breaks. Keep expressions, names and grammatical phrases together. The markers guide timing, never the word order.
 ${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${termsBlock(terms)}${learnedBlock(targetLanguage, texts)}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
 
@@ -1004,6 +1005,8 @@ export const translateNatural = async (
 ) => {
   if (!targetLanguage) throw new ApiError('No target language was selected for translation.', { status: 400, code: 'missing_target_language' });
   customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
+  // Hindi: every answer in the house writing (hindiWriting.js), before any check compares it.
+  generate = writesInHouse(generate, targetLanguage);
   const rate = cleanVoiceRate(voiceRate);
   const ownRates = cleanSpeakerRates(speakerRates);
   const genders = cleanSpeakerGenders(speakerGenders);
@@ -1035,7 +1038,8 @@ export const translateNatural = async (
   // The project's term list from its last translation into this language with this style
   // (savedTerms): the same words come back, and the glossary call is not made again.
   const saved = cleanSavedTerms(savedTerms);
-  let terms = lines.size && Array.isArray(resumeFrom?.terms) ? resumeFrom.terms : saved?.terms ?? [];
+  // Terms saved before the house writing are put in it, or the term check would ask for the old spelling back.
+  let terms = (lines.size && Array.isArray(resumeFrom?.terms) ? resumeFrom.terms : saved?.terms ?? []).map((term) => ({ ...term, translated: inHouseWriting(term.translated, targetLanguage) }));
   let brief = lines.size ? resumeFrom?.brief ?? null : saved?.brief ?? null;
   const modelOptions = { generate, sourceLanguage, targetLanguage, customPrompt, apiKey, models };
   const fastSource = quick ? units.map(fastPromptUnit) : [];
@@ -1129,7 +1133,7 @@ export const translateNatural = async (
   for (const unit of units) {
     const written = lines.get(unit.id);
     if (!written) continue;
-    const line = mendLineSplits(written);
+    const line = inHouseWriting(mendLineSplits(written), targetLanguage);
     const cut = cutUnit(unit, line);
     unit.cues.forEach((cue, i) => {
       if (cut.lines[i]) translations.set(cue.id, cut.lines[i]);

@@ -22,6 +22,7 @@ import { parseJsonResponse } from '../providers/gemini/client.js';
 import { reviewEffort } from '../providers/gemini/translation.js';
 import { BREAK_PAUSE_SECONDS, phraseBreak } from './phraseBreaks.js';
 import { SPEAKER_GENDERS } from './speakerGender.js';
+import { staysInHouse } from './hindiWriting.js';
 import { addsNegation, dubSyllables, lostNegation } from './translationChecks.js';
 
 /** The most lines one request may check; the app sends a long script part by part. */
@@ -190,6 +191,7 @@ export const readScriptCheck = (parsed, lines) => {
  */
 export const checkScript = async ({ lines, language = '', sourceLanguage = '', keep = [] }, { apiKey, generate = generateText, effort = reviewEffort() } = {}) => {
   const clean = cleanLines(lines);
+  generate = staysInHouse(generate, clean.map((l) => l.text), language);
   const asked = clean.filter((l) => !l.context);
   if (!asked.length) return { checked: [], findings: [], unread: 0 };
   // Only the chosen words these lines have.

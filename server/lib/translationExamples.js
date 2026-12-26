@@ -12,6 +12,7 @@
  */
 
 import { bookishLine } from './spokenWords.js';
+import { writingRule } from './hindiWriting.js';
 
 /** The English of each example, one string per cue. */
 const SOURCES = [
@@ -38,36 +39,36 @@ const LANGUAGE_EXAMPLES = {
   Hindi: {
     // The app's Hindi kept every idea but still sounded written: नश्वरता for "that we are mortal",
     // संशय for a doubt, समयबद्ध for "limited". spokenWords.js lists the words a dub voice should not say.
-    note: `Write the Hindi a speaker says aloud, not written or classical Hindi, unless the style above asks for it or the word is a spiritual term the speaker means as one (mukti, sadhana). An abstract English noun usually becomes a short spoken clause with a verb ("I saw our mortality" → मुझे साफ़ दिख गया कि हम नश्वर हैं, not नश्वरता).`,
+    note: `Write the Hindi a speaker says aloud, not written or classical Hindi, unless the style above asks for it or the word is a spiritual term the speaker means as one (mukti, sadhana). An abstract English noun usually becomes a short spoken clause with a verb ("I saw our mortality" → मुझे साफ दिख गया कि हम नश्वर हैं, not नश्वरता).`,
     pairs: [
       [
-        ['आज, यदि आप कहते हैं कि आप एक आध्यात्मिक व्यक्ति हैं, लोग सोचते हैं कि आपको एक जाँच की ज़रूरत है।'],
+        ['आज, यदि आप कहते हैं कि आप एक आध्यात्मिक व्यक्ति हैं, लोग सोचते हैं कि आपको एक जाँच की जरूरत है।'],
         ['आज, अगर आप कहें कि आप आध्यात्मिक इंसान हैं, तो लोग सोचते हैं कि आपकी जाँच होनी चाहिए!'],
       ],
       [
         ['अगर आप शांति से बैठते हैं केवल दस मिनट के लिए', 'हर दिन, आपका जीवन बदल जाएगा।'],
-        ['अगर आप रोज़ सिर्फ़ दस मिनट चुपचाप बैठें,', 'तो आपकी ज़िंदगी बदल जाएगी!'],
+        ['अगर आप रोज सिर्फ दस मिनट चुपचाप बैठें,', 'तो आपकी जिंदगी बदल जाएगी!'],
       ],
       [
-        ['ज़्यादातर लोग अपना पूरा जीवन बिताते हैं चीज़ों के पीछे भागते हुए', 'जिनकी उन्हें ज़रूरत भी नहीं है।'],
-        ['ज़्यादातर लोग अपनी पूरी ज़िंदगी उन चीज़ों के पीछे भागने में बिता देते हैं,', 'जिनकी उन्हें ज़रूरत तक नहीं!'],
+        ['ज्यादातर लोग अपना पूरा जीवन बिताते हैं चीजों के पीछे भागते हुए', 'जिनकी उन्हें जरूरत भी नहीं है।'],
+        ['ज्यादातर लोग अपनी पूरी जिंदगी उन चीजों के पीछे भागने में बिता देते हैं,', 'जिनकी उन्हें जरूरत तक नहीं!'],
       ],
     ],
     extra: [
       {
         english: ['not with a sword or any kind of weapon, but simply out of their consciousness.'],
-        right: ['किसी तलवार या हथियार के बल पर नहीं, बल्कि सिर्फ़ अपनी चेतना से।'],
+        right: ['किसी तलवार या हथियार के बल पर नहीं, बल्कि सिर्फ अपनी चेतना से।'],
       },
       {
         lesson: 'Spoken words, not bookish ones, and the idea said as a clause rather than an abstract noun.',
         english: ['Once you know your time is limited,', 'you will live with clarity.'],
         wrong: ['यदि आपको अपनी समयबद्धता का ज्ञान हो,', 'तो आप स्पष्टता के साथ जिएँगे।'],
-        right: ['एक बार आपको पता चल जाए कि आपका समय सीमित है,', 'तो आप साफ़ समझ के साथ जिएँगे।'],
+        right: ['एक बार आपको पता चल जाए कि आपका समय सीमित है,', 'तो आप साफ समझ के साथ जिएँगे।'],
       },
       {
         lesson: 'Indian-English "simply because" and "somewhere" said by what they mean, not word for word.',
         english: ['I keep going back there, simply because somewhere', 'it feels like home.'],
-        wrong: ['मैं बार-बार वहाँ वापस जाता हूँ, सिर्फ़ इसलिए क्योंकि कहीं न कहीं', 'वह घर जैसा लगता है।'],
+        wrong: ['मैं बार-बार वहाँ वापस जाता हूँ, सिर्फ इसलिए क्योंकि कहीं न कहीं', 'वह घर जैसा लगता है।'],
         right: ['मैं बार-बार वहीं लौट जाता हूँ, क्योंकि पता नहीं क्यों,', 'वो जगह अपने घर जैसी लगती है।'],
       },
     ],
@@ -301,6 +302,7 @@ export const examplesBlock = (targetLanguage) => {
     `EXAMPLES IN ${targetLanguage.toUpperCase()}`,
     `How the approach above sounds in ${targetLanguage}. "|" separates cues. "Not this" keeps the English word order cue by cue, or makes the mistake its lesson names; "This" says the whole sentence the way a ${targetLanguage} speaker would, then splits it over the same cues by their length. Learn the approach from them; never copy their words into the translation.`,
     ...(set.note ? [set.note] : []),
+    ...(writingRule(targetLanguage) ? [writingRule(targetLanguage)] : []),
     ...(bookishLine(targetLanguage.trim()) ? [`Say these the spoken way: ${bookishLine(targetLanguage.trim())}.`] : []),
   ];
   set.pairs.forEach(([wrong, right], index) => {

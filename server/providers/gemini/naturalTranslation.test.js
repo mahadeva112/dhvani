@@ -571,7 +571,7 @@ test('a line that lost its "not" is sent back from code, and a fix that loses on
   };
   const out = await translateNatural(neg, { targetLanguage: 'Hindi', generate });
   assert.equal(fixes, 1);
-  assert.equal(out.translations.get('c1'), 'आपको मंत्र की ज़रूरत नहीं है।');
+  assert.equal(out.translations.get('c1'), 'आपको मंत्र की जरूरत नहीं है।');
 });
 
 test('a line that runs long takes the shortest offered wording that keeps everything', async () => {
@@ -720,7 +720,7 @@ const numberOf = (prompt, line) => Number(prompt.match(new RegExp(`"(\\d)": "${l
 
 test('two drafts only when asked for; the picked one is voiced, and one that lost a "not" is never a choice', async () => {
   const neg = [cue('c1', 'You do not need a mantra.', 0, 3), cue('c2', 'He looked at me as if I had lost my mind.', 4, 8)];
-  const first = { 'n-1': 'आपको मंत्र की ज़रूरत नहीं है।', 'n-2': 'उसने मुझे ऐसे देखा जैसे मेरा मन खो गया हो।' };
+  const first = { 'n-1': 'आपको मंत्र की जरूरत नहीं है।', 'n-2': 'उसने मुझे ऐसे देखा जैसे मेरा मन खो गया हो।' };
   const second = { 'n-1': 'आपको एक मंत्र तो चाहिए।', 'n-2': 'वो मुझे ऐसे देखने लगा जैसे मैं पागल हो गया हूँ।' };
   const answers = {
     write: (prompt) => ({ sentences: Object.entries(prompt.includes('Another writer') ? second : first).map(([id, natural]) => ({ id, natural, split: natural })), terms: [] }),

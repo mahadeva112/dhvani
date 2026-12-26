@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Hindi, written one way
+
+- **A Hindi translation always says "वो"**, never "वह" or "वे", and writes borrowed words without the dot: जरूरत, सिर्फ, खास. ड़ and ढ़ keep theirs (लड़का, पढ़ना). It holds in Natural, Fast, Full and 3-Step Script and in every style: the prompts ask for it, and the app makes sure of it after. No other language changes.
+- **Check grammar, Check meaning and flow, and a line said shorter or longer** keep to it in a script written that way. A script you pasted, or a Step 3 you wrote yourself, keeps its own spelling.
+
 ### Menus that open smoothly
 
 - **Dropdowns, dates, colours, the project list, View and Hints in Review, and the panels that open from a button** grow out of their button and fade out when closed. They used to appear at once: the motion they asked for was never in the app.

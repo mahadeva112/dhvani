@@ -45,6 +45,7 @@ import { parseJsonResponse } from '../providers/gemini/client.js';
 import { normalizePauses, pauseSeconds, PAUSE_MARK, stripPauses } from './linePauses.js';
 import { lineSyllables } from './syllables.js';
 import { wishesBlock } from './memory.js';
+import { staysInHouse } from './hindiWriting.js';
 
 /**
  * A rewrite shorter than this share of the length asked for has probably been
@@ -164,6 +165,9 @@ export const contextNote = (context) => {
     speaker ? `Speaker: ${speaker}\n` : ''
   }${before.map((line) => `Line before: ${line}\n`).join('')}${after.map((line) => `Line after: ${line}\n`).join('')}`;
 };
+
+/** A line and the dub lines around it, to see how its script is spelled (hindiWriting.js). */
+export const linesOf = (text, context) => [text, context?.before, context?.after].flat();
 
 /** Digits of every script, as ASCII, so "১২" in one wording and "12" in another are the same number. */
 const asciiDigits = (text) =>
@@ -459,6 +463,7 @@ export const suggestLine = async (
   { text, sourceText, language, targetChars, avoid = [], direction, context = null, keep = [], examples = [] },
   { apiKey, generate = generateText } = {}
 ) => {
+  generate = staysInHouse(generate, linesOf(text, context), language);
   const { build, accept, kind } = directionOf(direction);
   const shorter = kind === 'shorter';
   let fix = null;
@@ -541,6 +546,7 @@ export const quickLine = async (
   { text, sourceText, language, targetChars, avoid = [], direction, context = null, keep = [], examples = [] },
   { apiKey, generate = generateText, effort = writeEffort() } = {}
 ) => {
+  generate = staysInHouse(generate, linesOf(text, context), language);
   const { build, accept, kind } = directionOf(direction);
   const started = Date.now();
   const { response } = await generate({
@@ -699,6 +705,7 @@ export const suggestLines = async (
   { text: asked, sourceText, language, targetChars, avoid = [], direction, context = null, keep = [], examples = [], count = MAX_OPTIONS, pauseBudget = null },
   { apiKey, generate = generateText } = {}
 ) => {
+  generate = staysInHouse(generate, linesOf(asked, context), language);
   const { accept, kind } = directionOf(direction);
   const shorter = kind === 'shorter';
   const pauses = pauseBudget !== null;
