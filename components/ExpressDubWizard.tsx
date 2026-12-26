@@ -723,6 +723,8 @@ interface ExpressDubWizardProps {
   onUndoVoiceChange?: () => void;
   /** Whether the synced dub has caught up with the edits. */
   syncEditStatus?: SyncEditStatus;
+  /** The project once its dub's file has every edit in it (App's dubReady). */
+  onDubReady?: (jobId: string) => Promise<BatchJob>;
   /** Edit timing's dub is playing live from its lines, so edits are heard at once. */
   syncEditLive?: boolean;
   /** Edit timing's lines, decoded, while it is open; null once it closes. */
@@ -967,6 +969,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   renderTrackStems,
   onUndoVoiceChange,
   syncEditStatus = { state: 'ready' },
+  onDubReady,
   syncEditLive = false,
   onEditTimingAudio,
   onSyncEditDraft,
@@ -2137,6 +2140,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const exportReady = activeStep === 3 && hasSyncReport && !isSyncing;
   // The MP4 is made from Video edit: its captions, cuts and picture are there. Opened for the export, it closes with it.
   const videoExportOpen = exportOpened('video');
+  // These work from the dub's file: an edit still waiting to be rendered into it is rendered now.
+  const dubFileInUse = videoExportOpen || exportOpened('audio') || exportOpened('davinci') || checkOpen || Boolean(aiExport);
+  useEffect(() => {
+    if (dubFileInUse && activeJob && syncEditStatus.state === 'pending') void onDubReady?.(activeJob.id).catch(() => {});
+  }, [dubFileInUse, activeJob?.id, syncEditStatus.state]);
   const videoEditForExport = useRef(false);
   useEffect(() => {
     if (videoExportOpen && !videoEditOpen) {
@@ -4441,10 +4449,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         const from = unit.placedStart;
         const to = unit.placedEnd;
         const number = segments.findIndex((seg) => String(seg.id) === unit.key) + 1;
-        const url = job.syncedAudioUrl!;
         try {
           await saveFileAs(
-            async () => audioBufferToWav(sliceSeconds(await decodeAudioBlobUrl(url), from, to)),
+            async () => {
+              const url = (onDubReady ? await onDubReady(job.id) : job).syncedAudioUrl!;
+              return audioBufferToWav(sliceSeconds(await decodeAudioBlobUrl(url), from, to));
+            },
             `${projectFileStem(job)} - ${targetLanguage} - line ${number}.wav`,
             { description: 'WAV audio', mime: 'audio/wav', extension: '.wav' }
           );
@@ -4456,7 +4466,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Every placed line as the dub plays it now, numbered in order, one WAV each in a zip. */
   const placedLines = hasSyncReport ? (activeJob?.syncReport?.units ?? []).filter((unit) => unit.placedStart !== null && unit.placedEnd !== null) : [];
   const makeLines = async (): Promise<MadeFile> => {
-    const url = activeJob?.syncedAudioUrl;
+    const url = (activeJob && onDubReady ? await onDubReady(activeJob.id) : activeJob)?.syncedAudioUrl;
     if (!url) throw new Error('The synced dub is not loaded yet.');
     const placed = placedLines;
     const whole = await decodeAudioBlobUrl(url);
@@ -8125,7 +8135,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           title={projectFileStem(activeJob)}
           fileStem={projectFileStem(activeJob)}
           report={activeJob.syncReport}
-          dub={activeJob.syncedBlob ?? null}
+          dub={syncEditStatus.state === 'pending' || syncEditStatus.state === 'rendering' ? null : activeJob.syncedBlob ?? null}
           stems={multiSpeaker ? activeJob.syncedStems : null}
           colorOf={davinciColorOf}
           subtitleLanguage={targetLanguage}

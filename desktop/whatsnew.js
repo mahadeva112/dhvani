@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.66',
+    changes: [
+      'Editing long projects is much lighter: the video and the dub audio are written to disk only when they change, not again at every edit.',
+      'While you edit on the timeline, the dub\'s file is made once you stop for a few seconds. An export always puts your last edits in first.',
+      'Projects opened in this version do not show in an older Dhvani. Nothing in them is lost: they are all here.',
+    ],
+  },
+  {
     version: '1.6.65',
     changes: [
       'Six ready-made formats: Miracle of Mind, Sadhguru Reel, Quote, Key word, Clean and Long talk. Each sets its own font, letter size and words a line for all twelve Indian dub languages, on reels, square and wide videos. Tools › Formats: use one as it is, or copy it to add your logo and change anything.',

@@ -427,6 +427,8 @@ export interface BatchJob {
   syncBank?: SyncBank | null;
   syncBankBlob?: Blob | null;
   syncEdits?: SyncEdits | null;
+  /** The synced dub's file does not have the newest edits yet: it is rendered at the next pause, or when the project is next open. */
+  syncRenderDue?: boolean;
   /** Tracks of outside audio under the dub in Edit timing; their clips are in `syncEdits` (syncEditModel's AUDIO_CLIP_PREFIX). */
   syncAudioTracks?: AudioTrack[] | null;
   /** The files those clips are cut from, as they were dropped. Kept until the project goes, so undo can bring a clip back. */
