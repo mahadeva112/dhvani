@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, ClipboardPaste, FolderOpen, Gauge, Languages, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardPaste, FolderOpen, Languages, RefreshCw, X } from 'lucide-react';
 import { AudioSegment } from '../types';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import { TranscriptPanel } from './TranscriptPanel';
@@ -7,13 +7,13 @@ import { FastTranslationPreview } from './FastTranslationPreview';
 import { Select, languageOptions } from './Select';
 import { TranslationModeSelect, type TranslationMode } from './TranslationModeSelect';
 import { translationFraction, type RetranslateProgress } from '../services/subtitleService';
-import type { VoiceRate } from '../services/voiceRate';
+import { FitToVoiceSwitch, type FitToVoiceProps } from './FitToVoiceSwitch';
 import { reportError } from '../services/errorPopup';
 
 /** Files the paste window can open: a saved script file, or a .txt or .srt script. */
 const SCRIPT_FILE_ACCEPT = '.json,.txt,.srt,.vtt,application/json,text/plain';
 
-interface TargetScriptChoiceProps {
+interface TargetScriptChoiceProps extends FitToVoiceProps {
   segments: AudioSegment[];
   /** Language ElevenLabs heard, when known. */
   spokenLanguage?: string;
@@ -32,17 +32,6 @@ interface TargetScriptChoiceProps {
   /** False when no translation engine is set up. */
   translationReady?: boolean;
   onOpenPromptModal: () => void;
-  /** The dub voice's measured speaking rate, or null before its sample is read. */
-  voiceRate?: VoiceRate | null;
-  voiceName?: string;
-  /** How many speakers' own voices have been measured too; their cues are sized for those. */
-  ownVoiceRates?: number;
-  /** Translation sizes each cue for that rate. */
-  fitToVoice?: boolean;
-  onFitToVoiceChange?: (on: boolean) => void;
-  /** When a line is tight: keep every idea (true) or keep it in its time (false, the default, as before 13 Dec). */
-  meaningFirst?: boolean;
-  onMeaningFirstChange?: (on: boolean) => void;
   /** Runs the selected mode when the user presses Translate. */
   /** Opens the 3-Step Script window on its language notes. */
   onOpenThreeStepNotes?: () => void;
@@ -98,8 +87,6 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   ownVoiceRates = 0,
   fitToVoice = true,
   onFitToVoiceChange,
-  meaningFirst = false,
-  onMeaningFirstChange,
   onTranslate,
   onOpenThreeStepNotes,
   onUseOwnScript,
@@ -279,71 +266,16 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
               </div>
             )}
 
-            {!sameLanguage && onFitToVoiceChange && (
-              voiceRate ? (
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={fitToVoice}
-                  disabled={busy}
-                  onClick={() => onFitToVoiceChange(!fitToVoice)}
-                  title={`Each line is translated to about the syllables its voice can say in the time the speaker took, without dropping meaning.${
-                    ownVoiceRates > 0 ? ` ${ownVoiceRates} speaker${ownVoiceRates > 1 ? 's have their' : ' has their'} own voice measured too.` : ''
-                  }`}
-                  className="flex items-start gap-2.5 text-left disabled:opacity-60 cursor-default"
-                >
-                  <span
-                    className={`relative w-[30px] h-[17px] mt-0.5 rounded-full shrink-0 transition-colors ${fitToVoice ? 'bg-indigo-500' : 'bg-slate-700'}`}
-                    aria-hidden="true"
-                  >
-                    <span
-                      className={`absolute top-[2px] w-[13px] h-[13px] rounded-full bg-slate-100 transition-[left] ${fitToVoice ? 'left-[15px]' : 'left-[2px]'}`}
-                    />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[12.5px] font-medium text-slate-100">Fit to the voice's speed</span>
-                    <span className="block text-[11px] text-slate-500 leading-snug">
-                      {voiceName || 'Your voice'} speaks {targetLanguage} at {voiceRate.syllablesPerSecond.toFixed(1)} syllables/s
-                    </span>
-                  </span>
-                </button>
-              ) : (
-                <p className="flex items-start gap-1.5 text-[11px] text-slate-500 leading-snug">
-                  <Gauge className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
-                  Once your voice has read its sample in step 1, the translation can be sized for its speed.
-                </p>
-              )
-            )}
-
-            {!sameLanguage && voiceRate && fitToVoice && onMeaningFirstChange && (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-[11.5px] text-slate-500">When a line is tight</span>
-                <div role="radiogroup" aria-label="When a line is tight" className="grid grid-cols-2 gap-[3px] p-[3px] rounded-lg bg-slate-900 border border-edge">
-                  {([
-                    [false, 'Time first'],
-                    [true, 'Meaning first'],
-                  ] as const).map(([value, label]) => (
-                    <button
-                      key={label}
-                      type="button"
-                      role="radio"
-                      aria-checked={meaningFirst === value}
-                      disabled={busy}
-                      onClick={() => onMeaningFirstChange(value)}
-                      className={`py-1.5 rounded-md text-[12px] font-semibold transition-colors disabled:opacity-60 cursor-default ${
-                        meaningFirst === value ? 'bg-indigo-500 text-white' : 'text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="text-[11px] text-slate-500 leading-snug">
-                  {meaningFirst
-                    ? 'Every idea kept, even a syllable or two over. On a fast speaker, lines may run long and push the next ones late.'
-                    : 'A little short beats a little long: lines stay in their time, as before. A filler or repeat may go; "not" is never dropped.'}
-                </p>
-              </div>
+            {!sameLanguage && (
+              <FitToVoiceSwitch
+                fitToVoice={fitToVoice}
+                onFitToVoiceChange={onFitToVoiceChange}
+                voiceRate={voiceRate}
+                voiceName={voiceName}
+                ownVoiceRates={ownVoiceRates}
+                targetLanguage={targetLanguage}
+                disabled={busy}
+              />
             )}
 
             {translateBlocked && (

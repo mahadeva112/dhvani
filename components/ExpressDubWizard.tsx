@@ -80,6 +80,7 @@ import type { SpeakerSlip } from '../services/speakers';
 import { SpeakerBar, SpeakerStrip, CueSelectionBar, SpeakerPicker, SpeakerCueNotes, CastCard, MixPeakChoice, StemDownloads, mixWarnings, speakerShortName, SpeakerName } from './SpeakerPanel';
 import { retranslateCues, translationFraction, type RetranslateProgress } from '../services/subtitleService';
 import { TargetScriptChoice } from './TargetScriptChoice';
+import type { FitToVoiceProps } from './FitToVoiceSwitch';
 import { TranslationModeSelect, translationModeOptions, type TranslationMode, type TranslationModeOptions } from './TranslationModeSelect';
 import { ThreeStepWindow, type ThreeStepTab } from './ThreeStepWindow';
 import { LearnedWindow } from './LearnedWindow';
@@ -844,9 +845,6 @@ interface ExpressDubWizardProps {
   /** Translation sizes each cue for the voice's rate. */
   fitTranslationToVoice?: boolean;
   onFitTranslationToVoiceChange?: (on: boolean) => void;
-  /** A tight line keeps every idea (true) or stays in its time (false, the default). */
-  translationMeaningFirst?: boolean;
-  onTranslationMeaningFirstChange?: (on: boolean) => void;
   /** Records where the target lines came from, e.g. 'custom' once a pasted script is applied. */
   onTargetSourceChange?: (source: TargetSource) => void;
   /** Steps the script's history: back, forward, or back to where it starts. */
@@ -1045,8 +1043,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   speakerVoiceRates,
   fitTranslationToVoice = true,
   onFitTranslationToVoiceChange,
-  translationMeaningFirst = false,
-  onTranslationMeaningFirstChange,
   onTargetSourceChange,
   onReviewHistory,
   projectHistory,
@@ -3658,6 +3654,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       '';
     return full.trim().split(/\s+[-–—|]\s+/)[0];
   }, [availableVoices, elVoiceId]);
+  /** The "Fit to the voice's speed" switch, the same on the Translate card and in the Re-translate window. */
+  const fitToVoice: FitToVoiceProps = {
+    fitToVoice: fitTranslationToVoice,
+    onFitToVoiceChange: onFitTranslationToVoiceChange,
+    voiceRate: voiceRate?.rate ?? null,
+    voiceName: voiceShortName,
+    ownVoiceRates: multiSpeaker ? Object.values(speakerVoiceRates || {}).filter((state) => state.rate).length : 0,
+  };
 
   // With the Sync fit, lines are counted, as its card counts them; without it, cues.
   const pacingCounts = useMemo(() => {
@@ -4938,6 +4942,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               setReviewWindow(null);
               setLearnedOpen(true);
             }}
+            fit={fitToVoice}
           />
 
 
@@ -5236,13 +5241,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 if (onOpenPromptModal) onOpenPromptModal();
                 else setIsLocalPromptModalOpen(true);
               }}
-              voiceRate={voiceRate?.rate ?? null}
-              voiceName={voiceShortName}
-              ownVoiceRates={multiSpeaker ? Object.values(speakerVoiceRates || {}).filter((state) => state.rate).length : 0}
-              fitToVoice={fitTranslationToVoice}
-              onFitToVoiceChange={onFitTranslationToVoiceChange}
-              meaningFirst={translationMeaningFirst}
-              onMeaningFirstChange={onTranslationMeaningFirstChange}
+              {...fitToVoice}
               onOpenThreeStepNotes={() => setThreeStepWindow('notes')}
               onTranslate={async (mode) => {
                 const options = translationModeOptions(mode);
@@ -6538,7 +6537,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           canUndo: autoFixCanUndo,
           canPutBack: (key) => autoFixCanPutBack?.(key) ?? false,
           lineNumbers: lineNumbersOf,
-          onRun: () => onAutoFixRun?.(autoFixLimitsOf(syncOptions)),
+          onRun: () => onAutoFixRun?.(autoFixLimitsOf(syncOptions, fitTranslationToVoice)),
           onUndo: () => onAutoFixUndo?.(),
           onPutBack: (key) => onAutoFixPutBack?.(key),
           onGoTo: (cueIds) => {
@@ -6548,7 +6547,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           retakeOffer: autoFixRetakeOffer?.(autoRetakeLimitsOf(syncOptions)) ?? null,
           retake: autoFix?.retake ?? null,
           retakeLine: autoFix?.retake?.current ? lineNumbersOf(report.units.find((u) => u.key === autoFix.retake!.current)?.cueIds ?? []).join('–') : undefined,
-          onRetake: onAutoFixRetake ? () => onAutoFixRetake(autoFixLimitsOf(syncOptions), autoRetakeLimitsOf(syncOptions)) : undefined,
+          onRetake: onAutoFixRetake ? () => onAutoFixRetake(autoFixLimitsOf(syncOptions, fitTranslationToVoice), autoRetakeLimitsOf(syncOptions)) : undefined,
           onStopRetake: onAutoFixStopRetake,
         } : null;
         // Auto-fix is a button, never a card (Mock A, 2026-12-17): in Edit timing's Edit group only (2026-12-19).

@@ -5,6 +5,7 @@ import { Select, languageOptions } from '../Select';
 import { toolPrimaryButton, toolSecondaryButton } from '../ToolWindow';
 import { fetchLearned, type Learned } from '../../services/learnedLines';
 import { TranslationModeSelect, type TranslationMode } from '../TranslationModeSelect';
+import { FitToVoiceSwitch, type FitToVoiceProps } from '../FitToVoiceSwitch';
 
 interface ReviewTranslationPanelProps {
   open: boolean;
@@ -26,6 +27,8 @@ interface ReviewTranslationPanelProps {
   hasThreeStepRun?: boolean;
   /** Opens what Dhvani learned from the user's corrections, and teaches it this script. */
   onOpenLearned: () => void;
+  /** The Translate card's "Fit to the voice's speed", the same setting here. */
+  fit?: FitToVoiceProps;
 }
 
 export function ReviewTranslationPanel({
@@ -45,6 +48,7 @@ export function ReviewTranslationPanel({
   onOpenThreeStep,
   hasThreeStepRun = false,
   onOpenLearned,
+  fit,
 }: ReviewTranslationPanelProps) {
   const languageId = useId();
   const modeId = useId();
@@ -147,6 +151,8 @@ export function ReviewTranslationPanel({
           </button>
         </div>
       )}
+
+      {onRetranslate && fit && <FitToVoiceSwitch {...fit} targetLanguage={targetLanguage} disabled={isTranslating} />}
 
       {isTranslating && onCancelTranslation && (
         <button type="button" onClick={onCancelTranslation} className={toolSecondaryButton}>

@@ -457,10 +457,10 @@ test('thorough (Full translate) checks at full effort, puts spoken words before 
     }
     return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
   };
-  const out = await translateNatural(talk, { targetLanguage: 'Bengali', voiceRate: 5.8, generate, thorough: true, meaningFirst: true });
+  const out = await translateNatural(talk, { targetLanguage: 'Bengali', voiceRate: 5.8, generate, thorough: true });
   const write = calls.find((c) => c.kind === 'write');
-  assert.ok(write.prompt.includes('the meaning comes first and spoken words second'));
-  assert.ok(!write.prompt.includes('a little under is better than over'));
+  assert.ok(write.prompt.includes('a little under is better than over, in everyday words'));
+  assert.ok(write.prompt.includes('Every idea still has to be there'));
   const review = calls.find((c) => c.kind === 'review');
   // The app's own effort (Settings), whatever it is set to here or in CI.
   assert.equal(review.effort, reviewEffort());
@@ -593,6 +593,53 @@ test('a line that runs long takes the shortest offered wording that keeps everyt
   assert.equal(out.translations.get('c1'), 'कोई भगवान जिसे आप मानते हैं।', 'the wording that added a "not" is never taken');
 });
 
+/** One long line, the fixes it gets in turn, and what each read of it says; the first read finds nothing. */
+const longLineRun = async (fixes, reads, options = {}) => {
+  const written = 'कोई ऐसा भगवान जिस पर आप पूरी तरह से भरोसा करते हैं।';
+  const fixPrompts = [];
+  let reviews = 0;
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    let body;
+    if (prompt.includes('INPUT SENTENCES')) body = { sentences: [{ id: 'n-1', natural: written, split: written }], terms: [] };
+    else if (prompt.includes('strict reviewer')) {
+      const lost = reads[reviews++ - 1];
+      body = { sentences: [{ ids: ['n-1'], problem: lost ? `"${lost}" is missing` : '', ...(lost && { words: [{ english: lost, translatedAs: '', same: false }] }) }] };
+    } else {
+      fixPrompts.push(prompt);
+      body = { translations: [{ id: 'n-1', translatedText: fixes[fixPrompts.length - 1] }] };
+    }
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
+  };
+  const out = await translateNatural([cue('c1', 'Some god you believe in.', 0, 1.2)], { targetLanguage: 'Hindi', voiceRate: 5.8, generate, ...options });
+  return { out, line: out.translations.get('c1'), written, fixPrompts };
+};
+
+test('a line still too long after its fix is sent back once more, and no more than that', async () => {
+  const better = await longLineRun(['कोई ऐसा भगवान जिस पर आप भरोसा करते हैं।', 'कोई भगवान जिसे आप मानते हैं।'], ['', '']);
+  assert.equal(better.fixPrompts.length, 2);
+  assert.ok(better.fixPrompts[1].includes('still too long'));
+  assert.equal(better.line, 'कोई भगवान जिसे आप मानते हैं।');
+  assert.equal(better.out.fixed, 1, 'one line, however often it was fixed');
+
+  const stuck = await longLineRun(['कोई ऐसा भगवान जिस पर आप भरोसा करते हैं।', 'कोई ऐसा भगवान जिस पर आप भरोसा करते हैं।'], ['']);
+  assert.equal(stuck.fixPrompts.length, 2);
+  assert.equal(stuck.line, 'कोई ऐसा भगवान जिस पर आप भरोसा करते हैं।');
+});
+
+test('a second try that loses meaning is not kept, and hears what the first one lost', async () => {
+  const { line, written, fixPrompts, out } = await longLineRun(['कोई भरोसा।', 'कोई भगवान।'], ['god', 'believe']);
+  assert.ok(fixPrompts[1].includes('कोई भरोसा।') && fixPrompts[1].includes('"god" is missing'));
+  assert.equal(line, written);
+  assert.equal(out.reverted, 2);
+});
+
+test('with no pace at all nothing is sent back for its length', async () => {
+  const { fixPrompts, line, written } = await longLineRun([], [], { voiceRate: undefined });
+  assert.equal(fixPrompts.length, 0);
+  assert.equal(line, written);
+});
+
 test('a fix made only for length is not kept when no second read can check it', async () => {
   const long = [cue('c1', 'Some god you believe in.', 0, 1.2)];
   let reviews = 0;
@@ -680,26 +727,46 @@ test('a meaning problem no kept fix cleared comes back as a doubt on its cues', 
 });
 
 test('a sentence is sized for the silence after it that Sync lets a line run into, up to 0.3 s', async () => {
-  const { withRoomAfter, ROOM_AFTER_SECONDS } = await import('./naturalTranslation.js');
+  const { withRoomAfter, ROOM_AFTER_SECONDS, BREATH_SECONDS } = await import('./naturalTranslation.js');
   assert.equal(ROOM_AFTER_SECONDS, 0.3);
+  assert.equal(BREATH_SECONDS, 0.15);
   const cues = [{ id: 'a', startTime: 0, endTime: 2, syllables: 10 }, { id: 'b', startTime: 2.08, endTime: 4, syllables: 10 }, { id: 'c', startTime: 6, endTime: 7, syllables: 5 }];
   const units = cues.map((c, i) => ({ id: `n-${i + 1}`, cues: [c], syllables: c.syllables }));
   const out = withRoomAfter(units, cues, () => 5);
-  assert.deepEqual(out.map((u) => u.syllables), [10, 12, 7], 'a 0.08 s gap adds nothing at 5/s, a long gap and the end add 0.3 s');
+  assert.deepEqual(out.map((u) => u.syllables), [10, 11, 5], 'a 0.08 s gap adds nothing, a long one 0.3 s at 5/s, the last line nothing');
+  const over = [{ id: 'a', startTime: 0, endTime: 2, syllables: 10 }, { id: 'b', startTime: 1.5, endTime: 3, syllables: 8 }, { id: 'c', startTime: 3.4, endTime: 5, syllables: 8 }];
+  const talking = withRoomAfter(over.map((c, i) => ({ id: `n-${i + 1}`, cues: [c], syllables: c.syllables })), over, () => 6);
+  assert.deepEqual(talking.map((u) => u.syllables), [10, 9, 8], 'no room where the next speaker already talks; a breath is kept before the next line');
 });
 
-test('time first (the default) asks for a little under, meaning first for every idea even a syllable over', async () => {
-  const { buildNaturalPrompt } = await import('./naturalTranslation.js');
-  const { buildNaturalUnits } = await import('./naturalTranslation.js');
+test('a tight line is asked to stay in its time and to keep every idea, in every mode', async () => {
+  const { buildNaturalPrompt, buildNaturalUnits } = await import('./naturalTranslation.js');
   const batch = buildNaturalUnits([{ id: '1', text: 'Only because you are attached to this body.', startTime: 0, endTime: 3, speaker: 'A', syllables: 14 }]);
-  const time = buildNaturalPrompt({ batch, targetLanguage: 'Kannada' });
-  assert.ok(time.includes('a little under is better than over'));
-  assert.ok(!time.includes('syllable or two over'));
-  const meaning = buildNaturalPrompt({ batch, targetLanguage: 'Kannada', meaningFirst: true });
-  assert.ok(meaning.includes('the meaning comes first'));
-  assert.ok(!meaning.includes('a little under is better than over'));
-  const spokenTime = buildNaturalPrompt({ batch, targetLanguage: 'Kannada', spokenFirst: true });
-  assert.ok(spokenTime.includes('a little under is better than over, in everyday words'));
+  for (const spokenFirst of [false, true]) {
+    const prompt = buildNaturalPrompt({ batch, targetLanguage: 'Kannada', spokenFirst });
+    assert.ok(prompt.includes('a little under is better than over'));
+    assert.ok(prompt.includes('Every idea still has to be there'));
+    assert.ok(!prompt.includes('syllable or two over'));
+  }
+});
+
+test('the silence after a line counts for it, but not when only some of the lines are translated', async () => {
+  const cues = [cue('c1', 'Some god you believe in.', 0, 2), cue('c2', 'He never came back.', 6, 8)];
+  const sizes = async (options) => {
+    let asked = [];
+    const generate = async ({ contents }) => {
+      const prompt = contents.parts[0].text;
+      if (prompt.includes('INPUT SENTENCES')) asked = [...prompt.split('INPUT SENTENCES')[1].matchAll(/"syllables": (\d+)/g)].map((m) => Number(m[1]));
+      return { response: { text: JSON.stringify({ sentences: [{ id: 'n-1', natural: 'कोई भगवान जिसे आप मानते हैं।' }, { id: 'n-2', natural: 'वो कभी वापस नहीं आया।' }], translations: [], terms: [] }) }, modelUsed: 'test-model' };
+    };
+    await translateNatural(cues, { targetLanguage: 'Hindi', voiceRate: 6, generate, ...options });
+    return asked;
+  };
+  const whole = await sizes({});
+  const some = await sizes({ partial: true });
+  assert.equal(whole.length, 2);
+  assert.equal(whole[0], some[0] + 1);
+  assert.equal(whole[1], some[1]);
 });
 
 /** A model that answers each kind of call from `answers`, and keeps every prompt by kind. */

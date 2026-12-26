@@ -158,10 +158,6 @@ import {
 const VOICE_SETTINGS_STORAGE_KEY = 'elVoiceSettingsV2';
 /** Which engine speaks the dub, and the last voice picked on each one. */
 const VOICE_ENGINE_STORAGE_KEY = 'dhvani_voice_engine';
-/** Off when the user turned off sizing the translation for the voice's speaking rate. */
-const FIT_TRANSLATION_STORAGE_KEY = 'dhvani_fit_translation_to_voice';
-/** 'meaning' or 'time' (the default): what a translation gives way to when a line is tight. */
-const TRANSLATION_PRIORITY_STORAGE_KEY = 'dhvani_translation_priority';
 const LAST_VOICE_STORAGE_KEY = 'dhvani_voice_by_engine';
 // The last voice library fetched, so the picker opens full instead of filling in later.
 const VOICE_LIBRARY_CACHE_KEY = 'dhvani_voice_library';
@@ -412,7 +408,7 @@ import {
   SyncUnitReport,
 } from './services/syncService';
 import { refittedOptions } from './services/syncAutoFit';
-import { autoDirect, autoFixLimitsOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixTry } from './services/autoDirector';
+import { autoDirect, autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixTry } from './services/autoDirector';
 import { autoRetakeLimitsOf, notSameRead, planRetakes, retakeEstimate, takeSamples, type AutoRetakeLimits } from './services/autoRetake';
 import { markPausesAhead, needsPauseMarks, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, withPauseMarks } from './services/pauseMarks';
 import {
@@ -528,7 +524,8 @@ import { loadPassagePause } from './components/review/passages';
 import type { TranscriptExportResult, TranscriptFormat } from './components/TranscriptExportMenu';
 import { OpenProjectJsonPanel, type PendingProjectJson } from './components/OpenProjectJsonPanel';
 import { addSignoffs, signoffsForJob } from './services/signoffService';
-import { speakerSyllableRates, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
+import { speakerSyllableRates, usualVoiceRate, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
+import { fitsToVoice, setFitsToVoice } from './services/fitToVoice';
 import { learnedPace, voicePaceKey } from './services/voicePace';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
 import { dubHasAudioToRender, editOnlyUpdates, isEditOnly } from './services/editOnly';
@@ -1283,11 +1280,13 @@ export default function App() {
    * from every Sync of it (services/voicePace.ts) once it has said enough,
    * else the sample read. A line sized for the voice's real pace is not sent
    * back as "too long" when it fits, so nothing is shortened for no reason.
+   * With no voice picked, or none measured yet, the pace usual in the language:
+   * without one no line had a length to keep to.
    */
   const translationRates = useCallback(
     (language: string, cast: BatchJob['cast'] | undefined, segments: AudioSegment[] | undefined) => {
       const paceOf = (voiceId: string) => learnedPace(voicePaceKey(voiceId, isCartesiaVoice(voiceId) ? cartesiaVoice.modelId : elModelId, language))?.syllablesPerSecond;
-      const main = (elVoiceId && paceOf(elVoiceId)) || voiceRate.rate?.syllablesPerSecond;
+      const main = (elVoiceId && paceOf(elVoiceId)) || voiceRate.rate?.syllablesPerSecond || usualVoiceRate(language);
       const speakers: Record<string, number> = { ...speakerSyllableRates(voiceRates.speakers) };
       if (segments && isMultiSpeaker(segments)) {
         for (const [name, voice] of Object.entries(cast || {})) {
@@ -1299,36 +1298,10 @@ export default function App() {
     },
     [elVoiceId, elModelId, cartesiaVoice.modelId, voiceRate.rate, voiceRates.speakers]
   );
-  const [fitTranslationToVoice, setFitTranslationToVoice] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(FIT_TRANSLATION_STORAGE_KEY) !== 'off';
-    } catch {
-      return true;
-    }
-  });
-  // Time first unless the user picked Meaning first: a tight line is kept in its time, as before 13 Dec.
-  const [translationMeaningFirst, setTranslationMeaningFirst] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(TRANSLATION_PRIORITY_STORAGE_KEY) === 'meaning';
-    } catch {
-      return false;
-    }
-  });
-  const handleTranslationMeaningFirstChange = useCallback((on: boolean) => {
-    setTranslationMeaningFirst(on);
-    try {
-      localStorage.setItem(TRANSLATION_PRIORITY_STORAGE_KEY, on ? 'meaning' : 'time');
-    } catch {
-      /* Storage off: the choice lasts until the app closes. */
-    }
-  }, []);
+  const [fitTranslationToVoice, setFitTranslationToVoice] = useState<boolean>(fitsToVoice);
   const handleFitTranslationToVoiceChange = useCallback((on: boolean) => {
     setFitTranslationToVoice(on);
-    try {
-      localStorage.setItem(FIT_TRANSLATION_STORAGE_KEY, on ? 'on' : 'off');
-    } catch {
-      /* Storage off: the choice lasts until the app closes. */
-    }
+    setFitsToVoice(on);
   }, []);
 
   // The step on screen. Null follows the job: the step the user last picked on
@@ -1824,7 +1797,6 @@ export default function App() {
             customPrompt: promptToUse,
             ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
             ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
-            ...(fitTranslationToVoice && translationMeaningFirst && { meaningFirst: true }),
             speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
             savedTerms,
             fast,
@@ -1883,7 +1855,7 @@ export default function App() {
         stopTranslating(activeJob.id, signal);
       }
     },
-    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationMeaningFirst, translationRates]
+    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationRates]
   );
 
   /**
@@ -1912,7 +1884,7 @@ export default function App() {
         customPrompt: activeJob.customPrompt || customPrompt,
         ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
         ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
-        ...(fitTranslationToVoice && translationMeaningFirst && { meaningFirst: true }),
+        partial: true,
         speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
         savedTerms: kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null,
         signal,
@@ -1947,7 +1919,7 @@ export default function App() {
     } finally {
       stopTranslating(activeJob.id, signal);
     }
-  }, [activeJob, customPrompt, selectedLanguage, updateJob, fitTranslationToVoice, translationMeaningFirst, voiceRate.rate, voiceRates.speakers]);
+  }, [activeJob, customPrompt, selectedLanguage, updateJob, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]);
 
   /**
    * The transcript's "Translate" choice. The only place a waiting transcript
@@ -5138,7 +5110,7 @@ export default function App() {
       }, fresh ? { label: 'Sync from scratch' } : undefined);
       // Auto-fix after Sync: once the synced dub is in the project (see the effect after runAutoFix).
       // Not after Sync changed lines only: the lines it held stay where they are.
-      if (autoFix !== false && !activeJob.syncHeldLines?.length) autoFixAfterSyncRef.current.set(activeJob.id, autoFixLimitsOf({ autoFixMove, autoFixStretch }));
+      if (autoFix !== false && !activeJob.syncHeldLines?.length) autoFixAfterSyncRef.current.set(activeJob.id, autoFixLimitsOf({ autoFixMove, autoFixStretch }, fitsToVoice()));
       const notices = [
         dropped.length > 0 &&
           `${dropped.length === 1 ? 'One line was' : `${dropped.length} lines were`} voiced again, so ${dropped.length === 1 ? 'its' : 'their'} hand edits were dropped.`,
@@ -5671,7 +5643,7 @@ export default function App() {
       report: base,
       edits: now.syncEdits,
       key,
-      maxStretch: options.autoFix === false ? 0 : autoFixLimitsOf(options).maxStretch,
+      maxStretch: options.autoFix === false ? 0 : fasterOf(autoFixLimitsOf(options, fitsToVoice())),
       endLimit: base.join?.endByVideo && sourceDuration > 0 ? sourceDuration + base.join.endSlack : Infinity,
     });
     if (room.edits) {
@@ -8190,7 +8162,7 @@ export default function App() {
           const now = queueRef.current.find((j) => j.id === job.id) ?? job;
           return { ...autoFixForAi(now, autoFixRunsRef.current[job.id], null), note: 'Every line Auto-fix changed and nobody touched since is back as Sync left it. Takes voiced stay with their lines.' };
         }
-        const limits = autoFixLimitsOf({ ...options, ...(args.move !== undefined && { autoFixMove: args.move }), ...(args.stretch !== undefined && { autoFixStretch: args.stretch }) });
+        const limits = autoFixLimitsOf({ ...options, ...(args.move !== undefined && { autoFixMove: args.move }), ...(args.stretch !== undefined && { autoFixStretch: args.stretch }) }, fitsToVoice());
         const run = runAutoFix(job.id, limits);
         if (!run) throw new Error('Auto-fix could not run: the project is busy. Try again when it is done.');
         const now = queueRef.current.find((j) => j.id === job.id) ?? job;
@@ -8208,7 +8180,7 @@ export default function App() {
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
         runAiTask(job.id, 'auto-fix retakes', async () => {
-          const finished = await runAutoRetake(job.id, autoFixLimitsOf(options), limits);
+          const finished = await runAutoRetake(job.id, autoFixLimitsOf(options, fitsToVoice()), limits);
           const now = queueRef.current.find((j) => j.id === job.id) ?? job;
           return autoFixForAi(now, finished ?? autoFixRunsRef.current[job.id], null);
         });
@@ -9396,8 +9368,6 @@ export default function App() {
           speakerVoiceRates={voiceRates.speakers}
           fitTranslationToVoice={fitTranslationToVoice}
           onFitTranslationToVoiceChange={handleFitTranslationToVoiceChange}
-          translationMeaningFirst={translationMeaningFirst}
-          onTranslationMeaningFirstChange={handleTranslationMeaningFirstChange}
           onTargetSourceChange={handleTargetSourceChange}
           onReviewHistory={handleReviewHistory}
           projectHistory={projectHistoryView}

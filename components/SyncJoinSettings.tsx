@@ -24,6 +24,7 @@ import { JOIN_SETTING_RANGES } from '../server/lib/syncSettings.js';
 import { reportError } from '../services/errorPopup';
 import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { Select, type SelectOption } from './Select';
+import { fitsToVoice } from '../services/fitToVoice';
 import { autoFixLimitsOf, DEFAULT_AUTO_FIX_LIMITS, MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
 import { autoRetakeLimitsOf, CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 
@@ -447,7 +448,7 @@ export const AutoFixToggle: React.FC<{
   onChange: (patch: Partial<Pick<SyncOptions, 'autoFix' | 'autoFixMove' | 'autoFixStretch' | 'autoFixRetakes' | 'autoFixCredits'>>) => void;
 }> = ({ options, disabled, onChange }) => {
   const on = options.autoFix !== false;
-  const limits = autoFixLimitsOf(options);
+  const limits = autoFixLimitsOf(options, fitsToVoice());
   const retakes = autoRetakeLimitsOf(options);
   return (
     <div className="flex flex-col gap-2.5 rounded-lg border border-edge bg-slate-800/20 px-3 py-2.5 text-[13px] text-slate-200">
@@ -486,6 +487,7 @@ export const AutoFixToggle: React.FC<{
               ariaLabel="Stretch a line, at most"
               size="sm"
             />
+            {limits.maxFaster !== undefined && <span className="text-[11px] text-slate-500 leading-snug">A line that runs long may play up to {(1 + limits.maxFaster).toFixed(2)}× faster: Fit to the voice's speed is on.</span>}
           </label>
           <label className="flex flex-col gap-1 text-[12px] text-slate-400">
             Retakes a line may get, at most

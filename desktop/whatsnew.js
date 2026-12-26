@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.63',
+    changes: [
+      "Fit to the voice's speed is always there now, on the Translate card and in the Re-translate window, and works before a voice is picked too. Lines still too long are said shorter without losing meaning, and after Sync may play up to 1.15× faster. Turn it off and lines keep their natural length.",
+      'Time first and Meaning first are one now, with nothing to pick: each line stays in its time and keeps every idea.',
+      'Cleaner translations: no letters of another language inside a word, and "introvert" and "extrovert" are said in English, as people say them.',
+    ],
+  },
+  {
     version: '1.6.62',
     changes: [
       'Playing never stays stuck. When the sound stops answering inside Dhvani, it starts again by itself after about two seconds and plays on from the same place. Before, Play showed as on, the time stood still, and no video played until the page was loaded again.',

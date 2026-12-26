@@ -18,6 +18,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Keep for a speaker**, in the Cast window: a voice that is already there, but that you did not pick yourself, can be made yours with one press.
 - **A speaker you set to Man or Woman gets such a voice**, also when the original was heard as the other.
 
+### Fit to the voice's speed: always there
+
+- **A translation made before a voice is picked is held to its time too.** It is sized for the speed voices usually have in that language. Until now it had no length to keep to, and the dub came out with lines too long for their place. The switch on the Translate card used to hide until the voice was measured; it is always there now, on unless you turn it off, and it is in the Re-translate window too.
+- **A line still too long goes back once more to be said shorter**, in Natural and Full. A shorter line that loses meaning is not kept.
+- **What still runs long may play up to 1.15× faster**, pitch kept, when Auto-fix runs after Sync. It was 1.08×. A stretch limit you picked yourself in Sync settings stays, and no line is slowed down more than before.
+- **Time first and Meaning first are one now**, with nothing to pick. Each line stays in its time and keeps every idea, and uses the silence after it when there is some, leaving a breath before the next line.
+- **Off, none of this happens**: lines keep their natural length. A script you pasted is never reworded either way.
+
+### Cleaner words in a translation
+
+- **No letters of another language inside a word.** A model now and then slips a Hindi letter into a Bengali word, or the other way round. The app puts it right by itself, sends a whole word in the wrong script back once, and marks the line in Review if one still stays.
+- **"Introvert" and "extrovert" are said in English**, as people say them, not with a written word like অন্তর্মুখী, in all 12 dub languages. The written word stays where the speaker means turning inward, or where your own style asks for it.
+
 ### Hindi, written one way
 
 - **A Hindi translation always says "वो"**, never "वह" or "वे", and writes borrowed words without the dot: जरूरत, सिर्फ, खास. ड़ and ढ़ keep theirs (लड़का, पढ़ना). It holds in Natural, Fast, Full and 3-Step Script and in every style: the prompts ask for it, and the app makes sure of it after. No other language changes.

@@ -135,6 +135,24 @@ test('a late line moves into the silence before it, and only as far as it needs'
   assert.equal(updates.syncReport.summary.overlaps, 0);
 });
 
+test('Fit to the voice\'s speed lets a long line play up to 1.15× faster, never slower than before', () => {
+  assert.deepEqual(autoFixLimitsOf(null, true), { ...DEFAULT_AUTO_FIX_LIMITS, maxFaster: 0.15 });
+  assert.deepEqual(autoFixLimitsOf({ autoFixStretch: 0.03 }, true), { maxMove: 0.25, maxStretch: 0.03 }, 'a limit the user picked stays');
+  assert.deepEqual(autoFixLimitsOf({ autoFixStretch: 0 }, true), { maxMove: 0.25, maxStretch: 0 });
+  // Line 2 says 2.1 s in the 1.7 s before line 3, and may not move.
+  const state = () =>
+    project([line('1', 1, 1.9), line('2', 3.6, 2.1), line('3', 5.8, 1.5)], [unit('1', 1, 3), unit('2', 3.6, 5.2), unit('3', 5.3, 7)]);
+  const over = (limits: Parameters<typeof autoDirect>[1]) => {
+    const { outcome, updates } = autoDirect(state(), limits);
+    return { rate: outcome.changes.find((c) => c.key === '2')?.rate ?? 1, over: updates ? (unitOf(updates.syncReport, '2').overrun ?? 0) : Infinity };
+  };
+  const usual = over({ maxMove: 0, maxStretch: 0.08 });
+  const fitted = over({ maxMove: 0, maxStretch: 0.08, maxFaster: 0.15 });
+  assert.ok(usual.rate <= 1.08 + 1e-9, `rate ${usual.rate}`);
+  assert.ok(fitted.rate > 1.08 && fitted.rate <= 1.15 + 1e-9, `rate ${fitted.rate}`);
+  assert.ok(fitted.over < usual.over, `${fitted.over} < ${usual.over}`);
+});
+
 test('a line too long for its slot is stretched a little, pitch kept, when it may not move', () => {
   const state = project(
     [line('1', 1, 1.9), line('2', 3.6, 1.9), line('3', 5.8, 1.5)],

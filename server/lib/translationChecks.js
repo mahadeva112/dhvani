@@ -2,7 +2,8 @@ import { lineSyllables } from './syllables.js';
 import { PAUSE_SPLIT, withoutSplits } from './translationPauses.js';
 import { examplesBlock } from './translationExamples.js';
 import { speakerField, speakerGenderRule, speakerGenderReview } from './speakerGender.js';
-import { bookishWordsIn } from './spokenWords.js';
+import { bookishWordsIn, writtenForEnglish } from './spokenWords.js';
+import { strayWords } from './scriptLetters.js';
 
 /**
  * Checks on a fresh translation that code can make better than the model can:
@@ -193,12 +194,20 @@ export const isOutlier = (cues, translations) => {
 /** Just the cues that run long, for a second length pass. */
 export const longIssues = (cues, translations) => cueIssues(cues, translations).filter((issue) => issue.kind === 'long');
 
+/** A line sent back for its length a second time: what the first try did, so this one goes another way. */
+const secondTry = (issue) => {
+  if (!issue.again) return '';
+  return issue.tried
+    ? ` A shorter line was tried and lost meaning${issue.lost ? ` (${issue.lost})` : ''}: "${issue.tried}". Find another that loses nothing.`
+    : ' It was shortened once and is still too long: say it in another sentence shape, not only with a word less.';
+};
+
 const describeIssue = (issue) => {
   if (issue.kind === 'long' && issue.ids) {
     return `- ids ${issue.ids.join(', ')} together (the last is only a word or two, spoken straight on): ${issue.syllables} syllables, the voice has time for about ${issue.target} across them. Say the same thing in fewer syllables; keep the last cue as the end of the sentence.`;
   }
   if (issue.kind === 'long') {
-    return `- id ${issue.id}: ${issue.syllables} syllables, the voice has time for about ${issue.target}. Say the same thing in fewer syllables, or move a word to the next or previous cue of the same sentence if that cue has room.`;
+    return `- id ${issue.id}: ${issue.syllables} syllables, the voice has time for about ${issue.target}. Say the same thing in fewer syllables, or move a word to the next or previous cue of the same sentence if that cue has room.${secondTry(issue)}`;
   }
   if (issue.kind === 'short') {
     const which = issue.ids ? `ids ${issue.ids.join(', ')} together` : `id ${issue.id}`;
@@ -212,6 +221,9 @@ const describeIssue = (issue) => {
   }
   if (issue.kind === 'bookish') {
     return `- id ${issue.id}: "${issue.said}" is a written, bookish word that people rarely say aloud. Say that part the way a ${issue.language} speaker says it (for example ${issue.say}), as a natural line with the same meaning and about the same length.`;
+  }
+  if (issue.kind === 'script') {
+    return `- id ${issue.id}: ${issue.words.map((word) => `"${word}"`).join(', ')} is written in the letters of another language. Write it in ${issue.language} letters, as the ${issue.language} word people say, and change nothing else.`;
   }
   if (issue.kind === 'meaning') {
     return `- id ${issue.id}: a reviewer found: ${issue.problem}. Say exactly what the English says, no more and no less, in natural spoken words and the language's own sentence shape, never the English word order.`;
@@ -280,7 +292,7 @@ FIX THESE CUES
 ${issues.map(describeIssue).join('\n')}
 
 RULES
-- Keep every idea, emphasis, negation, number and name. Shorten by wording, never by leaving meaning out, and never by swapping a word for a shorter one that means something else ("beings" are not "people", "emperors" are not "kings"), never by folding a pair of words into one.${spoken ? spokenFixRules() : ''}
+- Keep every idea, emphasis, negation, number and name. Shorten by wording, never by leaving meaning out, and never by swapping a word for a shorter one that means something else ("beings" are not "people", "emperors" are not "kings"), never by folding a pair of words into one. A "not" stays on the part it denies: "this doesn't mean they are shy" never becomes "this means they are not shy". An English word the line already uses because people say it stays; never put a written word in its place because it is shorter.${spoken ? spokenFixRules() : ''}
 - Change only the cues listed above and, when a word moves, its neighbour in the same sentence. Do not shorten cues that already fit.
 - Keep the language's normal word order; never invert it or turn poetic to save syllables. If a line cannot fit without becoming unclear or unnatural, keep a clear natural line that runs a little long.
 - Never fill a cue with a word the speaker did not say. Copy sound notes in square brackets ([laughs]) exactly as they are.
@@ -341,7 +353,7 @@ The translation is meant to be free, not word for word, and a word may sit one c
 
 Report a problem only when the meaning changed:
 - an idea, example, condition, comparison, number or name is missing, or one was added;
-- a negation was lost or added, or certainty changed ("may" became "will", "some" became "all");
+- a negation was lost or added, or now denies another part ("this doesn't mean they are shy" said as "this means they are not shy"), or certainty changed ("may" became "will", "some" became "all");
 - a question became a statement or the other way round, or a quote has the wrong speaker;
 - a key word was swapped for one that means something else, even if shorter: a narrower or broader word ("emperors" as "kings", "men" as "people", "civilization" as "culture", "revered" as "worshipped"), or a different kind of thing ("beings" as "people", "humans", "creatures" or "animals");
 - a deliberate pair was folded into one word ("controlled and ruled" said only as "ruled");
@@ -629,12 +641,14 @@ const termStem = (word) => {
 /**
  * Cues whose translation says a bookish word of `targetLanguage`
  * (spokenWords.js): `bookish` issues, one per word, to be said the spoken way.
- * A word the talk's key terms use is left alone: the talk chose it.
+ * A word the talk's key terms use is left alone: the talk chose it. A written
+ * word where the English has one people say in English ("introvert") is found
+ * too, key term or not, unless the translation style (`style`) uses it itself.
  *
  * @param {{english: string, translated: string}[]} terms
  * @returns {{id: string, kind: 'bookish', word: string, said: string, say: string, language: string}[]}
  */
-export const bookishIssues = (cues, translations, targetLanguage, terms = []) => {
+export const bookishIssues = (cues, translations, targetLanguage, terms = [], style = '') => {
   const chosen = terms.map((term) => spoken(term.translated));
   const issues = [];
   for (const cue of cues) {
@@ -642,9 +656,19 @@ export const bookishIssues = (cues, translations, targetLanguage, terms = []) =>
       if (chosen.some((term) => term.includes(found.said))) continue;
       issues.push({ id: cue.id, kind: 'bookish', ...found, language: targetLanguage });
     }
+    for (const found of writtenForEnglish(cue.text, spoken(translations.get(cue.id)), targetLanguage, style)) {
+      issues.push({ id: cue.id, kind: 'bookish', ...found, language: targetLanguage });
+    }
   }
   return issues;
 };
+
+/** Cues with a word in another script's letters that code could not put right (scriptLetters.js): one `script` issue each. */
+export const scriptIssues = (cues, translations, targetLanguage) =>
+  cues.flatMap((cue) => {
+    const words = strayWords(translations.get(cue.id), targetLanguage, cue.text);
+    return words.length ? [{ id: cue.id, kind: 'script', words, language: targetLanguage }] : [];
+  });
 
 /**
  * Cues whose English has one of the talk's key terms but whose translation

@@ -23,6 +23,7 @@ import { lineSyllables } from '../../lib/syllables.js';
 import { lostNegation } from '../../lib/translationChecks.js';
 import { memoryWords, wishesBlock } from '../../lib/memory.js';
 import { inHouseWriting, writingRule } from '../../lib/hindiWriting.js';
+import { ownLetters } from '../../lib/scriptLetters.js';
 import { generateText } from '../textModel.js';
 import { parseJsonResponse } from './client.js';
 import { writeEffort } from './translation.js';
@@ -338,7 +339,7 @@ const runBatch = async (batch, context) => {
     if (truncated(three.text) && batch.length > 8 && from <= 1) return splitAndRun(batch, context);
   }
   const written = cleanScript(three.text, [...new Set(batch.map((c) => c.speaker))]);
-  const script = from <= 3 ? inHouseWriting(written, targetLanguage) : written;
+  const script = from <= 3 ? inHouseWriting(ownLetters(written, targetLanguage), targetLanguage) : written;
   if (!script) throw new ApiError('Step 3 came back without a script.', { status: 502, code: 'bad_model_output', retryable: true });
 
   say(`Batch ${number}: placing the script on the lines...`);

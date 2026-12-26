@@ -239,6 +239,51 @@ export const BOOKISH_WORDS = {
   ],
 };
 
+/**
+ * English words people say in English in every Indian language, and the
+ * written word a translation may put there instead. The written word can be
+ * right somewhere else (Bengali "অন্তর্মুখী" for a mind turned inward), so it only
+ * counts where the original really says the English one. `written` are the
+ * starts of the word, so its endings are found too. Bengali was measured on a
+ * real talk (2026-12-26); the others are first drafts.
+ */
+const SAID_IN_ENGLISH = [
+  {
+    english: /\bintrovert(?:s|ed)?\b/i,
+    in: {
+      Hindi: { written: ['अंतर्मुख', 'अन्तर्मुख'], say: 'इंट्रोवर्ट' },
+      Bengali: { written: ['অন্তর্মুখ'], say: 'ইন্ট্রোভার্ট' },
+      Assamese: { written: ['অন্তৰ্মুখ'], say: "ইণ্ট্ৰ'ভাৰ্ট" },
+      Gujarati: { written: ['અંતર્મુખ', 'અન્તર્મુખ'], say: 'ઇન્ટ્રોવર્ટ' },
+      Marathi: { written: ['अंतर्मुख', 'अन्तर्मुख'], say: 'इंट्रोव्हर्ट' },
+      Nepali: { written: ['अन्तर्मुख', 'अंतर्मुख'], say: 'इन्ट्रोभर्ट' },
+      Odia: { written: ['ଅନ୍ତର୍ମୁଖ', 'ଅନ୍ତର୍ମୂଖ'], say: 'ଇଣ୍ଟ୍ରୋଭର୍ଟ' },
+      Punjabi: { written: ['ਅੰਤਰਮੁਖ'], say: 'ਇੰਟਰੋਵਰਟ' },
+      Tamil: { written: ['அகமுக'], say: 'இன்ட்ரோவர்ட்' },
+      Telugu: { written: ['అంతర్ముఖ'], say: 'ఇంట్రోవర్ట్' },
+      Kannada: { written: ['ಅಂತರ್ಮುಖ'], say: 'ಇಂಟ್ರೋವರ್ಟ್' },
+      Malayalam: { written: ['അന്തർമുഖ', 'അന്തര്‍മുഖ'], say: 'ഇൻട്രോവേർട്ട്' },
+    },
+  },
+  {
+    english: /\bextr[ao]vert(?:s|ed)?\b/i,
+    in: {
+      Hindi: { written: ['बहिर्मुख'], say: 'एक्सट्रोवर्ट' },
+      Bengali: { written: ['বহির্মুখ'], say: 'এক্সট্রোভার্ট' },
+      Assamese: { written: ['বহিৰ্মুখ'], say: "এক্সট্ৰ'ভাৰ্ট" },
+      Gujarati: { written: ['બહિર્મુખ'], say: 'એક્સ્ટ્રોવર્ટ' },
+      Marathi: { written: ['बहिर्मुख'], say: 'एक्स्ट्रोव्हर्ट' },
+      Nepali: { written: ['बहिर्मुख'], say: 'एक्स्ट्रोभर्ट' },
+      Odia: { written: ['ବହିର୍ମୁଖ', 'ବହିର୍ମୂଖ'], say: 'ଏକ୍ସଟ୍ରୋଭର୍ଟ' },
+      Punjabi: { written: ['ਬਾਹਰਮੁਖ'], say: 'ਐਕਸਟਰੋਵਰਟ' },
+      Tamil: { written: ['புறமுக'], say: 'எக்ஸ்ட்ரோவர்ட்' },
+      Telugu: { written: ['బహిర్ముఖ'], say: 'ఎక్స్‌ట్రోవర్ట్' },
+      Kannada: { written: ['ಬಹಿರ್ಮುಖ'], say: 'ಎಕ್ಸ್‌ಟ್ರೋವರ್ಟ್' },
+      Malayalam: { written: ['ബഹിർമുഖ', 'ബഹിര്‍മുഖ'], say: 'എക്സ്ട്രോവേർട്ട്' },
+    },
+  },
+];
+
 /** The app's list for `language`, then the words the user agreed to from their own corrections (learnedLines.js). */
 const wordsOf = (language) => {
   // The memory's come last and win: they are the newest, and may be for this project's people alone.
@@ -262,6 +307,44 @@ export const bookishWordsIn = (text, language) => {
     if (said) found.push({ word: entry.word, said, say: entry.say });
   }
   return found;
+};
+
+/**
+ * The words of SAID_IN_ENGLISH that `english` says, as `language` says them:
+ * `{ english, written, say }`. Left out when the user asks for the written word
+ * themselves, in the translation style (`style`) or in a word they taught the app.
+ */
+const saidInEnglish = (english, language, style = '') => {
+  const wanted = `${style} ${[...learnedWords(language), ...memoryWords(language)].map(({ say }) => say).join(' ')}`;
+  return SAID_IN_ENGLISH.flatMap((entry) => {
+    const said = String(english ?? '').match(entry.english)?.[0];
+    const word = said && entry.in[language];
+    return word && !word.written.some((stem) => wanted.includes(stem)) ? [{ english: said, ...word }] : [];
+  });
+};
+
+/** Written words `line` puts where `english` has a word people say in English: `{ word, said, say }`, as bookishWordsIn gives them. */
+export const writtenForEnglish = (english, line, language, style = '') => {
+  const tokens = String(line ?? '').split(BETWEEN_WORDS).filter(Boolean);
+  return saidInEnglish(english, language, style).flatMap(({ written, say }) => {
+    const said = tokens.find((token) => written.some((stem) => token.startsWith(stem)));
+    return said ? [{ word: said, said, say }] : [];
+  });
+};
+
+/** `terms` with those English words said in English, so a key-term list never asks for the written one back. */
+export const termsSaidInEnglish = (terms, language, style = '') =>
+  (Array.isArray(terms) ? terms : []).map((term) => {
+    const [found] = writtenForEnglish(term?.english, term?.translated, language, style);
+    return found ? { ...term, translated: found.say } : term;
+  });
+
+/** For a prompt: which words of `texts` to keep in English, or '' when there are none. */
+export const englishWordsRule = (texts, language, style = '') => {
+  const words = saidInEnglish(texts.join(' '), language, style);
+  return words.length
+    ? `People say these words in English, so the line does too: ${words.map(({ english, say, written }) => `"${english}" is "${say}", never "${written[0]}…"`).join('; ')}.`
+    : '';
 };
 
 /** The list as one line for a prompt ("नश्वरता → कि हम नश्वर हैं, …"), or '' for a language without one. */

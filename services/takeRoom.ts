@@ -14,7 +14,7 @@ import { PART_GAP_SECONDS, QUICK_RATE } from './linePlaces.ts';
  * 2. the line moves earlier, into the silence after the line before it;
  * 3. the lines before it that play late move back towards the original's own
  *    time, never earlier than it, and the line follows them;
- * 4. it plays a little faster, pitch kept, within Auto-fix's stretch limit
+ * 4. it plays a little faster, pitch kept, within Auto-fix's speed limit
  *    (`maxStretch` 0: never);
  * 5. the lines after it move later, each only as far as the one before it
  *    needs, so the delay is used up by the first silences it meets.

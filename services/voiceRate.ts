@@ -4,6 +4,7 @@ import { cartesiaDelivery, isCartesiaVoice, type CartesiaVoicePrefs } from './ca
 import type { ElevenLabsVoiceSettings } from './elevenLabsService';
 import { syllableRate } from './speechTiming';
 import { samplePassage } from './samplePassages';
+import { usualVoiceRate as usual } from '../server/lib/usualVoiceRate.js';
 
 /*
  * A voice's own speaking rate, measured before anything is translated or
@@ -212,6 +213,9 @@ export const useVoiceRates = (
     [signature]
   );
 };
+
+/** The pace a voice usually has in `language`, for a translation made before the voice is known. */
+export const usualVoiceRate = (language: string): number => usual(language);
 
 /** The syllables a second of each speaker whose own voice has been measured. */
 export const speakerSyllableRates = (states: Record<string, VoiceRateState>): Record<string, number> =>

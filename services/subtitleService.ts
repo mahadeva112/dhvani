@@ -284,7 +284,7 @@ export const retranslateCues = async (
     stepModels,
     threeStepPrompts,
     savedTerms,
-    meaningFirst = false,
+    partial = false,
     jobId: givenJobId,
     rejoin = false,
     onStart,
@@ -315,8 +315,8 @@ export const retranslateCues = async (
     threeStepPrompts?: Record<PromptStep, string> | null;
     /** The term list of the project's last translation into this language with this style. */
     savedTerms?: SavedTranslationTerms | null;
-    /** Meaning first: every idea kept, even a syllable or two over. Off (Time first): a little under beats over, as before 2026-12-13. */
-    meaningFirst?: boolean;
+    /** Only some of the project's cues: the silence between them may be speech, so no line is given room to run into it. */
+    partial?: boolean;
     /** The backend's id for this translation; a new one when absent. */
     jobId?: string;
     /**
@@ -356,7 +356,7 @@ export const retranslateCues = async (
         pausedText: segments[index].pausedTarget,
       }))
     : sourceCues;
-  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(threeStep && threeStepPrompts && { threeStepPrompts }), ...(savedTerms && { savedTerms }), ...(meaningFirst && { meaningFirst: true }), jobId };
+  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(threeStep && threeStepPrompts && { threeStepPrompts }), ...(savedTerms && { savedTerms }), ...(partial && { partial: true }), jobId };
 
   // Cancel stops the backend too: it outlives the request on purpose, so it is told to send no more batches.
   const stopBackend = () => {

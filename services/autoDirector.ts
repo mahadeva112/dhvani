@@ -46,17 +46,31 @@ export interface AutoFixLimits {
   maxMove: number;
   /** Share a line may be sped up or slowed down by (0.08: 0.92-1.08×). 0: no stretch. */
   maxStretch: number;
+  /** Share a line may be sped up by, where that is more than maxStretch ("Fit to the voice's speed"). Never slowed down by it. */
+  maxFaster?: number;
 }
+
+/** The most a line may be sped up by. */
+export const fasterOf = (limits: AutoFixLimits) => Math.max(limits.maxStretch, limits.maxFaster ?? 0);
 
 export const MOVE_CHOICES = [0.1, 0.15, 0.25, 0.35, 0.5] as const;
 export const STRETCH_CHOICES = [0, 0.02, 0.03, 0.05, 0.08] as const;
 export const DEFAULT_AUTO_FIX_LIMITS: AutoFixLimits = { maxMove: 0.25, maxStretch: 0.08 };
 
-/** The limits as saved, or the defaults: only the choices offered are taken. */
-export const autoFixLimitsOf = (saved: { autoFixMove?: unknown; autoFixStretch?: unknown } | null | undefined): AutoFixLimits => ({
-  maxMove: MOVE_CHOICES.find((v) => v === saved?.autoFixMove) ?? DEFAULT_AUTO_FIX_LIMITS.maxMove,
-  maxStretch: STRETCH_CHOICES.find((v) => v === saved?.autoFixStretch) ?? DEFAULT_AUTO_FIX_LIMITS.maxStretch,
-});
+/**
+ * The limits as saved, or the defaults: only the choices offered are taken.
+ * `fitToVoice` ("Fit to the voice's speed" is on): a line may be sped up to
+ * QUICK_RATE, unless the user picked a smaller stretch themselves.
+ */
+export const autoFixLimitsOf = (saved: { autoFixMove?: unknown; autoFixStretch?: unknown } | null | undefined, fitToVoice = false): AutoFixLimits => {
+  const picked = STRETCH_CHOICES.find((v) => v === saved?.autoFixStretch);
+  const own = picked !== undefined && picked !== DEFAULT_AUTO_FIX_LIMITS.maxStretch;
+  return {
+    maxMove: MOVE_CHOICES.find((v) => v === saved?.autoFixMove) ?? DEFAULT_AUTO_FIX_LIMITS.maxMove,
+    maxStretch: picked ?? DEFAULT_AUTO_FIX_LIMITS.maxStretch,
+    ...(fitToVoice && !own && { maxFaster: Math.round((QUICK_RATE - 1) * 100) / 100 }),
+  };
+};
 
 /* ---------- The words lock ---------- */
 
@@ -372,8 +386,8 @@ export const bestTiming = (
   kinds: JoinKind[],
   around: Neighbours,
   report: SyncReport,
-  /** `maxFaster`: less than `maxStretch` for a line already read faster than the voice. */
-  limits: AutoFixLimits & { maxFaster?: number },
+  /** `maxFaster` as it holds for this line: more than `maxStretch`, or less for one already read faster than the voice. */
+  limits: AutoFixLimits,
   /** Making room for the next line: only a timing that leaves it all the room it asked for. */
   fullRoom = false
 ) => {
@@ -397,7 +411,9 @@ export const bestTiming = (
   const fine = movesBy(0.01);
   const coarse = movesBy(0.02);
   const rates = [1];
-  for (let s = 0.01; s <= limits.maxStretch + 1e-9; s += 0.01) rates.push(...(s <= (limits.maxFaster ?? Infinity) + 1e-9 ? [round3(1 + s)] : []), round3(1 - s));
+  const maxFaster = limits.maxFaster ?? limits.maxStretch;
+  for (let s = 0.01; s <= Math.max(limits.maxStretch, maxFaster) + 1e-9; s += 0.01)
+    rates.push(...(s <= maxFaster + 1e-9 ? [round3(1 + s)] : []), ...(s <= limits.maxStretch + 1e-9 ? [round3(1 - s)] : []));
   const same = base === current;
   let best: { close: number; move: number; rate: number; cost: number; mine: number; prev: number; parts: SyncEditPart[] } | null = null;
   for (const close of closes) {
@@ -598,8 +614,8 @@ export const autoDirect = (state: AutoFixState, limits: AutoFixLimits = DEFAULT_
     log.push({ key, text: `${what.text}${why}: ${was} → ${fitLabel(report.units[n], report)}.`, result: 'kept' });
   };
 
-  /** The most a line may be stretched: the limit picked, and never past QUICK_RATE with a speed it was already read at. */
-  const maxRateOf = (unit: SyncUnitReport) => Math.max(1, Math.min(1 + limits.maxStretch, Math.floor((QUICK_RATE / Math.max(1, unit.stretched ?? 1)) * 100 + 1e-6) / 100));
+  /** The most a line may be sped up: the limit picked, and never past QUICK_RATE with a speed it was already read at. */
+  const maxRateOf = (unit: SyncUnitReport) => Math.max(1, Math.min(1 + fasterOf(limits), Math.floor((QUICK_RATE / Math.max(1, unit.stretched ?? 1)) * 100 + 1e-6) / 100));
 
   /**
    * Whether a line may play with its first word at `at` and its last ending at

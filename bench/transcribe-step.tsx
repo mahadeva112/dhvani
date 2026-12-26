@@ -34,7 +34,11 @@ const SEGMENTS: AudioSegment[] = LINES.map(([startTime, endTime, speaker, textSo
 }));
 const DURATION = 52;
 
+/** ?novoice: no voice is picked yet. */
+const NO_VOICE = new URLSearchParams(location.search).has('novoice');
+
 const Bench: React.FC = () => {
+  const [fit, setFit] = useState(true);
   const [time, setTime] = useState(12.4);
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
@@ -69,9 +73,10 @@ const Bench: React.FC = () => {
         translationStyleName="Natural, spoken"
         translationSummary="Your gateway — gpt-4.1"
         onOpenPromptModal={() => {}}
-        voiceRate={{ syllablesPerSecond: 5.8 } as never}
-        voiceName="Aarav"
-        onFitToVoiceChange={() => {}}
+        voiceRate={NO_VOICE ? null : ({ syllablesPerSecond: 5.8 } as never)}
+        voiceName={NO_VOICE ? '' : 'Aarav'}
+        fitToVoice={fit}
+        onFitToVoiceChange={setFit}
         onTranslate={async () => {}}
         onUseOwnScript={() => {}}
         onSeek={seek}

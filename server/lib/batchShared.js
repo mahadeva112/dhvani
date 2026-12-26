@@ -444,6 +444,7 @@ var jamPlans = (lines, { from, to, tolerance }) => {
 var QUICK_RATE = 1.15;
 
 // services/autoDirector.ts
+var fasterOf = (limits) => Math.max(limits.maxStretch, limits.maxFaster ?? 0);
 var DEFAULT_AUTO_FIX_LIMITS = { maxMove: 0.25, maxStretch: 0.08 };
 var lockedWords = (text) => stripTags(stripPauses(String(text || ""))).normalize("NFC").split(/\s+/).map((token) => token.replace(/[^\p{L}\p{N}\p{M}]+/gu, "").toLowerCase()).filter(Boolean);
 var sameWords = (take, line) => {
@@ -581,7 +582,9 @@ var bestTiming = (line, unit, base, current, kinds, around, report, limits, full
   const fine = movesBy(0.01);
   const coarse = movesBy(0.02);
   const rates = [1];
-  for (let s = 0.01; s <= limits.maxStretch + 1e-9; s += 0.01) rates.push(...s <= (limits.maxFaster ?? Infinity) + 1e-9 ? [round3(1 + s)] : [], round3(1 - s));
+  const maxFaster = limits.maxFaster ?? limits.maxStretch;
+  for (let s = 0.01; s <= Math.max(limits.maxStretch, maxFaster) + 1e-9; s += 0.01)
+    rates.push(...s <= maxFaster + 1e-9 ? [round3(1 + s)] : [], ...s <= limits.maxStretch + 1e-9 ? [round3(1 - s)] : []);
   const same = base === current;
   let best = null;
   for (const close of closes) {
@@ -743,7 +746,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
     const why = forLine === void 0 ? "" : ` to make room for line ${report.units[forLine]?.cueIds[0] ?? forLine + 1}`;
     log.push({ key, text: `${what.text}${why}: ${was} → ${fitLabel(report.units[n], report)}.`, result: "kept" });
   };
-  const maxRateOf = (unit) => Math.max(1, Math.min(1 + limits.maxStretch, Math.floor(QUICK_RATE / Math.max(1, unit.stretched ?? 1) * 100 + 1e-6) / 100));
+  const maxRateOf = (unit) => Math.max(1, Math.min(1 + fasterOf(limits), Math.floor(QUICK_RATE / Math.max(1, unit.stretched ?? 1) * 100 + 1e-6) / 100));
   const mayMove = (unit, anchor, anchorEnd, at, end) => Math.abs(at - anchor) <= limits.maxMove + 1e-6 || Math.max(Math.abs(at - unit.srcStart), Math.abs(end - unit.srcEnd)) < Math.max(Math.abs(anchor - unit.srcStart), Math.abs(anchorEnd - unit.srcEnd)) + EPS2;
   const releaseJams = () => {
     if (limits.maxMove <= 0) return false;

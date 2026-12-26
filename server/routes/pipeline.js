@@ -143,9 +143,7 @@ pipelineRouter.post(
 pipelineRouter.post(
   '/pipeline/retranslate',
   asyncHandler(async (req, res) => {
-    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, threeStep = false, languageNotes = null, stepModels = null, threeStepPrompts = null, jobId, savedTerms = null, meaningFirst: meaningFirstRaw = false } = req.body || {};
-    // Time first unless the user picked Meaning first (Translate step).
-    const meaningFirst = meaningFirstRaw === true;
+    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, threeStep = false, languageNotes = null, stepModels = null, threeStepPrompts = null, jobId, savedTerms = null, partial = false } = req.body || {};
 
     if (!Array.isArray(cues) || cues.length === 0) {
       throw new ApiError('No cues were supplied to translate.', { status: 400, code: 'no_cues' });
@@ -202,7 +200,7 @@ pipelineRouter.post(
     // The same translation sent again under the same id, after a backend
     // restart, carries on from the batches it had finished.
     const fingerprint = job
-      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 1 }), priority: meaningFirst ? 'meaning' : 'time', ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
+      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 1 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
       : null;
     if (job) pruneCheckpoints();
     // All three write whole sentences first (naturalTranslation.js). Full
@@ -244,7 +242,7 @@ pipelineRouter.post(
         // Who is a woman and who a man, as the user set it in the Cast (speakerGender.js).
         speakerGenders,
         savedTerms,
-        meaningFirst,
+        partial: partial === true,
         quick,
         // Full translate: glossary, review and fix at full effort, bookish words outside the lists found too.
         thorough: full,

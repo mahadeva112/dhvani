@@ -8,6 +8,7 @@ import { scriptOf } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import { wishesBlock } from '../../lib/memory.js';
 import { inHouseWriting, writesInHouse } from '../../lib/hindiWriting.js';
+import { ownLetters, writesOwnLetters } from '../../lib/scriptLetters.js';
 import {
   cueIssues,
   longIssues,
@@ -313,7 +314,7 @@ const askJson = async (prompt, { apiKey, models, temperature, effort = writeEffo
  * check it is.
  */
 export const fixBookishWords = async (batch, translations, { targetLanguage, customPrompt = '', terms = [], brief = null, apiKey, models, ask = askJson } = {}) => {
-  const bookish = bookishIssues(batch, translations, targetLanguage, terms);
+  const bookish = bookishIssues(batch, translations, targetLanguage, terms, customPrompt);
   if (!bookish.length) return { translations, bookishFixed: 0 };
   try {
     const answer = await ask(buildFixPrompt({ cues: batch, translations, issues: bookish, targetLanguage, customPrompt, brief }), { apiKey, models, temperature: 0.2 });
@@ -321,7 +322,7 @@ export const fixBookishWords = async (batch, translations, { targetLanguage, cus
     const fixed = new Map([...translations, ...changes]);
     if (
       changes.size &&
-      bookishIssues(batch, fixed, targetLanguage, terms).length < bookish.length &&
+      bookishIssues(batch, fixed, targetLanguage, terms, customPrompt).length < bookish.length &&
       termIssues(batch, fixed, terms).length <= termIssues(batch, translations, terms).length &&
       issueScore(batch, fixed) <= issueScore(batch, translations) + BOOKISH_SLACK * changes.size
     ) {
@@ -1004,7 +1005,8 @@ export const translateCueTexts = async (
 
   customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
   // Hindi: every answer in the house writing (hindiWriting.js), before any check compares it.
-  generate = writesInHouse(generate, targetLanguage);
+  // Any language: a letter slipped in from another script is put right there too (scriptLetters.js).
+  generate = writesInHouse(writesOwnLetters(generate, targetLanguage), targetLanguage);
 
   const translatable = cues
     .map((cue) => {
@@ -1034,7 +1036,7 @@ export const translateCueTexts = async (
   const batches = sentenceBatches(translatable, Math.max(MIN_BATCH, batchSize || config.translationBatchSize));
   const options = { sourceLanguage, targetLanguage, customPrompt, apiKey, models, onProgress, generate, resumeFrom, onBatchDone };
   const outcome = fast ? await translateBatchesFast(batches, translatable, options) : await translateBatchesChecked(batches, translatable, { ...options, check });
-  const translations = new Map([...outcome.translations].map(([id, line]) => [id, inHouseWriting(line, targetLanguage)]));
+  const translations = new Map([...outcome.translations].map(([id, line]) => [id, inHouseWriting(ownLetters(line, targetLanguage), targetLanguage)]));
   return { ...outcome, ...readBack(translatable, translations) };
 };
 
