@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Audio edit and Video edit: the wave in the line's colour
+
+- **A clip is a deep shade of its line's colour, with the wave in the colour itself.** The wave was nearly white, and on a loud original it covered most of the clip, so white was seen before the line.
+- **The four line colours are blue, rose, teal and apricot**, all equally light to the eye. Teal and apricot take the place of lavender and sand, in every list and lane that has line colours.
+- Music and other sounds from files are a quiet grey, so only the lines have colour; captions take the deep shade of their line. A clip of the original laid on the dub is violet, which no line has.
+- Clips are coloured by line from the start. DaVinci green is still in ⋯ › Clip colours, and stays where it was picked.
+
 ### Review: scissors between the words, and one view
 
 - **Point between two words of a dub line and scissors come out right there**, in the text, with the two words lit. Only the scissors, or S, cut. Before, a dot stood at every gap and a click near any of them cut the line, so picking a line could cut it.

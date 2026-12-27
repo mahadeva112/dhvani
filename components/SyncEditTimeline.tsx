@@ -69,7 +69,7 @@ import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, is
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
 import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
-import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
+import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, hueOf, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
 import { copiedNow, fromElsewhere, setCopied, type CopiedPart, type CopiedStretch } from '../services/projectClipboard';
@@ -268,10 +268,8 @@ const capture = (e: React.PointerEvent<HTMLElement>) => {
 let partCounter = 0;
 const newPartId = (key: string) => `${key}#${Date.now().toString(36)}${(partCounter++).toString(36)}`;
 
-/** The colour of a clip of the original on the dub: the Original lane's. */
-const ORIGINAL_HUE = '#22d3ee';
-/** Video edit's sound clips as DaVinci's Edit page draws them (Mock A, 2026-12-10), when DaVinci green is picked in the ⋯ menu (By line is the start). */
-const DAVINCI_AUDIO = '#4fc07f';
+/** Sounds from files (music, effects) with clips coloured by line: a quiet grey, so only the lines have colour. The track's own colour is on its head. */
+const FILE_HUE = '#8f949e';
 
 /** One part on the dub lane, with the line it belongs to. */
 type Chunk = {
@@ -564,7 +562,7 @@ const PartWave: React.FC<{
       from: start + a * rate,
       to: start + b * rate,
       // The line's own colour, as bright as the Dub player draws it (user, 2026-12-12: the muted look read as faded).
-      style: pale ? 'rgba(240, 253, 244, 0.9)' : tintOf(hue, 0.82),
+      style: pale ? timelineClipOf(hue).wave : tintOf(hue, 0.82),
       gain: (t) => {
         // t is in the bank; the fades are in the part's own (played) time.
         const at = (t - start) / rate;
@@ -776,9 +774,8 @@ const ClipBox = React.memo<ClipBoxProps>(
           left: `${left}%`,
           width: `${width}%`,
           // Video edit and Edit timing: a dark ground in the line's colour under its bright wave, as the Dub player has it, and a near-black hairline.
-          // Video edit (Mock D): DaVinci's mid-tone clip under a near-white wave; Edit timing a darker ground.
           // backgroundColor, not background: with backgroundImage beside it React warns, and a colour change could drop the muted stripes.
-          backgroundColor: pro ? shadeOf(hue, 0.6) : shadeOf(hue, 0.5),
+          backgroundColor: pro ? timelineClipOf(hue).body : shadeOf(hue, 0.5),
           borderColor: pro ? 'rgba(0,0,0,0.7)' : shadeOf(hue, 0.3),
           backgroundImage: part.muted ? 'repeating-linear-gradient(135deg, rgba(148,163,184,0.18) 0 4px, transparent 4px 8px)' : undefined,
         }}
@@ -807,7 +804,7 @@ const ClipBox = React.memo<ClipBoxProps>(
         <span
           className={`absolute inset-x-0 bottom-0 ${pro ? 'text-[11px] px-1.5 leading-[16px]' : 'text-[10.5px] px-1 leading-none'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium pointer-events-none`}
           // Always white: the band is a dark shade of the line's colour in either theme (Light turns text-white black).
-          style={{ height: NAME_BAND_PX, background: shadeOf(hue, pro ? 0.45 : 0.38), color: 'rgba(255,255,255,0.92)' }}
+          style={{ height: NAME_BAND_PX, background: pro ? timelineClipOf(hue).band : shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
         >
           {!pro && <span className="w-1.5 h-1.5 rounded-full" style={{ background: color }} />}
           {!pro && speakerColor && <span className="w-2 h-2 rounded-[2px] shrink-0 ring-1 ring-black/50" style={{ background: speakerColor }} />}
@@ -2068,7 +2065,7 @@ export const SyncEditTimeline: React.FC<{
     setTimelineView((previous) => ({ ...previous, ...Object.fromEntries(ids.map((id) => [`${foldKey}:${id}`, folded])) }));
   // Clip colours: DaVinci's green for every sound clip (the start), or a colour per line, picked in ⋯.
   // Video edit since Mock C (2026-12-18); Edit timing too since its Mock B (2026-12-19, docs/edit-timing-video-edit-timeline-mocks.html).
-  const clipsByLine = isShown('clipLines', false);
+  const clipsByLine = isShown('clipLines', true);
   useEffect(() => {
     onClipsByLine?.(clipsByLine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5363,7 +5360,7 @@ export const SyncEditTimeline: React.FC<{
   const draggedOver = drag.current?.zone === 'move' ? overlapsOf(new Set(drag.current.group.map((c) => c.part.id))) : [];
   /** A part's colour: its line's (or its speaker's, with Colour: Speaker); a clip of the original the Original lane's. */
   const laneHue = (chunk: Chunk) =>
-    !clipsByLine ? DAVINCI_AUDIO : chunk.file ? trackById.get(trackOfLane(chunk.lane) ?? '')?.color ?? TRACK_COLORS[0] : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
+    !clipsByLine ? DAVINCI_AUDIO : chunk.file ? FILE_HUE : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
   /** A caption's colour: the dub line playing most under it, so a caption and its line read as one. */
   const dubHueAt = (start: number, end: number) => {
     if (!clipsByLine) return undefined;

@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computePeaks, coversRange, drawCentreLine, drawPeaks, wantsDetail, type Peaks, type WaveAudio } from '../services/waveform';
-import { mutedOf, shadeOf, tintOf } from './lineColors';
+import { mutedOf, shadeOf, timelineClipOf, tintOf } from './lineColors';
 
 export type PeakData = Peaks;
 
@@ -35,7 +35,7 @@ export const WindowWaveform: React.FC<{
   muted?: boolean;
   /** With `look="clips"`: drawn as the dub's clips are (a dark body in the colour, the wave in it at full strength), so both lanes match. */
   bright?: boolean;
-  /** With `look="clips"`: Video edit's DaVinci clips (Mock D, 2026-12-18): a mid-tone body, a near-white wave and a darker band at the foot for the name. */
+  /** With `look="clips"`: Audio edit's and Video edit's clips (`timelineClipOf`), with a darker band at the foot for the name. */
   band?: boolean;
 }> = ({ data, from, span, spans, className, look = 'bars', muted = false, bright = false, band = false }) => {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -110,25 +110,26 @@ const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, 
     if (s.to <= from || s.from >= to) continue;
     const a = Math.round(x(s.from) * dpr) / dpr;
     const b = Math.round(x(s.to) * dpr) / dpr;
+    const clip = timelineClipOf(s.color);
     ctx.save();
     ctx.globalAlpha = s.faded ? 0.35 : 1;
     ctx.beginPath();
     ctx.roundRect(a, 1, b - a, h - 2, muted || bright ? 1 : 3);
-    ctx.fillStyle = band ? shadeOf(s.color, 0.6) : bright ? shadeOf(s.color, 0.26) : muted ? mutedOf(s.color, 0.46) : shadeOf(s.color, 0.5);
+    ctx.fillStyle = band ? clip.body : bright ? shadeOf(s.color, 0.26) : muted ? mutedOf(s.color, 0.46) : shadeOf(s.color, 0.5);
     ctx.fill();
     ctx.strokeStyle = muted || bright ? 'rgba(0,0,0,0.7)' : shadeOf(s.color, 0.3);
     ctx.lineWidth = hair;
     ctx.stroke();
     ctx.clip();
     if (band) {
-      ctx.fillStyle = shadeOf(s.color, 0.45);
+      ctx.fillStyle = clip.band;
       ctx.fillRect(a, h - 1 - BAND_PX, b - a, BAND_PX);
     }
     drawCentreLine(ctx, { x: a, y: top, w: b - a, h: height, color: tintOf(s.color, 0.6, 0.45) });
     ctx.fillStyle = tintOf(s.color, 0.6, 0.22);
     ctx.fillRect(a, snap(mid - height / 4), b - a, hair);
     ctx.fillRect(a, snap(mid + height / 4), b - a, hair);
-    drawPeaks(ctx, data, { x: a, y: top, w: b - a, h: height, from: from + (a / w) * span, to: from + (b / w) * span, style: band ? 'rgba(240, 253, 244, 0.9)' : bright ? s.color : muted ? tintOf(s.color, 0.62, 0.92) : tintOf(s.color, 0.82) });
+    drawPeaks(ctx, data, { x: a, y: top, w: b - a, h: height, from: from + (a / w) * span, to: from + (b / w) * span, style: band ? clip.wave : bright ? s.color : muted ? tintOf(s.color, 0.62, 0.92) : tintOf(s.color, 0.82) });
     ctx.restore();
   }
 };

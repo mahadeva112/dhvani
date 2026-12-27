@@ -4,11 +4,16 @@
  * every lane, list and link. Lines are numbered as Sync groups them (a sync
  * unit's index), and a cue takes the colour of the line it belongs to.
  *
- * Four colours, cool and warm in turn (sky, rose, lavender, sand), so lines
+ * Four colours, cool and warm in turn (blue, rose, teal, apricot), so lines
  * side by side always differ and a colour comes back only four lines on. They
- * leave out green, amber and red, which say how a line fits or landed.
+ * are equally light to the eye (OKLCH lightness 0.80; Mock A, 2026-12-27), so no
+ * line stands out by itself, and they leave out the green, amber and red that
+ * say how a line fits or landed.
  */
-export const LINE_HUES = ['#7dd3fc', '#f9a8d4', '#c4b5fd', '#e9d5a8'];
+export const LINE_HUES = ['#86c5fa', '#f0a3c4', '#65d2d2', '#ecaf79'];
+
+/** A clip of the original laid on the dub: violet, which no line has. */
+export const ORIGINAL_HUE = '#c4b5fd';
 
 export const hueOf = (index: number) => LINE_HUES[((index % LINE_HUES.length) + LINE_HUES.length) % LINE_HUES.length];
 
@@ -49,6 +54,56 @@ export const blendOf = (hex: string, base: string, k: number) => {
   const at = (shift: number) => Math.round(((a >> shift) & 255) * k + ((b >> shift) & 255) * (1 - k));
   return `rgb(${at(16)}, ${at(8)}, ${at(0)})`;
 };
+
+/** `hex` as OKLCH: lightness as the eye sees it (0 to 1), strength of colour, and hue in radians. */
+const oklchOf = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const c = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return { light: 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, chroma: Math.hypot(a, c), hue: Math.atan2(c, a) };
+};
+
+const hexOfOklch = (light: number, chroma: number, hue: number) => {
+  const a = chroma * Math.cos(hue);
+  const c = chroma * Math.sin(hue);
+  const l = (light + 0.3963377774 * a + 0.2158037573 * c) ** 3;
+  const m = (light - 0.1055613458 * a - 0.0638541728 * c) ** 3;
+  const s = (light - 0.0894841775 * a - 1.291485548 * c) ** 3;
+  return `#${[4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s]
+    .map((v) => Math.round(255 * Math.min(1, Math.max(0, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055))).toString(16).padStart(2, '0'))
+    .join('')}`;
+};
+
+export type ClipColours = { body: string; lit: string; band: string; wave: string };
+const clipColours = new Map<string, ClipColours>();
+
+/**
+ * A sound clip in Audio edit and Video edit (Mock A, 2026-12-27): a deep body
+ * and name band in `hex`, and the wave in the colour itself, so a loud clip
+ * reads as its line and not as white. Every colour is brought to the same
+ * depth; one darker than the lines' own (the grey of music) stays quieter.
+ */
+export const clipColoursOf = (hex: string): ClipColours => {
+  const known = clipColours.get(hex);
+  if (known) return known;
+  const { light, chroma, hue } = oklchOf(hex);
+  const wave = Math.min(0.8, light);
+  const at = (share: number, most: number) => hexOfOklch(wave * share, Math.min(chroma * 0.58, most), hue);
+  const made = { body: at(0.42, 0.058), lit: at(0.56, 0.07), band: at(0.34, 0.05), wave: hexOfOklch(wave, Math.min(chroma, 0.12), hue) };
+  clipColours.set(hex, made);
+  return made;
+};
+
+/** Every sound clip in DaVinci's green, when that is picked for Clip colours: a mid-tone body under a near-white wave. */
+export const DAVINCI_AUDIO = '#4fc07f';
+
+/** A clip's colours as Clip colours has them: DaVinci's green, or deep under a wave in `hex`. */
+export const timelineClipOf = (hex: string): ClipColours =>
+  hex === DAVINCI_AUDIO ? { body: shadeOf(hex, 0.6), lit: shadeOf(hex, 0.6), band: shadeOf(hex, 0.45), wave: 'rgba(240, 253, 244, 0.9)' } : clipColoursOf(hex);
 
 /** `hex` mixed toward white by `mix` (0 to 1). */
 export const tintOf = (hex: string, mix: number, alpha = 1) => {
