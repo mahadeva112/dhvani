@@ -133,6 +133,7 @@ import {
   type SyncLineEdit,
 } from '../services/syncEditService';
 import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor } from '../services/speakerLevels';
+import { drawTogether, sizeChanged } from './drawTogether';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
 import { arrangePeaks } from '../services/waveform';
@@ -506,7 +507,7 @@ const PartWave: React.FC<{
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(() => setSize((n) => n + 1));
+    const observer = new ResizeObserver(() => sizeChanged(canvas) && setSize((n) => n + 1));
     observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
@@ -520,87 +521,87 @@ const PartWave: React.FC<{
   useLayoutEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (!w || !h || b <= a) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    const top = 3;
-    const height = h - NAME_BAND_PX - 6;
-    if (height <= 0) return;
-    // The centre line and the half-height guides, faint, so silence still reads as part of the clip.
-    const hair = 1 / dpr;
-    const mid = top + height / 2;
-    drawCentreLine(ctx, { x: 0, y: top, w, h: height, color: tintOf(hue, 0.6, 0.45) });
-    ctx.fillStyle = tintOf(hue, 0.6, 0.22);
-    ctx.fillRect(0, Math.round((mid - height / 4) * dpr) / dpr, w, hair);
-    ctx.fillRect(0, Math.round((mid + height / 4) * dpr) / dpr, w, hair);
-    if (!data || data.seconds <= 0) return;
-    const gain = 10 ** (gainDb / 20);
-    const start = bankOffset + from;
-    const t0 = start + a * rate;
-    const t1 = start + b * rate;
-    let peaks = data;
-    if (wantsDetail(data, t0, t1, w * dpr)) {
-      if (coversRange(detail, t0, t1)) peaks = detail;
-      else {
-        // Drawn from the blocks meanwhile; a screen either side, so a short scroll needs no new read.
-        const span = t1 - t0;
-        void data.detail?.(t0 - span, t1 + span).then((d) => d && setDetail(d)).catch(() => {});
+    return drawTogether(canvas, (w, h) => {
+      if (!w || !h || b <= a) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const top = 3;
+      const height = h - NAME_BAND_PX - 6;
+      if (height <= 0) return;
+      // The centre line and the half-height guides, faint, so silence still reads as part of the clip.
+      const hair = 1 / dpr;
+      const mid = top + height / 2;
+      drawCentreLine(ctx, { x: 0, y: top, w, h: height, color: tintOf(hue, 0.6, 0.45) });
+      ctx.fillStyle = tintOf(hue, 0.6, 0.22);
+      ctx.fillRect(0, Math.round((mid - height / 4) * dpr) / dpr, w, hair);
+      ctx.fillRect(0, Math.round((mid + height / 4) * dpr) / dpr, w, hair);
+      if (!data || data.seconds <= 0) return;
+      const gain = 10 ** (gainDb / 20);
+      const start = bankOffset + from;
+      const t0 = start + a * rate;
+      const t1 = start + b * rate;
+      let peaks = data;
+      if (wantsDetail(data, t0, t1, w * dpr)) {
+        if (coversRange(detail, t0, t1)) peaks = detail;
+        else {
+          // Drawn from the blocks meanwhile; a screen either side, so a short scroll needs no new read.
+          const span = t1 - t0;
+          void data.detail?.(t0 - span, t1 + span).then((d) => d && setDetail(d)).catch(() => {});
+        }
       }
-    }
-    drawPeaks(ctx, peaks, {
-      x: 0,
-      y: top,
-      w,
-      h: height,
-      from: start + a * rate,
-      to: start + b * rate,
-      // The line's own colour, as bright as the Dub player draws it (user, 2026-12-12: the muted look read as faded).
-      style: pale ? timelineClipOf(hue).wave : tintOf(hue, 0.82),
-      gain: (t) => {
-        // t is in the bank; the fades are in the part's own (played) time.
-        const at = (t - start) / rate;
-        let envelope = gain;
-        if (fadeIn > 0) envelope *= Math.min(1, at / fadeIn);
-        if (fadeOut > 0) envelope *= Math.min(1, (length - at) / fadeOut);
-        return envelope;
-      },
+      drawPeaks(ctx, peaks, {
+        x: 0,
+        y: top,
+        w,
+        h: height,
+        from: start + a * rate,
+        to: start + b * rate,
+        // The line's own colour, as bright as the Dub player draws it (user, 2026-12-12: the muted look read as faded).
+        style: pale ? timelineClipOf(hue).wave : tintOf(hue, 0.82),
+        gain: (t) => {
+          // t is in the bank; the fades are in the part's own (played) time.
+          const at = (t - start) / rate;
+          let envelope = gain;
+          if (fadeIn > 0) envelope *= Math.min(1, at / fadeIn);
+          if (fadeOut > 0) envelope *= Math.min(1, (length - at) / fadeOut);
+          return envelope;
+        },
+      });
+      // The fades, plain as REAPER's (2026-12-10): the faded end darkens, and a thin light line shows the ramp.
+      const ceiling = 0;
+      const bottom = h - NAME_BAND_PX;
+      const x = (at: number) => ((at - a) / (b - a)) * w;
+      const shade = (x0: number, x1: number) => {
+        const fill = ctx.createLinearGradient(x0, 0, x1, 0);
+        fill.addColorStop(0, 'rgba(5,6,10,0.72)');
+        fill.addColorStop(1, 'rgba(5,6,10,0)');
+        ctx.fillStyle = fill;
+        ctx.fillRect(Math.min(x0, x1), ceiling, Math.abs(x1 - x0), bottom - ceiling);
+      };
+      const ramp = (x0: number, y0: number, x1: number, y1: number) => {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+        ctx.restore();
+      };
+      if (fadeIn > 0 && a < fadeIn) {
+        shade(x(0), x(fadeIn));
+        ramp(x(0), bottom, x(fadeIn), ceiling);
+      }
+      if (fadeOut > 0 && b > length - fadeOut) {
+        shade(x(length), x(length - fadeOut));
+        ramp(x(length - fadeOut), ceiling, x(length), bottom);
+      }
     });
-    // The fades, plain as REAPER's (2026-12-10): the faded end darkens, and a thin light line shows the ramp.
-    const ceiling = 0;
-    const bottom = h - NAME_BAND_PX;
-    const x = (at: number) => ((at - a) / (b - a)) * w;
-    const shade = (x0: number, x1: number) => {
-      const fill = ctx.createLinearGradient(x0, 0, x1, 0);
-      fill.addColorStop(0, 'rgba(5,6,10,0.72)');
-      fill.addColorStop(1, 'rgba(5,6,10,0)');
-      ctx.fillStyle = fill;
-      ctx.fillRect(Math.min(x0, x1), ceiling, Math.abs(x1 - x0), bottom - ceiling);
-    };
-    const ramp = (x0: number, y0: number, x1: number, y1: number) => {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x0, y0);
-      ctx.lineTo(x1, y1);
-      ctx.stroke();
-      ctx.restore();
-    };
-    if (fadeIn > 0 && a < fadeIn) {
-      shade(x(0), x(fadeIn));
-      ramp(x(0), bottom, x(fadeIn), ceiling);
-    }
-    if (fadeOut > 0 && b > length - fadeOut) {
-      shade(x(length), x(length - fadeOut));
-      ramp(x(length - fadeOut), ceiling, x(length), bottom);
-    }
   }, [data, detail, bankOffset, from, to, rate, gainDb, fadeIn, fadeOut, hue, size, a, b, length, pale]);
   return (
     <canvas

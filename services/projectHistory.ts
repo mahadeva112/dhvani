@@ -162,6 +162,7 @@ export interface ProjectHistory {
 
 /* ---------- The pool ---------- */
 
+/** A value's JSON, worked out once for each object. */
 const jsonOf = new WeakMap<object, string>();
 const json = (value: unknown) => {
   if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined';
@@ -172,6 +173,8 @@ const json = (value: unknown) => {
   }
   return text;
 };
+
+export const jsonText = json;
 
 /** A pool being added to: each value found by identity first, then by content. */
 const writer = (pool: unknown[]) => {
@@ -481,7 +484,7 @@ export interface StoredProjectHistory {
   compactedAt: number;
 }
 
-type StoredStep = StoredProjectHistory['steps'][number];
+export type StoredStep = StoredProjectHistory['steps'][number];
 
 /** Steps already in their stored form: a step never changes, so each is cut once. */
 const storedSteps = new WeakMap<ProjectHistoryStep, StoredStep>();
@@ -514,17 +517,19 @@ export const toStoredHistory = (history: ProjectHistory): StoredProjectHistory =
 export const isStoredHistory = (value: unknown): value is StoredProjectHistory =>
   Boolean(value) && typeof value === 'object' && (value as StoredProjectHistory).stored === 1 && Array.isArray((value as StoredProjectHistory).steps);
 
+export const stepFromStored = (step: StoredStep): ProjectHistoryStep => ({
+  ...step,
+  segments: refsOf(step.segments),
+  dub: step.dub && {
+    ...step.dub,
+    bank: step.dub.bank && { rest: step.dub.bank.rest, lines: refsOf(step.dub.bank.lines) },
+    base: step.dub.base && { rest: step.dub.base.rest, units: refsOf(step.dub.base.units) },
+  },
+});
+
 export const fromStoredHistory = (stored: StoredProjectHistory): ProjectHistory => ({
   pool: stored.pool,
-  steps: stored.steps.map((step) => ({
-    ...step,
-    segments: refsOf(step.segments),
-    dub: step.dub && {
-      ...step.dub,
-      bank: step.dub.bank && { rest: step.dub.bank.rest, lines: refsOf(step.dub.bank.lines) },
-      base: step.dub.base && { rest: step.dub.base.rest, units: refsOf(step.dub.base.units) },
-    },
-  })),
+  steps: stored.steps.map(stepFromStored),
   at: stored.at,
   compactedAt: stored.compactedAt,
 });
