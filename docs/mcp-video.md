@@ -29,6 +29,10 @@ dhvani_app_frames shows up to 8 moments of the open project as JPEGs, with the c
 
 dhvani_app_add_comp and dhvani_app_edit_comp take whole comps or single steps. dhvani_app_comp_presets with `part` explains what their descriptions only name: solid3D, particles, bend, camera and code, each with its settings and an example that draws as it stands. An effect, layer type, setting, blend, surface or particle shape the engine does not know is named in `ignored`.
 
+### Effects of your own
+
+dhvani_app_effects makes an effect the engine does not have, from GLSL and settings: `try` checks, runs, times and shows it, `make` keeps it under a name, `change` and `delete` work on a kept one. An error names the line of the code. A kept effect goes on a layer as `{"type": "custom", "effect": "Lens flare", "p": {"strength": 1.2}}` in dhvani_app_add_comp and dhvani_app_edit_comp. It draws on Motion's layers and over the video, not on the video itself. What the code may do is in motion-comp-engine.md.
+
 ## Local files and exported projects
 
 1. Inspect the source with dhvani_video_inspect. Use dhvani_video_frames with file and times for pictures. Supplying projectId adds transcript speaker labels on the project clock. Face boxes are normalized x, y, width, height. They are estimates for frontal faces.

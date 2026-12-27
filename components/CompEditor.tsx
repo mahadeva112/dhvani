@@ -6,8 +6,10 @@
  */
 import { PlainSelect } from './PlainSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Comp, Ease, Key, Layer, LayerType, Prop } from '../services/comp/model.ts';
+import type { Comp, Ease, Effect, Key, Layer, LayerType, Prop } from '../services/comp/model.ts';
 import { BLEND_MODES, EFFECT_TYPES, SURFACES, normalizeComp } from '../services/comp/model.ts';
+import type { MadeEffect } from '../services/comp/made.ts';
+import { deleteEffect, loadEffects, useEffects } from '../services/effectStore';
 import { applyOps, type CompOp } from '../services/comp/ops.ts';
 import { renderComp, layerHandles } from '../services/comp/render.ts';
 import { emitterPreset } from '../services/comp/dynamics.ts';
@@ -96,7 +98,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Grade, drag, clock, clamp, splitOps } from './MotionWorkspace';
-import { FINISHES, finishPatch, finishSample, effectSample, lightSample, particleSample, LiveCard, Group as PlainGroup, nice, nicePath, effectName, rangeOf, layerColor, type Finish } from './MotionParts';
+import { FINISHES, finishPatch, finishSample, effectSample, madeSample, lightSample, particleSample, LiveCard, Group as PlainGroup, nice, nicePath, effectName, rangeOf, layerColor, type Finish } from './MotionParts';
 import { FontSelect } from './FontSelect';
 import { AudioIcon, EffectsIcon, MediaIcon, TitlesIcon } from './icons/railIcons';
 import { LayerGraph, type NodeKind } from './LayerGraph';
@@ -115,6 +117,8 @@ interface PropDef {
   animatable?: boolean;
   /** What it belongs to, when the same name has another range there (an effect's kind). */
   owner?: string;
+  /** Its own slider: from, to and the step (a made effect says them itself). */
+  range?: [number, number, number];
 }
 
 const USER_PRESETS_KEY = 'dhvani:compPresets';
@@ -367,7 +371,7 @@ const LAYER_TEMPLATES: Record<string, (comp: Comp) => Partial<Layer> & { type: L
 
 // ---- Small inputs ------------------------------------------------------------
 
-const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?: string }> = ({ v, onV, w = 'w-16', label }) => {
+const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?: string; /** What a pixel of dragging changes; by its size when left out. */ drag?: number }> = ({ v, onV, w = 'w-16', label, drag }) => {
   const [txt, setTxt] = useState(fmt(v));
   const scrub = useRef<{ x: number; v: number; moved: boolean } | null>(null);
   useEffect(() => setTxt(fmt(v)), [v]);
@@ -396,7 +400,7 @@ const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?:
         const dx = e.clientX - d.x;
         if (!d.moved && Math.abs(dx) < 3) return;
         d.moved = true;
-        const step = (Math.abs(d.v) >= 20 ? 1 : 0.1) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
+        const step = (drag ?? (Math.abs(d.v) >= 20 ? 1 : 0.1)) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
         onV(Math.round((d.v + dx * step) * 100) / 100);
       }}
       onPointerUp={(e) => {
@@ -416,7 +420,7 @@ const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?:
 
 const AXES = ['X', 'Y', 'Z'];
 const WEIGHTS = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']];
-const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; owner?: string; label?: string; sample?: string; options?: readonly string[]; onV: (v: unknown) => void }> = ({ kind, v, def, path = '', owner, label, sample, options, onV }) => {
+const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; owner?: string; range?: PropDef['range']; label?: string; sample?: string; options?: readonly string[]; onV: (v: unknown) => void }> = ({ kind, v, def, path = '', owner, range: own, label, sample, options, onV }) => {
   if (path === 'text.weight')
     return (
       <PlainSelect aria-label={label} value={String(v)} onChange={(e) => onV(Number(e.target.value))}>
@@ -437,12 +441,12 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; 
     return <textarea className="ms-text" aria-label={label} rows={Math.min(4, Math.max(2, String(v ?? '').split('\n').length))} value={String(v ?? '')} onChange={(e) => onV(e.target.value)} />;
   if (kind === 'num') {
     const name = path.split('.').pop()!;
-    const range = rangeOf(name, owner ?? (path.startsWith('text.') ? 'text' : undefined));
+    const range = own ?? (owner === 'custom' ? undefined : rangeOf(name, owner ?? (path.startsWith('text.') ? 'text' : undefined)));
     const now = Number(v) || 0;
     return (
       <>
         {range && <input type="range" aria-label={label} min={range[0]} max={range[1]} step={range[2]} value={clamp(now, range[0], range[1])} onChange={(e) => onV(Number(e.target.value))} />}
-        <NumIn v={now} onV={onV} label={label} />
+        <NumIn v={now} onV={onV} label={label} drag={own?.[2]} />
       </>
     );
   }
@@ -456,7 +460,7 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; 
         {a.map((x, i) => (
           <label key={i}>
             {AXES[i]}
-            <NumIn label={`${label ?? ''} ${AXES[i]}`} v={Number(x) || 0} onV={(n) => onV(a.map((y, j) => (j === i ? n : y)))} w="w-14" />
+            <NumIn label={`${label ?? ''} ${AXES[i]}`} v={Number(x) || 0} onV={(n) => onV(a.map((y, j) => (j === i ? n : y)))} w="w-14" drag={own?.[2]} />
           </label>
         ))}
       </span>
@@ -617,6 +621,22 @@ interface Ed {
 }
 
 /** What ↺ writes: nothing, so the setting starts as it does, but for the ones a letter animator or a puppet pin can't be without. */
+/** A made effect's settings as rows, with the names and sliders it says. */
+const madeDefs = (made: MadeEffect): PropDef[] =>
+  Object.entries(made.settings).map(([path, s]) => {
+    const span = s.min !== undefined && s.max !== undefined ? s.max - s.min : 0;
+    return {
+      path,
+      label: s.label ?? nice(path),
+      kind: ({ number: 'num', color: 'color', point: 'vec', switch: 'bool' } as const)[s.kind],
+      def: s.def,
+      owner: 'custom',
+      animatable: s.kind !== 'switch',
+      ...(s.kind === 'number' && span > 0 && { range: [s.min!, s.max!, span <= 2 ? 0.01 : span <= 20 ? 0.1 : 1] as [number, number, number] }),
+      // Shares of the picture: a pixel of dragging is a hundredth.
+      ...(s.kind === 'point' && { range: [0, 1, 0.01] as [number, number, number] }),
+    };
+  });
 const startValue = (base: string, def: PropDef) => (/^text\.animators\.\d+\.props$|^pin\.joints\./.test(base) ? def.def : null);
 
 /** One property row: its name, value at the playhead, then ◆ and ↺ (RowTail); its expression is under a right-click. */
@@ -695,7 +715,7 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed; /
           {def.label}
         </button>
         <span className="ms-value">
-          <ValueIn kind={def.kind} v={value} def={def.def} path={full} owner={def.owner} label={def.label} sample={typeof l.text?.text === 'string' ? l.text.text : undefined} options={def.options} onV={setV} />
+          <ValueIn kind={def.kind} v={value} def={def.def} path={full} owner={def.owner} range={def.range} label={def.label} sample={typeof l.text?.text === 'string' ? l.text.text : undefined} options={def.options} onV={setV} />
         </span>
         {expr && (
           <button type="button" title="Moved by an expression: click to see it" aria-pressed={showX} onClick={() => setShowX((x) => !x)} className="ms-prop-tool italic text-emerald-300!">
@@ -1586,11 +1606,44 @@ export const CompEditor: React.FC<{
   const [library, setLibrary] = useState<Kinds>(fresh ? 'Titles' : '3D');
   const [search, setSearch] = useState('');
   const selected = comp.layers.filter((l) => l.id === sel || selection.includes(l.id));
-  const addEffect = (type: (typeof EFFECT_TYPES)[number], targets = selected) => {
-    if (!EFFECT_TYPES.includes(type)) return;
-    if (!targets.length) return setNote('Select a layer to apply an effect');
-    commit(targets.map((l) => ({ op: 'set', layer: l.id, path: 'effects', value: [...(l.effects ?? []), { type, p: {} }] })));
+  /** Effects made by AI apps and kept in Dhvani. */
+  const made = useEffects();
+  useEffect(() => void loadEffects().catch(() => undefined), []);
+  const [madeMenu, setMadeMenu] = useState<{ made: MadeEffect; x: number; y: number } | null>(null);
+  /** An effect as it is put on: one of the engine's by its kind, or a made one ("made:" and its id), whole. */
+  const effectOf = (code: string): Effect | null => {
+    const own = code.startsWith('made:') ? made.find((m) => m.id === code.slice(5)) : undefined;
+    if (own) return { type: 'custom', name: own.name, made: own, p: {} };
+    const type = EFFECT_TYPES.find((t) => t === code);
+    return type ? { type, p: {} } : null;
   };
+  const addEffect = (code: string, targets = selected) => {
+    const effect = effectOf(code);
+    if (!effect) return;
+    if (!targets.length) return setNote('Select a layer to apply an effect');
+    commit(targets.map((l) => ({ op: 'set', layer: l.id, path: 'effects', value: [...(l.effects ?? []), effect] })));
+  };
+  /** The effects of an "+ Effect" menu, the made ones first. */
+  const effectChoices = (
+    <>
+      {made.length > 0 && (
+        <optgroup label="Made with AI">
+          {made.map((m) => (
+            <option key={m.id} value={`made:${m.id}`}>
+              {m.name}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      <optgroup label="Dhvani's own">
+        {EFFECT_TYPES.map((f) => (
+          <option key={f} value={f}>
+            {nice(f)}
+          </option>
+        ))}
+      </optgroup>
+    </>
+  );
   /** The Library's cards as one-line rows. */
   const [list, setList] = useState(false);
   /** A ready title clicked: beside what is here, or in its place. */
@@ -1909,6 +1962,25 @@ export const CompEditor: React.FC<{
           onPick={() => placeTitle(p.name, (text) => fromUserPreset(p.comp, text))}
         />
       ));
+  const madeCards = () =>
+    made
+      .filter((m) => found(m.name))
+      .map((m) => (
+        <LiveCard
+          key={m.id}
+          label={m.name}
+          of={JSON.stringify([m.code, m.settings])}
+          effect={`made:${m.id}`}
+          title={`${m.name}${m.about ? `: ${m.about}` : ''}. Click for the picked layer, or drag it onto a layer; right-click to delete it`}
+          make={() => madeSample(m)}
+          onPick={() => addEffect(`made:${m.id}`)}
+          onMenu={(x, y) => setMadeMenu({ made: m, x, y })}
+        />
+      ));
+  const engineCards = () =>
+    EFFECT_TYPES.filter((f) => found(nice(f))).map((f) => (
+      <LiveCard key={f} label={nice(f)} effect={f} title={`${nice(f)}: click for the picked layer, or drag it onto a layer`} make={() => effectSample(f)} onPick={() => addEffect(f)} />
+    ));
   const cardsOf = (kind: Kinds): React.ReactNode[] =>
     kind === '3D'
       ? [
@@ -1927,9 +1999,7 @@ export const CompEditor: React.FC<{
                 <LiveCard key={k} label={nice(k)} title={layer ? `${nice(k)} light on the picked layer` : 'Pick a layer first'} disabled={!layer} make={() => lightSample(k)} onPick={() => lightWith(k)} />
               ))
             : kind === 'Effects'
-              ? EFFECT_TYPES.filter((f) => found(nice(f))).map((f) => (
-                  <LiveCard key={f} label={nice(f)} effect={f} title={`${nice(f)}: click for the picked layer, or drag it onto a layer`} make={() => effectSample(f)} onPick={() => addEffect(f)} />
-                ))
+              ? [...madeCards(), ...engineCards()]
               : kind === 'Audio'
                 ? ['Atmosphere', 'Low Pulse', 'Deep Space', 'Shimmer'].filter(found).map((x) => (
                     <button key={x} type="button" className="ms-row" title={`${x}: made here as the soundtrack`} onClick={() => void addMusic('tone:' + x)}>
@@ -2096,6 +2166,20 @@ export const CompEditor: React.FC<{
       {menu && (
         <PopupMenu x={menu.x} y={menu.y} title={menus[menu.kind].title} label={menus[menu.kind].title} headings={menus[menu.kind].headings} groups={menus[menu.kind].groups} onClose={() => setMenu(null)} />
       )}
+      {madeMenu && (
+        <PopupMenu
+          x={madeMenu.x}
+          y={madeMenu.y}
+          title={madeMenu.made.name}
+          label={madeMenu.made.name}
+          headings={[undefined, 'Titles that have it keep it']}
+          groups={[
+            [{ label: 'Put on the picked layer', icon: Plus, disabled: !selected.length, on: () => addEffect(`made:${madeMenu.made.id}`) }],
+            [{ label: 'Delete it for good', icon: Trash2, danger: true, on: () => void deleteEffect(madeMenu.made.id).then(() => setNote(`“${madeMenu.made.name}” is deleted`), () => setNote('It could not be deleted. Try again.')) }],
+          ]}
+          onClose={() => setMadeMenu(null)}
+        />
+      )}
       {naming !== null && (
         <form
           className="ms-strip"
@@ -2240,7 +2324,17 @@ export const CompEditor: React.FC<{
                       </div>
                     )}
                     {listed(library) && <h4>{library === 'Media' ? 'Layers here' : 'Made here'}</h4>}
-                    <div className={listed(library) ? 'ms-rows' : 'ms-cards'}>{cardsOf(library)}</div>
+                    {library === 'Effects' && made.length > 0 ? (
+                      <>
+                        <h4>Made with AI</h4>
+                        <div className="ms-cards">{madeCards()}</div>
+                        <h4>Dhvani's own</h4>
+                        <div className="ms-cards">{engineCards()}</div>
+                      </>
+                    ) : (
+                      <div className={listed(library) ? 'ms-rows' : 'ms-cards'}>{cardsOf(library)}</div>
+                    )}
+                    {library === 'Effects' && made.length === 0 && <p>Missing one? Ask Claude or another AI app to make it: it is kept here for every project.</p>}
                     {library === 'Mine' && loadUserPresets().length === 0 && <p>Titles you keep show here: Save, then Keep in My animations.</p>}
                     {library === 'Audio' && <p>Mute A1 on the timeline to export without the sound.</p>}
                   </>
@@ -2701,13 +2795,9 @@ export const CompEditor: React.FC<{
                   ) : null}
                   <span className="flex-1" />
                   {leftView === 'Nodes' && !wholeGraph && (
-                    <PlainSelect className="w-[128px]" aria-label="Add an effect to the picked layer" value="" disabled={!layer} onChange={(e) => addEffect(e.target.value as (typeof EFFECT_TYPES)[number])}>
+                    <PlainSelect className="w-[128px]" aria-label="Add an effect to the picked layer" value="" disabled={!layer} onChange={(e) => addEffect(e.target.value)}>
                       <option value="">+ Effect node</option>
-                      {EFFECT_TYPES.map((f) => (
-                        <option key={f} value={f}>
-                          {nice(f)}
-                        </option>
-                      ))}
+                      {effectChoices}
                     </PlainSelect>
                   )}
                   {(leftView === 'Color' || wholeGraph) && (
@@ -2917,7 +3007,7 @@ export const CompEditor: React.FC<{
                       onDragOver={(ev) => ev.preventDefault()}
                       onDrop={(ev) => {
                         const code = ev.dataTransfer.getData('application/x-motion-effect');
-                        if (code) addEffect(code as (typeof EFFECT_TYPES)[number], [l]);
+                        if (code) addEffect(code, [l]);
                         const from = ev.dataTransfer.getData('application/x-dhvani-layer');
                         if (from) commit([{ op: 'moveLayer', layer: from, index: i }]);
                       }}
@@ -3745,20 +3835,12 @@ export const CompEditor: React.FC<{
                               <PlainSelect
                                 value=""
                                 onChange={(e) => {
-                                  const ty = e.target.value;
-                                  if (ty)
-                                    commit([
-                                      { op: 'set', layer: layer.id, path: `effects.${layer.effects?.length ?? 0}`, value: { type: ty, p: {} } },
-                                    ]);
+                                  if (e.target.value) addEffect(e.target.value, [layer]);
                                 }}
                                 className="h-6 rounded bg-violet-600 text-white text-[11px]"
                               >
                                 <option value="">+ Effect…</option>
-                                {EFFECT_TYPES.map((x) => (
-                                  <option key={x} value={x}>
-                                          {nice(x)}
-                                        </option>
-                                ))}
+                                {effectChoices}
                               </PlainSelect>
                             }
                           >
@@ -3776,6 +3858,7 @@ export const CompEditor: React.FC<{
                                 }
                                 onDelete={() => commit([{ op: 'set', layer: layer.id, path: `effects.${ei}`, value: null }])}
                               >
+                                {ef.made && madeDefs(ef.made).map((def) => <PropRow key={def.path} base={`effects.${ei}.p`} def={def} layerId={layer.id} ed={ed} />)}
                                 {Object.entries(EFFECT_PARAMS[ef.type]).map(([pk, pd]) => (
                                   <PropRow
                                     key={pk}

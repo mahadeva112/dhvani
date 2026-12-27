@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Effects made with AI
+
+- **Ask an AI app for an effect Dhvani does not have, and it makes it**: a lens flare, a light leak, old tape, fire on the edge of the letters. It writes the effect, sees how it looks and how long it takes to draw, puts it right, and keeps it under a name.
+- **They are in Motion's Library, under Effects**, for every project. Click one for the picked layer or drag it onto a layer; its strength, colours and places are in the Inspector, with keyframes and expressions like any other. Right-click a card to delete it.
+- **A title carries its effect with it.** The project looks the same on another computer, and stays as it is when the kept effect is changed or deleted.
+- **What an effect may do is held to its picture.** It runs on the graphics card, with no way to files, the network or the project, and code that would never end or take too long is refused before it runs. One that fails turns nothing else off.
+- **An MP4 is not made without it.** On a computer that cannot draw an effect, the export stops and says which one and why.
+- They draw on Motion's layers and over the video, not on the video itself yet.
+
 ### The plain zip works with AI apps
 
 - **Claude, Codex, Antigravity and Cursor can start Dhvani's tools from the zip bundle** (`dhvani-x.y.z.zip`). Files they need were left out of it, so they stopped at once. The Windows, Mac and Linux apps always had them.

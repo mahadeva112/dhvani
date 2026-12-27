@@ -6,7 +6,8 @@
 import type { Effect, EffectType } from './model.ts';
 import { cssColor, numAt, parseColor, propAt, vecAt, type PropCtx } from './value.ts';
 import { borrowCanvas, returnCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
-import { runGpu, type GpuJob, type GpuPass } from './gpu.ts';
+import { madeFault, runGpu, type GpuJob, type GpuPass } from './gpu.ts';
+import type { MadeEffect } from './made.ts';
 
 export interface FxTarget {
   canvas: AnyCanvas;
@@ -44,7 +45,12 @@ export const EFFECT_PARAMS: Record<EffectType, Record<string, unknown>> = {
   posterizeTime: { fps: 12 },
   chromaticAberration: { amount: 6, angle: 0 },
   stroke: { color: '#ffffff', size: 4 },
+  // Its settings are its own: paramsOf.
+  custom: {},
 };
+/** An effect's settings with what they start at, a made one's own among them. */
+export const paramsOf = (e: Pick<Effect, 'type' | 'made'>): Record<string, unknown> =>
+  e.type === 'custom' ? Object.fromEntries(Object.entries(e.made?.settings ?? {}).map(([k, s]) => [k, s.def])) : EFFECT_PARAMS[e.type];
 
 export const fxNum = (e: Effect, k: string, pc: PropCtx) => numAt(e.p?.[k] as never, Number(EFFECT_PARAMS[e.type][k] ?? 0), pc);
 export const fxVec = (e: Effect, k: string, pc: PropCtx) => vecAt(e.p?.[k] as never, (EFFECT_PARAMS[e.type][k] as number[]) ?? [0, 0], pc);
@@ -345,8 +351,30 @@ export const GPU_FASTER = new Set<EffectType>([
 /** Effects that leave the picture as it is at these settings: nothing to run, on either path. */
 const NOOP = new Set<EffectType>(['echo', 'posterizeTime']);
 
+/** A made effect's settings at this moment, as its code gets them. */
+export const madeUniforms = (made: MadeEffect, p: Effect['p'], fx: FxCtx): Record<string, number | number[]> => ({
+  size: [fx.w / fx.s, fx.h / fx.s],
+  time: fx.pc.t,
+  ...Object.fromEntries(
+    Object.entries(made.settings).map(([k, s]) => {
+      const given = p?.[k];
+      if (s.kind === 'number') return [k, Math.min(s.max ?? Infinity, Math.max(s.min ?? -Infinity, numAt(given as never, s.def as number, fx.pc)))];
+      if (s.kind === 'point') return [k, vecAt(given as never, s.def as number[], fx.pc).slice(0, 2)];
+      if (s.kind === 'switch') return [k, propAt(given as never, s.def as never, fx.pc) ? 1 : 0];
+      return [k, parseColor(propAt(given as never, s.def as never, fx.pc))];
+    })
+  ),
+});
+
+const drawMade = (t: FxTarget, made: MadeEffect, e: Effect, fx: FxCtx) => {
+  if (runGpu(t, { passes: [{ shader: made, uniforms: madeUniforms(made, e.p, fx) }] }, fx.w, fx.h)) return;
+  // There is no other way to draw it: the picture stays as it was, and whoever asked is told.
+  fx.pc.errors?.add(`${made.name}: ${madeFault(made) ?? 'made effects need a graphics card with WebGL 2, which is not there'}`);
+};
+
 export const applyEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
   if (e.enabled === false || NOOP.has(e.type)) return;
+  if (e.type === 'custom') return e.made && drawMade(t, e.made, e, fx);
   const job = GPU_FASTER.has(e.type) ? gpuJobFor(e, fx) : null;
   if (job && runGpu(t, job, fx.w, fx.h)) return;
   try {

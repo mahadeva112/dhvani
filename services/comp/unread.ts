@@ -1,5 +1,6 @@
 import { EFFECT_PARAMS } from './effects.ts';
-import { BLEND_MODES, LAYER_TYPES, SURFACES } from './model.ts';
+import { checkMade, cleanMade } from './made.ts';
+import { BLEND_MODES, EFFECT_TYPES, LAYER_TYPES, SURFACES } from './model.ts';
 
 /*
  * What the engine does not know in a comp someone else wrote (an AI app): it
@@ -14,8 +15,15 @@ const oneOf = (list: readonly string[], v: unknown) => v === undefined || v === 
 
 const inEffects = (effects: unknown, on: string): string[] =>
   (Array.isArray(effects) ? effects : []).flatMap((e) => {
+    if (isObj(e) && e.type === 'custom') {
+      const made = cleanMade(e.made);
+      if (!made) return [`${on}: the made effect was left out: ${e.made === undefined ? 'give effect, its name' : checkMade(e.made)}`];
+      return Object.keys(isObj(e.p) ? e.p : {})
+        .filter((k) => !Object.hasOwn(made.settings, k))
+        .map((k) => `${on}: ${made.name} has no setting "${k}" (it has: ${Object.keys(made.settings).join(', ') || 'none'})`);
+    }
     const type = isObj(e) ? String(e.type) : String(e);
-    if (!Object.hasOwn(EFFECT_PARAMS, type)) return [`${on}: there is no effect "${type}" (there are: ${Object.keys(EFFECT_PARAMS).join(', ')})`];
+    if (!Object.hasOwn(EFFECT_PARAMS, type)) return [`${on}: there is no effect "${type}" (there are: ${EFFECT_TYPES.join(', ')}, and the made ones: dhvani_app_effects)`];
     const known = EFFECT_PARAMS[type as keyof typeof EFFECT_PARAMS];
     return Object.keys(isObj(e) && isObj(e.p) ? e.p : {})
       .filter((k) => !Object.hasOwn(known, k))
