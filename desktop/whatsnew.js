@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.88',
+    changes: [
+      'Editing the timeline stays smooth however long you have been working. Each edit used to save your whole undo history again, so the window stuck a little more with every hour of edits.',
+      'Zooming on a whole long dub is quicker, and Video edit plays much more smoothly when the whole timeline is in view.',
+      'Your projects and their undo steps carry over. If you open one in an older Dhvani afterwards, everything is there except its undo steps.',
+    ],
+  },
+  {
     version: '1.6.87',
     changes: [
       'The Retake window has a new look. The line’s words are the biggest thing in it, and a thin line under them shows how much of the slot they fill.',
