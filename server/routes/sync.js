@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import os from 'node:os';
 import { cancelledError } from '../lib/http.js';
 import express, { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
@@ -23,6 +24,7 @@ import { resolveJoinSettings } from '../lib/syncSettings.js';
 import { prepareClip, silenceLevel } from '../lib/syncRender.js';
 import { TTS_CONTEXT_CHARS, withSentenceEnd } from '../lib/ttsText.js';
 import { checkParts, lineArrays, ORIGINAL_SPEAKER, renderEdits } from '../lib/syncEdit.js';
+import { createStretchCache } from '../lib/stretchCache.js';
 import { runConversation } from '../lib/conversationDub.js';
 import { MIX_PEAK_MODES } from '../lib/speakerMix.js';
 import { checkGrammar } from '../lib/grammarCheck.js';
@@ -263,29 +265,35 @@ export const keptResultCount = () => results.size;
 const BANK_TTL_MS = 3 * 60 * 60 * 1000;
 const BANK_BYTES_LIMIT = 768 * 1024 * 1024;
 const BANK_IN_USE_MS = 30 * 60 * 1000;
-const STRETCH_CACHE_LIMIT = 200;
-const STRETCH_CACHE_BYTES = 128 * 1024 * 1024;
 const banks = new Map();
+/** The banks' lines as they play at another speed, kept from one edit render to the next. */
+const stretches = createStretchCache();
+/** ffmpegs an edit render runs at once: half the computer, so playing and drawing go on beside it. */
+const STRETCH_TOGETHER = Math.min(8, Math.max(2, Math.floor(os.cpus().length / 2)));
+const dropBank = (bankId) => {
+  banks.delete(bankId);
+  stretches.drop(bankId);
+};
 
 const BANK_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 export const keepBank = (bankId, { sampleRate, float, samples }, now = Date.now()) => {
-  banks.delete(bankId);
-  banks.set(bankId, { sampleRate, float, samples, usedAt: now, arrays: null, arraysKey: '', stretched: new Map() });
+  dropBank(bankId);
+  banks.set(bankId, { sampleRate, float, samples, usedAt: now, arrays: null, arraysKey: '' });
   let bytes = 0;
   for (const entry of banks.values()) bytes += entry.samples.byteLength;
   for (const [id, entry] of [...banks]) {
     if (bytes <= BANK_BYTES_LIMIT) break;
     if (id === bankId || now - entry.usedAt < BANK_IN_USE_MS) continue;
     bytes -= entry.samples.byteLength;
-    banks.delete(id);
+    dropBank(id);
   }
 };
 
 /** The bank kept under `bankId`, or null (exported for tests). */
 export const bankFor = (bankId) => {
   const now = Date.now();
-  for (const [id, entry] of banks) if (now - entry.usedAt > BANK_TTL_MS) banks.delete(id);
+  for (const [id, entry] of banks) if (now - entry.usedAt > BANK_TTL_MS) dropBank(id);
   const entry = banks.get(bankId);
   if (!entry) return null;
   entry.usedAt = now;
@@ -1861,9 +1869,13 @@ syncRouter.post(
   '/sync/edit/render',
   asyncHandler((req, res) => {
     // A render the app replaced while it waited is skipped: the app aborted it and nobody reads the reply.
+    // One replaced halfway stops there: the newest edit waited behind the whole of it (2026-12-27).
     let gone = false;
-    res.on('close', () => { gone = true; });
+    const replaced = new AbortController();
+    res.on('close', () => { gone = true; replaced.abort(); });
     return oneRenderAtATime(async () => {
+    // The word that it was replaced may be waiting behind the render that has just ended.
+    await new Promise((resolve) => setImmediate(resolve));
     if (gone) return;
     const { bankId, sampleRate, lines, speakerGains, parts, sourceDuration, edgeFade, multiSpeaker, peak, original, keep } = req.body || {};
     const entry = typeof bankId === 'string' ? bankFor(bankId) : null;
@@ -1917,7 +1929,6 @@ syncRouter.post(
     if (!entry.arrays || entry.arraysKey !== linesKey) {
       entry.arrays = lineArrays(bank);
       entry.arraysKey = linesKey;
-      entry.stretched.clear();
     }
 
     // The clips of the original are lines after the bank's, cut from their own samples.
@@ -1933,22 +1944,24 @@ syncRouter.post(
       throw new ApiError(`These edits can't be rendered: ${err.message}.`, { status: 400, code: 'bad_edit' });
     }
     const several = multiSpeaker === true;
-    // A stretched part is the same until its line, its samples or its speed change.
+    // A stretched part is the same until its samples or its speed change: kept by where they are in their bank.
+    const stretchOf = ({ line, from, to, rate }) => {
+      const { bankStart, length } = renderBank.lines[line];
+      return { owner: line < bankLines.length ? bankId : original.bankId, key: `${bankStart}:${length}:${from}:${to}:${rate}` };
+    };
+    const needed = new Map();
+    for (const part of checked) {
+      const { owner, key } = stretchOf(part);
+      if (!needed.has(owner)) needed.set(owner, new Set());
+      needed.get(owner).add(key);
+    }
+    stretches.begin(needed);
     const stretch = async (samples, rate, { line, from, to }) => {
-      const clip = originalLines[line - bankLines.length];
-      const cache = clip ? originalEntry.stretched : entry.stretched;
-      const key = clip ? `${clip.bankStart}:${clip.length}:${from}:${to}:${rate}` : `${line}:${from}:${to}:${rate}`;
-      const hit = cache.get(key);
+      const { owner, key } = stretchOf({ line, from, to, rate });
+      const hit = stretches.get(owner, key);
       if (hit) return hit;
-      const out = await timeStretch(samples, entry.sampleRate, rate);
-      cache.set(key, out);
-      let cached = 0;
-      for (const kept of cache.values()) cached += kept.byteLength;
-      while (cache.size > 1 && (cache.size > STRETCH_CACHE_LIMIT || cached > STRETCH_CACHE_BYTES)) {
-        const oldest = cache.keys().next().value;
-        cached -= cache.get(oldest).byteLength;
-        cache.delete(oldest);
-      }
+      const out = await timeStretch(samples, entry.sampleRate, rate, { signal: replaced.signal });
+      stretches.set(owner, key, out);
       return out;
     };
     const result = await renderEdits(
@@ -1961,10 +1974,13 @@ syncRouter.post(
         multiSpeaker: several,
         peak: MIX_PEAK_MODES.includes(peak) ? peak : 'float',
       },
-      { stretch }
-    );
+      { stretch, together: STRETCH_TOGETHER, stopped: () => gone }
+    ).catch((err) => {
+      if (gone) return null;
+      throw err;
+    });
     // Replaced while it rendered: nobody will fetch it, so don't encode or keep it.
-    if (gone) return;
+    if (gone || !result) return;
     const { float } = result;
     const encode = encodeWav(entry.sampleRate);
     const mix = await encode(result.track, { float });

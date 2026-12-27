@@ -64,6 +64,8 @@ const READ_AHEAD = 20;
 const KEEP_BEHIND = 10;
 /** How far the dub may drift from the original's clock before it is put back on it. */
 const MAX_DRIFT = 0.05;
+/** The same at `speed`: the original's clock is read that much more coarsely. */
+const driftAt = (speed: number) => MAX_DRIFT * Math.max(1, speed);
 /** Lead before the first part plays, so its start is never in the past. */
 const START_LEAD = 0.02;
 
@@ -323,7 +325,7 @@ export class LiveDubEngine {
    */
   setClips(clips: LiveClip[]) {
     this.clips = clips;
-    const stretches = new Set(clips.map((clip) => clip.stretchKey));
+    const stretches = new Set(clips.map((clip) => this.keyOf(clip)));
     for (const key of this.stretched.keys()) if (!stretches.has(key)) this.stretched.delete(key);
     for (const key of this.read.keys()) if (!stretches.has(key)) this.read.delete(key);
     const ids = new Set(clips.map((clip) => clip.id));
@@ -339,10 +341,11 @@ export class LiveDubEngine {
   /**
    * Keeps the dub on the original's clock: starts it if stopped, puts it back
    * if it drifted, and schedules the parts coming up. Call often while playing.
+   * At a speed other than 1 the dub keeps its pitch, as the original's player does.
    */
   follow(t: number, speed = 1) {
     const heard = this.now();
-    if (heard === null || this.clock?.speed !== speed || Math.abs(heard - t) > MAX_DRIFT) this.start(t, speed);
+    if (heard === null || this.clock?.speed !== speed || Math.abs(heard - t) > driftAt(speed)) this.start(t, speed);
     else this.schedule();
   }
 
@@ -375,8 +378,30 @@ export class LiveDubEngine {
 
   private start(t: number, speed: number) {
     this.stop();
+    if (speed !== this.speed) {
+      this.speed = speed;
+      const keys = new Set(this.clips.map((clip) => this.keyOf(clip)));
+      for (const key of this.stretched.keys()) if (!keys.has(key)) this.stretched.delete(key);
+      for (const key of this.read.keys()) if (!keys.has(key)) this.read.delete(key);
+    }
     this.clock = { t0: t + START_LEAD * speed, ctx0: this.ctx.currentTime + START_LEAD, speed };
     this.schedule();
+  }
+
+  /** The speed the timeline plays at, kept while stopped. */
+  private speed = 1;
+  /**
+   * The timeline's speed put into the part's own samples, pitch kept. Clips of
+   * whole files and V1's sound are too long for it: they play faster as they
+   * are, higher.
+   */
+  private speedIn(clip: LiveClip) {
+    return clip.file || clip.bed ? 1 : this.speed;
+  }
+  /** The part's samples as they play now: `stretchKey`, and the speed in them. */
+  private keyOf(clip: LiveClip) {
+    const speed = this.speedIn(clip);
+    return speed === 1 ? clip.stretchKey : `${clip.stretchKey}@${speed}`;
   }
 
   private schedule() {
@@ -406,7 +431,7 @@ export class LiveDubEngine {
     for (const clip of this.clips) {
       if (clip.start > now + READ_AHEAD) break;
       if (!this.fileOf(clip) || clip.start + clipLength(clip) < now - KEEP_BEHIND) continue;
-      near.add(clip.stretchKey);
+      near.add(this.keyOf(clip));
       this.readPart(clip);
     }
     // A part playing keeps its own buffer; this only lets the copy here go.
@@ -415,7 +440,8 @@ export class LiveDubEngine {
 
   private readPart(clip: LiveClip) {
     const file = this.fileOf(clip);
-    const key = clip.stretchKey;
+    const key = this.keyOf(clip);
+    const rate = clip.rate * this.speedIn(clip);
     if (!file || this.read.has(key) || this.reading.has(key)) return;
     this.reading.add(key);
     const sr = file.sampleRate;
@@ -423,7 +449,7 @@ export class LiveDubEngine {
       .read(Math.round(clip.bankFrom * sr), Math.round(clip.bankTo * sr))
       .then((channels) => {
         if (!this.reading.has(key) || this.fileOf(clip) !== file || channels[0].length === 0) return;
-        const out = Math.abs(clip.rate - 1) < 1e-6 ? channels : stretchSamples(channels, sr, clip.rate);
+        const out = Math.abs(rate - 1) < 1e-6 ? channels : stretchSamples(channels, sr, rate);
         const buffer = this.ctx.createBuffer(out.length, out[0].length, sr);
         out.forEach((data, ch) => buffer.copyToChannel(data, ch));
         this.read.set(key, buffer);
@@ -437,24 +463,26 @@ export class LiveDubEngine {
   private bufferFor(clip: LiveClip): { buffer: AudioBuffer; offset: number } | null {
     if (this.fileOf(clip)) {
       // Read from the file, stretched already: silent until it is read, then it joins.
-      const buffer = this.read.get(clip.stretchKey);
+      const buffer = this.read.get(this.keyOf(clip));
       if (buffer) return { buffer, offset: 0 };
       this.readPart(clip);
       return null;
     }
     const audio = clip.file ? this.files[clip.file] ?? null : clip.original ? this.original : this.bank;
     if (!audio) return null;
-    if (Math.abs(clip.rate - 1) < 1e-6) return { buffer: audio, offset: clip.bankFrom };
-    let buffer = this.stretched.get(clip.stretchKey);
+    const rate = clip.rate * this.speedIn(clip);
+    if (Math.abs(rate - 1) < 1e-6) return { buffer: audio, offset: clip.bankFrom };
+    const key = this.keyOf(clip);
+    let buffer = this.stretched.get(key);
     if (!buffer) {
       const sr = audio.sampleRate;
       const from = Math.round(clip.bankFrom * sr);
       const to = Math.min(audio.length, Math.round(clip.bankTo * sr));
       const channels = Array.from({ length: audio.numberOfChannels }, (_, ch) => audio.getChannelData(ch).subarray(from, to));
-      const out = stretchSamples(channels, sr, clip.rate);
+      const out = stretchSamples(channels, sr, rate);
       buffer = this.ctx.createBuffer(out.length, out[0].length, sr);
       out.forEach((data, ch) => buffer!.copyToChannel(data, ch));
-      this.stretched.set(clip.stretchKey, buffer);
+      this.stretched.set(key, buffer);
     }
     return { buffer, offset: 0 };
   }
@@ -471,7 +499,9 @@ export class LiveDubEngine {
     const { buffer, offset } = audio;
     const source = this.ctx.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.value = clock.speed;
+    // What of the timeline's speed is not in the samples already.
+    const inSamples = this.speedIn(clip);
+    source.playbackRate.value = clock.speed / inSamples;
     const gain = this.ctx.createGain();
     const fade = this.ctx.createGain();
     source.connect(gain);
@@ -500,7 +530,7 @@ export class LiveDubEngine {
     gain.gain.value = values[0];
     gain.gain.setValueCurveAtTime(values, when, left / clock.speed);
 
-    source.start(when, Math.min(buffer.duration, offset + into), left);
+    source.start(when, Math.min(buffer.duration, offset + into / inSamples), left / inSamples);
     this.playing.set(clip.id, { source, fade });
   }
 }

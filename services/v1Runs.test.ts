@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanRuns, dropPiece, edgeLimits, editEdge, piecesOf, insertMap, liftMap, mapRuns, movedTime, rippleMap, runGaps, runsEnd, runsOf, savedRuns, shiftMap, sourceAt, timelineAt, type V1Runs } from './v1Runs.ts';
+import { cleanRuns, dropPiece, edgeLimits, editEdge, piecesOf, playedOf, insertMap, liftMap, mapRuns, movedTime, rippleMap, runGaps, runsEnd, runsOf, savedRuns, shiftMap, sourceAt, timelineAt, type V1Runs } from './v1Runs.ts';
 
 const whole = runsOf(null, 30);
 const cuts = [0, 5.5, 11, 17.4, 23.6, 30];
@@ -125,4 +125,14 @@ test('a Blade cut in one stretch of the video holds a sound cut elsewhere, and j
   assert.deepEqual(quiet.runs, [{ at: 0, from: 0, to: 12 }, { at: 12, from: 12, to: 30, si: 1.5 }]);
   assert.deepEqual(soundRuns(quiet.runs), [{ at: 0, from: 0, to: 12 }, { at: 13.5, from: 13.5, to: 30 }]);
   assert.equal(savedRuns(resetSound(piecesOf(quiet.runs, null), 30, 1), 30), null);
+});
+
+test('what is left of a line once a piece of V1 is deleted: nothing of the part that went', () => {
+  const runs = [{ at: 0, from: 0, to: 7.5 }, { at: 13, from: 13, to: 65 }];
+  assert.deepEqual(playedOf(null, 5, 9), [{ start: 5, end: 9 }]);
+  assert.deepEqual(playedOf(runs, 5, 9), [{ start: 5, end: 7.5 }]);
+  assert.deepEqual(playedOf(runs, 8, 12), []);
+  assert.deepEqual(playedOf(runs, 7, 14), [{ start: 7, end: 7.5 }, { start: 13, end: 14 }]);
+  // A cut the sound runs on through is no gap.
+  assert.deepEqual(playedOf([{ at: 0, from: 0, to: 5 }, { at: 5, from: 5, to: 9 }], 4, 6), [{ start: 4, end: 6 }]);
 });

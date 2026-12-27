@@ -2241,14 +2241,24 @@ export default function App() {
    * While Edit timing is open, the dub is played live from the sync's lines
    * (liveDubEngine.ts), as a DAW plays its clips: an edit is heard at once and
    * playback never stops for the render, which carries on in the background
-   * for the file. The original stays the clock. At a speed other than 1x the
-   * synced dub's file plays as before, since the live dub would change pitch.
+   * for the file. The original stays the clock. So at every speed: at 1.25x
+   * and the like the file used to play instead, and a line deleted was heard
+   * until the next render was in, over a minute on a two-hour dub (user, 2026-12-27).
    */
   // The bank, as Edit timing opened it: its peaks with its file (a long dub) or decoded whole.
-  const [editTimingAudio, setEditTimingAudio] = useState<WaveAudio | null>(null);
+  // Closed (`open` false), it plays on until the file has the last edits: the file from before them still has what was deleted.
+  const [timelineAudio, setTimelineAudio] = useState<{ audio: WaveAudio; jobId: string; bankId: string; open: boolean } | null>(null);
+  const editTimingAudio =
+    timelineAudio && timelineAudio.jobId === activeJobId && timelineAudio.bankId === activeJob?.syncBank?.bankId && (timelineAudio.open || activeStep === 3)
+      ? timelineAudio.audio
+      : null;
+  const handleEditTimingAudio = (audio: WaveAudio | null) =>
+    setTimelineAudio((now) => (audio && activeJob?.syncBank ? { audio, jobId: activeJob.id, bankId: activeJob.syncBank.bankId, open: true } : now && { ...now, open: false }));
   const timelinePlaying = playsSynced && Boolean(editTimingAudio && activeJob?.syncBank);
-  const liveDub = timelinePlaying && playbackRate === 1;
-  const liveInsertAudio = timelinePlaying && Boolean(activeJob?.syncAudioTracks?.length);
+  const liveDub = timelinePlaying;
+  /** The timeline is open and the dub plays live: the file can wait for a pause in the work. */
+  const timelineOpenRef = useRef(false);
+  timelineOpenRef.current = liveDub && Boolean(timelineAudio?.open);
   /*
    * V1 in pieces (services/v1Runs.ts): the original plays from them, by the
    * live dub's own engine, and its element runs on unheard as the clock.
@@ -2337,22 +2347,21 @@ export default function App() {
     audioParts(edits, tracks, trackFiles)
       .filter(({ track }) => !silenced.has(track))
       .map(({ part, file, track }) => ({ part, file, gain: 10 ** ((tracks?.find((t) => t.id === track)?.gainDb ?? 0) / 20) }));
-  // At other speeds the synced dub's player keeps its pitch and all imported tracks follow it.
   const liveDubClips = useMemo(
     () =>
-      (liveDub || liveInsertAudio) && liveBank
+      liveDub && liveBank
         ? liveClips(
-            liveDub ? liveBank : { ...liveBank, lines: [] },
+            liveBank,
             activeJob?.syncEdits,
             liveMulti,
             // The clips of the original have no solo of their own: a solo anywhere leaves them out.
-            liveDub && activeJob && !soloing ? originalParts(activeJob.syncEdits, sourceDurationOf(activeJob)) : [],
+            activeJob && !soloing ? originalParts(activeJob.syncEdits, sourceDurationOf(activeJob)) : [],
             liveSilenced,
             liveTrackParts(activeJob?.syncEdits, activeJob?.syncAudioTracks, silencedTracks)
           )
         : [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [liveDub, liveInsertAudio, liveBank, activeJob?.syncEdits, activeJob?.syncBaseReport, activeJob?.audioBuffer, liveSilenced, activeJob?.syncAudioTracks, silencedTracks, trackFiles, soloing]
+    [liveDub, liveBank, activeJob?.syncEdits, activeJob?.syncBaseReport, activeJob?.audioBuffer, liveSilenced, activeJob?.syncAudioTracks, silencedTracks, trackFiles, soloing]
   );
   /** What the track picked in the player leaves of a mix: the original alone, the dub alone, or both. */
   const heardClips = (dub: LiveClip[]): LiveClip[] => {
@@ -2397,11 +2406,11 @@ export default function App() {
   } | null>(null);
   liveDubInputRef.current = activeJob && liveBank
     ? {
-        bank: liveDub ? liveBank : { ...liveBank, lines: [] },
+        bank: liveBank,
         multiSpeaker: Boolean(activeJob.syncBaseReport?.mix),
         sourceDuration: sourceDurationOf(activeJob),
         silenced: liveSilenced,
-        soloing: !liveDub || soloing,
+        soloing,
         trackParts: (edits) => liveTrackParts(edits, activeJob.syncAudioTracks, silencedTracks),
       }
     : null;
@@ -3131,7 +3140,7 @@ export default function App() {
   }, [liveDub, timelinePlaying, soloing, Boolean(liveRuns), mixer.setLive, pauseAll, startPlayback, overrunTime, seekAll]);
 
   useEffect(() => {
-    if (!(liveDub || liveInsertAudio || liveRuns) || !editTimingAudio) return;
+    if (!liveDub || !editTimingAudio) return;
     let engine: LiveDubEngine | null = null;
     const tick = () => {
       const el = heardElement();
@@ -3161,11 +3170,29 @@ export default function App() {
       engine?.dispose();
       liveEngineRef.current = null;
     };
-  }, [liveDub, liveInsertAudio, Boolean(liveRuns), editTimingAudio, heardElement, mixer.liveOutput, soundGeneration, overrunTime]);
+  }, [liveDub, Boolean(liveRuns), editTimingAudio, heardElement, mixer.liveOutput, soundGeneration, overrunTime]);
 
   useEffect(() => {
     liveEngineRef.current?.setClips(livePlays);
   }, [livePlays]);
+
+  /*
+   * The timeline closed: its audio goes once the dub's file has the last
+   * edits and its element can play from where the playhead is.
+   */
+  const timelineAudioWaits = Boolean(timelineAudio && !timelineAudio.open);
+  useEffect(() => {
+    if (!timelineAudioWaits || (editTimingAudio && activeJob?.syncRenderDue)) return;
+    const letGo = () => setTimelineAudio((now) => (now?.open ? now : null));
+    if (!editTimingAudio || !isPlayingRef.current) return letGo();
+    const until = Date.now() + 5000;
+    const timer = window.setInterval(() => {
+      if ((synthAudioRef.current?.readyState ?? 4) < 3 && isPlayingRef.current && Date.now() < until) return;
+      window.clearInterval(timer);
+      letGo();
+    }, 60);
+    return () => window.clearInterval(timer);
+  }, [timelineAudioWaits, editTimingAudio, activeJob?.syncRenderDue, synthAudioUrl]);
   useEffect(() => {
     liveEngineRef.current?.setFiles(trackBuffersRef.current);
   }, [trackBuffers]);
@@ -4041,7 +4068,7 @@ export default function App() {
   const scheduleSyncEditRender = (
     jobId: string,
     input: { bank: NonNullable<BatchJob['syncBank']>; bankBlob: Blob | null | undefined; baseReport: NonNullable<BatchJob['syncReport']>; edits: SyncEdits | null; sourceDuration: number; source: WaveAudio | null | undefined },
-    delay = liveDubRef.current && jobId === activeJobIdRef.current ? LIVE_EDIT_RENDER_DELAY_MS : SYNC_EDIT_RENDER_DELAY_MS
+    delay = timelineOpenRef.current && jobId === activeJobIdRef.current ? LIVE_EDIT_RENDER_DELAY_MS : SYNC_EDIT_RENDER_DELAY_MS
   ) => {
     cancelSyncEditRender(jobId);
     // No line and no dub edit (Edit only's silent dub): its file is already right, and its empty bank is nothing to render.
@@ -4137,9 +4164,9 @@ export default function App() {
   // The file is wanted soon when the dub no longer plays live, and for the project left behind and the voice changer.
   useEffect(() => {
     for (const id of Object.keys(syncEditRunsRef.current)) {
-      if (!liveDub || id !== activeJobId || isVoiceChangerOpen || isQueueModalOpen) startWaitingRender(id);
+      if (!timelineOpenRef.current || id !== activeJobId || isVoiceChangerOpen || isQueueModalOpen) startWaitingRender(id);
     }
-  }, [liveDub, activeJobId, isVoiceChangerOpen, isQueueModalOpen, syncEditStatus.state]);
+  }, [liveDub, timelineAudio?.open, activeJobId, isVoiceChangerOpen, isQueueModalOpen, syncEditStatus.state]);
 
   // Edits the dub's file never got (Dhvani closed first, or a Sync that was then stopped): it is rendered now.
   useEffect(() => {
@@ -9749,7 +9776,7 @@ export default function App() {
           syncEditStatus={syncEditStatus}
           onDubReady={dubReady}
           syncEditLive={liveDub}
-          onEditTimingAudio={setEditTimingAudio}
+          onEditTimingAudio={handleEditTimingAudio}
           onSyncEditDraft={handleSyncEditDraft}
           speakerMonitor={speakerMonitor}
           onSpeakerLevelChange={handleSpeakerLevelChange}

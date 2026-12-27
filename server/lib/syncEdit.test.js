@@ -240,3 +240,30 @@ test('one line turned up past full scale leaves every other line as loud as it w
     assert.deepEqual(after.track.subarray(...span), before.track.subarray(...span));
   }
 });
+
+test('parts are stretched several at a time, each at its own place, and a render that is replaced stops', async () => {
+  const { bank } = await sync();
+  const parts = asSynced(bank).map((part, n) => ({ ...part, rate: [1.1, 1.25, 1.4][n] }));
+  const half = (samples, rate) => samples.slice(0, Math.round(samples.length / rate));
+  const one = await renderEdits({ bank, arrays: lineArrays(bank), parts: checkParts(parts, bank), sourceDuration: 10 }, { stretch: async (samples, rate) => half(samples, rate) });
+  let going = 0;
+  let most = 0;
+  const stretch = async (samples, rate) => {
+    most = Math.max(most, ++going);
+    // The first asked for ends last.
+    await new Promise((done) => setTimeout(done, rate === 1.1 ? 15 : 2));
+    going -= 1;
+    return half(samples, rate);
+  };
+  const several = await renderEdits({ bank, arrays: lineArrays(bank), parts: checkParts(parts, bank), sourceDuration: 10 }, { stretch, together: 3 });
+  assert.equal(most, 3);
+  assert.deepEqual(several.track, one.track, 'the very same samples as one after another');
+
+  let calls = 0;
+  const stopped = await renderEdits(
+    { bank, arrays: lineArrays(bank), parts: checkParts(parts, bank), sourceDuration: 10 },
+    { stretch: async (samples, rate) => { calls += 1; return half(samples, rate); }, stopped: () => calls > 0 }
+  );
+  assert.equal(stopped, null);
+  assert.equal(calls, 1, 'no more lines are stretched for it');
+});

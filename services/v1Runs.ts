@@ -161,6 +161,21 @@ export const soundRuns = <T extends V1Runs | null | undefined>(runs: T): T => {
   ) as T;
 };
 
+/** What `start`–`end` of the timeline still plays of `runs`, runs that follow on joined; all of it without runs. */
+export const playedOf = (runs: V1Runs | null | undefined, start: number, end: number): { start: number; end: number }[] => {
+  if (!runs) return end > start ? [{ start, end }] : [];
+  const out: { start: number; end: number }[] = [];
+  for (const run of runs) {
+    const a = Math.max(start, run.at);
+    const b = Math.min(end, runEnd(run));
+    if (b - a <= EPS) continue;
+    const last = out[out.length - 1];
+    if (last && a - last.end <= EPS) last.end = b;
+    else out.push({ start: a, end: b });
+  }
+  return out;
+};
+
 /* ---------- Maps ---------- */
 
 const region = (start: number, end: number, by: number | null): Region => ({ start: ms(start), end: end === Infinity ? Infinity : ms(end), by: by === null ? null : ms(by) });
