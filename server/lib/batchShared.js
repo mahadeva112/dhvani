@@ -1228,6 +1228,9 @@ var languageFit = (voice, languageName) => {
   return (voice.verified_languages || []).some((l) => baseCode(l.language) === code) ? 1 : 0;
 };
 
+// services/speakerVoice.ts
+import { isLastingVoice } from "./endingVoices.js";
+
 // services/speakers.ts
 var DEFAULT_SPEAKER = "Speaker";
 var speakerOf = (segment) => (segment.speaker || "").trim() || DEFAULT_SPEAKER;
@@ -1389,8 +1392,8 @@ var autoCastPlan = (speakers, voices, wish) => {
       const rank = kind === "child" && gender && !sex ? used.length : usedRank(used, v.voice);
       const indian = indianDub && isIndianVoice(v.voice) ? 1 : 0;
       const plain = kind === "child" || !PLAYFUL.test(v.voice.name || "") ? 1 : 0;
-      return { ...v, sex, rank, plain, indian, fit: languageScore(v.voice, language) };
-    }).sort((a, b) => a.rank - b.rank || b.plain - a.plain || (kind === "child" ? b.indian - a.indian : 0) || b.fit - a.fit || b.indian - a.indian || b.sex - a.sex || a.order - b.order);
+      return { ...v, sex, rank, plain, indian, lasts: isLastingVoice(v.voice.voice_id) ? 1 : 0, fit: languageScore(v.voice, language) };
+    }).sort((a, b) => b.lasts - a.lasts || a.rank - b.rank || b.plain - a.plain || (kind === "child" ? b.indian - a.indian : 0) || b.fit - a.fit || b.indian - a.indian || b.sex - a.sex || a.order - b.order);
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {

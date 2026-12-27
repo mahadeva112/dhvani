@@ -9,6 +9,7 @@ import { AUDIO_TAGS, addDeliveryCuesToPassages } from '../../lib/deliveryCues.js
 import { performanceTag } from '../../lib/sourceCues.js';
 import { PAUSE_MARK, spokenPause } from '../../lib/linePauses.js';
 import { isTagName } from '../../lib/lineTags.js';
+import { endingVoice } from '../../lib/endingVoices.js';
 import { decodeAudio, encodeAudio, parseOutputFormat, readWholeToSend } from '../../lib/media.js';
 import { pcmToWav } from '../../lib/wav.js';
 import { cancelledError } from '../../lib/http.js';
@@ -246,6 +247,22 @@ const resolveSettings = async (voiceId, voiceSettings, apiKey) => {
   }
 };
 
+/**
+ * Rethrows a refused read. When ElevenLabs does not know the voice and it is
+ * one it took away (lib/endingVoices.js), the message says so and names the
+ * voice it suggests; the status stays, since callers go by it.
+ */
+const sayEndedVoice = (voiceId) => (err) => {
+  const ending = endingVoice(String(voiceId || '').trim());
+  if (!ending || ![400, 404, 422].includes(err?.status) || !/voice/i.test(`${err.message} ${err.details ?? ''}`)) throw err;
+  throw new ApiError(`${ending.name} is no longer on ElevenLabs. Pick another voice in Cast${ending.instead ? `; ElevenLabs suggests ${ending.instead.name}` : ''}.`, {
+    status: err.status,
+    code: 'voice_ended',
+    provider: 'elevenlabs',
+    details: err.details ?? err.message,
+  });
+};
+
 /** The endpoint and body of one text-to-speech request. */
 const speechRequest = async (
   { voiceId, text, modelId, outputFormat = 'mp3_44100_128', voiceSettings, previousText, nextText, previousRequestIds, seed, performanceTags = false, ownTags = false },
@@ -286,7 +303,7 @@ const speechRequest = async (
 export const synthesizeSpeech = async (request, { apiKey, signal, stream = false } = {}) => {
   // The streaming endpoint takes the same body and sends audio as it is generated.
   const { path, body } = await speechRequest(request, { apiKey, endpoint: stream ? '/stream' : '' });
-  return elevenLabsBinary(path, body, { apiKey, signal });
+  return elevenLabsBinary(path, body, { apiKey, signal }).catch(sayEndedVoice(request.voiceId));
 };
 
 /**
@@ -298,7 +315,7 @@ export const synthesizeSpeech = async (request, { apiKey, signal, stream = false
  */
 export const synthesizeSpeechTimed = async (request, { apiKey, signal } = {}) => {
   const { path, body } = await speechRequest(request, { apiKey, endpoint: '/with-timestamps' });
-  const response = await elevenLabsBinary(path, body, { apiKey, signal, accept: 'application/json' });
+  const response = await elevenLabsBinary(path, body, { apiKey, signal, accept: 'application/json' }).catch(sayEndedVoice(request.voiceId));
   const data = await response.json();
   const alignment = data?.alignment;
   const timed =
@@ -749,7 +766,7 @@ export const speechToSpeech = async (
     `/voice-changer/${encodeURIComponent(cleanVoiceId)}?output_format=${encodeURIComponent(format)}`,
     form,
     { apiKey, signal }
-  );
+  ).catch(sayEndedVoice(cleanVoiceId));
 };
 
 /** Formats stem separation is asked for, best first: WAV 44.1 kHz needs the Pro plan, MP3 192 kbps Creator and up. */

@@ -4,6 +4,7 @@ import { AudioSegment, DubMixReport, DubStem, MixPeakMode, SpeakerVoice } from '
 import { SpeakerSummary, SpeakerSlip, speakerOf } from '../services/speakers';
 import { mergeSuggestions, type VoiceMatch } from '../services/voiceMatch';
 import type { Voice } from '../services/elevenLabsService';
+import { endingVoice } from '../server/lib/endingVoices.js';
 import type { VoiceRateState } from '../services/voiceRate';
 import { PLAYHEAD_RED } from './TimelineControls';
 import { Select } from './Select';
@@ -511,7 +512,7 @@ export const SpeakerCueNotes: React.FC<{
 
 const voiceName = (voiceId: string, voices: Voice[]) => {
   const voice = voices.find((v) => v.voice_id === voiceId);
-  return ((voice?.name || 'Voice not in your library').split(/\s+[-–—|]\s+/)[0] || '').trim();
+  return ((voice?.name || endingVoice(voiceId)?.name || 'Voice not in your library').split(/\s+[-–—|]\s+/)[0] || '').trim();
 };
 
 /** A voice's speaking rate after its role: its syllables a second, or that it is being measured. */
@@ -584,6 +585,7 @@ export const CastCard: React.FC<{
         const own = cast?.[s.name]?.voiceId;
         const voiceId = own || mainVoiceId;
         const name = voiceName(voiceId, availableVoices);
+        const ending = endingVoice(voiceId);
         return (
           // One line a speaker: who, how much of the speech, the voice, and whether it is their own.
           <div key={s.name} className="flex items-center gap-2 py-1">
@@ -599,6 +601,7 @@ export const CastCard: React.FC<{
             ) : (
               <span className="flex-1 min-w-0 truncate text-[12.5px] text-slate-100" title={name}>
                 {name}
+                {ending && <span className="text-[11px] text-amber-300"> · {ending.note}</span>}
                 <span className="text-[11px] text-slate-500 tabular-nums">
                   {' · '}
                   {own ? 'Own voice' : 'Main voice'}

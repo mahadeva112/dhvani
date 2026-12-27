@@ -30,6 +30,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { searchVoices } from '../server/lib/voiceSearch.js';
+import { endingVoice } from '../server/lib/endingVoices.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO_DIR = path.resolve(here, '..');
@@ -350,6 +351,7 @@ server.registerTool(
     description:
       'Voices the dub can use: ElevenLabs voices on the account (or Cartesia). Returns id, name and labels of up to `limit` voices ' +
       'that match every word of `search`, best first (a name in any script, a language, a gender, an age, a style: "hindi woman calm"). Pass an id to dhvani_speak or dhvani_dub_start. ' +
+      'One with `stops` is being taken away by ElevenLabs: tell the user, and offer `suggestedInstead` when it is there. ' +
       'A large account takes up to a minute to list the first time; if it says so, call again.',
     inputSchema: {
       provider: z.enum(['elevenlabs', 'cartesia']).default('elevenlabs'),
@@ -362,7 +364,10 @@ server.registerTool(
     const list = await Promise.race([loadVoices(provider), sleep(VOICES_WAIT_MS).then(() => null)]);
     if (!list) return text({ loading: true, next: 'The voice list is still being read from the provider. Call dhvani_voices again in a moment.' });
     const found = searchVoices(list, search || '');
-    const voices = found.slice(0, limit).map(({ verified_languages: _verified, description: _description, ...voice }) => voice);
+    const voices = found.slice(0, limit).map(({ verified_languages: _verified, description: _description, ...voice }) => {
+      const ending = endingVoice(voice.id);
+      return ending ? { ...voice, stops: ending.note, ...(ending.instead && { suggestedInstead: ending.instead }) } : voice;
+    });
     return text({ total: list.length, matched: found.length, voices });
   })
 );

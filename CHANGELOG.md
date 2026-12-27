@@ -16,6 +16,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Auto cast gives him a voice of the dub language** when you keep none: a Tamil dub no longer starts in a Nepali one. In a language he has no voice for, it is a general clone of him.
 - **A child is given a child's voice, and a crowd a crowd's.** "Lover Boy", "Girl Next Door" and "Children's Storyteller" are grown-ups, and a voice is no crowd for having "people" in its name.
 
+### Voices ElevenLabs is taking away
+
+- **Nineteen of ElevenLabs' own voices (Roger, Sarah, George, Brian, Lily and others) stop after 31 December 2026.** Dhvani says so wherever one is shown: in Cast, beside the main voice and beside each speaker.
+- **See … instead** in Cast opens the voice ElevenLabs suggests, to hear before you pick it. It is not the same voice, so nothing is changed for you.
+- **Auto cast takes one of these only when there is no other.** In Cast they stand after the voices that stay.
+- After that day, a line that cannot be read for this reason says so, and names the suggested voice.
+
 ### Texts, clips and masks that stick to a moving thing
 
 - **Pick a text, then Position › Stick to a thing › Pick a thing, and draw a box round the thing.** The text goes with it and grows and shrinks with it; Turn too turns it as well. When the thing is hidden for a moment, it is found again after. Dragged somewhere else, the text stays stuck from there.
