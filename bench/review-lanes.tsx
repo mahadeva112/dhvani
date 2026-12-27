@@ -1,6 +1,6 @@
 // Review's lanes in the real player, on a few made-up
 // lines and a made-up voice: a short dub, a long one, one with no pause marks,
-// one that reads on through a pause. Lines can be moved, stretched, cut and
+// one cut at a pause, one cut there only if the voice pauses. Lines can be moved, stretched, cut and
 // typed in as in Review; nothing is saved. Open bench/review-lanes.html on the
 // Vite dev server (launch config "bench").
 // Nothing here reaches the app's build: Vite builds index.html only.
@@ -8,10 +8,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { ReviewWaveformPlayer } from '../components/ReviewWaveformPlayer';
-import { DubEstimateLane, PauseTicksLane, type PlaceDrag, type StretchDraft } from '../components/SyncPreviewPanel';
-import { LineColumns, SourceLineLane } from '../components/review/LineColumns';
+import { DubEstimateLane, type PlaceDrag, type StretchDraft } from '../components/SyncPreviewPanel';
+import { LineColumns, SourceLineLane, SourcePauses } from '../components/review/LineColumns';
 import { hueOf } from '../components/lineColors';
-import { withCut, withLinePlaces, withLineRate, withLineRates, withPartStart } from '../services/linePlaces';
+import { withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseChoice } from '../services/linePlaces';
 import type { SyncPreview, SyncPreviewUnit } from '../services/syncService';
 import type { AudioSegment } from '../types';
 
@@ -23,7 +23,7 @@ const LINES: { src: [number, number, string][]; dub: string; seconds: number }[]
   { src: [[17.85, 19.05, 'or mental dullness,']], dub: 'या मन सुस्त हो जाए,', seconds: 1.3 },
   { src: [[19.75, 22.67, 'one can use this time towards establishing']], dub: 'ऐसा होने के बजाय, भीतर स्थिरता की ओर बढ़ा जा सकता है,', seconds: 4.2 },
   { src: [[23.4, 25.7, 'a certain stability within.']], dub: 'एक ठहराव की ओर।', seconds: 1.6 },
-  { src: [[26.1, 28.6, 'If you do the right things'], [29.2, 31.4, 'the right things will happen to you.']], dub: 'अगर आप सही चीज़ें करते हैं, तो आपके साथ भी सही ही होगा।', seconds: 5.1 },
+  { src: [[26.1, 28.6, 'If you do the right things'], [29.2, 31.4, 'the right things will happen to you.']], dub: 'अगर आप सही चीज़ें करते हैं, [pause 0.6s] तो आपके साथ भी सही ही होगा।', seconds: 5.1 },
 ];
 const REPEATS = Math.max(1, Number(new URLSearchParams(location.search).get('repeat')) || 4);
 const LOOP_SECONDS = 32;
@@ -134,7 +134,7 @@ function Bench() {
   };
   const preview = useMemo(() => {
     const draft = placeDrag ?? (stretchDraft?.start !== undefined ? { key: stretchDraft.key, part: 0, start: stretchDraft.start ?? null } : null);
-    return withLinePlaces(withLineRates(makePreview(segments), segments, stretchDraft), segments, draft, null) as SyncPreview;
+    return withLinePlaces(withLineRates(makePreview(segments), segments, stretchDraft), segments, draft, { minPause: 0.3, maxInsert: 5 }) as SyncPreview;
   }, [segments, placeDrag, stretchDraft]);
   const { units } = preview;
   const spans = useMemo(() => units.map((u) => ({ from: u.srcStart, to: u.srcEnd, color: hueOf(u.index) })), [units]);
@@ -170,11 +170,13 @@ function Bench() {
         fastLabel="Too long"
         lineSpans={spans}
         columns={({ start, span, time: t, layers }) => (
-          <LineColumns units={units} windowStart={start} windowSeconds={span} numbers={layers.numbers} currentKey={litAt(t)} selectedKey={picked} />
+          <>
+            <LineColumns units={units} segments={segments} windowStart={start} windowSeconds={span} numbers={layers.numbers} currentKey={litAt(t)} selectedKey={picked} />
+            {layers.pauses && <SourcePauses units={units} segments={segments} windowStart={start} windowSeconds={span} />}
+          </>
         )}
-        pausesRow={({ start, span }) => <PauseTicksLane units={units} segments={segments} windowStart={start} windowSeconds={span} />}
         sourceRow={({ start, span, time: t, layers }) => (
-          <SourceLineLane units={units} segments={segments} windowStart={start} windowSeconds={span} pauses={layers.pauses} currentKey={litAt(t)} />
+          <SourceLineLane units={units} segments={segments} windowStart={start} windowSeconds={span} currentKey={litAt(t)} />
         )}
         belowWave={({ start, span, time: t, layers }) => (
           <DubEstimateLane
@@ -189,6 +191,7 @@ function Bench() {
             }}
             onPlace={(u, letters, at) => place(u, (was) => withPartStart(was, u, letters, at))}
             onCut={(u, letters, on) => place(u, (was) => withCut(was, u, letters, on))}
+            onPauseChoice={(u, letters, choice, at) => place(u, (was) => withPauseChoice(was, u, letters, choice, at))}
             onEditLine={(u, text) => setSegments((was) => was.map((seg) => (String(seg.id) === u.key ? { ...seg, textTarget: text, targetText: text } : seg)))}
             placeDrag={placeDrag}
             setPlaceDrag={setPlaceDrag}

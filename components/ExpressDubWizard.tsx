@@ -224,13 +224,13 @@ import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } 
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
-import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
+import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
 import { LineTagsButton } from './review/LineTagEditor';
 import { BulkTagBar } from './review/BulkTagBar';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
-import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseSkip } from '../services/linePlaces';
+import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseChoice, type PauseChoice } from '../services/linePlaces';
 import type { WordingRequest } from './TakesPanel';
 import type { ChangedVoice, RetakeVoiceProgress } from '../services/changedVoices';
 import { stripPauses } from '../server/lib/linePauses.js';
@@ -238,7 +238,7 @@ import type { RateBasis, VoiceRateState } from '../services/voiceRate';
 import { VoiceRateCard } from './VoiceRateCard';
 import type { SpeakerMonitor } from '../services/speakerLevels';
 import type { RewriteDirection } from './SyncPreviewPanel';
-import { LineColumns, SourceLineLane } from './review/LineColumns';
+import { LineColumns, SourceLineLane, SourcePauses } from './review/LineColumns';
 import { FitBar, FitMenuFooter, fitBarParts, needsFix, pauseAdvice } from './FinalScriptFit';
 import { SaveScriptMenu, type ScriptScope } from './SaveScriptMenu';
 import { DOCX_MIME, buildScriptDocx, scriptDocxFileName, scriptDocxRows } from '../services/scriptDocx';
@@ -3184,8 +3184,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return start === undefined ? rated : withPartStart(rated, unit, 0, start);
     });
   };
-  /** Turns a line's cut at the original's pause off, or back on. */
-  const skipPauseCut = (unit: SyncPreviewUnit, letters: number, skip: boolean) => setLinePlace(unit, (place) => withPauseSkip(place, unit, letters, skip));
+  /** At one of the original's pauses: Sync's own judgement, always a cut, or none. */
+  const choosePause = (unit: SyncPreviewUnit, letters: number, choice: PauseChoice, start: number | null) => setLinePlace(unit, (place) => withPauseChoice(place, unit, letters, choice, start));
   /** Where the original's words start, for a dragged dub line to snap to. */
   const sourceWordStarts = useMemo(
     () => segments.flatMap((seg) => (seg.words || []).filter((w) => /[\p{L}\p{N}]/u.test(String(w.text ?? '')) && Number.isFinite(w.start)).map((w) => w.start)),
@@ -5216,7 +5216,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       onCut={cutLine}
                       // Words typed in a line's bar go into the script, spread over its cues as a wording is.
                       onEditLine={(u, text) => applyPreviewLine(u, text)}
-                      onSkipPause={skipPauseCut}
+                      onPauseChoice={choosePause}
                       placeDrag={placeDrag}
                       setPlaceDrag={setPlaceDrag}
                       snapTimes={sourceWordStarts}
@@ -5241,27 +5241,26 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             columns={
               linePreview && !hearingDub && !awaitingScript
                 ? ({ start, span, time, layers }) => (
+                    <>
                     <LineColumns
                       units={linePreview.units}
+                      segments={segments}
                       windowStart={start}
                       windowSeconds={span}
                       numbers={layers.numbers}
                       currentKey={lineLitAt(time)}
                       selectedKey={selectedLineKey}
                     />
+                    {layers.pauses && <SourcePauses units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} />}
+                    </>
                   )
-                : undefined
-            }
-            pausesRow={
-              linePreview && !hearingDub && !awaitingScript
-                ? ({ start, span }) => <PauseTicksLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} />
                 : undefined
             }
             // Under the waveform, the original's words, a phrase per stretch between two of its speaker's pauses.
             sourceRow={
               linePreview && !hearingDub && !awaitingScript
                 ? ({ start, span, time, layers }) => (
-                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} pauses={layers.pauses} currentKey={lineLitAt(time)} />
+                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} currentKey={lineLitAt(time)} />
                   )
                 : undefined
             }

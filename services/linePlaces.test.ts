@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimatedWords, letterCount, linePartsOf, partEnd, partPiecesOf, pauseCutsOf, rateOf, rateZone, sourceChunksOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseSkip } from './linePlaces.ts';
+import { estimatedWords, letterCount, linePartsOf, partEnd, partPiecesOf, pauseCutsOf, pauseStopsOf, rateOf, rateZone, sourceChunksOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseChoice, withPauseSkip } from './linePlaces.ts';
 import type { SyncPreview, SyncPreviewUnit } from './syncService.ts';
 import type { AudioSegment } from '../types';
 
@@ -305,4 +305,40 @@ test("a dub part is split at the marks it reads on through, halfway into the gap
   // A mark outside the part, or none: the whole part.
   assert.deepEqual(partPiecesOf(u, part, []).map((p) => p.text), ['one two, three four five']);
   assert.equal(partPiecesOf(u, part, [999]).length, 1);
+});
+
+test("one of the original's pauses can be always cut, never cut, or left to Sync, one choice taking the place of another", () => {
+  const said = { text: PAUSED_TEXT };
+  const at = letterCount('one two');
+  const cut = withPauseChoice(null, said, at, 'cut', 1.7);
+  assert.deepEqual(cut, { text: PAUSED_TEXT, cuts: [{ letters: at, start: 1.7 }] });
+  const off = withPauseChoice(cut, said, at, 'off', 1.7);
+  assert.deepEqual(off, { text: PAUSED_TEXT, skip: [at] });
+  assert.equal(withPauseChoice(off, said, at, 'auto', 1.7), null);
+  // No time to start at: the cut goes as soon as the part before it ends.
+  assert.deepEqual(withPauseChoice(off, said, at, 'cut', null), { text: PAUSED_TEXT, cuts: [{ letters: at }] });
+  // The line's own place and speed, and its other cuts, stay.
+  const placed = { start: 0.4, rate: 1.1, text: PAUSED_TEXT, cuts: [{ letters: 3 }] };
+  assert.deepEqual(withPauseChoice(placed, said, at, 'off', 1.7), { ...placed, skip: [at] });
+});
+
+test("each of the original's pauses says what the dub does there", () => {
+  const at = letterCount('one two');
+  const u = unit(0, 0, 4, 1.6, PAUSED_TEXT);
+  const seen = (place: AudioSegment['dubPlace'] | null, cueText = 'one two, [pause 0.8s] three four', text = PAUSED_TEXT, pauses: typeof PAUSES | null = PAUSES) => {
+    const cue = { ...pausedCue(text, cueText), ...(place && { dubPlace: place }) } as AudioSegment;
+    const line = withLinePlaces(preview([{ ...u, text }]), [cue], null, pauses)!.units[0];
+    return pauseStopsOf(line, sourceChunksOf(line, [cue])).get(at);
+  };
+  const auto = seen(null);
+  assert.equal(auto?.state, 'cut');
+  assert.equal(auto?.resume, 1.7);
+  assert.ok(Math.abs((auto?.seconds ?? 0) - 0.8) < 1e-9);
+  // No comma: left to the voice.
+  assert.equal(seen(null, 'one two [pause 0.8s] three four', 'one two three four')?.state, 'maybe');
+  const said = { text: PAUSED_TEXT };
+  assert.equal(seen(withPauseChoice(null, said, at, 'off', 1.7))?.state, 'off');
+  assert.equal(seen(withPauseChoice(null, said, at, 'cut', 1.7))?.state, 'mine');
+  // Cut at the original's pauses is off: the line reads on.
+  assert.equal(seen(null, undefined, undefined, null)?.state, 'reads');
 });

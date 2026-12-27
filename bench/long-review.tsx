@@ -280,7 +280,7 @@ function Bench() {
           </div>
         )}
         <div className="relative h-12 bg-slate-900 overflow-hidden">
-          <LineColumns units={project.units} windowStart={view.start} windowSeconds={view.seconds} numbers />
+          <LineColumns units={project.units} segments={project.segments} windowStart={view.start} windowSeconds={view.seconds} numbers />
           <SourceLineLane
             units={project.units}
             segments={project.segments}

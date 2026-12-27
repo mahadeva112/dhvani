@@ -45,6 +45,9 @@ interface SelectProps {
   size?: 'sm' | 'md';
   /** A small chip in the picked option's colour, its short name, the arrow on hover: for one-line rows (Review's speaker). */
   chip?: boolean;
+  /** Words with a small arrow and no box, for a bar of plain icons. `says`: what they are, when not the picked option's label. */
+  quiet?: boolean;
+  says?: string;
   /** Classes for the button (or the segmented row): width, margins. */
   className?: string;
   /** The list's width when it should be wider than the button, in px. */
@@ -116,6 +119,8 @@ export const Select: React.FC<SelectProps> = ({
   segmented = false,
   size = 'md',
   chip = false,
+  quiet = false,
+  says,
   className = '',
   menuWidth,
   title,
@@ -401,7 +406,7 @@ export const Select: React.FC<SelectProps> = ({
         type="button"
         disabled={disabled}
         title={title}
-        aria-label={ariaLabel ? `${ariaLabel}: ${current?.label ?? placeholder}` : undefined}
+        aria-label={ariaLabel ? `${ariaLabel}: ${says ?? current?.label ?? placeholder}` : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
@@ -423,6 +428,10 @@ export const Select: React.FC<SelectProps> = ({
             ? `group/chip max-w-[9rem] inline-flex items-center gap-1 h-5 pl-1.5 pr-1 rounded-md border text-[11px] font-semibold text-left transition-colors disabled:opacity-50 cursor-default ${
                 open ? 'ring-2 ring-indigo-500/30' : 'hover:brightness-125'
               } ${className}`
+            : quiet
+            ? `inline-flex items-center justify-center gap-1 h-7 px-1.5 rounded-[7px] text-[12px] tabular-nums whitespace-nowrap transition-colors disabled:opacity-50 cursor-default ${
+                open ? 'bg-white/[0.08] text-white' : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'
+              } ${className}`
             : `min-w-0 flex items-center gap-2 text-left border rounded-lg bg-slate-950 transition-colors disabled:opacity-50 disabled:hover:border-edge cursor-default ${
                 size === 'sm' ? 'h-7 pl-2 pr-1.5 text-[12px]' : 'h-9 pl-3 pr-2 text-[13px]'
               } ${open ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-edge hover:border-slate-600'} ${className}`
@@ -441,6 +450,11 @@ export const Select: React.FC<SelectProps> = ({
               className={`shrink-0 w-3 h-3 -ml-0.5 transition-opacity ${open ? 'opacity-100' : 'opacity-0 group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100'}`}
               aria-hidden="true"
             />
+          </>
+        ) : quiet ? (
+          <>
+            {says ?? current?.label ?? placeholder}
+            <ChevronDown className="shrink-0 w-2.5 h-2.5 text-slate-500" aria-hidden="true" />
           </>
         ) : (
           <>
