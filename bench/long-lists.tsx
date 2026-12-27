@@ -8,7 +8,8 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import '../index.css';
-import { ScriptTableView, type LinePacing } from '../components/review/ScriptTableView';
+import { ScriptTableView } from '../components/review/ScriptTableView';
+import type { LineFit } from '../components/review/lineFit';
 import { openScriptLine } from '../components/review/scriptDoc';
 import { SubtitleEditor } from '../components/SubtitleEditor';
 import { TranscriptSegmentEditor } from '../components/TranscriptSegmentEditor';
@@ -165,9 +166,9 @@ function Bench() {
   /** Opens one list and leaves it open, to look at: openList('subtitles', 1200) with line 1200 playing. */
   (window as any).openList = (list: List, active = 0) => flushSync(() => setState((s) => ({ ...s, list, active })));
 
-  const pacing = (seg: AudioSegment, t: string): LinePacing => {
+  const fitOf = (seg: AudioSegment, t: string): LineFit | null => {
     const cps = t.length / Math.max(0.3, seg.endTime - seg.startTime);
-    return { level: cps > 18 ? 'fast' : cps > 15 ? 'tight' : 'natural', cps, endsEarlyBy: null };
+    return cps > 18 ? { tone: 'long', words: 'Too long' } : cps > 15 ? { tone: 'tight', words: 'Fits, just' } : null;
   };
 
   return (
@@ -194,7 +195,7 @@ function Bench() {
               const byId = new Map(lines.map((l) => [String(l.id), l.text]));
               setSegments((all) => all.map((s) => (byId.has(String(s.id)) ? ({ ...s, targetText: byId.get(String(s.id)), textTarget: byId.get(String(s.id)) } as AudioSegment) : s)));
             }}
-            getPacing={pacing}
+            getFit={fitOf}
             activeSegmentId={segments[state.active]?.id ?? null}
             isPlaying={false}
             onSeek={() => {}}

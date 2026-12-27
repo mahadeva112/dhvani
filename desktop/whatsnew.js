@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.81',
+    changes: [
+      'In Review, turn on Fit (the timer icon) and a small mark says how a line fits its time: a dot after the line in Cues, a thin line under its words in Script. Red is too long, amber just fits, blue ends early. Rest the pointer on a line to see by how much.',
+      'The notes under the lines and the counts beside the paragraphs are gone. Script marks lines that end early too.',
+      'In Script, the line being heard stands in a white light, so it is not taken for one of these marks.',
+    ],
+  },
+  {
     version: '1.6.80',
     changes: [
       'The way back to where you were listening, ← and ▾, is now with the tools over the timeline, beside Snap, in Audio edit and Video edit. Nothing covers the ruler any more. Rest the pointer on ← to see where it goes.',

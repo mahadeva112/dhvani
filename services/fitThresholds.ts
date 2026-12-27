@@ -14,5 +14,11 @@ const MIN_SHORT_GAP = 1;
 /** True when `seconds` of dub leave too much of `spoken` seconds of original unsaid. */
 export const isShortSpeech = (seconds: number, spoken: number) => seconds < spoken * SHORT_SHARE && spoken - seconds >= MIN_SHORT_GAP;
 
+/** A trimmed line within this many seconds of its trim already matches it. */
+export const TRIM_TOLERANCE = 0.2;
+/** True when a trimmed line's estimate is off its trim, so it needs a new wording to match. */
+export const wantsChange = (unit: { estimate: number; wantSeconds?: number }) =>
+  unit.wantSeconds !== undefined && Math.abs(unit.estimate - unit.wantSeconds) > TRIM_TOLERANCE;
+
 /** The length bands (Short / Natural / Long / Very long) Fit and the presets share; see server/lib/lengthBands.js. */
 export { LENGTH_BANDS, BAND_PAUSE_MOVES, lengthBandFor } from '../server/lib/lengthBands.js';

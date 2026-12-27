@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review: long and short told by a small mark
+
+- **With Fit on, a small dot after the line in Cues, and a thin line under its words in Script, says how it fits its time**: red too long, amber just fits, blue ends early, none when it fits. The notes under the lines in Cues ("Too long by 0.8 s") and the counts beside the paragraphs in Script are gone, and Script now shows lines that end early too.
+- **By how much** shows when the pointer rests on the line. A line kept as it is loses its mark. The rows keep one height whether Fit is on or off.
+- **In Script, the line being heard stands in a white light**, in both columns. It was amber with an amber line under it, too close to the amber of a line that just fits.
+
 ### Back to where you were listening, beside the magnet
 
 - **← and ▾ are plain icons in the row of tools now, beside Snap**, in Audio edit and Video edit. Nothing comes out over the ruler any more; where ← goes back to shows when the pointer rests on it.

@@ -24,22 +24,11 @@ import {
   type ScriptRange,
 } from '../../services/scriptEditing';
 import { buildScriptParagraphs } from './passages';
+import { FIT_LINE, type LineFit } from './lineFit';
 import { usePhoneticTyping } from './usePhoneticTyping';
 import { lineField, lineText, pointUnder, readSelection, scriptLines, writeLine, writeSelection, type ScriptSelection } from './scriptDoc';
 import { DOCX_MIME, buildScriptDocx, scriptDocxFileName, scriptDocxRows } from '../../services/scriptDocx';
 import { saveFileAs } from '../../services/saveFile';
-
-export interface LinePacing {
-  level: 'natural' | 'tight' | 'fast';
-  cps: number;
-  /** The sync line the cue is in, when the pace is that line's Sync fit: its cues are counted once. */
-  lineKey?: string;
-  /** Seconds the line ends before the original speaker stops, when it ends early. */
-  endsEarlyBy: number | null;
-}
-
-/** A line while its fit is not shown. */
-const NO_PACE: LinePacing = { level: 'natural', cps: 0, endsEarlyBy: null };
 
 const formatTime = (sec: number) => {
   const m = Math.floor(sec / 60);
@@ -54,8 +43,8 @@ const asLine = (text: string) => text.replace(/\s*\n\s*/g, ' ');
 
 const CELL_TEXT = 'px-3 py-2.5 leading-[1.75] break-words [overflow-wrap:anywhere]';
 
-// The light wash on the line being heard.
-const PLAYING_WASH = 'bg-amber-200/[0.14]';
+// The line being heard, in both columns: a white light, no colour and no line under it (picked 2026-12-27). Colour is the fit's alone.
+const PLAYING = 'bg-white/[0.13] text-white';
 
 /** How long typing rests before it is saved. */
 const SAVE_AFTER_MS = 1000;
@@ -114,10 +103,8 @@ interface ScriptTableViewProps {
   getTargetText: (seg: AudioSegment) => string;
   /** Writes several cues' dub lines in one change. */
   onUpdateLines: (lines: { id: string | number; text: string }[]) => void;
-  /** How a line fits its cue, worked out from the text being typed: for the red and amber behind it and the counts beside its paragraph; none leaves the script plain (Review's Fit button is off). */
-  getPacing?: (seg: AudioSegment, text: string) => LinePacing;
-  /** What the lines marked fast are called: "too fast" by characters, "too long" by the Sync fit. */
-  fastLabel?: string;
+  /** How a line fits its time, worked out from the text being typed: only the thin line under its words says it. None leaves the script plain (Review's Fit button is off). */
+  getFit?: (seg: AudioSegment, text: string) => LineFit | null;
   activeSegmentId: string | number | null;
   isPlaying: boolean;
   onSeek: (time: number) => void;
@@ -145,8 +132,7 @@ export function ScriptTableView({
   getSourceText,
   getTargetText,
   onUpdateLines,
-  getPacing,
-  fastLabel = 'too fast',
+  getFit,
   activeSegmentId,
   isPlaying,
   onSeek,
@@ -655,7 +641,7 @@ export function ScriptTableView({
             onClick={() => window.getSelection()?.isCollapsed && onSeek(seg.startTime)}
             className={`rounded-sm [box-decoration-break:clone] cursor-default transition-colors duration-[450ms] motion-reduce:transition-none ${
               seg.id === activeSegmentId
-                ? `${PLAYING_WASH} text-white shadow-[inset_0_-2px_0_rgb(252_211_77/0.7)]`
+                ? PLAYING
                 : caretId === String(seg.id)
                   ? 'bg-indigo-400/[0.18] text-white shadow-[inset_0_-2px_0_rgb(165_180_252/0.8)]'
                   : 'hover:bg-white/[0.06] hover:text-slate-100'
@@ -669,14 +655,13 @@ export function ScriptTableView({
     </div>
   );
 
-  const markClass = (p: LinePacing) => (p.level === 'fast' ? 'bg-rose-500/25' : p.level === 'tight' ? 'bg-amber-400/15' : '');
-
   /** The dub as running text; the box around the column takes the typing. */
-  const dubParagraph = (cues: AudioSegment[], paces: LinePacing[]) =>
+  const dubParagraph = (cues: AudioSegment[]) =>
     cues.map((seg, i) => {
       const id = String(seg.id);
       const typing = caretId === id;
       const text = textNow(seg);
+      const fit = getFit?.(seg, text);
       return (
         <React.Fragment key={id}>
           {i > 0 && ' '}
@@ -684,12 +669,13 @@ export function ScriptTableView({
           <DubLine
             cueId={id}
             text={text}
-            title={`${formatTime(seg.startTime)}–${formatTime(seg.endTime)}`}
-            className={`rounded-sm [box-decoration-break:clone] transition-colors duration-[450ms] motion-reduce:transition-none ${
+            title={`${formatTime(seg.startTime)}–${formatTime(seg.endTime)}${fit ? ` · ${fit.words}` : ''}`}
+            // Not transition-colors: it would bring the fit's line in from white.
+            className={`rounded-sm [box-decoration-break:clone] transition-[background-color,color] duration-[450ms] motion-reduce:transition-none ${
               text ? '' : 'inline-block min-w-[3ch] border-b border-dashed border-slate-600'
-            } ${markClass(paces[i])} ${
+            } ${fit ? FIT_LINE[fit.tone] : ''} ${
               seg.id === activeSegmentId && !typing
-                ? `${PLAYING_WASH} text-white shadow-[inset_0_-2px_0_rgb(252_211_77/0.7)]`
+                ? PLAYING
                 : typing
                   ? 'bg-indigo-400/[0.10] text-white'
                   : 'hover:bg-white/[0.04]'
@@ -699,7 +685,6 @@ export function ScriptTableView({
       );
     });
 
-  const pacesOf = new Map(shown.map((p) => [p.key, p.cues.map((seg) => (getPacing ? getPacing(seg, textNow(seg)) : NO_PACE))] as const));
   const rows = Math.max(1, shown.length);
   const head = `border-b border-slate-700/70 bg-slate-950/60 py-2 text-left text-[11px] font-semibold text-slate-400 ${narrow ? 'px-2' : 'px-3'}`;
   const cell = (n: number, key: string) => `${n > 0 ? 'border-t border-slate-700/70' : ''} ${key === activeKey ? 'bg-indigo-500/[0.06]' : ''}`;
@@ -722,11 +707,6 @@ export function ScriptTableView({
           <div className={`${head} border-l`}>{targetLanguage || 'Dub script'}</div>
 
           {shown.map(({ key, index, cues }, n) => {
-            const paces = pacesOf.get(key)!;
-            const count = (level: LinePacing['level']) =>
-              new Set(paces.map((p, i) => (p.level === level ? p.lineKey ?? `cue-${i}` : null)).filter(Boolean)).size;
-            const fast = count('fast');
-            const tight = count('tight');
             const start = cues[0].startTime;
             const end = cues[cues.length - 1].endTime;
             const playingHere = key === activeKey && isPlaying;
@@ -770,15 +750,7 @@ export function ScriptTableView({
                       <div className="mt-0.5">
                         {cues.length} {cues.length === 1 ? 'line' : 'lines'}
                       </div>
-                      {fast > 0 && <div className="mt-1 text-rose-300">{fast} {fastLabel}</div>}
-                      {tight > 0 && <div className="mt-0.5 text-amber-300/90">{tight} tight</div>}
                     </>
-                  )}
-                  {narrow && (fast > 0 || tight > 0) && (
-                    <div className="mt-1 flex flex-col items-center gap-0.5" title={[fast > 0 && `${fast} ${fastLabel}`, tight > 0 && `${tight} tight`].filter(Boolean).join(' · ')}>
-                      {fast > 0 && <span className="text-rose-300">{fast}</span>}
-                      {tight > 0 && <span className="text-amber-300/90">{tight}</span>}
-                    </div>
                   )}
                 </div>
               </div>
@@ -838,7 +810,7 @@ export function ScriptTableView({
           >
             {shown.map(({ key, cues }, n) => (
               <div key={key} className={`${cell(n, key)} ${cellText}`}>
-                {dubParagraph(cues, pacesOf.get(key)!)}
+                {dubParagraph(cues)}
               </div>
             ))}
           </div>

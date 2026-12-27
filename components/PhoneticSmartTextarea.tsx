@@ -60,6 +60,8 @@ export interface PhoneticSmartTextareaProps {
    * 2026-12-25). The words never move.
    */
   quiet?: 'line' | 'open' | 'plain';
+  /** A small dot after the last word, in this background class, with `quiet`: how the line fits its time. It takes no room, so the words never move. */
+  dot?: string;
   /**
    * Takes plain Enter for the list's own use (Review splits the line there):
    * the Roman word before the caret is put in the script first. Gets the text
@@ -89,6 +91,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
   fontSize,
   autoGrow = false,
   quiet,
+  dot,
   onEnter,
 }) => {
   const phonetic = usePhoneticTyping(language);
@@ -356,6 +359,19 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
 
       {/* Main Textarea Container */}
       <div className="relative">
+        {/* The same words, unseen, laid out as in the field: a field can't say where its last word ends. */}
+        {dot && quiet && value.trim() && (
+          <div
+            aria-hidden="true"
+            style={fontSize ? { fontSize: `${fontSize}px` } : undefined}
+            className="absolute left-0 top-0 w-[calc(100%+1.25rem)] -mx-2.5 px-2.5 py-0.5 border border-transparent text-xs font-serif leading-relaxed whitespace-pre-wrap break-words text-transparent select-none pointer-events-none"
+          >
+            {value.trimEnd()}
+            <span className="relative">
+              <span data-fit-dot className={`absolute left-[7px] top-1/2 -mt-[3px] h-[7px] w-[7px] rounded-full ${dot}`} />
+            </span>
+          </div>
+        )}
         <textarea
           id={id}
           ref={textareaRef}
@@ -374,7 +390,7 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           }
           className={
             quiet
-              ? `block w-[calc(100%+1.25rem)] -mx-2.5 px-2.5 py-0.5 overflow-hidden rounded-lg border text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,background-color,box-shadow] ${
+              ? `relative block w-[calc(100%+1.25rem)] -mx-2.5 px-2.5 py-0.5 overflow-hidden rounded-lg border text-xs font-serif text-slate-900 dark:text-white focus:outline-none resize-none leading-relaxed transition-[border-color,background-color,box-shadow] ${
                   quiet === 'open'
                     ? 'border-slate-700 bg-slate-950 focus:border-indigo-500 focus:bg-slate-950 focus:ring-2 focus:ring-indigo-500/20'
                     : quiet === 'plain'

@@ -60,7 +60,9 @@ function Bench() {
           const next = live.current;
           setState((s) => recordReviewStep(s.history, s.segments, next));
         }}
-        getPacing={(s, text) => ({ level: text.length > 45 ? 'fast' : text.length > 38 ? 'tight' : 'natural', cps: 0, endsEarlyBy: null })}
+        getFit={(_, text) =>
+          text.length > 40 ? { tone: 'long', words: 'Too long by 0.8 s' } : text.length > 34 ? { tone: 'tight', words: 'Fits, just' } : text.length < 24 ? { tone: 'short', words: 'Ends 1.2 s early' } : null
+        }
         activeSegmentId={active}
         isPlaying={false}
         onSeek={(t) => setActive(String(live.current.find((s) => t >= s.startTime && t < s.endTime)?.id ?? ''))}

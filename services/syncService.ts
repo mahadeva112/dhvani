@@ -802,8 +802,7 @@ export interface ExpertLine {
   room: number;
 }
 
-/** A trimmed line within this many seconds of its trim already matches it. */
-export const TRIM_TOLERANCE = 0.2;
+export { TRIM_TOLERANCE, wantsChange } from './fitThresholds';
 
 /** Shortest length a line can be trimmed to. */
 export const MIN_TRIM_SECONDS = 0.3;
@@ -830,10 +829,6 @@ export const withLineTargets = (preview: SyncPreview | null, segments: AudioSegm
     }),
   };
 };
-
-/** True when a trimmed line's estimate is off its trim, so it needs a new wording to match. */
-export const wantsChange = (unit: SyncPreviewUnit) =>
-  unit.wantSeconds !== undefined && Math.abs(unit.estimate - unit.wantSeconds) > TRIM_TOLERANCE;
 
 export interface SyncPreview {
   precision: SyncPrecision;

@@ -60,7 +60,6 @@ function Script() {
     getSourceText: (s: any) => s.textSource,
     getTargetText: (s: any) => s.textTarget,
     onUpdateLines: (lines: any[]) => setSegments((all) => all.map((s) => ({ ...s, textTarget: lines.find((l) => l.id === s.id)?.text ?? s.textTarget }))),
-    getPacing: () => ({ status: 'ok', ratio: 1 }),
     activeSegmentId: null,
     isPlaying: false,
     onSeek: noop,

@@ -8,10 +8,10 @@ import { LineFixControls, WordingButtons, deepCut, type LineFixControlsProps } f
  * Review's sync fit for one line (Mock A, 2026-11-19; simpler 2026-11-27):
  * pills for what was done to it, then Read faster, the wording icons (the
  * suggested one named) and Keep. No state chip, meter or number to change
- * (gone 2026-12-07): the row's coloured edge says a line runs long or ends
- * early, and the i button opens LineInfo under the row with by how much.
- * Without a Read faster pill or a deep-cut warning the row takes no room:
- * its buttons float over the end of the line on hover.
+ * (gone 2026-12-07): the dot after the line's last word (lineFit, only while
+ * Review's Fit is on) says it runs long or ends early, and the i button opens
+ * LineInfo under the row with by how much. With its pills beside the words
+ * the row takes no room: its buttons float over the end of the line on hover.
  */
 
 const pill =
@@ -39,13 +39,11 @@ export interface SyncFitStripProps {
   onResetTrim?: () => void;
   /**
    * The cut, placed and trim pills and "Cues 2–3" sit beside the words
-   * (SyncFitPills, Review rows Mock A 2026-11-27), not in this row. A line
-   * that fits then takes no room here: its wording buttons and i float over
-   * the end of the line on hover.
+   * (SyncFitPills, Review rows Mock A 2026-11-27), not in this row. No line
+   * then takes room here, not even a long one (2026-12-27): its wording
+   * buttons and i float over the end of the line on hover.
    */
   pillsBeside?: boolean;
-  /** Review's Fit is off: nothing stands under the line, not even for a long one; its buttons come over its end on hover. */
-  quiet?: boolean;
   /** Faces on screen (On-camera): the i panel also says how many lip closures the dub matches. */
   lips?: boolean;
 }
@@ -79,31 +77,6 @@ export const SyncFitPills: React.FC<SyncFitPillsProps & { className?: string }> 
     )}
   </span>
 );
-
-const NOTE_TONE = { long: 'text-rose-300', short: 'text-sky-300', tight: 'text-amber-300/90' } as const;
-
-/**
- * How a line fits its time, in a few words under it: only while Review's Fit
- * button is on (2026-12-26). A line that fits, or one kept as it is, says nothing.
- */
-export const FitNote: React.FC<{ unit: SyncPreviewUnit; kept?: boolean }> = ({ unit, kept = false }) => {
-  if (kept || !unit.text.trim()) return null;
-  const trimmed = unit.wantSeconds !== undefined;
-  if (trimmed ? !needsFix(unit) : unit.status === 'fits') return null;
-  const words = trimmed
-    ? `Trimmed to ${unit.wantSeconds!.toFixed(1)} s, now about ${unit.estimate.toFixed(1)} s`
-    : unit.status === 'long'
-      ? `Too long by ${unit.overflow.toFixed(1)} s`
-      : unit.status === 'short'
-        ? `Ends ${unit.underflow.toFixed(1)} s early`
-        : 'Fits, just';
-  const tone = NOTE_TONE[trimmed ? (unit.estimate > unit.wantSeconds! ? 'long' : 'short') : (unit.status as keyof typeof NOTE_TONE)];
-  return (
-    <p className={`mt-1 text-[12px] leading-snug cursor-default ${tone}`} title={fitAdvice(unit) || undefined}>
-      {words}
-    </p>
-  );
-};
 
 /** Said on the warning icon, and under the i, when shortening would lose too much. */
 const DEEP_CUT_HINT = 'Shorter would cut over a third of its words: drag its end on the timeline, or join it with the next line.';
@@ -208,7 +181,7 @@ const LineInfo: React.FC<{ unit: SyncPreviewUnit; advice: string; shortCut: bool
   );
 };
 
-export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open = false, cuesLabel, pauses, faster, placed, onResetTrim, pillsBeside = false, quiet = false, lips = false }) => {
+export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open = false, cuesLabel, pauses, faster, placed, onResetTrim, pillsBeside = false, lips = false }) => {
   const [infoOpen, setInfoOpen] = useState(false);
   const { state, direction, onPrefetch, ...controls } = fix;
   // Picked, or hovered for a moment: the wording the line points to is asked for before the click.
@@ -234,9 +207,9 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
     faster &&
     `Read faster with a pace direction: about ${faster.seconds.toFixed(1)} s, ${faster.fits ? 'fits' : 'still long'}. ${faster.model} ignores the speed setting, so Sync asks the voice to read faster instead.`;
   const shortCut = idle && direction === 'shorter' && deepCut(unit);
-  // No state chip, meter or number under a line (2026-12-07): the row's coloured edge says it runs long or ends early, the i says by how much.
+  // No state chip, meter or number under a line (2026-12-07): the dot after its last word says it runs long or ends early, the i says by how much.
   // With its pills beside the words the line has nothing to show here: no room taken, buttons over the line's end on hover.
-  const floating = pillsBeside && state.kind === 'idle' && !infoOpen && (quiet || (!shortCut && !faster));
+  const floating = pillsBeside && state.kind === 'idle' && !infoOpen;
   const hoverOnly = floating || (idle && !flagged && !infoOpen);
   // The floating buttons never cover the words: after the last word when there is room, else just above the line.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -249,7 +222,8 @@ export const SyncFitStrip: React.FC<SyncFitStripProps> = ({ unit, cps, fix, open
     const buttons = buttonsRef.current;
     if (!cell || !field || !buttons) return;
     const place = () => {
-      const row = lastRowRoom(field, buttons.offsetWidth + 8);
+      // Room for the fit's dot between the last word and the buttons too.
+      const row = lastRowRoom(field, buttons.offsetWidth + 24);
       if (!row.fits) return setFloatAt((was) => (was === 'above' ? was : 'above'));
       const box = field.getBoundingClientRect();
       const cellBox = cell.getBoundingClientRect();
