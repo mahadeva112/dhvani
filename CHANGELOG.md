@@ -7,6 +7,24 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Texts, clips and masks that stick to a moving thing
+
+- **Pick a text, then Position › Stick to a thing › Pick a thing, and draw a box round the thing.** The text goes with it and grows and shrinks with it; Turn too turns it as well. When the thing is hidden for a moment, it is found again after. Dragged somewhere else, the text stays stuck from there.
+- **Lie flat on it**, for a sign, a screen or a page: the text lies on it as if printed there and leans as it does. If the thing is at an angle already, drag the four yellow corners onto its own.
+- **Clips on V2 and up, masks and the Window in Color** go with things the same way.
+
+### Masks as in After Effects
+
+- **Ellipse, Rectangle and Pen, with curves**, drawn on the picture and changed by their points. On clips of V2 and up, and on the video itself (V1), where black, a colour or a picture shows outside them.
+- **Several masks on one picture**: Add, Subtract, Intersect, Difference. Each has a soft edge, expansion and opacity, and keyframes on those and on its shape.
+- **DaVinci Resolve gets them.** A masked clip goes as see-through video, already cut out: its size, place and fades can be changed there, its speed, colours and effects in Dhvani. Such files are large, about 190 MB for 6 seconds at 720p. V1's own masks go only while the Frame is the shape of the video, and the export says when they do not.
+- **AI apps can do all of this**: stick a text or a mask to a thing, lay it flat, and draw masks on clips and on V1.
+
+### MP4
+
+- **Colours stay as they are in the video.** On Windows, an HD MP4 with a clip, a zoom, a glitch or a look on it had reds leaning to orange and darker greens. MP4s made before can be made again.
+- **An MP4 with Motion effects on the video no longer stops halfway.** Its frames counted in a limit meant for other work.
+
 ### Back to where you were listening
 
 - **A wrong key or click no longer loses your place on a long track.** In Audio edit and Video edit, **Alt + ←** or the ← beside the large timecode goes back to where you were listening, and plays on if it was playing. Alt + → goes forward again.
