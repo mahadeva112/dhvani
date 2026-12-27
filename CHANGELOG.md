@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Retake: the words first, every take against the slot
+
+- **The line's words are the biggest thing in the window**, with no box around them. The thin line under them shows how much of the slot they fill, and turns amber when they run past it.
+- **Whole line or Picked words**: a switch at the top shows one at a time. The take in the dub and the box to edit used to show the same words twice. What is typed in one is kept while the other is open.
+- **Every take is drawn as its own wave on one time scale**, with one line through them all where the slot ends. While a take plays, its wave shows how far it is.
+- **A take in other words shows only the words that differ**, not the whole line again. Words it leaves out are struck through.
+- **The Retake button stays at the foot of the window** with the takes and characters it will use, and takes being voiced have their rows in the list at once.
+- Stability, Read, Voice and Takes stand in even rows, all in view. Who says the line, its voice and its lock are in the title. The help sentences show on hover.
+
 ### Review's timeline: the list's numbers, and every word to read
 
 - **A line on the timeline has the number of its cue in the list above**: 129, or 129–130 where two cues are one line. It had Sync's own line number, which stands nowhere in the list (81 for cue 129); that one is in the line's tooltip.

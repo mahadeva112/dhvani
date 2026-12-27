@@ -6,7 +6,7 @@ import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { FloatingWindow } from '../components/FloatingWindow';
-import { TakesPanel } from '../components/TakesPanel';
+import { TakesPanel, TakesTitle } from '../components/TakesPanel';
 import type { SyncUnitReport } from '../services/syncService';
 import type { LineTakes, SyncTake } from '../services/syncTakesService';
 
@@ -91,31 +91,15 @@ const Bench = () => {
   const changed = params.has('vc');
   return (
     <div className="min-h-screen p-6 text-slate-200">
-      <p className="text-sm text-slate-400">Retake bench · ?vc for the voice changer, ?lock, ?pending</p>
+      <p className="text-sm text-slate-400">Retake bench · ?vc for the voice changer, ?lock, ?pending, ?reworded, ?pick, ?speaker=novoice, ?copy, ?notags</p>
       {!open && <button className="mt-3 px-3 py-1 rounded border border-slate-700" onClick={() => setOpen(true)}>Open</button>}
       {open && (
-        <FloatingWindow title={<>Retake · line 07</>} width={680} storageKey="bench.retakeWindow" resizable onClose={() => setOpen(false)}>
-          <TakesPanel
+        <FloatingWindow title={
+          <TakesTitle
             unit={unit}
             lineNumber={7}
-            lineTakes={lineTakes}
-            around={{ before: { number: 6, text: 'आवाज़ के बारे में' }, after: { number: 8, text: 'कैसे बनती है' } }}
-            firstWord={10.05}
-            nextStart={13.3}
-            tolerance={0.3}
-            bankBlob={bankBlob}
-            sampleRate={RATE}
-            float
-            busy={busy}
-            anyBusy={busy}
-            pending={params.has('pending')}
+            copy={params.has('copy')}
             locked={params.has('lock')}
-            // ?speaker: the line was given to Speaker 3 after the dub; ?speaker=novoice: Speaker 3 has no voice yet.
-            newSpeaker={
-              params.has('pick')
-                ? said !== 'Speaker 2' ? { from: 'Speaker 2', to: said, voiceName: voices[said] ?? null } : null
-                : params.has('speaker') ? { from: 'Speaker 2', to: 'Speaker 3', voiceName: params.get('speaker') === 'novoice' ? null : 'Kabir' } : null
-            }
             onPickVoice={() => setVoices((v) => ({ ...v, [said]: 'Kabir' }))}
             speakerPick={
               params.has('pick')
@@ -129,6 +113,31 @@ const Bench = () => {
                   }
                 : null
             }
+          />
+        } width={680} storageKey="bench.retakeWindow" resizable bare onClose={() => setOpen(false)}>
+          <TakesPanel
+            unit={unit}
+            lineNumber={7}
+            lineTakes={lineTakes}
+            around={{ before: { number: 6, text: 'आवाज़ के बारे में' }, after: { number: 8, text: 'कैसे बनती है' } }}
+            firstWord={10.05}
+            nextStart={13.3}
+            tolerance={0.3}
+            bankBlob={bankBlob}
+            sampleRate={RATE}
+            float
+            busy={busy}
+            anyBusy={busy}
+            pending={params.has('pending') || params.has('reworded')}
+            // ?reworded: only the words changed since Sync, so the line is retaken in them.
+            scriptText={params.has('reworded') ? 'यह जो गहरा अनुभव है, वह शब्दों से परे है' : null}
+            // ?speaker: the line was given to Speaker 3 after the dub; ?speaker=novoice: Speaker 3 has no voice yet.
+            newSpeaker={
+              params.has('pick')
+                ? said !== 'Speaker 2' ? { from: 'Speaker 2', to: said, voiceName: voices[said] ?? null } : null
+                : params.has('speaker') ? { from: 'Speaker 2', to: 'Speaker 3', voiceName: params.get('speaker') === 'novoice' ? null : 'Kabir' } : null
+            }
+            onPickVoice={() => setVoices((v) => ({ ...v, [said]: 'Kabir' }))}
             onVoice={() => {
               setBusy(true);
               setTimeout(() => setBusy(false), 1200);
@@ -137,11 +146,8 @@ const Bench = () => {
             onUse={(id) => setLineTakes((t) => ({ ...t, active: id }))}
             onClearTakes={() => setLineTakes((t) => ({ ...t, takes: t.takes.filter((x) => x.id === 'sync' || x.id === t.active) }))}
             onListenInDub={() => {}}
-            onClose={() => setOpen(false)}
-            inWindow
-            pro
             canPlaceLikeSync
-            voiceTags={{ on: true, note: '' }}
+            voiceTags={params.has('notags') ? { on: false, note: 'This voice is on Eleven v2, which reads no tags.' } : { on: true, note: '' }}
             language="hi"
             onAlignWords={async () => TEXT.split(' ').map((w, i) => ({ index: i, word: w, start: 0.1 + i * 0.32, end: 0.38 + i * 0.32 }) as never)}
             changedVoice={changed ? { voiceId: 'meera', name: 'Meera' } : null}

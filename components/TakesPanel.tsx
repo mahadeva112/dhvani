@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { effectLabel } from '../services/voiceEffects';
-import { AlertTriangle, ArrowLeftRight, Check, Headphones, Keyboard, Loader2, Lock, Mic, Pause, Pencil, Play, RotateCcw, Tag, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Headphones, Keyboard, Loader2, Lock, Mic, Pause, Pencil, Play, RotateCcw, Tag, Trash2 } from 'lucide-react';
 import type { LineSuggestion, SyncUnitReport } from '../services/syncService';
 import type { RewriteDirection } from './SyncPreviewPanel';
 import { reportError } from '../services/errorPopup';
@@ -16,6 +16,8 @@ import type { RetakeVoiceProgress } from '../services/changedVoices';
 import { readRetakePlacement, writeRetakePlacement } from '../services/retakePlacement';
 import { SpeakerPicker } from './SpeakerPanel';
 import type { SpeakerSummary } from '../services/speakers';
+import { takeDiff } from '../services/takeDiff';
+import { drawnSpan, TakeWave, usePeaks } from './TakeWave';
 import {
   phraseLine,
   phraseOf,
@@ -25,7 +27,6 @@ import {
   TAKE_STABILITIES,
   takeFit,
   takeWav,
-  TAKES_PER_ASK,
   wordsOf,
   type LineTakes,
   type SyncTake,
@@ -33,13 +34,6 @@ import {
   type TakeDirection,
   type TakeFit,
 } from '../services/syncTakesService';
-
-const TONE: Record<TakeFit['tone'], string> = {
-  fits: 'bg-emerald-400/12 text-emerald-300',
-  short: 'bg-sky-400/12 text-sky-300',
-  over: 'bg-amber-400/12 text-amber-300',
-  cut: 'bg-rose-400/12 text-rose-300',
-};
 
 const directionLabel = (direction?: TakeDirection) => TAKE_DIRECTIONS.find((d) => d.id === direction)?.label ?? 'Same';
 
@@ -73,25 +67,255 @@ const WithPauses: React.FC<{ text: string }> = ({ text }) => {
   return <>{parts}</>;
 };
 
-/**
- * The Tags button over a box of words: opens the tags to pick from where the
- * caret is, and closes them when pressed again. The press keeps the caret in
- * the words, so the tags open where it was.
- */
-const TagsButton: React.FC<{ open: boolean; onToggle: () => void; hint: string; className?: string }> = ({ open, onToggle, hint, className = '' }) => (
-  <button
-    type="button"
-    onMouseDown={(e) => e.preventDefault()}
-    onClick={onToggle}
-    aria-pressed={open}
-    aria-expanded={open}
-    title={open ? 'Close the tags' : `${hint}. Typing [ does the same.`}
-    className={`h-6 px-2 rounded-md border text-[11.5px] flex items-center gap-1 cursor-default ${
-      open ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200' : 'border-slate-700 text-slate-200 hover:bg-slate-800'
-    } ${className}`}
-  >
-    <Tag className="w-3 h-3" /> Tags <kbd className="font-mono text-slate-500">[</kbd>
-  </button>
+/* The window's own few shapes: a quiet button, a filled one, a labelled row, a note. */
+const ghostShape = 'h-7 px-2 rounded-md flex items-center gap-1.5 whitespace-nowrap text-[12px] cursor-default disabled:opacity-40';
+const ghost = `${ghostShape} text-slate-400 hover:bg-slate-800 hover:text-slate-100`;
+const ghostOn = `${ghostShape} text-indigo-300 hover:bg-slate-800`;
+const soft = 'px-2 rounded-md whitespace-nowrap text-[12px] font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 cursor-default disabled:opacity-40 disabled:hover:bg-slate-800';
+const rows = 'grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 items-center';
+const notice = 'mb-3 rounded-lg px-3 py-2 leading-normal';
+/** Play, name, wave, fit, Use: the same columns in every row, so the waves share one time scale. */
+const takeGrid = 'grid grid-cols-[34px_92px_minmax(0,1fr)_64px_84px] gap-x-3 items-center px-4';
+
+/** One choice of a few, side by side: the picked one stands out by its fill. */
+const Seg = <T extends string | number | null>({
+  label,
+  value,
+  options,
+  onChange,
+  className = '',
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string; hint?: string; off?: boolean }[];
+  onChange: (value: T) => void;
+  className?: string;
+}) => (
+  <div role="group" aria-label={label} className={`flex h-[30px] p-0.5 rounded-lg border border-edge bg-slate-900 ${className}`}>
+    {options.map((option) => (
+      <button
+        key={String(option.value)}
+        type="button"
+        onClick={() => onChange(option.value)}
+        aria-pressed={value === option.value}
+        disabled={option.off}
+        title={option.hint}
+        className={`flex-auto min-w-0 truncate px-1.5 @[600px]:px-2.5 rounded-md text-[12px] cursor-default disabled:text-slate-600 ${
+          value === option.value ? 'bg-slate-700 text-slate-50 font-medium' : 'text-slate-400 hover:text-slate-100'
+        }`}
+      >
+        {option.label}
+      </button>
+    ))}
+  </div>
+);
+
+/** Where the slot ends, down the whole height of a row: one line through every take. */
+const SlotLine: React.FC<{ at: number; className?: string }> = ({ at, className = 'inset-y-0' }) => (
+  <span aria-hidden="true" className={`absolute w-px bg-slate-600 pointer-events-none ${className}`} style={{ left: `${at}%` }} />
+);
+
+/** What is wrong with the tags typed, under the words they are in. */
+const TagWarnings: React.FC<{ problems: ReturnType<typeof tagProblems>; tags: number; voiceTags: VoiceTags; example: string }> = ({ problems, tags, voiceTags, example }) => (
+  <>
+    {problems.unclosed && <p className="mt-1 text-rose-300">A tag is not closed: add ] so the voice does not read it aloud.</p>}
+    {problems.foreign.length > 0 && (
+      <p className="mt-1 text-amber-300">
+        Tags work in English: [{problems.foreign[0]}] may be read aloud. Write it as an English tag, such as [{example}].
+      </p>
+    )}
+    {tags > 0 && !voiceTags.on && (
+      <p className="mt-1 flex items-start gap-1.5 text-amber-300">
+        <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {voiceTags.note} The tags are left out of these takes.
+      </p>
+    )}
+  </>
+);
+
+/** How a take fits, short enough for its column; the whole of it is in the tooltip. */
+const fitWord = (fit: TakeFit, best: boolean) =>
+  fit.tone === 'over'
+    ? { text: `+${fit.over.toFixed(1)} s`, tone: 'text-amber-300' }
+    : fit.tone === 'cut'
+      ? { text: 'Cut off', tone: 'text-rose-300' }
+      : fit.tone === 'short'
+        ? { text: 'Ends early', tone: 'text-sky-300' }
+        : best
+          ? { text: 'Best fit', tone: 'text-emerald-300 font-medium' }
+          : { text: 'Fits', tone: 'text-slate-300' };
+
+/** One take: heard, seen against the slot, and used. Under it, only what sets it apart from the line as it is. */
+const TakeRow: React.FC<{
+  take: SyncTake;
+  name: string;
+  active: boolean;
+  best: boolean;
+  fit: TakeFit | undefined;
+  lineNow: string;
+  /** How much of the lane it is long, and where in the lane the slot ends (%). */
+  share: number;
+  slotAt: number;
+  bankBlob: Blob | null | undefined;
+  sampleRate: number;
+  float: boolean;
+  /** The sound playing it, while it plays. */
+  playing: React.RefObject<HTMLAudioElement | null> | null;
+  onPlay: () => void;
+  useOff: boolean;
+  useHint: string;
+  onUse: () => void;
+  /** The voice it can be changed into, when it is not in it yet. */
+  changeTo: string | null;
+  changeOff: boolean;
+  onChange: () => void;
+}> = ({ take, name, active, best, fit, lineNow, share, slotAt, bankBlob, sampleRate, float, playing, onPlay, useOff, useHint, onUse, changeTo, changeOff, onChange }) => {
+  const span = drawnSpan(take, sampleRate, true);
+  const peaks = usePeaks(bankBlob, span, float);
+  const clock = () => {
+    const heard = ((playing?.current?.currentTime ?? 0) * sampleRate - (span.start - take.bankStart)) / span.length;
+    return Math.min(1, Math.max(0, heard));
+  };
+  const diff = useMemo(() => takeDiff(lineNow, take.text), [lineNow, take.text]);
+  const tags = take.spoken ? tagsOf(take.spoken) : [];
+  const changed = [take.voice && `Voice changed · ${take.voice}`, take.effect && effectLabel(take.effect)].filter(Boolean).join(' · ');
+  const word = fit && fitWord(fit, best);
+  return (
+    <li className={`${takeGrid} relative py-2.5 border-t border-edge ${active ? 'bg-[#191b29]' : 'bg-slate-950'}`}>
+      <button
+        type="button"
+        onClick={onPlay}
+        disabled={!bankBlob}
+        aria-label={`${playing ? 'Stop' : 'Play'} ${name}`}
+        className={`w-[34px] h-[34px] rounded-full flex items-center justify-center text-slate-50 cursor-default disabled:opacity-40 ${active ? 'bg-indigo-500 hover:brightness-110' : 'bg-slate-800 hover:bg-slate-700'}`}
+      >
+        {playing ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+      </button>
+      <span className="min-w-0 leading-snug">
+        <span className="block truncate text-[13px] font-medium text-slate-50">{name}</span>
+        <span className="block truncate text-slate-500">{take.id === SYNC_TAKE_ID ? 'As synced' : directionLabel(take.direction)}</span>
+      </span>
+      <span
+        className="relative h-[38px]"
+        role="img"
+        aria-label={`${take.speech.toFixed(2)} seconds of speech`}
+      >
+        <TakeWave peaks={peaks} share={share} tone={active ? 'dub' : 'quiet'} clock={playing ? clock : null} />
+      </span>
+      <span className="text-right leading-snug whitespace-nowrap tabular-nums" title={fit?.label}>
+        {word && <span className={`block ${word.tone}`}>{word.text}</span>}
+        <span className="block text-slate-500">{take.speech.toFixed(2)} s</span>
+      </span>
+      {active ? (
+        <span className="justify-self-end flex items-center gap-1 whitespace-nowrap font-medium text-indigo-300">
+          <Check className="w-3.5 h-3.5" /> In the dub
+        </span>
+      ) : (
+        <button type="button" onClick={onUse} disabled={useOff} aria-label={`Use ${name}`} title={useHint} className={`${soft} h-[30px]`}>
+          Use
+        </button>
+      )}
+      {(diff || tags.length > 0 || take.phrase || take.continuous || changed || changeTo) && (
+        <div className={`relative z-10 col-start-3 col-end-6 justify-self-start max-w-full mt-1 pr-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 leading-relaxed ${active ? 'bg-[#191b29]' : 'bg-slate-950'}`}>
+          {diff && (
+            <span
+              className="min-w-0 text-[13px] text-slate-400"
+              title={`Says: ${stripTags(take.spoken ?? take.text)}\n\nOther words than the line has now: using this take puts them in the script.`}
+            >
+              {diff.map((part, i) => (
+                <React.Fragment key={i}>
+                  {i > 0 && ' '}
+                  {part.kind === 'new' ? (
+                    <mark className="rounded px-1 bg-slate-700 text-slate-50">{part.text}</mark>
+                  ) : part.kind === 'gone' ? (
+                    <del className="text-slate-500">{part.text}</del>
+                  ) : (
+                    part.text
+                  )}
+                </React.Fragment>
+              ))}
+            </span>
+          )}
+          {take.phrase && <span className="min-w-0 truncate text-slate-400">only “{take.phrase}”</span>}
+          {take.continuous && <span title="Cut from one read of this line with the lines around it">Continuous</span>}
+          {tags.map((tag, i) => (
+            <TagChip key={i} tag={tag} />
+          ))}
+          {changed && <span>{changed}</span>}
+          {changeTo && (
+            <button
+              type="button"
+              onClick={onChange}
+              disabled={changeOff}
+              title={
+                active
+                  ? `Puts this take through the voice changer into ${changeTo}, at its own length: the dub plays it where it is, edits kept.`
+                  : `Puts this take through the voice changer into ${changeTo}, at its own length, as a new take.`
+              }
+              className={`${soft} h-6`}
+            >
+              Change to {short(changeTo, 18)}
+            </button>
+          )}
+        </div>
+      )}
+      {/* Behind the words under the wave, through both of the row's lines */}
+      <span className={`${takeGrid} absolute inset-0 pointer-events-none`} aria-hidden="true">
+        <span className="relative self-stretch col-start-3">
+          <SlotLine at={slotAt} />
+        </span>
+      </span>
+    </li>
+  );
+};
+
+/** Who says the line, and in which voice, to change from the retake window's title. */
+export interface TakesSpeakerPick {
+  value: string;
+  speakers: SpeakerSummary[];
+  newSpeaker: string;
+  onChange: (speaker: string) => void;
+  /** Null: they have no voice yet. */
+  voiceName: string | null;
+  /** A voice can be picked here: a speaker new since the dub. Others' voices are in Voice and delivery. */
+  canPickVoice: boolean;
+}
+
+/** The retake window's title: the line, how long the original says it, who says it, and its lock. */
+export const TakesTitle: React.FC<{
+  unit: SyncUnitReport;
+  lineNumber: number;
+  /** Only an Alt + drag copy of the line is retaken. */
+  copy: boolean;
+  locked: boolean;
+  /** Changed here (+ New speaker included), a retake reads the line in that speaker's voice. */
+  speakerPick: TakesSpeakerPick | null;
+  onPickVoice?: () => void;
+}> = ({ unit, lineNumber, copy, locked, speakerPick, onPickVoice }) => (
+  <>
+    <span className="shrink-0">Retake line {String(lineNumber).padStart(2, '0')}</span>
+    {copy && <span className="shrink-0 font-normal text-slate-400">the copy only</span>}
+    <span className="min-w-0 truncate text-[12px] font-normal text-slate-500 tabular-nums">original speech {Math.max(0, unit.srcEnd - unit.srcStart).toFixed(1)} s</span>
+    <span className="ml-auto shrink-0 flex items-center gap-1.5 text-[12px] font-normal">
+      {locked && (
+        <span className="flex items-center gap-1 text-amber-300" title="Retaking does not unlock it: the take you use stays locked">
+          <Lock className="w-3.5 h-3.5" /> Locked
+        </span>
+      )}
+      {speakerPick && (
+        <>
+          <SpeakerPicker value={speakerPick.value} speakers={speakerPick.speakers} onChange={speakerPick.onChange} newSpeaker={speakerPick.newSpeaker} chip />
+          <span className={`max-w-32 truncate ${speakerPick.voiceName ? 'text-slate-300' : 'text-amber-300'}`} title="The voice a retake reads this line in">
+            {speakerPick.voiceName ?? 'no voice yet'}
+          </span>
+          {speakerPick.canPickVoice && onPickVoice && (
+            <button type="button" onClick={onPickVoice} className={ghost}>
+              {speakerPick.voiceName ? 'Change voice' : 'Pick a voice'}
+            </button>
+          )}
+        </>
+      )}
+    </span>
+  </>
 );
 
 /** Whether the voice of a line reads typed tags, and why not when it doesn't. */
@@ -121,27 +345,6 @@ export interface WordingRequest {
 /** A take's name in the list: Sync's own, or its number among the takes asked for. */
 const takeName = (take: SyncTake, index: number) => (take.id === SYNC_TAKE_ID ? "Sync's take" : `Take ${index}`);
 
-/** Bars the take in the dub is drawn with. */
-const WAVE_BARS = 240;
-
-/** The take's loudest sample in each of `bars` stretches, 0 to 1 of its loudest: read from its samples in the bank (a plain 44-byte WAV header). */
-const peaksOf = async (bankBlob: Blob, take: Pick<SyncTake, 'bankStart' | 'length'>, float: boolean, bars = WAVE_BARS) => {
-  const bytes = float ? 4 : 2;
-  const from = 44 + take.bankStart * bytes;
-  const buffer = await bankBlob.slice(from, from + take.length * bytes).arrayBuffer();
-  const data = float ? new Float32Array(buffer) : new Int16Array(buffer);
-  const full = float ? 1 : 32768;
-  const per = Math.max(1, Math.floor(data.length / bars));
-  const peaks: number[] = [];
-  for (let b = 0; b < bars; b++) {
-    let top = 0;
-    for (let i = b * per, end = Math.min(data.length, (b + 1) * per); i < end; i++) top = Math.max(top, Math.abs(data[i]) / full);
-    peaks.push(top);
-  }
-  const loudest = Math.max(...peaks, 1e-4);
-  return peaks.map((p) => p / loudest);
-};
-
 /** Shortened for a button. */
 const short = (text: string, max = 24) => (text.length > max ? `${text.slice(0, max - 2)}…` : text);
 
@@ -155,7 +358,8 @@ const WORDING_LABEL: Record<RewriteDirection, string> = { shorter: 'shorter', lo
  * own among them, and the one the dub plays picked from them. New takes are
  * voiced at once, of the whole line or of only some of its words, read the
  * same or a little differently; none changes a word. A picked take is in the
- * dub within seconds, and every take stays to go back to.
+ * dub within seconds, and every take stays to go back to. Fills a bare
+ * FloatingWindow, with TakesTitle as its title.
  */
 export const TakesPanel: React.FC<{
   unit: SyncUnitReport;
@@ -191,26 +395,11 @@ export const TakesPanel: React.FC<{
   newSpeaker?: { from: string; to: string; voiceName: string | null } | null;
   /** Opens the voice picker for the new speaker. */
   onPickVoice?: () => void;
-  /**
-   * Who says the line, to change here (+ New speaker included): a retake then reads it
-   * in that speaker's voice. `voiceName` null: they have no voice yet; `canPickVoice`:
-   * a voice can be picked here (a speaker new since the dub; others' voices are in Voice and delivery).
-   */
-  speakerPick?: {
-    value: string;
-    speakers: SpeakerSummary[];
-    newSpeaker: string;
-    onChange: (speaker: string) => void;
-    voiceName: string | null;
-    canPickVoice: boolean;
-  } | null;
   initialPhrase?: { from: number; to: number } | null;
   /** With `text`, the whole line is voiced in those words; the script takes them only when one of the takes is used. */
   onVoice: (options: TakeAsk) => void;
   /** Whether this line's voice reads tags typed in its words. */
   voiceTags?: VoiceTags;
-  /** Retake pro: the words open, what is sent to the voice, stability and how many takes. */
-  pro?: boolean;
   /** The dub's language: phonetic typing in the words turns Roman letters into its script. */
   language?: string;
   /** Wordings of the line from the text model, asked for only when the user presses Suggest wording. */
@@ -219,9 +408,6 @@ export const TakesPanel: React.FC<{
   /** Drops the line's takes but Sync's own and the one in the dub. */
   onClearTakes?: () => void;
   onListenInDub: () => void;
-  onClose: () => void;
-  /** Shown in a FloatingWindow, which carries the title and the close button. */
-  inWindow?: boolean;
   /** Whether the words were edited and not yet voiced: what closing would lose. */
   onDirtyChange?: (dirty: boolean) => void;
   /** The dub was placed by Chunk sync: a take used can also be cut and placed as Sync places a line (App.tsx placeUsedTake). */
@@ -254,19 +440,15 @@ export const TakesPanel: React.FC<{
   locked = false,
   newSpeaker = null,
   onPickVoice,
-  speakerPick = null,
   initialPhrase,
   onVoice,
   onSuggestWording,
   onUse,
   onClearTakes,
   onListenInDub,
-  onClose,
-  inWindow = false,
   onDirtyChange,
   canPlaceLikeSync = false,
   voiceTags = { on: false, note: 'This voice reads no tags.' },
-  pro = false,
   language = '',
   onAlignWords,
   changedVoice = null,
@@ -288,12 +470,17 @@ export const TakesPanel: React.FC<{
   const aroundRange = `${pad(around?.before?.number ?? lineNumber)}–${pad(around?.after?.number ?? lineNumber)}`;
   // Words picked to retake on their own: the first clicked, and the one shift-clicked to.
   const [pick, setPick] = useState<{ from: number; to: number } | null>(null);
-  useEffect(() => setPick(initialPhrase ?? null), [unit.key, unit.text, initialPhrase]);
+  // The whole line in the words of the box, or only some words of the take in the dub.
+  const [mode, setModeState] = useState<'line' | 'pick'>(initialPhrase ? 'pick' : 'line');
+  useEffect(() => {
+    setPick(initialPhrase ?? null);
+    setModeState(initialPhrase ? 'pick' : 'line');
+  }, [unit.key, unit.text, initialPhrase]);
   const phrase = pick ? phraseOf(unit.text, pick.from, pick.to) : null;
   const wholeLine = !phrase || (!phrase.before && !phrase.after);
   // Esc lets go of the words picked before it closes the window.
   useEffect(() => {
-    if (!pick) return;
+    if (mode !== 'pick' || !pick) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
       e.stopImmediatePropagation();
@@ -301,7 +488,7 @@ export const TakesPanel: React.FC<{
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [pick]);
+  }, [mode, pick]);
 
   // Other words to say in place of the picked ones, typed where they are picked: the picked words until changed.
   const sayEditor = useRef<TagTextareaHandle>(null);
@@ -318,16 +505,7 @@ export const TakesPanel: React.FC<{
   // The take in the dub, drawn from its samples; its words where forced alignment finds them, asked only on a drag (it may use credits).
   const inDub = lineTakes.takes.find((take) => take.id === lineTakes.active) ?? lineTakes.takes[0];
   const takeSeconds = inDub ? inDub.length / sampleRate : 0;
-  const [peaks, setPeaks] = useState<number[] | null>(null);
-  useEffect(() => {
-    setPeaks(null);
-    if (!bankBlob || !inDub) return;
-    let live = true;
-    peaksOf(bankBlob, inDub, float).then((p) => live && setPeaks(p), () => {});
-    return () => {
-      live = false;
-    };
-  }, [bankBlob, inDub?.bankStart, inDub?.length, float]);
+  const peaks = usePeaks(bankBlob, inDub ? drawnSpan(inDub, sampleRate, false) : null, float);
   const [takeWords, setTakeWords] = useState<TakeWord[] | null>(null);
   const [aligning, setAligning] = useState(false);
   const aligned = useRef(0);
@@ -390,9 +568,6 @@ export const TakesPanel: React.FC<{
         })()
       : null;
 
-  // The whole line's words are edited in a section opened for it; Retake pro has it open.
-  const [lineOpen, setLineOpen] = useState(false);
-
   // Only the words changed since Sync: the line can be retaken whole, in the words the script has now.
   const rewordedSince = pending && scriptText !== null && scriptText.trim() !== '';
   // A new speaker with no voice: a retake would be read by the main voice, likely someone else's in the dub.
@@ -417,12 +592,13 @@ export const TakesPanel: React.FC<{
   // Edited words not yet voiced in any take are what closing would lose.
   const dirty =
     (reworded && draft.trim() !== startText.trim() && !lineTakes.takes.some((take) => (take.spoken ?? take.text).trim() === dotsToPauses(draft.trim()))) ||
-    (!reworded && resay && !lineTakes.takes.some((take) => take.phrase === sayMarked));
+    (resay && !lineTakes.takes.some((take) => take.phrase === sayMarked));
   useEffect(() => onDirtyChange?.(dirty), [dirty]);
   useEffect(() => () => onDirtyChange?.(false), []);
-  const showLine = pro || lineOpen || reworded;
-  // Some words picked, of a line whose words are as they are: those are what a retake voices.
-  const some = !reworded && !wholeLine && phrase ? phrase : null;
+  // Some words picked, of the take in the dub: those are what a retake voices.
+  const some = mode === 'pick' && !wholeLine && phrase ? phrase : null;
+  // The box's words count only while it is what is retaken.
+  const lineReworded = mode === 'line' && reworded;
   // An ellipsis typed between words is a pause: timed, voiced and kept out of the script as one.
   const marked = dotsToPauses(draft.trim());
   // The words said: no pause marks, and no tags, which are not read as words.
@@ -432,34 +608,25 @@ export const TakesPanel: React.FC<{
   // What each take costs: tags are characters to the voice too.
   const billed = stripPauses(marked).length;
   const editor = useRef<TagTextareaHandle>(null);
-  // Whether each box's tags are offered now: its Tags button shows pressed, and a second press closes them.
-  const [sayTagsOpen, setSayTagsOpen] = useState(false);
-  const [lineTagsOpen, setLineTagsOpen] = useState(false);
+  // Whether the box's tags are offered now: the Tags button shows pressed, and a second press closes them.
+  const [tagsOpen, setTagsOpen] = useState(false);
+  const setMode = (next: 'line' | 'pick') => {
+    setTagsOpen(false);
+    setModeState(next);
+  };
   const phonetic = usePhoneticTyping(language);
   const langName = getIndicLanguageConfig(language).nativeName;
-  const phoneticButton = language && (
-    <button
-      type="button"
-      onClick={phonetic.toggle}
-      aria-pressed={phonetic.enabled}
-      title={`Type Roman letters and get ${langName} as you go (Ctrl+G). Tags in [ ] stay English.`}
-      className={`h-6 px-2 rounded-md border flex items-center gap-1 text-[11.5px] font-medium cursor-default ${
-        phonetic.enabled ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-300' : 'border-slate-700 text-slate-400 hover:text-slate-200'
-      }`}
-    >
-      <Keyboard className="w-3 h-3" />
-      Phonetic {phonetic.enabled ? langName : 'off'}
-    </button>
-  );
   const { prefs, addOwn } = useTagPrefs();
-  const [count, setCount] = useState<number>(TAKES_PER_ASK);
+  const [count, setCount] = useState<number>(TAKE_COUNTS[0]);
+  // How many were asked for last: what the list waits for.
+  const [asked, setAsked] = useState(1);
   const [stability, setStability] = useState<number | null>(null);
-  const takeCount = pro ? count : TAKES_PER_ASK;
+  const takeCount = count;
   // Picked words are always read with the words around them: Continuous is for a whole-line retake.
-  const continuous = voicing === 'continuous' && canReadAround;
+  const continuous = mode === 'line' && voicing === 'continuous' && canReadAround;
   const aroundChars = continuous ? (around?.before?.text.length ?? 0) + (around?.after?.text.length ?? 0) : 0;
   const ask = (options: TakeAsk) =>
-    onVoice({ ...options, ...(continuous && !options.phrase && { continuous: true }), ...(pro && { count, ...(stability !== null && voiceTags.on && { stability }) }) });
+    onVoice({ ...options, ...(continuous && !options.phrase && { continuous: true }), count, ...(stability !== null && voiceTags.on && { stability }) });
   // The line's own voice rate, from its take in the dub, to say how long other words would take.
   const perChar = unit.text.trim().length > 0 ? unit.speech / unit.text.trim().length : 0;
   const slot = nextStart !== null ? Math.max(0, nextStart - firstWord) : Math.max(0, unit.srcEnd - unit.srcStart);
@@ -559,756 +726,595 @@ export const TakesPanel: React.FC<{
   const placement = canPlaceLikeSync ? chosenPlacement : 'old';
   useEffect(() => setConfirmClear(false), [unit.key, clearable]);
 
-  const sectionLabel = 'text-[10.5px] uppercase tracking-wide font-semibold text-slate-500';
   const retakeStatus = retakeStage ? {
     dubbing: 'Step 1 of 2 · Dubbing…',
     changing: 'Step 2 of 2 · Changing voice…',
     ready: 'Final take ready',
     dubFailed: 'Dubbing failed',
     changeIncomplete: 'Voice change incomplete · check the takes below',
-  }[retakeStage] : 'Automatic';
+  }[retakeStage] : '';
   const busyLabel = retakeStage === 'changing' ? 'Changing voice…' : 'Voicing takes…';
+  const plural = (n: number) => `${n} take${n === 1 ? '' : 's'}`;
+
+  // One time scale for every take, so one line through them all is where the slot ends.
+  const slotName = nextStart === null ? 'original' : 'slot';
+  const scale = Math.max(slot, ...lineTakes.takes.map((take) => take.speech), 0.01) * 1.08;
+  const slotAt = (slot / scale) * 100;
+
+  // Takes on their way, shown at the foot of the list while they are voiced.
+  const onTheWay = busy && retakeStage !== 'changing' ? asked : 0;
+  const wayRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (onTheWay > 0) wayRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [onTheWay]);
+
+  const phrasePicked = mode === 'pick' && Boolean(some);
+  const nothingPicked = mode === 'pick' && !pick;
+  const lineChars = ((lineReworded ? billed : unit.text.length) + aroundChars) * takeCount;
+  /** What the button does, in a word: the takes and characters stand beside it. */
+  const action = some
+    ? resay
+      ? `Retake as “${short(saySaid || sayMarked)}”`
+      : `Retake “${short(some.words)}” only`
+    : nothingPicked
+      ? 'Pick words to retake'
+      : lineReworded
+        ? said === unit.text.trim()
+          ? 'Retake with your tags'
+          : 'Retake in your words'
+        : `Retake line ${pad(lineNumber)}`;
+  const actionOff = some
+    ? anyBusy || pending || Boolean(newSpeaker) || !saySaid || sayProblems.unclosed
+    : anyBusy || blocked || nothingPicked || !said || (lineReworded && problems.unclosed);
+  const actionHint = some
+    ? newSpeaker
+      ? `This line is ${newSpeaker.to}'s now: retake the whole line, so all of it is in one voice`
+      : pending
+        ? "This line's words changed since Sync: Sync again, then take it again"
+        : !saySaid
+          ? 'Type the words to say in place of the picked ones'
+          : sayProblems.unclosed
+            ? 'Close the tag with ] first'
+            : `Voices ${plural(takeCount)} of ${resay ? 'your words' : 'the picked words'} now, read with the words around them, and puts them in place of the picked ones; the rest of the take stays as it is, sample for sample. Nothing changes in the dub until you use one. Characters are an estimate; finding the words also uses forced alignment.`
+    : noVoice
+      ? `Pick a voice for ${newSpeaker!.to} first`
+      : blocked
+        ? 'This line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again, then take it again'
+        : nothingPicked
+          ? 'Drag across the wave, or click a word and Shift + click another'
+          : lineReworded && problems.unclosed
+            ? 'Close the tag with ] first'
+            : lineReworded
+              ? `Voices ${plural(takeCount)} in your words. The script takes them only when you use one, without the tags. Characters are an estimate.`
+              : `Voices ${plural(takeCount)} of the whole line now${continuous ? `, each read with lines ${aroundRange} in one go and only this line kept; the lines around it stay as they are` : ''}. Nothing changes in the dub until you use one. Characters are an estimate.`;
+  const retake = () => {
+    setAsked(takeCount);
+    if (some && pick) ask({ direction, phrase: { from: pick.from, to: pick.to, ...(resay && { say: sayMarked }) } });
+    else ask(lineReworded ? { direction, text: marked } : { direction });
+  };
+
+  const phraseTime = resaidSeconds !== null && perChar > 0 ? { seconds: resaidSeconds, fits: resaidSeconds <= slot + tolerance } : null;
+  const sentNow = mode === 'pick' ? (some ? sayMarked : unit.text) : marked;
 
   return (
-    <section
-      aria-label={`Takes for line ${lineNumber}`}
-      className={
-        inWindow
-          ? // A window made wide enough has the takes beside the words, to hear each retake as it comes.
-            'flex flex-col gap-3 @[860px]:grid @[860px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @[860px]:items-start @[860px]:gap-4'
-          : 'rounded-xl border border-indigo-500/30 bg-slate-950/70 px-3.5 py-3 flex flex-col gap-3'
-      }
-    >
-      <div className="flex flex-col gap-3 min-w-0">
-      <div className="flex flex-wrap items-center gap-2">
-        {!inWindow && <Mic className="w-3.5 h-3.5 text-indigo-300" />}
-        {!inWindow && <span className="text-[13px] font-semibold text-slate-100">Takes · line {String(lineNumber).padStart(2, '0')}</span>}
-        <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-          {nextStart !== null ? `slot ${Math.max(0, nextStart - firstWord).toFixed(1)} s · ` : ''}original speech {Math.max(0, unit.srcEnd - unit.srcStart).toFixed(1)} s
-        </span>
-        {speakerPick && (
-          <span className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
-            <span>Said by</span>
-            <SpeakerPicker value={speakerPick.value} speakers={speakerPick.speakers} onChange={speakerPick.onChange} newSpeaker={speakerPick.newSpeaker} chip />
-            <span className={speakerPick.voiceName ? 'text-slate-300' : 'text-amber-300'} title="The voice a retake reads this line in">
-              {speakerPick.voiceName ?? 'no voice yet'}
-            </span>
-            {speakerPick.canPickVoice && onPickVoice && (
-              <button
-                type="button"
-                onClick={onPickVoice}
-                className={`h-6 px-2 rounded-md text-[11.5px] font-medium cursor-default ${
-                  speakerPick.voiceName ? 'text-indigo-300 hover:bg-slate-800' : 'border border-dashed border-amber-500/60 text-amber-200 hover:bg-amber-500/10'
-                }`}
-              >
-                {speakerPick.voiceName ? 'Change voice' : 'Pick a voice'}
-              </button>
-            )}
-          </span>
-        )}
-        {locked && (
-          <span className="flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-400/12 text-amber-300" title="Retaking does not unlock it: the take you use stays locked">
-            <Lock className="w-3 h-3" /> Locked · a retake keeps the lock
-          </span>
-        )}
-        {!inWindow && (
-          <button type="button" onClick={onClose} aria-label="Close the takes" className="ml-auto w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 cursor-default">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
+    <section aria-label={`Takes for line ${lineNumber}`} className="flex-1 min-h-0 flex flex-col text-[12px] text-slate-400">
+      {/* A window made wide enough has the takes beside the words, to hear each retake as it comes. */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain @[860px]:grid @[860px]:grid-cols-2">
+        <div className="min-w-0 px-4 pt-3 pb-4">
+          {blocked && !noVoice && (
+            <p className={`${notice} text-amber-200 bg-amber-400/10`}>The line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again first.</p>
+          )}
+          {rewordedSince && (
+            <p className={`${notice} text-slate-200 bg-slate-800`}>
+              The words changed since Sync: takes are voiced in the new words and go where the line is. The lines around it stay where they are.
+            </p>
+          )}
+          {newSpeaker && (
+            <div className={`${notice} flex items-center gap-3 text-amber-100 bg-amber-400/10`}>
+              <span className="min-w-0 flex-1">
+                {newSpeaker.voiceName
+                  ? `The dub plays this line in ${newSpeaker.from}'s voice. A retake reads it as ${newSpeaker.to}, in ${newSpeaker.voiceName}, the same words; picked words alone can't be retaken, so the line stays in one voice.`
+                  : `This line is ${newSpeaker.to}'s now, and the dub still plays it in ${newSpeaker.from}'s voice. ${newSpeaker.to} has no voice yet: pick one, then retake.`}
+              </span>
+              {!newSpeaker.voiceName && onPickVoice && (
+                <button type="button" onClick={onPickVoice} className={`${soft} h-7 shrink-0`}>
+                  Pick a voice
+                </button>
+              )}
+            </div>
+          )}
 
-      {/* The take in the dub: drag across it, or click its words, to retake only those */}
-      {!reworded && (
-        <div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-1">
-            <span className={sectionLabel}>The take in the dub</span>
-            <span className="ml-auto text-[11px] text-slate-500">
-              {onAlignWords ? 'Drag across the wave, or click a word and Shift + click another' : 'Click a word, then Shift + click another'} · <kbd className="font-mono text-slate-300">Esc</kbd> clears
+          <div className="flex items-center gap-1">
+            <Seg
+              label="What to retake"
+              value={mode}
+              onChange={setMode}
+              className="min-w-0"
+              options={[
+                { value: 'line', label: 'Whole line', hint: "The line's words, to change or keep, and voice whole" },
+                {
+                  value: 'pick',
+                  label: 'Picked words',
+                  hint: pending ? "This line changed since Sync: its words can't be picked in the take" : 'Only some words of the take in the dub, said again or in other words',
+                  off: pending,
+                },
+              ]}
+            />
+            <span className="ml-auto -mr-2 flex items-center">
+              {language && (
+                <button
+                  type="button"
+                  onClick={phonetic.toggle}
+                  aria-pressed={phonetic.enabled}
+                  title={`Type Roman letters and get ${langName} as you go (Ctrl+G). Tags in [ ] stay English.`}
+                  className={phonetic.enabled ? ghostOn : ghost}
+                >
+                  <Keyboard className="w-3.5 h-3.5" /> Phonetic {phonetic.enabled ? langName : 'off'}
+                </button>
+              )}
+              {(mode === 'line' || (some && voiceTags.on)) && (
+                <button
+                  type="button"
+                  // The press keeps the caret in the words, so the tags open where it was.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => (mode === 'pick' ? sayEditor : editor).current?.toggleTags()}
+                  aria-pressed={tagsOpen}
+                  aria-expanded={tagsOpen}
+                  title={tagsOpen ? 'Close the tags' : 'Put a tag where the caret is (before the words selected). Typing [ does the same.'}
+                  className={tagsOpen ? `${ghostOn} bg-slate-800` : ghost}
+                >
+                  <Tag className="w-3.5 h-3.5" /> Tags
+                </button>
+              )}
             </span>
           </div>
-          <div className="rounded-lg border border-edge bg-slate-900/60 px-2.5 pt-2 pb-1.5">
-            {peaks && takeSeconds > 0 && (
-              <div
-                ref={wave}
-                className="relative h-14 select-none touch-none"
-                title={onAlignWords ? (takeWords ? 'Drag across words to pick them; picks snap to whole words' : 'Drag across words to pick them. The first drag finds the words with ElevenLabs forced alignment; it may use alignment credits. No voice is made until you retake.') : undefined}
-                onPointerDown={(e) => {
-                  if (!onAlignWords || aligning || e.button !== 0) return;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  const at = shareAt(e.clientX);
-                  dragging.current = { a: at, b: at };
-                  setDrag(dragging.current);
-                }}
-                onPointerMove={(e) => {
-                  if (!dragging.current) return;
-                  dragging.current = { ...dragging.current, b: shareAt(e.clientX) };
-                  setDrag(dragging.current);
-                }}
-                onPointerUp={(e) => {
-                  const range = dragging.current;
-                  if (!range) return;
-                  dragging.current = null;
-                  void endDrag({ ...range, b: shareAt(e.clientX) });
-                }}
-              >
-                <svg viewBox={`0 0 ${peaks.length} 100`} preserveAspectRatio="none" className="absolute inset-0 w-full h-full" aria-hidden="true">
-                  {peaks.map((p, i) => {
-                    const t = ((i + 0.5) / peaks.length) * takeSeconds;
-                    const inPick = pickedSpan && t >= pickedSpan.start && t <= pickedSpan.end;
-                    const h = Math.max(1, p * 94);
-                    return <rect key={i} x={i + 0.15} y={50 - h / 2} width={0.7} height={h} className={inPick ? 'fill-indigo-300' : pickedSpan ? 'fill-slate-600' : 'fill-slate-500'} />;
-                  })}
-                </svg>
-                {pickedSpan && (
-                  <div
-                    className="absolute inset-y-0 border-x-2 border-indigo-400 bg-indigo-500/15 pointer-events-none"
-                    style={{ left: `${(pickedSpan.start / takeSeconds) * 100}%`, width: `${((pickedSpan.end - pickedSpan.start) / takeSeconds) * 100}%` }}
-                  >
-                    <span className="absolute top-0.5 left-1 text-[10px] font-semibold text-indigo-100 whitespace-nowrap">{replaced ? 'replaced' : 'voiced again'}</span>
-                  </div>
-                )}
-                {drag && (
-                  <div
-                    className="absolute inset-y-0 bg-indigo-400/20 border-x border-indigo-300/70 pointer-events-none"
-                    style={{ left: `${Math.min(drag.a, drag.b) * 100}%`, width: `${Math.abs(drag.b - drag.a) * 100}%` }}
-                  />
-                )}
-                {aligning && (
-                  <span className="absolute right-1 top-0.5 flex items-center gap-1 text-[10.5px] text-slate-300 bg-slate-950/80 rounded px-1.5 py-0.5">
-                    <Loader2 className="w-3 h-3 animate-spin" /> Finding the words…
-                  </span>
+
+          {mode === 'line' ? (
+            <div className="mt-2">
+              <label htmlFor={`take-words-${unit.key}`} className="sr-only">
+                Words of the line
+              </label>
+              <TagTextarea
+                ref={editor}
+                id={`take-words-${unit.key}`}
+                value={draft}
+                onChange={setDraft}
+                onBlur={() => reworded && marked !== draft.trim() && setDraft(marked)}
+                ownTags={prefs.own}
+                onNewTag={addOwn}
+                large
+                phonetic={language ? phonetic : undefined}
+                lang={language}
+                onTagsOpenChange={setTagsOpen}
+              />
+              {/* How much of the slot the words fill */}
+              <div className="mt-2 h-0.5 bg-slate-800" aria-hidden="true">
+                {perChar > 0 && slot > 0 && (
+                  <div className={`h-full ${draftFits ? 'bg-slate-400' : 'bg-amber-300'}`} style={{ width: `${Math.min(100, (draftSeconds / slot) * 100)}%` }} />
                 )}
               </div>
-            )}
-            <p className="mt-1 flex flex-wrap gap-x-1 gap-y-0.5 text-[13.5px] leading-relaxed" aria-label="Words of the line">
-              {continuous && !some && around?.before && (
-                <span className="text-slate-500" title={`Line ${pad(around.before.number)}: read for the flow only`}>
-                  {around.before.text} ·
+              <div className="mt-1 min-h-8 flex flex-wrap items-center gap-x-3.5 tabular-nums text-slate-500">
+                <span className="whitespace-nowrap" title="Estimated from how fast this voice said the line, against the time the line has">
+                  {perChar > 0 && <span className={`font-medium ${draftFits ? 'text-emerald-300' : 'text-amber-300'}`}>about {draftSeconds.toFixed(1)} s</span>}
+                  {perChar > 0 ? ' of ' : 'slot '}
+                  {slot.toFixed(1)} s
                 </span>
-              )}
-              {words.map((word, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  onClick={(e) => clickWord(index, e.shiftKey)}
-                  aria-pressed={inPick(index)}
-                  title="Click to pick · Shift + click to pick up to here"
-                  className={`rounded px-0.5 cursor-default ${
-                    inPick(index) && !wholeLine
-                      ? `bg-indigo-500/25 ring-1 ring-indigo-400/60 ${replaced ? 'text-indigo-300/70 line-through decoration-rose-400/70' : 'text-indigo-100'}`
-                      : 'text-slate-200 hover:bg-slate-800'
-                  }`}
-                >
-                  {word}
-                </button>
-              ))}
-              {continuous && !some && around?.after && (
-                <span className="text-slate-500" title={`Line ${pad(around.after.number)}: read for the flow only`}>
-                  · {around.after.text}
+                <span className="whitespace-nowrap" title="Characters now, and in the dub">
+                  {said.length} / {unit.text.length}
                 </span>
+                {pauseSeconds(marked) > 0 && <span className="whitespace-nowrap text-indigo-300">pauses {pauseSeconds(marked).toFixed(1)} s</span>}
+                {typedTags.length > 0 && (
+                  <span className="whitespace-nowrap text-indigo-300" title="Tags change how it is read. They are not counted in the time, and stay out of the script and the subtitles.">
+                    {typedTags.length} tag{typedTags.length === 1 ? '' : 's'}
+                  </span>
+                )}
+                <span className="ml-auto -mr-2 flex items-center">
+                  {onSuggestWording && (
+                    <button
+                      type="button"
+                      onClick={suggest}
+                      disabled={wordings.kind === 'working' || !said}
+                      // Two or three words on hover, as Review's wording buttons say it (user asked, 2026-12-06).
+                      title={wordingDirection === 'shorter' ? 'Shorter wording' : wordingDirection === 'longer' ? 'Longer wording' : 'Same length wording'}
+                      className={ghost}
+                    >
+                      {wordings.kind === 'working' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Pencil className="w-3.5 h-3.5" />}
+                      {wordings.kind === 'ready' ? 'Suggest others' : 'Suggest wording'} · {WORDING_LABEL[wordingDirection]}
+                    </button>
+                  )}
+                  {reworded && (
+                    <button type="button" onClick={() => setDraft(unit.text)} className={ghost}>
+                      <RotateCcw className="w-3.5 h-3.5" /> Undo edit
+                    </button>
+                  )}
+                </span>
+              </div>
+              <TagWarnings problems={problems} tags={typedTags.length} voiceTags={voiceTags} example="angry" />
+              {wordings.kind === 'error' && <p className="mt-1 text-rose-300">{wordings.message}</p>}
+              {wordings.kind === 'ready' && (
+                <ul className="mt-1 mb-3 rounded-lg bg-slate-900" aria-label="Suggested wordings" title={`Pauses placed by meaning, sized to the ${slot.toFixed(1)} s slot`}>
+                  {wordings.options.map((option) => {
+                    const seconds = secondsOf(option.text);
+                    const chosen = option.text === draft.trim();
+                    return (
+                      <li key={option.text} className="flex items-start gap-3 px-3 py-2 border-t border-edge first:border-0">
+                        <span className="flex-1 min-w-0 text-[14px] leading-relaxed text-slate-100">
+                          <WithPauses text={option.text} />
+                          {option.backTranslation && <span className="block text-[12px] text-slate-500">Says: {option.backTranslation}</span>}
+                          {option.issues && <span className="block text-[12px] text-amber-300">Check the meaning: {option.issues.join('; ')}</span>}
+                        </span>
+                        <span className={`shrink-0 leading-7 tabular-nums ${seconds <= slot + tolerance ? 'text-slate-400' : 'text-amber-300'}`}>≈{seconds.toFixed(1)} s</span>
+                        {chosen ? (
+                          <span className="shrink-0 w-12 leading-7 text-center text-indigo-300" title="These are the words above">
+                            <Check className="inline w-3.5 h-3.5" aria-label="In use" />
+                          </span>
+                        ) : (
+                          <button type="button" onClick={() => setDraft(option.text)} className={`${soft} h-7 w-12 shrink-0`}>
+                            Use
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
-            </p>
-            {continuous && !some && <p className="mt-0.5 text-[11px] text-slate-500">Grey words are read for the flow only; just line {pad(lineNumber)} is used.</p>}
-          </div>
-          {pick && wholeLine && <p className="mt-1 text-[11.5px] text-slate-500">Every word is picked: the whole line is voiced again.</p>}
-        </div>
-      )}
-
-      {/* The words picked: said again, or in other words typed in their place */}
-      {some && (
-        <div className="rounded-lg border border-indigo-500/30 bg-indigo-950/30 px-3 py-2.5 flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[12.5px] text-slate-300">
-              Picked <span className="text-indigo-100 font-medium">“{some.words}”</span> · {wordsOf(some.words).length} word{wordsOf(some.words).length === 1 ? '' : 's'}
-              {pickedSpan && <span className="font-mono text-[11px] text-slate-500 tabular-nums"> · {(pickedSpan.end - pickedSpan.start).toFixed(2)} s at {pickedSpan.start.toFixed(2)} s</span>}
-            </span>
-            <button type="button" onClick={() => setPick(null)} title="Esc" className="ml-auto h-6 px-2 rounded-md text-[11.5px] text-slate-400 hover:text-slate-200 hover:bg-slate-800 cursor-default">
-              Clear · whole line
-            </button>
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <label htmlFor={`take-say-${unit.key}`} className={sectionLabel}>
-                Say instead
-              </label>
-              {!showLine && phoneticButton}
-              {voiceTags.on && (
-                <TagsButton open={sayTagsOpen} onToggle={() => sayEditor.current?.toggleTags()} hint="Put a tag before these words (where the caret is)" />
-              )}
-              <span className="ml-auto text-[11px] text-slate-500">Leave it as it is to voice the same words again</span>
             </div>
-            <TagTextarea
-              ref={sayEditor}
-              id={`take-say-${unit.key}`}
-              value={say}
-              onChange={setSay}
-              onBlur={() => resay && sayMarked !== say.trim() && setSay(sayMarked)}
-              ownTags={prefs.own}
-              onNewTag={addOwn}
-              phonetic={language ? phonetic : undefined}
-              lang={language}
-              onTagsOpenChange={setSayTagsOpen}
-            />
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] tabular-nums">
-              {resaidSeconds !== null && perChar > 0 ? (
-                <span className={`font-semibold ${resaidSeconds <= slot + tolerance ? 'text-emerald-300' : 'text-amber-300'}`} title="Estimated from how fast this voice said the line">
-                  The line about {resaidSeconds.toFixed(1)} s{resaidSeconds <= slot + tolerance ? ' · fits its slot' : ` · +${(resaidSeconds - slot).toFixed(1)} s past its slot`}
-                </span>
-              ) : (
-                <span className="text-slate-500">Type other words to change only these</span>
-              )}
-              {sayTags.length > 0 && voiceTags.on && <span className="text-indigo-300">{sayTags.length} tag{sayTags.length === 1 ? '' : 's'} · not in the script</span>}
-            </div>
-            {sayProblems.unclosed && <p className="mt-1 text-[11.5px] text-rose-300">A tag is not closed: add ] so the voice does not read it aloud.</p>}
-            {sayProblems.foreign.length > 0 && (
-              <p className="mt-1 text-[11.5px] text-amber-300">Tags work in English: [{sayProblems.foreign[0]}] may be read aloud. Write it as an English tag, such as [softly].</p>
-            )}
-            {sayTags.length > 0 && !voiceTags.on && (
-              <p className="mt-1 flex items-start gap-1.5 text-[11.5px] text-amber-300">
-                <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {voiceTags.note} The tags are left out of these takes.
-              </p>
-            )}
-          </div>
-          <p className="text-[11.5px] text-slate-500">
-            {resay
-              ? 'Only these words are voiced, read with the words around them, and put in place of the picked ones. The rest of the take stays as it is, sample for sample. The script takes the new words only when you use a take; tags stay out of it.'
-              : 'Only the picked words are voiced again, read with the words around them, and put in where they are. The rest of the take stays as it is, sample for sample.'}
-          </p>
-        </div>
-      )}
-
-      {!showLine && (
-        <button
-          type="button"
-          onClick={() => setLineOpen(true)}
-          className="self-start h-7 px-2 -ml-2 rounded-md flex items-center gap-1.5 text-[12px] text-slate-300 hover:text-white hover:bg-slate-800 cursor-default"
-          title="Edit the whole line: its words, tags and pauses, or ask for other wordings."
-        >
-          <Pencil className="w-3.5 h-3.5" /> Change the whole line's words, tags or pauses
-        </button>
-      )}
-
-      {/* The line's words, to change before a retake */}
-      {showLine && (
-      <div>
-        <div className="flex items-center gap-2 mb-1">
-          <label htmlFor={`take-words-${unit.key}`} className={sectionLabel}>
-            Words of the line
-          </label>
-          {phoneticButton}
-          <TagsButton open={lineTagsOpen} onToggle={() => editor.current?.toggleTags()} hint="Put a tag where the caret is (before the words selected)" className="ml-auto" />
-        </div>
-        <TagTextarea
-          ref={editor}
-          id={`take-words-${unit.key}`}
-          value={draft}
-          onChange={setDraft}
-          onBlur={() => reworded && marked !== draft.trim() && setDraft(marked)}
-          ownTags={prefs.own}
-          onNewTag={addOwn}
-          large={pro}
-          phonetic={language ? phonetic : undefined}
-          lang={language}
-          onTagsOpenChange={setLineTagsOpen}
-        />
-        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] tabular-nums">
-          <span className="text-slate-500">slot {slot.toFixed(1)} s</span>
-          {perChar > 0 && (
-            <span className={`font-semibold ${draftFits ? 'text-emerald-300' : 'text-amber-300'}`} title="Estimated from how fast this voice said the line">
-              about {draftSeconds.toFixed(1)} s{draftFits ? '' : ` · +${(draftSeconds - slot).toFixed(1)} s past its slot`}
-            </span>
-          )}
-          <span className="text-slate-500">
-            {said.length} / {unit.text.length} characters
-          </span>
-          {pauseSeconds(marked) > 0 && <span className="text-indigo-300">pauses {pauseSeconds(marked).toFixed(1)} s</span>}
-          {typedTags.length > 0 && (
-            <span className="text-indigo-300">
-              {typedTags.length} tag{typedTags.length === 1 ? '' : 's'} · not counted in the time
-            </span>
-          )}
-          <span className="ml-auto flex items-center gap-1.5">
-            {onSuggestWording && (
-              <button
-                type="button"
-                onClick={suggest}
-                disabled={wordings.kind === 'working' || !said}
-                // Two or three words on hover, as Review's wording buttons say it (user asked, 2026-12-06).
-                title={wordingDirection === 'shorter' ? 'Shorter wording' : wordingDirection === 'longer' ? 'Longer wording' : 'Same length wording'}
-                className="h-7 px-2.5 flex items-center gap-1 rounded-md border border-slate-700 hover:bg-slate-800 text-xs text-slate-200 cursor-default disabled:opacity-40"
-              >
-                {wordings.kind === 'working' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Pencil className="w-3 h-3" />}
-                {wordings.kind === 'ready' ? 'Suggest others' : 'Suggest wording'} · {WORDING_LABEL[wordingDirection]}
-              </button>
-            )}
-            {reworded && (
-              <button type="button" onClick={() => setDraft(unit.text)} className="h-7 px-2 flex items-center gap-1 rounded-md text-[11.5px] text-slate-400 hover:text-slate-200 cursor-default">
-                <RotateCcw className="w-3 h-3" /> Undo edit
-              </button>
-            )}
-            {!pro && !reworded && lineOpen && (
-              <button type="button" onClick={() => setLineOpen(false)} className="h-7 px-2 rounded-md text-[11.5px] text-slate-400 hover:text-slate-200 cursor-default">
-                Hide
-              </button>
-            )}
-          </span>
-        </div>
-        {problems.unclosed && <p className="mt-1 text-[11.5px] text-rose-300">A tag is not closed: add ] so the voice does not read it aloud.</p>}
-        {problems.foreign.length > 0 && (
-          <p className="mt-1 text-[11.5px] text-amber-300">
-            Tags work in English: [{problems.foreign[0]}] may be read aloud. Write it as an English tag, such as [angry].
-          </p>
-        )}
-        {typedTags.length > 0 && !voiceTags.on && (
-          <p className="mt-1 flex items-start gap-1.5 text-[11.5px] text-amber-300">
-            <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {voiceTags.note} The tags are left out of these takes.
-          </p>
-        )}
-        {typedTags.length > 0 && voiceTags.on && !pro && (
-          <p className="mt-1 text-[11px] text-slate-500">Tags change how it is read. They stay out of the script and the subtitles.</p>
-        )}
-        {wordings.kind === 'error' && <p className="mt-1 text-[11.5px] text-rose-300">{wordings.message}</p>}
-        {wordings.kind === 'ready' && (
-          <div className="mt-2 flex flex-col gap-1" aria-label="Suggested wordings">
-            <span className="text-[10.5px] uppercase tracking-wide font-semibold text-slate-500">
-              Pauses placed by meaning, sized to the {slot.toFixed(1)} s slot · use one, then edit it if you like
-            </span>
-            {wordings.options.map((option) => {
-              const seconds = secondsOf(option.text);
-              const fits = seconds <= slot + tolerance;
-              return (
+          ) : (
+            <div className="mt-2.5">
+              {peaks && takeSeconds > 0 && (
                 <div
-                  key={option.text}
-                  className={`flex items-start gap-2 rounded-md border px-2 py-1.5 ${option.text === draft.trim() ? 'border-indigo-500 bg-indigo-500/10' : 'border-edge'}`}
+                  ref={wave}
+                  className="relative h-16 select-none touch-none"
+                  title={
+                    onAlignWords
+                      ? takeWords
+                        ? 'Drag across words to pick them; picks snap to whole words'
+                        : 'Drag across words to pick them. The first drag finds the words with ElevenLabs forced alignment; it may use alignment credits. No voice is made until you retake.'
+                      : undefined
+                  }
+                  onPointerDown={(e) => {
+                    if (!onAlignWords || aligning || e.button !== 0) return;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    const at = shareAt(e.clientX);
+                    dragging.current = { a: at, b: at };
+                    setDrag(dragging.current);
+                  }}
+                  onPointerMove={(e) => {
+                    if (!dragging.current) return;
+                    dragging.current = { ...dragging.current, b: shareAt(e.clientX) };
+                    setDrag(dragging.current);
+                  }}
+                  onPointerUp={(e) => {
+                    const range = dragging.current;
+                    if (!range) return;
+                    dragging.current = null;
+                    void endDrag({ ...range, b: shareAt(e.clientX) });
+                  }}
                 >
-                  <span className="flex-1 min-w-0 text-[13px] text-slate-100 leading-relaxed">
-                    <WithPauses text={option.text} />
-                    {option.backTranslation && <span className="block text-[11.5px] text-slate-500">Says: {option.backTranslation}</span>}
-                    {option.issues && <span className="block text-[11px] text-amber-300">Check the meaning: {option.issues.join('; ')}</span>}
-                  </span>
-                  <span
-                    className={`shrink-0 text-[10.5px] font-semibold px-1.5 rounded tabular-nums ${fits ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'}`}
-                  >
-                    ≈{seconds.toFixed(1)} s
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setDraft(option.text)}
-                    className="shrink-0 h-6 px-2 rounded-md border border-slate-700 hover:bg-slate-800 text-[11.5px] text-slate-200 cursor-default"
-                  >
-                    Use
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-      )}
-
-      {pro && (
-        <div>
-          <span className={sectionLabel}>Sent to the voice</span>
-          <p className="mt-1 font-mono text-[12px] leading-relaxed text-slate-300 bg-slate-900/70 border border-edge rounded-md px-2.5 py-1.5 break-words">
-            {sentText(some ? sayMarked : marked, voiceTags.on) || <span className="text-slate-500">No words yet</span>}
-          </p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            {voiceTags.on ? 'Tags are read as you typed them; pauses go as …. Tags stay out of the script and the subtitles.' : `${voiceTags.note} Tags are left out.`}
-          </p>
-        </div>
-      )}
-
-      {pro && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          {voiceTags.on && (
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Stability">
-              <span className="text-[11.5px] text-slate-400 mr-1">Stability</span>
-              {[{ value: null, label: 'As synced', hint: 'The settings the line was synced with' }, ...TAKE_STABILITIES].map((s) => (
-                <button
-                  key={s.label}
-                  type="button"
-                  onClick={() => setStability(s.value)}
-                  aria-pressed={stability === s.value}
-                  title={s.hint}
-                  className={`h-7 px-2.5 rounded-full border text-[11.5px] cursor-default ${
-                    stability === s.value ? 'border-indigo-400/70 bg-indigo-500/15 text-indigo-100' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                  }`}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="flex items-center gap-1.5" role="group" aria-label="Takes to voice">
-            <span className="text-[11.5px] text-slate-400 mr-1">Takes</span>
-            {TAKE_COUNTS.map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setCount(n)}
-                aria-pressed={count === n}
-                title={`Voice ${n} take${n === 1 ? '' : 's'} at once`}
-                className={`h-7 w-8 rounded-full border text-[11.5px] tabular-nums cursor-default ${
-                  count === n ? 'border-indigo-400/70 bg-indigo-500/15 text-indigo-100' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
-                }`}
-              >
-                {n}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11.5px] text-slate-400 mr-1">Read</span>
-        {TAKE_DIRECTIONS.map((d) => (
-          <button
-            key={d.id}
-            type="button"
-            onClick={() => setDirection(d.id)}
-            aria-pressed={direction === d.id}
-            title={d.hint}
-            className={`h-7 px-2.5 rounded-full border text-[11.5px] cursor-default ${
-              direction === d.id ? 'border-indigo-400/70 bg-indigo-500/15 text-indigo-100' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
-            }`}
-          >
-            {d.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="How to voice">
-        <span className="text-[11.5px] text-slate-400 mr-1">Voice</span>
-        {(
-          [
-            ['lines', 'Line by line', 'This line on its own, for its slot'],
-            ['continuous', 'Continuous', 'Read with the line before and after it (same speaker) in one go, then only this line is cut out'],
-          ] as const
-        ).map(([id, label, hint]) => {
-          const on = (id === 'continuous') === continuous;
-          const off = id === 'continuous' && (!canReadAround || Boolean(some));
-          return (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => setVoicing(id)}
-              disabled={off}
-              title={
-                id === 'continuous' && !canReadAround
-                  ? 'No line by the same speaker either side to read it with'
-                  : id === 'continuous' && some
-                    ? 'Picked words are always read with the words around them'
-                    : hint
-              }
-              className={`h-7 px-2.5 rounded-full border text-[11.5px] cursor-default disabled:opacity-40 ${
-                on ? 'border-indigo-400/70 bg-indigo-500/15 text-indigo-100' : 'border-slate-700 text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-        {continuous && <span className="ml-1 text-[11px] text-slate-500">with {aroundNames} · same speaker</span>}
-      </div>
-
-      {changedVoice && (
-        <div className="rounded-lg border border-indigo-400/35 bg-indigo-500/10 px-3 py-2">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-            <span className="text-xs font-semibold text-indigo-100">Two-step retake</span>
-            <span role="status" className="text-[11.5px] text-slate-300">{retakeStatus}</span>
-          </div>
-          <ol className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-slate-200">
-            {[
-              { label: 'Dub in', voice: dubVoiceName || 'original voice', active: retakeStage === 'dubbing',
-                done: retakeStage === 'changing' || retakeStage === 'changeIncomplete' || retakeStage === 'ready' },
-              { label: 'Change to', voice: changedVoice.name, active: retakeStage === 'changing', done: retakeStage === 'ready' },
-            ].map(({ label, voice, active, done }, i) => (
-              <li key={label} aria-current={active ? 'step' : undefined} className="flex min-w-0 items-center gap-1.5">
-                {i === 1 && <span aria-hidden="true" className="mr-1 text-slate-500">→</span>}
-                <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded text-[11px] font-semibold ${active ? 'bg-indigo-500 text-white' : 'bg-indigo-400/15 text-indigo-200'}`}>
-                  {done ? <Check className="h-3.5 w-3.5" /> : i + 1}
-                </span>
-                <span className="min-w-0 break-words">{label} <strong className="font-semibold">{voice}</strong></span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2">
-        {some && pick ? (
-          <>
-            <button
-              type="button"
-              onClick={() => ask({ direction, phrase: { from: pick.from, to: pick.to, ...(resay && { say: sayMarked }) } })}
-              disabled={anyBusy || pending || Boolean(newSpeaker) || !saySaid || sayProblems.unclosed}
-              title={
-                newSpeaker
-                  ? `This line is ${newSpeaker.to}'s now: retake the whole line, so all of it is in one voice`
-                  : pending
-                  ? "This line's words changed since Sync: Sync again, then take it again"
-                  : !saySaid
-                    ? 'Type the words to say in place of the picked ones'
-                    : sayProblems.unclosed
-                      ? 'Close the tag with ] first'
-                      : `Voices ${takeCount} take${takeCount === 1 ? '' : 's'} of ${resay ? 'your words' : 'the picked words'} now and puts them in place of the picked ones. Nothing changes in the dub until you use one.`
-              }
-              className="min-h-8 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:bg-slate-800 disabled:text-slate-500 cursor-default"
-            >
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
-              {busy
-                ? busyLabel
-                : resay
-                  ? `Retake “${short(saySaid || sayMarked)}” in place of the picked words · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${chars.toLocaleString()} chars`
-                  : `Retake “${short(some.words)}” only · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${chars.toLocaleString()} chars`}
-            </button>
-            <button
-              type="button"
-              onClick={() => ask({ direction })}
-              disabled={anyBusy || blocked || !said}
-              title="Voices the whole line again; the picked words are ignored"
-              className="min-h-8 px-3 py-1 rounded-lg border border-slate-700 text-slate-100 text-xs flex items-center gap-1.5 hover:bg-slate-800 disabled:opacity-40 cursor-default"
-            >
-              Retake whole line instead{continuous ? ' · read with the lines around it' : ''} · {((unit.text.length + aroundChars) * takeCount).toLocaleString()} chars
-            </button>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={() => ask(reworded ? { direction, text: marked } : { direction })}
-            disabled={anyBusy || blocked || !said || problems.unclosed}
-            className="min-h-8 px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center gap-1.5 disabled:bg-slate-800 disabled:text-slate-500 cursor-default"
-            title={
-              noVoice
-                ? `Pick a voice for ${newSpeaker!.to} first`
-                : blocked
-                ? "This line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again, then take it again"
-                : problems.unclosed
-                  ? 'Close the tag with ] first'
-                  : reworded
-                    ? `Voices ${takeCount} take${takeCount === 1 ? '' : 's'} in your words. The script takes them only when you use one, without the tags.`
-                    : `Voices ${takeCount} take${takeCount === 1 ? '' : 's'} of the whole line now${continuous ? `, each read with lines ${aroundRange} in one go and only this line kept; the lines around it stay as they are` : ''}. Nothing changes in the dub until you use one. Pick words above to voice only those.`
-            }
-          >
-            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
-            {busy
-              ? busyLabel
-              : `Retake line ${String(lineNumber).padStart(2, '0')}${reworded ? (said === unit.text.trim() ? ' with your tags' : ' in your words') : ''} · ${continuous ? ` · read ${aroundRange}` : ''} · ${takeCount} take${takeCount === 1 ? '' : 's'} · ${(((reworded ? billed : unit.text.length) + aroundChars) * takeCount).toLocaleString()} chars`}
-          </button>
-        )}
-        <span className="text-[11.5px] text-slate-500">Character counts are estimates. Retaking picked words also uses forced alignment.</span>
-        {blocked && !noVoice && <span className="text-[11.5px] text-amber-300">The line was cut, joined or retimed since Sync, or waits for a retake asked in Review: Sync again first.</span>}
-        {newSpeaker && (
-          <span className="w-full flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11.5px] text-amber-100">
-            <span className="min-w-0 flex-1">
-              {newSpeaker.voiceName
-                ? `The dub plays this line in ${newSpeaker.from}'s voice. A retake reads it as ${newSpeaker.to}, in ${newSpeaker.voiceName}, the same words; picked words alone can't be retaken, so the line stays in one voice.`
-                : `This line is ${newSpeaker.to}'s now, and the dub still plays it in ${newSpeaker.from}'s voice. ${newSpeaker.to} has no voice yet: pick one, then retake.`}
-            </span>
-            {!newSpeaker.voiceName && onPickVoice && !speakerPick && (
-              <button
-                type="button"
-                onClick={onPickVoice}
-                className="h-7 px-2.5 rounded-md border border-dashed border-amber-500/60 text-amber-200 hover:bg-amber-500/10 font-medium cursor-default"
-              >
-                Pick a voice for {newSpeaker.to}
-              </button>
-            )}
-          </span>
-        )}
-        {rewordedSince && (
-          <span className="text-[11.5px] text-sky-200">
-            The words changed since Sync: takes are voiced in the new words and go where the line is. The lines around it stay where they are.
-          </span>
-        )}
-      </div>
-
-      {changedVoice && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-violet-500/30 bg-violet-500/10 px-2.5 py-1.5 text-[11.5px] text-violet-100">
-          <ArrowLeftRight className="w-3.5 h-3.5 text-violet-300 shrink-0" />
-          <span className="min-w-0 flex-1">
-            New takes come back in <span className="font-semibold">{changedVoice.name}</span>: each is voiced, then put through the voice changer (one more voice change per take).
-          </span>
-          {onForgetChangedVoice && (
-            <button
-              type="button"
-              onClick={onForgetChangedVoice}
-              disabled={anyBusy}
-              title="New takes of this speaker stay in the dub voice. Lines already changed stay changed."
-              className="h-6 px-2 rounded-md border border-violet-400/40 text-[11px] text-violet-100 hover:bg-violet-500/20 cursor-default disabled:opacity-40"
-            >
-              Keep the dub voice
-            </button>
-          )}
-        </div>
-      )}
-
-      </div>
-
-      {/* The takes: beside the words in a wide window, under them otherwise */}
-      <div className={`flex flex-col gap-3 min-w-0 ${inWindow ? '@[860px]:sticky @[860px]:top-0' : ''}`}>
-      {onClearTakes && clearable > 0 && (
-        <div className="flex items-center gap-2 -mb-1.5">
-          <span className="text-[10.5px] uppercase tracking-wide font-semibold text-slate-500">Takes</span>
-          <span className="ml-auto flex items-center gap-1.5">
-            {confirmClear && <span className="text-[11.5px] text-slate-400">Sync's take and the one in the dub stay.</span>}
-            {confirmClear && (
-              <button type="button" onClick={() => setConfirmClear(false)} className="h-7 px-2 rounded-md text-[11.5px] text-slate-400 hover:text-slate-200 cursor-default">
-                Keep them
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                if (!confirmClear) return setConfirmClear(true);
-                stop();
-                setConfirmClear(false);
-                onClearTakes();
-              }}
-              disabled={anyBusy}
-              title="Removes the other takes from this list. Sync's take and the one in the dub stay."
-              className={`h-7 px-2.5 flex items-center gap-1 rounded-md border text-xs cursor-default disabled:opacity-40 ${
-                confirmClear ? 'border-rose-500/60 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20' : 'border-slate-700 text-slate-200 hover:bg-slate-800'
-              }`}
-            >
-              <Trash2 className="w-3 h-3" />
-              {confirmClear ? `Clear ${clearable} take${clearable === 1 ? '' : 's'}` : 'Clear takes'}
-            </button>
-          </span>
-        </div>
-      )}
-
-      <ul className="flex flex-col gap-1.5" aria-label="Takes">
-        {lineTakes.takes.map((take) => {
-          const fit = fits.get(take.id);
-          const active = lineTakes.active === take.id;
-          const n = numbered.indexOf(take) + 1;
-          return (
-            <li
-              key={take.id}
-              className={`flex flex-wrap items-center gap-2.5 rounded-lg px-2.5 py-2 border ${active ? 'border-indigo-400/70 bg-indigo-500/10' : 'border-edge bg-slate-900/60'}`}
-            >
-              <button
-                type="button"
-                onClick={() => play(take)}
-                disabled={!bankBlob}
-                aria-label={playing === take.id ? `Stop ${takeName(take, n)}` : `Play ${takeName(take, n)}`}
-                className="w-8 h-8 rounded-full border border-slate-700 text-slate-200 hover:bg-slate-800 flex items-center justify-center cursor-default disabled:opacity-40"
-              >
-                {playing === take.id ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <span className="text-[12.5px] font-medium text-slate-100">{takeName(take, n)}</span>
-                  {take.kind !== 'sync' && <span className="text-[11px] text-slate-400">{take.voice || take.effect ? [take.voice && `Voice changed · ${take.voice}`, take.effect && effectLabel(take.effect)].filter(Boolean).join(' · ') : directionLabel(take.direction)}</span>}
-                  {take.text === lineNow && take.spoken && tagsOf(take.spoken).map((t, i) => <TagChip key={i} tag={t} />)}
-                  {take.phrase && <span className="text-[11px] text-indigo-300 truncate max-w-[16rem]">only “{take.phrase}”</span>}
-                  {take.continuous && (
-                    <span className="text-[10.5px] font-semibold px-1.5 rounded-full bg-sky-500/15 text-sky-300" title="Cut from one read of this line with the lines around it">
-                      continuous
+                  <TakeWave
+                    peaks={peaks}
+                    tone={pickedSpan ? 'dim' : 'quiet'}
+                    hot={pickedSpan && { from: pickedSpan.start / takeSeconds, to: pickedSpan.end / takeSeconds }}
+                  />
+                  {drag && (
+                    <div
+                      className="absolute inset-y-0 bg-indigo-400/20 pointer-events-none"
+                      style={{ left: `${Math.min(drag.a, drag.b) * 100}%`, width: `${Math.max(0.2, Math.abs(drag.b - drag.a) * 100)}%` }}
+                    />
+                  )}
+                  {aligning && (
+                    <span className="absolute inset-0 flex items-center justify-center gap-1.5 bg-slate-950/70 text-slate-200">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> Finding the words…
                     </span>
                   )}
-                  <span className="font-mono text-[11px] text-slate-500 tabular-nums">{take.speech.toFixed(2)} s</span>
-                  {best?.id === take.id && <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-indigo-400/15 text-indigo-200">Best fit</span>}
                 </div>
-                {(() => {
-                  const slot = nextStart === null ? Math.max(0, unit.srcEnd - unit.srcStart) : Math.max(0, nextStart - firstWord);
-                  const scale = Math.max(slot, ...lineTakes.takes.map(t => t.speech), 0.01) * 1.08;
-                  return <div className="relative h-1.5 mt-2 rounded-full bg-slate-800" role="img" aria-label={`${take.speech.toFixed(2)} seconds of speech; ${slot.toFixed(2)} second ${nextStart === null ? 'original speech reference' : 'slot'}`}>
-                    <div className={`h-full rounded-full ${active ? 'bg-indigo-400' : 'bg-slate-500'}`} style={{ width: `${take.speech / scale * 100}%` }} />
-                    <span className="absolute -top-0.5 h-2.5 w-px bg-slate-200" style={{ left: `${slot / scale * 100}%` }} />
-                  </div>;
-                })()}
-                {take.text !== lineNow && (
-                  <p className="text-[11.5px] text-sky-200/90 mt-1 leading-snug">
-                    Says: <WithPauses text={take.spoken ?? take.text} />
-                    <span className="block text-[11px] text-slate-500">Other words than the line has now: using this take puts them in the script.</span>
-                  </p>
-                )}
-              </div>
-              {fit && <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${TONE[fit.tone]}`}>{fit.label}</span>}
-              {changedVoice && onChangeVoice && !takeIsIn(take, changedVoice) && (
+              )}
+              <p className="mt-2 -mx-[3px] text-[17px] leading-[1.9]" lang={language || undefined}>
+                {words.map((word, index) => {
+                  const on = inPick(index);
+                  return (
+                    <React.Fragment key={index}>
+                      <button
+                        type="button"
+                        onClick={(e) => clickWord(index, e.shiftKey)}
+                        aria-pressed={on}
+                        title="Click to pick · Shift + click to pick up to here"
+                        className={`px-[3px] cursor-default ${
+                          on
+                            ? `bg-indigo-500/30 ${replaced ? 'text-indigo-300/80 line-through decoration-rose-400/70' : 'text-white'} ${inPick(index - 1) ? '' : 'rounded-l-md'} ${inPick(index + 1) ? '' : 'rounded-r-md'}`
+                            : 'rounded-md text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        {word}
+                      </button>
+                      <wbr />
+                    </React.Fragment>
+                  );
+                })}
+              </p>
+              {!pick && <p className="mt-2 text-slate-500">{onAlignWords ? 'Drag across the wave, or click a word and Shift + click another.' : 'Click a word, then Shift + click another.'}</p>}
+              {pick && wholeLine && <p className="mt-2 text-slate-500">Every word is picked: the whole line is voiced again.</p>}
+              {some && (
+                <>
+                  <div className={`${rows} mt-2.5`}>
+                    <label htmlFor={`take-say-${unit.key}`} className="text-slate-500">
+                      Say instead
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <div className="flex-1 min-w-0" title="Leave it as it is to voice the same words again">
+                        <TagTextarea
+                          ref={sayEditor}
+                          id={`take-say-${unit.key}`}
+                          value={say}
+                          onChange={setSay}
+                          onBlur={() => resay && sayMarked !== say.trim() && setSay(sayMarked)}
+                          ownTags={prefs.own}
+                          onNewTag={addOwn}
+                          phonetic={language ? phonetic : undefined}
+                          lang={language}
+                          onTagsOpenChange={setTagsOpen}
+                        />
+                      </div>
+                      <button type="button" onClick={() => setPick(null)} title="Let go of the picked words (Esc)" className={`${ghost} -mr-2`}>
+                        Clear
+                      </button>
+                    </div>
+                    {(phraseTime || sayTags.length > 0) && (
+                      <p className="col-start-2 flex flex-wrap gap-x-3.5 tabular-nums">
+                        {phraseTime && (
+                          <span className={`font-medium ${phraseTime.fits ? 'text-emerald-300' : 'text-amber-300'}`} title="Estimated from how fast this voice said the line">
+                            The line about {phraseTime.seconds.toFixed(1)} s of {slot.toFixed(1)} s
+                          </span>
+                        )}
+                        {sayTags.length > 0 && voiceTags.on && <span className="text-indigo-300">{sayTags.length} tag{sayTags.length === 1 ? '' : 's'} · not in the script</span>}
+                      </p>
+                    )}
+                  </div>
+                  <TagWarnings problems={sayProblems} tags={sayTags.length} voiceTags={voiceTags} example="softly" />
+                </>
+              )}
+            </div>
+          )}
+
+          <div className={`${rows} mt-1.5 items-start! leading-[1.65]`}>
+            <span className="text-slate-500">Sent to voice</span>
+            <p
+              className="min-w-0 break-words text-slate-300"
+              lang={language || undefined}
+              title={voiceTags.on ? 'Tags are read as you typed them; pauses go as …. Tags stay out of the script and the subtitles.' : `${voiceTags.note} Tags are left out.`}
+            >
+              {continuous && around?.before && <span className="text-slate-500" title={`Line ${pad(around.before.number)}: read for the flow only`}>{around.before.text} · </span>}
+              {sentText(sentNow, voiceTags.on) || <span className="text-slate-500">No words yet</span>}
+              {continuous && around?.after && <span className="text-slate-500" title={`Line ${pad(around.after.number)}: read for the flow only`}> · {around.after.text}</span>}
+            </p>
+          </div>
+
+          <div className={`${rows} mt-4 gap-y-2 text-slate-500`}>
+            {voiceTags.on && (
+              <>
+                <span>Stability</span>
+                <Seg<number | null>
+                  label="Stability"
+                  value={stability}
+                  onChange={setStability}
+                  options={[{ value: null, label: 'As synced', hint: 'The settings the line was synced with' }, ...TAKE_STABILITIES]}
+                />
+              </>
+            )}
+            <span>Read</span>
+            <Seg<TakeDirection> label="Read" value={direction} onChange={setDirection} options={TAKE_DIRECTIONS.map((d) => ({ value: d.id, label: d.label, hint: d.hint }))} />
+            <span>Voice</span>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_7rem] @[600px]:grid-cols-[minmax(0,1fr)_auto_9.5rem] gap-3 items-center">
+              <Seg<'lines' | 'continuous'>
+                label="How to voice"
+                value={continuous ? 'continuous' : 'lines'}
+                onChange={setVoicing}
+                options={[
+                  { value: 'lines', label: 'Line by line', hint: 'This line on its own, for its slot' },
+                  {
+                    value: 'continuous',
+                    label: 'Continuous',
+                    hint: !canReadAround
+                      ? 'No line by the same speaker either side to read it with'
+                      : mode === 'pick'
+                        ? 'Picked words are always read with the words around them'
+                        : `Read with ${aroundNames} (same speaker) in one go, then only this line is cut out`,
+                    off: !canReadAround || mode === 'pick',
+                  },
+                ]}
+              />
+              <span>Takes</span>
+              <Seg<number> label="Takes to voice" value={count} onChange={setCount} options={TAKE_COUNTS.map((n) => ({ value: n, label: String(n), hint: `Voice ${plural(n)} at once` }))} />
+            </div>
+            {changedVoice && (
+              <>
+                <span>Then</span>
+                <div className="min-w-0 min-h-7 flex flex-wrap items-center gap-x-3 gap-y-1" title={`New takes come back in ${changedVoice.name}: each is voiced, then put through the voice changer (one more voice change per take).`}>
+                  <ol className="min-w-0 flex flex-wrap items-center gap-x-2 text-slate-300">
+                    {[
+                      { label: 'Dub in', voice: dubVoiceName || 'original voice', active: retakeStage === 'dubbing', done: retakeStage === 'changing' || retakeStage === 'changeIncomplete' || retakeStage === 'ready' },
+                      { label: 'Change to', voice: changedVoice.name, active: retakeStage === 'changing', done: retakeStage === 'ready' },
+                    ].map(({ label, voice, active, done }, i) => (
+                      <li key={label} aria-current={active ? 'step' : undefined} className={`flex min-w-0 items-center gap-1.5 ${active ? 'text-white' : ''}`}>
+                        {i === 1 && <span aria-hidden="true" className="text-slate-500">→</span>}
+                        {done && <Check className="w-3.5 h-3.5 text-emerald-300" aria-label="Done" />}
+                        <span className="min-w-0 break-words">
+                          {label} <span className="font-medium text-slate-100">{voice}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ol>
+                  <span role="status" className={retakeStage === 'dubFailed' || retakeStage === 'changeIncomplete' ? 'text-amber-300' : 'text-slate-500'}>{retakeStatus}</span>
+                  {onForgetChangedVoice && (
+                    <button
+                      type="button"
+                      onClick={onForgetChangedVoice}
+                      disabled={anyBusy}
+                      title="New takes of this speaker stay in the dub voice. Lines already changed stay changed."
+                      className={`${ghost} ml-auto -mr-2`}
+                    >
+                      Keep the dub voice
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* The takes: beside the words in a wide window, under them otherwise */}
+        <div className="min-w-0 pb-4 border-t border-edge @[860px]:border-t-0 @[860px]:border-l">
+          <div className={`${takeGrid} h-10`}>
+            <h3 className="col-span-2 font-medium text-slate-400">Takes</h3>
+            {confirmClear ? (
+              <span className="col-start-3 col-end-6 -mr-2 flex items-center justify-end gap-1">
+                <button type="button" onClick={() => setConfirmClear(false)} className={ghost}>
+                  Keep them
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     stop();
-                    onChangeVoice(take.id);
+                    setConfirmClear(false);
+                    onClearTakes?.();
                   }}
-                  disabled={anyBusy || pending || !bankBlob}
-                  title={
-                    active
-                      ? `Puts this take through the voice changer into ${changedVoice.name}, at its own length: the dub plays it where it is, edits kept.`
-                      : `Puts this take through the voice changer into ${changedVoice.name}, at its own length, as a new take.`
-                  }
-                  className="h-7 px-2.5 flex items-center gap-1 rounded-lg border border-violet-500/40 text-xs text-violet-100 hover:bg-violet-500/15 cursor-default disabled:opacity-40"
+                  disabled={anyBusy}
+                  title="Sync's take and the one in the dub stay."
+                  className={`${ghostShape} text-rose-300 hover:bg-rose-500/15`}
                 >
-                  <ArrowLeftRight className="w-3 h-3" /> Change to {short(changedVoice.name, 18)}
+                  <Trash2 className="w-3.5 h-3.5" /> Clear {plural(clearable)}
                 </button>
-              )}
-              {active ? (
-                <span className="flex items-center gap-1 text-[11.5px] text-indigo-200 font-medium px-1">
-                  <Check className="w-3.5 h-3.5" /> In the dub
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
+              </span>
+            ) : (
+              <>
+                <div className="relative h-full text-[11px] text-slate-500 tabular-nums">
+                  <span
+                    className={`absolute bottom-1 whitespace-nowrap ${slotAt > 40 ? '-translate-x-full pr-1.5' : 'pl-1.5'}`}
+                    style={{ left: `${slotAt}%` }}
+                    title={nextStart === null ? 'How long the original speaks: no line comes after' : 'The time the line has before the next one starts'}
+                  >
+                    {slotName} {slot.toFixed(1)} s
+                  </span>
+                  <SlotLine at={slotAt} />
+                </div>
+                {onClearTakes && clearable > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(true)}
+                    disabled={anyBusy}
+                    title="Removes the other takes from this list. Sync's take and the one in the dub stay."
+                    className={`${ghost} col-start-4 col-end-6 justify-self-end -mr-2`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Clear takes
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
+          <ul aria-label="Takes">
+            {lineTakes.takes.map((take) => {
+              const active = lineTakes.active === take.id;
+              const oldWords = rewordedSince && take.text === unit.text && unit.text !== lineNow;
+              return (
+                <TakeRow
+                  key={take.id}
+                  take={take}
+                  name={takeName(take, numbered.indexOf(take) + 1)}
+                  active={active}
+                  best={best?.id === take.id}
+                  fit={fits.get(take.id)}
+                  lineNow={lineNow}
+                  share={take.speech / scale}
+                  slotAt={slotAt}
+                  bankBlob={bankBlob}
+                  sampleRate={sampleRate}
+                  float={float}
+                  playing={playing === take.id ? audio : null}
+                  onPlay={() => play(take)}
+                  useOff={anyBusy || (pending && !rewordedSince) || oldWords}
+                  useHint={`${
+                    oldWords
+                      ? 'This take says the words from before your change. Retake the line to voice the new words'
+                      : take.text !== lineNow
+                        ? 'Put this take in the dub, and its words in the script'
+                        : 'Put this take in the dub, where the line is now'
+                  }${take.kind === 'sync' ? '' : placement === 'old' ? ', then cut where the old parts were' : ', then cut and placed as Sync places a line'}`}
+                  onUse={() => {
                     stop();
                     onUse(take.id);
                   }}
-                  disabled={anyBusy || (pending && !rewordedSince) || (rewordedSince && take.text === unit.text && unit.text !== lineNow)}
-                  title={`${rewordedSince && take.text === unit.text && unit.text !== lineNow ? 'This take says the words from before your change. Retake the line to voice the new words' : take.text !== lineNow ? 'Put this take in the dub, and its words in the script' : 'Put this take in the dub, where the line is now'}${take.kind === 'sync' ? '' : placement === 'old' ? ', then cut where the old parts were' : canPlaceLikeSync ? ', then cut and placed as Sync places a line' : ''}`}
-                  className="h-7 px-2.5 rounded-lg border border-slate-700 text-xs text-slate-100 hover:bg-slate-800 cursor-default disabled:opacity-40"
-                >
-                  Use {takeName(take, n)}
-                </button>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                  changeTo={changedVoice && onChangeVoice && !takeIsIn(take, changedVoice) ? changedVoice.name : null}
+                  changeOff={anyBusy || pending || !bankBlob}
+                  onChange={() => {
+                    stop();
+                    onChangeVoice?.(take.id);
+                  }}
+                />
+              );
+            })}
+          </ul>
+          {onTheWay > 0 && (
+            <div ref={wayRow} role="status" aria-label={`${plural(onTheWay)} being voiced`}>
+              {Array.from({ length: onTheWay }, (_, i) => (
+                <div key={i} className={`${takeGrid} py-2.5 border-t border-edge`}>
+                  <span className="w-[34px] h-[34px] flex items-center justify-center">
+                    <Loader2 className="w-4 h-4 animate-spin text-slate-500" />
+                  </span>
+                  <span className="leading-snug">
+                    <span className="block text-[13px] font-medium text-slate-300">Take {numbered.length + i + 1}</span>
+                    <span className="text-slate-500">Voicing…</span>
+                  </span>
+                  <span className="relative self-stretch">
+                    <span className="absolute inset-x-0 top-1/2 h-px bg-slate-700" />
+                    <SlotLine at={slotAt} className="-inset-y-2.5" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
 
-      <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-slate-500">
-        <button type="button" onClick={onListenInDub} className="h-7 px-2.5 rounded-lg border border-edge text-slate-300 hover:bg-slate-800 flex items-center gap-1.5 cursor-default">
-          <Headphones className="w-3.5 h-3.5" /> Listen in the dub
-        </button>
-        <span className="ml-1 text-slate-400">Place a used take</span>
-        <span role="radiogroup" aria-label="Place a used take" className="inline-flex h-7 rounded-lg border border-edge overflow-hidden">
-          {(
-            [
-              ['old', 'Where the old parts were', "Cut at the same words as the parts the line has now, never inside a word, and each part's first word where the old part's was, gain and fades kept. A line in one part stays whole."],
-              ['sync', 'Like Sync', "Cut where it goes quiet and at the original's pauses, and each part placed on the original, as Sync places a line."],
-            ] as const
-          )
-            .filter(([id]) => id === 'old' || canPlaceLikeSync)
-            .map(([id, label, hint]) => (
-              <button
-                key={id}
-                type="button"
-                role="radio"
-                aria-checked={placement === id}
-                title={hint}
-                onClick={() => {
+          {canPlaceLikeSync && (
+            <div className="mt-3 px-4 grid grid-cols-[auto_minmax(0,1fr)] gap-3 items-center text-slate-500">
+              <span title="At its own speed; Undo puts it back whole. Sync again keeps the take in the dub and starts the takes afresh.">Place a used take</span>
+              <Seg
+                label="Place a used take"
+                value={placement}
+                onChange={(id) => {
                   setPlacement(id);
                   writeRetakePlacement(id);
                 }}
-                className={`px-2.5 cursor-default ${placement === id ? 'bg-indigo-500/20 text-indigo-100' : 'text-slate-300 hover:bg-slate-800'}`}
-              >
-                {label}
-              </button>
-            ))}
-        </span>
-        <span>
-          {placement === 'old'
-            ? 'A take you use goes where the old parts were, at its own speed; Undo puts it back whole.'
-            : 'A take you use is cut and placed as Sync places a line, at its own speed; Undo puts it back whole.'}{' '}
-          Sync again keeps the take in the dub and starts the takes afresh.
-        </span>
+                options={[
+                  { value: 'old', label: 'Where the old parts were', hint: "Cut at the same words as the parts the line has now, never inside a word, and each part's first word where the old part's was, gain and fades kept. A line in one part stays whole." },
+                  { value: 'sync', label: 'Like Sync', hint: "Cut where it goes quiet and at the original's pauses, and each part placed on the original, as Sync places a line." },
+                ]}
+              />
+            </div>
+          )}
+        </div>
       </div>
-      </div>
+
+      {/* Always in view, whatever is scrolled */}
+      <footer className="shrink-0 h-14 pl-2 pr-5 flex items-center gap-2 border-t border-edge bg-slate-900">
+        <button type="button" onClick={onListenInDub} className={ghost}>
+          <Headphones className="w-4 h-4" /> Listen in the dub
+        </button>
+        <button
+          type="button"
+          onClick={retake}
+          disabled={actionOff}
+          title={actionHint}
+          className="ml-auto min-w-0 h-9 px-4 rounded-lg flex items-center gap-2.5 bg-indigo-500 hover:brightness-110 text-white text-[13px] font-semibold disabled:bg-slate-800 disabled:text-slate-500 disabled:brightness-100 cursor-default"
+        >
+          {busy ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <Mic className="w-4 h-4 shrink-0" />}
+          <span className="truncate">{busy ? busyLabel : action}</span>
+          {!busy && !nothingPicked && (
+            <span className={`shrink-0 pl-2.5 border-l text-[12px] font-normal tabular-nums ${actionOff ? 'border-slate-700' : 'border-white/30 text-indigo-50'}`}>
+              {plural(takeCount)} · {(phrasePicked ? chars : lineChars).toLocaleString()} chars
+            </span>
+          )}
+        </button>
+      </footer>
     </section>
   );
 };

@@ -76,9 +76,11 @@ export const FloatingWindow: React.FC<{
   anchor?: () => HTMLElement | null;
   /** Smallest it can be sized to (resizable only); 480 x 360 unless given. */
   minSize?: Size;
+  /** What is in it has its own scrolling and spacing, such as a foot that stays in view. */
+  bare?: boolean;
   onClose: () => void;
   children: React.ReactNode;
-}> = ({ title, storageKey, width = 560, resizable = false, confirmClose = null, anchor, minSize = MIN, onClose, children }) => {
+}> = ({ title, storageKey, width = 560, resizable = false, confirmClose = null, anchor, minSize = MIN, bare = false, onClose, children }) => {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<Point | null>(() => readPosition(storageKey));
   // Under its button each time it opens (a place it was dragged to before is not kept); until dragged away, or put back with ↺. The arrow's x, from the window's left edge.
@@ -373,7 +375,7 @@ export const FloatingWindow: React.FC<{
           </button>
         </div>
       )}
-      <div className={`min-h-0 overflow-y-auto overscroll-contain p-3 ${resizable ? '@container flex-1' : ''}`}>{children}</div>
+      <div className={`min-h-0 ${bare ? 'flex flex-col overflow-hidden rounded-b-xl' : 'overflow-y-auto overscroll-contain p-3'} ${resizable ? '@container flex-1' : ''}`}>{children}</div>
       {resizable && (
         <>
           {HANDLES.map(({ edge, className }) => (

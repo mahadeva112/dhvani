@@ -303,7 +303,7 @@ import { normalizeCaptionStyle } from '../services/captionStyle';
 import { useVoiceWords } from '../services/useVoiceWords';
 import { isAutoEdit, isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
 import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } from '../services/syncTakesService';
-import { TakesPanel } from './TakesPanel';
+import { TakesPanel, TakesTitle } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
 import { lineVoices } from '../services/lineVoice';
 import { anchorCaptions, backOnVoice, captionsOverChangedLines, captionsReshaped, followDubEdits, voiceOffset } from '../services/captionFollow';
@@ -6721,6 +6721,33 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 ? { on: false, note: `This voice is on ${ttsModelName}, which reads no tags. Tags work on Eleven v3 and v4.` }
                 : { on: true, note: '' };
 
+        /** Who says a line being retaken, to change in the retake window's title; null for a line whose cues are said by different speakers, changed cue by cue on Review. */
+        const takeSpeakerPick = (unit: SyncUnitReport) => {
+          const now = lineSpeakerNow(segments, unit.cueIds);
+          if (!now) return null;
+          const voiceId = activeJob.cast?.[now]?.voiceId;
+          const inDub = Boolean(syncBankNow?.lines.some((l) => (l.speaker || 'Speaker') === now));
+          return {
+            value: now,
+            speakers,
+            newSpeaker: nextSpeakerName,
+            onChange: (speaker: string) => assignSpeaker(new Set(unit.cueIds.map(String)), speaker),
+            voiceName: voiceId
+              ? availableVoices.find((v) => v.voice_id === voiceId)?.name || 'their voice'
+              : canVoiceAs(now, activeJob.cast, syncBankNow)
+                ? 'main voice'
+                : null,
+            // A speaker already in the dub keeps their voice for every line: that is changed in Voice and delivery.
+            canPickVoice: !inDub && Boolean(onCastChange),
+          };
+        };
+        const pickTakeVoice = (unit: SyncUnitReport) => {
+          const now = lineSpeakerNow(segments, unit.cueIds);
+          if (!now) return;
+          setCastPickFor(now);
+          setIsVoicePickerOpen(true);
+        };
+
         /** A synced line's takes, voiced and picked from at once (TakesPanel). */
         const takesBank = activeJob.syncBank;
         const takesBase = activeJob.syncBaseReport;
@@ -6729,8 +6756,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             ? (
                 unit: SyncUnitReport,
                 close: () => void,
-                initialPhrase?: { from: number; to: number } | null,
-                inWindow?: { onDirtyChange: (dirty: boolean) => void; pro?: boolean; copy?: string | null }
+                initialPhrase: { from: number; to: number } | null,
+                inWindow: { onDirtyChange: (dirty: boolean) => void; copy?: string | null }
               ) => {
                 const line = takesBank.lines.find((l) => l.key === unit.key);
                 const n = takesBase.units.findIndex((u) => u.key === unit.key);
@@ -6738,7 +6765,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   return <p className="text-[12px] text-slate-400">This line has no take in the dub. Sync again to voice it.</p>;
                 }
                 // An Alt + drag copy retaken on its own: the take it plays is the one in the dub here, and a take used goes on it alone.
-                const copyPart = inWindow?.copy ? activeJob.syncEdits?.[unit.key]?.parts.find((part) => part.copy && part.id === inWindow.copy) ?? null : null;
+                const copyPart = inWindow.copy ? activeJob.syncEdits?.[unit.key]?.parts.find((part) => part.copy && part.id === inWindow.copy) ?? null : null;
                 const listed = takesOf(activeJob.syncTakes, line, takesBase.units[n]);
                 const lineTakes = copyPart?.audio ? { ...listed, active: listed.takes.find((t) => t.bankStart === copyPart.audio!.bankStart)?.id ?? '' } : listed;
                 const playedLine = copyPart ? partLine(line, copyPart) : line;
@@ -6759,7 +6786,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     key={`${activeJob.id}:${unit.key}:${copyPart?.id ?? ''}`}
                     unit={unit}
                     initialPhrase={initialPhrase}
-                    locked={Boolean(activeJob.syncEdits?.[unit.key]?.locked ?? line.locked)}
                     // The line's number as the line card, the dub lane and the Dub player show it, not its first cue's (2026-12-12).
                     lineNumber={unit.index + 1}
                     lineTakes={lineTakes}
@@ -6778,32 +6804,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     anyBusy={Boolean(syncTakesBusy)}
                     pending={syncPendingLines.includes(unit.key)}
                     newSpeaker={newSpeakerOf(unit.key)}
-                    onPickVoice={() => {
-                      const now = lineSpeakerNow(segments, unit.cueIds);
-                      if (!now) return;
-                      setCastPickFor(now);
-                      setIsVoicePickerOpen(true);
-                    }}
-                    speakerPick={(() => {
-                      // Who says the line now; a line whose cues are said by different speakers is changed cue by cue on Review.
-                      const now = lineSpeakerNow(segments, unit.cueIds);
-                      if (!now) return null;
-                      const voiceId = activeJob.cast?.[now]?.voiceId;
-                      const inDub = Boolean(syncBankNow?.lines.some((l) => (l.speaker || 'Speaker') === now));
-                      return {
-                        value: now,
-                        speakers,
-                        newSpeaker: nextSpeakerName,
-                        onChange: (speaker: string) => assignSpeaker(new Set(unit.cueIds.map(String)), speaker),
-                        voiceName: voiceId
-                          ? availableVoices.find((v) => v.voice_id === voiceId)?.name || 'their voice'
-                          : canVoiceAs(now, activeJob.cast, syncBankNow)
-                            ? 'main voice'
-                            : null,
-                        // A speaker already in the dub keeps their voice for every line: that is changed in Voice and delivery.
-                        canPickVoice: !inDub && Boolean(onCastChange),
-                      };
-                    })()}
+                    onPickVoice={() => pickTakeVoice(unit)}
                     scriptText={
                       syncPendingLines.includes(unit.key) && syncPendingWords.includes(unit.key) ? lineTextNow(segments, unit.cueIds) || null : null
                     }
@@ -6812,16 +6813,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     onUse={(takeId) => {
                       onUseSyncTake(unit.key, takeId, copyPart?.id);
                       // In the retake window, using a take is the end of it: the take is in the timeline.
-                      if (inWindow) close();
+                      close();
                     }}
                     onClearTakes={onClearSyncTakes && (() => onClearSyncTakes(unit.key))}
                     onListenInDub={() => listenHere(Math.max(0, unit.srcStart - 0.6))}
-                    onClose={close}
-                    inWindow={Boolean(inWindow)}
-                    onDirtyChange={inWindow?.onDirtyChange}
+                    onDirtyChange={inWindow.onDirtyChange}
                     canPlaceLikeSync={Boolean(takesBase.join?.chunkSync)}
                     voiceTags={takesVoiceTags}
-                    pro={Boolean(inWindow?.pro)}
                     language={targetLanguage}
                     changedVoice={changedVoice}
                     dubVoiceName={dubVoiceName}
@@ -7395,23 +7393,27 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               {report && renderTakes && timingTakesUnit && (
                 <FloatingWindow
                   title={
-                    <>
-                      <Mic className="w-3.5 h-3.5 text-indigo-300" aria-hidden="true" />
-                      Retake · line {String(timingTakesUnit.index + 1).padStart(2, '0')}
-                      {timingTakesCopy && <span className="text-slate-400 font-normal">· the copy only</span>}
-                    </>
+                    <TakesTitle
+                      unit={timingTakesUnit}
+                      lineNumber={timingTakesUnit.index + 1}
+                      copy={Boolean(timingTakesCopy)}
+                      locked={Boolean(activeJob.syncEdits?.[timingTakesUnit.key]?.locked ?? takesBank?.lines.find((l) => l.key === timingTakesUnit.key)?.locked)}
+                      speakerPick={takeSpeakerPick(timingTakesUnit)}
+                      onPickVoice={() => pickTakeVoice(timingTakesUnit)}
+                    />
                   }
                   // One view: the words open, stability and more takes; dragged to any size, the takes go beside the words when wide. Tags are typed with [ or the Tags button.
                   width={680}
                   storageKey="dhvani.retakeWindow.position"
                   resizable
+                  bare
                   confirmClose={timingTakesDirty ? 'Your edited words have not been voiced yet. Close and lose them?' : null}
                   onClose={() => {
                     setTimingTakesKey(null);
                     setTimingTakesDirty(false);
                   }}
                 >
-                  {renderTakes(timingTakesUnit, () => { setTimingTakesKey(null); setTimingTakesDirty(false); }, timingTakesPhrase, { onDirtyChange: setTimingTakesDirty, pro: true, copy: timingTakesCopy })}
+                  {renderTakes(timingTakesUnit, () => { setTimingTakesKey(null); setTimingTakesDirty(false); }, timingTakesPhrase, { onDirtyChange: setTimingTakesDirty, copy: timingTakesCopy })}
                 </FloatingWindow>
               )}
               {report && syncedPlayer && (

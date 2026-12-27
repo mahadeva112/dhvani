@@ -63,6 +63,7 @@ export const TagTextarea = forwardRef<
     ownTags: string[];
     /** A tag picked that is not in the library or the user's own: kept with the user's own. */
     onNewTag?: (tag: string) => void;
+    /** The line itself, as big plain words with no box around them; else a boxed field. */
     large?: boolean;
     /** Phonetic typing: Roman letters become the line's script as each word ends, as in the script table. */
     phonetic?: ReturnType<typeof usePhoneticTyping>;
@@ -197,12 +198,12 @@ export const TagTextarea = forwardRef<
     }
   };
 
-  const text = large ? 'text-[14.5px] leading-relaxed' : 'text-[13.5px] leading-snug';
-  const box = `w-full rounded-md ${large ? 'px-2.5 py-2' : 'px-2 py-1.5'} whitespace-pre-wrap break-words`;
+  const text = large ? 'text-[17px] leading-[1.75]' : 'text-[15px] leading-normal';
+  const box = `w-full ${large ? '' : 'rounded-lg px-3 py-1.5'} border whitespace-pre-wrap break-words`;
   let lastGroup = '';
   return (
     <div className="relative">
-      <div aria-hidden="true" className={`${box} ${text} absolute inset-0 border border-transparent bg-slate-900 text-slate-100 overflow-hidden pointer-events-none`}>
+      <div aria-hidden="true" className={`${box} ${text} absolute inset-0 border-transparent ${large ? '' : 'bg-slate-900'} text-slate-50 overflow-hidden pointer-events-none`}>
         {marked(value)}
         {value.endsWith('\n') ? '​' : ''}
       </div>
@@ -210,7 +211,7 @@ export const TagTextarea = forwardRef<
         ref={area}
         id={id}
         value={value}
-        rows={large ? 3 : 2}
+        rows={1}
         spellCheck={false}
         onChange={(e) => {
           onChange(e.target.value);
@@ -229,7 +230,7 @@ export const TagTextarea = forwardRef<
           phonetic?.dismiss();
           onBlur?.();
         }}
-        className={`${box} ${text} relative block resize-none overflow-hidden bg-transparent text-transparent caret-slate-100 border border-edge focus:outline-none focus:border-indigo-500 selection:bg-indigo-500/40`}
+        className={`${box} ${text} relative block resize-none overflow-hidden bg-transparent text-transparent caret-slate-100 ${large ? 'border-transparent' : 'border-edge focus:border-indigo-500'} focus:outline-none selection:bg-indigo-500/40`}
       />
       {menu && options.length > 0 && (
         <div role="listbox" aria-label="Tags" className="absolute z-20 left-1 top-full mt-1 w-[19rem] max-h-64 overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 p-2">
