@@ -246,27 +246,30 @@ export const sourceChunksOf = (
 /**
  * A part of a dub line in pieces, split at the marks of the original's pauses
  * it reads on through (`letters`, the letters of the line before each): each
- * piece's words, and where it starts and ends in seconds from the part's
- * start, halfway into the gap between two words. One piece, the whole part,
- * where no mark falls inside it.
+ * piece's words (and which of the line's they are, `first` to `last`), and
+ * where it starts and ends in seconds from the part's start, halfway into the
+ * gap between two words. One piece, the whole part, where no mark falls inside
+ * it.
  */
 export const partPiecesOf = (
   unit: Pick<SyncPreviewUnit, 'estimate' | 'text' | 'expert'>,
   part: Pick<LinePart, 'first' | 'last' | 'from' | 'to'>,
   letters: number[]
-): { from: number; to: number; text: string }[] => {
+): { from: number; to: number; text: string; first: number; last: number }[] => {
   const words = estimatedWords(unit);
   const through = lettersThrough(words);
   const length = part.to - part.from;
   const at = [...new Set(letters.map((l) => through.indexOf(l)))].filter((k) => k >= part.first && k < part.last).sort((a, b) => a - b);
   const textOf = (first: number, last: number) => words.slice(first, last + 1).map((w) => w.text).join(' ');
-  if (!at.length) return [{ from: 0, to: length, text: textOf(part.first, part.last) }];
+  if (!at.length) return [{ from: 0, to: length, text: textOf(part.first, part.last), first: part.first, last: part.last }];
   const between = (k: number) => (words[k].end + words[k + 1].start) / 2 - part.from;
   const bounds = [part.first - 1, ...at, part.last];
   return bounds.slice(0, -1).map((b, n) => ({
     from: n === 0 ? 0 : between(b),
     to: n === bounds.length - 2 ? length : between(bounds[n + 1]),
     text: textOf(b + 1, bounds[n + 1]),
+    first: b + 1,
+    last: bounds[n + 1],
   }));
 };
 

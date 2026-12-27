@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review's timeline: a column for each line
+
+- **In Wave, Blocks and Bars each line stands on one faint column of its colour**, as long as the original speaks: its wave, its original words and its dub. A dub shorter than that leaves the column empty at its end, a longer one sticks out, so how it fits is seen without reading a number. The solid and dashed boxes are gone.
+- **The number is there once, and the seconds only when you point at a line or it is the one being heard** (the dub's over the original's). What runs past its room is red with Fit on.
+- **Bars**: the original's words are plain under its wave, and a short phrase uses the pause after it, so it is no longer written tiny. Mark pauses is a small ‖ beside the dub, not over its words.
+- **Wave**: the original's voice stands on a line and the dub hangs under it, in thick round bars, as it is still a guess.
+- **Blocks**: both scripts at a size you can read, no word squeezed. Between them a small mark is the time each word takes, the original's above and the dub's below; a word and its mark light together as it is said or pointed at.
+- The line being heard stands in a white light. Zoomed far out the lanes show columns only; zoom in to read. Moving, stretching, cutting and typing in a line work as before.
+
 ### What you delete goes quiet at once
 
 - **A deleted line stops the moment you press Delete, at every speed.** At 0.75×, 1.25× and 1.5× the timeline played the dub's saved file, so a line you had deleted, moved or muted was still heard the old way until a new file was ready. Now it plays the lines themselves at any speed, with the voice's pitch kept.

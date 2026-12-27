@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.83',
+    changes: [
+      'In Review’s timeline each line now stands on one column of its colour, as long as the original speaks. A dub shorter than that leaves the column empty at its end, a longer one sticks out, and what runs past its room is red.',
+      'Wave: the original’s voice stands on a line and the dub hangs under it. Blocks: the words are at a size you can read, and a small mark shows when each is said. Bars: the original’s words under its wave, the dub’s below them.',
+      'The line number is there once, and the seconds show when you point at a line or it is being heard. Moving, stretching, cutting and typing in a line work as before.',
+    ],
+  },
+  {
     version: '1.6.82',
     changes: [
       'A line you delete goes quiet the moment you press Delete, at every speed. At 1.25× or 1.5× it used to be heard until the dub was saved again.',

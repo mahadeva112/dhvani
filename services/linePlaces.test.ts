@@ -297,6 +297,7 @@ test("a dub part is split at the marks it reads on through, halfway into the gap
   const [part] = linePartsOf(u, null);
   const pieces = partPiecesOf(u, part, [letterCount('one two'), letterCount('one two three four')]);
   assert.deepEqual(pieces.map((p) => p.text), ['one two,', 'three four', 'five']);
+  assert.deepEqual(pieces.map((p) => [p.first, p.last]), [[0, 1], [2, 3], [4, 4]]);
   assert.equal(pieces[0].from, 0);
   assert.ok(Math.abs(pieces[0].to - (words[1].end + words[2].start) / 2) < 1e-9);
   assert.equal(pieces[1].from, pieces[0].to);

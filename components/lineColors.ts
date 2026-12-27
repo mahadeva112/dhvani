@@ -43,6 +43,13 @@ export const mutedOf = (hex: string, k: number, drain = 0.45) => {
   return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`;
 };
 
+/** `hex` laid over `base` at `k` of its strength, as one solid colour: a clip's quiet body on the dark lanes. */
+export const blendOf = (hex: string, base: string, k: number) => {
+  const [a, b] = [parseInt(hex.slice(1), 16), parseInt(base.slice(1), 16)];
+  const at = (shift: number) => Math.round(((a >> shift) & 255) * k + ((b >> shift) & 255) * (1 - k));
+  return `rgb(${at(16)}, ${at(8)}, ${at(0)})`;
+};
+
 /** `hex` mixed toward white by `mix` (0 to 1). */
 export const tintOf = (hex: string, mix: number, alpha = 1) => {
   const n = parseInt(hex.slice(1), 16);

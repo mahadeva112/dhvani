@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computePeaks, peakRange, peaksBuilder, type StreamedAudio } from './waveform.ts';
+import { computePeaks, drawPeaks, peakRange, peaksBuilder, type StreamedAudio } from './waveform.ts';
 
 const fakeBuffer = (data: Float32Array, sampleRate = 48000) =>
   ({ getChannelData: () => data, sampleRate, length: data.length }) as unknown as AudioBuffer;
@@ -83,4 +83,29 @@ test('without its samples held, a stretch reads from the finest blocks it touche
   assert.ok(Math.abs((peakRange(peaks, 50_000, 50_020)?.hi ?? 0) - 0.9) <= 1 / Q);
   assert.ok(Math.abs((peakRange(peaks, 10_000, 90_000)?.hi ?? 0) - 0.9) <= 1 / Q);
   assert.equal(peakRange(peaks, 200_000, 300_000), null);
+});
+
+test('drawn upward, a wave stands on the box\'s bottom edge, as tall as its loudest sample either way', () => {
+  // One loud downward sample and one half as loud upward: the whole wave shows the louder, at its real level.
+  const data = new Float32Array(1000);
+  data[100] = -0.5;
+  data[600] = 0.25;
+  const rects: number[][] = [];
+  const before = globalThis.Path2D;
+  (globalThis as any).Path2D = class {
+    rect(...r: number[]) {
+      rects.push(r);
+    }
+  };
+  const ctx = { getTransform: () => ({ a: 1 }), save() {}, restore() {}, setTransform() {}, beginPath() {}, rect() {}, clip() {}, fill() {}, globalAlpha: 1 };
+  try {
+    drawPeaks(ctx as any, computePeaks(fakeBuffer(data, 1000)), { x: 0, y: 10, w: 10, h: 40, from: 0, to: 1, style: '#fff', up: true });
+  } finally {
+    (globalThis as any).Path2D = before;
+  }
+  const columns = rects.map(([x, y, , h]) => ({ x, y, bottom: y + h }));
+  assert.deepEqual(columns.filter((c) => c.x === 1 || c.x === 6), [
+    { x: 1, y: 30, bottom: 50 },
+    { x: 6, y: 40, bottom: 50 },
+  ]);
 });

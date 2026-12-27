@@ -7,7 +7,8 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import '../index.css';
-import { DubEstimateLane, SourceLineLane } from '../components/SyncPreviewPanel';
+import { DubEstimateLane } from '../components/SyncPreviewPanel';
+import { LineColumns, SourceLineLane } from '../components/review/LineColumns';
 import { WindowWaveform, usePeaks } from '../components/WindowWaveform';
 import type { SyncPreviewUnit } from '../services/syncService';
 import { decodeAudioBlobUrl, readRange, readStreamedAudio, readWaveAudio } from '../services/audioService';
@@ -281,6 +282,7 @@ function Bench() {
           </div>
         )}
         <div className="relative h-12 bg-slate-900 overflow-hidden">
+          <LineColumns units={project.units} windowStart={view.start} windowSeconds={view.seconds} look={view.look} place="lanes" numbers />
           <SourceLineLane
             units={project.units}
             segments={project.segments}
@@ -291,7 +293,7 @@ function Bench() {
           />
         </div>
         <div className="relative h-14 bg-slate-900 overflow-hidden">
-          <DubEstimateLane units={project.units} windowStart={view.start} windowSeconds={view.seconds} look={view.look} layers={{ fit: true, numbers: true }} />
+          <DubEstimateLane units={project.units} windowStart={view.start} windowSeconds={view.seconds} look={view.look} layers={{ fit: true }} />
         </div>
       </div>
       {rows.length > 0 && (

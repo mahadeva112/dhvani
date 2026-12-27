@@ -224,7 +224,7 @@ import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } 
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
-import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, SourceLineLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
+import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
 import { LineTagsButton } from './review/LineTagEditor';
@@ -238,6 +238,7 @@ import type { RateBasis, VoiceRateState } from '../services/voiceRate';
 import { VoiceRateCard } from './VoiceRateCard';
 import type { SpeakerMonitor } from '../services/speakerLevels';
 import type { RewriteDirection } from './SyncPreviewPanel';
+import { LineColumns, SourceLineLane } from './review/LineColumns';
 import { FitBar, FitMenuFooter, fitBarParts, needsFix, pauseAdvice } from './FinalScriptFit';
 import { SaveScriptMenu, type ScriptScope } from './SaveScriptMenu';
 import { DOCX_MIME, buildScriptDocx, scriptDocxFileName, scriptDocxRows } from '../services/scriptDocx';
@@ -3062,10 +3063,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
    * wordings are open stays until they are used or closed; a pick made on the
    * lane (or a stretch) stays until the playhead reaches another line.
    */
-  const heardLineKey = useMemo(
-    () => linePreview?.units.find((u) => sourceClockTime >= u.srcStart && sourceClockTime < Math.max(u.nextStart ?? -Infinity, u.srcEnd))?.key ?? null,
-    [linePreview, sourceClockTime]
-  );
+  /** The line heard at `t`, by its key: from its start to the next phrase. */
+  const lineHeardAt = (t: number) => linePreview?.units.find((u) => t >= u.srcStart && t < Math.max(u.nextStart ?? -Infinity, u.srcEnd))?.key ?? null;
+  /** The same for the lanes, whose clock counts whole tenths: a line just started is lit at once, not the one before it for the rest of that tenth. */
+  const lineLitAt = (time: number) => lineHeardAt(time + 0.099);
+  const heardLineKey = useMemo(() => lineHeardAt(sourceClockTime), [linePreview, sourceClockTime]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!heardLineKey || heardLineKey === selectedLineKey) return;
     if (selectedLine && lineFixes.stateOf(selectedLine).kind !== 'idle') return;
@@ -5226,7 +5228,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       windowStart={start}
                       windowSeconds={span}
                       selectedKey={selectedLineKey}
-                      currentKey={linePreview.units.find((u) => time >= u.srcStart && time < Math.max(u.nextStart ?? -Infinity, u.srcEnd))?.key}
+                      currentKey={lineLitAt(time)}
                       onSelect={pickReviewLine}
                       look={laneView}
                       drag={laneDrag}
@@ -5257,24 +5259,42 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             cuePace={linePreview && !hearingDub ? (seg) => cuePace(seg) : undefined}
             fastLabel={linePreview && !hearingDub ? 'Too long' : 'Too fast'}
             lineSpans={reviewLineSpans}
+            laneView={laneView}
+            // Each line's column behind all the rows, with its number and, pointed at or picked, its seconds.
+            columns={
+              linePreview && !hearingDub && !awaitingScript
+                ? ({ start, span, time, layers, place }) => (
+                    <LineColumns
+                      units={linePreview.units}
+                      windowStart={start}
+                      windowSeconds={span}
+                      look={laneView}
+                      place={place}
+                      numbers={layers.numbers}
+                      currentKey={lineLitAt(time)}
+                      selectedKey={selectedLineKey}
+                    />
+                  )
+                : undefined
+            }
             pausesRow={
               linePreview && !hearingDub && !awaitingScript
                 ? ({ start, span }) => <PauseTicksLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} />
                 : undefined
             }
-            // Blocks: the original's words in the waveform's place, coloured like their dub below.
+            // Blocks: the original's words in the waveform's place, a mark for each word's time under them.
             sourceLane={
               linePreview && !hearingDub && !awaitingScript && laneView === 'blocks'
-                ? ({ start, span, layers }) => (
-                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} look="blocks" numbers={layers.numbers} />
+                ? ({ start, span, time, layers }) => (
+                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} look="blocks" numbers={layers.numbers} currentKey={lineLitAt(time)} />
                   )
                 : undefined
             }
-            // Bars: under the waveform, the original in chunks split at every pause its speaker makes, each as long as its words.
+            // Bars: under the waveform, the original's words, a phrase per stretch between two of its speaker's pauses.
             sourceRow={
               linePreview && !hearingDub && !awaitingScript && laneView === 'bars'
-                ? ({ start, span, layers }) => (
-                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} look="bars" numbers={layers.numbers} />
+                ? ({ start, span, time, layers }) => (
+                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} look="bars" pauses={layers.pauses} currentKey={lineLitAt(time)} />
                   )
                 : undefined
             }
