@@ -1279,6 +1279,8 @@ var genderOfPitch = (hz) => hz === null ? null : hz < MAN_BELOW_HZ ? "man" : hz 
 
 // services/speakerVoice.ts
 var SADHGURU_SURE_ENOUGH = 0.8;
+var SADHGURU_LIKELY = 0.5;
+var SADHGURU_MAYBE = 0.2;
 var WANT_SECONDS = 12;
 var MAX_SECONDS = 20;
 var MIN_LINE_SECONDS = 0.8;
@@ -1303,16 +1305,20 @@ var voiceGender = (voice) => {
   return g === "male" || g === "man" ? "man" : g === "female" || g === "woman" ? "woman" : null;
 };
 var SADHGURU = /sadh?guru/i;
-var CHILD = /\b(child|children|kid|kids|boy|girl|toddler|teen|teenager)\b/i;
-var CROWD = /\b(crowd|chorus|choir|group|audience|ensemble|people)\b/i;
+var CHILD = /\b(little|small|tiny|baby|first[- ]grade) (girl|boy|kid|child)\b|\byoung (\w+ )?(boy|kid|child)\b|\b(kid|child) (narrator|character|voice|actor)\b|\bthe kid\b|\bkids?\b.*\bcharacter\b|\btoddler\b/i;
+var CHILD_TOLD = /\bvoice of an? (\w+ )?(little|young) (girl|boy|child|kid)\b|\bchild['’]s voice\b/i;
+var GROWN_UP = /middle|old|adult/i;
+var PLAYFUL = /\b(child|children|kids?|boy|girl|teen|teenager|teenage)\b/i;
+var CROWD = /\b(crowd|chorus|choir|group|audience|ensemble)\b/i;
 var isSadhguruName = (name) => SADHGURU.test(name || "");
 var isSadhguruVoice = (voice) => SADHGURU.test(voice.name || "");
 var speakerIsSadhguru = (name, heard) => isSadhguruName(name) || (heard?.sadhguru ?? 0) >= SADHGURU_SURE_ENOUGH;
 var voiceKind = (voice) => {
   const l = voice.labels || {};
-  const words = [voice.name, l.description, l.descriptive, l.use_case, l.age].filter(Boolean).join(" ");
-  if (CROWD.test(words)) return "crowd";
-  if (CHILD.test(words) || /child|kid/i.test(String(l.age || ""))) return "child";
+  const words = [voice.name, l.description, l.descriptive, l.use_case];
+  if (words.some((w) => CROWD.test(w || ""))) return "crowd";
+  const age = String(l.age || "");
+  if (/child|kid/i.test(age) || !GROWN_UP.test(age) && (words.some((w) => CHILD.test(w || "")) || CHILD_TOLD.test(voice.description || ""))) return "child";
   return voiceGender(voice);
 };
 var onEngine = (voice, engine) => engine === "cartesia" ? voice.provider === "cartesia" : voice.provider !== "cartesia";
@@ -1328,26 +1334,78 @@ var madeForOtherLanguage = (voice, language) => {
   const label = String(voice.labels?.language || "").toLowerCase().split(/[-_]/)[0];
   return Object.entries(INDIAN_LANGUAGE_CODES).some(([name, code]) => name !== language && (code === label || namesLanguage(voice, name)));
 };
-var sadhguruVoiceFor = (voices, { language, engine, used = [] }) => voices.map((voice, order) => ({ voice, order })).filter(({ voice }) => onEngine(voice, engine) && isSadhguruVoice(voice)).sort((a, b) => languageScore(b.voice, language) - languageScore(a.voice, language) || usedRank(used, a.voice) - usedRank(used, b.voice) || a.order - b.order)[0]?.voice ?? null;
-var autoCastPlan = (speakers, voices, { language, engine, used = [], remembered = {} }) => {
-  const plan = { voices: {}, sadhguru: [], missing: [] };
+var hasWord = (name, words) => new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, "iu").test(name);
+var SHORT_NAMES = { Telugu: "tel", Kannada: "kan", Malayalam: "mal", Gujarati: "guj", Nepali: "nep" };
+var FOREIGN_NAMES = "arabic|chinese|czech|dutch|french|fr|german|indonesian|italian|ita|japanese|korean|kr|persian|polish|portuguese|romanian|ro|russian|slovak|spanish|es|thai|turkish|ukrainian|ua|vietnamese";
+var hisNameSays = (name, language) => hasWord(name, [LANGUAGE_NAMES[language] ?? language, SHORT_NAMES[language]].filter(Boolean).join("|"));
+var hisLanguageFit = (voice, language) => {
+  const name = voice.name || "";
+  const label = String(voice.labels?.language || "").toLowerCase().split(/[-_]/)[0];
+  const named = hisNameSays(name, language);
+  const another = hasWord(name, FOREIGN_NAMES) || Object.keys(INDIAN_LANGUAGE_CODES).some((other) => other !== language && hisNameSays(name, other));
+  if (label && label === (language === "English" ? "en" : INDIAN_LANGUAGE_CODES[language])) return hasWord(name, LANGUAGE_NAMES[language] ?? language) && !another ? 5 : 4;
+  if (label && label !== "en") return named ? 1 : 0;
+  if (named) return 3;
+  return another ? 0 : 2;
+};
+var TRIAL = "test|sample|demo|prova|trial|copy|older";
+var hisMake = (voice, fit) => hasWord(voice.name || "", TRIAL) ? 0 : fit === 2 && voice.category === "professional" ? 2 : 1;
+var sadhguruVoiceKept = (voices, { engine, remembered = {} }) => voices.find((voice) => voice.voice_id === remembered.sadhguru && onEngine(voice, engine)) ?? null;
+var sadhguruVoiceFor = (voices, wish) => {
+  const { language, engine, used = [] } = wish;
+  const kept = sadhguruVoiceKept(voices, wish);
+  if (kept) return kept;
+  return voices.map((voice, order) => ({ voice, order })).filter(({ voice }) => onEngine(voice, engine) && isSadhguruVoice(voice)).map((v) => ({ ...v, fit: hisLanguageFit(v.voice, language) })).map((v) => ({ ...v, rank: v.fit < 2 ? used.length : usedRank(used, v.voice), make: hisMake(v.voice, v.fit) })).sort((a, b) => a.rank - b.rank || b.fit - a.fit || b.make - a.make || a.order - b.order)[0]?.voice ?? null;
+};
+var sadhguruVoiceInstead = (now, voices, wish) => {
+  const better2 = sadhguruVoiceFor(voices, wish);
+  if (!better2 || better2.voice_id === now.voice_id) return null;
+  if (sadhguruVoiceKept(voices, wish)) return better2;
+  return madeForOtherLanguage(now, wish.language) && !madeForOtherLanguage(better2, wish.language) ? better2 : null;
+};
+var autoCastPlan = (speakers, voices, wish) => {
+  const { language, engine, used = [], remembered = {}, onlyKept = false } = wish;
+  const plan = { voices: {}, sadhguru: [], missing: [], waiting: [] };
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
-  const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine, used });
+  const hisKept = sadhguruVoiceKept(voices, wish);
+  const sadhguruVoice = sadhguruVoiceFor(voices, wish);
+  const isHis = (voice) => Boolean(voice && (isSadhguruVoice(voice) || voice.voice_id === hisKept?.voice_id));
+  const voiceNow = (s) => s.voiceId ? byId.get(s.voiceId) : void 0;
+  const him = speakers.filter((s) => speakerIsSadhguru(s.name, s.heard) || s.byHand && isHis(voiceNow(s)));
+  const likelyHim = (s) => {
+    const kind = s.heard?.kind === "child" || s.heard?.kind === "crowd" ? s.heard.kind : s.gender ?? s.heard?.kind ?? null;
+    if (s.picked || him.some((other) => other !== s) || kind && kind !== "man") return false;
+    if (isHis(voiceNow(s)) && s.heard?.byPitch && kind === "man") return true;
+    if (s.usual && (onlyKept ? isHis(voiceNow(s)) || Boolean(hisKept) : isHis(voiceNow(s)) && (!kind || (s.heard?.sadhguru ?? 0) >= SADHGURU_MAYBE))) return true;
+    return kind === "man" && Boolean(hisKept) && (s.heard?.sadhguru ?? 0) >= SADHGURU_LIKELY;
+  };
   const taken = new Set(speakers.filter((s) => s.voiceId && (s.byHand || s.picked && !speakerIsSadhguru(s.name, s.heard))).map((s) => s.voiceId));
+  if (hisKept) taken.add(hisKept.voice_id);
   const indianDub = Boolean(INDIAN_LANGUAGE_CODES[language]);
   const pick = (kind, gender) => {
     const pool = voices.map((voice, order) => ({ voice, order })).filter(({ voice }) => onEngine(voice, engine) && !taken.has(voice.voice_id) && !isSadhguruVoice(voice) && voiceKind(voice) === kind);
-    const ranked = pool.map((v) => ({ ...v, sex: kind === "child" && gender && voiceGender(v.voice) === gender ? 1 : 0, fit: languageScore(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 })).sort((a, b) => b.sex - a.sex || usedRank(used, a.voice) - usedRank(used, b.voice) || b.fit - a.fit || b.indian - a.indian || a.order - b.order);
+    const ranked = pool.map((v) => {
+      const sex = kind === "child" && gender && voiceGender(v.voice) === gender ? 1 : 0;
+      const rank = kind === "child" && gender && !sex ? used.length : usedRank(used, v.voice);
+      const indian = indianDub && isIndianVoice(v.voice) ? 1 : 0;
+      const plain = kind === "child" || !PLAYFUL.test(v.voice.name || "") ? 1 : 0;
+      return { ...v, sex, rank, plain, indian, fit: languageScore(v.voice, language) };
+    }).sort((a, b) => a.rank - b.rank || b.plain - a.plain || (kind === "child" ? b.indian - a.indian : 0) || b.fit - a.fit || b.indian - a.indian || b.sex - a.sex || a.order - b.order);
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {
     if (s.byHand) continue;
-    const now = s.voiceId ? byId.get(s.voiceId) : void 0;
-    const stillSadhguru = Boolean(s.heard?.byPitch && s.heard.kind === "man" && now && isSadhguruVoice(now));
-    if (speakerIsSadhguru(s.name, s.heard) || stillSadhguru) {
+    const now = voiceNow(s);
+    if (speakerIsSadhguru(s.name, s.heard) || likelyHim(s)) {
       plan.sadhguru.push(s.name);
-      if (now && isSadhguruVoice(now) && (!madeForOtherLanguage(now, language) || !sadhguruVoice || madeForOtherLanguage(sadhguruVoice, language))) continue;
-      if (sadhguruVoice) plan.voices[s.name] = sadhguruVoice.voice_id;
+      if (onlyKept) {
+        if (hisKept) {
+          if (now !== hisKept) plan.voices[s.name] = hisKept.voice_id;
+        } else if (!now || !isHis(now) || madeForOtherLanguage(now, language)) plan.missing.push({ name: s.name, kind: "sadhguru" });
+      } else if (now && isHis(now)) {
+        const instead = sadhguruVoiceInstead(now, voices, wish);
+        if (instead) plan.voices[s.name] = instead.voice_id;
+      } else if (sadhguruVoice) plan.voices[s.name] = sadhguruVoice.voice_id;
       else plan.missing.push({ name: s.name, kind: "sadhguru" });
       continue;
     }
@@ -1360,6 +1418,10 @@ var autoCastPlan = (speakers, voices, { language, engine, used = [], remembered 
     }
     const heardKind = s.heard?.kind ?? null;
     const kind = heardKind === "child" || heardKind === "crowd" ? heardKind : s.gender ?? heardKind;
+    if (onlyKept) {
+      if (!now || kind && (isHis(now) || voiceKind(now) !== kind)) plan.waiting.push(s.name);
+      continue;
+    }
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;
     if (now && !isSadhguruVoice(now) && voiceKind(now) === kind && !taken.has(now.voice_id)) {
@@ -1386,14 +1448,13 @@ export {
   genderOfPitch,
   hasEdits,
   isSadhguruVoice,
-  madeForOtherLanguage,
   measureEdits,
   middlePitch,
   notSameRead,
   planRetakes,
   readNeighbours,
   renderPayload,
-  sadhguruVoiceFor,
+  sadhguruVoiceInstead,
   speakerClipRanges,
   speakerIsSadhguru,
   takeFit,

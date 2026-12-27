@@ -555,7 +555,7 @@ export const MainVoiceRole: React.FC<{
   );
 };
 
-/** Which voice speaks for whom, most speech first. A speaker with no voice of their own is voiced by the main voice. */
+/** Which voice speaks for whom, most speech first. A speaker handed to the main voice is voiced by it; one in `waiting` has none yet. */
 export const CastCard: React.FC<{
   speakers: SpeakerSummary[];
   cast: Record<string, SpeakerVoice> | undefined;
@@ -567,12 +567,16 @@ export const CastCard: React.FC<{
   /** Each speaker's own voice's speaking rate, by name, and the main voice's (services/voiceRate.ts). */
   rates?: Record<string, VoiceRateState>;
   mainRate?: VoiceRateState;
-}> = ({ speakers, cast, mainVoiceId, availableVoices, disabled, onPick, onUseMain, rates, mainRate }) => {
+  /** Who still needs a voice: Dub & sync does not start before they have one. */
+  waiting?: string[];
+}> = ({ speakers, cast, mainVoiceId, availableVoices, disabled, onPick, onUseMain, rates, mainRate, waiting = [] }) => {
   const ordered = byShare(speakers);
+  // Who speaks most has the main voice, right for them or not; the others have none.
+  const voiceless = (s: SpeakerSummary) => s !== ordered[0] && !cast?.[s.name]?.voiceId && waiting.includes(s.name);
   const voiceOf = (s: SpeakerSummary) => cast?.[s.name]?.voiceId || mainVoiceId;
   // Speakers sharing one voice sound alike: name the one who says least in each group, and whom they share with.
   const groups = new Map<string, SpeakerSummary[]>();
-  for (const s of ordered) groups.set(voiceOf(s), [...(groups.get(voiceOf(s)) || []), s]);
+  for (const s of ordered) if (!voiceless(s)) groups.set(voiceOf(s), [...(groups.get(voiceOf(s)) || []), s]);
   const sharing = [...groups.entries()].filter(([, group]) => group.length > 1);
   return (
     <div className="flex flex-col gap-1">
@@ -590,14 +594,18 @@ export const CastCard: React.FC<{
               </span>
               <span className="shrink-0 text-[10.5px] text-slate-500 font-mono tabular-nums">{pct(s.share)}</span>
             </span>
-            <span className="flex-1 min-w-0 truncate text-[12.5px] text-slate-100" title={name}>
-              {name}
-              <span className="text-[11px] text-slate-500 tabular-nums">
-                {' · '}
-                {own ? 'Own voice' : 'Main voice'}
-                {rateNote(own ? rates?.[s.name] : mainRate)}
+            {voiceless(s) ? (
+              <span className="flex-1 min-w-0 truncate text-[12.5px] text-amber-300">No voice yet</span>
+            ) : (
+              <span className="flex-1 min-w-0 truncate text-[12.5px] text-slate-100" title={name}>
+                {name}
+                <span className="text-[11px] text-slate-500 tabular-nums">
+                  {' · '}
+                  {own ? 'Own voice' : 'Main voice'}
+                  {rateNote(own ? rates?.[s.name] : mainRate)}
+                </span>
               </span>
-            </span>
+            )}
             {own && (
               <button
                 type="button"
@@ -617,7 +625,7 @@ export const CastCard: React.FC<{
               data-index={n}
               className="px-2.5 py-0.5 rounded-lg border border-edge bg-slate-950/60 hover:bg-slate-800 text-xs font-medium text-slate-200 cursor-default shrink-0 disabled:opacity-40"
             >
-              Change
+              {voiceless(s) ? 'Pick' : 'Change'}
             </button>
           </div>
         );

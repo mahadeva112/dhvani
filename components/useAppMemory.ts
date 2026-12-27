@@ -13,6 +13,8 @@ import {
   changeMemory,
   inOrder,
   itemFits,
+  keepForSadhguru,
+  keptForSadhguru,
   loadMemory,
   memoryLoaded,
   memoryNow,
@@ -31,7 +33,8 @@ import {
 import { askHabit, askWord, givesWay, noted, notedInDub, notedInExport, wordHabits, type Asked, type Noted } from '../services/memoryWatch';
 import { projectName } from '../services/projects';
 import { speakerOf } from '../services/speakers';
-import { isSadhguruName, isSadhguruVoice } from '../services/speakerVoice';
+import { isCartesiaVoice } from '../services/cartesiaService';
+import { isSadhguruName, isSadhguruVoice, madeForOtherLanguage } from '../services/speakerVoice';
 import { hasTranscript } from '../services/steps';
 import { DEFAULT_SRT_OPTIONS, loadSrtOptions, saveSrtOptions, type SrtOptions } from '../services/srtService';
 import { measureText } from '../services/storyApi';
@@ -133,8 +136,8 @@ export const useAppMemory = ({
   useLayoutEffect(() => setMemoryProject(job ? about : null), [job?.id, about]);
 
   /* ----- settings put on as a project starts ----- */
-  const live = useRef({ job, expression, onExpression, updateJob, updateJobWith, about, language, voiceOf, mainVoice });
-  live.current = { job, expression, onExpression, updateJob, updateJobWith, about, language, voiceOf, mainVoice };
+  const live = useRef({ job, expression, onExpression, updateJob, updateJobWith, about, language, selectedLanguage, voiceOf, mainVoice, worded: false });
+  live.current = { ...live.current, job, expression, onExpression, updateJob, updateJobWith, about, language, selectedLanguage, voiceOf, mainVoice };
   /** What was put on in the project that just started, for the corner to say. */
   const [started, setStarted] = useState<{ project: string; ids: string[] } | null>(null);
   const readSetting = (kind: StartKind): unknown => {
@@ -316,9 +319,48 @@ export const useAppMemory = ({
     else updateJob(now.id, { memory: next });
   };
 
+  /* ----- Sadhguru's voice: the last one the user picked for him in a dub language is his in every project ----- */
+  /** Lines in the dub language: from then on the project's language is settled. */
+  const worded = Boolean(job && job.targetSource !== 'pending' && job.segments?.some((s) => (s.textTarget ?? s.targetText ?? '').trim()));
+  live.current.worded = worded;
+  const keepSadhguruVoice = (project: BatchJob | null, voiceId: string) => {
+    const now = live.current;
+    if (!memoryNow().on || !memoryLoaded()) return;
+    const his = project?.language || now.selectedLanguage;
+    const engine = isCartesiaVoice(voiceId) ? 'cartesia' : 'elevenlabs';
+    // Picked twice in a row: what stood there before the first is what may come back.
+    const was = project?.sadhguruPick?.language === his ? project.sadhguruPick.was : keptForSadhguru(memoryNow().items, his, engine);
+    void changeMemory((m) => keepForSadhguru(m, his, engine, { id: voiceId, name: now.voiceOf(voiceId)?.name ?? '' })).catch(fail);
+    if (project && !(project.id === now.job?.id && now.worded)) now.updateJob(project.id, { sadhguruPick: { voiceId, language: his, was } });
+  };
+  const pick = job?.sadhguruPick;
+  useEffect(() => {
+    if (!job || !pick || !memoryLoaded()) return;
+    if (pick.language === language) {
+      if (worded) updateJob(job.id, { sadhguruPick: undefined });
+      return;
+    }
+    // Picked first, the dub language set after: the voice was for this one, unless it was made for another.
+    const voice = voiceOf(pick.voiceId);
+    if (!voice || madeForOtherLanguage(voice, language)) return updateJob(job.id, { sadhguruPick: undefined });
+    const engine = isCartesiaVoice(pick.voiceId) ? 'cartesia' : 'elevenlabs';
+    const { items, on } = memoryNow();
+    if (on && keptForSadhguru(items, pick.language, engine)?.id === pick.voiceId) {
+      void changeMemory((m) => keepForSadhguru(keepForSadhguru(m, pick.language, engine, pick.was), language, engine, { id: pick.voiceId, name: voice.name })).catch(fail);
+    }
+    updateJob(job.id, { sadhguruPick: worded ? undefined : { voiceId: pick.voiceId, language, was: keptForSadhguru(items, language, engine) } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job?.id, pick, language, worded]);
+
   /** Everything that is for the open project, on or off in it, by the order of the work. */
   const here = useMemo(() => (job && memory.on ? inOrder(memory.items.filter((it) => itemFits(it, { ...about, off: [] }))) : []), [job?.id, memory, about]);
-  const voicesByName = useMemo(() => (memory.on ? rememberedVoices(memory.items, about) : {}), [memory, about]);
+  const engine = isCartesiaVoice(mainVoice) ? 'cartesia' : 'elevenlabs';
+  const voicesByName = useMemo(() => (memory.on ? rememberedVoices(memory.items, about, engine) : {}), [memory, about, engine]);
+  /** The same for a dub in `language`, whatever is open. */
+  const voicesFor = useCallback(
+    (inLanguage: string) => (memoryNow().on ? rememberedVoices(memoryNow().items, { ...live.current.about, language: inLanguage }, isCartesiaVoice(live.current.mainVoice) ? 'cartesia' : 'elevenlabs') : {}),
+    []
+  );
   const styleFor = useCallback((tall: boolean) => (memoryNow().on ? rememberedStyle(memoryNow().items, { ...live.current.about, reels: tall }) : {}), []);
   return {
     memory,
@@ -332,6 +374,8 @@ export const useAppMemory = ({
     started: started && started.project === job?.id ? started : null,
     seenStart: () => setStarted(null),
     voices: voicesByName,
+    voicesFor,
+    keepSadhguruVoice,
     styleFor,
   };
 };

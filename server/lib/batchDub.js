@@ -14,13 +14,12 @@ import {
   genderOfPitch,
   hasEdits,
   isSadhguruVoice,
-  madeForOtherLanguage,
   middlePitch,
   notSameRead,
   planRetakes,
   readNeighbours,
   renderPayload,
-  sadhguruVoiceFor,
+  sadhguruVoiceInstead,
   speakerClipRanges,
   speakerIsSadhguru,
   takeFit,
@@ -90,7 +89,7 @@ const kindName = { man: 'man', woman: 'woman', child: 'child', crowd: 'crowd', s
 
 /**
  * A voice for every speaker of one file in one language. Sadhguru has the
- * account's Sadhguru voice; `men` and `women`, when the user picked them, go to
+ * voice the user keeps for him, else the account's; `men` and `women`, when the user picked them, go to
  * the man and the woman heard most; everyone else gets a voice of their kind.
  * The one heard most may keep the app's main voice; a speaker nobody could
  * tell anything about reads in that one's voice, as in the app. Throws, before
@@ -111,9 +110,9 @@ export const castSpeakers = ({ speakers, heard, voices, language, mainVoice = nu
   if (plan.missing.some((m) => m.kind === 'sadhguru')) throw fail('This account has no Sadhguru voice. Add it in ElevenLabs, then try again.', 409, 'no_sadhguru_voice');
   const lead = list[0];
   let leadVoice = plan.voices[lead.name] ?? lead.voiceId ?? null;
-  // The app's main voice may be Sadhguru's in another language: the dub language's own is taken.
+  // The app's main voice may be another of Sadhguru's: the one kept for him in the language is taken, or the language's own.
   const leadIs = voices.find((v) => v.voice_id === leadVoice);
-  if (leadIs && isSadhguruVoice(leadIs) && madeForOtherLanguage(leadIs, language)) leadVoice = sadhguruVoiceFor(voices, options)?.voice_id ?? leadVoice;
+  if (leadIs && isSadhguruVoice(leadIs)) leadVoice = sadhguruVoiceInstead(leadIs, voices, options)?.voice_id ?? leadVoice;
   if (!leadVoice) {
     const missing = plan.missing.find((m) => m.name === lead.name);
     throw fail(missing ? `No ${kindName[missing.kind]}'s voice was found for ${lead.name}. Pick a main voice in Dhvani, then try again.` : `Dhvani could not tell who ${lead.name} is. Pick a main voice in Dhvani, then try again.`, 409, 'no_voice');

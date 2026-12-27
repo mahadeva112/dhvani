@@ -948,7 +948,7 @@ server.registerTool(
     description:
       'Voices every line of a project with its voices and places each on the original, as Dub & sync in Review does, with the project\'s ' +
       'sync settings. Spends ElevenLabs credits (about the characters of the dub): tell the user first and go ahead only when they agree. ' +
-      'A speaker with no voice is heard and given one of who they are first (voicesPicked says which: tell the user). ' +
+      'It does not start while a speaker has no voice: it says who, so ask the user for one (dhvani_app_set_voices). voicesPicked: voices the user keeps in Memory that were put on first. ' +
       'Returns at once; follow dhvani_app_project_status every 20-60 s until dubbing is false. If the user has hand edits, Dhvani asks them in the app first.',
     inputSchema: { projectId: z.string().optional() },
     annotations: PAID,

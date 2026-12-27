@@ -492,6 +492,16 @@ export interface BatchJob {
   cast?: Record<string, SpeakerVoice>;
   /** The main voice the user picked in this project: it is never changed for another. Unset, Dhvani may pick one. */
   mainVoicePicked?: string;
+  /** The main voice Auto cast left this project with, while the user picked none: brought back when it is opened, whatever voice another project had meanwhile. */
+  mainVoiceAuto?: string;
+  /** Who speaks most has the main voice only for want of one of their own ("a woman, in Sadhguru's"): Dub & sync waits until the user picks one or asks Auto cast. */
+  mainVoiceWaits?: boolean;
+  /**
+   * Sadhguru's voice as picked in this project before it had any dub words, so
+   * its dub language may still change: what was kept for him in `language`
+   * before (`was`), to put back if it does (components/useAppMemory.ts).
+   */
+  sadhguruPick?: { voiceId: string; language: string; was: { id: string; name: string } | null };
   /** Each speaker's gender and own voice settings, by speaker name, as set in the Cast. */
   speakerProfiles?: Record<string, SpeakerProfile>;
   /**

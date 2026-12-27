@@ -34,6 +34,10 @@ export interface HeardVoice {
 
 /** A heard "this is Sadhguru" below this is not acted on. */
 export const SADHGURU_SURE_ENOUGH = 0.8;
+/** More likely Sadhguru than not: enough once the user has a voice kept for him, and nobody else in the file is him. */
+const SADHGURU_LIKELY = 0.5;
+/** Below this the model heard someone else (it is told to say 0 for that). */
+const SADHGURU_MAYBE = 0.2;
 
 /** About this much of a speaker is heard: enough to judge, little to send. */
 const WANT_SECONDS = 12;
@@ -125,8 +129,19 @@ export const voiceGender = (voice: Pick<Voice, 'labels'>): SpeakerGender | null 
 };
 
 const SADHGURU = /sadh?guru/i;
-const CHILD = /\b(child|children|kid|kids|boy|girl|toddler|teen|teenager)\b/i;
-const CROWD = /\b(crowd|chorus|choir|group|audience|ensemble|people)\b/i;
+/**
+ * A child's own voice, as its name or labels say it: "Little girl", "Young
+ * Boy", "Innocent Kid Narrator", "Kids Show Character". "Girl Next Door",
+ * "Lover Boy", "Children's Storyteller" and "Teacher for Kids" are grown-ups,
+ * and most voices with such a word in their name are.
+ */
+const CHILD = /\b(little|small|tiny|baby|first[- ]grade) (girl|boy|kid|child)\b|\byoung (\w+ )?(boy|kid|child)\b|\b(kid|child) (narrator|character|voice|actor)\b|\bthe kid\b|\bkids?\b.*\bcharacter\b|\btoddler\b/i;
+/** The same, in what its maker wrote about it. */
+const CHILD_TOLD = /\bvoice of an? (\w+ )?(little|young) (girl|boy|child|kid)\b|\bchild['’]s voice\b/i;
+const GROWN_UP = /middle|old|adult/i;
+/** A grown-up's voice of a playful kind ("Girl Next Door", "Teacher for Kids"): a man's or a woman's, taken after the plain ones. */
+const PLAYFUL = /\b(child|children|kids?|boy|girl|teen|teenager|teenage)\b/i;
+const CROWD = /\b(crowd|chorus|choir|group|audience|ensemble)\b/i;
 
 /** A speaker named as Sadhguru ("Sadhguru", "Sadguru"). */
 export const isSadhguruName = (name: string) => SADHGURU.test(name || '');
@@ -142,11 +157,12 @@ export const speakerIsSadhguru = (name: string, heard?: Pick<HeardVoice, 'sadhgu
  * Who a library voice is, from its name and labels: a child's or a crowd's
  * voice when it says so, else its labelled gender; null when it says neither.
  */
-export const voiceKind = (voice: Pick<Voice, 'name' | 'labels'>): SpeakerKind | null => {
+export const voiceKind = (voice: Pick<Voice, 'name' | 'labels' | 'description'>): SpeakerKind | null => {
   const l = voice.labels || {};
-  const words = [voice.name, l.description, l.descriptive, l.use_case, l.age].filter(Boolean).join(' ');
-  if (CROWD.test(words)) return 'crowd';
-  if (CHILD.test(words) || /child|kid/i.test(String(l.age || ''))) return 'child';
+  const words = [voice.name, l.description, l.descriptive, l.use_case];
+  if (words.some((w) => CROWD.test(w || ''))) return 'crowd';
+  const age = String(l.age || '');
+  if (/child|kid/i.test(age) || (!GROWN_UP.test(age) && (words.some((w) => CHILD.test(w || '')) || CHILD_TOLD.test(voice.description || '')))) return 'child';
   return voiceGender(voice);
 };
 
@@ -178,20 +194,90 @@ export const madeForOtherLanguage = (voice: Pick<Voice, 'name' | 'labels' | 'ver
   return Object.entries(INDIAN_LANGUAGE_CODES).some(([name, code]) => name !== language && (code === label || namesLanguage(voice, name)));
 };
 
-/** The Sadhguru voice for a dub: named for the dub language first, of those the one last used, else the first on the account. */
-export const sadhguruVoiceFor = (voices: Voice[], { language, engine, used = [] }: { language: string; engine: Engine; used?: string[] }): Voice | null =>
-  voices
-    .map((voice, order) => ({ voice, order }))
-    .filter(({ voice }) => onEngine(voice, engine) && isSadhguruVoice(voice))
-    .sort((a, b) => languageScore(b.voice, language) - languageScore(a.voice, language) || usedRank(used, a.voice) - usedRank(used, b.voice) || a.order - b.order)[0]?.voice ?? null;
+/** A word of a voice's name by itself, "_" and digits beside it or not ("Sadhguru_Kan_S_1"). */
+const hasWord = (name: string, words: string) => new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, 'iu').test(name);
+/** Short for a language in the names of Sadhguru's voices: "Sadhguru Mal Test", "sadhguru tel org". */
+const SHORT_NAMES: Record<string, string> = { Telugu: 'tel', Kannada: 'kan', Malayalam: 'mal', Gujarati: 'guj', Nepali: 'nep' };
+/** Languages from outside India his voices are named for, in full or short. */
+const FOREIGN_NAMES =
+  'arabic|chinese|czech|dutch|french|fr|german|indonesian|italian|ita|japanese|korean|kr|persian|polish|portuguese|romanian|ro|russian|slovak|spanish|es|thai|turkish|ukrainian|ua|vietnamese';
+const hisNameSays = (name: string, language: string) => hasWord(name, [LANGUAGE_NAMES[language] ?? language, SHORT_NAMES[language]].filter(Boolean).join('|'));
 
-/** The voices other projects were dubbed with in `language`, the latest project's first. */
-export const voicesUsedIn = (jobs: Pick<BatchJob, 'id' | 'language' | 'cast' | 'syncBaseReport' | 'updatedAt'>[], language: string, exceptId?: string): string[] => [
+/**
+ * How right one of Sadhguru's voices is for a dub language, by its label and
+ * name: 5 labelled for it and named for it alone, 4 labelled, 3 named for it,
+ * 2 for none in particular (a general clone, which an account mostly labels
+ * English or not at all), 1 named for it but labelled another, 0 another
+ * language's.
+ */
+const hisLanguageFit = (voice: Voice, language: string): number => {
+  const name = voice.name || '';
+  const label = String(voice.labels?.language || '').toLowerCase().split(/[-_]/)[0];
+  const named = hisNameSays(name, language);
+  const another = hasWord(name, FOREIGN_NAMES) || Object.keys(INDIAN_LANGUAGE_CODES).some((other) => other !== language && hisNameSays(name, other));
+  if (label && label === (language === 'English' ? 'en' : INDIAN_LANGUAGE_CODES[language])) return hasWord(name, LANGUAGE_NAMES[language] ?? language) && !another ? 5 : 4;
+  if (label && label !== 'en') return named ? 1 : 0;
+  if (named) return 3;
+  return another ? 0 : 2;
+};
+/** Of equals: a trial, or one its name calls older, stands last, and of the general ones a professional clone (made from long recordings) first. */
+const TRIAL = 'test|sample|demo|prova|trial|copy|older';
+const hisMake = (voice: Voice, fit: number) => (hasWord(voice.name || '', TRIAL) ? 0 : fit === 2 && voice.category === 'professional' ? 2 : 1);
+
+/** What a voice is looked for with: the dub's language and engine, the voices of earlier dubs, and the memory's, by speaker. */
+export interface VoiceWish {
+  language: string;
+  engine: Engine;
+  used?: string[];
+  remembered?: Record<string, string>;
+}
+
+/** The voice the user keeps for Sadhguru in this dub language (services/memory.ts), while it is on the account and on this engine. */
+export const sadhguruVoiceKept = (voices: Voice[], { engine, remembered = {} }: Pick<VoiceWish, 'engine' | 'remembered'>): Voice | null =>
+  voices.find((voice) => voice.voice_id === remembered.sadhguru && onEngine(voice, engine)) ?? null;
+
+/**
+ * The Sadhguru voice for a dub: the one the user keeps for him in the language;
+ * else the one last used in it, whatever its name says (an account may have
+ * hundreds of his, and only the user knows which is right); else one made for
+ * the language, or a general clone of him, never one of another language while
+ * there is any other.
+ */
+export const sadhguruVoiceFor = (voices: Voice[], wish: VoiceWish): Voice | null => {
+  const { language, engine, used = [] } = wish;
+  const kept = sadhguruVoiceKept(voices, wish);
+  if (kept) return kept;
+  return (
+    voices
+      .map((voice, order) => ({ voice, order }))
+      .filter(({ voice }) => onEngine(voice, engine) && isSadhguruVoice(voice))
+      .map((v) => ({ ...v, fit: hisLanguageFit(v.voice, language) }))
+      // One of another language in an earlier dub was a slip, not a choice: it stands with those never used.
+      .map((v) => ({ ...v, rank: v.fit < 2 ? used.length : usedRank(used, v.voice), make: hisMake(v.voice, v.fit) }))
+      // The account lists its voices by name, so the order alone says nothing.
+      .sort((a, b) => a.rank - b.rank || b.fit - a.fit || b.make - a.make || a.order - b.order)[0]?.voice ?? null
+  );
+};
+
+/**
+ * The Sadhguru voice to take in place of `now`, one of his that nobody picked
+ * for this dub: the user's own for the language, or the language's when `now`
+ * was made for another. Null when `now` can stay.
+ */
+export const sadhguruVoiceInstead = (now: Voice, voices: Voice[], wish: VoiceWish): Voice | null => {
+  const better = sadhguruVoiceFor(voices, wish);
+  if (!better || better.voice_id === now.voice_id) return null;
+  if (sadhguruVoiceKept(voices, wish)) return better;
+  return madeForOtherLanguage(now, wish.language) && !madeForOtherLanguage(better, wish.language) ? better : null;
+};
+
+/** The voices other projects have in `language`, the latest project's first: the main voice the user picked, the cast's, the dub's. */
+export const voicesUsedIn = (jobs: Pick<BatchJob, 'id' | 'language' | 'cast' | 'syncBaseReport' | 'updatedAt' | 'mainVoicePicked'>[], language: string, exceptId?: string): string[] => [
   ...new Set(
     jobs
       .filter((job) => job.id !== exceptId && job.language === language)
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-      .flatMap((job) => [...Object.values(job.cast || {}).map((c) => c?.voiceId), ...(job.syncBaseReport?.units || []).map((u) => u.voiceId)])
+      .flatMap((job) => [job.mainVoicePicked, ...Object.values(job.cast || {}).map((c) => c?.voiceId), ...(job.syncBaseReport?.units || []).map((u) => u.voiceId)])
       .filter((id): id is string => Boolean(id))
   ),
 ];
@@ -208,6 +294,13 @@ export interface AutoCastSpeaker {
   picked?: boolean;
   /** True when the user chose their voice themself: Auto cast never changes it, Sadhguru's or not. */
   byHand?: boolean;
+  /**
+   * True when `voiceId` is the main voice the user works with, from their last
+   * pick: this is who speaks most. When it is Sadhguru's, a man (or a voice not
+   * heard clearly) keeps it unless he was heard as someone else, or someone
+   * else here is Sadhguru: the model is often unsure of him in a noisy track.
+   */
+  usual?: boolean;
 }
 
 /** Auto cast's answer: the voice each changed speaker gets, and who it found nothing for. */
@@ -215,47 +308,82 @@ export interface AutoCastPlan {
   voices: Record<string, string>;
   sadhguru: string[];
   missing: { name: string; kind: SpeakerKind | 'sadhguru' }[];
+  /** `onlyKept`: who has no voice of who they are yet, for the user to pick or to ask Auto cast for. */
+  waiting: string[];
 }
 
 /**
  * A voice for every speaker by who they are: Sadhguru always gets the
- * Sadhguru voice (the dub language's own first); everyone else a voice of
+ * Sadhguru voice (the one the user keeps for him first); everyone else a voice of
  * their kind (a man's, a woman's, a child's, a crowd's), all different, from
  * the engine in use, those of the user's last dubs in the language (`used`)
  * first, then the dub language's own. A speaker the app's memory has a voice
  * for (`remembered`, by name) gets that one. A voice the user picked
  * (`byHand`) is kept, whoever it is on; a speaker of unknown kind is left as
  * they are.
+ *
+ * `onlyKept`: a new project, with Auto cast not asked for. Nothing is picked
+ * for the user; only the voices they keep are put on, Sadhguru's on him, or on
+ * the man who speaks most when nobody is surely him, whatever the track is.
  */
 export const autoCastPlan = (
   speakers: AutoCastSpeaker[],
   voices: Voice[],
-  { language, engine, used = [], remembered = {} }: { language: string; engine: Engine; used?: string[]; remembered?: Record<string, string> }
+  wish: VoiceWish & { onlyKept?: boolean }
 ): AutoCastPlan => {
-  const plan: AutoCastPlan = { voices: {}, sadhguru: [], missing: [] };
+  const { language, engine, used = [], remembered = {}, onlyKept = false } = wish;
+  const plan: AutoCastPlan = { voices: {}, sadhguru: [], missing: [], waiting: [] };
   const byId = new Map(voices.map((v) => [v.voice_id, v]));
-  const sadhguruVoice = sadhguruVoiceFor(voices, { language, engine, used });
+  const hisKept = sadhguruVoiceKept(voices, wish);
+  const sadhguruVoice = sadhguruVoiceFor(voices, wish);
+  const isHis = (voice?: Voice) => Boolean(voice && (isSadhguruVoice(voice) || voice.voice_id === hisKept?.voice_id));
+  const voiceNow = (s: AutoCastSpeaker) => (s.voiceId ? byId.get(s.voiceId) : undefined);
+  /** Known to be him: named or heard so, or given his voice by the user. */
+  const him = speakers.filter((s) => speakerIsSadhguru(s.name, s.heard) || (s.byHand && isHis(voiceNow(s))));
+  /** Not surely heard, yet taken to be him: nobody else is, and nothing says it is a woman, a child or a crowd. */
+  const likelyHim = (s: AutoCastSpeaker): boolean => {
+    const kind = s.heard?.kind === 'child' || s.heard?.kind === 'crowd' ? s.heard.kind : s.gender ?? s.heard?.kind ?? null;
+    if (s.picked || him.some((other) => other !== s) || (kind && kind !== 'man')) return false;
+    // Pitch cannot tell Sadhguru from another man: whoever reads in his voice now is taken to be him.
+    if (isHis(voiceNow(s)) && s.heard?.byPitch && kind === 'man') return true;
+    if (s.usual && (onlyKept ? isHis(voiceNow(s)) || Boolean(hisKept) : isHis(voiceNow(s)) && (!kind || (s.heard?.sadhguru ?? 0) >= SADHGURU_MAYBE))) return true;
+    return kind === 'man' && Boolean(hisKept) && (s.heard?.sadhguru ?? 0) >= SADHGURU_LIKELY;
+  };
   // Voices already someone's that stay theirs: no one else gets them.
   const taken = new Set(speakers.filter((s) => s.voiceId && (s.byHand || (s.picked && !speakerIsSadhguru(s.name, s.heard)))).map((s) => s.voiceId!));
+  // A voice kept for Sadhguru is nobody else's, whatever it is called.
+  if (hisKept) taken.add(hisKept.voice_id);
   const indianDub = Boolean(INDIAN_LANGUAGE_CODES[language]);
   const pick = (kind: SpeakerKind, gender: SpeakerGender | null): Voice | null => {
     const pool = voices
       .map((voice, order) => ({ voice, order }))
       .filter(({ voice }) => onEngine(voice, engine) && !taken.has(voice.voice_id) && !isSadhguruVoice(voice) && voiceKind(voice) === kind);
     const ranked = pool
-      .map((v) => ({ ...v, sex: kind === 'child' && gender && voiceGender(v.voice) === gender ? 1 : 0, fit: languageScore(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
-      .sort((a, b) => b.sex - a.sex || usedRank(used, a.voice) - usedRank(used, b.voice) || b.fit - a.fit || b.indian - a.indian || a.order - b.order);
+      .map((v) => {
+        // A boy or a girl: worth less than the language, as young voices are alike, but a boy's voice used before is not taken for a girl.
+        const sex = kind === 'child' && gender && voiceGender(v.voice) === gender ? 1 : 0;
+        const rank = kind === 'child' && gender && !sex ? used.length : usedRank(used, v.voice);
+        const indian = indianDub && isIndianVoice(v.voice) ? 1 : 0;
+        const plain = kind === 'child' || !PLAYFUL.test(v.voice.name || '') ? 1 : 0;
+        return { ...v, sex, rank, plain, indian, fit: languageScore(v.voice, language) };
+      })
+      // Children's voices are few and seldom of the dub's own language: an Indian one before one only verified in it.
+      .sort((a, b) => a.rank - b.rank || b.plain - a.plain || (kind === 'child' ? b.indian - a.indian : 0) || b.fit - a.fit || b.indian - a.indian || b.sex - a.sex || a.order - b.order);
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {
     if (s.byHand) continue;
-    const now = s.voiceId ? byId.get(s.voiceId) : undefined;
-    // Pitch cannot tell Sadhguru from another man: whoever reads in his voice now is taken to be him.
-    const stillSadhguru = Boolean(s.heard?.byPitch && s.heard.kind === 'man' && now && isSadhguruVoice(now));
-    if (speakerIsSadhguru(s.name, s.heard) || stillSadhguru) {
+    const now = voiceNow(s);
+    if (speakerIsSadhguru(s.name, s.heard) || likelyHim(s)) {
       plan.sadhguru.push(s.name);
-      if (now && isSadhguruVoice(now) && (!madeForOtherLanguage(now, language) || !sadhguruVoice || madeForOtherLanguage(sadhguruVoice, language))) continue;
-      if (sadhguruVoice) plan.voices[s.name] = sadhguruVoice.voice_id;
+      if (onlyKept) {
+        if (hisKept) {
+          if (now !== hisKept) plan.voices[s.name] = hisKept.voice_id;
+        } else if (!now || !isHis(now) || madeForOtherLanguage(now, language)) plan.missing.push({ name: s.name, kind: 'sadhguru' });
+      } else if (now && isHis(now)) {
+        const instead = sadhguruVoiceInstead(now, voices, wish);
+        if (instead) plan.voices[s.name] = instead.voice_id;
+      } else if (sadhguruVoice) plan.voices[s.name] = sadhguruVoice.voice_id;
       else plan.missing.push({ name: s.name, kind: 'sadhguru' });
       continue;
     }
@@ -270,6 +398,10 @@ export const autoCastPlan = (
     // Man or woman as the Cast says wins over what is heard; a child or a crowd is only ever heard.
     const heardKind = s.heard?.kind ?? null;
     const kind: SpeakerKind | null = heardKind === 'child' || heardKind === 'crowd' ? heardKind : s.gender ?? heardKind;
+    if (onlyKept) {
+      if (!now || (kind && (isHis(now) || voiceKind(now) !== kind))) plan.waiting.push(s.name);
+      continue;
+    }
     if (!kind) continue;
     const gender = s.gender ?? s.heard?.voice ?? null;
     // A voice they already have that is of their kind (the main voice on the lead) stays.
@@ -344,31 +476,40 @@ export const pickDistinctVoices = (
     .map(({ voice }) => voice);
 };
 
+/** Who has no voice when a dub is about to start. */
+export interface VoicesNeeded {
+  /** Who speaks most, when the main voice is another of Sadhguru's than the one the user keeps for him (`his`): that one is put on. */
+  lead: string | null;
+  /** Everyone the user has to pick a voice for, or press Auto cast: the dub does not start before that. */
+  waiting: string[];
+}
 /**
- * Who still needs a voice when a dub is about to start: `speakers` with none of
- * their own (or one Dhvani picked for another dub language), and `lead` when the
- * main voice is a Sadhguru voice made for another language that the user did not
- * pick in this project. The lead speaks in the main voice; so do speakers the user handed back to it, and, in a project
- * dubbed before, those already in that dub.
+ * Who still needs a voice when a dub is about to start. The lead speaks in the
+ * main voice, and waits when that was never meant for them (`mainVoiceWaits`),
+ * or is a Sadhguru voice of another language that nobody picked here. The
+ * others wait with no voice of their own, or one Auto cast gave for another dub
+ * language; not when the user handed them back to the main voice, nor, in a
+ * project dubbed before, when they are in that dub.
  */
 export const needVoices = (
-  job: Pick<BatchJob, 'segments' | 'cast' | 'speakerProfiles' | 'syncBank' | 'mainVoicePicked'>,
-  { mainVoice, language }: { mainVoice?: Voice | null; language: string }
-): { lead: string | null; speakers: string[] } => {
+  job: Pick<BatchJob, 'segments' | 'cast' | 'speakerProfiles' | 'syncBank' | 'mainVoicePicked' | 'mainVoiceWaits'>,
+  { mainVoice, language, his }: { mainVoice?: Voice | null; language: string; his?: Voice | null }
+): VoicesNeeded => {
   const all = listSpeakers(job.segments).sort((a, b) => b.share - a.share);
-  const lead = all[0]?.name ?? null;
   const voiced = new Set((job.syncBank?.lines ?? []).map((line) => line.speaker));
   const own = (name: string): SpeakerVoice | undefined => job.cast?.[name];
   const profile = (name: string): SpeakerProfile | undefined => job.speakerProfiles?.[name];
-  return {
-    lead: lead && !own(lead)?.voiceId && !job.syncBank && mainVoice && mainVoice.voice_id !== job.mainVoicePicked && isSadhguruVoice(mainVoice) && madeForOtherLanguage(mainVoice, language) ? lead : null,
-    speakers: all
-      .slice(1)
-      .map((s) => s.name)
-      .filter((name) => {
-        const voice = own(name);
-        if (voice?.voiceId) return Boolean(voice.auto) && voice.auto !== language;
-        return !profile(name)?.likeMain && !voiced.has(name);
-      }),
-  };
+  const first = all[0]?.name;
+  const need: VoicesNeeded = { lead: null, waiting: [] };
+  if (first && !own(first)?.voiceId && !job.syncBank && !(mainVoice && mainVoice.voice_id === job.mainVoicePicked)) {
+    const sadhgurus = Boolean(mainVoice && isSadhguruVoice(mainVoice));
+    if (job.mainVoiceWaits) need.waiting.push(first);
+    else if (sadhgurus && his) need.lead = his.voice_id !== mainVoice!.voice_id ? first : null;
+    else if (sadhgurus && madeForOtherLanguage(mainVoice!, language)) need.waiting.push(first);
+  }
+  for (const { name } of all.slice(1)) {
+    const voice = own(name);
+    if (voice?.voiceId ? Boolean(voice.auto) && voice.auto !== language : !profile(name)?.likeMain && !voiced.has(name)) need.waiting.push(name);
+  }
+  return need;
 };

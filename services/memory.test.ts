@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AudioSegment, BatchJob } from '../types';
-import { addItems, cleanMemoryItem, cleanSet, isGenericName, itemFits, memoryFile, readMemoryFile, rememberedStyle, rememberedVoices, scopeLabel, scopesFor, startPlan, type Memory, type MemoryAbout, type MemoryItem, type MemorySet, type ProjectMemory } from './memory.ts';
+import { addItems, cleanMemoryItem, cleanSet, isGenericName, itemFits, keepForSadhguru, keptForSadhguru, memoryFile, readMemoryFile, rememberedStyle, rememberedVoices, scopeLabel, scopesFor, startPlan, type Memory, type MemoryAbout, type MemoryItem, type MemorySet, type ProjectMemory } from './memory.ts';
 import { askHabit, askWord, givesWay, noted, notedInDub, notedInExport, sameThing, wordHabits, type Noted } from './memoryWatch.ts';
 import { autoCastPlan } from './speakerVoice.ts';
 import { newTextItem } from './textOverlay.ts';
@@ -134,4 +134,27 @@ test('a file brings in what is not here yet', () => {
   assert.deepEqual(readMemoryFile(text, [mine[0]], () => 'new').map((i) => [i.id, i.text]), [['new', 'b']]);
   assert.throws(() => readMemoryFile('{}', [], () => ''), /not a Dhvani memory/);
   assert.deepEqual(addItems(memory({ items: mine }), [item('c')], ['a']).items.map((i) => i.id), ['c', 'b']);
+});
+
+test("Sadhguru's voice is kept one a language and engine: a new pick takes the old one's place", () => {
+  const pick = (m: Memory, language: string, id: string, at = 1) => keepForSadhguru(m, language, id.startsWith('cartesia:') ? 'cartesia' : 'elevenlabs', { id, name: `Voice ${id}` }, at);
+  let m = pick(memory({ items: [item('told', { kind: 'voice', speaker: 'Sadguru', voiceId: 'all' }, 'all', 99)] }), 'Hindi', 'h1');
+  m = pick(pick(m, 'Bengali', 'b1'), 'Hindi', 'cartesia:c1');
+  const hindi = (of: Memory, engine?: 'cartesia') => rememberedVoices(of.items, about(), engine).sadhguru;
+  assert.deepEqual([hindi(m), hindi(m, 'cartesia'), rememberedVoices(m.items, about({ language: 'Bengali' })).sadhguru], ['h1', 'cartesia:c1', 'b1']);
+  // No pick in Tamil: the one said for every language.
+  assert.equal(rememberedVoices(m.items, about({ language: 'Tamil' })).sadhguru, 'all');
+  const next = pick(m, 'Hindi', 'h2', 2);
+  assert.equal(next.items.length, m.items.length);
+  assert.equal(hindi(next), 'h2');
+  assert.equal(pick(next, 'Hindi', 'h2', 3), next);
+  // Read back as the server keeps it.
+  assert.ok(next.items.every((it) => cleanMemoryItem(JSON.parse(JSON.stringify(it)))));
+  // Turned off in the Memory window, then picked again: on again.
+  const off = { ...next, items: next.items.map((it) => ({ ...it, on: false })) };
+  assert.equal(hindi(off), undefined);
+  assert.equal(hindi(pick(off, 'Hindi', 'h2')), 'h2');
+  assert.deepEqual(keptForSadhguru(next.items, 'Hindi', 'elevenlabs'), { id: 'h2', name: 'Voice h2' });
+  // The pick was for another language: what stood there before is back, or nothing.
+  assert.equal(keptForSadhguru(keepForSadhguru(next, 'Bengali', 'elevenlabs', null).items, 'Bengali', 'elevenlabs'), null);
 });
