@@ -14,7 +14,7 @@ import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { hueOf } from '../components/lineColors';
 import { createPlayedPlaces, localPlaces, type PlayedPlace } from '../services/playedPlaces';
 import type { SyncEdits } from '../services/syncEditModel';
-import { TOTAL, bank, makeOriginal, report, speakerLanes } from './fake-dub';
+import { TOTAL, bank, bankWav, makeOriginal, report, speakerLanes } from './fake-dub';
 
 const query = new URLSearchParams(location.search);
 const FOUR = query.has('four');
@@ -113,7 +113,7 @@ const Bench = () => {
           </>
         )}
         <SyncEditTimeline
-          bank={bank} bankBlob={null} baseReport={report} edits={edits} onChange={(next) => setEdits(next)} status={{ state: 'ready' }} onRetry={() => {}}
+          bank={bank} bankBlob={bankWav} baseReport={report} edits={edits} onChange={(next) => setEdits(next)} status={{ state: 'ready' }} onRetry={() => {}}
           sourceBuffer={original} total={TOTAL} targetLanguage="Hindi" currentTime={t} isPlaying={playing} getLiveTime={live}
           played={{ subscribe: played.subscribe, get: played.get, go: goPlayed }}
           onSeek={seek} onPlayFrom={(at) => { seek(at); setPlaying(true); }} onClose={() => {}} onPickLine={setPicked}

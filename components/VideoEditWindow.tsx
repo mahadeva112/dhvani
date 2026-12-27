@@ -91,7 +91,7 @@ import { TallIcon } from './InspectorCard';
 import { useAppBarHeight, useStepHeaderSlot } from './stepHeaderSlot';
 import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
-import { shadeOf } from './lineColors';
+import { clipColoursOf } from './lineColors';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
 import { Select } from './Select';
@@ -3488,7 +3488,7 @@ export const VideoEditWindow: React.FC<{
                 style={{
                   left: `${pct(cue.start)}%`,
                   width: `${((cue.end - cue.start) / windowSeconds) * 100}%`,
-                  ...(hue && { background: shadeOf(hue, lit ? 0.6 : 0.45), borderColor: shadeOf(hue, 0.3) }),
+                  ...(hue && { background: clipColoursOf(hue)[lit ? 'lit' : 'body'], borderColor: clipColoursOf(hue).band }),
                 }}
               >
                 <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />

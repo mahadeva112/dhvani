@@ -42,6 +42,22 @@ export const bank: SyncBank = {
   })),
 };
 
+/** The bank's own sound, made up: words that rise and fall, so the dub's clips have a wave to draw. */
+export const bankWav = (() => {
+  const n = LINES.length * 5 * RATE;
+  const view = new DataView(new ArrayBuffer(44 + n * 2));
+  const text = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i += 1) {
+    const t = i / RATE;
+    const word = Math.abs(Math.sin(t * 7.3)) ** 1.5 * (0.35 + 0.65 * Math.abs(Math.sin(t * 1.9)));
+    view.setInt16(44 + i * 2, 24000 * word * Math.sin(t * 1100) * (0.7 + 0.3 * Math.sin(t * 173)), true);
+  }
+  return new Blob([view.buffer], { type: 'audio/wav' });
+})();
+
 export const report = {
   tolerance: 0.3,
   duration: TOTAL,
