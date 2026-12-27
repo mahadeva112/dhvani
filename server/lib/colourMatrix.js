@@ -47,11 +47,12 @@ const BOTH = 'in_color_matrix=bt709:out_color_matrix=bt709';
 
 /**
  * The filters that bring a picture from `matrix` into the graph. One in BT.709
- * already only says so, as its file may not: by `scale`, since what `setparams`
- * says is not heard by the conversion ffmpeg 7 puts in after it. Others go by
- * way of RGB: ffmpeg 7 leaves the matrix as it is from one YUV to another.
+ * already only says so, as its file may not, and in two ways: ffmpeg 7.0 marks
+ * the frames by `setparams` alone, and a conversion 7.1 and 8 put in after it
+ * hears `scale` alone. Others go by way of RGB: ffmpeg 7 leaves the matrix as
+ * it is from one YUV to another.
  */
-export const to709 = (matrix) => (!matrix ? [] : matrix === 'bt709' ? [`scale=${BOTH}`] : [`scale=in_color_matrix=${matrix}`, 'format=gbrp|gbrap']);
+export const to709 = (matrix) => (!matrix ? [] : matrix === 'bt709' ? [`scale=${BOTH}`, 'setparams=colorspace=bt709'] : [`scale=in_color_matrix=${matrix}`, 'format=gbrp|gbrap']);
 
 /** For ffmpeg before 7 (`tellsMatrix`): a filter graph with every conversion in it by BT.709: the ones written in it, and the ones ffmpeg puts in by itself (`sws_flags`, which it hands to each). */
 export const graph709 = (graph) => `sws_flags=bicubic:${BOTH};${graph.replace(/(^|[,;\]])scale=([^,;[\]]*)/g, (all, before, args) => (/color_matrix/.test(args) ? all : `${before}scale=${args}:${BOTH}`))}`;

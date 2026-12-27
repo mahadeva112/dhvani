@@ -21,7 +21,7 @@ test('a file’s matrix: as it says, else HD is BT.709, SD and pictures BT.601',
   assert.equal(of('progressive', 480), 'bt601');
   assert.equal(of('progressive', 1080, true), 'bt601');
   assert.deepEqual(to709(null), []);
-  assert.deepEqual(to709('bt709'), ['scale=in_color_matrix=bt709:out_color_matrix=bt709']);
+  assert.deepEqual(to709('bt709'), ['scale=in_color_matrix=bt709:out_color_matrix=bt709', 'setparams=colorspace=bt709']);
   assert.equal(to709('bt601').length, 2);
 });
 
@@ -63,6 +63,7 @@ test('colours in the MP4 are the ones put in: HD, old SD and JPEG clips, looks, 
   const near = (got, want, what) => assert.ok(got.every((v, k) => Math.abs(v - want[k]) <= 6), `${what}: ${got} instead of ${want}`);
   const fit = { start: 0, end: 0.6, from: 0, speed: 1, freeze: false, fadeIn: 0, fadeOut: 0, opacity: 1, crop: { left: 0, right: 0, top: 0, bottom: 0 } };
   const at = (x) => ({ zoom: 0.3, x, y: 0, rotation: 0 });
+  const glitch = [{ start: 0, end: 0.6, motionBlur: 0, glitch: [{ a: 0.55, b: 0.58, shift: 0.01 }] }];
   try {
     for (const tagged of ['bt709', null]) {
       const make = async (request) => {
@@ -78,15 +79,19 @@ test('colours in the MP4 are the ones put in: HD, old SD and JPEG clips, looks, 
         return renderVideoExport(id, { start: 0, end: 0.6, width: 1280, height: 720, quality: 'high', autoDialogue: false, originalDb: null, name: 'x', inserts, ...request }, { root, folder: path.join(root, 'out') });
       };
       const said = tagged ? 'tagged' : 'untagged';
-      const { path: file } = await make({ mainFx: [{ start: 0, end: 0.6, motionBlur: 0, glitch: [{ a: 0.55, b: 0.58, shift: 0.01 }] }] });
+      const { path: file } = await make({ mainFx: glitch });
       near(await shown(file, 640, 40), orange, `${said} V1`);
       near(await shown(file, 256, 360), green, `${said}, an SD clip`);
       near(await shown(file, 1024, 360), blue, `${said}, a JPEG`);
-      const { still } = await make({ still: 0.2 });
-      const jpg = path.join(root, 's.jpg');
-      fs.writeFileSync(jpg, Buffer.from(still, 'base64'));
-      near(await shown(jpg, 640, 40), orange, `${said} V1 in a still`);
-      near(await shown(jpg, 256, 360), green, `${said}, an SD clip in a still`);
+      // By way of RGB and not.
+      for (const [how, mainFx] of [['', []], [' with a glitch', glitch]]) {
+        const { still } = await make({ still: 0.2, mainFx });
+        const jpg = path.join(root, 's.jpg');
+        fs.writeFileSync(jpg, Buffer.from(still, 'base64'));
+        near(await shown(jpg, 640, 40), orange, `${said} V1 in a still${how}`);
+        near(await shown(jpg, 256, 360), green, `${said}, an SD clip in a still${how}`);
+        near(await shown(jpg, 1024, 360), blue, `${said}, a JPEG in a still${how}`);
+      }
     }
     // See-through clips for an editor (DaVinci Resolve).
     await ff('-f', 'lavfi', '-i', `color=c=${hex(orange)}:s=1280x720,format=rgba`, '-frames:v', '1', path.join(root, 'a.png'));
