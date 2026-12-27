@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.84',
+    changes: [
+      'In Review’s timeline, point between two words of a dub line and scissors come out right there. Only the scissors, or S, cut the line; a click on the line just picks it.',
+      'To join a cut line again, point at the gap and press the button that shows. A small notch marks the places a cut sounds best.',
+      'The timeline has one view now, Bars, with the original’s wave, its words and the dub’s words together. Wave and Blocks are gone.',
+    ],
+  },
+  {
     version: '1.6.83',
     changes: [
       'In Review’s timeline each line now stands on one column of its colour, as long as the original speaks. A dub shorter than that leaves the column empty at its end, a longer one sticks out, and what runs past its room is red.',

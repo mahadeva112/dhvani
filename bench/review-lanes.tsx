@@ -1,4 +1,4 @@
-// Review's lanes in the real player (Wave, Blocks, Bars), on a few made-up
+// Review's lanes in the real player, on a few made-up
 // lines and a made-up voice: a short dub, a long one, one with no pause marks,
 // one that reads on through a pause. Lines can be moved, stretched, cut and
 // typed in as in Review; nothing is saved. Open bench/review-lanes.html on the
@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { ReviewWaveformPlayer } from '../components/ReviewWaveformPlayer';
-import { DubEstimateLane, LaneViewSwitch, PauseTicksLane, useLaneView, type PlaceDrag, type StretchDraft } from '../components/SyncPreviewPanel';
+import { DubEstimateLane, PauseTicksLane, type PlaceDrag, type StretchDraft } from '../components/SyncPreviewPanel';
 import { LineColumns, SourceLineLane } from '../components/review/LineColumns';
 import { hueOf } from '../components/lineColors';
 import { withCut, withLinePlaces, withLineRate, withLineRates, withPartStart } from '../services/linePlaces';
@@ -116,7 +116,6 @@ const makeVoice = (segments: AudioSegment[]) => {
 function Bench() {
   const [segments, setSegments] = useState(makeSegments);
   const voice = useMemo(() => makeVoice(makeSegments()), []);
-  const [view, setView] = useLaneView();
   const [picked, setPicked] = useState<string | null>(null);
   const [placeDrag, setPlaceDrag] = useState<PlaceDrag | null>(null);
   const [stretchDraft, setStretchDraft] = useState<StretchDraft | null>(null);
@@ -170,26 +169,13 @@ function Bench() {
         onSeek={seek}
         fastLabel="Too long"
         lineSpans={spans}
-        laneView={view}
-        laneSwitch={<LaneViewSwitch view={view} onChange={setView} />}
-        columns={({ start, span, time: t, layers, place: where }) => (
-          <LineColumns units={units} windowStart={start} windowSeconds={span} look={view} place={where} numbers={layers.numbers} currentKey={litAt(t)} selectedKey={picked} />
+        columns={({ start, span, time: t, layers }) => (
+          <LineColumns units={units} windowStart={start} windowSeconds={span} numbers={layers.numbers} currentKey={litAt(t)} selectedKey={picked} />
         )}
         pausesRow={({ start, span }) => <PauseTicksLane units={units} segments={segments} windowStart={start} windowSeconds={span} />}
-        sourceLane={
-          view === 'blocks'
-            ? ({ start, span, time: t, layers }) => (
-                <SourceLineLane units={units} segments={segments} windowStart={start} windowSeconds={span} look="blocks" numbers={layers.numbers} currentKey={litAt(t)} />
-              )
-            : undefined
-        }
-        sourceRow={
-          view === 'bars'
-            ? ({ start, span, time: t, layers }) => (
-                <SourceLineLane units={units} segments={segments} windowStart={start} windowSeconds={span} look="bars" pauses={layers.pauses} currentKey={litAt(t)} />
-              )
-            : undefined
-        }
+        sourceRow={({ start, span, time: t, layers }) => (
+          <SourceLineLane units={units} segments={segments} windowStart={start} windowSeconds={span} pauses={layers.pauses} currentKey={litAt(t)} />
+        )}
         belowWave={({ start, span, time: t, layers }) => (
           <DubEstimateLane
             units={units}
@@ -201,7 +187,6 @@ function Bench() {
               setPicked(u.key);
               seek(u.srcStart);
             }}
-            look={view}
             onPlace={(u, letters, at) => place(u, (was) => withPartStart(was, u, letters, at))}
             onCut={(u, letters, on) => place(u, (was) => withCut(was, u, letters, on))}
             onEditLine={(u, text) => setSegments((was) => was.map((seg) => (String(seg.id) === u.key ? { ...seg, textTarget: text, targetText: text } : seg)))}
