@@ -73,6 +73,25 @@ The kept ones are in `effects.json` beside `formats.json`
 (`server/lib/madeEffects.js`, `services/effectStore.ts`). AI apps make them
 with `dhvani_app_effects` (`services/agentEffects.ts`).
 
+## Effects on the video
+
+The same `Effect` objects go on a stretch of V1 (`V1Fx.effects`) or on a clip
+(`VideoInsert.effects`), cleaned by `services/videoEffects.ts`. They are drawn
+on the video's own picture, before green screen, looks, size and place. Lengths
+are px of a picture 1080 on its short side. `effectsFrom` is how much of their
+clock is gone at the start, so a cut goes through them unseen.
+
+- Preview: `components/VideoEffects.tsx` draws the frame on screen on a canvas
+  over the video, smaller while playing where it is slow.
+- MP4 and stills: ffmpeg has no such shaders, so frames go through the page.
+  `throughPage` (`server/lib/pageEffects.js`) reads a stretch as the timeline
+  plays it (speed, steadying, colours brought to normal) and announces it in
+  the render's reply; the page (`services/videoEffectPass.ts`) takes the raw
+  RGBA frames, draws on them with `drawEffects` and puts them back; they are
+  written as a near lossless file that stands in the stretch's place. A clip's
+  frames come back twice as tall, colours above and alpha below. Neither side
+  holds more than a few frames.
+
 ## Old projects
 
 Nothing changes for texts without `comp`. Lottie stays as it is; a Lottie can

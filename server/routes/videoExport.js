@@ -11,6 +11,7 @@ import { runWithProgress } from '../lib/smallerVideo.js';
 import { ffmpegBinary, mediaReport } from '../lib/media.js';
 import { renderedTimeline, parseMediaInfo, safeFileName } from '../lib/davinciExport.js';
 import { clipsFolder, renderTransparentClip } from '../lib/transparentClip.js';
+import { sendFrames, takeFrames } from '../lib/pageEffects.js';
 
 /**
  * Video edit's MP4 export. The page starts a job, sends the video, the dub
@@ -231,6 +232,8 @@ videoExportRouter.put(
         ...(folder ? { folder } : {}),
         signal: controller.signal,
         onEncoder: (encoder) => send({ encoder }),
+        // Frames for the page to draw Motion's effects on, while this reply is open.
+        onEffects: (effects) => send({ effects }),
         onProgress: (share) => {
           const pct = Math.floor(share * 100);
           if (pct === lastPct) return;
@@ -247,6 +250,20 @@ videoExportRouter.put(
       if (!kept) await dropJob(id);
       if (!res.writableEnded) res.end();
     }
+  })
+);
+
+/** GET /api/video-export/:id/effects/:name : the frames of a stretch the render asked the page to draw on, plain RGBA one after another. */
+videoExportRouter.get('/video-export/:id/effects/:name', (req, res) => {
+  localOnly(req);
+  sendFrames(req.params.id, req.params.name, res);
+});
+/** PUT /api/video-export/:id/effects/:name : the next of them, drawn on. Replies { done } once all are back. */
+videoExportRouter.put(
+  '/video-export/:id/effects/:name',
+  asyncHandler(async (req, res) => {
+    localOnly(req);
+    res.json(await takeFrames(req.params.id, req.params.name, req));
   })
 );
 

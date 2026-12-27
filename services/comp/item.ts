@@ -1,5 +1,5 @@
 /** A motion comp on the picture: carried by a text (TextItem.comp), fitted to the picture at the text's place. */
-import { normalizeComp, type Comp } from './model.ts';
+import { normalizeComp, type Comp, type Effect } from './model.ts';
 import { renderComp, compReady } from './render.ts';
 import { madeUniforms } from './effects.ts';
 import { madeFault, runGpu } from './gpu.ts';
@@ -61,7 +61,7 @@ export const drawCompItem = (ctx: Ctx2D, comp: Comp, width: number, height: numb
  * null when all can. An MP4 asks before it is made, or it would be missing
  * there without a word.
  */
-export const madeTrouble=(items:{comp?:Comp}[]):string|null=>{
+export const madeTrouble=(items:{comp?:Comp}[],onVideo:Effect[]=[]):string|null=>{
  const tried=new Set<MadeEffect>()
  const look=(o:unknown)=>{
   if(!o||typeof o!=='object')return
@@ -69,11 +69,12 @@ export const madeTrouble=(items:{comp?:Comp}[]):string|null=>{
   if(e.type==='custom'&&e.made&&e.enabled!==false)tried.add(e.made)
   else for(const v of Object.values(o))look(v)
  }
+ look(onVideo)
  for(const t of items)if(t.comp)look([t.comp.layers.filter(l=>!l.hidden),t.comp.assets,t.comp.flow])
  for(const made of tried){
   const pic=makeCanvas(4,4)
   if(pic&&runGpu(pic,{passes:[{shader:made,uniforms:madeUniforms(made,{},{w:4,h:4,s:1,pc:{t:0}})}]},4,4))continue
-  return `The effect “${made.name}” cannot be drawn on this computer: ${madeFault(made)??'it needs a graphics card with WebGL 2'}. Take it off its layer in Motion, or make the video on another computer.`
+  return `The effect “${made.name}” cannot be drawn on this computer: ${madeFault(made)??'it needs a graphics card with WebGL 2'}. Take it off (Motion › Effects, or the Effects tab of the video or clip it is on), or make the video on another computer.`
  }
  return null
 }

@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod';
+import { VIDEO_EFFECT_HELP, withMade } from './compTools.js';
 
 export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, CHANGE }) {
   const projectId = z.string().optional().describe('Leave out for the open project.');
@@ -24,12 +25,12 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
       'picture), feather 0-0.5, invert?} or null, transform? {zoom, x, y, rotation, tiltX, tiltY (3D tilt, degrees -80..80)}, crop? {left,right,top,bottom}, ' +
       'keys? {zoom|x|y|rotation|tiltX|tiltY|opacity|crop…: [{t, v, e}]} (seconds from where its file\'s start would be), ' +
       'ramp? [{t (seconds into the clip), v (speed 0.1-8)}] (speed ramp; its sound goes silent), chroma? {color (#00ff00 green screen), strength 0-1, spill 0-1}, ' +
-      'glitch? {amount 0-1, every (seconds), seed}, motionBlur? 0-1 (null takes any of these off), shake? {kind: handheld|walk|earthquake|impact, strength 0-2, from?, to?} ' +
+      'glitch? {amount 0-1, every (seconds), seed}, motionBlur? 0-1 (null takes any of these off), effects? (Motion\'s and your own, on its picture: below), shake? {kind: handheld|walk|earthquake|impact, strength 0-2, from?, to?} ' +
       '(camera shake as keyframes), split? {slot: top|bottom|left|right|top3|middle3|bottom3|topLeft|topRight|bottomLeft|bottomRight, clipAspect, frameAspect} ' +
-      '(fills that part of the frame: split screen)}. Transitions: dhvani_app_edit_video_timeline. Free.',
+      '(fills that part of the frame: split screen)}. Transitions: dhvani_app_edit_video_timeline. ' + VIDEO_EFFECT_HELP + ' Free.',
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,
-    (a) => inApp('clips', a)
+    async (a) => inApp('clips', a.change ? { ...a, change: await withMade(a.change, inApp) } : a)
   );
   server.registerTool(
     'dhvani_app_frames',

@@ -178,3 +178,19 @@ test('a window that goes while busy keeps its command: it is not done twice', as
   replyTo(command.id, { ok: true, result: 'done' });
   assert.equal(await call, 'done');
 });
+
+test('a window that took long over a command is there for the next one, at once', async (t) => {
+  _reset();
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  await nextCommand(0, undefined, 'w1');
+  const first = callWindow('frames');
+  const command = await nextCommand(1000, undefined, 'w1');
+  t.mock.timers.setTime(1_000_000 + 60_000);
+  assert.equal(windowOpen(), true, 'busy with it');
+  replyTo(command.id, { ok: true, result: 1 });
+  assert.equal(await first, 1);
+  assert.equal(windowOpen(), true, 'just answered');
+  t.mock.timers.setTime(1_000_000 + 75_000);
+  assert.equal(windowOpen(), false, 'gone quiet');
+  _reset();
+});

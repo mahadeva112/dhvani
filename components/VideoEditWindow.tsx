@@ -4729,10 +4729,10 @@ export const VideoEditWindow: React.FC<{
         if (tabKind === 'clip' && tab.id === 'effects' && insertLane.picked) {
           const c = insertLane.picked;
           const end = videoInsertEnd(c, insertLimit);
-          const n = looks.filter((l) => l.start < end && l.end > c.start).length + [c.chroma, c.glitch, c.motionBlur].filter(Boolean).length;
+          const n = looks.filter((l) => l.start < end && l.end > c.start).length + [c.chroma, c.glitch, c.motionBlur, ...(c.effects ?? [])].filter(Boolean).length;
           if (n) badge = String(n);
         } else if (tabKind === 'clip' && tab.id === 'video' && insertLane.picked?.keys && Object.values(insertLane.picked.keys).some((k) => k?.length)) badge = '◆';
-        else if (tabKind === 'main' && tab.id === 'effects' && v1.fx?.some((e) => e.chroma || e.glitch || e.motionBlur)) badge = String(v1.fx.filter((e) => e.chroma || e.glitch || e.motionBlur).length);
+        else if (tabKind === 'main' && tab.id === 'effects' && v1.fx?.some((e) => e.effects || e.chroma || e.glitch || e.motionBlur)) badge = String(v1.fx.filter((e) => e.effects || e.chroma || e.glitch || e.motionBlur).length);
         else if (tabKind === 'clip' && tab.id === 'color' && insertLane.picked?.look) badge = '1';
         else if (tabKind === 'main' && tab.id === 'cuts' && cutFx.length) badge = String(cutFx.length);
         else if (tabKind === 'text' && tab.id === 'position' && pickedText?.keys && Object.values(pickedText.keys).some((k) => k?.length)) badge = '◆';
@@ -6892,6 +6892,8 @@ export const VideoEditWindow: React.FC<{
                         scope={v1Scope}
                         onScope={setV1Scope}
                         playhead={clock.currentTime}
+                        aspect={videoSize ? videoSize.width / videoSize.height : undefined}
+                        onSeek={onSeek}
                         focus={clipFocus}
                       />
                       </>

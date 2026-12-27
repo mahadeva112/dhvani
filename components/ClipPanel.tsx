@@ -411,7 +411,7 @@ export const ClipPanel: React.FC<{
         (clip.still === 'blur' ? (
           <p className="text-[11.5px] text-slate-500">A blur box has no effects of its own: its size and strength are in Video.</p>
         ) : (
-          <ClipFxCards part="effects" clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} tracker={tracker} videoUrl={videoUrl} focus={focus} />
+          <ClipFxCards part="effects" onSeek={onSeek} clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} tracker={tracker} videoUrl={videoUrl} focus={focus} />
         ))}
       {part === 'transition' && (
       <InspectorCard

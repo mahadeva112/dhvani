@@ -8,6 +8,7 @@ import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLo
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { PersonGrade } from './PersonGrade';
+import { VideoEffects, type VideoEffectsHandle } from './VideoEffects';
 import { SmoothCutLayer, type SmoothCut } from './SmoothCuts';
 import { personPasses } from '../services/personLook';
 import type { V1Fx } from '../services/v1Fx';
@@ -74,7 +75,19 @@ export const FramedPicture: React.FC<{
     () => (pictureOff ? [] : (rendered?.spans ?? []).reduce((list, r) => list.flatMap((p) => (p.end <= r.start || p.start >= r.end ? [p] : [{ ...p, end: Math.min(p.end, r.start) }, { ...p, start: Math.max(p.start, r.end) }].filter((x) => x.end - x.start > 1e-3))), personPasses(looks))),
     [looks, pictureOff, rendered?.spans]
   );
-  const person = passes.length > 0 && <PersonGrade passes={passes} clock={clock} url={video.url} version={personVersion} over={() => smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />;
+  // Motion's effects on stretches of V1, on its picture before anything else is.
+  const drawn = useRef<VideoEffectsHandle>(null);
+  const spans = useMemo(() => {
+    if (pictureOff) return [];
+    const all = (fx ?? []).flatMap((e) => (e.effects?.some((x) => x.enabled !== false) ? [{ start: e.start, end: e.end, effects: e.effects, from: e.effectsFrom ?? 0 }] : []));
+    // A stretch that plays from its render has them in it.
+    return (rendered?.spans ?? []).reduce(
+      (list, r) => list.flatMap((s) => (s.end <= r.start || s.start >= r.end ? [s] : [{ ...s, end: Math.min(s.end, r.start) }, { ...s, start: Math.max(s.start, r.end), from: s.from + Math.max(0, r.end - s.start) }].filter((p) => p.end - p.start > 0.001))),
+      all
+    );
+  }, [fx, pictureOff, rendered?.spans]);
+  const effects = spans.length > 0 && <VideoEffects ref={drawn} spans={spans} clock={clock} over={() => smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} />;
+  const person = passes.length > 0 && <PersonGrade passes={passes} clock={clock} url={video.url} version={personVersion} over={() => drawn.current?.picture() ?? smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />;
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
   const lastTime = useRef(clock.currentTime);
@@ -127,6 +140,7 @@ export const FramedPicture: React.FC<{
                 <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
                   <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${moved ? '' : ' rounded-md'}${off}`} />
                   {smoothing}
+                  {effects}
                   {person}
                   {!pictureOff && rendered?.node}
                 </div>
@@ -155,6 +169,7 @@ export const FramedPicture: React.FC<{
             >
               <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${off}`} />
               {smoothing}
+              {effects}
               {person}
               {!pictureOff && rendered?.node}
             </div>

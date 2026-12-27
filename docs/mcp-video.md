@@ -31,7 +31,11 @@ dhvani_app_add_comp and dhvani_app_edit_comp take whole comps or single steps. d
 
 ### Effects of your own
 
-dhvani_app_effects makes an effect the engine does not have, from GLSL and settings: `try` checks, runs, times and shows it, `make` keeps it under a name, `change` and `delete` work on a kept one. An error names the line of the code. A kept effect goes on a layer as `{"type": "custom", "effect": "Lens flare", "p": {"strength": 1.2}}` in dhvani_app_add_comp and dhvani_app_edit_comp. It draws on Motion's layers and over the video, not on the video itself. What the code may do is in motion-comp-engine.md.
+dhvani_app_effects makes an effect the engine does not have, from GLSL and settings: `try` checks, runs, times and shows it, `make` keeps it under a name, `change` and `delete` work on a kept one. An error names the line of the code. A kept effect goes on a layer as `{"type": "custom", "effect": "Lens flare", "p": {"strength": 1.2}}` in dhvani_app_add_comp and dhvani_app_edit_comp. What the code may do is in motion-comp-engine.md.
+
+### Effects on the video itself
+
+Motion's effects, the engine's own and the made ones, also go on the video: `set: {"effects": [{"type": "custom", "effect": "Old tape"}, {"type": "glow", "p": {"radius": 40}}]}` in dhvani_app_v1_effects (with `start` and `end`) and in dhvani_app_clips' `set`. The list takes the place of the one there was; null takes them off. Echo and posterizeTime need other frames of a layer and are for Motion only. An unknown effect or setting is an error that says what there is.
 
 ## Local files and exported projects
 

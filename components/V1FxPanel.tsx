@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { Vibrate, Video } from 'lucide-react';
 import { SHAKE_KINDS, shakeKeys } from '../server/lib/clipFx.js';
-import { cleanV1Fx, setV1Fx, v1FxOn, type V1Backdrop, type V1Fx, type V1FxSettings, type V1Span } from '../services/v1Fx';
+import { VideoEffectsCard } from './VideoEffectsCard';
+import { cleanV1Fx, effectStretch, setV1Fx, v1FxOn, type V1Backdrop, type V1Fx, type V1FxSettings, type V1Span } from '../services/v1Fx';
 import { cleanKeys, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { ChromaCard, GlitchCard, MotionBlurCard, RampCard, type CardFocus } from './ClipFxCards';
 import { InspectorCard, InspectorRange } from './InspectorCard';
@@ -58,6 +59,9 @@ const Behind: React.FC<{ bg?: V1Backdrop; onChange: (bg: V1Backdrop | undefined)
   );
 };
 
+/** 62.5 as "1:02.5". */
+const stamp = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+
 export const V1FxPanel: React.FC<{
   part: 'video' | 'effects';
   transform: ClipTransform;
@@ -70,14 +74,19 @@ export const V1FxPanel: React.FC<{
   scope: V1Scope;
   onScope: (scope: V1Scope) => void;
   playhead: number;
+  /** The video's own width over its height. */
+  aspect?: number;
+  onSeek?: (time: number) => void;
   focus?: CardFocus;
-}> = ({ part, transform, keys, onChange, piece, length, scope, onScope, playhead, focus }) => {
+}> = ({ part, transform, keys, onChange, piece, length, scope, onScope, playhead, aspect = 16 / 9, onSeek, focus }) => {
   const [shake, setShake] = useState(SHAKE_KINDS[0].id);
   const [strength, setStrength] = useState(1);
   const whole = { start: 0, end: length };
   const cut = Boolean(piece && (piece.start > 0.01 || piece.end < length - 0.01));
   const span = cut && scope === 'piece' ? piece! : whole;
   const now = v1FxOn(transform.fx, span);
+  /** Where Motion's effects go: a stretch of their own when the playhead is on one. */
+  const on = effectStretch(transform.fx, span, playhead);
   const lit = (card: string) => (focus?.card === card ? focus.n : 0);
   const withFx = (fx: V1Fx[]): ClipTransform => {
     const { fx: _was, ...rest } = transform;
@@ -121,6 +130,15 @@ export const V1FxPanel: React.FC<{
         </>
       ) : (
         <>
+          <VideoEffectsCard
+            effects={on.effects}
+            onChange={(effects) => onChange(withFx(setV1Fx(cleanV1Fx(transform.fx), on, { effects, effectsFrom: effects && on.from })), keys)}
+            time={playhead >= on.start && playhead < on.end ? playhead - on.start + on.from : null}
+            onSeek={onSeek && ((t) => onSeek(on.start + t - on.from))}
+            where={on.start > span.start + 0.01 || on.end < span.end - 0.01 ? `${stamp(on.start)}–${stamp(on.end)}` : undefined}
+            aspect={aspect}
+            focusKey={lit('Motion effects')}
+          />
           <ChromaCard chroma={now.chroma} onChange={(chroma) => set({ chroma, ...(!chroma && { bg: undefined }) })} focusKey={lit('Green screen')} tip="That colour goes see-through. There is nothing under V1, so pick what shows behind it.">
             <Behind bg={now.bg} onChange={(bg) => set({ bg })} />
           </ChromaCard>

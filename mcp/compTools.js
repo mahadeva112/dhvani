@@ -143,8 +143,14 @@ export const EFFECT_HELP =
   'settings {name: {kind: number|color|point|switch, def, min?, max?, label?}}, 12 at most, are used in the code by their names: number a float, color "#rrggbb" a vec4, point [x, y] (0-1, as uv) a vec2, switch true or false a bool. ' +
   'Make what the user will want to change a setting: strength, colour, place, speed. At strength 0 return pic(uv) as it is.';
 
+/** Motion's effects on the video itself, as the tools for V1 and for clips say it. */
+export const VIDEO_EFFECT_HELP =
+  'effects [{type, p: {…}}] (8 at most, one drawn on the other): Motion\'s own effects (glow, chromaticAberration, turbulentDisplace, mosaic, gaussianBlur, primaryGrade…; dhvani_app_comp_presets lists them with their settings) ' +
+  'and made ones as {type: "custom", effect: its name, p} (dhvani_app_effects). Lengths are px of a picture 1080 on its short side; settings may be keyed {k: [{t, v, e}]}, t in seconds from the start. The list takes the place of the effects there were; null takes them off. ' +
+  'Only the picture they are on is drawn on: for the whole frame with clips over V1, put them on those clips too. The MP4 takes longer with them.';
+
 /** Every made effect named in `value` ({type: "custom", effect: its name}) given whole, as Dhvani keeps it. */
-const withMade = async (value, inApp) => {
+export const withMade = async (value, inApp) => {
   const kept = new Map();
   const visit = async (v) => {
     if (Array.isArray(v)) return Promise.all(v.map(visit));
@@ -302,13 +308,14 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
     {
       title: 'Make an effect of your own',
       description:
-        'Makes a new visual effect for Motion (a lens flare, light leak, VHS lines, fire edge, liquid letters, hologram, rain, film burn…) when no effect or preset has it, and keeps it in Dhvani under a name for every project. ' +
+        'Makes a new visual effect for Motion and for the video (a lens flare, light leak, VHS lines, fire edge, liquid letters, hologram, rain, film burn…) when no effect or preset has it, and keeps it in Dhvani under a name for every project. ' +
         'Read dhvani_app_comp_presets first: what is there already is quicker and surer. action read: the kept ones (with effect: one whole, its code too); try {code, settings?, values?, times?}: checks it, runs it and shows it, keeping nothing; ' +
         'make {name, about?, code, settings?}: the same and keeps it; change {effect, name?, about?, code?, settings? (null takes one out)}; delete {effect} (only when the user asks). ' +
         'try, make and change answer with a picture of it on three samples at each of times (4 at most, 0-10 s), and how long it takes to draw; an error names the line of your code. Look at the picture and change the code until it is right, then make it. ' +
         'Put it on with dhvani_app_add_comp or dhvani_app_edit_comp: in a layer\'s effects as {type: "custom", effect: "its name", p: {setting: value, keys or an expression}}. ' +
+        'On the video itself (all of it old tape, bent, recoloured): effects in dhvani_app_v1_effects for V1 or in dhvani_app_clips set for a clip, given the same way. ' +
         'Light, weather or dirt over the video: a layer {type: "solid", solid: {color: "#00000000", w, h}, effects: […]} the size of the comp, in the picture\'s shape. ' +
-        'It draws on Motion\'s layers, and over the video; it cannot change the video under them (bend it, recolour it): say so when the user asks for that. Free. ' +
+        'Free. ' +
         EFFECT_HELP,
       inputSchema: {
         action: z.enum(['read', 'try', 'make', 'change', 'delete']).optional(),

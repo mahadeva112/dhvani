@@ -150,7 +150,7 @@ const changeCount = (work: AiWork) => (work.changes.length === 0 ? 'Nothing chan
 
 /** How far an MP4 is as a whole: drawing the captions, sending the parts and making the file each start from nothing. */
 export const wholeShare = (phase: string, share: number): number => {
-  const [from, to] = phase === 'person' ? [0, 0.1] : phase === 'captions' ? [0.1, 0.4] : phase === 'upload' ? [0.4, 0.45] : [0.45, 1];
+  const [from, to] = phase === 'person' ? [0, 0.1] : phase === 'captions' ? [0.1, 0.4] : phase === 'upload' ? [0.4, 0.45] : phase === 'effects' ? [0.45, 0.78] : [0.45, 1];
   return from + (to - from) * Math.max(0, Math.min(1, share));
 };
 

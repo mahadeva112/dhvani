@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { arrangedPieces } from './arrangeVideo.js';
-import { buildExportArgs, jobDir, renderVideoExport, startJob, stillOnFrame, stillSpan } from './videoExport.js';
+import { buildExportArgs, jobDir, renderVideoExport, startJob, stillOnFrame, stillSpan, stillUntil } from './videoExport.js';
 import { ffmpegBinary } from './media.js';
 
 const exec = promisify(execFile);
@@ -42,6 +42,17 @@ test('a still starts on a frame, and what is timed from its start goes along', (
   const late = (stillOnFrame({ start: 3600 }, 29.97).start + 0.002) * (30000 / 1001);
   assert.ok(Math.abs(late - Math.round(late)) < 1e-6);
   assert.equal(stillOnFrame({ start: 0 }, 25).start, 0);
+});
+
+test('at the very start of a frame a still is that frame, also in a file whose picture runs a few ms late', () => {
+  for (const fps of [23.98, 25, 29.97, 30, 60]) {
+    const each = 1 / ({ 23.98: 24000 / 1001, 29.97: 30000 / 1001 }[fps] ?? fps);
+    for (const n of [0, 1, 24, 107900]) for (const [at, late] of [[n * each, 0], [n * each, 0.007], [Math.round(n * each * 1000) / 1000, 0.0005], [(n + 0.9) * each, 0]]) {
+      // buildExportArgs takes a few ms more.
+      const until = stillUntil(at, fps) + 0.003;
+      assert.ok(until > n * each + Math.min(late, each * 0.4) && until < (n + 1) * each, `${fps} fps, frame ${n}, ${at}: ${until}`);
+    }
+  }
 });
 
 test('a job that made stills is cleared after a quarter of an hour, another after a day', async () => {
