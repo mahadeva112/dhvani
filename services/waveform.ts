@@ -491,10 +491,7 @@ export const peakRange = (p: Peaks, i0: number, i1: number): { hi: number; lo: n
   return { hi, lo };
 };
 
-export type DrawPeaksOptions = DrawWaveOptions & {
-  /** Only upward, from the box's bottom edge: each column as tall as its loudest sample either way (full scale is still the box's full height). */
-  up?: boolean;
-};
+export type DrawPeaksOptions = DrawWaveOptions;
 
 /**
  * Draws `peaks` into the box as a video editor's timeline does: one solid
@@ -512,13 +509,13 @@ export const drawPeaks = (ctx: CanvasRenderingContext2D, peaks: Peaks | null, o:
   const W = Math.max(1, Math.round(o.w * dpr));
   const top = Math.round(o.y * dpr);
   const H = Math.round(o.h * dpr);
-  const half = o.up ? H : H / 2;
+  const half = H / 2;
   const mid = top + Math.floor(half);
   const span = o.to - o.from;
   const fixed: WaveStyle = typeof o.style === 'string' ? { color: o.style } : null;
   const styleAt: (t: number) => WaveStyle = typeof o.style === 'string' ? () => fixed : o.style;
   const gainAt = (t: number) => (o.gain ? Math.max(0, o.gain(t)) : 1);
-  const yOf = (v: number) => mid - Math.max(-1, Math.min(1, o.up ? Math.abs(v) : v)) * half;
+  const yOf = (v: number) => mid - Math.max(-1, Math.min(1, v)) * half;
   /** Under half a pixel from the centre either way: too quiet to draw. */
   const quiet = (v: number) => Math.abs(Math.max(-1, Math.min(1, v))) * half < 0.5;
   const keyOf = (s: WaveStyle) => (s ? `${s.color}|${s.alpha ?? 1}` : '');
@@ -586,8 +583,8 @@ export const drawPeaks = (ctx: CanvasRenderingContext2D, peaks: Peaks | null, o:
     const g = gainAt(tm);
     if (!r || (quiet(r.hi * g) && quiet(r.lo * g))) continue;
     // Rounded to the nearest pixel, not outward, so faint noise isn't drawn a pixel thicker each side.
-    const y0 = Math.round(yOf(o.up ? Math.max(Math.abs(r.hi), Math.abs(r.lo)) * g : r.hi * g));
-    const y1 = o.up ? Math.max(y0 + 1, mid) : Math.max(y0 + 1, Math.round(yOf(r.lo * g)));
+    const y0 = Math.round(yOf(r.hi * g));
+    const y1 = Math.max(y0 + 1, Math.round(yOf(r.lo * g)));
     pathFor(s).rect(X + px, y0, 1, y1 - y0);
   }
   for (const { style, path } of runs.values()) {

@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review: scissors between the words, and one view
+
+- **Point between two words of a dub line and scissors come out right there**, in the text, with the two words lit. Only the scissors, or S, cut. Before, a dot stood at every gap and a click near any of them cut the line, so picking a line could cut it.
+- **A cut has a button that joins it again**: point at the gap. It is there whether Pauses is shown or not.
+- A small notch on the line's edge marks the places a cut sounds best: after a comma, or where the original speaker pauses.
+- **Wave and Blocks are gone; the timeline is Bars only.** It already has the original's wave, its words and the dub's words together.
+
 ### Review's timeline: a column for each line
 
 - **In Wave, Blocks and Bars each line stands on one faint column of its colour**, as long as the original speaks: its wave, its original words and its dub. A dub shorter than that leaves the column empty at its end, a longer one sticks out, so how it fits is seen without reading a number. The solid and dashed boxes are gone.

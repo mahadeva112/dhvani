@@ -224,7 +224,7 @@ import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } 
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
-import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, LaneViewSwitch, useLaneView, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
+import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, PauseTicksLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
 import { LineTagsButton } from './review/LineTagEditor';
@@ -3054,7 +3054,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   /** A trim being dragged on Review's dub lane, and whether that lane shows bars or words. */
   const [laneDrag, setLaneDrag] = useState<{ key: string; seconds: number } | null>(null);
-  const [laneView, setLaneView] = useLaneView();
   const selectedLine = linePreview?.units.find((u) => u.key === selectedLineKey) || null;
   /**
    * The line being heard, by the lane's own rule (its start to the next
@@ -3177,25 +3176,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   const placeLine = (unit: SyncPreviewUnit, letters: number, start: number | null) => setLinePlace(unit, (place) => withPartStart(place, unit, letters, start));
   const cutLine = (unit: SyncPreviewUnit, letters: number, on: boolean) => setLinePlace(unit, (place) => withCut(place, unit, letters, on));
-  /** Where the rest of a line would go if cut after `letters` letters: placed as the preview places a cut line, nothing saved. */
-  const cutGhost = useCallback(
-    (unit: SyncPreviewUnit, letters: number) => {
-      if (!linePreview) return null;
-      const first = String(unit.cueIds[0]);
-      const cutSegments = segments.map((seg) => {
-        if (String(seg.id) !== first) return seg;
-        const { dubPlace, ...rest } = seg;
-        const next = withCut(dubPlace ?? null, unit, letters, true);
-        return next ? { ...rest, dubPlace: next } : rest;
-      });
-      const { join } = syncOptions;
-      const pauseCuts = join.chunkSync && join.cutAtSourcePauses ? { minPause: join.sourceCutMinPause, maxInsert: join.sourceCutMaxInsert } : null;
-      const part = withLinePlaces({ ...linePreview, units: [unit] }, cutSegments, null, pauseCuts)?.units[0]?.parts?.find((q) => q.letters === letters);
-      return part ? { start: part.start, end: part.start + (part.to - part.from) } : null;
-    },
-    [linePreview, segments, syncOptions]
-  );
-  /** Stretches a line to `rate` (1 takes the stretch off); a left edge dragged also puts its first word at `start`. */
   const stretchLine = (unit: SyncPreviewUnit, rate: number, start?: number | null) => {
     // The line stretched is the one picked, so the card shows it (without moving the page).
     setSelectedLineKey(unit.key);
@@ -5230,13 +5210,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       selectedKey={selectedLineKey}
                       currentKey={lineLitAt(time)}
                       onSelect={pickReviewLine}
-                      look={laneView}
                       drag={laneDrag}
                       setDrag={setLaneDrag}
                       onPlace={placeLine}
                       onCut={cutLine}
-                      cutGhost={cutGhost}
-                      // Bars: words typed in a line's bar go into the script, spread over its cues as a wording is.
+                      // Words typed in a line's bar go into the script, spread over its cues as a wording is.
                       onEditLine={(u, text) => applyPreviewLine(u, text)}
                       onSkipPause={skipPauseCut}
                       placeDrag={placeDrag}
@@ -5259,17 +5237,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             cuePace={linePreview && !hearingDub ? (seg) => cuePace(seg) : undefined}
             fastLabel={linePreview && !hearingDub ? 'Too long' : 'Too fast'}
             lineSpans={reviewLineSpans}
-            laneView={laneView}
             // Each line's column behind all the rows, with its number and, pointed at or picked, its seconds.
             columns={
               linePreview && !hearingDub && !awaitingScript
-                ? ({ start, span, time, layers, place }) => (
+                ? ({ start, span, time, layers }) => (
                     <LineColumns
                       units={linePreview.units}
                       windowStart={start}
                       windowSeconds={span}
-                      look={laneView}
-                      place={place}
                       numbers={layers.numbers}
                       currentKey={lineLitAt(time)}
                       selectedKey={selectedLineKey}
@@ -5282,24 +5257,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 ? ({ start, span }) => <PauseTicksLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} />
                 : undefined
             }
-            // Blocks: the original's words in the waveform's place, a mark for each word's time under them.
-            sourceLane={
-              linePreview && !hearingDub && !awaitingScript && laneView === 'blocks'
-                ? ({ start, span, time, layers }) => (
-                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} look="blocks" numbers={layers.numbers} currentKey={lineLitAt(time)} />
-                  )
-                : undefined
-            }
-            // Bars: under the waveform, the original's words, a phrase per stretch between two of its speaker's pauses.
+            // Under the waveform, the original's words, a phrase per stretch between two of its speaker's pauses.
             sourceRow={
-              linePreview && !hearingDub && !awaitingScript && laneView === 'bars'
+              linePreview && !hearingDub && !awaitingScript
                 ? ({ start, span, time, layers }) => (
-                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} look="bars" pauses={layers.pauses} currentKey={lineLitAt(time)} />
+                    <SourceLineLane units={linePreview.units} segments={segments} windowStart={start} windowSeconds={span} pauses={layers.pauses} currentKey={lineLitAt(time)} />
                   )
                 : undefined
             }
-            // In the timeline's View menu: Wave, Blocks or Bars, right where the lanes change.
-            laneSwitch={linePreview && !hearingDub && !awaitingScript ? <LaneViewSwitch view={laneView} onChange={setLaneView} /> : undefined}
             // In the play row, where the caption was: the picked line, its fit against its room and what fixes it, and its speed.
             caption={
               linePreview && !hearingDub && !awaitingScript && selectedLine ? (

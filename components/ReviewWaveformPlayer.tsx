@@ -24,7 +24,7 @@ import { useLiveFrame, useLiveTime } from './useLiveTime';
 import { computePeaks, drawCentreLine, drawPeaks, WaveStyle, type WaveAudio } from '../services/waveform';
 import { MIN_WINDOW_SECONDS, PLAYHEAD_RED, Playhead, RULER_STEPS, placePlayheadAt, tickDecimals, ticksBetween } from './TimelineControls';
 import { LINE_HUES, tintOf } from './lineColors';
-import { LANE_ROWS, WAVE_BOX, type LaneView } from './review/LineColumns';
+import { LANE_ROWS } from './review/LineColumns';
 
 export interface ReviewWaveformPlayerProps {
   /** The audio the wave is drawn from: decoded, or its peaks only (a synced dub). */
@@ -74,8 +74,6 @@ export interface ReviewWaveformPlayerProps {
   speakerRow?: (view: { start: number; span: number }) => React.ReactNode;
   /** More lines for the ? hints: keys this screen adds. */
   extraHints?: [string[], string][];
-  /** First in the View menu: how the lanes draw the lines (Wave, Blocks, Bars). */
-  laneSwitch?: React.ReactNode;
   /** The lane's name in the legend. */
   belowWaveLabel?: string;
   /**
@@ -98,16 +96,9 @@ export interface ReviewWaveformPlayerProps {
    * below share one colour. Keep the array stable; a new one redraws.
    */
   lineSpans?: { from: number; to: number; color: string }[];
-  /** With lineSpans and belowWave: how the lanes draw the lines, which sets their rows' heights and the original's wave. */
-  laneView?: LaneView;
-  /** Behind every row of the lanes, on the same clock: a column per line (LineColumns). `place` ruler: what stands over the columns, on the ruler. */
-  columns?: (view: { start: number; span: number; time: number; layers: LaneLayers; place: 'lanes' | 'ruler' }) => React.ReactNode;
-  /**
-   * Drawn in the waveform's place, on the same clock (the original's words, in
-   * Blocks). Clicks and drags there still seek and move cuts.
-   */
-  sourceLane?: (view: { start: number; span: number; time: number; layers: LaneLayers }) => React.ReactNode;
-  /** A row right under the waveform on the same clock (the original's words, in Bars). */
+  /** With lineSpans and belowWave: behind every row of the lanes, on the same clock, a column per line (LineColumns). */
+  columns?: (view: { start: number; span: number; time: number; layers: LaneLayers }) => React.ReactNode;
+  /** A row right under the waveform on the same clock (the original's words). */
   sourceRow?: (view: { start: number; span: number; time: number; layers: LaneLayers }) => React.ReactNode;
   /**
    * The lanes can be put away with a Timeline switch (kept per computer): off,
@@ -299,14 +290,11 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   headerStart,
   speakerRow,
   extraHints,
-  laneSwitch,
   pausesRow,
   cuePace,
   fastLabel = 'Too fast',
   lineSpans,
-  laneView = 'bars',
   columns,
-  sourceLane,
   sourceRow,
   timelineOptional = false,
   docked = false,
@@ -377,7 +365,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   // Layers belong to the coloured lines; without them the timeline shows everything, as before.
   const layered = Boolean(lineSpans?.length && belowWave);
   /** The lanes as columns, a line each: their rows' heights. Null without the lines, when the wave is all there is. */
-  const rows = layered ? LANE_ROWS[laneView] : null;
+  const rows = layered ? LANE_ROWS : null;
 
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStartState] = useState(0);
@@ -603,9 +591,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     const drawn = bufferOf(viewStartRef.current);
     placePlayhead(waveHeadRef.current, null, (t - vs) / span);
     placePlayhead(null, wavePlayedRef.current, (t - drawn.from) / drawn.span);
-    // Wave: the dub's played swells, as far as the original's above.
-    if (rows && laneView === 'wave') placePlayhead(null, laneRef.current?.querySelector<HTMLElement>('[data-played-lane]') ?? null, (t - drawn.from) / drawn.span);
-    lightWords(t);
     placePlayhead(miniHeadRef.current, miniPlayedRef.current, total > 0 ? t / total : 0);
     if (barHeadRef.current && total > 0) barHeadRef.current.style.left = `${(Math.max(0, Math.min(total, t)) / total) * 100}%`;
 
@@ -626,14 +611,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       if (Math.abs(t - prev) > span && (t < vs || t > vs + span)) setViewStart(clampStart(t - span * 0.25));
     }
   };
-  /** The words being said, each with its mark, lit (Blocks). Looked for 20 times a second, not every frame. */
-  const saidAtRef = useRef(-1);
-  const lightWords = (t: number, again = false) => {
-    const at = Math.floor(t * 20);
-    if (!rows || laneView !== 'blocks' || (at === saidAtRef.current && !again)) return;
-    saidAtRef.current = at;
-    lanesRef.current?.querySelectorAll<HTMLElement>('[data-word]').forEach((el) => el.toggleAttribute('data-said', t >= Number(el.dataset.from) && t < Number(el.dataset.to)));
-  };
   useLiveFrame(reportedTime, isPlaying, getLiveTime, applyFrame);
   /** Slides the tracks, the playhead and the scroll bar to where the view is this instant. */
   slideRef.current = () => {
@@ -650,7 +627,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   // Zoom, scroll, resizes and new cues move what the position maps to.
   useLayoutEffect(() => {
     applyFrame(liveRef.current);
-    lightWords(liveRef.current, true);
   });
 
   // Keyboard: arrows move 5 s, comma and full stop step cues, L loops, + and − zoom, F shows the whole track. Space is the app's.
@@ -719,9 +695,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     height: number,
     from: number,
     to: number,
-    color: string | ((t: number) => WaveStyle),
-    up = false
-  ) => drawPeaks(ctx, peaks, { x: 0, y: top, w, h: height, from, to, style: color, up });
+    color: string | ((t: number) => WaveStyle)
+  ) => drawPeaks(ctx, peaks, { x: 0, y: top, w, h: height, from, to, style: color });
   /** Inside a line, the wave in the line's own colour (dimmed until played); `base` between lines. */
   const lineBars = (base: string, played: boolean): string | ((t: number) => WaveStyle) => {
     if (!lineSpans?.length) return base;
@@ -732,11 +707,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       return line ? { color: played ? tintOf(line.color, 0.25) : line.color, alpha: played ? 1 : 0.5 } : fixed;
     };
   };
-  /** Where the wave is drawn in its row, `h` tall: under the cue numbers, or in the lines' columns as the view has it. */
-  const waveBox = (h: number) => {
-    if (!rows) return { top: WAVE_TOP, height: h - WAVE_TOP - 3, up: false };
-    return laneView === 'wave' ? WAVE_BOX.wave : WAVE_BOX.bars;
-  };
+  /** Where the wave is drawn in its row, `h` tall: under the cue numbers, or under the lines' numbers on their columns. */
+  const waveBox = (h: number): { top: number; height: number } => rows?.waveBox ?? { top: WAVE_TOP, height: h - WAVE_TOP - 3 };
 
   useEffect(() => {
     const c = prepareCanvas(waveRef.current);
@@ -781,7 +753,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     const box = waveBox(h);
     // Where nothing is said the wave leaves the lane blank, as DaVinci does, but for this faint centre guide (none on the columns).
     if (!coloured) drawCentreLine(ctx, { x: 0, y: box.top, w, h: box.height, color: palette.guide });
-    drawBars(ctx, w, box.top, box.height, vs, ve, lineBars(palette.wave, false), box.up);
+    drawBars(ctx, w, box.top, box.height, vs, ve, lineBars(palette.wave, false));
     const cue = segments[activeIndex];
     if (cue && !coloured) {
       ctx.strokeStyle = palette.currentEdge;
@@ -797,17 +769,17 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       ctx.fillRect(cx - 4, h / 2 - 10, 8.5, 20);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peaks, segments, activeIndex, zoom, viewStart, span, palette, redrawTick, selectedCutId, fastSet, lineSpans, laneView, layered]);
+  }, [peaks, segments, activeIndex, zoom, viewStart, span, palette, redrawTick, selectedCutId, fastSet, lineSpans, layered]);
 
   useEffect(() => {
     const c = prepareCanvas(wavePlayedRef.current);
     if (!c) return;
     const { from: vs, span: drawnSpan } = bufferOf(viewStart);
     const box = waveBox(c.h);
-    drawBars(c.ctx, c.w, box.top, box.height, vs, vs + drawnSpan, lineBars(palette.played, true), box.up);
+    drawBars(c.ctx, c.w, box.top, box.height, vs, vs + drawnSpan, lineBars(palette.played, true));
     applyFrame(liveRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [peaks, zoom, viewStart, span, palette, redrawTick, lineSpans, laneView, layered]);
+  }, [peaks, zoom, viewStart, span, palette, redrawTick, lineSpans, layered]);
 
   // The mini player's strip: the whole file.
   useEffect(() => {
@@ -874,31 +846,26 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   };
 
   /**
-   * Pointed at: the line's column lights and says its seconds, and a word and
-   * its mark light together (Blocks). Marked on the elements themselves, so
-   * moving the pointer never draws the lanes again.
+   * Pointed at: the line's column lights and says its seconds. Marked on the
+   * elements themselves, so moving the pointer never draws the lanes again.
    */
-  const pointedRef = useRef<{ line: string | null; word: string | null }>({ line: null, word: null });
-  const pointAt = (line: string | null, word: string | null) => {
-    const was = pointedRef.current;
-    pointedRef.current = { line, word };
-    const mark = (name: 'line' | 'word', key: string | null) =>
-      timelineRef.current?.querySelectorAll<HTMLElement>(`[data-${name}]`).forEach((el) => el.toggleAttribute('data-hot', key !== null && el.dataset[name] === key));
-    if (was.line !== line) mark('line', line);
-    if (was.word !== word) mark('word', word);
+  const pointedRef = useRef<string | null>(null);
+  const pointAt = (line: string | null) => {
+    if (pointedRef.current === line) return;
+    pointedRef.current = line;
+    lanesRef.current?.querySelectorAll<HTMLElement>('[data-line]').forEach((el) => el.toggleAttribute('data-hot', line !== null && el.dataset.line === line));
   };
   const onLanesPointer = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!rows) return;
-    const target = e.target as Element;
     const t = timeAt(e, e.currentTarget, false);
-    let line = target.closest<HTMLElement>('[data-dub-line]')?.dataset.dubLine ?? null;
+    let line = (e.target as Element).closest<HTMLElement>('[data-dub-line]')?.dataset.dubLine ?? null;
     if (line === null)
       for (const el of lanesRef.current?.querySelectorAll<HTMLElement>('[data-line]') ?? [])
         if (t >= Number(el.dataset.from) && t <= Number(el.dataset.to)) {
           line = el.dataset.line ?? null;
           break;
         }
-    pointAt(line, target.closest<HTMLElement>('[data-word]')?.dataset.word ?? null);
+    pointAt(line);
   };
 
   /** Double-click a line on the dub lane: zoom until it fills most of the view. */
@@ -1218,15 +1185,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               )}
             </div>
   );
-  /** The time under the pointer, over the original. */
-  const hoverChip = hoverTime !== null && (
-    <span
-      className={`absolute z-30 -translate-x-1/2 px-1.5 rounded-md bg-slate-100 text-slate-950 font-mono text-[10.5px] pointer-events-none whitespace-nowrap ${rows && laneView === 'blocks' ? 'top-px leading-[17px]' : 'top-1 py-0.5'}`}
-      style={{ left: `${((hoverTime - liveStart()) / span) * 100}%` }}
-    >
-      {formatTime(hoverTime)}
-    </span>
-  );
   const timelineSwitch = timelineOptional && (
     <button
       type="button"
@@ -1318,12 +1276,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                   aria-label="What the lanes show"
                   className={`absolute right-0 ${menuPlace} z-30 w-64 p-1.5 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 ${viewMotion.motion}`}
                 >
-                  {laneSwitch && (
-                    <div className="px-2 pt-1 pb-2 mb-1 border-b border-edge">
-                      <div className="pb-1.5 text-[10.5px] uppercase tracking-wide text-slate-500">Lines drawn as</div>
-                      {laneSwitch}
-                    </div>
-                  )}
                   <div className="px-2 pt-1 pb-1 text-[10.5px] uppercase tracking-wide text-slate-500">Show on the lanes</div>
                   {LAYER_CHIPS.map((chip) => (
                     <button
@@ -1426,23 +1378,18 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                   {formatTime(t, rulerStep >= 1 ? false : tickPlaces)}
                 </span>
               ))}
-              {rows && laneView === 'blocks' && columns && (
-                <LiveBelowWave {...liveClock} render={(time) => columns({ start: drawn.from, span: drawn.span, time, layers, place: 'ruler' })} />
-              )}
             </div>
-            {/* Blocks has words where the wave was: the pointer's time stands on the ruler, not over them. */}
-            {rows && laneView === 'blocks' && hoverChip}
           </div>
           <div
             ref={lanesRef}
             className={`relative rounded-[10px] overflow-hidden ${rows ? 'bg-[#0e0f11]' : 'bg-slate-950/60'}`}
             onPointerMove={rows ? onLanesPointer : undefined}
-            onPointerLeave={rows ? () => pointAt(null, null) : undefined}
+            onPointerLeave={rows ? () => pointAt(null) : undefined}
           >
             {rows && columns && (
               <div className="absolute inset-0 pointer-events-none">
                 <div className="absolute inset-y-0 will-change-transform" style={trackStyle}>
-                  <LiveBelowWave {...liveClock} render={(time) => columns({ start: drawn.from, span: drawn.span, time, layers, place: 'lanes' })} />
+                  <LiveBelowWave {...liveClock} render={(time) => columns({ start: drawn.from, span: drawn.span, time, layers })} />
                 </div>
               </div>
             )}
@@ -1457,26 +1404,28 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               aria-valuenow={Math.round(currentTime)}
               aria-valuetext={formatTime(currentTime)}
               className={`relative ${belowWave ? 'h-14' : 'h-[72px]'} cursor-default touch-none`}
-              style={rows ? { height: rows.source } : undefined}
+              style={rows ? { height: rows.wave } : undefined}
               onPointerDown={(e) => onWavePointer(e, 'down')}
               onPointerMove={(e) => onWavePointer(e, 'move')}
               onPointerUp={(e) => onWavePointer(e, 'up')}
               onPointerLeave={() => setHoverTime(null)}
               onWheel={onWheel}
             >
-              <div className={`absolute inset-y-0 will-change-transform pointer-events-none ${sourceLane ? 'invisible' : ''}`} style={trackStyle}>
+              <div className="absolute inset-y-0 will-change-transform pointer-events-none" style={trackStyle}>
                 <canvas ref={waveRef} className="absolute inset-0 w-full h-full" aria-hidden="true" />
                 <canvas ref={wavePlayedRef} className="absolute inset-0 w-full h-full" aria-hidden="true" />
               </div>
-              {sourceLane && (
-                <div className="absolute inset-y-0 will-change-transform pointer-events-none" style={trackStyle}>
-                  <LiveBelowWave {...liveClock} render={(time) => sourceLane({ start: drawn.from, span: drawn.span, time, layers })} />
-                </div>
-              )}
-              {!audioBuffer && !sourceLane && (
+              {!audioBuffer && (
                 <span className="absolute inset-0 flex items-center justify-center text-xs text-slate-500">Reading the audio…</span>
               )}
-              {!(rows && laneView === 'blocks') && hoverChip}
+              {hoverTime !== null && (
+                <span
+                  className="absolute z-30 top-1 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-950 font-mono text-[10.5px] pointer-events-none whitespace-nowrap"
+                  style={{ left: `${((hoverTime - liveStart()) / span) * 100}%` }}
+                >
+                  {formatTime(hoverTime)}
+                </span>
+              )}
             </div>
             {speakerRow && (
               <div className="relative h-1 overflow-hidden pointer-events-none" aria-hidden="true">
@@ -1486,7 +1435,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               </div>
             )}
             {sourceRow && (
-              <div ref={sourceRowRef} className="relative overflow-hidden cursor-default" style={{ height: LANE_ROWS.bars.words }} onWheel={onWheel}>
+              <div ref={sourceRowRef} className="relative overflow-hidden cursor-default" style={{ height: LANE_ROWS.words }} onWheel={onWheel}>
                 <div data-track="" className="absolute inset-y-0 will-change-transform pointer-events-none" style={trackStyle}>
                   <LiveBelowWave {...liveClock} render={(time) => sourceRow({ start: drawn.from, span: drawn.span, time, layers })} />
                 </div>
@@ -1502,7 +1451,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
             {belowWave && (
               <div
                 ref={laneRef}
-                className={`relative h-14 overflow-hidden cursor-default ${rows || pausesRow ? '' : 'border-t border-edge'}`}
+                // Not clipped with columns (the lanes around it are): the scissors stand on a clip's edge, partly over the row above.
+                className={`relative h-14 cursor-default ${rows ? '' : 'overflow-hidden'} ${rows || pausesRow ? '' : 'border-t border-edge'}`}
                 style={rows ? { height: rows.dub } : undefined}
                 onWheel={onWheel}
                 onDoubleClick={zoomToBox}

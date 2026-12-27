@@ -133,7 +133,7 @@ const nextFrame = () =>
 
 function Bench() {
   const project = useMemo(makeProject, []);
-  const [view, setView] = useState({ start: 0, seconds: 120, look: 'bars' as 'bars' | 'blocks' | 'wave', width: 1600 });
+  const [view, setView] = useState({ start: 0, seconds: 120, width: 1600 });
   const [audio, setAudio] = useState<WaveAudio | null>(null);
   const peaks = usePeaks(audio);
   const [rows, setRows] = useState<Row[]>([]);
@@ -167,15 +167,13 @@ function Bench() {
     longest.current = 0;
     const out: Row[] = [];
     const t0 = performance.now();
-    for (const look of ['bars', 'blocks'] as const) {
-      out.push(await time(`${look}: open at 2 min`, { look, start: 0, seconds: 120, width: 1600 }));
-      for (const seconds of [600, 1800, 3600, SECONDS])
-        out.push(await time(`${look}: zoom out to ${Math.round(seconds / 60)} min`, { seconds }));
-      out.push(await time(`${look}: zoom in to 2 min`, { seconds: 120 }));
-      for (let n = 1; n <= 10; n++) out.push(await time(`${look}: scroll to ${Math.round((n * SECONDS) / 10 / 60)} min`, { start: Math.min(SECONDS - 120, (n * SECONDS) / 10) }));
-      out.push(await time(`${look}: whole project, window narrower`, { start: 0, seconds: SECONDS, width: 1400 }));
-      out.push(await time(`${look}: whole project, window wider`, { width: 1600 }));
-    }
+    out.push(await time(`open at 2 min`, { start: 0, seconds: 120, width: 1600 }));
+    for (const seconds of [600, 1800, 3600, SECONDS])
+      out.push(await time(`zoom out to ${Math.round(seconds / 60)} min`, { seconds }));
+    out.push(await time(`zoom in to 2 min`, { seconds: 120 }));
+    for (let n = 1; n <= 10; n++) out.push(await time(`scroll to ${Math.round((n * SECONDS) / 10 / 60)} min`, { start: Math.min(SECONDS - 120, (n * SECONDS) / 10) }));
+    out.push(await time(`whole project, window narrower`, { start: 0, seconds: SECONDS, width: 1400 }));
+    out.push(await time(`whole project, window wider`, { width: 1600 }));
     const total = Math.round(performance.now() - t0);
     const worst = out.reduce((a, b) => (b.ms > a.ms ? b : a));
     const result = {
@@ -235,7 +233,7 @@ function Bench() {
     (window as any).benchOriginalAudio = buffer;
     return { streamed, ms, keptMB, seconds: Math.round(buffer.duration), channels: buffer.numberOfChannels, rate: buffer.sampleRate, segments: segments.length, firstSegments: segments.slice(0, 3).map((s) => [s.startTime, s.endTime]), readMs, pieceFrames: piece.length, pieceLoud: Math.max(...piece.getChannelData(0).slice(0, 48000).map(Math.abs)) };
   };
-  /** One step on its own, for a step that may take minutes: benchStep('bars, whole', { look: 'bars', seconds: 9000 }). */
+  /** One step on its own, for a step that may take minutes: benchStep('whole', { seconds: 9000 }). */
   (window as any).benchStep = (step: string, next: Partial<typeof view>) => time(step, next);
 
   const loadAudio = () => {
@@ -272,7 +270,7 @@ function Bench() {
           … as a WAV held as peaks
         </button>
         <span className="text-slate-400">
-          window {Math.round(view.seconds)} s at {Math.round(view.start)} s · {view.look}
+          window {Math.round(view.seconds)} s at {Math.round(view.start)} s
         </span>
       </div>
       <div style={{ width: view.width }} className="space-y-1">
@@ -282,18 +280,16 @@ function Bench() {
           </div>
         )}
         <div className="relative h-12 bg-slate-900 overflow-hidden">
-          <LineColumns units={project.units} windowStart={view.start} windowSeconds={view.seconds} look={view.look} place="lanes" numbers />
+          <LineColumns units={project.units} windowStart={view.start} windowSeconds={view.seconds} numbers />
           <SourceLineLane
             units={project.units}
             segments={project.segments}
             windowStart={view.start}
             windowSeconds={view.seconds}
-            look={view.look === 'wave' ? 'bars' : view.look}
-            numbers
           />
         </div>
         <div className="relative h-14 bg-slate-900 overflow-hidden">
-          <DubEstimateLane units={project.units} windowStart={view.start} windowSeconds={view.seconds} look={view.look} layers={{ fit: true }} />
+          <DubEstimateLane units={project.units} windowStart={view.start} windowSeconds={view.seconds} layers={{ fit: true }} />
         </div>
       </div>
       {rows.length > 0 && (

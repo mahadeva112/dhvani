@@ -1,9 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronsLeftRight, ChevronsRightLeft, Equal, Loader2, MoreHorizontal, Pencil, RotateCcw, X, type LucideIcon } from 'lucide-react';
-import { blendOf, hueOf, tintOf, withAlpha } from './lineColors';
+import { Check, ChevronsLeftRight, ChevronsRightLeft, Equal, Loader2, MoreHorizontal, Pencil, RotateCcw, Scissors, X, type LucideIcon } from 'lucide-react';
+import { blendOf, hueOf, withAlpha } from './lineColors';
 import { FIT_TEXT_MIN_WIDTH_PX, FitText } from './FitText';
-import { LANE_ROWS, WORDS_PX_PER_SECOND, WORD_CLASS, WordMark, useLaneWidth, wordKey, type LaneView } from './review/LineColumns';
+import { LANE_ROWS, WORDS_PX_PER_SECOND, useLaneWidth } from './review/LineColumns';
+import { SCISSORS_PX, gapsInText, nearestGap, type TextGap } from './review/cutPoint';
 import { AudioSegment } from '../types';
 import {
   LineSuggestion,
@@ -41,8 +42,6 @@ const SELECTED_RING = '0 0 0 1.5px #f6f6f7';
 const PAST_ROOM = { long: 'rgb(251 113 133 / 0.45)', tight: 'rgb(251 191 36 / 0.28)' } as const;
 /** How a line is likely to fit, as the colour of its Expert range. */
 const STATUS_HEX: Record<SyncPreviewUnit['status'], string> = { fits: '#34d399', tight: '#fcd34d', long: '#fbbf24', short: '#38bdf8' };
-const LANE_VIEWS: LaneView[] = ['wave', 'blocks', 'bars'];
-
 export { estimatedWords };
 
 /** What a dub line's part says: the whole line, or a cut line's own words. */
@@ -53,12 +52,6 @@ const partText = (u: SyncPreviewUnit, p: LinePart, parts: number) =>
         .map((w) => w.text)
         .join(' ')
     : u.text;
-
-/** A steady pseudo-random 0..1, so a line's wave keeps its shape from one render to the next. */
-const wobble = (i: number, j: number) => {
-  const x = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
-  return x - Math.floor(x);
-};
 
 /** A cut's colour on the dub lane: at the original's pause, at a mark the voice pauses at, or where it runs on. */
 const CUT_TONES = {
@@ -82,44 +75,6 @@ const PAUSE_MARK_LOOK: Record<'maybe' | 'later' | 'skipped', { tick: string; tit
     title: (s) => `A cut at the original's pause (${s.toFixed(1)} s), turned off\nDouble-click to cut here again`,
   },
 };
-/** Wave bars sit about this many pixels apart: thick, round and few, so a guess isn't taken for a recording. */
-const BAR_PX = 4.6;
-/**
- * The closest the estimated Wave's bars come, in seconds (about 4 ms). The
- * timelines zoom in to single samples now, and every line's bars are built
- * at once: a bar per pixel there would be millions of them.
- */
-const MIN_BAR_STEP = 2 ** -8;
-/**
- * Seconds between two Wave bars at this zoom, in half powers of two (a zoom
- * step), so the bars stay about BAR_PX apart and dragging the window's edge
- * doesn't draw them again at every pixel.
- */
-const barStepAt = (pxPerSecond: number) => (pxPerSecond > 0 ? Math.max(MIN_BAR_STEP, 2 ** (Math.round(2 * Math.log2(BAR_PX / pxPerSecond)) / 2)) : 0.05);
-/**
- * A line's Wave: round bars hanging from the line the original's wave stands
- * on, a swell per estimated word, none in its pauses, in a 1000 × 100 box.
- * Drawn as one path of vertical strokes, so the bars keep their width however
- * the box is stretched.
- */
-const wavePath = (words: { start: number; end: number }[], length: number, step: number) => {
-  if (!words.length || length <= 0 || step <= 0) return '';
-  const x = (t: number) => ((t / length) * 1000).toFixed(1);
-  let d = '';
-  words.forEach((w, i) => {
-    const span = w.end - w.start;
-    if (span <= 0) return;
-    const n = Math.max(1, Math.floor(span / step));
-    const peak = 0.65 + 0.35 * wobble(i, 1);
-    for (let k = 0; k < n; k++) {
-      const p = (k + 0.5) / n;
-      const h = Math.max(1, 90 * peak * Math.sin(Math.PI * p) ** 0.7 * (0.8 + 0.2 * wobble(i * 31 + k, 7)));
-      d += `M${x(w.start + span * p)},5V${(5 + h).toFixed(1)}`;
-    }
-  });
-  return d;
-};
-
 /** Where the dub's lips close: ▲ under the line. */
 const LipMark: React.FC<{ left: string }> = ({ left }) => (
   <span
@@ -963,58 +918,6 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
   );
 };
 
-/**
- * How the lanes draw their lines, remembered across sessions: Bars until
- * another is picked. Its own key since 2026-11-26, so everyone starts on Bars
- * once (the pauses split the original and the dub there); before, Wave under
- * PREVIEW_VIEW_KEY.
- */
-const LANE_VIEW_KEY = 'dhvani.laneView.v2';
-export const useLaneView = () => {
-  const [view, setView] = useState<LaneView>(() => {
-    try {
-      const saved = localStorage.getItem(LANE_VIEW_KEY);
-      return LANE_VIEWS.find((v) => v === saved) ?? 'bars';
-    } catch {
-      return 'bars';
-    }
-  });
-  const change = (next: LaneView) => {
-    setView(next);
-    try {
-      localStorage.setItem(LANE_VIEW_KEY, next);
-    } catch {
-      /* Storage off: the view lasts until the app closes. */
-    }
-  };
-  return [view, change] as const;
-};
-
-/** How Review's lanes draw the lines, the original's above and the dub's below. */
-export const LaneViewSwitch: React.FC<{ view: LaneView; onChange: (view: LaneView) => void }> = ({ view, onChange }) => {
-  const shown = view;
-  return (
-  <div role="group" aria-label="Lane view" className="flex bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
-    {[
-      { id: 'wave' as const, label: 'Wave', hint: "The original's voice stands on a line, the dub hangs under it: a swell for each word, none where the voice is likely to pause. The dub is a guess from the text; nothing is voiced yet." },
-      { id: 'blocks' as const, label: 'Blocks', hint: "Both scripts to read, and between them a small mark for the time each word takes: the original's above, the dub's (a guess) below. Point at a word to see its mark." },
-      { id: 'bars' as const, label: 'Bars', hint: "The original's wave, its words under it, and the dub's words in a bar as long as they are likely to take." },
-    ].map((v) => (
-      <button
-        key={v.id}
-        type="button"
-        title={v.hint}
-        aria-pressed={shown === v.id}
-        onClick={() => onChange(v.id)}
-        className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-default ${shown === v.id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
-      >
-        {v.label}
-      </button>
-    ))}
-  </div>
-  );
-};
-
 /** A gap between the original's words this long is a pause (server/lib/sourcePauses.js). */
 const SOURCE_PAUSE_SECONDS = 0.15;
 
@@ -1217,10 +1120,10 @@ const rateText = (rate: number) => `${rate.toFixed(2)}×`;
 
 /** A dragged start this close to a snap point, in pixels, lands on it. */
 const SNAP_PX = 8;
-/** Pointed this close to a pause in the dub, in pixels, a cut goes there. */
+/** Where no words are written the cut is by time: pointed this close to a pause in the dub, in pixels, it goes there. */
 const PAUSE_CUT_PX = 16;
-/** Pointed this close to the gap between two words, in pixels, the knife is out: a click cuts there. */
-const KNIFE_PX = 9;
+/** And this close to a gap between two words, in pixels, the scissors come out. */
+const TIME_CUT_PX = 9;
 /** The Mark pauses button's side, in pixels. */
 const PAUSE_BUTTON_PX = 22;
 const PauseMarkIcon = () => (
@@ -1228,10 +1131,12 @@ const PauseMarkIcon = () => (
     <path d="M4 2v8M8 2v8" />
   </svg>
 );
-/** Nothing of the played layer shows until the player says how far it is. The same object every time, so a render never undoes the player's. */
-const PLAYED_LANE: React.CSSProperties = { clipPath: 'inset(0 100% 0 0)' };
-/** The knife's colour: cyan where the original speaker pauses, else amber. */
-const KNIFE_TONE = { pause: '#67e8f9', word: '#fcd34d' } as const;
+/** Two parts pushed together. */
+const JoinIcon = () => (
+  <svg viewBox="0 0 24 24" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 12h7M6 8.5 9.5 12 6 15.5M22 12h-7M18 8.5 14.5 12 18 15.5" />
+  </svg>
+);
 
 /** A gap between two words of a part, where it can be cut. */
 interface CutGap {
@@ -1247,11 +1152,13 @@ interface CutGap {
   /** How long the original speaker pauses there, when they do (a pause Sync doesn't cut at now). */
   srcPause: number | null;
 }
-/** Where the pointer would cut a line: the gap, its part, and whether a click cuts there (the knife is out). */
+/** Where the pointer would cut a line: the gap, its part, and whether the scissors are out there. */
 interface CutPick extends CutGap {
   key: string;
   part: number;
   armed: boolean;
+  /** Where the gap is among the words as written in the clip; null where they aren't, and the cut is by time. */
+  text: TextGap | null;
 }
 
 /** Every gap between two words of part `p`, where it could be cut. */
@@ -1285,10 +1192,9 @@ const isTyping = (target: EventTarget | null) => {
  *
  * Given onPlace and onCut, a line can be placed by hand (services/linePlaces.ts):
  * dragged to where its first word should be heard, snapping to the original's
- * words and stopping at the lines either side; cut with S between the two words
- * nearest the pointer (at a pause when one is close) into parts placed on their
- * own; joined again with a double-click on the cut; put back where Sync puts it
- * with Backspace. A placed part shows a flag, and a dashed outline where Sync
+ * words and stopping at the lines either side; cut into parts placed on their
+ * own with the scissors that come out between two words, or S; joined again
+ * with the button in the cut; put back where Sync puts it with Backspace. A placed part shows a flag, and a dashed outline where Sync
  * would have put it.
  */
 export const DubEstimateLane: React.FC<{
@@ -1299,8 +1205,6 @@ export const DubEstimateLane: React.FC<{
   currentKey?: string | null;
   onSelect?: (unit: SyncPreviewUnit) => void;
   onTrim?: (unit: SyncPreviewUnit, seconds: number) => void;
-  /** What a line's clip holds: its words (Bars), a wave of them (Wave), or its words with a mark each for their time (Blocks). */
-  look?: LaneView;
   drag?: { key: string; seconds: number } | null;
   setDrag?: (drag: { key: string; seconds: number } | null) => void;
   onDragStart?: () => void;
@@ -1340,12 +1244,6 @@ export const DubEstimateLane: React.FC<{
    */
   onEditLine?: (unit: SyncPreviewUnit, text: string) => void;
   /**
-   * Where the rest of a line would go if it were cut after `letters` letters:
-   * the new part's first and last word on the timeline, drawn as an outline
-   * while the knife is out.
-   */
-  cutGhost?: (unit: SyncPreviewUnit, letters: number) => { start: number; end: number } | null;
-  /**
    * The lines' cues, with the original's word timings: in Bars a line is
    * split, as its original above, at the marks of the pauses it reads on
    * through, and a line with no mark for one of them says so.
@@ -1365,7 +1263,6 @@ export const DubEstimateLane: React.FC<{
   currentKey,
   onSelect,
   onTrim,
-  look = 'bars',
   drag = null,
   setDrag,
   onDragStart,
@@ -1381,7 +1278,6 @@ export const DubEstimateLane: React.FC<{
   layers = { fit: true },
   rateMarks = 'always',
   onEditLine,
-  cutGhost,
   segments,
   onMarkPauses,
   marking,
@@ -1389,39 +1285,25 @@ export const DubEstimateLane: React.FC<{
 }) => {
   /** The line whose words are being typed in its bar, and what they are so far. */
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
-  const editable = Boolean(onEditLine) && look === 'bars';
+  const editable = Boolean(onEditLine);
   /** Colour alone: no cut notches, pause ticks, flags or read ranges, until the Pauses layer is on. */
   const quiet = layers.pauses === false;
   /** A line's speed is marked on it: stretched (On line), or being stretched now. */
   const marksRate = (u: SyncPreviewUnit) => stretchDraft?.key === u.key || (rateMarks === 'always' && Math.abs((u.rate ?? 1) - 1) >= 0.005);
   const pct = (t: number) => ((t - windowStart) / WINDOW_SECONDS) * 100;
-  // Wave spaces its bars, Blocks its marks, and Bars the Mark pauses button in pixels, so the lane's width is needed.
+  // The Mark pauses button and the words are in pixels, so the lane's width is needed.
   const [probe, laneWidth] = useLaneWidth();
   const pxPerSecond = WINDOW_SECONDS > 0 ? laneWidth / WINDOW_SECONDS : 0;
-  const barStep = barStepAt(pxPerSecond);
-  /** A Wave bar's thickness: a little over half of what they are apart. */
-  const barWidth = Math.min(3, Math.max(1, barStep * pxPerSecond * 0.56));
-  const { clip } = LANE_ROWS[look];
-  /** Zoomed in enough to write the words, and in Blocks to give each its own mark. */
+  const { clip } = LANE_ROWS;
+  /** Zoomed in enough to write the words. */
   const readable = pxPerSecond >= WORDS_PX_PER_SECOND;
-  const wordMarks = look === 'blocks' && readable;
-  // Each line's estimated words, and its wave, worked out once per set of lines (and per bar spacing).
-  // Bars need the words too: a cut line's part writes only its own in its bar.
-  const shapes = useMemo(
-    () =>
-      new Map(
-        units.map((u) => {
-          const words = estimatedWords(u);
-          return [u.key, { words, path: look === 'wave' ? wavePath(words, u.estimate, barStep) : '' }] as const;
-        })
-      ),
-    [units, look, barStep]
-  );
+  // Each line's estimated words, worked out once per set of lines: a cut line's part writes only its own.
+  const wordsByLine = useMemo(() => new Map(units.map((u) => [u.key, estimatedWords(u)])), [units]);
   const end = windowStart + WINDOW_SECONDS * 2;
   const partsOf = useMemo(() => new Map(units.map((u) => [u.key, lanePartsOf(u)])), [units]);
-  // Bars and Blocks: each line's marks of the original's pauses it reads on through, and how many pauses it has no mark for.
+  // Each line's marks of the original's pauses it reads on through, and how many pauses it has no mark for.
   const splitsOf = useMemo(() => {
-    if (look === 'wave' || !segments?.length) return null;
+    if (!segments?.length) return null;
     const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
     return new Map(
       units.map((u) => {
@@ -1430,7 +1312,7 @@ export const DubEstimateLane: React.FC<{
         return [u.key, { read: pauses.flatMap((a) => (a.meet === 'read' && a.letters !== null ? [a.letters] : [])), unmarked: pauses.filter((a) => a.meet === 'none').length }];
       })
     );
-  }, [look, segments, units]);
+  }, [segments, units]);
   /** Each cue's number in the list, for a line's tooltip. */
   const cueNumbers = useMemo(() => new Map(segments?.map((seg, i) => [String(seg.id), i + 1])), [segments]);
   const lastEnd = (u: SyncPreviewUnit) => {
@@ -1489,25 +1371,38 @@ export const DubEstimateLane: React.FC<{
     return { start: Math.abs(held - p.auto) < 0.01 ? null : Math.round(held * 1000) / 1000, snapped };
   };
   /**
-   * Where part `p` would be cut with the pointer at `clientX`: between the two
-   * words nearest it, or at a pause close by unless the pointer is right on a
-   * gap. Armed (the knife is out, a click cuts) only that close to the gap.
+   * Where part `p` would be cut with the pointer there: at the gap between two
+   * words nearest it as they are written in the clip; where none are written
+   * (zoomed out, a sliver of a clip), at the gap nearest in time, or a pause
+   * close by. Armed (the scissors are out) only close to the gap.
    */
-  const cutAt = (u: SyncPreviewUnit, p: LinePart, clientX: number, lane: Element): CutPick | null => {
+  const cutAt = (u: SyncPreviewUnit, p: LinePart, clientX: number, clientY: number, bar: Element): CutPick | null => {
     if (p.last <= p.first) return null;
-    const r = lane.getBoundingClientRect();
-    const pxs = r.width / Math.max(0.001, WINDOW_SECONDS);
-    const x = clientX - r.left;
+    const box = bar.getBoundingClientRect();
+    const gaps = gapsOf(u, p);
+    const pieces = [...bar.querySelectorAll<HTMLElement>('[data-first]')].map((piece) => ({
+      first: Number(piece.dataset.first),
+      left: piece.getBoundingClientRect().left - box.left,
+      words: [...piece.querySelectorAll<HTMLElement>('[data-k]')].flatMap((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 ? [{ k: Number(el.dataset.k), left: r.left - box.left, right: r.right - box.left, top: r.top - box.top, bottom: r.bottom - box.top }] : [];
+      }),
+    }));
+    if (pieces.some((piece) => piece.words.length > 0)) {
+      const near = nearestGap(gapsInText(pieces, box.height), clientX - box.left, clientY - box.top);
+      const gap = near && gaps.find((g) => g.k === near.gap.k);
+      if (near && gap) return { ...gap, key: u.key, part: p.index, armed: near.away <= SCISSORS_PX, text: near.gap };
+    }
     let best: { gap: CutGap; d: number } | null = null;
     let pause: { gap: CutGap; d: number } | null = null;
-    for (const gap of gapsOf(u, p)) {
-      const d = Math.abs((gap.t - windowStart) * pxs - x);
+    for (const gap of gaps) {
+      const d = Math.abs((gap.t - p.start) * pxPerSecond - (clientX - box.left));
       if (!best || d < best.d) best = { gap, d };
       if ((gap.punct || gap.srcPause !== null) && d < PAUSE_CUT_PX && (!pause || d < pause.d)) pause = { gap, d };
     }
-    const pick = pause && best && best.d > KNIFE_PX / 2 ? pause : best;
-    if (!pick) return null;
-    return { ...pick.gap, key: u.key, part: p.index, armed: pick.d <= KNIFE_PX };
+    const pick = pause && best && best.d > TIME_CUT_PX / 2 ? pause : best;
+    // Zoomed out past reading, a gap is a pixel or two from the next: S still cuts, but no scissors come out.
+    return pick && { ...pick.gap, key: u.key, part: p.index, armed: readable && pick.d <= TIME_CUT_PX, text: null };
   };
 
   /** A press on a part: dragged past a few pixels it moves; let go where it was, it was a click. */
@@ -1515,19 +1410,17 @@ export const DubEstimateLane: React.FC<{
   const clickHandled = useRef(false);
   const [guide, setGuide] = useState<number | null>(null);
   /** The part under the pointer, for S and Backspace, and where S would cut it. */
-  const hover = useRef<{ key: string; part: number; clientX: number; lane: Element } | null>(null);
+  const hover = useRef<{ key: string; part: number; clientX: number; clientY: number; bar: Element } | null>(null);
   const [cutPreview, setCutPreview] = useState<CutPick | null>(null);
   /** When the last click cut a line: the double-click it makes doesn't zoom or edit too. */
   const lastCut = useRef(0);
-  const knifeOut = cutPreview?.armed && !placeDrag && !stretchDraft ? cutPreview : null;
-  const knifeTone = knifeOut ? (knifeOut.srcPause !== null ? KNIFE_TONE.pause : KNIFE_TONE.word) : KNIFE_TONE.word;
-  // Where the rest of the line goes if cut where the knife is: worked out once per gap.
-  const ghostUnit = knifeOut ? units.find((x) => x.key === knifeOut.key) : undefined;
-  const ghost = useMemo(
-    () => (knifeOut && ghostUnit && cutGhost ? cutGhost(ghostUnit, knifeOut.letters) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [knifeOut?.key, knifeOut?.letters, ghostUnit, cutGhost]
-  );
+  const scissors = cutPreview?.armed && !placeDrag && !stretchDraft ? cutPreview : null;
+  const cutHere = (u: SyncPreviewUnit, letters: number) => {
+    onCut?.(u, letters, true);
+    lastCut.current = Date.now();
+    hover.current = null;
+    setCutPreview(null);
+  };
   const hovered = () => {
     const h = hover.current;
     if (!h) return null;
@@ -1544,13 +1437,11 @@ export const DubEstimateLane: React.FC<{
       // Over a dub line these keys are the line's: they don't reach Review's own S (split a cue at the playhead).
       // By the key's place too, so S still cuts with a Bangla or Hindi keyboard on.
       if (onCut && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) {
-        const cut = cutAt(at.u, at.p, at.h.clientX, at.h.lane);
+        const cut = cutAt(at.u, at.p, at.h.clientX, at.h.clientY, at.h.bar);
         if (!cut) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        onCut(at.u, cut.letters, true);
-        lastCut.current = Date.now();
-        setCutPreview(null);
+        cutHere(at.u, cut.letters);
       } else if (onPlace && (e.key === 'Backspace' || e.key === 'Delete') && at.p.placed) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -1561,51 +1452,20 @@ export const DubEstimateLane: React.FC<{
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  /** Words `from` to `to` of a line, the two either side of the knife underlined when it is out; in Blocks each lights with its mark. */
-  const wordsOf = (u: SyncPreviewUnit, p: LinePart, from: number, to: number, knife: CutPick | null) => {
-    const words = shapes.get(u.key)?.words ?? [];
-    return words.slice(from, to + 1).map((w, n) => {
+  /** Words `from` to `to` of a line, each by its index for cutAt to find. With the scissors out, the two they part stand out from the rest. */
+  const wordsOf = (u: SyncPreviewUnit, from: number, to: number, cutting: CutPick | null) =>
+    (wordsByLine.get(u.key) ?? []).slice(from, to + 1).map((w, n) => {
       const k = from + n;
-      const beside = knife && (k === knife.k || k === knife.k + 1);
+      const beside = cutting && (k === cutting.k || k === cutting.k + 1);
       return (
         <React.Fragment key={k}>
-          {n > 0 &&
-            (knife && k - 1 === knife.k ? (
-              <span className="font-semibold" style={{ color: knifeTone }}>
-                {' '}┊{' '}
-              </span>
-            ) : (
-              ' '
-            ))}
-          <span
-            {...(wordMarks && {
-              'data-word': wordKey(u.key, 'dub', k),
-              'data-from': p.start + w.start - p.from,
-              'data-to': p.start + w.end - p.from,
-              className: `${WORD_CLASS} pointer-events-auto`,
-            })}
-            style={beside ? { textDecoration: `underline 2px ${knifeTone}`, textUnderlineOffset: '3px' } : undefined}
-          >
+          {n > 0 && ' '}
+          <span data-k={k} className={`transition-opacity duration-100 ${beside ? 'text-white' : cutting ? 'opacity-45' : ''}`}>
             {w.text}
           </span>
         </React.Fragment>
       );
     });
-  };
-  /** A line's estimated wave, each part's where the part is: dim on its clip, bright on the played layer over it. */
-  const waveOf = (u: SyncPreviewUnit, p: LinePart, parts: number, color: string) => {
-    const shape = shapes.get(u.key);
-    const length = p.to - p.from;
-    const path =
-      parts > 1
-        ? wavePath((shape?.words ?? []).slice(p.first, p.last + 1).map((w) => ({ start: w.start - p.from, end: w.end - p.from })), length, barStep)
-        : shape?.path;
-    return path ? (
-      <svg aria-hidden="true" className="absolute inset-x-0 top-0.5 w-full pointer-events-none" style={{ height: clip.height - 7 }} viewBox="0 0 1000 100" preserveAspectRatio="none">
-        <path d={path} fill="none" stroke={color} strokeWidth={barWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      </svg>
-    ) : null;
-  };
 
   // ---- Stretching by the edges ----
   /** A press on a line's edge: its side, and the line as it was when the drag began. */
@@ -1706,7 +1566,7 @@ export const DubEstimateLane: React.FC<{
           u.expert ? ` (${u.expert.low.toFixed(1)} to ${u.expert.high.toFixed(1)} s, ${u.expert.syllables} syllables)` : ''
         } · slot ${u.slot.toFixed(1)} s${over > 0 ? ` · +${over.toFixed(1)} s` : ''}${
           u.wantSeconds !== undefined ? ` · your trim ${u.wantSeconds.toFixed(1)} s` : ''
-        }${onSelect ? '\nClick to pick this line' : ''}${onPlace ? ' · drag to move it' : ''}${onCut ? '\nPoint between two words: where the knife shows, a click (or S) cuts it there' : ''}`;
+        }${onSelect ? '\nClick to pick this line' : ''}${onPlace ? ' · drag to move it' : ''}${onCut ? '\nPoint between two words for the scissors, or press S, to cut it there' : ''}`;
         // Its fit is drawn with the Fit layer on, and always on the line picked or being stretched.
         const showFit = layers.fit || selected || stretchDraft?.key === u.key;
         /** Seconds clear after its dub, before the next line's: room for the Mark pauses button beside it. */
@@ -1736,34 +1596,25 @@ export const DubEstimateLane: React.FC<{
               const dragging = placeDrag?.key === u.key && placeDrag.part === p.index;
               // Past this share of the part it runs over the line's room.
               const inRoom = length > 0 ? Math.min(1, Math.max(0, (partRoomEnd(u, p) - p.start) / length)) : 1;
-              /** The knife is out over this part: a click cuts where it shows. */
-              const knifeHere = knifeOut?.key === u.key && knifeOut.part === p.index ? knifeOut : null;
-              // The part in pieces where the original pauses and it reads on (whole while the knife is out, to show its words).
+              /** The scissors are out over this part. */
+              const cutting = scissors?.key === u.key && scissors.part === p.index ? scissors : null;
+              // The part in pieces where the original pauses and it reads on.
               const split = splitsOf?.get(u.key);
-              const pieces =
-                look === 'wave' || length <= 0
-                  ? []
-                  : split?.read.length && !knifeHere
-                    ? partPiecesOf(u, p, split.read)
-                    : [{ from: 0, to: length, text: partText(u, p, parts.length), first: p.first, last: p.last }];
-              const unmarked = look === 'bars' && readable && p.index === parts.length - 1 ? split?.unmarked ?? 0 : 0;
+              const pieces = length <= 0 ? [] : split?.read.length ? partPiecesOf(u, p, split.read) : [{ from: 0, to: length, first: p.first, last: p.last }];
+              const unmarked = readable && p.index === parts.length - 1 ? split?.unmarked ?? 0 : 0;
               /** The Mark pauses button stands beside the clip; with no room there, inside its end, and the words keep clear of it. */
               const beside = clear * pxPerSecond >= PAUSE_BUTTON_PX + 8;
               const pick =
-                onSelect || onCut
+                onSelect
                   ? (e: React.MouseEvent) => {
                       e.stopPropagation();
                       if (clickHandled.current) {
                         clickHandled.current = false;
                         return;
                       }
-                      if (knifeHere && onCut) {
-                        onCut(u, knifeHere.letters, true);
-                        lastCut.current = Date.now();
-                        setCutPreview(null);
-                        return;
-                      }
-                      onSelect?.(u);
+                      // The second click of a double-click on the scissors: the cut is made, the line isn't picked too.
+                      if (Date.now() - lastCut.current < 400) return;
+                      onSelect(u);
                     }
                   : undefined;
               return (
@@ -1824,11 +1675,11 @@ export const DubEstimateLane: React.FC<{
                         setPlaceDrag({ key: u.key, part: p.index, start: at.start });
                         return;
                       }
-                      hover.current = { key: u.key, part: p.index, clientX: e.clientX, lane };
+                      hover.current = { key: u.key, part: p.index, clientX: e.clientX, clientY: e.clientY, bar: e.currentTarget };
                       if (!onCut) return;
-                      const next = cutAt(u, p, e.clientX, lane);
+                      const next = cutAt(u, p, e.clientX, e.clientY, e.currentTarget);
                       setCutPreview((was) =>
-                        was && next && was.key === next.key && was.part === next.part && was.k === next.k && was.armed === next.armed && was.t === next.t ? was : next
+                        was && next && was.key === next.key && was.part === next.part && was.k === next.k && was.armed === next.armed && was.t === next.t && was.text?.x === next.text?.x ? was : next
                       );
                     }}
                     onPointerUp={(e) => {
@@ -1849,12 +1700,13 @@ export const DubEstimateLane: React.FC<{
                       setPlaceDrag?.(null);
                       setGuide(null);
                     }}
-                    onPointerLeave={() => {
-                      if (press.current) return;
+                    onPointerLeave={(e) => {
+                      // Onto the scissors, which stand on the clip's edge: they stay out.
+                      if (press.current || (e.relatedTarget instanceof Element && e.relatedTarget.closest('[data-scissors]'))) return;
                       hover.current = null;
                       setCutPreview(null);
                     }}
-                    className={`absolute overflow-hidden touch-none cursor-default ${look === 'bars' ? 'rounded-[7px]' : 'rounded-[3px_3px_7px_7px]'}`}
+                    className="absolute overflow-hidden rounded-[7px] touch-none cursor-default"
                     style={{
                       ...clip,
                       left: `${pct(p.start)}%`,
@@ -1863,49 +1715,23 @@ export const DubEstimateLane: React.FC<{
                       boxShadow: selected && u.key !== currentKey ? SELECTED_RING : undefined,
                     }}
                   >
-                    {look === 'wave' && waveOf(u, p, parts.length, withAlpha(hue, 0.6))}
-                    {/* Blocks: a mark for the time each word is likely to take, under the original's */}
-                    {look === 'blocks' &&
-                      length > 0 &&
-                      (wordMarks
-                        ? (shapes.get(u.key)?.words ?? []).slice(p.first, p.last + 1).map((w, n) => (
-                            <WordMark
-                              key={n}
-                              left={`${((w.start - p.from) / length) * 100}%`}
-                              width={`${((w.end - w.start) / length) * 100}%`}
-                              top={4}
-                              hue={hue}
-                              word={wordKey(u.key, 'dub', p.first + n)}
-                              from={p.start + w.start - p.from}
-                              to={p.start + w.end - p.from}
-                            />
-                          ))
-                        : pieces.map((piece, n) => (
-                            <WordMark key={n} left={`${(piece.from / length) * 100}%`} width={`${((piece.to - piece.from) / length) * 100}%`} top={4} hue={hue} />
-                          )))}
                     {/* Its words, broken between words, smaller only when they must be. Where the original pauses and the dub reads on, a piece per stretch of the original with a thin seam between. */}
                     {pieces.map((piece, n) => {
                       const wide = (piece.to - piece.from) * pxPerSecond;
                       const pad = wide < 40 ? 1 : wide < 60 ? 3 : 8;
                       const button = unmarked > 0 && !beside && n === pieces.length - 1 && wide >= PAUSE_BUTTON_PX * 2 ? PAUSE_BUTTON_PX : 0;
                       return (
-                        <span key={n} className="absolute inset-y-0 pointer-events-none" style={{ left: `${(piece.from / length) * 100}%`, width: `${((piece.to - piece.from) / length) * 100}%` }}>
-                          {n > 0 && readable && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute left-0 w-px bg-white/25"
-                              style={{ top: look === 'blocks' ? 17 : 11, bottom: 11 }}
-                            />
-                          )}
+                        <span key={n} data-first={piece.first} className="absolute inset-y-0 pointer-events-none" style={{ left: `${(piece.from / length) * 100}%`, width: `${((piece.to - piece.from) / length) * 100}%` }}>
+                          {n > 0 && readable && <span aria-hidden="true" className="absolute inset-y-[11px] left-0 w-px bg-white/25" />}
                           {readable && wide >= FIT_TEXT_MIN_WIDTH_PX && (
                             <FitText
                               maxPx={14}
                               lineHeight={1.42}
                               className={`justify-center font-medium transition-colors duration-200 ${u.key === currentKey ? 'text-white' : 'text-slate-200'}`}
-                              style={{ inset: look === 'blocks' ? '12px 0 1px' : '3px 0', padding: `0 ${pad + button}px 0 ${pad}px` }}
-                              fitKey={`${piece.text}|${pad}|${button}|${wordMarks}|${knifeHere?.k ?? ''}`}
+                              style={{ inset: '3px 0', padding: `0 ${pad + button}px 0 ${pad}px` }}
+                              fitKey={`${partText(u, p, parts.length)}|${piece.first}|${piece.last}|${pad}|${button}`}
                             >
-                              {wordMarks || knifeHere ? wordsOf(u, p, piece.first, piece.last, knifeHere) : piece.text}
+                              {wordsOf(u, piece.first, piece.last, cutting)}
                             </FitText>
                           )}
                         </span>
@@ -1972,34 +1798,54 @@ export const DubEstimateLane: React.FC<{
                       )}
                     </span>
                   )}
-                  {/* A cut: notches top and bottom, white at a pause, amber where the voice runs on, cyan at the original's pause */}
+                  {/* A cut: pointed at, a button that joins it again. With the Pauses layer, notches too: white at a pause, amber where the voice runs on, cyan at the original's pause. */}
                   {p.index > 0 &&
-                    !quiet &&
+                    !placeDrag &&
+                    !stretchDraft &&
+                    (onCut || onSkipPause) &&
                     (() => {
+                      const before = partEnd(parts[p.index - 1]);
                       const tone = p.guessed ? CUT_TONES.guess : p.byPause ? CUT_TONES.pause : p.atPause ? CUT_TONES.stop : CUT_TONES.runOn;
                       const mark = p.byPause ? u.pauseMarks?.find((m) => m.letters === p.letters) : undefined;
+                      const seconds = mark ? ` (${mark.seconds.toFixed(1)} s)` : '';
                       return (
                         <span
+                          data-dub-line={u.key}
                           title={
                             p.guessed
-                              ? `Cut at the original's pause${mark ? ` (${mark.seconds.toFixed(1)} s)` : ''}, placed by estimate: the line's word order has no exact place for it, so it is cut as far through the line as the speaker is through theirs. Listen to it\nDouble-click to leave the line uncut here · drag the part to place it yourself`
+                              ? `Cut at the original's pause${seconds}, placed by estimate: the line's word order has no exact place for it, so it is cut as far through the line as the speaker is through theirs. Listen to it, or drag the part to place it yourself`
                               : p.byPause
-                              ? `Cut at the original's pause${mark ? ` (${mark.seconds.toFixed(1)} s)` : ''}: this part starts where the speaker starts again\nDouble-click to leave the line uncut here · drag the part to place it yourself`
-                              : `${p.atPause ? 'Cut at a pause' : "Cut where the voice doesn't pause: it may stop mid-sentence"}\nDouble-click to join the parts again`
+                                ? `Cut at the original's pause${seconds}: this part starts where the speaker starts again. Drag the part to place it yourself`
+                                : p.atPause
+                                  ? 'Cut at a pause'
+                                  : "Cut where the voice doesn't pause: it may stop mid-sentence"
                           }
-                          className="absolute z-10 top-0 bottom-0 w-3 -ml-1.5 cursor-default"
-                          style={{ left: `${pct((partEnd(parts[p.index - 1]) + p.start) / 2)}%` }}
-                          onDoubleClick={(e) => {
-                            e.stopPropagation();
-                            if (p.byPause) onSkipPause?.(u, p.letters, true);
-                            else onCut?.(u, p.letters, false);
-                          }}
+                          className="group/join absolute z-10 -translate-x-1/2 flex items-center justify-center cursor-default"
+                          style={{ ...clip, left: `${(pct(before) + pct(p.start)) / 2}%`, width: `max(14px, calc(${Math.max(0, pct(p.start) - pct(before))}% + 4px))` }}
+                          onDoubleClick={(e) => e.stopPropagation()}
                         >
-                          {/* A clear split through the wave, like a razor cut, with a solid line in it */}
-                          <span className="absolute top-0 bottom-0 left-1/2 -ml-[2px] w-[4px] bg-slate-950" />
-                          <span className={`absolute top-0 bottom-0 left-1/2 -ml-px w-[2px] ${tone.line}`} />
-                          <span className={`absolute top-0 left-1/2 -ml-[5px] w-0 h-0 border-x-[5px] border-x-transparent border-t-[7px] ${tone.top}`} />
-                          <span className={`absolute bottom-0 left-1/2 -ml-[5px] w-0 h-0 border-x-[5px] border-x-transparent border-b-[7px] ${tone.bottom}`} />
+                          {!quiet && (
+                            <>
+                              <span className={`absolute inset-y-0 left-1/2 -ml-px w-[2px] ${tone.line}`} />
+                              <span className={`absolute top-0 left-1/2 -ml-[5px] w-0 h-0 border-x-[5px] border-x-transparent border-t-[7px] ${tone.top}`} />
+                              <span className={`absolute bottom-0 left-1/2 -ml-[5px] w-0 h-0 border-x-[5px] border-x-transparent border-b-[7px] ${tone.bottom}`} />
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={p.byPause ? 'Leave the line uncut here' : 'Join the two parts'}
+                            title={p.byPause ? 'Leave the line uncut here' : 'Join the two parts'}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (Date.now() - lastCut.current < 400) return;
+                              if (p.byPause) onSkipPause?.(u, p.letters, true);
+                              else onCut?.(u, p.letters, false);
+                            }}
+                            className="relative shrink-0 grid place-items-center w-[22px] h-[22px] rounded-full bg-slate-700 text-white shadow-lg shadow-black/40 opacity-0 pointer-events-none transition-opacity duration-100 cursor-default group-hover/join:opacity-100 group-hover/join:pointer-events-auto hover:bg-slate-600 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+                          >
+                            <JoinIcon />
+                          </button>
                         </span>
                       );
                     })()}
@@ -2054,75 +1900,80 @@ export const DubEstimateLane: React.FC<{
             )}
             {stretchEdge(u, parts, 'L')}
             {stretchEdge(u, parts, 'R')}
-            {/* Pointed at: a dot at every gap the line can be cut at, cyan where the original speaker pauses */}
+            {/* Pointed at: a small notch on the clip's edge where a cut sounds best, after a comma or where the original pauses */}
             {cutPreview?.key === u.key &&
               !placeDrag &&
               !stretchDraft &&
               (() => {
                 const p = parts.find((q) => q.index === cutPreview.part);
                 if (!p) return null;
-                return gapsOf(u, p).map((g) => {
-                  const on = knifeOut?.key === u.key && knifeOut.k === g.k;
-                  const size = on ? 8 : g.srcPause !== null ? 6 : g.punct ? 5 : 4;
-                  return (
-                    <span
-                      key={`gap-${g.k}`}
-                      aria-hidden="true"
-                      className={`absolute z-20 bottom-[3px] rounded-full pointer-events-none cut-dot ${g.srcPause !== null && !on ? 'cut-dot-pause' : ''}`}
-                      style={{
-                        left: `calc(${pct(g.t)}% - ${size / 2}px)`,
-                        width: size,
-                        height: size,
-                        background: on ? knifeTone : g.srcPause !== null ? KNIFE_TONE.pause : g.punct ? '#cbd5e1' : '#64748b',
-                        boxShadow: on ? `0 0 0 1.5px rgb(2 6 23 / 0.9), 0 0 8px ${knifeTone}` : '0 0 0 1.5px rgb(2 6 23 / 0.85)',
-                      }}
-                    />
-                  );
-                });
-              })()}
-            {/* Near a gap but not on it: a faint line where S would cut */}
-            {cutPreview?.key === u.key && !cutPreview.armed && !placeDrag && !stretchDraft && (
-              <span
-                aria-hidden="true"
-                className={`absolute z-10 top-0.5 bottom-0.5 w-0 border-l border-dashed pointer-events-none ${cutPreview.punct || cutPreview.srcPause !== null ? 'border-slate-300/70' : 'border-amber-300/60'}`}
-                style={{ left: `${pct(cutPreview.t)}%` }}
-              />
-            )}
-            {/* The knife is out: where the rest of the line would go, the cut itself, and what it cuts between */}
-            {knifeOut?.key === u.key && ghost && (
-              <span
-                aria-hidden="true"
-                className="absolute z-10 top-1 bottom-1 rounded border border-dashed pointer-events-none cut-dot"
-                style={{
-                  left: `${pct(ghost.start)}%`,
-                  width: `${Math.max(0.3, pct(ghost.end) - pct(ghost.start))}%`,
-                  borderColor: withAlpha(knifeTone, 0.85),
-                  background: withAlpha(knifeTone, 0.07),
-                }}
-              />
-            )}
-            {knifeOut?.key === u.key &&
-              (() => {
-                const words = shapes.get(u.key)?.words ?? estimatedWords(u);
-                const at = pct(knifeOut.t);
+                const edge = clip.top;
+                /** Where the scissors stand: between the two words, or, with no words written, at their time. */
+                const text = scissors?.text ?? null;
+                const left = scissors && (text ? `calc(${pct(p.start)}% + ${text.x}px)` : `${pct(scissors.t)}%`);
+                const words = wordsByLine.get(u.key) ?? [];
                 return (
                   <>
-                    {/* Just a light line where it cuts */}
-                    <span
-                      aria-hidden="true"
-                      className="absolute z-20 top-0.5 bottom-0.5 w-px -ml-px rounded-full pointer-events-none"
-                      style={{ left: `${at}%`, background: withAlpha(knifeTone, 0.8), boxShadow: `0 0 3px ${withAlpha(knifeTone, 0.35)}` }}
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="absolute z-30 top-0.5 rounded-md bg-slate-100 px-1.5 text-[10.5px] leading-[15px] text-slate-950 whitespace-nowrap pointer-events-none shadow-lg"
-                      style={{ left: `${at}%`, transform: at > 62 ? 'translateX(calc(-100% - 11px))' : 'translateX(11px)' }}
-                    >
-                      {words[knifeOut.k]?.text} <span className="font-semibold" style={{ color: knifeOut.srcPause !== null ? '#0891b2' : '#b45309' }}>┊</span> {words[knifeOut.k + 1]?.text}
-                      <span className="font-mono text-slate-500"> · {knifeOut.into.toFixed(1)} s in</span>
-                      {knifeOut.srcPause !== null && <span className="font-mono text-cyan-700"> · original pauses {knifeOut.srcPause.toFixed(1)} s</span>}
-                      <span className="text-slate-500"> · click to cut</span>
-                    </span>
+                    {readable &&
+                      gapsOf(u, p)
+                      .filter((g) => g.punct || g.srcPause !== null)
+                      .map((g) => (
+                        <span
+                          key={`notch-${g.k}`}
+                          aria-hidden="true"
+                          className="absolute z-10 w-[9px] h-[5px] -ml-[4.5px] bg-[#0e0f11] pointer-events-none"
+                          style={{ left: `${pct(g.t)}%`, top: edge, clipPath: 'polygon(0 0, 100% 0, 50% 100%)' }}
+                        />
+                      ))}
+                    {scissors && left && (
+                      <>
+                        {text ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="absolute z-20 w-[1.5px] -ml-[0.75px] rounded-full bg-slate-50 pointer-events-none"
+                              style={{ left, top: edge + (text.low ? text.top : 0), height: text.low ? clip.height - text.top : text.bottom }}
+                            />
+                            {/* When that is: the words are laid out to be read, not in time */}
+                            <span aria-hidden="true" className="absolute z-20 w-0.5 h-[7px] -ml-px rounded-b-sm bg-slate-50 pointer-events-none" style={{ left: `${pct(scissors.t)}%`, top: edge }} />
+                          </>
+                        ) : (
+                          <>
+                            <span aria-hidden="true" className="absolute z-20 w-[5px] -ml-[2.5px] border-x-2 border-[#0e0f11] bg-slate-50 pointer-events-none" style={{ left, top: edge, height: clip.height }} />
+                            <span
+                              aria-hidden="true"
+                              className="absolute z-30 -translate-x-1/2 rounded-[5px] bg-slate-950 px-1.5 text-[12px] leading-[18px] text-white whitespace-nowrap pointer-events-none"
+                              style={{ left, top: edge - 34 }}
+                            >
+                              {words[scissors.k]?.text} <span className="text-slate-500">|</span> {words[scissors.k + 1]?.text}
+                            </span>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          data-scissors=""
+                          data-dub-line={u.key}
+                          tabIndex={-1}
+                          aria-label={`Cut between “${words[scissors.k]?.text ?? ''}” and “${words[scissors.k + 1]?.text ?? ''}”`}
+                          title={`Cut here (S)${scissors.srcPause !== null ? ` · the original pauses ${scissors.srcPause.toFixed(1)} s here` : ''}`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            cutHere(u, scissors.letters);
+                          }}
+                          onPointerLeave={(e) => {
+                            if (e.relatedTarget instanceof Element && e.relatedTarget.closest('[data-dub-line]')?.getAttribute('data-dub-line') === u.key) return;
+                            hover.current = null;
+                            setCutPreview(null);
+                          }}
+                          className="absolute z-30 grid place-items-center w-[22px] h-[22px] -ml-[11px] rounded-full bg-slate-50 text-slate-950 shadow-lg shadow-black/50 cursor-default hover:scale-110 transition-transform duration-100 before:absolute before:-inset-1 before:rounded-full"
+                          style={{ left, top: text?.low ? edge + clip.height - 16 : edge - 14 }}
+                        >
+                          <Scissors className="w-3 h-3" strokeWidth={2.4} />
+                        </button>
+                      </>
+                    )}
                   </>
                 );
               })()}
@@ -2178,19 +2029,6 @@ export const DubEstimateLane: React.FC<{
           </React.Fragment>
         );
       })}
-      {/* Wave: the same swells, bright, shown up to the playhead (ReviewWaveformPlayer clips this layer every frame) */}
-      {look === 'wave' && (
-        <div data-played-lane="" className="absolute inset-0 pointer-events-none" style={PLAYED_LANE}>
-          {visible.map((u) => {
-            const parts = partsOf.get(u.key) ?? lanePartsOf(u);
-            return parts.map((p) => (
-              <span key={`${u.key}-${p.index}`} className="absolute" style={{ ...clip, left: `${pct(p.start)}%`, width: `${Math.max(0.1, pct(partEnd(p)) - pct(p.start))}%` }}>
-                {waveOf(u, p, parts.length, tintOf(hueOf(u.index), 0.45))}
-              </span>
-            ));
-          })}
-        </div>
-      )}
       {/* Snapped while dragging: the original's word, or Sync's own place, it landed on */}
       {guide !== null && placeDrag && (
         <span aria-hidden="true" className="absolute z-20 top-0 bottom-0 w-px bg-amber-200 pointer-events-none" style={{ left: `${pct(guide)}%` }} />
