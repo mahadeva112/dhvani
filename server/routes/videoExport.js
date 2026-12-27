@@ -203,7 +203,9 @@ videoExportRouter.put(
  * PUT /api/video-export/:id/render { name, start, end, width, height, quality, captions } :
  * makes the MP4. The reply is JSON lines: `{ encoder }`, `{ progress }` (0..1),
  * then `{ done: true, path, bytes, … }` or `{ error }`. Closing the request
- * stops ffmpeg. The job's files are cleared either way.
+ * stops ffmpeg. The job's files are cleared either way, but for a still
+ * (`still`: one frame, answered as `{ done: true, still }` in base64): the page
+ * asks for several of one job and drops it after.
  */
 videoExportRouter.put(
   '/video-export/:id/render',
@@ -213,7 +215,8 @@ videoExportRouter.put(
     if (!jobDir(id)) throw badRequest('That is not a video export.');
     const controller = new AbortController();
     // Rendered in place: the file waits in the job until the page has taken it.
-    let kept = false;
+    const still = Number.isFinite(req.body?.still);
+    let kept = still;
     res.on('close', () => {
       if (!res.writableFinished) controller.abort();
     });
@@ -235,7 +238,7 @@ videoExportRouter.put(
           send({ progress: share });
         },
       });
-      kept = req.body?.keepHere === true;
+      kept = still || req.body?.keepHere === true;
       if (!kept) madeHere.add(path.resolve(made.path));
       send({ done: true, ...made });
     } catch (err) {

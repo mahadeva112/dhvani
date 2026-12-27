@@ -3,7 +3,7 @@ import { DhvaniApiError, apiGetBlob, apiJson, apiPutBlob, apiPutBlobLines, apiPu
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
 import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { soundRuns, sourceAt, type V1Runs } from './v1Runs';
-import { overlayRun, type ExportQuality } from './videoExportPlan';
+import { overlayAt, overlayRun, type ExportQuality } from './videoExportPlan';
 import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
 import { v1FxForExport, v1SourceTime } from './v1Fx';
@@ -33,7 +33,33 @@ export interface VideoExportProgress {
   encoder: string | null;
 }
 
+/**
+ * One export's files kept on the server between stills of the same video, so
+ * it goes up once: the job, what is in it already, and the person's cutter.
+ * services/videoStills.ts opens and closes it.
+ */
+export interface StillJob {
+  id: string;
+  /** V1's file: read once, as reading it again copies all of it. */
+  video: Blob;
+  /** The video and the dub are there. */
+  sent: boolean;
+  /** Each clip's file, by its name there. */
+  files: Map<File, string>;
+  cutter: Cutter | null;
+}
+/** V1 off screen, to cut the person out of its frames. */
+type Cutter = { video: HTMLVideoElement; url: string; fps: number; segmenter: Awaited<ReturnType<typeof loadPersonCutout>>; store: MaskStore };
+export const closeCutter = (cutter: Cutter | null) => {
+  if (!cutter) return;
+  cutter.video.removeAttribute('src');
+  cutter.video.load();
+  URL.revokeObjectURL(cutter.url);
+};
+
 export interface VideoExportResult {
+  /** With `still`: that frame, a JPEG in base64. */
+  still?: string;
   /** A loudness target the export brought the sound to (pack 6): its LUFS, and what the mix measured before. */
   loudness?: { target: number; measured: number };
   autoDialogue?: { state: string; checked?: number; adjusted?: number; peakSpeedPercent?: number; reviewCount?: number; reason?: string };
@@ -123,9 +149,12 @@ export const exportVideoMp4 = async ({
   keepHere = false,
   nothingUnder = null,
   format = null,
+  still = null,
   signal,
   onProgress,
 }: {
+  /** No MP4: the one frame at `at` seconds, inside `trim` (a short stretch round it), as the MP4 would show it. The job stays. */
+  still?: { job: StillJob; at: number } | null;
   /** The codec, frame rate, bitrate and sound (pack 3); null makes an H.264 MP4 by quality. */
   format?: ExportFormat | null;
   video: Blob;
@@ -182,12 +211,13 @@ export const exportVideoMp4 = async ({
   signal?: AbortSignal;
   onProgress?: (progress: VideoExportProgress) => void;
 }): Promise<VideoExportResult> => {
-  const { id } = await apiJson<{ id: string }>('/video-export', { body: {}, signal, retry: false });
+  const id = still ? still.job.id : (await apiJson<{ id: string }>('/video-export', { body: {}, signal, retry: false })).id;
   const base = `/video-export/${encodeURIComponent(id)}`;
-  let rendering = false;
+  // A still's job is not this call's to drop.
+  let rendering = Boolean(still);
   const drop = () => void fetch(`/api${base}`, { method: 'DELETE', keepalive: true }).catch(() => undefined);
   /** For texts behind the person: the video off screen to cut each frame from, and the cutter. */
-  let cutter: { video: HTMLVideoElement; url: string; fps: number; segmenter: Awaited<ReturnType<typeof loadPersonCutout>>; store: MaskStore } | null = null;
+  let cutter: Cutter | null = still?.job.cutter ?? null;
   /** V1 off screen for the cuts, opened once for the looks and the texts that need the person. */
   const openCutter = async () => {
     if (cutter) return cutter;
@@ -196,6 +226,7 @@ export const exportVideoMp4 = async ({
       const hidden = await openHiddenVideo(url);
       const fps = await readFps(hidden);
       cutter = { video: hidden, url, fps, segmenter: await loadPersonCutout(), store: new MaskStore(fps, 240) };
+      if (still) still.job.cutter = cutter;
       return cutter;
     } catch (err) {
       URL.revokeObjectURL(url);
@@ -275,7 +306,7 @@ export const exportVideoMp4 = async ({
           throw new DhvaniApiError(`The person could not be cut out on this computer, so texts on T2 cannot go behind them. ${err instanceof Error ? err.message : ''}`.trim(), { code: 'person_cutout' });
         }
       }
-      const run = overlayRun(burn ? captions : [], words, style, texts, trim, cutter?.fps ?? 0);
+      const run = still ? overlayAt(burn ? captions : [], words, style, texts, trim, still.at, cutter?.fps ?? 0) : overlayRun(burn ? captions : [], words, style, texts, trim, cutter?.fps ?? 0);
       const textById = new Map(texts.map((t) => [t.id, t]));
       // One frame cut at a time: the video off screen can show only one.
       let cutting: Promise<unknown> = Promise.resolve();
@@ -353,7 +384,7 @@ export const exportVideoMp4 = async ({
     }
 
     // Each clip's picture as the preview draws it (insertLayers): bottom track first, so each is laid over the ones under it; one copy of a file used by several clips.
-    const sent = new Map<File, string>();
+    const sent = still?.job.files ?? new Map<File, string>();
     const videoClips = layers.flatMap((layer) => {
       const known = sent.get(layer.file);
       const file = known ?? `insert_${pad5(sent.size)}.media`;
@@ -363,14 +394,15 @@ export const exportVideoMp4 = async ({
     const ext = (videoName.split('.').pop() || '').toLowerCase();
     const total = video.size + dub.size + tracks.reduce((s, t) => s + t.size, 0) + videoClips.reduce((sum, clip) => sum + (clip.upload ? clip.blob.size : 0), 0) || 1;
     onProgress?.({ phase: 'upload', share: 0, encoder: null });
-    if (!nothingUnder) await apiPutBlobWithProgress(`${base}/files/video.${VIDEO_EXTS.has(ext) ? ext : 'mp4'}`, video, {
+    if (!nothingUnder && !still?.job.sent) await apiPutBlobWithProgress(`${base}/files/video.${VIDEO_EXTS.has(ext) ? ext : 'mp4'}`, video, {
       signal,
       onProgress: (sent) => onProgress?.({ phase: 'upload', share: sent / total, encoder: null }),
     });
-    await apiPutBlobWithProgress(`${base}/files/dub.${dub.type.includes('mpeg') ? 'mp3' : 'wav'}`, dub, {
+    if (!still?.job.sent) await apiPutBlobWithProgress(`${base}/files/dub.${dub.type.includes('mpeg') ? 'mp3' : 'wav'}`, dub, {
       signal,
       onProgress: (sent) => onProgress?.({ phase: 'upload', share: (video.size + sent) / total, encoder: null }),
     });
+    if (still) still.job.sent = true;
     let sentBefore = video.size + dub.size;
     for (const [n, track] of tracks.entries()) {
       const before = sentBefore;
@@ -404,6 +436,7 @@ export const exportVideoMp4 = async ({
       ...(nothingUnder && { nothingUnder, clear: true, codec: 'vp9' }),
       start: trim.start,
       end: trim.end,
+      ...(still && { still: still.at }),
       // V1 pieces cut away in Video edit: the server leaves them out after drawing everything else.
       ...(trim.removed?.length && { cuts: trim.removed }),
       // V1's pieces rearranged: the server makes the video as V1 plays it first.
@@ -499,11 +532,7 @@ export const exportVideoMp4 = async ({
     if (!rendering) drop();
     throw err;
   } finally {
-    if (cutter) {
-      cutter.video.removeAttribute('src');
-      cutter.video.load();
-      URL.revokeObjectURL(cutter.url);
-    }
+    if (!still) closeCutter(cutter);
   }
 };
 

@@ -21,6 +21,14 @@ Read dhvani_app_video_timeline first. Pass the projectId and a change to dhvani_
 }
 ```
 
+### Looking at the open project
+
+dhvani_app_frames shows up to 8 moments of the open project as JPEGs, with the captions, texts, motion comps and clips on screen at each. The MP4's own maker draws them (exportVideoMp4 with `still`, renderVideoExport with `request.still`), so they are the frames the MP4 will have, without exporting one. The video is sent to the local server once and kept there for five minutes after the last look. Stabilise needs the whole stretch and is left out. Video edit opens in the window, as it has the captions, trim and size worked out.
+
+### Motion comps
+
+dhvani_app_add_comp and dhvani_app_edit_comp take whole comps or single steps. dhvani_app_comp_presets with `part` explains what their descriptions only name: solid3D, particles, bend, camera and code, each with its settings and an example that draws as it stands. An effect, layer type, setting, blend, surface or particle shape the engine does not know is named in `ignored`.
+
 ## Local files and exported projects
 
 1. Inspect the source with dhvani_video_inspect. Use dhvani_video_frames with file and times for pictures. Supplying projectId adds transcript speaker labels on the project clock. Face boxes are normalized x, y, width, height. They are estimates for frontal faces.

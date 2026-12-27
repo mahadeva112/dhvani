@@ -38,6 +38,7 @@ const FILE_NAME = /^(video\.(mp4|mov|mkv|webm|m4v|avi|mts|mpg|mpeg|wmv)|insert_\
 const CAPTION_FILE = /^c_\d{5}\.png$/;
 const INSERT_FILE = /^insert_\d{5}\.media$/;
 const CUT_FILE = /^cut_\d{5}\.ivf$/;
+const STILL_FILE = 'still.jpg';
 
 export const QUALITIES = ['high', 'standard', 'small'];
 
@@ -50,14 +51,18 @@ export const jobFile = (id, name, root = ROOT) => {
   return dir && typeof name === 'string' && FILE_NAME.test(name) ? path.join(dir, name) : null;
 };
 
-/** Starts a job: its own folder for the files to come. Jobs a day old or more are cleared first. */
+/**
+ * Starts a job: its own folder for the files to come. Jobs a day old or more
+ * are cleared first; one that made stills after a quarter of an hour, as the
+ * page drops it five minutes after the last look unless the app was closed.
+ */
 export const startJob = async (root = ROOT) => {
   await fs.promises.mkdir(root, { recursive: true });
-  const day = Date.now() - 24 * 3600 * 1000;
+  const minutes = (n) => Date.now() - n * 60_000;
   for (const name of await fs.promises.readdir(root).catch(() => [])) {
     const dir = path.join(root, name);
     const stat = await fs.promises.stat(dir).catch(() => null);
-    if (stat && stat.mtimeMs < day) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    if (stat && stat.mtimeMs < minutes(fs.existsSync(path.join(dir, STILL_FILE)) ? 15 : 24 * 60)) await fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
   const id = randomUUID();
   await fs.promises.mkdir(path.join(root, id));
@@ -1196,13 +1201,17 @@ export const graphInFile = async (args, dir) => {
   return [...args.slice(0, at), '-filter_complex_script', file, ...args.slice(at + 2)];
 };
 
-/** `dubReady`: the dub given is the finished sound of this very stretch (soundRender.js), so it is read from its start. */
-export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
+/**
+ * `dubReady`: the dub given is the finished sound of this very stretch (soundRender.js), so it is read from its start.
+ * `videoFrom`: the second of the timeline the video file starts at (a still's rearranged V1 is made only round its moment).
+ * `still`: no video but one picture, a JPEG of what shows `still` seconds into the stretch (`stillMatrix`: the colours of a file that does not say its own).
+ */
+export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatrix = 'auto', sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   // ReviewPicture holds V1's last frame under later clips. A trim may begin entirely in that tail.
   const extend = sourceDuration > 0 && start + duration > sourceDuration;
   const tailOnly = extend && start >= sourceDuration;
-  const pictureSeek = tailOnly ? ['-sseof', '-1'] : seek;
+  const pictureSeek = tailOnly ? ['-sseof', '-1'] : videoFrom > 0 ? ['-ss', Math.max(0, start - videoFrom).toFixed(3)] : seek;
   const args = ['-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1', ...pictureSeek, '-i', video, ...(dubReady ? [] : seek), '-i', dub];
   for (const track of tracks) args.push(...seek, '-i', track);
   const captionsAt = 2 + tracks.length;
@@ -1246,7 +1255,8 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
     for (const [n, fx] of mainFx.entries()) {
       const at = mainFxSpan(fx, { start, end: start + duration, sourceDuration });
       if (!at) continue;
-      args.push(...(at.seek > 0 ? ['-ss', at.seek.toFixed(3)] : []), '-i', video);
+      const from = Math.max(0, at.seek - videoFrom);
+      args.push(...(from > 0 ? ['-ss', from.toFixed(3)] : []), '-i', video);
       const input = `[${next++}:v]`;
       let image = null;
       if (fx.imageFile) {
@@ -1375,6 +1385,14 @@ export const buildExportArgs = ({ video, sourceDuration = null, dub, dubReady = 
       filters.push(`${labelled ? picture : `${scaled},${graded ? `${graded},` : ''}`}format=${pix}[v]`);
     }
     videoOut = '[v]';
+  }
+  if (still !== null) {
+    // Every frame up to the moment is written over the one before, so the file ends as the one on screen then. No sound.
+    // By way of RGB: ffmpeg 7 leaves the matrix as it is from one YUV to another, and the colours come out wrong.
+    // A frame that starts at the very moment counts: files that keep whole milliseconds (WebM, MKV) are up to one off, and trim rounds once more.
+    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${stillMatrix},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
+    args.push('-filter_complex', filters.join(';'), '-map', '[still]', '-an', '-q:v', '3', '-update', '1', '-y', output);
+    return args;
   }
   const gain=(key,min=-12,max=12)=>Number.isFinite(master?.[key])?Math.max(min,Math.min(max,master[key])):0;
   const voice=gain('voice',-60);
@@ -1568,6 +1586,44 @@ const writeLookFiles = async (look, dir, name) => {
   }
 };
 
+/**
+ * The stretch of a rearranged V1 a still needs: a little round its moment (a
+ * Smooth Cut looks at both its sides), and what a speed ramp over it reads.
+ * `skip` is where its file starts, on a whole frame.
+ */
+export const stillSpan = (request, fps) => {
+  const [start, end] = [Number(request.start) || 0, Number(request.end)];
+  const read = mainFxSettings(request.mainFx, start, end).flatMap((fx) => mainFxSpan(fx, { start, end }) ?? []);
+  const from = Math.min(start - 2, ...read.map((r) => r.seek - 0.5));
+  const skip = Math.max(0, Math.floor(from * fps) / fps);
+  return { start: skip, end: Math.max(end + 2, ...read.map((r) => r.seek + r.fileSpan + 0.5)), skip };
+};
+
+/**
+ * A still's request with its stretch starting on a frame of the video, as the
+ * MP4's does: moves are worked out frame by frame from there, so a start
+ * between two frames would show them up to a frame behind. What is timed from
+ * the start goes with it.
+ */
+export const stillOnFrame = (request, fps) => {
+  // 29.97 is 30000/1001: over an hour the difference is frames.
+  const film = (Math.ceil(fps) * 1000) / 1001;
+  const exact = Math.abs(film - fps) < 0.006 ? film : fps;
+  const asked = Math.max(0, Number(request.start) || 0);
+  // A hair early, so that frame is never left out by a rounding.
+  const start = Math.max(0, Math.floor(asked * exact + 1e-6) / exact - 0.002);
+  const later = asked - start;
+  const moved = (list) => (Array.isArray(list) ? list.map((k) => (Number.isFinite(Number(k?.t)) ? { ...k, t: Number(k.t) + later } : k)) : list);
+  return {
+    ...request,
+    start,
+    ...(request.transformKeys && typeof request.transformKeys === 'object' && { transformKeys: Object.fromEntries(Object.entries(request.transformKeys).map(([k, list]) => [k, moved(list)])) }),
+    ...(request.crop && typeof request.crop === 'object' && { crop: { ...request.crop, path: moved(request.crop.path) } }),
+    // The one picture drawn over it stays through the whole stretch.
+    ...(Array.isArray(request.captions) && { captions: request.captions.map((c) => ({ ...c, duration: Number(c?.duration) + later + 1 })) }),
+  };
+};
+
 /** The detect pass of Stabilise over `span` seconds of a file from `seek`, its moves written to `result`. */
 const stabiliseArgs = (file, seek, span, result) => ['-hide_banner', '-loglevel', 'error', '-nostats', ...(seek > 0 ? ['-ss', seek.toFixed(3)] : []), '-i', file, '-t', (span + 0.2).toFixed(3), '-an', '-vf', `vidstabdetect=shakiness=6:accuracy=12:fileformat=1:result=${filterPath(result)}`, '-f', 'null', '-'];
 
@@ -1581,6 +1637,9 @@ const stabiliseArgs = (file, seek, span, result) => ['-hide_banner', '-loglevel'
  * The job's track_NN files are mixed in with the dub.
  * `onProgress` hears the share made (0..1), `onEncoder` the encoder used.
  * Tries the fastest encoder, then the next if one fails part way.
+ * With `request.still` (seconds of the timeline, inside the stretch) it makes no
+ * video: it answers with that one frame as the MP4 would show it, a JPEG in
+ * base64, and leaves the job's files for the next one.
  */
 export const renderVideoExport = async (id, request, { signal, onProgress, onEncoder, root = ROOT, folder = videosFolder() } = {}) => {
   const dir = jobDir(id, root);
@@ -1611,6 +1670,10 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const binary = await ffmpegBinary();
   if (!binary) throw new ApiError('Making the MP4 needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
   let videoReport = (await mediaReport(video)) || '';
+  const still = Number.isFinite(request.still) ? request.still : null;
+  if (still !== null) request = stillOnFrame(request, reportFps(videoReport));
+  /** The second of the timeline `video` starts at: 0, but for a still's rearranged V1. */
+  let videoFrom = 0;
   // V1's pieces rearranged: the video made as V1 plays it first, and everything below reads that.
   const runs = runSettings(request.runs);
   if (runs && runs.length === 0) throw new ApiError('V1 has nothing on it: put a piece of the video back before exporting.', { status: 400, code: 'export_all_cut' });
@@ -1622,8 +1685,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     const place = {
       dir,
       fps: reportFps(videoReport),
-      start: Math.max(0, Number(request.start) || 0),
-      end: Number(request.end) > 0 ? Number(request.end) : undefined,
+      ...(still === null ? { start: Math.max(0, Number(request.start) || 0), end: Number(request.end) > 0 ? Number(request.end) : undefined } : stillSpan(request, reportFps(videoReport))),
       run: (args, onTime) => runWithProgress(binary, args, { signal, onTime }),
       graph: (args) => graphInFile(args, dir),
     };
@@ -1636,12 +1698,14 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       onShare: (share) => onProgress?.(share),
     });
     // V1's sound cut apart from its picture (J and L cuts).
-    const soundRuns = runSettings(request.soundRuns);
+    const soundRuns = still === null ? runSettings(request.soundRuns) : null;
+    videoFrom = place.skip ?? 0;
     if (soundRuns && readStreams(videoReport).audioCodec) video = await arrangeSound(file, video, soundRuns, place);
     onProgress?.(0);
     videoReport = (await mediaReport(video)) || '';
   }
   const streams = readStreams(videoReport);
+  if (videoFrom > 0 && streams.duration) streams.duration += videoFrom;
   const fps = reportFps(videoReport);
   if (!streams.width || !streams.height) throw new ApiError('This video has no picture to export.', { status: 422, code: 'no_video' });
   const originalDb = original !== null && streams.audioCodec ? original : null;
@@ -1763,7 +1827,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       const run = (args) => runWithProgress(binary, args, { signal });
       const still = async (number, name) => {
         const file = path.join(dir, name);
-        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', ((number + 0.5) * frame).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', HDR_TO_NORMAL] : []), file]);
+        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, (number + 0.5) * frame - videoFrom).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', HDR_TO_NORMAL] : []), file]);
         if (!fs.existsSync(file)) throw new Error('no picture there');
         return file;
       };
@@ -1783,6 +1847,20 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const { dub, report: autoDialogue } = !blank && request.autoDialogue !== false
     ? await fitExportDialogue(video, originalDub, { signal, pauseOnly: request.pauseOnly === true })
     : { dub: originalDub, report: { state: 'off' } };
+  if (still !== null) {
+    const file = path.join(dir, STILL_FILE);
+    // A file that does not say its colours is read as players read it: a large picture is BT.709.
+    const stillMatrix = pictureFormat(videoReport).colour.length === 0 && streams.height >= 720 ? 'bt709' : 'auto';
+    const draw = async (at) => {
+      await fs.promises.rm(file, { force: true });
+      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, stillMatrix, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
+      return fs.promises.readFile(file).catch(() => null);
+    };
+    // A video with no frame of its own for a while (a screen recording) has none up to the moment: the next one then.
+    const picture = (await draw(still - start)) ?? (await draw(duration));
+    if (!picture) throw new ApiError('The video has no picture at that time.', { status: 422, code: 'no_video' });
+    return { still: picture.toString('base64'), width, height };
+  }
   // The format (pack 3): codec and its file type, frame rate, bitrate, sound.
   const codec = exportCodec(request.codec);
   const { ext, label: formatLabel } = EXPORT_CODECS[codec];
