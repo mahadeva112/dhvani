@@ -7,6 +7,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Back to where you were listening
+
+- **A wrong key or click no longer loses your place on a long track.** In Audio edit and Video edit, **Alt + ←** or the ← beside the large timecode goes back to where you were listening, and plays on if it was playing. Alt + → goes forward again.
+- **Moved far away, the timeline says so**: "Back to 12:29" shows beside the timecode for a few seconds. The ← stays after that, and a small mark on the scroll bar shows where it goes.
+- **▾ beside it lists the last 20 places**, by day: the time, the line said there and how long you listened. Picking an older one keeps the others.
+- **It starts at the beginning of the sentence** you were hearing; stopped somewhere, it is that exact spot.
+- Each project keeps its own on this computer, also after Dhvani is closed. A place passed through in under two seconds is not kept, so two wrong keys in a row still lead back.
+
+### The scroll bar under the tracks only scrolls
+
+- **Drag it anywhere, its ends too, and the timeline moves along; the zoom stays as it is.** On a long dub its small thumb was mostly the two ends that zoomed. The same in Audio edit and Video edit. Zoom is on Ctrl + scroll, = and −, the slider and Shift + Z, as before.
+
 ### Several projects open, and work copied from one to another
 
 - **Copy in one project, paste in another.** Ctrl + C on clips, texts and looks in Video edit, open the other project, Ctrl + V: they land at the playhead with the gaps between them and all their settings. A clip brings its sound and its file. One Undo takes it all off. Copying from one timeline of a project to another works the same way.

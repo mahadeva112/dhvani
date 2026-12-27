@@ -133,6 +133,7 @@ import { chatFor, type FrameShot } from '../services/editChatStore';
 import { updateVideoInserts } from '../services/videoInsertAudio';
 import { copiedNow, fromElsewhere, setCopied, textOfCaption, type CopiedPicture } from '../services/projectClipboard';
 import { goingBackTo, keepView, viewToRestore } from '../services/openProjects';
+import { quietly } from '../services/playedPlaces';
 import type { CopyDesk } from './copyDesk';
 import { StoryPanel, useStory, type StoryDesk } from './StoryPanel';
 import { SuperTextCard } from './SuperTextCard';
@@ -1799,7 +1800,7 @@ export const VideoEditWindow: React.FC<{
         const dt = Math.min(0.1, (now - last) / 1000);
         last = now;
         pos = skipRemoved(Math.max(0, pos - dt * sh.speed), { start: 0, end: Infinity, removed: removedRef.current }, true);
-        keys().seek(pos);
+        quietly(() => keys().seek(pos));
         if (pos <= 0) {
           stopReverse();
           return;
@@ -2617,20 +2618,20 @@ export const VideoEditWindow: React.FC<{
     if (roundPlay) {
       setRoundPlay(null);
       if (clock.isPlaying) onTogglePlay();
-      if (trimCut) onSeek(trimCut.at);
+      if (trimCut) quietly(() => onSeek(trimCut.at));
       return;
     }
     if (!trimCut) return;
     const span = { from: Math.max(0, trimCut.at - 1.5), to: trimCut.at + 1.5 };
     setRoundPlay(span);
-    onSeek(span.from);
+    quietly(() => onSeek(span.from));
     if (!clock.isPlaying) onTogglePlay();
   };
   useEffect(() => {
     if (!roundPlay) return;
     const timer = window.setInterval(() => {
       const t = clipKeys.current.at();
-      if (t >= roundPlay.to || t < roundPlay.from - 0.3) clipKeys.current.seek(roundPlay.from);
+      if (t >= roundPlay.to || t < roundPlay.from - 0.3) quietly(() => clipKeys.current.seek(roundPlay.from));
     }, 40);
     return () => window.clearInterval(timer);
   }, [roundPlay]);
@@ -2812,7 +2813,7 @@ export const VideoEditWindow: React.FC<{
     if (t < end - 0.05 && t > start - 0.3) return;
     if (performance.now() - lastLoop.current < 250) return;
     lastLoop.current = performance.now();
-    onSeek(start);
+    quietly(() => onSeek(start));
   });
   // Playing (or J going back), the playhead jumps over a piece cut out, as the MP4 will.
   const removedRef = useRef(trimNow.removed);
@@ -2823,7 +2824,7 @@ export const VideoEditWindow: React.FC<{
     const to = skipRemoved(t, { start: 0, end: Infinity, removed: removedRef.current });
     if (to === t || performance.now() - lastSkip.current < 250) return;
     lastSkip.current = performance.now();
-    onSeek(to);
+    quietly(() => onSeek(to));
   });
   clipKeys.current.focus = focus;
   const [aspect, setAspect] = useState<number | null>(null);
@@ -5337,13 +5338,13 @@ export const VideoEditWindow: React.FC<{
         const back = previewBack.current;
         previewBack.current = null;
         if (playRef.current.playing) playRef.current.toggle();
-        playRef.current.seek(back);
+        quietly(() => playRef.current.seek(back));
       }
       return;
     }
     if (previewBack.current === null) previewBack.current = playRef.current.at;
     const run = () => {
-      playRef.current.seek(Math.max(0, playsAt - 0.8));
+      quietly(() => playRef.current.seek(Math.max(0, playsAt - 0.8)));
       if (!playRef.current.playing) playRef.current.toggle();
     };
     run();

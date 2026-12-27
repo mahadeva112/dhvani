@@ -183,6 +183,7 @@ import { SyncProgressPage, useSyncPageView, useSyncRun } from './SyncProgressPag
 import { SyncAlignmentView } from './SyncAlignmentView';
 import { LinePair } from './LinePair';
 import { TimingLineCard } from './TimingLineCard';
+import type { PlayedControl } from './PlayedBack';
 import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditPanels, useFillWindow } from './AudioEditPanels';
 import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { describeChange, joinPresetLabel, pickLengthByHand, presetName } from './SyncJoinSettings';
@@ -809,6 +810,8 @@ interface ExpressDubWizardProps {
   getLiveTime?: () => number | null;
   duration: number;
   onSeek: (time: number) => void;
+  /** Where the user was listening on the timeline, to go back to (Audio edit, Video edit). */
+  played?: PlayedControl;
   trackMode: 'source' | 'synth' | 'both';
   /** Switches what is heard as one action; see TrackSwitchOptions. */
   onTrackModeChange: (mode: 'source' | 'synth' | 'both', options?: TrackSwitchOptions) => void;
@@ -1026,6 +1029,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   getLiveTime,
   duration,
   onSeek,
+  played,
   trackMode,
   onTrackModeChange,
   mixerLevels,
@@ -7176,6 +7180,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   isPlaying={isPlaying}
                   getLiveTime={getLiveTime}
                   onSeek={onSeek}
+                  played={played}
                   onPlayFrom={(t) => {
                     onSeek(t);
                     if (!isPlaying) onTogglePlay();
