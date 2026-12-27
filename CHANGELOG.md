@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Motion: the first code expression
+
+- **The first `js:` expression no longer fails on a slow or busy computer.** Each one has 20 ms, and the first also paid for its engine starting, which could take all of it. The engine now starts before anything is timed. The limit is the same, and code that never ends is still stopped.
+
 ### The right format for each kind of video
 
 - **A format says which videos it is for.** The Formats window has a new line, For which videos, such as "question and answer reels". Formats saved before are as they were, with the line empty.
