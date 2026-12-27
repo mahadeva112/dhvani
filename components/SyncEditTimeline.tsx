@@ -67,6 +67,8 @@ import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
+import { BackButtons, BackLabel, PlacesList, useJustLeft, usePlayedState, type PlayedControl } from './PlayedBack';
+import { AROUND, landingOf, lineSaidAt, type PlayedPlace } from '../services/playedPlaces';
 import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -1261,6 +1263,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Space', 'Play or pause'],
       ['/', 'Play from the picked line'],
       ['Home  End', 'To the start, to the end'],
+      ['Alt + ←   Alt + →', 'Back to where you were listening, and forward again'],
     ],
   },
   {
@@ -1339,43 +1342,33 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
 ];
 
 /**
- * Video edit's scrollbar, as Resolve's and REAPER's: a thumb as wide as the
- * stretch on screen. Drag it to scroll, drag either end to zoom, click the
- * track to jump there.
+ * The scroll bar under the lanes: a thumb as wide as the stretch on screen.
+ * Drag it anywhere to scroll, click the track to jump there. It only scrolls
+ * (user, 2026-12-27): zooming by its ends took most of a long dub's small
+ * thumb, so a drag meant to scroll zoomed instead.
  */
 const TimelineScrollbar: React.FC<{
   total: number;
   start: number;
   span: number;
+  /** Where Back goes (Alt + ←): a small mark. */
+  mark?: number | null;
   onScroll: (start: number) => void;
-  onResize: (span: number, start: number) => void;
-}> = ({ total, start, span, onScroll, onResize }) => {
+}> = ({ total, start, span, mark = null, onScroll }) => {
   const track = useRef<HTMLDivElement>(null);
   const len = Math.max(total, span, 1e-6);
-  const shortest = Math.min(0.5, len);
   const left = clamp(start / len, 0, 1) * 100;
   const width = clamp((span / len) * 100, 1.5, 100);
-  const drag = (e: React.PointerEvent<HTMLElement>, mode: 'move' | 'left' | 'right') => {
+  const drag = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0 || !track.current) return;
     e.preventDefault();
     e.stopPropagation();
     const perPx = len / Math.max(1, track.current.getBoundingClientRect().width);
     const x0 = e.clientX;
     const s0 = start;
-    const e0 = start + span;
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => {
-      const d = (ev.clientX - x0) * perPx;
-      if (mode === 'move') onScroll(clamp(s0 + d, 0, Math.max(0, len - span)));
-      else if (mode === 'left') {
-        const from = clamp(s0 + d, 0, e0 - shortest);
-        onResize(e0 - from, from);
-      } else {
-        const to = clamp(e0 + d, s0 + shortest, len);
-        onResize(to - s0, s0);
-      }
-    };
+    const move = (ev: PointerEvent) => onScroll(clamp(s0 + (ev.clientX - x0) * perPx, 0, Math.max(0, len - span)));
     const up = () => {
       target.removeEventListener('pointermove', move);
       target.removeEventListener('pointerup', up);
@@ -1406,14 +1399,12 @@ const TimelineScrollbar: React.FC<{
       className="relative h-2.5 my-1 rounded-full bg-slate-950 border border-edge cursor-default"
     >
       <div
-        onPointerDown={(e) => drag(e, 'move')}
-        title={whole ? 'The whole timeline is on screen: drag an end to zoom in' : 'Drag to scroll · drag an end to zoom'}
-        className={`group absolute -top-px -bottom-px rounded-full ${whole ? 'bg-slate-700/50 hover:bg-slate-600/60' : 'bg-slate-600/80 hover:bg-slate-500'}`}
+        onPointerDown={drag}
+        title={whole ? 'The whole timeline is on screen' : 'Drag to scroll'}
+        className={`absolute -top-px -bottom-px rounded-full ${whole ? 'bg-slate-700/50 hover:bg-slate-600/60' : 'bg-slate-600/80 hover:bg-slate-500'}`}
         style={{ left: `${left}%`, width: `${width}%` }}
-      >
-        <span onPointerDown={(e) => drag(e, 'left')} className="absolute left-0 inset-y-0 w-2 rounded-l-full cursor-ew-resize group-hover:bg-slate-300/50" />
-        <span onPointerDown={(e) => drag(e, 'right')} className="absolute right-0 inset-y-0 w-2 rounded-r-full cursor-ew-resize group-hover:bg-slate-300/50" />
-      </div>
+      />
+      {mark !== null && <span aria-hidden="true" className="absolute inset-y-0 w-0.5 -ml-px rounded-full bg-indigo-300 pointer-events-none" style={{ left: `${clamp(mark / len, 0, 1) * 100}%` }} />}
     </div>
   );
 };
@@ -1970,6 +1961,8 @@ export const SyncEditTimeline: React.FC<{
   pickRequest?: { key: string; n: number; play?: boolean } | null;
   /** Told whether clips have a colour per line, so the page's list matches them. */
   onClipsByLine?: (on: boolean) => void;
+  /** The places the user listened at, to go back to: ← beside the timecode, Alt + ← and →. */
+  played?: PlayedControl;
   /** Told how tall the ruler and the tracks are at their own sizes, so the page leaves them that much when it can. */
   onTracksHeight?: (px: number) => void;
   /** The Mixer, open at the lanes' right: the original's and the whole dub's strips, and what comes out; the speakers and the tracks are added here. */
@@ -2035,6 +2028,7 @@ export const SyncEditTimeline: React.FC<{
   onClipsByLine,
   onTracksHeight,
   mixer = null,
+  played,
 }) => {
   const [showHelp, setShowHelp] = useState(false);
   const compactVideo = extraLanes !== undefined;
@@ -5165,6 +5159,41 @@ export const SyncEditTimeline: React.FC<{
   // ---- Keys ----
 
   const rootRef = useRef<HTMLDivElement>(null);
+
+  /*
+   * Back to where the user was listening (Mock 1, 2026-12-27): on a long track
+   * a wrong key or click takes the playhead away, and the place is gone.
+   */
+  const playedState = usePlayedState(played);
+  const saidLines = useMemo(() => chunks.filter((c) => !c.file && (!c.original || c.standsFor)).map((c) => ({ key: c.key, start: c.part.start, line: c.standsFor ?? c.key })), [chunks]);
+  const landsAt = (place: PlayedPlace) => landingOf(place, saidLines, zoom.start);
+  const wordsOf = (place: PlayedPlace) => {
+    const line = lineSaidAt(saidLines, place.t);
+    const n = line ? unitIndexByKey.get(line.line) : undefined;
+    return n === undefined ? '' : `${n + 1} · ${unitByKey.get(line!.line)?.text ?? ''}`;
+  };
+  const goPlayed = (way: 'back' | 'forward' | number) => {
+    zoom.setFollow(true);
+    justLeft.close();
+    setPlacesOpen(false);
+    if (!played?.go(way, landsAt)) say(way === 'forward' ? 'Nowhere to go forward to: Alt + → undoes Alt + ←.' : 'Nowhere to go back to yet: the places you listen at are kept here.');
+  };
+  const justLeft = useJustLeft(playedState.jumps);
+  const [placesOpen, setPlacesOpen] = useState(false);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const backTo = playedState.last ? landsAt(playedState.last) : null;
+  // Not for a click a little way off, with the old place still in sight.
+  const showBack = justLeft.on && backTo !== null && (backTo < windowStart || backTo > windowStart + windowSeconds || Math.abs(currentTime - backTo) > AROUND);
+  const backProps = {
+    state: playedState,
+    listOpen: placesOpen,
+    onBack: () => goPlayed('back'),
+    onList: () => setPlacesOpen((open) => !open),
+    timeOf: (place: PlayedPlace) => landsAt(place) + zoom.lead,
+    wordsOf,
+    hover: justLeft.hover,
+  };
+
   /**
    * Home and End put the playhead at the start and the end, and Shift + Z shows
    * the whole track and, pressed again, the zoom it left, as in DaVinci Resolve: wherever focus is while the editor
@@ -5172,7 +5201,10 @@ export const SyncEditTimeline: React.FC<{
    */
   const globalKeys = useRef<(e: KeyboardEvent) => void>(() => {});
   globalKeys.current = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    // Alt + ← and →, as a browser's Back and Forward (which they must not be here): where the user was listening.
+    const travel = played && e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
+    if (e.altKey && !travel) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     // A window over the timeline takes the keys, unless the timeline is inside it (Video edit).
@@ -5183,7 +5215,8 @@ export const SyncEditTimeline: React.FC<{
       zoom.setFollow(true);
       onSeek(time);
     };
-    if (e.key === 'Home') jumpTo(zoom.start);
+    if (travel) goPlayed(e.key === 'ArrowLeft' ? 'back' : 'forward');
+    else if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
     // Resolve's marker keys: Shift + M a marker at the playhead (on one, its dialog), Shift + ↑ ↓ the one before, after.
@@ -6839,6 +6872,7 @@ export const SyncEditTimeline: React.FC<{
                 className="text-[20px] leading-none font-medium text-slate-50 tracking-[0.03em]"
               />
             )}
+            {played && <BackButtons ref={backButton} {...backProps} joined={showBack} />}
             {/* Mock C: only the timecode, large; the length is under the picture, a speed shows beside it while it is not 1× */}
             {videoBridge?.corner && (videoBridge.corner.back || videoBridge.corner.rate !== 1) && (
               <span className="flex items-center gap-1.5 text-[9.5px] text-slate-500">
@@ -7042,6 +7076,7 @@ export const SyncEditTimeline: React.FC<{
             {/* Video edit: the playhead's red flag in the ruler itself, as Resolve, so it stays in sight over the sticky ruler */}
             {/* A pixel over the ruler's own bottom line, so the playhead goes on into the tracks unbroken (user, 2026-12-22) */}
             <Playhead ref={playheadRef(2)} cap className="z-10 -bottom-px" />
+            {showBack && <BackLabel {...backProps} />}
           </div>
         );
         const markerLines = () => (
@@ -7568,7 +7603,7 @@ export const SyncEditTimeline: React.FC<{
         );
       })()}
 
-      {/* A plain scrollbar under the lanes, as in Resolve and REAPER: drag it to scroll, drag an end to zoom (Edit timing and Video edit alike) */}
+      {/* A plain scrollbar under the lanes, for scrolling only (Audio edit and Video edit alike) */}
       {(
         <div className={`grid ${headCols} shrink-0 ${compactVideo ? '-mt-1' : 'py-1 bg-slate-900 border-t border-black/50'}`}>
           <span aria-hidden="true" className={compactVideo ? undefined : 'bg-[#212126] border-r border-[#090909] -my-1'} />
@@ -7577,18 +7612,17 @@ export const SyncEditTimeline: React.FC<{
               total={scrollEnd}
               start={zoom.windowStart}
               span={windowSeconds}
+              mark={backTo}
               onScroll={(start) => {
                 zoom.setFollow(false);
                 zoom.scrollTo(start);
-              }}
-              onResize={(span, start) => {
-                zoom.setFollow(false);
-                zoom.zoomTo(span, start, 0);
               }}
             />
           </div>
         </div>
       )}
+
+      {played && <PlacesList anchor={placesOpen ? backButton.current : null} places={playedState.places} timeOf={backProps.timeOf} wordsOf={wordsOf} onPick={goPlayed} onClose={() => setPlacesOpen(false)} />}
 
       {!(compactVideo && videoBridge) && pickedLineBar}
 
