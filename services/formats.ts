@@ -111,6 +111,8 @@ export interface EditFormat {
   /** The project it was read from. */
   source: string;
   at: number;
+  /** Which videos it is for, in the user's words: what an AI goes by to pick one that was not named. */
+  uses: string;
   parts: FormatParts;
   /** Anything else, in words: AI apps follow it, the app itself does not. */
   rules: string;
@@ -372,10 +374,10 @@ export const cleanParts = (raw: unknown): FormatParts => {
 /** A format as it can be shown and used; null when it holds nothing. */
 export const cleanFormat = (raw: unknown): EditFormat | null => {
   const r = obj(raw);
-  const [id, name, rules] = [str(r.id, 80), str(r.name, 60), str(r.rules, 2000)];
+  const [id, name, rules, uses] = [str(r.id, 80), str(r.name, 60), str(r.rules, 2000), str(r.uses, 300)];
   const parts = cleanParts(r.parts);
   if (!id || !name || (!rules && !Object.keys(parts).length)) return null;
-  return { id, name, from: r.from === 'project' || r.from === 'ai' ? r.from : 'said', source: str(r.source, 200), at: Number(r.at) || 0, parts, rules };
+  return { id, name, from: r.from === 'project' || r.from === 'ai' ? r.from : 'said', source: str(r.source, 200), at: Number(r.at) || 0, uses, parts, rules };
 };
 /** The format a name (or an id) means: as written, else the only one that begins so. */
 export const findFormat = (formats: EditFormat[], asked: string): EditFormat | null => {

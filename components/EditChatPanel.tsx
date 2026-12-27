@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUp, Check, Frame, Image as ImageIcon, ImagePlus, Loader2, Plus, Square, SquareDashedMousePointer, Type, X } from 'lucide-react';
+import { ArrowUp, Check, ClipboardList, Frame, Image as ImageIcon, ImagePlus, Loader2, Plus, Square, SquareDashedMousePointer, Type, X } from 'lucide-react';
 import { beforeOf, CHAT_ZOOMS, clipOf, movePicture, type ChatDraft, type ChatPlace, type ChatZoom, type PictureDraft, type TextDraft } from '../services/editChat';
-import { chatFor, rowOf, type ChatDesk, type ChatMessage, type ChatRow, type EditChat, type FrameShot } from '../services/editChatStore';
+import { chatFor, rowOf, type ChatDesk, type ChatFormats, type ChatMessage, type ChatRow, type EditChat, type FrameShot } from '../services/editChatStore';
+import { takeOffFormat } from '../services/formats';
+import { findAnyFormat, formatsNow, loadFormats, putOnVideo, withReady } from '../services/formatStore';
 import { getGenerationModels, modelsFor, type GenerationModels } from '../services/mediaGeneration';
 import { fitToPicture } from '../services/sayIt';
 import type { TextItem } from '../services/textOverlay';
+import type { BatchJob } from '../types';
 import { isImageFile, videoInsertEnd, type VideoInsert } from '../services/videoEdit';
 import { ColorPicker } from './ColorPicker';
 import { InspectorCard } from './InspectorCard';
@@ -14,7 +17,8 @@ import { Select } from './Select';
  * Chat (Video edit's rail, Mock A, 2026-12-25, docs/chat-box-mock.html): say
  * what should be on the video, see it there as a draft, change it by saying
  * more or in the Inspector beside it, then Keep. Pictures are changed here
- * too, with a place marked on them if need be.
+ * too, with a place marked on them if need be. A saved format goes on by its
+ * name, or by the kind of video it is for (services/formats.ts).
  */
 
 const MODEL_KEY = 'dhvani.chat.pictureModel';
@@ -25,6 +29,8 @@ export const useEditChat = ({
   place,
   pickedId,
   takeFrame,
+  whole,
+  timeline,
   onKeep,
   onSeek,
 }: {
@@ -32,8 +38,12 @@ export const useEditChat = ({
   place: ChatPlace;
   pickedId: string | null;
   takeFrame: ((t: number) => Promise<FrameShot>) | null;
-  /** The drafts into the project, as one step; and what to pick after. */
-  onKeep: (clips: VideoInsert[], texts: TextItem[], last: ChatDraft | null) => void;
+  /** The project and how to change all of it, for a format; null in a nested timeline. */
+  whole: { project: BatchJob; apply: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => void } | null;
+  /** How long the timeline is, for a format. */
+  timeline: number;
+  /** The drafts into the project, as one step; and what to pick after. `format`: the one on the video is kept with them. */
+  onKeep: (clips: VideoInsert[], texts: TextItem[], last: ChatDraft | null, format: boolean) => void;
   onSeek: (t: number) => void;
 }) => {
   const chat = useMemo(() => chatFor(projectId), [projectId]);
@@ -53,8 +63,25 @@ export const useEditChat = ({
       // Kept for this window only.
     }
   };
-  const desk = useRef<ChatDesk>({ place, pickedId, takeFrame, model });
-  desk.current = { place, pickedId, takeFrame, model };
+  const now = useRef({ whole, length: timeline, aspect: place.aspect });
+  now.current = { whole, length: timeline, aspect: place.aspect };
+  const put = whole?.project.videoFormat;
+  const formatOn = put && !put.kept ? { id: put.id, name: put.name, noTitle: !put.textId && Boolean(findAnyFormat(formatsNow(), put.id)?.parts.title) } : null;
+  const formats: ChatFormats | null = whole && {
+    where: `${whole.project.id}/${whole.project.videoTimelines?.current ?? ''}`,
+    all: () => withReady(formatsNow()),
+    on: formatOn,
+    use: (format, words, signal) => {
+      const { project } = now.current.whole ?? whole;
+      // Put on again, or another in its place: the title keeps the words it has.
+      const text = project.videoFormat?.kept ? undefined : project.videoTexts?.find((t) => t.id === project.videoFormat?.textId);
+      return putOnVideo(project, format, words.title || !text ? words : { title: text.text, sub: text.sub }, () => now.current, (change, label) => now.current.whole?.apply(change, label), signal);
+    },
+    off: () => now.current.whole?.apply((job) => takeOffFormat(job), `Format off: ${formatOn?.name ?? ''}`),
+  };
+  const formatRow = chat.formatRow(formatOn);
+  const desk = useRef<ChatDesk>({ place, pickedId, takeFrame, model, formats });
+  desk.current = { place, pickedId, takeFrame, model, formats };
   const startOf = (d: ChatDraft) => (d.kind === 'text' ? [d.item.start, d.item.end] : [d.clip.start, videoInsertEnd(d.clip, place.length)]);
   /** A draft picked: the Inspector shows it, and the playhead goes to it. */
   const pick = (id: string) => {
@@ -87,12 +114,22 @@ export const useEditChat = ({
         chat.set({ note: err instanceof Error ? err.message : String(err) });
       }
     },
+    /** The reply whose format is on the video, not kept yet. */
+    formatRow,
+    /** A format kept on the Format page instead. */
+    formatKept: put?.kept ? put.id : null,
+    formatOff: () => formats && chat.formatOff(formats),
     keep: () => {
-      if (!chat.get().drafts.length || chat.get().busy) return;
+      if ((!chat.get().drafts.length && !formatRow) || chat.get().busy) return;
       const { clips, texts, last } = chat.kept(desk.current.place);
-      onKeep(clips, texts, last);
-      chat.done();
+      onKeep(clips, texts, last, Boolean(formatRow));
+      chat.done(formatRow);
     },
+    undoAll: () => {
+      chat.undoAll();
+      if (formatRow) formats?.off();
+    },
+    fresh: () => (formatRow ? chat.set({ note: 'Keep or undo the changes first.' }) : chat.fresh()),
   };
 };
 export type EditChatHost = ReturnType<typeof useEditChat>;
@@ -173,6 +210,33 @@ const Row: React.FC<{ row: ChatRow; host: EditChatHost; live: boolean }> = ({ ro
   );
 };
 
+/** A format put on the video by a reply: what it set, and off again. */
+const FormatRow: React.FC<{ m: Extract<ChatMessage, { who: 'app' }>; host: EditChatHost }> = ({ m, host }) => {
+  const { id, name, done, off } = m.format!;
+  const on = host.formatRow === m.id;
+  // Kept or taken back with the rest of its reply, which says so below it; changed on the Format page or by Ctrl + Z, it says so itself.
+  const gone = off ? m.state !== 'back' : m.state === 'draft' && !on && host.formatKept !== id;
+  const kept = !off && m.state === 'draft' && !on && !gone;
+  return (
+    <div className={`relative flex items-stretch rounded-md border ${on ? 'border-indigo-400/70 bg-indigo-500/10' : 'border-white/[0.08] bg-white/[0.03] opacity-55'}`}>
+      <div className="flex-1 min-w-0 flex items-start gap-2 p-1.5">
+        <span className="shrink-0 w-11 h-7 rounded-[4px] bg-indigo-500/20 text-indigo-200 grid place-items-center">
+          <ClipboardList className="w-3.5 h-3.5" aria-hidden="true" />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[12px] text-slate-100">{name}</span>
+          <span className="block text-[11px] leading-4 text-slate-400 [overflow-wrap:anywhere]">{gone ? 'Not on the video now' : kept ? 'In the project' : done.join(' · ')}</span>
+        </span>
+      </div>
+      {on && (
+        <button type="button" disabled={Boolean(host.state.busy)} onClick={host.formatOff} aria-label={`Take off ${name}`} title="Take this format off again" className="shrink-0 w-7 grid place-items-center text-slate-500 hover:text-white disabled:opacity-40 cursor-default">
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
+};
+
 const Said: React.FC<{ m: ChatMessage; host: EditChatHost; last: boolean }> = ({ m, host, last }) => {
   if (m.who === 'user')
     return (
@@ -189,6 +253,7 @@ const Said: React.FC<{ m: ChatMessage; host: EditChatHost; last: boolean }> = ({
   return (
     <div className="flex flex-col gap-1.5">
       {m.text && <p className="text-[12px] leading-[18px] text-slate-200 whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</p>}
+      {m.format && <FormatRow m={m} host={host} />}
       {m.rows.map((r) => (
         <Row key={r.draft} row={r} host={host} live={live} />
       ))}
@@ -203,7 +268,7 @@ const Said: React.FC<{ m: ChatMessage; host: EditChatHost; last: boolean }> = ({
   );
 };
 
-const EXAMPLES = ['এই লাইনে নদীর ছবি দাও, ধীরে জুম করো, ওপরে হলুদ লেখা দাও', 'इस लाइन पर सूर्योदय की तस्वीर लगाओ', 'Remove the pole from this frame'];
+const EXAMPLES = ['এই রিলটা “Quote” ফরম্যাটে করো', 'এই লাইনে নদীর ছবি দাও, ধীরে জুম করো, ওপরে হলুদ লেখা দাও', 'इस लाइन पर सूर्योदय की तस्वीर लगाओ', 'Remove the pole from this frame'];
 
 export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
   const { chat, state: s } = host;
@@ -218,6 +283,10 @@ export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
     // Without the list the saved model is used: the choice is just not shown.
     getGenerationModels('image', ctrl.signal).then(setModels, () => {});
     return () => ctrl.abort();
+  }, []);
+  useEffect(() => {
+    // Without them the chat has only the formats that come with Dhvani.
+    void loadFormats().catch(() => {});
   }, []);
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -238,7 +307,7 @@ export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
     // Not taken: it is back in the box, unless something else is typed there by now.
     if (!(await host.send(words)) && !chat.typed.trim()) setSay(words);
   };
-  const drafts = s.drafts.length;
+  const drafts = s.drafts.length + (host.formatRow ? 1 : 0);
   const fit = models ? modelsFor(models.models, 'image').fit : [];
   const lastApp = s.messages.map((m) => m.who).lastIndexOf('app');
   return (
@@ -269,10 +338,10 @@ export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
       </div>
       {drafts > 0 && (
         <div className="shrink-0 flex items-center gap-2 px-2.5 py-1.5 border-t border-edge bg-indigo-500/10">
-          <span className="flex-1 min-w-0 truncate text-[11px] text-slate-200" title="Only drafts until you keep them">
+          <span className="flex-1 min-w-0 truncate text-[11px] text-slate-200" title="Nothing of it stays until you keep it">
             {drafts} not kept yet
           </span>
-          <button type="button" onClick={() => chat.undoAll()} className="h-7 px-2.5 rounded-md border border-[#2a2c31] text-[12px] text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-default">
+          <button type="button" onClick={host.undoAll} className="h-7 px-2.5 rounded-md border border-[#2a2c31] text-[12px] text-slate-200 hover:bg-slate-800 whitespace-nowrap cursor-default">
             Undo all
           </button>
           <button type="button" onClick={host.keep} disabled={Boolean(s.busy)} className="h-7 px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-[12px] font-semibold text-white disabled:opacity-40 disabled:hover:bg-indigo-500 inline-flex items-center gap-1 cursor-default">
@@ -379,7 +448,7 @@ const Off: React.FC<{ label: string; onClick: () => void }> = ({ label, onClick 
 /** The panel's button in its head: an empty chat. */
 export const NewChatButton: React.FC<{ host: EditChatHost }> = ({ host }) =>
   host.state.messages.length === 0 ? null : (
-    <button type="button" onClick={() => host.chat.fresh()} className="h-6 px-1.5 shrink-0 rounded inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap cursor-default">
+    <button type="button" onClick={host.fresh} className="h-6 px-1.5 shrink-0 rounded inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-white hover:bg-slate-800 whitespace-nowrap cursor-default">
       <Plus className="w-3.5 h-3.5" />
       New chat
     </button>

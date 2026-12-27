@@ -50,8 +50,19 @@ test('what is said goes to the model with the looks it may pick and the format b
 });
 
 test('an answer of the wrong shape gives nothing to save', () => {
-  assert.deepEqual(readSaid(null), { name: '', spec: {}, rules: '', ask: '' });
-  assert.deepEqual(readSaid({ name: 'Reel', spec: [1], rules: ['a', 2, 'b'], ask: 5 }), { name: 'Reel', spec: {}, rules: 'a\nb', ask: '' });
+  assert.deepEqual(readSaid(null), { name: '', spec: {}, rules: '', uses: '', ask: '' });
+  assert.deepEqual(readSaid({ name: 'Reel', spec: [1], rules: ['a', 2, 'b'], ask: 5 }), { name: 'Reel', spec: {}, rules: 'a\nb', uses: '', ask: '' });
+});
+
+test('which videos a format is for is asked of the model, read, and kept with it', () => {
+  assert.match(sayPrompt(sayRequest({ say: 'x' })), /"uses": which videos the format is for/);
+  assert.equal(readSaid({ uses: ' প্রশ্নোত্তরের রিল ' }).uses, 'প্রশ্নোত্তরের রিল');
+  const file = at();
+  openFormats(file);
+  writeFormats({ formats: [{ ...one('a'), uses: 'সৎসঙ্গের রিল' }, one('old')] }, 0);
+  openFormats(file);
+  assert.deepEqual(readFormats().formats.map((f) => f.uses), ['সৎসঙ্গের রিল', '']);
+  openFormats(null);
 });
 
 test('an end card’s file is kept once, only its own kinds, and goes with the last format that has it', () => {

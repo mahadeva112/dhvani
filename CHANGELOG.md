@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The right format for each kind of video
+
+- **A format says which videos it is for.** The Formats window has a new line, For which videos, such as "question and answer reels". Formats saved before are as they were, with the line empty.
+- **Chat in Video edit knows your formats.** Say "make this a Satsang reel", in any language, and it goes on the video; give the title's words in quotes and they go in too. Say only what kind of reel it is, and Chat takes the one format that is for it, and says which. When none or several could be meant, it puts nothing on and asks you.
+- **Nothing of it stays until you press Keep.** Undo all, or the × beside the format, takes it off whole. Saving a format is still done on the Format page.
+- **Claude, Codex and other AI apps pick a format the same way**, and can save and change what it is for.
+
 ### The best sync, found by itself
 
 - **An AI app can now find the best sync settings for a dub.** Ask Claude for the best sync: it tries many settings on the voice you already have, measures every cue inside every line, and keeps the closest. No line is voiced and no word is changed. If the dub does not come out better, the one before comes back.
