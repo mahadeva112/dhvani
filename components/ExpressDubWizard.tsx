@@ -73,6 +73,9 @@ import { V1RunsContext } from './ReviewVideoPanel';
 import { stuckPassages } from '../services/scriptShare';
 import { alignCustomScriptWithGemini } from '../services/geminiService';
 import { projectFileStem, projectName } from '../services/projects';
+import { copySourceOf, pasteInto, pastedNote, stretchesOf, type Pasted } from '../services/projectClipboard';
+import { noteAudioEdit, wasInAudioEdit } from '../services/openProjects';
+import type { CopyDesk } from './copyDesk';
 import { apiPutBlob } from '../services/apiClient';
 import { useVoiceMatches } from '../services/useVoiceMatches';
 import { listSpeakers, likelySlips, overlapsBefore, speakerOf, isMultiSpeaker, newSpeakerName, ownSettingsOf, speakerGenderMatters, SPEAKER_COLORS } from '../services/speakers';
@@ -1230,7 +1233,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     return () => window.removeEventListener(PASTE_SCRIPT_EVENT, open);
   }, []);
   /** Dub step: the player's lanes are the Edit timing timeline. */
-  const [editingTiming, setEditingTiming] = useState(false);
+  const [timingFor, setTimingFor] = useState<string | null>(null);
+  // Each project's own: on the first draw of another project it is shut already, so nothing of the last one's is drawn with this one's lines.
+  const editingTiming = Boolean(activeJob) && timingFor === activeJob!.id;
+  const timingProject = useRef<string | null>(null);
+  timingProject.current = activeJob?.id ?? null;
+  const setEditingTiming = useCallback((open: boolean) => setTimingFor(open ? timingProject.current : null), []);
   /** The dub line picked on Edit timing's lanes, shown in the line card under them. */
   const [timingPickedKey, setTimingPickedKey] = useState<string | null>(null);
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
@@ -1369,17 +1377,33 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   }, [editingTiming]);
   // Video edit holds the lines' own timeline open while it is (from the bar's step, a button or an AI app), and shuts it after.
   const videoEditWas = useRef(false);
+  const backInTiming = useRef(false);
   useEffect(() => {
     if (videoEditOpen === videoEditWas.current) return;
     videoEditWas.current = videoEditOpen;
     if (videoEditOpen && trackMode === 'source') switchTrack('synth');
-    setEditingTiming(videoEditOpen);
+    // Gone from Video edit to a project left in Audio edit: that one's stays open.
+    setEditingTiming(videoEditOpen || backInTiming.current);
+    backInTiming.current = false;
   }, [videoEditOpen]);
   // Another project, or leaving the Dub step, closes it too.
   useEffect(() => {
     setVideoEditOpen(false);
     leaveExport();
   }, [activeJob?.id, activeStep]);
+  // Audio edit is each project's own: open on one gone back to that was left in it, shut on any other.
+  const timingOf = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = activeJob?.id;
+    if (timingOf.current !== id) {
+      timingOf.current = id;
+      backInTiming.current = Boolean(id && wasInAudioEdit(id));
+      setEditingTiming(backInTiming.current);
+      return;
+    }
+    backInTiming.current = false;
+    if (id) noteAudioEdit(id, editingTiming && !videoEditOpen);
+  }, [activeJob?.id, editingTiming, videoEditOpen]);
   const [appSrtOptions, setAppSrtOptions] = useState<SrtOptions>(() => loadSrtOptions());
   // Set by the memory as a project starts.
   useEffect(() => {
@@ -2655,6 +2679,44 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   // Ctrl+Z on the Dub step too; Edit timing, while open, has its own keys for the same history.
   // Keep background takes minutes: what it adds goes on the project as it is when it ends.
+  /** Copy here, paste in another project (services/projectClipboard.ts). */
+  const wholeEdit = useRef(onWholeEdit);
+  wholeEdit.current = onWholeEdit;
+  const copyTimeline = activeJob?.videoTimelines?.current ?? 'main';
+  const copyDesk = useMemo<CopyDesk | undefined>(
+    () =>
+      activeJob?.id
+        ? {
+            project: activeJob.id,
+            timeline: copyTimeline,
+            from: () => {
+              const job = latestJob.current.job;
+              return job ? { id: job.id, name: projectName(job), job: copySourceOf(job) } : null;
+            },
+            paste: async (copied, at) => {
+              const edit = wholeEdit.current;
+              if (!edit || !copied.from || aiWork.get().before) return null;
+              const name = copied.from.name;
+              try {
+                const stretches = await stretchesOf(copied);
+                let made: Pasted | null = null;
+                // The project it was pasted on, also when another was opened meanwhile.
+                edit((job) => {
+                  made = pasteInto(job, copied, at, stretches);
+                  return { updates: made.updates, render: false };
+                }, `Paste from “${name}”`);
+                const done = made as Pasted | null;
+                return done && { picks: done.picks, parts: done.parts, note: pastedNote(done, name) };
+              } catch (err) {
+                reportError(err, { title: 'It could not be pasted', safe: 'Nothing was changed.' });
+                return null;
+              }
+            },
+            open: onOpenProject,
+          }
+        : undefined,
+    [activeJob?.id, copyTimeline, onOpenProject]
+  );
   const latestJob = useRef({ job: activeJob, onSyncEditsChange, syncAudio });
   latestJob.current = { job: activeJob, onSyncEditsChange, syncAudio };
   useReviewUndoKeys(reviewEditing || (activeStep === 3 && Boolean(activeJob) && !editingTiming && Boolean(projectHistory)), reviewUndo);
@@ -7081,6 +7143,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           if (!report || !activeJob.syncBank || !activeJob.syncBaseReport || !onSyncEditsChange) return null;
           return (
                 <SyncEditTimeline
+                  key={activeJob.id}
+                  copyDesk={copyDesk}
                   onDownloadLine={
                     downloadLine &&
                     ((key) => {
@@ -7446,6 +7510,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               key={`${activeJob.id}:${activeJob.videoTimelines?.current ?? 'main'}`}
               timelines={videoTimelines}
               projectId={activeJob.id}
+              copyDesk={copyDesk}
               videoFile={async () => (await getReviewVideo(activeJob.id).catch(() => null)) ?? (activeJob.file && isVideoFile(activeJob.file) ? activeJob.file : null)}
               storyDesk={storyDesk}
               monitor={mixerLevels && onMixerLevelChange && hasDubAudio ? {levels:mixerLevels,set:onMixerLevelChange,solo:trackMode,hear:switchTrack}:undefined}

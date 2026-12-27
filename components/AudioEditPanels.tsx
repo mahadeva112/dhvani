@@ -354,7 +354,7 @@ export const AudioEditVideo: React.FC<{
     setSaid((was) => (was === next ? was : next));
   });
   const button = 'w-7 h-7 rounded grid place-items-center text-slate-200 hover:text-white hover:bg-white/15 cursor-default';
-  const text = words && said >= 0 ? lines[said].dub : '';
+  const text = words && said >= 0 ? lines[said]?.dub ?? '' : '';
   return (
     <section
       aria-label="Video"

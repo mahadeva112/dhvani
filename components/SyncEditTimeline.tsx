@@ -68,7 +68,11 @@ import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
-import { readWaveAudio } from '../services/audioService';
+import { readRange, readWaveAudio } from '../services/audioService';
+import { floatWav } from '../services/backgroundStems';
+import { copiedNow, fromElsewhere, setCopied, type CopiedPart, type CopiedStretch } from '../services/projectClipboard';
+import { keepView, viewToRestore } from '../services/openProjects';
+import type { CopyDesk } from './copyDesk';
 import { alignTakeWords } from '../services/syncTakesService';
 import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
@@ -274,7 +278,7 @@ type Chunk = {
   /** A clip rather than a line of the dub: of the original, or (with `file`) of a file on a track. */
   original: boolean;
   /** An audio clip on a track: the file it is cut from. */
-  file?: { id: string; name: string };
+  file?: Pick<AudioFileInfo, 'id' | 'name' | 'lineOf'>;
   unit: SyncUnitReport | undefined;
   unitIndex: number;
   part: SyncEditPart;
@@ -1307,7 +1311,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Shift + Z', 'Whole track, and back'],
       ['Scroll  Ctrl + scroll', 'Move, zoom'],
       ['Ctrl + Z  Ctrl + Shift + Z', 'Undo, redo'],
-      ['Ctrl + C  Ctrl + V', 'Copy the picked lines or clips, paste at the playhead (a picked stretch of the original goes on the dub)'],
+      ['Ctrl + C  Ctrl + V', 'Copy the picked lines or clips, paste at the playhead, in this project or another (a picked stretch of the original goes on the dub)'],
       ['Ctrl + X', 'Cut the picked lines or clips: Ctrl + V puts them at the playhead'],
       ['Ctrl + D', 'Duplicate the picked lines or clips, right after them'],
     ],
@@ -1746,6 +1750,8 @@ export interface PickedDubLine {
   cueIds: string[];
   /** A clip rather than a line of the dub: of the original, or a file on a track. */
   clip: string | null;
+  /** A line of another project's dub pasted here: the project it is retaken in. */
+  lineOf?: AudioFileInfo['lineOf'];
   start: number;
   end: number;
   rate: number;
@@ -1794,10 +1800,12 @@ export interface DubLineActions {
    * False when no line is under them or none can move.
    */
   shiftUnder: (spans: { from: number; to: number }[], by: number, before: (moved: number) => void) => boolean;
-  /** Lines or clips copied or cut here, for Ctrl + V. */
+  /** Lines or clips of the sound copied or cut last, here or in another project, for Ctrl + V. */
   hasCopied: () => boolean;
-  /** Something of Video edit's was copied since: Ctrl + V is that. */
-  forgetCopied: () => void;
+  /** Puts them at the playhead. */
+  paste: () => void;
+  /** A stretch of the original is picked, for Ctrl + C. */
+  stretchPicked: () => boolean;
   /** The own sound of the video clips `ids` and the track it is on, for a cut clip to get it back when pasted. */
   soundsOf: (ids: string[]) => Record<string, { edit: SyncLineEdit; track: AudioTrack }>;
   /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
@@ -1825,8 +1833,6 @@ export interface VideoTimelineBridge {
   foot?: { head: React.ReactNode; height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
   /** Drawn over the Original lane: V1's sound edges. */
   sourceOver?: (clock: LaneClock) => React.ReactNode;
-  /** Lines or clips of the sound were copied or cut: Ctrl + V is those now. */
-  onCopied?: () => void;
   onPicked: (line: PickedDubLine | null) => void;
   /** Filled in by the timeline on each draw. */
   actions: { current: DubLineActions | null };
@@ -1950,6 +1956,8 @@ export const SyncEditTimeline: React.FC<{
   trackView?: { value: TrackView; onChange: (view: TrackView) => void };
   /** Video edit: its Blade, its Inspector and its keys on the dub's lines. */
   videoBridge?: VideoTimelineBridge;
+  /** What a copy says of the project it is taken in, and how one from another project is pasted. */
+  copyDesk?: CopyDesk;
   /**
    * Edit timing: the line bar under the lanes (Mock B, 2026-12-19), drawn by the page with the line's words.
    * `pickedKey` is the picked dub line's unit (null: none), `label` its part's name ("12b"), `hue` its clips' colour
@@ -2020,6 +2028,7 @@ export const SyncEditTimeline: React.FC<{
   title = 'Audio edit',
   trackView,
   videoBridge,
+  copyDesk,
   lineCard,
   bareBar = false,
   pickRequest = null,
@@ -2409,7 +2418,7 @@ export const SyncEditTimeline: React.FC<{
       const parts = [...partsOf(view, line, rate)].sort((a, b) => a.start - b.start);
       const original = Boolean(line.original);
       const fileId = view[line.key]?.audio?.file;
-      const file = fileId ? { id: fileId, name: trackFiles[fileId]?.name ?? 'Audio' } : undefined;
+      const file = fileId ? { id: fileId, name: trackFiles[fileId]?.name ?? 'Audio', lineOf: trackFiles[fileId]?.lineOf } : undefined;
       const standsFor = original && speakerOf.has(view[line.key]?.standsFor?.line ?? '') ? view[line.key]!.standsFor!.line : undefined;
       const unitIndex = original ? -1 : unitIndexByKey.get(line.key) ?? n;
       const standNumber = standsFor !== undefined ? unitIndexByKey.get(standsFor) : undefined;
@@ -2463,11 +2472,16 @@ export const SyncEditTimeline: React.FC<{
   const viewEnd = compactVideo && draft ? settledMediaEnd.current : mediaEnd;
   // How far a clip held at the right edge has carried the timeline on, while it is dragged (DaVinci: no end to it).
   const [dragReach, setDragReach] = useState(0);
+  /** How this timeline was left when another project was opened, for one gone back to. */
+  const viewPage = `${videoBridge ? 'video' : 'audio'}:${copyDesk?.timeline ?? 'main'}`;
+  const [left] = useState(() => viewToRestore(copyDesk?.project, viewPage));
   // The lead-in while everything is dragged: shown at once, saved on the drop.
   const [leadDraft, setLeadDraft] = useState<number | null>(null);
   const zoom = useTimelineZoom(viewEnd, currentTime, { smoothScroll: true, endGutter: compactVideo ? VIDEO_END_GUTTER : TIMING_END_GUTTER, runway: timelineRunway(viewEnd), reach: draft ? dragReach : 0, zoomOutPast: ZOOM_OUT_PAST, playing: isPlaying, lead: leadDraft ?? leadIn });
   const openOn = useRef(videoBridge?.openOn ?? null);
   useLayoutEffect(() => {
+    // A project gone back to: the stretch that was on screen when it was left.
+    if (left?.seconds && left.start !== undefined) return zoom.zoomTo(left.seconds, left.start, 0);
     const at = openOn.current;
     if (at && at.end - at.start < viewEnd * 0.6) zoom.zoomTo((at.end - at.start) * 1.08, at.start, 0);
     // Once, as it opens: from then on the zoom is the user's.
@@ -2643,7 +2657,14 @@ export const SyncEditTimeline: React.FC<{
    * actions (split, join, align) work on; moves, nudges, gain, fades, mute,
    * lock, reset and remove work on all of them.
    */
-  const [selectedIds, setPickedIds] = useState<string[]>([]);
+  const [selectedIds, setPickedIds] = useState<string[]>(() => left?.picks ?? []);
+  const viewNow = useRef({ picks: selectedIds, start: windowStart, seconds: windowSeconds });
+  viewNow.current = { picks: selectedIds, start: windowStart, seconds: windowSeconds };
+  useEffect(() => {
+    const id = copyDesk?.project;
+    if (!id) return;
+    return () => keepView(id, viewPage, viewNow.current);
+  }, [copyDesk?.project, viewPage]);
   /** Parts on a locked track are never picked, so nothing that works on what is picked can change them. */
   const setSelectedIds = (next: string[] | ((ids: string[]) => string[])) =>
     setPickedIds((was) => {
@@ -2674,6 +2695,16 @@ export const SyncEditTimeline: React.FC<{
     onMarkersChange(sortMarkers([...markers, marker]));
     setEditingMarker(marker.id);
   };
+
+  /** Pasted from another project: picked once they are on the timeline. */
+  const pickWhenHere = useRef<string[]>([]);
+  const [pasted, setPasted] = useState(0);
+  useEffect(() => {
+    const ids = pickWhenHere.current;
+    if (ids.length === 0 || !ids.every((id) => chunks.some((c) => c.part.id === id))) return;
+    pickWhenHere.current = [];
+    setSelectedIds(ids);
+  }, [chunks, pasted]);
 
   const chunkOf = (id: string | null) => (id ? chunks.find((c) => c.part.id === id) ?? null : null);
   const current = chunkOf(selected);
@@ -4295,7 +4326,7 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Cut', shortcut: 'Ctrl + X', icon: <Scissors className={icon} />, run: () => cutParts() },
       { label: 'Copy', shortcut: 'Ctrl + C', icon: <Copy className={icon} />, run: () => copyParts() },
       { label: 'Duplicate', shortcut: 'Ctrl + D', icon: <CopyPlus className={icon} />, run: duplicate },
-      clipboard.current !== null && { label: 'Paste', shortcut: 'Ctrl + V', icon: <ClipboardPaste className={icon} />, run: paste },
+      hasCopiedSound() && { label: fromElsewhere(copiedNow(), copyDesk?.project) ? `Paste from “${copiedNow()?.from?.name}”` : 'Paste', shortcut: 'Ctrl + V', icon: <ClipboardPaste className={icon} />, run: paste },
       !several && dub && onDownloadLine && current.unit && { label: 'Download line (WAV)', icon: <Download className={icon} />, run: () => onDownloadLine(current.key) },
       'rule',
       (dub || several) && { label: several ? 'Reset these lines' : 'Reset line', icon: <RotateCcw className={icon} />, run: act.reset },
@@ -4754,8 +4785,6 @@ export const SyncEditTimeline: React.FC<{
     root.addEventListener('pointerdown', down, true);
     return () => root.removeEventListener('pointerdown', down, true);
   }, [pick]);
-  /** What Ctrl + C copied: a stretch of the original, or picked lines and clips (each part as it was, with its line's key). */
-  const clipboard = useRef<{ kind: 'original'; from: number; to: number } | { kind: 'parts'; items: CopiedPart[]; cut?: boolean } | null>(null);
   /** Which was picked last, a stretch of the original or lines: what Ctrl + C copies when both are. */
   const lastPicked = useRef<'original' | 'parts'>('parts');
   useEffect(() => {
@@ -4899,14 +4928,46 @@ export const SyncEditTimeline: React.FC<{
     </ToolButton>
   );
 
-  /** A copied part: its line's or clip's key, and a clip's own file and track, to make the clip again once it is off the timeline. */
-  type CopiedPart = { key: string; part: SyncEditPart; clip?: Pick<SyncLineEdit, 'audio'> };
+  const hasCopiedSound = () => {
+    const copied = copiedNow();
+    return copied !== null && copied.kind !== 'picture';
+  };
   const copiedOf = (list: Chunk[]): CopiedPart[] =>
-    list.map((c) => ({ key: c.key, part: c.part, ...(isClip(c.key) && { clip: { ...(committed[c.key]?.audio && { audio: committed[c.key]!.audio }) } }) }));
+    list.map((c) => {
+      const audioOf = committed[c.key]?.audio;
+      const track = audioOf && trackById.get(audioOf.track);
+      return { key: c.key, part: c.part, ...(isClip(c.key) && { clip: { ...(audioOf && { audio: audioOf }) } }), ...(track && { track }) };
+    });
+  /** A stretch of the original as a file of its own, read now: its project may be closed when it is pasted. */
+  const readStretch = async (from: number, to: number): Promise<CopiedStretch> => {
+    if (!sourceBuffer) throw new Error('The original is still being read.');
+    const sound = await readRange(sourceBuffer, from, to);
+    return {
+      blob: floatWav(Array.from({ length: sound.numberOfChannels }, (_, ch) => sound.getChannelData(ch)), sound.sampleRate),
+      duration: sound.duration,
+      sampleRate: sound.sampleRate,
+      channels: sound.numberOfChannels,
+    };
+  };
+  const copySound = (list: Chunk[], cut = false) => {
+    const items = copiedOf(list);
+    const originals = items.filter((item) => isOriginalClip(item.key));
+    setCopied({
+      kind: 'sound',
+      from: copyDesk?.from() ?? null,
+      items,
+      ...(cut && { cut }),
+      ...(originals.length > 0 && {
+        stretches: Promise.all(originals.map(async ({ part }) => [part.id, await readStretch(part.from, part.to).catch(() => null)] as const)).then((all) => Object.fromEntries(all.flatMap(([id, s]) => (s ? [[id, s]] : [])))),
+      }),
+    });
+  };
   const copyPick = () => {
     if (!pick) return false;
-    videoBridge?.onCopied?.();
-    clipboard.current = { kind: 'original', from: pick.from, to: pick.to };
+    const stretch = readStretch(pick.from, pick.to);
+    // Said when it is pasted, if it could not be read.
+    stretch.catch(() => undefined);
+    setCopied({ kind: 'original', from: copyDesk?.from() ?? null, start: pick.from, end: pick.to, stretch });
     say(`Copied ${(pick.to - pick.from).toFixed(2)} s of the original. Ctrl + V puts it on the dub at the playhead.`);
     return true;
   };
@@ -4922,28 +4983,25 @@ export const SyncEditTimeline: React.FC<{
    */
   const copyParts = () => {
     if (group.length === 0) return false;
-    clipboard.current = { kind: 'parts', items: copiedOf(group) };
-    videoBridge?.onCopied?.();
-    say(`Copied ${groupName(group)}. Ctrl + V puts ${group.length === 1 ? 'it' : 'them'} at the playhead, Ctrl + D right after.`);
+    copySound(group);
+    say(`Copied ${groupName(group)}. Ctrl + V puts ${group.length === 1 ? 'it' : 'them'} at the playhead, in this project or another; Ctrl + D right after.`);
     return true;
   };
   /** Ctrl + X: the picked lines and clips go, and Ctrl + V puts them at the playhead. Pasted the first time they are the lines themselves, not copies. */
   const cutParts = () => {
     if (group.length === 0) return false;
     const what = groupName(group);
-    const items = copiedOf(group);
     const several = group.length > 1;
+    copySound(group, true);
     act.remove();
-    clipboard.current = { kind: 'parts', items, cut: true };
-    videoBridge?.onCopied?.();
     say(`Cut ${what}. Ctrl + V puts ${several ? 'them' : 'it'} at the playhead; Undo brings ${several ? 'them' : 'it'} back.`);
     return true;
   };
   /** Copies of `items` with their first at `at`, the rest as far after it as they were; those whose line or clip is gone are left out. */
   const placeCopies = (items: CopiedPart[], at: number, label: string, cut = false) => {
     const lineByKey = new Map(lines.map((line) => [line.key, line]));
-    // A clip taken off since can be made again from its file, as long as the file and its track are here.
-    const makes = ({ key, clip }: CopiedPart) => Boolean(clip) && (isOriginalClip(key) || Boolean(clip!.audio && trackFiles[clip!.audio.file] && trackById.has(clip!.audio.track)));
+    // A clip taken off since can be made again from its file, as long as that is here; its track is made again too, on a timeline that has none.
+    const makes = ({ key, clip, track }: CopiedPart) => Boolean(clip) && (isOriginalClip(key) || Boolean(clip!.audio && trackFiles[clip!.audio.file] && (trackById.has(clip!.audio.track) || track)));
     const usable = items.filter((item) => lineByKey.has(item.key) || makes(item));
     if (usable.length === 0) return say(items.length > 0 ? 'What was copied is no longer on the timeline.' : 'Pick a line or a clip, then Ctrl + C.');
     const lockedLane = usable.map(({ key, clip }) => lockKeyOf(isAudioClip(key) ? trackLane((committed[key]?.audio ?? clip!.audio!).track) : '')).find((key) => lockSet.has(key));
@@ -4951,8 +5009,10 @@ export const SyncEditTimeline: React.FC<{
     const first = Math.min(...usable.map((item) => item.part.start));
     const shift = Math.max(0, at) - first;
     let next = committed;
+    let list = tracks;
     const ids: string[] = [];
-    for (const { key, part, clip } of usable) {
+    for (const { key, part, clip, track } of usable) {
+      if (track && !next[key] && !list.some((t) => t.id === track.id)) list = [...list, track];
       const line = lineByKey.get(key);
       if (!next[key] && clip) next = { ...next, [key]: { ...clip, parts: [], locked: true } };
       const there = line && !clip ? partsOf(next, line, rate) : next[key]?.parts ?? [];
@@ -4963,17 +5023,27 @@ export const SyncEditTimeline: React.FC<{
       ids.push(placed.id);
     }
     const what = usable.length === 1 ? (isClip(usable[0].key) ? 'a clip' : 'a line') : `${usable.length} parts`;
-    commit(next, `${label} ${what} at ${formatTime(Math.max(0, at))}`);
+    commit(next, `${label} ${what} at ${formatTime(Math.max(0, at))}`, list === tracks ? undefined : list);
     setSelectedIds(ids);
     say(`${label === 'Paste' ? 'Pasted' : 'Duplicated'} ${what} at ${formatTime(Math.max(0, at))}. Drag to move ${ids.length === 1 ? 'it' : 'them'}; Del takes ${ids.length === 1 ? 'it' : 'them'} off.`);
   };
   const copy = () => (lastPicked.current === 'original' && pick ? copyPick() : copyParts() || copyPick());
   const paste = () => {
-    const copied = clipboard.current;
-    if (!copied) return say('Pick lines or clips (or drag across the original), then Ctrl + C to copy.');
-    if (copied.kind === 'parts') return placeCopies(copied.items, currentTime, 'Paste', copied.cut);
-    const place = placeOriginal(currentTime, copied.to - copied.from);
-    putOriginal(copied.from, place.length, place.start, place.over);
+    const copied = copiedNow();
+    if (copied?.kind === 'picture' && !videoBridge) return say('Clips and texts were copied: paste them in Video edit.');
+    if (!copied || copied.kind === 'picture') return say('Pick lines or clips (or drag across the original), then Ctrl + C to copy.');
+    if (copyDesk && fromElsewhere(copied, copyDesk.project)) {
+      void copyDesk.paste(copied, getLiveTime?.() ?? currentTime).then((made) => {
+        if (!made) return;
+        say(made.note);
+        pickWhenHere.current = made.parts;
+        setPasted((n) => n + 1);
+      });
+      return;
+    }
+    if (copied.kind === 'sound') return placeCopies(copied.items, currentTime, 'Paste', copied.cut);
+    const place = placeOriginal(currentTime, copied.end - copied.start);
+    putOriginal(copied.start, place.length, place.start, place.over);
   };
   const duplicate = () => {
     if (group.length === 0) return say('Pick a line or a clip to duplicate it.');
@@ -5415,6 +5485,7 @@ export const SyncEditTimeline: React.FC<{
         text: current.original ? '' : current.unit?.text ?? '',
         cueIds: current.original || current.file ? [] : (current.unit?.cueIds ?? []).map(String),
         clip: current.file ? current.file.name : current.original ? 'Original' : null,
+        ...(current.file?.lineOf && { lineOf: current.file.lineOf }),
         start: current.part.start,
         end: partEnd(current.part),
         rate: current.part.rate,
@@ -5496,8 +5567,9 @@ export const SyncEditTimeline: React.FC<{
         commit(result.edits, `Move ${groupName(under)} ${formatShift(result.moved)} with ${spans.length === 1 ? 'its caption' : 'their captions'}`);
         return true;
       },
-      hasCopied: () => clipboard.current !== null,
-      forgetCopied: () => (clipboard.current = null),
+      hasCopied: hasCopiedSound,
+      paste,
+      stretchPicked: () => pick !== null,
       soundsOf: (ids) =>
         Object.fromEntries(
           ids.flatMap((id) => {

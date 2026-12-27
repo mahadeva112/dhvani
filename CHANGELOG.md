@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Several projects open, and work copied from one to another
+
+- **Copy in one project, paste in another.** Ctrl + C on clips, texts and looks in Video edit, open the other project, Ctrl + V: they land at the playhead with the gaps between them and all their settings. A clip brings its sound and its file. One Undo takes it all off. Copying from one timeline of a project to another works the same way.
+- **A line of the dub is a sound in the other project**, its own take, as loud as it was. Its words and voice stay where it was made: the Inspector names that project and opens it, to retake the line there.
+- **A caption can be copied too.** It is pasted as a text that looks like it, a little higher than the captions.
+- **The project's name lists the open projects first**, with the page and time each was left at, or how far its dub is. **Ctrl + `** goes to the one before and back. The × takes one off the list; it stays in Your projects.
+- **A project you go back to is as you left it**: the same page, playhead and zoom, and the same things picked. Before, Video edit closed and the playhead went to the start.
+- **Opening another project from Audio edit no longer stops the page** when that one has fewer lines.
+
 ### The plain zip works with AI apps
 
 - **Claude, Codex, Antigravity and Cursor can start Dhvani's tools from the zip bundle** (`dhvani-x.y.z.zip`). Files they need were left out of it, so they stopped at once. The Windows, Mac and Linux apps always had them.
