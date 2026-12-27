@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.71',
+    changes: [
+      'Motion: the first code expression (one that starts with js:) no longer fails on a slow or busy computer.',
+      'The plain zip bundle (dhvani-1.6.71.zip): Claude, Codex, Antigravity and Cursor can start Dhvani\'s tools from it now. The Windows, Mac and Linux apps always could.',
+    ],
+  },
+  {
     version: '1.6.70',
     changes: [
       'Auto-fix no longer freezes Dhvani on a long dub, and it is done much sooner. A dub of about 1,500 lines could hold the window still for a minute; now you can go on editing while it works. What it fixes is the same as before.',
