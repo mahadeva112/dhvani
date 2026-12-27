@@ -3,6 +3,7 @@ import type { Voice } from './elevenLabsService';
 import type { LibraryVoice } from './voiceFinder';
 import { INDIAN_LANGUAGE_CODES, isIndianVoice, languageFit } from './indianVoices.ts';
 import { isSadhguruVoice } from './speakerVoice.ts';
+import { endingVoice } from '../server/lib/endingVoices.js';
 import { indexVoice, languageName, parseVoiceQuery, searchVoices, speaksLanguage } from '../server/lib/voiceSearch.js';
 
 /**
@@ -27,6 +28,8 @@ export interface CastVoice {
   /** 2: the dub language is its own, 1: verified in it, 0: neither. */
   fit: number;
   indian: boolean;
+  /** Set on a voice ElevenLabs is taking away: until when, and what it suggests in its place. */
+  ending: ReturnType<typeof endingVoice>;
   index: ReturnType<typeof indexVoice>;
 }
 
@@ -76,6 +79,7 @@ export const toCastVoice = (voice: Voice, dubLanguage: string, library?: Library
     sadhguru: isSadhguruVoice(voice),
     fit: languageFit(voice, dubLanguage),
     indian: isIndianVoice(voice),
+    ending: endingVoice(voice.voice_id),
     index,
   };
 };
@@ -197,6 +201,8 @@ export const castList = ({ own, prefers, libraryFirst = [], libraryFirstMore = f
           Number(b.id === speaker.voiceId) - Number(a.id === speaker.voiceId) ||
           Number(suits(b)) - Number(suits(a)) ||
           his(b) - his(a) ||
+          // One about to stop is listed, after those that stay.
+          Number(Boolean(a.ending)) - Number(Boolean(b.ending)) ||
           Number(taken?.has(a.id) ?? false) - Number(taken?.has(b.id) ?? false) ||
           recency(a) - recency(b) ||
           Number(favourites.has(b.id)) - Number(favourites.has(a.id)) ||

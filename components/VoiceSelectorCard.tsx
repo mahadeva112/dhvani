@@ -1,4 +1,6 @@
 import React from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { endingVoice } from '../server/lib/endingVoices.js';
 import { Voice } from '../services/elevenLabsService';
 
 export interface VoiceItem {
@@ -212,12 +214,15 @@ export const SelectedVoiceSummary: React.FC<{
 }> = ({ voiceId, availableVoices = [], compact = false }) => {
   const live = availableVoices.find((v) => v.voice_id === voiceId);
   const fallback = POPULAR_ELEVENLABS_VOICES.find((v) => v.id === voiceId);
+  // ElevenLabs is taking this voice away: said wherever it is shown, until another is picked.
+  const ending = endingVoice(voiceId);
+  const endingTitle = ending ? `ElevenLabs ${ending.ended ? 'took this voice away' : 'takes this voice away after 31 December 2026'}${ending.instead ? ` and suggests ${ending.instead.name}` : ''}. Pick another voice here.` : undefined;
   const missing = !voiceId
     ? 'No voice selected'
     : availableVoices.length === 0
       ? 'Loading voices…'
       : 'Voice not in your library';
-  const fullName = (live?.name || fallback?.name || missing).trim();
+  const fullName = (live?.name || fallback?.name || ending?.name || missing).trim();
   const [name, ...rest] = fullName.split(/\s+[-–—|]\s+/);
   const tagline = rest.join(' – ');
   const labels = live?.labels || {};
@@ -240,9 +245,11 @@ export const SelectedVoiceSummary: React.FC<{
         >
           {name.charAt(0).toUpperCase()}
         </span>
-        <span className="min-w-0 truncate text-[12.5px] text-slate-100" title={[fullName, meta].filter(Boolean).join(' · ')}>
+        {ending && <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />}
+        <span className="min-w-0 truncate text-[12.5px] text-slate-100" title={endingTitle ?? [fullName, meta].filter(Boolean).join(' · ')}>
           {name}
-          {meta && <span className="text-[11px] text-slate-500"> · {meta}</span>}
+          {ending && <span className="text-[11px] text-amber-300"> · {ending.note}</span>}
+          {!ending && meta && <span className="text-[11px] text-slate-500"> · {meta}</span>}
         </span>
       </div>
     );
@@ -258,9 +265,15 @@ export const SelectedVoiceSummary: React.FC<{
         <span className="block text-[13px] font-semibold text-slate-100 truncate" title={fullName}>
           {name}
         </span>
-        <span className="block text-xs text-slate-400 truncate" title={meta}>
-          {meta || 'Pick a voice from the library'}
-        </span>
+        {ending ? (
+          <span className="flex items-center gap-1 text-xs text-amber-300" title={endingTitle}>
+            <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" /> <span className="truncate">{ending.note}</span>
+          </span>
+        ) : (
+          <span className="block text-xs text-slate-400 truncate" title={meta}>
+            {meta || 'Pick a voice from the library'}
+          </span>
+        )}
       </span>
     </div>
   );

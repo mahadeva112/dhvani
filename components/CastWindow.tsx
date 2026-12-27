@@ -20,6 +20,7 @@ import {
   type CastVoice,
 } from '../services/castVoices';
 import { addLibraryVoice, announceVoice, libraryCounts, useVoiceLibrary, type LibraryAsk } from '../services/voiceFinder';
+import { endingVoice } from '../server/lib/endingVoices.js';
 import { languageName, VOICE_LANGUAGES } from '../server/lib/voiceSearch.js';
 import { CenteredPanel } from './CenteredPanel';
 import { Select, type SelectOption } from './Select';
@@ -317,6 +318,13 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
     setFilters(NO_FILTERS);
     setAddError(null);
   };
+  /** The voice suggested in place of one that stops, found by its ID, to hear and pick. */
+  const showInstead = (id: string) => {
+    stop();
+    setFilters(NO_FILTERS);
+    setQuery(id);
+    setPickedId(id);
+  };
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const alive = useRef(true);
@@ -507,6 +515,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
         {speakers.map((s) => {
           const on = s.name === speaker.name;
           const has = s.voiceId ? all.find((v) => v.id === s.voiceId) : null;
+          const ending = endingVoice(s.voiceId);
           return (
             <div key={s.name} className="relative group">
               <button
@@ -527,7 +536,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 <span className="block pl-[17px] pr-5 mt-1 truncate text-[12.5px] text-slate-300">
                   {s.voiceId ? (
                     <>
-                      {has?.title ?? (isCartesiaVoice(s.voiceId) !== (engine === 'cartesia') ? `${isCartesiaVoice(s.voiceId) ? 'A Cartesia' : 'An ElevenLabs'} voice` : null) ?? POPULAR_ELEVENLABS_VOICES.find((v) => v.id === s.voiceId)?.name ?? (loading ? 'Loading voices…' : 'Voice not in your list')}
+                      {has?.title ?? (isCartesiaVoice(s.voiceId) !== (engine === 'cartesia') ? `${isCartesiaVoice(s.voiceId) ? 'A Cartesia' : 'An ElevenLabs'} voice` : null) ?? POPULAR_ELEVENLABS_VOICES.find((v) => v.id === s.voiceId)?.name ?? ending?.name ?? (loading ? 'Loading voices…' : 'Voice not in your list')}
                       {s.auto && <span className="text-slate-500" title="Dhvani picked this voice"> · picked by Dhvani</span>}
                     </>
                   ) : s.note ? (
@@ -538,6 +547,11 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                     <span className="text-amber-300" title="Dub & sync picks a voice for anyone still without one">No voice yet</span>
                   )}
                 </span>
+                {ending && (
+                  <span className="mt-1 pl-[17px] flex items-center gap-1 text-[11.5px] text-amber-300" title={`ElevenLabs is taking ${ending.name} away${ending.instead ? ` and suggests ${ending.instead.name}` : ''}`}>
+                    <AlertTriangle className="w-3 h-3 shrink-0" /> <span className="truncate">{ending.note}</span>
+                  </span>
+                )}
                 {s.sameAs && (
                   <span className="mt-1 pl-[17px] flex items-center gap-1 text-[11.5px] text-amber-300" title={`${s.label} and ${s.sameAs} will sound alike`}>
                     <AlertTriangle className="w-3 h-3 shrink-0" /> <span className="truncate">Same voice as {s.sameAs}</span>
@@ -699,7 +713,10 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                         </button>
                       )}
                     </span>
-                    <span className="block truncate text-[12px] text-slate-500" title={v.voice.description || v.tagline}>{v.tagline}</span>
+                    <span className="block truncate text-[12px] text-slate-500" title={v.voice.description || v.tagline}>
+                      {v.ending && <span className="text-amber-300">{v.ending.note} · </span>}
+                      {v.tagline}
+                    </span>
                   </span>
                   <span className="truncate text-[12px] text-slate-400">{v.language}</span>
                   <span className="truncate text-[12px] text-slate-400">{GENDER_LABELS[v.gender] ?? ''}</span>
@@ -774,13 +791,27 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
             <PlayButton voice={picked} playing={playingId === picked.id} onClick={() => play(picked)} />
             <div className="w-[12rem] min-[1200px]:w-[16rem] min-w-0 shrink-0">
               <p className="truncate font-semibold text-slate-100" title={picked.voice.name}>{picked.title}</p>
-              <p className="truncate text-[12px] text-slate-500" title={picked.voice.description}>{picked.tagline || [GENDER_LABELS[picked.gender], picked.language].filter(Boolean).join(', ')}</p>
+              {picked.ending ? (
+                <p className="truncate text-[12px] text-amber-300" title={`ElevenLabs is taking ${picked.ending.name} away`}>{picked.ending.note}</p>
+              ) : (
+                <p className="truncate text-[12px] text-slate-500" title={picked.voice.description}>{picked.tagline || [GENDER_LABELS[picked.gender], picked.language].filter(Boolean).join(', ')}</p>
+              )}
             </div>
             <span className="flex-1 max-w-[19rem] h-1 rounded-full bg-slate-700 overflow-hidden" aria-hidden="true">
               <span ref={barRef} className="block h-full bg-indigo-300" style={{ width: 0 }} />
             </span>
             {addError && <p role="alert" className="min-w-0 truncate text-[12px] text-rose-300" title={addError}>{addError}</p>}
             <span className="ml-auto flex items-center gap-2 shrink-0" onClickCapture={stop}>
+              {picked.ending?.instead && (
+                <button
+                  type="button"
+                  onClick={() => showInstead(picked.ending!.instead!.id)}
+                  title={`The voice ElevenLabs suggests in place of ${picked.ending.name}. Hear it first: it is not the same voice`}
+                  className="h-9 px-3.5 rounded-[9px] border border-slate-700 text-[13px] text-slate-100 hover:bg-white/5 cursor-default"
+                >
+                  See {picked.ending.instead.name} instead
+                </button>
+              )}
               {!picked.library && renderTry?.(speaker.name, picked.voice)}
               <button
                 type="button"

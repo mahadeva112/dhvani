@@ -211,3 +211,15 @@ test('voices of earlier dubs: this language only, the latest project first', asy
   ];
   assert.deepEqual(voicesUsedIn(jobs as never, 'Hindi', 'me'), ['w2', 'sg', 'w1']);
 });
+
+test('Auto cast takes a voice ElevenLabs is taking away only when there is no other, and never off a speaker who has it', async () => {
+  const { autoCastPlan } = await import('./speakerVoice.ts');
+  const v = (voice_id: string, name: string, gender: string, language = 'en') => ({ voice_id, name, category: 'premade', labels: { gender, language } }) as Voice;
+  const roger = v('CwhRBWXzGAHq8TQ4Fs17', 'Roger', 'male', 'hi');
+  const ravi = v('ravi', 'Ravi', 'male');
+  const man = { name: 'Asker', heard: { kind: 'man' as const, voice: 'man' as const, sure: 0.9, sadhguru: 0 } };
+  const wish = { language: 'Hindi', engine: 'elevenlabs' as const, used: [roger.voice_id] };
+  assert.deepEqual(autoCastPlan([man], [roger, ravi], wish).voices, { Asker: 'ravi' });
+  assert.deepEqual(autoCastPlan([man], [roger], wish).voices, { Asker: roger.voice_id });
+  assert.deepEqual(autoCastPlan([{ ...man, voiceId: roger.voice_id, byHand: true }], [roger, ravi], wish).voices, {});
+});
