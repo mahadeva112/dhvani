@@ -779,6 +779,8 @@ interface ExpressDubWizardProps {
   autoFixCanUndo?: boolean;
   autoFixCanPutBack?: (key: string) => boolean;
   onAutoFixRun?: (limits: AutoFixLimits) => void;
+  /** Auto-fix is working out this dub's lines now. */
+  autoFixWorking?: boolean;
   onAutoFixUndo?: () => void;
   onAutoFixPutBack?: (key: string) => void;
   /** Drops a line's takes but Sync's own and the one in the dub. */
@@ -999,6 +1001,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   autoFixCanUndo = false,
   autoFixCanPutBack,
   onAutoFixRun,
+  autoFixWorking = false,
   onAutoFixUndo,
   onAutoFixPutBack,
   autoFixRetakeOffer,
@@ -6555,6 +6558,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         const autoFixProps: Omit<AutoDirectorPanelProps, 'onDismiss'> | null = report ? {
           outcome: autoFix?.outcome ?? null,
           undone: autoFix?.undone,
+          working: autoFixWorking,
           problems: autoFixProblems,
           canUndo: autoFixCanUndo,
           canPutBack: (key) => autoFixCanPutBack?.(key) ?? false,

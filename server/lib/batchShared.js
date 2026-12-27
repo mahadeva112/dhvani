@@ -52,55 +52,60 @@ var partLength = (part) => (part.to - part.from) / part.rate;
 var partEnd = (part) => part.start + partLength(part);
 var partTime = (part, t) => part.start + (t - part.from) / part.rate;
 var hasEdits = (edits) => Boolean(edits && Object.keys(edits).length > 0);
-var spokenSpan = (line, parts) => {
-  if (parts.some((part) => part.copy)) {
-    const own = wordSpan(line, parts.filter((part) => !part.copy));
-    if (own) return own;
-  }
-  return wordSpan(line, parts);
+var spokenParts = (line, parts) => {
+  const said = [];
+  parts.forEach((part, index) => {
+    const own2 = part.audio ?? line;
+    const first = own2.lead;
+    const last = own2.lead + own2.speech;
+    if (part.muted || part.to <= first || part.from >= last) return;
+    said.push({ index, from: Math.max(part.from, first), to: Math.min(part.to, last) });
+  });
+  const own = said.filter(({ index }) => !parts[index].copy);
+  return own.length > 0 ? own : said;
 };
-var wordSpan = (line, parts) => {
+var spokenSpan = (line, parts) => {
   let start = Infinity;
   let end = -Infinity;
-  for (const part of parts) {
-    const own = part.audio ?? line;
-    const first = own.lead;
-    const last = own.lead + own.speech;
-    if (part.muted || part.to <= first || part.from >= last) continue;
-    start = Math.min(start, partTime(part, Math.max(part.from, first)));
-    end = Math.max(end, partTime(part, Math.min(part.to, last)));
+  for (const { index, from, to } of spokenParts(line, parts)) {
+    start = Math.min(start, partTime(parts[index], from));
+    end = Math.max(end, partTime(parts[index], to));
   }
   return Number.isFinite(start) ? { start, end } : null;
 };
 var percentile = (sorted, p) => sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+var measureUnit = (base, n, line, edits, sampleRate) => {
+  const unit = base.units[n];
+  if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
+  const span = spokenSpan(line, partsOf(edits, line, sampleRate));
+  const wordTiming = unit.wordTiming ? { status: "unavailable", reason: "Timing was edited or a take changed after verification. Sync again with word verification enabled." } : void 0;
+  if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
+  const nextStart = base.units[n + 1]?.srcStart ?? null;
+  const offset = span.start - unit.srcStart;
+  const overrun = nextStart === null ? 0 : Math.max(0, span.end - nextStart);
+  return {
+    ...unit,
+    wordTiming,
+    // Sync's timing conflict was about where it put the line; the user has placed it since.
+    timingConflict: null,
+    placedStart: span.start,
+    placedEnd: span.end,
+    offset,
+    overrun,
+    inSync: Math.abs(offset) <= base.tolerance && overrun <= base.tolerance,
+    silent: false,
+    late: offset > base.join.maxLateStart
+  };
+};
+var withJoin = (unit, join, base) => join === unit.joinAfter || join !== null && unit.joinAfter !== null && Math.abs(join - unit.joinAfter) < 1e-6 ? unit : { ...unit, joinAfter: join, tightJoin: join !== null && join < base.join.flagJoin };
 var measureEdits = (base, bank, edits, remeasure = []) => {
   if (!hasEdits(edits) && remeasure.length === 0) return base;
   const lineByKey = new Map(bank.lines.map((line) => [line.key, line]));
-  const tolerance = base.tolerance;
   const again = new Set(remeasure);
   const units = base.units.map((unit, n) => {
     const line = lineByKey.get(unit.key);
     if (!line || !edits?.[unit.key] && !again.has(unit.key)) return unit;
-    if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
-    const span = spokenSpan(line, partsOf(edits, line, bank.sampleRate));
-    const wordTiming = unit.wordTiming ? { status: "unavailable", reason: "Timing was edited or a take changed after verification. Sync again with word verification enabled." } : void 0;
-    if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
-    const nextStart = base.units[n + 1]?.srcStart ?? null;
-    const offset = span.start - unit.srcStart;
-    const overrun = nextStart === null ? 0 : Math.max(0, span.end - nextStart);
-    return {
-      ...unit,
-      wordTiming,
-      // Sync's timing conflict was about where it put the line; the user has placed it since.
-      timingConflict: null,
-      placedStart: span.start,
-      placedEnd: span.end,
-      offset,
-      overrun,
-      inSync: Math.abs(offset) <= tolerance && overrun <= tolerance,
-      silent: false,
-      late: offset > base.join.maxLateStart
-    };
+    return measureUnit(base, n, line, edits, bank.sampleRate);
   });
   const spoken = units.filter((unit) => unit.placedStart !== null && unit.placedEnd !== null);
   const joinAfter = /* @__PURE__ */ new Map();
@@ -110,8 +115,7 @@ var measureEdits = (base, bank, edits, remeasure = []) => {
   });
   const withJoins = units.map((unit) => {
     const join = joinAfter.has(unit.key) ? joinAfter.get(unit.key) : null;
-    if (join === unit.joinAfter || join !== null && unit.joinAfter !== null && Math.abs(join - unit.joinAfter) < 1e-6) return unit;
-    return { ...unit, joinAfter: join, tightJoin: join !== null && join < base.join.flagJoin };
+    return withJoin(unit, join, base);
   });
   const placed = bank.lines.flatMap((line) => partsOf(edits, line, bank.sampleRate).filter((part) => !part.muted)).sort((a, b) => a.start - b.start);
   let overlaps = 0;
@@ -139,6 +143,80 @@ var measureEdits = (base, bank, edits, remeasure = []) => {
       }
     }
   };
+};
+var byStart = (a, b) => a.start - b.start || a.line - b.line || a.part - b.part;
+var speaks = (unit) => unit.placedStart !== null && unit.placedEnd !== null;
+var joined = (raw, n, base) => {
+  let join = null;
+  if (speaks(raw[n])) {
+    let next = n + 1;
+    while (next < raw.length && !speaks(raw[next])) next++;
+    if (next < raw.length) join = raw[next].placedStart - raw[n].placedEnd;
+  }
+  return withJoin(raw[n], join, base);
+};
+var placedParts = (bank, line, edits) => partsOf(edits, bank.lines[line], bank.sampleRate).flatMap((part, n) => part.muted ? [] : [{ start: part.start, end: partEnd(part), line, part: n }]);
+var measureOf = (measure, edits) => {
+  const { base, units, placed, inSync } = measure;
+  if (!hasEdits(edits)) return { ...measure, report: base };
+  let overlaps = 0;
+  for (let i = 1; i < placed.length; i++) if (placed[i].start < placed[i - 1].end - 1e-6) overlaps++;
+  return { ...measure, report: { ...base, units, summary: { ...base.summary, inSync, overlaps } } };
+};
+var measureDub = (base, bank, edits) => {
+  const lineAt = new Map(bank.lines.map((line, i) => [line.key, i]));
+  const raw = base.units.map((unit, n) => {
+    const line = lineAt.get(unit.key);
+    return line === void 0 || !edits?.[unit.key] ? unit : measureUnit(base, n, bank.lines[line], edits, bank.sampleRate);
+  });
+  return measureOf(
+    {
+      base,
+      bank,
+      raw,
+      units: raw.map((_, n) => joined(raw, n, base)),
+      placed: bank.lines.flatMap((_, i) => placedParts(bank, i, edits)).sort(byStart),
+      inSync: raw.filter((unit) => unit.inSync).length,
+      unitAt: new Map(base.units.map((unit, n) => [unit.key, n])),
+      lineAt
+    },
+    edits
+  );
+};
+var remeasureDub = (from, edits, keys) => {
+  const { base, bank, unitAt, lineAt } = from;
+  if (unitAt.size !== base.units.length || lineAt.size !== bank.lines.length) return measureDub(base, bank, edits);
+  const raw = [...from.raw];
+  const units = [...from.units];
+  let { inSync } = from;
+  const changed = [];
+  const lines = /* @__PURE__ */ new Set();
+  for (const key of keys) {
+    const line = lineAt.get(key);
+    if (line === void 0 || lines.has(line)) continue;
+    lines.add(line);
+    const n = unitAt.get(key);
+    if (n === void 0) continue;
+    raw[n] = edits?.[key] ? measureUnit(base, n, bank.lines[line], edits, bank.sampleRate) : base.units[n];
+    inSync += Number(raw[n].inSync) - Number(from.raw[n].inSync);
+    changed.push(n);
+  }
+  for (const n of changed) {
+    units[n] = joined(raw, n, base);
+    let prev = n - 1;
+    while (prev >= 0 && !speaks(raw[prev])) prev--;
+    if (prev >= 0) units[prev] = joined(raw, prev, base);
+  }
+  const fresh = [...lines].flatMap((line) => placedParts(bank, line, edits)).sort(byStart);
+  const placed = [];
+  let f = 0;
+  for (const part of from.placed) {
+    if (lines.has(part.line)) continue;
+    while (f < fresh.length && byStart(fresh[f], part) < 0) placed.push(fresh[f++]);
+    placed.push(part);
+  }
+  while (f < fresh.length) placed.push(fresh[f++]);
+  return measureOf({ base, bank, raw, units, placed, inSync, unitAt, lineAt }, edits);
 };
 var renderPayload = (bank, edits) => {
   const rate = bank.sampleRate;
@@ -463,15 +541,20 @@ var STRETCH_COST = 2;
 var CLOSE_COST = 0.05;
 var JAM_SLACK = 0.3;
 var MAX_PASSES = 3;
-var lineBadness = (unit, report, margin = 0) => {
-  if (unit.silent) return SILENT_BADNESS;
+var lineBadness = (unit, report, margin = 0) => badnessOf(unit, report, margin)(unit.offset, unit.overrun, unit.joinAfter);
+var badnessOf = (unit, report, margin) => {
+  const { silent } = unit;
+  const cutOff = unit.cutOff ? CUT_OFF_BADNESS : 0;
   const tolerance = report.tolerance - margin;
-  const off = Math.max(0, Math.abs(unit.offset ?? 0) - tolerance);
-  const over = Math.max(0, (unit.overrun ?? 0) - tolerance);
   const flagJoin = (report.join?.flagJoin ?? 0.15) + margin;
-  const tight = unit.joinAfter !== null && unit.joinAfter !== void 0 && unit.joinAfter < flagJoin ? flagJoin - unit.joinAfter : 0;
   const short = unit.short ? unit.shortBy * 0.5 : 0;
-  return (unit.cutOff ? CUT_OFF_BADNESS : 0) + off + over * 1.5 + tight * 0.5 + short;
+  return (offset, overrun, joinAfter) => {
+    if (silent) return SILENT_BADNESS;
+    const off = Math.max(0, Math.abs(offset ?? 0) - tolerance);
+    const over = Math.max(0, (overrun ?? 0) - tolerance);
+    const tight = joinAfter !== null && joinAfter !== void 0 && joinAfter < flagJoin ? flagJoin - joinAfter : 0;
+    return cutOff + off + over * 1.5 + tight * 0.5 + short;
+  };
 };
 var fitLabel = (unit, report) => {
   if (unit.silent) return "silent";
@@ -586,26 +669,58 @@ var bestTiming = (line, unit, base, current, kinds, around, report, limits, full
   for (let s = 0.01; s <= Math.max(limits.maxStretch, maxFaster) + 1e-9; s += 0.01)
     rates.push(...s <= maxFaster + 1e-9 ? [round3(1 + s)] : [], ...s <= limits.maxStretch + 1e-9 ? [round3(1 - s)] : []);
   const same = base === current;
+  const words = spokenParts(line, base);
+  const heard = base.map((part, i) => part.muted || part.copy ? -1 : i).filter((i) => i >= 0);
+  const near = around.near.filter((part) => !part.muted).map((part) => ({ start: part.start, end: partEnd(part) }));
+  const errorOf = badnessOf({ ...unit, silent: false }, report, MARGIN);
+  const prevErrorOf = around.prev ? badnessOf(around.prev, report, MARGIN) : null;
+  const prevEnd = around.prev?.placedEnd ?? null;
+  const nextStart = around.next?.placedStart ?? null;
+  const roomJoin = (report.join?.flagJoin ?? 0.15) + MARGIN;
   let best = null;
   for (const close of closes) {
+    if (best && !(close * CLOSE_COST < best.cost - 1e-9)) break;
     const closed = closeUpParts(base, room, close);
     for (const rate of rates) {
+      if (best && !(close * CLOSE_COST + Math.abs(rate - 1) * STRETCH_COST < best.cost - 1e-9)) continue;
+      const starts = closed.map((part) => anchor + (part.start - anchor) / rate);
+      const lengths = closed.map((part) => (part.to - part.from) / (part.rate * rate));
+      const said = words.map(({ index, from, to }) => {
+        const part = closed[index];
+        return { start: starts[index], first: (from - part.from) / (part.rate * rate), last: (to - part.from) / (part.rate * rate) };
+      });
       for (const move of close === 0 ? fine : coarse) {
         if (same && close === 0 && move === 0 && rate === 1) continue;
-        const parts = shiftParts(closed, anchor, move, rate);
-        const tried = tryParts(line, unit, parts, around, report);
-        if (!tried) continue;
-        if (tried.prev > now.prev + EPS2 || tried.overlap > now.overlap + 1e-6) continue;
-        if (fullRoom && (tried.overlap > 1e-6 || tried.joinAfter !== null && tried.joinAfter < (report.join?.flagJoin ?? 0.15) + MARGIN)) continue;
-        const cost = tried.mine + tried.prev + close * CLOSE_COST + Math.abs(move) * MOVE_COST + Math.abs(rate - 1) * STRETCH_COST;
-        if (!best || cost < best.cost - 1e-9) best = { close, move, rate, cost, mine: tried.mine, prev: tried.prev, parts };
+        if (best && !(close * CLOSE_COST + Math.abs(move) * MOVE_COST + Math.abs(rate - 1) * STRETCH_COST < best.cost - 1e-9)) continue;
+        if (said.length === 0 || starts.some((start) => start + move < 0)) continue;
+        let first = Infinity;
+        let last = -Infinity;
+        for (const part of said) {
+          first = Math.min(first, part.start + move + part.first);
+          last = Math.max(last, part.start + move + part.last);
+        }
+        const joinAfter = nextStart === null ? null : nextStart - last;
+        const mine = errorOf(first - unit.srcStart, around.nextSrc === null ? 0 : Math.max(0, last - around.nextSrc), joinAfter);
+        const prev = prevErrorOf ? prevErrorOf(around.prev.offset, around.prev.overrun, prevEnd === null ? null : first - prevEnd) : 0;
+        if (prev > now.prev + EPS2) continue;
+        const cost = mine + prev + close * CLOSE_COST + Math.abs(move) * MOVE_COST + Math.abs(rate - 1) * STRETCH_COST;
+        if (best && !(cost < best.cost - 1e-9)) continue;
+        let overlap = 0;
+        for (const i of heard) {
+          const start = starts[i] + move;
+          const end = start + lengths[i];
+          for (const other of near) overlap += Math.max(0, Math.min(end, other.end) - Math.max(start, other.start));
+        }
+        if (overlap > now.overlap + 1e-6) continue;
+        if (fullRoom && (overlap > 1e-6 || joinAfter !== null && joinAfter < roomJoin)) continue;
+        best = { closed, close, move, rate, cost, mine, prev };
       }
     }
   }
   if (!best) return null;
   const gain = now.mine + now.prev - (best.mine + best.prev);
   if (gain < MIN_GAIN) return null;
-  return { close: best.close, move: best.move, rate: best.rate, parts: best.parts };
+  return { close: best.close, move: best.move, rate: best.rate, parts: shiftParts(best.closed, anchor, best.move, best.rate) };
 };
 var timingWords = (close, move, rate) => {
   const parts = [];
@@ -670,8 +785,12 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
   let base = state.syncBaseReport;
   let edits = startEdits;
   let takes = state.syncTakes ?? null;
-  let report = measureEdits(base, bank, edits);
+  let dub = measureDub(base, bank, edits);
+  let report = dub.report;
   const dubBefore = report;
+  const lineIndex = /* @__PURE__ */ new Map();
+  startBank.lines.forEach((l, i) => lineIndex.has(l.key) || lineIndex.set(l.key, i));
+  const lineOf = (key) => bank.lines[lineIndex.get(key) ?? -1];
   const pending = new Set((state.syncPendingLines ?? []).map(String));
   const own = /* @__PURE__ */ new Set([...state.ownEdits ?? [], ...Object.entries(startEdits ?? {}).filter(([, edit]) => isAutoEdit(edit)).map(([key]) => key)]);
   const byHand = new Set(Object.entries(startEdits ?? {}).filter(([key, edit]) => edit && !own.has(key)).map(([key]) => key));
@@ -696,7 +815,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
   };
   const baseParts = /* @__PURE__ */ new Map();
   const originOf = (key, line) => {
-    if (!own.has(key) || line.hash !== startBank.lines.find((l) => l.key === key)?.hash) return null;
+    if (!own.has(key) || line.hash !== startBank.lines[lineIndex.get(key) ?? -1]?.hash) return null;
     return state.origin?.[key] ?? (isAutoEdit(startEdits?.[key]) ? syncedParts(line, rate) : null);
   };
   const skipped = /* @__PURE__ */ new Map();
@@ -704,7 +823,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
     const unit = report.units[n];
     const key = unit.key;
     if (byHand.has(key) || pending.has(key)) return "skip";
-    const line = bank.lines.find((l) => l.key === key);
+    const line = lineOf(key);
     if (!line || edits?.[key]?.locked) return "skip";
     const parts = partsOf(edits, line, rate);
     if (parts.some((part) => part.copy)) {
@@ -717,7 +836,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
     const nextNow = spokenAt(report.units, n + 1, 1);
     const next = nextNow && nextShift > 0 && nextNow.placedStart !== null ? { ...nextNow, placedStart: nextNow.placedStart - nextShift } : nextNow;
     const nearKeys = new Set([prev?.key, next?.key, base.units[n - 1]?.key, base.units[n + 1]?.key].filter((k) => Boolean(k) && k !== key));
-    const near = bank.lines.filter((l) => nearKeys.has(l.key)).flatMap((l) => partsOf(edits, l, rate).map((part) => nextShift > 0 && l.key === nextNow?.key ? { ...part, start: part.start - nextShift } : part));
+    const near = [...nearKeys].map((k) => lineIndex.get(k) ?? -1).filter((i) => i >= 0).sort((a, b) => a - b).map((i) => bank.lines[i]).flatMap((l) => partsOf(edits, l, rate).map((part) => nextShift > 0 && l.key === nextNow?.key ? { ...part, start: part.start - nextShift } : part));
     const kinds = takes?.[key] && takes[key].active !== SYNC_TAKE_ID ? Array(Math.max(0, start.parts.length - 1)).fill("stop") : partJoinKinds(line, unit, start.parts, rate);
     const timing = bestTiming(line, unit, start.parts, parts, kinds, { prev, next, nextSrc: base.units[n + 1]?.srcStart ?? null, near }, report, { ...limits, maxFaster: maxRateOf(unit) - 1 }, fullRoom);
     if (!timing) return null;
@@ -725,14 +844,15 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
     const tried = { ...edits ?? {} };
     if (backToSync) delete tried[key];
     else tried[key] = { ...edits?.[key] ?? {}, locked: false, parts: timing.parts, auto: autoMark(timing.parts) };
-    const triedReport = measureEdits(base, bank, tried);
-    return { timing, start, edits: tried, report: triedReport, gain: better(report, triedReport, n) ?? -1, what: timingWords(timing.close, timing.move, timing.rate) };
+    const triedDub = remeasureDub(dub, tried, [key]);
+    return { timing, start, edits: tried, dub: triedDub, report: triedDub.report, gain: better(report, triedDub.report, n) ?? -1, what: timingWords(timing.close, timing.move, timing.rate) };
   };
   const applyTiming = (n, plan, before, forLine) => {
     const key = report.units[n].key;
     const was = fitLabel(report.units[n], report);
     if (!baseParts.has(key)) baseParts.set(key, plan.start);
     edits = plan.edits;
+    dub = plan.dub;
     report = plan.report;
     const { timing, what } = plan;
     if (!what.kind && changes.get(key)?.kind !== "take") changes.delete(key);
@@ -754,7 +874,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
     const flagJoin = report.join?.flagJoin ?? 0.15;
     const shapeOf = (n) => {
       const unit = report.units[n];
-      const line = bank.lines.find((l) => l.key === unit.key);
+      const line = lineOf(unit.key);
       if (!line || unit.silent || unit.placedStart === null || byHand.has(unit.key) || pending.has(unit.key) || edits?.[unit.key]?.locked) return null;
       const now = partsOf(edits, line, rate);
       if (now.some((part) => part.copy || part.muted)) return null;
@@ -774,7 +894,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
     };
     const reachNow = (n) => {
       const unit = report.units[n];
-      const line = bank.lines.find((l) => l.key === unit.key);
+      const line = lineOf(unit.key);
       if (!line || unit.placedStart === null || unit.placedEnd === null) return null;
       const parts = partsOf(edits, line, rate).filter((p) => !p.muted && !p.copy);
       if (parts.length === 0) return null;
@@ -850,13 +970,15 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
           tried[shape.unit.key] = { ...edits?.[shape.unit.key] ?? {}, locked: false, parts, auto: autoMark(parts) };
         });
         if (run.some((shape, i) => moved[i] && !mayMove(shape.unit, shape.anchor, shape.anchorEnd, plan.at[i], plan.at[i] + shape.reach(plan.close[i], plan.rate[i]).words))) continue;
-        const triedReport = measureEdits(base, bank, tried);
+        const triedDub = remeasureDub(dub, tried, run.filter((_, i) => moved[i]).map((shape) => shape.unit.key));
+        const triedReport = triedDub.report;
         const is = errorsOf(triedReport);
         if (is.some((bad, k) => fitted[k] && bad > EPS2 && bad > was[k] + EPS2) || Math.max(...is) > Math.max(...was) + EPS2) continue;
         if (was.reduce((x, y) => x + y, 0) - is.reduce((x, y) => x + y, 0) < MIN_GAIN) continue;
         if (triedReport.summary.inSync < report.summary.inSync || triedReport.summary.overlaps > report.summary.overlaps) continue;
         const previous = report;
         edits = tried;
+        dub = triedDub;
         report = triedReport;
         run.forEach((shape, i) => {
           if (!moved[i]) return;
@@ -896,7 +1018,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
         continue;
       }
       const before = fitLabel(unit0, report);
-      const line0 = bank.lines.find((l) => l.key === key);
+      const line0 = lineOf(key);
       const baseUnit = base.units[n];
       const list2 = line0 && baseUnit ? takesOf(takes, line0, baseUnit, rate) : null;
       if (line0 && list2 && list2.active === SYNC_TAKE_ID && list2.takes.length > 1 && !baseParts.has(key)) {
@@ -908,15 +1030,16 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
             return;
           }
           const put = putTake({ bank, edits, baseReport: base, key, take });
-          const tried = measureEdits(put.baseReport, put.bank, put.edits);
-          const gain = better(report, tried, n);
-          if (gain !== null && gain >= MIN_GAIN && (!pick || gain > pick.gain)) pick = { take, number: i + 1, put, report: tried, gain };
+          const tried = measureDub(put.baseReport, put.bank, put.edits);
+          const gain = better(report, tried.report, n);
+          if (gain !== null && gain >= MIN_GAIN && (!pick || gain > pick.gain)) pick = { take, number: i + 1, put, dub: tried, gain };
         });
         if (pick) {
           const chosen = pick;
           ({ bank, edits } = chosen.put);
           base = chosen.put.baseReport;
-          report = chosen.report;
+          dub = chosen.dub;
+          report = dub.report;
           takes = { ...takes ?? {}, [key]: { ...takes?.[key] ?? list2, active: chosen.take.id } };
           noteChange(unit0, before, { kind: "take", takeId: chosen.take.id, takeNumber: chosen.number, ...chosen.take.direction && { takeDirection: chosen.take.direction } });
           log.push({ key, text: `Played take ${chosen.number}${chosen.take.direction ? ` (${chosen.take.direction})` : ""}, already in the project: ${before} → ${fitLabel(report.units[n], report)}.`, result: "kept" });
@@ -938,20 +1061,21 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
       const full = planTiming(p, late, true);
       const room = full && full !== "skip" ? full : planTiming(p, late);
       if (!room || room === "skip") continue;
-      const saved = { bank, base, edits, report };
+      const saved = { bank, base, edits, dub, report };
       edits = room.edits;
+      dub = room.dub;
       report = room.report;
       const then = planTiming(n);
       const joint = then && then !== "skip" ? then : null;
       const gainPrev = joint ? better(saved.report, joint.report, p) : null;
       const gainHere = joint ? better(saved.report, joint.report, n) : null;
       if (joint && gainPrev !== null && gainHere !== null && gainHere >= MIN_GAIN && joint.report.summary.overlaps <= saved.report.summary.overlaps) {
-        ({ bank, base, edits, report } = saved);
+        ({ bank, base, edits, dub, report } = saved);
         applyTiming(p, room, fitLabel(saved.report.units[p], saved.report), n);
         applyTiming(n, joint, before);
         changedThisPass = true;
       } else {
-        ({ bank, base, edits, report } = saved);
+        ({ bank, base, edits, dub, report } = saved);
       }
     }
     if (releaseJams()) changedThisPass = true;
