@@ -13,9 +13,10 @@ import {
   ChevronUp,
   LocateFixed,
   CircleHelp,
-  Eye,
-  ChevronDown,
-  Check,
+  Hash,
+  Minus,
+  Plus,
+  Timer,
 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { useMenuMotion } from './useMenuMotion';
@@ -25,6 +26,7 @@ import { computePeaks, drawCentreLine, drawPeaks, WaveStyle, type WaveAudio } fr
 import { MIN_WINDOW_SECONDS, PLAYHEAD_RED, Playhead, RULER_STEPS, placePlayheadAt, tickDecimals, ticksBetween } from './TimelineControls';
 import { LINE_HUES, tintOf } from './lineColors';
 import { LANE_ROWS } from './review/LineColumns';
+import { Select } from './Select';
 
 export interface ReviewWaveformPlayerProps {
   /** The audio the wave is drawn from: decoded, or its peaks only (a synced dub). */
@@ -77,12 +79,6 @@ export interface ReviewWaveformPlayerProps {
   /** The lane's name in the legend. */
   belowWaveLabel?: string;
   /**
-   * A thin row between the waveform and `belowWave` (the lines' pauses), on
-   * the same clock. With a lane below, the full view becomes a track view:
-   * each row named on its left.
-   */
-  pausesRow?: (view: { start: number; span: number }) => React.ReactNode;
-  /**
    * How a cue sits, for its mark on the waveform and its chip under the
    * player: the Sync fit of its line, when the caller has one. Without it a
    * cue is judged on its own, by characters a second.
@@ -124,7 +120,7 @@ export interface ReviewWaveformPlayerProps {
   editSlot?: HTMLElement | null;
 }
 
-/** What the timeline shows besides the lines, toggled from its top bar: pause ticks, every line's fit, numbers. */
+/** What the timeline shows besides the lines, toggled beside its scroll bar: the original's pauses, what runs past its room, numbers. */
 export interface LaneLayers {
   pauses: boolean;
   fit: boolean;
@@ -134,10 +130,28 @@ export interface LaneLayers {
 const LAYERS_KEY = 'dhvani.reviewLayers.v3';
 /** At first: the lines' colours, what runs past its room (Fit) and line numbers; pauses off until turned on. */
 const NO_LAYERS: LaneLayers = { pauses: false, fit: true, numbers: true };
-const LAYER_CHIPS: { id: keyof LaneLayers; label: string; hint: string }[] = [
-  { id: 'pauses', label: 'Pauses', hint: "Pauses and cuts: the pauses row, how long the original pauses, the cuts in each dub line and Sync's place for a moved one. Off, lines are told apart by colour alone" },
-  { id: 'fit', label: 'Fit', hint: 'What runs past its room in red, on every dub line (the line you pick, or stretch, always shows it)' },
-  { id: 'numbers', label: 'Line numbers', hint: "Each line's number, once, on its column" },
+/** Two bars, as the ‖ marks in a script: not lucide's Pause, which here means stop playing. */
+const PauseMark = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+    <path d="M8.5 5v14M15.5 5v14" />
+  </svg>
+);
+/** The playhead, and the timeline sliding under it. */
+const FollowIcon = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v18M8.5 3h7M7 9l-3.5 3L7 15M17 9l3.5 3-3.5 3" />
+  </svg>
+);
+const LAYER_TOOLS: { id: keyof LaneLayers; label: string; hint: string; Icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'pauses', label: 'Pauses', hint: 'How long the speaker stops, and what the dub does there', Icon: PauseMark },
+  { id: 'fit', label: 'Fit', hint: 'What runs past its room, in red', Icon: Timer },
+  { id: 'numbers', label: 'Line numbers', hint: "Each line's cue number, as in the list", Icon: Hash },
+];
+/** How much to have on view, picked from the list beside the zoom; whole tracks shorter than one leave it out. */
+const VIEW_CHOICES = [
+  { seconds: 10, label: '10 seconds' },
+  { seconds: 30, label: '30 seconds' },
+  { seconds: 60, label: '1 minute' },
 ];
 
 /** Whether Review's timeline lanes show; off until turned on. */
@@ -290,7 +304,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   headerStart,
   speakerRow,
   extraHints,
-  pausesRow,
   cuePace,
   fastLabel = 'Too fast',
   lineSpans,
@@ -559,6 +572,24 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     if (next >= 0) goToCue(next);
   };
 
+  /** The zoom step nearest `z`: a span picked from the list falls between two. */
+  const stepOf = (z: number) => {
+    let best = 0;
+    ZOOMS.forEach((step, i) => {
+      if (Math.abs(Math.log(step / z)) < Math.abs(Math.log(ZOOMS[best] / z))) best = i;
+    });
+    return best;
+  };
+  /** Zooms to `z`, the playhead staying where it is on view, or, when it is off view, the middle. */
+  const zoomTo = (z: number) => {
+    const startNow = liveStart();
+    const t = liveRef.current;
+    const focus = t >= startNow && t <= startNow + span ? t : startNow + span / 2;
+    const ns = total / z;
+    stopGlide();
+    setViewStartState(Math.max(0, Math.min(Math.max(0, total - ns), focus - ns * (zoom === 1 ? 0.35 : (focus - startNow) / span))));
+    setZoom(z);
+  };
   const changeZoom = useCallback(
     (dir: 1 | -1, anchor?: number) => {
       // The point zoomed at stays under the pointer, as in REAPER; zoomed by key, the playhead stays put.
@@ -567,8 +598,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       const share = zoom === 1 && anchor === undefined ? 0.35 : Math.max(0, Math.min(1, (focus - startNow) / span));
       stopGlide();
       setZoom((z) => {
-        const i = ZOOMS.indexOf(z);
-        const nz = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? 0 : i) + dir))];
+        const nz = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, stepOf(z) + dir))];
         const ns = total / nz;
         setViewStartState(Math.max(0, Math.min(Math.max(0, total - ns), focus - ns * share)));
         return nz;
@@ -958,7 +988,6 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   const waveBoxRef = useRef<HTMLDivElement>(null);
   const lanesRef = useRef<HTMLDivElement>(null);
   const laneRef = useRef<HTMLDivElement>(null);
-  const pausesRef = useRef<HTMLDivElement>(null);
   const sourceRowRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollbarRef = useRef<HTMLDivElement>(null);
@@ -970,29 +999,24 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       if (e.ctrlKey || e.metaKey || zoom > 1) e.preventDefault();
     };
     el.addEventListener('wheel', stop, { passive: false });
-    const rowEls = [rulerRef.current, sourceRowRef.current, laneRef.current, pausesRef.current, scrollbarRef.current].filter((row): row is HTMLDivElement => Boolean(row));
+    const rowEls = [rulerRef.current, sourceRowRef.current, laneRef.current, scrollbarRef.current].filter((row): row is HTMLDivElement => Boolean(row));
     rowEls.forEach((row) => row.addEventListener('wheel', stop, { passive: false }));
     return () => {
       el.removeEventListener('wheel', stop);
       rowEls.forEach((row) => row.removeEventListener('wheel', stop));
     };
-  }, [zoom, Boolean(sourceRow), Boolean(belowWave), Boolean(pausesRow), layers.pauses]);
+  }, [zoom, Boolean(sourceRow), Boolean(belowWave)]);
 
-  // The hints and the View menu close on a click outside them, or Esc.
+  // The hints close on a click outside them, or Esc.
   const helpRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<HTMLDivElement>(null);
-  const [showView, setShowView] = useState(false);
-  const viewMotion = useMenuMotion(showView);
   useEffect(() => {
-    if (!showHelp && !showView) return;
+    if (!showHelp) return;
     const onDown = (e: PointerEvent) => {
       if (!helpRef.current?.contains(e.target as Node)) setShowHelp(false);
-      if (!viewRef.current?.contains(e.target as Node)) setShowView(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setShowHelp(false);
-      setShowView(false);
     };
     document.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
@@ -1000,7 +1024,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       document.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
-  }, [showHelp, showView]);
+  }, [showHelp]);
 
   // ---------- pieces ----------
   const vs = zoom === 1 ? 0 : viewStart;
@@ -1031,6 +1055,17 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     `flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
       on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
     } disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:text-slate-400 cursor-default`;
+  /** The timeline's own tools, beside its scroll bar: plain icons, lit when on. */
+  const toolBtn = (on = false) =>
+    `h-7 min-w-7 px-1.5 inline-flex items-center justify-center rounded-[7px] transition-colors disabled:opacity-40 cursor-default ${
+      on ? 'bg-white/[0.08] text-slate-50' : 'text-slate-500 hover:bg-white/[0.06] hover:text-slate-100'
+    }`;
+  /**
+   * The timeline has no bar over it: its tools stand at the end of its scroll
+   * bar's row (Mock B, 2026-12-27). The line playing is lit in its column and
+   * named under the video. The transcript, whose player has no lines, keeps its bar.
+   */
+  const toolsBelow = toolsAway || Boolean(rows);
   const smallRoundBtn = 'w-[30px] h-[30px] rounded-full border border-edge text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center shrink-0 cursor-default';
   const stepBtn = 'w-7 h-7 rounded-full text-slate-400 hover:text-slate-100 hover:bg-slate-800 flex items-center justify-center shrink-0 cursor-default';
 
@@ -1082,6 +1117,16 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
           </span>
           <span className="flex items-center gap-1.5">
             <span className="flex w-5 h-2.5 rounded-sm overflow-hidden bg-slate-400/60"><span className="ml-auto w-1.5 bg-amber-400/50" /></span> Tight: a little past it
+          </span>
+          {/* At the original's pauses */}
+          <span className="flex items-center gap-1.5">
+            <span className="flex w-5 h-2.5 gap-0.5"><span className="flex-1 rounded-sm bg-slate-400/60" /><span className="flex-1 rounded-sm bg-slate-400/60" /></span> The original pauses: Sync cuts the dub
+          </span>
+          <span className="flex items-center gap-1.5">
+            <svg viewBox="0 0 20 10" className="w-5 h-2.5 text-slate-400/60" aria-hidden="true"><path d="M2 0h6a2 2 0 0 0 4 0h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-6a2 2 0 0 0-4 0H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2z" fill="currentColor" /></svg> Cut only if the voice pauses too
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="flex justify-center items-center w-5 h-2.5 rounded-sm bg-slate-400/60"><span className="w-px h-1.5 bg-white" /></span> Not cut: the dub reads on
           </span>
         </>
       )}
@@ -1135,7 +1180,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                 onClick={() => setShowHelp((v) => !v)}
                 aria-expanded={showHelp}
                 aria-haspopup="dialog"
-                className={iconBtn(showHelp)}
+                className={toolsBelow && lanesShown ? toolBtn(showHelp) : iconBtn(showHelp)}
                 aria-label="Keyboard and mouse hints"
                 title="Hints"
               >
@@ -1146,7 +1191,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                   role="dialog"
                   onAnimationEnd={helpMotion.onAnimationEnd}
                   aria-label="Hints"
-                  className={`absolute right-0 ${menuPlace} z-30 w-72 p-3 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 text-[11.5px] text-slate-300 ${helpMotion.motion}`}
+                  className={`absolute right-0 ${menuPlace} z-30 w-80 max-h-[min(600px,72vh)] overflow-y-auto custom-scrollbar p-3 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 text-[11.5px] text-slate-300 ${helpMotion.motion}`}
                 >
                   <div className="grid gap-1.5">
                     {keyHints.map(([keys, label]) => (
@@ -1164,26 +1209,70 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                     <span>Click to jump · drag to scrub</span>
                     {onDragCut && <span>Drag a cut between cues to move it</span>}
                     <span>Ctrl + scroll to zoom · scroll to move once zoomed in</span>
-                    {belowWave && <span>Double-click a dub line to zoom to it · in Bars, to type its words in the bar (Enter saves, Esc puts it back)</span>}
-                    {belowWave && <span>Drag a dub line to where it should be heard · point between two words and the knife shows: click (or S) cuts there, cyan dots are the original's pauses · double-click a cut to join · Backspace puts it back</span>}
+                    {belowWave && <span>Double-click a dub line to type its words (Enter saves, Esc puts it back)</span>}
+                    {belowWave && <span>Drag a dub line to where it should be heard · Backspace puts it back · drag its edge to stretch it</span>}
+                    {belowWave && <span>Point between two words for the scissors, or press S, to cut there · point at the gap to join it again</span>}
                     <span>Drag the bar under the timeline to move along the track</span>
                   </div>
                   <div className="mt-2.5 pt-2.5 border-t border-edge flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
                     {legend}
-                    {belowWave && pausesRow && (
-                      <>
-                        <span className="flex items-center gap-1.5">
-                          <span className="w-0 h-0 border-x-[4px] border-x-transparent border-t-[6px] border-t-cyan-300" /> The original pauses
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <span className="w-0 h-0 border-x-[4px] border-x-transparent border-b-[7px] border-b-amber-400" /> The dub may pause where the original runs on
-                        </span>
-                      </>
-                    )}
                   </div>
                 </div>
               )}
             </div>
+  );
+  const toggleFollow = () => {
+    setFollow((v) => !v);
+    if (!follow) setViewStart(clampStart(timeNow() - span * 0.25));
+  };
+  /** What shows, how much of it, and whether it goes with the playhead: three groups. */
+  const laneTools = (
+    <div className="flex items-center gap-0.5 shrink-0">
+      {rows && (
+        <>
+          {LAYER_TOOLS.map(({ id, label, hint, Icon }) => (
+            <button key={id} type="button" aria-pressed={layers[id]} aria-label={label} title={`${label}: ${hint}`} onClick={() => toggleLayer(id)} className={toolBtn(layers[id])}>
+              <Icon className="w-[15px] h-[15px]" />
+            </button>
+          ))}
+          <span aria-hidden="true" className="w-px h-4 mx-1.5 bg-slate-700" />
+        </>
+      )}
+      <button type="button" onClick={() => changeZoom(-1)} disabled={zoom === 1} className={toolBtn()} aria-label="Zoom out" title="Zoom out (−)">
+        <Minus className="w-3.5 h-3.5" />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={ZOOMS.length - 1}
+        step={1}
+        value={stepOf(zoom)}
+        onChange={(e) => zoomTo(ZOOMS[Number(e.target.value)] ?? 1)}
+        className="lane-zoom hidden @[620px]:block w-[92px] cursor-default"
+        style={{ '--at': `${(stepOf(zoom) / Math.max(1, ZOOMS.length - 1)) * 100}%` } as React.CSSProperties}
+        aria-label="Zoom"
+        title="Zoom (Ctrl + scroll over the timeline)"
+      />
+      <button type="button" onClick={() => changeZoom(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} className={toolBtn()} aria-label="Zoom in" title="Zoom in (+)">
+        <Plus className="w-3.5 h-3.5" />
+      </button>
+      <Select
+        quiet
+        says={zoom === 1 ? 'Whole' : onView}
+        ariaLabel="On view"
+        title="How much of the track is on view"
+        menuWidth={176}
+        className="min-w-[60px]"
+        value={zoom === 1 ? 'whole' : String(VIEW_CHOICES.find((c) => Math.abs(span - c.seconds) < 0.05)?.seconds ?? '')}
+        onChange={(v) => zoomTo(v === 'whole' ? 1 : total / Number(v))}
+        options={[...VIEW_CHOICES.filter((c) => c.seconds < total * 0.95).map((c) => ({ value: String(c.seconds), label: c.label })), { value: 'whole', label: 'Whole track', hint: 'F' }]}
+      />
+      <span aria-hidden="true" className="w-px h-4 mx-1.5 bg-slate-700" />
+      <button type="button" onClick={toggleFollow} aria-pressed={follow} className={toolBtn(follow)} aria-label="Follow playback" title="Keep the playhead in view while zoomed in">
+        <FollowIcon className="w-[15px] h-[15px]" />
+      </button>
+      {helpButton}
+    </div>
   );
   const timelineSwitch = timelineOptional && (
     <button
@@ -1237,8 +1326,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
         aria-label="Playback"
         className={`${toolsAway && transportElsewhere && !lanesShown ? 'hidden' : ''} bg-slate-900/90 border border-edge rounded-2xl`}
       >
-        {/* Top bar: the current cue, then how you listen and look (with the lanes only) */}
-        <div className={`${lanesShown ? 'flex' : 'hidden'} flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2 border-b border-edge`}>
+        {/* Top bar, with the lanes only: the current cue, then how you listen and look. None when its buttons are elsewhere: the lanes have their tools below. */}
+        <div className={`${lanesShown && !toolsAway ? 'flex' : 'hidden'} flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3.5 py-2 border-b border-edge`}>
           {lanesShown && !toolsAway && headerStart}
           <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
             <span className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 whitespace-nowrap">
@@ -1254,59 +1343,11 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
             )}
           </div>
 
-          {/* What the lanes show, in one menu: the layers, then how a stretch is shown */}
-          {layered && (
-            <div ref={viewRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setShowView((v) => !v)}
-                aria-expanded={showView}
-                aria-haspopup="menu"
-                title="What the lanes show"
-                className={`h-[30px] px-2.5 flex items-center gap-1.5 rounded-lg border text-xs whitespace-nowrap transition-colors cursor-default ${
-                  showView ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-200' : 'border-edge text-slate-300 hover:text-slate-100 hover:bg-slate-800'
-                }`}
-              >
-                <Eye className="w-3.5 h-3.5" /> View <ChevronDown className="w-3 h-3" />
-              </button>
-              {viewMotion.shown && (
-                <div
-                  role="menu"
-                  onAnimationEnd={viewMotion.onAnimationEnd}
-                  aria-label="What the lanes show"
-                  className={`absolute right-0 ${menuPlace} z-30 w-64 p-1.5 rounded-xl border border-slate-700 bg-slate-900 shadow-2xl shadow-black/60 ${viewMotion.motion}`}
-                >
-                  <div className="px-2 pt-1 pb-1 text-[10.5px] uppercase tracking-wide text-slate-500">Show on the lanes</div>
-                  {LAYER_CHIPS.map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={layers[chip.id]}
-                      onClick={() => toggleLayer(chip.id)}
-                      className="w-full flex items-start gap-2 px-2 py-1.5 rounded-lg text-left hover:bg-slate-800/70 cursor-default"
-                    >
-                      <span
-                        className={`mt-0.5 w-3.5 h-3.5 shrink-0 rounded border flex items-center justify-center ${
-                          layers[chip.id] ? 'border-indigo-400 bg-indigo-500 text-white' : 'border-slate-600'
-                        }`}
-                      >
-                        {layers[chip.id] && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[12.5px] text-slate-200">{chip.label}</span>
-                        <span className="block text-[11px] leading-snug text-slate-500">{chip.hint}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
           {lanesShown && !toolsAway && rateButton}
 
           <div className="flex items-center gap-1">
+            {!toolsBelow && (
+            <>
             <button type="button" onClick={() => changeZoom(-1)} disabled={zoom === 1} className={`${iconBtn()} disabled:opacity-40`} aria-label="Zoom out" title="Zoom out (−)">
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
@@ -1315,7 +1356,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               min={0}
               max={ZOOMS.length - 1}
               step={1}
-              value={Math.max(0, ZOOMS.indexOf(zoom))}
+              value={stepOf(zoom)}
               onChange={(e) => {
                 const next = ZOOMS[Number(e.target.value)] ?? 1;
                 const ns = total / next;
@@ -1326,7 +1367,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               aria-label="Zoom"
               title="Zoom (Ctrl + scroll over the timeline)"
             />
-            <button type="button" onClick={() => changeZoom(1)} disabled={zoom === ZOOMS[ZOOMS.length - 1]} className={`${iconBtn()} disabled:opacity-40`} aria-label="Zoom in" title="Zoom in (+)">
+            <button type="button" onClick={() => changeZoom(1)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} className={`${iconBtn()} disabled:opacity-40`} aria-label="Zoom in" title="Zoom in (+)">
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
             <span className="w-14 text-center font-mono text-[11px] text-slate-400 tabular-nums" title="How much of the track is on view">
@@ -1337,10 +1378,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setFollow((v) => !v);
-                if (!follow) setViewStart(clampStart(timeNow() - span * 0.25));
-              }}
+              onClick={toggleFollow}
               aria-pressed={follow}
               className={iconBtn(follow)}
               aria-label="Follow playback"
@@ -1348,9 +1386,11 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
             >
               <Crosshair className="w-3.5 h-3.5" />
             </button>
+            </>
+            )}
             {lanesShown && !toolsAway && barEnd}
             {lanesShown && !toolsAway && timelineSwitch}
-            {lanesShown && helpButton}
+            {lanesShown && !toolsBelow && helpButton}
           </div>
         </div>
 
@@ -1359,7 +1399,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
           on top, its pauses on the line between, the dub as Sync will place it
           below; then a plain scroll bar for the whole track.
         */}
-        <div ref={timelineRef} className={`px-3.5 ${lanesShown ? '' : 'hidden'}`}>
+        <div ref={timelineRef} className={`px-3.5 ${toolsAway ? 'pt-1.5' : ''} ${lanesShown ? '' : 'hidden'}`}>
           {/* The ruler and the lanes, with one playhead down both as in DaVinci Resolve */}
           <div className="relative">
           <div
@@ -1382,7 +1422,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
           </div>
           <div
             ref={lanesRef}
-            className={`relative rounded-[10px] overflow-hidden ${rows ? 'bg-[#0e0f11]' : 'bg-slate-950/60'}`}
+            // Dragged over, the lines' words are never selected: a press here moves, stretches, cuts or seeks.
+            className={`relative rounded-[10px] overflow-hidden select-none ${rows ? 'bg-[#0e0f11]' : 'bg-slate-950/60'}`}
             onPointerMove={rows ? onLanesPointer : undefined}
             onPointerLeave={rows ? () => pointAt(null) : undefined}
           >
@@ -1441,18 +1482,11 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                 </div>
               </div>
             )}
-            {belowWave && pausesRow && (!layered || layers.pauses) && (
-              <div ref={pausesRef} className={`relative h-3.5 overflow-hidden cursor-default ${rows ? '' : 'border-t border-edge'}`} onWheel={onWheel}>
-                <div data-track="" className="absolute inset-y-0 will-change-transform" style={trackStyle}>
-                  {pausesRow({ start: drawn.from, span: drawn.span })}
-                </div>
-              </div>
-            )}
             {belowWave && (
               <div
                 ref={laneRef}
                 // Not clipped with columns (the lanes around it are): the scissors stand on a clip's edge, partly over the row above.
-                className={`relative h-14 cursor-default ${rows ? '' : 'overflow-hidden'} ${rows || pausesRow ? '' : 'border-t border-edge'}`}
+                className={`relative h-14 cursor-default ${rows ? '' : 'overflow-hidden border-t border-edge'}`}
                 style={rows ? { height: rows.dub } : undefined}
                 onWheel={onWheel}
                 onDoubleClick={zoomToBox}
@@ -1479,6 +1513,9 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
           </div>
           <Playhead ref={waveHeadRef} cap className="z-20" />
           </div>
+          {/* The scroll bar, and beside it the timeline's own tools */}
+          <div className={toolsBelow ? '@container pt-1 pb-1.5 -mr-1.5' : ''}>
+          <div className={toolsBelow ? 'flex items-center gap-2.5' : ''}>
           <div
             ref={scrollbarRef}
             role="scrollbar"
@@ -1488,7 +1525,11 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
             aria-valuemax={Math.round(total)}
             aria-valuenow={Math.round(vs)}
             aria-label="Move along the track"
-            className="group relative mt-1.5 h-4 rounded-full bg-slate-950/60 border border-edge/80 cursor-default touch-none"
+            className={`group relative h-4 cursor-default touch-none ${
+              toolsBelow
+                ? "flex-1 min-w-[60px] before:content-[''] before:absolute before:inset-x-0 before:inset-y-[5px] before:rounded-full before:bg-[#0e0f11]"
+                : 'mt-1.5 rounded-full bg-slate-950/60 border border-edge/80'
+            }`}
             title={zoom === 1 ? 'The whole track is on view' : 'Drag to move along the track (or scroll over the timeline)'}
             onPointerDown={(e) => onScrollbarPointer(e, 'down')}
             onPointerMove={(e) => onScrollbarPointer(e, 'move')}
@@ -1499,17 +1540,20 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               <>
                 <span
                   ref={thumbRef}
-                  className="absolute top-0.5 bottom-0.5 rounded-full bg-slate-600 group-hover:bg-slate-500 pointer-events-none"
+                  className={`absolute rounded-full bg-slate-600 group-hover:bg-slate-500 pointer-events-none ${toolsBelow ? 'inset-y-1' : 'top-0.5 bottom-0.5'}`}
                   style={{ left: `${(vs / total) * 100}%`, width: `${Math.max(2, (span / total) * 100)}%` }}
                 />
                 <span
                   ref={barHeadRef}
                   aria-hidden="true"
-                  className="absolute -top-0.5 -bottom-0.5 w-0.5 -ml-px rounded-full pointer-events-none"
+                  className={`absolute w-0.5 -ml-px rounded-full pointer-events-none ${toolsBelow ? 'inset-y-px' : '-top-0.5 -bottom-0.5'}`}
                   style={{ left: `${(Math.max(0, Math.min(total, liveRef.current)) / total) * 100}%`, background: palette.playhead }}
                 />
               </>
             )}
+          </div>
+          {toolsBelow && laneTools}
+          </div>
           </div>
         </div>
 

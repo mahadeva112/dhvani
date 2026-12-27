@@ -1,7 +1,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { AudioSegment } from '../../types';
 import type { SyncPreviewUnit } from '../../services/syncService';
-import { sourceChunksOf, type PauseMeet, type SourceChunk } from '../../services/linePlaces';
+import { sourceChunksOf, type SourceChunk } from '../../services/linePlaces';
 import { FIT_TEXT_MIN_WIDTH_PX, FitText } from '../FitText';
 import { hueOf, withAlpha } from '../lineColors';
 
@@ -29,10 +29,21 @@ export const LANE_ROWS = { wave: 64, waveBox: { top: 18, height: 46 }, words: 40
 export const WORDS_PX_PER_SECOND = 14;
 /** How far a bed reaches past its line's speech on each side, in pixels, where the lines either side leave room. */
 const BED_PX = 5;
-/** Under this width, in pixels, a column has no room for its number. */
-const NUMBER_MIN_PX = 26;
-/** Under this width, in pixels, a column's seconds would run into its number: they get a ground of their own. */
-const TIME_MIN_PX = 88;
+/** About how wide a digit of a column's number is, and what stands either side of it, in pixels. */
+const DIGIT_PX = 7;
+const NUMBER_PAD_PX = 12;
+/** A column's seconds need about this much beside its number, in pixels: with less they get a ground of their own. */
+const TIME_PX = 72;
+
+/** Each cue's number in Review's list. */
+export const cueNumbersOf = (segments: AudioSegment[] | undefined) => new Map(segments?.map((seg, i) => [String(seg.id), i + 1]));
+/** A line's cues as the list numbers them: its first and, when it joins several, its last. */
+export const cueRange = (unit: Pick<SyncPreviewUnit, 'cueIds'>, numbers: Map<string, number>): [string, string?] | null => {
+  const own = unit.cueIds.flatMap((id) => numbers.get(String(id)) ?? []);
+  if (!own.length) return null;
+  const [first, last] = [Math.min(...own), Math.max(...own)];
+  return first === last ? [String(first)] : [String(first), String(last)];
+};
 
 /** The lane's width in pixels, read off a hidden child of it. */
 export const useLaneWidth = () => {
@@ -50,18 +61,21 @@ export const useLaneWidth = () => {
 };
 
 /**
- * The lines' beds behind every row of the lanes, each with its number and,
- * while pointed at or picked, its seconds: the dub's over the original's, and
- * how far it runs past its room.
+ * The lines' beds behind every row of the lanes, each with its cue's number in
+ * the list above (129, or 129–130 where Sync joins two) and, while pointed at
+ * or picked, its seconds: the dub's over the original's, and how far it runs
+ * past its room.
  */
 export const LineColumns: React.FC<{
   units: SyncPreviewUnit[];
+  segments: AudioSegment[];
   windowStart: number;
   windowSeconds: number;
   numbers: boolean;
   currentKey?: string | null;
   selectedKey?: string | null;
-}> = React.memo(({ units, windowStart, windowSeconds, numbers, currentKey, selectedKey }) => {
+}> = React.memo(({ units, segments, windowStart, windowSeconds, numbers, currentKey, selectedKey }) => {
+  const cueNumbers = useMemo(() => cueNumbersOf(segments), [segments]);
   const [probe, width] = useLaneWidth();
   const pxPerSecond = windowSeconds > 0 ? width / windowSeconds : 0;
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
@@ -79,10 +93,13 @@ export const LineColumns: React.FC<{
         const box: React.CSSProperties = { left: `calc(${pct(u.srcStart)}% - ${before}px)`, width: `calc(${pct(u.srcEnd) - pct(u.srcStart)}% + ${before + after}px)` };
         const hue = hueOf(u.index);
         const over = u.status === 'long' ? u.estimate - u.slot : 0;
+        // Both its cues' numbers where they fit, else the first; none in a sliver.
+        const range = cueRange(u, cueNumbers);
+        const label = [range?.join('–'), range?.[0]].find((text) => text && wide >= text.length * DIGIT_PX + NUMBER_PAD_PX);
         const time = (
           <span
             className={`ml-auto rounded px-1 tabular-nums text-slate-200 transition-opacity duration-100 group-data-[hot]/line:opacity-100 ${u.key === selectedKey ? '' : 'opacity-0'} ${
-              wide < TIME_MIN_PX ? 'bg-slate-950' : ''
+              wide < (numbers && label ? label.length * DIGIT_PX : 0) + TIME_PX ? 'bg-slate-950' : ''
             }`}
           >
             {u.estimate.toFixed(1)} / {(u.srcEnd - u.srcStart).toFixed(1)} s{over > 0 && <span className="text-rose-300"> · +{over.toFixed(1)}</span>}
@@ -96,14 +113,14 @@ export const LineColumns: React.FC<{
               className={`absolute inset-y-[3px] rounded-[10px] bg-white/[0.065] transition-opacity duration-200 ${u.key === currentKey ? '' : 'opacity-0 group-data-[hot]/line:opacity-50'}`}
               style={box}
             />
-            {wide >= NUMBER_MIN_PX && (
+            {wide >= 2 * NUMBER_PAD_PX && (
               <span
                 className={`absolute top-[7px] flex items-center gap-2 pl-[7px] pr-1 text-[11px] leading-[14px] whitespace-nowrap group-data-[hot]/line:z-20 ${u.key === selectedKey ? 'z-20' : 'z-10'}`}
                 style={box}
               >
-                {numbers && (
+                {numbers && label && (
                   <span className="font-semibold tabular-nums" style={{ color: hue }}>
-                    {u.index + 1}
+                    {label}
                   </span>
                 )}
                 {time}
@@ -117,15 +134,56 @@ export const LineColumns: React.FC<{
 });
 LineColumns.displayName = 'LineColumns';
 
-/** What the dub does at one of the original's pauses, as its length says it. */
-const SPLIT_NOTE: Record<PauseMeet, string> = {
-  cut: 'Sync cuts the dub line here',
-  read: "the dub has its mark here but Sync doesn't cut: it reads on",
-  none: 'the dub line has no mark for it (edited, or translated before pauses were marked): translate it again to split it here too',
-};
-
 /** What a cue says in the original language. */
 const sourceTextOf = (seg: AudioSegment) => (seg.textSource ?? seg.originalText ?? seg.text ?? '').trim();
+/** A line's cues, and what the speaker says in it, a phrase per stretch between two of their pauses. */
+const phrasesOf = (units: SyncPreviewUnit[], segments: AudioSegment[]) => {
+  const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
+  return units.map((u) => ({ unit: u, chunks: sourceChunksOf(u, u.cueIds.map((id) => byId.get(String(id))).filter((seg): seg is AudioSegment => Boolean(seg))) }));
+};
+
+/** Under this many pixels a silence has no room for its seconds; under the next, none for the lines either side of them. */
+const SILENCE_MIN_PX = 28;
+const SILENCE_LINES_PX = 42;
+/**
+ * How long the original speaker stops, written in the silence itself: on the
+ * middle of the wave, where nothing is drawn, a thin line either side when
+ * there is room (the Pauses layer).
+ */
+export const SourcePauses: React.FC<{ units: SyncPreviewUnit[]; segments: AudioSegment[]; windowStart: number; windowSeconds: number }> = React.memo(({ units, segments, windowStart, windowSeconds }) => {
+  const [probe, width] = useLaneWidth();
+  const pxPerSecond = windowSeconds > 0 ? width / windowSeconds : 0;
+  const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
+  const end = windowStart + windowSeconds;
+  const silences = useMemo(
+    () => phrasesOf(units, segments).flatMap(({ unit, chunks }) => chunks.slice(1).map((c, i) => ({ id: `${unit.key}-${i}`, from: chunks[i].to, to: c.from }))),
+    [units, segments]
+  );
+  const { top, height } = LANE_ROWS.waveBox;
+  return (
+    <>
+      <span ref={probe} aria-hidden="true" className="hidden" />
+      {silences
+        .filter((s) => s.to >= windowStart && s.from <= end && (s.to - s.from) * pxPerSecond >= SILENCE_MIN_PX)
+        .map((s) => {
+          const lines = (s.to - s.from) * pxPerSecond >= SILENCE_LINES_PX && <span className="flex-1 h-px bg-slate-400/40" />;
+          return (
+            <span
+              key={s.id}
+              className="absolute flex items-center justify-center gap-[5px] px-1 -translate-y-1/2 text-[11px] leading-[14px] tabular-nums text-slate-400"
+              style={{ left: `${pct(s.from)}%`, width: `${pct(s.to) - pct(s.from)}%`, top: top + height / 2 }}
+            >
+              {lines}
+              {(s.to - s.from).toFixed(1)}
+              {lines}
+            </span>
+          );
+        })}
+    </>
+  );
+});
+SourcePauses.displayName = 'SourcePauses';
+
 /** A phrase's words stop this many seconds before the next one starts. */
 const WORDS_GAP_SECONDS = 0.12;
 
@@ -141,22 +199,17 @@ export const SourceLineLane: React.FC<{
   segments: AudioSegment[];
   windowStart: number;
   windowSeconds: number;
-  /** How long each pause is, and what the dub does there (the Pauses layer). */
-  pauses?: boolean;
   currentKey?: string | null;
-}> = React.memo(({ units, segments, windowStart, windowSeconds, pauses = false, currentKey }) => {
+}> = React.memo(({ units, segments, windowStart, windowSeconds, currentKey }) => {
   const [probe, width] = useLaneWidth();
   const pxPerSecond = windowSeconds > 0 ? width / windowSeconds : 0;
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const readable = pxPerSecond >= WORDS_PX_PER_SECOND;
   // Each line's phrases, and the cues no line holds, worked out once per set of lines.
   const lines = useMemo(() => {
-    const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
     const held = new Set<string>();
-    const drawn = units.map((u) => {
-      const cues = u.cueIds.map((id) => byId.get(String(id))).filter((seg): seg is AudioSegment => Boolean(seg));
-      cues.forEach((seg) => held.add(String(seg.id)));
-      const chunks = sourceChunksOf(u, cues);
+    const drawn = phrasesOf(units, segments).map(({ unit: u, chunks }) => {
+      u.cueIds.forEach((id) => held.add(String(id)));
       return { key: u.key, index: u.index as number | null, from: Math.min(u.srcStart, chunks[0].from), to: Math.max(u.srcEnd, chunks[chunks.length - 1].to), chunks };
     });
     const loose = segments
@@ -182,8 +235,8 @@ export const SourceLineLane: React.FC<{
             <React.Fragment key={l.key}>
               {l.chunks.map((c, n) => {
                 const next = l.chunks[n + 1];
-                // The pause is the words' to use, unless its length is written in it.
-                const until = next && !pauses ? Math.max(c.to, next.from - WORDS_GAP_SECONDS) : c.to;
+                // The pause is the words' to use.
+                const until = next ? Math.max(c.to, next.from - WORDS_GAP_SECONDS) : c.to;
                 return (
                   <React.Fragment key={n}>
                     {/* Too narrow to read at this zoom: no text, as FitText would hide it anyway */}
@@ -196,17 +249,6 @@ export const SourceLineLane: React.FC<{
                       >
                         {c.text}
                       </FitText>
-                    )}
-                    {pauses && next && (
-                      <span
-                        title={`The original pauses ${(next.from - c.to).toFixed(2)} s here; ${SPLIT_NOTE[c.after?.meet ?? 'cut']}`}
-                        className="absolute inset-y-0 flex items-center justify-center pointer-events-auto"
-                        style={{ left: `${pct(c.to)}%`, width: `${Math.max(0.1, pct(next.from) - pct(c.to))}%` }}
-                      >
-                        {(next.from - c.to) * pxPerSecond >= 18 && (
-                          <span className={`text-[10px] leading-none tabular-nums ${c.after?.meet === 'cut' || !c.after ? 'text-cyan-300' : 'text-slate-500'}`}>{(next.from - c.to).toFixed(1)}</span>
-                        )}
-                      </span>
                     )}
                   </React.Fragment>
                 );

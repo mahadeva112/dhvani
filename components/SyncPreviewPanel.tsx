@@ -1,9 +1,10 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronsLeftRight, ChevronsRightLeft, Equal, Loader2, MoreHorizontal, Pencil, RotateCcw, Scissors, X, type LucideIcon } from 'lucide-react';
 import { blendOf, hueOf, withAlpha } from './lineColors';
 import { FIT_TEXT_MIN_WIDTH_PX, FitText } from './FitText';
-import { LANE_ROWS, WORDS_PX_PER_SECOND, useLaneWidth } from './review/LineColumns';
+import { LANE_ROWS, WORDS_PX_PER_SECOND, cueNumbersOf, cueRange, useLaneWidth } from './review/LineColumns';
+import { PauseCard } from './review/PauseCard';
 import { SCISSORS_PX, gapsInText, nearestGap, type TextGap } from './review/cutPoint';
 import { AudioSegment } from '../types';
 import {
@@ -23,7 +24,7 @@ import type { RateBasis } from '../services/voiceRate';
 import { timeLine } from '../services/speechTiming';
 import { reportError } from '../services/errorPopup';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
-import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, PART_GAP_SECONDS, PAUSE_MARK, estimatedWords, lanePartsOf, letterCount, lineTimeAt, partEnd, partPiecesOf, partRoomEnd, rateZone, roomEnd, sourceChunksOf, type LinePart } from '../services/linePlaces';
+import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, PART_GAP_SECONDS, PAUSE_MARK, estimatedWords, lanePartsOf, letterCount, partEnd, partPiecesOf, partRoomEnd, pauseStopsOf, rateZone, roomEnd, sourceChunksOf, type LinePart, type PauseChoice, type PauseStop } from '../services/linePlaces';
 
 /**
  * Sync preview: before anything is voiced, which lines are likely to fit the
@@ -40,8 +41,6 @@ const TRIM_BOX = 'border-2 border-dashed border-indigo-300/90';
 const SELECTED_RING = '0 0 0 1.5px #f6f6f7';
 /** Past a line's room, over its clip: red when it runs long, a faint amber while it is only tight. */
 const PAST_ROOM = { long: 'rgb(251 113 133 / 0.45)', tight: 'rgb(251 191 36 / 0.28)' } as const;
-/** How a line is likely to fit, as the colour of its Expert range. */
-const STATUS_HEX: Record<SyncPreviewUnit['status'], string> = { fits: '#34d399', tight: '#fcd34d', long: '#fbbf24', short: '#38bdf8' };
 export { estimatedWords };
 
 /** What a dub line's part says: the whole line, or a cut line's own words. */
@@ -52,37 +51,6 @@ const partText = (u: SyncPreviewUnit, p: LinePart, parts: number) =>
         .map((w) => w.text)
         .join(' ')
     : u.text;
-
-/** A cut's colour on the dub lane: at the original's pause, at a mark the voice pauses at, or where it runs on. */
-const CUT_TONES = {
-  pause: { line: 'bg-cyan-300', top: 'border-t-cyan-300', bottom: 'border-b-cyan-300' },
-  stop: { line: 'bg-slate-200', top: 'border-t-slate-200', bottom: 'border-b-slate-200' },
-  runOn: { line: 'bg-amber-300', top: 'border-t-amber-300', bottom: 'border-b-amber-300' },
-  guess: { line: 'bg-fuchsia-300', top: 'border-t-fuchsia-300', bottom: 'border-b-fuchsia-300' },
-};
-/** How a cut at the original's pause that isn't made shows on the dub lane, and what double-clicking it does. */
-const PAUSE_MARK_LOOK: Record<'maybe' | 'later' | 'skipped', { tick: string; title: (seconds: number) => string }> = {
-  maybe: {
-    tick: 'border-amber-300/80',
-    title: (s) => `The original pauses here (${s.toFixed(1)} s), but there is no comma or full stop: Sync cuts only if the voice pauses itself\nDouble-click to leave it out`,
-  },
-  later: {
-    tick: 'border-slate-400/80',
-    title: (s) => `The original pauses here (${s.toFixed(1)} s), but cut here the line would run later into the next one, so it stays whole\nDouble-click to leave it out`,
-  },
-  skipped: {
-    tick: 'border-slate-500',
-    title: (s) => `A cut at the original's pause (${s.toFixed(1)} s), turned off\nDouble-click to cut here again`,
-  },
-};
-/** Where the dub's lips close: ▲ under the line. */
-const LipMark: React.FC<{ left: string }> = ({ left }) => (
-  <span
-    aria-hidden="true"
-    className="absolute z-10 bottom-0 w-0 h-0 -ml-[4px] pointer-events-none border-x-[4px] border-x-transparent border-b-[6px] border-b-amber-300"
-    style={{ left }}
-  />
-);
 
 /**
  * When a line is short, as server/lib/syncDub.js decides it (isShortLine), so a
@@ -918,46 +886,6 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
   );
 };
 
-/** A gap between the original's words this long is a pause (server/lib/sourcePauses.js). */
-const SOURCE_PAUSE_SECONDS = 0.15;
-
-/**
- * A line's pauses: a cyan tick on top where the original speaker pauses (from
- * the cues' word timings), an amber one below where the dub has a mark the
- * original talks straight through, which Match source pauses cuts. An Expert
- * line places the dub's mark at its word; a Quick one at its share of the
- * line's characters. Lines without word timings show none.
- */
-const LinePauseTicks: React.FC<{ unit: SyncPreviewUnit; pct: (t: number) => number; segments: AudioSegment[] }> = ({ unit, pct, segments }) => {
-  const ids = new Set(unit.cueIds.map(String));
-  const words = segments
-    .filter((seg) => ids.has(String(seg.id)))
-    .flatMap((seg) => seg.words || [])
-    .filter((w) => /[\p{L}\p{N}]/u.test(String(w.text ?? '')) && Number.isFinite(w.start) && Number.isFinite(w.end))
-    .sort((a, b) => a.start - b.start);
-  const source = words.slice(1).flatMap((w, i) => (w.start - words[i].end >= SOURCE_PAUSE_SECONDS ? [(words[i].end + w.start) / 2] : []));
-  const bare = (t: string) => t.replace(/[^\p{L}\p{N}\p{M}]/gu, '');
-  const dub = (unit.unpausedMarks || []).flatMap(({ after, mark }) => {
-    // On the dub's clock: where the line, or its part, was placed.
-    if (unit.expert) {
-      const word = unit.expert.words.find((w) => bare(w.text) === bare(after));
-      return word ? [lineTimeAt(unit, word.end)] : [];
-    }
-    const at = unit.text.indexOf(`${after}${mark}`);
-    return at >= 0 && unit.text.length > 0 ? [lineTimeAt(unit, unit.estimate * ((at + after.length) / unit.text.length))] : [];
-  });
-  return (
-    <>
-      {source.map((t, n) => (
-        <span key={`s${n}`} aria-hidden="true" title="The original pauses here" className="absolute top-0 w-0 h-0 -ml-[4px] border-x-[4px] border-x-transparent border-t-[6px] border-t-cyan-300 pointer-events-none" style={{ left: `${pct(t)}%` }} />
-      ))}
-      {dub.map((t, n) => (
-        <span key={`d${n}`} aria-hidden="true" title="The dub may pause here, where the original runs straight on; Sync cuts it" className="absolute bottom-0 w-0 h-0 -ml-[4px] border-x-[4px] border-x-transparent border-b-[7px] border-b-amber-400 pointer-events-none" style={{ left: `${pct(t)}%` }} />
-      ))}
-    </>
-  );
-};
-
 /** A line being edited is never narrower than this on the lane, in pixels, so there is room to type. */
 const EDITOR_MIN_PX = 160;
 /** The smallest the words being typed get while they fit the bar; past it the box scrolls. */
@@ -1050,7 +978,7 @@ const BarLineEditor: React.FC<{
             else if (done.current === 'saved') onDone(true, value, true);
           }}
           spellCheck={false}
-          className="flex-1 min-h-0 w-full resize-none overflow-y-auto bg-transparent px-1.5 pt-0.5 leading-[1.15] text-slate-50 focus:outline-none"
+          className="flex-1 min-h-0 w-full resize-none overflow-y-auto select-text bg-transparent px-1.5 pt-0.5 leading-[1.15] text-slate-50 focus:outline-none"
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
@@ -1072,30 +1000,6 @@ const BarLineEditor: React.FC<{
           ≈{seconds.toFixed(1)} s{over > 0 ? ` · +${over.toFixed(1)} s` : ''} / {slot.toFixed(1)} s · Enter saves · Esc puts it back
         </span>
       </span>
-    </>
-  );
-};
-
-/** Zoomed out past this, a dub lane leaves out the lips' marks, which would crowd its lines. Review draws 2.5 views at once (ReviewWaveformPlayer's BUFFER_PAD), so this is 20 s on view there. */
-const LIP_MARK_SECONDS = 50;
-/** Zoomed out past this, a pause row says to zoom in instead of crowding its ticks (30 s on view in Review, which draws 2.5 views). */
-const PAUSE_ROW_SECONDS = 75;
-
-/**
- * The pause row of a track view, on the dub lane's clock: every line's pauses
- * (LinePauseTicks) in a row of their own, so they never cover a line.
- */
-export const PauseTicksLane: React.FC<{ units: SyncPreviewUnit[]; segments: AudioSegment[]; windowStart: number; windowSeconds: number }> = ({ units, segments, windowStart, windowSeconds }) => {
-  if (windowSeconds > PAUSE_ROW_SECONDS)
-    return <span className="absolute left-2 inset-y-0 flex items-center text-[10.5px] text-slate-500 pointer-events-none">Zoom in to see each pause</span>;
-  const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
-  return (
-    <>
-      {units
-        .filter((u) => Math.max(u.srcEnd, u.srcStart + u.estimate) >= windowStart && u.srcStart <= windowStart + windowSeconds)
-        .map((u) => (
-          <LinePauseTicks key={u.key} unit={u} pct={pct} segments={segments} />
-        ))}
     </>
   );
 };
@@ -1124,6 +1028,13 @@ const SNAP_PX = 8;
 const PAUSE_CUT_PX = 16;
 /** And this close to a gap between two words, in pixels, the scissors come out. */
 const TIME_CUT_PX = 9;
+/** Rested this long on one of the original's pauses its card comes, and it goes this long after the pointer left both. */
+const CARD_IN_MS = 180;
+const CARD_OUT_MS = 220;
+/** A line's words stay inside its room only while the room is this wide, in pixels: in less none could be read. */
+const WORDS_MIN_PX = 20;
+/** They start after the red of the line before only while this much is left to write them in: with less they stand on it. */
+const CLEAR_OF_RED_PX = 40;
 /** The Mark pauses button's side, in pixels. */
 const PAUSE_BUTTON_PX = 22;
 const PauseMarkIcon = () => (
@@ -1161,6 +1072,19 @@ interface CutPick extends CutGap {
   text: TextGap | null;
 }
 
+/** The word said when `letters` letters of a line are: the one before that gap. */
+const gapAfter = (words: { text: string }[], letters: number) => {
+  let said = 0;
+  return words.findIndex((w) => (said += letterCount(w.text)) >= letters);
+};
+
+/** What is behind a dub clip at `t`, as one solid colour, for a notch to look cut out of it: the line's column, lit while it is heard, or the bare lane past its end. */
+const groundOf = (u: SyncPreviewUnit, t: number, lit: boolean) => {
+  if (t < u.srcStart || t > u.srcEnd) return '#0e0f11';
+  const column = blendOf(hueOf(u.index), '#0e0f11', 0.075);
+  return lit ? `linear-gradient(rgb(255 255 255 / 0.065) 0 0), ${column}` : column;
+};
+
 /** Every gap between two words of part `p`, where it could be cut. */
 const gapsOf = (u: SyncPreviewUnit, p: LinePart): CutGap[] => {
   const words = estimatedWords(u);
@@ -1187,8 +1111,11 @@ const isTyping = (target: EventTarget | null) => {
  * What runs past its room is red (faint amber while only tight). A picked line
  * gets a handle to drag its end to the length it should take (a trim).
  * Positions are on the window from `windowStart`, `windowSeconds` wide; `drag`
- * and `setDrag` hold a trim in progress, so the caller can spell it out. Pauses
- * have a row of their own (PauseTicksLane).
+ * and `setDrag` hold a trim in progress, so the caller can spell it out.
+ *
+ * Where the original pauses, the line shows what Sync does: two clips when it
+ * cuts, a notch top and bottom when it cuts only if the voice pauses, a faint
+ * line when it doesn't (the Pauses layer); pointed at, a card has the choice.
  *
  * Given onPlace and onCut, a line can be placed by hand (services/linePlaces.ts):
  * dragged to where its first word should be heard, snapping to the original's
@@ -1212,8 +1139,8 @@ export const DubEstimateLane: React.FC<{
   onPlace?: (unit: SyncPreviewUnit, letters: number, start: number | null) => void;
   /** Cuts a line after `letters` letters, or joins it there again. */
   onCut?: (unit: SyncPreviewUnit, letters: number, on: boolean) => void;
-  /** Turns a cut at the original's pause (SyncPreviewUnit.pauseMarks) off, or back on, by its letters. */
-  onSkipPause?: (unit: SyncPreviewUnit, letters: number, skip: boolean) => void;
+  /** What to do at one of the original's pauses, by the letters said before it. For a cut, `start`: where the rest of the line starts, or null for right after. */
+  onPauseChoice?: (unit: SyncPreviewUnit, letters: number, choice: PauseChoice, start: number | null) => void;
   /** A part being dragged, held by the caller so the fit follows it. */
   placeDrag?: PlaceDrag | null;
   setPlaceDrag?: (drag: PlaceDrag | null) => void;
@@ -1230,9 +1157,8 @@ export const DubEstimateLane: React.FC<{
   setStretchDraft?: (draft: StretchDraft | null) => void;
   /**
    * What the lane shows besides the lines: what runs past its room on every
-   * line (else only on the picked one), and its marks (cuts, pauses, flags,
-   * the likely range of a read). With `pauses` off the lines are told apart by
-   * their colour alone.
+   * line (else only on the picked one), and what it does at the original's
+   * pauses. With `pauses` off the lines are told apart by their colour alone.
    */
   layers?: { fit: boolean; pauses?: boolean };
   /** Where a stretched line's speed shows: on the line always (On line), or only while it is dragged (Card, which has it below). */
@@ -1268,7 +1194,7 @@ export const DubEstimateLane: React.FC<{
   onDragStart,
   onPlace,
   onCut,
-  onSkipPause,
+  onPauseChoice,
   placeDrag = null,
   setPlaceDrag,
   snapTimes = [],
@@ -1286,7 +1212,7 @@ export const DubEstimateLane: React.FC<{
   /** The line whose words are being typed in its bar, and what they are so far. */
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const editable = Boolean(onEditLine);
-  /** Colour alone: no cut notches, pause ticks, flags or read ranges, until the Pauses layer is on. */
+  /** Colour alone: nothing at the original's pauses until the Pauses layer is on (pointed at, they still have their card). */
   const quiet = layers.pauses === false;
   /** A line's speed is marked on it: stretched (On line), or being stretched now. */
   const marksRate = (u: SyncPreviewUnit) => stretchDraft?.key === u.key || (rateMarks === 'always' && Math.abs((u.rate ?? 1) - 1) >= 0.005);
@@ -1308,13 +1234,14 @@ export const DubEstimateLane: React.FC<{
     return new Map(
       units.map((u) => {
         const cues = u.cueIds.map((id) => byId.get(String(id))).filter((seg): seg is AudioSegment => Boolean(seg));
-        const pauses = sourceChunksOf(u, cues).flatMap((c) => (c.after ? [c.after] : []));
-        return [u.key, { read: pauses.flatMap((a) => (a.meet === 'read' && a.letters !== null ? [a.letters] : [])), unmarked: pauses.filter((a) => a.meet === 'none').length }];
+        const chunks = sourceChunksOf(u, cues);
+        const pauses = chunks.flatMap((c) => (c.after ? [c.after] : []));
+        return [u.key, { stops: pauseStopsOf(u, chunks), read: pauses.flatMap((a) => (a.meet === 'read' && a.letters !== null ? [a.letters] : [])), unmarked: pauses.filter((a) => a.meet === 'none').length }];
       })
     );
   }, [segments, units]);
   /** Each cue's number in the list, for a line's tooltip. */
-  const cueNumbers = useMemo(() => new Map(segments?.map((seg, i) => [String(seg.id), i + 1])), [segments]);
+  const cueNumbers = useMemo(() => cueNumbersOf(segments), [segments]);
   const lastEnd = (u: SyncPreviewUnit) => {
     const parts = partsOf.get(u.key) ?? lanePartsOf(u);
     return partEnd(parts[parts.length - 1]);
@@ -1421,6 +1348,77 @@ export const DubEstimateLane: React.FC<{
     hover.current = null;
     setCutPreview(null);
   };
+  // ---- The original's pauses ----
+  /** The pause whose card is open: its line, its letters, and its place on the screen. */
+  const [card, setCard] = useState<{ key: string; letters: number; x: number; top: number } | null>(null);
+  /** The pause under the pointer, for S. */
+  const stopHover = useRef<{ key: string; letters: number } | null>(null);
+  const cardTimer = useRef(0);
+  const later = (ms: number, run: () => void) => {
+    window.clearTimeout(cardTimer.current);
+    cardTimer.current = window.setTimeout(run, ms);
+  };
+  useEffect(() => () => window.clearTimeout(cardTimer.current), []);
+  const closeCard = useCallback(() => {
+    window.clearTimeout(cardTimer.current);
+    setCard(null);
+  }, []);
+  const openCard = (key: string, letters: number, at: Element) => {
+    const r = at.getBoundingClientRect();
+    setCard({ key, letters, x: r.left + r.width / 2, top: r.top });
+  };
+  // Scrolled or zoomed, the pause is somewhere else: its card goes.
+  useEffect(() => closeCard(), [windowStart, WINDOW_SECONDS, closeCard]);
+  // A choice opens or closes the cut: the card stays over the pause.
+  useLayoutEffect(() => {
+    if (!card) return;
+    const at = document.querySelector(`[data-pause-stop="${CSS.escape(`${card.key}|${card.letters}`)}"]`)?.getBoundingClientRect();
+    if (at && Math.abs(at.left + at.width / 2 - card.x) > 1) setCard({ ...card, x: at.left + at.width / 2, top: at.top });
+  }, [units]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cardUnit = card && !placeDrag && !stretchDraft ? units.find((u) => u.key === card.key) : undefined;
+  const cardStop = cardUnit && splitsOf?.get(cardUnit.key)?.stops.get(card!.letters);
+  /** Does what was chosen for a pause. A cut starts the rest of the line where the speaker starts again, unless the part before is still being said. */
+  const choosePause = (u: SyncPreviewUnit, stop: PauseStop, choice: PauseChoice) => {
+    const parts = partsOf.get(u.key) ?? lanePartsOf(u);
+    const words = wordsByLine.get(u.key) ?? [];
+    const k = gapAfter(words, stop.letters);
+    const p = parts.find((q) => k >= q.first && k <= q.last);
+    const free = p && words[k] ? p.start + (k < p.last ? words[k + 1].start : words[k].end) - p.from : Infinity;
+    onPauseChoice?.(u, stop.letters, choice, stop.resume !== null && stop.resume > free ? stop.resume : null);
+  };
+  /** The place of a pause on the lane: pointed at (or focused) it opens its card. Presses on it don't drag or pick the line. */
+  const pauseSpot = (u: SyncPreviewUnit, stop: PauseStop, style: React.CSSProperties, line: boolean) => (
+    <button
+      key={`stop-${stop.letters}`}
+      type="button"
+      data-dub-line={u.key}
+      data-pause-stop={`${u.key}|${stop.letters}`}
+      aria-label={`The original pauses ${stop.seconds.toFixed(1)} seconds here: cut the dub or not`}
+      aria-expanded={card?.key === u.key && card.letters === stop.letters}
+      className="group/stop absolute z-10 -translate-x-1/2 flex justify-center cursor-default outline-none"
+      style={{ ...clip, ...style }}
+      onPointerEnter={(e) => {
+        stopHover.current = { key: u.key, letters: stop.letters };
+        const at = e.currentTarget;
+        if (e.buttons === 0) later(CARD_IN_MS, () => openCard(u.key, stop.letters, at));
+      }}
+      onPointerLeave={() => {
+        stopHover.current = null;
+        later(CARD_OUT_MS, () => setCard(null));
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation();
+        window.clearTimeout(cardTimer.current);
+        openCard(u.key, stop.letters, e.currentTarget);
+      }}
+    >
+      {line && (
+        <span className="my-2 w-[1.5px] rounded-full bg-slate-50 opacity-0 transition-opacity duration-100 group-hover/stop:opacity-100 group-aria-expanded/stop:opacity-100 group-focus-visible/stop:opacity-100" />
+      )}
+    </button>
+  );
   const hovered = () => {
     const h = hover.current;
     if (!h) return null;
@@ -1432,11 +1430,21 @@ export const DubEstimateLane: React.FC<{
     if (!onCut && !onPlace) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || isTyping(e.target)) return;
+      const sKey = e.key.toLowerCase() === 's' || e.code === 'KeyS';
+      // On one of the original's pauses, S is its Cut.
+      const stop = stopHover.current && splitsOf?.get(stopHover.current.key)?.stops.get(stopHover.current.letters);
+      const stopUnit = stop && units.find((u) => u.key === stopHover.current?.key);
+      if (sKey && stop && stopUnit && onPauseChoice) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (stop.state !== 'mine') choosePause(stopUnit, stop, 'cut');
+        return;
+      }
       const at = hovered();
       if (!at) return;
       // Over a dub line these keys are the line's: they don't reach Review's own S (split a cue at the playhead).
       // By the key's place too, so S still cuts with a Bangla or Hindi keyboard on.
-      if (onCut && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) {
+      if (onCut && sKey) {
         const cut = cutAt(at.u, at.p, at.h.clientX, at.h.clientY, at.h.bar);
         if (!cut) return;
         e.preventDefault();
@@ -1561,8 +1569,8 @@ export const DubEstimateLane: React.FC<{
         const lastRoom = partRoomEnd(u, parts[parts.length - 1]);
         const trim = cut ? undefined : drag?.key === u.key ? drag.seconds : u.wantSeconds;
         const handleAt = trim ?? Math.min(u.estimate, u.slot);
-        const cues = u.cueIds.flatMap((id) => cueNumbers.get(String(id)) ?? []);
-        const title = `Line ${u.index + 1}${cues.length ? ` · cue ${cues[0]}${cues.length > 1 ? `–${cues[cues.length - 1]}` : ''}` : ''}\n${u.text}\nAbout ${u.estimate.toFixed(1)} s${readNote(u)}${
+        const cues = cueRange(u, cueNumbers);
+        const title = `${cues ? `Cue ${cues.join('–')} · line` : 'Line'} ${u.index + 1}\n${u.text}\nAbout ${u.estimate.toFixed(1)} s${readNote(u)}${
           u.expert ? ` (${u.expert.low.toFixed(1)} to ${u.expert.high.toFixed(1)} s, ${u.expert.syllables} syllables)` : ''
         } · slot ${u.slot.toFixed(1)} s${over > 0 ? ` · +${over.toFixed(1)} s` : ''}${
           u.wantSeconds !== undefined ? ` · your trim ${u.wantSeconds.toFixed(1)} s` : ''
@@ -1570,7 +1578,11 @@ export const DubEstimateLane: React.FC<{
         // Its fit is drawn with the Fit layer on, and always on the line picked or being stretched.
         const showFit = layers.fit || selected || stretchDraft?.key === u.key;
         /** Seconds clear after its dub, before the next line's: room for the Mark pauses button beside it. */
-        const clear = (visible[at + 1] ? (partsOf.get(visible[at + 1].key)?.[0].start ?? Infinity) : Infinity) - finish;
+        const nextStart = visible[at + 1] ? (partsOf.get(visible[at + 1].key)?.[0].start ?? Infinity) : Infinity;
+        const clear = nextStart - finish;
+        /** Where the line before runs on to over this one, in red: the words keep clear of it. */
+        const before = visible[at - 1];
+        const redUntil = before && before.estimate > before.slot && (layers.fit || before.key === selectedKey || stretchDraft?.key === before.key) ? lastEnd(before) : -Infinity;
         if (editable && editing?.key === u.key)
           return (
             <BarLineEditor
@@ -1600,6 +1612,12 @@ export const DubEstimateLane: React.FC<{
               const cutting = scissors?.key === u.key && scissors.part === p.index ? scissors : null;
               // The part in pieces where the original pauses and it reads on.
               const split = splitsOf?.get(u.key);
+              /** The original's pause this part starts after, when it is cut there. */
+              const cutStop = p.index > 0 ? split?.stops.get(p.letters) : undefined;
+              /** Started where the speaker starts again, as Sync would: not a place of the user's. */
+              const placed = p.placed && !(cutStop && cutStop.resume !== null && Math.abs(p.start - cutStop.resume) < 0.02);
+              /** The original's pauses inside this part, and when each is. */
+              const inside = split?.stops.size ? gapsOf(u, p).flatMap((g) => { const stop = split.stops.get(g.letters); return stop ? [{ stop, t: g.t }] : []; }) : [];
               const pieces = length <= 0 ? [] : split?.read.length ? partPiecesOf(u, p, split.read) : [{ from: 0, to: length, first: p.first, last: p.last }];
               const unmarked = readable && p.index === parts.length - 1 ? split?.unmarked ?? 0 : 0;
               /** The Mark pauses button stands beside the clip; with no room there, inside its end, and the words keep clear of it. */
@@ -1619,8 +1637,8 @@ export const DubEstimateLane: React.FC<{
                   : undefined;
               return (
                 <React.Fragment key={`${u.key}-${p.index}`}>
-                  {/* Where Sync would put a placed part: while dragging, on the picked line, or with the Pauses layer */}
-                  {(dragging || (p.placed && (selected || !quiet))) && (
+                  {/* Where Sync would put a placed part: while dragging, and on the picked line */}
+                  {(dragging || (placed && selected)) && (
                     <span
                       aria-hidden="true"
                       className="absolute rounded-md border border-dashed pointer-events-none"
@@ -1629,7 +1647,7 @@ export const DubEstimateLane: React.FC<{
                   )}
                   <span
                     data-dub-line={u.key}
-                    title={`${title}${p.placed ? `\nPlaced by you, ${signedSeconds(p.start - p.auto)} from where Sync puts it · Backspace puts it back` : ''}${
+                    title={`${title}${placed ? `\nPlaced by you, ${signedSeconds(p.start - p.auto)} from where Sync puts it · Backspace puts it back` : ''}${
                       editable ? '\nDouble-click to edit its words' : ''
                     }`}
                     onClick={pick}
@@ -1718,18 +1736,27 @@ export const DubEstimateLane: React.FC<{
                     {/* Its words, broken between words, smaller only when they must be. Where the original pauses and the dub reads on, a piece per stretch of the original with a thin seam between. */}
                     {pieces.map((piece, n) => {
                       const wide = (piece.to - piece.from) * pxPerSecond;
-                      const pad = wide < 40 ? 1 : wide < 60 ? 3 : 8;
                       const button = unmarked > 0 && !beside && n === pieces.length - 1 && wide >= PAUSE_BUTTON_PX * 2 ? PAUSE_BUTTON_PX : 0;
+                      // Past the line's room, under the next one's clip and where the one before runs over it there are no words, so all of them can be read; unless that leaves no room to write in.
+                      const from = p.start + piece.from;
+                      const roomTo = Math.min(nextStart > from ? nextStart : Infinity, over > 0 ? p.start + length * inRoom : Infinity);
+                      const covered = Math.max(0, p.start + piece.to - Math.max(from, roomTo)) * pxPerSecond;
+                      const right = wide - covered >= WORDS_MIN_PX ? covered : 0;
+                      const room = wide - right;
+                      const pad = room < 40 ? 1 : room < 60 ? 3 : 8;
+                      const red = Math.max(0, redUntil - from) * pxPerSecond;
+                      const left = room - red >= CLEAR_OF_RED_PX ? red : 0;
+                      const padding = `0 ${Math.round(right + pad + button)}px 0 ${Math.round(left + pad)}px`;
                       return (
                         <span key={n} data-first={piece.first} className="absolute inset-y-0 pointer-events-none" style={{ left: `${(piece.from / length) * 100}%`, width: `${((piece.to - piece.from) / length) * 100}%` }}>
-                          {n > 0 && readable && <span aria-hidden="true" className="absolute inset-y-[11px] left-0 w-px bg-white/25" />}
                           {readable && wide >= FIT_TEXT_MIN_WIDTH_PX && (
                             <FitText
                               maxPx={14}
                               lineHeight={1.42}
-                              className={`justify-center font-medium transition-colors duration-200 ${u.key === currentKey ? 'text-white' : 'text-slate-200'}`}
-                              style={{ inset: '3px 0', padding: `0 ${pad + button}px 0 ${pad}px` }}
-                              fitKey={`${partText(u, p, parts.length)}|${piece.first}|${piece.last}|${pad}|${button}`}
+                              // Over the red of the line before, for a clip too narrow to keep clear of it; but never over the next line's clip.
+                              className={`justify-center font-medium transition-colors duration-200 ${right === covered ? 'z-[7]' : ''} ${u.key === currentKey ? 'text-white' : 'text-slate-200'}`}
+                              style={{ inset: '3px 0', padding }}
+                              fitKey={`${partText(u, p, parts.length)}|${piece.first}|${piece.last}|${padding}`}
                             >
                               {wordsOf(u, piece.first, piece.last, cutting)}
                             </FitText>
@@ -1737,10 +1764,7 @@ export const DubEstimateLane: React.FC<{
                         </span>
                       );
                     })}
-                    {/* Placed by hand: a flag at its start, and while dragged how far it is from Sync's place */}
-                    {p.placed && !dragging && !quiet && (
-                      <span aria-hidden="true" className="absolute -top-px -left-px w-0 h-0 border-t-[7px] border-r-[7px] border-t-indigo-200 border-r-transparent pointer-events-none" />
-                    )}
+                    {/* While dragged, how far it is from Sync's place */}
                     {(dragging || (p.index === 0 && marksRate(u))) && (
                       <span className="absolute z-20 left-1 top-1 rounded bg-slate-100 px-1 text-[10px] font-medium leading-[14px] text-slate-950 tabular-nums pointer-events-none whitespace-nowrap">
                         {dragging ? (p.placed ? signedSeconds(p.start - p.auto) : 'Sync places it') : `${rateText(u.rate ?? 1)} · ${u.estimate.toFixed(1)} s`}
@@ -1760,11 +1784,28 @@ export const DubEstimateLane: React.FC<{
                       }}
                     />
                   )}
+                  {/* The original's pauses the line isn't cut at: a notch where Sync cuts only if the voice pauses, a faint line where it reads on */}
+                  {inside.map(({ stop, t }) => (
+                    <React.Fragment key={stop.letters}>
+                      {!quiet && readable && stop.state === 'maybe' && [clip.top - 5, clip.top + clip.height - 5].map((top) => (
+                        <span
+                          key={top}
+                          aria-hidden="true"
+                          className="absolute z-[5] w-2.5 h-2.5 -ml-[5px] rounded-full pointer-events-none"
+                          style={{ left: `${pct(t)}%`, top, background: groundOf(u, t, u.key === currentKey) }}
+                        />
+                      ))}
+                      {!quiet && readable && stop.state !== 'maybe' && (
+                        <span aria-hidden="true" className="absolute z-[5] w-px bg-white/20 pointer-events-none" style={{ left: `${pct(t)}%`, top: clip.top + 12, height: clip.height - 24 }} />
+                      )}
+                      {onPauseChoice && readable && !placeDrag && !stretchDraft && pauseSpot(u, stop, { left: `${pct(t)}%`, width: 14 }, true)}
+                    </React.Fragment>
+                  ))}
                   {/* A line with no mark for a pause of its original: the original is split there, the dub can't be. Mark pauses puts the marks in, its words as they are. */}
                   {unmarked > 0 && (beside || width * laneWidth >= PAUSE_BUTTON_PX * 200) && (
                     <span
                       className="absolute z-10 flex items-center"
-                      style={{ ...clip, left: beside ? `calc(${pct(finish)}% + 5px)` : `calc(${pct(finish)}% - ${PAUSE_BUTTON_PX + 3}px)` }}
+                      style={{ ...clip, left: beside ? `calc(${pct(finish)}% + 5px)` : `calc(${pct(nextStart > p.start ? Math.min(finish, nextStart) : finish)}% - ${PAUSE_BUTTON_PX + 3}px)` }}
                     >
                       {onMarkPauses && !unmarkable?.has(u.key) ? (
                         <button
@@ -1798,49 +1839,32 @@ export const DubEstimateLane: React.FC<{
                       )}
                     </span>
                   )}
-                  {/* A cut: pointed at, a button that joins it again. With the Pauses layer, notches too: white at a pause, amber where the voice runs on, cyan at the original's pause. */}
+                  {/* A cut: at one of the original's pauses it has that pause's card, elsewhere a button that joins it again */}
                   {p.index > 0 &&
                     !placeDrag &&
                     !stretchDraft &&
-                    (onCut || onSkipPause) &&
                     (() => {
                       const before = partEnd(parts[p.index - 1]);
-                      const tone = p.guessed ? CUT_TONES.guess : p.byPause ? CUT_TONES.pause : p.atPause ? CUT_TONES.stop : CUT_TONES.runOn;
-                      const mark = p.byPause ? u.pauseMarks?.find((m) => m.letters === p.letters) : undefined;
-                      const seconds = mark ? ` (${mark.seconds.toFixed(1)} s)` : '';
+                      const place: React.CSSProperties = { left: `${(pct(before) + pct(p.start)) / 2}%`, width: `max(14px, calc(${Math.max(0, pct(p.start) - pct(before))}% + 4px))` };
+                      if (cutStop && onPauseChoice && readable) return pauseSpot(u, cutStop, place, false);
+                      if (!onCut) return null;
                       return (
                         <span
                           data-dub-line={u.key}
-                          title={
-                            p.guessed
-                              ? `Cut at the original's pause${seconds}, placed by estimate: the line's word order has no exact place for it, so it is cut as far through the line as the speaker is through theirs. Listen to it, or drag the part to place it yourself`
-                              : p.byPause
-                                ? `Cut at the original's pause${seconds}: this part starts where the speaker starts again. Drag the part to place it yourself`
-                                : p.atPause
-                                  ? 'Cut at a pause'
-                                  : "Cut where the voice doesn't pause: it may stop mid-sentence"
-                          }
+                          title={p.atPause ? 'Cut at a pause' : "Cut where the voice doesn't pause: it may stop mid-sentence"}
                           className="group/join absolute z-10 -translate-x-1/2 flex items-center justify-center cursor-default"
-                          style={{ ...clip, left: `${(pct(before) + pct(p.start)) / 2}%`, width: `max(14px, calc(${Math.max(0, pct(p.start) - pct(before))}% + 4px))` }}
+                          style={{ ...clip, ...place }}
                           onDoubleClick={(e) => e.stopPropagation()}
                         >
-                          {!quiet && (
-                            <>
-                              <span className={`absolute inset-y-0 left-1/2 -ml-px w-[2px] ${tone.line}`} />
-                              <span className={`absolute top-0 left-1/2 -ml-[5px] w-0 h-0 border-x-[5px] border-x-transparent border-t-[7px] ${tone.top}`} />
-                              <span className={`absolute bottom-0 left-1/2 -ml-[5px] w-0 h-0 border-x-[5px] border-x-transparent border-b-[7px] ${tone.bottom}`} />
-                            </>
-                          )}
                           <button
                             type="button"
-                            aria-label={p.byPause ? 'Leave the line uncut here' : 'Join the two parts'}
-                            title={p.byPause ? 'Leave the line uncut here' : 'Join the two parts'}
+                            aria-label="Join the two parts"
+                            title="Join the two parts"
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
                               e.stopPropagation();
                               if (Date.now() - lastCut.current < 400) return;
-                              if (p.byPause) onSkipPause?.(u, p.letters, true);
-                              else onCut?.(u, p.letters, false);
+                              onCut(u, p.letters, false);
                             }}
                             className="relative shrink-0 grid place-items-center w-[22px] h-[22px] rounded-full bg-slate-700 text-white shadow-lg shadow-black/40 opacity-0 pointer-events-none transition-opacity duration-100 cursor-default group-hover/join:opacity-100 group-hover/join:pointer-events-auto hover:bg-slate-600 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
                           >
@@ -1852,40 +1876,6 @@ export const DubEstimateLane: React.FC<{
                 </React.Fragment>
               );
             })}
-            {/* The original's pauses the line isn't cut at: left to the voice, kept whole so it runs no later, or turned off */}
-            {!quiet &&
-              u.pauseMarks
-              ?.filter((m) => m.state !== 'cut')
-              .map((m) => {
-                const markLook = PAUSE_MARK_LOOK[m.state as keyof typeof PAUSE_MARK_LOOK];
-                return (
-                  <span
-                    key={`pause-${m.letters}`}
-                    title={markLook.title(m.seconds)}
-                    className="absolute z-10 top-0 bottom-0 w-3 -ml-1.5 cursor-default"
-                    style={{ left: `${pct(m.t)}%` }}
-                    onDoubleClick={(e) => {
-                      e.stopPropagation();
-                      onSkipPause?.(u, m.letters, m.state !== 'skipped');
-                    }}
-                  >
-                    <span className={`absolute top-1 bottom-1 left-1/2 -ml-px w-0 border-l-2 border-dashed ${markLook.tick}`} />
-                  </span>
-                );
-              })}
-            {/* Expert: a fast to a slow read, in the colour of how it fits */}
-            {u.expert && !cut && !quiet && (
-              <span
-                aria-hidden="true"
-                className="absolute bottom-[7px] h-[2px] rounded-full pointer-events-none"
-                style={{
-                  left: `${pct(start + u.expert.low)}%`,
-                  width: `${Math.max(0.2, pct(start + u.expert.high) - pct(start + u.expert.low))}%`,
-                  background: STATUS_HEX[u.status],
-                }}
-              />
-            )}
-            {WINDOW_SECONDS <= LIP_MARK_SECONDS && !quiet && u.expert?.dubLips.map((t, n) => <LipMark key={`lip-${n}`} left={`${pct(lineTimeAt(u, t))}%`} />)}
             {/* Stretched: a line under it, in the colour of how the speed sounds */}
             {marksRate(u) && (
               <span
@@ -1900,7 +1890,7 @@ export const DubEstimateLane: React.FC<{
             )}
             {stretchEdge(u, parts, 'L')}
             {stretchEdge(u, parts, 'R')}
-            {/* Pointed at: a small notch on the clip's edge where a cut sounds best, after a comma or where the original pauses */}
+            {/* Pointed at: a small notch on the clip's edge where a cut sounds best, after a comma (the original's pauses have their own marks) */}
             {cutPreview?.key === u.key &&
               !placeDrag &&
               !stretchDraft &&
@@ -1916,7 +1906,7 @@ export const DubEstimateLane: React.FC<{
                   <>
                     {readable &&
                       gapsOf(u, p)
-                      .filter((g) => g.punct || g.srcPause !== null)
+                      .filter((g) => (g.punct || g.srcPause !== null) && !(onPauseChoice && splitsOf?.get(u.key)?.stops.has(g.letters)))
                       .map((g) => (
                         <span
                           key={`notch-${g.k}`}
@@ -2029,6 +2019,15 @@ export const DubEstimateLane: React.FC<{
           </React.Fragment>
         );
       })}
+      {card && cardUnit && cardStop && (
+        <PauseCard
+          stop={cardStop}
+          anchor={card}
+          onPick={(choice) => choosePause(cardUnit, cardStop, choice)}
+          onClose={closeCard}
+          onPointed={(on) => (on ? window.clearTimeout(cardTimer.current) : later(CARD_OUT_MS, () => setCard(null)))}
+        />
+      )}
       {/* Snapped while dragging: the original's word, or Sync's own place, it landed on */}
       {guide !== null && placeDrag && (
         <span aria-hidden="true" className="absolute z-20 top-0 bottom-0 w-px bg-amber-200 pointer-events-none" style={{ left: `${pct(guide)}%` }} />

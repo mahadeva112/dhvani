@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.86',
+    changes: [
+      'In Review’s timeline the seconds the speaker pauses are written in the gap of the wave. Point at that place in the dub and choose Auto, Cut or Don’t cut.',
+      'The row over the timeline is gone. Pauses, Fit, Line numbers and the zoom stand beside the scroll bar, and a click on the seconds there shows 10 seconds, 30 seconds, 1 minute or the whole track.',
+      'A line on the timeline has the same number as its cue in the list, and a line too long for its room keeps all its words where you can read them.',
+      'Dragging a line no longer selects text on the way.',
+    ],
+  },
+  {
     version: '1.6.85',
     changes: [
       'In Audio edit and Video edit each clip is a deep shade of its line’s colour, with the wave in the colour itself. The wave was nearly white and hid the colour of loud clips.',

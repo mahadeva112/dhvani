@@ -7,6 +7,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review's timeline: the list's numbers, and every word to read
+
+- **A line on the timeline has the number of its cue in the list above**: 129, or 129–130 where two cues are one line. It had Sync's own line number, which stands nowhere in the list (81 for cue 129); that one is in the line's tooltip.
+- **A line too long for its room keeps its words inside it.** The last of them used to lie under the next line. What runs over is red and empty, and the next line's words start after it.
+
+### Review: nothing over the timeline
+
+- **The bar over the timeline is gone; its tools stand beside the scroll bar.** Three icons say what shows (Pauses, Fit, Line numbers) with no menu to open, then the zoom, then following the playhead and the hints. The script gets the room.
+- **How much is on view ("23 s") opens a list**: 10 seconds, 30 seconds, 1 minute or the whole track. It takes the place of the Fit button, whose name also meant how a dub fits.
+- The line playing is lit in its column and named under the video, so it isn't written a third time. With the video box hidden the bar stays, for Split, Undo, the speed and the Timeline switch.
+- The hints say how lines are cut and joined now, and stay inside a short window.
+
+### Review: pauses told by the silence itself
+
+- **How long the speaker stops is written in the silence**, on the wave where nothing is said. The row of blue and yellow triangles is gone.
+- **The dub shows what happens there by its shape**: two clips where Sync cuts, a small notch top and bottom where it cuts only if the voice pauses too, a faint line where it reads on. No dashes.
+- **Point at one of these places for a card with the choice: Auto, Cut or Don't cut.** Cut starts the rest of the line where the speaker starts again. Leaving a cut out used to be a hidden double-click. S on the place is Cut.
+- The yellow triangles under a line, where the voice's lips close, are gone from the lanes; how many match is still in the line's Sync fit.
+- **Moving a line no longer selects the words** under the pointer, and dragging over an empty part of the timeline doesn't either.
+
 ### Audio edit and Video edit: the wave in the line's colour
 
 - **A clip is a deep shade of its line's colour, with the wave in the colour itself.** The wave was nearly white, and on a loud original it covered most of the clip, so white was seen before the line.

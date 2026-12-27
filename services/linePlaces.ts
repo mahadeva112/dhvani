@@ -565,6 +565,54 @@ export const withCut = (place: DubPlace | null, unit: Pick<SyncPreviewUnit, 'tex
   return tidy({ ...place, text: unit.text, cuts, skip: same ? place?.skip : undefined, rate: same ? place?.rate : undefined });
 };
 
+/** What is done at one of the original's pauses: as Sync judges it, always a cut, or never one. */
+export type PauseChoice = 'auto' | 'cut' | 'off';
+/**
+ * The line's place with that chosen for the pause after `letters` letters. A
+ * cut asked for starts the rest of the line at `start` (where the speaker
+ * starts again), or, when that is null, as soon as the part before it ends.
+ */
+export const withPauseChoice = (place: DubPlace | null, unit: Pick<SyncPreviewUnit, 'text'>, letters: number, choice: PauseChoice, start: number | null): DubPlace | null => {
+  const plain = withPauseSkip(withCut(place, unit, letters, false), unit, letters, choice === 'off');
+  return choice === 'cut' ? withPartStart(withCut(plain, unit, letters, true), unit, letters, start) : plain;
+};
+
+/** One of the original's pauses as a dub line meets it. */
+export interface PauseStop {
+  letters: number;
+  /** How long the speaker stops, and where they start again (null when that isn't known). */
+  seconds: number;
+  resume: number | null;
+  /**
+   * `cut`: Sync cuts there. `maybe`: only if the voice pauses by itself.
+   * `later`: not, as the line would run late into the next one. `off`: turned
+   * off by the user. `mine`: cut by the user. `reads`: the line reads on, as
+   * cutting at the original's pauses is off.
+   */
+  state: 'cut' | 'maybe' | 'later' | 'off' | 'mine' | 'reads';
+  /** Its place in the dub is an estimate. */
+  guessed?: boolean;
+}
+/** Every pause of the original the line has a mark for, by the letters said before it. `chunks`: sourceChunksOf the same line. */
+export const pauseStopsOf = (unit: Pick<SyncPreviewUnit, 'pauseMarks' | 'parts'>, chunks: SourceChunk[]): Map<number, PauseStop> => {
+  const stops = new Map<number, PauseStop>();
+  const partAt = (letters: number) => unit.parts?.find((p) => p.index > 0 && p.letters === letters);
+  chunks.forEach((chunk, i) => {
+    const next = chunks[i + 1];
+    const letters = chunk.after?.letters;
+    if (!next || letters === null || letters === undefined) return;
+    const part = partAt(letters);
+    stops.set(letters, { letters, seconds: next.from - chunk.to, resume: next.from, state: part && !part.byPause ? 'mine' : 'reads' });
+  });
+  for (const mark of unit.pauseMarks ?? []) {
+    const known = stops.get(mark.letters);
+    if (known?.state === 'mine') continue;
+    const guessed = partAt(mark.letters)?.guessed;
+    stops.set(mark.letters, { letters: mark.letters, seconds: known?.seconds ?? mark.seconds, resume: known?.resume ?? null, state: mark.state === 'skipped' ? 'off' : mark.state, ...(guessed && { guessed }) });
+  }
+  return stops;
+};
+
 const tidy = (place: DubPlace): DubPlace | null => {
   const out: DubPlace = {};
   if (Number.isFinite(place.start)) out.start = place.start;
