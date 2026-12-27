@@ -96,6 +96,10 @@ cue edge is a member of the measured word-edge set.
 
 ### Stage 4 — Translation
 
+The app, its AI-app tools and `/api/translation/srt` translate by whole sentences: `translateNatural`
+joins cues until the sentence ends (over long pauses, and past full stops the transcription put
+inside a sentence: `falseStops.js`), and cuts each translated sentence back onto its cues. Only
+`/api/pipeline/subtitles` with `translate=true` and `/api/translation/segments` still go cue by cue:
 `translateCueTexts` batches cues (default 40) and sends each batch to Gemini as:
 
 ```json
