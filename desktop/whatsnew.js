@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.73',
+    changes: [
+      'Effects on the video itself: old tape, a warp, glow, mosaic, and the ones AI apps made for you now go on the picture of your video, not only on titles. Pick the video or a clip, then Effects › Motion effects in the Inspector. Each has a switch, sliders and keyframes.',
+      'Ask Claude, Codex or another AI app: "make 2 to 5 seconds look like old tape". It puts the effect there and looks at the frames. The preview shows it live and the MP4 has the same; an MP4 with effects takes longer to make.',
+      'AI apps see the right frame when they ask for the very start of one, and no longer say that Dhvani is closed right after long work.',
+    ],
+  },
+  {
     version: '1.6.72',
     changes: [
       'Ask Claude, Codex or another AI app for an effect Dhvani does not have, such as a lens flare, old tape or fire on the letters, and it makes it. It looks at the result, puts it right, and keeps it in Dhvani under a name.',
