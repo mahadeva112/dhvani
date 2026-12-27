@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.82',
+    changes: [
+      'A line you delete goes quiet the moment you press Delete, at every speed. At 1.25× or 1.5× it used to be heard until the dub was saved again.',
+      'On a long dub an edit is in the saved file in a few seconds. It took over a minute with 1,400 lines.',
+      'Delete takes only what you see picked. With a stretch of the Original picked, it used to take a line of the dub picked before it.',
+      'A deleted piece of the video no longer leaves its line drawn on the Original track.',
+    ],
+  },
+  {
     version: '1.6.81',
     changes: [
       'In Review, turn on Fit (the timer icon) and a small mark says how a line fits its time: a dot after the line in Cues, a thin line under its words in Script. Red is too long, amber just fits, blue ends early. Rest the pointer on a line to see by how much.',

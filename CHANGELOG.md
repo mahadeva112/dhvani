@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### What you delete goes quiet at once
+
+- **A deleted line stops the moment you press Delete, at every speed.** At 0.75×, 1.25× and 1.5× the timeline played the dub's saved file, so a line you had deleted, moved or muted was still heard the old way until a new file was ready. Now it plays the lines themselves at any speed, with the voice's pitch kept.
+- **The dub's file is ready much sooner on a long project.** One edit in a two-hour dub of 1,471 lines took 87 seconds to reach the file, and ten in a row 160; now both take about 6. The first after Dhvani starts takes longer. The file itself is the same, sample for sample.
+- **Closing Audio edit no longer brings a deleted line back for a while**: the lines play on until the new file is ready.
+- **Delete works on what you see picked.** With a stretch of the Original picked, Delete used to take a line of the dub, a clip or a text picked before it. Now nothing else goes, and Dhvani says the original's sound stays whole there.
+- **A deleted piece of the video leaves nothing drawn on the Original track.** The line's green clip used to reach on over the empty stretch.
+- The hint under Audio edit's timeline no longer runs into "Playing live · saving…".
+
 ### Review: long and short told by a small mark
 
 - **With Fit on, a small dot after the line in Cues, and a thin line under its words in Script, says how it fits its time**: red too long, amber just fits, blue ends early, none when it fits. The notes under the lines in Cues ("Too long by 0.8 s") and the counts beside the paragraphs in Script are gone, and Script now shows lines that end early too.

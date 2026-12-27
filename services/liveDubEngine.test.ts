@@ -81,6 +81,7 @@ test('a stretch keeps the pitch and changes the length', () => {
 /** Enough of an AudioContext for the engine: buffers, sources and gains, on a clock the test moves. */
 const fakeContext = () => {
   const started: { length: number; when: number }[] = [];
+  const sources: { playbackRate: { value: number }; stoppedAt: number | null }[] = [];
   const param = () => ({ value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, setValueCurveAtTime() {} });
   const ctx = {
     currentTime: 0,
@@ -89,12 +90,20 @@ const fakeContext = () => {
       return { length, sampleRate, numberOfChannels: channels, duration: length / sampleRate, copyToChannel: (d: Float32Array, ch: number) => data[ch].set(d), getChannelData: (ch: number) => data[ch] };
     },
     createBufferSource: () => {
-      const source = { buffer: null as any, playbackRate: param(), connect() {}, start: (when: number) => started.push({ length: source.buffer.length, when }), stop() {} };
+      const source = {
+        buffer: null as any,
+        playbackRate: param(),
+        stoppedAt: null as number | null,
+        connect() {},
+        start: (when: number) => started.push({ length: source.buffer.length, when }),
+        stop: (at: number) => void (source.stoppedAt = at),
+      };
+      sources.push(source);
       return source;
     },
     createGain: () => ({ gain: param(), connect() {} }),
   };
-  return { ctx, started };
+  return { ctx, started, sources };
 };
 
 const clipAt = (start: number, seconds: number, bankFrom: number): LiveClip => ({
@@ -166,5 +175,46 @@ test('a bank held as peaks plays its parts read from the file around the playhea
   await new Promise((done) => setTimeout(done, 0));
   assert.deepEqual(reads.at(-1), [6000, 8000]);
   assert.deepEqual([...(engine as any).read.keys()], ['6:8:1']);
+  engine.dispose();
+});
+
+test('at another speed a line keeps its pitch: the speed goes into its samples, and only they play', () => {
+  const { ctx, started, sources } = fakeContext();
+  const bank = ctx.createBuffer(1, 6000, 1000) as unknown as AudioBuffer;
+  const engine = new LiveDubEngine(ctx as unknown as AudioContext, {} as AudioNode, bank);
+  engine.setClips([clipAt(3, 2, 0)]);
+  engine.follow(0, 1.25);
+  assert.ok(Math.abs(started[0].when - 3 / 1.25) < 0.03, 'heard when the timeline gets there');
+  assert.equal(started[0].length, 1600, 'two seconds stretched to 1.6');
+  assert.equal(sources[0].playbackRate.value, 1);
+  // Back at 1x it plays from the bank as it is.
+  engine.follow(0.5, 1);
+  assert.equal(started.at(-1)!.length, 6000);
+  assert.equal((engine as any).stretched.size, 0, 'the other speed is let go');
+  engine.dispose();
+});
+
+test('a clip of a file plays faster as it is, too long to stretch whole', () => {
+  const { ctx, started, sources } = fakeContext();
+  const bank = ctx.createBuffer(1, 6000, 1000) as unknown as AudioBuffer;
+  const engine = new LiveDubEngine(ctx as unknown as AudioContext, {} as AudioNode, bank);
+  engine.setFiles({ song: ctx.createBuffer(2, 9000, 1000) as unknown as AudioBuffer });
+  engine.setClips([{ ...clipAt(1, 5, 0), file: 'song' }]);
+  engine.follow(0, 1.5);
+  assert.equal(started[0].length, 9000);
+  assert.equal(sources[0].playbackRate.value, 1.5);
+  engine.dispose();
+});
+
+test('a line deleted while it plays at 1.5x stops there, and the next one is still to come', () => {
+  const { ctx, sources } = fakeContext();
+  const bank = ctx.createBuffer(1, 6000, 1000) as unknown as AudioBuffer;
+  const engine = new LiveDubEngine(ctx as unknown as AudioContext, {} as AudioNode, bank);
+  const next = clipAt(4, 2, 2);
+  engine.setClips([clipAt(1, 2, 0), next]);
+  engine.follow(0, 1.5);
+  ctx.currentTime = 1;
+  engine.setClips([next]);
+  assert.deepEqual(sources.map((s) => s.stoppedAt), [1.01, null]);
   engine.dispose();
 });

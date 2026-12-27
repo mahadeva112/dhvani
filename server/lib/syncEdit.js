@@ -113,7 +113,9 @@ export const lineArrays = (bank) => bank.lines.map((line) => bank.samples.slice(
  * edgeFade, multiSpeaker, peak }`, `arrays` from lineArrays and `parts` from
  * checkParts. `deps.stretch(samples, rate, { line, from, to })` returns the
  * samples played at `rate` with their pitch kept; it is only called for a
- * part that is stretched. Returns `{ track, stems?, report? }` as runSync
+ * part that is stretched, for `deps.together` parts at a time (one unless
+ * given). `deps.stopped()` true ends the render where it is, and it returns
+ * null: a newer edit has taken its place. Returns `{ track, stems?, report? }` as runSync
  * renders them: `stems` and the mix report with `multiSpeaker`. `float` says
  * the file must be 32-bit float. One voice peaking over full scale is never
  * turned down: one loud syllable took the whole dub down with it, up to the
@@ -121,14 +123,32 @@ export const lineArrays = (bank) => bank.lines.map((line) => bank.samples.slice(
  */
 export const renderEdits = async ({ bank, arrays, parts, sourceDuration = 0, edgeFade = 0, multiSpeaker = false, peak = 'float' }, deps = {}) => {
   const { sampleRate } = bank;
+  const stopped = () => Boolean(deps.stopped?.());
+  const played = parts.map((part) => arrays[part.line].subarray(part.from, part.to));
+  const stretches = parts.flatMap((part, n) => (Math.abs(part.rate - 1) > 1e-6 ? [n] : []));
+  if (stretches.length > 0) {
+    if (!deps.stretch) throw new Error('Stretching a line needs ffmpeg.');
+    let next = 0;
+    const work = async () => {
+      while (next < stretches.length && !stopped()) {
+        const n = stretches[next++];
+        const { line, from, to, rate } = parts[n];
+        try {
+          played[n] = await deps.stretch(played[n], rate, { line, from, to });
+        } catch (err) {
+          // The others start no more lines of a render that has failed.
+          next = stretches.length;
+          throw err;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(stretches.length, Math.max(1, deps.together ?? 1)) }, work));
+  }
+  if (stopped()) return null;
   const clips = [];
-  for (const part of parts) {
+  for (const [n, part] of parts.entries()) {
     const line = bank.lines[part.line];
-    let samples = arrays[part.line].subarray(part.from, part.to);
-    if (Math.abs(part.rate - 1) > 1e-6) {
-      if (!deps.stretch) throw new Error('Stretching a line needs ffmpeg.');
-      samples = await deps.stretch(samples, part.rate, { line: part.line, from: part.from, to: part.to });
-    }
+    let samples = played[n];
     if (samples.length === 0) continue;
     if (part.vol?.length) samples = withVolume(samples, part.vol, part.from, part.rate, sampleRate);
     clips.push({

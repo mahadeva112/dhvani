@@ -1925,6 +1925,8 @@ export const VideoEditWindow: React.FC<{
       }
       // A stretch picked on the Original is what was picked last: a press anywhere else on the timeline lets it go.
       else if (mod && !e.shiftKey && !e.altKey && k === 'c' && dubActions.current?.stretchPicked()) done = inTimeline ? false : dubActions.current.key(e);
+      // Delete too: a clip or text picked before the stretch is not what the user sees picked.
+      else if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace') && dubActions.current?.stretchPicked()) done = inTimeline ? false : dubActions.current.key(e);
       else if ((onVideoThings || picking === 'caption') && mod && !e.shiftKey && !e.altKey && k === 'c') group.copy();
       else if (onGroup && mod && !e.shiftKey && !e.altKey && k === 'x') group.cut();
       else if (group.canPaste() && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
@@ -2959,7 +2961,7 @@ export const VideoEditWindow: React.FC<{
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const { focus: now, selectedTextId: id, remove } = textKeys.current;
-      if (now !== 'text' || !id) return;
+      if (now !== 'text' || !id || dubActions.current?.stretchPicked()) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       e.preventDefault();

@@ -136,7 +136,7 @@ import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor }
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
 import { arrangePeaks } from '../services/waveform';
-import { nextRun, runAt, runEnd, runsEnd, soundRuns, type V1Runs } from '../services/v1Runs';
+import { nextRun, playedOf, runAt, runEnd, runsEnd, soundRuns, type V1Runs } from '../services/v1Runs';
 import { videoInsertClipKey } from '../services/videoInsertAudio';
 import { rippleShifts } from '../services/rippleDelete';
 import { FADE_CURSOR, ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
@@ -1447,7 +1447,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
     );
   }
   const monitor = lanes.monitor[name] ?? { muted: false, solo: false };
-  const listenNote = live ? '' : ' Heard while the dub plays live, at 1×.';
+  const listenNote = live ? '' : " Heard once the dub's lines are open.";
   const toggle = (on: boolean, onClass: string) =>
     `w-[22px] h-5 rounded-[5px] border text-[10.5px] font-semibold flex items-center justify-center cursor-default transition-colors ${
       on ? onClass : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-slate-100 hover:border-slate-500'
@@ -2177,6 +2177,8 @@ export const SyncEditTimeline: React.FC<{
       const entries = [...h.entries.slice(0, h.at + 1), { label, edits: next }].slice(-100);
       return { entries, at: entries.length - 1 };
     });
+    // Heard before it is drawn: on a two-hour dub the page takes a fifth of a second to show an edit, and a deleted line spoke on through it.
+    onDraftRef.current?.(next);
     onChange(next, label, tracks);
   };
   const goTo = (index: number) => {
@@ -4010,7 +4012,7 @@ export const SyncEditTimeline: React.FC<{
       );
     },
     remove: (ripple = false) => {
-      if (group.length === 0) return;
+      if (group.length === 0) return pick ? say("The original's sound stays whole here: M on its track mutes it.") : undefined;
       // A clip standing in for a line, taken off whole, gives the line its dub back rather than leaving it silent.
       const picked = new Set(group.map((c) => c.part.id));
       const stands = [...new Set(group.filter((c) => c.standsFor !== undefined).map((c) => c.key))].filter((key) =>
@@ -5089,6 +5091,8 @@ export const SyncEditTimeline: React.FC<{
     const width = laneRef.current?.getBoundingClientRect().width || 1;
     const t = clamp(timeAt(e.clientX), 0, originalEnd);
     if (!d.moved && (Math.abs(t - d.t0) / windowSeconds) * width < 4 && !(d.kind === 'carry' && overDub(e.clientY))) return;
+    // What is picked is one thing: with a line left picked too, Delete took that line and left the stretch (2026-12-27).
+    if (!d.moved && d.kind === 'pick') setSelectedIds([]);
     d.moved = true;
     if (d.kind === 'pick') {
       setPick({ from: Math.min(d.t0, t), to: Math.max(d.t0, t) });
@@ -5651,10 +5655,14 @@ export const SyncEditTimeline: React.FC<{
     if (!onScreen(Math.min(from, to), Math.max(from, to))) return null;
     return { from, to, height: 9 + laneTops[n] + 8 };
   })();
-  const originalSpans = useMemo(
-    () => baseReport.units.filter((unit) => !unit.cutAway).map((unit, n) => ({ from: unit.srcStart, to: unit.srcEnd, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })),
-    [baseReport, clipsByLine]
-  );
+  /** The Original's lines as V1 still plays them: what was deleted of one is not drawn as sound that is there. */
+  const originalClips = useMemo(() => {
+    const heard = soundRuns(runs);
+    return baseReport.units.flatMap((unit, n) =>
+      unit.cutAway ? [] : playedOf(heard, unit.srcStart, unit.srcEnd).map(({ start, end }, k) => ({ key: `${unit.key}:${k}`, n, from: start, to: end, text: unit.sourceText?.trim() ?? '' }))
+    );
+  }, [baseReport, runs]);
+  const originalSpans = useMemo(() => originalClips.map(({ n, from, to }) => ({ from, to, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })), [originalClips, clipsByLine]);
   const statusColor = (chunk: Chunk) => (chunk.original ? laneHue(chunk) : landing(chunk.unit, tolerance).color);
   const laneCursor = blade || rangeTool ? 'crosshair' : drag.current ? ZONE_CURSOR[drag.current.zone] : hover ? ZONE_CURSOR[hover.zone] : 'default';
   /** A cut being pointed at or rolled lights the edge across it too, so both parts read as one cut. */
@@ -7209,16 +7217,16 @@ export const SyncEditTimeline: React.FC<{
                 </span>
               </span>
             )}
-            {baseReport.units.map((unit, n) =>
-              !unit.cutAway && onScreen(unit.srcStart, unit.srcEnd) ? (
+            {originalClips.map(({ key, n, from, to, text }) =>
+              onScreen(from, to) ? (
                 // Video edit and Edit timing (Mock D/E): the name in the band at the foot, number · what is said, cut off with …
                 <span
-                  key={unit.key}
+                  key={key}
                   className="absolute bottom-px h-[16px] ml-px flex items-center text-[11px] font-medium leading-[16px] text-white/90 pointer-events-none px-1.5 overflow-hidden"
-                  style={{ left: `${pct(unit.srcStart)}%`, width: `${((unit.srcEnd - unit.srcStart) / windowSeconds) * 100}%` }}
+                  style={{ left: `${pct(from)}%`, width: `${((to - from) / windowSeconds) * 100}%` }}
                 >
                   {/* The Original says the source words, never the dub's */}
-                  <span className="truncate">{unit.sourceText?.trim() ? `${n + 1} · ${unit.sourceText.trim()}` : n + 1}</span>
+                  <span className="truncate">{text ? `${n + 1} · ${text}` : n + 1}</span>
                 </span>
               ) : null
             )}
@@ -7843,7 +7851,7 @@ export const SyncEditTimeline: React.FC<{
       {/* Edit timing (Mock B, 2026-12-19): the hint sits in the status bar's empty middle, left of Saved, as DaVinci's status line, and takes no row of its own */}
       <div className={compactVideo ? 'relative h-0 -mt-2 z-40 pointer-events-none' : 'relative h-0 z-40 pointer-events-none'}>
         {/* Short hints only, at a fixed height, so the row never wraps and the timeline stays put; the whole guide is under Shortcuts (?) */}
-        <span className={compactVideo ? 'absolute right-3 bottom-7 max-w-[70%] flex items-center justify-end [&>span]:rounded-md [&>span]:bg-slate-950/90 [&>span]:px-2' : 'absolute right-24 bottom-[3px] h-[18px] max-w-[55%] flex items-center justify-end'}>
+        <span className={compactVideo ? 'absolute right-3 bottom-7 max-w-[70%] flex items-center justify-end [&>span]:rounded-md [&>span]:bg-slate-950/90 [&>span]:px-2' : `absolute ${status.state === 'pending' || status.state === 'rendering' ? 'right-[152px]' : 'right-24'} bottom-[3px] h-[18px] max-w-[55%] flex items-center justify-end`}>
           {toast ? (
             <span aria-live="polite" className="truncate min-w-0 text-[12px] text-amber-300">{toast}</span>
           ) : (

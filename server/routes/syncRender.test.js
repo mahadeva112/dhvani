@@ -149,3 +149,33 @@ test('a clip from a track renders as its track, with a stem of its own', async (
     await close();
   }
 });
+
+test('a render replaced halfway makes way for the newest at once', async () => {
+  const { local, close } = await listen();
+  const sampleRate = 8000;
+  const count = 60;
+  const samples = Buffer.alloc(sampleRate * 2 * count, 1);
+  try {
+    await fetch(`${local}/api/sync/edit/banks/replaced-render-bank`, { method: 'PUT', headers: { 'content-type': 'audio/wav' }, body: pcmToWav(samples, { sampleRate }) });
+    const lines = Array.from({ length: count }, (_, i) => ({ bankStart: i * sampleRate, length: sampleRate }));
+    const render = (parts, signal) => fetch(`${local}/api/sync/edit/render`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ bankId: 'replaced-render-bank', sampleRate, lines, sourceDuration: count, parts }),
+      signal,
+    });
+    const all = lines.map((_, line) => ({ line, from: 0, to: sampleRate, startSample: line * sampleRate, rate: 1.1 }));
+    const timed = async (run) => { const from = performance.now(); await run(); return performance.now() - from; };
+    const whole = await timed(async () => assert.equal((await render(all.map((p) => ({ ...p, rate: 1.2 })))).status, 200));
+    const controller = new AbortController();
+    const replaced = render(all, controller.signal).catch(() => null);
+    await new Promise((done) => setTimeout(done, Math.min(40, whole / 10)));
+    controller.abort();
+    // Nothing to stretch in the newest: all it can wait for is the one it replaced.
+    const newest = await timed(async () => assert.equal((await render(all.slice(0, 1).map((p) => ({ ...p, rate: 1 })))).status, 200));
+    await replaced;
+    assert.ok(newest < whole * 0.6, `the newest took ${Math.round(newest)} ms, a whole render ${Math.round(whole)} ms`);
+  } finally {
+    await close();
+  }
+});

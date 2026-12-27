@@ -119,9 +119,10 @@ export const stillToMp4 = async ({ bytes, type }, seconds, { binary, signal, siz
 };
 
 /** Runs ffmpeg with `input` on stdin and resolves with everything it wrote to stdout. */
-const pipe = (binary, args, input) =>
+const pipe = (binary, args, input, { signal } = {}) =>
   new Promise((resolve, reject) => {
-    const child = spawn(binary, args);
+    // An aborted `signal` ends ffmpeg too, and rejects with an AbortError.
+    const child = spawn(binary, args, { signal });
     const out = [];
     let stderr = '';
     child.stdout.on('data', (chunk) => out.push(chunk));
@@ -291,7 +292,7 @@ export const wavToMp3 = async (wav, { signal } = {}) => {
  * (ffmpeg's atempo), for a line the user stretched in Edit timing. Nothing is
  * resampled: the samples go in and come out at `sampleRate`, as 32-bit float.
  */
-export const timeStretch = async (samples, sampleRate, rate) => {
+export const timeStretch = async (samples, sampleRate, rate, { signal } = {}) => {
   const binary = await resolveFfmpeg();
   if (!binary) throw new Error('Stretching a line needs ffmpeg. Install ffmpeg and try again.');
   const raw = await pipe(
@@ -302,7 +303,8 @@ export const timeStretch = async (samples, sampleRate, rate) => {
       '-af', `atempo=${Number(rate).toFixed(6)}`,
       '-f', 'f32le', '-ar', String(sampleRate), '-ac', '1', 'pipe:1',
     ],
-    floatBytes(samples)
+    floatBytes(samples),
+    { signal }
   );
   return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 };
