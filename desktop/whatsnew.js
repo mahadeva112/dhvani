@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.72',
+    changes: [
+      'Ask Claude, Codex or another AI app for an effect Dhvani does not have, such as a lens flare, old tape or fire on the letters, and it makes it. It looks at the result, puts it right, and keeps it in Dhvani under a name.',
+      'Your effects are in Motion, in the Library under Effects, for every project. Click one to put it on the picked layer; strength, colours and places are in the Inspector, with keyframes.',
+      'They go on titles and over the video. They cannot change the video itself yet.',
+    ],
+  },
+  {
     version: '1.6.71',
     changes: [
       'Motion: the first code expression (one that starts with js:) no longer fails on a slow or busy computer.',
