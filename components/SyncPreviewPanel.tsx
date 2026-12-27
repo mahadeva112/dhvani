@@ -1,11 +1,9 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronsLeftRight, ChevronsRightLeft, Equal, Loader2, MoreHorizontal, Pencil, RotateCcw, X, type LucideIcon } from 'lucide-react';
-import { Playhead, TimelineRuler, TimelineScrollbar, TimelineTransport, TimelineZoomControls, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
-import { useLiveTime } from './useLiveTime';
-import { hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
-import { FIT_TEXT_MIN_WIDTH_PX, FitText, SqueezedWord } from './FitText';
-import { WindowWaveform, usePeaks } from './WindowWaveform';
+import { blendOf, hueOf, tintOf, withAlpha } from './lineColors';
+import { FIT_TEXT_MIN_WIDTH_PX, FitText } from './FitText';
+import { LANE_ROWS, WORDS_PX_PER_SECOND, WORD_CLASS, WordMark, useLaneWidth, wordKey, type LaneView } from './review/LineColumns';
 import { AudioSegment } from '../types';
 import {
   LineSuggestion,
@@ -24,7 +22,7 @@ import type { RateBasis } from '../services/voiceRate';
 import { timeLine } from '../services/speechTiming';
 import { reportError } from '../services/errorPopup';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
-import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, PART_GAP_SECONDS, PAUSE_MARK, estimatedWords, lanePartsOf, letterCount, lineTimeAt, partEnd, partPiecesOf, partRoomEnd, rateZone, roomEnd, sourceChunksOf, type LinePart, type PauseMeet, type SourceChunk } from '../services/linePlaces';
+import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, PART_GAP_SECONDS, PAUSE_MARK, estimatedWords, lanePartsOf, letterCount, lineTimeAt, partEnd, partPiecesOf, partRoomEnd, rateZone, roomEnd, sourceChunksOf, type LinePart } from '../services/linePlaces';
 
 /**
  * Sync preview: before anything is voiced, which lines are likely to fit the
@@ -35,42 +33,15 @@ import { LINE_GAP_SECONDS, MAX_LINE_RATE, MIN_LINE_RATE, PART_GAP_SECONDS, PAUSE
  * speaking rate, so every figure here says so. See server/lib/syncPreview.js.
  */
 
-const formatClock = (seconds: number) => {
-  const t = Math.max(0, seconds || 0);
-  const m = Math.floor(t / 60);
-  const s = (t % 60).toFixed(1).padStart(4, '0');
-  return `${m}:${s}`;
-};
-
-/** How a line is likely to fit, as the dot by its number on the dub lane. */
-const STATUS_DOT: Record<SyncPreviewUnit['status'], string> = {
-  fits: 'bg-emerald-400',
-  tight: 'bg-amber-300',
-  long: 'bg-amber-400',
-  short: 'bg-sky-400',
-};
-/** Where a short line leaves the original speech unspoken: an empty, dashed box. */
-const QUIET_BOX = 'border border-dashed border-sky-400/70 bg-sky-400/5';
 /** The length the user trimmed a line to. */
 const TRIM_BOX = 'border-2 border-dashed border-indigo-300/90';
-/** Past a line's slot: striped red when it runs long, a softer amber while it is only tight. */
-const OVER_LONG = 'bg-[repeating-linear-gradient(135deg,rgba(239,68,68,0.7)_0_5px,rgba(239,68,68,0.35)_5px_10px)]';
-const OVER_TIGHT = 'bg-[repeating-linear-gradient(135deg,rgba(251,191,36,0.45)_0_5px,rgba(251,191,36,0.15)_5px_10px)]';
-/** The same, faint, behind a Wave or Blocks line whose own end already turns red past its slot. */
-const OVER_LONG_SOFT = 'bg-[repeating-linear-gradient(135deg,rgba(239,68,68,0.22)_0_5px,transparent_5px_10px)]';
-const OVER_TIGHT_SOFT = 'bg-[repeating-linear-gradient(135deg,rgba(251,191,36,0.18)_0_5px,transparent_5px_10px)]';
-/** The dub bar picked for trimming. */
-const SELECTED_RING = '0 0 0 2px rgba(165,180,252,0.95)';
-/** The line under the playhead. */
-const NOW_RING = '0 0 0 2px rgba(255,255,255,0.8)';
+/** The line picked, while another is heard (the one heard stands in a white light, LineColumns). */
+const SELECTED_RING = '0 0 0 1.5px #f6f6f7';
+/** Past a line's room, over its clip: red when it runs long, a faint amber while it is only tight. */
+const PAST_ROOM = { long: 'rgb(251 113 133 / 0.45)', tight: 'rgb(251 191 36 / 0.28)' } as const;
 /** How a line is likely to fit, as the colour of its Expert range. */
 const STATUS_HEX: Record<SyncPreviewUnit['status'], string> = { fits: '#34d399', tight: '#fcd34d', long: '#fbbf24', short: '#38bdf8' };
-/** How Review's lanes draw the lines: Wave, Blocks or Bars (a saved Rythmo, since dropped, opens as Wave). */
-const PREVIEW_VIEW_KEY = 'dhvani_preview_view';
-export type LaneView = 'wave' | 'blocks' | 'bars';
 const LANE_VIEWS: LaneView[] = ['wave', 'blocks', 'bars'];
-/** Zoomed out past this many pixels a second, Blocks draws each line as one bar: its words would be slivers. */
-const BLOCKS_MIN_PX_PER_SECOND = 6;
 
 export { estimatedWords };
 
@@ -111,8 +82,8 @@ const PAUSE_MARK_LOOK: Record<'maybe' | 'later' | 'skipped', { tick: string; tit
     title: (s) => `A cut at the original's pause (${s.toFixed(1)} s), turned off\nDouble-click to cut here again`,
   },
 };
-/** Wave bars sit about this many pixels apart, like a recording's waveform. */
-const BAR_PX = 2;
+/** Wave bars sit about this many pixels apart: thick, round and few, so a guess isn't taken for a recording. */
+const BAR_PX = 4.6;
 /**
  * The closest the estimated Wave's bars come, in seconds (about 4 ms). The
  * timelines zoom in to single samples now, and every line's bars are built
@@ -120,14 +91,16 @@ const BAR_PX = 2;
  */
 const MIN_BAR_STEP = 2 ** -8;
 /**
- * Seconds between two Wave bars at this zoom: a power of two, so zooming
- * redraws the bars only when their spacing doubles or halves.
+ * Seconds between two Wave bars at this zoom, in half powers of two (a zoom
+ * step), so the bars stay about BAR_PX apart and dragging the window's edge
+ * doesn't draw them again at every pixel.
  */
-const barStepAt = (pxPerSecond: number) => (pxPerSecond > 0 ? Math.max(MIN_BAR_STEP, 2 ** Math.round(Math.log2(BAR_PX / pxPerSecond))) : 0.05);
+const barStepAt = (pxPerSecond: number) => (pxPerSecond > 0 ? Math.max(MIN_BAR_STEP, 2 ** (Math.round(2 * Math.log2(BAR_PX / pxPerSecond)) / 2)) : 0.05);
 /**
- * A line's Wave: thin bars, a group per estimated word, none in its pauses,
- * on a 1000 × 100 box mirrored about its middle. Drawn as one path of
- * vertical strokes, so the bars keep their width however the box is stretched.
+ * A line's Wave: round bars hanging from the line the original's wave stands
+ * on, a swell per estimated word, none in its pauses, in a 1000 × 100 box.
+ * Drawn as one path of vertical strokes, so the bars keep their width however
+ * the box is stretched.
  */
 const wavePath = (words: { start: number; end: number }[], length: number, step: number) => {
   if (!words.length || length <= 0 || step <= 0) return '';
@@ -140,78 +113,18 @@ const wavePath = (words: { start: number; end: number }[], length: number, step:
     const peak = 0.65 + 0.35 * wobble(i, 1);
     for (let k = 0; k < n; k++) {
       const p = (k + 0.5) / n;
-      // Up to the full height of the line, as the original's bars above fill theirs (ReviewWaveformPlayer).
-      const h = Math.max(1, 46 * peak * Math.sin(Math.PI * p) ** 0.55 * (0.55 + 0.45 * wobble(i * 31 + k, 7)));
-      d += `M${x(w.start + span * p)},${(50 - h).toFixed(1)}V${(50 + h).toFixed(1)}`;
+      const h = Math.max(1, 90 * peak * Math.sin(Math.PI * p) ** 0.7 * (0.8 + 0.2 * wobble(i * 31 + k, 7)));
+      d += `M${x(w.start + span * p)},5V${(5 + h).toFixed(1)}`;
     }
   });
   return d;
 };
-/**
- * Every Rythmo word's box, to the span holding its text. One observer fits
- * them all: a band can hold thousands of words, and fitting each on its own
- * (a style write, then a layout read) laid the page out once per word and
- * froze the window for seconds when the Dub step opened or zoomed.
- */
-const rythmoText = new Map<Element, HTMLElement>();
-let rythmoObserver: ResizeObserver | null = null;
-const fitRythmoWords = (entries: ResizeObserverEntry[]) => {
-  // All reads first, then all writes, so the page is laid out once. A scale
-  // doesn't change the layout width scrollWidth reads, so it needn't be cleared.
-  const fits: [HTMLElement, number][] = [];
-  for (const { target } of entries) {
-    const text = rythmoText.get(target);
-    if (!text) continue;
-    const room = (target as HTMLElement).clientWidth;
-    const need = text.scrollWidth;
-    if (room > 0 && need > 0) fits.push([text, Math.min(1.8, room / need)]);
-  }
-  for (const [text, scale] of fits) text.style.transform = `scaleX(${scale})`;
-};
 
-/**
- * A word on a Rythmo band, squeezed or stretched to the time it takes, as a
- * dubbing studio's band writes it: a squeezed word has to be said fast, a
- * stretched one has room. Never clipped, so a word stays readable.
- */
-const RythmoWord: React.FC<{ text: string; left: string; width: string; late: boolean; className?: string }> = ({ text, left, width, late, className = '' }) => {
-  const box = useRef<HTMLSpanElement>(null);
-  const inner = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el || !inner.current) return;
-    rythmoObserver ??= new ResizeObserver(fitRythmoWords);
-    rythmoText.set(el, inner.current);
-    // Observing reports the box once straight away, so a new word or new text is fitted too.
-    rythmoObserver.observe(el);
-    return () => {
-      rythmoObserver?.unobserve(el);
-      rythmoText.delete(el);
-    };
-  }, [text]);
-  return (
-    <span
-      ref={box}
-      aria-hidden="true"
-      className={`absolute top-1/2 -translate-y-1/2 flex justify-center whitespace-nowrap pointer-events-none border-l border-slate-700/60 leading-none ${
-        late ? 'text-rose-300' : 'text-slate-100'
-      } ${className}`}
-      style={{ left, width }}
-    >
-      <span ref={inner} className="inline-block origin-center">
-        {text}
-      </span>
-    </span>
-  );
-};
-
-/** Where the lips close: ▼ on the original, ▲ on the dub. */
-const LipMark: React.FC<{ left: string; up?: boolean }> = ({ left, up }) => (
+/** Where the dub's lips close: ▲ under the line. */
+const LipMark: React.FC<{ left: string }> = ({ left }) => (
   <span
     aria-hidden="true"
-    className={`absolute z-10 w-0 h-0 -ml-[4px] pointer-events-none border-x-[4px] border-x-transparent ${
-      up ? 'bottom-0 border-b-[6px] border-b-amber-300' : 'top-0 border-t-[6px] border-t-amber-300'
-    }`}
+    className="absolute z-10 bottom-0 w-0 h-0 -ml-[4px] pointer-events-none border-x-[4px] border-x-transparent border-b-[6px] border-b-amber-300"
     style={{ left }}
   />
 );
@@ -1083,9 +996,9 @@ export const LaneViewSwitch: React.FC<{ view: LaneView; onChange: (view: LaneVie
   return (
   <div role="group" aria-label="Lane view" className="flex bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
     {[
-      { id: 'wave' as const, label: 'Wave', hint: "The original's audio above; below, each dub line as a wave: a swell for each word, flat where the voice is likely to pause. A guess from the text; nothing is voiced yet." },
-      { id: 'blocks' as const, label: 'Blocks', hint: "Each word as a box: the original's where it is said, the dub's as wide as it is likely to take, red past the line's slot." },
-      { id: 'bars' as const, label: 'Bars', hint: 'Each line as a bar with its words in it: the original line above, the dub script below.' },
+      { id: 'wave' as const, label: 'Wave', hint: "The original's voice stands on a line, the dub hangs under it: a swell for each word, none where the voice is likely to pause. The dub is a guess from the text; nothing is voiced yet." },
+      { id: 'blocks' as const, label: 'Blocks', hint: "Both scripts to read, and between them a small mark for the time each word takes: the original's above, the dub's (a guess) below. Point at a word to see its mark." },
+      { id: 'bars' as const, label: 'Bars', hint: "The original's wave, its words under it, and the dub's words in a bar as long as they are likely to take." },
     ].map((v) => (
       <button
         key={v.id}
@@ -1138,165 +1051,6 @@ const LinePauseTicks: React.FC<{ unit: SyncPreviewUnit; pct: (t: number) => numb
       {dub.map((t, n) => (
         <span key={`d${n}`} aria-hidden="true" title="The dub may pause here, where the original runs straight on; Sync cuts it" className="absolute bottom-0 w-0 h-0 -ml-[4px] border-x-[4px] border-x-transparent border-b-[7px] border-b-amber-400 pointer-events-none" style={{ left: `${pct(t)}%` }} />
       ))}
-    </>
-  );
-};
-
-/** What the dub does at one of the original's pauses, as a split in Bars says it. */
-const SPLIT_NOTE: Record<PauseMeet, string> = {
-  cut: 'Sync cuts the dub line here',
-  read: "the dub has its mark here but Sync doesn't cut: it reads on",
-  none: 'the dub line has no mark for it (edited, or translated before pauses were marked): translate it again to split it here too',
-};
-
-/** What a cue says in the original language. */
-const sourceTextOf = (seg: AudioSegment) => (seg.textSource ?? seg.originalText ?? seg.text ?? '').trim();
-const SPOKEN = /[\p{L}\p{N}]/u;
-
-/**
- * The original's lane in Blocks and Bars (Review's Wave shows its audio
- * instead): what the original says, on its own clock, each line in the colour
- * its dub has below. Blocks (in the waveform's place): a box per word where it
- * is said (its measured word timings), the word squeezed inside. Bars (a row
- * under the waveform): a bar per chunk, split at every pause the speaker
- * makes (sourceChunksOf), exactly as long as its words, the pause between two
- * marked with its length, cyan where Sync cuts the dub there, grey where it
- * doesn't; its words inside, broken between words, smaller only when they
- * must be. A line without word timings is one bar; a cue in no
- * line is a grey bar.
- */
-export const SourceLineLane: React.FC<{
-  units: SyncPreviewUnit[];
-  segments: AudioSegment[];
-  windowStart: number;
-  windowSeconds: number;
-  look: 'blocks' | 'bars';
-  /** Line numbers in the bars (the Line numbers layer). */
-  numbers?: boolean;
-}> = ({ units, segments, windowStart, windowSeconds, look, numbers = false }) => {
-  const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
-  const probe = useRef<HTMLSpanElement>(null);
-  const [laneWidth, setLaneWidth] = useState(0);
-  useLayoutEffect(() => {
-    const lane = probe.current?.parentElement;
-    if (!lane) return;
-    setLaneWidth(lane.clientWidth);
-    const observer = new ResizeObserver(() => setLaneWidth(lane.clientWidth));
-    observer.observe(lane);
-    return () => observer.disconnect();
-  }, []);
-  const pxPerSecond = windowSeconds > 0 ? laneWidth / windowSeconds : 0;
-  const blocks = look === 'blocks' && pxPerSecond >= BLOCKS_MIN_PX_PER_SECOND;
-  // Each line's text and words, and the cues no line holds, worked out once per set of lines.
-  const lines = useMemo(() => {
-    const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
-    const held = new Set<string>();
-    const drawn = units.map((u) => {
-      const cues = u.cueIds.map((id) => byId.get(String(id))).filter((seg): seg is AudioSegment => Boolean(seg));
-      cues.forEach((seg) => held.add(String(seg.id)));
-      const words = cues
-        .flatMap((seg) => seg.words || [])
-        .filter((w) => SPOKEN.test(String(w.text ?? '')) && Number.isFinite(w.start) && Number.isFinite(w.end) && w.end > w.start)
-        .map((w) => ({ text: String(w.text).trim(), start: w.start, end: w.end }));
-      const text = u.sourceText?.trim() || cues.map(sourceTextOf).filter(Boolean).join(' ');
-      // Bars: in chunks, cut where Sync cuts the dub, each as long as its words.
-      const chunks: SourceChunk[] = look === 'bars' ? sourceChunksOf(u, cues) : [{ from: u.srcStart, to: u.srcEnd, text }];
-      return { key: u.key, index: u.index as number | null, from: Math.min(u.srcStart, chunks[0].from), to: Math.max(u.srcEnd, chunks[chunks.length - 1].to), text, words, chunks };
-    });
-    const loose = segments
-      .filter((seg) => !held.has(String(seg.id)) && sourceTextOf(seg))
-      .map((seg) => ({
-        key: `cue-${seg.id}`,
-        index: null,
-        from: seg.startTime,
-        to: seg.endTime,
-        text: sourceTextOf(seg),
-        words: [] as { text: string; start: number; end: number }[],
-        chunks: [{ from: seg.startTime, to: seg.endTime, text: sourceTextOf(seg) }] as SourceChunk[],
-      }));
-    return [...drawn, ...loose];
-  }, [units, segments, look]);
-  const end = windowStart + windowSeconds;
-  return (
-    <>
-      <span ref={probe} aria-hidden="true" className="hidden" />
-      {lines
-        .filter((l) => l.to >= windowStart && l.from <= end && l.to > l.from)
-        .map((l) => {
-          const hue = l.index === null ? '#64748b' : hueOf(l.index);
-          if (blocks && l.words.length)
-            return (
-              <React.Fragment key={l.key}>
-                {l.words.map((w, n) => (
-                  <span
-                    key={n}
-                    aria-hidden="true"
-                    className="absolute top-1.5 bottom-1.5 flex items-center justify-center overflow-hidden rounded-[3px] border leading-none text-slate-50 pointer-events-none"
-                    style={{
-                      left: `${pct(w.start)}%`,
-                      width: `calc(${Math.max(0.1, pct(w.end) - pct(w.start))}% - 1px)`,
-                      background: withAlpha(hue, 0.24),
-                      borderColor: withAlpha(hue, 0.85),
-                    }}
-                  >
-                    <SqueezedWord text={w.text} boxPx={(w.end - w.start) * pxPerSecond - 1} />
-                  </span>
-                ))}
-              </React.Fragment>
-            );
-          // A bar per chunk, as long as its words; between two, the pause Sync cuts at and how long it is.
-          return (
-            <React.Fragment key={l.key}>
-              {l.chunks.map((c, n) => {
-                const next = l.chunks[n + 1];
-                return (
-                  <React.Fragment key={n}>
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-1.5 bottom-1.5 rounded border pointer-events-none"
-                      style={{ left: `${pct(c.from)}%`, width: `${Math.max(0.3, pct(c.to) - pct(c.from))}%`, background: withAlpha(hue, 0.22), borderColor: hue }}
-                    >
-                      {/* Too narrow to read at this zoom: no text, as FitText would hide it anyway */}
-                      {(laneWidth === 0 || ((pct(c.to) - pct(c.from)) / 100) * laneWidth >= FIT_TEXT_MIN_WIDTH_PX) && (
-                      <FitText fitKey={`${c.text}|${numbers}|${n}`}>
-                        <span className="text-slate-50">
-                          {numbers && l.index !== null && n === 0 && (
-                            <span className="font-mono font-semibold" style={{ color: hue }}>
-                              {l.index + 1}{' '}
-                            </span>
-                          )}
-                          {c.text}
-                        </span>
-                        <span className="block font-mono text-[0.85em] tabular-nums whitespace-nowrap" style={{ color: hue }}>
-                          {(c.to - c.from).toFixed(2)} s
-                        </span>
-                      </FitText>
-                      )}
-                    </span>
-                    {next && (
-                      <span
-                        title={`The original pauses ${(next.from - c.to).toFixed(2)} s here; ${SPLIT_NOTE[c.after?.meet ?? 'cut']}`}
-                        className="absolute inset-y-0 flex items-center justify-center pointer-events-none"
-                        style={{ left: `${pct(c.to)}%`, width: `${Math.max(0.1, pct(next.from) - pct(c.to))}%` }}
-                      >
-                        <span
-                          className={`absolute inset-y-1 left-1/2 border-l ${c.after?.meet === 'cut' || !c.after ? 'border-dashed border-cyan-400/60' : 'border-dotted border-slate-500'}`}
-                        />
-                        {(next.from - c.to) * pxPerSecond >= 18 && (
-                          <span
-                            className={`relative bg-slate-950 px-px font-mono text-[9.5px] leading-none tabular-nums ${c.after?.meet === 'cut' || !c.after ? 'text-cyan-300' : 'text-slate-400'}`}
-                          >
-                            {(next.from - c.to).toFixed(1)}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </React.Fragment>
-          );
-        })}
     </>
   );
 };
@@ -1467,6 +1221,15 @@ const SNAP_PX = 8;
 const PAUSE_CUT_PX = 16;
 /** Pointed this close to the gap between two words, in pixels, the knife is out: a click cuts there. */
 const KNIFE_PX = 9;
+/** The Mark pauses button's side, in pixels. */
+const PAUSE_BUTTON_PX = 22;
+const PauseMarkIcon = () => (
+  <svg viewBox="0 0 12 12" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+    <path d="M4 2v8M8 2v8" />
+  </svg>
+);
+/** Nothing of the played layer shows until the player says how far it is. The same object every time, so a render never undoes the player's. */
+const PLAYED_LANE: React.CSSProperties = { clipPath: 'inset(0 100% 0 0)' };
 /** The knife's colour: cyan where the original speaker pauses, else amber. */
 const KNIFE_TONE = { pause: '#67e8f9', word: '#fcd34d' } as const;
 
@@ -1512,13 +1275,13 @@ const isTyping = (target: EventTarget | null) => {
 
 /**
  * The dub lane of a sync preview: each line where Sync will start it, as long
- * as it is likely to last once placed, in the line's colour; past its room the
- * rest is striped (red when it runs long). With Rythmo, an Expert line's words
- * sit where they are likely said. A picked line gets a handle to drag its end
- * to the length it should take (a trim). Positions are on the window from
- * `windowStart`, `windowSeconds` wide; `drag` and `setDrag` hold a trim in
- * progress, so the caller can spell it out. Pauses have a row of their own
- * (PauseTicksLane); an Expert line's lip closures show once zoomed in.
+ * as it is likely to last once placed, as a quiet clip in the line's colour on
+ * its column (review/LineColumns.tsx, which has its number, seconds and room).
+ * What runs past its room is red (faint amber while only tight). A picked line
+ * gets a handle to drag its end to the length it should take (a trim).
+ * Positions are on the window from `windowStart`, `windowSeconds` wide; `drag`
+ * and `setDrag` hold a trim in progress, so the caller can spell it out. Pauses
+ * have a row of their own (PauseTicksLane).
  *
  * Given onPlace and onCut, a line can be placed by hand (services/linePlaces.ts):
  * dragged to where its first word should be heard, snapping to the original's
@@ -1536,9 +1299,8 @@ export const DubEstimateLane: React.FC<{
   currentKey?: string | null;
   onSelect?: (unit: SyncPreviewUnit) => void;
   onTrim?: (unit: SyncPreviewUnit, seconds: number) => void;
-  rythmo?: boolean;
-  /** How a line is drawn when it isn't a Rythmo band: a bar, a wave of its words, or a box per word. */
-  look?: 'bars' | 'wave' | 'blocks';
+  /** What a line's clip holds: its words (Bars), a wave of them (Wave), or its words with a mark each for their time (Blocks). */
+  look?: LaneView;
   drag?: { key: string; seconds: number } | null;
   setDrag?: (drag: { key: string; seconds: number } | null) => void;
   onDragStart?: () => void;
@@ -1563,11 +1325,12 @@ export const DubEstimateLane: React.FC<{
   stretchDraft?: StretchDraft | null;
   setStretchDraft?: (draft: StretchDraft | null) => void;
   /**
-   * What the lane shows besides the lines: every line's fit (else only the
-   * picked line's), line numbers, and its marks (cuts, pauses, flags, rings).
-   * With `pauses` off the lines are told apart by their colour alone.
+   * What the lane shows besides the lines: what runs past its room on every
+   * line (else only on the picked one), and its marks (cuts, pauses, flags,
+   * the likely range of a read). With `pauses` off the lines are told apart by
+   * their colour alone.
    */
-  layers?: { fit: boolean; numbers: boolean; pauses?: boolean };
+  layers?: { fit: boolean; pauses?: boolean };
   /** Where a stretched line's speed shows: on the line always (On line), or only while it is dragged (Card, which has it below). */
   rateMarks?: 'always' | 'drag';
   /**
@@ -1602,7 +1365,6 @@ export const DubEstimateLane: React.FC<{
   currentKey,
   onSelect,
   onTrim,
-  rythmo = false,
   look = 'bars',
   drag = null,
   setDrag,
@@ -1616,7 +1378,7 @@ export const DubEstimateLane: React.FC<{
   onStretch,
   stretchDraft = null,
   setStretchDraft,
-  layers = { fit: true, numbers: true },
+  layers = { fit: true },
   rateMarks = 'always',
   onEditLine,
   cutGhost,
@@ -1628,25 +1390,21 @@ export const DubEstimateLane: React.FC<{
   /** The line whose words are being typed in its bar, and what they are so far. */
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
   const editable = Boolean(onEditLine) && look === 'bars';
-  /** Colour alone: no rings, cut notches, pause ticks, flags or read ranges, until the Pauses layer is on. */
+  /** Colour alone: no cut notches, pause ticks, flags or read ranges, until the Pauses layer is on. */
   const quiet = layers.pauses === false;
   /** A line's speed is marked on it: stretched (On line), or being stretched now. */
   const marksRate = (u: SyncPreviewUnit) => stretchDraft?.key === u.key || (rateMarks === 'always' && Math.abs((u.rate ?? 1) - 1) >= 0.005);
   const pct = (t: number) => ((t - windowStart) / WINDOW_SECONDS) * 100;
-  // Blocks write a word in its box only where it fits, and Wave spaces its bars in pixels, so the lane's width is needed.
-  const probe = useRef<HTMLSpanElement>(null);
-  const [laneWidth, setLaneWidth] = useState(0);
-  const measured = look === 'blocks' || look === 'wave';
-  useLayoutEffect(() => {
-    const lane = probe.current?.parentElement;
-    if (!measured || !lane) return;
-    setLaneWidth(lane.clientWidth);
-    const observer = new ResizeObserver(() => setLaneWidth(lane.clientWidth));
-    observer.observe(lane);
-    return () => observer.disconnect();
-  }, [measured]);
+  // Wave spaces its bars, Blocks its marks, and Bars the Mark pauses button in pixels, so the lane's width is needed.
+  const [probe, laneWidth] = useLaneWidth();
   const pxPerSecond = WINDOW_SECONDS > 0 ? laneWidth / WINDOW_SECONDS : 0;
   const barStep = barStepAt(pxPerSecond);
+  /** A Wave bar's thickness: a little over half of what they are apart. */
+  const barWidth = Math.min(3, Math.max(1, barStep * pxPerSecond * 0.56));
+  const { clip } = LANE_ROWS[look];
+  /** Zoomed in enough to write the words, and in Blocks to give each its own mark. */
+  const readable = pxPerSecond >= WORDS_PX_PER_SECOND;
+  const wordMarks = look === 'blocks' && readable;
   // Each line's estimated words, and its wave, worked out once per set of lines (and per bar spacing).
   // Bars need the words too: a cut line's part writes only its own in its bar.
   const shapes = useMemo(
@@ -1659,12 +1417,11 @@ export const DubEstimateLane: React.FC<{
       ),
     [units, look, barStep]
   );
-  const gradientId = useId().replace(/[^\w-]/g, '');
   const end = windowStart + WINDOW_SECONDS * 2;
   const partsOf = useMemo(() => new Map(units.map((u) => [u.key, lanePartsOf(u)])), [units]);
-  // Bars: each line's marks of the original's pauses it reads on through, and how many pauses it has no mark for.
+  // Bars and Blocks: each line's marks of the original's pauses it reads on through, and how many pauses it has no mark for.
   const splitsOf = useMemo(() => {
-    if (look !== 'bars' || !segments?.length) return null;
+    if (look === 'wave' || !segments?.length) return null;
     const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
     return new Map(
       units.map((u) => {
@@ -1674,6 +1431,8 @@ export const DubEstimateLane: React.FC<{
       })
     );
   }, [look, segments, units]);
+  /** Each cue's number in the list, for a line's tooltip. */
+  const cueNumbers = useMemo(() => new Map(segments?.map((seg, i) => [String(seg.id), i + 1])), [segments]);
   const lastEnd = (u: SyncPreviewUnit) => {
     const parts = partsOf.get(u.key) ?? lanePartsOf(u);
     return partEnd(parts[parts.length - 1]);
@@ -1802,21 +1561,50 @@ export const DubEstimateLane: React.FC<{
     return () => window.removeEventListener('keydown', onKey, true);
   });
 
-  const lineNumber = (u: SyncPreviewUnit, width: number, dot?: string) => {
-    const rate = u.rate ?? 1;
-    const stretched = marksRate(u);
-    if (width <= 3.2 || (!layers.numbers && !stretched)) return null;
-    const tone = RATE_TONE[rateZone(rate)];
-    return (
-      <span
-        className="absolute z-10 left-1 top-1 flex items-center gap-1 rounded bg-slate-950/85 px-1 font-mono text-[9.5px] font-semibold leading-[14px] pointer-events-none"
-        style={{ color: hueOf(u.index) }}
-      >
-        {layers.numbers && dot && <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />}
-        {layers.numbers && u.index + 1}
-        {stretched && <span className="tabular-nums" style={{ color: tone ?? '#e2e8f0' }}>{rateText(rate)}</span>}
-      </span>
-    );
+  /** Words `from` to `to` of a line, the two either side of the knife underlined when it is out; in Blocks each lights with its mark. */
+  const wordsOf = (u: SyncPreviewUnit, p: LinePart, from: number, to: number, knife: CutPick | null) => {
+    const words = shapes.get(u.key)?.words ?? [];
+    return words.slice(from, to + 1).map((w, n) => {
+      const k = from + n;
+      const beside = knife && (k === knife.k || k === knife.k + 1);
+      return (
+        <React.Fragment key={k}>
+          {n > 0 &&
+            (knife && k - 1 === knife.k ? (
+              <span className="font-semibold" style={{ color: knifeTone }}>
+                {' '}┊{' '}
+              </span>
+            ) : (
+              ' '
+            ))}
+          <span
+            {...(wordMarks && {
+              'data-word': wordKey(u.key, 'dub', k),
+              'data-from': p.start + w.start - p.from,
+              'data-to': p.start + w.end - p.from,
+              className: `${WORD_CLASS} pointer-events-auto`,
+            })}
+            style={beside ? { textDecoration: `underline 2px ${knifeTone}`, textUnderlineOffset: '3px' } : undefined}
+          >
+            {w.text}
+          </span>
+        </React.Fragment>
+      );
+    });
+  };
+  /** A line's estimated wave, each part's where the part is: dim on its clip, bright on the played layer over it. */
+  const waveOf = (u: SyncPreviewUnit, p: LinePart, parts: number, color: string) => {
+    const shape = shapes.get(u.key);
+    const length = p.to - p.from;
+    const path =
+      parts > 1
+        ? wavePath((shape?.words ?? []).slice(p.first, p.last + 1).map((w) => ({ start: w.start - p.from, end: w.end - p.from })), length, barStep)
+        : shape?.path;
+    return path ? (
+      <svg aria-hidden="true" className="absolute inset-x-0 top-0.5 w-full pointer-events-none" style={{ height: clip.height - 7 }} viewBox="0 0 1000 100" preserveAspectRatio="none">
+        <path d={path} fill="none" stroke={color} strokeWidth={barWidth} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+    ) : null;
   };
 
   // ---- Stretching by the edges ----
@@ -1891,7 +1679,7 @@ export const DubEstimateLane: React.FC<{
       >
         <span
           className={`absolute inset-y-[18%] left-1/2 -ml-[1.5px] w-[3px] rounded-full bg-slate-100 transition-opacity ${
-            live || u.key === selectedKey ? 'opacity-90' : 'opacity-0 group-hover/edge:opacity-90'
+            live ? 'opacity-90' : 'opacity-0 group-hover/edge:opacity-90'
           }`}
         />
       </span>
@@ -1899,8 +1687,8 @@ export const DubEstimateLane: React.FC<{
   };
   return (
     <>
-      {measured && <span ref={probe} aria-hidden="true" className="hidden" />}
-      {visible.map((u) => {
+      <span ref={probe} aria-hidden="true" className="hidden" />
+      {visible.map((u, at) => {
         const over = u.estimate - u.slot;
         const hue = hueOf(u.index);
         const selected = u.key === selectedKey;
@@ -1913,16 +1701,16 @@ export const DubEstimateLane: React.FC<{
         const lastRoom = partRoomEnd(u, parts[parts.length - 1]);
         const trim = cut ? undefined : drag?.key === u.key ? drag.seconds : u.wantSeconds;
         const handleAt = trim ?? Math.min(u.estimate, u.slot);
-        const title = `${u.text}\nAbout ${u.estimate.toFixed(1)} s${readNote(u)}${
+        const cues = u.cueIds.flatMap((id) => cueNumbers.get(String(id)) ?? []);
+        const title = `Line ${u.index + 1}${cues.length ? ` · cue ${cues[0]}${cues.length > 1 ? `–${cues[cues.length - 1]}` : ''}` : ''}\n${u.text}\nAbout ${u.estimate.toFixed(1)} s${readNote(u)}${
           u.expert ? ` (${u.expert.low.toFixed(1)} to ${u.expert.high.toFixed(1)} s, ${u.expert.syllables} syllables)` : ''
         } · slot ${u.slot.toFixed(1)} s${over > 0 ? ` · +${over.toFixed(1)} s` : ''}${
           u.wantSeconds !== undefined ? ` · your trim ${u.wantSeconds.toFixed(1)} s` : ''
         }${onSelect ? '\nClick to pick this line' : ''}${onPlace ? ' · drag to move it' : ''}${onCut ? '\nPoint between two words: where the knife shows, a click (or S) cuts it there' : ''}`;
-        const words = rythmo && !cut ? u.expert?.words : undefined;
-        const shape = words ? undefined : shapes?.get(u.key);
         // Its fit is drawn with the Fit layer on, and always on the line picked or being stretched.
         const showFit = layers.fit || selected || stretchDraft?.key === u.key;
-        const drawn = words ? 'rythmo' : !shape || look === 'bars' || (look === 'blocks' && pxPerSecond < BLOCKS_MIN_PX_PER_SECOND) ? 'bars' : look;
+        /** Seconds clear after its dub, before the next line's: room for the Mark pauses button beside it. */
+        const clear = (visible[at + 1] ? (partsOf.get(visible[at + 1].key)?.[0].start ?? Infinity) : Infinity) - finish;
         if (editable && editing?.key === u.key)
           return (
             <BarLineEditor
@@ -1942,34 +1730,25 @@ export const DubEstimateLane: React.FC<{
           );
         return (
           <React.Fragment key={u.key}>
-            {/* The line's room: from where it starts to where the next phrase starts, less a breath. Amber at its end when the line nearly fills it. */}
-            {showFit && (
-              <span
-                aria-hidden="true"
-                className="absolute top-0.5 bottom-0.5 rounded-md border border-dashed pointer-events-none"
-                style={{
-                  left: `${pct(start)}%`,
-                  width: `${Math.max(0.3, pct(Math.max(room, start)) - pct(start))}%`,
-                  borderColor: withAlpha(hue, 0.5),
-                  background: withAlpha(hue, 0.05),
-                  ...(u.status === 'tight' && { borderRightColor: STATUS_HEX.tight, borderRightStyle: 'solid', borderRightWidth: 2 }),
-                }}
-              />
-            )}
             {parts.map((p) => {
               const length = p.to - p.from;
               const width = pct(p.start + length) - pct(p.start);
               const dragging = placeDrag?.key === u.key && placeDrag.part === p.index;
-              const partWords = shape?.words.slice(p.first, p.last + 1).map((w) => ({ ...w, start: w.start - p.from, end: w.end - p.from })) ?? [];
-              const path = drawn === 'wave' ? (cut ? wavePath(partWords, length, barStep) : shape?.path ?? '') : '';
-              // Past this share of the part it runs over the line's room, and turns red.
-              const inSlot = length > 0 ? Math.min(1, Math.max(0, (partRoomEnd(u, p) - p.start) / length)) : 1;
+              // Past this share of the part it runs over the line's room.
+              const inRoom = length > 0 ? Math.min(1, Math.max(0, (partRoomEnd(u, p) - p.start) / length)) : 1;
               /** The knife is out over this part: a click cuts where it shows. */
               const knifeHere = knifeOut?.key === u.key && knifeOut.part === p.index ? knifeOut : null;
-              // Bars: the part in pieces where the original pauses and it reads on (whole while the knife is out, to show its words).
-              const split = drawn === 'bars' ? splitsOf?.get(u.key) : undefined;
-              const pieces = split?.read.length && !knifeHere && length > 0 ? partPiecesOf(u, p, split.read) : [];
-              const unmarked = split?.unmarked ?? 0;
+              // The part in pieces where the original pauses and it reads on (whole while the knife is out, to show its words).
+              const split = splitsOf?.get(u.key);
+              const pieces =
+                look === 'wave' || length <= 0
+                  ? []
+                  : split?.read.length && !knifeHere
+                    ? partPiecesOf(u, p, split.read)
+                    : [{ from: 0, to: length, text: partText(u, p, parts.length), first: p.first, last: p.last }];
+              const unmarked = look === 'bars' && readable && p.index === parts.length - 1 ? split?.unmarked ?? 0 : 0;
+              /** The Mark pauses button stands beside the clip; with no room there, inside its end, and the words keep clear of it. */
+              const beside = clear * pxPerSecond >= PAUSE_BUTTON_PX + 8;
               const pick =
                 onSelect || onCut
                   ? (e: React.MouseEvent) => {
@@ -1989,15 +1768,16 @@ export const DubEstimateLane: React.FC<{
                   : undefined;
               return (
                 <React.Fragment key={`${u.key}-${p.index}`}>
-                  {/* Where Sync would put a placed part: while dragging, on the picked line, or with the Fit layer */}
-                  {(dragging || (p.placed && (layers.fit || (selected && !quiet)))) && (
+                  {/* Where Sync would put a placed part: while dragging, on the picked line, or with the Pauses layer */}
+                  {(dragging || (p.placed && (selected || !quiet))) && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-1.5 bottom-1.5 rounded border border-dashed pointer-events-none"
-                      style={{ left: `${pct(p.auto)}%`, width: `${Math.max(0.3, pct(p.auto + length) - pct(p.auto))}%`, borderColor: withAlpha(hue, 0.6) }}
+                      className="absolute rounded-md border border-dashed pointer-events-none"
+                      style={{ ...clip, left: `${pct(p.auto)}%`, width: `${Math.max(0.3, pct(p.auto + length) - pct(p.auto))}%`, borderColor: withAlpha(hue, 0.6) }}
                     />
                   )}
                   <span
+                    data-dub-line={u.key}
                     title={`${title}${p.placed ? `\nPlaced by you, ${signedSeconds(p.start - p.auto)} from where Sync puts it · Backspace puts it back` : ''}${
                       editable ? '\nDouble-click to edit its words' : ''
                     }`}
@@ -2074,218 +1854,124 @@ export const DubEstimateLane: React.FC<{
                       hover.current = null;
                       setCutPreview(null);
                     }}
-                    className={`absolute top-1.5 bottom-1.5 border border-dashed touch-none cursor-default ${drawn === 'wave' ? 'rounded-[3px] overflow-hidden' : 'rounded'}`}
+                    className={`absolute overflow-hidden touch-none cursor-default ${look === 'bars' ? 'rounded-[7px]' : 'rounded-[3px_3px_7px_7px]'}`}
                     style={{
+                      ...clip,
                       left: `${pct(p.start)}%`,
-                      width: `${Math.max(0.3, width)}%`,
-                      // Wave: a solid clip body under a pale wave, as Edit timing draws a clip.
-                      background: drawn === 'wave' ? shadeOf(hue, 0.5) : drawn === 'bars' || drawn === 'rythmo' ? withAlpha(hue, words ? 0.1 : 0.28) : 'transparent',
-                      borderColor: drawn === 'wave' ? shadeOf(hue, 0.3) : drawn === 'bars' || drawn === 'rythmo' ? hue : 'transparent',
-                      boxShadow: quiet ? undefined : selected ? SELECTED_RING : u.key === currentKey ? NOW_RING : undefined,
+                      width: `${Math.max(0.1, width)}%`,
+                      background: blendOf(hue, '#18191c', 0.27),
+                      boxShadow: selected && u.key !== currentKey ? SELECTED_RING : undefined,
                     }}
                   >
-                    {/* Wave: thin bars, a group per estimated word, red past the line's room */}
-                    {drawn === 'wave' && path && (
-                      <svg aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 1000 100" preserveAspectRatio="none">
-                        <defs>
-                          <linearGradient id={`${gradientId}-${u.index}-${p.index}`} gradientUnits="userSpaceOnUse" x1="0" x2="1000" y1="0" y2="0">
-                            <stop offset={showFit ? inSlot : 1} stopColor={tintOf(hue, 0.82)} />
-                            <stop offset={showFit ? inSlot : 1} stopColor="#fda4af" />
-                          </linearGradient>
-                        </defs>
-                        {/* Centre line and half-height guides, as on an Edit timing clip */}
-                        <line x1="0" x2="1000" y1="50" y2="50" stroke={tintOf(hue, 0.6, 0.45)} vectorEffect="non-scaling-stroke" />
-                        <line x1="0" x2="1000" y1="25" y2="25" stroke={tintOf(hue, 0.6, 0.22)} vectorEffect="non-scaling-stroke" />
-                        <line x1="0" x2="1000" y1="75" y2="75" stroke={tintOf(hue, 0.6, 0.22)} vectorEffect="non-scaling-stroke" />
-                        <path
-                          d={path}
-                          fill="none"
-                          stroke={`url(#${gradientId}-${u.index}-${p.index})`}
-                          strokeOpacity={0.95}
-                          strokeWidth={1.3}
-                          strokeLinecap="round"
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      </svg>
-                    )}
-                    {/* Blocks: a box per estimated word, its text squeezed inside */}
-                    {drawn === 'blocks' &&
+                    {look === 'wave' && waveOf(u, p, parts.length, withAlpha(hue, 0.6))}
+                    {/* Blocks: a mark for the time each word is likely to take, under the original's */}
+                    {look === 'blocks' &&
                       length > 0 &&
-                      partWords.map((w, n) => {
-                        const late = p.start + w.end > partRoomEnd(u, p) + 0.02;
-                        const k = p.first + n;
-                        const beside = knifeHere && (k === knifeHere.k || k === knifeHere.k + 1);
-                        return (
-                          <span
-                            key={n}
-                            aria-hidden="true"
-                            className="absolute top-0 bottom-0 flex items-center justify-center overflow-hidden rounded-[3px] border text-[11px] leading-none whitespace-nowrap pointer-events-none transition-transform duration-150"
-                            style={{
-                              left: `${(w.start / length) * 100}%`,
-                              width: `calc(${((w.end - w.start) / length) * 100}% - 1px)`,
-                              background: late ? 'rgba(244,63,94,0.25)' : withAlpha(hue, 0.24),
-                              borderColor: late ? '#fb7185' : withAlpha(hue, 0.85),
-                              color: late ? '#fecdd3' : '#f1f5f9',
-                              // Where the knife is out, the words either side part a little and are underlined in its colour.
-                              ...(knifeHere && { transform: `translateX(${k <= knifeHere.k ? -2 : 2}px)` }),
-                              ...(beside && { boxShadow: `inset 0 -2px 0 ${knifeTone}` }),
-                            }}
-                          >
-                            <SqueezedWord text={w.text} boxPx={(w.end - w.start) * pxPerSecond - 1} />
-                          </span>
-                        );
-                      })}
-                    {/* Bars, where the original pauses and the dub reads on: a piece per stretch of the original, a dashed seam between, its words and length in each */}
-                    {drawn === 'bars' &&
-                      pieces.length > 1 &&
-                      pieces.map((piece, n) => {
-                        const lastPiece = p.index === parts.length - 1 && n === pieces.length - 1;
-                        return (
-                          <span
-                            key={n}
-                            className="absolute inset-y-0 pointer-events-none"
-                            style={{ left: `${(piece.from / length) * 100}%`, width: `${((piece.to - piece.from) / length) * 100}%` }}
-                          >
-                            {n > 0 && (
-                              <span
-                                aria-hidden="true"
-                                title="The original pauses here; the dub reads on"
-                                className="absolute top-0.5 bottom-0.5 left-0 border-l-[1.5px] border-dashed border-slate-100/50"
-                              />
-                            )}
-                            <FitText className="z-[5]" fitKey={`${piece.text}|${u.index}|${layers.numbers}|${over > 0 && showFit}|${marksRate(u) ? u.rate : 1}|${n}`}>
-                              <span className="text-slate-50">
-                                {layers.numbers && p.index === 0 && n === 0 && (
-                                  <span className="font-mono font-semibold" style={{ color: hue }}>
-                                    {u.index + 1}{' '}
-                                  </span>
-                                )}
-                                {piece.text}
-                              </span>
-                              <span className="block font-mono text-[0.85em] tabular-nums whitespace-nowrap" style={{ color: over > 0 && showFit && lastPiece ? '#fda4af' : hue }}>
-                                ≈{(piece.to - piece.from).toFixed(1)} s{over > 0 && showFit && lastPiece ? ` · +${over.toFixed(1)} s` : ''}
-                                {p.index === 0 && n === 0 && marksRate(u) && (
-                                  <span style={{ color: RATE_TONE[rateZone(u.rate ?? 1)] ?? '#e2e8f0' }}> · {rateText(u.rate ?? 1)}</span>
-                                )}
-                              </span>
+                      (wordMarks
+                        ? (shapes.get(u.key)?.words ?? []).slice(p.first, p.last + 1).map((w, n) => (
+                            <WordMark
+                              key={n}
+                              left={`${((w.start - p.from) / length) * 100}%`}
+                              width={`${((w.end - w.start) / length) * 100}%`}
+                              top={4}
+                              hue={hue}
+                              word={wordKey(u.key, 'dub', p.first + n)}
+                              from={p.start + w.start - p.from}
+                              to={p.start + w.end - p.from}
+                            />
+                          ))
+                        : pieces.map((piece, n) => (
+                            <WordMark key={n} left={`${(piece.from / length) * 100}%`} width={`${((piece.to - piece.from) / length) * 100}%`} top={4} hue={hue} />
+                          )))}
+                    {/* Its words, broken between words, smaller only when they must be. Where the original pauses and the dub reads on, a piece per stretch of the original with a thin seam between. */}
+                    {pieces.map((piece, n) => {
+                      const wide = (piece.to - piece.from) * pxPerSecond;
+                      const pad = wide < 40 ? 1 : wide < 60 ? 3 : 8;
+                      const button = unmarked > 0 && !beside && n === pieces.length - 1 && wide >= PAUSE_BUTTON_PX * 2 ? PAUSE_BUTTON_PX : 0;
+                      return (
+                        <span key={n} className="absolute inset-y-0 pointer-events-none" style={{ left: `${(piece.from / length) * 100}%`, width: `${((piece.to - piece.from) / length) * 100}%` }}>
+                          {n > 0 && readable && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute left-0 w-px bg-white/25"
+                              style={{ top: look === 'blocks' ? 17 : 11, bottom: 11 }}
+                            />
+                          )}
+                          {readable && wide >= FIT_TEXT_MIN_WIDTH_PX && (
+                            <FitText
+                              maxPx={14}
+                              lineHeight={1.42}
+                              className={`justify-center font-medium transition-colors duration-200 ${u.key === currentKey ? 'text-white' : 'text-slate-200'}`}
+                              style={{ inset: look === 'blocks' ? '12px 0 1px' : '3px 0', padding: `0 ${pad + button}px 0 ${pad}px` }}
+                              fitKey={`${piece.text}|${pad}|${button}|${wordMarks}|${knifeHere?.k ?? ''}`}
+                            >
+                              {wordMarks || knifeHere ? wordsOf(u, p, piece.first, piece.last, knifeHere) : piece.text}
                             </FitText>
-                          </span>
-                        );
-                      })}
-                    {/* A line with no mark for a pause of its original: the original is split there, the dub can't be */}
-                    {drawn === 'bars' && p.index === parts.length - 1 && unmarked > 0 && (
-                      <span className="@container absolute z-[6] inset-0 pointer-events-none">
-                        {onMarkPauses && !unmarkable?.has(u.key) ? (
-                          // Mark pauses: the original's pauses go into this line, its words as they are.
-                          <button
-                            type="button"
-                            disabled={marking?.has(u.key)}
-                            title={`The original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'}, so it isn't split there. Click to put the marks in; no word changes.`}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onDoubleClick={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onMarkPauses(u);
-                            }}
-                            className="absolute right-1 bottom-0.5 pointer-events-auto rounded border border-indigo-600 bg-indigo-950/95 px-1 font-mono text-[9.5px] leading-[13px] text-indigo-300 whitespace-nowrap cursor-default hover:bg-indigo-600 hover:text-white disabled:opacity-70 disabled:hover:bg-indigo-950/95 disabled:hover:text-indigo-300"
-                          >
-                            {marking?.has(u.key) ? (
-                              <>
-                                <span className="hidden @[180px]:inline">Marking…</span>
-                                <span className="@[180px]:hidden">‖…</span>
-                              </>
-                            ) : (
-                              <>
-                                <span className="hidden @[180px]:inline">‖ Mark pauses</span>
-                                <span className="@[180px]:hidden">‖</span>
-                              </>
-                            )}
-                          </button>
-                        ) : (
-                          <span
-                            title={
-                              unmarkable?.has(u.key)
-                                ? `The original pauses here, but the line's word order puts the ideas on the other side of the pause, so no place in it matches. It reads on through; Sync doesn't cut it there.`
-                                : `The original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'} (edited by hand, or translated before pauses were marked), so it isn't split there. Translate it again to split it.`
-                            }
-                            className="absolute right-1 bottom-0.5 pointer-events-auto rounded border border-slate-700 bg-slate-800/95 px-1 font-mono text-[9.5px] leading-[13px] text-slate-400 whitespace-nowrap"
-                          >
-                            <span className="hidden @[180px]:inline">{unmarkable?.has(u.key) ? 'No place for marks' : 'No pause marks'}</span>
-                            <span className="@[180px]:hidden">‖?</span>
-                          </span>
-                        )}
-                      </span>
-                    )}
-                    {/* Bars: the dub script inside the bar, broken between words, smaller only when it must */}
-                    {drawn === 'bars' && pieces.length <= 1 && (laneWidth === 0 || (width / 100) * laneWidth >= FIT_TEXT_MIN_WIDTH_PX) && (
-                      <FitText
-                        className="z-[5]"
-                        fitKey={`${partText(u, p, parts.length)}|${u.index}|${layers.numbers}|${over > 0 && showFit}|${marksRate(u) ? u.rate : 1}|${knifeHere?.k ?? ''}`}
-                      >
-                        <span className="text-slate-50">
-                          {layers.numbers && p.index === 0 && (
-                            <span className="font-mono font-semibold" style={{ color: hue }}>
-                              {u.index + 1}{' '}
-                            </span>
-                          )}
-                          {knifeHere
-                            ? // The knife is out: the bar's words show where it cuts, the two either side underlined.
-                              (shape?.words ?? []).slice(p.first, p.last + 1).map((w, n) => {
-                                const k = p.first + n;
-                                return (
-                                  <React.Fragment key={n}>
-                                    {n > 0 &&
-                                      (k - 1 === knifeHere.k ? (
-                                        <span className="font-semibold" style={{ color: knifeTone }}>
-                                          {' '}┊{' '}
-                                        </span>
-                                      ) : (
-                                        ' '
-                                      ))}
-                                    <span
-                                      style={
-                                        k === knifeHere.k || k === knifeHere.k + 1
-                                          ? { textDecoration: `underline 2px ${knifeTone}`, textUnderlineOffset: '3px' }
-                                          : undefined
-                                      }
-                                    >
-                                      {w.text}
-                                    </span>
-                                  </React.Fragment>
-                                );
-                              })
-                            : partText(u, p, parts.length)}
-                        </span>
-                        {/* Each chunk its own length; the last says too how far the line runs past its room */}
-                        <span
-                          className="block font-mono text-[0.85em] tabular-nums whitespace-nowrap"
-                          style={{ color: over > 0 && showFit && p.index === parts.length - 1 ? '#fda4af' : hue }}
-                        >
-                          ≈{(parts.length > 1 ? length : u.estimate).toFixed(1)} s{over > 0 && showFit && p.index === parts.length - 1 ? ` · +${over.toFixed(1)} s` : ''}
-                          {/* Its speed beside its length, never over its words */}
-                          {p.index === 0 && marksRate(u) && (
-                            <span style={{ color: RATE_TONE[rateZone(u.rate ?? 1)] ?? '#e2e8f0' }}> · {rateText(u.rate ?? 1)}</span>
                           )}
                         </span>
-                      </FitText>
-                    )}
-                    {!words && p.index === 0 && drawn !== 'bars' && lineNumber(u, width, STATUS_DOT[u.status])}
-                    {!words && drawn === 'wave' && p.index === parts.length - 1 && width > 9 && (!quiet || layers.numbers) && (
-                      <span className="absolute right-1.5 bottom-1 font-mono text-[9.5px] tabular-nums pointer-events-none" style={{ color: hue }}>
-                        {u.expert ? '' : '≈'}
-                        {u.estimate.toFixed(1)} s
-                      </span>
-                    )}
+                      );
+                    })}
                     {/* Placed by hand: a flag at its start, and while dragged how far it is from Sync's place */}
                     {p.placed && !dragging && !quiet && (
                       <span aria-hidden="true" className="absolute -top-px -left-px w-0 h-0 border-t-[7px] border-r-[7px] border-t-indigo-200 border-r-transparent pointer-events-none" />
                     )}
-                    {dragging && (
-                      <span className="absolute z-20 left-1 top-0.5 rounded bg-slate-100 px-1 font-mono text-[9.5px] leading-[13px] text-slate-950 tabular-nums pointer-events-none whitespace-nowrap">
-                        {p.placed ? signedSeconds(p.start - p.auto) : 'Sync places it'}
+                    {(dragging || (p.index === 0 && marksRate(u))) && (
+                      <span className="absolute z-20 left-1 top-1 rounded bg-slate-100 px-1 text-[10px] font-medium leading-[14px] text-slate-950 tabular-nums pointer-events-none whitespace-nowrap">
+                        {dragging ? (p.placed ? signedSeconds(p.start - p.auto) : 'Sync places it') : `${rateText(u.rate ?? 1)} · ${u.estimate.toFixed(1)} s`}
                       </span>
                     )}
                   </span>
+                  {/* Past its room: over the next line's clip too, as that is what it runs into */}
+                  {showFit && over > 0 && inRoom < 1 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute z-[6] rounded-r-[7px] pointer-events-none"
+                      style={{
+                        ...clip,
+                        left: `${pct(p.start + length * inRoom)}%`,
+                        width: `${pct(p.start + length) - pct(p.start + length * inRoom)}%`,
+                        background: u.status === 'long' ? PAST_ROOM.long : PAST_ROOM.tight,
+                      }}
+                    />
+                  )}
+                  {/* A line with no mark for a pause of its original: the original is split there, the dub can't be. Mark pauses puts the marks in, its words as they are. */}
+                  {unmarked > 0 && (beside || width * laneWidth >= PAUSE_BUTTON_PX * 200) && (
+                    <span
+                      className="absolute z-10 flex items-center"
+                      style={{ ...clip, left: beside ? `calc(${pct(finish)}% + 5px)` : `calc(${pct(finish)}% - ${PAUSE_BUTTON_PX + 3}px)` }}
+                    >
+                      {onMarkPauses && !unmarkable?.has(u.key) ? (
+                        <button
+                          type="button"
+                          aria-label="Mark pauses"
+                          disabled={marking?.has(u.key)}
+                          title={`Mark pauses\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'}, so it isn't split there. Click to put the marks in; no word changes.`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onMarkPauses(u);
+                          }}
+                          className="grid place-items-center rounded-md text-slate-400 cursor-default hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+                          style={{ width: PAUSE_BUTTON_PX, height: PAUSE_BUTTON_PX }}
+                        >
+                          {marking?.has(u.key) ? <Loader2 className="w-3 h-3 animate-spin" /> : <PauseMarkIcon />}
+                        </button>
+                      ) : (
+                        <span
+                          title={
+                            unmarkable?.has(u.key)
+                              ? `No place for marks\nThe original pauses here, but the line's word order puts the ideas on the other side of the pause, so no place in it matches. It reads on through; Sync doesn't cut it there.`
+                              : `No pause marks\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'} (edited by hand, or translated before pauses were marked), so it isn't split there. Translate it again to split it.`
+                          }
+                          className="grid place-items-center text-slate-600"
+                          style={{ width: PAUSE_BUTTON_PX, height: PAUSE_BUTTON_PX }}
+                        >
+                          <PauseMarkIcon />
+                        </span>
+                      )}
+                    </span>
+                  )}
                   {/* A cut: notches top and bottom, white at a pause, amber where the voice runs on, cyan at the original's pause */}
                   {p.index > 0 &&
                     !quiet &&
@@ -2341,19 +2027,8 @@ export const DubEstimateLane: React.FC<{
                   </span>
                 );
               })}
-            {/* Rythmo: each word where it is likely said, red once past the line's room */}
-            {words?.map((w, n) => (
-              <RythmoWord
-                key={n}
-                text={w.text}
-                late={start + w.end > room + 0.02}
-                className="text-[12px]"
-                left={`${pct(start + w.start)}%`}
-                width={`${Math.max(0.2, pct(start + w.end) - pct(start + w.start))}%`}
-              />
-            ))}
             {/* Expert: a fast to a slow read, in the colour of how it fits */}
-            {u.expert && !words && !cut && (!quiet || showFit) && (
+            {u.expert && !cut && !quiet && (
               <span
                 aria-hidden="true"
                 className="absolute bottom-[7px] h-[2px] rounded-full pointer-events-none"
@@ -2364,40 +2039,7 @@ export const DubEstimateLane: React.FC<{
                 }}
               />
             )}
-            {WINDOW_SECONDS <= LIP_MARK_SECONDS && (!quiet || showFit) && u.expert?.dubLips.map((t, n) => <LipMark key={`lip-${n}`} up left={`${pct(lineTimeAt(u, t))}%`} />)}
-            {over > 0 && showFit && u.status === 'long' && (drawn === 'wave' || drawn === 'blocks') && (
-              // Wave and Blocks: the time past the room striped red, ending in a red edge.
-              <span
-                title={title}
-                className={`absolute top-1.5 bottom-1.5 rounded-r border-r-2 border-rose-400 pointer-events-none ${OVER_LONG_SOFT}`}
-                style={{ left: `${pct(lastRoom)}%`, width: `${Math.max(0.3, pct(finish) - pct(lastRoom))}%` }}
-              />
-            )}
-            {over > 0 && showFit && u.status === 'long' && drawn !== 'bars' && (
-              // How much too long, only on a line that runs past its room (Bars write it in the bar).
-              <span
-                aria-hidden="true"
-                className="absolute z-10 top-1 h-4 px-1.5 rounded-full border border-rose-400/80 bg-slate-950/95 font-mono text-[10px] leading-[14px] text-rose-300 whitespace-nowrap pointer-events-none"
-                style={{ left: `calc(${pct(finish)}% + 4px)` }}
-              >
-                +{over.toFixed(1)} s
-              </span>
-            )}
-            {over > 0 && showFit && u.status !== 'long' && (drawn === 'wave' || drawn === 'blocks') && (
-              // Wave and Blocks: a tight line's time past the room as a line under it.
-              <span
-                title={title}
-                className="absolute bottom-0.5 h-[3px] rounded-full pointer-events-none bg-amber-300/80"
-                style={{ left: `${pct(lastRoom)}%`, width: `${Math.max(0.3, pct(finish) - pct(lastRoom))}%` }}
-              />
-            )}
-            {over > 0 && showFit && drawn !== 'wave' && drawn !== 'blocks' && (
-              <span
-                title={title}
-                className={`absolute top-1.5 bottom-1.5 rounded-r pointer-events-none ${u.status === 'long' ? OVER_LONG : OVER_TIGHT}`}
-                style={{ left: `${pct(lastRoom)}%`, width: `${Math.max(0.3, pct(finish) - pct(lastRoom))}%` }}
-              />
-            )}
+            {WINDOW_SECONDS <= LIP_MARK_SECONDS && !quiet && u.expert?.dubLips.map((t, n) => <LipMark key={`lip-${n}`} left={`${pct(lineTimeAt(u, t))}%`} />)}
             {/* Stretched: a line under it, in the colour of how the speed sounds */}
             {marksRate(u) && (
               <span
@@ -2412,13 +2054,6 @@ export const DubEstimateLane: React.FC<{
             )}
             {stretchEdge(u, parts, 'L')}
             {stretchEdge(u, parts, 'R')}
-            {u.status === 'short' && showFit && (
-              <span
-                title={`${u.text}\nEnds about ${u.underflow.toFixed(1)} s before the original speaker stops`}
-                className={`absolute top-1.5 bottom-1.5 rounded-r ${QUIET_BOX}`}
-                style={{ left: `${pct(finish)}%`, width: `${Math.max(0.3, pct(Math.max(finish, u.srcEnd)) - pct(finish))}%` }}
-              />
-            )}
             {/* Pointed at: a dot at every gap the line can be cut at, cyan where the original speaker pauses */}
             {cutPreview?.key === u.key &&
               !placeDrag &&
@@ -2543,6 +2178,19 @@ export const DubEstimateLane: React.FC<{
           </React.Fragment>
         );
       })}
+      {/* Wave: the same swells, bright, shown up to the playhead (ReviewWaveformPlayer clips this layer every frame) */}
+      {look === 'wave' && (
+        <div data-played-lane="" className="absolute inset-0 pointer-events-none" style={PLAYED_LANE}>
+          {visible.map((u) => {
+            const parts = partsOf.get(u.key) ?? lanePartsOf(u);
+            return parts.map((p) => (
+              <span key={`${u.key}-${p.index}`} className="absolute" style={{ ...clip, left: `${pct(p.start)}%`, width: `${Math.max(0.1, pct(partEnd(p)) - pct(p.start))}%` }}>
+                {waveOf(u, p, parts.length, tintOf(hueOf(u.index), 0.45))}
+              </span>
+            ));
+          })}
+        </div>
+      )}
       {/* Snapped while dragging: the original's word, or Sync's own place, it landed on */}
       {guide !== null && placeDrag && (
         <span aria-hidden="true" className="absolute z-20 top-0 bottom-0 w-px bg-amber-200 pointer-events-none" style={{ left: `${pct(guide)}%` }} />
@@ -2788,300 +2436,3 @@ export const LineFitWordings: React.FC<{
 
 /** Seconds with their sign, for how far a part was moved. */
 const signedSeconds = (d: number) => `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} s`;
-
-/**
- * The report's timeline, before a sync: the original's waveform and lines
- * above, the dub lines where Sync will start them below, outlined in dashes
- * because their length is an estimate. Each line has its own colour, as in the
- * sync report (lineColors.ts), and a dot by its number for how it is likely to
- * fit. The part of a line estimated to run past its slot has an amber strip
- * under it; the part of the original speech a short line leaves silent is a
- * dashed box; a thin mark shows where each slot ends.
- *
- * Given onSelect and onTrim, a dub bar can be picked and its end dragged to
- * the length the user wants the line to take: a trim. Only the length counts;
- * Sync still starts the line where its sentence starts, so there is no
- * trim-in handle. A trim never runs past the next line's start.
- */
-export const PreviewTimeline: React.FC<{
-  units: SyncPreviewUnit[];
-  reportedTime: number;
-  getLiveTime?: () => number | null;
-  onSeek: (time: number) => void;
-  isPlaying: boolean;
-  onTogglePlay: () => void;
-  selectedKey?: string | null;
-  onSelect?: (unit: SyncPreviewUnit) => void;
-  /** Sets a line's trimmed length, in seconds. */
-  onTrim?: (unit: SyncPreviewUnit, seconds: number) => void;
-  /** For the readout while trimming: characters the trimmed length holds. */
-  charsPerSecond?: number;
-  /**
-   * Shown instead of the playhead when what is heard is not on this
-   * timeline's clock (an unsynced dub): the reason, and how to hear the original.
-   */
-  offClockNote?: React.ReactNode;
-  /** The line under the playhead as it changes, or null between lines. */
-  onCurrentLine?: (unit: SyncPreviewUnit | null) => void;
-  /** The original, for the Original lane's waveform. */
-  sourceBuffer?: import('../services/waveform').WaveAudio | null;
-}> = ({ units, reportedTime, getLiveTime, onSeek, isPlaying, onTogglePlay, selectedKey, onSelect, onTrim, charsPerSecond, offClockNote, onCurrentLine, sourceBuffer }) => {
-  const [drag, setDrag] = useState<{ key: string; seconds: number } | null>(null);
-  // Expert lines can also be drawn as a Rythmo band: their words, each as wide as the time it takes.
-  const expert = units.some((u) => u.expert);
-  const [view, setView] = useState<'bars' | 'rythmo'>(() => {
-    try {
-      return localStorage.getItem(PREVIEW_VIEW_KEY) === 'rythmo' ? 'rythmo' : 'bars';
-    } catch {
-      return 'bars';
-    }
-  });
-  const changeView = (next: 'bars' | 'rythmo') => {
-    setView(next);
-    try {
-      localStorage.setItem(PREVIEW_VIEW_KEY, next);
-    } catch {
-      /* Storage off: the view lasts until the app closes. */
-    }
-  };
-  const rythmo = expert && view === 'rythmo';
-  // The clocks show tenths; the playheads move every frame through playheadRef.
-  const currentTime = useLiveTime(reportedTime, isPlaying, getLiveTime, 0.1);
-  const total = Math.max(0, ...units.map((u) => Math.max(u.srcEnd, u.srcStart + u.estimate)));
-  // Opens on the whole dub; zooming in shows a window of it, as in the report's timeline.
-  const zoom = useTimelineZoom(total, currentTime);
-  const { windowStart, windowSeconds: WINDOW_SECONDS, ahead, follow, setFollow, scrollTo } = zoom;
-  const playheadRef = useWindowPlayheads({
-    reportedTime,
-    isPlaying,
-    getLiveTime,
-    windowStart,
-    windowSeconds: WINDOW_SECONDS,
-    follow,
-    onFollow: zoom.followTo,
-    glideTo: zoom.glideTo,
-    hidden: Boolean(offClockNote),
-  });
-
-  /*
-   * The line under the playhead: from its start until the next line's, or
-   * until its own dub would end if that is later. Picked out on both lanes
-   * and spelled out below them, so the playhead and its line always agree.
-   */
-  const current = useMemo(() => {
-    if (offClockNote) return null;
-    let found: SyncPreviewUnit | null = null;
-    for (const u of units) {
-      if (u.srcStart > currentTime) break;
-      const until = Math.max(u.nextStart ?? -Infinity, u.srcEnd, u.srcStart + u.estimate);
-      if (currentTime < until) found = u;
-    }
-    return found;
-  }, [units, currentTime, offClockNote]);
-  const onCurrentLineRef = useRef(onCurrentLine);
-  onCurrentLineRef.current = onCurrentLine;
-  useEffect(() => {
-    onCurrentLineRef.current?.(current);
-  }, [current]);
-
-  // Gliding, `ahead` more is drawn past the right edge, for the timeline to move into.
-  const end = windowStart + WINDOW_SECONDS + ahead;
-  const pct = (t: number) => ((t - windowStart) / WINDOW_SECONDS) * 100;
-  const visible = useMemo(
-    () => units.filter((u) => Math.max(u.srcEnd, u.srcStart + u.estimate) >= windowStart && u.srcStart <= end),
-    [units, windowStart, end]
-  );
-  const onWheel = wheelScroll(WINDOW_SECONDS, (seconds) => scrollTo(zoom.viewStart() + seconds));
-  const markers = useMemo(
-    () =>
-      units
-        .filter((u) => u.status !== 'fits')
-        .map((u) => ({ time: u.srcStart, tone: u.status === 'long' ? ('warn' as const) : ('soft' as const) })),
-    [units]
-  );
-  const seekAt = (e: React.MouseEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    setFollow(true);
-    onSeek(zoom.viewStart() + ((e.clientX - r.left) / r.width) * WINDOW_SECONDS);
-  };
-  const dragged = drag ? units.find((u) => u.key === drag.key) : undefined;
-  const sourcePeaks = usePeaks(sourceBuffer);
-  const sourceSpans = useMemo(() => units.map((u) => ({ from: u.srcStart, to: u.srcEnd, color: hueOf(u.index) })), [units]);
-  /** The line's number in its colour, on a dark pill so it reads over the waveform; on the dub, with a dot for how it fits. */
-  const lineNumber = (u: SyncPreviewUnit, seconds: number, dot?: string) =>
-    pct(u.srcStart + seconds) - pct(u.srcStart) > 3.2 ? (
-      <span
-        className="absolute z-10 left-1 top-1 flex items-center gap-1 rounded bg-slate-950/85 px-1 font-mono text-[9.5px] font-semibold leading-[14px] pointer-events-none"
-        style={{ color: hueOf(u.index) }}
-      >
-        {dot && <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />}
-        {u.index + 1}
-      </span>
-    ) : null;
-  const playhead = (index: number) => (
-    <Playhead ref={playheadRef(index)} />
-  );
-
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex flex-wrap items-center gap-2">
-        {expert && (
-          <div role="group" aria-label="Dub lane" className="flex bg-slate-950 border border-edge rounded-xl p-0.5 gap-0.5">
-            {[
-              { id: 'bars' as const, label: 'Bars', hint: 'Each line as a bar, with a fast to slow read under it' },
-              { id: 'rythmo' as const, label: 'Rythmo', hint: 'The dub text on the timeline, each word as wide as the time it takes. Zoom in to read short lines.' },
-            ].map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                title={v.hint}
-                aria-pressed={view === v.id}
-                onClick={() => changeView(v.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors cursor-default ${
-                  view === v.id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="flex-1 min-w-0">
-          <TimelineZoomControls zoom={zoom} />
-        </div>
-      </div>
-      <div ref={zoom.lanesRef} className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 items-center" style={{ overflowX: 'clip' }}>
-        <span />
-        <div className="relative">
-          <TimelineRuler zoom={zoom} onSeek={(t) => onSeek(Math.max(0, Math.min(total, t)))} />
-          {/* The playhead's head, on the ruler as in DaVinci Resolve */}
-          <Playhead ref={playheadRef(2)} cap />
-        </div>
-        <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
-          <span className="w-2 h-2 rounded-sm bg-cyan-400" /> Original
-        </span>
-        <div className="relative h-11 rounded-lg bg-slate-950/60 overflow-hidden cursor-default" onClick={seekAt} onWheel={onWheel}>
-          <div ref={zoom.strip} className="absolute inset-0">
-          {visible.map((u) => (
-            <span
-              key={u.key}
-              title={u.sourceText}
-              className={`absolute top-1.5 bottom-1.5 rounded ${u.key === current?.key ? 'ring-2 ring-white/80' : ''}`}
-              style={{ left: `${pct(u.srcStart)}%`, width: `${Math.max(0.3, pct(u.srcEnd) - pct(u.srcStart))}%`, background: withAlpha(hueOf(u.index), 0.12) }}
-            >
-              {lineNumber(u, u.srcEnd - u.srcStart)}
-            </span>
-          ))}
-          {/* Over the lines, in each line's colour */}
-          <div className="absolute top-0 bottom-0 left-0" style={{ width: `${((WINDOW_SECONDS + ahead) / WINDOW_SECONDS) * 100}%` }}>
-            <WindowWaveform data={sourcePeaks} from={windowStart} span={WINDOW_SECONDS + ahead} spans={sourceSpans} className="text-slate-400/30" />
-          </div>
-          {expert &&
-            visible.flatMap((u) =>
-              (u.expert?.sourceLips || []).filter((t) => t >= windowStart && t <= end).map((t, n) => <LipMark key={`${u.key}-${n}`} left={`${pct(t)}%`} />)
-            )}
-          </div>
-          {playhead(0)}
-        </div>
-        <span className="flex items-center gap-1.5 text-[11px] text-slate-400">
-          <span className="w-2 h-2 rounded-sm border border-dashed border-indigo-300" /> {rythmo ? 'Rythmo' : 'Dub, est.'}
-        </span>
-        <div className="relative h-11 rounded-lg bg-slate-950/60 overflow-hidden cursor-default" onClick={seekAt} onWheel={onWheel}>
-          <div ref={zoom.strip} className="absolute inset-0">
-          <DubEstimateLane
-            units={visible}
-            windowStart={windowStart}
-            windowSeconds={WINDOW_SECONDS}
-            selectedKey={selectedKey}
-            currentKey={current?.key}
-            onSelect={onSelect}
-            onTrim={onTrim}
-            rythmo={rythmo}
-            drag={drag}
-            setDrag={setDrag}
-            onDragStart={() => setFollow(false)}
-          />
-          </div>
-          {playhead(1)}
-        </div>
-        {drag && dragged && (
-          <>
-            <span />
-            <p role="status" className="font-mono text-[11.5px] text-indigo-200 tabular-nums">
-              Trim out: {drag.seconds.toFixed(1)} s
-              {dragged.expert
-                ? ` ≈ ${Math.round(drag.seconds * dragged.expert.rate)} syllables`
-                : charsPerSecond
-                  ? ` ≈ ${Math.round(drag.seconds * charsPerSecond)} characters`
-                  : ''}{' '}
-              · now about {dragged.estimate.toFixed(1)} s
-              {Math.abs(drag.seconds - dragged.spoken) < 0.01 ? ' · matches the original speech' : ''}
-            </p>
-          </>
-        )}
-        <span />
-        <TimelineScrollbar
-          total={total}
-          windowStart={zoom.viewStart()}
-          windowSeconds={WINDOW_SECONDS}
-          currentTime={currentTime}
-          markers={markers}
-          onScroll={scrollTo}
-        />
-      </div>
-      {offClockNote ? (
-        <div className="rounded-xl border border-edge bg-slate-950/60 px-3 py-2 text-[12px] text-slate-300">{offClockNote}</div>
-      ) : (
-        <div className="min-h-[2.75rem] rounded-xl border border-edge bg-slate-950/60 px-3 py-1.5 text-[12px]" aria-live="polite">
-          {current ? (
-            <>
-              <div className="flex flex-wrap items-center gap-x-3 font-mono tabular-nums">
-                <span className="font-semibold text-slate-100">Now #{current.index + 1}</span>
-                <span className="text-cyan-300">
-                  Original {formatClock(current.srcStart)}–{formatClock(current.srcEnd)}
-                </span>
-                <span className={current.status === 'long' ? 'text-amber-300' : current.status === 'short' ? 'text-sky-300' : 'text-slate-400'}>
-                  dub ≈ {current.estimate.toFixed(1)} s in a {current.slot.toFixed(1)} s slot
-                </span>
-              </div>
-              <p className="text-slate-300 truncate">{current.text}</p>
-            </>
-          ) : (
-            <span className="text-slate-500">{isPlaying ? 'Between lines' : 'Press play: the line under the playhead shows here.'}</span>
-          )}
-        </div>
-      )}
-      <TimelineTransport
-        isPlaying={isPlaying}
-        onTogglePlay={() => {
-          setFollow(true);
-          onTogglePlay();
-        }}
-        currentTime={currentTime}
-        total={total}
-      >
-        <span className="flex items-center gap-1.5"><span className="w-3 h-2.5 rounded-sm border border-dashed border-indigo-300 bg-indigo-300/15" /> Estimated length, in the line's colour</span>
-        <span className="flex items-center gap-1.5"><span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT.fits}`} /> Likely fits</span>
-        <span className="flex items-center gap-1.5"><span className={`w-1.5 h-1.5 rounded-full ${STATUS_DOT.tight}`} /> Tight</span>
-        <span className="flex items-center gap-1.5"><span className="w-3 h-[3px] rounded-full bg-amber-400" /> Runs past its slot</span>
-        <span className="flex items-center gap-1.5"><span className={`w-3 h-2.5 rounded-sm ${QUIET_BOX}`} /> Speaker still talking, dub quiet</span>
-        <span className="flex items-center gap-1.5"><span className="w-px h-3 bg-slate-500" /> Next line starts</span>
-        {expert && !rythmo && (
-          <span className="flex items-center gap-1.5"><span className="w-3 h-[2px] rounded-full bg-emerald-400" /> Fast to slow read</span>
-        )}
-        {rythmo && (
-          <span className="flex items-center gap-1.5"><span className="text-rose-300 text-[11px] leading-none">अ</span> Words past the slot</span>
-        )}
-        {expert && (
-          <span className="flex items-center gap-1.5">
-            <span className="w-0 h-0 border-x-[4px] border-x-transparent border-t-[6px] border-t-amber-300" />
-            <span className="w-0 h-0 border-x-[4px] border-x-transparent border-b-[6px] border-b-amber-300" /> Lips close (p, b, m): original, dub
-          </span>
-        )}
-        {onTrim && (
-          <span className="flex items-center gap-1.5"><span className={`w-3 h-2.5 rounded-sm ${TRIM_BOX}`} /> Your trim</span>
-        )}
-      </TimelineTransport>
-    </div>
-  );
-};
