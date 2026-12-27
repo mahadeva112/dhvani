@@ -16,7 +16,7 @@ import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrang
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { EFFECT_NAME, clearFilter, passMatrix, passSize, throughPage } from './pageEffects.js';
-import { SAYS_709, graph709, matrixOf, to709 } from './colourMatrix.js';
+import { graph709, leaves709, matrixOf, tellsMatrix, to709 } from './colourMatrix.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
 import { blurFrames, chromaGeq, chromaMatrix, cleanChroma, cleanRamp, glitchFilters, rampSetpts, rampSource, rampSteps, tiltExpr, TILT_DEPTH, windowMask } from './clipFx.js';
 
@@ -1230,9 +1230,9 @@ export const graphInFile = async (args, dir) => {
  * `dubReady`: the dub given is the finished sound of this very stretch (soundRender.js), so it is read from its start.
  * `videoFrom`: the second of the timeline the video file starts at (a still's rearranged V1 is made only round its moment).
  * `still`: no video but one picture, a JPEG of what shows `still` seconds into the stretch.
- * `matrix`: what V1's colours are written by (colourMatrix.js): the whole graph is then kept in BT.709, and says so. Null leaves it to ffmpeg (an HDR video kept as it is).
+ * `matrix`: what V1's colours are written by (colourMatrix.js): the whole graph is then kept in BT.709, and says so. Null leaves it to ffmpeg (an HDR video kept as it is). `told`: this ffmpeg has to be told so at every step (`tellsMatrix`).
  */
-export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
+export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, told = false, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   // ReviewPicture holds V1's last frame under later clips. A trim may begin entirely in that tail.
   const extend = sourceDuration > 0 && start + duration > sourceDuration;
@@ -1269,7 +1269,9 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     args.push('-i', entry.clip.person.file);
   }
   const pix = encoder?.pix || 'yuv420p';
-  const whole = (list) => (matrix ? graph709(list.join(';')) : list.join(';'));
+  const whole = (list) => (matrix && told ? graph709(list.join(';')) : list.join(';'));
+  // Written once, by the matrix it leaves with: twice costs a shade of the colour. A picture made in RGB does not say one of its own.
+  const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${pix}` : `format=${pix}`;
   const filters = [];
   // V1's effects, on its own picture before everything else: its file read again for each stretch.
   let mainIn = '[0:v]';
@@ -1411,10 +1413,10 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     if (concat) {
       filters.push(
         `[${captionsAt}:v]scale=${width}:${height},format=rgba[cap]`,
-        `${picture}[cap]overlay=0:0:eof_action=pass:format=auto,format=${pix}[v]`
+        `${picture}[cap]overlay=0:0:eof_action=pass:format=auto,${laid}[v]`
       );
     } else {
-      filters.push(`${labelled ? picture : `${scaled},${graded ? `${graded},` : ''}`}format=${pix}[v]`);
+      filters.push(`${labelled ? picture : `${scaled},${graded ? `${graded},` : ''}`}${laid}[v]`);
     }
     videoOut = '[v]';
   }
@@ -1422,7 +1424,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     // Every frame up to the moment is written over the one before, so the file ends as the one on screen then. No sound.
     // By way of RGB: ffmpeg 7 leaves the matrix as it is from one YUV to another, and the colours come out wrong.
     // A frame that starts at the very moment counts: files that keep whole milliseconds (WebM, MKV) are up to one off, and trim rounds once more.
-    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${matrix ? 'bt709' : 'auto'},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
+    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${matrix && told ? 'bt709' : 'auto'},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
     args.push('-filter_complex', whole(filters), '-map', '[still]', '-an', '-q:v', '3', '-update', '1', '-y', output);
     return args;
   }
@@ -1555,8 +1557,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     audioOut = '[aln]';
   }
   if (matrix && !copyVideo && videoOut.startsWith('[')) {
-    // Never the full range RGB has: ffmpeg from 7 on takes it over from a filter that works in RGB, and players show it washed out or crushed.
-    filters.push(`${videoOut}scale=out_range=tv,format=${pix},${SAYS_709}:range=tv[v709]`);
+    filters.push(`${videoOut}${leaves709(pix, told)}[v709]`);
     videoOut = '[v709]';
   }
   if (filters.length > 0) args.push('-filter_complex', copyVideo ? filters.join(';') : whole(filters));
@@ -1798,6 +1799,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   // An HDR video kept as it is (asked for) is not brought to BT.709, nor is anything laid on it.
   const keepsHdr = request.keepHdr === true && isHdr(videoReport);
   const matrix = keepsHdr ? null : matrixOf(videoReport, streams.height);
+  const told = await tellsMatrix(binary);
   // Each clip file's own picture size, read once, for where its picture lands.
   const sizes = new Map();
   for (const clip of inserts) {
@@ -1941,7 +1943,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     // A file that does not say its colours is read as players read it: a large picture is BT.709.
     const draw = async (at) => {
       await fs.promises.rm(file, { force: true });
-      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
+      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, told, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
       return fs.promises.readFile(file).catch(() => null);
     };
     // A video with no frame of its own for a while (a screen recording) has none up to the moment: the next one then.
@@ -2069,7 +2071,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        await graphInFile(buildExportArgs({ video, matrix, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
+        await graphInFile(buildExportArgs({ video, matrix, told, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
         { signal, onTime }
       );
       return await finish(encoder.label);

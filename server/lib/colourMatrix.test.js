@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { graph709, matrixOf, to709 } from './colourMatrix.js';
+import { graph709, leaves709, matrixOf, tellsMatrix, to709 } from './colourMatrix.js';
 import { ffmpegBinary } from './media.js';
 import { clipArgs } from './transparentClip.js';
 import { jobDir, renderVideoExport, startJob } from './videoExport.js';
@@ -20,11 +20,12 @@ test('a file’s matrix: as it says, else HD is BT.709, SD and pictures BT.601',
   assert.equal(of('progressive', 1080), 'bt709');
   assert.equal(of('progressive', 480), 'bt601');
   assert.equal(of('progressive', 1080, true), 'bt601');
-  assert.deepEqual(to709('bt709'), []);
+  assert.deepEqual(to709(null), []);
+  assert.deepEqual(to709('bt709'), ['scale=in_color_matrix=bt709:out_color_matrix=bt709']);
   assert.equal(to709('bt601').length, 2);
 });
 
-test('every size change in a graph is told the matrix, once, and nothing else in it is touched', () => {
+test('for ffmpeg before 7, every size change in a graph is told the matrix, once, and nothing else in it is touched', () => {
   const graph = '[0:v]scale=640:360:flags=lanczos,setsar=1[a];[1:v]zscale=m=bt709,scale=in_color_matrix=bt601,format=rgba[b];movie=x.png,scale=2:2[c]';
   assert.equal(
     graph709(graph),
@@ -32,9 +33,18 @@ test('every size change in a graph is told the matrix, once, and nothing else in
   );
 });
 
+test('the end of a graph is told both ways before 7, and only what to leave as after', () => {
+  assert.match(leaves709('yuv420p', true), /^scale=in_color_matrix=bt709:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709/);
+  assert.match(leaves709('yuv420p', false), /^scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709/);
+});
+
 test('colours in the MP4 are the ones put in: HD, old SD and JPEG clips, looks, stills, clips for an editor', { timeout: 90_000 }, async (t) => {
   const binary = await ffmpegBinary();
   if (!binary) return t.skip('no ffmpeg');
+  // Each system has its own ffmpeg, and they do not agree: say which one this was measured on.
+  const { stdout: version } = await exec(binary, ['-version']);
+  t.diagnostic(`${version.split('\n')[0]}; told the matrix: ${await tellsMatrix(binary)}`);
+  assert.equal(await tellsMatrix(binary), Number(/libavfilter\s+(\d+)/.exec(version)[1]) < 10);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-'));
   const ff = (...args) => exec(binary, ['-hide_banner', '-loglevel', 'error', '-y', ...args], { encoding: 'buffer', maxBuffer: 1e8 });
   // Strong colours lean the most when they are read by the wrong sums.
