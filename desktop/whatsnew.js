@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.75',
+    changes: [
+      'Lost your place on a long track? In Audio edit and Video edit, Alt + ← or the ← beside the timecode goes back to where you were listening, from the start of the sentence, and plays on. Alt + → goes forward again.',
+      '▾ beside it lists the last 20 places you listened at, with the time and the line said there, also after Dhvani was closed.',
+      'The scroll bar under the tracks only scrolls now: drag it anywhere, its ends too. Zoom is on Ctrl + scroll, = and −, the slider and Shift + Z.',
+    ],
+  },
+  {
     version: '1.6.74',
     changes: [
       'Copy in one project and paste in another. In Video edit, Ctrl + C on clips or texts, open the other project, then Ctrl + V: they land at the playhead with all their settings, their sound and their file. One Undo takes them off. It works between two timelines of a project too.',
