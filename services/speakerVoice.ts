@@ -4,6 +4,7 @@ import { apiUpload } from './apiClient.ts';
 import { audioBufferToWav, readRange } from './audioService.ts';
 import type { WaveAudio } from './waveform.ts';
 import { INDIAN_LANGUAGE_CODES, isIndianVoice, languageFit } from './indianVoices.ts';
+import { isLastingVoice } from '../server/lib/endingVoices.js';
 import { listSpeakers, speakerOf } from './speakers.ts';
 import { genderOfPitch, middlePitch } from './voicePitch.ts';
 
@@ -221,7 +222,8 @@ export interface AutoCastPlan {
  * A voice for every speaker by who they are: Sadhguru always gets the
  * Sadhguru voice (the dub language's own first); everyone else a voice of
  * their kind (a man's, a woman's, a child's, a crowd's), all different, from
- * the engine in use, those of the user's last dubs in the language (`used`)
+ * the engine in use, one ElevenLabs is taking away only when there is no
+ * other, those of the user's last dubs in the language (`used`)
  * first, then the dub language's own. A speaker the app's memory has a voice
  * for (`remembered`, by name) gets that one. A voice the user picked
  * (`byHand`) is kept, whoever it is on; a speaker of unknown kind is left as
@@ -243,8 +245,8 @@ export const autoCastPlan = (
       .map((voice, order) => ({ voice, order }))
       .filter(({ voice }) => onEngine(voice, engine) && !taken.has(voice.voice_id) && !isSadhguruVoice(voice) && voiceKind(voice) === kind);
     const ranked = pool
-      .map((v) => ({ ...v, sex: kind === 'child' && gender && voiceGender(v.voice) === gender ? 1 : 0, fit: languageScore(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
-      .sort((a, b) => b.sex - a.sex || usedRank(used, a.voice) - usedRank(used, b.voice) || b.fit - a.fit || b.indian - a.indian || a.order - b.order);
+      .map((v) => ({ ...v, lasts: isLastingVoice(v.voice.voice_id) ? 1 : 0, sex: kind === 'child' && gender && voiceGender(v.voice) === gender ? 1 : 0, fit: languageScore(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
+      .sort((a, b) => b.lasts - a.lasts || b.sex - a.sex || usedRank(used, a.voice) - usedRank(used, b.voice) || b.fit - a.fit || b.indian - a.indian || a.order - b.order);
     return ranked[0]?.voice ?? null;
   };
   for (const s of speakers) {
@@ -305,8 +307,8 @@ export const suggestSpeakerVoices = (
     .map((voice, order) => ({ voice, order }))
     .filter(({ voice }) => (engine === 'cartesia' ? voice.provider === 'cartesia' : voice.provider !== 'cartesia'))
     .filter(({ voice }) => !skip.has(voice.voice_id) && !isSadhguruVoice(voice) && voiceKind(voice) === gender)
-    .map((v) => ({ ...v, fit: languageFit(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
-    .sort((a, b) => b.fit - a.fit || b.indian - a.indian || a.order - b.order)
+    .map((v) => ({ ...v, lasts: isLastingVoice(v.voice.voice_id) ? 1 : 0, fit: languageFit(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
+    .sort((a, b) => b.lasts - a.lasts || b.fit - a.fit || b.indian - a.indian || a.order - b.order)
     .slice(0, count)
     .map(({ voice }) => voice);
 };
@@ -331,8 +333,8 @@ export const pickDistinctVoices = (
     .map((voice, order) => ({ voice, order }))
     .filter(({ voice }) => (engine === 'cartesia' ? voice.provider === 'cartesia' : voice.provider !== 'cartesia'))
     .filter(({ voice }) => !skip.has(voice.voice_id))
-    .map((v) => ({ ...v, pref: preferred.get(v.voice.voice_id) ?? Infinity, fit: languageFit(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
-    .sort((a, b) => a.pref - b.pref || b.fit - a.fit || b.indian - a.indian || a.order - b.order)
+    .map((v) => ({ ...v, lasts: isLastingVoice(v.voice.voice_id) ? 1 : 0, pref: preferred.get(v.voice.voice_id) ?? Infinity, fit: languageFit(v.voice, language), indian: indianDub && isIndianVoice(v.voice) ? 1 : 0 }))
+    .sort((a, b) => b.lasts - a.lasts || a.pref - b.pref || b.fit - a.fit || b.indian - a.indian || a.order - b.order)
     // The same voice listed twice (a copy in the user's library) would sound alike.
     .filter(({ voice }) => {
       const name = (voice.name || '').trim().toLowerCase();

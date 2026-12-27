@@ -116,3 +116,13 @@ test('counts by filter leave copies of library voices to the library', () => {
   assert.deepEqual(ownCounts(OWN, 'gender', ['male', 'female'], { ...NO_FILTERS, gender: 'male' }, new Set()), { male: 1, female: 1 });
   assert.deepEqual(ownCounts(OWN, 'gender', ['male', 'female'], { ...NO_FILTERS, where: 'mine' }, new Set()), { male: 1, female: 2 });
 });
+
+test('a voice ElevenLabs is taking away stays listed, after those that stay, and says so', () => {
+  const roger = 'CwhRBWXzGAHq8TQ4Fs17';
+  const own = mine(voice('Roger', { language: 'hi', gender: 'male' }, { voice_id: roger, used_by: 900 }), voice('Ravi', { language: 'hi', gender: 'male' }, { used_by: 5 }));
+  assert.deepEqual(ids({ own }), ['Ravi', roger]);
+  assert.equal(own[0].ending?.instead?.name, 'Darian');
+  assert.equal(own[1].ending, null);
+  // The one in use stays on top all the same.
+  assert.deepEqual(ids({ own, speaker: { voiceId: roger } }), [roger, 'Ravi']);
+});

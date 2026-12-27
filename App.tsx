@@ -65,6 +65,7 @@ import { VoiceChangerModal } from './components/VoiceChangerModal';
 import { TextToSpeechModal } from './components/TextToSpeechModal';
 import { PauseSensitivityModal } from './components/PauseSensitivityModal';
 import { POPULAR_ELEVENLABS_VOICES, type VoiceEngine } from './components/VoiceSelectorCard';
+import { isLastingVoice } from './server/lib/endingVoices.js';
 import { onVoiceAdded, withAddedVoices } from './services/voiceFinder';
 import { getCartesiaUsage, getGatewayUsage, type CartesiaUsage, type GatewayUsage } from './services/usageService';
 import { languageFit } from './services/indianVoices';
@@ -3291,7 +3292,9 @@ export default function App() {
     }
     if (voices.length === 0) return engine === 'elevenlabs' ? DEFAULT_ELEVENLABS_VOICE_ID : null;
     const language = activeJob?.language || selectedLanguage;
-    const best = voices.reduce((top, voice) => (languageFit(voice, language) > languageFit(top, language) ? voice : top));
+    // One ElevenLabs is taking away only when there is no other.
+    const rank = (voice: Voice) => (isLastingVoice(voice.voice_id) ? 10 : 0) + languageFit(voice, language);
+    const best = voices.reduce((top, voice) => (rank(voice) > rank(top) ? voice : top));
     return best.voice_id;
   };
 
