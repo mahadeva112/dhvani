@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AudioLines, Gauge, Lock, LockOpen, Mic, Play, RotateCcw, SunDim, Volume2 } from 'lucide-react';
+import { AudioLines, FolderOpen, Gauge, Lock, LockOpen, Mic, Play, RotateCcw, SunDim, Volume2 } from 'lucide-react';
 import { InspectorCard, InspectorTabs } from './InspectorCard';
 import { SpeakerName } from './SpeakerName';
 import { PhoneticSmartTextarea } from './PhoneticSmartTextarea';
@@ -169,7 +169,9 @@ export const DubLineInspector: React.FC<{
   texts: { id: string; text: string }[];
   /** A cue's words typed here, saved as Review saves them; the line then waits for a retake in its new words. */
   onTextChange?: (id: string, text: string) => void;
-}> = ({ line, actions: ref, onSeek, language, texts, onTextChange }) => {
+  /** Opens another project: the one a pasted line's words and voice are in. */
+  onOpenProject?: (id: string) => void;
+}> = ({ line, actions: ref, onSeek, language, texts, onTextChange, onOpenProject }) => {
   // Read when clicked: the timeline fills it in on each draw.
   const actions = {
     split: () => ref.current?.split(),
@@ -252,7 +254,22 @@ export const DubLineInspector: React.FC<{
       ) : (
         <InspectorCard icon={AudioLines} title={line.clip ? 'Clip' : `Line ${line.label}`} value={line.speaker ? <SpeakerName name={line.speaker} /> : undefined} foldable={false}>
           {line.clip ? (
-            <p className="text-[12px] text-slate-300">{line.clip === 'Original' ? 'A clip of the original voice.' : `A clip of ${line.clip}.`}</p>
+            line.lineOf ? (
+              <>
+                <p className="text-[12px] text-slate-300">A line of “{line.lineOf.name}”, as a sound. Its words and voice are there: retake it there, then copy it over again.</p>
+                {onOpenProject && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProject(line.lineOf!.project)}
+                    className="h-8 px-3 rounded-lg border border-edge text-[12px] text-slate-200 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1.5 cursor-default"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5" /> Open that project
+                  </button>
+                )}
+              </>
+            ) : (
+              <p className="text-[12px] text-slate-300">{line.clip === 'Original' ? 'A clip of the original voice.' : `A clip of ${line.clip}.`}</p>
+            )
           ) : (
             texts.length > 0 && onTextChange ? (
               <div className="flex flex-col gap-1.5" title={`Type to change the ${language} words: the line then waits for a retake in them`}>

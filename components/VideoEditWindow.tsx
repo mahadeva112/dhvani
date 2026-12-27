@@ -131,6 +131,9 @@ import { ChatCompare, MarkPlace } from './EditChatViewer';
 import { clipOf, clipsWithDrafts, type ChatDraft, type ChatLine } from '../services/editChat';
 import { chatFor, type FrameShot } from '../services/editChatStore';
 import { updateVideoInserts } from '../services/videoInsertAudio';
+import { copiedNow, fromElsewhere, setCopied, textOfCaption, type CopiedPicture } from '../services/projectClipboard';
+import { goingBackTo, keepView, viewToRestore } from '../services/openProjects';
+import type { CopyDesk } from './copyDesk';
 import { StoryPanel, useStory, type StoryDesk } from './StoryPanel';
 import { SuperTextCard } from './SuperTextCard';
 import { ReferenceViewer } from './ReferenceViewer';
@@ -794,6 +797,8 @@ export const VideoEditWindow: React.FC<{
   aiProject?: BatchJob;
   /** The project, for its proxy (pack 8). */
   projectId?: string;
+  /** What a copy keeps of this project, and how one from another project is pasted. */
+  copyDesk?: CopyDesk;
   /** The project's video file itself (the review video or the upload), for the proxy and Scene detect. */
   videoFile?: () => Promise<Blob | null>;
   /** The project for Story (AI tools): its footage, and the timelines it makes. */
@@ -804,6 +809,7 @@ export const VideoEditWindow: React.FC<{
   onAiCopyLookDone?: (requestId: string, outcome: { result?: unknown; error?: string }) => void;
 }> = ({
   projectId,
+  copyDesk,
   videoFile,storyDesk,runs = null,onArrangeV1,whole,monitor,aiCopyLook,onAiCopyLookDone,
   screenText,
   onScreenTextChange,
@@ -1541,6 +1547,7 @@ export const VideoEditWindow: React.FC<{
   }, []);
   /** Cut on a clip's menu: it, or everything picked with it; filled in further down. */
   const cutClips = useRef<(id: string) => void>(() => {});
+  const copyClips = useRef<(id: string) => void>(() => {});
   /** What a dragged clip lands on besides clips and the playhead: markers, V1's cuts, the dub, captions, texts. */
   const snapMarks = useRef((): SnapMark[] => []);
   const clipGroup = useMemo(
@@ -1550,6 +1557,7 @@ export const VideoEditWindow: React.FC<{
       grab: (id: string, e: React.PointerEvent<HTMLElement>, lane: LaneClock) => groupApi.current.grab(`c:${id}`, e, lane),
       toggle: (id: string) => groupApi.current.toggle(`c:${id}`),
       cut: (id: string) => cutClips.current(id),
+      copy: (id: string) => copyClips.current(id),
       marks: () => snapMarks.current(),
     }),
     [groupIds, groupShift]
@@ -1894,7 +1902,9 @@ export const VideoEditWindow: React.FC<{
         dubActions.current?.selectAll();
         group.selectAll();
       }
-      else if (onVideoThings && mod && !e.shiftKey && !e.altKey && k === 'c') group.copy();
+      // A stretch picked on the Original is what was picked last: a press anywhere else on the timeline lets it go.
+      else if (mod && !e.shiftKey && !e.altKey && k === 'c' && dubActions.current?.stretchPicked()) done = inTimeline ? false : dubActions.current.key(e);
+      else if ((onVideoThings || picking === 'caption') && mod && !e.shiftKey && !e.altKey && k === 'c') group.copy();
       else if (onGroup && mod && !e.shiftKey && !e.altKey && k === 'x') group.cut();
       else if (group.canPaste() && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
       else if (onGroup && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
@@ -4295,16 +4305,22 @@ export const VideoEditWindow: React.FC<{
       moveCaptionsWithDub(captionsRef.current.map((c, n) => (ids.has(n) ? { ...c, start: msOf(c.start + d), end: msOf(c.end + d) } : c)), m.captions, d);
     }
   };
-  /** Copied clips, texts and looks, for Ctrl + V at the playhead. */
-  const copiedThings = useRef<{ clips: VideoInsert[]; texts: TextItem[]; looks: VideoLook[]; /** Cut clips' own sound, to come back with them. */ sounds?: ReturnType<DubLineActions['soundsOf']> } | null>(null);
+  /** Copied clips, texts, looks and captions, for Ctrl + V at the playhead, here or in another project (services/projectClipboard.ts). */
+  const holdCopied = (m: Pick<CopiedPicture, 'clips' | 'texts' | 'looks' | 'captions'>) =>
+    setCopied({ kind: 'picture', from: copyDesk?.from() ?? null, ...m, captionStyle, sounds: dubActions.current?.soundsOf(m.clips.map((c) => c.id)) ?? {} });
+  /** Pasted from another project: picked once they are in the lists. */
+  const pickWhenHere = useRef<string[]>([]);
+  const copiedPicture = (): CopiedPicture | null => {
+    const copied = copiedNow();
+    return copied?.kind === 'picture' ? copied : null;
+  };
   const copyKeys = (keys: string[]) => {
-    const { clips, texts: copiedTexts, looks: copiedLooks } = membersOf(keys);
-    const m = { clips, texts: copiedTexts, looks: copiedLooks };
-    if (m.clips.length + m.texts.length + m.looks.length === 0) return;
-    copiedThings.current = m;
-    dubActions.current?.forgetCopied();
-    const n = m.clips.length + m.texts.length + m.looks.length;
-    setEditNote(`Copied ${n === 1 ? 'it' : `${n} things`}: Ctrl + V puts ${n === 1 ? 'it' : 'them'} at the playhead.`);
+    const { clips, texts: copiedTexts, looks: copiedLooks, captions: caps } = membersOf(keys);
+    const n = clips.length + copiedTexts.length + copiedLooks.length + caps.length;
+    if (n === 0) return;
+    holdCopied({ clips, texts: copiedTexts, looks: copiedLooks, captions: caps.map((i) => captionsRef.current[i]).map(({ start, end, text, look }) => ({ start, end, text, look })) });
+    const as = caps.length === 0 ? '' : caps.length === n ? (n === 1 ? ' as a text' : ' as texts') : ', the captions as texts';
+    setEditNote(`Copied ${n === 1 ? 'it' : `${n} things`}: Ctrl + V puts ${n === 1 ? 'it' : 'them'} at the playhead${as}, in this project or another.`);
   };
   /** Ctrl + X: what is picked goes, and Ctrl + V puts it at the playhead. Clips on a locked track, and captions, stay. */
   const cutKeys = (keys: string[]) => {
@@ -4316,24 +4332,31 @@ export const VideoEditWindow: React.FC<{
       else if (caps.length > 0) setEditNote('A caption goes with its words: drag it to move it, or Delete takes it off.');
       return;
     }
-    copiedThings.current = { clips: free, texts: cutTexts, looks: cutLooks, sounds: dubActions.current?.soundsOf(free.map((c) => c.id)) };
-    dubActions.current?.forgetCopied();
+    holdCopied({ clips: free, texts: cutTexts, looks: cutLooks, captions: [] });
     removeKeys([...free.map((c) => `c:${c.id}`), ...cutTexts.map((t) => `t:${t.id}`), ...cutLooks.map((l) => `l:${l.id}`)]);
     const stayed = clips.length - free.length + caps.length;
     setEditNote(`Cut ${n === 1 ? 'it' : `${n} things`}: Ctrl + V puts ${n === 1 ? 'it' : 'them'} at the playhead.${stayed > 0 ? ` ${stayed} stayed: captions, and clips on a locked track, are not cut.` : ''}`);
   };
   const pasteCopied = () => {
-    const c = copiedThings.current;
+    const c = copiedPicture();
     if (!c) return;
     const at = clock.getLiveTime?.() ?? clock.currentTime;
-    const first = Math.min(...[...c.clips.map((x) => x.start), ...c.texts.map((x) => x.start), ...c.looks.map((x) => x.start)]);
+    if (copyDesk && fromElsewhere(c, copyDesk.project)) {
+      void copyDesk.paste(c, at).then((made) => {
+        if (!made) return;
+        setEditNote(made.note);
+        pickWhenHere.current = made.picks;
+      });
+      return;
+    }
+    const first = Math.min(...[...c.clips, ...c.texts, ...c.looks, ...c.captions].map((x) => x.start));
     const made: string[] = [];
     if (c.clips.length > 0) {
       const clipFirst = Math.min(...c.clips.map((x) => x.start));
       made.push(...insertLane.pasteClips(c.clips, at + clipFirst - first, c.sounds).map((id) => `c:${id}`));
     }
-    if (c.texts.length > 0) {
-      const fresh = c.texts.map((t) => {
+    if (c.texts.length + c.captions.length > 0) {
+      const fresh = [...c.texts, ...c.captions.map((cue) => textOfCaption(cue, c.captionStyle ?? captionStyle, ''))].map((t) => {
         const len = t.end - t.start;
         const start = msOf(Math.max(0, at + t.start - first));
         return { ...t, id: crypto.randomUUID(), start, end: msOf(start + len) };
@@ -4451,12 +4474,38 @@ export const VideoEditWindow: React.FC<{
     },
   };
   cutClips.current = (id) => cutKeys(keysFor(`c:${id}`));
+  copyClips.current = (id) => copyKeys(keysFor(`c:${id}`));
+  useEffect(() => {
+    const keys = pickWhenHere.current;
+    const here = new Set([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`)]);
+    if (keys.length === 0 || !keys.every((k) => here.has(k))) return;
+    pickWhenHere.current = [];
+    groupApi.current.pickMany(keys);
+  }, [inserts, texts, looks]);
+  // How it was left, for a project gone back to: what was picked is picked again.
+  const leftWith = useRef<string[]>([]);
+  leftWith.current = pickedKeys();
+  const viewPage = `picks:${copyDesk?.timeline ?? 'main'}`;
+  const [was] = useState(() => viewToRestore(copyDesk?.project, viewPage)?.picks ?? []);
+  useEffect(() => {
+    const id = copyDesk?.project;
+    if (!id) return;
+    // Its timeline has read its own by now (a child's state is made first).
+    goingBackTo(null);
+    const timer = was.length > 0 ? window.setTimeout(() => groupApi.current.pickMany(was), 0) : undefined;
+    return () => {
+      window.clearTimeout(timer);
+      keepView(id, viewPage, { picks: leftWith.current });
+    };
+    // Once, as the window opens on a project or a timeline.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   groupKeys.current = {
     selectAll: () => setPickedKeys([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`), ...captionsRef.current.map((_, n) => `s:${n}`)]),
     copy: () => copyKeys(pickedKeys()),
     cut: () => cutKeys(pickedKeys()),
     paste: pasteCopied,
-    canPaste: () => copiedThings.current !== null,
+    canPaste: () => copiedPicture() !== null,
     nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames * FRAME_SECONDS),
     remove: (ripple = false) => removeKeys(multiRef.current, ripple),
     duplicate: () => {
@@ -4544,7 +4593,14 @@ export const VideoEditWindow: React.FC<{
       : [];
   /** The right-click menu's title and entries, as Resolve groups them: edit, add, move, delete. */
   const laneMenuOf = (menu: LaneMenuAt): { title: string; groups: MenuItem[][] } | null => {
-    const paste: MenuItem = { label: 'Paste at playhead', icon: ClipboardPaste, shortcut: 'Ctrl V', on: pasteCopied, disabled: copiedThings.current === null };
+    const copied = copiedNow();
+    const paste: MenuItem = {
+      label: `Paste at playhead${fromElsewhere(copied, copyDesk?.project) ? ` from “${copied!.from!.name}”` : ''}`,
+      icon: ClipboardPaste,
+      shortcut: 'Ctrl V',
+      on: () => (copied?.kind === 'picture' ? pasteCopied() : dubActions.current?.paste()),
+      disabled: copied === null,
+    };
     const playHere: MenuItem = { label: 'Move the playhead here', icon: Play, on: () => actions.current.onSeek(menu.t) };
     /** Opened on the track's name: things go at the playhead. */
     const where = menu.head ? 'at the playhead' : 'here';
@@ -4597,6 +4653,7 @@ export const VideoEditWindow: React.FC<{
             { label: 'Split here', icon: Scissors, on: () => captionOps.current.split(menu.index, menu.t), disabled: !inside },
             { label: 'Join with the next', icon: Merge, on: () => captionOps.current.join(menu.index), disabled: menu.index >= captionsRef.current.length - 1 },
           ],
+          [{ label: keys.length > 1 ? `Copy ${keys.length} picked, to paste as texts` : 'Copy, to paste as a text', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) }, paste],
           [
             {
               label: `${cue.off ? 'Turn on' : 'Turn off'}${keys.length > 1 ? ` ${keys.length} picked` : ' this line'}`,
@@ -4654,7 +4711,7 @@ export const VideoEditWindow: React.FC<{
       return {
         title: `Captions · ${formatCaptionTime(menu.t)}`,
         groups: [
-          [{ label: `Add a caption ${where}`, icon: Plus, on: () => addCaptionAt(menu.t) }, ...(menu.head ? [] : [playHere])],
+          [{ label: `Add a caption ${where}`, icon: Plus, on: () => addCaptionAt(menu.t) }, paste, ...(menu.head ? [] : [playHere])],
           ...(menu.head ? [] : [wholeMenu.current(menu.t, 'here')]),
           [{ label: 'Pick every caption', icon: ListChecks, on: () => setPickedKeys(captionsRef.current.map((_, n) => `s:${n}`)), disabled: captionsRef.current.length === 0 }],
           [
@@ -6853,7 +6910,7 @@ export const VideoEditWindow: React.FC<{
                   </>
                 )
                 ) : shown === 'audio' && dubLine ? (
-                  <DubLineInspector line={dubLine} actions={dubActions} onSeek={onSeek} language={targetLanguage} texts={lineTexts?.(dubLine.cueIds) ?? []} onTextChange={onLineTextChange} />
+                  <DubLineInspector onOpenProject={copyDesk?.open} line={dubLine} actions={dubActions} onSeek={onSeek} language={targetLanguage} texts={lineTexts?.(dubLine.cueIds) ?? []} onTextChange={onLineTextChange} />
                 ) : shown === 'main' ? (
                   <>
                     {/* V1's tabs (2026-12-19): the picture, and the effects on its own cuts */}
@@ -7979,7 +8036,7 @@ export const VideoEditWindow: React.FC<{
                 sourceOver: whole && onArrangeV1 && duration > 0 && !blade
                   ? (laneClock) => <V1SoundEdges clock={laneClock} pieces={pieces} source={duration} marks={() => v1EdgeMarks.current()} onEdit={(next, by, asked) => v1Sound.current.edit(next, by, asked)} onReset={(n) => v1Sound.current.reset(n)} />
                   : undefined,
-                onPicked: onDubPicked, actions: dubActions, onCopied: () => (copiedThings.current = null),
+                onPicked: onDubPicked, actions: dubActions,
                 mediaFile: (id) => media.find((item) => item.id === id)?.file ??
                   inserts.find((clip) => 'on:' + mediaKey(clip.file) === id)?.file,
                 clipLook: { value: laneView, options: LANE_VIEWS, onChange: (id) => setLaneView(id as LaneView) },

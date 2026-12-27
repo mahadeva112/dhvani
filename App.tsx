@@ -497,6 +497,8 @@ import {
   clearAllJobsFromStorage,
 } from './services/storageService';
 import { byNewest, projectFileStem, projectName } from './services/projects';
+import { forgetPlace, goingBackTo, leftInAudioEdit, withOpen, type Place } from './services/openProjects';
+import type { ProjectState } from './components/ProHeader';
 import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
 import {
   exportProject,
@@ -813,7 +815,20 @@ export default function App() {
   /** The projects as they are now, for work that finishes after the render that started it. */
   const queueRef = useRef(queue);
   queueRef.current = queue;
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
+  const [activeJobId, setOpenJobId] = useState<string | null>(null);
+  /** Where the project being left is, noted before another opens (services/openProjects.ts). */
+  const leaveProject = useRef<(to: string | null) => void>(() => {});
+  const setActiveJobId = useCallback((id: string | null) => {
+    leaveProject.current(id);
+    setOpenJobId(id);
+  }, []);
+  /** The projects opened since the app started, the one open before this, and where each was left. */
+  const [openProjects, setOpenProjects] = useState<string[]>([]);
+  const [previousProject, setPreviousProject] = useState<string | null>(null);
+  const [doneWork, setDoneWork] = useState<string[]>([]);
+  const places = useRef(new Map<string, Place>());
+  /** A project being gone back to, until it is as it was left. */
+  const [comingBack, setComingBack] = useState<{ id: string; place: Place } | null>(null);
   /** The Add video window (Mock 2): a big video being added, or a project's video to make smaller. */
   const [addVideo, setAddVideo] = useState<{
     file: File;
@@ -1593,6 +1608,8 @@ export default function App() {
 
   useEffect(() => {
     if (!activeJobId) return;
+    setOpenProjects((open) => withOpen(open, activeJobId));
+    setDoneWork((done) => (done.includes(activeJobId) ? done.filter((id) => id !== activeJobId) : done));
     try {
       localStorage.setItem(OPEN_PROJECT_STORAGE_KEY, activeJobId);
     } catch {}
@@ -1721,6 +1738,7 @@ export default function App() {
   const [videoEditLocked, setVideoEditLocked] = useState<string | null>(null);
   const handleStepChange = useCallback(
     (step: number) => {
+      setComingBack(null);
       if (step === 4) {
         if (stepGate.upTo < 3 || videoEditLocked) return;
         // On Video edit already: the lit step closes Motion over it.
@@ -6675,12 +6693,87 @@ export default function App() {
   // Projects: only deleting one, or clearing them all, removes a project's files.
   const handleSelectJob = useCallback(
     (id: string) => {
+      const place = activeJobIdRef.current === id ? undefined : places.current.get(id);
       setActiveJobId(id);
+      // Shut with the project it was open on, not a moment later over the next one.
+      if (activeJobIdRef.current !== id) setVideoEditStep(false);
+      goingBackTo(place ? id : null);
+      setComingBack(place ? { id, place } : null);
       pauseAll();
       seekAll(0);
     },
     [pauseAll, seekAll]
   );
+  leaveProject.current = (to) => {
+    const id = activeJobIdRef.current;
+    if (!id || id === to) return;
+    places.current.set(id, { time: getLiveTime() ?? currentTimeRef.current, video: videoEditStep && activeStep === 3 });
+    if (to) setPreviousProject(id);
+  };
+  /** Takes a project out of the open ones, from the name's menu. */
+  const handleCloseProject = useCallback((id: string) => {
+    setOpenProjects((open) => open.filter((other) => other !== id));
+    setPreviousProject((was) => (was === id ? null : was));
+    places.current.delete(id);
+    forgetPlace(id);
+  }, []);
+  // A project gone back to: its playhead where it was, again once its sound is read, unless it was moved or played meanwhile.
+  useEffect(() => {
+    if (!comingBack || comingBack.id !== activeJobId) return;
+    const { time } = comingBack.place;
+    if (Math.abs(time) < 0.001) return;
+    seekAll(time);
+    const el = sourceAudioRef.current;
+    if (!el || el.readyState >= 1) return;
+    const again = () => {
+      if (!isPlayingRef.current && Math.abs(currentTimeRef.current - time) < 0.001) seekAll(time);
+    };
+    el.addEventListener('loadedmetadata', again, { once: true });
+    return () => el.removeEventListener('loadedmetadata', again);
+    // Once, as it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeJobId]);
+  // And in Video edit when it was left there, once its video is read.
+  useEffect(() => {
+    if (!comingBack || comingBack.id !== activeJobId || !comingBack.place.video || activeStep !== 3 || videoEditLocked) return;
+    // After the Dub step's own effects, which shut the editor on arriving.
+    const timer = window.setTimeout(() => {
+      setVideoEditStep(true);
+      setComingBack(null);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [comingBack, activeJobId, activeStep, videoEditLocked]);
+  /** What the name's menu says of an open project: what runs on it, else where it was left. */
+  const projectState = useCallback(
+    (id: string): ProjectState => {
+      if (syncingJobId === id) {
+        const share = syncProgress ? Math.min(0.98, syncFraction(syncProgress)) : null;
+        return { text: share === null ? 'Dubbing' : `Dubbing, ${Math.round(share * 100)} %`, work: { share } };
+      }
+      if (id in transcriptions) return { text: 'Transcribing', work: { share: null } };
+      if (id in translations) {
+        const share = translationFraction(translations[id]);
+        return { text: share === null ? 'Translating' : `Translating, ${Math.round(share * 100)} %`, work: { share } };
+      }
+      if (dubQueue.some((dub) => dub.jobId === id)) return { text: 'Waiting to dub' };
+      if (doneWork.includes(id)) return { text: 'Dub ready', done: true };
+      const place = places.current.get(id);
+      const step = queueRef.current.find((j) => j.id === id)?.lastStep;
+      const page = place?.video ? 'Video edit' : step === 3 ? (leftInAudioEdit(id) ? 'Audio edit' : 'Dub') : step === 2 ? 'Review' : 'Source & voice';
+      const t = Math.max(0, Math.floor(place?.time ?? 0));
+      return { text: t > 0 && page !== 'Source & voice' ? `${page}, ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}` : page };
+    },
+    [syncingJobId, syncProgress, transcriptions, translations, dubQueue, doneWork]
+  );
+  // A dub that ended while another project was open: said in the menu until it is opened.
+  const dubbedBefore = useRef<string | null>(null);
+  useEffect(() => {
+    const was = dubbedBefore.current;
+    dubbedBefore.current = syncingJobId;
+    if (!was || was === syncingJobId || was === activeJobIdRef.current) return;
+    const job = queueRef.current.find((j) => j.id === was);
+    if (job?.syncedAudioUrl && job.status !== ProcessingStatus.ERROR) setDoneWork((done) => withOpen(done, was));
+  }, [syncingJobId]);
 
   const handleRenameJob = useCallback((id: string, name: string) => updateJob(id, { name }), [updateJob]);
 
@@ -9304,6 +9397,10 @@ export default function App() {
         pauseSensitivity={activeJob?.analysisSensitivity ?? 50}
         projects={queue}
         onSelectProject={handleSelectJob}
+        openProjects={openProjects}
+        previousProject={previousProject !== activeJobId && queue.some((j) => j.id === previousProject) ? previousProject : null}
+        projectState={projectState}
+        onCloseProject={handleCloseProject}
         onResetSession={handleResetSession}
       />
 

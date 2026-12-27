@@ -223,6 +223,8 @@ export interface AudioFileInfo {
   duration: number;
   sampleRate: number;
   channels: number;
+  /** A line of another project's dub pasted here: the project its words and voice are in, where it is retaken. */
+  lineOf?: { project: string; name: string };
 }
 export interface AudioFileRecord extends AudioFileInfo {
   blob: Blob;

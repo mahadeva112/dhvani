@@ -1,4 +1,4 @@
-import { Contrast, Crosshair, FolderOpen, Images, Layers2, Rewind, SquareSplitHorizontal, Undo2, Zap } from 'lucide-react';
+import { ClipboardCopy, Contrast, Crosshair, FolderOpen, Images, Layers2, Rewind, SquareSplitHorizontal, Undo2, Zap } from 'lucide-react';
 import { makeReversed } from '../services/videoAnalyse';
 import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
@@ -171,6 +171,8 @@ export interface LaneGroup {
   toggle: (id: string) => void;
   /** Ctrl + X from the clip's menu: it, or everything picked with it. */
   cut?: (id: string) => void;
+  /** Copies the clip, or everything picked with it. */
+  copy?: (id: string) => void;
   /** What a dragged edge lands on besides clips and the playhead: markers, V1's cuts, the dub's lines, captions, texts. */
   marks?: () => SnapMark[];
 }
@@ -1972,6 +1974,7 @@ export const useVideoInsertLanes = (
               change(clips.map((c) => (c.id === menuClip.id ? withTransition(c, kind) : c)));
             }}
             onCut={group?.cut && (() => group.cut!(menuClip.id))}
+            onCopy={group?.copy && (() => group.copy!(menuClip.id))}
             onDelete={(ripple) => {
               removeClips(group && group.ids.has(menuClip.id) ? group.ids : new Set([menuClip.id]), ripple);
               setPicked(null);
@@ -2135,8 +2138,9 @@ const ClipMenu: React.FC<{
   onSpeedReset: () => void;
   onTransition: (kind: TransitionKind | null) => void;
   onCut?: () => void;
+  onCopy?: () => void;
   onDelete: (ripple: boolean) => void;
-}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onSwitch, onTrimTo, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, onAdjust, onTrimCut, nest, onTakes, onRender, onRenderOff, rendering = false, onSwap, whole, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onDelete }) => {
+}> = ({ x, y, clip, locked, linked, atCut, playheadOn, onClose, onSplit, onDuplicate, onSwitch, onTrimTo, onDetach, onReplace, onReverse, onMatchFrame, onFindInMedia, onAdjust, onTrimCut, nest, onTakes, onRender, onRenderOff, rendering = false, onSwap, whole, regenLanguage, onRegenerate, regenMade, onFreeze, onSpeedReset, onTransition, onCut, onCopy, onDelete }) => {
   const kind = transitionKind(clip);
   const groups: MenuItem[][] = [
     ...(nest && (nest.open || nest.make)
@@ -2151,6 +2155,7 @@ const ClipMenu: React.FC<{
       { label: 'Trim end to playhead', icon: ArrowLeftToLine, shortcut: 'Shift ]', on: () => onTrimTo('end'), disabled: locked || !playheadOn },
       { label: 'Split at playhead', icon: Scissors, shortcut: 'Ctrl B', on: onSplit, disabled: locked || !playheadOn },
       ...(onCut ? [{ label: 'Cut', icon: ClipboardX, shortcut: 'Ctrl X', on: onCut, disabled: locked }] : []),
+      ...(onCopy ? [{ label: 'Copy', icon: ClipboardCopy, shortcut: 'Ctrl C', on: onCopy }] : []),
       { label: 'Duplicate', icon: Copy, shortcut: 'Ctrl D', on: onDuplicate },
       { label: 'Swap with the one before', icon: ArrowLeftRight, shortcut: 'Ctrl Shift ,', on: () => onSwap(-1), disabled: locked },
       { label: 'Swap with the one after', icon: ArrowLeftRight, shortcut: 'Ctrl Shift .', on: () => onSwap(1), disabled: locked },

@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Several projects open, and work copied from one to another
+
+- **Copy in one project, paste in another.** Ctrl + C on clips, texts and looks in Video edit, open the other project, Ctrl + V: they land at the playhead with the gaps between them and all their settings. A clip brings its sound and its file. One Undo takes it all off. Copying from one timeline of a project to another works the same way.
+- **A line of the dub is a sound in the other project**, its own take, as loud as it was. Its words and voice stay where it was made: the Inspector names that project and opens it, to retake the line there.
+- **A caption can be copied too.** It is pasted as a text that looks like it, a little higher than the captions.
+- **The project's name lists the open projects first**, with the page and time each was left at, or how far its dub is. **Ctrl + `** goes to the one before and back. The × takes one off the list; it stays in Your projects.
+- **A project you go back to is as you left it**: the same page, playhead and zoom, and the same things picked. Before, Video edit closed and the playhead went to the start.
+- **Opening another project from Audio edit no longer stops the page** when that one has fewer lines.
+
 ### Effects on the video itself
 
 - **Motion's effects now go on the video, not only on titles over it**: all of it as old tape, a warp that grows, a glow, a mosaic, and every effect an AI app made for you. They go on a stretch of V1 or on a clip of V2 and up.

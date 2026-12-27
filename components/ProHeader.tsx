@@ -16,7 +16,7 @@ import {
   Music,
   Speech,
   Download,
-  RefreshCw, ListVideo, ChevronDown } from 'lucide-react';
+  RefreshCw, ListVideo, ChevronDown, X } from 'lucide-react';
 import { useMenuMotion } from './useMenuMotion';
 import { queueLeft } from '../services/renderQueue';
 import { BatchJob, ProcessingStatus } from '../types';
@@ -39,6 +39,7 @@ import { OPEN_TOOLS_EVENT } from './toolsReturn';
 import { readOptions } from './SyncPanel';
 import { SYNC_JOIN_PRESET_OPTIONS, SYNC_SCREEN_OPTIONS, type SyncJoinPreset, type SyncScreen } from '../services/syncService';
 import { projectName } from '../services/projects';
+import { projectGroups } from '../services/openProjects';
 import type { CartesiaUsage, GatewayUsage } from '../services/usageService';
 
 /** The dub language a new install starts on. */
@@ -142,7 +143,31 @@ export interface ProHeaderProps {
   projects?: BatchJob[];
   /** Opens another project from the list under the project name. */
   onSelectProject?: (id: string) => void;
+  /** The projects opened since Dhvani started, and the one open before this (Ctrl + `). */
+  openProjects?: string[];
+  previousProject?: string | null;
+  /** Where an open project was left, or what is running on it. */
+  projectState?: (id: string) => ProjectState;
+  /** Takes a project out of the open ones; it stays in Your projects. */
+  onCloseProject?: (id: string) => void;
 }
+
+/** What an open project's row says: its page and time, or its work and how far that is (null: no telling). */
+export interface ProjectState {
+  text: string;
+  work?: { share: number | null };
+  /** Its work ended while another project was open. */
+  done?: boolean;
+}
+const NO_PROJECTS: string[] = [];
+
+/** How far a project's work is, as a ring; turning when there is no telling. */
+const WorkRing: React.FC<{ share: number | null }> = ({ share }) => (
+  <svg viewBox="0 0 16 16" className={`w-3.5 h-3.5 shrink-0 ${share === null ? 'animate-spin' : ''}`} aria-hidden="true">
+    <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" className="stroke-slate-700" />
+    <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" pathLength={100} strokeDasharray={`${Math.round((share ?? 0.25) * 100)} 100`} transform="rotate(-90 8 8)" className="stroke-indigo-300" />
+  </svg>
+);
 
 const formatClock = (seconds: number) => {
   const t = Math.max(0, Math.round(seconds || 0));
@@ -276,6 +301,10 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   onOpenQueue,
   projects = [],
   onSelectProject,
+  openProjects = NO_PROJECTS,
+  previousProject = null,
+  projectState,
+  onCloseProject,
 }) => {
   const [toolsOpen, setToolsOpen] = React.useState(false);
   const [servicesOpen, setServicesOpen] = React.useState(false);
@@ -665,6 +694,19 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [openUpTo, onStepChange, lockReasons[4]]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Ctrl + `: the project open before this one, and back again.
+  React.useEffect(() => {
+    if (!previousProject || !onSelectProject) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Backquote' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat) return;
+      if (document.querySelector('[aria-modal="true"]:not([aria-label="Video edit"])')) return;
+      e.preventDefault();
+      onSelectProject(previousProject);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previousProject, onSelectProject]);
+
   // The project name opens a short list of projects; All projects opens the full window.
   const [projectMenuOpen, setProjectMenuOpen] = React.useState(false);
   const projectMenuRef = React.useRef<HTMLDivElement>(null);
@@ -682,13 +724,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       document.removeEventListener('keydown', onKey);
     };
   }, [projectMenuOpen]);
-  const recentProjects = React.useMemo(
-    () =>
-      [...projects]
-        .sort((a, b) => (b.updatedAt ?? b.createdAt ?? 0) - (a.updatedAt ?? a.createdAt ?? 0))
-        .slice(0, 6),
-    [projects]
-  );
+  const listed = React.useMemo(() => projectGroups(projects, openProjects), [projects, openProjects]);
   const isVideoFile = (f?: File | null) => Boolean(f && (f.type.startsWith('video/') || /\.(mp4|mov|mkv|webm|avi)$/i.test(f.name)));
   const ageOf = (at?: number) => {
     if (!at) return '';
@@ -700,6 +736,49 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   };
   const ghostIcon =
     'w-[30px] h-[30px] flex items-center justify-center rounded-[7px] text-slate-400 hover:text-slate-100 hover:bg-white/[0.06] transition-colors cursor-default shrink-0';
+  /** A project in the name's menu: an open one says where it was left, or how far its work is. */
+  const projectRow = (p: BatchJob, open: boolean) => {
+    const current = p.id === activeJob?.id;
+    const state = open ? projectState?.(p.id) : undefined;
+    const Icon = isVideoFile(p.file) ? Film : Music;
+    const canClose = open && !current && Boolean(onCloseProject);
+    return (
+      <div key={p.id} className={`group/row relative rounded-md ${current ? 'bg-white/[0.07] text-slate-100' : 'text-slate-300 hover:bg-white/[0.05]'}`}>
+        <button
+          type="button"
+          role="menuitem"
+          title={open && p.id === previousProject ? `${projectName(p)}\nCtrl + \` goes to it and back` : projectName(p)}
+          onClick={() => {
+            setProjectMenuOpen(false);
+            if (!current) onSelectProject?.(p.id);
+          }}
+          className="w-full h-8 px-2 flex items-center gap-2 rounded-md text-left text-[12.5px] cursor-default"
+        >
+          {state?.work ? <WorkRing share={state.work.share} /> : <Icon className="w-3.5 h-3.5 text-slate-500 shrink-0" />}
+          <span className="truncate flex-1">{projectName(p)}</span>
+          {current ? (
+            <Check className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+          ) : (
+            <span className={`flex items-center gap-2 text-[11px] shrink-0 ${canClose ? 'group-hover/row:pr-5 group-focus-within/row:pr-5' : ''} ${state?.done ? 'text-emerald-300' : 'text-slate-500'}`}>
+              {state ? state.text : ageOf(p.updatedAt ?? p.createdAt)}
+              {open && p.id === previousProject && <kbd className="font-sans text-slate-500">Ctrl + `</kbd>}
+            </span>
+          )}
+        </button>
+        {canClose && (
+          <button
+            type="button"
+            onClick={() => onCloseProject?.(p.id)}
+            title="Close. It stays in Your projects."
+            aria-label={`Close ${projectName(p)}`}
+            className="absolute right-1.5 top-1.5 w-5 h-5 rounded flex items-center justify-center text-slate-400 hover:text-slate-100 hover:bg-white/10 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 cursor-default"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
+      </div>
+    );
+  };
   const balanceShare = pillBars.length > 0 ? Math.min(...pillBars.map((b) => b.share)) : null;
   /** The dot alone on Video edit says how the balance is: extra credit pays past the plan, so only the gateway can then run low. */
   const dotShare = onExtraCredit ? gatewayShare : balanceShare;
@@ -746,35 +825,18 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
                     onAnimationEnd={projectMenuMotion.onAnimationEnd}
                     className={`absolute left-0 top-[calc(100%+6px)] w-[19rem] p-1.5 rounded-[10px] border border-slate-700/70 bg-[#12151c] shadow-2xl shadow-black/50 ${projectMenuMotion.motion} origin-top-left`}
                   >
-                    <div className="px-2 pt-1 pb-1.5 text-[11px] text-slate-500">
-                      Projects{projects.length > 0 ? ` · ${projects.length}` : ''}
-                    </div>
-                    {recentProjects.map((p) => {
-                      const current = p.id === activeJob.id;
-                      const Icon = isVideoFile(p.file) ? Film : Music;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setProjectMenuOpen(false);
-                            if (!current) onSelectProject?.(p.id);
-                          }}
-                          className={`w-full h-8 px-2 flex items-center gap-2 rounded-md text-left text-[12.5px] cursor-default ${
-                            current ? 'bg-white/[0.07] text-slate-100' : 'text-slate-300 hover:bg-white/[0.05]'
-                          }`}
-                        >
-                          <Icon className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          <span className="truncate flex-1">{projectName(p)}</span>
-                          {current ? (
-                            <Check className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
-                          ) : (
-                            <span className="text-[11px] text-slate-500 shrink-0">{ageOf(p.updatedAt ?? p.createdAt)}</span>
-                          )}
-                        </button>
-                      );
-                    })}
+                    {listed.open.length > 0 && (
+                      <>
+                        <div className="px-2 pt-1 pb-1.5 text-[11px] text-slate-500">Open</div>
+                        {listed.open.map((p) => projectRow(p, true))}
+                      </>
+                    )}
+                    {listed.recent.length > 0 && (
+                      <div className={`px-2 pb-1.5 text-[11px] text-slate-500 ${listed.open.length > 0 ? 'pt-2.5' : 'pt-1'}`}>
+                        {listed.open.length > 0 ? 'Recent' : `Projects · ${projects.length}`}
+                      </div>
+                    )}
+                    {listed.recent.map((p) => projectRow(p, false))}
                     {onOpenQueue && (
                       <button
                         type="button"
