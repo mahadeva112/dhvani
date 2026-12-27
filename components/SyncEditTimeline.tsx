@@ -67,8 +67,8 @@ import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
-import { BackButtons, BackLabel, PlacesList, useJustLeft, usePlayedState, type PlayedControl } from './PlayedBack';
-import { AROUND, landingOf, lineSaidAt, type PlayedPlace } from '../services/playedPlaces';
+import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
+import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
 import { LINE_HUES, hueOf, shadeOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -1961,7 +1961,7 @@ export const SyncEditTimeline: React.FC<{
   pickRequest?: { key: string; n: number; play?: boolean } | null;
   /** Told whether clips have a colour per line, so the page's list matches them. */
   onClipsByLine?: (on: boolean) => void;
-  /** The places the user listened at, to go back to: ← beside the timecode, Alt + ← and →. */
+  /** The places the user listened at, to go back to: ← beside the magnet, Alt + ← and →. */
   played?: PlayedControl;
   /** Told how tall the ruler and the tracks are at their own sizes, so the page leaves them that much when it can. */
   onTracksHeight?: (px: number) => void;
@@ -5174,25 +5174,46 @@ export const SyncEditTimeline: React.FC<{
   };
   const goPlayed = (way: 'back' | 'forward' | number) => {
     zoom.setFollow(true);
-    justLeft.close();
     setPlacesOpen(false);
     if (!played?.go(way, landsAt)) say(way === 'forward' ? 'Nowhere to go forward to: Alt + → undoes Alt + ←.' : 'Nowhere to go back to yet: the places you listen at are kept here.');
   };
-  const justLeft = useJustLeft(playedState.jumps);
   const [placesOpen, setPlacesOpen] = useState(false);
-  const backButton = useRef<HTMLButtonElement>(null);
+  const backBox = useRef<HTMLSpanElement>(null);
   const backTo = playedState.last ? landsAt(playedState.last) : null;
-  // Not for a click a little way off, with the old place still in sight.
-  const showBack = justLeft.on && backTo !== null && (backTo < windowStart || backTo > windowStart + windowSeconds || Math.abs(currentTime - backTo) > AROUND);
-  const backProps = {
-    state: playedState,
-    listOpen: placesOpen,
-    onBack: () => goPlayed('back'),
-    onList: () => setPlacesOpen((open) => !open),
-    timeOf: (place: PlayedPlace) => landsAt(place) + zoom.lead,
-    wordsOf,
-    hover: justLeft.hover,
-  };
+  const timeOfPlace = (place: PlayedPlace) => landsAt(place) + zoom.lead;
+  const placesHere = playedState.places.length > 0;
+  /** ← and ▾ beside the Edit tools, plain icons as they are (user, 2026-12-27: no label, nothing over the ruler); the tip says where to. */
+  const backControl = played && (
+    <span
+      ref={backBox}
+      className="flex items-center"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (placesHere) setPlacesOpen((open) => !open);
+      }}
+    >
+      <ToolButton
+        label={playedState.last ? `Back to ${placeClock(timeOfPlace(playedState.last))}` : 'Back to where you listened'}
+        shortcut="Alt + ←"
+        hint={playedState.last ? wordsOf(playedState.last) : 'Nowhere to go back to yet: the places you listen at are kept here.'}
+        disabled={!playedState.last}
+        onClick={() => goPlayed('back')}
+      >
+        <ArrowLeft className="w-4 h-4" />
+      </ToolButton>
+      <button
+        type="button"
+        onClick={() => setPlacesOpen((open) => !open)}
+        disabled={!placesHere}
+        aria-expanded={placesOpen}
+        title="The places you listened at"
+        aria-label="The places you listened at"
+        className="h-8 w-[18px] min-w-0! rounded-lg grid place-items-center text-slate-400 hover:text-slate-100 hover:bg-slate-800 disabled:opacity-35 cursor-default"
+      >
+        <ChevronDown className="w-3 h-3" />
+      </button>
+    </span>
+  );
 
   /**
    * Home and End put the playhead at the start and the end, and Shift + Z shows
@@ -6495,9 +6516,9 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
           Edit timing (Mock C, 2026-12-11): a DaVinci bar, the playhead's timecode large at its left, the tools in small strips. */}
-      <div className={`relative z-40 shrink-0 items-center ${compactVideo ? 've-bar grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2' : 'et-bar grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2 min-h-[38px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
+      <div className={`relative z-40 shrink-0 items-center ${compactVideo ? 've-bar grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2' : 'et-bar grid grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1fr)] gap-2 min-h-[38px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
         {/* Video edit (2026-12-18, docs/video-edit-davinci-replica-mock.html): three parts, as DaVinci's bar: the name and the view on the left, the tools in the middle, zoom and ⋯ on the right */}
-        {/* Edit timing (2026-12-26, docs/audio-edit-davinci-mock.html): the edit tools at the left, play in the middle, zoom and ⋯ at the right */}
+        {/* Edit timing (2026-12-26, docs/audio-edit-davinci-mock.html): the edit tools at the left, play in the middle, zoom and ⋯ at the right. Play goes right when the tools need the room, never under them */}
         <div className={compactVideo ? 'contents' : 'flex min-w-0 items-center gap-1.5'}>
         <div className={compactVideo ? 'flex min-w-0 items-center gap-2' : 'contents'}>
         {compactVideo ? (
@@ -6629,6 +6650,7 @@ export const SyncEditTimeline: React.FC<{
               <Flag className="w-4 h-4" />
             </ToolButton>
           )}
+          {backControl}
           {autoFix && (
             <>
               <span aria-hidden="true" className="w-px h-4 bg-slate-700/80 mx-0.5" />
@@ -6872,7 +6894,6 @@ export const SyncEditTimeline: React.FC<{
                 className="text-[20px] leading-none font-medium text-slate-50 tracking-[0.03em]"
               />
             )}
-            {played && <BackButtons ref={backButton} {...backProps} joined={showBack} />}
             {/* Mock C: only the timecode, large; the length is under the picture, a speed shows beside it while it is not 1× */}
             {videoBridge?.corner && (videoBridge.corner.back || videoBridge.corner.rate !== 1) && (
               <span className="flex items-center gap-1.5 text-[9.5px] text-slate-500">
@@ -7076,7 +7097,6 @@ export const SyncEditTimeline: React.FC<{
             {/* Video edit: the playhead's red flag in the ruler itself, as Resolve, so it stays in sight over the sticky ruler */}
             {/* A pixel over the ruler's own bottom line, so the playhead goes on into the tracks unbroken (user, 2026-12-22) */}
             <Playhead ref={playheadRef(2)} cap className="z-10 -bottom-px" />
-            {showBack && <BackLabel {...backProps} />}
           </div>
         );
         const markerLines = () => (
@@ -7622,7 +7642,7 @@ export const SyncEditTimeline: React.FC<{
         </div>
       )}
 
-      {played && <PlacesList anchor={placesOpen ? backButton.current : null} places={playedState.places} timeOf={backProps.timeOf} wordsOf={wordsOf} onPick={goPlayed} onClose={() => setPlacesOpen(false)} />}
+      {played && <PlacesList anchor={placesOpen ? backBox.current : null} places={playedState.places} timeOf={timeOfPlace} wordsOf={wordsOf} onPick={goPlayed} onClose={() => setPlacesOpen(false)} />}
 
       {!(compactVideo && videoBridge) && pickedLineBar}
 

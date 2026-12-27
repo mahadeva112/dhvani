@@ -500,7 +500,8 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 @media (max-width: 1180px) {
   .ve-pro > header.grid { display: flex; }
   .ve-pro > header.grid > div:nth-child(2) { flex: 1 1 0; min-width: 0; }
-  .ve-pro .ve-bar.grid { display: flex; flex-wrap: wrap; row-gap: 4px; }
+  .ve-pro .ve-bar.grid { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ve-pro .ve-bar .ve-slider { width: 56px; } /* so the zoom stays on the tools' row down to the smallest window */
   .ve-pro .ve-bar.grid > :last-child { margin-left: auto; }
 }
 

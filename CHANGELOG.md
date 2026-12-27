@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Back to where you were listening, beside the magnet
+
+- **← and ▾ are plain icons in the row of tools now, beside Snap**, in Audio edit and Video edit. Nothing comes out over the ruler any more; where ← goes back to shows when the pointer rests on it.
+- In a narrow window Audio edit's tools no longer run under the Play buttons.
+
 ### Sadhguru keeps the voice you pick for him
 
 - **Pick a voice for Sadhguru once, and every new file dubbed into that language starts with it**, whatever language its sound is in. Each dub language has its own. It is listed in Tools and settings › Memory, where it can be turned off or forgotten; Dub many uses it too.

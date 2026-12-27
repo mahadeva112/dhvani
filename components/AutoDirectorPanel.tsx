@@ -577,7 +577,7 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
         className={`h-8 ${framed ? 'px-3 border border-slate-700 font-medium' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : framed ? 'text-slate-200' : 'text-slate-300'}`}
       >
         {running || working ? <Loader2 className="w-4 h-4 animate-spin text-indigo-300" /> : <SyncFixIcon className="w-4 h-4 text-indigo-300" />}
-        Auto-fix
+        <span data-bar-label>Auto-fix</span>
         {fixed ? (
           <span className="min-w-4 h-4 px-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold inline-flex items-center justify-center">✓ {changed}</span>
         ) : null}

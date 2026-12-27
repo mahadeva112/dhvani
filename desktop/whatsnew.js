@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.80',
+    changes: [
+      'The way back to where you were listening, ← and ▾, is now with the tools over the timeline, beside Snap, in Audio edit and Video edit. Nothing covers the ruler any more. Rest the pointer on ← to see where it goes.',
+      'In a narrow window the tools of Audio edit no longer run under the Play buttons.',
+    ],
+  },
+  {
     version: '1.6.79',
     changes: [
       'Pick a voice for Sadhguru once, and every new file dubbed into that language starts with it, whatever language its sound is in. Each dub language has its own; see them in Tools and settings › Memory.',
