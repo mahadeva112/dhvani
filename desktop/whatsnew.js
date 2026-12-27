@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.74',
+    changes: [
+      'Copy in one project and paste in another. In Video edit, Ctrl + C on clips or texts, open the other project, then Ctrl + V: they land at the playhead with all their settings, their sound and their file. One Undo takes them off. It works between two timelines of a project too.',
+      'A line of the dub is pasted as a sound; the Inspector says which project it is from and opens it, to retake the line there. A caption is pasted as a text that looks like it.',
+      'Click the project\'s name: the projects you have open are on top, with where you left each one or how far its dub is. Ctrl + ` goes to the one before and back.',
+      'A project you go back to opens as you left it: the same page, playhead, zoom and what was picked.',
+    ],
+  },
+  {
     version: '1.6.73',
     changes: [
       'Effects on the video itself: old tape, a warp, glow, mosaic, and the ones AI apps made for you now go on the picture of your video, not only on titles. Pick the video or a clip, then Effects › Motion effects in the Inspector. Each has a switch, sliders and keyframes.',
