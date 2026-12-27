@@ -39,6 +39,7 @@ import {
 import { PAUSE_SPLIT, TRANSLATION_PAUSE_SECONDS, cuePauses } from '../../lib/translationPauses.js';
 import { normalizePauses, stripPauses } from '../../lib/linePauses.js';
 import { cleanSpeakerGenders, genderOfCue, speakerField, speakerGenderRule } from '../../lib/speakerGender.js';
+import { findFalseStops, runOnStops, withoutStops } from '../../lib/falseStops.js';
 import {
   sentenceBatches,
   cleanVoiceRate,
@@ -59,7 +60,8 @@ import {
  * budget and asks for every cue's line on its own, so the model keeps the
  * English cue cuts and, often, the English word order. Here the unit is the
  * English sentence: cues are joined until the sentence ends (across pauses up
- * to MAX_JOIN_GAP, one speaker), and the model writes each sentence the way a
+ * to LONG_JOIN_GAP, one speaker, and past a full stop the transcription put
+ * inside a sentence: falseStops.js), and the model writes each sentence the way a
  * native speaker says it ("natural"), then the same words again with a "‖"
  * where the speaker stops for TRANSLATION_PAUSE_SECONDS or more ("split"),
  * the same pauses Review's Bars split the original at and Sync cuts the dub
@@ -89,8 +91,15 @@ import {
 export const SOFT_SPLIT = '¦';
 const withoutSoft = (line) => String(line ?? '').split(SOFT_SPLIT).join(' ').replace(/\s+/g, ' ').trim();
 
-/** A sentence is joined across pauses up to this long. */
+/** A sentence is joined across pauses up to this long in a transcript that does not mark where its sentences end. */
 export const MAX_JOIN_GAP = 2.5;
+/**
+ * ...and up to this long in one that does: a line without a full stop is then
+ * not finished, however long its speaker is quiet in the middle of it.
+ */
+export const LONG_JOIN_GAP = 10;
+/** A transcript marks its sentence ends when it has one at least every this many words. */
+const WORDS_PER_END = 40;
 /** ...and never grows past this many seconds. */
 const MAX_UNIT_SECONDS = 30;
 /** Sentences sent in one call: small batches run side by side, so a short clip is done in a few seconds of model time. */
@@ -119,26 +128,57 @@ const timedWords = (cue) => {
   return timed.length && timed.length === words(cue.text).filter(hasWord).length ? timed : null;
 };
 
+const speakerOf = (cue) => cue.speaker || 'Speaker';
+const gapBetween = (cue, next) => next.startTime - cue.endTime;
+/** A sound note on its own ([Music], (applause), ♪): never part of a sentence. */
+const isSoundNote = (cue) => /^(?:\[[^\]]*\]|\([^)]*\)|[♪♫].*)$/u.test(String(cue.text ?? '').trim());
+
+/** The longest pause a sentence of `cues` is joined across. */
+const joinGapFor = (cues) => {
+  const list = cues.flatMap((cue) => words(cue.text));
+  const ends = list.filter((word) => sentenceEnding(word) === 'end').length;
+  return ends && list.length <= ends * WORDS_PER_END ? LONG_JOIN_GAP : MAX_JOIN_GAP;
+};
+
+/** Whether the talk breaks between two cues, so no sentence runs over them. */
+const partedBy = (maxJoinGap) => (cue, next) => {
+  const gap = gapBetween(cue, next);
+  return speakerOf(cue) !== speakerOf(next) || !(finite(gap) && gap >= -0.05 && gap <= maxJoinGap) || isSoundNote(cue) || isSoundNote(next);
+};
+
+/**
+ * Where a unit grown past MAX_UNIT_SECONDS is parted: at its longest pause
+ * when that is over MAX_JOIN_GAP, else before its last cue.
+ */
+const partingPoint = (cues) => {
+  let at = cues.length - 1;
+  let longest = MAX_JOIN_GAP;
+  for (let i = 1; i < cues.length; i++) {
+    const gap = gapBetween(cues[i - 1], cues[i]);
+    if (gap > longest) [at, longest] = [i, gap];
+  }
+  return at;
+};
+
 /**
  * The sentence units of `cues` (already sized: `syllables`, `speakerIs`): each
  * `{ id, cues, text, pausedText?, pauses, parts, syllables, partSyllables?, speakerIs? }`.
  * `parts` are the unit's pieces between hard pauses, each `{ text, talk, cues: [{ index, talk }] }`
  * with the speaking seconds of each of its cues; `pauses` their lengths.
  */
-export const buildNaturalUnits = (cues, { hardPause = TRANSLATION_PAUSE_SECONDS, maxJoinGap = MAX_JOIN_GAP } = {}) => {
+export const buildNaturalUnits = (source, { hardPause = TRANSLATION_PAUSE_SECONDS, maxJoinGap = joinGapFor(source) } = {}) => {
+  const parted = partedBy(maxJoinGap);
+  const cues = withoutStops(source, runOnStops(source, parted));
   const units = [];
   for (const cue of cues) {
     const unit = units.at(-1);
-    const last = unit?.cues.at(-1);
-    const gap = last ? cue.startTime - last.endTime : Infinity;
-    const joins =
-      unit &&
-      sentenceEnding(unit.cues.map((c) => c.text).join(' ')) === 'open' &&
-      (cue.speaker || 'Speaker') === (unit.cues[0].speaker || 'Speaker') &&
-      finite(gap) && gap >= -0.05 && gap <= maxJoinGap &&
-      cue.endTime - unit.cues[0].startTime <= MAX_UNIT_SECONDS;
-    if (joins) unit.cues.push(cue);
-    else units.push({ cues: [cue] });
+    const joins = unit && sentenceEnding(unit.cues.map((c) => c.text).join(' ')) === 'open' && !parted(unit.cues.at(-1), cue);
+    if (!joins) {
+      units.push({ cues: [cue] });
+      continue;
+    }
+    unit.cues.push(cue);
+    if (cue.endTime - unit.cues[0].startTime > MAX_UNIT_SECONDS) units.push({ cues: unit.cues.splice(partingPoint(unit.cues)) });
   }
 
   return units.map((unit, u) => {
@@ -1075,26 +1115,52 @@ export const translateNatural = async (
     .sort((a, b) => a.startTime - b.startTime);
   if (!sized.length) return { translations: new Map(), pausedTexts: new Map(), modelUsed: null, translatedCount: 0, missingIds: [], failedBatches: 0, units: [] };
 
+  const size = Math.max(5, batchSize);
+  const modelOptions = { generate, sourceLanguage, targetLanguage, customPrompt, apiKey, models };
+  // The project's term list from its last translation into this language with this style
+  // (savedTerms): the same words come back, and the glossary call is not made again.
+  const saved = cleanSavedTerms(savedTerms);
+  const resuming = Object.keys(resumeFrom?.translations || {}).length > 0;
+
   // In Fast mode a long pause can be part of a complete sentence from one speaker.
+  // `partial`: the lines between these are not here, so what looks like silence
+  // may be speech, and two lines next to each other here may not be in the talk.
+  const maxJoinGap = quick ? MAX_UNIT_SECONDS : partial ? MAX_JOIN_GAP : joinGapFor(sized);
+  const apart = partedBy(maxJoinGap);
+  const read = withoutStops(sized, runOnStops(sized, apart));
+  const unitsOf = (stops) => buildNaturalUnits(withoutStops(read, stops), { maxJoinGap });
+  // Read side by side before anything is written: the full stops that fall inside a
+  // sentence (not in Fast, which writes in one pass, nor in single lines) and the glossary.
+  // A run carried on after a restart keeps the stops it found, or its sentences would not be the same.
+  const readsStops = !quick && !partial && !resuming;
+  const readsGlossary = !quick && !resuming && !saved && sentenceBatches(unitsOf([]), size).length > 1;
+  if (readsStops || readsGlossary) onProgress?.({ stage: 'translating', batchCount: 0, step: 'translate', batch: 1, message: 'Reading the whole talk for its sentences, key terms and tone...' });
+  const readEffort = thorough ? writeEffort() : CHECK_EFFORT;
+  const [stops, glossary] = await Promise.all([
+    readsStops
+      ? findFalseStops(read, {
+          ask: async (prompt) => (await askJson(generate, prompt, { apiKey, models, temperature: 0, effort: readEffort })).parsed,
+          apart,
+          fatal: stopsTranslation,
+        })
+      : resuming && Array.isArray(resumeFrom.stops) ? resumeFrom.stops : [],
+    readsGlossary ? readGlossary(read, { ...modelOptions, effort: readEffort }) : null,
+  ]);
+
   // Each sentence has its own time and what silence there is after it, so no
-  // idea has to go where nobody speaks next. `partial`: the lines between
-  // these are not here, so what looks like silence may be speech.
-  const plainUnits = buildNaturalUnits(sized, quick ? { maxJoinGap: MAX_UNIT_SECONDS } : undefined);
+  // idea has to go where nobody speaks next.
+  const plainUnits = unitsOf(stops);
   const units = partial ? plainUnits : withRoomAfter(plainUnits, sized, (cue) => rateForCue(cue, rate, ownRates));
-  const batches = sentenceBatches(units, Math.max(5, batchSize));
+  const batches = sentenceBatches(units, size);
   let preview = '';
   const say = (message, extra = {}) => onProgress?.({ stage: 'translating', batchCount: batches.length, step: 'translate', ...extra, message, ...(preview && { preview }) });
 
   // Sentence lines kept from before a restart: only ids this run has too.
   const unitIds = new Set(units.map((u) => u.id));
   const lines = new Map(Object.entries(resumeFrom?.translations || {}).filter(([id, line]) => unitIds.has(id) && typeof line === 'string' && line.trim()));
-  // The project's term list from its last translation into this language with this style
-  // (savedTerms): the same words come back, and the glossary call is not made again.
-  const saved = cleanSavedTerms(savedTerms);
   // Terms saved before the house writing are put in it, or the term check would ask for the old spelling back.
   let terms = termsSaidInEnglish(lines.size && Array.isArray(resumeFrom?.terms) ? resumeFrom.terms : saved?.terms ?? [], targetLanguage, customPrompt).map((term) => ({ ...term, translated: inHouseWriting(term.translated, targetLanguage) }));
   let brief = lines.size ? resumeFrom?.brief ?? null : saved?.brief ?? null;
-  const modelOptions = { generate, sourceLanguage, targetLanguage, customPrompt, apiKey, models };
   const fastSource = quick ? units.map(fastPromptUnit) : [];
   const fastTranscript = quick ? JSON.stringify(fastSource) : '';
   const transcript = fastTranscript.length <= FAST_CONTEXT_CHARS ? fastTranscript : '';
@@ -1113,9 +1179,8 @@ export const translateNatural = async (
     });
     names = [...namesBySource.values()];
   }
-  if (batches.length > 1 && !quick && !lines.size && !saved) {
-    say('Reading the whole talk for its key terms and tone...', { batch: 1 });
-    ({ terms, brief } = await readGlossary(sized, { ...modelOptions, effort: thorough ? writeEffort() : CHECK_EFFORT }));
+  if (glossary) {
+    ({ terms, brief } = glossary);
     terms = termsSaidInEnglish(terms, targetLanguage, customPrompt);
   }
 
@@ -1164,7 +1229,7 @@ export const translateNatural = async (
         heard += out.heard ?? 0;
         offline += out.offline ?? 0;
         chosen += out.chosen ?? 0;
-        onBatchDone?.({ translations: lines, terms, brief, modelUsed });
+        onBatchDone?.({ translations: lines, terms, brief, modelUsed, stops });
         fixed += out.fixed ?? 0;
         found += out.found ?? 0;
         reverted += out.reverted ?? 0;
@@ -1203,6 +1268,6 @@ export const translateNatural = async (
     .map(({ id, problem }) => ({ unit: units.find((u) => u.id === id), problem }))
     .filter(({ unit }) => unit && lines.has(unit.id))
     .map(({ unit, problem }) => ({ cueIds: unit.cues.map((c) => c.id), english: unit.text, problem }));
-  logger.info(`${thorough ? 'Full' : quick ? 'Fast' : 'Natural'} translation: ${units.length} sentences over ${sized.length} cues; ${found} issue(s) found${thorough ? ` (${heard} bookish word(s) heard by the review, ${offline} sentence(s) with an idea in another line)` : ''}, ${fixed} line(s) fixed, ${reverted} fix(es) undone after a second read; ${rate || Object.keys(ownRates).length ? `sized for ${[rate, ...Object.values(ownRates)].filter(Boolean).join(', ')} syllables a second${quick ? '' : `, ${stillLong} still long`}` : 'no length to keep to'}.`);
+  logger.info(`${thorough ? 'Full' : quick ? 'Fast' : 'Natural'} translation: ${units.length} sentences over ${sized.length} cues${stops.length ? ` (${stops.length} full stop(s) inside a sentence passed over)` : ''}; ${found} issue(s) found${thorough ? ` (${heard} bookish word(s) heard by the review, ${offline} sentence(s) with an idea in another line)` : ''}, ${fixed} line(s) fixed, ${reverted} fix(es) undone after a second read; ${rate || Object.keys(ownRates).length ? `sized for ${[rate, ...Object.values(ownRates)].filter(Boolean).join(', ')} syllables a second${quick ? '' : `, ${stillLong} still long`}` : 'no length to keep to'}.`);
   return { translations, pausedTexts, modelUsed, translatedCount: translations.size, missingIds, failedBatches, terms, brief, units: unitLines, fixed, found, reverted, heard, offline, chosen, doubts };
 };

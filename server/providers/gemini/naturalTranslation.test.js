@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { buildNaturalUnits, cutPiece, cutUnit, readNaturalLine, naturalIssues, translateNatural } from './naturalTranslation.js';
 import { reviewEffort, writeEffort } from './translation.js';
 
+/** The read that looks for full stops inside a sentence (falseStops.js). */
+const isStopCheck = (prompt) => prompt.includes('{"falseStops":');
+
 /** A cue whose words are spread evenly over its time. */
 const cue = (id, text, startTime, endTime, extra = {}) => {
   const list = text.split(' ');
@@ -37,9 +40,81 @@ test('cues are joined until the English sentence ends, and every pause of 0.3 s 
   assert.equal(second.pausedText, undefined);
 });
 
-test('a sentence is not joined across a long pause or a new speaker', () => {
-  const units = buildNaturalUnits([cue('a', 'If you', 0, 0.5), cue('b', 'really want it.', 4, 5), cue('c', 'and then', 5.2, 6), cue('d', 'go.', 6.1, 6.5, { speaker: 'Speaker 2' })]);
-  assert.deepEqual(units.map((u) => u.cues.map((c) => c.id)), [['a'], ['b'], ['c'], ['d']]);
+const idsOf = (units) => units.map((u) => u.cues.map((c) => c.id));
+
+test('a sentence is joined across the long pause in the middle of it, never over a new speaker or a long silence', () => {
+  const slow = [cue('a', 'If you do not know', 0, 2), cue('b', 'how to handle your own mind', 5, 8), cue('c', 'you will suffer everything.', 8.2, 10)];
+  const units = buildNaturalUnits([...slow, cue('d', 'And then', 10.2, 11), cue('e', 'go.', 11.1, 11.5, { speaker: 'Speaker 2' })]);
+  assert.deepEqual(idsOf(units), [['a', 'b', 'c'], ['d'], ['e']]);
+  assert.deepEqual(units[0].pauses.map((p) => Math.round(p)), [3], 'the voice still stops where the speaker did');
+  assert.match(units[0].markedText, /know ‖ how to/);
+  const silent = [cue('a', 'So this is', 0, 2), cue('b', 'the end of it.', 14, 16)];
+  assert.deepEqual(idsOf(buildNaturalUnits(silent)), [['a'], ['b']]);
+});
+
+test('a transcript that does not mark its sentence ends is still parted at a long pause', () => {
+  const bare = [cue('a', 'if you do not know', 0, 2), cue('b', 'how to handle your mind', 5, 8), cue('c', 'you will suffer', 8.2, 10)];
+  assert.deepEqual(idsOf(buildNaturalUnits(bare)), [['a'], ['b', 'c']]);
+});
+
+test('a sentence too long to write whole is parted at its longest pause, never just before its last words', () => {
+  const long = [cue('a', 'When you sit here', 0, 12), cue('b', 'with your eyes closed', 16, 28), cue('c', 'you are still.', 28.2, 31)];
+  assert.deepEqual(idsOf(buildNaturalUnits(long)), [['a'], ['b', 'c']]);
+});
+
+test('a small letter after a full stop or a "…" goes on with the sentence, and the project text is left alone', () => {
+  const cues = [cue('a', 'If you do not know…', 0, 2), cue('b', 'how to handle your mind.', 2.3, 5), cue('c', 'you will suffer.', 5.1, 7), cue('d', 'This is it.', 7.2, 8)];
+  const units = buildNaturalUnits(cues);
+  assert.deepEqual(idsOf(units), [['a', 'b', 'c'], ['d']]);
+  assert.equal(units[0].text, 'If you do not know how to handle your mind you will suffer.');
+  assert.equal(cues[0].text, 'If you do not know…');
+});
+
+test('a sound note on its own never becomes part of a sentence', () => {
+  assert.deepEqual(idsOf(buildNaturalUnits([cue('a', '[Music]', 0, 2), cue('b', 'Welcome', 2.1, 3), cue('c', 'everyone.', 3.1, 4), cue('d', '(applause)', 4.1, 5)])), [['a'], ['b', 'c'], ['d']]);
+});
+
+/** A model that finds `falseStops` and writes every sentence it is sent as "<id> …।" with the marks of its English. */
+const writer = (falseStops, prompts = []) => async ({ contents }) => {
+  const prompt = contents.parts[0].text;
+  prompts.push(prompt);
+  if (isStopCheck(prompt)) return { response: { text: JSON.stringify({ falseStops }) }, modelUsed: 'fake' };
+  if (!prompt.includes('INPUT SENTENCES')) return { response: { text: JSON.stringify({ sentences: [], translations: [], terms: [] }) }, modelUsed: 'fake' };
+  const rows = JSON.parse(prompt.split('INPUT SENTENCES (JSON):')[1].split('Respond with ONLY')[0]);
+  const sentences = rows.map(({ id, english }) => {
+    const split = english.split(/\s*([‖¦])\s*/).map((part, i) => (i % 2 ? part : `ক${i}`)).join(' ');
+    return { id, natural: `${split.replace(/ [‖¦]/g, '')}।`, split: `${split}।` };
+  });
+  return { response: { text: JSON.stringify({ sentences, terms: [] }) }, modelUsed: 'fake' };
+};
+const broken = [cue('a', 'If you do not know.', 0, 2), cue('b', 'How to handle your own mind.', 2.3, 5), cue('c', 'You will suffer.', 5.1, 7), cue('d', 'This is not a philosophy.', 7.5, 9)];
+
+test('full stops the transcription put inside a sentence are found, and the sentence is written whole', async () => {
+  const prompts = [];
+  const out = await translateNatural(broken, { targetLanguage: 'Bengali', generate: writer([1, 2], prompts) });
+  assert.deepEqual(out.units.map((u) => u.cueIds), [['a', 'b', 'c'], ['d']]);
+  assert.equal(out.units[0].english, 'If you do not know How to handle your own mind You will suffer.');
+  assert.deepEqual([...out.translations.values()], ['ক0', 'ক2', 'ক4।', 'ক0।'], 'every cue has its own part');
+  assert.equal(prompts.filter(isStopCheck).length, 1);
+  assert.ok(prompts.every((p) => !/startTime|endTime|2\.3/.test(p)), 'no timing reaches the model');
+});
+
+test('single lines, Fast and a run carried on ask no such check, and the last keeps the stops it had', async () => {
+  for (const flags of [{ partial: true }, { quick: true }]) {
+    const prompts = [];
+    await translateNatural(broken, { targetLanguage: 'Bengali', generate: async (request) => {
+      prompts.push(request.contents.parts[0].text);
+      return { response: { text: JSON.stringify({ sentences: broken.map((_, i) => ({ id: `n-${i + 1}`, natural: 'ক।' })), translations: broken.map((_, i) => ({ id: `n-${i + 1}`, translatedText: 'ক খ গ ঘ ঙ চ ছ জ ঝ।' })) }) }, modelUsed: 'fake' };
+    }, ...flags });
+    assert.ok(prompts.length && !prompts.some(isStopCheck));
+  }
+  let saved = null;
+  await translateNatural(broken, { targetLanguage: 'Bengali', thorough: true, generate: writer([1, 2]), onBatchDone: ({ translations, stops }) => { saved = JSON.parse(JSON.stringify({ translations: Object.fromEntries(translations), stops })); } });
+  assert.deepEqual(saved.stops, [['a', 4], ['b', 5]]);
+  const prompts = [];
+  const again = await translateNatural(broken, { targetLanguage: 'Bengali', thorough: true, generate: writer([], prompts), resumeFrom: saved });
+  assert.equal(prompts.length, 0);
+  assert.deepEqual(again.units.map((u) => u.cueIds), [['a', 'b', 'c'], ['d']]);
 });
 
 test('a piece is cut over its cues by speaking time, at a nearby comma, and every cue gets a word', () => {
@@ -182,6 +257,8 @@ test('the checks think at low effort and the fix call reads only the sentences i
     } else if (prompt.includes('strict reviewer')) {
       calls.push({ kind: 'review', effort });
       body = { sentences: [{ ids: ['n-1'], problem: '', englishShaped: '' }, { ids: ['n-2'], problem: '"Another way" lost "is"', englishShaped: '' }] };
+    } else if (isStopCheck(prompt)) {
+      body = { falseStops: [] };
     } else {
       calls.push({ kind: 'fix', effort, prompt });
       body = { translations: [{ id: 'n-2', translatedText: 'दूसरा तरीका है, ¦ कोई मंत्र आता हो।' }] };
@@ -451,6 +528,8 @@ test('thorough (Full translate) checks at full effort, puts spoken words before 
     } else if (prompt.includes('strict reviewer')) {
       calls.push({ kind: 'review', effort, prompt });
       body = { sentences: [{ ids: ['n-1'], problem: '' }, { ids: ['n-2'], problem: '', bookish: [{ word: 'আবশ্যক', say: 'লাগে' }, { word: 'নেই-এমন', say: 'x' }] }] };
+    } else if (isStopCheck(prompt)) {
+      body = { falseStops: [] };
     } else {
       calls.push({ kind: 'fix', effort, prompt });
       body = { translations: [{ id: 'n-2', translatedText: 'আরেকটা উপায়, ¦ কোনো একটা মন্ত্র লাগে।' }] };
@@ -530,6 +609,8 @@ test('Full reviews the lines with their marks and sends a sentence with an idea 
     } else if (prompt.includes('strict reviewer')) {
       calls.push({ kind: 'review', prompt });
       body = { sentences: [{ ids: ['n-1'], problem: '', offLine: '' }, { ids: ['n-2'], problem: '', offLine: '"Another way" is said in the second piece' }] };
+    } else if (isStopCheck(prompt)) {
+      body = { falseStops: [] };
     } else {
       calls.push({ kind: 'fix', prompt });
       body = { translations: [{ id: 'n-2', translatedText: 'আরেকটা উপায়, ¦ কোনো মন্ত্র জানা থাকলে।' }] };

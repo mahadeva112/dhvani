@@ -246,6 +246,28 @@ export const parseSrt = (srt) => {
   return cues;
 };
 
+const TAG = '(?:<\\/?[a-z][^<>]*>|\\{\\\\[^{}]*\\})';
+const TAGS = new RegExp(TAG, 'gi');
+const TAGS_BEFORE = new RegExp(`^(?:\\s*${TAG})+`, 'i');
+const TAGS_AFTER = new RegExp(`(?:${TAG}\\s*)+$`, 'i');
+const countOf = (text, pattern) => (text.match(pattern) || []).length;
+
+/**
+ * A cue's text without its style tags (`<i>`, `{\an8}`), and `wrap` to put
+ * the ones around it back on its translation. Tags inside the line are
+ * dropped: their words may stand elsewhere in another language. `<i>` and the
+ * like go back only as whole pairs.
+ */
+export const withoutTags = (text) => {
+  const raw = String(text ?? '');
+  const plain = raw.replace(/<br\s*\/?>/gi, ' ').replace(TAGS, '').replace(/\s+/g, ' ').trim();
+  const before = raw.match(TAGS_BEFORE)?.[0].trim() ?? '';
+  const after = plain ? raw.match(TAGS_AFTER)?.[0].trim() ?? '' : '';
+  const paired = countOf(before, /<[a-z]/gi) === countOf(after, /<\//g) && !/<\//.test(before) && !/<[a-z]/i.test(after);
+  const placed = (before.match(/\{\\[^{}]*\}/g) || []).join('');
+  return { text: plain, wrap: (line) => (paired ? `${before}${line}${after}` : `${placed}${line}`) };
+};
+
 /**
  * Defence in depth: asserts a translated cue list still carries the exact
  * timings of the source cue list. A thrown failure means a bug, not bad input.
