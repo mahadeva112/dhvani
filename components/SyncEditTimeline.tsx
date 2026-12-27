@@ -6359,7 +6359,7 @@ export const SyncEditTimeline: React.FC<{
               {trackById.get(trackOfLane(current.lane) ?? '')?.name ?? 'Track'}
             </span>
           ) : current.original ? (
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-cyan-400/12 text-cyan-300 whitespace-nowrap">original voice</span>
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap" style={{ background: withAlpha(ORIGINAL_HUE, 0.14), color: ORIGINAL_HUE }}>original voice</span>
           ) : null}
           {!current.original && currentLocked && (
             <span className="flex items-center gap-1 text-[11px] text-slate-500 whitespace-nowrap" title="Locked: Sync again leaves it where it is">
