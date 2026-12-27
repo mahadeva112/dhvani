@@ -218,6 +218,20 @@ export const overlayRun = (
   return { frames, entries };
 };
 
+/** What is drawn over the video at one moment, as overlayRun draws it then: that picture alone, for the whole of `trim`. */
+export const overlayAt = (
+  cues: CaptionCue[],
+  words: SaidWord[],
+  style: Parameters<typeof overlayRun>[2],
+  texts: TextItem[],
+  trim: VideoTrim,
+  at: number,
+  cutFps = 0
+): ReturnType<typeof overlayRun> => {
+  const near = overlayRun(cues, words, style, texts, { start: at, end: at + 0.004 }, cutFps);
+  return { frames: [near.frames[near.entries[0].frame]], entries: [{ frame: 0, duration: trim.end - trim.start }] };
+};
+
 /** The captions alone as a run of pictures (no texts): each frame's caption, blank where there is none. */
 export const captionRun = (
   cues: CaptionCue[],

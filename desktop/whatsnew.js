@@ -5,11 +5,19 @@
  */
 window.WHATS_NEW = [
   {
-    version: '1.6.68',
+    version: '1.6.69',
     changes: [
       'Formats: say which videos each one is for, such as "question and answer reels", in the new line For which videos (Tools › Formats). Formats you saved before are as they were; add the line to them when you like.',
       'Video edit, Chat knows your formats. Say "make this a Satsang reel", in any language, and it goes on the video. Say only what kind of reel it is, and Chat takes the format that is for it, or asks you when it is not sure. It stays only after you press Keep.',
       'Claude, Codex and other AI apps pick a format the same way.',
+    ],
+  },
+  {
+    version: '1.6.68',
+    changes: [
+      'Claude, Codex, Antigravity and Cursor can now see the video they are editing. They look at the moment they changed, just as the MP4 will have it, and fix what is wrong before they say it is done. No MP4 has to be made first.',
+      'They now know everything Motion can do: solid 3D letters in marble, glass, wood or metal, fire, smoke, water, sparks and confetti, bending, and a moving camera. Just ask for it.',
+      'When you ask for an effect Dhvani does not have, the AI app is told so, and what there is instead.',
     ],
   },
   {
