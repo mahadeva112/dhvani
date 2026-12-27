@@ -33,6 +33,8 @@ export interface AutoDirectorPanelProps {
   /** The last run on this dub; null before any. */
   outcome: AutoFixOutcome | null;
   undone?: boolean;
+  /** Auto-fix is working out the lines now. */
+  working?: boolean;
   /** Lines that don't fit now: what the offer to run counts. */
   problems: number;
   /** True while Auto-fix's step is still the last change: Undo then takes back exactly it. */
@@ -335,7 +337,7 @@ export const AutoFixStrip: React.FC<{
 };
 
 export const AutoDirectorPanel: React.FC<AutoDirectorPanelProps> = (props) => {
-  const { outcome, undone, problems, canUndo, onRun, onUndo, onDismiss, retakeOffer, retake, retakeLine, onRetake, onStopRetake } = props;
+  const { outcome, undone, working = false, problems, canUndo, onRun, onUndo, onDismiss, retakeOffer, retake, retakeLine, onRetake, onStopRetake } = props;
   const [open, setOpen] = useState<null | 'changed' | 'left'>(null);
   const [asking, setAsking] = useState(false);
   if (!outcome && problems === 0) return null;
@@ -379,9 +381,10 @@ export const AutoDirectorPanel: React.FC<AutoDirectorPanelProps> = (props) => {
           <button
             type="button"
             onClick={onRun}
-            className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-[12.5px] font-medium text-white cursor-default"
+            disabled={working}
+            className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 border border-indigo-500 text-[12.5px] font-medium text-white cursor-default disabled:opacity-60"
           >
-            <SyncFixIcon className="w-3.5 h-3.5" /> Auto-fix
+            {working ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <SyncFixIcon className="w-3.5 h-3.5" />} Auto-fix
           </button>
         )}
         {outcome && !undone && changed > 0 && (
@@ -491,7 +494,7 @@ export const AutoDirectorPanel: React.FC<AutoDirectorPanelProps> = (props) => {
  * changed, what is left, Retake and Undo.
  */
 export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> & { /** With a border, as the buttons on the dub page's row over the timeline. */ framed?: boolean }> = ({ framed = false, ...props }) => {
-  const { outcome, undone, problems, canUndo, onRun, onUndo, retakeOffer, retake, retakeLine, onRetake, onStopRetake } = props;
+  const { outcome, undone, working = false, problems, canUndo, onRun, onUndo, retakeOffer, retake, retakeLine, onRetake, onStopRetake } = props;
   const [open, setOpen] = useState(false);
   const [windowTab, setWindowTab] = useState<null | 'changed' | 'left'>(null);
   const [asking, setAsking] = useState(false);
@@ -524,7 +527,7 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
     menu.style.top = `${anchor.bottom + 6}px`;
     menu.style.maxHeight = `${Math.max(160, window.innerHeight - anchor.bottom - 20)}px`;
   });
-  if (!outcome && problems === 0) return null;
+  if (!outcome && problems === 0 && !working) return null;
   const running = retake?.state === 'running';
   const changed = outcome?.changes.length ?? 0;
   const left = outcome?.left.length ?? 0;
@@ -549,7 +552,9 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
         ]
           .filter(Boolean)
           .join(' ');
-  const tip = !outcome
+  const tip = working && !running
+    ? 'Auto-fix is working. You can go on editing.'
+    : !outcome
     ? `Auto-fix: ${headline}. Free, the words never change.`
     : running
       ? 'Auto-fix: retaking lines'
@@ -571,7 +576,7 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
         onClick={() => setOpen((was) => !was)}
         className={`h-8 ${framed ? 'px-3 border border-slate-700 font-medium' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : framed ? 'text-slate-200' : 'text-slate-300'}`}
       >
-        {running ? <Loader2 className="w-4 h-4 animate-spin text-indigo-300" /> : <SyncFixIcon className="w-4 h-4 text-indigo-300" />}
+        {running || working ? <Loader2 className="w-4 h-4 animate-spin text-indigo-300" /> : <SyncFixIcon className="w-4 h-4 text-indigo-300" />}
         Auto-fix
         {fixed ? (
           <span className="min-w-4 h-4 px-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold inline-flex items-center justify-center">✓ {changed}</span>
@@ -594,7 +599,12 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
             </div>
             {detail && <div className="mt-0.5 text-[12px] text-slate-400">{detail}</div>}
           </div>
-          {!outcome && (
+          {working && !running && (
+            <div className="flex items-center gap-2 text-[12px] text-slate-300" role="status">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-300" aria-hidden="true" /> Working. You can go on editing.
+            </div>
+          )}
+          {!outcome && !working && (
             <div className="flex items-center gap-2">
               <WordsLocked />
               <span className="rounded-full bg-slate-800 px-2 py-px text-[11px] font-semibold text-slate-300">No credit</span>

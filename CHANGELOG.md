@@ -11,6 +11,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **The first `js:` expression no longer fails on a slow or busy computer.** Each one has 20 ms, and the first also paid for its engine starting, which could take all of it. The engine now starts before anything is timed. The limit is the same, and code that never ends is still stopped.
 
+### Auto-fix no longer freezes the window
+
+- **Auto-fix works beside you, not in front of you.** On a long dub it held the whole window still, 39 seconds on one of 1,471 lines. It now runs in the background: its button shows it is at work, and you can go on editing. A line you change meanwhile stays as you made it, and nothing moves under a line you are dragging.
+- **It is done much sooner.** Each try measures only the lines it touches, not the whole dub. What it changes is the same as before.
+- **An export, or an AI app's next command, waits for it**, so neither gets the dub half done.
+
 ### The right format for each kind of video
 
 - **A format says which videos it is for.** The Formats window has a new line, For which videos, such as "question and answer reels". Formats saved before are as they were, with the line empty.

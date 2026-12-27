@@ -410,7 +410,8 @@ import {
 import { refittedOptions } from './services/syncAutoFit';
 import { cameOutWorse, changeSyncSettings, driftForAi, findBestSync, syncSettingsForAi, tuneForAi, voicesAnew } from './services/agentSync';
 import { balanceLines, dubLetterRate } from './services/lineBalance';
-import { autoDirect, autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixTry } from './services/autoDirector';
+import { autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixResult, type AutoFixState, type AutoFixTry } from './services/autoDirector';
+import { autoDirectOffPage, pointerFree } from './services/autoFixRun';
 import { autoRetakeLimitsOf, notSameRead, planRetakes, retakeEstimate, takeSamples, type AutoRetakeLimits } from './services/autoRetake';
 import { markPausesAhead, needsPauseMarks, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, withPauseMarks } from './services/pauseMarks';
 import {
@@ -1136,6 +1137,10 @@ export default function App() {
   // The same, for work that outlives a render (Auto-fix's retakes).
   const autoFixRunsRef = useRef(autoFixRuns);
   autoFixRunsRef.current = autoFixRuns;
+  // Projects Auto-fix is working out now, off the page (services/autoFixRun.ts), and the run each waits on.
+  const [autoFixWorking, setAutoFixWorking] = useState<Record<string, boolean>>({});
+  const autoFixWorkRef = useRef<Record<string, Promise<unknown>>>({});
+  const autoFixSettledRef = useRef<(jobId?: string) => Promise<void>>(async () => undefined);
   // Stop pressed on Auto-fix's retakes, by project: no new read starts.
   const autoRetakeStopRef = useRef<Record<string, boolean>>({});
   // Projects whose Sync just ended with Auto-fix after Sync on: it runs once the synced dub is in the project.
@@ -4009,6 +4014,8 @@ export default function App() {
    * older dub is never handed out as the newest.
    */
   const dubReady = async (jobId: string): Promise<BatchJob> => {
+    // What Auto-fix is working out belongs in the file too.
+    await autoFixSettledRef.current(jobId);
     const jobNow = () => queueRef.current.find((j) => j.id === jobId);
     // Without its lines the dub is a file, with nothing to render into it.
     const due = () => Boolean(jobNow()?.syncRenderDue && jobNow()?.syncBank);
@@ -4106,19 +4113,75 @@ export default function App() {
   };
 
   /**
+   * What autoDirect makes of a project's dub, worked out off the page, and the
+   * project it is for. The user can go on editing meanwhile: a dub changed
+   * before the answer came is worked out again as it is then, so no edit is
+   * ever written over. Null when the project went, is being dubbed, or was
+   * synced again (or that Sync undone): the dub asked about is not there.
+   */
+  const workOutAutoFix = async (jobId: string, stateOf: (job: BatchJob) => AutoFixState | null, limits: AutoFixLimits): Promise<{ job: BatchJob; result: AutoFixResult } | null> => {
+    const projectNow = () => {
+      const job = queueRef.current.find((j) => j.id === jobId);
+      return !job?.syncBank || !job.syncBaseReport || syncRunRef.current?.projectId === jobId || WORKING.has(job.status) ? null : job;
+    };
+    const epoch = projectNow()?.syncEpoch ?? null;
+    for (;;) {
+      const job = projectNow();
+      const state = job && (job.syncEpoch ?? null) === epoch ? stateOf(job) : null;
+      if (!job || !state) return null;
+      const result = await autoDirectOffPage(state, limits);
+      // Not under a line being dragged: what the drag changed is then worked out again.
+      await pointerFree();
+      const now = projectNow();
+      const same = now && (['syncBank', 'syncBaseReport', 'syncEdits', 'syncTakes', 'syncPendingLines'] as const).every((field) => now[field] === job[field]);
+      if (now && same) return { job: now, result };
+    }
+  };
+
+  /** One Auto-fix at a time on a project: the next waits for the one before, and the button says it is at work. */
+  const whileAutoFixing = async <T,>(jobId: string, work: () => Promise<T>): Promise<T> => {
+    const before = autoFixWorkRef.current[jobId];
+    const mine = (async () => {
+      await before?.catch(() => undefined);
+      return work();
+    })();
+    autoFixWorkRef.current[jobId] = mine;
+    setAutoFixWorking((all) => ({ ...all, [jobId]: true }));
+    try {
+      return await mine;
+    } finally {
+      if (autoFixWorkRef.current[jobId] === mine) {
+        delete autoFixWorkRef.current[jobId];
+        setAutoFixWorking(({ [jobId]: _done, ...rest }) => rest);
+      }
+    }
+  };
+
+  /** Once no Auto-fix is at work on the project, or on any. */
+  const autoFixSettled = async (jobId?: string) => {
+    for (;;) {
+      const works = jobId === undefined ? Object.values(autoFixWorkRef.current) : [autoFixWorkRef.current[jobId]].filter(Boolean);
+      if (works.length === 0) return;
+      await Promise.allSettled(works);
+    }
+  };
+
+  autoFixSettledRef.current = autoFixSettled;
+
+  /**
    * Auto-fix (services/autoDirector.ts) on a synced project: the lines that
    * don't fit get a better take they already have, or a small move or
    * stretch, all as one step in the history, rendered once. No word changes
    * and no credit: nothing is voiced.
    */
-  const runAutoFix = (jobId: string, limits: AutoFixLimits): AutoFixRun | null => {
-    const job = queueRef.current.find((j) => j.id === jobId);
-    if (!job?.syncBank || !job.syncBaseReport) return null;
-    if (syncRunRef.current?.projectId === jobId || WORKING.has(job.status)) return null;
-    const { outcome, updates } = autoDirect(
-      { syncBank: job.syncBank, syncBaseReport: job.syncBaseReport, syncEdits: job.syncEdits, syncTakes: job.syncTakes, syncPendingLines: job.syncPendingLines },
+  const runAutoFix = (jobId: string, limits: AutoFixLimits): Promise<AutoFixRun | null> => whileAutoFixing(jobId, async () => {
+    const worked = await workOutAutoFix(
+      jobId,
+      (now) => now.syncBank && now.syncBaseReport ? { syncBank: now.syncBank, syncBaseReport: now.syncBaseReport, syncEdits: now.syncEdits, syncTakes: now.syncTakes, syncPendingLines: now.syncPendingLines } : null,
       limits
     );
+    if (!worked) return null;
+    const { job, result: { outcome, updates } } = worked;
     const undoKey = updates ? `auto-fix-${outcome.at}` : null;
     const lines: AutoFixRun['lines'] = {};
     if (updates) for (const change of outcome.changes) lines[change.key] = { before: autoFixLineState(job, change.key), after: autoFixLineState(updates, change.key) };
@@ -4136,7 +4199,11 @@ export default function App() {
     autoFixRunsRef.current = { ...autoFixRunsRef.current, [jobId]: run };
     setAutoFixRuns((runs) => ({ ...runs, [jobId]: run }));
     return run;
-  };
+  });
+
+  /** Auto-fix asked for by the button, or after Sync: an error is shown, not thrown. */
+  const startAutoFix = (jobId: string, limits: AutoFixLimits) =>
+    void runAutoFix(jobId, limits).catch((err) => reportError(err, { title: 'Auto-fix could not run', safe: 'Nothing in the dub was changed.' }));
 
   /** True while line `key` is still as Auto-fix left it: then it can be put back on its own. */
   const canPutBackAutoFix = (job: BatchJob | null | undefined, key: string) => {
@@ -4303,33 +4370,36 @@ export default function App() {
 
     // Pick among the takes and fit them, as one step.
     await waitFor(settled, 15000);
-    const job = queueRef.current.find((j) => j.id === jobId);
     const runNow = autoFixRunsRef.current[jobId] ?? run;
-    if (!job?.syncBank || !job.syncBaseReport) {
-      setRetake({ state: 'stopped', credits, current: undefined, held: held.length, rejected: rejected.length });
-      return;
-    }
-    const rate = job.syncBank.sampleRate;
-    const origin: Record<string, SyncEditPart[]> = {};
-    for (const [key, kept] of Object.entries(runNow.lines)) {
-      const now = job.syncBank.lines.find((l) => l.key === key);
-      if (kept.before.line && now && kept.before.line.hash === now.hash) origin[key] = partsOf(kept.before.edit ? { [key]: kept.before.edit } : null, kept.before.line, rate);
-    }
-    const result = autoDirect(
-      {
-        syncBank: job.syncBank,
-        syncBaseReport: job.syncBaseReport,
-        syncEdits: job.syncEdits,
-        syncTakes: job.syncTakes,
-        syncPendingLines: job.syncPendingLines,
+    const worked = await whileAutoFixing(jobId, () => workOutAutoFix(jobId, (now) => {
+      if (!now.syncBank || !now.syncBaseReport) return null;
+      const rate = now.syncBank.sampleRate;
+      const origin: Record<string, SyncEditPart[]> = {};
+      for (const [key, kept] of Object.entries(runNow.lines)) {
+        const line = now.syncBank.lines.find((l) => l.key === key);
+        if (kept.before.line && line && kept.before.line.hash === line.hash) origin[key] = partsOf(kept.before.edit ? { [key]: kept.before.edit } : null, kept.before.line, rate);
+      }
+      return {
+        syncBank: now.syncBank,
+        syncBaseReport: now.syncBaseReport,
+        syncEdits: now.syncEdits,
+        syncTakes: now.syncTakes,
+        syncPendingLines: now.syncPendingLines,
         ownEdits: Object.keys(runNow.lines),
         origin,
         rejectedTakes: rejected,
         retaken,
         held,
-      },
-      fixLimits
-    );
+      };
+    }, fixLimits)).catch((err) => {
+      reportError(err, { title: 'Auto-fix could not place the retakes', safe: 'The takes are kept with their lines; nothing else changed.' });
+      return null;
+    });
+    if (!worked?.job.syncBank || !worked.job.syncBaseReport) {
+      setRetake({ state: 'stopped', credits, current: undefined, held: held.length, rejected: rejected.length });
+      return;
+    }
+    const { job, result } = worked;
     const { updates } = result;
     const lines = { ...runNow.lines };
     if (updates) {
@@ -4345,7 +4415,7 @@ export default function App() {
     // One outcome for the whole run: each line's state before Auto-fix first touched it, and now.
     const changes = new Map<string, AutoFixChange>(runNow.outcome.changes.map((c) => [c.key, c]));
     for (const change of result.outcome.changes) changes.set(change.key, { ...change, before: changes.get(change.key)?.before ?? change.before });
-    const report = updates?.syncReport ?? measureEdits(job.syncBaseReport, job.syncBank, job.syncEdits);
+    const report = updates?.syncReport ?? measureEdits(job.syncBaseReport!, job.syncBank!, job.syncEdits);
     const outcome: AutoFixOutcome = {
       ...result.outcome,
       // The strip keeps how each line sat before Auto-fix first ran; after is now.
@@ -6176,9 +6246,9 @@ export default function App() {
       }
       if (syncRunRef.current?.projectId === id || syncingJobId === id || !job.syncBank || !job.syncBaseReport || WORKING.has(job.status)) continue;
       autoFixAfterSyncRef.current.delete(id);
-      runAutoFix(id, limits);
+      startAutoFix(id, limits);
     }
-    // runAutoFix reads the project from queueRef, as it is now.
+    // startAutoFix reads the project from queueRef, as it is now.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queue, syncingJobId]);
 
@@ -7429,6 +7499,8 @@ export default function App() {
   }, [syncingJobId, syncProgress, dubQueue, syncGuard, transcriptions]);
 
   const runAiCommand = async ({ tool, args, client }: BridgeCommand): Promise<unknown> => {
+    // Auto-fix at work after a Sync: its lines are about to change, so a command waits to see them as they will be.
+    if (tool !== 'list_projects' && tool !== 'project_status') await autoFixSettled();
     switch (tool) {
       case 'list_projects':
         return { projects: queueRef.current.map(summaryOf) };
@@ -8417,7 +8489,7 @@ export default function App() {
           return { ...autoFixForAi(now, autoFixRunsRef.current[job.id], null), note: 'Every line Auto-fix changed and nobody touched since is back as Sync left it. Takes voiced stay with their lines.' };
         }
         const limits = autoFixLimitsOf({ ...options, ...(args.move !== undefined && { autoFixMove: args.move }), ...(args.stretch !== undefined && { autoFixStretch: args.stretch }) }, fitsToVoice());
-        const run = runAutoFix(job.id, limits);
+        const run = await runAutoFix(job.id, limits);
         if (!run) throw new Error('Auto-fix could not run: the project is busy. Try again when it is done.');
         const now = queueRef.current.find((j) => j.id === job.id) ?? job;
         return autoFixForAi(now, run, autoRetakeOffer(now, autoRetakeLimitsOf(options), autoFixRunsRef.current));
@@ -9518,7 +9590,8 @@ export default function App() {
           autoFix={activeJob && autoFixRuns[activeJob.id]?.epoch === (activeJob.syncEpoch ?? null) ? autoFixRuns[activeJob.id] : null}
           autoFixCanUndo={canUndoAutoFix(activeJob)}
           autoFixCanPutBack={(key) => canPutBackAutoFix(activeJob, key)}
-          onAutoFixRun={(limits) => activeJob && runAutoFix(activeJob.id, limits)}
+          onAutoFixRun={(limits) => activeJob && startAutoFix(activeJob.id, limits)}
+          autoFixWorking={Boolean(activeJob && autoFixWorking[activeJob.id])}
           onAutoFixUndo={() => activeJob && void undoAutoFix(activeJob.id)}
           onAutoFixPutBack={(key) => activeJob && putBackAutoFix(activeJob.id, [key])}
           autoFixRetakeOffer={(limits) => autoRetakeOffer(activeJob, limits)}

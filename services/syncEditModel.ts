@@ -387,34 +387,72 @@ export const hasEdits = (edits: SyncEdits | null | undefined) => Boolean(edits &
 export const isEdited = (edits: SyncEdits | null | undefined, key: string) => Boolean(edits && edits[key]);
 
 /**
- * Where a line's words land with its edits: from its first word to its last,
- * over the parts that still play some of them. Null when none does.
+ * The parts of a line that say some of its words, each by its place in
+ * `parts`, and from where to where in its samples it says them. Copies
+ * (Alt + drag) play again somewhere else: the line is where its own parts
+ * speak, unless only copies speak it.
  */
-export const spokenSpan = (line: SyncBankLine, parts: SyncEditPart[]): { start: number; end: number } | null => {
-  // Copies (Alt + drag) play again somewhere else: the line is where its own parts speak, unless only copies speak it.
-  if (parts.some((part) => part.copy)) {
-    const own = wordSpan(line, parts.filter((part) => !part.copy));
-    if (own) return own;
-  }
-  return wordSpan(line, parts);
-};
-
-const wordSpan = (line: SyncBankLine, parts: SyncEditPart[]): { start: number; end: number } | null => {
-  let start = Infinity;
-  let end = -Infinity;
-  for (const part of parts) {
+export const spokenParts = (line: SyncBankLine, parts: SyncEditPart[]): { index: number; from: number; to: number }[] => {
+  const said: { index: number; from: number; to: number }[] = [];
+  parts.forEach((part, index) => {
     // A copy with samples of its own has its words where those have them.
     const own = part.audio ?? line;
     const first = own.lead;
     const last = own.lead + own.speech;
-    if (part.muted || part.to <= first || part.from >= last) continue;
-    start = Math.min(start, partTime(part, Math.max(part.from, first)));
-    end = Math.max(end, partTime(part, Math.min(part.to, last)));
+    if (part.muted || part.to <= first || part.from >= last) return;
+    said.push({ index, from: Math.max(part.from, first), to: Math.min(part.to, last) });
+  });
+  const own = said.filter(({ index }) => !parts[index].copy);
+  return own.length > 0 ? own : said;
+};
+
+/**
+ * Where a line's words land with its edits: from its first word to its last,
+ * over the parts that still play some of them. Null when none does.
+ */
+export const spokenSpan = (line: SyncBankLine, parts: SyncEditPart[]): { start: number; end: number } | null => {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const { index, from, to } of spokenParts(line, parts)) {
+    start = Math.min(start, partTime(parts[index], from));
+    end = Math.max(end, partTime(parts[index], to));
   }
   return Number.isFinite(start) ? { start, end } : null;
 };
 
 const percentile = (sorted: number[], p: number) => (sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]);
+
+/** Unit `n` of Sync's report as its line's words now land. */
+const measureUnit = (base: SyncReport, n: number, line: SyncBankLine, edits: SyncEdits | null | undefined, sampleRate: number): SyncUnitReport => {
+  const unit = base.units[n];
+  // Taken off with its piece of V1: not said, on purpose.
+  if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
+  const span = spokenSpan(line, partsOf(edits, line, sampleRate));
+  const wordTiming = unit.wordTiming ? { status: 'unavailable' as const, reason: 'Timing was edited or a take changed after verification. Sync again with word verification enabled.' } : undefined;
+  if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
+  const nextStart = base.units[n + 1]?.srcStart ?? null;
+  const offset = span.start - unit.srcStart;
+  const overrun = nextStart === null ? 0 : Math.max(0, span.end - nextStart);
+  return {
+    ...unit,
+    wordTiming,
+    // Sync's timing conflict was about where it put the line; the user has placed it since.
+    timingConflict: null,
+    placedStart: span.start,
+    placedEnd: span.end,
+    offset,
+    overrun,
+    inSync: Math.abs(offset) <= base.tolerance && overrun <= base.tolerance,
+    silent: false,
+    late: offset > base.join.maxLateStart,
+  };
+};
+
+/** The unit with its join to the next line that speaks. A join nobody changed keeps Sync's verdict (which allows overlaps kept from the original). */
+const withJoin = (unit: SyncUnitReport, join: number | null, base: SyncReport): SyncUnitReport =>
+  join === unit.joinAfter || (join !== null && unit.joinAfter !== null && Math.abs(join - unit.joinAfter) < 1e-6)
+    ? unit
+    : { ...unit, joinAfter: join, tightJoin: join !== null && join < base.join.flagJoin };
 
 /**
  * The sync report for the edited dub, worked out from Sync's own report:
@@ -426,33 +464,12 @@ const percentile = (sorted: number[], p: number) => (sorted.length === 0 ? 0 : s
 export const measureEdits = (base: SyncReport, bank: SyncBank, edits: SyncEdits | null | undefined, remeasure: string[] = []): SyncReport => {
   if (!hasEdits(edits) && remeasure.length === 0) return base;
   const lineByKey = new Map(bank.lines.map((line) => [line.key, line]));
-  const tolerance = base.tolerance;
   // Lines measured again although nobody edited them: a new take put in their place (syncTakesService.ts).
   const again = new Set(remeasure);
   const units: SyncUnitReport[] = base.units.map((unit, n) => {
     const line = lineByKey.get(unit.key);
     if (!line || (!edits?.[unit.key] && !again.has(unit.key))) return unit;
-    // Taken off with its piece of V1: not said, on purpose.
-    if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
-    const span = spokenSpan(line, partsOf(edits, line, bank.sampleRate));
-    const wordTiming = unit.wordTiming ? { status: 'unavailable' as const, reason: 'Timing was edited or a take changed after verification. Sync again with word verification enabled.' } : undefined;
-    if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
-    const nextStart = base.units[n + 1]?.srcStart ?? null;
-    const offset = span.start - unit.srcStart;
-    const overrun = nextStart === null ? 0 : Math.max(0, span.end - nextStart);
-    return {
-      ...unit,
-      wordTiming,
-      // Sync's timing conflict was about where it put the line; the user has placed it since.
-      timingConflict: null,
-      placedStart: span.start,
-      placedEnd: span.end,
-      offset,
-      overrun,
-      inSync: Math.abs(offset) <= tolerance && overrun <= tolerance,
-      silent: false,
-      late: offset > base.join.maxLateStart,
-    };
+    return measureUnit(base, n, line, edits, bank.sampleRate);
   });
 
   // Joins between the words of each line and the next one that still speaks.
@@ -462,11 +479,9 @@ export const measureEdits = (base: SyncReport, bank: SyncBank, edits: SyncEdits 
     const next = spoken[n + 1];
     if (next) joinAfter.set(unit.key, (next.placedStart as number) - (unit.placedEnd as number));
   });
-  // A join nobody changed keeps Sync's verdict (which allows overlaps kept from the original).
   const withJoins = units.map((unit) => {
     const join = joinAfter.has(unit.key) ? (joinAfter.get(unit.key) as number) : null;
-    if (join === unit.joinAfter || (join !== null && unit.joinAfter !== null && Math.abs(join - unit.joinAfter) < 1e-6)) return unit;
-    return { ...unit, joinAfter: join, tightJoin: join !== null && join < base.join.flagJoin };
+    return withJoin(unit, join, base);
   });
 
   // Parts of different lines playing over each other.
@@ -502,6 +517,123 @@ export const measureEdits = (base: SyncReport, bank: SyncBank, edits: SyncEdits 
       }),
     },
   };
+};
+
+/** A part that plays, where it starts and ends, and its place in the bank (what a tie in the sort goes by). */
+interface PlacedPart {
+  start: number;
+  end: number;
+  line: number;
+  part: number;
+}
+
+/**
+ * The dub measured for something that tries many small changes one after the
+ * other (Auto-fix): remeasureDub measures only the lines a change touched,
+ * where measureEdits goes over every line. `report` has every line as
+ * measureEdits gives it; of its summary only `inSync` and `overlaps` are kept
+ * up, so what is put in the project is still measured by measureEdits.
+ */
+export interface DubMeasure {
+  report: SyncReport;
+  base: SyncReport;
+  bank: SyncBank;
+  /** The units before their joins. */
+  raw: SyncUnitReport[];
+  units: SyncUnitReport[];
+  /** Every part that plays, in the order they start. */
+  placed: PlacedPart[];
+  inSync: number;
+  unitAt: Map<string, number>;
+  lineAt: Map<string, number>;
+}
+
+const byStart = (a: PlacedPart, b: PlacedPart) => a.start - b.start || a.line - b.line || a.part - b.part;
+
+const speaks = (unit: SyncUnitReport) => unit.placedStart !== null && unit.placedEnd !== null;
+
+/** Unit `n` with its join, from the units before their joins. */
+const joined = (raw: SyncUnitReport[], n: number, base: SyncReport) => {
+  let join: number | null = null;
+  if (speaks(raw[n])) {
+    let next = n + 1;
+    while (next < raw.length && !speaks(raw[next])) next++;
+    if (next < raw.length) join = (raw[next].placedStart as number) - (raw[n].placedEnd as number);
+  }
+  return withJoin(raw[n], join, base);
+};
+
+const placedParts = (bank: SyncBank, line: number, edits: SyncEdits | null | undefined): PlacedPart[] =>
+  partsOf(edits, bank.lines[line], bank.sampleRate).flatMap((part, n) => (part.muted ? [] : [{ start: part.start, end: partEnd(part), line, part: n }]));
+
+/** The measure's report. With no edits it is Sync's own, as in measureEdits. */
+const measureOf = (measure: Omit<DubMeasure, 'report'>, edits: SyncEdits | null | undefined): DubMeasure => {
+  const { base, units, placed, inSync } = measure;
+  if (!hasEdits(edits)) return { ...measure, report: base };
+  let overlaps = 0;
+  for (let i = 1; i < placed.length; i++) if (placed[i].start < placed[i - 1].end - 1e-6) overlaps++;
+  return { ...measure, report: { ...base, units, summary: { ...base.summary, inSync, overlaps } } };
+};
+
+/** The whole dub measured, to be measured on from by remeasureDub. */
+export const measureDub = (base: SyncReport, bank: SyncBank, edits: SyncEdits | null | undefined): DubMeasure => {
+  const lineAt = new Map(bank.lines.map((line, i) => [line.key, i]));
+  const raw = base.units.map((unit, n) => {
+    const line = lineAt.get(unit.key);
+    return line === undefined || !edits?.[unit.key] ? unit : measureUnit(base, n, bank.lines[line], edits, bank.sampleRate);
+  });
+  return measureOf(
+    {
+      base,
+      bank,
+      raw,
+      units: raw.map((_, n) => joined(raw, n, base)),
+      placed: bank.lines.flatMap((_, i) => placedParts(bank, i, edits)).sort(byStart),
+      inSync: raw.filter((unit) => unit.inSync).length,
+      unitAt: new Map(base.units.map((unit, n) => [unit.key, n])),
+      lineAt,
+    },
+    edits
+  );
+};
+
+/** The dub measured again with `edits`, which differ from the edits of `from` in the lines `keys` and nowhere else. */
+export const remeasureDub = (from: DubMeasure, edits: SyncEdits | null | undefined, keys: string[]): DubMeasure => {
+  const { base, bank, unitAt, lineAt } = from;
+  // Two lines under one key: which of them a key means is measureDub's to say.
+  if (unitAt.size !== base.units.length || lineAt.size !== bank.lines.length) return measureDub(base, bank, edits);
+  const raw = [...from.raw];
+  const units = [...from.units];
+  let { inSync } = from;
+  const changed: number[] = [];
+  const lines = new Set<number>();
+  for (const key of keys) {
+    const line = lineAt.get(key);
+    if (line === undefined || lines.has(line)) continue;
+    lines.add(line);
+    const n = unitAt.get(key);
+    if (n === undefined) continue;
+    raw[n] = edits?.[key] ? measureUnit(base, n, bank.lines[line], edits, bank.sampleRate) : base.units[n];
+    inSync += Number(raw[n].inSync) - Number(from.raw[n].inSync);
+    changed.push(n);
+  }
+  for (const n of changed) {
+    units[n] = joined(raw, n, base);
+    // The line before it that speaks joins on to it.
+    let prev = n - 1;
+    while (prev >= 0 && !speaks(raw[prev])) prev--;
+    if (prev >= 0) units[prev] = joined(raw, prev, base);
+  }
+  const fresh = [...lines].flatMap((line) => placedParts(bank, line, edits)).sort(byStart);
+  const placed: PlacedPart[] = [];
+  let f = 0;
+  for (const part of from.placed) {
+    if (lines.has(part.line)) continue;
+    while (f < fresh.length && byStart(fresh[f], part) < 0) placed.push(fresh[f++]);
+    placed.push(part);
+  }
+  while (f < fresh.length) placed.push(fresh[f++]);
+  return measureOf({ base, bank, raw, units, placed, inSync, unitAt, lineAt }, edits);
 };
 
 /**

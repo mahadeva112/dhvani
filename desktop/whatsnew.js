@@ -7,6 +7,7 @@ window.WHATS_NEW = [
   {
     version: '1.6.70',
     changes: [
+      'Auto-fix no longer freezes Dhvani on a long dub, and it is done much sooner. A dub of about 1,500 lines could hold the window still for a minute; now you can go on editing while it works. What it fixes is the same as before.',
       'Formats: say which videos each one is for, such as "question and answer reels", in the new line For which videos (Tools › Formats). Formats you saved before are as they were; add the line to them when you like.',
       'Video edit, Chat knows your formats. Say "make this a Satsang reel", in any language, and it goes on the video. Say only what kind of reel it is, and Chat takes the format that is for it, or asks you when it is not sure. It stays only after you press Keep.',
       'Claude, Codex and other AI apps pick a format the same way.',
