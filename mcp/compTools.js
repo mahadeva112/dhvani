@@ -19,7 +19,14 @@ const engine = () =>
     import('../services/comp/value.ts'),
     import('../services/comp/dynamics.ts'),
     import('../services/comp/unread.ts'),
-  ]).then(([presets, ops, lottie, model, effects, value, dynamics, unread]) => ({ presets, ops, lottie, model, effects, value, dynamics, unread }));
+  ]).then(
+    ([presets, ops, lottie, model, effects, value, dynamics, unread]) => ({ presets, ops, lottie, model, effects, value, dynamics, unread }),
+    (err) => {
+      // The app brings its own Node; the zip runs on the one installed there, and an older one does not read .ts files.
+      if (err?.code !== 'ERR_UNKNOWN_FILE_EXTENSION') throw err;
+      throw new Error(`Motion comps need Node.js 22.18 or newer, and this is ${process.version}. Every other Dhvani tool works. Install a newer Node.js from https://nodejs.org and start the AI app again.`);
+    }
+  );
 
 /**
  * What a layer can be besides flat words and shapes: read with

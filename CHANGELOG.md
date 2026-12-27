@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The plain zip works with AI apps
+
+- **Claude, Codex, Antigravity and Cursor can start Dhvani's tools from the zip bundle** (`dhvani-x.y.z.zip`). Files they need were left out of it, so they stopped at once. The Windows, Mac and Linux apps always had them.
+- **A file for expression tags was missing there too**, and is in now.
+- **Motion titles from an AI app need Node.js 22.18 or newer in the zip.** With an older one the AI app is told so; everything else works from Node.js 20.
+
 ### Auto-fix no longer freezes the window
 
 - **Auto-fix works beside you, not in front of you.** On a long dub it held the whole window still, 39 seconds on one of 1,471 lines. It now runs in the background: its button shows it is at work, and you can go on editing. A line you change meanwhile stays as you made it, and nothing moves under a line you are dragging.
