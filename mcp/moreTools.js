@@ -7,6 +7,7 @@
  */
 
 import { z } from 'zod';
+import { VIDEO_EFFECT_HELP, withMade } from './compTools.js';
 
 const FOLLOW = 'Returns at once; follow dhvani_app_project_status until task.state is done.';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -39,11 +40,12 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
       'With Link on, the dub, captions and texts over V1 go along. Read again after each change: the numbers move. Free.',
     { projectId, action: z.enum(['read', 'move', 'swap', 'delete', 'close_gap', 'trim', 'sound_trim', 'sound_reset', 'sound_meet', 'cut_all', 'move_after']).optional(),
       piece: z.number().int().min(1).optional(), other: z.number().int().min(1).optional(), to: secs, by: z.number().optional(), at: secs, side: z.enum(['start', 'end', 'roll']).optional(), ripple: z.boolean().optional() });
-  plain('dhvani_app_v1_effects', 'v1_effects', 'Effects on the project\'s own video',
-    'Green screen, glitch, speed ramp, motion blur and stabilising on a stretch of V1 (dhvani_app_clips does it for clips on V2 and up). Without set: what is on. ' +
+  reg('dhvani_app_v1_effects', 'Effects on the project\'s own video',
+    'Motion\'s effects and your own, green screen, glitch, speed ramp, motion blur and stabilising on a stretch of V1 (dhvani_app_clips does it for clips on V2 and up). Without set: what is on. ' +
       'set: {chroma {color, strength 0-1, spill 0-1}, bg {color} (what shows where the green was), glitch {amount 0-1, every (seconds), seed}, motionBlur 0-1, ' +
-      'stabilise true, ramp [{t, v (speed)}], slow: blend|smooth}; null takes one off. start and end: the stretch, all of V1 when left out. clear: true takes all off there. Free.',
-    { projectId, start: secs, end: secs, set: z.record(z.string(), z.any()).optional(), clear: z.boolean().optional() });
+      'stabilise true, ramp [{t, v (speed)}], slow: blend|smooth, effects (below)}; null takes one off. start and end: the stretch, all of V1 when left out. clear: true takes all off there. ' + VIDEO_EFFECT_HELP + ' Free.',
+    { projectId, start: secs, end: secs, set: z.record(z.string(), z.any()).optional(), clear: z.boolean().optional() }, CHANGE,
+    async (a) => inApp('v1_effects', a.set ? { ...a, set: await withMade(a.set, inApp) } : a));
   plain('dhvani_app_sound', 'sound', 'EQ, compressor and master',
     'The Audio panel of Video edit. Without set: what is on. track: dub, original, music or master. set, for a track: {gain (dB), pan -100..100, noise, hum, echo, deEss (0-100 each), ' +
       'lowCut (Hz), gate (dB, below 0), eq (five levels in dB: 120 Hz, 400 Hz, 1, 3 and 8 kHz), comp {threshold, ratio, attack, release, makeup}, duck and duckDb (original and music only: dips under the dub)}; ' +

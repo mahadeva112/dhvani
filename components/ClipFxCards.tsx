@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Activity, Columns2, Gauge, Scan, Vibrate, Wind, Zap } from 'lucide-react';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { Select } from './Select';
+import { VideoEffectsCard } from './VideoEffectsCard';
+import { cleanEffects } from '../services/videoEffects';
 import type { TextTracker } from './AutoTools';
 import { RAMP_PRESETS, SHAKE_KINDS, SPLIT_SLOTS, cleanRamp, rampSpeedAt, shakeKeys, splitPlace } from '../server/lib/clipFx.js';
 import { isSlowMotion, type SlowMotion } from '../services/videoEdit';
@@ -218,7 +220,8 @@ export const ClipFxCards: React.FC<{
   /** Speed ramp and split screen sit with the picture's size and speed ('video'); the rest are the Effects tab. */
   part: 'video' | 'effects';
   focus?: CardFocus;
-}> = ({ clip, limit, playhead, frameAspect, onChange, tracker, videoUrl, part, focus }) => {
+  onSeek?: (time: number) => void;
+}> = ({ clip, limit, playhead, frameAspect, onChange, tracker, videoUrl, part, focus, onSeek }) => {
   const lit = (card: string) => (focus?.card === card ? focus.n : 0);
   const aspect = useAspect(clip);
   const [shake, setShake] = useState(SHAKE_KINDS[0].id);
@@ -252,6 +255,14 @@ export const ClipFxCards: React.FC<{
 
       {part === 'effects' && (
       <>
+      <VideoEffectsCard
+        effects={cleanEffects(clip.effects)}
+        onChange={(effects) => onChange({ ...clip, effects, effectsFrom: effects ? clip.effectsFrom : undefined })}
+        time={under ? playhead - clip.start + (clip.effectsFrom ?? 0) : null}
+        onSeek={onSeek && ((t) => onSeek(clip.start + t - (clip.effectsFrom ?? 0)))}
+        aspect={aspect ?? 16 / 9}
+        focusKey={lit('Motion effects')}
+      />
       <ChromaCard chroma={clip.chroma} onChange={(chroma) => onChange({ ...clip, chroma })} focusKey={lit('Green screen')} tip="That colour goes see-through, showing the tracks under it." />
       <GlitchCard glitch={clip.glitch} onChange={(glitch) => onChange({ ...clip, glitch })} focusKey={lit('Glitch')} />
       <MotionBlurCard amount={clip.motionBlur} onChange={(motionBlur) => onChange({ ...clip, motionBlur })} focusKey={lit('Motion blur')} tip="The MP4 blends neighbouring frames, so anything fast smears. The preview shows it on the clip's own keyframed moves." />

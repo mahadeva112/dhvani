@@ -1,5 +1,5 @@
 import React from 'react';
-import { Activity, Columns2, Droplets, Gauge, Layers, Scan, Vibrate, Video, Wind, Zap } from 'lucide-react';
+import { Activity, Columns2, Droplets, Gauge, Layers, Scan, Sparkles, Vibrate, Video, Wind, Zap } from 'lucide-react';
 import { startCardDrag } from './LibraryMarks';
 import { AddsTo, LibraryTile, TileGrid, TileHead, TileIcon } from './LibraryTile';
 import { shakeClip } from './ClipFxCards';
@@ -13,10 +13,11 @@ import { videoInsertEnd, type VideoInsert } from '../services/videoEdit';
  * (ClipPanel, ClipFxCards).
  */
 
-export type ClipFxId = 'chroma' | 'glitch' | 'motionBlur' | 'blur' | 'shake' | 'follow' | 'stabilise' | 'ramp' | 'split' | 'mask';
+export type ClipFxId = 'motion' | 'chroma' | 'glitch' | 'motionBlur' | 'blur' | 'shake' | 'follow' | 'stabilise' | 'ramp' | 'split' | 'mask';
 type Icon = React.ComponentType<{ className?: string }>;
 
 export const CLIP_FX: { id: ClipFxId; label: string; group: string; icon: Icon; hint: string; /** The Inspector's tab and card that set it. */ tab: 'effects' | 'video'; card: string }[] = [
+  { id: 'motion', label: 'Motion effect', group: 'On the picture', icon: Sparkles, hint: 'Glow, warp, blur, mosaic and the ones made with AI, on the video itself', tab: 'effects', card: 'Motion effects' },
   { id: 'chroma', label: 'Green screen', group: 'On the picture', icon: Scan, hint: 'One colour goes see-through', tab: 'effects', card: 'Green screen' },
   { id: 'glitch', label: 'Glitch', group: 'On the picture', icon: Zap, hint: 'Short digital breaks', tab: 'effects', card: 'Glitch' },
   { id: 'motionBlur', label: 'Motion blur', group: 'On the picture', icon: Wind, hint: 'Fast moves smear', tab: 'effects', card: 'Motion blur' },
@@ -38,7 +39,7 @@ export const findClipFx = (query: string) => {
 };
 
 /** What V1, the video itself, can have too (V1FxPanel): the rest need a clip over it. */
-export const V1_FX: ClipFxId[] = ['chroma', 'glitch', 'motionBlur', 'shake', 'stabilise', 'ramp'];
+export const V1_FX: ClipFxId[] = ['motion', 'chroma', 'glitch', 'motionBlur', 'shake', 'stabilise', 'ramp'];
 
 /** The clip with the effect on, as a first click sets it; null when it needs a choice in its card first, or cannot go on this clip. */
 export const withClipFx = (clip: VideoInsert, id: ClipFxId, limit: number): VideoInsert | null => {

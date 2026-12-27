@@ -7,7 +7,7 @@
  * per-request override header and is never required for the app to work.
  */
 
-const API_BASE = '/api';
+export const API_BASE = '/api';
 
 /** Placeholder shown in the UI when the backend holds the key. */
 export const SERVER_MANAGED_KEY = '__server_managed_key__';

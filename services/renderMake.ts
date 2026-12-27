@@ -1,7 +1,7 @@
 import { DEFAULT_CAPTION_STYLE } from './captionStyle';
 import { floatWav } from './backgroundStems';
-import { exportVideoMp4 } from './videoExport';
-import { renderKey, renderSpan, v1RenderKey, type ClipRender, type V1Parts, type V1Render } from './rendered';
+import { EFFECTS_PART, exportVideoMp4 } from './videoExport';
+import { renderKey, renderParts, renderSpan, v1RenderKey, type ClipRender, type V1Parts, type V1Render } from './rendered';
 import type { ClipTransform, VideoInsert } from './videoEdit';
 import type { V1Runs } from './v1Runs';
 
@@ -46,18 +46,21 @@ const shareOf = (onProgress: (share: number) => void) => {
   let cut = false;
   return (p: { phase: string; share: number }) => {
     if (p.phase === 'person') cut = true;
+    // Effects are drawn in the first part of the making (services/videoExport.ts EFFECTS_PART).
+    if (p.phase === 'effects') p = { phase: 'encode', share: p.share * EFFECTS_PART };
     onProgress(p.phase === 'person' ? p.share * 0.6 : p.phase === 'encode' ? (cut ? 0.62 : 0.05) + p.share * (cut ? 0.38 : 0.95) : cut ? 0.61 : 0.02);
   };
 };
 const base = { captions: [], words: [], style: DEFAULT_CAPTION_STYLE, burn: false, quality: 'high' as const, name: 'made', keepHere: true, autoDialogue: false };
 
 /** One clip rendered. */
-export const makeClipRender = async (clip: VideoInsert, { signal, onProgress }: Making): Promise<ClipRender> => {
+export const makeClipRender = async (given: VideoInsert, { signal, onProgress }: Making): Promise<ClipRender> => {
+  const clip = renderParts(given);
   const span = renderSpan(clip);
-  const key = renderKey(clip);
+  const key = renderKey(given);
   const plain: VideoInsert = {
     id: clip.id, file: clip.file, duration: clip.duration, start: 0, track: 2, from: span.from, length: span.length,
-    ...(clip.speed && { speed: clip.speed }), ...(clip.ramp && { ramp: clip.ramp }), ...(clip.slow && { slow: clip.slow }), ...(clip.stabilise && { stabilise: true }), ...(clip.freeze && { freeze: true }), ...(clip.look && { look: clip.look }),
+    ...(clip.speed && { speed: clip.speed }), ...(clip.ramp && { ramp: clip.ramp }), ...(clip.slow && { slow: clip.slow }), ...(clip.stabilise && { stabilise: true }), ...(clip.freeze && { freeze: true }), ...(clip.look && { look: clip.look }), ...(clip.effects && { effects: clip.effects, effectsFrom: clip.effectsFrom }),
   };
   const made = await exportVideoMp4({
     ...base, video: clip.file, videoName: clip.file.name, inserts: [plain], videoTracks: { v1Off: true }, insertLimit: span.length, dub: silence(span.length), trim: { start: 0, end: span.length },
