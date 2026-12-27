@@ -273,9 +273,9 @@ videoExportRouter.get(
   asyncHandler(async (req, res) => {
     localOnly(req);
     const dir = jobDir(req.params.id);
-    const file = dir && ['made.mp4', 'made.webm'].map((n) => path.join(dir, n)).find((f) => fs.existsSync(f));
+    const file = dir && ['made.mp4', 'made.webm', 'made.mov'].map((n) => path.join(dir, n)).find((f) => fs.existsSync(f));
     if (!file) throw new ApiError('That render is not there any more.', { status: 404, code: 'export_gone' });
-    res.sendFile(file, { headers: { 'Content-Type': file.endsWith('.webm') ? 'video/webm' : 'video/mp4', 'Cache-Control': 'no-store' } });
+    res.sendFile(file, { headers: { 'Content-Type': file.endsWith('.webm') ? 'video/webm' : file.endsWith('.mov') ? 'video/quicktime' : 'video/mp4', 'Cache-Control': 'no-store' } });
   })
 );
 

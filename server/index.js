@@ -9,6 +9,7 @@ import compression from 'compression';
 import rateLimit from 'express-rate-limit';
 import { config, ROOT_DIR, CONFIG_DIR, CONFIG_FILE, keySource, translationSetup } from './env.js';
 import { logger } from './logger.js';
+import { freeLocalWork } from './lib/freeLocalWork.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { healthRouter } from './routes/health.js';
 import { settingsRouter } from './routes/settings.js';
@@ -188,30 +189,7 @@ if (config.rateLimitPerMinute > 0) {
       limit: config.rateLimitPerMinute,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
-      // Spelling lookups fire on every keystroke and would exhaust the budget meant for AI calls.
-      // Progress polls (GET …/jobs/:id) are free local reads; a continuous-read dub runs two
-      // 700 ms pollers (~170 a minute), which alone used up the budget and failed long dubs.
-      // Line-by-line voice change fetches each changed clip (GET /sync/audio/:id) beside its
-      // POST, ~90 a minute each, and timeline edits render locally ~60 a minute; neither
-      // reaches a provider, so only the paid POST counts.
-      skip: (req) =>
-        req.path === '/health' ||
-        req.path === '/client-log' ||
-        req.path === '/transliterate' ||
-        req.path.startsWith('/settings') ||
-        // Dub many: the window asks how far it is all along; what it sends to a provider goes by the paid routes.
-        req.path === '/batch' ||
-        req.path.startsWith('/batch/') ||
-        // AI apps working in the window: each call is three local requests, and an answer turned away here had the window do its command twice.
-        // What a command sends to a provider goes by the paid routes, which count.
-        req.path.startsWith('/agent/app/') ||
-        req.path === '/sync/edit/render' ||
-        // MP4 export sends one PUT per caption picture (a 10-minute video has hundreds); all local ffmpeg work.
-        (req.method === 'PUT' && /^\/video-export\/[^/]+\/files\/[^/]+$/.test(req.path)) ||
-        (req.method === 'GET' && /\/jobs\/[^/]+(\/result)?$/.test(req.path)) ||
-        (req.method === 'GET' && /^\/sync\/audio\/[^/]+$/.test(req.path)) ||
-        // An open original is read a stretch at a time (hundreds of Ranges to draw a long one); never a provider.
-        /^\/media\/originals(\/[^/]+(\/hold)?)?$/.test(req.path),
+      skip: freeLocalWork,
       message: {
         error: {
           message:

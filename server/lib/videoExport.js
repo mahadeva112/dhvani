@@ -16,6 +16,7 @@ import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrang
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { EFFECT_NAME, clearFilter, passMatrix, passSize, throughPage } from './pageEffects.js';
+import { SAYS_709, graph709, matrixOf, to709 } from './colourMatrix.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
 import { blurFrames, chromaGeq, chromaMatrix, cleanChroma, cleanRamp, glitchFilters, rampSetpts, rampSource, rampSteps, tiltExpr, TILT_DEPTH, windowMask } from './clipFx.js';
 
@@ -716,6 +717,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   read.push(...whole);
   // With its effects drawn on it, it is a file of exactly this stretch, see-through where they left it so.
   const filters = clip.madeFile ? ['setpts=PTS-STARTPTS', clearFilter(`mk${(personMade += 1)}`), ...whole] : [...read];
+  if (!clip.hdr) filters.push(...to709(clip.matrix));
   // One side of the person coloured, and what is behind them blurred, on the file's own frames; `CUT_AT` is the cut's input once it has a number.
   if (clip.person && clip.width > 0 && clip.height > 0) {
     const p = clip.person;
@@ -924,9 +926,9 @@ const mainFxRead = (fx, at, { fps, hdr }) => {
  * stretch (`input`), its effects drawn at the file's size, laid over the
  * picture so far (`base`), into `output`. `size` is the file's picture.
  */
-export const mainFxFilters = (fx, at, { input, image = null, base, output, name, start, size, fps = 30, hdr = false }) => {
+export const mainFxFilters = (fx, at, { input, image = null, base, output, name, start, size, fps = 30, hdr = false, matrix = null }) => {
   const out = [];
-  const pre = mainFxRead(fx, at, { fps, hdr });
+  const pre = [...(hdr ? [] : to709(matrix)), ...mainFxRead(fx, at, { fps, hdr })];
   const post = [];
   if (fx.glitch) post.push(...glitchFilters(fx.glitch, at.from0, size.width, fx.glitchAmount));
   if (blurFrames(fx.motionBlur) > 1) post.push(`tmix=frames=${blurFrames(fx.motionBlur)}`);
@@ -937,7 +939,7 @@ export const mainFxFilters = (fx, at, { input, image = null, base, output, name,
     out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]format=rgba,${chromaGeq(chromaMatrix(fx.chroma))}[${name}k]`);
     let behind = `[${name}c]`;
     if (image) {
-      out.push(`${image}scale=${size.width}:${size.height}:force_original_aspect_ratio=increase,crop=${size.width}:${size.height},setsar=1[${name}i]`, `${behind}[${name}i]overlay=0:0:eof_action=repeat[${name}d]`);
+      out.push(`${image}${matrix ? 'scale=in_color_matrix=bt601,format=gbrp,' : ''}scale=${size.width}:${size.height}:force_original_aspect_ratio=increase,crop=${size.width}:${size.height},setsar=1[${name}i]`, `${behind}[${name}i]overlay=0:0:eof_action=repeat[${name}d]`);
       behind = `[${name}d]`;
     }
     out.push(`${behind}[${name}k]overlay=0:0:format=auto,${post.join(',')}[${name}]`);
@@ -1227,9 +1229,10 @@ export const graphInFile = async (args, dir) => {
 /**
  * `dubReady`: the dub given is the finished sound of this very stretch (soundRender.js), so it is read from its start.
  * `videoFrom`: the second of the timeline the video file starts at (a still's rearranged V1 is made only round its moment).
- * `still`: no video but one picture, a JPEG of what shows `still` seconds into the stretch (`stillMatrix`: the colours of a file that does not say its own).
+ * `still`: no video but one picture, a JPEG of what shows `still` seconds into the stretch.
+ * `matrix`: what V1's colours are written by (colourMatrix.js): the whole graph is then kept in BT.709, and says so. Null leaves it to ffmpeg (an HDR video kept as it is).
  */
-export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatrix = 'auto', sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, output }) => {
+export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   // ReviewPicture holds V1's last frame under later clips. A trim may begin entirely in that tail.
   const extend = sourceDuration > 0 && start + duration > sourceDuration;
@@ -1266,12 +1269,18 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatri
     args.push('-i', entry.clip.person.file);
   }
   const pix = encoder?.pix || 'yuv420p';
+  const whole = (list) => (matrix ? graph709(list.join(';')) : list.join(';'));
   const filters = [];
   // V1's effects, on its own picture before everything else: its file read again for each stretch.
   let mainIn = '[0:v]';
   if (hdr && !copyVideo && !tailOnly) {
     filters.push(`[0:v]${HDR_TO_NORMAL}[v1sdr]`);
     mainIn = '[v1sdr]';
+  }
+  const entering = hdr ? [] : to709(matrix);
+  if (entering.length && !copyVideo) {
+    filters.push(`[0:v]${entering.join(',')}[v1in]`);
+    mainIn = '[v1in]';
   }
   if (!copyVideo && !blank && !tailOnly) {
     let next = captionsAt + (concat ? 1 : 0) + inputOf.size + cutOf.size;
@@ -1287,7 +1296,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatri
         image = `[${next++}:v]`;
       }
       const output = `[v1fx${n}]`;
-      filters.push(...mainFxFilters(fx, at, { input, image, base: mainIn, output, name: `m${n}`, start, size: pictureSize ?? { width, height }, fps, hdr }));
+      filters.push(...mainFxFilters(fx, at, { input, image, base: mainIn, output, name: `m${n}`, start, size: pictureSize ?? { width, height }, fps, hdr, matrix }));
       mainIn = output;
     }
     // Smooth Cuts: the frames made between a cut's two sides, over the ones that were there.
@@ -1413,8 +1422,8 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatri
     // Every frame up to the moment is written over the one before, so the file ends as the one on screen then. No sound.
     // By way of RGB: ffmpeg 7 leaves the matrix as it is from one YUV to another, and the colours come out wrong.
     // A frame that starts at the very moment counts: files that keep whole milliseconds (WebM, MKV) are up to one off, and trim rounds once more.
-    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${stillMatrix},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
-    args.push('-filter_complex', filters.join(';'), '-map', '[still]', '-an', '-q:v', '3', '-update', '1', '-y', output);
+    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${matrix ? 'bt709' : 'auto'},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
+    args.push('-filter_complex', whole(filters), '-map', '[still]', '-an', '-q:v', '3', '-update', '1', '-y', output);
     return args;
   }
   const gain=(key,min=-12,max=12)=>Number.isFinite(master?.[key])?Math.max(min,Math.min(max,master[key])):0;
@@ -1545,17 +1554,24 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatri
     filters.push(`${audioOut.startsWith('[') ? audioOut : `[${audioOut}]`}loudnorm=I=${loudness.I}:TP=${loudness.TP}:LRA=${loudness.LRA}${linear},aresample=${outRate}[aln]`);
     audioOut = '[aln]';
   }
-  if (filters.length > 0) args.push('-filter_complex', filters.join(';'));
+  if (matrix && !copyVideo && videoOut.startsWith('[')) {
+    // Never the full range RGB has: ffmpeg from 7 on takes it over from a filter that works in RGB, and players show it washed out or crushed.
+    filters.push(`${videoOut}scale=out_range=tv,format=${pix},${SAYS_709}:range=tv[v709]`);
+    videoOut = '[v709]';
+  }
+  if (filters.length > 0) args.push('-filter_complex', copyVideo ? filters.join(';') : whole(filters));
   if (measureOnly) {
     // The measure pass: the sound only, through loudnorm's report, nowhere.
     args[args.indexOf('-loglevel') + 1] = 'info';
     args.push('-map', audioOut, '-vn', '-f', 'null', '-');
     return args;
   }
-  args.push('-map', videoOut, '-map', audioOut);
+  // A clip for an editor, whose sound goes there by itself.
+  const silent = noSound && !audioOut.startsWith('[');
+  args.push('-map', videoOut, ...(silent ? [] : ['-map', audioOut]));
   if (copyVideo) args.push('-c:v', 'copy');
   else args.push('-c:v', encoder.name, ...encoderArgs);
-  args.push(...audioArgs, '-t', (total + (copyVideo ? 0 : lead)).toFixed(3));
+  args.push(...(silent ? ['-an'] : audioArgs), '-t', (total + (copyVideo ? 0 : lead)).toFixed(3));
   // MP4 and MOV put their index first, so a player starts before the file has all come.
   if (!/\.webm$/i.test(output)) args.push('-movflags', '+faststart');
   args.push('-y', output);
@@ -1779,15 +1795,21 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       inserts.push({ file, start: clip.start, end: clip.end, from: picture ? 0 : from, ...insertSettings(clip), ...(picture && { freeze: true, stabilise: undefined }) });
     }
   }
+  // An HDR video kept as it is (asked for) is not brought to BT.709, nor is anything laid on it.
+  const keepsHdr = request.keepHdr === true && isHdr(videoReport);
+  const matrix = keepsHdr ? null : matrixOf(videoReport, streams.height);
   // Each clip file's own picture size, read once, for where its picture lands.
   const sizes = new Map();
   for (const clip of inserts) {
     if (!sizes.has(clip.file)) {
       const report = (await mediaReport(clip.file)) || '';
-      sizes.set(clip.file, { ...clipPictureSize(report), hdr: isHdr(report), clear: clearDecoder(report) });
+      const picture = clip.freeze && (await isPictureFile(clip.file));
+      const size = clipPictureSize(report);
+      sizes.set(clip.file, { ...size, hdr: isHdr(report), clear: clearDecoder(report), matrix: matrixOf(report, size.height, picture) });
     }
     const size = sizes.get(clip.file);
     if (request.keepHdr !== true && size.hdr) clip.hdr = true;
+    if (!keepsHdr) clip.matrix = size.matrix;
     if (size.clear) clip.decoder = size.clear;
     if (!size.width || !size.height) throw new ApiError(`A video clip (${path.basename(clip.file)}) has no picture to export.`, { status: 422, code: 'no_video' });
     Object.assign(clip, { width: size.width, height: size.height, ...(size.duration !== undefined && { duration: size.duration }) });
@@ -1865,7 +1887,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       const run = (args) => runWithProgress(binary, args, { signal });
       const still = async (number, name) => {
         const file = path.join(dir, name);
-        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, (number + 0.5) * frame - videoFrom).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', HDR_TO_NORMAL] : []), file]);
+        await run(['-hide_banner', '-loglevel', 'error', '-y', '-ss', Math.max(0, (number + 0.5) * frame - videoFrom).toFixed(4), '-i', video, '-frames:v', '1', ...(hdr ? ['-vf', HDR_TO_NORMAL] : matrix ? ['-vf', `scale=in_color_matrix=${matrix},format=rgb24`] : []), file]);
         if (!fs.existsSync(file)) throw new Error('no picture there');
         return file;
       };
@@ -1917,10 +1939,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     await drawEffects();
     const file = path.join(dir, STILL_FILE);
     // A file that does not say its colours is read as players read it: a large picture is BT.709.
-    const stillMatrix = pictureFormat(videoReport).colour.length === 0 && streams.height >= 720 ? 'bt709' : 'auto';
     const draw = async (at) => {
       await fs.promises.rm(file, { force: true });
-      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, stillMatrix, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
+      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
       return fs.promises.readFile(file).catch(() => null);
     };
     // A video with no frame of its own for a while (a screen recording) has none up to the moment: the next one then.
@@ -1931,7 +1952,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   // The format (pack 3): codec and its file type, frame rate, bitrate, sound.
   const codec = exportCodec(request.codec);
   const { ext, label: formatLabel } = EXPORT_CODECS[codec];
-  const clear = request.clear === true && blank && codec === 'vp9';
+  const clear = request.clear === true && blank && (codec === 'vp9' || codec === 'prores');
   const outFps = exportFps(request.fps);
   const mbps = Number(request.bitrateMbps);
   const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
@@ -2037,7 +2058,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
 
   // See-through: VP9 with its alpha, a keyframe a second so it scrubs in the preview.
-  const encoders = clear ? [{ name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : await workingEncoders(codec);
+  const encoders = clear ? [codec === 'prores' ? { name: 'prores_ks', label: 'Processor', pix: 'yuva444p10le' } : { name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : await workingEncoders(codec);
   if (encoders.length === 0) throw new ApiError(codec === 'h264' ? 'No video encoder works here.' : `This computer's ffmpeg cannot make ${formatLabel}: pick H.264.`, { status: 503, code: 'no_encoder' });
   // H.265 and VP9 need about 60 % of H.264's bits for the same picture.
   const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'vp9' ? 0.6 : 1));
@@ -2048,7 +2069,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        await graphInFile(buildExportArgs({ video, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, loudness, output }), dir),
+        await graphInFile(buildExportArgs({ video, matrix, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
         { signal, onTime }
       );
       return await finish(encoder.label);
