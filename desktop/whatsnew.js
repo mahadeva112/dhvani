@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.76',
+    changes: [
+      'A text can stick to a moving thing. Pick the text, Position › Stick to a thing › Pick a thing, and draw a box round it: the text goes with it, bigger and smaller too. On a sign or a screen, turn on Lie flat on it and the text leans with it. Clips and masks can stick to things too.',
+      'Masks with curves, on clips and on the video itself: Video › Masks in the Inspector. Ellipse, Rectangle or Pen, several together (Add, Subtract, Intersect, Difference), with a soft edge, expansion, opacity and keyframes. DaVinci Resolve gets a masked clip already cut out.',
+      'MP4s made on Windows keep the colours of your video. With a clip, a zoom or an effect on it, reds leaned a little to orange and greens were darker.',
+      'A longer MP4 with Motion effects on the video no longer stops halfway.',
+    ],
+  },
+  {
     version: '1.6.75',
     changes: [
       'Lost your place on a long track? In Audio edit and Video edit, Alt + ← or the ← beside the timecode goes back to where you were listening, from the start of the sentence, and plays on. Alt + → goes forward again.',

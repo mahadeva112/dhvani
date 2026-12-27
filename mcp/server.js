@@ -1366,6 +1366,9 @@ const TEXT_LOOK_HELP =
   'All sizes in em are shares of the text\'s own height. ' +
   'icon: an icon in place of the words ("phone", or {name, look: line|filled, stroke 0.5-6}; dhvani_app_text_options list "icons" with search finds one of 5,654): it takes size (24 % of the picture at 12), color, effect ' +
   '(plain|gold|neon|shadow|box|glow|extrude|gradient), shade, keys and every animation; the draw layer of build (or animIn strokein) draws it on like a pen. ' +
+  'stick {x, y, w, h, at, size, turn, smooth 0-1, hide, flat, corners}: the text goes with a thing in the video, frame by frame (a hand, a sign, a car, a face): x, y, w, h is the box round the thing ' +
+  '(its middle and size, shares of the picture) as it is at the second `at` (look at dhvani_app_frames first); size (default true) and turn (default false): grows and turns with it; hide: gone while the thing is; flat: for a sign, a screen or a page, it lies on it and leans with it, as if printed there (corners: the thing\'s own four at that second, [[x, y]…] from the top left round by the right, when it is seen at an angle). ' +
+  'The text keeps its place on the thing; null lets it go. Edit only, on a text that is there already; takes some seconds. ' +
   'An icon beside the words instead (a phone by its number): shade {deco: [{icon: "phone", side: left|right|above|below, color, size (em, 1.1), gap, in: pop|draw|fade…}]}; it comes in with them. ' +
   'Ids for effect, animIn, animOut, loop, preset and deco kinds: dhvani_app_text_options.';
 

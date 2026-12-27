@@ -1,6 +1,6 @@
 import type { BatchJob } from '../types';
 import { audioParts, type AudioFileInfo, type AudioFileRecord, type SyncEdits } from './syncEditModel.ts';
-import type { TextItem } from './textOverlay.ts';
+import { textFrom, type TextItem } from './textOverlay.ts';
 import { mediaKey, type MediaItem } from './videoEdit.ts';
 import { TIMELINE_FIELDS, switchTimeline, timelinesOf, type TimelineFields, type TimelineSlot } from './timelines.ts';
 import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
@@ -200,7 +200,7 @@ export const insideOf = (job: Pick<BatchJob, 'videoTimelines'>, clip: VideoInser
     return [{ ...x, track: insertTrack(x) + base }];
   });
   const kept = new Set(clips.map((c) => videoInsertClipKey(c.id)));
-  const texts = (held.videoTexts ?? []).filter((t) => t.start < b - 0.05 && t.end > a + 0.05).map((t) => ({ ...t, start: ms(Math.max(a, t.start)), end: ms(Math.min(b, t.end)) }));
+  const texts = (held.videoTexts ?? []).filter((t) => t.start < b - 0.05 && t.end > a + 0.05).map((t) => ({ ...textFrom(t, ms(Math.max(a, t.start))), end: ms(Math.min(b, t.end)) }));
   const sounds = Object.fromEntries(Object.entries(held.sounds ?? {}).filter(([k]) => kept.has(k)));
   const used = new Set(Object.values(sounds).map((e) => e.audio?.track));
   return { clips, texts, sounds, tracks: (held.tracks ?? []).filter((t) => used.has(t.id)) };
@@ -261,7 +261,7 @@ export const flattenNests = (job: Pick<BatchJob, 'videoInserts' | 'videoTexts' |
   const add = (clip: VideoInsert, left: number, off: boolean, gainDb = 0, muted = false) => {
     const inside = clip.nest && left > 0 ? insideOf(job, clip) : null;
     if (!inside) return void inserts.push(off ? { ...clip, off: true } : clip);
-    if (insertSpeed(clip) !== 1 || clip.look || clip.transform || clip.keys || clip.fadeIn || clip.fadeOut || clip.dissolve || clip.mask || clip.crop || (clip.opacity ?? 1) < 1) changed.push(clip.file.name);
+    if (insertSpeed(clip) !== 1 || clip.look || clip.transform || clip.keys || clip.fadeIn || clip.fadeOut || clip.dissolve || clip.mask || clip.masks || clip.crop || (clip.opacity ?? 1) < 1) changed.push(clip.file.name);
     // Its one sound is what its clips' own were: they take its place, as loud as it was.
     const one = edits[videoInsertClipKey(clip.id)]?.parts[0];
     const db = gainDb + (one?.gainDb ?? 0);

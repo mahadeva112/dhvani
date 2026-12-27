@@ -1,6 +1,6 @@
-import React, { useLayoutEffect, useMemo, useRef } from 'react';
+import React, { useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { Crop, Diamond, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
+import { ReviewPicture, V1RunsContext, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
@@ -11,7 +11,9 @@ import { PersonGrade } from './PersonGrade';
 import { VideoEffects, type VideoEffectsHandle } from './VideoEffects';
 import { SmoothCutLayer, type SmoothCut } from './SmoothCuts';
 import { personPasses } from '../services/personLook';
-import type { V1Fx } from '../services/v1Fx';
+import { masksOn } from '../services/clipMasks';
+import { v1SourceTime, type V1Fx } from '../services/v1Fx';
+import { sourceAt } from '../services/v1Runs';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 
 /*
@@ -58,6 +60,7 @@ export const FramedPicture: React.FC<{
 }> = ({ video, clock, frame, videoSize, onAspect, insert, insertOver, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [], fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
   const smooth = useRef<{ draw: (t: number) => ImageBitmap | null }>(null);
   const smoothUp = useRef<ImageBitmap | null>(null);
+  const runs = useContext(V1RunsContext);
   const smoothing = smoothCuts.length > 0 && !pictureOff && <SmoothCutLayer ref={smooth} cuts={smoothCuts} />;
   const off = pictureOff ? ' invisible' : '';
   const keyed = hasKeys(moveKeys);
@@ -79,14 +82,18 @@ export const FramedPicture: React.FC<{
   const drawn = useRef<VideoEffectsHandle>(null);
   const spans = useMemo(() => {
     if (pictureOff) return [];
-    const all = (fx ?? []).flatMap((e) => (e.effects?.some((x) => x.enabled !== false) ? [{ start: e.start, end: e.end, effects: e.effects, from: e.effectsFrom ?? 0 }] : []));
+    const all = (fx ?? []).flatMap((e) => {
+      const on = e.effects?.some((x) => x.enabled !== false) ? e.effects : undefined;
+      const masks = masksOn(e.masks) ? e.masks : undefined;
+      return on || masks ? [{ start: e.start, end: e.end, effects: on ?? [], from: e.effectsFrom ?? 0, ...(masks && { masks, masksFrom: e.masksFrom ?? 0, bg: e.bg }) }] : [];
+    });
     // A stretch that plays from its render has them in it.
     return (rendered?.spans ?? []).reduce(
-      (list, r) => list.flatMap((s) => (s.end <= r.start || s.start >= r.end ? [s] : [{ ...s, end: Math.min(s.end, r.start) }, { ...s, start: Math.max(s.start, r.end), from: s.from + Math.max(0, r.end - s.start) }].filter((p) => p.end - p.start > 0.001))),
+      (list, r) => list.flatMap((s) => (s.end <= r.start || s.start >= r.end ? [s] : [{ ...s, end: Math.min(s.end, r.start) }, { ...s, start: Math.max(s.start, r.end), from: s.from + Math.max(0, r.end - s.start), ...(s.masks && { masksFrom: (s.masksFrom ?? 0) + Math.max(0, r.end - s.start) }) }].filter((p) => p.end - p.start > 0.001))),
       all
     );
   }, [fx, pictureOff, rendered?.spans]);
-  const effects = spans.length > 0 && <VideoEffects ref={drawn} spans={spans} clock={clock} over={() => smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} />;
+  const effects = spans.length > 0 && <VideoEffects ref={drawn} spans={spans} clock={clock} moment={(t) => sourceAt(runs, v1SourceTime(fx, t).t)} over={() => smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} />;
   const person = passes.length > 0 && <PersonGrade passes={passes} clock={clock} url={video.url} version={personVersion} over={() => drawn.current?.picture() ?? smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />;
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;

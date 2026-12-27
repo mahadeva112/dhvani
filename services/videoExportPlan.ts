@@ -1,4 +1,5 @@
 import { captionAnimAt, captionFrameKey, chunkCaptions, styleForCue, captionMotion, needsSaying, type CaptionAnim, type CaptionCue, type CaptionLookPatch, type CaptionStyle } from './captionStyle.ts';
+import { followFrames, followFrameTime } from './follow.ts';
 import { graphemeCount, MOTION_STEP_MS, motionStep, movingSpans, WORD_FX_SPAN, type Played } from './motion/play.ts';
 import { hasShape, LOOP_PERIOD, SWAP_SECONDS, textAt, textBuildSpans, textDecos, textFrameKey, textKinetic, textMotion, textPlay, type TextItem } from './textOverlay.ts';
 import { decoSpans } from './textDeco.ts';
@@ -150,6 +151,15 @@ export const overlayRun = (
       const rate = movingFps(t);
       for (let k = 1; t.start + k / rate < t.end - 1e-6; k++) points.add(Math.round((t.start + k / rate) * 1e6) / 1e6);
     }
+    // Stuck to a thing: a picture for each frame of the video, on the frames' own edges, so it never shakes against it.
+    if (t.follow) {
+      const until = Math.min(t.end, trim.end);
+      for (let k = 0; k < followFrames(t.follow); k++) {
+        const at = t.start + followFrameTime(t.follow, k);
+        if (at >= until - 1e-6) break;
+        if (at > Math.max(t.start, trim.start) + 1e-6) points.add(Math.round(at * 1e6) / 1e6);
+      }
+    }
     // Behind the person: one picture per video frame, on the frames' own edges counted from the trim's start.
     if (cutFps > 0 && t.behind) {
       const until = Math.min(t.end, trim.end);
@@ -191,7 +201,7 @@ export const overlayRun = (
       .filter((item) => item.start <= t && t < item.end)
       .map((item) => {
         const m = textMotion(item, t);
-        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || item.build || textDecos(item) || item.swaps?.length || item.keys || item.lottie || item.comp || textKinetic(item) ? { ms: m.ms } : {}) };
+        return { id: item.id, inShare: quantize(m.inShare), outShare: quantize(m.outShare), loopPhase: loopStep(item, m.loopPhase), ...(item.preset || item.build || textDecos(item) || item.swaps?.length || item.keys || item.follow || item.lottie || item.comp || textKinetic(item) ? { ms: m.ms } : {}) };
       });
     const person = cutFps > 0 && shown.some((item) => item.behind && item.start <= t && t < item.end) ? Math.round(t * 1e5) / 1e5 : null;
     const key =

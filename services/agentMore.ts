@@ -37,6 +37,7 @@ import { cardOf, deleteFormat, findAnyFormat, formatOfProject, loadFormats, putC
 import { READY_FORMATS, aboutReady } from './readyFormats';
 import { projectName } from './projects';
 import { renderState, v1Ready, type V1Parts, type V1Render } from './rendered';
+import { readStick, stickV1Mask } from './agentFollow';
 import { makeClipRender, makeV1Render } from './renderMake';
 import { applySay, askSayIt, keepDraft, quickSay, sayBase, type QuickSay } from './sayIt';
 import { scriptLinesOf } from './scriptCuts';
@@ -208,8 +209,14 @@ const v1Pieces = async (m: AiMore) => {
 
 const v1Effects = async (m: AiMore) => {
   const job = m.projectFor(m.args.projectId);
-  if (!m.args.set && m.args.clear !== true) return { effects: v1EffectsState(job.videoTransform) };
-  const { source } = await videoFor(m, job);
+  const sticking = m.args.stickMask as { maskId?: unknown; stick?: unknown } | undefined;
+  if (!m.args.set && m.args.clear !== true && !sticking) return { effects: v1EffectsState(job.videoTransform) };
+  const { video, source } = await videoFor(m, job);
+  if (sticking) {
+    const videoTransform = await stickV1Mask(job, video as File, lengthOf(m, job, source), String(sticking.maskId ?? ''), readStick(sticking.stick));
+    m.update(job.id, () => ({ videoTransform }), step(m, 'V1 mask'));
+    return { effects: v1EffectsState(videoTransform) };
+  }
   const span = { start: num(m.args.start) ?? 0, end: num(m.args.end) ?? lengthOf(m, job, source) };
   const videoTransform = withV1Effects(job.videoTransform, span, (m.args.set as Record<string, unknown>) ?? {}, m.args.clear === true);
   m.update(job.id, () => ({ videoTransform }), step(m, 'V1 effects'));

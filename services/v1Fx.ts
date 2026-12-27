@@ -1,4 +1,5 @@
 import type { Effect } from './comp/model.ts';
+import { cleanMasks, masksOn, type PathMask } from './clipMasks.ts';
 import { cleanEffects } from './videoEffects.ts';
 import { cleanChroma, cleanGlitch, cleanRamp, fitRamp, glitchBursts, rampSource, rampSpeedAt, rampSteps } from '../server/lib/clipFx.js';
 
@@ -16,7 +17,7 @@ export interface V1Span {
   end: number;
 }
 
-/** What shows where a green screen went clear: a colour, or a picture (a JPEG kept in the project). */
+/** What shows where a green screen went clear, or outside the masks: a colour, or a picture (a JPEG kept in the project). Black without it: nothing is under V1. */
 export interface V1Backdrop {
   color?: string;
   image?: string;
@@ -38,6 +39,9 @@ export interface V1FxSettings {
   effects?: Effect[];
   /** Seconds of that gone already at the start: the second half of a stretch cut in two goes on where it was. */
   effectsFrom?: number;
+  /** Drawn masks (services/clipMasks.ts), before the effects; and their own seconds gone already at the start. */
+  masks?: PathMask[];
+  masksFrom?: number;
 }
 export type V1Fx = V1FxSettings & V1Span & { id: string };
 
@@ -57,12 +61,15 @@ const cleanSettings = (raw: Partial<V1FxSettings>): V1FxSettings => {
   const blur = typeof raw.motionBlur === 'number' && raw.motionBlur > 0 ? Math.min(1, raw.motionBlur) : 0;
   const image = typeof raw.bg?.image === 'string' && raw.bg.image.startsWith('data:image/jpeg;base64,') ? raw.bg.image : undefined;
   const effects = cleanEffects(raw.effects);
+  const masks = cleanMasks(raw.masks);
   const color = typeof raw.bg?.color === 'string' && HEX.test(raw.bg.color) ? raw.bg.color.toLowerCase() : undefined;
   return {
     ...(effects && { effects }),
     ...(effects && Number(raw.effectsFrom) > 0 && { effectsFrom: ms(Number(raw.effectsFrom)) }),
+    ...(masks && { masks }),
+    ...(masks && Number(raw.masksFrom) > 0 && { masksFrom: ms(Number(raw.masksFrom)) }),
     ...(chroma && { chroma }),
-    ...(chroma && (image || color) && { bg: image ? { image } : { color } }),
+    ...((chroma || masks) && (image || color) && { bg: image ? { image } : { color } }),
     ...(glitch && { glitch }),
     ...(blur && { motionBlur: blur }),
     ...(raw.stabilise === true && { stabilise: true }),
@@ -73,8 +80,9 @@ const cleanSettings = (raw: Partial<V1FxSettings>): V1FxSettings => {
 const isEmpty = (s: V1FxSettings) => Object.keys(s).length === 0;
 const settingsOf = ({ id: _id, start: _s, end: _e, ...rest }: V1Fx): V1FxSettings => rest;
 
-/** Its effects' clock, for a stretch that starts `by` seconds into `e`. */
-const later = (e: V1FxSettings, by: number): Partial<V1FxSettings> => (e.effects && by > 0.0005 ? { effectsFrom: ms((e.effectsFrom ?? 0) + by) } : {});
+/** Its effects' and its masks' clocks, for a stretch that starts `by` seconds into `e`. */
+export const later = (e: V1FxSettings, by: number): Partial<V1FxSettings> =>
+  by > 0.0005 ? { ...(e.effects && { effectsFrom: ms((e.effectsFrom ?? 0) + by) }), ...(e.masks && { masksFrom: ms((e.masksFrom ?? 0) + by) }) } : {};
 
 /** Saved effects made safe: in time order, none over another, only those that do something. */
 export const cleanV1Fx = (raw: unknown): V1Fx[] => {
@@ -97,6 +105,14 @@ export const v1FxAt = (list: V1Fx[] | undefined, t: number): V1Fx | null => list
 export const v1FxOn = (list: V1Fx[] | undefined, span: V1Span): V1FxSettings => {
   const at = v1FxAt(list, (span.start + Math.min(span.end, WHOLE)) / 2);
   return at ? settingsOf(at) : {};
+};
+
+/** The stretch the Inspector's masks are for, as `effectStretch` says it for the effects. */
+export const maskStretch = (list: V1Fx[] | undefined, span: V1Span, t: number): V1Span & { masks?: PathMask[]; bg?: V1Backdrop; from: number } => {
+  const others = (list ?? []).filter((e) => e.masks && e.end > span.start && e.start < span.end);
+  const here = others.find((e) => t >= e.start && t < e.end);
+  if (here) return { start: Math.max(span.start, here.start), end: Math.min(span.end, here.end), masks: here.masks, bg: here.bg, from: ms((here.masksFrom ?? 0) + Math.max(0, span.start - here.start)) };
+  return { start: Math.max(span.start, ...others.filter((e) => e.end <= t).map((e) => e.end)), end: Math.min(span.end, ...others.filter((e) => e.start > t).map((e) => e.start)), from: 0 };
 };
 
 /**
@@ -140,14 +156,19 @@ export const setV1Fx = (list: V1Fx[] | undefined, span: V1Span, patch: Partial<V
       const part = { start: edges[n], end: edges[n + 1] };
       const e = v1FxAt(was, (part.start + part.end) / 2);
       const whole = e && e.start >= part.start - 1e-6 && e.end <= part.end + 1e-6;
-      out.push({ id: whole ? e.id : newId(), ...part, ...(e ? { ...settingsOf(e), ...(!whole && { ramp: undefined }), ...later(e, part.start - e.start) } : {}), ...patch, ...(patch.effects && { effectsFrom: (patch.effectsFrom ?? 0) + part.start - start }) });
+      out.push({ id: whole ? e.id : newId(), ...part, ...(e ? { ...settingsOf(e), ...(!whole && { ramp: undefined }), ...later(e, part.start - e.start) } : {}), ...patch, ...(patch.effects && { effectsFrom: (patch.effectsFrom ?? 0) + part.start - start }), ...(patch.masks && { masksFrom: (patch.masksFrom ?? 0) + part.start - start }) });
     }
   }
+  /** Its settings as they are `by` seconds in, to tell whether the next stretch only goes on. */
+  const sameOn = (e: V1Fx, by: number) => {
+    const { effectsFrom = 0, masksFrom = 0, ...rest } = settingsOf(e);
+    return JSON.stringify([rest, e.effects && ms(effectsFrom + by), e.masks && ms(masksFrom + by)]);
+  };
   // Two stretches side by side with the same effects are one.
   const joined: V1Fx[] = [];
   for (const e of cleanV1Fx(out)) {
     const last = joined[joined.length - 1];
-    if (last && Math.abs(last.end - e.start) < 1e-6 && !last.ramp && !e.ramp && JSON.stringify({ ...settingsOf(last), effectsFrom: last.effects && ms((last.effectsFrom ?? 0) + last.end - last.start) }) === JSON.stringify({ ...settingsOf(e), effectsFrom: e.effects && ms(e.effectsFrom ?? 0) })) last.end = e.end;
+    if (last && Math.abs(last.end - e.start) < 1e-6 && !last.ramp && !e.ramp && sameOn(last, last.end - last.start) === sameOn(e, 0)) last.end = e.end;
     else joined.push({ ...e });
   }
   return joined;
@@ -187,6 +208,7 @@ export const v1FxDrawn = (e: V1Fx) => ({
   ...(e.stabilise && { stabilise: true }),
   ...(e.ramp && { ramp: rampOf(e)!.ramp, ...(e.slow && { slow: e.slow }) }),
   ...(e.effects?.some((x) => x.enabled !== false) && { effects: e.effects, effectsFrom: e.effectsFrom ?? 0 }),
+  ...(masksOn(e.masks) && { masks: e.masks, masksFrom: e.masksFrom ?? 0, bg: e.bg }),
 });
 /** The effects the stretch `from`–`to` of an export reaches, as sent to the server. */
 export const v1FxForExport = (list: V1Fx[] | undefined, from: number, to: number) => (list ?? []).filter((e) => e.end > from && e.start < to).map(v1FxDrawn);

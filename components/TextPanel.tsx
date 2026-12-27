@@ -43,7 +43,10 @@ import {
   type TextLoop,
   type TextMotionDef,
   type TextOut,
+  textFrom,
 } from '../services/textOverlay';
+import type { Follow } from '../services/follow';
+import { FollowCard, type Follower } from './FollowThing';
 
 /*
  * Video edit's Text tab: titles, names and words of its own over the picture,
@@ -212,7 +215,9 @@ export const TextPanel: React.FC<{
   /** Track: the text follows the person in the picture (its x and y keys), looking on this computer. */
   tracker?: TextTracker;
   videoUrl?: string | null;
-}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section, tracker, videoUrl }) => {
+  /** Stick to a thing: the text goes with what a box is drawn round on the picture. */
+  stick?: { follower: Follower; picking: boolean; onPick: (item: TextItem) => void; onLeave: () => void; onChange: (item: TextItem, follow: Follow | undefined) => void; stale: (item: TextItem) => string | null };
+}> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section, tracker, videoUrl, stick }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
   // Track lands its keys seconds later: on the texts as they are then, not as they were when it started.
   const latest = useRef({ texts, onChange });
@@ -231,7 +236,7 @@ export const TextPanel: React.FC<{
   const update = (patch: Partial<TextItem>) => item && onChange(texts.map((t) => (t.id === item.id ? { ...t, ...patch } : t)));
   const nudgeTime = (edge: 'start' | 'end', delta: number) => {
     if (!item) return;
-    if (edge === 'start') update({ start: Math.max(0, Math.min(item.end - 0.2, item.start + delta)) });
+    if (edge === 'start') update(textFrom(item, Math.max(0, Math.min(item.end - 0.2, item.start + delta))));
     else update({ end: Math.min(total || Infinity, Math.max(item.start + 0.2, item.end + delta)) });
   };
 
@@ -762,6 +767,19 @@ export const TextPanel: React.FC<{
             const showing = SHOWS.some((r) => own(r.p));
             return (
               <>
+              {stick && (
+                <FollowCard
+                  id={item.id}
+                  what="text"
+                  follow={item.follow}
+                  follower={stick.follower}
+                  picking={stick.picking}
+                  onPick={() => stick.onPick(item)}
+                  onLeave={stick.onLeave}
+                  onChange={(follow) => stick.onChange(item, follow)}
+                  stale={stick.stale(item)}
+                />
+              )}
               <InspectorCard
                 icon={MapPin}
                 title="Transform"
@@ -810,22 +828,6 @@ export const TextPanel: React.FC<{
                             className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
                           >
                             Follow the person
-                          </button>
-                        )}
-                    {tracker.progress === null && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y, mode: 'spot' }, (k) => {
-                                const { texts: all, onChange: save } = latest.current;
-                                if (!all.some((x) => x.id === item.id)) return;
-                                save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x, y: k.y }), tracked: 'thing' } : x)));
-                              })
-                            }
-                            title="Put the text on a thing (a hand, a ball, a sign) at its start, then this keeps it on that thing as it moves"
-                            className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
-                          >
-                            Follow the thing under it
                           </button>
                         )}
                         <span className="text-slate-500 truncate">sets Position X and Y</span>

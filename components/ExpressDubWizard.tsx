@@ -295,6 +295,8 @@ import { scriptLinesOf } from '../services/scriptCuts';
 import { screenStills } from '../services/screenTextStills';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
+import { masksOn } from '../services/clipMasks';
+import { v1SourceTime } from '../services/v1Fx';
 import { normalizeCaptionStyle } from '../services/captionStyle';
 import { useVoiceWords } from '../services/useVoiceWords';
 import { isAutoEdit, isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
@@ -2427,6 +2429,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const videoCutFx = useMemo(() => normalizeCutFx(pictureJob?.videoCutFx), [pictureJob?.videoCutFx]);
   /** Video edit's V1 Transform. */
   const videoTransform = useMemo(() => mainTransform(pictureJob?.videoTransform), [pictureJob?.videoTransform]);
+  /** V1's masked stretches go to Resolve made, over V1; through a Frame's window they would lie elsewhere than it. */
+  const v1MasksGo = Boolean(videoTransform.fx?.some((e) => masksOn(e.masks))) && normalizeFrame(activeJob?.videoFrame).ratio === 'source';
   const videoTransformKeys = useMemo(() => mainKeys(pictureJob?.videoTransform), [pictureJob?.videoTransform]);
   /** The dub's words as the captions are cut on them, for lighting the word being said. */
   const videoEditSaidWords = useMemo(
@@ -8271,13 +8275,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             edits: flatForResolve.edits,
             audioTracks: flatForResolve.tracks,
             audioFiles: activeJob.syncAudioFiles,
+            v1: v1MasksGo ? { masked: (videoTransform.fx ?? []).filter((e) => masksOn(e.masks)).map(({ start, end }) => ({ start, end })), transform: videoTransform, keys: mainKeys(activeJob.videoTransform) } : null,
           })}
+          v1Source={
+            v1MasksGo
+              ? { name: activeJob.file?.name ?? 'video.mp4', parts: { looks: normalizeLooks(activeJob.videoLooks), fx: videoTransform.fx, cutFx: activeJob.videoCutFx ?? [], source: (t: number) => sourceAt(activeJob.videoRuns, v1SourceTime(videoTransform.fx, t).t), runs: activeJob.videoRuns ?? null, transform: videoTransform } }
+              : null
+          }
           videoOff={Boolean(activeJob.videoTracks?.v1Off)}
           screenStills={davinciStills}
           leadIn={activeJob.leadIn ?? 0}
           videoTransform={activeJob.videoTransform ?? null}
           frame={activeJob.videoFrame ? normalizeFrame(activeJob.videoFrame) : null}
-          leftOut={davinciLeftOut({ nests: flatForResolve.changed, v1Fx: videoTransform.fx, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: flatForResolve.texts, captionStyle: activeJob.captionStyle })}
+          leftOut={davinciLeftOut({ masksGo: v1MasksGo, nests: flatForResolve.changed, v1Fx: videoTransform.fx, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: flatForResolve.texts, captionStyle: activeJob.captionStyle })}
           cut={activeJob.videoTrim ?? null}
           runs={activeJob.videoRuns ?? null}
           edits={activeJob.syncEdits}

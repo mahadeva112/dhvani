@@ -1,3 +1,4 @@
+import { SAYS_709 } from './colourMatrix.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,8 @@ export const clipArgs = ({ list, fps, frames, width, height, out, music, webm = 
   '-safe', '0',
   '-i', list,
   ...(music ? ['-f','wav','-i',music,'-map','0:v:0','-map','1:a:0','-af','apad','-t',String(frames/fps)] : []),
-  '-vf', `scale=${width}:${height}:flags=lanczos,fps=${rateArg(fps)},format=${webm ? 'yuva420p' : 'yuva444p10le'}`,
+  // Written by BT.709 and said so: an editor reads an HD clip that way, and ffmpeg before 7 writes BT.601 when it is not told.
+  '-vf', `scale=${width}:${height}:flags=lanczos:out_color_matrix=bt709,fps=${rateArg(fps)},format=${webm ? 'yuva420p' : 'yuva444p10le'},${SAYS_709}`,
   '-frames:v', String(frames),
   ...(webm ? ['-c:v','libvpx-vp9','-auto-alt-ref','0','-b:v','0','-crf','18'] : [
   '-c:v', 'prores_ks',

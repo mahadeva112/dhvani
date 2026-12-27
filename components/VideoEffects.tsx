@@ -2,6 +2,9 @@ import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import { useLiveFrame } from './useLiveTime';
 import type { ReviewClock } from './ReviewVideoPanel';
 import type { Effect } from '../services/comp/model';
+import { drawBehind, drawMasks } from '../services/clipMaskDraw';
+import type { V1Backdrop } from '../services/v1Fx';
+import { masksMove, type PathMask } from '../services/clipMasks';
 import { drawEffects, effectsMove } from '../services/videoEffects';
 
 /*
@@ -16,6 +19,12 @@ export interface EffectSpan {
   effects: Effect[];
   /** Their clock at `start`. */
   from: number;
+  /** A clip's masks, on its picture before its effects, with their own clock at `start` and how fast its file plays. */
+  masks?: PathMask[];
+  masksFrom?: number;
+  speed?: number;
+  /** V1's: what shows outside its masks. */
+  bg?: V1Backdrop;
 }
 type Picture = HTMLVideoElement | HTMLImageElement;
 type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number };
@@ -39,12 +48,14 @@ export const VideoEffects = React.forwardRef<
     clock: ReviewClock;
     /** The video or picture on screen these go over. */
     video: () => Picture | null;
+    /** The moment of its file V1 shows at a time (its masks go by the frame on screen). */
+    moment?: (t: number) => number | null;
     /** A picture shown over the video now (a Smooth Cut's frame), taken instead of it. */
     over?: () => CanvasImageSource | null;
     /** Laid as the video is (a clip's size, place and crop), and see-through where the effects leave it so; else over all of the box, on black. */
     follow?: boolean;
   }
->(({ spans, clock, video, over, follow = false }, handle) => {
+>(({ spans, clock, video, over, moment, follow = false }, handle) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const time = useRef(clock.currentTime);
   const watched = useRef<{ video: Picture; stop: () => void } | null>(null);
@@ -54,6 +65,8 @@ export const VideoEffects = React.forwardRef<
   const scale = useRef(1);
   const cost = useRef(0);
   const hidden = useRef<Picture | null>(null);
+  /** The moment of its file the frame on screen is. */
+  const media = useRef<number | null>(null);
   useImperativeHandle(handle, () => ({ picture: () => (ref.current?.style.visibility === 'visible' ? ref.current : null) }), []);
 
   /** The video itself is not seen while its effects are: a part they made clear would show it. */
@@ -89,8 +102,13 @@ export const VideoEffects = React.forwardRef<
     const w = Math.max(2, Math.round(wide));
     const h = Math.max(2, Math.round((wide * size.h) / size.w));
     const own = on.from + t - on.start;
+    // The masks go by the frame on screen, which may be one off the clock while it plays: one stuck to a thing would shake against it.
+    const clocked = (on.masksFrom ?? 0) + t - on.start;
+    const now = playing && media.current !== null && moment ? moment(t) : null;
+    const shownAt = !playing || media.current === null ? clocked : on.speed ? media.current / on.speed + 0.004 : now !== null ? clocked + media.current + 0.004 - now : clocked;
+    const masked = Math.abs(shownAt - clocked) < 0.2 ? shownAt : clocked;
     const source = over?.() ?? p;
-    const key = `${w}x${h}|${isVideo(p) ? `${frame.current}|${playing ? '' : p.currentTime}` : ''}|${source === p ? '' : Math.round(t * 60)}|${effectsMove(on.effects) ? Math.round(own * 60) : ''}`;
+    const key = `${w}x${h}|${isVideo(p) ? `${frame.current}|${playing ? '' : p.currentTime}` : ''}|${source === p ? '' : Math.round(t * 60)}|${effectsMove(on.effects) ? Math.round(own * 60) : ''}|${masksMove(on.masks) ? Math.round(masked * 120) : ''}`;
     if (key === last.current) return;
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
@@ -103,7 +121,13 @@ export const VideoEffects = React.forwardRef<
     ctx.globalCompositeOperation = 'copy';
     ctx.drawImage(source, 0, 0, w, h);
     ctx.globalCompositeOperation = 'source-over';
+    if (on.masks) drawMasks({ canvas, ctx }, on.masks, masked);
     drawEffects({ canvas, ctx }, on.effects, own);
+    if (on.masks && on.bg)
+      drawBehind({ canvas, ctx }, on.bg, () => {
+        last.current = '';
+        drawNow.current(time.current);
+      });
     last.current = key;
     canvas.style.visibility = 'visible';
     cover(p);
@@ -122,6 +146,7 @@ export const VideoEffects = React.forwardRef<
     if (watched.current?.video === p) return;
     watched.current?.stop();
     watched.current = null;
+    media.current = null;
     if (!p) return;
     let gone = false;
     const landed = () => {
@@ -130,8 +155,9 @@ export const VideoEffects = React.forwardRef<
     };
     const events = isVideo(p) ? ['seeked', 'loadeddata'] : ['load'];
     events.forEach((e) => p.addEventListener(e, landed));
-    const tick = () => {
+    const tick = (_now?: number, meta?: { mediaTime: number }) => {
       if (gone) return;
+      media.current = meta?.mediaTime ?? null;
       landed();
       (p as FrameVideo).requestVideoFrameCallback!(tick);
     };

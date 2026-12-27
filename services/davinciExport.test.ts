@@ -203,3 +203,17 @@ test("what Resolve won't get is said, and nothing when there is none", () => {
   assert.match(notes[1], /^2 cut effects/);
   assert.match(notes[3], /^1 text behind the person/);
 });
+
+test('a clip with masks goes in made with them, the rest of it still to change; V1’s masked stretch lies over V1', () => {
+  const file = new File(['x'], 'talk.mp4', { type: 'video/mp4', lastModified: 1 });
+  const mask = { id: 'm', mode: 'add' as const, path: { v: [[0, 0], [1, 0], [0.5, 1]] as [number, number][], i: [[0, 0], [0, 0], [0, 0]] as [number, number][], o: [[0, 0], [0, 0], [0, 0]] as [number, number][], c: true } };
+  const clip = { id: 'a', file, start: 4, duration: 20, from: 3, length: 5, speed: 2, look: { look: 'bw' as never, strength: 1 }, fadeIn: 0.5, transform: { zoom: 0.5 }, masks: [mask] };
+  const plain = { id: 'b', file, start: 12, duration: 20, from: 0, length: 2 };
+  const out = davinciInserts({ fileStem: 'P', inserts: [clip, plain], limit: 60, v1: { masked: [{ start: 1, end: 3 }], transform: { zoom: 1.2, x: 0, y: 0, rotation: 0 }, keys: null } })!;
+  const [v1, masked, other] = out.clips;
+  assert.deepEqual([v1.file, v1.track, v1.start, v1.length, v1.transform.zoom, v1.maskedV1], ['P - V1 masked 1.mp4', 2, 1, 2, 1.2, { start: 1, end: 3 }]);
+  assert.deepEqual([masked.file, masked.track, masked.speed, masked.fadeIn, masked.transform.zoom, masked.masked?.id], ['P - masked 1 - talk.mov', 3, 1, 0.5, 0.5, 'a']);
+  assert.deepEqual([other.file, other.track, other.masked], ['P - insert 1 - talk.mp4', 3, undefined]);
+  assert.deepEqual(out.files.map((f) => f.fileName), ['P - insert 1 - talk.mp4'], 'what is made comes later');
+  assert.equal(out.notes.length, 2, 'its look is in it already: no note to grade it again');
+});

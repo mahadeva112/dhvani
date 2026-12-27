@@ -15,7 +15,7 @@ import { rampSource, rampSteps } from '../server/lib/clipFx.js';
 import { lottieReady } from './lottieLayer';
 import { hasClip, prepareClips } from './comp/stream.ts';
 import { compsReady, madeTrouble } from './comp/item';
-import { drawPass, type EffectPass } from './videoEffectPass';
+import { drawPass, type Drawn, type EffectPass } from './videoEffectPass';
 import type { Effect } from './comp/model';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
@@ -194,7 +194,7 @@ export const exportVideoMp4 = async ({
   /** Rendered in place: the MP4 comes back as a file, and none is left in the Videos folder. */
   keepHere?: boolean;
   /** No video under the clips: what they leave is clear, in a see-through WebM (`video` is not used). */
-  nothingUnder?: { fps: number } | null;
+  nothingUnder?: { fps: number; /** For an editor: ProRes 4444 with no sound, in a MOV. */ as?: 'prores' } | null;
   /** Seconds of black and silence before it all (the project's lead-in). */
   leadIn?: number;
   /** V1's keyframes (the dub's clock): the move changes over time. */
@@ -242,13 +242,13 @@ export const exportVideoMp4 = async ({
     let entries: { file: string; duration: number }[] | null = null;
     const layers = insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks).filter((layer) => layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end);
     // Motion's effects on V1's stretches and on the clips, by the name the server asks for them with.
-    const effectsOn = new Map<string, { effects: Effect[]; from: number }>();
-    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number }) => {
-      if (!on.effects) return undefined;
-      effectsOn.set(name, { effects: on.effects, from: on.effectsFrom ?? 0 });
+    const effectsOn = new Map<string, Drawn>();
+    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg'] }) => {
+      if (!on.effects && !on.masks) return undefined;
+      effectsOn.set(name, { effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg });
       return name;
     };
-    const mainFx = videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx) }));
+    const mainFx = videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx), masks: undefined, masksFrom: undefined }));
     layers.forEach((layer, n) => named(`c${n}`, layer));
     const wrong = madeTrouble(texts.filter((t) => t.end > trim.start && t.start < trim.end), [...effectsOn.values()].flatMap((e) => e.effects));
     if (wrong) throw new DhvaniApiError(wrong, { code: 'made_effect' });
@@ -449,7 +449,7 @@ export const exportVideoMp4 = async ({
       folder,
       replace,
       ...(keepHere && { keepHere: true }),
-      ...(nothingUnder && { nothingUnder, clear: true, codec: 'vp9' }),
+      ...(nothingUnder && { nothingUnder: { fps: nothingUnder.fps }, clear: true, codec: nothingUnder.as ?? 'vp9' }),
       start: trim.start,
       end: trim.end,
       ...(still && { still: still.at }),

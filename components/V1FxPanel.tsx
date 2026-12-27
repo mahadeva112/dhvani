@@ -2,7 +2,8 @@ import React, { useRef, useState } from 'react';
 import { Vibrate, Video } from 'lucide-react';
 import { SHAKE_KINDS, shakeKeys } from '../server/lib/clipFx.js';
 import { VideoEffectsCard } from './VideoEffectsCard';
-import { cleanV1Fx, effectStretch, setV1Fx, v1FxOn, type V1Backdrop, type V1Fx, type V1FxSettings, type V1Span } from '../services/v1Fx';
+import { MaskCard, type MaskDesk } from './MaskCard';
+import { cleanV1Fx, effectStretch, maskStretch, setV1Fx, v1FxOn, type V1Backdrop, type V1Fx, type V1FxSettings, type V1Span } from '../services/v1Fx';
 import { cleanKeys, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { ChromaCard, GlitchCard, MotionBlurCard, RampCard, type CardFocus } from './ClipFxCards';
 import { InspectorCard, InspectorRange } from './InspectorCard';
@@ -28,13 +29,13 @@ const asBackdrop = async (file: File): Promise<string> => {
   return canvas.toDataURL('image/jpeg', 0.88);
 };
 
-const Behind: React.FC<{ bg?: V1Backdrop; onChange: (bg: V1Backdrop | undefined) => void }> = ({ bg, onChange }) => {
+const Behind: React.FC<{ bg?: V1Backdrop; onChange: (bg: V1Backdrop | undefined) => void; tip?: string }> = ({ bg, onChange, tip = 'What shows where the colour went' }) => {
   const file = useRef<HTMLInputElement>(null);
   const [failed, setFailed] = useState(false);
   return (
     <>
       <div className="flex items-center gap-1.5 text-[12px]">
-        <span className="w-[76px] shrink-0 text-slate-400" title="What shows where the colour went">Behind it</span>
+        <span className="w-[76px] shrink-0 text-slate-400" title={tip}>Behind it</span>
         <input type="color" value={bg?.color ?? '#000000'} onChange={(e) => onChange({ color: e.currentTarget.value })} title="A colour behind it" aria-label="Colour behind it" className="w-7 h-6 rounded border border-edge bg-transparent cursor-default" />
         <button type="button" onClick={() => file.current?.click()} className="h-7 px-2 rounded-md border border-edge text-[11px] text-slate-200 hover:bg-white/5 cursor-default">
           {bg?.image ? 'Another picture…' : 'Picture…'}
@@ -78,7 +79,9 @@ export const V1FxPanel: React.FC<{
   aspect?: number;
   onSeek?: (time: number) => void;
   focus?: CardFocus;
-}> = ({ part, transform, keys, onChange, piece, length, scope, onScope, playhead, aspect = 16 / 9, onSeek, focus }) => {
+  /** Its masks, changed on the picture too. */
+  masks?: MaskDesk;
+}> = ({ part, transform, keys, onChange, piece, length, scope, onScope, playhead, aspect = 16 / 9, onSeek, focus, masks: desk }) => {
   const [shake, setShake] = useState(SHAKE_KINDS[0].id);
   const [strength, setStrength] = useState(1);
   const whole = { start: 0, end: length };
@@ -87,6 +90,7 @@ export const V1FxPanel: React.FC<{
   const now = v1FxOn(transform.fx, span);
   /** Where Motion's effects go: a stretch of their own when the playhead is on one. */
   const on = effectStretch(transform.fx, span, playhead);
+  const cutOut = maskStretch(transform.fx, span, playhead);
   const lit = (card: string) => (focus?.card === card ? focus.n : 0);
   const withFx = (fx: V1Fx[]): ClipTransform => {
     const { fx: _was, ...rest } = transform;
@@ -115,6 +119,23 @@ export const V1FxPanel: React.FC<{
       )}
       {part === 'video' ? (
         <>
+          {desk && (
+            <MaskCard
+              masks={cutOut.masks}
+              onChange={(masks) => onChange(withFx(setV1Fx(cleanV1Fx(transform.fx), cutOut, { masks, masksFrom: masks && cutOut.from, ...(!masks && !now.chroma && { bg: undefined }) })), keys)}
+              moves
+              what="video"
+              desk={desk}
+              time={playhead - cutOut.start + cutOut.from}
+              under={playhead >= cutOut.start && playhead < cutOut.end}
+              onSeek={(t) => onSeek?.(cutOut.start + t - cutOut.from)}
+              aspect={aspect}
+              focusKey={lit('Mask')}
+              where={cutOut.masks && (cutOut.start > span.start + 0.01 || cutOut.end < span.end - 0.01) ? `${stamp(cutOut.start)}–${stamp(cutOut.end)}` : undefined}
+            >
+              <Behind bg={cutOut.bg} onChange={(bg) => onChange(withFx(setV1Fx(cleanV1Fx(transform.fx), cutOut, { bg })), keys)} tip="What shows outside the masks: nothing is under V1, so it is black unless you pick" />
+            </MaskCard>
+          )}
           <RampCard
             key={`${span.start}-${span.end}`}
             ramp={now.ramp ?? null}

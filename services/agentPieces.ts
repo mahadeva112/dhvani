@@ -11,7 +11,8 @@ import {
   type EdgeResult, type TimeMap, type V1Piece,
 } from './v1Runs.ts';
 import { effectSaid, effectsRefused } from './videoEffects.ts';
-import { cleanV1Fx, setV1Fx, type V1Fx, type V1FxSettings } from './v1Fx.ts';
+import { cleanV1Fx, maskStretch, setV1Fx, type V1Fx, type V1FxSettings } from './v1Fx.ts';
+import { givenMasks, maskSaid } from './clipMasks.ts';
 import { clampTrim, isMoved, isTrimmed, mainKeys, mainTransform, normalizeVideoMix, type SoundTrack, type TrackSound, type VideoMix, type VideoSpan, type VideoTrim } from './videoEdit.ts';
 import { cutSpans, cutTest, fillersIn, pauseSpan, pausesOf, putAllBack, putBackSpans, removedSeconds, spansOfWords, wordsInOrder, type PlacedWord, type ScriptLine, type ScriptVoice } from './scriptCuts.ts';
 
@@ -120,12 +121,12 @@ export const pieceEdit = (job: V1Job, source: number, given: PieceOp): PieceEdit
 /* ---------- V1's effects ---------- */
 
 type SavedTransform = BatchJob['videoTransform'];
-export const v1EffectsState = (raw: SavedTransform) => ((mainTransform(raw).fx ?? []) as V1Fx[]).map((e) => (e.effects ? { ...e, effects: e.effects.map(effectSaid) } : e));
+export const v1EffectsState = (raw: SavedTransform) => ((mainTransform(raw).fx ?? []) as V1Fx[]).map((e) => ({ ...e, ...(e.effects && { effects: e.effects.map(effectSaid) }), ...(e.masks && { masks: e.masks.map(maskSaid) }) }));
 
 /** V1's Transform with `patch` on a stretch of it; a setting given as null comes off, and `clear` takes them all off. */
 export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Record<string, unknown>, clear = false): SavedTransform => {
   if (!(span.end - span.start >= 0.05)) throw new Error('Give a start and an end after it.');
-  const off = { chroma: undefined, bg: undefined, glitch: undefined, motionBlur: undefined, stabilise: undefined, ramp: undefined, slow: undefined, effects: undefined };
+  const off = { chroma: undefined, bg: undefined, glitch: undefined, motionBlur: undefined, stabilise: undefined, ramp: undefined, slow: undefined, effects: undefined, masks: undefined };
   const known = Object.keys(off);
   const wrong = Object.keys(patch).filter((k) => !known.includes(k));
   if (wrong.length) throw new Error(`No effect ${wrong.join(', ')}. They are ${known.join(', ')}.`);
@@ -133,7 +134,7 @@ export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Recor
   const clean = { ...(clear && off), ...Object.fromEntries(Object.entries(patch).map(([k, v]) => [k, v === null || v === false ? undefined : v])) } as Partial<V1FxSettings>;
   // What cannot be drawn is told, not dropped without a word.
   for (const [k, v] of Object.entries(clean)) {
-    if (v === undefined || k === 'bg' || k === 'slow') continue;
+    if (v === undefined || k === 'bg' || k === 'slow' || k === 'masks') continue;
     if (k === 'effects') {
       const refused = effectsRefused(v);
       if (refused.length) throw new Error(`${refused.join('. ')}.`);
@@ -142,6 +143,11 @@ export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Recor
     if (!(k in (cleanV1Fx([{ id: 'x', start: 0, end: 10, [k]: v }])[0] ?? {}))) throw new Error(`${k} is not as it should be; see the tool's description.`);
   }
   const t = mainTransform(raw);
+  if (clean.masks) {
+    const at = maskStretch(t.fx, span, (span.start + span.end) / 2);
+    clean.masks = givenMasks(clean.masks, at.masks);
+    clean.masksFrom = at.masks && at.start <= span.start + 0.01 ? at.from : 0;
+  }
   const fx = setV1Fx(t.fx, span, clean);
   const { fx: _old, ...rest } = t;
   const next = { ...rest, ...(fx.length && { fx }) };

@@ -2342,8 +2342,10 @@ const pictureAt = (layer: InsertLayer, t: number, frame: HTMLElement, svg: SVGSV
   return { css, filter: fxFilter(svg, id, layer, t, w, tr.zoom, { x: (next.x - tr.x) * w, y: (next.y - tr.y) * h }) };
 };
 
-/** A clip's effects of Motion's, for the preview; null without any. */
-const useEffectSpan = ({ effects, effectsFrom = 0, start, end }: InsertLayer): EffectSpan[] | null => useMemo(() => (effects ? [{ start, end, effects, from: effectsFrom }] : null), [effects, effectsFrom, start, end]);
+const NO_EFFECTS: EffectSpan['effects'] = [];
+/** A clip's masks and its effects of Motion's, for the preview; null without any. */
+const useEffectSpan = ({ effects, effectsFrom = 0, masks, masksFrom, start, end, speed, freeze, ramp }: InsertLayer): EffectSpan[] | null =>
+  useMemo(() => (effects || masks ? [{ start, end, effects: effects ?? NO_EFFECTS, from: effectsFrom, masks, masksFrom, ...(!freeze && !ramp && { speed }) }] : null), [effects, effectsFrom, masks, masksFrom, start, end, speed, freeze, ramp]);
 
 /** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
 const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
