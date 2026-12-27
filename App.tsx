@@ -499,6 +499,7 @@ import {
 } from './services/storageService';
 import { byNewest, projectFileStem, projectName } from './services/projects';
 import { forgetPlace, goingBackTo, leftInAudioEdit, withOpen, type Place } from './services/openProjects';
+import { createPlayedPlaces, isQuiet, localPlaces, quietly, type PlayedPlace, type PlayerNow } from './services/playedPlaces';
 import type { ProjectState } from './components/ProHeader';
 import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
 import {
@@ -2597,6 +2598,13 @@ export default function App() {
     return end || Infinity;
   };
 
+  /** Where the user was listening on Audio edit's and Video edit's timeline, to come back to (Alt + ←). */
+  const [played] = useState(() => createPlayedPlaces(localPlaces));
+  const playerNow = (): PlayerNow => {
+    const end = liveRunsRef.current ? liveEndRef.current : Math.max(liveEndRef.current, sourceEnd() === Infinity ? 0 : sourceEnd());
+    return { now: Date.now(), playing: isPlayingRef.current, rate: playbackRateRef.current, start: -leadInRef.current, end: end || Infinity };
+  };
+
   const setPlaying = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
     setIsPlaying(playing);
@@ -2640,6 +2648,7 @@ export default function App() {
     if (!isFinite(time)) return;
     // The lead-in is before 0, only on Edit timing's and Video edit's timeline (the live dub).
     const t = Math.max(liveDubRef.current ? -leadInRef.current : 0, time);
+    if (timelineModeRef.current) (isQuiet() ? played.shifted : played.moved)(t, playerNow());
     // Edit timing's timeline goes on past the original: the elements stop at their end, the playhead doesn't.
     const end = sourceEnd();
     const past = t > end || (t === end && liveEndRef.current > end);
@@ -2717,6 +2726,39 @@ export default function App() {
     },
     [syncPlayback]
   );
+
+  /** Alt + ← and →, or a place of the list: the player goes there, and plays on if it was playing when it was left. */
+  const goToPlayed = useCallback(
+    (way: 'back' | 'forward' | number, landing: (place: PlayedPlace) => number) => {
+      if (!timelineModeRef.current) return null;
+      const now = playerNow();
+      const stop = way === 'back' ? played.back(now) : way === 'forward' ? played.forward(now) : played.pick(way, now);
+      if (!stop) return null;
+      const t = stop.passing ? stop.t : landing(stop);
+      quietly(() => {
+        if (!stop.playing) syncPlayback('pause');
+        syncPlayback('seek', t);
+        if (stop.playing && !isPlayingRef.current) syncPlayback('play', t);
+      });
+      played.landed(stop, t, playerNow());
+      return stop;
+    },
+    [played, syncPlayback]
+  );
+  const playedControl = useMemo(() => ({ subscribe: played.subscribe, get: played.get, go: goToPlayed }), [played, goToPlayed]);
+  // Each project has its own; a window closed while listening keeps where it was too.
+  useEffect(() => played.open(activeJobId, playerNow()), [played, activeJobId]);
+  useEffect(() => {
+    if (timelinePlaying) played.arrive(currentTimeRef.current, playerNow());
+  }, [played, timelinePlaying, activeJobId]);
+  useEffect(() => {
+    if (timelinePlaying) played.seen(currentTime, playerNow());
+  }, [played, timelinePlaying, currentTime, isPlaying]);
+  useEffect(() => {
+    const leave = () => played.save(timelineModeRef.current ? playerNow() : undefined);
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, [played]);
 
   /*
    * Switches what is heard as one action: the old track stops, the new one
@@ -7102,6 +7144,7 @@ export default function App() {
   const handleRemoveJobFromQueue = useCallback(
     async (id: string) => {
       await deleteJobFromStorage(id);
+      played.forget(id);
       // Its dub waiting its turn comes out of the line; one running stops, with nothing left to save to.
       setDubQueue((waiting) => waiting.filter((dub) => dub.jobId !== id));
       const run = syncRunRef.current;
@@ -7127,6 +7170,7 @@ export default function App() {
   );
 
   const handleClearAllQueue = useCallback(async () => {
+    queueRef.current.forEach((job) => played.forget(job.id));
     await clearAllJobsFromStorage();
     setDubQueue([]);
     const run = syncRunRef.current;
@@ -9736,6 +9780,7 @@ export default function App() {
           currentTime={currentTime}
           duration={totalDuration}
           onSeek={handleSeek}
+          played={playedControl}
           trackMode={playMode}
           onTrackModeChange={changeTrackMode}
           mixerLevels={mixer.levels}

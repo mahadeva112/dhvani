@@ -12,6 +12,7 @@ import { TrackStrip } from '../components/TrackStrip';
 import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditPanels, useFillWindow } from '../components/AudioEditPanels';
 import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { hueOf } from '../components/lineColors';
+import { createPlayedPlaces, localPlaces, type PlayedPlace } from '../services/playedPlaces';
 import type { SyncEdits } from '../services/syncEditModel';
 import { TOTAL, bank, makeOriginal, report, speakerLanes } from './fake-dub';
 
@@ -31,7 +32,34 @@ const Bench = () => {
   const [playing, setPlaying] = useState(false);
   const from = useRef({ t: 0, at: 0 });
   const live = () => (playing ? from.current.t + (performance.now() - from.current.at) / 1000 : null);
+  // Alt + ← and →: the places listened at, as the app has them.
+  const [played] = useState(() => {
+    const places = createPlayedPlaces(localPlaces);
+    places.open('audio-edit-bench', { now: Date.now(), playing: false, rate: 1, start: 0, end: TOTAL });
+    places.arrive(4, { now: Date.now(), playing: false, rate: 1, start: 0, end: TOTAL });
+    return places;
+  });
+  const isOn = useRef(false);
+  isOn.current = playing;
+  const player = () => ({ now: Date.now(), playing: isOn.current, rate: 1, start: 0, end: TOTAL });
+  React.useEffect(() => {
+    if (!playing) return played.seen(t, player());
+    const timer = window.setInterval(() => played.seen(live() ?? t, player()), 250);
+    return () => window.clearInterval(timer);
+  });
+  const goPlayed = (way: 'back' | 'forward' | number, landing: (place: PlayedPlace) => number) => {
+    const stop = way === 'back' ? played.back(player()) : way === 'forward' ? played.forward(player()) : played.pick(way, player());
+    if (!stop) return null;
+    const at = stop.passing ? stop.t : landing(stop);
+    from.current = { t: at, at: performance.now() };
+    setT(at);
+    setPlaying(stop.playing);
+    played.landed(stop, at, { ...player(), playing: stop.playing });
+    return stop;
+  };
   const seek = (next: number) => {
+    played.moved(next, player());
+    if (next >= TOTAL) setPlaying(false);
     from.current = { t: next, at: performance.now() };
     setT(next);
   };
@@ -87,6 +115,7 @@ const Bench = () => {
         <SyncEditTimeline
           bank={bank} bankBlob={null} baseReport={report} edits={edits} onChange={(next) => setEdits(next)} status={{ state: 'ready' }} onRetry={() => {}}
           sourceBuffer={original} total={TOTAL} targetLanguage="Hindi" currentTime={t} isPlaying={playing} getLiveTime={live}
+          played={{ subscribe: played.subscribe, get: played.get, go: goPlayed }}
           onSeek={seek} onPlayFrom={(at) => { seek(at); setPlaying(true); }} onClose={() => {}} onPickLine={setPicked}
           bareBar pickRequest={ask} onClipsByLine={setByLine} onTracksHeight={setTracks}
           mixer={panels.mixer ? { source: strip('source', 'Original'), synth: strip('synth', 'Hindi dub'), getMain: peak('synth') } : null}
