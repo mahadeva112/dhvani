@@ -14,6 +14,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Nothing of it stays until you press Keep.** Undo all, or the × beside the format, takes it off whole. Saving a format is still done on the Format page.
 - **Claude, Codex and other AI apps pick a format the same way**, and can save and change what it is for.
 
+### A sentence is never cut in the middle
+
+- **A long pause no longer cuts a sentence in two.** Natural and Full translated the part before and the part after apart when the speaker was quiet for more than 2.5 seconds, and neither made sense on its own. The sentence is now written whole, across up to 10 seconds of silence, and the voice still stops where the speaker did. A transcript with no full stops is still parted at such a pause.
+- **A full stop the transcription put in the wrong place is passed over.** "If you do not know. How to handle your own mind." is one sentence, and it is translated as one. Natural and Full read the talk for such stops before they write, in one short call. Fast only passes over the ones a small letter follows. Your transcript itself is not changed.
+- **An SRT file translated through an AI app is written by whole sentences too**, like a dub in the app, and cut onto its subtitles after. Its times stay as they were, and so does the style around a subtitle, like italics or its place on the screen.
+
 ### AI apps see the picture
 
 - **An AI app can look at the project it is editing.** It asks for up to eight moments and gets them as pictures, made by the MP4's own maker: texts, motion titles, clips, transitions, looks and captions, as the MP4 will have them. Until now it had to export an MP4 first to see its own work. With each picture it hears which caption, texts and clips are on screen then. Stabilise is not in these pictures.

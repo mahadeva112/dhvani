@@ -5,11 +5,19 @@
  */
 window.WHATS_NEW = [
   {
-    version: '1.6.69',
+    version: '1.6.70',
     changes: [
       'Formats: say which videos each one is for, such as "question and answer reels", in the new line For which videos (Tools › Formats). Formats you saved before are as they were; add the line to them when you like.',
       'Video edit, Chat knows your formats. Say "make this a Satsang reel", in any language, and it goes on the video. Say only what kind of reel it is, and Chat takes the format that is for it, or asks you when it is not sure. It stays only after you press Keep.',
       'Claude, Codex and other AI apps pick a format the same way.',
+    ],
+  },
+  {
+    version: '1.6.69',
+    changes: [
+      'A sentence is no longer cut in the middle. When the speaker stops for a while inside a sentence, up to 10 seconds, Natural and Full now translate the whole sentence together, and the voice still stops where the speaker did. Before, a pause over 2.5 seconds made two halves that meant little on their own.',
+      'Natural and Full also find most full stops the transcription put in the middle of a sentence, and translate past them. Your transcript is not changed.',
+      'An SRT file translated through Claude or another AI app is written by whole sentences too, with the same times. For a project translated before, use Re-translate to get all this.',
     ],
   },
   {

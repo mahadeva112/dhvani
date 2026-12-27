@@ -8,6 +8,7 @@ import {
   assertTimingsPreserved,
   formatSrtTimestamp,
   filterSpokenWords,
+  withoutTags,
 } from './srt.js';
 
 /** A short ElevenLabs-shaped word list with a deliberate 1.2s silence gap. */
@@ -136,4 +137,16 @@ test('a long run of words is split by the length limits, still on word edges', (
 test('empty or unusable input yields no cues rather than fabricated ones', () => {
   assert.deepEqual(buildCuesFromWords([]), []);
   assert.deepEqual(buildCuesFromWords([{ text: ' ', start: 0, end: 1, type: 'spacing' }]), []);
+});
+
+test('style tags stay around a subtitle and never reach its words', () => {
+  const back = (text) => {
+    const { text: plain, wrap } = withoutTags(text);
+    return [plain, wrap('X')];
+  };
+  assert.deepEqual(back('<i>If you do not</i>'), ['If you do not', '<i>X</i>']);
+  assert.deepEqual(back('{\\an8}<i>Hi</i>'), ['Hi', '{\\an8}<i>X</i>']);
+  assert.deepEqual(back('<font color="#fff"><b>x y</b></font>'), ['x y', '<font color="#fff"><b>X</b></font>']);
+  assert.deepEqual(back('He said <i>no</i>'), ['He said no', 'X']);
+  assert.deepEqual(back('3 < 4 > 2'), ['3 < 4 > 2', 'X']);
 });
