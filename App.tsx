@@ -162,6 +162,8 @@ const VOICE_SETTINGS_STORAGE_KEY = 'elVoiceSettingsV2';
 /** Which engine speaks the dub, and the last voice picked on each one. */
 const VOICE_ENGINE_STORAGE_KEY = 'dhvani_voice_engine';
 const LAST_VOICE_STORAGE_KEY = 'dhvani_voice_by_engine';
+/** The main voice the user last picked by hand, by engine: a new project starts from it, whatever Auto cast put in another one. */
+const PICKED_VOICE_STORAGE_KEY = 'dhvani_picked_voice_by_engine';
 // The last voice library fetched, so the picker opens full instead of filling in later.
 const VOICE_LIBRARY_CACHE_KEY = 'dhvani_voice_library';
 // The API sends far more per voice than the picker reads (a full library runs to
@@ -380,13 +382,14 @@ const DEFAULT_ELEVENLABS_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'; // Rachel
 const engineOfVoice = (voiceId?: string | null): VoiceEngine =>
   isCartesiaVoice(voiceId) ? 'cartesia' : 'elevenlabs';
 
-const readLastVoices = (): Partial<Record<VoiceEngine, string>> => {
+const readVoicesByEngine = (key: string): Partial<Record<VoiceEngine, string>> => {
   try {
-    return JSON.parse(localStorage.getItem(LAST_VOICE_STORAGE_KEY) || '{}') || {};
+    return JSON.parse(localStorage.getItem(key) || '{}') || {};
   } catch {
     return {};
   }
 };
+const readLastVoices = () => readVoicesByEngine(LAST_VOICE_STORAGE_KEY);
 import {
   generateSrtContent,
   generateTargetLanguageScript,
@@ -432,7 +435,7 @@ import { MemoryCorner } from './components/MemoryCorner';
 import { MemoryWindow, OPEN_MEMORY_EVENT } from './components/MemoryWindow';
 import { FormatsWindow } from './components/FormatsWindow';
 import { OPEN_FORMATS_EVENT, USE_FORMAT_EVENT } from './services/formatStore';
-import { autoCastPlan, hearSpeakerVoice, needVoices, sadhguruVoiceFor, voicesUsedIn, type AutoCastSpeaker, type HeardVoice } from './services/speakerVoice';
+import { autoCastPlan, isSadhguruName, isSadhguruVoice, needVoices, sadhguruVoiceKept, voicesUsedIn } from './services/speakerVoice';
 import { BASE_LABELS, backToFirstStep, recordReviewStep, reviewHistoryLabels, startReviewHistory } from './services/reviewHistory';
 import {
   amendProjectStep,
@@ -1054,6 +1057,8 @@ export default function App() {
       return '21m00Tcm4TlvDq8ikWAM';
     }
   });
+  /** The main voice last picked by hand, by engine (never one Auto cast put in). */
+  const [pickedVoices, setPickedVoices] = useState(() => readVoicesByEngine(PICKED_VOICE_STORAGE_KEY));
   // Only one engine is on at a time: its voices are offered and it speaks the dub.
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>(() => {
     try {
@@ -1698,6 +1703,13 @@ export default function App() {
   });
   const memoryRef = useRef(appMemory);
   memoryRef.current = appMemory;
+  /** A voice picked by hand that is Sadhguru's, by its name or by who it is for: kept for him in the project's dub language. */
+  const keepIfSadhguru = (job: BatchJob | null, voiceId: string, forSadhguru = false) => {
+    const voice = availableVoices.find((v) => v.voice_id === voiceId);
+    if (forSadhguru || (voice && isSadhguruVoice(voice))) appMemory.keepSadhguruVoice(job, voiceId);
+  };
+  const keepIfSadhguruRef = useRef(keepIfSadhguru);
+  keepIfSadhguruRef.current = keepIfSadhguru;
   const [memoryOpen, setMemoryOpen] = useState(false);
   useEffect(() => {
     const open = () => {
@@ -3259,9 +3271,26 @@ export default function App() {
   };
 
   /** The main voice, picked by the user: the open project keeps it, and nothing changes it for another. */
-  const handleMainVoicePick = (id: string) => {
+  const handleMainVoicePick = (id: string, forSadhguru = false) => {
     handleElVoiceIdChange(id);
-    if (activeJob && activeJob.mainVoicePicked !== id) updateJob(activeJob.id, { mainVoicePicked: id });
+    const picked = { ...pickedVoices, [engineOfVoice(id)]: id };
+    setPickedVoices(picked);
+    try {
+      localStorage.setItem(PICKED_VOICE_STORAGE_KEY, JSON.stringify(picked));
+    } catch {}
+    if (activeJob && (activeJob.mainVoicePicked !== id || activeJob.mainVoiceWaits)) updateJob(activeJob.id, { mainVoicePicked: id, mainVoiceWaits: undefined });
+    keepIfSadhguru(activeJob, id, forSadhguru);
+  };
+  /**
+   * The main voice as the Cast leaves it: the open project has it until the user
+   * picks one, and it is no pick for the next project. `waits`: it does not suit
+   * who speaks most, who still needs one.
+   */
+  const handleAutoMainVoice = (id: string, waits = false) => {
+    if (id !== elVoiceId) handleElVoiceIdChange(id);
+    if (activeJob && !activeJob.mainVoicePicked && (activeJob.mainVoiceAuto !== id || Boolean(activeJob.mainVoiceWaits) !== waits)) {
+      updateJob(activeJob.id, { mainVoiceAuto: id, mainVoiceWaits: waits || undefined });
+    }
   };
 
   /*
@@ -3305,7 +3334,7 @@ export default function App() {
     } catch {}
     if (engineOfVoice(elVoiceId) === engine) return;
     // The voice picked here is on the other engine, which the user has just switched off.
-    if (activeJob?.mainVoicePicked) updateJob(activeJob.id, { mainVoicePicked: undefined });
+    if (activeJob?.mainVoicePicked || activeJob?.mainVoiceAuto) updateJob(activeJob.id, { mainVoicePicked: undefined, mainVoiceAuto: undefined });
     const next = pickVoiceFor(
       engine,
       availableVoices.filter((voice) => engineOfVoice(voice.voice_id) === engine)
@@ -3338,8 +3367,14 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeVoiceEngine, engineVoices, elVoiceId]);
 
-  // The main voice is one for the whole app: a project with its own pick brings it back when it is opened.
-  const pickedMainVoice = activeJob?.mainVoicePicked;
+  /** The main voice a new project starts from: the user's last pick on this engine, else the one there is. */
+  const usualVoiceId = useMemo(() => {
+    const picked = pickedVoices[activeVoiceEngine];
+    return picked && engineVoices.some((voice) => voice.voice_id === picked) ? picked : elVoiceId;
+  }, [pickedVoices, activeVoiceEngine, engineVoices, elVoiceId]);
+
+  // The main voice is one for the whole app: a project with its own, picked or cast, brings it back when it is opened.
+  const pickedMainVoice = activeJob?.mainVoicePicked ?? activeJob?.mainVoiceAuto;
   useEffect(() => {
     if (!pickedMainVoice || pickedMainVoice === elVoiceId || !availableVoices.some((voice) => voice.voice_id === pickedMainVoice)) return;
     const engine = engineOfVoice(pickedMainVoice);
@@ -6593,8 +6628,9 @@ export default function App() {
 
   /** Gives one speaker a voice of their own; null hands them back to the main voice. */
   const handleCastChange = useCallback(
-    (speaker: string, voiceId: string | null) => {
+    (speaker: string, voiceId: string | null, forSadhguru = false) => {
       if (!activeJob) return;
+      if (voiceId || forSadhguru) keepIfSadhguruRef.current(activeJob, voiceId ?? elVoiceId, forSadhguru);
       const cast = { ...(activeJob.cast || {}) };
       if (voiceId) cast[speaker] = { voiceId };
       else delete cast[speaker];
@@ -6604,7 +6640,7 @@ export default function App() {
       if (Object.keys(speakerProfiles[speaker]).length === 0) delete speakerProfiles[speaker];
       updateJob(activeJob.id, { cast, speakerProfiles });
     },
-    [activeJob, updateJob]
+    [activeJob, updateJob, elVoiceId]
   );
 
   /**
@@ -7329,70 +7365,46 @@ export default function App() {
   };
 
   /**
-   * Before a dub is voiced: each speaker without a voice is heard in the
-   * original and given one of who they are, and a Sadhguru voice made for
-   * another language is changed for the dub language's. Returns what it did, in
-   * words, or null when every voice was already there. A voice the user picked
-   * is never changed, whatever language it was made for. It never stops a dub: a
-   * speaker it could not hear reads in the main voice, and it says so.
+   * Before a dub is voiced: the voices the user keeps are put on whoever has
+   * none, Sadhguru's in place of another of his that nobody picked here, and
+   * those in Memory by a speaker's name. Nothing else is picked for the user:
+   * `waiting` says who still has no voice, and the dub must not start before
+   * they do. `did` is what was put on, in words, or null.
    */
-  const castBeforeDub = async (jobId: string): Promise<string | null> => {
+  const castBeforeDub = async (jobId: string): Promise<{ did: string | null; waiting: string[] }> => {
     const job = queueRef.current.find((j) => j.id === jobId);
-    if (!job || job.segments.length === 0 || availableVoices.length === 0) return null;
+    if (!job || job.segments.length === 0) return { did: null, waiting: [] };
     const language = job.language || selectedLanguage;
     const mainId = aiLiveRef.current.elVoiceId;
-    const need = needVoices(job, { mainVoice: availableVoices.find((v) => v.voice_id === mainId), language });
-    // Opened a moment ago: the project's own pick may not be the main voice yet.
-    const ownMain = job.mainVoicePicked && job.mainVoicePicked !== mainId && availableVoices.some((v) => v.voice_id === job.mainVoicePicked && engineOfVoice(v.voice_id) === activeVoiceEngine) ? job.mainVoicePicked : null;
-    if (!ownMain && !need.lead && need.speakers.length === 0) return null;
-    const used = voicesUsedIn(queueRef.current, language, jobId);
-    const options = { language, engine: activeVoiceEngine, used, remembered: memoryRef.current.voices };
-    const heard: Record<string, HeardVoice | null> = {};
-    const waiting = [...need.speakers];
-    const signal = AbortSignal.timeout(20_000);
-    await Promise.all(
-      Array.from({ length: Math.min(3, waiting.length) }, async () => {
-        for (let name = waiting.shift(); name !== undefined; name = waiting.shift()) {
-          const speaker = name;
-          heard[speaker] = job.audioBuffer ? await hearSpeakerVoice(job.audioBuffer, job.segments, speaker, signal).catch(() => null) : null;
-        }
-      })
-    );
-    const newMain = ownMain ?? (need.lead ? sadhguruVoiceFor(availableVoices, options)?.voice_id ?? null : null);
-    // The voices others have are listed too, so none of them is handed out twice.
-    const list: AutoCastSpeaker[] = [
-      { name: '', voiceId: newMain ?? mainId, picked: true },
-      ...Object.entries(job.cast || {}).filter(([name, c]) => c?.voiceId && !need.speakers.includes(name)).map(([name, c]) => ({ name, voiceId: c.voiceId, picked: true })),
-      ...need.speakers.map((name) => ({ name, heard: heard[name], gender: job.speakerProfiles?.[name]?.gender })),
-    ];
-    const plan = autoCastPlan(list, availableVoices, options);
-    const picked = need.speakers.filter((name) => plan.voices[name]);
-    if (picked.length > 0) {
+    const options = { language, engine: activeVoiceEngine, remembered: memoryRef.current.voicesFor(language) };
+    const his = sadhguruVoiceKept(availableVoices, options);
+    // Opened a moment ago: the project's own voice may not be the main voice yet.
+    const own = job.mainVoicePicked ?? job.mainVoiceAuto;
+    const ownMain = own && own !== mainId && availableVoices.some((v) => v.voice_id === own && engineOfVoice(v.voice_id) === activeVoiceEngine) ? own : null;
+    const need = needVoices(job, { mainVoice: availableVoices.find((v) => v.voice_id === (ownMain ?? mainId)), language, his });
+    const newMain = (need.lead && his?.voice_id) || ownMain;
+    const plan = autoCastPlan(need.waiting.map((name) => ({ name })), availableVoices, { ...options, onlyKept: true });
+    const kept = need.waiting.filter((name) => plan.voices[name]);
+    if (kept.length > 0) {
       updateJobWith(
         jobId,
-        (now) => ({
-          cast: { ...(now.cast || {}), ...Object.fromEntries(picked.map((name) => [name, { voiceId: plan.voices[name], auto: language }])) },
-          speakerProfiles: {
-            ...(now.speakerProfiles || {}),
-            ...Object.fromEntries(picked.filter((name) => heard[name]?.voice && !now.speakerProfiles?.[name]?.gender).map((name) => [name, { ...now.speakerProfiles?.[name], gender: heard[name]!.voice! }])),
-          },
-        }),
-        { label: 'Voices picked for the dub', key: `cast-${Date.now()}` }
+        (now) => ({ cast: { ...(now.cast || {}), ...Object.fromEntries(kept.map((name) => [name, { voiceId: plan.voices[name], auto: language }])) } }),
+        { label: 'Voices from Memory for the dub', key: `cast-${Date.now()}` }
       );
     }
     if (newMain && newMain !== mainId) handleElVoiceIdChange(newMain);
+    if (newMain && !job.mainVoicePicked) updateJob(jobId, { mainVoiceAuto: newMain });
     // The dub reads both from the next render.
     await waitFor(() => {
       const now = queueRef.current.find((j) => j.id === jobId);
-      return (!newMain || aiLiveRef.current.elVoiceId === newMain) && picked.every((name) => now?.cast?.[name]?.voiceId === plan.voices[name]);
+      return (!newMain || aiLiveRef.current.elVoiceId === newMain) && kept.every((name) => now?.cast?.[name]?.voiceId === plan.voices[name]);
     });
     const voiceName = (id: string) => availableVoices.find((v) => v.voice_id === id)?.name ?? 'a voice';
-    const left = need.speakers.filter((name) => !plan.voices[name]);
-    return [
+    const did = [
       ...(newMain && newMain !== mainId ? [`Main voice: ${voiceName(newMain)}`] : []),
-      ...picked.map((name) => `${name}: ${voiceName(plan.voices[name])}`),
-      ...left.map((name) => `${name}: no voice picked, reads in the main voice`),
-    ].join(' · ') || null;
+      ...kept.map((name) => `${name}: ${voiceName(plan.voices[name])}`),
+    ].join(' · ');
+    return { did: did || null, waiting: need.waiting.filter((name) => !plan.voices[name]) };
   };
 
   /** How long Video edit's timeline is for clips and V1's cuts: the video's (the source's) length, as Video edit and the DaVinci export take it. */
@@ -7747,6 +7759,8 @@ export default function App() {
         const cast = Object.fromEntries(Object.entries(given).filter(([, id]) => typeof id === 'string' && id.trim()).map(([speaker, id]) => [speaker, { voiceId: String(id).trim() }]));
         if (!Object.keys(cast).length) throw new Error('Give a voice id for at least one speaker.');
         updateJobWith(job.id, (j) => ({ cast: { ...(j.cast || {}), ...cast } }), { label: `${client}: voices`, key: `ai-voices-${Date.now()}` });
+        // The user's pick, told to the AI app.
+        for (const [speaker, { voiceId }] of Object.entries(cast)) keepIfSadhguruRef.current(job, voiceId, isSadhguruName(speaker));
         return { ...summaryOf(job), note: 'Voices set. dhvani_app_dub_sync voices the lines with them.' };
       }
       case 'mark_pauses': {
@@ -7839,8 +7853,13 @@ export default function App() {
         if (syncRunRef.current?.projectId === job.id || aiLiveRef.current.dubQueue.some((d) => d.jobId === job.id)) return { ...summaryOf(job), note: 'Already dubbing.' };
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
-        // A speaker without a voice gets one first, as Dub & sync in the app does.
-        const voicesPicked = await castBeforeDub(job.id);
+        // As Dub & sync in the app: the voices the user keeps are put on, and it does not start while anyone has none.
+        const { did: voicesPicked, waiting } = await castBeforeDub(job.id);
+        if (waiting.length) {
+          throw new Error(
+            `Dub & sync has not started: no voice is picked for ${waiting.join(', ')}. Ask the user which voice each should have (dhvani_voices lists them) and set them with dhvani_app_set_voices, or ask them to press Auto cast in Dhvani; then dub. Never pick one yourself.`
+          );
+        }
         await new Promise((resolve) => setTimeout(resolve, 100));
         const live = aiLiveRef.current;
         const before = job.syncEpoch ?? null;
@@ -9342,7 +9361,7 @@ export default function App() {
       <BatchDubWindow
         voices={availableVoices}
         voicesLoading={!voicesSettled}
-        mainVoice={activeVoiceEngine === 'elevenlabs' ? elVoiceId : null}
+        mainVoice={activeVoiceEngine === 'elevenlabs' ? usualVoiceId : null}
         modelId={elModelId}
         creditFactor={elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1}
         creditsLeft={elevenLabsQuota && !elevenLabsQuota.extraCredit ? Math.max(0, elevenLabsQuota.limit - elevenLabsQuota.used) : null}
@@ -9657,7 +9676,8 @@ export default function App() {
           pipelineStatus={pipelineStatus}
           elVoiceId={elVoiceId}
           onElVoiceIdChange={handleMainVoicePick}
-          onAutoMainVoice={handleElVoiceIdChange}
+          onAutoMainVoice={handleAutoMainVoice}
+          usualVoiceId={usualVoiceId}
           availableVoices={engineVoices}
           voicesLoading={!voicesSettled}
           voiceEngine={activeVoiceEngine}

@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.79',
+    changes: [
+      'Pick a voice for Sadhguru once, and every new file dubbed into that language starts with it, whatever language its sound is in. Each dub language has its own; see them in Tools and settings › Memory.',
+      'Dhvani picks voices by who speaks only when you press Auto cast. A voice you picked yourself stays.',
+      'Dub & sync does not start while a speaker has no voice: Cast opens and shows who. Pick one, or press Auto cast, and start the dub from there.',
+    ],
+  },
+  {
     version: '1.6.78',
     changes: [
       'ElevenLabs stops 19 of its own voices after 31 December 2026: Roger, Sarah, George, Brian, Lily and others. Dhvani now says so in Cast and beside every voice it shows.',

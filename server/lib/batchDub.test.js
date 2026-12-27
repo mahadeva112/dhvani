@@ -171,6 +171,9 @@ test('voices: Sadhguru has his own in each language, picked ones go to the most 
   assert.equal(castSpeakers({ speakers, heard, voices, language: 'Tamil' }).S1, 'sgTa');
   // The main voice is Sadhguru's Hindi one and the model could not say who speaks: Tamil still gets the Tamil one.
   assert.deepEqual(castSpeakers({ speakers: [{ name: 'S1' }], heard: {}, voices, language: 'Tamil', mainVoice: 'sgHi' }), { S1: 'sgTa' });
+  // The one last used for him in the language comes before one that only has its name.
+  const two = [...voices, { voice_id: 'sgMine', name: 'Sadhguru Clip', labels: { gender: 'male', language: 'hi' } }];
+  assert.equal(castSpeakers({ speakers, heard, voices: two, language: 'Hindi', used: ['sgMine'] }).S1, 'sgMine');
   assert.throws(() => castSpeakers({ speakers, heard, voices: voices.slice(2), language: 'Hindi' }), /no Sadhguru voice/);
   assert.throws(() => castSpeakers({ speakers: [{ name: 'S1' }], heard: {}, voices, language: 'Hindi' }), /could not tell who S1 is/);
 });

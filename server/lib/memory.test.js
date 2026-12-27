@@ -80,6 +80,10 @@ test('a word always said one way joins the spoken words; a voice is known by its
   assert.deepEqual(memoryWords('Tamil'), []);
   assert.deepEqual(bookishWordsIn('उसकी सहायता कीजिए।', 'Hindi').map((f) => f.say), ['मदद']);
   assert.deepEqual(memoryVoices('Hindi'), { priya: 'v1' });
+  // Sadhguru's: the dub language's own before one for every language, and never a Cartesia one, which this dub cannot read with.
+  const his = (id, scope, voiceId, at) => item(id, { area: 'src', scope, at, set: { kind: 'voice', speaker: 'Sadguru', voiceId } });
+  kept([his('all', 'all', 'any', 9), his('hi', 'lang:Hindi', 'h1', 1), his('c', 'lang:Hindi', 'cartesia:c1', 5)]);
+  assert.deepEqual([memoryVoices('Hindi'), memoryVoices('Tamil')], [{ sadhguru: 'h1' }, { sadhguru: 'any' }]);
   // Said of all and of one language, in either order: the narrower wins, and the word is there once.
   const say = (id, scope, word, at) => item(id, { scope, at, set: { kind: 'word', language: 'Hindi', word: 'सहायता', say: word } });
   kept([say('all', 'all', 'मदद', 9), say('hindi', 'lang:Hindi', 'सहारा', 1)]);

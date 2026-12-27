@@ -165,9 +165,18 @@ const fitting = (language) => {
 export const memoryWords = (language) =>
   [...new Map(fitting(language).flatMap(({ set }) => (set?.kind === 'word' && set.language === language && set.word && set.say ? [[String(set.word), String(set.say)]] : [])))].map(([word, say]) => ({ word, say }));
 
-/** Whose voice each speaker always has, by their name in small letters. */
+const ofLanguage = (scope) => (scope.startsWith('lang:') ? 1 : 0);
+/**
+ * Whose ElevenLabs voice each speaker always has, by their name in small
+ * letters: one said for the dub language wins, then the newest, as
+ * services/memory.ts rememberedVoices has it.
+ */
 export const memoryVoices = (language) =>
-  Object.fromEntries(fitting(language).flatMap(({ set }) => (set?.kind === 'voice' && set.speaker && set.voiceId ? [[String(set.speaker).trim().toLowerCase(), String(set.voiceId)]] : [])));
+  Object.fromEntries(
+    fitting(language)
+      .sort((a, b) => ofLanguage(a.scope) - ofLanguage(b.scope) || a.at - b.at)
+      .flatMap(({ set }) => (set?.kind === 'voice' && set.speaker && set.voiceId && !String(set.voiceId).startsWith('cartesia:') ? [[samePerson(String(set.speaker), 'Sadhguru') ? 'sadhguru' : String(set.speaker).trim().toLowerCase(), String(set.voiceId)]] : []))
+  );
 
 /** The user's own wishes for a kind of work, for its prompt; '' when there are none. */
 export const wishesBlock = (area, language = '') => {

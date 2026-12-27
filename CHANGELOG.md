@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Sadhguru keeps the voice you pick for him
+
+- **Pick a voice for Sadhguru once, and every new file dubbed into that language starts with it**, whatever language its sound is in. Each dub language has its own. It is listed in Tools and settings › Memory, where it can be turned off or forgotten; Dub many uses it too.
+- **Voices are picked by who speaks only when you press Auto cast.** A new file used to be cast by itself: one of the account's other Sadhguru voices came in, or another man's when Dhvani was not sure it heard him. Now it starts with the voices you keep and nothing else, and the Cast says who still needs one. A voice you picked in the project stays when you press it.
+- **Dub & sync does not start while a speaker has no voice.** The Cast window opens and says who: pick one for each, or press Auto cast, then Dub & sync from there. Before, Dhvani picked voices for them on its own. AI apps are told who has none, to ask you.
+- **A project keeps its main voice** when another project is opened in between.
+- **Auto cast gives him a voice of the dub language** when you keep none: a Tamil dub no longer starts in a Nepali one. In a language he has no voice for, it is a general clone of him.
+- **A child is given a child's voice, and a crowd a crowd's.** "Lover Boy", "Girl Next Door" and "Children's Storyteller" are grown-ups, and a voice is no crowd for having "people" in its name.
+
 ### Voices ElevenLabs is taking away
 
 - **Nineteen of ElevenLabs' own voices (Roger, Sarah, George, Brian, Lily and others) stop after 31 December 2026.** Dhvani says so wherever one is shown: in Cast, beside the main voice and beside each speaker.

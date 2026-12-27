@@ -1,5 +1,5 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Loader2, Play, Search, Square, Star, Users, X } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, Play, Search, Square, Star, Users, X } from 'lucide-react';
 import type { SpeakerGender } from '../types';
 import type { Voice } from '../services/elevenLabsService';
 import { isCartesiaVoice } from '../services/cartesiaService';
@@ -44,6 +44,8 @@ export interface CastWindowSpeaker {
   auto?: boolean;
   /** The voice they have was not picked by the user here, so Dhvani may change it: they can say it stays. */
   canKeep?: boolean;
+  /** The voice they have was never meant for them: they need one, as those without. */
+  waits?: boolean;
   /** Without a voice: whose they speak in, when the user chose that. */
   like?: string | null;
   /** Without a voice, and rightly so: "Kept as is". */
@@ -80,7 +82,15 @@ interface CastWindowProps {
   onAutoCast?: () => void;
   autoCasting?: boolean;
   autoCastNote?: string | null;
+  /** Dub & sync was pressed and has not started, for want of voices: who has none still, and the dub once nobody is left. */
+  held?: { waiting: string[]; onDub: () => void } | null;
 }
+
+/** "Speaker 2", "Speaker 2 and Speaker 3", "Speaker 2, Speaker 3 and 4 more". */
+const inWords = (names: string[]) => {
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown[0];
+};
 
 const ROW = 46;
 /** Rows drawn above and below those in view. */
@@ -147,6 +157,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
   onAutoCast,
   autoCasting = false,
   autoCastNote,
+  held = null,
 }) => {
   const [who, setWho] = useState(startWith);
   const speaker = speakers.find((s) => s.name === who) ?? speakers[0];
@@ -357,7 +368,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
     onPick(speaker.name, id);
     setRecent(rememberVoice(id));
     if (alone) return onClose();
-    const next = speakers.find((s) => s.name !== speaker.name && !s.voiceId && !s.like && !s.note);
+    const next = speakers.find((s) => s.name !== speaker.name && (s.waits || (!s.voiceId && !s.like && !s.note)));
     if (next) goTo(next.name);
     else setPickedId(id);
   };
@@ -423,7 +434,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
 
   return (
     <div
-      className={`flex-1 min-h-0 grid grid-rows-[3.25rem_minmax(0,1fr)_auto] text-[13px] ${
+      className={`flex-1 min-h-0 grid ${held ? 'grid-rows-[3.25rem_auto_minmax(0,1fr)_auto]' : 'grid-rows-[3.25rem_minmax(0,1fr)_auto]'} text-[13px] ${
         alone ? 'grid-cols-[minmax(0,1fr)]' : 'grid-cols-[14.5rem_minmax(0,1fr)] min-[1200px]:grid-cols-[17rem_minmax(0,1fr)]'
       }`}
       onKeyDown={(e) => {
@@ -510,6 +521,30 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
         </span>
       </header>
 
+      {/* Why the dub has not started, and the way on */}
+      {held && (
+        <div role="status" className={`col-span-full flex items-center gap-3 px-4 py-2.5 border-b border-edge ${held.waiting.length ? 'bg-amber-500/10' : 'bg-emerald-500/10'}`}>
+          {held.waiting.length > 0 ? <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" /> : <Check className="w-4 h-4 shrink-0 text-emerald-300" />}
+          <p className="min-w-0 flex-1 text-[13px] leading-snug text-slate-100">
+            {held.waiting.length > 0 ? (
+              <>
+                <b className="font-semibold">The dub has not started.</b> No voice is picked for {inWords(held.waiting)}. Pick one{held.waiting.length > 1 ? ' for each' : ''}{onAutoCast ? ', or press Auto cast' : ''}.
+              </>
+            ) : (
+              'Everyone has a voice.'
+            )}
+          </p>
+          <button
+            type="button"
+            onClick={held.onDub}
+            disabled={held.waiting.length > 0 || autoCasting}
+            className="h-[30px] px-3.5 shrink-0 rounded-lg bg-indigo-500 hover:bg-indigo-600 text-[12px] font-semibold text-white disabled:bg-slate-800 disabled:text-slate-400 cursor-default"
+          >
+            Dub & sync
+          </button>
+        </div>
+      )}
+
       {/* Speakers */}
       {!alone && <div className="min-h-0 overflow-y-auto custom-scrollbar border-r border-edge p-2.5 flex flex-col gap-1" role="listbox" aria-label="Speakers">
         {speakers.map((s) => {
@@ -544,9 +579,14 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                   ) : s.like ? (
                     `Speaks like ${s.like}`
                   ) : (
-                    <span className="text-amber-300" title="Dub & sync picks a voice for anyone still without one">No voice yet</span>
+                    <span className="text-amber-300" title="Dub & sync does not start while anyone is without one">No voice yet</span>
                   )}
                 </span>
+                {s.waits && s.voiceId && (
+                  <span className="mt-1 pl-[17px] flex items-center gap-1 text-[11.5px] text-amber-300" title={`Nobody picked this voice for ${s.label}: pick one, or keep it`}>
+                    <AlertTriangle className="w-3 h-3 shrink-0" /> <span className="truncate">Not picked for them</span>
+                  </span>
+                )}
                 {ending && (
                   <span className="mt-1 pl-[17px] flex items-center gap-1 text-[11.5px] text-amber-300" title={`ElevenLabs is taking ${ending.name} away${ending.instead ? ` and suggests ${ending.instead.name}` : ''}`}>
                     <AlertTriangle className="w-3 h-3 shrink-0" /> <span className="truncate">{ending.note}</span>
@@ -572,7 +612,7 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
             </div>
           );
         })}
-        {autoCastNote && <p className="px-3 py-2 text-[11.5px] text-slate-400 leading-snug" role="status">Auto cast: {autoCastNote}</p>}
+        {autoCastNote && <p className="px-3 py-2 text-[11.5px] text-slate-400 leading-snug" role="status">{autoCastNote}</p>}
       </div>}
 
       {/* The speaker's line, the filters, the voices */}

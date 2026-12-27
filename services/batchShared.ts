@@ -11,5 +11,5 @@ export { autoDirect } from './autoDirector.ts';
 export { notSameRead, planRetakes, takeSamples } from './autoRetake.ts';
 export { hasEdits, measureEdits, renderPayload } from './syncEditModel.ts';
 export { appendToBank, firstWordAt, readNeighbours, takeFit, takesOf } from './syncTakes.ts';
-export { autoCastPlan, isSadhguruVoice, madeForOtherLanguage, sadhguruVoiceFor, speakerClipRanges, speakerIsSadhguru } from './speakerVoice.ts';
+export { autoCastPlan, isSadhguruVoice, sadhguruVoiceInstead, speakerClipRanges, speakerIsSadhguru } from './speakerVoice.ts';
 export { genderOfPitch, middlePitch } from './voicePitch.ts';

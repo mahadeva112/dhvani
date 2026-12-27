@@ -265,9 +265,50 @@ export const startPlan = (items: MemoryItem[], about: MemoryAbout, memory: Proje
   return { put, memory: { ...memory, done: [...ids], base } };
 };
 
-/** Whose voice each speaker has, by name in small letters (services/speakerVoice.ts autoCastPlan). */
-export const rememberedVoices = (items: MemoryItem[], about: MemoryAbout): Record<string, string> =>
-  Object.fromEntries(inOrder(items.filter((it) => itemFits(it, about))).flatMap(({ set }) => (set?.kind === 'voice' ? [[set.speaker.trim().toLowerCase(), set.voiceId]] : [])));
+type VoiceEngine = 'elevenlabs' | 'cartesia';
+/** As services/cartesiaService.ts tells them apart. */
+const engineOf = (voiceId: string): VoiceEngine => (voiceId.startsWith('cartesia:') ? 'cartesia' : 'elevenlabs');
+const ofLanguage = (scope: string) => (scope.startsWith('lang:') ? 1 : 0);
+/**
+ * Whose voice each speaker has on `engine`, by name in small letters
+ * (services/speakerVoice.ts autoCastPlan). A voice is of one language before
+ * anything else, so one said for the dub language wins, then the newest.
+ */
+export const rememberedVoices = (items: MemoryItem[], about: MemoryAbout, engine: VoiceEngine = 'elevenlabs'): Record<string, string> =>
+  Object.fromEntries(
+    items
+      .filter((it) => itemFits(it, about))
+      .sort((a, b) => ofLanguage(a.scope) - ofLanguage(b.scope) || a.at - b.at)
+      .flatMap(({ set }) => (set?.kind === 'voice' && engineOf(set.voiceId) === engine ? [[plainName(set.speaker) === 'sadhguru' ? 'sadhguru' : set.speaker.trim().toLowerCase(), set.voiceId]] : []))
+  );
+
+/* ----- Sadhguru's voice: the last one the user picked for him, one a dub language and engine ----- */
+
+const isHisIn = (item: MemoryItem, language: string, engine: VoiceEngine) =>
+  item.set?.kind === 'voice' && plainName(item.set.speaker) === 'sadhguru' && item.scope === `lang:${language}` && engineOf(item.set.voiceId) === engine;
+/** The voice kept for Sadhguru in `language`, on or off, or null. */
+export const keptForSadhguru = (items: MemoryItem[], language: string, engine: VoiceEngine): { id: string; name: string } | null => {
+  const set = items.find((it) => isHisIn(it, language, engine))?.set;
+  return set?.kind === 'voice' ? { id: set.voiceId, name: set.voice ?? '' } : null;
+};
+/** The memory with `voice` as Sadhguru's in `language`, in place of the one before; null takes that away. */
+export const keepForSadhguru = (now: Memory, language: string, engine: VoiceEngine, voice: { id: string; name: string } | null, at = Date.now()): Memory => {
+  const had = now.items.filter((it) => isHisIn(it, language, engine));
+  if (!voice) return had.length ? { ...now, items: now.items.filter((it) => !had.includes(it)) } : now;
+  if (had.length === 1 && had[0].on && had[0].set?.kind === 'voice' && had[0].set.voiceId === voice.id) return now;
+  const item: MemoryItem = {
+    id: crypto.randomUUID(),
+    area: 'src',
+    text: `Sadhguru speaks in the voice “${voice.name || 'you picked'}” in ${language}`,
+    how: 'seen',
+    seen: 'The one you last picked for him',
+    scope: `lang:${language}`,
+    on: true,
+    at,
+    set: { kind: 'voice', speaker: 'Sadhguru', voiceId: voice.id, ...(voice.name && { voice: voice.name }) },
+  };
+  return addItems(now, [item], had.map((it) => it.id));
+};
 /** What Story follows beside My style. */
 export const rememberedStyle = (items: MemoryItem[], about: MemoryAbout): Style =>
   Object.fromEntries(inOrder(items.filter((it) => itemFits(it, about))).flatMap(({ set }) => (set?.kind === 'style' ? [[set.key, set.value]] : [])));

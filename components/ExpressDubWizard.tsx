@@ -106,7 +106,7 @@ import {
 } from '../services/elevenLabsService';
 import { cartesiaTakesControls, isCartesiaVoice, MIN_CARTESIA_SPEED, MAX_CARTESIA_SPEED, type CartesiaVoicePrefs } from '../services/cartesiaService';
 import { SpeakerCastCard, SavedCastMenu, genderShort, type OwnSettingControl, type HeardState } from './SpeakerCastCard';
-import { autoCastPlan, hearSpeakerVoice, speakerIsSadhguru, suggestSpeakerVoices, type AutoCastSpeaker } from '../services/speakerVoice';
+import { autoCastPlan, hearSpeakerVoice, isSadhguruVoice, needVoices, speakerIsSadhguru, suggestSpeakerVoices, type AutoCastSpeaker } from '../services/speakerVoice';
 import { samplePassage } from '../services/samplePassages';
 import { VoiceTryLine } from './VoiceTryLine';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
@@ -616,9 +616,12 @@ interface ExpressDubWizardProps {
   pipelineStatus?: string;
   elVoiceId: string;
   /** The user picked the main voice: this project keeps it. */
-  onElVoiceIdChange: (v: string) => void;
+  /** A main voice picked by hand; `forSadhguru` when the one who speaks in it is him. */
+  onElVoiceIdChange: (v: string, forSadhguru?: boolean) => void;
   /** Auto cast gave the lead a voice: it may change again. */
-  onAutoMainVoice: (v: string) => void;
+  onAutoMainVoice: (v: string, waits?: boolean) => void;
+  /** The main voice a new project starts from: the user's last pick. */
+  usualVoiceId: string;
   /** Voices of the engine that is on; the other engine's voices are not offered. */
   availableVoices: Voice[];
   /** The voice library has not arrived yet; the picker shows placeholders. */
@@ -700,7 +703,8 @@ interface ExpressDubWizardProps {
   /** Dub & sync: the dub, voiced line by line and placed on the original's phrases. */
   onSyncDub?: (options: SyncOptions) => void;
   /** Gives each speaker without a voice one before the dub starts; what it did in words, or null. */
-  onCastBeforeDub?: (jobId: string) => Promise<string | null>;
+  /** Puts on the voices the user keeps, and says who still has none: the dub waits for them. */
+  onCastBeforeDub?: (jobId: string) => Promise<{ did: string | null; waiting: string[] }>;
   /** The voices of the user's other dubs in this language, latest first: Auto cast takes from these first. */
   usedVoices?: () => string[];
   /** Sync from scratch: every line voiced anew, nothing kept from the dub before (asks first). */
@@ -885,7 +889,7 @@ interface ExpressDubWizardProps {
   analysisSensitivity?: number;
   onSensitivityChange?: (sensitivity: number) => void;
   /** Gives a speaker their own voice; null hands them back to the main voice. */
-  onCastChange?: (speaker: string, voiceId: string | null) => void;
+  onCastChange?: (speaker: string, voiceId: string | null, forSadhguru?: boolean) => void;
   /** One speaker's gender or own settings; null clears their own settings and keeps the gender. */
   onSpeakerProfileChange?: (speaker: string, patch: Partial<SpeakerProfile> | null) => void;
   /** A saved cast put on the speakers of the same name. */
@@ -919,6 +923,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   elVoiceId,
   onElVoiceIdChange,
   onAutoMainVoice,
+  usualVoiceId,
   availableVoices,
   voicesLoading = false,
   voiceEngine = 'elevenlabs',
@@ -4103,14 +4108,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
   // Source & voice's Speakers row, and its cast.
   const setupSpeakers = [...speakers].sort((a, b) => b.share - a.share);
-  // The one who speaks most carries the main voice in the Cast; anyone without a voice of their own speaks like them.
+  /** Who still needs a voice, for the user to pick or Auto cast to give: Dub & sync waits for them. */
+  const voicesWaiting = useMemo(() => {
+    if (!activeJob) return [];
+    const byId = (id?: string) => availableVoices.find((v) => v.voice_id === id) ?? null;
+    return needVoices(activeJob, { mainVoice: byId(elVoiceId), language: targetLanguage, his: byId(rememberedVoices?.sadhguru) }).waiting;
+  }, [activeJob, availableVoices, elVoiceId, targetLanguage, rememberedVoices]);
+  // The one who speaks most carries the main voice in the Cast; anyone handed back to it speaks like them.
   const leadSpeaker = setupSpeakers[0]?.name ?? null;
   // An older project may have given the lead a voice of their own: then the others still borrow the main voice.
   const leadOwnVoice = Boolean(multiSpeaker && leadSpeaker && activeJob?.cast?.[leadSpeaker]?.voiceId);
   const borrowedFrom = leadSpeaker && !leadOwnVoice ? leadSpeaker : null;
   const voiceOfSpeaker = (name: string) => activeJob?.cast?.[name]?.voiceId || elVoiceId;
-  const sharedVoices = [...new Set(setupSpeakers.map((s) => voiceOfSpeaker(s.name)))]
-    .map((voiceId) => setupSpeakers.filter((s) => voiceOfSpeaker(s.name) === voiceId))
+  const speaking = setupSpeakers.filter((s) => s.name === leadSpeaker || activeJob?.cast?.[s.name]?.voiceId || !voicesWaiting.includes(s.name));
+  const sharedVoices = [...new Set(speaking.map((s) => voiceOfSpeaker(s.name)))]
+    .map((voiceId) => speaking.filter((s) => voiceOfSpeaker(s.name) === voiceId))
     .filter((group) => group.length > 1)
     .map((group) => ({ voiceId: voiceOfSpeaker(group[0].name), least: group[group.length - 1], others: group.slice(0, -1).map((s) => s.name) }));
   // Man or woman, heard: who is still to be heard, and suggestions waiting to be accepted.
@@ -4137,15 +4149,18 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   // Auto cast: Sadhguru always gets the Sadhguru voice; everyone else a voice of who they are
   // (a man's, a woman's, a child's, a crowd's), heard in the original. A voice picked by hand stays, Sadhguru's too.
+  // Only its button picks voices; a new project by itself gets the voices the user keeps, and nothing else (`onlyKept`).
   const [autoCasting, setAutoCasting] = useState(false);
   const [autoCastNote, setAutoCastNote] = useState<string | null>(null);
   useEffect(() => setAutoCastNote(null), [activeJob?.id]);
-  const applyAutoCast = (heardNow: Record<string, HeardState>) => {
+  const applyAutoCast = (heardNow: Record<string, HeardState>, onlyKept: boolean) => {
     if (!activeJob || !onApplySavedCast) return;
     const heardVoice = (name: string) => {
       const h = heardNow[name];
       return h?.state === 'heard' ? h : null;
     };
+    // A project with no main voice of its own yet starts from the user's last pick, not from what another project was cast with.
+    const mainNow = activeJob.mainVoicePicked || activeJob.mainVoiceAuto ? elVoiceId : usualVoiceId;
     const list: AutoCastSpeaker[] = setupSpeakers.map((s) => {
       const isMain = s.name === leadSpeaker && !leadOwnVoice;
       const own = activeJob.cast?.[s.name]?.voiceId;
@@ -4153,7 +4168,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         name: s.name,
         heard: heardVoice(s.name),
         gender: activeJob.speakerProfiles?.[s.name]?.gender,
-        voiceId: isMain ? elVoiceId : own,
+        voiceId: isMain ? mainNow : own,
+        usual: isMain,
         // Chosen by the user, the main voice included, or handed back to it: it stays.
         byHand: isMain
           ? Boolean(elVoiceId) && activeJob.mainVoicePicked === elVoiceId
@@ -4162,45 +4178,73 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         picked: !isMain && Boolean(own) && !(activeJob.cast?.[s.name]?.auto && activeJob.cast[s.name].auto !== targetLanguage),
       };
     });
-    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine, used: usedVoices?.(), remembered: rememberedVoices });
+    const plan = autoCastPlan(list, availableVoices, { language: targetLanguage, engine: voiceEngine, used: usedVoices?.(), remembered: rememberedVoices, onlyKept });
     const cast = { ...(activeJob.cast || {}) };
     for (const [name, voiceId] of Object.entries(plan.voices)) {
-      if (name === leadSpeaker && !leadOwnVoice) onAutoMainVoice(voiceId);
-      else cast[name] = { voiceId, auto: targetLanguage };
+      if (name !== leadSpeaker || leadOwnVoice) cast[name] = { voiceId, auto: targetLanguage };
     }
+    // Kept with the project, changed or not: opened again later, it still has this one.
+    if (leadSpeaker && !leadOwnVoice) onAutoMainVoice(plan.voices[leadSpeaker] ?? mainNow, plan.waiting.includes(leadSpeaker) || plan.missing.some((m) => m.name === leadSpeaker));
     // The gender heard goes to the translation too, where none was set.
     const speakerProfiles = { ...(activeJob.speakerProfiles || {}) };
     for (const s of list) {
       if (!speakerProfiles[s.name]?.gender && s.heard?.voice) speakerProfiles[s.name] = { ...speakerProfiles[s.name], gender: s.heard.voice };
     }
     onApplySavedCast({ cast, speakerProfiles });
+    const unsure = plan.sadhguru.filter((n) => !speakerIsSadhguru(n, heardVoice(n)));
+    if (onlyKept) {
+      const without = plan.missing.map((m) => m.name);
+      const his = plan.sadhguru.filter((n) => !without.includes(n));
+      const others = Object.keys(plan.voices).filter((n) => !plan.sadhguru.includes(n));
+      const said = [
+        his.length && rememberedVoices?.sadhguru ? `${his.join(', ')}: the voice you last picked for Sadhguru in ${targetLanguage}` : '',
+        others.length ? `${others.join(', ')}: from Memory` : '',
+        without.length ? `No voice is kept for Sadhguru in ${targetLanguage} yet: pick one, and every new file has it` : '',
+        his.some((n) => unsure.includes(n)) ? 'Not surely heard as him: if it is someone else, pick a voice or press Auto cast' : '',
+        plan.waiting.length ? `${plan.waiting.join(', ')}: pick a voice, or press Auto cast` : '',
+      ].filter(Boolean);
+      return setAutoCastNote(said.length ? said.join(' · ') : null);
+    }
     const kindWord = { sadhguru: 'Sadhguru', man: "man's", woman: "woman's", child: "child's", crowd: 'crowd' } as const;
     const parts = [
       plan.sadhguru.length ? `Sadhguru voice for ${plan.sadhguru.join(', ')}` : '',
+      ...unsure.map((n) => `${n} was not surely heard as him: pick another voice if it is someone else`),
       Object.keys(plan.voices).filter((n) => !plan.sadhguru.includes(n)).length
         ? `${Object.keys(plan.voices).filter((n) => !plan.sadhguru.includes(n)).length} voice${Object.keys(plan.voices).length === 1 ? '' : 's'} picked by who speaks`
         : '',
       ...plan.missing.map((m) => `no ${kindWord[m.kind]} voice in your library for ${m.name}`),
-      ...list.filter((s) => !s.heard?.kind && !s.gender && !speakerIsSadhguru(s.name, s.heard)).map((s) => `${s.name} not heard clearly, left as is`),
+      ...list.filter((s) => !s.heard?.kind && !s.gender && !plan.sadhguru.includes(s.name)).map((s) => `${s.name} not heard clearly, left as is`),
     ].filter(Boolean);
-    setAutoCastNote(parts.length ? parts.join(' · ') : 'Every voice already fits');
+    setAutoCastNote(`Auto cast: ${parts.length ? parts.join(' · ') : 'every voice already fits'}`);
+  };
+  /** A voice picked by hand, for a speaker or (null) as the main voice: the one picked for Sadhguru is kept for him in the dub language. */
+  const pickVoice = (speaker: string | null, voiceId: string) => {
+    // What was said of the voices before is answered.
+    setAutoCastNote(null);
+    const isMain = !speaker || (speaker === leadSpeaker && !leadOwnVoice);
+    const who = speaker || (leadOwnVoice ? null : leadSpeaker);
+    const h = who ? heardOf(who) : null;
+    const his = Boolean(who && speakerIsSadhguru(who, h?.state === 'heard' ? h : null));
+    if (isMain) onElVoiceIdChange(voiceId, his);
+    // The main voice for a speaker leaves them on it, so they follow it if it changes.
+    else onCastChange?.(speaker, voiceId === elVoiceId ? null : voiceId, his);
   };
   const autoCastRef = useRef(applyAutoCast);
   autoCastRef.current = applyAutoCast;
   const runAutoCast = useCallback(
-    async (names: string[]) => {
+    async (names: string[], onlyKept = false) => {
       setAutoCasting(true);
       try {
         const known = Object.fromEntries(Object.entries(heardVoices).filter(([, h]) => h.state === 'heard'));
         const fresh = await listenToSpeakers(names.filter((n) => !known[n]));
-        if (fresh) autoCastRef.current({ ...known, ...fresh });
+        if (fresh) autoCastRef.current({ ...known, ...fresh }, onlyKept);
       } finally {
         setAutoCasting(false);
       }
     },
     [heardVoices, listenToSpeakers]
   );
-  // On its own once a file is transcribed here: the Cast comes filled in.
+  // Once a file is transcribed here: who speaks is heard (the translation needs it too), and the voices the user keeps are put on.
   const wasTranscribed = useRef<{ job: string | undefined; done: boolean }>({ job: undefined, done: false });
   useEffect(() => {
     const jobId = activeJob?.id;
@@ -4208,8 +4252,21 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     wasTranscribed.current = { job: jobId, done: transcribed };
     if (before.job !== jobId || before.done || !transcribed) return;
     if (!activeJob?.audioBuffer || !onApplySavedCast || setupSpeakers.length === 0) return;
-    void runAutoCast(setupSpeakers.map((s) => s.name));
+    void runAutoCast(setupSpeakers.map((s) => s.name), true);
   }, [activeJob?.id, transcribed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Dubbed into another language than it began with: the voice kept for Sadhguru there, in place of the one kept here.
+  const castLanguage = useRef<{ job: string | undefined; language: string }>({ job: undefined, language: '' });
+  useEffect(() => {
+    const before = castLanguage.current;
+    castLanguage.current = { job: activeJob?.id, language: targetLanguage };
+    if (!activeJob || before.job !== activeJob.id || before.language === targetLanguage) return;
+    // It was said of the other language.
+    setAutoCastNote(null);
+    if (activeJob.mainVoicePicked || !activeJob.mainVoiceAuto || activeJob.syncBank || leadOwnVoice) return;
+    const now = availableVoices.find((v) => v.voice_id === elVoiceId);
+    const kept = availableVoices.find((v) => v.voice_id === rememberedVoices?.sadhguru);
+    if (now && isSadhguruVoice(now) && kept && kept !== now) onAutoMainVoice(kept.voice_id);
+  }, [activeJob?.id, targetLanguage]); // eslint-disable-line react-hooks/exhaustive-deps
   // A voice row's read of a line of the dub and its speed: a speaker's own voice
   // (their first translated line), or the main voice (anyone's line), else a sample.
   const tryFor = (speaker: string | null) => {
@@ -4264,8 +4321,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           <span className="min-w-0 flex-1">
             <SelectedVoiceSummary voiceId={voiceId} availableVoices={availableVoices} compact />
           </span>
+        ) : speaker && voicesWaiting.includes(speaker) ? (
+          <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-amber-300">Pick a voice</span>
         ) : (
-          // No voice of their own: the lead speaker's (the main voice), dimmed, so it reads as borrowed.
+          // Handed back to the main voice: the lead speaker's, dimmed, so it reads as borrowed.
           <span className="min-w-0 flex-1 flex items-center gap-1.5 opacity-60">
             <span className="shrink-0 text-[11px] text-slate-400" title={borrowedFrom ? `Speaks like ${borrowedFrom}` : undefined}>
               {borrowedFrom ? <SpeakerName name={borrowedFrom} /> : 'Main'} ·
@@ -4301,35 +4360,48 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const openJobRef = useRef(activeJob?.id);
   openJobRef.current = activeJob?.id;
   const [pickingVoices, setPickingVoices] = useState(false);
-  /** Dub & sync pressed: a speaker without a voice gets one first, so nobody is read in someone else's. */
+  /** Dub & sync pressed while someone has no voice: it has not started, and the Cast window says who. */
+  const [dubHeld, setDubHeld] = useState(false);
+  useEffect(() => setDubHeld(false), [activeJob?.id]);
+  /** Dub & sync pressed: nobody is read in someone else's voice for want of one, and none is picked unasked. The user is told who has none. */
   const startDub = async () => {
     if (!onSyncDub || !activeJob || pickingVoices) return;
     const jobId = activeJob.id;
+    let waiting = voicesWaiting;
     setPickingVoices(true);
     try {
-      const picked = await onCastBeforeDub?.(jobId);
-      if (picked) {
-        setAutoCastNote(picked);
-        setExportSuccessMessage(picked);
+      const cast = await onCastBeforeDub?.(jobId);
+      if (cast) waiting = cast.waiting;
+      if (cast?.did) {
+        setAutoCastNote(cast.did);
+        setExportSuccessMessage(cast.did);
         setTimeout(() => setExportSuccessMessage(null), 8000);
       }
     } catch (err) {
-      console.warn('Voices could not be picked before the dub:', err);
+      console.warn('The voices could not be checked before the dub:', err);
     } finally {
       setPickingVoices(false);
     }
     // Another project was opened meanwhile: its dub was not asked for.
     if (openJobRef.current !== jobId) return;
+    if (waiting.length > 0) {
+      setDubHeld(true);
+      setCastPickFor(waiting[0]);
+      setIsVoicePickerOpen(true);
+      return;
+    }
     fitThenDubRef.current();
     setStepOverride(3);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const dubBlockedReason = !onSyncDub ? 'Dubbing is not available.' : segments.length === 0 ? 'There are no cues to dub yet.' : null;
-  /** Speakers sharing one voice sound alike: said on the Voice button and before Dub & sync. */
+  /** Who has no voice yet, or else speakers sharing one, who sound alike: said on the Voice button and before Dub & sync. */
   const voiceWarn =
-    multiSpeaker && new Set(speakers.map((sp) => activeJob?.cast?.[sp.name]?.voiceId || elVoiceId)).size < speakers.length
-      ? 'Some speakers share one voice, so they will sound alike. Open Voice to give each their own.'
-      : null;
+    voicesWaiting.length > 0
+      ? `No voice is picked for ${voicesWaiting.join(', ')}. Dub & sync starts once everyone has one.`
+      : multiSpeaker && new Set(speakers.map((sp) => activeJob?.cast?.[sp.name]?.voiceId || elVoiceId)).size < speakers.length
+        ? 'Some speakers share one voice, so they will sound alike. Open Voice to give each their own.'
+        : null;
   /** What Dub & sync will use, in brief: on Review's Dub & sync card and the Dub step before the first sync. */
   const dubChips = dubSettingsChips({
     options: syncOptions,
@@ -4385,6 +4457,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onUseMain={(speaker) => onCastChange(speaker, null)}
                   rates={speakerVoiceRates}
                   mainRate={voiceRate}
+                  waiting={voicesWaiting}
                 />
               ) : undefined
             }
@@ -4396,7 +4469,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               setIsVoicePickerOpen(true);
             }}
             favourites={favoriteVoices}
-            onPickVoice={onElVoiceIdChange}
+            onPickVoice={(id) => pickVoice(null, id)}
             modelId={voiceEngine === 'elevenlabs' ? elModelId : undefined}
             models={elModels}
             onModelChange={onElModelIdChange}
@@ -4601,7 +4674,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 <span className="text-[13px] font-semibold text-slate-100">Cast</span>
                 <span className="text-[11.5px] text-slate-500">
                   {multiSpeaker
-                    ? `${setupSpeakers.length} speakers · anyone without their own voice speaks like ${borrowedFrom ?? 'the main voice'}`
+                    ? `${setupSpeakers.length} speakers${voicesWaiting.length ? ` · Dub & sync waits for a voice for ${voicesWaiting.join(', ')}` : ''}`
                     : // Transcribe always listens closer; a voice it still missed is given by hand.
                       '1 speaker heard · someone else speaks too? Give their lines to Speaker 2 in the transcript’s Edit'}
                 </span>
@@ -4663,7 +4736,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               {autoCastNote && (
                 <div role="status" className="px-4 py-1.5 border-b border-edge text-[11px] text-slate-400 flex items-center gap-1.5">
                   <Users className="w-3 h-3 shrink-0" />
-                  <span className="truncate" title={autoCastNote}>Auto cast: {autoCastNote}</span>
+                  <span className="truncate" title={autoCastNote}>{autoCastNote}</span>
                 </div>
               )}
               <div role="list">
@@ -4759,6 +4832,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               <X className="w-3.5 h-3.5" />
                             </button>
                           )}
+                          {voicesWaiting.includes(s.name) && (isMain || own) && (
+                            <span
+                              className="shrink-0 flex items-center gap-1 text-[11px] text-amber-300"
+                              title={`Nobody picked this voice for ${s.name}. Pick one, keep it in the voice window, or press Auto cast: Dub & sync waits for it.`}
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" /> Not picked for them
+                            </span>
+                          )}
                           {alike && (
                             <span
                               className="shrink-0 flex items-center gap-1 text-[11px] text-amber-300"
@@ -4812,7 +4893,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                               onListen={activeJob.audioBuffer ? () => listenToSpeakers([s.name]) : undefined}
                               voiceIdeas={isMain || onCastChange ? voiceIdeasFor(s.name) : undefined}
                               currentVoiceId={isMain ? elVoiceId : own}
-                              onPickVoice={isMain ? onElVoiceIdChange : onCastChange ? (id) => onCastChange(s.name, id) : undefined}
+                              onPickVoice={isMain || onCastChange ? (id) => pickVoice(s.name, id) : undefined}
                             />
                           </div>
                         </div>
@@ -4830,6 +4911,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   const closeCastWindow = () => {
     setIsVoicePickerOpen(false);
+    setDubHeld(false);
     // A line of the original still playing was started from the window.
     if (isPlaying) onTogglePlay();
   };
@@ -4862,6 +4944,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             sadhguru,
             voiceId,
             auto: Boolean(own?.auto),
+            waits: voicesWaiting.includes(s.name),
             canKeep: isMain ? Boolean(elVoiceId) && activeJob?.mainVoicePicked !== elVoiceId : Boolean(own?.auto),
             like: !voiceId && profile?.likeMain ? borrowedFrom ?? 'the main voice' : null,
             sameAs: voiceId ? sharedVoices.find((g) => g.least.name === s.name)?.others[0] ?? null : null,
@@ -6369,15 +6452,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       {`${qaBlockingCount} blocking ${qaBlockingCount === 1 ? 'issue' : 'issues'} open. You can still dub.`}
                     </span>
                   )}
-                  {/* Speakers sharing one voice, before the first dub: a short note that opens the Dub settings, where the cast is. */}
+                  {/* Before the first dub: who has no voice yet, opening the Cast window; or speakers sharing one, opening the Dub settings, where the cast is. */}
                   {!isSyncing && !hasSyncReport && voiceWarn && (
                     <button
                       type="button"
-                      onClick={() => setDubSettingsOpen(true)}
-                      title="Some speakers share one voice, so they will sound alike. Click to give each their own."
+                      onClick={() => (voicesWaiting.length ? openCastWindow(voicesWaiting[0]) : setDubSettingsOpen(true))}
+                      title={voiceWarn}
                       className="flex items-center gap-1 px-1 py-0.5 rounded-md text-[11.5px] text-amber-400 hover:text-amber-200 hover:bg-amber-400/10 cursor-default"
                     >
-                      <AlertTriangle className="w-3 h-3" /> Same voice
+                      <AlertTriangle className="w-3 h-3" /> {voicesWaiting.length ? 'No voice yet' : 'Same voice'}
                     </button>
                   )}
                   {/* Before the first dub: the settings, then Dub & sync, which starts the dub. Once dubbed, or while dubbing: on to the Dub step. */}
@@ -6402,7 +6485,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 ? 'Voices only the lines the last dub did not reach.'
                                 : 'Voices every line and places it on the original.',
                               `Uses about ${dubCharacterCount.toLocaleString()} ElevenLabs characters.`,
-                              voiceWarn && 'Some speakers share one voice, so they will sound alike: give each their own in Dub settings.',
+                              voiceWarn,
                             ]
                               .filter(Boolean)
                               .join(' '))
@@ -6420,7 +6503,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     ) : (
                       <>
                         {autoFitting || pickingVoices ? <RefreshCw className="w-4 h-4 animate-spin" /> : activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                        {activeJob.syncInterrupted ? 'Resume dub' : pickingVoices ? 'Picking voices' : autoFitting ? 'Checking the lines' : 'Dub & sync'}
+                        {activeJob.syncInterrupted ? 'Resume dub' : pickingVoices ? 'Checking the voices' : autoFitting ? 'Checking the lines' : 'Dub & sync'}
                       </>
                     )}
                   </button>
@@ -7872,6 +7955,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       onUseMain={(speaker) => onCastChange(speaker, null)}
                       rates={speakerVoiceRates}
                       mainRate={voiceRate}
+                      waiting={voicesWaiting}
                     />
                   )}
                   <div
@@ -7908,7 +7992,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             key={fav.id}
                             type="button"
                             aria-pressed={on}
-                            onClick={() => onElVoiceIdChange(fav.id)}
+                            onClick={() => pickVoice(null, fav.id)}
                             className={`flex items-center gap-1.5 pl-1 pr-2.5 py-0.5 rounded-full border text-xs transition-colors cursor-default ${
                               on ? 'border-indigo-500 bg-indigo-950/40 text-slate-100' : 'border-edge text-slate-300 hover:bg-slate-800/60'
                             }`}
@@ -8158,11 +8242,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         onClose={closeCastWindow}
         speakers={castWindowSpeakers}
         startWith={castPickFor ?? (leadOwnVoice ? '' : leadSpeaker ?? '')}
-        onPick={(name, voiceId) => {
-          if (!name || (name === leadSpeaker && !leadOwnVoice)) onElVoiceIdChange(voiceId);
-          // The main voice for a speaker leaves them on it, so they follow it if it changes.
-          else onCastChange?.(name, voiceId === elVoiceId ? null : voiceId);
-        }}
+        onPick={(name, voiceId) => pickVoice(name || null, voiceId)}
         onHearOriginal={activeJob?.audioBuffer ? hearSpeaker : undefined}
         mediaPlaying={isPlaying}
         onStopMedia={onTogglePlay}
@@ -8196,6 +8276,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         }
         autoCasting={autoCasting || listening > 0}
         autoCastNote={autoCastNote}
+        held={
+          dubHeld
+            ? {
+                waiting: voicesWaiting,
+                onDub: () => {
+                  closeCastWindow();
+                  void startDub();
+                },
+              }
+            : null
+        }
       />
 
       {/* Floating Export Toast Notification */}
