@@ -26,6 +26,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Nothing of it stays until you press Keep.** Undo all, or the × beside the format, takes it off whole. Saving a format is still done on the Format page.
 - **Claude, Codex and other AI apps pick a format the same way**, and can save and change what it is for.
 
+### Motion: the first code expression
+
+- **The first `js:` expression no longer fails on a slow or busy computer.** Each one has 20 ms, and the first also paid for its engine starting, which could take all of it. The engine now starts before anything is timed. The limit is the same, and code that never ends is still stopped.
+
 ### A sentence is never cut in the middle
 
 - **A long pause no longer cuts a sentence in two.** Natural and Full translated the part before and the part after apart when the speaker was quiet for more than 2.5 seconds, and neither made sense on its own. The sentence is now written whole, across up to 10 seconds of silence, and the voice still stops where the speaker did. A transcript with no full stops is still parted at such a pause.
