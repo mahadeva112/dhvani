@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The right format for each kind of video
+
+- **A format says which videos it is for.** The Formats window has a new line, For which videos, such as "question and answer reels". Formats saved before are as they were, with the line empty.
+- **Chat in Video edit knows your formats.** Say "make this a Satsang reel", in any language, and it goes on the video; give the title's words in quotes and they go in too. Say only what kind of reel it is, and Chat takes the one format that is for it, and says which. When none or several could be meant, it puts nothing on and asks you.
+- **Nothing of it stays until you press Keep.** Undo all, or the × beside the format, takes it off whole. Saving a format is still done on the Format page.
+- **Claude, Codex and other AI apps pick a format the same way**, and can save and change what it is for.
+
 ### A sentence is never cut in the middle
 
 - **A long pause no longer cuts a sentence in two.** Natural and Full translated the part before and the part after apart when the speaker was quiet for more than 2.5 seconds, and neither made sense on its own. The sentence is now written whole, across up to 10 seconds of silence, and the voice still stops where the speaker did. A transcript with no full stops is still parted at such a pause.

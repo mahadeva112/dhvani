@@ -11,6 +11,8 @@
 
 import { apiBlob, apiJson } from './apiClient.ts';
 import { MAX_TAKES, takesOf, type ClipTake } from './clipTakes.ts';
+import { formatSummary, type EditFormat } from './formats.ts';
+import { aboutReady } from './readyFormats.ts';
 import { applySay, fitToPicture, keepDraft, sayBase, sayNow, sayOptions, SayError } from './sayIt.ts';
 import type { TextItem } from './textOverlay.ts';
 import {
@@ -47,7 +49,10 @@ export type ChatStep =
   | { do: 'edit'; of: string; name: string; prompt: string }
   | { do: 'move'; of: string; zoom?: ChatZoom; start?: number; end?: number }
   | { do: 'text'; of: string | null; change: Record<string, unknown>; start?: number; end?: number }
-  | { do: 'remove'; of: string };
+  | { do: 'remove'; of: string }
+  /** A format put on the whole video, and the user's words for its title. */
+  | { do: 'format'; of: string; title?: string; sub?: string }
+  | { do: 'formatOff' };
 export interface ChatAnswer {
   reply: string;
   steps: ChatStep[];
@@ -350,6 +355,26 @@ export const keepOutside = (original: Uint8ClampedArray, edited: Uint8ClampedArr
   return true;
 };
 
+/* ---------- formats ---------- */
+
+/** What the chat put on the whole video, under its reply. */
+export interface ChatFormatPut {
+  id: string;
+  name: string;
+  done: string[];
+  /** Another one went on in its place, or it was taken off. */
+  off?: boolean;
+}
+/** The format on the video while it is tried (services/formats.ts takeOffFormat takes it away again). */
+export interface ChatFormatOn {
+  id: string;
+  name: string;
+  /** Its title has no words yet. */
+  noTitle: boolean;
+}
+/** A format as an AI picks it: its name, which videos it is for, and how it looks. */
+export const formatForAi = (f: EditFormat) => ({ id: f.id, name: f.name, uses: f.uses, about: f.from === 'ready' ? aboutReady(f.id) : formatSummary(f), ...(f.from === 'ready' && { ready: true }) });
+
 /* ---------- asking ---------- */
 
 /** What the model may change, each with its id: the drafts, and the project's pictures and texts at the playhead or picked. */
@@ -373,11 +398,11 @@ export const chatThings = (drafts: ChatDraft[], place: ChatPlace, pickedId: stri
 };
 
 export const askChat = (
-  body: { say: string; before: { said: string; did: string }[]; drafts: ChatDraft[]; pickedId: string | null; frame: boolean; canFrame: boolean; marked: Mark | null; reference: boolean },
+  body: { say: string; before: { said: string; did: string }[]; drafts: ChatDraft[]; pickedId: string | null; frame: boolean; canFrame: boolean; marked: Mark | null; reference: boolean; /** Empty where none can be put on: a nested timeline. */ formats: EditFormat[]; formatOn: ChatFormatOn | null },
   place: ChatPlace,
   signal: AbortSignal
 ) => {
-  const { drafts, pickedId, marked, ...rest } = body;
+  const { drafts, pickedId, marked, formats, ...rest } = body;
   const line = lineAt(place.lines, place.playhead);
   const near = [...place.lines].sort((a, b) => Math.abs(a.start - place.playhead) - Math.abs(b.start - place.playhead)).slice(0, 9).filter((l) => l !== line).sort((a, b) => a.start - b.start);
   const { effects, animIn, animOut, loops, fontKinds } = sayOptions();
@@ -385,6 +410,7 @@ export const askChat = (
     body: {
       ...rest,
       marked: marked ? markWords(marked) : '',
+      formats: formats.map(formatForAi),
       things: chatThings(drafts, place, pickedId),
       line,
       lines: near,

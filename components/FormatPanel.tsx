@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, CircleAlert } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { reportError } from '../services/errorPopup';
-import { formatSummary, putFormat, takeOffFormat, type PutResult } from '../services/formats';
-import { USE_FORMAT_EVENT, cardOf, loadFormats, openFormatsWindow, pickFormat, pickedFormat, putContext, useFormats, withReady } from '../services/formatStore';
+import { formatSummary, takeOffFormat, type PutResult } from '../services/formats';
+import { USE_FORMAT_EVENT, loadFormats, openFormatsWindow, pickFormat, pickedFormat, putOnVideo, useFormats, withReady } from '../services/formatStore';
 import { aboutReady } from '../services/readyFormats';
 import { Select } from './Select';
 
@@ -25,9 +25,9 @@ export const FormatPanel: React.FC<{
   aspect: number;
   apply: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => void;
 }> = ({ project, length, aspect, apply }) => {
-  // As they are when the end card's file has come, not when it was asked for.
-  const now = useRef({ project, length, aspect });
-  now.current = { project, length, aspect };
+  // As it is when the end card's file has come, not when it was asked for.
+  const now = useRef({ length, aspect, apply });
+  now.current = { length, aspect, apply };
   const [busy, setBusy] = useState(false);
   const own = useFormats();
   const formats = withReady(own);
@@ -61,13 +61,9 @@ export const FormatPanel: React.FC<{
     if (!format || busy) return;
     setBusy(true);
     try {
-      const card = await cardOf(format.parts);
-      const at = now.current;
-      // Another project or timeline was opened meanwhile: nothing goes on it.
-      if (at.project?.id !== project.id || at.project.videoTimelines?.current !== project.videoTimelines?.current) return;
-      const put = putFormat(at.project, format, putContext(at.project, format, at.length, { title, sub, card, aspect: at.aspect }));
-      setSaid({ done: put.done, needs: put.needs });
-      apply(() => ({ updates: put.updates, render: put.render }), `Format: ${format.name}`);
+      // Another project or timeline opened meanwhile: nothing goes on it.
+      const put = await putOnVideo(project, format, { title, sub }, () => now.current, (change, label) => now.current.apply(change, label));
+      if (put) setSaid({ done: put.done, needs: put.needs });
     } catch (err) {
       reportError(err, { title: 'The format could not be put on', safe: 'Your video is unchanged.' });
     } finally {
@@ -90,6 +86,7 @@ export const FormatPanel: React.FC<{
             options={formats.map((f) => ({ value: f.id, label: f.name, group: f.from === 'ready' ? 'Ready-made' : 'Yours' }))}
           />
           <p className="text-[11.5px] leading-relaxed text-slate-400">{aboutReady(format.id) || formatSummary(format)}</p>
+          {format.uses && <p className="-mt-2 text-[11.5px] leading-relaxed text-slate-400 [overflow-wrap:anywhere]">For: {format.uses}</p>}
           {format.parts.title && (
             <label className="flex flex-col gap-1 text-[11px] text-slate-400">
               The title’s words

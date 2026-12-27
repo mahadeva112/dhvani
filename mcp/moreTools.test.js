@@ -49,6 +49,13 @@ test('Every tool has a title, a description and arguments that parse', () => {
   }
 });
 
+test('A format is saved with what it is for, and the tool says how one is picked by it', () => {
+  const { tools } = setup();
+  const t = tools.get('dhvani_app_formats');
+  assert.equal(z.object(t.inputSchema).parse({ action: 'save', name: 'Satsang', uses: 'question and answer reels' }).uses, 'question and answer reels');
+  assert.match(t.description, /go by uses[\s\S]*exactly one fits[\s\S]*Never guess/);
+});
+
 test('Changing a voice counts its credits first; an effect and reading count none', async () => {
   const { tools, calls, spent } = setup({ answer: (_c, a) => (a.action === 'read' ? { credits: 120, lines: [{}, {}] } : { started: true }) });
   const { run } = tools.get('dhvani_app_voice_changer');

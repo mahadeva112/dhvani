@@ -34,7 +34,7 @@ const cleanOne = (raw) => {
   const id = text(raw?.id, 80);
   const name = text(raw?.name, 60);
   if (!id || !name || !raw.parts || typeof raw.parts !== 'object' || JSON.stringify(raw).length > MAX_SIZE) return null;
-  return { id, name, from: text(raw.from, 20), source: text(raw.source, 200), at: Number(raw.at) || 0, parts: raw.parts, rules: text(raw.rules, 2000) };
+  return { id, name, from: text(raw.from, 20), source: text(raw.source, 200), at: Number(raw.at) || 0, uses: text(raw.uses, 300), parts: raw.parts, rules: text(raw.rules, 2000) };
 };
 const cleanAll = (raw) => ({
   rev: Math.max(0, Math.floor(Number(raw?.rev) || 0)),
@@ -158,17 +158,19 @@ ${now ? `\nThey are CHANGING this format. Give only what changes; null takes a p
 
 Plain colours: white #ffffff, yellow #fde047, amber #fcd34d, orange #fb923c, red #ef4444, green #4ade80, blue #38bdf8, black #111111.
 
-"rules": whatever else they said about how such videos are edited and none of the values can hold, as short plain sentences in the language they wrote in, one a line. "" when there is nothing. Do not repeat there what is in "spec".
+"rules": whatever else they said about how such videos are edited and none of the values can hold, as short plain sentences in the language they wrote in, one a line. "" when there is nothing. Do not repeat there what is in "spec" or "uses".
+"uses": which videos the format is for, when they say so ("for question and answer reels", "সৎসঙ্গের রিলের জন্য"), short, in their own words; "" when they do not. It is never how the video is edited.
 "name": the name they gave it, exactly; "" when they gave none.${names.length ? ` Names in use: ${names.join(', ')}.` : ''}
 "ask": one short question in the user's language, only when something they said could mean two different things; else "".
 
 Respond with ONLY this JSON:
-{"name":"","spec":{},"rules":"","ask":""}`;
+{"name":"","spec":{},"rules":"","uses":"","ask":""}`;
 
 /** The model's answer made safe; the page turns `spec` into a format's parts (partsOfSpec). */
 export const readSaid = (answer) => ({
   name: text(answer?.name, 60),
   spec: answer?.spec && typeof answer.spec === 'object' && !Array.isArray(answer.spec) ? answer.spec : {},
   rules: Array.isArray(answer?.rules) ? text(answer.rules.filter((r) => typeof r === 'string').join('\n'), 2000) : text(answer?.rules, 2000),
+  uses: text(answer?.uses, 300),
   ask: text(answer?.ask, 300),
 });

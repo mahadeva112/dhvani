@@ -23,7 +23,7 @@ import { TrackStrip } from '../components/TrackStrip';
 import { ProHeader } from '../components/ProHeader';
 import { VideoExportWindow } from '../components/VideoExportWindow';
 import { RenderQueueWindow } from '../components/RenderQueueWindow';
-import { DEFAULT_CAPTION_STYLE } from '../services/captionStyle';
+import { DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from '../services/captionStyle';
 import { DEFAULT_SRT_OPTIONS, type SrtOptions } from '../services/srtService';
 import { DEFAULT_VIDEO_MIX, videoTimelineEnd, type MediaItem, type VideoInsert, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { DEFAULT_FRAME } from '../services/videoFrame';
@@ -228,6 +228,8 @@ const Bench = () => {
   const [cutFx, setCutFxList] = useState<import('../services/cutFx').CutFx[]>([]);
   (window as unknown as { benchCutFx: unknown }).benchCutFx = cutFx;
   const [captionStyle, setCaptionStyle] = useState(DEFAULT_CAPTION_STYLE);
+  // The format on the video (the Format page, or said in Chat), until it is kept.
+  const [videoFormat, setVideoFormat] = useState<BatchJob['videoFormat']>(null);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
   const [mainKeys, setMainKeys] = useState<ClipKeys | null>(null);
   const [captions, setCaptions] = useState<EditedSubtitle[]>([
@@ -246,7 +248,7 @@ const Bench = () => {
   })) as unknown as AudioSegment[];
   (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys, screenText, texts, tracks, captions, captionStyle, dub };
   /** App.tsx handleArrangeV1, on the bench's own state. */
-  const project = { ...dub, videoTrim: trim, videoInserts: inserts, videoTracks: tracks, videoTexts: texts, videoLooks: looks, videoTransform: { ...mainMove, keys: mainKeys }, subtitleEdits: { 'target:synced': { cues: captions, basis: '', ...(away.current && { away: away.current }) } } } as unknown as BatchJob;
+  const project = { id: 'bench', language: 'Bengali', videoFormat, captionStyle, ...dub, videoTrim: trim, videoInserts: inserts, videoTracks: tracks, videoTexts: texts, videoLooks: looks, videoTransform: { ...mainMove, keys: mainKeys }, subtitleEdits: { 'target:synced': { cues: captions, basis: '', ...(away.current && { away: away.current }) } } } as unknown as BatchJob;
   const onArrangeV1 = (map: TimeMap, how: ArrangeHow) => {
     const out = arrangeV1(project, map, how) as Partial<BatchJob>;
     if (!('videoRuns' in out)) return;
@@ -275,6 +277,8 @@ const Bench = () => {
     if (out.videoInserts) setInserts(out.videoInserts);
     if (out.videoTexts) setTexts(out.videoTexts);
     if (out.videoLooks) setLooks(out.videoLooks);
+    if ('captionStyle' in out) setCaptionStyle(normalizeCaptionStyle(out.captionStyle));
+    if ('videoFormat' in out) setVideoFormat(out.videoFormat ?? null);
     const list = cues ?? out.subtitleEdits?.['target:synced']?.cues;
     if (list) setCaptions(list);
   };

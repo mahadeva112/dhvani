@@ -3,7 +3,7 @@ import type { BatchJob } from '../types';
 import { apiGet, apiGetBlob, apiJson, apiPutBlob } from './apiClient.ts';
 import { fontDrawsScript, fontInstalled, textScript } from './fontScript.ts';
 import { isEditOnly } from './editOnly.ts';
-import { LOGO_SIZES, SAID_LOOKS, cleanFormat, cleanParts, fadeName, findFormat, partsOfSpec, readFormat, withLanguageFonts, type EditFormat, type FormatParts, type PutContext } from './formats.ts';
+import { LOGO_SIZES, SAID_LOOKS, cleanFormat, cleanParts, fadeName, findFormat, partsOfSpec, putFormat, readFormat, withLanguageFonts, type EditFormat, type FormatParts, type PutContext, type PutResult } from './formats.ts';
 import { FONT_LANGUAGES, fontLanguage, languageOfWords } from './languageFonts.ts';
 import { loadTimelineAudio } from './originalAudio.ts';
 import { READY_FORMATS } from './readyFormats.ts';
@@ -77,18 +77,19 @@ export interface Said {
   name: string;
   parts: FormatParts;
   rules: string;
+  uses: string;
   ask: string;
 }
 /** What the user said, as a format's parts; over `on` when they are changing one. Uses the AI model set in Dhvani. */
-export const understandFormat = async (say: string, on: { parts: FormatParts; rules: string } | null, signal?: AbortSignal): Promise<Said> => {
-  const now = on && { ...on.parts, logo: on.parts.logo && { ...on.parts.logo, data: undefined }, card: on.parts.card && { seconds: on.parts.card.seconds }, rules: on.rules };
-  const said = await apiJson<{ name: string; spec: unknown; rules: string; ask: string }>('/formats/understand', {
+export const understandFormat = async (say: string, on: { parts: FormatParts; rules: string; uses: string } | null, signal?: AbortSignal): Promise<Said> => {
+  const now = on && { ...on.parts, logo: on.parts.logo && { ...on.parts.logo, data: undefined }, card: on.parts.card && { seconds: on.parts.card.seconds }, rules: on.rules, uses: on.uses };
+  const said = await apiJson<{ name: string; spec: unknown; rules: string; uses?: string; ask: string }>('/formats/understand', {
     body: { say, looks: SAID_LOOKS, names: formatsNow().map((f) => f.name), ...(now && { now }) },
     signal,
     retry: false,
   });
   const parts = partsOfSpec(said.spec, on?.parts);
-  return { name: said.name, parts: on ? parts : withLanguageFonts(parts), rules: said.rules || on?.rules || '', ask: said.ask };
+  return { name: said.name, parts: on ? parts : withLanguageFonts(parts), rules: said.rules || on?.rules || '', uses: said.uses || on?.uses || '', ask: said.ask };
 };
 
 /* ---------- the logo's picture ---------- */
@@ -245,6 +246,31 @@ export const putContext = (job: BatchJob, format: EditFormat, length: number, { 
   // Edit only has a silent dub with no lines in it: what is said is the video's own transcript.
   const said = job.syncReport && !isEditOnly(job) ? syncedSegments(segments, job.syncReport) : segments;
   return { ...words, length, starts: said.map((s) => Number(s.startTime)).filter(Number.isFinite), captioned: Boolean(job.syncReport?.units.length), language: fontLanguage(job.language), draws: drawsLanguage, aspect, cues: cuesOf(loadSrtOptions()), logo: logoFile(format.parts), fade: fade ? framePicture(fadeName(fade.height), aspect, (ctx, w, h) => paintFade(ctx, fade.height, 1, w, h)) : null, black: words.card ? framePicture('Black.png', aspect, (ctx, w, h) => ctx.fillRect(0, 0, w, h)) : null, newId: () => crypto.randomUUID() };
+};
+/**
+ * A format put on the open project, as one step of Undo: on the project as it
+ * is once the end card's file has come. Null when another project or timeline
+ * was opened meanwhile, and nothing was put on.
+ */
+export const putOnVideo = async (
+  project: BatchJob,
+  format: EditFormat,
+  words: { title: string; sub: string },
+  /** The timeline, seconds, and the picture's shape, as they are by then. */
+  room: () => { length: number; aspect: number },
+  apply: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => void,
+  signal?: AbortSignal
+): Promise<PutResult | null> => {
+  const card = await cardOf(format.parts);
+  signal?.throwIfAborted();
+  const { length, aspect } = room();
+  let put: PutResult | null = null;
+  apply((job) => {
+    if (job.id !== project.id || job.videoTimelines?.current !== project.videoTimelines?.current) return { updates: {} };
+    put = putFormat(job, format, putContext(job, format, length, { ...words, card, aspect }));
+    return { updates: put.updates, render: put.render };
+  }, `Format: ${format.name}`);
+  return put;
 };
 
 /* ---------- as a file, for the team ---------- */
