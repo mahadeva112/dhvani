@@ -153,6 +153,7 @@ const tool = (handler) => async (args, extra) => {
 /* ---------------------------------------------------------------- tools -- */
 
 const INSTRUCTIONS = [
+  'Editing the picture of the project open in Dhvani (texts, motion comps, clips, transitions, looks, captions): look at it with dhvani_app_frames after each change, fix what is wrong, and only then say it is done. It shows what the MP4 will have, with nothing exported.',
   'For local video editing use dhvani_video_inspect and dhvani_video_frames, then dhvani_video_render with preview true. Use the exported MP4 from dhvani_app_export_video for dubbed projects. Review frames at cuts and overlay times, inspect QA warnings, revise the plan with dhvani_video_revise, and repeat with preview false. Check final frames too. Never assume stream alignment proves lip sync.',
   'Dhvani dubs video and audio into Indian and other languages, using the Dhvani app open on this computer and the keys saved in it.',
   'To dub a whole file, follow these steps in order:',

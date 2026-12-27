@@ -267,6 +267,7 @@ import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditSt
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { VideoExportWindow } from './VideoExportWindow';
+import { AiFrames, type FramesAsk } from './AiFrames';
 import { ProBackgroundWindow } from './ProBackgroundWindow';
 import { fileSafe, sliceSeconds, zipFiles } from '../services/audioDownloads';
 import { partSpan } from '../services/dubPart';
@@ -1275,6 +1276,31 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     window.addEventListener('dhvani:ai-copy-look', onAsk);
     return () => window.removeEventListener('dhvani:ai-copy-look', onAsk);
   }, [activeJob]);
+  /** Frames an AI app asked to see (dhvani_app_frames): Video edit has all they are drawn from. */
+  const [aiFrames, setAiFrames] = useState<FramesAsk | null>(null);
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const ask = (event as CustomEvent).detail;
+      if (!ask?.requestId) return;
+      if (!activeJob || ask.jobId !== activeJob.id) {
+        settleAiExport(ask.requestId, { error: 'The project was not open when the frames were to be made.' });
+        return;
+      }
+      setAiFrames(ask);
+      setEditingTiming(true);
+      setVideoEditOpen(true);
+    };
+    window.addEventListener('dhvani:ai-frames', onAsk);
+    return () => window.removeEventListener('dhvani:ai-frames', onAsk);
+  }, [activeJob]);
+  useEffect(() => {
+    if (!aiFrames || reviewVideo.video) return;
+    const timer = window.setTimeout(() => {
+      settleAiExport(aiFrames.requestId, { error: 'Video edit has no video to show frames of.' });
+      setAiFrames(null);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [aiFrames, reviewVideo.video]);
   // An AI export with no video to make it from never starts: say so.
   useEffect(() => {
     if (!aiExport || reviewVideo.video) return;
@@ -7537,9 +7563,44 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
               trim={activeJob.videoTrim ?? null}
               onTrimChange={(videoTrim) => onUpdateJobFields?.({ videoTrim })}
-              renderExport={(info) => (
+              renderExport={(info) => {
+                if (!reviewVideo.video) return null;
+                /** What the picture is made of, for the Export window and for an AI app's frames. */
+                const picture = {
+                  loadVideo: async () => (await fetch(reviewVideo.video!.url)).blob(),
+                  videoName: reviewVideo.video.name,
+                  videoUrl: reviewVideo.video.url,
+                  inserts: activeJob.videoInserts,
+                  videoTracks: activeJob.videoTracks,
+                  insertLimit: info.insertLimit,
+                  captions: info.captions,
+                  words: videoEditSaidWords,
+                  style: captionStyle,
+                  trim: info.trim,
+                  runs,
+                  length: info.length,
+                  videoSize: info.videoSize,
+                  texts: videoTexts,
+                  looks: videoLooks,
+                  cutFx: videoCutFx,
+                  transform: videoTransform,
+                  transformKeys: videoTransformKeys,
+                  frame: videoFrame,
+                };
+                return (
                 <>
-                  {(exportOpened('video') || (aiExport && !aiExport.queueItemId && aiExport.jobId === activeJob.id)) && reviewVideo.video && (
+                  {aiFrames && aiFrames.jobId === activeJob.id && (
+                    <AiFrames
+                      key={aiFrames.requestId}
+                      {...picture}
+                      ask={aiFrames}
+                      onDone={(outcome) => {
+                        settleAiExport(aiFrames.requestId, outcome);
+                        setAiFrames((now) => (now === aiFrames ? null : now));
+                      }}
+                    />
+                  )}
+                  {(exportOpened('video') || (aiExport && !aiExport.queueItemId && aiExport.jobId === activeJob.id)) && (
                     <VideoExportWindow
                       key={exportKey.current}
                       queueInfo={{ jobId: activeJob.id, project: `${projectFileStem(activeJob)} · ${targetLanguage}` }}
@@ -7568,39 +7629,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         if (aiExport) settleAiExport(aiExport.requestId, { error: 'The user closed the Export window.' });
                         setAiExport(null);
                       }}
-                      loadVideo={async () => (await fetch(reviewVideo.video!.url)).blob()}
-                      videoName={reviewVideo.video.name}
-                      videoUrl={reviewVideo.video.url}
-                      inserts={activeJob.videoInserts}
-                      videoTracks={activeJob.videoTracks}
-                      insertLimit={info.insertLimit}
+                      {...picture}
                       dub={activeJob.syncedBlob ?? null}
                       editOnly={isEditOnly(activeJob)}
                       pauseOnly={activeJob.syncReport?.units?.some(u => (u.speedFit ?? 1) > 1 || (u.stretched ?? 1) > 1)}
                       audioReady={!syncEditStatus || syncEditStatus.state === 'ready'}
-                      captions={info.captions}
-                      words={videoEditSaidWords}
-                      style={captionStyle}
-                      trim={info.trim}
-                      runs={runs}
                       leadIn={activeJob.leadIn ?? 0}
-                      length={info.length}
-                      videoSize={info.videoSize}
                       defaultName={`${projectFileStem(activeJob)} - ${targetLanguage}`}
                       mix={videoMix}
-                      texts={videoTexts}
-                      looks={videoLooks}
-                      cutFx={videoCutFx}
-                      transform={videoTransform}
-                      transformKeys={videoTransformKeys}
-                      frame={videoFrame}
                       trackCount={renderTrackStems ? activeJob.syncAudioTracks?.filter((track) => !track.muted).length ?? 0 : 0}
                       loadTracks={renderTrackStems}
                       onError={(err) => reportError(err, { title: 'Export MP4 failed', safe: 'The dub, the video and the captions are unchanged.' })}
                     />
                   )}
                 </>
-              )}
+                );
+              }}
             />
             </V1RunsContext.Provider>
             </CrashGuard>
