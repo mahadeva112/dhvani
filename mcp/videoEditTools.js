@@ -2,7 +2,7 @@
  * Video edit and Edit timing for AI apps, inside the open Dhvani window:
  * clips and the Media bin, V1's Blade cuts, video tracks, the lead-in, Looks,
  * generated clips, the Screen page, dub lines, levels, captions, saved
- * caption looks, markers, the DaVinci export and a smaller video. Each call
+ * caption looks, markers, frames to look at, the DaVinci export and a smaller video. Each call
  * is one step the user can undo in Dhvani (dhvani_app_undo too).
  */
 
@@ -30,6 +30,34 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,
     (a) => inApp('clips', a)
+  );
+  server.registerTool(
+    'dhvani_app_frames',
+    {
+      title: 'See the open project\'s picture',
+      description:
+        'Shows frames of the project as its MP4 will have them, drawn by the MP4\'s own maker: V1 and its effects, clips, transitions, looks, texts, motion comps and captions. ' +
+        'Look after every change to the picture and before saying it is done; no MP4 has to be exported first. times: up to 8 moments in seconds of the timeline. ' +
+        'For an animation ask for its start, a few moments on the way (0.1-0.2 s apart) and its end; for a transition, just before, on and after the cut. ' +
+        'Check that no letter, matra or conjunct is cut or shown as a box, that nothing covers a face or a caption, and that it reads against the picture. ' +
+        'With each frame: the caption, texts, comps and clips on screen then, by the ids the other tools take. Stabilise is not in these pictures. ' +
+        'The first look at a large video takes longer. Free; changes nothing (Video edit opens in Dhvani).',
+      inputSchema: {
+        projectId,
+        times: z.array(z.number().min(0)).min(1).max(8),
+        size: z.enum(['normal', 'large']).optional().describe('normal: 1024 px on the long side. large: 1568, for small letters.'),
+      },
+      annotations: FREE,
+    },
+    tool(async (args) => {
+      const { frames, ...rest } = await inApp('frames', args);
+      const answer = text({
+        ...rest,
+        ...(rest.leadIn && { leadInNote: `The MP4 starts with ${rest.leadIn} s of black, so each moment comes that much later there.` }),
+      });
+      for (const { jpeg, ...about } of frames) answer.content.push(...text(about).content, { type: 'image', mimeType: 'image/jpeg', data: jpeg });
+      return answer;
+    })
   );
   reg(
     'dhvani_app_add_clip',

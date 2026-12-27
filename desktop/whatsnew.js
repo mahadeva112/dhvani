@@ -10,6 +10,7 @@ window.WHATS_NEW = [
       'A sentence is no longer cut in the middle. When the speaker stops for a while inside a sentence, up to 10 seconds, Natural and Full now translate the whole sentence together, and the voice still stops where the speaker did. Before, a pause over 2.5 seconds made two halves that meant little on their own.',
       'Natural and Full also find most full stops the transcription put in the middle of a sentence, and translate past them. Your transcript is not changed.',
       'An SRT file translated through Claude or another AI app is written by whole sentences too, with the same times. For a project translated before, use Re-translate to get all this.',
+      'Claude and other AI apps can now look at pictures of the project they are editing, as the MP4 will have it, without exporting first. They also know everything Motion can do, from solid 3D letters to fire and water.',
     ],
   },
   {

@@ -7,6 +7,7 @@ import type { Comp, Ease, Key, Layer } from './model.ts';
 import { layerId, normalizeComp } from './model.ts';
 import { easeOf, isExpr, isKeyed, keyedAt, sortKeys } from './value.ts';
 import { checkExpression } from './expression.ts';
+import { unreadIn } from './unread.ts';
 
 export type CompOp =
   | { op: 'set'; layer: string; path: string; value: unknown }
@@ -50,8 +51,11 @@ const findLayer = (c: Comp, id: string) => {
   return l;
 };
 
-/** Applies `ops` to a copy of `comp`; returns the new comp (or throws, naming what was wrong). */
-export const applyOps = (comp: Comp, ops: CompOp[]): Comp => {
+/**
+ * Applies `ops` to a copy of `comp`; returns the new comp (or throws, naming what was wrong).
+ * `unread` gets what of it the engine does not know and leaves out, in words.
+ */
+export const applyOps = (comp: Comp, ops: CompOp[], unread?: string[]): Comp => {
   const c: Comp = JSON.parse(JSON.stringify(comp));
   for (const o of ops) {
     switch (o.op) {
@@ -138,6 +142,7 @@ export const applyOps = (comp: Comp, ops: CompOp[]): Comp => {
         c.assets = { ...(c.assets ?? {}) };
         if (o.comp === null) delete c.assets[o.id];
         else {
+          unread?.push(...unreadIn(o.comp));
           const a = normalizeComp(o.comp);
           if (!a) throw new Error(`Asset "${o.id}" is not a comp (it needs layers).`);
           const { assets: _a, ...rest } = a;
@@ -149,6 +154,7 @@ export const applyOps = (comp: Comp, ops: CompOp[]): Comp => {
         throw new Error(`Unknown op "${(o as { op: string }).op}". Ops: set, key, unkey, expr, addLayer, removeLayer, moveLayer, duplicate, comp, asset.`);
     }
   }
+  unread?.push(...unreadIn(c));
   const out = normalizeComp(c);
   if (!out) throw new Error('The comp came out empty.');
   return out;

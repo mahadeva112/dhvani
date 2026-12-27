@@ -13,6 +13,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A full stop the transcription put in the wrong place is passed over.** "If you do not know. How to handle your own mind." is one sentence, and it is translated as one. Natural and Full read the talk for such stops before they write, in one short call. Fast only passes over the ones a small letter follows. Your transcript itself is not changed.
 - **An SRT file translated through an AI app is written by whole sentences too**, like a dub in the app, and cut onto its subtitles after. Its times stay as they were, and so does the style around a subtitle, like italics or its place on the screen.
 
+### AI apps see the picture
+
+- **An AI app can look at the project it is editing.** It asks for up to eight moments and gets them as pictures, made by the MP4's own maker: texts, motion titles, clips, transitions, looks and captions, as the MP4 will have them. Until now it had to export an MP4 first to see its own work. With each picture it hears which caption, texts and clips are on screen then. Stabilise is not in these pictures.
+- **It knows what Motion can do.** Solid 3D letters in marble, glass, wood or metal, fire, smoke, water, sparks and confetti, bending and pinning, the camera with its depth of field, and code for a setting were all there, but AI apps were never told. Each now has its settings and an example that works as it stands.
+- **What Dhvani does not know is said.** An effect, a setting or a material that does not exist used to be left out without a word; the AI app now hears its name and what there is instead.
+- **A motion title from an AI app can take a tall picture's shape**, so it is not small in a 9:16 video.
+
 ### The best sync, found by itself
 
 - **An AI app can now find the best sync settings for a dub.** Ask Claude for the best sync: it tries many settings on the voice you already have, measures every cue inside every line, and keeps the closest. No line is voiced and no word is changed. If the dub does not come out better, the one before comes back.
