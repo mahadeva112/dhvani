@@ -1424,7 +1424,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     // Every frame up to the moment is written over the one before, so the file ends as the one on screen then. No sound.
     // By way of RGB: ffmpeg 7 leaves the matrix as it is from one YUV to another, and the colours come out wrong.
     // A frame that starts at the very moment counts: files that keep whole milliseconds (WebM, MKV) are up to one off, and trim rounds once more.
-    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${matrix && told ? 'bt709' : 'auto'},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
+    filters.push(`[v]trim=end=${num(Math.max(0, still) + 0.003, 5)},scale=in_color_matrix=${matrix ? 'bt709' : 'auto'},format=gbrp,scale=out_color_matrix=bt601:out_range=full,format=yuvj444p[still]`);
     args.push('-filter_complex', whole(filters), '-map', '[still]', '-an', '-q:v', '3', '-update', '1', '-y', output);
     return args;
   }
