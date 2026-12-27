@@ -18,6 +18,8 @@ Video edit preview and the MP4 export draw the very same frames.
   - `shapes.ts` — rect, ellipse, star/polygon, path; fill, stroke, gradient,
     trim paths, repeater, offset path, merge.
   - `effects.ts` — the effect stack.
+  - `made.ts` — effects made by AI apps: what their code may do, and the
+    shader it becomes.
   - `render.ts` — `renderComp(ctx, comp, t, w, h)`: parenting, masks, track
     mattes, blend modes, 3D layers and camera, motion blur, precomps.
   - `lottie.ts` — Bodymovin/Lottie ⇄ comp.
@@ -28,7 +30,8 @@ Video edit preview and the MP4 export draw the very same frames.
   export plan, DaVinci, MCP) carries it unchanged.
 - `components/CompEditor.tsx` — the editor window: layer list, property twirl,
   keyframe lanes, graph editor, on-picture handles.
-- MCP: `dhvani_app_add_comp`, `dhvani_app_edit_comp`, `dhvani_app_comp_presets`.
+- MCP: `dhvani_app_add_comp`, `dhvani_app_edit_comp`, `dhvani_app_comp_presets`,
+  `dhvani_app_effects`.
 
 ## Data model (JSON, stored in the project)
 
@@ -54,6 +57,21 @@ then masks, then its track matte, then blended onto the comp. Parents chain
 transforms. 3D layers are projected through the camera and mapped in strips
 (the same strip mapping the 3D text tilt already uses). Motion blur averages
 sub-frames across the shutter angle.
+
+## Made effects
+
+An effect of type `custom` carries all of itself in `made`: name, settings and
+GLSL with `vec4 effect(vec2 uv)`. `checkMade` reads the code before anything
+runs it: no preprocessor, no samplers or `gl_` names, loops only with whole
+numbers written out, and the work for one pixel added up through loops and
+calls (`MAX_COST`). `normalizeComp` leaves out one that fails. The GPU path
+keeps its faults apart (`madeFault`), so a bad one never turns the engine's own
+effects off. There is no CPU path: `madeTrouble` (`item.ts`) stops an MP4 that
+would come out without one.
+
+The kept ones are in `effects.json` beside `formats.json`
+(`server/lib/madeEffects.js`, `services/effectStore.ts`). AI apps make them
+with `dhvani_app_effects` (`services/agentEffects.ts`).
 
 ## Old projects
 

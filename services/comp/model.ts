@@ -4,6 +4,7 @@
  * After Effects way of building motion, stored as plain JSON in the project.
  * See docs/motion-comp-engine.md.
  */
+import { cleanMade, type MadeEffect } from './made.ts';
 import { easeOf } from './value.ts';
 
 export type Vec = number[];
@@ -110,6 +111,8 @@ export interface Effect {
   enabled?: boolean;
   /** The effect's own settings, each a property (see services/comp/effects.ts for each type's). */
   p?: Record<string, Prop<unknown>>;
+  /** Of a `custom` one: all of it, as it was when it was put on (services/comp/made.ts). */
+  made?: MadeEffect;
 }
 export type EffectType =
   | 'gaussianBlur'
@@ -133,7 +136,9 @@ export type EffectType =
   | 'echo'
   | 'posterizeTime'
   | 'chromaticAberration'
-  | 'stroke';
+  | 'stroke'
+  /** One made in Dhvani, carried in `made`; not in EFFECT_TYPES, which are the engine's own. */
+  | 'custom';
 
 export const EFFECT_TYPES: EffectType[] = [
   'gaussianBlur',
@@ -422,7 +427,7 @@ export function flowOrder(flow:Flow):FlowNode[]|undefined{
   if(!['scene','layer','merge','effect','matte'].includes(n.kind))return
   if(n.matteMode!==undefined&&!['alpha','alphaInv','luma','lumaInv'].includes(n.matteMode))return
   if(n.kind==='layer'&&(!n.layer||typeof n.layer!=='string'))return
-  if(n.kind==='effect'&&(!n.effect||!EFFECT_TYPES.includes(n.effect.type)))return
+  if(n.kind==='effect'&&!readEffect(n.effect))return
   if(n.opacity!==undefined&&(!Number.isFinite(n.opacity)||n.opacity<0||n.opacity>1))return
   if(n.blend&&!BLEND_MODES.includes(n.blend))return
   if(n.kind!=='merge'&&n.kind!=='matte'&&(n.b||(n.kind!=='effect'&&n.a)))return
@@ -508,6 +513,14 @@ const plain = (v: unknown, depth = 0, budget = { n: 0 }): unknown => {
   return undefined;
 };
 
+/** An effect the engine can draw, or null: one of its own, or a made one whose code may run. */
+const readEffect = (e: unknown): Effect | null => {
+  if (!isObj(e)) return null;
+  if (e.type !== 'custom') return (EFFECT_TYPES as string[]).includes(String(e.type)) ? (e as unknown as Effect) : null;
+  const made = cleanMade(e.made);
+  return made && ({ ...e, made } as unknown as Effect);
+};
+
 const normalizeLayer = (raw: unknown, k: number): Layer | null => {
   if (!isObj(raw)) return null;
   const type = (LAYER_TYPES as string[]).includes(String(raw.type)) ? (raw.type as LayerType) : null;
@@ -525,7 +538,7 @@ const normalizeLayer = (raw: unknown, k: number): Layer | null => {
   }
   const layer: Layer = { ...(p as unknown as Layer), id: str(raw.id, 80) || `l${k + 1}`, type };
   if (layer.blend && !BLEND_MODES.includes(layer.blend)) delete layer.blend;
-  if (layer.effects) layer.effects = layer.effects.filter((e) => isObj(e) && (EFFECT_TYPES as string[]).includes(String(e.type)));
+  if (layer.effects) layer.effects = layer.effects.flatMap((e) => readEffect(e) ?? []);
   if (layer.stretch !== undefined) layer.stretch = num(layer.stretch, -100, 100, 1) || 1;
   return layer;
 };

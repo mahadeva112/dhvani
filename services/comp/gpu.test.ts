@@ -31,8 +31,9 @@ test('every effect sent to the GPU has a job there, made of shaders that exist',
     const job = gpuJobFor({ type: type as EffectType, p: p as never }, fx);
     assert.ok(job, type);
     for (const pass of job!.passes) {
-      assert.ok(GPU_SHADERS.includes(pass.shader), `${type}: ${pass.shader}`);
-      seen.add(pass.shader);
+      const shader = pass.shader as (typeof GPU_SHADERS)[number];
+      assert.ok(GPU_SHADERS.includes(shader), `${type}: ${shader}`);
+      seen.add(shader);
     }
   }
   assert.ok(seen.size >= 9);

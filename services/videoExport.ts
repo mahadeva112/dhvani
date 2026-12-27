@@ -14,7 +14,7 @@ import { maskVideo } from './maskVideo';
 import { rampSource, rampSteps } from '../server/lib/clipFx.js';
 import { lottieReady } from './lottieLayer';
 import { hasClip, prepareClips } from './comp/stream.ts';
-import { compsReady } from './comp/item';
+import { compsReady, madeTrouble } from './comp/item';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
@@ -330,6 +330,8 @@ export const exportVideoMp4 = async ({
       // Lotties: the player loaded before the first frame is drawn.
       await lottieReady(texts);
       await compsReady(texts);
+      const trouble = madeTrouble(texts.filter((t) => t.end > trim.start && t.start < trim.end));
+      if (trouble) throw new DhvaniApiError(trouble, { code: 'made_effect' });
       await document.fonts?.load(captionFont(style, 32), [...run.frames.slice(1, 40).map((f) => f.caption?.text ?? ''), ...texts.map((t) => t.text)].join(' ') || 'Aa').catch(() => undefined);
       await loadCovers(texts);
       // Pictures the looks draw (a backdrop picture, a logo beside a text).

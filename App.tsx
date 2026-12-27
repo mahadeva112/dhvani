@@ -12,6 +12,7 @@ import { AiEditChip, AI_STOPPED, AiMarksContext, type AiMarks } from './componen
 import { AiWorkContext, type AiWorkActions } from './components/AiWorkParts';
 import { changesBetween, putBack, spanOfLine, type AiChange } from './services/aiChanges';
 import { aiWork, doingOf } from './services/aiWork';
+import { effectsForAi } from './services/agentEffects';
 import { loadAiAccess, applyLineEdits, autoFixForAi, busyCueIds, changesProject, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
@@ -8287,6 +8288,8 @@ export default function App() {
         });
         return { ...summaryOf(job), next: 'Making the MP4 in Video edit, as Export MP4 does. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
       }
+      case 'effects':
+        return effectsForAi(args);
       case 'frames': {
         const job = projectFor(args.projectId);
         if (!job.syncedBlob || !job.syncBank) throw new Error('Frames come from Video edit, and this project has no dub yet: run dhvani_app_dub_sync, or dhvani_app_edit_only for a video with no dub.');

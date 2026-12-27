@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import type { Comp, EffectType, Layer } from '../services/comp/model.ts';
+import type { Comp, Layer } from '../services/comp/model.ts';
 import type { CompOp } from '../services/comp/ops.ts';
 import { effectName, nice } from './MotionParts';
 import { PopupMenu, type MenuItem } from './VideoInsertLane';
@@ -119,7 +119,8 @@ export const LayerGraph: React.FC<{
   commit: (ops: CompOp[]) => void;
   /** A node clicked: its layer picked, and the Inspector's tab for it. */
   onPick: (layer: string, part: 'source' | 'transform' | 'effect' | 'merge') => void;
-  onAddEffect: (type: EffectType, layer: Layer) => void;
+  /** An effect of the engine's by its kind, or a made one: "made:" and its id. */
+  onAddEffect: (effect: string, layer: Layer) => void;
   onDeleteLayer: (layer: Layer) => void;
   /** The node clicked last: the left viewer shows the picture up to it. */
   onView: (node: { layer?: string; kind: NodeKind; effect?: number }) => void;
@@ -331,7 +332,7 @@ export const LayerGraph: React.FC<{
               e.preventDefault();
               const l = layerOf(n);
               const type = e.dataTransfer.getData('application/x-motion-effect');
-              if (l && type) onAddEffect(type as EffectType, l);
+              if (l && type) onAddEffect(type, l);
             }}
             onClick={() => pick(n)}
             onDoubleClick={() => n.kind !== 'out' && n.kind !== 'merge' && flip(n)}

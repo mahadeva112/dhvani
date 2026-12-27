@@ -38,7 +38,9 @@ import { learnedRouter } from './routes/learned.js';
 import { memoryContext, memoryRouter } from './routes/memory.js';
 import { openMemory } from './lib/memory.js';
 import { formatsRouter } from './routes/formats.js';
+import { madeEffectsRouter } from './routes/madeEffects.js';
 import { openFormats } from './lib/formats.js';
+import { openEffects } from './lib/madeEffects.js';
 import { openLearnedLines } from './lib/learnedLines.js';
 import { sweepSmaller } from './lib/smallerVideo.js';
 import { davinciRouter } from './routes/davinci.js';
@@ -250,6 +252,7 @@ app.use('/api', threeStepRouter);
 app.use('/api', learnedRouter);
 app.use('/api', memoryRouter);
 app.use('/api', formatsRouter);
+app.use('/api', madeEffectsRouter);
 app.use('/api', davinciRouter);
 app.use('/api', videoExportRouter);
 app.use('/api', videoToolsRouter);
@@ -309,6 +312,7 @@ openLearnedLines(path.join(CONFIG_DIR, 'learned-lines.json'));
 openMemory(path.join(CONFIG_DIR, 'memory.json'));
 // How whole videos are edited, by name (lib/formats.js).
 openFormats(path.join(CONFIG_DIR, 'formats.json'));
+openEffects(path.join(CONFIG_DIR, 'effects.json'));
 
 const server = app.listen(config.port, config.host, () => {
   const url = `http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`;

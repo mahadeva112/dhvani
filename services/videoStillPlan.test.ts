@@ -66,3 +66,8 @@ test('the picture drawn over a frame is the one the MP4 has at that moment', () 
 });
 
 test('looking changes nothing, so it is open to an AI app that may only look', () => assert.equal(changesProject('frames', { times: [1] }), false));
+
+test('so is trying an effect; keeping, changing and deleting one is not', () => {
+  for (const action of [undefined, 'read', 'try']) assert.equal(changesProject('effects', { action }), false, String(action));
+  for (const action of ['make', 'change', 'delete']) assert.equal(changesProject('effects', { action }), true, action);
+});
