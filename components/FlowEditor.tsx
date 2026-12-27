@@ -1,7 +1,7 @@
 import { PlainSelect } from './PlainSelect';
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { nice } from './MotionParts';
+import { effectName, nice } from './MotionParts';
 import {
   flowOrder,
   layerId,
@@ -13,7 +13,7 @@ import {
   type Layer,
   type EffectType,
 } from '../services/comp/model.ts';
-import { EFFECT_PARAMS } from '../services/comp/effects.ts';
+import { paramsOf } from '../services/comp/effects.ts';
 export function FlowEditor({
   comp,
   layer,
@@ -29,7 +29,7 @@ export function FlowEditor({
   const nodes = f.nodes.map((n) => (moving?.id === n.id ? moving : n));
   const patch = (id: string, p: Partial<FlowNode>) => ({ ...f, nodes: f.nodes.map((n) => (n.id === id ? { ...n, ...p } : n)) });
   const label = (n: FlowNode) =>
-    nodes.indexOf(n) + 1 + ' · ' + (n.effect ? nice(n.effect.type) : n.layer ? (comp.layers.find((l) => l.id === n.layer)?.name ?? 'Missing layer') : n.kind === 'scene' ? 'Every layer' : nice(n.kind));
+    nodes.indexOf(n) + 1 + ' · ' + (n.effect ? effectName(n.effect) : n.layer ? (comp.layers.find((l) => l.id === n.layer)?.name ?? 'Missing layer') : n.kind === 'scene' ? 'Every layer' : nice(n.kind));
   function add(kind: FlowNode['kind']) {
     const id = layerId(),
       n: FlowNode = { id, kind, x: 14 + 245 * (nodes.length % 4), y: 10 + 210 * Math.floor(nodes.length / 4) };
@@ -158,7 +158,7 @@ export function FlowEditor({
                 )}
                 {n.kind==='merge'&&<label className="ms-node-row">Mix <input className="flex-1 min-w-0" type="range" min="0" max="1" step=".01" value={n.opacity??1} onChange={e=>set({opacity:Number(e.target.value)})}/>{Math.round((n.opacity??1)*100)}%</label>}
                 {n.effect &&
-                  Object.entries(EFFECT_PARAMS[n.effect.type]).map(
+                  Object.entries(paramsOf(n.effect)).map(
                     ([k, v]) =>
                       (typeof v === 'number' || String(v).startsWith('#')) && (
                         <label key={k} className="ms-node-row">

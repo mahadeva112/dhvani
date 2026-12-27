@@ -113,7 +113,8 @@ export const COMP_PARTS = {
 /** The parts in one line each, for the tools that make and change comps. */
 const PARTS_LINE =
   'More than this is drawn too, and read with dhvani_app_comp_presets {part}: solid3D (solid lit letters of gold, glass, marble, wood…), particles (fire, smoke, water, sparks, confetti), ' +
-  'bend (puppet pins, corner pin, mesh), camera (orbit, depth of field), code (JavaScript for a property). ';
+  'bend (puppet pins, corner pin, mesh), camera (orbit, depth of field), code (JavaScript for a property). ' +
+  'An effect that is not among the engine\'s own can be made with dhvani_app_effects, and is then put on as {type: "custom", effect: its name, p: {…}}. ';
 
 const COMP_HELP =
   'A comp is JSON: {w, h, fps, duration, loop?, bg?, layers: [...]}, layers top first; w and h in the picture\'s own shape (1080×1920 for 9:16), or it comes out small. A layer: {id, name?, type: text|shape|solid|image|null|precomp|camera|adjustment, ' +
@@ -132,6 +133,40 @@ const COMP_HELP =
   'Paths are {v: [[x,y]…], i: [[dx,dy]…], o: [[dx,dy]…], c: closed}. Colours "#rrggbb" or "#rrggbbaa". ' +
   PARTS_LINE +
   'What the engine does not know is left out and named in ignored. Look at it with dhvani_app_frames after each change.';
+
+/** How an effect's code is written: read by the AI app before it writes one. */
+export const EFFECT_HELP =
+  'code is GLSL ES 3.00 with vec4 effect(vec2 uv) { … }: the colour at uv (0-1, from the top left), plain red, green, blue and alpha, not multiplied; alpha 0 is clear. It may have functions, consts and structs of its own. ' +
+  'Given: pic(uv) the layer\'s picture (clear outside it), picEdge(uv) the same with its edges stretched outwards; time (seconds from the layer\'s start); size (the picture in comp px, so uv * size are px); ' +
+  'noise(vec2 or vec3) and fbm(vec2 or vec3) smooth noise 0-1, rand(vec2) 0-1, hsv(vec3 hue sat value, each 0-1) to rgb, luma(rgb), spin(radians) a mat2. ' +
+  'Loops only as for (int i = 0; i < 24; i++) { … } with whole numbers written out. No while, texture, uniform, out, gl_ or #define; 6000 characters. ' +
+  'settings {name: {kind: number|color|point|switch, def, min?, max?, label?}}, 12 at most, are used in the code by their names: number a float, color "#rrggbb" a vec4, point [x, y] (0-1, as uv) a vec2, switch true or false a bool. ' +
+  'Make what the user will want to change a setting: strength, colour, place, speed. At strength 0 return pic(uv) as it is.';
+
+/** Motion's effects on the video itself, as the tools for V1 and for clips say it. */
+export const VIDEO_EFFECT_HELP =
+  'effects [{type, p: {…}}] (8 at most, one drawn on the other): Motion\'s own effects (glow, chromaticAberration, turbulentDisplace, mosaic, gaussianBlur, primaryGrade…; dhvani_app_comp_presets lists them with their settings) ' +
+  'and made ones as {type: "custom", effect: its name, p} (dhvani_app_effects). Lengths are px of a picture 1080 on its short side; settings may be keyed {k: [{t, v, e}]}, t in seconds from the start. The list takes the place of the effects there were; null takes them off. ' +
+  'Only the picture they are on is drawn on: for the whole frame with clips over V1, put them on those clips too. The MP4 takes longer with them.';
+
+/** Every made effect named in `value` ({type: "custom", effect: its name}) given whole, as Dhvani keeps it. */
+export const withMade = async (value, inApp) => {
+  const kept = new Map();
+  const visit = async (v) => {
+    if (Array.isArray(v)) return Promise.all(v.map(visit));
+    if (!v || typeof v !== 'object') return v;
+    if (v.type === 'custom' && !v.made) {
+      const name = typeof v.effect === 'string' ? v.effect.trim() : '';
+      if (!name) throw new Error('A made effect is {type: "custom", effect: its name, p: {…}}; dhvani_app_effects lists them.');
+      if (!kept.has(name)) kept.set(name, inApp('effects', { action: 'read', effect: name }));
+      const made = await kept.get(name);
+      const { effect: _name, ...rest } = v;
+      return { ...rest, name: v.name ?? made.name, made };
+    }
+    return Object.fromEntries(await Promise.all(Object.entries(v).map(async ([k, x]) => [k, await visit(x)])));
+  };
+  return visit(value);
+};
 
 /** An answer that also names what the engine left out. */
 const withIgnored = (answer, ignored) => (ignored.length ? { ...answer, ignored: [...(answer?.ignored ?? []), ...new Set(ignored)] } : answer);
@@ -167,7 +202,8 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
       }
       return text({
         presets: e.presets.COMP_PRESETS.map((p) => ({ id: p.id, name: p.name, group: p.group, description: p.description })),
-        effects: e.effects.EFFECT_PARAMS,
+        // The made ones are the user's own: dhvani_app_effects lists them.
+        effects: Object.fromEntries(Object.entries(e.effects.EFFECT_PARAMS).filter(([type]) => type !== 'custom')),
         eases: Object.keys(e.value.EASES),
         parts: Object.fromEntries(Object.entries(COMP_PARTS).map(([k, p]) => [k, p.what])),
       });
@@ -214,9 +250,10 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
         c = e.lottie.lottieToComp(JSON.parse(fs.readFileSync(path.resolve(lottiePath), 'utf8')));
         if (!c) throw new Error(`${lottiePath} is not a Lottie animation.`);
       } else if (comp) {
-        c = e.model.normalizeComp(comp);
+        const whole = await withMade(comp, inApp);
+        c = e.model.normalizeComp(whole);
         if (!c) throw new Error('comp is not a comp: it needs layers.');
-        ignored = e.unread.unreadIn(comp);
+        ignored = e.unread.unreadIn(whole);
       } else throw new Error('Give preset (with text), comp or lottiePath.');
       const look = { comp: c, animIn: 'none', animOut: 'none', ...(scale ? { keys: { scale: [{ t: 0, v: scale }] } } : {}) };
       const made = await inApp('add_text', {
@@ -257,11 +294,46 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
       const e = await engine();
       const item = await readComp(pid, textId);
       if (!ops && !comp) return text({ textId, start: item.start, end: item.end, outline: e.ops.describeComp(item.comp), ...(full ? { comp: item.comp } : {}) });
-      const ignored = comp ? e.unread.unreadIn(comp) : [];
-      const next = comp ? e.model.normalizeComp(comp) : e.ops.applyOps(item.comp, ops, ignored);
+      const given = await withMade(comp ?? ops, inApp);
+      const ignored = comp ? e.unread.unreadIn(given) : [];
+      const next = comp ? e.model.normalizeComp(given) : e.ops.applyOps(item.comp, given, ignored);
       if (!next) throw new Error('comp is not a comp: it needs layers.');
       const res = await inApp('edit_text', { projectId: pid, textId, change: { comp: next } });
       return text(withIgnored({ textId, changed: true, outline: e.ops.describeComp(next), ...(res?.ignored?.length ? { ignored: res.ignored } : {}) }, ignored));
+    })
+  );
+
+  server.registerTool(
+    'dhvani_app_effects',
+    {
+      title: 'Make an effect of your own',
+      description:
+        'Makes a new visual effect for Motion and for the video (a lens flare, light leak, VHS lines, fire edge, liquid letters, hologram, rain, film burn…) when no effect or preset has it, and keeps it in Dhvani under a name for every project. ' +
+        'Read dhvani_app_comp_presets first: what is there already is quicker and surer. action read: the kept ones (with effect: one whole, its code too); try {code, settings?, values?, times?}: checks it, runs it and shows it, keeping nothing; ' +
+        'make {name, about?, code, settings?}: the same and keeps it; change {effect, name?, about?, code?, settings? (null takes one out)}; delete {effect} (only when the user asks). ' +
+        'try, make and change answer with a picture of it on three samples at each of times (4 at most, 0-10 s), and how long it takes to draw; an error names the line of your code. Look at the picture and change the code until it is right, then make it. ' +
+        'Put it on with dhvani_app_add_comp or dhvani_app_edit_comp: in a layer\'s effects as {type: "custom", effect: "its name", p: {setting: value, keys or an expression}}. ' +
+        'On the video itself (all of it old tape, bent, recoloured): effects in dhvani_app_v1_effects for V1 or in dhvani_app_clips set for a clip, given the same way. ' +
+        'Light, weather or dirt over the video: a layer {type: "solid", solid: {color: "#00000000", w, h}, effects: […]} the size of the comp, in the picture\'s shape. ' +
+        'Free. ' +
+        EFFECT_HELP,
+      inputSchema: {
+        action: z.enum(['read', 'try', 'make', 'change', 'delete']).optional(),
+        effect: z.string().max(80).optional().describe('The name of a kept one.'),
+        name: z.string().max(60).optional().describe('For make, or a new name for change: what it is, in the user\'s language.'),
+        about: z.string().max(200).optional().describe('What it does, in one line.'),
+        code: z.string().max(6000).optional(),
+        settings: z.record(z.string(), z.any()).optional(),
+        values: z.record(z.string(), z.any()).optional().describe('Settings for the picture, in place of what they start at.'),
+        times: z.array(z.number().min(0).max(10)).min(1).max(4).optional().describe('Moments of the picture; 0, 0.5 and 1 s when left out.'),
+      },
+      annotations: CHANGE,
+    },
+    tool(async (args) => {
+      const { picture, ...rest } = await inApp('effects', args);
+      const answer = text(rest);
+      if (picture) answer.content.push({ type: 'image', mimeType: 'image/jpeg', data: picture });
+      return answer;
     })
   );
 

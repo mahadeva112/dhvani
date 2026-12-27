@@ -19,6 +19,7 @@ import { frameAt } from './media.ts';
 import { drawMesh, clearGeometry } from './mesh.ts';
 import { runGpu, gpuComposite, gpuAvailable } from './gpu.ts';
 import { applyEffect, fxNum, fxStr } from './effects.ts';
+import { madeMoves, type MadeEffect } from './made.ts';
 import { CanvasPool, borrowCanvas, canvasBlend, makeCanvas, returnCanvas, sharedPool, type AnyCanvas, type Ctx2D } from './canvas.ts';
 import type { EObject, EValue, Env } from './expression.ts';
 
@@ -758,7 +759,8 @@ const timeBound = (o: unknown): boolean => {
   if (!o || typeof o !== 'object') return false;
   if (isExpr(o as never)) return true;
   if (isKeyed(o as never)) return (o as { k: unknown[] }).k.length > 1;
-  const r = o as { ty?: unknown; type?: unknown };
+  const r = o as { ty?: unknown; type?: unknown; made?: MadeEffect };
+  if (r.type === 'custom' && madeMoves(r.made)) return true;
   if (r.ty === 'wiggle' || r.type === 'wiggly' || r.type === 'expression' || r.type === 'echo' || r.type === 'posterizeTime') return true;
   for (const v of Object.values(o)) if (timeBound(v)) return true;
   return false;

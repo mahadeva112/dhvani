@@ -39,6 +39,7 @@ import {
   type VideoTrim,
 } from './videoEdit.ts';
 import type { VideoInsertChange } from './videoInsertAudio.ts';
+import { cleanEffects, effectSaid, effectsRefused } from './videoEffects.ts';
 
 const ms = (t: number) => Math.round(t * 1000) / 1000;
 
@@ -75,6 +76,7 @@ export const clipsState = (
     ...(c.chroma ? { chroma: c.chroma } : {}),
     ...(c.glitch ? { glitch: c.glitch } : {}),
     ...(c.motionBlur ? { motionBlur: c.motionBlur } : {}),
+    ...(cleanEffects(c.effects) ? { effects: cleanEffects(c.effects)!.map(effectSaid) } : {}),
     ...(c.look ? { look: { look: c.look.look, strength: c.look.strength } } : {}),
     ...(c.compound ? { compound: c.compound.name } : {}),
   })),
@@ -115,6 +117,8 @@ export type ClipOp =
       chroma?: { color?: string; strength?: number; spill?: number } | null;
       glitch?: { amount?: number; every?: number; seed?: number } | null;
       motionBlur?: number | null;
+      /** Motion's effects on its picture, all of them in place of those it had; null takes them off. */
+      effects?: unknown;
       /** Camera shake over [from, to] (timeline seconds; the whole clip when left out). */
       shake?: { kind?: string; strength?: number; from?: number; to?: number };
       /** Split screen: fill this part of the frame (top, bottom, left, right, top3, middle3, bottom3, topLeft…), given the clip's and the frame's width ÷ height. */
@@ -194,6 +198,14 @@ export const changeClip = (
       if (change.chroma !== undefined) next.chroma = change.chroma === null ? undefined : cleanChroma(change.chroma) ?? undefined;
       if (change.glitch !== undefined) next.glitch = change.glitch === null ? undefined : cleanGlitch(change.glitch) ?? undefined;
       if (change.motionBlur !== undefined) next.motionBlur = change.motionBlur ? within(change.motionBlur, 0, 1) : undefined;
+      if (change.effects !== undefined) {
+        const none = change.effects === null || (Array.isArray(change.effects) && change.effects.length === 0);
+        const wrong = none ? [] : effectsRefused(change.effects);
+        if (wrong.length) throw new Error(`${wrong.join('. ')}.`);
+        if (!none && clip.still === 'blur') throw new Error('A blur box has no picture of its own for effects.');
+        next.effects = none ? undefined : cleanEffects(change.effects);
+        next.effectsFrom = undefined;
+      }
       if (change.split) {
         if (!SPLIT_SLOTS.some((x) => x.id === change.split!.slot)) throw new Error(`split.slot is one of ${SPLIT_SLOTS.map((x) => x.id).join(', ')}.`);
         const placed = splitPlace(change.split.slot, change.split.clipAspect || 16 / 9, change.split.frameAspect || 16 / 9);

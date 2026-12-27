@@ -14,7 +14,9 @@ import { maskVideo } from './maskVideo';
 import { rampSource, rampSteps } from '../server/lib/clipFx.js';
 import { lottieReady } from './lottieLayer';
 import { hasClip, prepareClips } from './comp/stream.ts';
-import { compsReady } from './comp/item';
+import { compsReady, madeTrouble } from './comp/item';
+import { drawPass, type EffectPass } from './videoEffectPass';
+import type { Effect } from './comp/model';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
 export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
@@ -25,9 +27,12 @@ export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQ
  * ffmpeg (server/lib/videoExport.js).
  */
 
+/** Of making an MP4 with effects on the video, the share that drawing them is; 'encode' goes on from there. */
+export const EFFECTS_PART = 0.6;
+
 export interface VideoExportProgress {
-  /** 'person': cutting them out of the frames whose looks need it; 'captions': drawing them; 'upload': sending the video and dub; 'encode': making the MP4. */
-  phase: 'person' | 'captions' | 'upload' | 'encode';
+  /** 'effects': drawing Motion's effects on the video's frames. 'person': cutting them out of the frames whose looks need it; 'captions': drawing them; 'upload': sending the video and dub; 'encode': making the MP4. */
+  phase: 'person' | 'captions' | 'upload' | 'effects' | 'encode';
   /** 0..1 of the phase. */
   share: number;
   encoder: string | null;
@@ -236,6 +241,17 @@ export const exportVideoMp4 = async ({
   try {
     let entries: { file: string; duration: number }[] | null = null;
     const layers = insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks).filter((layer) => layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end);
+    // Motion's effects on V1's stretches and on the clips, by the name the server asks for them with.
+    const effectsOn = new Map<string, { effects: Effect[]; from: number }>();
+    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number }) => {
+      if (!on.effects) return undefined;
+      effectsOn.set(name, { effects: on.effects, from: on.effectsFrom ?? 0 });
+      return name;
+    };
+    const mainFx = videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx) }));
+    layers.forEach((layer, n) => named(`c${n}`, layer));
+    const wrong = madeTrouble(texts.filter((t) => t.end > trim.start && t.start < trim.end), [...effectsOn.values()].flatMap((e) => e.effects));
+    if (wrong) throw new DhvaniApiError(wrong, { code: 'made_effect' });
     // Looks on the person alone, or on what is behind them: the person cut out of every frame they need, sent as a small video each.
     const persons: { file: string; at: number; pass: PersonPass; start: number; end: number; layer?: string }[] = [];
     const cuts = [
@@ -467,13 +483,14 @@ export const exportVideoMp4 = async ({
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
       ...(transform?.hdr === 'keep' && { keepHdr: true }),
       // V1's own effects: green screen, glitch, motion blur, speed ramp, stabilise.
-      ...(transform?.fx?.length && { mainFx: v1FxForExport(transform.fx, trim.start, trim.end) }),
+      ...(mainFx.length > 0 && { mainFx }),
       // V1 off (the eye on its head): its picture black under the clips.
       ...(videoTracks?.v1Off && { pictureOff: true }),
       // On the MP4's own clock (0 at the trim's start).
       transformKeys: hasKeys(transformKeys) ? shiftKeys(transformKeys, -trim.start) : null,
-      inserts: videoClips.map(({ file, layer }) => ({
+      inserts: videoClips.map(({ file, layer }, n) => ({
         file,
+        effects: effectsOn.has(`c${n}`) ? `c${n}` : undefined,
         start: layer.start,
         end: layer.end,
         from: layer.from,
@@ -508,17 +525,38 @@ export const exportVideoMp4 = async ({
         slow: layer.slow,
       })),
     };
+    // The render waits while the page draws effects on its frames; one that fails stops it.
+    const rendered = new AbortController();
+    const stopped = () => rendered.abort(signal?.reason);
+    if (signal?.aborted) stopped();
+    signal?.addEventListener('abort', stopped, { once: true });
+    let drawing: Error | null = null;
+    /** Stretches done, of those with effects. */
+    let passed = 0;
+    const effectsDone = (pass: EffectPass) => {
+      const on = effectsOn.get(pass.name);
+      const work = on ? drawPass(id, pass, on, { signal: rendered.signal, onFrame: (share) => onProgress?.({ phase: 'effects', share: Math.min(1, (passed + share) / effectsOn.size), encoder: null }) }).then(() => void passed++) : Promise.reject(new Error('The MP4 asked for effects that are not there.'));
+      work.catch((err) => {
+        if (rendered.signal.aborted) return;
+        drawing = err instanceof Error ? err : new Error(String(err));
+        rendered.abort(drawing);
+      });
+    };
     await apiPutBlobLines(
       `${base}/render`,
       new Blob([JSON.stringify(request)], { type: 'application/json' }),
       (line) => {
+        if (line.effects) effectsDone(line.effects as EffectPass);
         if (line.encoder) encoder = line.encoder;
-        if (typeof line.progress === 'number' || line.encoder) onProgress?.({ phase: 'encode', share: line.progress ?? 0, encoder });
+        if ((typeof line.progress === 'number' || line.encoder) && !line.effects) onProgress?.({ phase: 'encode', share: effectsOn.size > 0 ? EFFECTS_PART + (line.progress ?? 0) * (1 - EFFECTS_PART) : (line.progress ?? 0), encoder });
         if (line.done) done = line as VideoExportResult;
         if (line.error) failure = new DhvaniApiError(line.error.message, { code: line.error.code });
       },
-      { signal }
-    );
+      { signal: rendered.signal }
+    ).catch((err) => {
+      if (drawing && !signal?.aborted) throw new DhvaniApiError(`The effects on the video could not be drawn. ${drawing.message}`, { code: 'video_effects' });
+      throw err;
+    }).finally(() => signal?.removeEventListener('abort', stopped));
     if (failure) throw failure;
     if (!done) throw new DhvaniApiError('The MP4 stopped before it was finished.', { code: 'export_failed' });
     if (keepHere) {

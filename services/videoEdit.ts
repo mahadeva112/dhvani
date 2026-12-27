@@ -5,6 +5,7 @@
  */
 
 import { cleanV1Fx, withOldBlur, type V1Fx } from './v1Fx.ts';
+import { cleanEffects } from './videoEffects.ts';
 import { lookMath, normalizeLooks, type LookMath, type VideoLook } from './videoLooks.ts';
 import { personPass, type PersonPass } from './personLook.ts';
 import { COMP_START, cleanSound } from '../server/lib/soundMix.js';
@@ -105,6 +106,10 @@ export interface VideoInsert {
   nest?: import('./nested').NestRef;
   /** A file made of it that plays in the preview in its stead (services/rendered.ts). */
   rendered?: import('./rendered').ClipRender;
+  /** Motion's effects on its picture (services/videoEffects.ts), their time counted from its start. */
+  effects?: import('./comp/model').Effect[];
+  /** Seconds of that gone already at its start: the second half of a clip cut in two goes on where it was. */
+  effectsFrom?: number;
   /** Its own look: colours this clip only, wherever it goes (the Look lane colours whatever is under it). */
   look?: ClipLook | null;
 }
@@ -874,7 +879,7 @@ export const splitVideoInsert = (clip: VideoInsert, at: number, limit: number, i
   if (!(at > clip.start + MIN_INSERT_SECONDS / 2 && at < end - MIN_INSERT_SECONDS / 2)) return null;
   const from = insertFrom(clip);
   const left = { ...clip, from, length: ms(at - clip.start) };
-  const right = { ...clip, id, start: ms(at), from: clip.freeze ? from : ms(from + (at - clip.start) * insertSpeed(clip)), length: ms(clip.start + insertLength(clip) - at), dissolve: undefined, fadeIn: undefined };
+  const right = { ...clip, id, start: ms(at), from: clip.freeze ? from : ms(from + (at - clip.start) * insertSpeed(clip)), length: ms(clip.start + insertLength(clip) - at), dissolve: undefined, fadeIn: undefined, ...(clip.effects && { effectsFrom: ms((clip.effectsFrom ?? 0) + at - clip.start) }) };
   return [{ ...left, fadeOut: undefined }, right];
 };
 
@@ -1153,6 +1158,9 @@ export interface InsertLayer {
   /** What of its look goes on the person alone, or on what is behind them. */
   person?: PersonPass;
   slow?: SlowMotion;
+  effects?: import('./comp/model').Effect[];
+  /** Their clock at the layer's start. */
+  effectsFrom?: number;
 }
 
 const looksKept = new WeakMap<object, { look: LookMath | null; person: PersonPass | null }>();
@@ -1238,6 +1246,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       ...(isSlowMotion(clip.slow) && !clip.still && !clip.freeze && { slow: clip.slow }),
       ...(clipLookOf(clip).look && clip.still !== 'blur' && { look: clipLookOf(clip).look! }),
       ...(clipLookOf(clip).person && clip.still !== 'blur' && { person: clipLookOf(clip).person! }),
+      ...(clip.still !== 'blur' && cleanEffects(clip.effects)?.some((e) => e.enabled !== false) && { effects: cleanEffects(clip.effects)!, effectsFrom: ms((clip.effectsFrom ?? 0) - (clip.start - start)) }),
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).

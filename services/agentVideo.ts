@@ -1,6 +1,7 @@
 import type { BatchJob } from '../types.ts';
 import { cleanKeys, clipCrop, clipOpacity, mainKeys, mainTransform, duckedTracks, normalizeVideoMix, withTransition, type TransitionKind } from './videoEdit.ts';
 import { normalizeFrame } from './videoFrame.ts';
+import { cleanEffects, effectSaid } from './videoEffects.ts';
 
 export const videoState = (job: BatchJob) => ({
   projectId: job.id,
@@ -8,8 +9,8 @@ export const videoState = (job: BatchJob) => ({
   frame: normalizeFrame(job.videoFrame),
   mix: mixState(job.videoMix),
   // A picture behind V1's green screen can be megabytes: only that there is one.
-  transform: { ...mainTransform(job.videoTransform), fx: mainTransform(job.videoTransform).fx?.map((e) => (e.bg?.image ? { ...e, bg: { image: '(a picture)' } } : e)), keys: mainKeys(job.videoTransform) },
-  inserts: (job.videoInserts ?? []).map(({file,...clip}) => ({...clip, fileName:file.name})),
+  transform: { ...mainTransform(job.videoTransform), fx: mainTransform(job.videoTransform).fx?.map((e) => ({ ...e, ...(e.bg?.image && { bg: { image: '(a picture)' } }), ...(e.effects && { effects: e.effects.map(effectSaid) }) })), keys: mainKeys(job.videoTransform) },
+  inserts: (job.videoInserts ?? []).map(({file,...clip}) => ({...clip, fileName:file.name, ...(cleanEffects(clip.effects) && {effects: cleanEffects(clip.effects)!.map(effectSaid)})})),
   looks: job.videoLooks ?? [],
 });
 

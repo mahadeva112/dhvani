@@ -10,6 +10,7 @@ import {
   dropPiece, editEdge, editSound, liftMap, meetSound, piecesOf, resetSound, rippleMap, runGaps, runsEnd, runsOf, savedRuns, swapMap,
   type EdgeResult, type TimeMap, type V1Piece,
 } from './v1Runs.ts';
+import { effectSaid, effectsRefused } from './videoEffects.ts';
 import { cleanV1Fx, setV1Fx, type V1Fx, type V1FxSettings } from './v1Fx.ts';
 import { clampTrim, isMoved, isTrimmed, mainKeys, mainTransform, normalizeVideoMix, type SoundTrack, type TrackSound, type VideoMix, type VideoSpan, type VideoTrim } from './videoEdit.ts';
 import { cutSpans, cutTest, fillersIn, pauseSpan, pausesOf, putAllBack, putBackSpans, removedSeconds, spansOfWords, wordsInOrder, type PlacedWord, type ScriptLine, type ScriptVoice } from './scriptCuts.ts';
@@ -119,12 +120,12 @@ export const pieceEdit = (job: V1Job, source: number, given: PieceOp): PieceEdit
 /* ---------- V1's effects ---------- */
 
 type SavedTransform = BatchJob['videoTransform'];
-export const v1EffectsState = (raw: SavedTransform): V1Fx[] => (mainTransform(raw).fx ?? []) as V1Fx[];
+export const v1EffectsState = (raw: SavedTransform) => ((mainTransform(raw).fx ?? []) as V1Fx[]).map((e) => (e.effects ? { ...e, effects: e.effects.map(effectSaid) } : e));
 
 /** V1's Transform with `patch` on a stretch of it; a setting given as null comes off, and `clear` takes them all off. */
 export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Record<string, unknown>, clear = false): SavedTransform => {
   if (!(span.end - span.start >= 0.05)) throw new Error('Give a start and an end after it.');
-  const off = { chroma: undefined, bg: undefined, glitch: undefined, motionBlur: undefined, stabilise: undefined, ramp: undefined, slow: undefined };
+  const off = { chroma: undefined, bg: undefined, glitch: undefined, motionBlur: undefined, stabilise: undefined, ramp: undefined, slow: undefined, effects: undefined };
   const known = Object.keys(off);
   const wrong = Object.keys(patch).filter((k) => !known.includes(k));
   if (wrong.length) throw new Error(`No effect ${wrong.join(', ')}. They are ${known.join(', ')}.`);
@@ -133,6 +134,11 @@ export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Recor
   // What cannot be drawn is told, not dropped without a word.
   for (const [k, v] of Object.entries(clean)) {
     if (v === undefined || k === 'bg' || k === 'slow') continue;
+    if (k === 'effects') {
+      const refused = effectsRefused(v);
+      if (refused.length) throw new Error(`${refused.join('. ')}.`);
+      continue;
+    }
     if (!(k in (cleanV1Fx([{ id: 'x', start: 0, end: 10, [k]: v }])[0] ?? {}))) throw new Error(`${k} is not as it should be; see the tool's description.`);
   }
   const t = mainTransform(raw);

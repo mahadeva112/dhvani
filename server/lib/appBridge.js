@@ -51,7 +51,7 @@ let uses = 0;
 
 const err = (message, status, code) => Object.assign(new Error(message), { status, code });
 
-export const windowOpen = (now = Date.now()) => takers.length > 0 || now - seenAt < SEEN_MS;
+export const windowOpen = (now = Date.now()) => takers.length > 0 || handedOut.size > 0 || now - seenAt < SEEN_MS;
 
 const noteWindow = (windowId, used, now = Date.now()) => {
   const entry = windows.get(windowId) || { since: now, seenAt: now, usedAt: 0 };
@@ -208,6 +208,10 @@ export const nextCommand = (waitMs = WAIT_MS, onClose, windowId = '', { used = f
 export const replyTo = (id, { ok, result, error } = {}) => {
   const entry = waiting.get(id);
   if (!entry) return false;
+  // It is there, however long the command took: the AI app's next one may come before it asks again.
+  const windowId = handedOut.get(id)?.windowId ?? '';
+  seenAt = Date.now();
+  if (windows.has(windowId)) noteWindow(windowId, false, seenAt);
   waiting.delete(id);
   handedOut.delete(id);
   clearTimeout(entry.timer);

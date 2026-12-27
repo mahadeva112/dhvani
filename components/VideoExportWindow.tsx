@@ -42,6 +42,7 @@ const PHASE: Record<VideoExportProgress['phase'], string> = {
   person: 'Cutting out the person',
   captions: 'Drawing the captions',
   upload: 'Reading the video and the dub',
+  effects: 'Drawing the effects on the video',
   encode: 'Making the MP4',
 };
 

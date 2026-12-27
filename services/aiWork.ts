@@ -150,7 +150,7 @@ const changeCount = (work: AiWork) => (work.changes.length === 0 ? 'Nothing chan
 
 /** How far an MP4 is as a whole: drawing the captions, sending the parts and making the file each start from nothing. */
 export const wholeShare = (phase: string, share: number): number => {
-  const [from, to] = phase === 'person' ? [0, 0.1] : phase === 'captions' ? [0.1, 0.4] : phase === 'upload' ? [0.4, 0.45] : [0.45, 1];
+  const [from, to] = phase === 'person' ? [0, 0.1] : phase === 'captions' ? [0.1, 0.4] : phase === 'upload' ? [0.4, 0.45] : phase === 'effects' ? [0.45, 0.78] : [0.45, 1];
   return from + (to - from) * Math.max(0, Math.min(1, share));
 };
 
@@ -348,7 +348,7 @@ const DOING: Record<string, string> = {
   clip_takes: 'Choosing a take of a clip', reverse_clip: 'Turning a clip round', render_in_place: 'Making a clip play smoothly', timelines: 'Changing the timelines', script_cuts: 'Cutting by the words',
   story: 'Making the story', my_style: 'Reading your style', memory: 'Looking at the memory', formats: 'Working with a format', say_it: 'Making an animation', voice_changer: 'Changing the voice', grammar: 'Checking the grammar',
   learned: 'Looking at what was learned', clickup: 'Working in ClickUp', archive: 'Working in the archive', import_link: 'Opening a link', rename_project: 'Renaming the project',
-  export_davinci: 'Exporting for DaVinci', make_smaller: 'Making the video smaller', export_project: 'Saving the project file', export_video: 'Starting the MP4', export_srt: 'Saving the subtitles', frames: 'Looking at the picture',
+  export_davinci: 'Exporting for DaVinci', make_smaller: 'Making the video smaller', export_project: 'Saving the project file', export_video: 'Starting the MP4', export_srt: 'Saving the subtitles', frames: 'Looking at the picture', effects: 'Making an effect',
   export_transcript: 'Saving the transcript', sync_report: 'Checking the dub', sync_settings: 'Setting how lines are synced', tune_sync: 'Finding the best sync', balance_lines: 'Dividing the script over the lines', qa_report: 'Checking the lines', undo: 'Taking its change back', translate: 'Translating', glossary: 'Reading the glossary',
   glossary_add: 'Adding to the glossary', glossary_remove: 'Removing from the glossary', read_line_tags: 'Reading the tags', set_line_tags: 'Tagging the lines', list_takes: 'Looking at the takes', use_take: 'Choosing a take',
   plan: 'Planning', ask: 'Asking you', ask_state: 'Waiting for you',

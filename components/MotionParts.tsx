@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 import { normalizeComp, type Comp, type EffectType, type Layer } from '../services/comp/model.ts';
 import { renderComp } from '../services/comp/render.ts';
 import { emitterPreset } from '../services/comp/dynamics.ts';
+import type { MadeEffect } from '../services/comp/made.ts';
 
 /*
  * Motion's own small parts: names a person reads for what the comp calls
@@ -160,6 +161,9 @@ const SHOWN: Partial<Record<EffectType, Record<string, unknown>>> = {
   stroke: { color: '#8f9af5', size: 12 },
 };
 
+/** An effect made by an AI app on its card: on a word, as the engine's own are. */
+export const madeSample = (made: MadeEffect): Comp => sampleComp({ effects: [{ type: 'custom', name: made.name, made, p: {} }] });
+
 export const effectSample = (type: EffectType): Comp =>
   sampleComp({
     ...(type === 'echo' || type === 'posterizeTime' ? { transform: { position: { k: [{ t: 0, v: [210, 245] }, { t: 1, v: [430, 245] }, { t: 2, v: [210, 245] }] } } } : {}),
@@ -180,11 +184,14 @@ export const LiveCard: React.FC<{
   still?: number;
   /** Dragged onto a layer of the timeline: the effect it carries. */
   effect?: string;
-}> = ({ label, make, onPick, title, disabled, still = 0.6, effect }) => {
+  /** What `make` draws, when a card of the same name can come to draw another thing. */
+  of?: string;
+  onMenu?: (x: number, y: number) => void;
+}> = ({ label, make, onPick, title, disabled, still = 0.6, effect, of, onMenu }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hover, setHover] = useState(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sample = useMemo(make, [label]);
+  const sample = useMemo(make, [label, of]);
   useEffect(() => {
     const ctx = canvas.current?.getContext('2d');
     if (!ctx || !sample) return;
@@ -208,6 +215,13 @@ export const LiveCard: React.FC<{
       onDragStart={(e) => effect && e.dataTransfer.setData('application/x-motion-effect', effect)}
       onPointerEnter={() => setHover(true)}
       onPointerLeave={() => setHover(false)}
+      onContextMenu={
+        onMenu &&
+        ((e) => {
+          e.preventDefault();
+          onMenu(e.clientX, e.clientY);
+        })
+      }
       className="ms-card"
     >
       <canvas width={192} height={108} ref={canvas} aria-hidden="true" />

@@ -16,6 +16,27 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A project you go back to is as you left it**: the same page, playhead and zoom, and the same things picked. Before, Video edit closed and the playhead went to the start.
 - **Opening another project from Audio edit no longer stops the page** when that one has fewer lines.
 
+### Effects on the video itself
+
+- **Motion's effects now go on the video, not only on titles over it**: all of it as old tape, a warp that grows, a glow, a mosaic, and every effect an AI app made for you. They go on a stretch of V1 or on a clip of V2 and up.
+- **They are in the Inspector, under Effects › Motion effects**, and in the Library as Motion effect. Up to eight, one drawn on the other, each with its own switch, sliders and keyframes.
+- **AI apps can put them on**, on V1 for a stretch or on one clip, and look at the frames to check them. One that does not exist, or a setting it does not have, is said, not left out without a word.
+- **The preview shows them live, and the MP4 has the same.** Where drawing them is slow, the preview draws smaller while it plays and whole again when you stop. An MP4 with effects takes longer to make, and stops and says why when one cannot be drawn.
+- **A cut goes through them unseen**: the second half goes on where the first was.
+- DaVinci Resolve gets those clips without them; the export says which.
+
+### Frames for AI apps
+
+- **A frame asked for at the very start of a video frame is that one.** In files whose picture runs a few thousandths late, such as many WebMs, it was the one before.
+
+### Effects made with AI
+
+- **Ask an AI app for an effect Dhvani does not have, and it makes it**: a lens flare, a light leak, old tape, fire on the edge of the letters. It writes the effect, sees how it looks and how long it takes to draw, puts it right, and keeps it under a name.
+- **They are in Motion's Library, under Effects**, for every project. Click one for the picked layer or drag it onto a layer; its strength, colours and places are in the Inspector, with keyframes and expressions like any other. Right-click a card to delete it.
+- **A title carries its effect with it.** The project looks the same on another computer, and stays as it is when the kept effect is changed or deleted.
+- **What an effect may do is held to its picture.** It runs on the graphics card, with no way to files, the network or the project, and code that would never end or take too long is refused before it runs. One that fails turns nothing else off.
+- **An MP4 is not made without it.** On a computer that cannot draw an effect, the export stops and says which one and why.
+
 ### The plain zip works with AI apps
 
 - **Claude, Codex, Antigravity and Cursor can start Dhvani's tools from the zip bundle** (`dhvani-x.y.z.zip`). Files they need were left out of it, so they stopped at once. The Windows, Mac and Linux apps always had them.

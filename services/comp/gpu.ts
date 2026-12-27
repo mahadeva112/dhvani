@@ -5,6 +5,7 @@
  * is missing (tests, old machines) or a pass fails, the CPU path runs instead.
  */
 import type { AnyCanvas, Ctx2D } from './canvas.ts';
+import { madeShader, type MadeEffect } from './made.ts';
 
 type GL = WebGL2RenderingContext;
 
@@ -14,7 +15,8 @@ export interface GpuJob {
   overlay?: AnyCanvas;
 }
 export interface GpuPass {
-  shader: keyof typeof FRAGS;
+  /** One of the engine's own, or an effect made by an AI app. */
+  shader: keyof typeof FRAGS | MadeEffect;
   uniforms?: Record<string, number | number[]>;
   /** Save this pass's result under a name, for a later pass to read as `u_saved`. */
   save?: string;
@@ -270,15 +272,46 @@ const compile = (gl: GL, type: number, src: string) => {
   return s;
 };
 
-const program = (st: State, name: keyof typeof FRAGS) => {
+/** A made effect the graphics card would not take: its own fault, so the engine's effects stay on the GPU. */
+class MadeFault extends Error {}
+const madeKey = (made: MadeEffect) => `made:${JSON.stringify([made.settings, made.code])}`;
+const faults = new Map<string, string>();
+const fault = (made: MadeEffect, why: string) => {
+  if (faults.size > 200) faults.clear();
+  faults.set(madeKey(made), why);
+  return new MadeFault(why);
+};
+/** Why a made effect could not be drawn here; undefined while it can, or was not tried. */
+export const madeFault = (made: MadeEffect): string | undefined => faults.get(madeKey(made));
+/** Made effects kept ready at once: while one is being written every try is another. */
+const MADE_KEPT = 40;
+
+const program = (st: State, shader: GpuPass['shader']) => {
+  const made = typeof shader === 'string' ? null : shader;
+  const name = typeof shader === 'string' ? shader : madeKey(shader);
   let p = st.progs.get(name);
   if (p) return p;
+  if (made && faults.has(name)) throw new MadeFault(faults.get(name));
   const gl = st.gl;
   const prog = gl.createProgram()!;
   gl.attachShader(prog, compile(gl, gl.VERTEX_SHADER, VERT));
-  gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, HEAD + FRAGS[name]));
-  gl.linkProgram(prog);
-  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link');
+  try {
+    gl.attachShader(prog, compile(gl, gl.FRAGMENT_SHADER, typeof shader === 'string' ? HEAD + FRAGS[shader] : madeShader(shader)));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) ?? 'link');
+  } catch (err) {
+    gl.deleteProgram(prog);
+    // A card that went away meanwhile says nothing about the code.
+    if (made && !gl.isContextLost()) throw fault(made, (err as Error).message.replace(/\0/g, '').trim());
+    throw err;
+  }
+  if (made) {
+    const old = [...st.progs.keys()].filter((k) => k.startsWith('made:'));
+    for (const k of old.slice(0, Math.max(0, old.length - MADE_KEPT + 1))) {
+      gl.deleteProgram(st.progs.get(k)!.p);
+      st.progs.delete(k);
+    }
+  }
   p = { p: prog, u: new Map() };
   st.progs.set(name, p);
   return p;
@@ -394,7 +427,7 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
       bindTex(1, st.orig, 'u_orig');
       if (job.overlay) bindTex(2,st.src,'u_saved');
       else if (pass.read && st.saved.get(pass.read)) bindTex(2, st.saved.get(pass.read)!.tex, 'u_saved');
-      gl.uniform2f(loc('u_size'), w, h);
+      if (typeof pass.shader === 'string') gl.uniform2f(loc('u_size'), w, h);
       for (const [n, v] of Object.entries(pass.uniforms ?? {})) {
         const l = loc(n);
         if (!l) continue;
@@ -432,6 +465,11 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
     });
+    const own = job.passes.map((p) => p.shader).find((s) => typeof s !== 'string') as MadeEffect | undefined;
+    if (own && gl.isContextLost()) {
+      state = undefined;
+      throw fault(own, 'the graphics card gave up on it: it is too much work for one picture');
+    }
     const err = gl.getError();
     if (err !== gl.NO_ERROR && err !== gl.CONTEXT_LOST_WEBGL) throw new Error(`gl error ${err}`);
     // The result back on the layer's own canvas.
@@ -444,12 +482,32 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
     t.ctx.restore();
     return true;
   } catch (e) {
+    if (e instanceof MadeFault) return false;
     // Once a shader fails, this machine keeps to the CPU.
     console.warn('[comp] GPU effects off:', e);
     failed = true;
     state = null;
     return false;
   }
+};
+
+/**
+ * How long a made effect takes on a full HD picture here, in milliseconds;
+ * undefined where it cannot be drawn (madeFault says why).
+ */
+export const timeMade = (made: MadeEffect, uniforms: Record<string, number | number[]>, onto: { canvas: AnyCanvas; ctx: Ctx2D }): number | undefined => {
+  const { width, height } = onto.canvas;
+  const once = () => {
+    const began = performance.now();
+    if (!runGpu(onto, { passes: [{ shader: made, uniforms }] }, width, height)) return undefined;
+    // Read back, or only the asking is timed.
+    onto.ctx.getImageData(0, 0, 1, 1);
+    return performance.now() - began;
+  };
+  // The first one also builds the shader.
+  if (once() === undefined) return undefined;
+  const [a, b, c] = [once() ?? 0, once() ?? 0, once() ?? 0];
+  return Math.round(Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)) * 10) / 10;
 };
 
 const modes = ['normal','multiply','screen','overlay','darken','lighten','add','mask','inverse','difference','exclusion'];

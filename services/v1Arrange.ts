@@ -378,7 +378,7 @@ const mapFx = (fx: V1Fx[] | undefined, map: TimeMap) =>
         fx.flatMap((e) => {
           const parts = cutByMap(map, e.start, e.end);
           // A ramp cut short is no longer that ramp.
-          return parts.map((p, n) => ({ ...e, id: n === 0 ? e.id : newId(e.id), start: p.start + p.by, end: p.end + p.by, ...(p.end - p.start < e.end - e.start - 1e-3 && { ramp: undefined }) }));
+          return parts.map((p, n) => ({ ...e, id: n === 0 ? e.id : newId(e.id), start: p.start + p.by, end: p.end + p.by, ...(p.end - p.start < e.end - e.start - 1e-3 && { ramp: undefined }), ...(e.effects && p.start > e.start && { effectsFrom: (e.effectsFrom ?? 0) + p.start - e.start }) }));
         })
       )
     : fx;

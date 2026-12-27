@@ -19,6 +19,7 @@ import { boxLook } from '../services/visualDirector';
 import { loadTimelineAudio } from '../services/originalAudio';
 import { ClipFxSvg, fxFilter, hasFx } from './ClipFxSvg';
 import { PersonGrade } from './PersonGrade';
+import { VideoEffects, type EffectSpan, type VideoEffectsHandle } from './VideoEffects';
 import { rampSource, rampSpeedAt, rampSteps } from '../server/lib/clipFx.js';
 import {
   isTilted,
@@ -2341,6 +2342,9 @@ const pictureAt = (layer: InsertLayer, t: number, frame: HTMLElement, svg: SVGSV
   return { css, filter: fxFilter(svg, id, layer, t, w, tr.zoom, { x: (next.x - tr.x) * w, y: (next.y - tr.y) * h }) };
 };
 
+/** A clip's effects of Motion's, for the preview; null without any. */
+const useEffectSpan = ({ effects, effectsFrom = 0, start, end }: InsertLayer): EffectSpan[] | null => useMemo(() => (effects ? [{ start, end, effects, from: effectsFrom }] : null), [effects, effectsFrom, start, end]);
+
 /** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
 const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
   const url = useObjectUrl(layer.file);
@@ -2349,6 +2353,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const spans = useEffectSpan(layer);
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   const follow = (t: number) => {
@@ -2381,6 +2386,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
       <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
+      {spans && <VideoEffects spans={spans} clock={clock} video={() => img.current} follow />}
       <img
         ref={img}
         src={url}
@@ -2400,6 +2406,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
           ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
           clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
           transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+          ...(spans && { gridArea: '1 / 1' }),
         }}
       />
     </div>
@@ -2415,6 +2422,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const followState = useRef(createFollowState());
+  const spans = useEffectSpan(layer);
+  const drawn = useRef<VideoEffectsHandle>(null);
   const watch = useVideoWatch('a clip on a track', url, () => video.current);
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
@@ -2504,10 +2513,11 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
           // Keyframed, follow() sets it every frame.
           transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
-          ...(layer.person && { gridArea: '1 / 1' }),
+          ...((layer.person || spans) && { gridArea: '1 / 1' }),
         }}
       />
-      {passes && <PersonGrade passes={passes} clock={clock} video={() => video.current} follow aspect={size ? size.w / size.h : undefined} />}
+      {spans && <VideoEffects ref={drawn} spans={spans} clock={clock} video={() => video.current} follow />}
+      {passes && <PersonGrade passes={passes} clock={clock} video={() => video.current} over={() => drawn.current?.picture() ?? null} follow aspect={size ? size.w / size.h : undefined} />}
     </div>
   );
 };

@@ -15,6 +15,7 @@ import { smoothCount, smoothFrames, smoothSides } from './smoothCut.js';
 import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
+import { EFFECT_NAME, clearFilter, passMatrix, passSize, throughPage } from './pageEffects.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
 import { blurFrames, chromaGeq, chromaMatrix, cleanChroma, cleanRamp, glitchFilters, rampSetpts, rampSource, rampSteps, tiltExpr, TILT_DEPTH, windowMask } from './clipFx.js';
 
@@ -460,6 +461,13 @@ export const isPictureFile = async (file) => {
   }
 };
 
+/**
+ * Seconds a stretch the page drew on is laid early: its frames are where the
+ * video's own are, and one a hair after its own (a WebM rounds its times to a
+ * thousandth) would show a frame late.
+ */
+const EARLY = 0.002;
+
 export const insertSettings = (clip) => {
   const bad = () => new ApiError('A video clip has invalid settings: export again.', { status: 400, code: 'export_bad_insert' });
   const value = (v, fallback) => {
@@ -517,6 +525,7 @@ export const insertSettings = (clip) => {
   // One side of the person coloured, or what is behind them blurred, on the clip's own clock.
   const person = clip.person && still !== 'blur' ? personLooks([{ ...clip.person, start: 0, end: LOOK_ALL }], 0, LOOK_ALL)[0] : null;
   return {
+    ...(EFFECT_NAME.test(clip.effects) && still !== 'blur' && { effects: clip.effects }),
     ...(look1 && { grade: look1 }),
     ...(person && { person }),
     ...((clip.slow === 'blend' || clip.slow === 'smooth') && !still && clip.freeze !== true && { slow: clip.slow }),
@@ -694,15 +703,19 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (freeze && clip.duration > 0) seek = Math.min(seek, Math.max(0, clip.duration - 0.1));
   const span = until - from0;
 
-  const filters = clip.hdr ? [HDR_TO_NORMAL] : [];
+  /** Its file as the timeline plays it: what the page draws its effects on, and else what everything below starts from. */
+  const read = clip.hdr ? [HDR_TO_NORMAL] : [];
   // Stabilise: the detect pass's moves undone first, on the file's own frames (renderVideoExport ran it on the same stretch).
-  if (!freeze && clip.stabFile) filters.push(`vidstabtransform=input=${filterPath(clip.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
+  if (!freeze && clip.stabFile) read.push(`vidstabtransform=input=${filterPath(clip.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
   const between = freeze ? null : slowFilter(clip.slow, steps ? Math.min(...steps.map((p) => p.v)) : speed, fps);
-  if (between) filters.push(between);
-  if (freeze) filters.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
-  else if (steps) filters.push(rampSetpts(steps, from0));
-  else filters.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
-  filters.push(`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`);
+  if (between) read.push(between);
+  if (freeze) read.push('trim=end_frame=1', 'setpts=PTS-STARTPTS');
+  else if (steps) read.push(rampSetpts(steps, from0));
+  else read.push(Math.abs(speed - 1) < 0.0005 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${num(speed, 4)}`);
+  const whole = [`tpad=stop_mode=clone:stop_duration=${span.toFixed(3)}`, `trim=duration=${span.toFixed(3)}`];
+  read.push(...whole);
+  // With its effects drawn on it, it is a file of exactly this stretch, see-through where they left it so.
+  const filters = clip.madeFile ? ['setpts=PTS-STARTPTS', clearFilter(`mk${(personMade += 1)}`), ...whole] : [...read];
   // One side of the person coloured, and what is behind them blurred, on the file's own frames; `CUT_AT` is the cut's input once it has a number.
   if (clip.person && clip.width > 0 && clip.height > 0) {
     const p = clip.person;
@@ -797,14 +810,16 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (lead - from0 > 0.0005) filters.push(`trim=start=${(lead - from0).toFixed(3)}`);
   const shown = Math.max(0, clip.start + lead - start);
   const hidden = clip.start + until - start;
-  filters.push(`setpts=PTS-STARTPTS+${shown.toFixed(3)}/TB`);
+  filters.push(`setpts=PTS-STARTPTS+${(clip.madeFile ? shown - EARLY : shown).toFixed(3)}/TB`);
 
   const enable = `enable='gte(t,${shown.toFixed(3)})*lt(t,${hidden.toFixed(3)})'`;
   // A slide: the layer laid off to one side, coming in over its first seconds (output time).
   const slide = reveal && revealIn > 0 ? slideShift(reveal.kind, frame.width, frame.height, `clip((t-${num(clip.start - start, 4)})/${num(revealIn, 4)},0,1)`) : null;
   const at = (base, shift) => (shift && shift !== '0' ? `'${base}+${shift}'` : base);
   const fileSpan = freeze ? 0 : steps ? rampSource(steps, until) - rampSource(steps, from0) : span * speed;
-  if (moving) return { seek, fileSpan, filters, overlay: `overlay=x=${at('-2', slide?.x)}:y=${at('-2', slide?.y)}:format=auto:${enable}` };
+  const source = { filters: read, from0, span };
+  if (clip.madeFile) seek = 0;
+  if (moving) return { seek, fileSpan, filters, source, overlay: `overlay=x=${at('-2', slide?.x)}:y=${at('-2', slide?.y)}:format=auto:${enable}` };
   // The piece's middle, turned with the picture about the kept part's middle.
   const r = (look.transform.rotation * Math.PI) / 180;
   const uc = (part.u0 + part.u1) / 2;
@@ -815,6 +830,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
     seek,
     fileSpan,
     filters,
+    source,
     overlay: `overlay=x=${at(`${num(x, 2)}-w/2`, slide?.x)}:y=${at(`${num(y, 2)}-h/2`, slide?.y)}:format=auto:${enable}`,
   };
 };
@@ -876,8 +892,9 @@ export const mainFxSettings = (raw, start, end) => {
     const ramp = Array.isArray(fx.ramp) ? fx.ramp.slice(0, 40).map((p) => ({ t: Number(p?.t), v: Number(p?.v) })) : null;
     if (ramp && (ramp.length < 2 || ramp.some((p, n) => !Number.isFinite(p.t) || !(p.v >= 0.005 && p.v <= 200) || (n > 0 && p.t <= ramp[n - 1].t)))) throw bad();
     const motionBlur = Math.min(1, Math.max(0, Number(fx.motionBlur) || 0));
-    if (!chroma && !glitch.length && !ramp && !motionBlur && fx.stabilise !== true) return [];
-    return [{ start: from, end: to, ...(chroma && { chroma, color, ...(image && { image }) }), ...(glitch.length && { glitch, glitchAmount: Math.min(1, Math.max(0.05, Number(fx.glitchAmount) || 0.5)) }), ...(ramp && { ramp, ...((fx.slow === 'blend' || fx.slow === 'smooth') && { slow: fx.slow }) }), ...(motionBlur && { motionBlur }), ...(fx.stabilise === true && { stabilise: true }) }];
+    const effects = EFFECT_NAME.test(fx.effects);
+    if (!chroma && !glitch.length && !ramp && !motionBlur && fx.stabilise !== true && !effects) return [];
+    return [{ start: from, end: to, ...(effects && { effects: fx.effects }), ...(chroma && { chroma, color, ...(image && { image }) }), ...(glitch.length && { glitch, glitchAmount: Math.min(1, Math.max(0.05, Number(fx.glitchAmount) || 0.5)) }), ...(ramp && { ramp, ...((fx.slow === 'blend' || fx.slow === 'smooth') && { slow: fx.slow }) }), ...(motionBlur && { motionBlur }), ...(fx.stabilise === true && { stabilise: true }) }];
   });
 };
 
@@ -892,6 +909,16 @@ export const mainFxSpan = (fx, { start, end, sourceDuration = null }) => {
   return { from, to, from0, steps, seek, span: to - from, fileSpan: steps ? rampSource(steps, to - fx.start) - rampSource(steps, from0) : to - from };
 };
 
+/** V1's file over an effect's stretch, as the timeline plays it: what everything else is drawn on. With Motion's effects on it already (`madeFile`) it is a file of exactly that. */
+const mainFxRead = (fx, at, { fps, hdr }) => {
+  const read = hdr && !fx.madeFile ? [HDR_TO_NORMAL] : [];
+  if (fx.stabFile && !fx.madeFile) read.push(`vidstabtransform=input=${filterPath(fx.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
+  const steps = fx.madeFile ? null : at.steps;
+  const between = steps ? slowFilter(fx.slow, Math.min(...steps.map((p) => p.v)), fps) : null;
+  if (between) read.push(between);
+  return [...read, steps ? rampSetpts(steps, at.from0) : 'setpts=PTS-STARTPTS', `tpad=stop_mode=clone:stop_duration=${at.span.toFixed(3)}`, `trim=duration=${at.span.toFixed(3)}`];
+};
+
 /**
  * One V1 effect as filtergraph statements: V1's own file read again for that
  * stretch (`input`), its effects drawn at the file's size, laid over the
@@ -899,16 +926,12 @@ export const mainFxSpan = (fx, { start, end, sourceDuration = null }) => {
  */
 export const mainFxFilters = (fx, at, { input, image = null, base, output, name, start, size, fps = 30, hdr = false }) => {
   const out = [];
-  const pre = hdr ? [HDR_TO_NORMAL] : [];
-  if (fx.stabFile) pre.push(`vidstabtransform=input=${filterPath(fx.stabFile)}:smoothing=15:optzoom=1:interpol=bilinear`);
-  const between = at.steps ? slowFilter(fx.slow, Math.min(...at.steps.map((p) => p.v)), fps) : null;
-  if (between) pre.push(between);
-  pre.push(at.steps ? rampSetpts(at.steps, at.from0) : 'setpts=PTS-STARTPTS', `tpad=stop_mode=clone:stop_duration=${at.span.toFixed(3)}`, `trim=duration=${at.span.toFixed(3)}`);
+  const pre = mainFxRead(fx, at, { fps, hdr });
   const post = [];
   if (fx.glitch) post.push(...glitchFilters(fx.glitch, at.from0, size.width, fx.glitchAmount));
   if (blurFrames(fx.motionBlur) > 1) post.push(`tmix=frames=${blurFrames(fx.motionBlur)}`);
   const shown = at.from - start;
-  post.push(`setpts=PTS-STARTPTS+${shown.toFixed(3)}/TB`);
+  post.push(`setpts=PTS-STARTPTS+${(fx.madeFile ? shown - EARLY : shown).toFixed(3)}/TB`);
   if (fx.chroma) {
     // The colour taken out, over what is put behind it.
     out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]format=rgba,${chromaGeq(chromaMatrix(fx.chroma))}[${name}k]`);
@@ -1231,9 +1254,9 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatri
   for (const entry of plans) {
     if (!entry.plan) continue;
     inputOf.set(entry, inputOf.size);
-    if (entry.clip.decoder) args.push('-c:v', entry.clip.decoder);
+    if (entry.clip.decoder && !entry.clip.madeFile) args.push('-c:v', entry.clip.decoder);
     if (entry.plan.seek > 0) args.push('-ss', entry.plan.seek.toFixed(3));
-    args.push('-i', entry.clip.file);
+    args.push('-i', entry.clip.madeFile ?? entry.clip.file);
   }
   // The person's cut-outs of clips, after the clips themselves.
   const cutOf = new Map();
@@ -1255,8 +1278,8 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, stillMatri
     for (const [n, fx] of mainFx.entries()) {
       const at = mainFxSpan(fx, { start, end: start + duration, sourceDuration });
       if (!at) continue;
-      const from = Math.max(0, at.seek - videoFrom);
-      args.push(...(from > 0 ? ['-ss', from.toFixed(3)] : []), '-i', video);
+      const from = fx.madeFile ? 0 : Math.max(0, at.seek - videoFrom);
+      args.push(...(from > 0 ? ['-ss', from.toFixed(3)] : []), '-i', fx.madeFile ?? video);
       const input = `[${next++}:v]`;
       let image = null;
       if (fx.imageFile) {
@@ -1599,6 +1622,23 @@ export const stillSpan = (request, fps) => {
   return { start: skip, end: Math.max(end + 2, ...read.map((r) => r.seek + r.fileSpan + 0.5)), skip };
 };
 
+/** 29.97 is 30000/1001: over an hour the difference is frames. */
+const exactFps = (fps) => {
+  const film = (Math.ceil(fps) * 1000) / 1001;
+  return Math.abs(film - fps) < 0.006 ? film : fps;
+};
+/**
+ * The moment up to which frames are taken for a picture of `at`. The MP4 puts
+ * each frame on the nearest of its own, and a file whose sound starts a touch
+ * before its picture has them all a few ms late: half a frame on, the one the
+ * MP4 shows at `at` is in and the next is not.
+ */
+export const stillUntil = (at, fps) => {
+  const exact = exactFps(fps);
+  const frame = Math.floor((at + 0.0006) * exact);
+  return Math.max(Math.min(at, (frame + 1) / exact - 0.006), frame / exact + Math.min(0.5 / exact, 0.021) - 0.004);
+};
+
 /**
  * A still's request with its stretch starting on a frame of the video, as the
  * MP4's does: moves are worked out frame by frame from there, so a start
@@ -1606,9 +1646,7 @@ export const stillSpan = (request, fps) => {
  * the start goes with it.
  */
 export const stillOnFrame = (request, fps) => {
-  // 29.97 is 30000/1001: over an hour the difference is frames.
-  const film = (Math.ceil(fps) * 1000) / 1001;
-  const exact = Math.abs(film - fps) < 0.006 ? film : fps;
+  const exact = exactFps(fps);
   const asked = Math.max(0, Number(request.start) || 0);
   // A hair early, so that frame is never left out by a rounding.
   const start = Math.max(0, Math.floor(asked * exact + 1e-6) / exact - 0.002);
@@ -1641,7 +1679,7 @@ const stabiliseArgs = (file, seek, span, result) => ['-hide_banner', '-loglevel'
  * video: it answers with that one frame as the MP4 would show it, a JPEG in
  * base64, and leaves the job's files for the next one.
  */
-export const renderVideoExport = async (id, request, { signal, onProgress, onEncoder, root = ROOT, folder = videosFolder() } = {}) => {
+export const renderVideoExport = async (id, request, { signal, onProgress, onEncoder, onEffects, root = ROOT, folder = videosFolder() } = {}) => {
   const dir = jobDir(id, root);
   if (!dir || !fs.existsSync(dir)) throw new ApiError('That export is not there any more: export again.', { status: 404, code: 'export_gone' });
   const names = await fs.promises.readdir(dir);
@@ -1847,7 +1885,36 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const { dub, report: autoDialogue } = !blank && request.autoDialogue !== false
     ? await fitExportDialogue(video, originalDub, { signal, pauseOnly: request.pauseOnly === true })
     : { dub: originalDub, report: { state: 'off' } };
+  /** Motion's effects on V1's stretches and on the clips: each goes to the page and comes back drawn on (pageEffects.js). */
+  const drawEffects = async () => {
+    const rate = exactFps(fps);
+    // Brought to normal colours, an HDR picture is BT.709.
+    const normal = { colour: ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709'], matrix: 'bt709' };
+    const colours = (report, size) => {
+      const { colour } = pictureFormat(report);
+      return { colour, matrix: passMatrix(colour, size.height) };
+    };
+    const pass = (name, size, { input, filters, from0, span, colour, matrix, clear }) => {
+      if (!onEffects) throw new ApiError('Effects on the video are drawn in the Dhvani window: export from there.', { status: 400, code: 'effects_need_page' });
+      onEncoder?.('Drawing the effects');
+      return throughPage({ binary, id, name, dir, input, filters, ...passSize(size), fps: rate, frames: Math.max(1, Math.ceil(span * rate - 1e-6)), at: from0, colour, matrix, clear, signal, announce: onEffects });
+    };
+    for (const fx of mainFx) {
+      const at = fx.effects && !blank ? mainFxSpan(fx, { start, end, sourceDuration: streams.duration }) : null;
+      if (!at) continue;
+      const seek = Math.max(0, at.seek - videoFrom);
+      const size = clipPictureSize(videoReport);
+      fx.madeFile = await pass(fx.effects, size, { input: [...(seek > 0 ? ['-ss', seek.toFixed(3)] : []), '-i', video], filters: mainFxRead(fx, at, { fps, hdr }), from0: at.from0, span: at.span, ...(hdr ? normal : colours(videoReport, size)) });
+    }
+    for (const clip of inserts) {
+      const plan = clip.effects ? insertPlan(clip, { start, end, frame: { width, height }, fps }) : null;
+      if (!plan) continue;
+      const input = [...(clip.decoder ? ['-c:v', clip.decoder] : []), ...(plan.seek > 0 ? ['-ss', plan.seek.toFixed(3)] : []), '-i', clip.file];
+      clip.madeFile = await pass(clip.effects, clip, { input, ...plan.source, ...(clip.hdr ? normal : colours((await mediaReport(clip.file)) || '', clip)), clear: true });
+    }
+  };
   if (still !== null) {
+    await drawEffects();
     const file = path.join(dir, STILL_FILE);
     // A file that does not say its colours is read as players read it: a large picture is BT.709.
     const stillMatrix = pictureFormat(videoReport).colour.length === 0 && streams.height >= 720 ? 'bt709' : 'auto';
@@ -1857,7 +1924,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       return fs.promises.readFile(file).catch(() => null);
     };
     // A video with no frame of its own for a while (a screen recording) has none up to the moment: the next one then.
-    const picture = (await draw(still - start)) ?? (await draw(duration));
+    const picture = (await draw(stillUntil(still, fps) - start)) ?? (await draw(duration));
     if (!picture) throw new ApiError('The video has no picture at that time.', { status: 422, code: 'no_video' });
     return { still: picture.toString('base64'), width, height };
   }
@@ -1956,6 +2023,8 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       logger.warn(`Could not steady V1 (${String(err.message).slice(0, 200)}); it goes in as it is.`);
     }
   }
+
+  await drawEffects();
 
   // A loudness target (pack 6): the mix measured once (its sound alone), then brought to it in one straight gain with a true-peak guard.
   const target = LOUDNESS_TARGETS[request.loudness] ?? null;

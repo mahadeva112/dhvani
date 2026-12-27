@@ -3,6 +3,7 @@ import { keepKeysInPlace } from './clipFill.ts';
 import { insertFrom, insertLength, insertSpeed, mediaKey, type VideoInsert } from './videoEdit.ts';
 import { personPass, personPasses } from './personLook.ts';
 import { normalizeLooks, type VideoLook } from './videoLooks.ts';
+import { cleanEffects, mayClear } from './videoEffects.ts';
 import type { CutFx } from './cutFx.ts';
 import type { V1Fx } from './v1Fx.ts';
 
@@ -35,17 +36,29 @@ export type RenderState = 'none' | 'ready' | 'old';
 const ms = (v: number) => Math.round(v * 1000) / 1000;
 const bare = ({ versions: _v, version: _n, showOnly: _s, ...look }: NonNullable<VideoInsert['look']>) => look;
 
+/** Motion's effects that go in its render. A render is a plain video, with nothing clear in it: ones that may take part of the picture away stay live, and its look, which goes over them, with them. */
+const inRender = (clip: VideoInsert) => {
+  const effects = cleanEffects(clip.effects);
+  return mayClear(effects) ? { effects: undefined, look: undefined } : { effects, look: clip.look ?? undefined };
+};
+/** Its render is of just this stretch, moved or trimmed no more: its ramp, its effects' clock or its one frame are its start's. */
+const wholeOnly = (clip: VideoInsert) => Boolean(clip.freeze || cleanRamp(clip.ramp) || inRender(clip).effects);
+/** The clip with only what its render has of it. */
+export const renderParts = (clip: VideoInsert): VideoInsert => ({ ...clip, ...inRender(clip) });
+
 /** What of a clip goes into its render. Its size, place, crop, fades, keyframes, masks and green screen stay live: they cost little. */
 export const renderKey = (clip: VideoInsert): string => {
   const ramp = cleanRamp(clip.ramp);
-  return JSON.stringify([mediaKey(clip.file), insertSpeed(clip), clip.slow ?? '', clip.stabilise ?? false, clip.look ? bare(clip.look) : null, clip.freeze ? insertFrom(clip) : null, ramp ? [ramp, insertFrom(clip), insertLength(clip)] : null]);
+  const { effects, look } = inRender(clip);
+  return JSON.stringify([mediaKey(clip.file), insertSpeed(clip), clip.slow ?? '', clip.stabilise ?? false, look ? bare(look) : null, clip.freeze ? insertFrom(clip) : null, ramp ? [ramp, insertFrom(clip), insertLength(clip)] : null, ...(effects ? [effects, clip.effectsFrom ?? 0, insertFrom(clip), insertLength(clip)] : [])]);
 };
 
 /** How much there is to render: 0 for a clip that plays as easily as its file. */
 export const clipWeight = (clip: VideoInsert): number => {
   if (clip.still) return 0;
-  const look = clip.look ? normalizeLooks([{ ...clip.look, id: 'c', start: 0, end: 1 }])[0] : undefined;
-  return (look && personPass(look) ? 2 : 0) + (clip.stabilise ? 2 : 0) + (clip.slow === 'smooth' ? 2 : 0) + (look ? 1 : 0) + (cleanRamp(clip.ramp) || insertSpeed(clip) > 1.5 ? 1 : 0);
+  const parts = inRender(clip);
+  const look = parts.look ? normalizeLooks([{ ...parts.look, id: 'c', start: 0, end: 1 }])[0] : undefined;
+  return (look && personPass(look) ? 2 : 0) + (clip.stabilise ? 2 : 0) + (clip.slow === 'smooth' ? 2 : 0) + (look ? 1 : 0) + (parts.effects ? 1 : 0) + (cleanRamp(clip.ramp) || insertSpeed(clip) > 1.5 ? 1 : 0);
 };
 /** Heavy enough to be marked on the timeline. */
 export const isHeavy = (clip: VideoInsert) => clipWeight(clip) >= 2;
@@ -54,7 +67,7 @@ export const renderState = (clip: VideoInsert): RenderState => {
   const r = clip.rendered;
   if (!r) return 'none';
   if (r.key !== renderKey(clip)) return 'old';
-  const into = clip.freeze || cleanRamp(clip.ramp) ? 0 : (insertFrom(clip) - r.from) / insertSpeed(clip);
+  const into = wholeOnly(clip) ? 0 : (insertFrom(clip) - r.from) / insertSpeed(clip);
   return into > -0.02 && into + insertLength(clip) <= r.duration + 0.05 ? 'ready' : 'old';
 };
 
@@ -62,15 +75,18 @@ export const renderState = (clip: VideoInsert): RenderState => {
 export const asRendered = (clip: VideoInsert): VideoInsert => {
   const r = clip.rendered;
   if (!r || renderState(clip) !== 'ready') return clip;
-  const { speed: _s, ramp: _r, slow: _sl, stabilise: _st, look: _l, freeze: _f, rendered: _d, takes: _t, reversed: _rv, ...rest } = clip;
-  const from = clip.freeze || cleanRamp(clip.ramp) ? 0 : Math.max(0, (insertFrom(clip) - r.from) / insertSpeed(clip));
+  const { speed: _s, ramp: _r, slow: _sl, stabilise: _st, freeze: _f, rendered: _d, takes: _t, reversed: _rv, ...rest } = clip;
+  const from = wholeOnly(clip) ? 0 : Math.max(0, (insertFrom(clip) - r.from) / insertSpeed(clip));
+  const live = inRender(clip);
+  if (live.look) rest.look = undefined;
+  if (live.effects) rest.effects = rest.effectsFrom = undefined;
   return keepKeysInPlace(clip, { ...rest, file: r.file, duration: r.duration, from: ms(from), length: insertLength(clip) });
 };
 
 /** The stretch of a clip's file to render: what it plays, and a second more either side so a small trim still has it. */
 export const renderSpan = (clip: VideoInsert): { from: number; length: number } => {
   const speed = insertSpeed(clip);
-  if (clip.freeze || cleanRamp(clip.ramp)) return { from: insertFrom(clip), length: insertLength(clip) };
+  if (wholeOnly(clip)) return { from: insertFrom(clip), length: insertLength(clip) };
   const from = Math.max(0, insertFrom(clip) - speed);
   const to = Math.min(clip.duration, insertFrom(clip) + (insertLength(clip) + 1) * speed);
   return { from: ms(from), length: ms((to - from) / speed) };
@@ -96,6 +112,6 @@ export const v1RenderKey = (start: number, end: number, { looks, fx = [], cutFx,
 };
 /** Whether V1 is heavy to play between two times. */
 export const v1Heavy = (start: number, end: number, { looks, fx = [] }: Pick<V1Parts, 'looks' | 'fx'>): boolean =>
-  personPasses(looks).some((p) => p.end > start + 1e-3 && p.start < end - 1e-3) || fx.some((f) => f.end > start + 1e-3 && f.start < end - 1e-3 && (f.stabilise || f.slow === 'smooth' || (f.chroma && f.glitch)));
+  personPasses(looks).some((p) => p.end > start + 1e-3 && p.start < end - 1e-3) || fx.some((f) => f.end > start + 1e-3 && f.start < end - 1e-3 && (f.stabilise || f.effects || f.slow === 'smooth' || (f.chroma && f.glitch)));
 /** V1's renders that are up to date. */
 export const v1Ready = (list: V1Render[] | undefined, parts: V1Parts): V1Render[] => (list ?? []).filter((r) => r.key === v1RenderKey(r.start, r.end, parts));
