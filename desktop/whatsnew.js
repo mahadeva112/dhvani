@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.68',
+    changes: [
+      'Formats: say which videos each one is for, such as "question and answer reels", in the new line For which videos (Tools › Formats). Formats you saved before are as they were; add the line to them when you like.',
+      'Video edit, Chat knows your formats. Say "make this a Satsang reel", in any language, and it goes on the video. Say only what kind of reel it is, and Chat takes the format that is for it, or asks you when it is not sure. It stays only after you press Keep.',
+      'Claude, Codex and other AI apps pick a format the same way.',
+    ],
+  },
+  {
     version: '1.6.67',
     changes: [
       'Claude can find the best sync for a dub. Ask it for the best sync: it tries many settings on the voice you already have, measures every part of every line, and keeps the closest. No line is voiced again and no word is changed. If the new one is not better, the dub before comes back.',
