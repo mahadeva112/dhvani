@@ -14,6 +14,14 @@ window.WHATS_NEW = [
     ],
   },
   {
+    version: '1.6.85',
+    changes: [
+      'In Audio edit and Video edit each clip is a deep shade of its line’s colour, with the wave in the colour itself. The wave was nearly white and hid the colour of loud clips.',
+      'The line colours are now blue, rose, teal and apricot, everywhere lines have a colour. Music is a quiet grey, and a clip of the original on the dub is violet.',
+      'Clips are coloured by line from the start. To have them all green, open ⋯ and pick DaVinci green under Clip colours.',
+    ],
+  },
+  {
     version: '1.6.84',
     changes: [
       'In Review’s timeline, point between two words of a dub line and scissors come out right there. Only the scissors, or S, cut the line; a click on the line just picks it.',

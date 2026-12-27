@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView, type VideoTimelineBridge } from '../components/SyncEditTimeline';
 import type { AudioFileInfo, AudioTrack, SyncEdits } from '../services/syncEditModel';
 import type { SpeakerMonitor } from '../components/SyncEditTimeline';
-import { bank, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
+import { bank, bankWav, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from '../components/stepHeaderSlot';
@@ -107,7 +107,7 @@ const RealTimeline: React.FC<{ total: number; dub: BenchDub; onDub: (patch: Part
   return (
     <SyncEditTimeline
       bank={dub.syncBank}
-      bankBlob={null}
+      bankBlob={bankWav}
       baseReport={dub.syncBaseReport}
       runs={dub.videoRuns}
       edits={edits}
