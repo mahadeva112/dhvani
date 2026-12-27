@@ -4,6 +4,7 @@ import os from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { INCLUDE, inZip } from './releaseFiles.mjs';
 
 /**
  * Builds the "plain zip" distribution: a self-contained folder a user unzips
@@ -24,30 +25,6 @@ const RELEASE_DIR = path.join(ROOT, 'release');
 const STAGE_NAME = `dhvani-${version}`;
 const STAGE = path.join(RELEASE_DIR, STAGE_NAME);
 
-/** Files and folders that make up a runnable install. */
-const INCLUDE = [
-  'dist',
-  'server',
-  'mcp/server.js',
-  'mcp/video.js',
-  'mcp/videoRuntime.js',
-  'mcp/video.py',
-  'mcp/package.json',
-  'mcp/package-lock.json',
-  'scripts/generate-icon.mjs',
-  'package.json',
-  'package-lock.json',
-  '.env.example',
-  'README.md',
-  'LICENSE',
-  'CHANGELOG.md',
-  'SECURITY.md',
-  'docs',
-  'Dockerfile',
-  'docker-compose.yml',
-  '.dockerignore',
-];
-
 const log = (message) => console.log(`  ${message}`);
 
 const copyInto = (source, destination) => {
@@ -58,7 +35,8 @@ const copyInto = (source, destination) => {
   }
   const to = path.join(destination, source);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.cpSync(from, to, { recursive: true });
+  // Windows may hand the filter its long form of a path (\\?\D:\…).
+  fs.cpSync(from, to, { recursive: true, filter: (file) => inZip(path.relative(ROOT, file.replace(/^\\\\\?\\/, ''))) });
   return true;
 };
 

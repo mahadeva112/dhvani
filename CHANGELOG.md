@@ -7,9 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Motion: the first code expression
+### The plain zip works with AI apps
 
-- **The first `js:` expression no longer fails on a slow or busy computer.** Each one has 20 ms, and the first also paid for its engine starting, which could take all of it. The engine now starts before anything is timed. The limit is the same, and code that never ends is still stopped.
+- **Claude, Codex, Antigravity and Cursor can start Dhvani's tools from the zip bundle** (`dhvani-x.y.z.zip`). Files they need were left out of it, so they stopped at once. The Windows, Mac and Linux apps always had them.
+- **A file for expression tags was missing there too**, and is in now.
+- **Motion titles from an AI app need Node.js 22.18 or newer in the zip.** With an older one the AI app is told so; everything else works from Node.js 20.
 
 ### Auto-fix no longer freezes the window
 
@@ -23,6 +25,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Chat in Video edit knows your formats.** Say "make this a Satsang reel", in any language, and it goes on the video; give the title's words in quotes and they go in too. Say only what kind of reel it is, and Chat takes the one format that is for it, and says which. When none or several could be meant, it puts nothing on and asks you.
 - **Nothing of it stays until you press Keep.** Undo all, or the × beside the format, takes it off whole. Saving a format is still done on the Format page.
 - **Claude, Codex and other AI apps pick a format the same way**, and can save and change what it is for.
+
+### Motion: the first code expression
+
+- **The first `js:` expression no longer fails on a slow or busy computer.** Each one has 20 ms, and the first also paid for its engine starting, which could take all of it. The engine now starts before anything is timed. The limit is the same, and code that never ends is still stopped.
 
 ### A sentence is never cut in the middle
 
