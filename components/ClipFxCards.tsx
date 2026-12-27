@@ -1,13 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, Columns2, Gauge, Scan, Vibrate, Wind, Zap } from 'lucide-react';
-import { InspectorCard, InspectorRange } from './InspectorCard';
+import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
 import { Select } from './Select';
 import { VideoEffectsCard } from './VideoEffectsCard';
 import { cleanEffects } from '../services/videoEffects';
-import type { TextTracker } from './AutoTools';
+import { FollowCard, type Follower } from './FollowThing';
 import { RAMP_PRESETS, SHAKE_KINDS, SPLIT_SLOTS, cleanRamp, rampSpeedAt, shakeKeys, splitPlace } from '../server/lib/clipFx.js';
 import { isSlowMotion, type SlowMotion } from '../services/videoEdit';
 import { cleanKeys, clipTransform, keyBase, transformAt, videoInsertEnd, type ClipKeys, type Keyframe, type VideoInsert } from '../services/videoEdit';
+
+export interface ClipStick {
+  follower: Follower;
+  picking: boolean;
+  onPick: (with_: { size: boolean; turn: boolean }) => void;
+  onLeave: () => void;
+}
 
 const KEY_COLOURS = [
   { color: '#00ff00', label: 'Green' },
@@ -215,13 +222,15 @@ export const ClipFxCards: React.FC<{
   /** The frame's width ÷ height (the MP4's). */
   frameAspect: number;
   onChange: (clip: VideoInsert) => void;
-  tracker?: TextTracker;
-  videoUrl?: string | null;
+  /** Follow a thing: the clip goes with what a box is drawn round under it. */
+  stick?: ClipStick;
   /** Speed ramp and split screen sit with the picture's size and speed ('video'); the rest are the Effects tab. */
   part: 'video' | 'effects';
   focus?: CardFocus;
   onSeek?: (time: number) => void;
-}> = ({ clip, limit, playhead, frameAspect, onChange, tracker, videoUrl, part, focus, onSeek }) => {
+}> = ({ clip, limit, playhead, frameAspect, onChange, stick, part, focus, onSeek }) => {
+  const [stickSize, setStickSize] = useState(true);
+  const [stickTurn, setStickTurn] = useState(false);
   const lit = (card: string) => (focus?.card === card ? focus.n : 0);
   const aspect = useAspect(clip);
   const [shake, setShake] = useState(SHAKE_KINDS[0].id);
@@ -303,26 +312,16 @@ export const ClipFxCards: React.FC<{
 
       )}
 
-      {part === 'effects' && tracker && videoUrl && (
-        <InspectorCard icon={Activity} title="Follow a thing" focusKey={lit('Follow a thing')} value={tracker.progress !== null ? `looking ${Math.round(tracker.progress * 100)} %` : undefined}>
-          <button
-            type="button"
-            disabled={tracker.progress !== null}
-            onClick={() => {
-              const t = clipTransform(clip);
-              const at = transformAt(t, keys, clip.start - base);
-              tracker.run({ url: videoUrl, start: clip.start, end, x: 0.5 + at.x, y: 0.5 + at.y, mode: 'spot' }, (k) => {
-                // The thing's place (0–1) as the clip's offset from the middle, on the clip's own key clock.
-                const toKeys = (list: { t: number; v: number }[]) => list.map((p) => ({ t: Math.round((clip.start + p.t - base) * 1000) / 1000, v: Math.round((p.v - 0.5) * 1e4) / 1e4, e: 'inOut' as const }));
-                onChange({ ...clip, keys: cleanKeys({ ...(keys ?? {}), x: toKeys(k.x), y: toKeys(k.y) }) ?? undefined });
-              });
-            }}
-            className="self-start h-7 px-2.5 rounded-lg border border-violet-400/60 text-[11.5px] text-violet-100 hover:bg-violet-500/15 disabled:opacity-40 cursor-default"
-          >
-            Follow the thing under it
-          </button>
-          {tracker.note && <p className="text-[10.5px] leading-snug text-slate-400">{tracker.note}</p>}
-          <p className="text-[11px] text-slate-500">Place the clip's middle on a thing in the main video at its start (a hand, a sign); it then moves with that thing.</p>
+      {part === 'effects' && stick && (
+        <InspectorCard icon={Activity} title="Follow a thing" focusKey={lit('Follow a thing')} value={stick.follower.busy?.id === clip.id ? `${Math.round(stick.follower.busy.share * 100)} %` : undefined}>
+          <InspectorRow label="Size too">
+            <InspectorToggle label="Size too" on={stickSize} onChange={setStickSize} />
+          </InspectorRow>
+          <InspectorRow label="Turn too">
+            <InspectorToggle label="Turn too" on={stickTurn} onChange={setStickTurn} />
+          </InspectorRow>
+          <FollowCard bare id={clip.id} what="clip" follower={stick.follower} picking={stick.picking} onPick={() => stick.onPick({ size: stickSize, turn: stickTurn })} onLeave={stick.onLeave} onChange={() => {}} />
+          <p className="text-[11px] text-slate-500">Draw the box round a thing in the picture under this clip. It sets the clip's keyframes, over all of its time.</p>
         </InspectorCard>
       )}
     </>

@@ -429,8 +429,8 @@ const maskPath = (l: Layer, i: number, pc: PropCtx): PathData | null => {
   return m ? propAt(m.path, { v: [], i: [], o: [], c: true }, pc) : null;
 };
 
-/** The layer's masks as an alpha picture, drawn with the transform `setT` puts on a canvas. */
-const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c: Ctx2D) => void, blurScale: number): Pic | null => {
+/** The layer's masks as an alpha picture, drawn with the transform `setT` puts on a canvas (a clip's too, services/clipMaskDraw.ts). */
+export const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c: Ctx2D) => void, blurScale: number): Pic | null => {
   const used = masks.filter((m) => m.mode !== 'none');
   if (!used.length) return null;
   const acc = borrowCanvas(w, h);
@@ -484,7 +484,7 @@ const maskPicture = (masks: Mask[], pc: PropCtx, w: number, h: number, setT: (c:
   return acc;
 };
 
-const applyMask = (pic: Pic, mask: Pic | null, gpu=false) => {
+export const applyMask = (pic: { canvas: AnyCanvas; ctx: Ctx2D }, mask: Pic | null, gpu=false) => {
   if (!mask) return;
   pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (gpu && gpuComposite(pic,mask.canvas,'mask',1)) {returnCanvas(mask); return;}

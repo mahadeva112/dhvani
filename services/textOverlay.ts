@@ -9,6 +9,7 @@
  */
 
 import { TILT_DEPTH, tiltPoint } from '../server/lib/clipFx.js';
+import { flatPlane, followFrameAt, followPoint, followShows, isFlat, laterFollow, normalizeFollow, unfollowPoint, type Follow } from './follow.ts';
 import { advancedIns, advancedOuts, advancedLoops, advancedPeriods, advancedPose, cyclePose, entryForExit, isAdvancedIn, type AdvancedIn, type AdvancedOut, type AdvancedLoop } from './advancedText.ts';
 import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, motionStep, playBuild, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
 import { BUILD_PARTS, buildMoves, buildPose, buildSpans, buildWholeView, matMul, mixColor, normalizeBuild, wholeBuild, type BuildPart, type PieceAt, type TextBuild, type UnitCounts } from './motion/build.ts';
@@ -16,6 +17,9 @@ import { normalizeBezier } from './captionStyle.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
 import { iconBox, normalizeIcon, paintIcon, type TextIcon } from './iconItem.ts';
 import { drawCompItem, normalizeComp } from './comp/item.ts';
+import { borrowCanvas, returnCanvas } from './comp/canvas.ts';
+import { layOnSheet } from './comp/dynamics.ts';
+import { onPlane } from './plane.ts';
 import type { Comp } from './comp/model.ts';
 import { decoFrameKey, textPartRects, withAlpha, type TextPartRect, paintBackdrop, paintDecoBack, paintLetterbox, paintParticles, paintPicture, paintSweep } from './textDeco.ts';
 import { applyCase, gradientFill, normalizeShade, paintBox, paintOver, paintUnder, paintUnderline, runBox, setTextSpacing, wrapLines, type ShadeLayers, type TextShade } from './textShade.ts';
@@ -181,6 +185,8 @@ export interface TextItem {
   keys?: TextKeys;
   /** Set when its keys follow something in the picture (Track): what, for the Inspector to say. */
   tracked?: 'person' | 'face' | 'thing';
+  /** Stuck to a thing in the picture (services/follow.ts), on top of its own place, size and keyframes; its clock is the text's. */
+  follow?: Follow;
   /** An icon drawn in place of its letters, as one letter is (services/iconItem.ts); its text is only its name. */
   icon?: TextIcon;
   /** A Lottie animation drawn at its place, `size` × 3 % of the picture tall (services/lottieLayer.ts). */
@@ -248,9 +254,56 @@ export const setTextKey = (keys: TextKeys | undefined, param: TextKeyParam, t: n
   return normalizeTextKeys({ ...(keys ?? {}), [param]: next });
 };
 
-/** A text as it stands at timeline time `t`: its x and y where its keyframes have it then. */
-export const textPlacedAt = <T extends Pick<TextItem, 'x' | 'y' | 'start' | 'keys'>>(item: T, t: number): T =>
-  item.keys?.x || item.keys?.y ? { ...item, x: textKeyAt(item.keys.x, t - item.start, item.x), y: textKeyAt(item.keys.y, t - item.start, item.y) } : item;
+/** A text as it stands at timeline time `t`: its x and y where its keyframes, and the thing it is stuck to, have it then. */
+export const textPlacedAt = <T extends Pick<TextItem, 'x' | 'y' | 'start' | 'keys' | 'follow'>>(item: T, t: number): T => {
+  if (!item.keys?.x && !item.keys?.y && !item.follow) return item;
+  const own = { x: textKeyAt(item.keys?.x, t - item.start, item.x), y: textKeyAt(item.keys?.y, t - item.start, item.y) };
+  if (!item.follow) return { ...item, ...own };
+  const { x, y } = followPoint(item.follow, t - item.start, own.x, own.y);
+  return { ...item, x, y };
+};
+
+/** A text stuck to a thing as a plain one at `t` seconds after its start: moved, sized and turned as the thing has it then. */
+const unstuck = (item: TextItem, t: number): TextItem => {
+  const { follow, ...rest } = item;
+  if (!follow) return item;
+  const { x: _x, y: _y, rotation: _r, ...keys } = item.keys ?? {};
+  const at = followPoint(follow, t, textKeyAt(item.keys?.x, t, item.x), textKeyAt(item.keys?.y, t, item.y));
+  const shows = followShows(follow, t);
+  return {
+    ...rest,
+    x: at.x,
+    y: at.y,
+    rotation: (item.rotation ?? 0) + textKeyAt(item.keys?.rotation, t, 0) + at.turn,
+    keys: { ...keys, scale: [{ t: 0, v: textKeyAt(keys.scale, t, 1) * at.scale }], ...(shows < 1 && { opacity: [{ t: 0, v: textKeyAt(keys.opacity, t, 1) * shows }] }) },
+  };
+};
+
+/** The place to give a text so that it is seen at x, y at timeline time `t`, whatever it is stuck to. */
+export const textPlaceFor = (item: Pick<TextItem, 'start' | 'follow'>, t: number, x: number, y: number) => (item.follow ? unfollowPoint(item.follow, t - item.start, x, y) : { x, y });
+
+/** `item` stuck to a thing by `follow` (or let go, without it), seen at timeline time `t` just as it was. */
+export const stickText = (item: TextItem, follow: Follow | undefined, t: number): TextItem => {
+  const seen = textPlacedAt(item, t);
+  const was = item.follow && !isFlat(item.follow) ? followPoint(item.follow, t - item.start, 0, 0) : { scale: 1, turn: 0 };
+  // Keyframes an earlier Track made were its place on the thing.
+  const { x: _x, y: _y, ...rest } = item.keys ?? {};
+  const keys = item.tracked ? normalizeTextKeys(rest) : item.keys;
+  const place = keys?.x || keys?.y ? {} : follow ? unfollowPoint(follow, t - item.start, seen.x, seen.y) : { x: clamp01(seen.x), y: clamp01(seen.y) };
+  const turn = Math.round(((item.rotation ?? 0) + was.turn) * 10) / 10;
+  return {
+    ...item,
+    ...place,
+    ...(was.scale !== 1 && { size: Math.round(Math.min(30, Math.max(2, item.size * was.scale)) * 10) / 10 }),
+    rotation: turn || undefined,
+    keys,
+    tracked: undefined,
+    follow,
+  };
+};
+
+/** A text whose start is moved to `start` on its own: what it is stuck to stays where it is on the timeline. */
+export const textFrom = <T extends Pick<TextItem, 'start' | 'follow'>>(item: T, start: number): T => ({ ...item, start, ...(item.follow && { follow: laterFollow(item.follow, start - item.start) }) });
 
 /** Whether `param` has a key at `t`. */
 export const hasTextKey = (keys: TextKeys | undefined, param: TextKeyParam, t: number) => Boolean(keys?.[param]?.some((k) => Math.abs(k.t - t) <= 0.02));
@@ -661,6 +714,8 @@ export interface TextMotion {
   outShare: number;
   loopPhase?: number;
   ms?: number;
+  /** Where it is with the thing it is stuck to, ms after its start, when that is not `ms`: shown still, or a video a frame off the clock. */
+  at?: number;
 }
 
 export const TEXT_EFFECTS: { id: TextEffect; label: string; color: string; accent: string }[] = [
@@ -981,8 +1036,9 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         title: titles.has(r.title as string) ? (r.title as TextTitle) : 'none',
         start,
         end: Math.max(start + 0.2, num(r.end, 0, 1e6, start + 3)),
-        x: num(r.x, 0, 1, 0.5),
-        y: num(r.y, 0, 1, 0.2),
+        // Stuck to a thing, where it was put is counted from there: it may be off the picture while the text is on it.
+        x: num(r.x, r.follow ? -4 : 0, r.follow ? 5 : 1, 0.5),
+        y: num(r.y, r.follow ? -4 : 0, r.follow ? 5 : 1, 0.2),
         size: num(r.size, 2, 30, 8),
         ...(typeof r.shapeSize === 'number' && Number.isFinite(r.shapeSize) ? { shapeSize: num(r.shapeSize, 1, 60, 8) } : {}),
         font: typeof r.font === 'string' && r.font.trim() ? r.font : 'Nirmala UI',
@@ -1020,6 +1076,7 @@ export const normalizeTextItems = (raw: unknown): TextItem[] => {
         ...(r.sub2 === true ? { sub2: true } : {}),
         ...(normalizeCopy(r.copy) ? { copy: normalizeCopy(r.copy) } : {}),
         ...(normalizeTextKeys(r.keys) ? { keys: normalizeTextKeys(r.keys) } : {}),
+        ...(normalizeFollow(r.follow) ? { follow: normalizeFollow(r.follow) } : {}),
         ...(normalizeIcon(r.icon) ? { icon: normalizeIcon(r.icon) } : {}),
         ...(normalizeLottie(r.lottie) ? { lottie: normalizeLottie(r.lottie) } : {}),
         ...(normalizeComp(r.comp) ? { comp: normalizeComp(r.comp) } : {}),
@@ -1070,7 +1127,7 @@ export const loopPhaseAt = (item: Timing, t: number) => {
 };
 
 /** Where a text is at `t`: coming in over animSeconds, going over outSeconds (each at most half its length), and in its loop. */
-export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
+export const textMotion = (item: Timing, t: number): Required<Omit<TextMotion, 'at'>> => {
   const half = (item.end - item.start) / 2;
   const din = Math.max(0.01, Math.min(item.animSeconds, half));
   const dout = Math.max(0.01, Math.min(item.outSeconds ?? item.animSeconds, half));
@@ -1090,8 +1147,8 @@ export const textMotion = (item: Timing, t: number): Required<TextMotion> => {
  */
 export const pickedMotion = (item: TextItem, t: number): TextMotion & { loopPhase: number } => {
   const whole = { inShare: 1, outShare: 0, loopPhase: 0 };
-  if (!item.comp && !item.lottie) return whole;
   const { ms } = textMotion(item, t);
+  if (!item.comp && !item.lottie) return item.follow ? { ...whole, at: ms } : whole;
   const shown = item.end - item.start;
   const inBy = item.keys ? 0 : Math.min(Math.min(item.comp?.duration ?? shown, shown) * 0.6, 1.6) * 1000;
   return { ...whole, ms: Math.max(ms, inBy) };
@@ -1110,6 +1167,8 @@ export const textFrameKey = (item: TextItem, ms: number): string => {
     (decos ? decoFrameKey(decos, ms, (item.end - item.start) * 1000) : '') +
     // Words coming one at a time, or keyframes: a new picture every frame (30 a second).
     (textKinetic(item) || item.keys ? `k${motionStep(ms)}` : '') +
+    // Stuck to a thing: a new picture for each frame of the video.
+    (item.follow ? `f${followFrameAt(item.follow, ms / 1000)}` : '') +
     // A motion comp (or a Lottie) moves by itself: a new picture for each of its frames.
     (item.comp || item.lottie ? `c${Math.floor((ms * (item.comp?.fps ?? 30)) / 1000 + 1e-6)}` : '')
   );
@@ -3307,6 +3366,33 @@ const sheetLike = (ctx: CanvasRenderingContext2D): CanvasRenderingContext2D | nu
   return sheetKept;
 };
 
+/** A text laid flat on a thing (a sign, a screen): drawn where it was put, then leant and moved as the thing is seen now. */
+const drawOnSheet = (ctx: CanvasRenderingContext2D, item: TextItem, width: number, height: number, motion: TextMotion) => {
+  const follow = item.follow as Follow & { quad: number[] };
+  const { follow: _f, ...plain } = item;
+  const t = (motion.at ?? motion.ms ?? 0) / 1000;
+  const { plane, back } = flatPlane(follow, t);
+  // From picture heights to this canvas's pixels, both ways.
+  const px = (m: readonly number[], k: number) => [m[0], m[1], m[2] * k, m[3], m[4], m[5] * k, m[6] / k, m[7] / k, m[8]];
+  // The same side of the horizon as the text is on counts as in front.
+  const [cx, cy] = onPlane(plane, textKeyAt(item.keys?.x, t, item.x) * follow.aspect, textKeyAt(item.keys?.y, t, item.y));
+  const side = Math.sign(back[6] * cx + back[7] * cy + back[8]) || 1;
+  const pic = borrowCanvas(width, height);
+  if (!pic) return drawTextItem(ctx, plain, width, height, motion);
+  const box = drawTextItem(pic.ctx as unknown as CanvasRenderingContext2D, plain, width, height, motion);
+  layOnSheet(pic, px(back, height).map((v) => v * side));
+  ctx.save();
+  ctx.globalAlpha *= followShows(follow, t);
+  ctx.drawImage(pic.canvas as CanvasImageSource, 0, 0);
+  ctx.restore();
+  returnCanvas(pic);
+  if (!box) return box;
+  const ends = [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]].map(([x, y]) => onPlane(px(plane, height), x, y));
+  const [xs, ys] = [ends.map((p) => p[0]), ends.map((p) => p[1])];
+  const [x, y] = [Math.min(...xs), Math.min(...ys)];
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
+};
+
 /**
  * A text turned in depth (3D): drawn flat on a frame-sized layer, then laid
  * on the picture in thin strips, each where perspective puts it (the same
@@ -3321,6 +3407,8 @@ export const drawTextItem = (
   motion: TextMotion = { inShare: 1, outShare: 0 }
 ): { x: number; y: number; w: number; h: number } | null => {
   const kt = (motion.ms ?? 0) / 1000;
+  if (isFlat(item.follow)) return drawOnSheet(ctx, item, width, height, motion);
+  item = unstuck(item, (motion.at ?? motion.ms ?? 0) / 1000);
   // A motion comp draws itself whole: its own layers carry every look and move.
   if (item.comp) {
     const at = textPlacedAt(item, item.start + kt);

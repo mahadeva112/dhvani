@@ -7,6 +7,7 @@
  */
 
 import { normalizeMask } from './clipMask.ts';
+import { cleanMasks, givenMasks, maskSaid } from './clipMasks.ts';
 import { cleanChroma, cleanGlitch, cleanRamp, shakeKeys, splitPlace, SPLIT_SLOTS } from '../server/lib/clipFx.js';
 import {
   cleanKeys,
@@ -69,6 +70,7 @@ export const clipsState = (
     ...(c.ownColor ? { ownColor: true } : {}),
     ...(c.stabilise ? { stabilise: true } : {}),
     ...(c.mask ? { mask: c.mask } : {}),
+    ...(cleanMasks(c.masks) ? { masks: cleanMasks(c.masks)!.map(maskSaid) } : {}),
     ...(c.transform ? { transform: c.transform } : {}),
     ...(c.crop ? { crop: c.crop } : {}),
     ...(c.keys ? { keys: c.keys } : {}),
@@ -104,6 +106,8 @@ export type ClipOp =
       /** The video's picture colour leaves it as it is (a logo). */
       ownColor?: boolean;
       mask?: unknown;
+      /** Drawn masks, all of them in place of those it had; one given by the id of one it has keeps what is not given. null takes them off. */
+      masks?: unknown;
       detached?: boolean;
       blur?: number;
       box?: { w: number; h: number };
@@ -188,6 +192,10 @@ export const changeClip = (
       if (change.ownColor !== undefined) next.ownColor = change.ownColor || undefined;
       if (change.stabilise !== undefined) next.stabilise = change.stabilise || undefined;
       if (change.mask !== undefined) next.mask = change.mask === null ? undefined : normalizeMask(change.mask) ?? undefined;
+      if (change.masks !== undefined) {
+        if (clip.still === 'blur') throw new Error('A blur box has no picture of its own to mask.');
+        next.masks = givenMasks(change.masks, cleanMasks(clip.masks));
+      }
       if (change.detached !== undefined) next.detached = change.detached || undefined;
       if (change.blur !== undefined) next.blur = within(change.blur, 0, 1);
       if (change.box) next.box = { w: within(change.box.w, 0.02, 1), h: within(change.box.h, 0.02, 1) };

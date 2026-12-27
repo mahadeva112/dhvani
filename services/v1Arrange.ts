@@ -5,7 +5,7 @@ import { subtitleEditKey } from './subtitleEdits.ts';
 import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
 import { freeVideoTrack, insertFrom, insertSpeed, insertTrack, keyValue, videoInsertEnd, type ClipKeys, type KeyParam, type VideoInsert, type VideoTrim } from './videoEdit.ts';
 import { centreAt, type FrameKey, type VideoFrame } from './videoFrame.ts';
-import { cleanV1Fx, type V1Fx } from './v1Fx.ts';
+import { cleanV1Fx, later, type V1Fx } from './v1Fx.ts';
 import type { TimelineFields } from './timelines.ts';
 import { cutByMap, mapRuns, mostlyIn, movedTime, regionAt, runEnd, runsEnd, runsOf, savedRuns, sourceAt, type EdgeResult, type Grown, type Region, type TimeMap, type V1Run, type V1Runs } from './v1Runs.ts';
 
@@ -378,7 +378,7 @@ const mapFx = (fx: V1Fx[] | undefined, map: TimeMap) =>
         fx.flatMap((e) => {
           const parts = cutByMap(map, e.start, e.end);
           // A ramp cut short is no longer that ramp.
-          return parts.map((p, n) => ({ ...e, id: n === 0 ? e.id : newId(e.id), start: p.start + p.by, end: p.end + p.by, ...(p.end - p.start < e.end - e.start - 1e-3 && { ramp: undefined }), ...(e.effects && p.start > e.start && { effectsFrom: (e.effectsFrom ?? 0) + p.start - e.start }) }));
+          return parts.map((p, n) => ({ ...e, id: n === 0 ? e.id : newId(e.id), start: p.start + p.by, end: p.end + p.by, ...(p.end - p.start < e.end - e.start - 1e-3 && { ramp: undefined }), ...later(e, p.start - e.start) }));
         })
       )
     : fx;

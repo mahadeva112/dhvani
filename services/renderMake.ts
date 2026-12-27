@@ -1,8 +1,12 @@
+import type { DavinciInserts } from './davinciExport';
 import { DEFAULT_CAPTION_STYLE } from './captionStyle';
 import { floatWav } from './backgroundStems';
 import { EFFECTS_PART, exportVideoMp4 } from './videoExport';
 import { renderKey, renderParts, renderSpan, v1RenderKey, type ClipRender, type V1Parts, type V1Render } from './rendered';
-import type { ClipTransform, VideoInsert } from './videoEdit';
+import { insertFrom, insertLength, insertSpeed, type ClipTransform, type VideoInsert } from './videoEdit';
+import { cleanRamp } from '../server/lib/clipFx.js';
+import { openHiddenVideo, readFps } from './personCutout';
+import { pictureSize } from './followPicture';
 import type { V1Runs } from './v1Runs';
 
 /*
@@ -79,4 +83,76 @@ export const makeV1Render = async (video: Blob, name: string, start: number, end
     size: sized(await pictureOf(video)), signal, onProgress: shareOf(onProgress),
   });
   return { start, end, file: new File([made.file!], `${name.replace(/\.[^.]+$/, '')} (rendered).mp4`, { type: 'video/mp4' }), key };
+};
+
+/** Seconds more of a masked clip at each end, for a dissolve or a small trim in the other editor. */
+const HANDLE = 1;
+/**
+ * A clip with its masks cut out of it, for an editor that does not know them
+ * (DaVinci Resolve): its own picture at its own size, see-through outside
+ * them, as ProRes 4444. What Dhvani draws on the picture itself (its effects,
+ * look, green screen, speed) is in it; its size, place, crop, fades and timing
+ * are not, so they can still be changed there. `from`: where the clip starts in it.
+ */
+export const makeMaskedClip = async (clip: VideoInsert, { signal, onProgress }: Making): Promise<{ file: File; from: number }> => {
+  const size = await pictureSize(clip.file);
+  if (!size) throw new Error(`${clip.file.name} cannot be read here.`);
+  const speed = insertSpeed(clip);
+  // Its ramp, its effects' clock or its one frame are its start's: just that stretch then.
+  const whole = Boolean(clip.still || clip.freeze || cleanRamp(clip.ramp) || clip.effects?.length || clip.glitch);
+  const lead = whole ? 0 : Math.min(HANDLE, insertFrom(clip) / speed);
+  const length = lead + insertLength(clip) + (whole ? 0 : Math.max(0, Math.min(HANDLE, (clip.duration - insertFrom(clip)) / speed - insertLength(clip))));
+  const { transform: _t, crop: _c, keys: _k, fadeIn: _i, fadeOut: _o, opacity: _a, dissolve: _d, dip: _p, wipe: _w, blend: _b, off: _f, track: _n, rendered: _r, takes: _s, nest: _e, compound: _m, ownColor: _q, ...own } = clip;
+  let fps = 25;
+  if (!clip.still) {
+    const url = URL.createObjectURL(clip.file);
+    try {
+      const video = await openHiddenVideo(url);
+      fps = await readFps(video);
+      video.removeAttribute('src');
+      video.load();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  const seconds = Math.round(length * 1000) / 1000;
+  const made = await exportVideoMp4({
+    ...base, video: new Blob([]), videoName: 'none.mp4', nothingUnder: { fps, as: 'prores' }, videoTracks: { v1Off: true },
+    inserts: [{ ...own, start: 0, track: 2, from: Math.max(0, insertFrom(clip) - lead * speed), length: seconds }], insertLimit: seconds,
+    dub: silence(seconds + 0.2), trim: { start: 0, end: seconds }, size: { width: even(size.width), height: even(size.height) }, signal, onProgress: shareOf(onProgress),
+  });
+  return { file: new File([made.file!], 'masked.mov', { type: 'video/quicktime' }), from: lead };
+};
+
+/** What V1's masked stretches are made from. */
+export interface V1Source {
+  name: string;
+  parts: V1Parts & { runs: V1Runs | null; transform: ClipTransform | null };
+}
+/** The files Resolve needs that are not there yet (clips and stretches of V1 with masks), made; `video` is V1's own. */
+export const makeForDavinci = async (inserts: DavinciInserts, video: Blob | null, v1: V1Source | null, { signal, onStep }: { signal: AbortSignal; onStep: (text: string) => void }): Promise<DavinciInserts> => {
+  const all = inserts.clips.filter((c) => c.masked || c.maskedV1).length;
+  if (!all) return inserts;
+  const files = [...inserts.files];
+  const clips: DavinciInserts['clips'] = [];
+  let n = 0;
+  for (const { masked, maskedV1, ...clip } of inserts.clips) {
+    if (!masked && !maskedV1) {
+      clips.push(clip);
+      continue;
+    }
+    n++;
+    const making = { signal, onProgress: (share: number) => onStep(`Cutting out the masks: ${n} of ${all}, ${Math.round(share * 100)} %…`) };
+    making.onProgress(0);
+    if (masked) {
+      const made = await makeMaskedClip(masked, making);
+      files.push({ fileName: clip.file, blob: made.file, kind: 'video' });
+      clips.push({ ...clip, from: made.from });
+    } else if (maskedV1 && video && v1) {
+      const made = await makeV1Render(video, v1.name, maskedV1.start, maskedV1.end, v1.parts, making);
+      files.push({ fileName: clip.file, blob: made.file, kind: 'video' });
+      clips.push(clip);
+    }
+  }
+  return { ...inserts, files, clips };
 };

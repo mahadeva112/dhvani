@@ -78,3 +78,25 @@ test('a clip\'s own look is drawn with it; an unknown one is left out', () => {
   assert.equal(insertLayers([{ ...clip, look: { look: 'nope' as 'mono', strength: 1 } }], 10)[0].look, undefined);
   assert.equal(insertLayers([{ ...clip, look: { look: 'mono', strength: 0 } }], 10)[0].look, undefined);
 });
+
+test('masks on a stretch of V1: their clock goes on over a cut, effects put on later leave it, and they come off alone', async () => {
+  const { maskStretch, setV1Fx: put, v1FxForExport: sent, cleanV1Fx: clean } = await import('./v1Fx.ts');
+  const mask = { id: 'm', mode: 'add' as const, path: { v: [[0, 0], [1, 0], [0.5, 1]] as [number, number][], i: [[0, 0], [0, 0], [0, 0]] as [number, number][], o: [[0, 0], [0, 0], [0, 0]] as [number, number][], c: true } };
+  let list = put([], { start: 2, end: 10 }, { masks: [mask], masksFrom: 0, bg: { color: '#112233' } });
+  assert.equal(list.length, 1);
+  // A glitch in the middle of it: three stretches, the masks going on through them.
+  list = put(list, { start: 4, end: 6 }, { glitch: { amount: 0.5, every: 1, seed: 1 } });
+  assert.deepEqual(list.map((e) => [e.start, e.end, e.masksFrom ?? 0, e.bg?.color]), [[2, 4, 0, '#112233'], [4, 6, 2, '#112233'], [6, 10, 4, '#112233']]);
+  // Effects of Motion's have their own clock.
+  list = put(list, { start: 4, end: 6 }, { effects: [{ type: 'glow' }], effectsFrom: 0 });
+  assert.deepEqual([list[1].masksFrom, list[1].effectsFrom ?? 0], [2, 0]);
+  const at = maskStretch(list, { start: 0, end: 30 }, 5);
+  assert.deepEqual([at.start, at.end, at.from, at.masks?.length], [4, 6, 2, 1]);
+  assert.deepEqual([maskStretch(list, { start: 0, end: 30 }, 20).start, maskStretch(list, { start: 0, end: 30 }, 20).masks], [10, undefined]);
+  assert.ok(sent(list, 0, 30).every((e) => e.masks?.length === 1 && e.bg?.color === '#112233'));
+  assert.deepEqual(clean(JSON.parse(JSON.stringify(list))), list);
+  // The glitch taken off again: one stretch as before.
+  list = put(put(list, { start: 4, end: 6 }, { effects: undefined }), { start: 4, end: 6 }, { glitch: undefined });
+  assert.deepEqual(list.map((e) => [e.start, e.end]), [[2, 10]]);
+  assert.equal(put(list, { start: 2, end: 10 }, { masks: undefined, bg: undefined }).length, 0);
+});

@@ -1,4 +1,4 @@
-import type { TextItem } from './textOverlay.ts';
+import { textFrom, type TextItem } from './textOverlay.ts';
 import { insertTrack, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 import type { VideoLook } from './videoLooks.ts';
 
@@ -95,7 +95,7 @@ const MIN_HALF = 0.2;
 export const splitText = (item: TextItem, at: number, id: string): [TextItem, TextItem] | null => {
   if (at < item.start + MIN_HALF - 1e-6 || at > item.end - MIN_HALF + 1e-6 || !textCuts(item)) return null;
   const t = cutMs(at);
-  return [{ ...item, end: t, animOut: 'none' }, { ...item, id, start: t, animIn: 'none' }];
+  return [{ ...item, end: t, animOut: 'none' }, { ...textFrom(item, t), id, animIn: 'none' }];
 };
 /** Whether a text can be cut in two: no animation, keyframe or word change is timed from its start. */
 export const textCuts = (item: TextItem): boolean => !(item.preset || item.build || item.keys || item.swaps?.length || item.comp || item.lottie || item.copy || item.kinetic);

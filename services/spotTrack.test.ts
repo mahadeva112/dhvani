@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPatch, patchAt, spotKeys, trackSpot, type Gray } from './spotTrack.ts';
+import { findPatch, patchAt, trackSpot, type Gray } from './spotTrack.ts';
 
 /** A noisy frame with a checked 12 px square at x, y. */
 const frame = (x: number, y: number, seed = 1, w = 160, h = 90): Gray => {
@@ -28,18 +28,15 @@ test('a patch is found again where it moved', () => {
   assert.equal(got.y, 37);
 });
 
-test('a thing moving across the frame is followed; keys keep the text where it sits from it', () => {
+test('a thing moving across the frame is followed', () => {
   const frames = Array.from({ length: 20 }, (_, n) => ({ t: n / 15, gray: frame(30 + n * 4, 45 + Math.sin(n / 3) * 8, n + 1) }));
   const samples = trackSpot(frames, { x: 30 / 160, y: 45 / 90 });
   assert.ok(samples.every((s) => s.x !== null), 'never lost');
   assert.ok(Math.abs(samples[19].x! * 160 - (30 + 19 * 4)) <= 1);
-  const keys = spotKeys(samples, 0, { x: 0.2, y: 0.3 })!;
-  assert.equal(keys.x[0].v, 0.2);
-  assert.ok(Math.abs(keys.x[19].v - (0.2 + (19 * 4) / 160)) < 0.01);
 });
 
-test('nothing to follow (a flat place): null keys', () => {
+test('nothing to follow (a flat place): lost', () => {
   const flat: Gray = { w: 64, h: 64, px: new Float32Array(64 * 64).fill(0.5) };
   const samples = trackSpot([{ t: 0, gray: flat }, { t: 0.1, gray: frame(10, 10, 3, 64, 64) }], { x: 0.8, y: 0.8 });
-  assert.equal(spotKeys(samples, 0, { x: 0.5, y: 0.5 }), null);
+  assert.ok(samples.slice(1).every((s) => s.x === null));
 });

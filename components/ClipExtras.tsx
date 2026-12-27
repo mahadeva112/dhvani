@@ -2,6 +2,7 @@ import React from 'react';
 import { ClipboardPaste, Contrast, Copy, FileVideo, FolderOpen, RotateCcw } from 'lucide-react';
 import { ChangedNote, InspectorCard } from './InspectorCard';
 import { lookDef, type VideoLook } from '../services/videoLooks';
+import { shiftMasks, stickMask } from '../services/clipMasks';
 import { insertFrom, insertSpeed, keyBase, shiftKeys, videoInsertEnd, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
 /*
@@ -16,7 +17,7 @@ const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, 
 const megabytes = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(2)} GB` : `${(bytes / 1e6).toFixed(1)} MB`);
 
 /** What Copy attributes takes from a clip: how it looks in the frame, and its fades. Not its speed, place or length. */
-export type ClipAttributes = Pick<VideoInsert, 'transform' | 'crop' | 'opacity' | 'fadeIn' | 'fadeOut' | 'keys' | 'look'> & {
+export type ClipAttributes = Pick<VideoInsert, 'transform' | 'crop' | 'opacity' | 'fadeIn' | 'fadeOut' | 'keys' | 'look' | 'mask' | 'masks'> & {
   /** Where the clip's keyframes' clock starts, less where the clip starts: so keyframes land as far into the clip they are pasted on. */
   keyLead: number;
 };
@@ -29,6 +30,8 @@ export const copyClipAttributes = (clip: VideoInsert): ClipAttributes => ({
   fadeOut: clip.fadeOut,
   keys: clip.keys,
   look: clip.look,
+  mask: clip.mask,
+  masks: clip.masks,
   keyLead: keyBase(clip) - clip.start,
 });
 
@@ -42,12 +45,15 @@ export const pasteClipAttributes = (clip: VideoInsert, from: ClipAttributes): Vi
   look: from.look,
   // Each keyframe as far into this clip as it was into the one copied.
   keys: from.keys ? shiftKeys(from.keys, from.keyLead - (keyBase(clip) - clip.start)) : undefined,
+  mask: from.mask,
+  // The thing a mask was stuck to is not in this clip.
+  masks: shiftMasks(from.masks, from.keyLead - (keyBase(clip) - clip.start))?.map((m) => (m.follow ? stickMask(m, undefined, clip.start - keyBase(clip)) : m)),
 });
 
 /** Reset all: as a clip starts (fitted, uncropped, fully seen, no fades or keyframes); its speed, place and transition stay. */
-export const resetClipAttributes = (clip: VideoInsert): VideoInsert => ({ ...clip, transform: undefined, crop: undefined, opacity: undefined, fadeIn: undefined, fadeOut: undefined, keys: undefined, look: undefined });
+export const resetClipAttributes = (clip: VideoInsert): VideoInsert => ({ ...clip, transform: undefined, crop: undefined, opacity: undefined, fadeIn: undefined, fadeOut: undefined, keys: undefined, look: undefined, mask: undefined, masks: undefined });
 
-export const clipIsPlain = (clip: VideoInsert) => !clip.transform && !clip.crop && (clip.opacity ?? 1) >= 0.999 && !clip.fadeIn && !clip.fadeOut && !clip.keys && !clip.look;
+export const clipIsPlain = (clip: VideoInsert) => !clip.transform && !clip.crop && (clip.opacity ?? 1) >= 0.999 && !clip.fadeIn && !clip.fadeOut && !clip.keys && !clip.look && !clip.mask && !clip.masks;
 
 /** The bar under the Clip inspector. */
 export const ClipAttributeBar: React.FC<{ clip: VideoInsert; copied: ClipAttributes | null; onCopy: () => void; onChange: (clip: VideoInsert) => void; locked: boolean; /** Settings that differ from how they start. */ changed?: number }> = ({

@@ -20,7 +20,8 @@ import { alignCustomScriptWithGemini } from './services/geminiService';
 import { cleanPastedScript } from './services/scriptAlignService';
 import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './services/captionStyle';
 import { fontInstalled } from './services/fontScript';
-import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems } from './services/textOverlay';
+import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems, stickText } from './services/textOverlay';
+import { readStick, stickClipMask, stickTextTo, textSaid } from './services/agentFollow';
 import { asksForIcon, aspectOfRatio, changeCaptionStyle, changeText, iconOptions, newAgentText, textOptions, withAgentIcon } from './services/agentText';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
@@ -7950,7 +7951,7 @@ export default function App() {
         const { item: clean, ignored } = changeText(base, { ...plain, ...look });
         updateJobWith(job.id, (j) => ({ videoTexts: [...(j.videoTexts || []), clean] }), { label: `${client}: text`, key: `ai-text-${Date.now()}` });
         return {
-          added: clean,
+          added: textSaid(clean),
           ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}),
           note: 'On the picture in Video edit and in the MP4. dhvani_app_edit_text changes it.',
         };
@@ -7962,14 +7963,24 @@ export default function App() {
         if (!was) throw new Error(`No text ${id}; dhvani_app_project_status lists them.`);
         let change = args.change && typeof args.change === 'object' ? (args.change as Record<string, unknown>) : {};
         // Nothing to change: the text as it is (dhvani_app_edit_comp reads its comp so).
-        if (!Object.keys(change).length) return { text: was, note: 'Nothing changed: change holds the fields to set.' };
+        if (!Object.keys(change).length) return { text: textSaid(was), note: 'Nothing changed: change holds the fields to set.' };
         if (asksForIcon(change)) change = withAgentIcon(change, await loadIcons());
-        const { item, ignored } = changeText(was, change);
+        const { stick, ...plain } = change;
+        const { item: changed, ignored } = changeText(was, plain);
+        // Stuck to a thing in the picture, or let go: the thing is found here, as the Inspector's button does.
+        const item = !stick
+          ? stick === null ? stickText(changed, undefined, changed.start) : changed
+          : await (async () => {
+              const ask = readStick(stick);
+              const video = (await getReviewVideo(job.id).catch(() => null)) ?? (job.file?.type?.startsWith('video/') ? job.file : null);
+              if (!video) throw new Error('This project has no video to follow a thing in.');
+              return stickTextTo(job, video as File, videoLimitOf(job), changed, ask);
+            })();
         updateJobWith(job.id, (j) => ({ videoTexts: (j.videoTexts || []).map((t) => (t.id === id ? item : t)).sort((a, b) => a.start - b.start) }), {
           label: `${client}: text changed`,
           key: `ai-text-${Date.now()}`,
         });
-        return { text: item, ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}) };
+        return { text: textSaid(item), ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}) };
       }
       case 'kinetic_text': {
         const job = projectFor(args.projectId);
@@ -8004,6 +8015,16 @@ export default function App() {
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
         const now = queueRef.current.find((j) => j.id === job.id) ?? job;
+        const asked = args.change as { op?: string; clipId?: string; maskId?: string; stick?: unknown };
+        if (asked.op === 'stickMask') {
+          const clip = (now.videoInserts ?? []).find((c) => c.id === asked.clipId);
+          if (!clip) throw new Error(`No clip ${asked.clipId}; dhvani_app_clips without change lists them.`);
+          const video = (await getReviewVideo(job.id).catch(() => null)) ?? (now.file?.type?.startsWith('video/') ? now.file : null);
+          const made = await stickClipMask(now, video as File | null, limit, clip, String(asked.maskId ?? ''), readStick(asked.stick));
+          const next = (queueRef.current.find((j) => j.id === job.id)?.videoInserts ?? []).map((c) => (c.id === clip.id ? { ...c, masks: made.masks } : c));
+          aiLiveRef.current.handleVideoInsertsChange(next, limit, [], { linked: true });
+          return { clips: clipsState({ ...now, videoInserts: next }, limit).clips };
+        }
         const { clips, change, note } = changeClip(now.videoInserts ?? [], args.change as ClipOp, limit, now.videoTracks, () => crypto.randomUUID());
         aiLiveRef.current.handleVideoInsertsChange(clips, limit, [], change);
         return { ...(note ? { note } : {}), clips: clipsState({ ...now, videoInserts: clips }, limit).clips };

@@ -11,6 +11,7 @@ import { personPass, type PersonPass } from './personLook.ts';
 import { COMP_START, cleanSound } from '../server/lib/soundMix.js';
 import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, TILT_DEPTH } from '../server/lib/clipFx.js';
 import { normalizeMask } from './clipMask.ts';
+import { cleanMasks, masksOn, shiftMasks } from './clipMasks.ts';
 
 /**
  * A clip placed over the source video on the dub's clock, on a video track of
@@ -81,6 +82,8 @@ export interface VideoInsert {
   stabilise?: boolean;
   /** Only part of its picture shows: an ellipse or rectangle, soft-edged, or all but it (services/clipMask.ts). */
   mask?: import('./clipMask').ClipMask | null;
+  /** Drawn masks: any number, each a path that can change over time (services/clipMasks.ts); on the keyframes' clock, as `keys`. */
+  masks?: import('./clipMasks').PathMask[];
   /**
    * Part of a compound clip (pack 8): clips made one on the timeline, picked, moved, copied and deleted together,
    * under one name. Each still plays and exports as itself; Break apart makes them single clips again.
@@ -550,7 +553,8 @@ export const turnedClip = (clip: VideoInsert, made: { file: File; duration: numb
       ? { ...clip, file: made.back, duration: made.duration, from: ms(Math.max(0, (clip.reversed?.end ?? last) - last)), length: ms(length), reversed: undefined }
       : { ...clip, file: made.file, duration: made.duration, from: ms(Math.max(0, made.to - last)), length: ms(length), reversed: { of: mediaKey(clip.file), end: made.to } };
   const keys = cleanKeys(clip.keys);
-  return keys ? { ...next, keys: shiftKeys(keys, keyBase(clip) - keyBase(next)) } : next;
+  const by = keyBase(clip) - keyBase(next);
+  return { ...next, ...(keys && { keys: shiftKeys(keys, by) }), ...(clip.masks && { masks: shiftMasks(clip.masks, by) }) };
 };
 
 /** The same file whether it came back from the project store or not: name, size and date. */
@@ -1146,6 +1150,9 @@ export interface InsertLayer {
   ownColor?: boolean;
   stabilise?: boolean;
   mask?: import('./clipMask').ClipMask;
+  masks?: import('./clipMasks').PathMask[];
+  /** The masks' clock at the layer's start. */
+  masksFrom?: number;
   /** A speed ramp on the layer's own clock (seconds after `start`): its file's time is `from` + rampSource(…). */
   ramp?: { t: number; v: number }[];
   chroma?: { color: string; strength: number; spill: number };
@@ -1235,6 +1242,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       ...(clip.ownColor && clip.still !== 'blur' && { ownColor: true }),
       ...(clip.stabilise && !clip.still && { stabilise: true }),
       ...(normalizeMask(clip.mask) && clip.still !== 'blur' && { mask: normalizeMask(clip.mask) }),
+      ...(clip.still !== 'blur' && masksOn(cleanMasks(clip.masks)) && { masks: cleanMasks(clip.masks)!, masksFrom: ms(start - keyBase(clip)) }),
       // Effects, on the layer's own clock: it may start a little before the clip does (a dissolve's lead).
       ...(ramp && { ramp: ramp.map((p) => ({ t: ms(p.t + (clip.start - start)), v: p.v })) }),
       ...(cleanChroma(clip.chroma) && clip.still !== 'blur' && { chroma: cleanChroma(clip.chroma)! }),

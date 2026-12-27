@@ -3,6 +3,7 @@ import { keepKeysInPlace } from './clipFill.ts';
 import { insertFrom, insertLength, insertSpeed, mediaKey, type VideoInsert } from './videoEdit.ts';
 import { personPass, personPasses } from './personLook.ts';
 import { normalizeLooks, type VideoLook } from './videoLooks.ts';
+import { cleanMasks, masksOn } from './clipMasks.ts';
 import { cleanEffects, mayClear } from './videoEffects.ts';
 import type { CutFx } from './cutFx.ts';
 import type { V1Fx } from './v1Fx.ts';
@@ -36,10 +37,10 @@ export type RenderState = 'none' | 'ready' | 'old';
 const ms = (v: number) => Math.round(v * 1000) / 1000;
 const bare = ({ versions: _v, version: _n, showOnly: _s, ...look }: NonNullable<VideoInsert['look']>) => look;
 
-/** Motion's effects that go in its render. A render is a plain video, with nothing clear in it: ones that may take part of the picture away stay live, and its look, which goes over them, with them. */
+/** Motion's effects that go in its render. A render is a plain video, with nothing clear in it: ones that may take part of the picture away stay live, and its look, which goes over them, with them; so do ones on a masked picture, for its masks come before them. */
 const inRender = (clip: VideoInsert) => {
   const effects = cleanEffects(clip.effects);
-  return mayClear(effects) ? { effects: undefined, look: undefined } : { effects, look: clip.look ?? undefined };
+  return mayClear(effects) || (effects && masksOn(cleanMasks(clip.masks))) ? { effects: undefined, look: undefined } : { effects, look: clip.look ?? undefined };
 };
 /** Its render is of just this stretch, moved or trimmed no more: its ramp, its effects' clock or its one frame are its start's. */
 const wholeOnly = (clip: VideoInsert) => Boolean(clip.freeze || cleanRamp(clip.ramp) || inRender(clip).effects);

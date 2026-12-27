@@ -43,8 +43,8 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
   reg('dhvani_app_v1_effects', 'Effects on the project\'s own video',
     'Motion\'s effects and your own, green screen, glitch, speed ramp, motion blur and stabilising on a stretch of V1 (dhvani_app_clips does it for clips on V2 and up). Without set: what is on. ' +
       'set: {chroma {color, strength 0-1, spill 0-1}, bg {color} (what shows where the green was), glitch {amount 0-1, every (seconds), seed}, motionBlur 0-1, ' +
-      'stabilise true, ramp [{t, v (speed)}], slow: blend|smooth, effects (below)}; null takes one off. start and end: the stretch, all of V1 when left out. clear: true takes all off there. ' + VIDEO_EFFECT_HELP + ' Free.',
-    { projectId, start: secs, end: secs, set: z.record(z.string(), z.any()).optional(), clear: z.boolean().optional() }, CHANGE,
+      'stabilise true, ramp [{t, v (speed)}], slow: blend|smooth, effects (below), masks (drawn masks, as dhvani_app_clips has them; outside them bg {color} shows, or black)}; null takes one off. start and end: the stretch, all of V1 when left out. clear: true takes all off there. stickMask {maskId, stick {x, y, w, h, at…}}: one of its masks goes with a thing in the video, as a text\'s stick does (dhvani_app_edit_text). ' + VIDEO_EFFECT_HELP + ' Free.',
+    { projectId, start: secs, end: secs, set: z.record(z.string(), z.any()).optional(), clear: z.boolean().optional(), stickMask: z.object({ maskId: z.string(), stick: z.record(z.string(), z.any()) }).optional() }, CHANGE,
     async (a) => inApp('v1_effects', a.set ? { ...a, set: await withMade(a.set, inApp) } : a));
   plain('dhvani_app_sound', 'sound', 'EQ, compressor and master',
     'The Audio panel of Video edit. Without set: what is on. track: dub, original, music or master. set, for a track: {gain (dB), pan -100..100, noise, hum, echo, deEss (0-100 each), ' +

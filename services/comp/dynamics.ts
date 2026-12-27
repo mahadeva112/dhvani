@@ -140,6 +140,38 @@ export function pinMatrix([a, b, c, d]: number[][]) {
   ];
 }
 
+/**
+ * The picture on `pic` as it is seen on a flat thing: `back` says where on it
+ * each pixel comes from (nine numbers, in pixels; positive where it is seen).
+ */
+export function layOnSheet(pic: { canvas: AnyCanvas; ctx: Ctx2D }, back: readonly number[]) {
+  const { width: w, height: h } = pic.canvas;
+  const m = [back[0] / w, back[1] / w, back[2] / w, back[3] / h, back[4] / h, back[5] / h, back[6], back[7], back[8]];
+  if (runGpu(pic, { passes: [{ shader: 'sheet', uniforms: { rowA: m.slice(0, 3), rowB: m.slice(3, 6), rowC: m.slice(6, 9) } }] }, w, h)) return;
+  const src = pic.ctx.getImageData(0, 0, w, h).data;
+  const out = pic.ctx.createImageData(w, h);
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const [x, y] = [i + 0.5, j + 0.5];
+      const z = m[6] * x + m[7] * y + m[8];
+      if (!(z > 0)) continue;
+      const sx = ((m[0] * x + m[1] * y + m[2]) / z) * w - 0.5;
+      const sy = ((m[3] * x + m[4] * y + m[5]) / z) * h - 0.5;
+      if (sx < 0 || sy < 0 || sx >= w - 1 || sy >= h - 1) continue;
+      const [x0, y0] = [Math.floor(sx), Math.floor(sy)];
+      const [u, v] = [sx - x0, sy - y0];
+      const at = (y0 * w + x0) * 4;
+      const weigh = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v];
+      const from = [at, at + 4, at + w * 4, at + w * 4 + 4];
+      const a = from.reduce((sum, p, k) => sum + src[p + 3] * weigh[k], 0);
+      if (a <= 0) continue;
+      const to = (j * w + i) * 4;
+      for (let c = 0; c < 3; c++) out.data[to + c] = from.reduce((sum, p, k) => sum + src[p + c] * src[p + 3] * weigh[k], 0) / a;
+      out.data[to + 3] = a;
+    }
+  pic.ctx.putImageData(out, 0, 0);
+}
+
 export function warp(
   pic: { canvas: AnyCanvas; ctx: Ctx2D },
   pin: NonNullable<Layer['pin']>,

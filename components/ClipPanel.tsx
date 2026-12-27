@@ -1,4 +1,4 @@
-import { DEFAULT_MASK, type ClipMask } from '../services/clipMask';
+import { MaskCard, type MaskDesk } from './MaskCard';
 import React from 'react';
 import { Blend, Video, Crop, Droplets, Gauge, Layers, Move, Palette, Snowflake, SunDim } from 'lucide-react';
 import { Select } from './Select';
@@ -6,8 +6,7 @@ import { hexColor, imageSize, solidFile } from '../services/stillFiles';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
 import { DynamicZoomRow } from './DynamicZoomRow';
 import { KeyedRange, keyAllControl, keyControl } from './KeyedRange';
-import { ClipFxCards, type CardFocus, SlowRow } from './ClipFxCards';
-import type { TextTracker } from './AutoTools';
+import { ClipFxCards, type CardFocus, SlowRow, type ClipStick } from './ClipFxCards';
 import {
   DISSOLVE_SECONDS,
   MAX_SPEED,
@@ -97,11 +96,13 @@ export const ClipPanel: React.FC<{
   part: 'video' | 'effects' | 'transition';
   /** A card the Library's effects opened. */
   focus?: CardFocus;
-  /** The frame's width ÷ height (for split screen), and the main video with its tracker (for Follow a thing). */
+  /** The frame's width ÷ height (for split screen), and Follow a thing. */
   frameAspect?: number;
-  tracker?: TextTracker;
-  videoUrl?: string | null;
-}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onReverse, busy = false, onSeek, part, focus, frameAspect = 16 / 9, tracker, videoUrl }) => {
+  stick?: ClipStick;
+  /** Its masks, changed on the picture too; and the clip's own picture's width ÷ height. */
+  masks?: MaskDesk;
+  maskAspect?: number | null;
+}> = ({ clip, clips, limit, playhead, onChange, onSpeed, onFreeze, onReverse, busy = false, onSeek, part, focus, frameAspect = 16 / 9, stick, masks, maskAspect }) => {
   const lit = (card: string) => (focus?.card === card ? focus.n : 0);
   if (!clip) {
     return (
@@ -301,52 +302,21 @@ export const ClipPanel: React.FC<{
         <p className="text-[11px] text-slate-500">The preview and the MP4 mix it the same way. A DaVinci timeline keeps the blend.</p>
       </InspectorCard>
 
-      {(() => {
-        const m = clip.mask ?? null;
-        const setMask = (patch: Partial<ClipMask> | null) => onChange({ ...clip, mask: patch === null ? undefined : { ...(m ?? DEFAULT_MASK), ...patch } });
-        return (
-          <InspectorCard
-            icon={Layers}
-            title="Mask"
-            focusKey={lit('Mask')}
-            value={m ? `${m.shape === 'ellipse' ? 'Ellipse' : 'Rectangle'}${m.invert ? ' · inverted' : ''}` : 'none'}
-            open={Boolean(m)}
-            onReset={() => setMask(null)}
-            resetDisabled={!m}
-            resetTip="No mask: all of it shows"
-          >
-            <div className="flex items-center gap-1 text-[12px]" role="group" aria-label="Mask shape">
-              <span className="w-[76px] shrink-0 text-slate-400">Shape</span>
-              {(['none', 'ellipse', 'rect'] as const).map((sh) => (
-                <button
-                  key={sh}
-                  type="button"
-                  aria-pressed={(m?.shape ?? 'none') === sh}
-                  onClick={() => setMask(sh === 'none' ? null : { shape: sh })}
-                  className={`flex-1 h-7 rounded-md text-[11px] cursor-default ${(m?.shape ?? 'none') === sh ? 'bg-violet-500/30 text-white ring-1 ring-violet-300/70' : 'bg-white/5 text-slate-300 hover:bg-white/10'}`}
-                >
-                  {sh === 'none' ? 'None' : sh === 'ellipse' ? 'Ellipse' : 'Rectangle'}
-                </button>
-              ))}
-            </div>
-            {m && (
-              <>
-                <InspectorRange label="Across" value={m.x} min={0} max={1} step={0.01} shown={`${Math.round(m.x * 100)} %`} onChange={(x) => setMask({ x })} />
-                <InspectorRange label="Down" value={m.y} min={0} max={1} step={0.01} shown={`${Math.round(m.y * 100)} %`} onChange={(y) => setMask({ y })} />
-                <InspectorRange label="Width" value={m.w} min={0.05} max={1.5} step={0.01} shown={`${Math.round(m.w * 100)} %`} onChange={(w) => setMask({ w })} />
-                <InspectorRange label="Height" value={m.h} min={0.05} max={1.5} step={0.01} shown={`${Math.round(m.h * 100)} %`} onChange={(h) => setMask({ h })} />
-                <InspectorRange label="Soft edge" value={m.feather} min={0} max={0.5} step={0.01} shown={`${Math.round(m.feather * 200)} %`} onChange={(feather) => setMask({ feather })} />
-                <label className="flex items-center gap-1.5 text-[12px]">
-                  <span className="w-[76px] shrink-0 text-slate-400">Invert</span>
-                  <input type="checkbox" checked={Boolean(m.invert)} onChange={(e) => setMask({ invert: e.currentTarget.checked || undefined })} className="accent-violet-500" />
-                  <span className="text-[11px] text-slate-500">{m.invert ? 'All but the shape shows' : 'Only the shape shows'}</span>
-                </label>
-              </>
-            )}
-            <p className="text-[11px] text-slate-500">In shares of the clip's own picture. The preview and the MP4 cut the same shape.</p>
-          </InspectorCard>
-        );
-      })()}
+      {masks && (
+        <MaskCard
+          masks={clip.masks}
+          onChange={(next) => onChange({ ...clip, masks: next })}
+          old={clip.mask ? { mask: clip.mask, onChange: (next) => onChange({ ...clip, mask: undefined, masks: next }) } : null}
+          moves={!clip.still && !clip.freeze}
+          what="clip"
+          desk={masks}
+          time={kt}
+          under={under}
+          onSeek={(at) => onSeek(base + at)}
+          aspect={maskAspect ?? frameAspect}
+          focusKey={lit('Mask')}
+        />
+      )}
 
       {!clip.still && (
       <InspectorCard
@@ -411,7 +381,7 @@ export const ClipPanel: React.FC<{
         (clip.still === 'blur' ? (
           <p className="text-[11.5px] text-slate-500">A blur box has no effects of its own: its size and strength are in Video.</p>
         ) : (
-          <ClipFxCards part="effects" onSeek={onSeek} clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} tracker={tracker} videoUrl={videoUrl} focus={focus} />
+          <ClipFxCards part="effects" onSeek={onSeek} clip={clip} limit={limit} playhead={playhead} frameAspect={frameAspect} onChange={onChange} stick={stick} focus={focus} />
         ))}
       {part === 'transition' && (
       <InspectorCard

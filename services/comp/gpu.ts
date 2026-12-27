@@ -125,6 +125,14 @@ void main() {
   o = all(greaterThanEqual(uv,vec2(0.))) && all(lessThan(uv,vec2(1.))) ?
       texture(u_src,vec2(uv.x,1.-uv.y)) : vec4(0.);
 }`,
+  // A picture laid on a flat thing: where each pixel comes from on it (rows of the way back, in its own shares). What is past the horizon is not there.
+  sheet: `uniform vec3 rowA,rowB,rowC;
+void main() {
+  vec3 q = vec3(v_uv.x*u_size.x,(1.-v_uv.y)*u_size.y,1.);
+  float z = dot(rowC,q);
+  vec2 uv = vec2(dot(rowA,q),dot(rowB,q))/z;
+  o = z > 0. && all(greaterThanEqual(uv,vec2(0.))) && all(lessThan(uv,vec2(1.))) ? texture(u_src,vec2(uv.x,1.-uv.y)) : vec4(0.);
+}`,
   copy: `void main() { o = texture(u_src, v_uv); }`,
   // A luma matte: how bright each pixel is becomes how much shows (premultiplied, so its own alpha is already in).
   luma: `void main() { vec4 c = texture(u_src, v_uv); o = vec4(0.0, 0.0, 0.0, clamp(dot(c.rgb, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0)); }`,

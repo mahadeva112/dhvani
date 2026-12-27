@@ -38,6 +38,7 @@ import {
   revealDavinciFolder,
   saveDavinciPrefs,
 } from '../services/davinciExport';
+import { makeForDavinci, type V1Source } from '../services/renderMake';
 
 /** The desktop shell's folder picker; absent in a browser, where the path is typed. */
 const NO_STILLS: ScreenStill[] = [];
@@ -140,6 +141,8 @@ export const DavinciExportWindow: React.FC<{
   frame?: VideoFrame | null;
   /** What else of Video edit Resolve won't get (looks, cut effects…): listed after the export. */
   leftOut?: string[];
+  /** What V1's masked stretches are made from. */
+  v1Source?: V1Source | null;
   /** Video edit's cut of the original (V1 trim): only that stretch goes on the timeline. */
   cut?: { start: number; end: number; removed?: { start: number; end: number }[] } | null;
   /** V1's pieces where the user put them; null while V1 is whole. */
@@ -153,7 +156,7 @@ export const DavinciExportWindow: React.FC<{
   onError: (err: unknown) => void;
   /** An AI app's export (dhvani_app_export_davinci): runs by itself once the window is ready, into `folder` when given, and answers with the files. */
   auto?: { requestId: string; folder?: string; onDone: (outcome: { result?: unknown; error?: string }) => void } | null;
-}> = ({ open, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, cut = null, runs = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
+}> = ({ open, title, fileStem, report, dub, stems, colorOf, buildSrt, subtitleLanguage, pendingCount = 0, hasSubtitles = true, source = null, reviewVideoName = null, loadReviewVideo, inserts = null, videoOff = false, screenStills: stillsGiven = NO_STILLS, leadIn = 0, videoTransform = null, frame = null, leftOut = NO_NOTES, v1Source = null, cut = null, runs = null, edits = null, projectKey, onOpenLine, onError, auto = null }) => {
   const ticked = useExportTicks().on.includes('davinci');
   const [prefs, setPrefs] = useState<DavinciPrefs>(loadDavinciPrefs);
   const set = (patch: Partial<DavinciPrefs>) =>
@@ -280,7 +283,7 @@ export const DavinciExportWindow: React.FC<{
   const files = [
     ...(videoFileName ? [videoFileName] : []),
     ...(guideFileName ? [guideFileName] : []),
-    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? []), ...stills.map((st) => (prefs.screenTextAs === 'clip' ? st.fileName.replace(/\.png$/i, '.mov') : st.fileName))] : []),
+    ...(prefs.timeline ? [timelineName, ...tracks.map((t) => t.fileName), ...(picked?.files.map((f) => f.fileName) ?? []), ...(picked?.clips.flatMap((c) => (c.masked || c.maskedV1 ? [c.file] : [])) ?? []), ...stills.map((st) => (prefs.screenTextAs === 'clip' ? st.fileName.replace(/\.png$/i, '.mov') : st.fileName))] : []),
     ...(fullDub ? [dubFileName] : []),
     ...(subtitlesOn ? [srtFileName] : []),
   ].filter((f, i, all) => f && all.indexOf(f) === i);
@@ -311,6 +314,8 @@ export const DavinciExportWindow: React.FC<{
     const target = prefs.sameFiles ? folder.trim() : await freshDavinciFolder(folder.trim());
     if (target !== folder.trim()) setFolder(target);
     const notes: string[] = [];
+    // Clips with masks are made with them cut out: Resolve has nothing like them to take over.
+    const ready = picked && (await makeForDavinci(picked, videoBlob ?? (sourceIsVideo ? source : await (loadReviewVideo?.() ?? Promise.resolve(null))), v1Source, { signal: signal ?? new AbortController().signal, onStep: step }));
     const exportTo = (into: string) => exportForDavinci({
       folder: into,
       title: resolveName.trim(),
@@ -320,7 +325,7 @@ export const DavinciExportWindow: React.FC<{
       video: videoBlob && videoFileName ? { fileName: videoFileName, blob: videoBlob } : null,
       videoOff,
       guide: guideOn && source && guideFileName ? { fileName: guideFileName, blob: source } : null,
-      inserts: picked,
+      inserts: ready,
       stills,
       stillsAs: prefs.screenTextAs,
       leadIn,

@@ -108,20 +108,3 @@ export const trackSpot = (frames: { t: number; gray: Gray }[], at: { x: number; 
   }
   return out;
 };
-
-/**
- * Keyframes that keep something placed at `base` where it sits from the
- * thing: each found place's move from the first, added to `base`; lost
- * frames skipped; times from `start`. Null when it was never found.
- */
-export const spotKeys = (samples: SpotSample[], start: number, base: { x: number; y: number }): { x: { t: number; v: number; e?: 'inOut' }[]; y: { t: number; v: number; e?: 'inOut' }[] } | null => {
-  const found = samples.filter((s): s is { t: number; x: number; y: number } => s.x !== null && s.y !== null);
-  if (found.length < 2) return null;
-  const x0 = found[0].x;
-  const y0 = found[0].y;
-  const r = (v: number) => Math.round(v * 1e4) / 1e4;
-  return {
-    x: found.map((s) => ({ t: r(s.t - start), v: r(base.x + s.x - x0) })),
-    y: found.map((s) => ({ t: r(s.t - start), v: r(base.y + s.y - y0) })),
-  };
-};

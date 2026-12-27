@@ -1,3 +1,4 @@
+import { shiftMasks } from './clipMasks.ts';
 import { MAX_SPEED, MIN_SPEED, insertSpeed, insertTrack, keyBase, openStretchAt, shiftKeys, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 
 /*
@@ -58,7 +59,10 @@ export const fitClip = (id: string, file: File, duration: number, from: number, 
 };
 
 /** `clip` with other times or another file, its keyframes kept at the same moments of the timeline. */
-export const keepKeysInPlace = (was: VideoInsert, next: VideoInsert): VideoInsert => (was.keys ? { ...next, keys: shiftKeys(was.keys, keyBase(was) - keyBase(next)) ?? undefined } : next);
+export const keepKeysInPlace = (was: VideoInsert, next: VideoInsert): VideoInsert => {
+  const by = keyBase(was) - keyBase(next);
+  return { ...next, ...(was.keys && { keys: shiftKeys(was.keys, by) ?? undefined }), ...(was.masks && { masks: shiftMasks(was.masks, by) }) };
+};
 
 /**
  * Replace: another file from `from` in the clip's place. It keeps its place,

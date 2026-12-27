@@ -3,6 +3,7 @@ import type { SyncReport, SyncUnitReport } from './syncService';
 import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
 import { soundRuns } from './v1Runs.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, isImageFile, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
+import { cleanMasks, masksOn } from './clipMasks.ts';
 import { asPng } from './stillFiles.ts';
 import { cropSize, type VideoFrame } from './videoFrame.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
@@ -185,7 +186,10 @@ export const davinciLeftOut = ({
   captionStyle,
   v1Fx,
   nests,
+  masksGo = false,
 }: {
+  /** V1's masked stretches go in made (services/renderMake.ts makeForDavinci). */
+  masksGo?: boolean;
   /** Nested timelines with something of their own on the clip that plays them, by name. */
   nests?: string[] | null;
   looks?: { start: number; end: number }[] | null;
@@ -203,7 +207,7 @@ export const davinciLeftOut = ({
   if (cutFx?.length) out.push(`${n(cutFx.length, 'cut effect')} on V1 (whip, flash, dip…) stay in Dhvani: add Resolve's own transitions there`);
   if (mix?.original) out.push("The original's sound under the dub is in Dhvani's MP4 only: turn on the guide track in Resolve and set its level");
   if (mix?.sound || mix?.master) out.push("Your sound settings (Clean up, EQ, compressor, master) are in Dhvani's MP4 only: set them on Resolve's Fairlight page");
-  const v1Kinds = [['Motion effects', 'effects'], ['green screen', 'chroma'], ['glitch', 'glitch'], ['motion blur', 'motionBlur'], ['a speed ramp', 'ramp'], ['stabilise', 'stabilise']].filter(([, k]) => v1Fx?.some((e) => e[k as keyof typeof e])).map(([name]) => name);
+  const v1Kinds = [...(masksGo ? [] : [['masks', 'masks']]), ['Motion effects', 'effects'], ['green screen', 'chroma'], ['glitch', 'glitch'], ['motion blur', 'motionBlur'], ['a speed ramp', 'ramp'], ['stabilise', 'stabilise']].filter(([, k]) => v1Fx?.some((e) => e[k as keyof typeof e])).map(([name]) => name);
   if (v1Kinds.length) out.push(`Effects on V1 (${v1Kinds.join(', ')}) are in Dhvani's MP4 only: Resolve gets the video plain`);
   const behind = texts?.filter((t) => t.behind && !t.screen && t.end > t.start).length ?? 0;
   if (behind) out.push(`${n(behind, 'text')} behind the person come in front of them in Resolve: cut the person out with Magic Mask`);
@@ -364,6 +368,10 @@ export interface DavinciInserts {
     dip?: 'black' | 'white';
     /** A text clip drawn at the Frame's window size: it stays on the window, not moving with the picture. */
     onWindow?: boolean;
+    /** Has masks, which Resolve has no word for: `file` is made of this clip with them cut out, as the export starts (services/renderMake.ts makeMaskedClip). */
+    masked?: VideoInsert;
+    /** A stretch of V1 with its masks and effects, made as the export starts, over the plain video. */
+    maskedV1?: { start: number; end: number };
   }[];
   /**
    * Sound clips on tracks under the dub's, one track per `lane`; `kind` says
@@ -409,8 +417,11 @@ export const davinciInserts = ({
   edits,
   audioTracks,
   audioFiles,
+  v1 = null,
 }: {
   fileStem: string;
+  /** V1's stretches with masks, and how V1 lies in the frame: each goes in as a clip over V1. */
+  v1?: { masked: { start: number; end: number }[]; transform: ClipTransform; keys: ClipKeys | null } | null;
   inserts: VideoInsert[] | null | undefined;
   videoTracks?: VideoTracks | null;
   limit: number;
@@ -452,34 +463,48 @@ export const davinciInserts = ({
   // The file each sound recording came from: the clip it was read with, or a half cut from it.
   const fileOfSound = new Map<string, File>();
   const at = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+  let maskedCount = 0;
+  // V1's masked stretches lie right over V1, so every clip goes up a track.
+  const over = v1?.masked.length ? 1 : 0;
+  for (const [n, span] of (v1?.masked ?? []).entries()) {
+    const length = Math.min(limit, span.end) - span.start;
+    if (!(length > 0.04)) continue;
+    out.clips.push({
+      file: `${fileStem} - V1 masked ${n + 1}.mp4`, maskedV1: { start: span.start, end: span.start + length }, track: 2, start: span.start, from: 0, length, enabled: !videoTracks?.v1Off, speed: 1, freeze: false, opacity: 1,
+      transform: v1!.transform, crop: { left: 0, right: 0, top: 0, bottom: 0 }, fadeIn: 0, fadeOut: 0, dissolve: 0, ...(hasKeys(v1!.keys) && { keys: shiftKeys(v1!.keys, -span.start) }),
+    });
+    leftOut.push(`V1 from ${at(span.start)} to ${at(span.start + length)} has masks: that stretch goes in made, with its effects, as a clip on V2; the other clips are a track higher`);
+  }
   for (const clip of clips) {
     const end = videoInsertEnd(clip, limit);
-    const file = end > clip.start ? nameOf(clip.file, 'video.mp4') : null;
+    const masked = Boolean(clip.mask || masksOn(cleanMasks(clip.masks)));
+    const file = end > clip.start ? (masked ? `${fileStem} - masked ${++maskedCount} - ${clip.file.name.replace(/\.[^.]+$/, '')}.mov` : nameOf(clip.file, 'video.mp4')) : null;
     if (file) {
       // Resolve gets a cross dissolve, a dip to black or white as its Dip To Color Dissolve; a wipe, slide or iris goes as a cross dissolve.
       const kind = clipBefore(clip, clips, limit) ? transitionKind(clip) : null;
       const dissolve = kind ? clip.dissolve! : 0;
       const where = `The clip at ${at(clip.start)} on V${insertTrack(clip)}`;
       if (kind && kind !== 'dissolve' && kind !== 'black' && kind !== 'white') leftOut.push(`${where} comes in with ${WIPE_NAMES[kind] ?? 'a wipe'}: Resolve gets a cross dissolve there`);
-      if (clip.mask) leftOut.push(`${where} has a mask: its whole picture shows in Resolve. Draw it again with a Window on the Color page`);
+      if (masked) leftOut.push(`${where} goes in with its masks cut out already (ProRes 4444), and its speed, colours and effects in it: change those in Dhvani; its size, place and fades can be changed in Resolve`);
       // Effects Dhvani draws itself (server/lib/clipFx.js): Resolve gets the clip plain, with a note of Resolve's own tool for each.
-      if (clip.ramp?.length) leftOut.push(`${where} has a speed ramp: Resolve plays it at one speed. Ramp it there with Retime Curve`);
-      if (clip.chroma) leftOut.push(`${where} has its ${clip.chroma.color} taken out (green screen): key it in Resolve with the 3D Keyer`);
-      if (clip.effects?.length) leftOut.push(`${where} has Motion effects on it (${clip.effects.map((e) => e.made?.name ?? e.type).join(', ')}): add Resolve's own there`);
-      if (clip.glitch) leftOut.push(`${where} glitches: add Resolve's own glitch (Fusion or an OpenFX) there`);
-      if (clip.look) leftOut.push(`${where} has a look of its own: grade it on Resolve's Color page`);
-      if (clip.slow) leftOut.push(`${where} has smooth slow motion: set Retime Process to Optical Flow in Resolve's Inspector`);
-      if (clip.motionBlur) leftOut.push(`${where} has motion blur: turn on Motion Blur in Resolve's Inspector`);
+      if (!masked && clip.ramp?.length) leftOut.push(`${where} has a speed ramp: Resolve plays it at one speed. Ramp it there with Retime Curve`);
+      if (!masked && clip.chroma) leftOut.push(`${where} has its ${clip.chroma.color} taken out (green screen): key it in Resolve with the 3D Keyer`);
+      if (!masked && clip.effects?.length) leftOut.push(`${where} has Motion effects on it (${clip.effects.map((e) => e.made?.name ?? e.type).join(', ')}): add Resolve's own there`);
+      if (!masked && clip.glitch) leftOut.push(`${where} glitches: add Resolve's own glitch (Fusion or an OpenFX) there`);
+      if (!masked && clip.look) leftOut.push(`${where} has a look of its own: grade it on Resolve's Color page`);
+      if (!masked && clip.slow) leftOut.push(`${where} has smooth slow motion: set Retime Process to Optical Flow in Resolve's Inspector`);
+      if (!masked && clip.motionBlur) leftOut.push(`${where} has motion blur: turn on Motion Blur in Resolve's Inspector`);
       if (clip.transform?.tiltX || clip.transform?.tiltY || clip.keys?.tiltX?.length || clip.keys?.tiltY?.length) leftOut.push(`${where} is tilted in 3D: Resolve shows it flat. Use a 3D transform in Fusion there`);
       out.clips.push({
         file,
-        track: insertTrack(clip),
+        ...(masked && { masked: clip }),
+        track: insertTrack(clip) + over,
         start: clip.start,
-        from: insertFrom(clip),
+        from: masked ? 0 : insertFrom(clip),
         length: end - clip.start,
         enabled: !clip.off && !hidden.has(insertTrack(clip)),
-        speed: insertSpeed(clip),
-        freeze: Boolean(clip.freeze),
+        speed: masked ? 1 : insertSpeed(clip),
+        freeze: !masked && Boolean(clip.freeze),
         opacity: clipOpacity(clip),
         transform: clipTransform(clip),
         crop: clipCrop(clip),
@@ -489,9 +514,9 @@ export const davinciInserts = ({
         ...((kind === 'black' || kind === 'white') && { dip: kind }),
         ...(hasKeys(clip.keys) && { keys: shiftKeys(cleanKeys(clip.keys), keyBase(clip) - clip.start) }),
         // Pack 5: what Resolve gets a note about (a blur box is left out; a blend mode and stabilise are set there).
-        ...(clip.still && { still: clip.still }),
+        ...(clip.still && !masked && { still: clip.still }),
         ...(clip.blend && clip.blend !== 'normal' && { blend: clip.blend }),
-        ...(clip.stabilise && { stabilise: true }),
+        ...(clip.stabilise && !masked && { stabilise: true }),
       });
     }
     const audio = edits?.[videoInsertClipKey(clip.id)]?.audio;

@@ -1,6 +1,9 @@
 import { API_BASE } from './apiClient';
 import { makeCanvas } from './comp/canvas';
 import type { Effect } from './comp/model';
+import { backdropPicture, drawBehind, drawMasks } from './clipMaskDraw';
+import type { V1Backdrop } from './v1Fx';
+import type { PathMask } from './clipMasks';
 import { drawEffects } from './videoEffects';
 
 /*
@@ -60,14 +63,32 @@ const breathe = () =>
     port2.postMessage(null);
   });
 
-/** Takes the frames of `pass`, draws `effects` on each and sends them back; `from` is their clock at the stretch's start. */
-export const drawPass = async (job: string, pass: EffectPass, { effects, from }: { effects: Effect[]; from: number }, { signal, onFrame }: { signal: AbortSignal; onFrame?: (share: number) => void }) => {
+/** What is drawn on a stretch: a clip's masks, then effects, each with its clock at the stretch's start. */
+export interface Drawn {
+  effects: Effect[];
+  from: number;
+  masks?: PathMask[];
+  masksFrom?: number;
+  /** Behind V1 where its masks let nothing through. */
+  bg?: V1Backdrop;
+}
+
+/** The picture behind, read before the first frame is drawn. */
+const backdropReady = (src: string) =>
+  new Promise<void>((resolve, reject) => {
+    if (backdropPicture(src, resolve)) resolve();
+    setTimeout(() => reject(new Error('The picture behind the video could not be read.')), 20_000);
+  });
+
+/** Takes the frames of `pass`, draws on each and sends them back. */
+export const drawPass = async (job: string, pass: EffectPass, { effects, from, masks, masksFrom = 0, bg }: Drawn, { signal, onFrame }: { signal: AbortSignal; onFrame?: (share: number) => void }) => {
   const url = `${API_BASE}/video-export/${encodeURIComponent(job)}/effects/${encodeURIComponent(pass.name)}`;
   const pic = makeCanvas(pass.width, pass.height);
   if (!pic) throw new Error('The effects could not be drawn here.');
   const size = pass.width * pass.height * 4;
   const back = size * (pass.clear ? 2 : 1);
   const perBatch = Math.max(1, Math.floor(BATCH / back));
+  if (bg?.image) await backdropReady(bg.image);
   const reply = await fetch(url, { signal, cache: 'no-store' });
   if (!reply.ok || !reply.body) throw new Error('The video could not be read for its effects.');
   const reader = reply.body.getReader();
@@ -86,7 +107,10 @@ export const drawPass = async (job: string, pass: EffectPass, { effects, from }:
   };
   const drawn = async () => {
     pic.ctx.putImageData(image, 0, 0);
+    // The frame ffmpeg gives is the nearest to its moment: half a frame on, a mask that steps with the frames is on that one's.
+    if (masks) drawMasks(pic, masks, masksFrom + pass.at + (done + 0.48) / pass.fps);
     drawEffects(pic, effects, from + pass.at + done / pass.fps, errors);
+    if (masks) drawBehind(pic, bg);
     if (errors.size) throw new Error([...errors][0]);
     packFrame(pic.ctx.getImageData(0, 0, pass.width, pass.height).data, batch, held * back, pass.clear);
     held++;

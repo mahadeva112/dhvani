@@ -10,7 +10,7 @@ import { colourUnder, readFramePixels } from '../services/frameRead';
 import { WindowOverlay } from './WindowOverlay';
 import { RAMP_PRESETS } from '../server/lib/clipFx.js';
 import { V1FxPanel, type V1Scope } from './V1FxPanel';
-import { cleanV1Fx, setV1Fx, v1FxOn, v1SourceTime, type V1FxSettings } from '../services/v1Fx';
+import { cleanV1Fx, maskStretch, setV1Fx, v1FxOn, v1SourceTime, type V1FxSettings } from '../services/v1Fx';
 import type { CardFocus } from './ClipFxCards';
 import { CompEditor, type Backdrop } from './CompEditor';
 import {buildPreset} from '../services/comp/presets'
@@ -50,7 +50,7 @@ import { MainTransformPanel } from './MainTransformPanel';
 import { EASES, KeyEaseMenu } from './KeyedRange';
 import { ColourScopes } from './ColourScopes';
 import { markerHue, markerName, newMarker, sortMarkers } from './TimelineMarkers';
-import { lookAt, lookDef, lookMath, NEUTRAL_GRADE, newLook, normalizeGrade, type LookGrade, type LookId, type VideoLook } from '../services/videoLooks';
+import { lookAt, lookDef, lookMath, NEUTRAL_GRADE, newLook, normalizeGrade, windowAt, type LookGrade, type LookId, type VideoLook } from '../services/videoLooks';
 import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
 import { useSmoothCuts } from './SmoothCuts';
 import { TextMotionCanvas } from './TextMotionCanvas';
@@ -74,7 +74,16 @@ import { TEXT_MINE, TextsPage, findTextCards, textCard, textKindCounts } from '.
 import { findIcons, libraryIcon } from '../services/iconLibrary';
 import { pickTextPart } from '../services/textPartPick';
 import { iconDeco, type TextIcon } from '../services/iconItem';
-import { freeTextRow, motionIdsOf, newIconItem, newTextItem, setTextKey, TEXT_TITLES, withMotion, type TextItem } from '../services/textOverlay';
+import { freeTextRow, motionIdsOf, newIconItem, newTextItem, setTextKey, stickText, TEXT_TITLES, textFrom, textPlacedAt, textPlaceFor, withMotion, type TextItem } from '../services/textOverlay';
+import { FollowTrail, PickThing, useFollower, type PickedBox } from './FollowThing';
+import { followCovers } from '../services/follow';
+import { clipKeysOn, windowPointsOn } from '../services/followKeys';
+import { maskJob, v1MaskJob, onClock, pictureSize, pictureUnder, sameView, type OnScreen } from '../services/followPicture';
+import { useKeysFirst } from './firstKeys';
+import { MaskOverlay } from './MaskOverlay';
+import type { MaskDesk } from './MaskCard';
+import { cleanMasks, stickMask, type PathMask } from '../services/clipMasks';
+import { layClip, layV1 } from '../services/followPlace';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { PageScrollLock } from './usePageScrollLock';
@@ -1075,7 +1084,7 @@ export const VideoEditWindow: React.FC<{
   const [textDraft, setTextDraft] = useState<TextItem[] | null>(null);
   const textsBefore = textDraft ?? texts;
   const textsNow = useMemo(
-    () => (groupShift && groupIds.texts.size > 0 ? textsBefore.map((t) => (groupIds.texts.has(t.id) ? { ...t, start: t.start + groupShift, end: t.end + groupShift } : t)) : textsBefore),
+    () => (groupShift && groupIds.texts.size > 0 ? textsBefore.map((t) => (groupIds.texts.has(t.id) ? { ...textFrom(t, t.start + groupShift), end: t.end + groupShift } : t)) : textsBefore),
     [textsBefore, groupShift, groupIds]
   );
   const textsRef = useRef(texts);
@@ -1085,19 +1094,30 @@ export const VideoEditWindow: React.FC<{
   const textDrag = useRef<{ id: string; zone: CaptionZone; t0: number; x0: number; y0: number; behind: boolean; moved: boolean } | null>(null);
   /** A text being dragged up or down between T1 and T2: how far, in px, and where it would land. */
   const [textLift, setTextLift] = useState<{ id: string; dy: number; behind: boolean } | null>(null);
-  const onTextDrag = (id: string, x: number, y: number, done: boolean) => {
+  const onTextDrag = (id: string, seenX: number, seenY: number, done: boolean) => {
     // A text with place keyframes: the drag sets its keyframes at the playhead, not its place for all time.
     const at = (t: TextItem) => Math.round(Math.min(t.end - t.start, Math.max(0, (clock.getLiveTime?.() ?? clock.currentTime) - t.start)) * 1000) / 1000;
-    const next = textsRef.current.map((t) =>
-      t.id !== id ? t : t.keys?.x || t.keys?.y ? { ...t, keys: setTextKey(setTextKey(t.keys, 'x', at(t), x, 'inOut'), 'y', at(t), y, 'inOut'), tracked: undefined } : { ...t, x, y }
-    );
+    const at0 = clock.getLiveTime?.() ?? clock.currentTime;
+    const next = textsRef.current.map((t) => {
+      if (t.id !== id) return t;
+      // Stuck to a thing: it stays stuck, at another place on it.
+      const { x, y } = textPlaceFor(t, at0, seenX, seenY);
+      return t.keys?.x || t.keys?.y ? { ...t, keys: setTextKey(setTextKey(t.keys, 'x', at(t), x, 'inOut'), 'y', at(t), y, 'inOut'), tracked: undefined } : { ...t, x, y };
+    });
     if (done) {
       setTextDraft(null);
       onTextsChange(next);
     } else setTextDraft(next);
   };
   const onTextChange = (id: string, patch: Partial<TextItem>, done: boolean) => {
-    const next = textsRef.current.map((t) => (t.id === id ? { ...t, ...patch } : t));
+    const at0 = clock.getLiveTime?.() ?? clock.currentTime;
+    const next = textsRef.current.map((t) => {
+      if (t.id !== id) return t;
+      // A handle says where it is seen: stuck to a thing, that is not where it was put.
+      if (!t.follow || (patch.x === undefined && patch.y === undefined)) return { ...t, ...patch };
+      const seen = textPlacedAt(t, at0);
+      return { ...t, ...patch, ...textPlaceFor(t, at0, patch.x ?? seen.x, patch.y ?? seen.y) };
+    });
     if (done) {
       setTextDraft(null);
       onTextsChange(next);
@@ -2268,6 +2288,7 @@ export const VideoEditWindow: React.FC<{
   const [voiceOver, setVoiceOver] = useState(false);
   /** A look's window being drawn on the picture; and what Auto balance or Match last said. */
   const [drawingWindow, setDrawingWindow] = useState(false);
+  useKeysFirst();
   /** One colour's Pick: the next click on the picture gives the colour there. */
   const [picking, setPicking] = useState<((rgb: [number, number, number]) => void) | null>(null);
   useEffect(() => {
@@ -2434,8 +2455,12 @@ export const VideoEditWindow: React.FC<{
   );
   /** Track: a text follows the person in the picture. */
   const momentAt = (t: number) => v1SourceAt(runs, t);
-  const gradeTracker=useTextTracker(momentAt)
   const textTracker = useTextTracker(momentAt);
+  /** Stick to a thing: a box drawn on the Program, and the thing in it found in every frame. */
+  const follower = useFollower();
+  const [pickThing, setPickThing] = useState<{ id: string; done: (box: PickedBox) => void } | null>(null);
+  /** The picked clip's mask being changed on the picture, and the pen. */
+  const [maskAt, setMaskAt] = useState<{ clip: string; mask: string | null; pen: boolean } | null>(null);
   /** Pack 8: Auto reframe sets the Frame's keyframes so its window follows the speaker; V1's cuts are where it may jump. */
   const reframer = useReframer(
     () => {
@@ -2960,8 +2985,8 @@ export const VideoEditWindow: React.FC<{
   const cutSpans = useMemo(() => joinSpans([...personSpans, ...personPasses(looks)]), [personSpans, looks]);
   const { checks: personChecks, version: personVersion } = usePersonPrepare(video.url, cutSpans, playheadRef.current, runs);
   const personCut = useMemo<PersonCut>(
-    () => ({ video: () => stageRef.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null, url: video.url, version: personVersion, videoSize, frame, on: personOn, showCut, move: v1, moveKeys: v1Keys }),
-    [video.url, personVersion, videoSize, frame, personOn, showCut, v1, v1Keys]
+    () => ({ video: () => stageRef.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null, url: video.url, version: personVersion, videoSize, frame, on: personOn, showCut, move: v1, moveKeys: v1Keys, moment: (t) => v1SourceAt(runs, v1SourceTime(v1.fx, t).t) }),
+    [video.url, personVersion, videoSize, frame, personOn, showCut, v1, v1Keys, runs]
   );
 
   /** Say it (AI tools): a text's animation said in words; its draft shows on the picture and T1 while the page is open, and joins the project when kept. */
@@ -3581,10 +3606,10 @@ export const VideoEditWindow: React.FC<{
                   textsRef.current.map((t) => {
                     if (t.id !== d.id) return t;
                     const len = t.end - t.start;
-                    if (d.zone === 'start') return { ...t, start: Math.max(0, Math.min(t.end - 0.2, edgeTo(t.start))) };
+                    if (d.zone === 'start') return textFrom(t, Math.max(0, Math.min(t.end - 0.2, edgeTo(t.start))));
                     if (d.zone === 'end') return { ...t, end: Math.max(t.start + 0.2, edgeTo(t.end)) };
                     const start = Math.max(0, Math.min(length - len, t.start + dt));
-                    return { ...t, start, end: start + len };
+                    return { ...textFrom(t, start), end: start + len };
                   })
                 );
               }}
@@ -4293,7 +4318,7 @@ export const VideoEditWindow: React.FC<{
     if (m.clips.length > 0 && !insertLane.shiftClips(new Set(m.clips.map((c) => c.id)), d)) return;
     if (m.texts.length > 0) {
       const ids = new Set(m.texts.map((t) => t.id));
-      onTextsChange(textsRef.current.map((t) => (ids.has(t.id) ? { ...t, start: msOf(t.start + d), end: msOf(t.end + d) } : t)).sort((a, b) => a.start - b.start));
+      onTextsChange(textsRef.current.map((t) => (ids.has(t.id) ? { ...textFrom(t, msOf(t.start + d)), end: msOf(t.end + d) } : t)).sort((a, b) => a.start - b.start));
     }
     if (m.looks.length > 0) {
       const ids = new Set(m.looks.map((l) => l.id));
@@ -4359,7 +4384,7 @@ export const VideoEditWindow: React.FC<{
       const fresh = [...c.texts, ...c.captions.map((cue) => textOfCaption(cue, c.captionStyle ?? captionStyle, ''))].map((t) => {
         const len = t.end - t.start;
         const start = msOf(Math.max(0, at + t.start - first));
-        return { ...t, id: crypto.randomUUID(), start, end: msOf(start + len) };
+        return { ...textFrom(t, start), id: crypto.randomUUID(), end: msOf(start + len) };
       });
       onTextsChange([...textsRef.current, ...fresh].sort((a, b) => a.start - b.start));
       made.push(...fresh.map((t) => `t:${t.id}`));
@@ -4517,7 +4542,7 @@ export const VideoEditWindow: React.FC<{
       // Copies right after the last of them, their gaps kept, each with its own sound.
       const by = msOf(Math.max(...all.map((s) => s[1])) - Math.min(...all.map((s) => s[0])));
       const made: string[] = m.clips.length ? insertLane.pasteClips(m.clips, Math.min(...m.clips.map((c) => c.start)) + by).map((id) => `c:${id}`) : [];
-      const texts2 = m.texts.map((t) => ({ ...t, id: crypto.randomUUID(), start: msOf(t.start + by), end: msOf(t.end + by) }));
+      const texts2 = m.texts.map((t) => ({ ...textFrom(t, msOf(t.start + by)), id: crypto.randomUUID(), end: msOf(t.end + by) }));
       if (texts2.length) onTextsChange([...textsRef.current, ...texts2].sort((a, b) => a.start - b.start));
       const looks2 = m.looks.map((l) => ({ ...l, id: crypto.randomUUID(), start: msOf(l.start + by), end: msOf(l.end + by) }));
       if (looks2.length) changeLooks([...looks, ...looks2]);
@@ -4680,7 +4705,7 @@ export const VideoEditWindow: React.FC<{
       const duplicate = () => {
         const len = item.end - item.start;
         const start = msOf(Math.max(0, Math.min(length - len, item.end)));
-        const copy = { ...item, id: crypto.randomUUID(), start, end: msOf(start + len) };
+        const copy = { ...textFrom(item, start), id: crypto.randomUUID(), end: msOf(start + len) };
         onTextsChange([...textsRef.current, copy].sort((a, b) => a.start - b.start));
         setSelectedTextId(copy.id);
         setFocus('text');
@@ -5086,6 +5111,153 @@ export const VideoEditWindow: React.FC<{
   };
   // MotionCaption's templates are sized by the picture's width: they need its shape.
   const pictureShape = () => (framed ? framed.width / framed.height : videoSize ? videoSize.width / videoSize.height : aspect || 16 / 9);
+  /** What the frame shows, for finding which picture a thing is in. */
+  const onScreen = (): OnScreen => ({
+    clips: inserts,
+    limit: insertLimit,
+    tracks: videoTracks,
+    v1: { source: { url: proxy.url ?? video.url }, size: videoSize, moment: (t) => v1SourceAt(runs, v1SourceTime(v1.fx, t).t), frame, move: v1, keys: v1Keys, off: v1Off },
+    aspect: pictureShape(),
+  });
+  /** The playhead, held inside a text's time. */
+  const heldIn = (t: { start: number; end: number }) => Math.min(t.end - 0.001, Math.max(t.start, clock.getLiveTime?.() ?? clock.currentTime));
+  /** The picked clip's masks: which is being changed, and its own picture's size (their paths are in shares of it). */
+  const maskClip = insertLane.picked && insertLane.picked.still !== 'blur' ? insertLane.picked : null;
+  const [maskSize, setMaskSize] = useState<{ file: File; width: number; height: number } | null>(null);
+  useEffect(() => {
+    const file = maskClip?.file;
+    if (!file) return;
+    let gone = false;
+    void pictureSize(file).then((size) => !gone && size && setMaskSize({ file, ...size }));
+    return () => {
+      gone = true;
+    };
+  }, [maskClip?.file]);
+  /** Whose masks the picture shows to change: the picked clip's, or those of V1's stretch at the playhead. */
+  const v1Whole = { start: 0, end: length };
+  const v1Cut = Boolean(v1PieceNow && (v1PieceNow.start > 0.01 || v1PieceNow.end < length - 0.01));
+  const v1Masked = maskStretch(v1.fx, v1Cut && v1Scope === 'piece' ? v1PieceNow! : v1Whole, clock.currentTime);
+  const maskOwner = shown === 'main' ? 'v1' : (maskClip?.id ?? '');
+  const maskOn = maskOwner && maskAt?.clip === maskOwner ? maskAt : null;
+  const setV1Masks = (at: { start: number; end: number; from: number }, masks: PathMask[] | undefined) =>
+    onMainTransformChange?.({ ...v1Now.current.v1, fx: setV1Fx(cleanV1Fx(v1Now.current.v1.fx), at, { masks, masksFrom: masks && at.from }) }, v1Now.current.keys);
+  const keptChoices = (m: PathMask) => (m.follow ? { size: m.follow.size, turn: m.follow.turn, smooth: m.follow.smooth, flat: m.follow.flat } : {});
+  const maskShape = maskClip && maskSize?.file === maskClip.file ? maskSize : null;
+  /** A mask stuck to a thing in its own picture: the clip's, or V1's. */
+  const stickMaskTo = (id: string) => {
+    if (clock.isPlaying) onTogglePlay();
+    if (maskOwner === 'v1') {
+      const at = heldIn(v1Masked);
+      if (Math.abs(at - clock.currentTime) > 0.002) onSeek(at);
+      const stretch = { start: v1Masked.start, end: v1Masked.end, from: v1Masked.from };
+      return setPickThing({
+        id,
+        done: (box) => {
+          const job = v1MaskJob(onScreen(), stretch, box, at);
+          if (!job) return follower.say(id, 'There is no video there to follow.');
+          follower.run(id, job, (follow) => {
+            // On V1 as it is once the thing is found.
+            const now = maskStretch(v1Now.current.v1.fx, stretch, at);
+            if (now.masks) setV1Masks(now, now.masks.map((m) => (m.id === id ? stickMask(m, { ...follow, ...keptChoices(m) }, job.at) : m)));
+          });
+        },
+      });
+    }
+    if (!maskClip || !maskShape) return;
+    const end = videoInsertEnd(maskClip, insertLimit);
+    const t = Math.min(end - 0.001, Math.max(maskClip.start, clock.getLiveTime?.() ?? clock.currentTime));
+    if (Math.abs(t - clock.currentTime) > 0.002) onSeek(t);
+    setPickThing({
+      id,
+      done: (box) => {
+        const clip = insertLane.picked;
+        if (!clip) return;
+        void maskJob(clip, insertLimit, pictureShape(), box, t).then((job) => {
+          if (!job) return follower.say(id, 'This clip’s picture does not move: there is nothing to follow.');
+          follower.run(id, job, (follow) => {
+            // On the clip as it is once the thing is found.
+            const now = insertsNow.current.find((c) => c.id === clip.id);
+            if (!now) return;
+            insertLane.updateClip({ ...now, masks: cleanMasks(now.masks)?.map((m) => (m.id === id ? stickMask(m, { ...follow, ...keptChoices(m) }, job.at) : m)) });
+          });
+        });
+      },
+    });
+  };
+  /** Follow a thing: the picked clip's keyframes keep it on a thing in the picture under it. */
+  const stickClip = (what: { size: boolean; turn: boolean }) => {
+    const clip = insertLane.picked;
+    if (!clip) return;
+    if (clock.isPlaying) onTogglePlay();
+    const end = videoInsertEnd(clip, insertLimit);
+    const t = Math.min(end - 0.001, Math.max(clip.start, clock.getLiveTime?.() ?? clock.currentTime));
+    if (Math.abs(t - clock.currentTime) > 0.002) onSeek(t);
+    setPickThing({
+      id: clip.id,
+      done: (box) =>
+        void pictureUnder(onScreen(), box, t, clip.id).then((picture) => {
+          if (!picture) return follower.say(clip.id, 'There is no video under the clip there to follow.');
+          follower.run(clip.id, { ...onClock(picture, clip.start), start: 0, end: end - clip.start, at: t - clip.start, box }, (follow) => {
+            const now = insertsNow.current.find((c) => c.id === clip.id);
+            if (!now) return;
+            const base = keyBase(now);
+            const { x: _x, y: _y, zoom, rotation, ...rest } = now.keys ?? {};
+            const at = transformAt(clipTransform(now), now.keys, t - base);
+            const made = clipKeysOn({ ...follow, ...what }, at, clip.start - base);
+            insertLane.updateClip({ ...now, keys: { ...rest, ...(!what.size && zoom && { zoom }), ...(!what.turn && rotation && { rotation }), ...made } });
+          });
+        }),
+    });
+  };
+  /** A colour window kept on what is inside it at the playhead. */
+  const trackWindow = (look: VideoLook) => {
+    if (!look.window) return;
+    if (clock.isPlaying) onTogglePlay();
+    const t = heldIn(look);
+    const here = windowAt(look.window, t - look.start);
+    const box = { x: here.x, y: here.y, w: Math.min(0.6, Math.max(0.04, look.window.w)), h: Math.min(0.6, Math.max(0.04, look.window.h)) };
+    void pictureUnder(onScreen(), box, t).then((picture) => {
+      if (!picture) return follower.say(look.id, 'There is no video there to follow.');
+      follower.run(look.id, { ...onClock(picture, look.start), start: 0, end: look.end - look.start, at: t - look.start, box }, (follow) =>
+        changeLooks(looksRef.current.looks.map((l) => (l.id === look.id && l.window ? { ...l, window: { ...l.window, points: windowPointsOn(follow, here) } } : l)))
+      );
+    });
+  };
+  const maskDesk: MaskDesk = {
+    picked: maskOn?.mask ?? null,
+    onPick: (mask) => maskOwner && setMaskAt({ clip: maskOwner, mask, pen: false }),
+    pen: Boolean(maskOn?.pen),
+    onPen: (pen) => {
+      if (pen && clock.isPlaying) onTogglePlay();
+      if (maskOwner) setMaskAt({ clip: maskOwner, mask: null, pen });
+    },
+    follower,
+    sticking: pickThing?.id ?? null,
+    onStick: stickMaskTo,
+    onStickLeave: () => setPickThing(null),
+  };
+  /** Stick to a thing: the box is drawn on a still picture, inside the text's time. */
+  const stickPicked = (item: TextItem) => {
+    if (clock.isPlaying) onTogglePlay();
+    const t = heldIn(item);
+    if (Math.abs(t - clock.currentTime) > 0.002) onSeek(t);
+    setPickThing({
+      id: item.id,
+      done: (box) => {
+        const now = textsRef.current.find((x) => x.id === item.id);
+        if (!now) return;
+        const at = heldIn(now);
+        void pictureUnder(onScreen(), box, at).then((picture) => {
+          if (!picture) return follower.say(item.id, 'There is no video there to follow.');
+          follower.run(item.id, { ...onClock(picture, now.start), start: 0, end: now.end - now.start, at: at - now.start, box }, (follow) => {
+            // Found seconds later: on the text as it is then.
+            const after = textsRef.current.find((x) => x.id === item.id);
+            if (after) onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(x, { ...follow, ...(x.follow && { size: x.follow.size, turn: x.follow.turn, smooth: x.follow.smooth, hide: x.follow.hide, flat: x.follow.flat }), from: follow.from - (x.start - now.start) }, at) : x)));
+          });
+        });
+      },
+    });
+  };
   /** A title the pointer rests on, as it would be added: placed so the playhead is a little way in, past its coming in. */
   const previewTitle = (title: { make: MakeText; label: string } | null) => {
     if (!title) return showLibPreview(null);
@@ -6777,8 +6949,9 @@ export const VideoEditWindow: React.FC<{
                     busy={insertLane.importing}
                     onSeek={onSeek}
                     frameAspect={pictureShape()}
-                    tracker={textTracker}
-                    videoUrl={proxy.url ?? video.url}
+                    masks={maskDesk}
+                    maskAspect={maskShape && maskShape.width / maskShape.height}
+                    stick={{ follower, picking: pickThing?.id === insertLane.picked?.id, onPick: stickClip, onLeave: () => setPickThing(null) }}
                   />
                   )}
                   {tabNow === 'effects' && insertLane.picked && (
@@ -6803,6 +6976,21 @@ export const VideoEditWindow: React.FC<{
                     part="editor"
                     tracker={textTracker}
                     videoUrl={proxy.url ?? video.url}
+                    stick={{
+                      follower,
+                      picking: pickThing?.id === selectedTextId,
+                      onPick: stickPicked,
+                      onLeave: () => setPickThing(null),
+                      onChange: (item, follow) => onTextsChange(textsRef.current.map((t) => (t.id !== item.id ? t : follow ? { ...t, follow } : stickText(t, undefined, heldIn(t))))),
+                      stale: (item) =>
+                        !item.follow
+                          ? null
+                          : !sameView(item.follow.view, onScreen())
+                            ? 'The picture’s size or place has changed since: pick the thing again.'
+                            : !followCovers(item.follow, 0, item.end - item.start)
+                              ? 'The text shows for longer than the thing was looked for: pick it again.'
+                              : null,
+                    }}
                     section={tabNow === 'style' || tabNow === 'animation' || tabNow === 'position' || tabNow === 'time' ? tabNow : 'text'}
                     texts={textsNow}
                     selectedId={selectedTextId}
@@ -7083,7 +7271,10 @@ export const VideoEditWindow: React.FC<{
                         scope={v1Scope}
                         onScope={setV1Scope}
                         playhead={clock.currentTime}
+                        aspect={videoSize ? videoSize.width / videoSize.height : undefined}
+                        onSeek={onSeek}
                         focus={clipFocus}
+                        masks={maskDesk}
                       />
                     </div>
                     </>
@@ -7102,25 +7293,14 @@ export const VideoEditWindow: React.FC<{
                         <div className="flex flex-col items-start gap-1.5">
                           <button
                             type="button"
-                            onClick={() => {
-                              if (gradeTracker.progress !== null) return gradeTracker.stop();
-                              const win = pickedLook.window!;
-                              gradeTracker.run({ url: proxy.url ?? video.url, start: pickedLook.start, end: pickedLook.end, x: win.x, y: win.y, mode: 'spot' }, (keys) => {
-                                const count = Math.min(32, keys.x.length, keys.y.length);
-                                const points = Array.from({ length: count }, (_, i) => {
-                                  const j = Math.round((i * (keys.x.length - 1)) / Math.max(1, count - 1));
-                                  return { t: keys.x[j].t, x: keys.x[j].v, y: keys.y[j].v };
-                                });
-                                changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id && l.window ? { ...l, window: { ...l.window, points } } : l)));
-                              });
-                            }}
-                            title="Finds what is at the window's middle through the look, and keeps the window on it"
+                            onClick={() => (follower.busy?.id === pickedLook.id ? follower.stop() : trackWindow(pickedLook))}
+                            title="Finds what is inside the window at the playhead all through the look, and keeps the window on it"
                             className="h-7 px-2.5 rounded-md border border-edge text-[11px] text-slate-200 hover:bg-white/5 cursor-default"
                           >
-                            {gradeTracker.progress !== null ? `Stop tracking · ${Math.round(gradeTracker.progress * 100)} %` : pickedLook.window.points?.length ? 'Track again' : 'Track the window'}
+                            {follower.busy?.id === pickedLook.id ? `Stop tracking · ${Math.round(follower.busy.share * 100)} %` : pickedLook.window.points?.length ? 'Track again' : 'Track the window'}
                           </button>
                           {pickedLook.window.points?.length ? <span className="text-[11px] text-slate-400">Follows through {pickedLook.window.points.length} points. Moving it by hand lets go.</span> : null}
-                          {gradeTracker.note && <span className="text-[11px] text-slate-400">{gradeTracker.note}</span>}
+                          {follower.note?.id === pickedLook.id && <span className="text-[11px] text-slate-400">{follower.note.text}</span>}
                         </div>
                       )
                     }
@@ -7240,7 +7420,7 @@ export const VideoEditWindow: React.FC<{
                   copyTip="Copy its look and animation: font, size, colours, effect, how it comes in, moves and goes (not its words, place or time)"
                   onCopy={() => {
                     // Everything but what makes it this text: its words, place, time, lane and keyframes.
-                    const { id: _id, text: _text, sub: _sub, start: _start, end: _end, x: _x, y: _y, behind: _behind, screen: _screen, copy: _copy, keys: _keys, tracked: _tracked, lottie: _lottie, comp: _comp, words: _words, swaps: _swaps, ...look } = pickedText;
+                    const { id: _id, text: _text, sub: _sub, start: _start, end: _end, x: _x, y: _y, behind: _behind, screen: _screen, copy: _copy, keys: _keys, tracked: _tracked, follow: _follow, lottie: _lottie, comp: _comp, words: _words, swaps: _swaps, ...look } = pickedText;
                     setCopiedTextLook(look);
                   }}
                   onPaste={copiedTextLook ? () => onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? { ...t, ...copiedTextLook } : t))) : null}
@@ -7491,6 +7671,45 @@ export const VideoEditWindow: React.FC<{
                   {/* Say it's draft while the video stands still: coming, staying and going, over and over */}
                   {sayDraft && !clock.isPlaying && !preview && sayDraft.start <= clock.currentTime && clock.currentTime < sayDraft.end && (
                     <TextMotionCanvas bare item={sayDraft} playing className="absolute inset-0 w-full h-full pointer-events-none" />
+                  )}
+                  {shown === 'text' && tabNow === 'position' && pickedText?.follow && !pickThing && clock.currentTime >= pickedText.start && clock.currentTime < pickedText.end && <FollowTrail follow={pickedText.follow} from={pickedText.start} clock={clock} onChange={(follow) => onTextsChange(textsRef.current.map((t) => (t.id === pickedText.id ? { ...t, follow } : t)))} />}
+                  {!pickThing && (maskOn?.mask || maskOn?.pen) && (shown === 'main' ? tabNow === 'video' && videoSize && onMainTransformChange && !v1Off : shown === 'clip' && maskClip && maskShape && tabNow !== 'color' && tabNow !== 'file') && (
+                    <MaskOverlay
+                      owner={maskOwner}
+                      {...(shown === 'main'
+                        ? {
+                            masks: v1Masked.masks,
+                            onChange: (masks: PathMask[]) => setV1Masks(v1Masked, masks),
+                            span: v1Masked,
+                            base: v1Masked.start - v1Masked.from,
+                            ratio: videoSize!.width / videoSize!.height,
+                            layAt: (t: number) => layV1(videoSize!, frame, transformAt(v1, v1Keys, t), t),
+                          }
+                        : {
+                            masks: maskClip!.masks,
+                            onChange: (masks: PathMask[]) => insertLane.updateClip({ ...maskClip!, masks }),
+                            span: { start: maskClip!.start, end: videoInsertEnd(maskClip!, insertLimit) },
+                            base: keyBase(maskClip!),
+                            ratio: maskShape!.width / maskShape!.height,
+                            layAt: (t: number) => layClip(maskShape!, pictureShape(), transformAt(clipTransform(maskClip!), maskClip!.keys, t - keyBase(maskClip!))),
+                          })}
+                      aspect={pictureShape()}
+                      clock={clock}
+                      picked={maskOn.mask}
+                      onPick={maskDesk.onPick}
+                      pen={maskOn.pen}
+                      onPenDone={() => setMaskAt({ clip: maskOwner, mask: null, pen: false })}
+                    />
+                  )}
+                  {pickThing && (
+                    <PickThing
+                      aspect={pictureShape()}
+                      onLeave={() => setPickThing(null)}
+                      onPick={(box) => {
+                        setPickThing(null);
+                        pickThing.done(box);
+                      }}
+                    />
                   )}
                   {panels.chat && <MarkPlace aspect={pictureShape()} mark={chat.state.mark} marking={chat.state.marking} onMark={(mark) => chatStore.set({ mark })} onEnd={() => chatStore.set({ marking: false })} />}
                   {preview?.motionText && <TextMotionCanvas bare item={preview.motionText} playing className="absolute inset-0 w-full h-full pointer-events-none" />}

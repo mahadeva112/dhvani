@@ -24,6 +24,7 @@ import {
 import { captionIndexAt, captionWordTimes, sayingWordAt, type SaidWord } from '../services/videoEdit';
 import { pickTextPart, useTextPart } from '../services/textPartPick';
 import type { TextPartKey, TextPartRect } from '../services/textDeco';
+import { followFrameAt, followPoint, isFlat } from '../services/follow';
 import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, textHasShapes, textPartsOf, textPlacedAt, textMotion, pickedMotion, type TextItem } from '../services/textOverlay';
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
@@ -31,6 +32,8 @@ import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/vid
 
 /** What the overlay needs to cut the speaker out of the picture for texts on T2. */
 export interface PersonCut {
+  /** The moment of its file the video shows at a time of the timeline; the same moment when left out. */
+  moment?: (t: number) => number | null;
   /** The video element showing V1 now. */
   video: () => HTMLVideoElement | null;
   /** V1's address: its frames' kept cuts (maskStoreFor). */
@@ -258,23 +261,35 @@ export const CaptionOverlay: React.FC<{
     // While paused, the picked text shows whole, so it can be seen as it is edited; playing, it moves as in the MP4.
     const onScreen = texts
       .filter((item) => item.start <= t && t < item.end)
-      .map((item) => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? pickedMotion(item, t) : textMotion(item, t) }));
+      .map((item): { item: TextItem; motion: ReturnType<typeof pickedMotion> } => ({ item, motion: !clock.isPlaying && item.id === selectedTextId ? pickedMotion(item, t) : textMotion(item, t) }));
     const behind = onScreen.filter(({ item }) => item.behind);
+    /** Hears each frame `video` puts on screen. */
+    const listenTo = (video: HTMLVideoElement | null) => {
+      if (video === listening.current) return;
+      listening.current?.removeEventListener('seeked', onSeeked.current);
+      listening.current?.removeEventListener('loadeddata', onSeeked.current);
+      video?.addEventListener('seeked', onSeeked.current);
+      video?.addEventListener('loadeddata', onSeeked.current);
+      listening.current = video;
+      shownFrame.current = null;
+      if (video) watchFrames(video);
+    };
+    // Stuck to a thing in V1: while it plays, where that is in the frame on screen, which may be a frame off the clock.
+    if (clock.isPlaying && person && onScreen.some(({ item }) => item.follow?.view?.startsWith('v1:'))) {
+      const shown = person.video();
+      listenTo(shown);
+      const at = shownFrame.current?.video === shown ? shownFrame.current?.mediaTime : undefined;
+      const now = person.moment ? person.moment(t) : t;
+      const off = at !== undefined && now !== null ? at + 0.004 - now : 0;
+      if (Math.abs(off) < 0.2) for (const o of onScreen) if (o.item.follow?.view?.startsWith('v1:')) o.motion = { ...o.motion, at: (t + off - o.item.start) * 1000 };
+    }
     // The frame the person is cut from: the one the video shows now.
     let cutFrom: HTMLVideoElement | null = null;
     let cutKey = '';
     let cutFrame = 'none';
     if (behind.length > 0 && person?.on) {
       cutFrom = person.video();
-      if (cutFrom !== listening.current) {
-        listening.current?.removeEventListener('seeked', onSeeked.current);
-        listening.current?.removeEventListener('loadeddata', onSeeked.current);
-        cutFrom?.addEventListener('seeked', onSeeked.current);
-        cutFrom?.addEventListener('loadeddata', onSeeked.current);
-        listening.current = cutFrom;
-        shownFrame.current = null;
-        if (cutFrom) watchFrames(cutFrom);
-      }
+      listenTo(cutFrom);
       const store = maskStoreFor(person.url);
       const shownAt = shownFrame.current?.video === cutFrom ? shownFrame.current.mediaTime : cutFrom?.currentTime;
       // The frame by number once its rate is known (the kept cuts are by number), else by its time.
@@ -285,7 +300,7 @@ export const CaptionOverlay: React.FC<{
     const key =
       `${index}:${saying}:${Math.round(motion.inShare * 40)}:${Math.round(motion.outShare * 40)}:${cue ? captionFrameKey(anim, cue.text, styleForCue(style, cue.look)) : ''}` +
       onScreen
-        .map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}:${m.ms === undefined ? 's' : textFrameKey(item, m.ms)}`)
+        .map(({ item, motion: m }) => `|${item.id}:${Math.round(m.inShare * 40)}:${Math.round(m.outShare * 40)}:${Math.round(m.loopPhase * 60)}:${m.ms === undefined ? 's' : textFrameKey(item, m.ms)}${m.at !== undefined && item.follow ? `@${followFrameAt(item.follow, m.at / 1000)}` : ''}`)
         .join('') +
       `|p${cutKey}|c${coversReady(onScreen.map((o) => o.item)) ? 1 : 0}`;
     if (!force && key === drawn.current) return;
@@ -501,7 +516,9 @@ export const CaptionOverlay: React.FC<{
             target.addEventListener('pointermove', move);
             target.addEventListener('pointerup', up);
           };
-          const turn = item.rotation ?? 0;
+          // How far the thing it is stuck to has turned it, over its own turn.
+          const stuckTurn = item.follow && !isFlat(item.follow) ? followPoint(item.follow, (clock.getLiveTime?.() ?? clock.currentTime) - item.start, 0, 0).turn : 0;
+          const turn = (item.rotation ?? 0) + stuckTurn;
           const titled = Boolean(item.title) && item.title !== 'none';
           /** A handle dragged: corners size the text (and its box), sides set its box's width or height, the knob turns it. */
           const startHandle = (kind: HandleKind) => (e: React.PointerEvent<HTMLSpanElement>) => {
@@ -538,7 +555,7 @@ export const CaptionOverlay: React.FC<{
                 if (deg > 180) deg -= 360;
                 if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
                 else if (!ev.altKey) for (const snap of [-180, -90, 0, 90, 180]) if (Math.abs(deg - snap) < 2.5) deg = snap;
-                deg = Math.round(deg * 10) / 10;
+                deg = Math.round((deg - stuckTurn) * 10) / 10;
                 return { rotation: deg === 0 ? undefined : deg === -180 ? 180 : deg };
               }
               if (kind === 'nw' || kind === 'ne' || kind === 'sw' || kind === 'se') {

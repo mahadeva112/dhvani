@@ -156,7 +156,8 @@ const pasteText = (t: TextItem, start: number, elsewhere: boolean, id: string): 
   const made: TextItem = { ...t, id, start: ms(Math.max(0, start)), end: ms(Math.max(0, start) + t.end - t.start) };
   if (!elsewhere) return made;
   // Words that stood over the other video's own: here there is nothing under them to hide, nor that script's line.
-  const { screen: _screen, cover: _cover, ...own } = made;
+  // Nor is the thing it was stuck to there.
+  const { screen: _screen, cover: _cover, follow: _follow, ...own } = made;
   return own;
 };
 
