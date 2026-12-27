@@ -92,6 +92,9 @@ The first launch installs dependencies (about a minute), then opens
 Requires [Node.js 20+](https://nodejs.org). ffmpeg is fetched automatically; without it, video files
 are uploaded whole instead of having their audio extracted.
 
+AI apps start `mcp/server.js` in the unpacked folder with `node`, once the first launch has installed the
+dependencies. Motion titles made by an AI app need Node.js 22.18 or newer.
+
 ### Docker
 
 ```bash
