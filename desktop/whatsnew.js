@@ -5,7 +5,7 @@
  */
 window.WHATS_NEW = [
   {
-    version: '1.6.76',
+    version: '1.6.77',
     changes: [
       'A text can stick to a moving thing. Pick the text, Position › Stick to a thing › Pick a thing, and draw a box round it: the text goes with it, bigger and smaller too. On a sign or a screen, turn on Lie flat on it and the text leans with it. Clips and masks can stick to things too.',
       'Masks with curves, on clips and on the video itself: Video › Masks in the Inspector. Ellipse, Rectangle or Pen, several together (Add, Subtract, Intersect, Difference), with a soft edge, expansion, opacity and keyframes. DaVinci Resolve gets a masked clip already cut out.',
