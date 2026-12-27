@@ -98,6 +98,26 @@ export const clipColoursOf = (hex: string): ClipColours => {
   return made;
 };
 
+/** A track's quiet colours from afar, where its lines are too narrow for a colour each (services/farView.ts). */
+export type TrackTone = { body: string; wave: string };
+const toneOf = (chroma: number, hue: number, wave: number, depth: number, deep: number): TrackTone => {
+  const h = (hue * Math.PI) / 180;
+  return { body: hexOfOklch(depth, deep, h), wave: hexOfOklch(wave, chroma, h) };
+};
+export const TRACK_TONES: { original: TrackTone; dub: TrackTone } = {
+  original: toneOf(0.055, 222, 0.72, 0.285, 0.024),
+  dub: toneOf(0.115, 283, 0.77, 0.32, 0.068),
+};
+
+/** `a` turned into `b` by `k` (0 to 1), both hex. */
+export const mixHex = (a: string, b: string, k: number) => {
+  if (k <= 0) return a;
+  if (k >= 1) return b;
+  const [x, y] = [parseInt(a.slice(1), 16), parseInt(b.slice(1), 16)];
+  const at = (shift: number) => Math.round(((x >> shift) & 255) * (1 - k) + ((y >> shift) & 255) * k);
+  return `#${((at(16) << 16) | (at(8) << 8) | at(0)).toString(16).padStart(6, '0')}`;
+};
+
 /** Every sound clip in DaVinci's green, when that is picked for Clip colours: a mid-tone body under a near-white wave. */
 export const DAVINCI_AUDIO = '#4fc07f';
 

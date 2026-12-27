@@ -7,6 +7,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The timeline from afar: passages, not a barcode
+
+- **Zoomed out on a long dub, lines too narrow to tell apart are drawn joined into passages**, in one quiet colour a track, on the Dub page, in Audio edit and in Video edit, captions too. An hour of 532 lines shows as some 26 clips. Zooming in opens them, and each line's own colour comes back a little at a time.
+- **Only the drawing joins.** No line's time, words or cuts change. A line with no voice and a break of music stay open as gaps.
+- The wave has two layers from afar: the loudest pale, the average bright.
+- **From afar a click picks the one line under the pointer, and it lights up; a drag moves nothing.** Lines are trimmed and dragged once they stand by themselves. Several picked together still move from afar.
+- The Dub page's lines are clips in their colours, as in the editors, and its scroll bar is plain.
+- Zooming a long dub in and out draws faster: one picture a track instead of one for every line.
+
+### Track heads: no words over each other
+
+- **A track's level stays on one line.** "-24.5 dB" broke in two, pushed the name down and put it over "1 Clip".
+
 ### Retake: the words first, every take against the slot
 
 - **The line's words are the biggest thing in the window**, with no box around them. The thin line under them shows how much of the slot they fill, and turns amber when they run past it.

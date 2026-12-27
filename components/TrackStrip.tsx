@@ -106,7 +106,7 @@ export const TrackStrip: React.FC<{
           onDoubleClick={() => onLevelChange({ db: 0 })}
           className={`flex-1 min-w-0 h-1 accent-indigo-400 cursor-default transition-opacity ${heard ? '' : 'opacity-40'}`}
         />
-        <span data-calm-hover className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatDb(level.db)}</span>
+        <span data-calm-hover className="shrink-0 min-w-[3.25rem] whitespace-nowrap text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatDb(level.db)}</span>
       </span>
       <LevelMeter getPeak={getPeak} isPlaying={isPlaying && heard} />
     </div>

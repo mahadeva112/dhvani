@@ -491,7 +491,26 @@ export const peakRange = (p: Peaks, i0: number, i1: number): { hi: number; lo: n
   return { hi, lo };
 };
 
-export type DrawPeaksOptions = DrawWaveOptions;
+/**
+ * How loud [i0, i1) is on the whole, 0 to 1: the middle of its short blocks'
+ * peaks (about 20 ms each), so a stretch of talk with pauses reads lower than one without.
+ * Null where the stretch is too short to hold blocks: its peak says it all.
+ */
+export const meanRange = (p: Peaks, i0: number, i1: number): number | null => {
+  const level = p.levels.find((l) => l.size >= 1024) ?? p.levels[p.levels.length - 1];
+  if (!level) return null;
+  const b0 = Math.max(0, Math.floor(i0 / level.size));
+  const b1 = Math.min(level.max.length, Math.floor(i1 / level.size));
+  if (b1 - b0 < 2) return null;
+  let sum = 0;
+  for (let k = b0; k < b1; k++) sum += Math.max(level.max[k], -level.min[k]);
+  return sum / (b1 - b0) / Q;
+};
+
+export type DrawPeaksOptions = DrawWaveOptions & {
+  /** Only as far out as the sound is on average (meanRange): the bright heart of a wave seen from afar. */
+  mean?: boolean;
+};
 
 /**
  * Draws `peaks` into the box as a video editor's timeline does: one solid
@@ -581,6 +600,13 @@ export const drawPeaks = (ctx: CanvasRenderingContext2D, peaks: Peaks | null, o:
     const i0 = Math.floor((t0 - s0) * peaks.rate);
     const r = peakRange(peaks, i0, Math.max(i0 + 1, Math.floor((t1 - s0) * peaks.rate)) + 1);
     const g = gainAt(tm);
+    if (r && o.mean) {
+      const mean = meanRange(peaks, i0, Math.floor((t1 - s0) * peaks.rate));
+      if (mean !== null) {
+        r.hi = Math.min(r.hi, mean);
+        r.lo = Math.max(r.lo, -mean);
+      }
+    }
     if (!r || (quiet(r.hi * g) && quiet(r.lo * g))) continue;
     // Rounded to the nearest pixel, not outward, so faint noise isn't drawn a pixel thicker each side.
     const y0 = Math.round(yOf(r.hi * g));

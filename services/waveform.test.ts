@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computePeaks, peakRange, peaksBuilder, type StreamedAudio } from './waveform.ts';
+import { computePeaks, meanRange, peakRange, peaksBuilder, type StreamedAudio } from './waveform.ts';
 
 const fakeBuffer = (data: Float32Array, sampleRate = 48000) =>
   ({ getChannelData: () => data, sampleRate, length: data.length }) as unknown as AudioBuffer;
@@ -83,4 +83,13 @@ test('without its samples held, a stretch reads from the finest blocks it touche
   assert.ok(Math.abs((peakRange(peaks, 50_000, 50_020)?.hi ?? 0) - 0.9) <= 1 / Q);
   assert.ok(Math.abs((peakRange(peaks, 10_000, 90_000)?.hi ?? 0) - 0.9) <= 1 / Q);
   assert.equal(peakRange(peaks, 200_000, 300_000), null);
+});
+
+test('meanRange: a stretch half silent is half as loud on the whole, and a short one has no mean', () => {
+  const data = new Float32Array(1024 * 40);
+  for (let i = 0; i < data.length; i++) data[i] = Math.floor(i / 1024) % 2 ? 0 : i % 2 ? 0.8 : -0.8;
+  const peaks = computePeaks(fakeBuffer(data));
+  const mean = meanRange(peaks, 0, data.length);
+  assert.ok(mean !== null && Math.abs(mean - 0.4) < 0.001, String(mean));
+  assert.equal(meanRange(peaks, 0, 1500), null);
 });

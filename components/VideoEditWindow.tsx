@@ -91,7 +91,8 @@ import { TallIcon } from './InspectorCard';
 import { useAppBarHeight, useStepHeaderSlot } from './stepHeaderSlot';
 import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
-import { clipColoursOf } from './lineColors';
+import { clipColoursOf, mixHex } from './lineColors';
+import { passageRuns } from '../services/farView';
 import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
 import { Select } from './Select';
@@ -414,7 +415,8 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 };
 
 /** A caption being dragged on its lane. */
-type CaptionDrag = { index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
+/** `still`: from afar, a press that only picks. */
+type CaptionDrag = { still?: boolean; index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
 
 type PanelId = 'icons' | 'sfx' | 'media' | 'captions' | 'style' | 'text' | 'speech' | 'motion' | 'clipfx' | 'titles' | 'filters' | 'transitions' | 'mix' | 'audio' | 'generate';
 /** Top to bottom on the timeline: captions, then texts, then the video tracks, as titles sit over pictures in Resolve. */
@@ -3371,7 +3373,9 @@ export const VideoEditWindow: React.FC<{
     };
     // Captions that animate show the animation's name under their words.
     const moving = Boolean(captionStyle.motion || captionStyle.smart.on || captionStyle.pattern.ids.length || cues.some((c) => c.motion));
-    const captionLane = ({ pct, windowSeconds, onScreen, timeAt, dubHueAt }: LaneClock) => {
+    const captionLane = ({ pct, windowSeconds, onScreen, timeAt, dubHueAt, far: laneFar }: LaneClock) => {
+      // From afar the captions are joined as the dub's lines under them are (Mock B, 2026-12-27), and one is only picked.
+      const joined = laneFar?.view.far ? laneFar : null;
       const press = (index: number) => (e: React.PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         e.stopPropagation();
@@ -3385,11 +3389,13 @@ export const VideoEditWindow: React.FC<{
           return;
         }
         const box = e.currentTarget.getBoundingClientRect();
-        if (captionZoneAt(e.clientX - box.left, box.width) === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`s:${index}`, e, { timeAt, windowSeconds })) return;
+        const zone = joined ? 'move' : captionZoneAt(e.clientX - box.left, box.width);
+        if (zone === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`s:${index}`, e, { timeAt, windowSeconds })) return;
         const laneWidth = e.currentTarget.parentElement?.getBoundingClientRect().width || box.width || 1;
         drag.current = {
           index,
-          zone: captionZoneAt(e.clientX - box.left, box.width),
+          still: Boolean(joined),
+          zone,
           t0: timeAt(e.clientX),
           x0: e.clientX,
           moved: false,
@@ -3399,7 +3405,7 @@ export const VideoEditWindow: React.FC<{
       };
       const move = (e: React.PointerEvent<HTMLDivElement>) => {
         const d = drag.current;
-        if (!d) return;
+        if (!d || d.still) return;
         if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
         d.moved = true;
         setDraft(dragCaption(captionsRef.current, d.index, d.zone, timeAt(e.clientX) - d.t0, { snaps: [playheadRef.current], snapWithin: d.snapWithin, total, words: captionWordsRef.current }));
@@ -3425,6 +3431,9 @@ export const VideoEditWindow: React.FC<{
       // While the picked things are dragged together, the picked captions go with them.
       const shown = groupShift && groupIds.captions.size > 0 ? cues.map((c, n) => (groupIds.captions.has(String(n)) ? { ...c, start: c.start + groupShift, end: c.end + groupShift } : c)) : cues;
       const held = holdCaptionGaps(shown, holdWith);
+      const farCues = joined
+        ? shown.map((cue, n) => ({ from: cue.start, to: cue.end, line: -1 - n, hue: undefined, ...joined.under(cue.start, cue.end), off: Boolean(cue.off) }))
+        : [];
       return (
         <div
           className="absolute inset-0"
@@ -3434,7 +3443,7 @@ export const VideoEditWindow: React.FC<{
           }}
         >
           {/* Held on screen until the next caption, with no voice under it: drawn hatched, behind the captions. */}
-          {held.map((h, n) =>
+          {!joined && held.map((h, n) =>
             h.end > shown[n].end + 0.01 && onScreen(shown[n].end, h.end) ? (
               <span
                 key={`hold-${n}`}
@@ -3448,12 +3457,28 @@ export const VideoEditWindow: React.FC<{
               />
             ) : null
           )}
+          {joined &&
+            passageRuns(farCues, (c) => joined.view.passageOf(c.line), joined.view.gap, (c) => `${c.off}`).map(({ from, to, items: [{ hue, off }] }) =>
+              onScreen(from, to) ? (
+                <span
+                  key={from}
+                  aria-hidden="true"
+                  data-caption-passage=""
+                  className={`absolute top-1 bottom-1 rounded-[3px] border border-black/40 pointer-events-none ${off ? 'opacity-40' : ''}`}
+                  style={{
+                    left: `${pct(from)}%`,
+                    width: `max(1px, calc(${((to - from) / windowSeconds) * 100}% - 1px))`,
+                    background: hue ? mixHex(joined.tone.body, clipColoursOf(hue).body, joined.view.near) : '#3a3c42',
+                  }}
+                />
+              ) : null
+            )}
           {shown.map((cue, n) => {
             if (!onScreen(cue.start, cue.end)) return null;
             // Link off: a caption moved off its voice (or left behind by it) says by how much; a click on that puts it back.
             const off = captionVoiceOffset?.(cue) ?? null;
             // The colour of its dub line, as the clip under it is drawn (Clip colours: By line).
-            const hue = dubHueAt?.(cue.start, cue.end);
+            const hue = joined ? undefined : dubHueAt?.(cue.start, cue.end);
             const lit = n === active || n === picked || groupIds.captions.has(String(n));
             return (
               <div
@@ -3478,7 +3503,7 @@ export const VideoEditWindow: React.FC<{
                     ? `${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice`
                     : 'On the voice: starts on its first word, ends on its last'
                 }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'} · drag an edge to go word by word · click to go there`}
-                className={`@container group absolute top-1 bottom-1 min-w-[3px] rounded-[3px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
+                className={joined ? `absolute top-1 bottom-1 rounded-[1px] cursor-default touch-none select-none ${lit ? 'min-w-[3px] bg-white/45 z-10' : off !== null ? 'min-w-[2px] bg-amber-400/60' : 'hover:bg-white/30'}` : `@container group absolute top-1 bottom-1 min-w-[3px] rounded-[3px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   hue
                     ? `text-white hover:brightness-125 ${lit ? '!border-slate-200' : ''}`
                     : lit
@@ -3491,6 +3516,7 @@ export const VideoEditWindow: React.FC<{
                   ...(hue && { background: clipColoursOf(hue)[lit ? 'lit' : 'body'], borderColor: clipColoursOf(hue).band }),
                 }}
               >
+                {!joined && <>
                 <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
                 {/* Mock C: grey boxes as DaVinci's subtitles; the words only where a box has room for them (the tip always has them) */}
                 <span className="@max-[72px]:invisible">{cue.text.replace(/\n/g, ' ')}</span>
@@ -3512,6 +3538,7 @@ export const VideoEditWindow: React.FC<{
                     {Math.abs(off).toFixed(2)} s
                   </span>
                 )}
+                </>}
               </div>
             );
           })}

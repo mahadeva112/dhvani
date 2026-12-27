@@ -15,10 +15,29 @@ const SIX = [
 ] as const;
 /** ?long: the six lines again every 25 s for ten minutes, to time scrolling and zooming a long project. */
 const REPEATS = new URLSearchParams(location.search).has('long') ? 24 : 1;
-export const TOTAL = REPEATS > 1 ? REPEATS * 25 : 30;
-export const LINES: (readonly [number, number, string, string])[] = Array.from({ length: REPEATS }, (_, r) =>
+/**
+ * ?talk: about an hour by one speaker, 700 lines as a real talk has them, with a break of music and a line that was
+ * never voiced, to look at the timeline from afar. ?talk=60 for fewer lines.
+ */
+const TALK = new URLSearchParams(location.search).get('talk');
+const talk = (() => {
+  if (TALK === null) return null;
+  let seed = 11;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  let t = 0;
+  return Array.from({ length: Number(TALK) || 700 }, (_, i) => {
+    const from = t + (i % 170 === 169 ? 14 : rnd() < 0.08 ? 1.6 + rnd() : 0.25 + rnd() * 0.7);
+    t = from + 1.4 + rnd() * 3.5;
+    return [from, t, 'Priya', SIX[i % 6][3]] as const;
+  });
+})();
+/** The line ?talk leaves without a voice. */
+const UNVOICED = talk ? Math.floor(talk.length * 0.8) : -1;
+export const LINES: (readonly [number, number, string, string])[] = talk ?? Array.from({ length: REPEATS }, (_, r) =>
   SIX.map(([s, e, who, text]) => [s + r * 25, e + r * 25, who, text] as const)
 ).flat();
+
+export const TOTAL = talk ? Math.ceil(LINES[LINES.length - 1][1]) + 2 : REPEATS > 1 ? REPEATS * 25 : 30;
 
 export const bank: SyncBank = {
   bankId: 'bench',
@@ -39,7 +58,7 @@ export const bank: SyncBank = {
     crossfade: 0,
     dropped: 0,
     locked: false,
-  })),
+  })).filter((_, i) => i !== UNVOICED),
 };
 
 /** The bank's own sound, made up: words that rise and fall, so the dub's clips have a wave to draw. */
@@ -52,7 +71,8 @@ export const bankWav = (() => {
   view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, 'data'); view.setUint32(40, n * 2, true);
   for (let i = 0; i < n; i += 1) {
     const t = i / RATE;
-    const word = Math.abs(Math.sin(t * 7.3)) ** 1.5 * (0.35 + 0.65 * Math.abs(Math.sin(t * 1.9)));
+    const loud = talk ? 0.35 + 0.65 * Math.abs(Math.sin(Math.floor(t / 5) * 12.9898)) : 1;
+    const word = loud * Math.abs(Math.sin(t * 7.3)) ** 1.5 * (0.35 + 0.65 * Math.abs(Math.sin(t * 1.9)));
     view.setInt16(44 + i * 2, 24000 * word * Math.sin(t * 1100) * (0.7 + 0.3 * Math.sin(t * 173)), true);
   }
   return new Blob([view.buffer], { type: 'audio/wav' });
@@ -73,12 +93,12 @@ export const report = {
     sourceText: text,
     srcStart: s - 0.1,
     srcEnd: e + 0.1,
-    placedStart: s,
-    placedEnd: e,
+    placedStart: i === UNVOICED ? null : s,
+    placedEnd: i === UNVOICED ? null : e,
     offset: 0,
     overrun: 0,
     inSync: true,
-    silent: false,
+    silent: i === UNVOICED,
     exceeded: false,
     exceededBy: 0,
     short: false,

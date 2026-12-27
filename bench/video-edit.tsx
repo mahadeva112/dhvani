@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView, type VideoTimelineBridge } from '../components/SyncEditTimeline';
 import type { AudioFileInfo, AudioTrack, SyncEdits } from '../services/syncEditModel';
 import type { SpeakerMonitor } from '../components/SyncEditTimeline';
-import { bank, bankWav, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
+import { LINES, bank, bankWav, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from '../components/stepHeaderSlot';
@@ -72,6 +72,8 @@ const StandIn: React.FC<{ lanes: ExtraLane[]; onDropVideo: (files: File[]) => vo
 
 // ?real: the real Edit timing under the window, on a made-up dub, as the app draws it.
 const REAL = new URLSearchParams(location.search).has('real');
+// ?real&talk: an hour of lines with a caption each, to see the timeline from afar.
+const TALK = new URLSearchParams(location.search).has('talk');
 // ?video=/tmp/screen-text/demo.mp4: another video under the window (the Screen page's test video has English words burned in).
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
 const ORIGINAL = REAL ? makeOriginal() : null;
@@ -127,7 +129,7 @@ const RealTimeline: React.FC<{ total: number; dub: BenchDub; onDub: (patch: Part
       onSeek={onSeek}
       onPlayFrom={onSeek}
       onClose={() => {}}
-      renderTrackHead={(_track, label, dot, badge) => <TrackStrip label={label} dot={dot} badge={badge} level={{ db: 0, muted: false }} soloed={false} heard onLevelChange={() => {}} onSolo={() => {}} isPlaying={false} />}
+      renderTrackHead={(track, label, dot, badge) => <TrackStrip label={label} dot={dot} badge={badge} level={{ db: track === 'source' ? -24.5 : 1, muted: false }} soloed={false} heard onLevelChange={() => {}} onSolo={() => {}} isPlaying={false} />}
       speakerLanes={speakerLanes}
       extraLanes={lanes}
       onDropVideo={onDropVideo}
@@ -232,7 +234,7 @@ const Bench = () => {
   const [videoFormat, setVideoFormat] = useState<BatchJob['videoFormat']>(null);
   const [mainMove, setMainMove] = useState<ClipTransform>({ zoom: 1, x: 0, y: 0, rotation: 0 });
   const [mainKeys, setMainKeys] = useState<ClipKeys | null>(null);
-  const [captions, setCaptions] = useState<EditedSubtitle[]>([
+  const [captions, setCaptions] = useState<EditedSubtitle[]>(TALK ? LINES.map(([start, end, , text]) => ({ start, end, text })) : [
     { start: 0.8, end: 3.2, text: 'नमस्ते, मैं प्रिया हूँ' },
     { start: 3.6, end: 6.4, text: 'आज हम बात करेंगे' },
     { start: 9, end: 12, text: 'आवाज़ के बारे में' },

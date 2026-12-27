@@ -65,11 +65,12 @@ const VIDEO_PLAY_KEYS = 'Space: play or pause · J ◀ K ■ L ▶ (again: 2×, 
 import { MarkerFlags, MarkerLines, markerBeside, newMarker, sortMarkers } from './TimelineMarkers';
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
+import { PassageLane, useFarView, type FarView, type PassagePart } from './PassageLane';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
 import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
-import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, hueOf, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
+import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, TRACK_TONES, clipColoursOf, hueOf, mixHex, type TrackTone, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
 import { copiedNow, fromElsewhere, setCopied, type CopiedPart, type CopiedStretch } from '../services/projectClipboard';
@@ -270,6 +271,8 @@ const newPartId = (key: string) => `${key}#${Date.now().toString(36)}${(partCoun
 
 /** Sounds from files (music, effects) with clips coloured by line: a quiet grey, so only the lines have colour. The track's own colour is on its head. */
 const FILE_HUE = '#8f949e';
+/** The dub from afar with Clip colours = DaVinci green. */
+const GREEN_TONE = { body: timelineClipOf(DAVINCI_AUDIO).body, wave: timelineClipOf(DAVINCI_AUDIO).wave };
 
 /** One part on the dub lane, with the line it belongs to. */
 type Chunk = {
@@ -482,6 +485,18 @@ const sameEdits = (a: SyncEdits | null | undefined, b: SyncEdits | null | undefi
 /** Height of the darker band along a clip's foot that carries its name. */
 const NAME_BAND_PX = 16;
 
+/** A part's level at `at` seconds into it as played: its gain, and its fades at the ends. */
+const levelAt = ({ from, to, rate, gainDb, fadeIn, fadeOut }: SyncEditPart) => {
+  const length = (to - from) / rate;
+  const gain = 10 ** (gainDb / 20);
+  return (at: number) => {
+    let level = gain;
+    if (fadeIn > 0) level *= Math.min(1, at / fadeIn);
+    if (fadeOut > 0) level *= Math.min(1, (length - at) / fadeOut);
+    return level;
+  };
+};
+
 /**
  * A part's waveform, as it will play: its stretch of the bank, with its gain
  * and fades. Drawn as a video editor's timeline draws audio: a pale wave in
@@ -541,7 +556,7 @@ const PartWave: React.FC<{
     ctx.fillRect(0, Math.round((mid - height / 4) * dpr) / dpr, w, hair);
     ctx.fillRect(0, Math.round((mid + height / 4) * dpr) / dpr, w, hair);
     if (!data || data.seconds <= 0) return;
-    const gain = 10 ** (gainDb / 20);
+    const level = levelAt({ from, to, rate, gainDb, fadeIn, fadeOut } as SyncEditPart);
     const start = bankOffset + from;
     const t0 = start + a * rate;
     const t1 = start + b * rate;
@@ -563,14 +578,8 @@ const PartWave: React.FC<{
       to: start + b * rate,
       // The line's own colour, as bright as the Dub player draws it (user, 2026-12-12: the muted look read as faded).
       style: pale ? timelineClipOf(hue).wave : tintOf(hue, 0.82),
-      gain: (t) => {
-        // t is in the bank; the fades are in the part's own (played) time.
-        const at = (t - start) / rate;
-        let envelope = gain;
-        if (fadeIn > 0) envelope *= Math.min(1, at / fadeIn);
-        if (fadeOut > 0) envelope *= Math.min(1, (length - at) / fadeOut);
-        return envelope;
-      },
+      // t is in the bank; the fades are in the part's own (played) time.
+      gain: (t) => level((t - start) / rate),
     });
     // The fades, plain as REAPER's (2026-12-10): the faded end darkens, and a thin light line shows the ramp.
     const ceiling = 0;
@@ -645,6 +654,8 @@ type ClipBoxProps = {
   shown?: { from: number; to: number };
   /** Video edit: the name on a band at the top and square corners, as Resolve; picked in amber. */
   pro?: boolean;
+  /** Seen from afar its lane draws it (PassageLane): only its place, to pick, and what is lit or would be cut. */
+  far?: boolean;
   /** A clip's or a line's volume line was changed (pack 6); undefined where they have none. */
   onVolume?: (chunk: Chunk, vol: VolumeKey[] | undefined) => void;
 };
@@ -750,7 +761,7 @@ const samePart = (a: SyncEditPart, b: SyncEditPart) =>
  * changed, so a drag redraws the part being dragged and leaves the rest.
  */
 const ClipBox = React.memo<ClipBoxProps>(
-  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, speakerColor, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown, pro = false, onVolume }) => {
+  ({ chunk, line, rate, data, bankOffset, left, width, laneTop, laneHeight = LANE_PX, hue, color, speakerColor, chosen, picked, silenced, locked, edited, details, cuts, zone, tool, shown, pro = false, far = false, onVolume }) => {
     const { part } = chunk;
     const length = partLength(part);
     const showDetails = details || chosen || picked;
@@ -758,11 +769,36 @@ const ClipBox = React.memo<ClipBoxProps>(
     const showOffset = showDetails && offset != null && line && part.from <= line.lead + 1e-6;
     const tags = showDetails && [part.rate !== 1 && `${Math.round(part.rate * 100)}%`, part.gainDb !== 0 && `${part.gainDb > 0 ? '+' : ''}${part.gainDb.toFixed(1)} dB`].filter(Boolean).join(' · ');
     const lit = (picked || zone !== null) && !tool;
+    /** Split at pauses / Tighten silences: what would be cut, or where it splits. */
+    const cutMarks = cuts?.map((cut) => (
+      <span
+        key={cut.from}
+        aria-hidden="true"
+        className={`absolute top-0 bottom-0 pointer-events-none ${
+          cut.extra
+            ? cut.to > cut.from ? 'bg-violet-500/45 border-x border-violet-300/70' : 'w-0.5 -ml-px bg-violet-400'
+            : cut.to > cut.from ? 'bg-rose-500/45 border-x border-rose-300/70' : 'w-0.5 -ml-px bg-rose-400'
+        }`}
+        style={{ left: `${(((cut.from - part.from) / part.rate) / length) * 100}%`, ...(cut.to > cut.from && { width: `${(((cut.to - cut.from) / part.rate) / length) * 100}%` }) }}
+      />
+    ));
     // Trim lights an edge white, stretch indigo, and a cut both parts move together teal.
     const edgeClass = (side: 'Left' | 'Right') =>
       `absolute top-0 bottom-0 w-[3px] pointer-events-none ${
         zone === `roll${side}` ? 'bg-teal-300' : zone === `stretch${side}` ? 'bg-indigo-300' : zone === `trim${side}` ? 'bg-slate-100' : 'bg-slate-100/25'
       }`;
+    if (far)
+      return (
+        <div
+          data-part={part.id}
+          className={`absolute ${laneTop !== undefined ? '' : 'top-1.5 bottom-1.5'} rounded-[1px] ${
+            chosen ? 'min-w-[3px] bg-white/45 z-10' : picked ? 'bg-white/30 z-10' : zone !== null ? 'min-w-[3px] bg-white/30 z-10' : ''
+          }`}
+          style={{ ...(laneTop !== undefined && { top: laneTop, height: laneHeight - 10 }), left: `${left}%`, width: `${width}%` }}
+        >
+          {cutMarks}
+        </div>
+      );
     return (
       <div
         data-part={part.id}
@@ -827,19 +863,7 @@ const ClipBox = React.memo<ClipBoxProps>(
                 style={{ left: `${(((at - part.from) / part.rate) / length) * 100}%` }}
               />
             ))}
-        {/* Split at pauses / Tighten silences: what would be cut, or where it splits */}
-        {cuts?.map((cut) => (
-          <span
-            key={cut.from}
-            aria-hidden="true"
-            className={`absolute top-0 bottom-0 pointer-events-none ${
-              cut.extra
-                ? cut.to > cut.from ? 'bg-violet-500/45 border-x border-violet-300/70' : 'w-0.5 -ml-px bg-violet-400'
-                : cut.to > cut.from ? 'bg-rose-500/45 border-x border-rose-300/70' : 'w-0.5 -ml-px bg-rose-400'
-            }`}
-            style={{ left: `${(((cut.from - part.from) / part.rate) / length) * 100}%`, ...(cut.to > cut.from && { width: `${(((cut.to - cut.from) / part.rate) / length) * 100}%` }) }}
-          />
-        ))}
+        {cutMarks}
         {/* Fades, as REAPER's: no knob on the clip, the cursor shows it at a top corner; pointed at or dragged, a small plain label with its length */}
         {!tool && (['fadeIn', 'fadeOut'] as const).map((side) => {
           const value = part[side];
@@ -1507,7 +1531,7 @@ const SpeakerLaneHead: React.FC<{ name: string; lanes: SpeakerLanes; lines: numb
           }}
           className={`flex-1 min-w-0 h-1 accent-indigo-400 cursor-default transition-opacity ${heard ? '' : 'opacity-40'}`}
         />
-        <span data-calm-hover className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
+        <span data-calm-hover className="shrink-0 min-w-[3.25rem] whitespace-nowrap text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
       </span>}
     </div>
   );
@@ -1655,7 +1679,7 @@ const TrackLaneHead: React.FC<{
           }}
           className={`flex-1 min-w-0 h-1 accent-indigo-400 cursor-default transition-opacity ${heard ? '' : 'opacity-40'}`}
         />
-        <span data-calm-hover className="w-[3.25rem] text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
+        <span data-calm-hover className="shrink-0 min-w-[3.25rem] whitespace-nowrap text-right font-mono text-[10.5px] text-slate-400 tabular-nums">{formatLevel(db)}</span>
       </span>}
     </div>
   );
@@ -1677,6 +1701,8 @@ export interface LaneClock {
   timeAt: (clientX: number) => number;
   /** The colour of the dub line that plays most over `start`–`end`, as its clip is drawn; none with Clip colours = DaVinci green or no line under it. */
   dubHueAt?: (start: number, end: number) => string | undefined;
+  /** How the dub's lines are drawn at this zoom, for a lane of captions to join the same way; `under` is the line playing most over `start`–`end`, and its colour. */
+  far?: { view: FarView; tone: TrackTone; under: (start: number, end: number) => { line: number; hue?: string } | undefined };
 }
 
 /** A lane drawn above the Original on the same clock, given from outside (Video edit: the video, the captions). */
@@ -2520,6 +2546,9 @@ export const SyncEditTimeline: React.FC<{
     return () => box.removeEventListener('wheel', wheel);
   }, [compactVideo]);
   const { windowStart, windowSeconds, scrollEnd, ahead, behind } = zoom;
+  /** From afar the lines are drawn joined into passages (Mock B, 2026-12-27): picked one by one as ever, but none is trimmed or dragged by itself. */
+  const lineSpans = useMemo(() => baseReport.units.map((u) => ({ from: u.srcStart, to: u.srcEnd })), [baseReport]);
+  const farView = useFarView(lineSpans, windowSeconds, zoom.lanesRef);
   const pct = (t: number) => ((t - windowStart) / windowSeconds) * 100;
   const playheadRef = useWindowPlayheads({
     reportedTime: currentTime,
@@ -3006,6 +3035,7 @@ export const SyncEditTimeline: React.FC<{
     }) ?? null;
 
   const zoneAt = (el: HTMLElement, chunk: Chunk, clientX: number, clientY: number, alt: boolean, shift = false): Zone => {
+    if (farView.far && !chunk.file) return 'move';
     const box = el.getBoundingClientRect();
     const x = clientX - box.left;
     const y = clientY - box.top;
@@ -3313,6 +3343,8 @@ export const SyncEditTimeline: React.FC<{
       return;
     }
     const zone = zoneAt(el, chunk, e.clientX, e.clientY, e.altKey, e.shiftKey);
+    // From afar a line is a few pixels wide: a press picks it, and only several picked together are dragged.
+    if (farView.far && !chunk.file && !keepGroup) return;
     // Everything picked in Video edit (Ctrl + A): the whole timeline moves, as in DaVinci Resolve, by the lead-in.
     if (zone === 'move' && keepGroup && allLinesPicked() && videoBridge?.wholePicked?.() && onLeadInChange) {
       startLeadDrag(e.clientX);
@@ -5361,9 +5393,8 @@ export const SyncEditTimeline: React.FC<{
   /** A part's colour: its line's (or its speaker's, with Colour: Speaker); a clip of the original the Original lane's. */
   const laneHue = (chunk: Chunk) =>
     !clipsByLine ? DAVINCI_AUDIO : chunk.file ? FILE_HUE : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
-  /** A caption's colour: the dub line playing most under it, so a caption and its line read as one. */
-  const dubHueAt = (start: number, end: number) => {
-    if (!clipsByLine) return undefined;
+  /** The part of the dub playing most between two times. */
+  const dubUnder = (start: number, end: number) => {
     let best: Chunk | undefined;
     let most = 0;
     for (const chunk of chunks) {
@@ -5374,8 +5405,47 @@ export const SyncEditTimeline: React.FC<{
         best = chunk;
       }
     }
-    return best ? laneHue(best) : undefined;
+    return best;
   };
+  /** A caption's colour: the dub line playing most under it, so a caption and its line read as one. */
+  const dubHueAt = (start: number, end: number) => {
+    const under = clipsByLine ? dubUnder(start, end) : undefined;
+    return under && laneHue(under);
+  };
+  /** The dub's quiet colour from afar: DaVinci's green with Clip colours so set, a speaker's own with Colour: Speaker. */
+  const dubTone = !clipsByLine ? GREEN_TONE : TRACK_TONES.dub;
+  const laneFar: LaneClock['far'] = {
+    view: farView,
+    tone: dubTone,
+    under: (start, end) => {
+      const chunk = dubUnder(start, end);
+      return chunk && { line: chunk.unitIndex, hue: clipsByLine ? laneHue(chunk) : undefined };
+    },
+  };
+  /** From afar: each lane's lines, for PassageLane. */
+  const farParts = useMemo(() => {
+    const out = new Map<number, PassagePart[]>();
+    if (!farView.far) return out;
+    chunks.forEach((chunk, k) => {
+      if (chunk.file) return;
+      const { part } = chunk;
+      const bySpeaker = bySpeakerColour && speakerLanes && !chunk.original ? speakerLanes.colors[chunk.lane] : undefined;
+      const n = laneOfChunk(chunk);
+      if (!out.has(n)) out.set(n, []);
+      out.get(n)!.push({
+        from: part.start,
+        to: partEnd(part),
+        line: chunk.original ? -1 - k : chunk.unitIndex,
+        hue: clipsByLine && !bySpeaker ? laneHue(chunk) : null,
+        tone: !clipsByLine ? undefined : chunk.original ? TRACK_TONES.original : bySpeaker ? clipColoursOf(bySpeaker) : undefined,
+        faint: part.muted,
+        sound: { data: chunk.original ? sourcePeaks : bankPeaks, at: (chunk.original ? 0 : lineOf(chunk).bankStart / rate) + part.from, rate: part.rate, gain: levelAt(part) },
+      });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [farView.far, chunks, laneIndex, clipsByLine, bySpeakerColour, speakerLanes?.colors, sourcePeaks, bankPeaks, rate]);
+  const hoverOnFile = Boolean(hover && chunkOf(hover.id)?.file);
   /** Coloured by line with several speakers: who reads the part, as a small square on it. */
   const speakerMark = (chunk: Chunk) => (speakerLanes && !bySpeakerColour && clipsByLine && !chunk.original && !chunk.file ? speakerLanes.colors[chunk.lane] : undefined);
   /** ⋯'s Clip colours: DaVinci green or By line, in Video edit and Edit timing alike. */
@@ -5660,6 +5730,7 @@ export const SyncEditTimeline: React.FC<{
     );
   }, [baseReport, runs]);
   const originalSpans = useMemo(() => originalClips.map(({ n, from, to }) => ({ from, to, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })), [originalClips, clipsByLine]);
+  const originalParts = useMemo<PassagePart[]>(() => originalClips.map(({ n, from, to }) => ({ from, to, line: n, hue: clipsByLine ? hueOf(n) : null })), [originalClips, clipsByLine]);
   const statusColor = (chunk: Chunk) => (chunk.original ? laneHue(chunk) : landing(chunk.unit, tolerance).color);
   const laneCursor = blade || rangeTool ? 'crosshair' : drag.current ? ZONE_CURSOR[drag.current.zone] : hover ? ZONE_CURSOR[hover.zone] : 'default';
   /** A cut being pointed at or rolled lights the edge across it too, so both parts read as one cut. */
@@ -5879,6 +5950,22 @@ export const SyncEditTimeline: React.FC<{
             />
           ))}
         <div ref={zoom.strip} className="absolute inset-0">
+          {farView.far &&
+            lanes
+              .filter((n) => laneHeights[n] > 0 && farParts.has(n))
+              .map((n) => (
+                <PassageLane
+                  key={`far:${laneNames[n]}`}
+                  parts={farParts.get(n)!}
+                  view={farView}
+                  tone={dubTone}
+                  from={windowStart - behind}
+                  span={behind + windowSeconds + ahead}
+                  band={NAME_BAND_PX}
+                  className={`${geometry ? '' : 'top-1.5 h-[calc(100%-0.75rem)]'} ${silencedLanes.has(laneNames[n]) ? 'opacity-35' : ''}`}
+                  style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%`, ...(geometry && { top: laneTops[n] + 5, height: laneHeights[n] - 10 }) }}
+                />
+              ))}
           {visible
             .filter((chunk) => inRow(laneOfChunk(chunk)) && laneHeights[laneOfChunk(chunk)] > 0)
             .map((chunk) => {
@@ -5914,6 +6001,7 @@ export const SyncEditTimeline: React.FC<{
                   tool={blade || rangeTool}
                   shown={shownOf(part)}
                   pro
+                  far={farView.far && !chunk.file}
                   onVolume={onVolume}
                 />
               );
@@ -7149,7 +7237,7 @@ export const SyncEditTimeline: React.FC<{
               }
             >
               <div ref={zoom.strip} className="absolute inset-0">
-                {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
+                {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt, far: laneFar })}
                 {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
                   <>
                     <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
@@ -7184,7 +7272,11 @@ export const SyncEditTimeline: React.FC<{
           >
             <div ref={zoom.strip} className="absolute inset-0">
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
-              <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
+              {farView.far ? (
+                <PassageLane parts={originalParts} view={farView} tone={clipsByLine ? TRACK_TONES.original : GREEN_TONE} data={lanePeaks} gapColor="rgba(139, 142, 152, 0.5)" from={windowStart - behind} span={behind + windowSeconds + ahead} band={NAME_BAND_PX} />
+              ) : (
+                <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
+              )}
             </div>
             {videoBridge?.sourceOver?.({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
             {/* The picked piece of V1 has its sound with it (Mock A, 2026-12-24). */}
@@ -7214,7 +7306,7 @@ export const SyncEditTimeline: React.FC<{
                 </span>
               </span>
             )}
-            {originalClips.map(({ key, n, from, to, text }) =>
+            {!farView.far && originalClips.map(({ key, n, from, to, text }) =>
               onScreen(from, to) ? (
                 // Video edit and Edit timing (Mock D/E): the name in the band at the foot, number · what is said, cut off with …
                 <span
@@ -7268,7 +7360,8 @@ export const SyncEditTimeline: React.FC<{
                       width: `${Math.max(0.15, (partLength(chunk.part) / windowSeconds) * 100)}%`,
                       top: 6 + laneOfChunk(chunk) * row,
                       height: Math.max(2, row - 1),
-                      background: withAlpha(laneHue(chunk), chunk.part.muted || silencedLanes.has(chunk.lane) ? 0.2 : 0.75),
+                      // From afar who speaks, near which line it is, as the lanes under it.
+                      background: withAlpha(mixHex(speakerLanes?.colors[chunk.lane] ?? laneHue(chunk), laneHue(chunk), farView.near), chunk.part.muted || silencedLanes.has(chunk.lane) ? 0.2 : 0.75),
                     }}
                   />
                 );
@@ -7855,6 +7948,8 @@ export const SyncEditTimeline: React.FC<{
             (() => {
               const hint: Hint | null = blade
                 ? { text: compactVideo ? 'Click to cut where the line is' : 'Click a line to cut it', keys: [...(compactVideo ? [['Shift', 'every track'], ['Alt', 'no snap']] as [string, string][] : []), ['B', 'blade off']] }
+                : hover && farView.far && !hoverOnFile && group.length <= 1
+                  ? { text: 'Click to pick the line', keys: [['Ctrl + scroll', 'zoom in to move or trim it']] }
                 : hover && !compactVideo
                   ? ZONE_HINT[hover.zone]
                   : group.length > 1

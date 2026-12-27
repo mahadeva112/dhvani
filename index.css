@@ -419,7 +419,9 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 /* The one Dub track's head holds its two rows in a box of their own: that box brings the 4 px. */
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col:has(> div.flex-col) { padding-top: 0; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> button):not([data-speakers], :has(> .truncate)),
-:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> button):not([data-speakers], :has(> .truncate)) { order: -1; min-height: 20px; }
+:is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> button):not([data-speakers], :has(> .truncate)) { order: -1; height: 20px; min-height: 20px; flex-wrap: nowrap; }
+/* A level never breaks onto a second line ("-24.5" over "dB"): the row grew, and the name under it slid onto "N Clips" (user, 2026-12-27). */
+:is(.ve-pro, .et-panel) .pro-heads .calm-row [data-calm-hover] { flex: none; width: auto; min-width: 3.25rem; white-space: nowrap; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] span:has(> button) > button[title^="Solo"] { order: -1; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > div.flex-col > span:has(> .truncate),
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge].flex-col > span:has(> .truncate) {

@@ -7428,7 +7428,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   dubBuffer={activeJob.syncedAudioBuffer || dubBuffer}
                   trackHead={
                     mixerLevels && hasDubAudio
-                      ? (track) => (track === 'source' ? renderTrackHead('source', 'Original', 'bg-cyan-400') : renderTrackHead('synth', 'Synced', 'bg-indigo-400'))
+                      ? (track) => (track === 'source' ? renderTrackHead('source', 'Original', 'bg-[#7eadbd]') : renderTrackHead('synth', 'Synced', 'bg-[#aaabfb]'))
                       : undefined
                   }
                   silent={{

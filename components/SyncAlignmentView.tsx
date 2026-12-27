@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { SyncReport, SyncUnitReport } from '../services/syncService';
-import { hueOf, withAlpha } from './lineColors';
-import { WindowWaveform, usePeaks } from './WindowWaveform';
+import { TRACK_TONES, hueOf, withAlpha } from './lineColors';
+import { PassageLane, passageClips, useFarView, type PassagePart } from './PassageLane';
+import { usePeaks } from './WindowWaveform';
 import type { WaveAudio } from '../services/waveform';
 import { ChevronsLeft, ChevronsRight, Pause, Play } from 'lucide-react';
 import { Playhead, TimelineRuler, TimelineScrollbar, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
@@ -13,11 +14,15 @@ import { useLiveTime } from './useLiveTime';
  * it, which moves along under the playhead while it plays.
  *
  *   ruler      time; a click puts the playhead there, a drag scrubs it
- *   Original   the original's waveform as audio bars, each line in its colour
- *              over a faint tint of it, dimmer so the dub reads first; past
- *              the original's end, a note that it has ended
+ *   Original   the original's waveform, each line a clip in its colour, a
+ *              little dimmer so the dub reads first; past the original's end,
+ *              a note that it has ended
  *   Synced     the synced dub's waveform the same way, right under the original
- *   scroll bar the whole dub in its lines' colours; drag it to move along
+ *   scroll bar drag it to move along
+ *
+ * From afar, where a line is a few pixels wide, lines are drawn joined into
+ * passages in one quiet colour a track (services/farView.ts); zooming in
+ * opens them into lines again.
  *
  * Each line has its own colour (lineColors.ts), the same in both lanes, so a
  * line in sync is one colour stacked straight. Nothing is written or marked on
@@ -109,6 +114,10 @@ export const SyncAlignmentView: React.FC<{
     (u) => Math.max(u.srcEnd, u.placedEnd ?? -Infinity) >= windowStart && Math.min(u.srcStart, u.placedStart ?? Infinity) <= end
   );
 
+  const laneRef = useRef<HTMLDivElement>(null);
+  const lineSpans = useMemo(() => units.map((u) => ({ from: u.srcStart, to: u.srcEnd })), [units]);
+  const view = useFarView(lineSpans, WINDOW_SECONDS, laneRef);
+
   // The line picked out: the one hovered, else the one being heard. Where a line's dub runs into the next
   // line's time, the playhead is on the line that started last, not on the one before it.
   const atPlayhead = units.reduce<SyncUnitReport | undefined>((found, u) => {
@@ -120,25 +129,36 @@ export const SyncAlignmentView: React.FC<{
   const unhover = (index: number) => () => setHovered((h) => (h === index ? null : h));
   const focus = hovered !== null ? units.find((u) => u.index === hovered) : atPlayhead;
   const focusIndex = focus?.index ?? null;
-  const dim = (u: SyncUnitReport) => hovered !== null && u.index !== hovered;
-  const sourceSpans = useMemo(
-    () => units.map((u) => ({ from: u.srcStart, to: u.srcEnd, color: hueOf(u.index), faded: hovered !== null && u.index !== hovered })),
-    [units, hovered]
+  /** Near, the other lines dim while one is pointed at; from afar its passage is framed instead. */
+  const dimmed = view.far ? null : hovered;
+  const sourceParts = useMemo<PassagePart[]>(
+    () => units.map((u, line) => ({ from: u.srcStart, to: u.srcEnd, hue: hueOf(u.index), line, faint: dimmed !== null && u.index !== dimmed })),
+    [units, dimmed]
   );
-  const dubSpans = useMemo(
+  const dubParts = useMemo<PassagePart[]>(
     () =>
-      units.flatMap((u) =>
-        u.placedStart === null || u.placedEnd === null
-          ? []
-          : [{ from: u.placedStart, to: u.placedEnd, color: hueOf(u.index), faded: hovered !== null && u.index !== hovered }]
+      units.flatMap((u, line) =>
+        u.placedStart === null || u.placedEnd === null ? [] : [{ from: u.placedStart, to: u.placedEnd, hue: hueOf(u.index), line, faint: dimmed !== null && u.index !== dimmed }]
       ),
-    [units, hovered]
+    [units, dimmed]
   );
-  /** A line's tint under its bars: fainter on the original, stronger with a ring when picked out. */
-  const highlight = (u: SyncUnitReport, lane: 'source' | 'synth') => ({
-    background: withAlpha(hueOf(u.index), (lane === 'source' ? 0.08 : 0.13) + (u.index === focusIndex ? 0.1 : 0)),
-    boxShadow: u.index === focusIndex ? `0 0 0 1px ${withAlpha(hueOf(u.index), 0.7)}` : undefined,
-  });
+  /** Near, the line picked out has a ring. */
+  const ring = (u: SyncUnitReport) => (!view.far && u.index === focusIndex ? { boxShadow: `inset 0 0 0 1px ${withAlpha(hueOf(u.index), 0.8)}` } : undefined);
+  /** From afar, the passage of the line pointed at, framed in both lanes. */
+  const pointed = view.far && hovered !== null ? units.findIndex((u) => u.index === hovered) : -1;
+  const frames = (parts: PassagePart[]) =>
+    pointed < 0
+      ? null
+      : passageClips(parts.filter((p) => view.passageOf(p.line) === view.passageOf(pointed)), view).map((clip) => (
+          <span
+            key={clip.from}
+            aria-hidden="true"
+            className="absolute top-px bottom-px rounded-[4px] bg-white/10 ring-1 ring-inset ring-white/50 pointer-events-none"
+            style={{ left: `${pct(clip.from)}%`, width: `${Math.max(0.15, pct(clip.to) - pct(clip.from))}%` }}
+          />
+        ));
+  /** How far a line's own area goes: from afar over the short pause after it too, so pointing along a passage never falls between two lines. */
+  const reach = (to: number, next: number | null | undefined) => (view.far && next != null && next > to && next - to < view.gap ? next : to);
   /** How a line landed, in words, for its tooltip. */
   const landedAs = (u: SyncUnitReport) => {
     if (u.offset === null || u.placedStart === null) return 'silent';
@@ -201,17 +221,12 @@ export const SyncAlignmentView: React.FC<{
     setFollow(true);
     onSeek(Math.max(0, time));
   };
-  /** The scroll bar's overview: every line where it plays, in its colour. */
-  const overview = useMemo(
-    () => units.map((u) => ({ from: u.placedStart ?? u.srcStart, to: u.placedEnd ?? u.srcEnd, color: hueOf(u.index) })),
-    [units]
-  );
 
   const laneLabel = 'flex items-center gap-1.5 text-[11px] text-slate-400';
   /** A track header cell: the track's colour down its left edge, then its name and mixer. */
-  const headCell = (stripe: string, children: React.ReactNode) => (
+  const headCell = (track: 'original' | 'dub', children: React.ReactNode) => (
     <div className="flex min-w-0 self-stretch border-r border-b border-edge bg-slate-900/80">
-      <span className={`w-1 shrink-0 ${stripe}`} aria-hidden="true" />
+      <span className="w-1 shrink-0" style={{ background: TRACK_TONES[track].wave }} aria-hidden="true" />
       <div className="flex-1 min-w-0 flex items-center px-2.5 py-2">{children}</div>
     </div>
   );
@@ -241,9 +256,9 @@ export const SyncAlignmentView: React.FC<{
 
           {/* Original */}
           {trackHead ? (
-            headCell('bg-cyan-400', trackHead('source'))
+            headCell('original', trackHead('source'))
           ) : (
-            headCell('bg-cyan-400', <span className={laneLabel}>Original</span>)
+            headCell('original', <span className={laneLabel}>Original</span>)
           )}
           <div
             role="slider"
@@ -252,6 +267,7 @@ export const SyncAlignmentView: React.FC<{
             aria-valuemin={0}
             aria-valuemax={Math.round(total)}
             aria-valuenow={Math.round(currentTime)}
+            ref={laneRef}
             className={`relative ${laneHeight} border-b border-edge overflow-hidden cursor-default transition-opacity focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-indigo-400 ${silent?.source ? 'opacity-40' : ''}`}
             onClick={seekOn('source')}
             onKeyDown={nudge}
@@ -267,30 +283,39 @@ export const SyncAlignmentView: React.FC<{
                 <span className="px-2 text-[11px] text-slate-400 whitespace-nowrap">Original ends {formatClock(sourceEnd)}</span>
               </span>
             )}
-            {visible.map((u) => (
+            <PassageLane
+              parts={sourceParts}
+              view={view}
+              tone={TRACK_TONES.original}
+              data={sourcePeaks}
+              gapColor="rgba(171, 173, 181, 0.3)"
+              quiet={0.82}
+              from={windowStart}
+              span={WINDOW_SECONDS + ahead}
+              className="top-0 left-0 h-full"
+              style={{ width: `${((WINDOW_SECONDS + ahead) / WINDOW_SECONDS) * 100}%` }}
+            />
+            {frames(sourceParts)}
+            {visible.map((u, i) => (
               <span
                 key={u.index}
                 onMouseEnter={() => setHovered(u.index)}
                 onMouseLeave={unhover(u.index)}
                 onClick={seekLine(u.srcStart)}
                 title={`Line ${u.index + 1} · original\n${u.sourceText}`}
-                className={`absolute top-1 bottom-1 rounded transition-opacity ${dim(u) ? 'opacity-30' : ''}`}
-                style={{ left: `${pct(u.srcStart)}%`, width: `${Math.max(0.3, pct(u.srcEnd) - pct(u.srcStart))}%`, ...highlight(u, 'source') }}
+                className="absolute top-px bottom-px rounded-[1px]"
+                style={{ left: `${pct(u.srcStart)}%`, width: `${Math.max(view.far ? 0.1 : 0.3, pct(reach(u.srcEnd, visible[i + 1]?.srcStart)) - pct(u.srcStart))}%`, ...ring(u) }}
               />
             ))}
-            {/* Over the tints, dimmer than the dub's */}
-            <div className="absolute top-0 bottom-0 left-0 opacity-60" style={{ width: `${((WINDOW_SECONDS + ahead) / WINDOW_SECONDS) * 100}%` }}>
-              <WindowWaveform data={sourcePeaks} from={windowStart} span={WINDOW_SECONDS + ahead} spans={sourceSpans} className="text-slate-400/30" />
-            </div>
             </div>
             <Playhead ref={playheadRef(0)} />
           </div>
 
           {/* Dub */}
           {trackHead ? (
-            headCell('bg-indigo-400', trackHead('synth'))
+            headCell('dub', trackHead('synth'))
           ) : (
-            headCell('bg-indigo-400', <span className={laneLabel}>Synced</span>)
+            headCell('dub', <span className={laneLabel}>Synced</span>)
           )}
           <div
             role="slider"
@@ -305,7 +330,19 @@ export const SyncAlignmentView: React.FC<{
             onWheel={onWheel}
           >
             <div ref={zoom.strip} className="absolute inset-0">
-            {visible.map((u) =>
+            <PassageLane
+              parts={dubParts}
+              view={view}
+              tone={TRACK_TONES.dub}
+              data={dubPeaks}
+              gapColor="rgba(171, 173, 181, 0.3)"
+              from={windowStart}
+              span={WINDOW_SECONDS + ahead}
+              className="top-0 left-0 h-full"
+              style={{ width: `${((WINDOW_SECONDS + ahead) / WINDOW_SECONDS) * 100}%` }}
+            />
+            {frames(dubParts)}
+            {visible.map((u, i) =>
               u.placedStart === null || u.placedEnd === null ? null : (
                 <span
                   key={u.index}
@@ -313,22 +350,19 @@ export const SyncAlignmentView: React.FC<{
                   onMouseLeave={unhover(u.index)}
                   onClick={seekLine(u.placedStart)}
                   title={`Line ${u.index + 1} · ${landedAs(u)}\n${u.text}`}
-                  className={`absolute top-1 bottom-1 rounded transition-opacity ${dim(u) ? 'opacity-30' : ''}`}
-                  style={{ left: `${pct(u.placedStart)}%`, width: `${Math.max(0.3, pct(u.placedEnd) - pct(u.placedStart))}%`, ...highlight(u, 'synth') }}
+                  className="absolute top-px bottom-px rounded-[1px]"
+                  style={{ left: `${pct(u.placedStart)}%`, width: `${Math.max(view.far ? 0.1 : 0.3, pct(reach(u.placedEnd, visible[i + 1]?.placedStart)) - pct(u.placedStart))}%`, ...ring(u) }}
                 />
               )
             )}
-            <div className="absolute top-0 bottom-0 left-0" style={{ width: `${((WINDOW_SECONDS + ahead) / WINDOW_SECONDS) * 100}%` }}>
-              <WindowWaveform data={dubPeaks} from={windowStart} span={WINDOW_SECONDS + ahead} spans={dubSpans} className="text-slate-400/30" />
-            </div>
             </div>
             <Playhead ref={playheadRef(2)} />
           </div>
 
-          {/* The scroll bar, along the foot of the lanes: the whole dub in its lines' colours */}
+          {/* The scroll bar, along the foot of the lanes */}
           <div className="border-r border-edge bg-slate-900/80" />
           <div className="px-1 py-px bg-slate-950/60">
-            <TimelineScrollbar inset total={total} windowStart={zoom.viewStart()} windowSeconds={WINDOW_SECONDS} currentTime={currentTime} lines={overview} onScroll={scrollTo} />
+            <TimelineScrollbar inset total={total} windowStart={zoom.viewStart()} windowSeconds={WINDOW_SECONDS} currentTime={currentTime} onScroll={scrollTo} />
           </div>
         </div>
         {/*
