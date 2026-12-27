@@ -21,7 +21,7 @@ const BEST_FONTS = { title: {}, captions: {} };
 const BOOK_FONTS = { title: {}, captions: Object.fromEntries(Object.entries(FONT_LANGUAGES).map(([l, f]) => [l, f.title[0]])) };
 const CORNER_LOGO = { name: 'Logo', data: '', seconds: 2, all: true, transform: { zoom: 0.2, x: 0.36, y: -0.36 } };
 
-const ready = (id: string, name: string, parts: object): EditFormat => ({ id: `ready-${id}`, name, from: 'ready', source: '', at: 0, parts: cleanParts(parts) as FormatParts, rules: '' });
+const ready = (id: string, name: string, parts: object): EditFormat => ({ id: `ready-${id}`, name, from: 'ready', source: '', at: 0, uses: '', parts: cleanParts(parts) as FormatParts, rules: '' });
 
 export const READY_FORMATS: EditFormat[] = [
   ready('mind', 'Miracle of Mind', {

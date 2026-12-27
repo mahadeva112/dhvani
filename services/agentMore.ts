@@ -732,6 +732,7 @@ const formatShown = (f: EditFormat) => ({
   name: f.name,
   ...(f.from === 'ready' && { readyMade: 'Comes with Dhvani: use it as it is, or change with a new name saves a copy.' }),
   ...(f.source && { readFrom: f.source }),
+  ...(f.uses && { uses: f.uses }),
   has: formatRows(f.parts),
   ...(f.rules && { rules: f.rules }),
   ...((f.parts.title || (f.parts.logo && !f.parts.logo.data) || (f.parts.card && !f.parts.card.file)) && { asksFor: [...(f.parts.title ? ['the title’s words, with each video'] : []), ...(f.parts.logo && !f.parts.logo.data ? ['the logo’s picture (change with filePath)'] : []), ...(f.parts.card && !f.parts.card.file ? ['the end card’s picture or video (change with cardPath)'] : [])] }),
@@ -742,10 +743,10 @@ const formats = async (m: AiMore) => {
   const asked = str(m.args.format);
   const one = (): EditFormat => {
     const found = findAnyFormat(all, asked);
-    if (!found) throw new Error(`${asked ? `No one format is called “${asked}”` : 'Give format: its name'}. There are: ${withReady(all).map((f) => f.name).join(', ')}.`);
+    if (!found) throw new Error(`${asked ? `No one format is called “${asked}”` : 'Give format: its name'}. There are: ${withReady(all).map((f) => f.name + (f.uses ? ` (for: ${f.uses})` : '')).join(', ')}. Take one only when exactly one is meant; else ask the user which.`);
     return found;
   };
-  const listed = (f: EditFormat) => ({ formatId: f.id, name: f.name, summary: formatSummary(f), ...(f.rules && { rules: f.rules }) });
+  const listed = (f: EditFormat) => ({ formatId: f.id, name: f.name, ...(f.uses && { uses: f.uses }), summary: formatSummary(f), ...(f.rules && { rules: f.rules }) });
   if (action === 'read') return asked ? formatShown(one()) : { formats: all.map(listed), readyMade: READY_FORMATS.map((f) => ({ ...listed(f), about: aboutReady(f.id) })) };
 
   const off = new Set((Array.isArray(m.args.leaveOut) ? m.args.leaveOut : []).filter((id): id is RowId => FORMAT_ROWS.some((r) => r.id === id)));
@@ -768,14 +769,14 @@ const formats = async (m: AiMore) => {
     const read = job ? await formatOfProject(job, m.limitOf(job)) : {};
     const parts = withoutRows(job ? partsOfSpec(m.args.spec, read) : withLanguageFonts(partsOfSpec(m.args.spec, read)), off);
     if (action === 'look') return { project: projectName(job!), has: formatRows(parts), note: 'Nothing is saved yet. Ask the user which of these belong to the format, then save with fromProject true, name, and leaveOut for the rest.' };
-    return keep({ id: crypto.randomUUID(), name: free(str(m.args.name)), from: job ? 'project' : 'ai', source: job ? projectName(job) : '', at: Date.now(), parts: await pictured(parts), rules: str(m.args.rules) });
+    return keep({ id: crypto.randomUUID(), name: free(str(m.args.name)), from: job ? 'project' : 'ai', source: job ? projectName(job) : '', at: Date.now(), uses: str(m.args.uses), parts: await pictured(parts), rules: str(m.args.rules) });
   }
   if (action === 'change') {
     const was = one();
     const name = str(m.args.name);
     const copy = was.from === 'ready';
     if (copy && !name) throw new Error(`“${was.name}” comes with Dhvani and stays as it is. Give name to save a changed copy of it as the user's own.`);
-    return keep({ ...was, ...(copy && { id: crypto.randomUUID(), from: 'ai' as const }), name: name ? free(name, was.id) : was.name, at: Date.now(), parts: await pictured(withoutRows(partsOfSpec(m.args.spec, was.parts), off)), rules: typeof m.args.rules === 'string' ? m.args.rules : was.rules });
+    return keep({ ...was, ...(copy && { id: crypto.randomUUID(), from: 'ai' as const }), name: name ? free(name, was.id) : was.name, at: Date.now(), parts: await pictured(withoutRows(partsOfSpec(m.args.spec, was.parts), off)), rules: typeof m.args.rules === 'string' ? m.args.rules : was.rules, uses: typeof m.args.uses === 'string' ? m.args.uses : was.uses });
   }
   if (action === 'delete') {
     const gone = one();

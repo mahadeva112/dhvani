@@ -12,7 +12,7 @@ import { AiEditChip, AI_STOPPED, AiMarksContext, type AiMarks } from './componen
 import { AiWorkContext, type AiWorkActions } from './components/AiWorkParts';
 import { changesBetween, putBack, spanOfLine, type AiChange } from './services/aiChanges';
 import { aiWork, doingOf } from './services/aiWork';
-import { applyLineEdits, autoFixForAi, busyCueIds, changesProject, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
+import { loadAiAccess, applyLineEdits, autoFixForAi, busyCueIds, changesProject, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
 import { alignCustomScriptWithGemini } from './services/geminiService';
@@ -8286,6 +8286,29 @@ export default function App() {
           return result;
         });
         return { ...summaryOf(job), next: 'Making the MP4 in Video edit, as Export MP4 does. Ask dhvani_app_project_status until task.state is done; task.result.path is the file.' };
+      }
+      case 'frames': {
+        const job = projectFor(args.projectId);
+        if (!job.syncedBlob || !job.syncBank) throw new Error('Frames come from Video edit, and this project has no dub yet: run dhvani_app_dub_sync, or dhvani_app_edit_only for a video with no dub.');
+        const hasPicture = Boolean(job.file?.type?.startsWith('video/')) || Boolean(await getReviewVideo(job.id).catch(() => null));
+        if (!hasPicture) throw new Error('This project has no video to look at.');
+        if (loadAiAccess() === 'read' && activeJobIdRef.current !== job.id) throw new Error('Dhvani lets AI apps only look, so another project is not opened in the user\'s place. Ask the user to open it.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        handleStepChange(3);
+        const requestId = `f${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+        const answer = waitAiExport(requestId);
+        // The page first shows what the calls before this one changed.
+        window.setTimeout(
+          () => window.dispatchEvent(new CustomEvent('dhvani:ai-frames', { detail: { requestId, jobId: job.id, times: args.times, side: args.size === 'large' ? 'large' : 'normal' } })),
+          200
+        );
+        // Video edit that never came up must not hold up the calls after this one.
+        const made = await Promise.race([
+          answer,
+          new Promise((_, reject) => window.setTimeout(() => reject(new Error('Video edit did not show the picture in time. Open the project on its Dub page in Dhvani and try again.')), 115_000)),
+        ]);
+        return { projectId: job.id, ...(made as object), ...(job.leadIn ? { leadIn: job.leadIn } : {}) };
       }
       case 'export_srt': {
         const job = projectFor(args.projectId);

@@ -200,7 +200,7 @@ pipelineRouter.post(
     // The same translation sent again under the same id, after a backend
     // restart, carries on from the batches it had finished.
     const fingerprint = job
-      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 1 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
+      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 2 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
       : null;
     if (job) pruneCheckpoints();
     // All three write whole sentences first (naturalTranslation.js). Full

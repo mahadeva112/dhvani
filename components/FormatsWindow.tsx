@@ -283,6 +283,7 @@ interface Draft {
   parts: FormatParts;
   off: Set<RowId>;
   rules: string;
+  uses: string;
   ask: string;
 }
 
@@ -337,7 +338,7 @@ export const FormatsWindow: React.FC<{
     setBusy(true);
     try {
       const parts = await formatOfProject(project, length);
-      setDraft({ id: null, name: '', from: 'project', source: projectName(project), parts, off: new Set(), rules: '', ask: '' });
+      setDraft({ id: null, name: '', from: 'project', source: projectName(project), parts, off: new Set(), rules: '', uses: '', ask: '' });
     } catch (err) {
       fail(err, 'The project’s format could not be read');
     } finally {
@@ -353,8 +354,8 @@ export const FormatsWindow: React.FC<{
     try {
       const said = await understandFormat(say.trim(), draft, ctrl.signal);
       if (ctrl.signal.aborted) return;
-      if (draft) setDraft({ ...draft, parts: said.parts, rules: said.rules, ask: said.ask, off: new Set([...draft.off].filter((id) => rowText(said.parts, id) === rowText(draft.parts, id))) });
-      else setDraft({ id: null, name: said.name, from: 'said', source: '', parts: said.parts, off: new Set(), rules: said.rules, ask: said.ask });
+      if (draft) setDraft({ ...draft, parts: said.parts, rules: said.rules, uses: said.uses, ask: said.ask, off: new Set([...draft.off].filter((id) => rowText(said.parts, id) === rowText(draft.parts, id))) });
+      else setDraft({ id: null, name: said.name, from: 'said', source: '', parts: said.parts, off: new Set(), rules: said.rules, uses: said.uses, ask: said.ask });
       setSay('');
     } catch (err) {
       if (!ctrl.signal.aborted) fail(err, 'Dhvani could not read that');
@@ -368,7 +369,7 @@ export const FormatsWindow: React.FC<{
   /** One that comes with Dhvani stays as it is: what is changed is a copy. */
   const copy = (f: EditFormat) => {
     setTall(!isWideReady(f.id));
-    setDraft({ id: null, name: freeName(f.name), from: 'said', source: '', parts: f.parts, off: new Set(), rules: f.rules, ask: '' });
+    setDraft({ id: null, name: freeName(f.name), from: 'said', source: '', parts: f.parts, off: new Set(), rules: f.rules, uses: f.uses, ask: '' });
   };
   const freeName = (name: string) => {
     const has = new Set(formats.map((f) => f.name.toLowerCase()));
@@ -377,7 +378,7 @@ export const FormatsWindow: React.FC<{
       if (!has.has(free.toLowerCase())) return free;
     }
   };
-  const edit = (f: EditFormat) => setDraft({ id: f.id, name: f.name, from: f.from, source: f.source, parts: f.parts, off: new Set(), rules: f.rules, ask: '' });
+  const edit = (f: EditFormat) => setDraft({ id: f.id, name: f.name, from: f.from, source: f.source, parts: f.parts, off: new Set(), rules: f.rules, uses: f.uses, ask: '' });
   const change = (spec: unknown) => setDraft((d) => d && { ...d, parts: partsOfSpec(spec, d.parts) });
   const turn = (id: RowId, on: boolean) =>
     setDraft((d) => {
@@ -389,7 +390,7 @@ export const FormatsWindow: React.FC<{
     });
   const shown = useMemo(() => (draft ? withoutRows(draft.parts, draft.off) : {}), [draft]);
   const taken = draft && formats.some((f) => f.id !== draft.id && f.name.toLowerCase() === draft.name.trim().toLowerCase());
-  const ready = draft && !taken ? cleanFormat({ id: draft.id ?? 'new', name: draft.name, from: draft.from, source: draft.source, parts: shown, rules: draft.rules }) : null;
+  const ready = draft && !taken ? cleanFormat({ id: draft.id ?? 'new', name: draft.name, from: draft.from, source: draft.source, parts: shown, rules: draft.rules, uses: draft.uses }) : null;
   const save = async () => {
     if (!ready) return;
     try {
@@ -504,7 +505,7 @@ export const FormatsWindow: React.FC<{
         ) : (
           <>
             <span role="status" className="flex-1 min-w-0 text-[12.5px] text-slate-400 truncate">
-              {note ?? 'Kept on this computer. AI apps use them by name.'}
+              {note ?? 'Kept on this computer. Chat in Video edit and AI apps use them by name, or by what they are for.'}
             </span>
             <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ''; }} />
             <button type="button" onClick={() => fileInput.current?.click()} title="Add a colleague’s formats beside yours" className={toolSecondaryButton}>
@@ -526,6 +527,11 @@ export const FormatsWindow: React.FC<{
             <label className="flex flex-col gap-1 text-[12px] text-slate-400">
               Name
               <input value={draft.name} maxLength={60} placeholder="Sadhguru Reel" onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={`${field} h-9 text-[13px]`} />
+            </label>
+            <label className="flex flex-col gap-1 text-[12px] text-slate-400">
+              For which videos
+              <input value={draft.uses} maxLength={300} placeholder="প্রশ্নোত্তরের রিল, যেখানে কেউ সদগুরুকে প্রশ্ন করেন" onChange={(e) => setDraft({ ...draft, uses: e.target.value })} className={`${field} h-9 text-[13px]`} />
+              <span className="text-[11.5px] text-slate-500">When you give no name, Chat and AI apps pick the format by this. When they are not sure, they ask you.</span>
             </label>
             {draft.ask && (
               <p role="status" className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12.5px] leading-relaxed text-amber-200">
@@ -605,6 +611,7 @@ export const FormatsWindow: React.FC<{
               <div className="flex-1 min-w-0">
                 <h3 className="text-[13.5px] font-semibold text-slate-100 truncate">{f.name}</h3>
                 <p className="text-[12px] leading-relaxed text-slate-400">{formatSummary(f)}</p>
+                {f.uses && <p className="text-[12px] leading-relaxed text-slate-300 truncate" title={f.uses}>For: {f.uses}</p>}
                 {f.rules && <p className="text-[12px] text-slate-500 truncate" title={f.rules}>{f.rules}</p>}
               </div>
               {asked === f.id ? (

@@ -57,6 +57,36 @@ test('a step on something that is not there is not taken, and counted', () => {
   assert.equal(readChat({ steps: Array.from({ length: 10 }, () => ({ do: 'picture', prompt: 'x' })) }, asked()).lost, 2);
 });
 
+const formats = [
+  { id: 'f1', name: 'সৎসঙ্গ রিল', uses: 'প্রশ্নোত্তরের রিল', about: 'Captions: yellow, bottom' },
+  { id: 'f2', name: 'Quote reel', uses: '', about: 'Captions: white' },
+  { id: 'ready-clean', name: 'Clean', about: 'Only clear white captions', ready: true },
+  { id: '', name: 'broken' },
+];
+
+test('the prompt has the formats with what each is for, and how one is picked', () => {
+  const p = chatPrompt(asked({ formats, formatOn: { id: 'f2', name: 'Quote reel', noTitle: true } }));
+  for (const part of [/"id":"f1","name":"সৎসঙ্গ রিল","about":"Captions: yellow, bottom","for":"প্রশ্নোত্তরের রিল"/, /"id":"ready-clean".*"ready":true/, /Only when exactly one fits/, /NOW, not kept yet: "Quote reel" \(id f2\)\. It still waits/, /"do":"formatOff"/]) assert.match(p, part);
+  assert.doesNotMatch(p, /broken/);
+  const none = chatPrompt(asked());
+  assert.doesNotMatch(none, /"do":"format/);
+  assert.match(none, /cannot be put on here now/);
+});
+
+test('a format goes on by its id or name, once, with the title said; never while it is asked which', () => {
+  const r = asked({ formats });
+  const read = (steps, more = {}) => readChat({ steps, ...more }, r);
+  assert.deepEqual(read([{ do: 'format', of: 'f1', title: ' নদীর গল্প ', sub: 4 }]).steps, [{ do: 'format', of: 'f1', title: 'নদীর গল্প' }]);
+  assert.deepEqual(read([{ do: 'format', of: 'quote REEL' }]).steps, [{ do: 'format', of: 'f2' }]);
+  const two = read([{ do: 'format', of: 'f1' }, { do: 'format', of: 'f2' }]);
+  assert.deepEqual([two.steps.map((s) => s.of), two.lost], [['f1'], 1]);
+  assert.deepEqual(read([{ do: 'format', of: 'f9' }, { do: 'format' }]), { reply: '', steps: [], not: [], ask: '', lost: 2 });
+  const unsure = read([{ do: 'format', of: 'f1' }, { do: 'picture', prompt: 'a river' }], { ask: 'সৎসঙ্গ রিল, না Quote reel?' });
+  assert.deepEqual([unsure.steps.map((s) => s.do), unsure.ask, unsure.lost], [['picture'], 'সৎসঙ্গ রিল, না Quote reel?', 0]);
+  assert.equal(read([{ do: 'formatOff' }]).lost, 1, 'none is on');
+  assert.deepEqual(readChat({ steps: [{ do: 'formatOff' }] }, asked({ formats, formatOn: { id: 'f1', name: 'x' } })).steps, [{ do: 'formatOff' }]);
+});
+
 test('the picture model is told what must stay', () => {
   const p = picturePrompt({ prompt: 'remove the pole', marked: '40% to 60% across', reference: true });
   assert.match(p, /only in this place of the picture: 40% to 60% across/);

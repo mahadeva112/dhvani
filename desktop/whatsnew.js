@@ -5,6 +5,30 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.70',
+    changes: [
+      'Formats: say which videos each one is for, such as "question and answer reels", in the new line For which videos (Tools › Formats). Formats you saved before are as they were; add the line to them when you like.',
+      'Video edit, Chat knows your formats. Say "make this a Satsang reel", in any language, and it goes on the video. Say only what kind of reel it is, and Chat takes the format that is for it, or asks you when it is not sure. It stays only after you press Keep.',
+      'Claude, Codex and other AI apps pick a format the same way.',
+    ],
+  },
+  {
+    version: '1.6.69',
+    changes: [
+      'A sentence is no longer cut in the middle. When the speaker stops for a while inside a sentence, up to 10 seconds, Natural and Full now translate the whole sentence together, and the voice still stops where the speaker did. Before, a pause over 2.5 seconds made two halves that meant little on their own.',
+      'Natural and Full also find most full stops the transcription put in the middle of a sentence, and translate past them. Your transcript is not changed.',
+      'An SRT file translated through Claude or another AI app is written by whole sentences too, with the same times. For a project translated before, use Re-translate to get all this.',
+    ],
+  },
+  {
+    version: '1.6.68',
+    changes: [
+      'Claude, Codex, Antigravity and Cursor can now see the video they are editing. They look at the moment they changed, just as the MP4 will have it, and fix what is wrong before they say it is done. No MP4 has to be made first.',
+      'They now know everything Motion can do: solid 3D letters in marble, glass, wood or metal, fire, smoke, water, sparks and confetti, bending, and a moving camera. Just ask for it.',
+      'When you ask for an effect Dhvani does not have, the AI app is told so, and what there is instead.',
+    ],
+  },
+  {
     version: '1.6.67',
     changes: [
       'Claude can find the best sync for a dub. Ask it for the best sync: it tries many settings on the voice you already have, measures every part of every line, and keeps the closest. No line is voiced again and no word is changed. If the new one is not better, the dub before comes back.',

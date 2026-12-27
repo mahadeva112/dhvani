@@ -3,7 +3,9 @@
  * request that may be running. It lives outside the editor's screen, so
  * another step of the app can be opened while a picture is being made, and
  * the drafts are still there on the way back. It is kept until the app is
- * closed; only Keep puts anything into the project.
+ * closed; only Keep puts anything into the project. A format is the one thing
+ * that goes on the project at once, as on the Format page: it is there to be
+ * looked at, and comes off again whole until it is kept.
  */
 
 import {
@@ -23,14 +25,18 @@ import {
   textFrom,
   textsWithDrafts,
   type ChatAnswer,
+  type ChatStep,
   type ChatDraft,
+  type ChatFormatOn,
+  type ChatFormatPut,
   type ChatPlace,
   type Mark,
   type PictureDraft,
 } from './editChat.ts';
 import { changedPicture, cutToShape, shapeOf, toSend } from './editChatPictures.ts';
+import type { EditFormat, PutResult } from './formats.ts';
 import { explainGenerationError } from './generationErrors.ts';
-import { SayError } from './sayIt.ts';
+import { saidWords, SayError } from './sayIt.ts';
 import type { TextItem } from './textOverlay.ts';
 import { videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 
@@ -53,7 +59,7 @@ export interface ChatRow {
 }
 export type ChatMessage =
   | { id: string; who: 'user'; text: string; tags: string[] }
-  | { id: string; who: 'app'; text: string; rows: ChatRow[]; warn: string[]; state: 'draft' | 'kept' | 'back' | null };
+  | { id: string; who: 'app'; text: string; rows: ChatRow[]; /** The format it put on the video. */ format?: ChatFormatPut; warn: string[]; state: 'draft' | 'kept' | 'back' | null };
 export interface ChatState {
   messages: ChatMessage[];
   drafts: ChatDraft[];
@@ -77,6 +83,18 @@ export interface ChatDesk {
   takeFrame: ((t: number) => Promise<FrameShot>) | null;
   /** The picture model; '' for the saved one. */
   model: string;
+  /** Formats on the whole timeline; null where they cannot go (a nested timeline). */
+  formats: ChatFormats | null;
+}
+export interface ChatFormats {
+  /** The project and its timeline: said of one, a format never goes on another opened meanwhile. */
+  where: string;
+  all: () => EditFormat[];
+  /** The one on the video that is not kept yet. */
+  on: ChatFormatOn | null;
+  /** Puts one on, in the place of the one that is tried. Null when another project or timeline was opened meanwhile. */
+  use: (format: EditFormat, words: { title: string; sub: string }, signal: AbortSignal) => Promise<PutResult | null>;
+  off: () => void;
 }
 
 const EMPTY: ChatState = { messages: [], drafts: [], picked: null, busy: null, mark: null, marking: false, frame: null, reference: null, note: '' };
@@ -128,19 +146,43 @@ export class EditChat {
     this.set({
       drafts,
       picked: this.state.picked === id ? null : this.state.picked,
-      messages: this.state.messages.map((m) => (m.who === 'app' && m.state === 'draft' && !m.rows.some((r) => there.has(r.draft)) ? { ...m, state: 'back' as const } : m)),
+      messages: this.state.messages.map((m) => (m.who === 'app' && m.state === 'draft' && !(m.format && !m.format.off) && !m.rows.some((r) => there.has(r.draft)) ? { ...m, state: 'back' as const } : m)),
     });
   }
   undoAll() {
     this.stop();
+    this.formatGone();
     this.set({ drafts: [], picked: null, note: '', messages: this.state.messages.map((m) => (m.who === 'app' && m.state === 'draft' ? { ...m, state: 'back' as const } : m)) });
+  }
+  /** The message whose format is the one on the video; null when that one was not put there here. */
+  formatRow = (on: ChatFormatOn | null): string | null => (on && this.state.messages.filter((m) => m.who === 'app' && m.state === 'draft' && m.format && !m.format.off && m.format.id === on.id).at(-1)?.id) || null;
+  /** The format on the video goes, or gives its place to another: the replies that put one there say so. */
+  private formatGone() {
+    const there = new Set(this.state.drafts.map((d) => d.id));
+    this.set({
+      messages: this.state.messages.map((m) =>
+        m.who === 'app' && m.state === 'draft' && m.format && !m.format.off ? { ...m, format: { ...m.format, off: true }, state: m.rows.some((r) => there.has(r.draft)) ? ('draft' as const) : ('back' as const) } : m
+      ),
+    });
+  }
+  /** Takes the format off the video again. */
+  formatOff(formats: ChatFormats) {
+    formats.off();
+    this.formatGone();
   }
   /** The drafts as they go into the project now; `done` once they are in. */
   kept(place: ChatPlace): { clips: VideoInsert[]; texts: TextItem[]; last: ChatDraft | null } {
     return { ...keepDrafts(this.state.drafts, place.clips, place.texts, place.length, place.tracks), last: this.draft(this.state.picked) ?? this.state.drafts.at(-1) ?? null };
   }
-  done() {
-    this.set({ drafts: [], picked: null, note: 'In the project now. Ctrl + Z takes it back.', messages: this.state.messages.map((m) => (m.who === 'app' && m.state === 'draft' ? { ...m, state: 'kept' as const } : m)) });
+  /** `formatRow`: the message whose format is on the video. */
+  done(formatRow: string | null = null) {
+    this.set({
+      drafts: [],
+      picked: null,
+      note: 'In the project now. Ctrl + Z takes it back.',
+      // A format gone since (Ctrl + Z, the Format page) was not kept with the rest.
+      messages: this.state.messages.map((m) => (m.who === 'app' && m.state === 'draft' ? (m.format && !m.format.off && m.id !== formatRow ? { ...m, format: { ...m.format, off: true }, state: m.rows.length ? ('kept' as const) : ('back' as const) } : { ...m, state: 'kept' as const }) : m)),
+    });
   }
   /** An empty chat; not while there are changes to keep or undo. */
   fresh() {
@@ -173,9 +215,10 @@ export class EditChat {
 
     const rows = new Map<string, ChatRow>();
     const warn: string[] = [];
+    let format: ChatFormatPut | undefined;
     const answerWith = (text: string) => {
       const made = [...rows.values()];
-      this.set({ messages: [...this.state.messages, { id: newId(), who: 'app', text, rows: made, warn, state: made.length ? 'draft' : null }] });
+      this.set({ messages: [...this.state.messages, { id: newId(), who: 'app', text, rows: made, ...(format && { format }), warn, state: made.length || format ? 'draft' : null }] });
     };
     let answer: ChatAnswer | null = null;
     try {
@@ -189,6 +232,8 @@ export class EditChat {
           canFrame: Boolean(frame || lent.takeFrame),
           marked: mark,
           reference: Boolean(reference),
+          formats: lent.formats?.all() ?? [],
+          formatOn: lent.formats?.on ?? null,
         },
         place(),
         signal
@@ -201,6 +246,11 @@ export class EditChat {
       for (const step of answer.steps) {
         signal.throwIfAborted();
         try {
+          if (step.do === 'format' || step.do === 'formatOff') {
+            const put = await this.format(step, lent.formats, desk, signal, saidAll, warn);
+            if (put) format = put;
+            continue;
+          }
           if (step.do === 'picture' || step.do === 'edit') {
             nth++;
             this.set({ busy: `${step.do === 'edit' ? 'Changing' : 'Making'} the picture${pictures > 1 ? ` (${nth} of ${pictures})` : ''}` });
@@ -220,15 +270,18 @@ export class EditChat {
       warn.push(...answer.not.map((s) => `Not done: ${s}`));
       if (answer.lost && !answer.not.length) warn.push('A part of it could not be done. Say it another way.');
       const nothing = answer.steps.length === 0;
-      answerWith(nothing ? answer.ask || answer.reply || 'I could not tell what to do. Say it another way.' : rows.size || answer.steps.every((s) => s.do === 'remove') ? answer.reply : 'Nothing was changed.');
+      const takesAway = answer.steps.every((s) => s.do === 'remove' || s.do === 'formatOff');
+      const said = rows.size || format || takesAway ? answer.reply : 'Nothing was changed.';
+      // Part of it done, part of it still a question: both are said.
+      answerWith(nothing ? answer.ask || answer.reply || 'I could not tell what to do. Say it another way.' : [said, answer.ask].filter(Boolean).join('\n'));
       // Used once: the next sentence is about something else, unless they are given again.
       if (rows.size) this.set({ mark: null, frame: null, reference: null });
       return !nothing || Boolean(answer.ask);
     } catch (err) {
       if (signal.aborted) {
-        if (rows.size) answerWith('Stopped. What was made before that is here.');
+        if (rows.size || format) answerWith('Stopped. What was made before that is here.');
         else this.set({ messages: this.state.messages.filter((m) => m !== mine) });
-        return rows.size > 0;
+        return rows.size > 0 || Boolean(format);
       }
       // Nothing came back: what was said goes back in the box.
       this.set({ messages: this.state.messages.filter((m) => m !== mine), note: err instanceof Error ? err.message : String(err) });
@@ -241,9 +294,31 @@ export class EditChat {
     }
   }
 
+  /** A format put on the video, or the one there taken off. */
+  private async format(step: Extract<ChatStep, { do: 'format' | 'formatOff' }>, lent: ChatFormats | null, desk: () => ChatDesk, signal: AbortSignal, said: string, warn: string[]): Promise<ChatFormatPut | null> {
+    if (!lent) throw new Error('Formats go on a whole timeline. Go back to the timeline this one is in.');
+    const formats = desk().formats;
+    if (formats?.where !== lent.where) throw new Error(ELSEWHERE);
+    if (step.do === 'formatOff') {
+      this.formatOff(formats);
+      return null;
+    }
+    const f = formats.all().find((x) => x.id === step.of);
+    if (!f) throw new Error('That format is not there any more.');
+    this.set({ busy: `Putting on ${f.name}` });
+    // A title says what the user said, never the model's own words.
+    const title = saidWords(step.title, said) ?? '';
+    const put = await formats.use(f, { title, sub: title ? (saidWords(step.sub, said) ?? '') : '' }, signal);
+    if (!put) throw new Error(ELSEWHERE);
+    this.formatGone();
+    warn.push(...put.needs.map((n) => (n.row === 'title' ? 'The title has no words yet: say them in quotes.' : n.text)));
+    if (f.rules) warn.push(`${f.name} also says this, which is yours to do: ${f.rules}`);
+    return { id: f.id, name: f.name, done: put.done };
+  }
+
   /** One step made: the draft it leaves, or null when it left none. */
   private async take(
-    step: ChatAnswer['steps'][number],
+    step: Exclude<ChatStep, { do: 'format' | 'formatOff' }>,
     how: { desk: () => ChatDesk; place: () => ChatPlace; signal: AbortSignal; mark: Mark | null; frame: FrameShot | null; reference?: string; said: string; warn: string[] }
   ): Promise<ChatDraft | null> {
     const { desk, place, signal, mark, reference, said, warn } = how;
@@ -301,6 +376,7 @@ export class EditChat {
   }
 }
 
+const ELSEWHERE = 'Another project or timeline was opened meanwhile: the format was left as it was.';
 const REDRAWN = 'The rest of the picture changed a little too: look at it with Compare.';
 
 /** What went wrong with one step, in plain words. */
@@ -319,7 +395,7 @@ const talk = (messages: ChatMessage[]) =>
   messages.flatMap((m, n) => {
     if (m.who !== 'user') return [];
     const reply = messages[n + 1];
-    const did = reply?.who === 'app' ? [reply.state === 'back' ? 'taken back by the user' : '', reply.text, ...reply.rows.map((r) => `${r.kind} ${r.draft} "${r.name}" ${r.detail}`)].filter(Boolean).join('; ') : '';
+    const did = reply?.who === 'app' ? [reply.state === 'back' ? 'taken back by the user' : '', reply.text, reply.format ? `format ${reply.format.id} "${reply.format.name}" put on the video` : '', ...reply.rows.map((r) => `${r.kind} ${r.draft} "${r.name}" ${r.detail}`)].filter(Boolean).join('; ') : '';
     return [{ said: m.text, did }];
   });
 

@@ -2,10 +2,11 @@ import { Router } from 'express';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../errors.js';
 import { translateCueTexts, alignScriptToCuesDetailed, polishIndicText } from '../providers/gemini/translation.js';
+import { translateNatural } from '../providers/gemini/naturalTranslation.js';
 import { logger } from '../logger.js';
 import { markPauses } from '../providers/gemini/pauseMarks.js';
 import { checkScript, MAX_CHECK_LINES } from '../lib/scriptCheck.js';
-import { parseSrt, serializeSrt, retextCues, assertTimingsPreserved } from '../lib/srt.js';
+import { parseSrt, serializeSrt, retextCues, assertTimingsPreserved, withoutTags } from '../lib/srt.js';
 
 export const translationRouter = Router();
 
@@ -57,7 +58,9 @@ translationRouter.post(
  * POST /api/translation/srt
  *
  * Translates a complete `.srt` document. The incoming timestamps are parsed and
- * written straight back out; only the text between them changes.
+ * written straight back out; only the text between them changes. As in the app,
+ * whole sentences are written first and cut onto the subtitles after
+ * (naturalTranslation.js); this ran subtitle by subtitle until 2026-12-27.
  */
 translationRouter.post(
   '/translation/srt',
@@ -76,16 +79,15 @@ translationRouter.post(
       });
     }
 
-    const outcome = await translateCueTexts(sourceCues, {
-      sourceLanguage,
-      targetLanguage,
-      customPrompt,
-      apiKey: geminiKey(req),
-    });
+    const plain = new Map(sourceCues.map((cue) => [cue.id, withoutTags(cue.text)]));
+    const outcome = await translateNatural(
+      sourceCues.map((cue) => ({ ...cue, text: plain.get(cue.id).text })),
+      { sourceLanguage, targetLanguage, customPrompt, apiKey: geminiKey(req) }
+    );
 
     const translatedCues = retextCues(sourceCues, outcome.translations, 'translatedText').map((cue) => ({
       ...cue,
-      translatedText: cue.translatedText || cue.text,
+      translatedText: cue.translatedText ? plain.get(cue.id).wrap(cue.translatedText) : cue.text,
     }));
 
     assertTimingsPreserved(sourceCues, translatedCues);

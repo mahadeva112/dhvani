@@ -1,0 +1,43 @@
+import { EFFECT_PARAMS } from './effects.ts';
+import { BLEND_MODES, LAYER_TYPES, SURFACES } from './model.ts';
+
+/*
+ * What the engine does not know in a comp someone else wrote (an AI app): it
+ * is left out without a word when the comp is read, so it is named here.
+ */
+
+/** What an emitter's particles look like. */
+export const PARTICLE_SHAPES = ['confetti', 'circle', 'fire', 'smoke', 'water', 'sparks'] as const;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const oneOf = (list: readonly string[], v: unknown) => v === undefined || v === null || (typeof v === 'string' && list.includes(v));
+
+const inEffects = (effects: unknown, on: string): string[] =>
+  (Array.isArray(effects) ? effects : []).flatMap((e) => {
+    const type = isObj(e) ? String(e.type) : String(e);
+    if (!Object.hasOwn(EFFECT_PARAMS, type)) return [`${on}: there is no effect "${type}" (there are: ${Object.keys(EFFECT_PARAMS).join(', ')})`];
+    const known = EFFECT_PARAMS[type as keyof typeof EFFECT_PARAMS];
+    return Object.keys(isObj(e) && isObj(e.p) ? e.p : {})
+      .filter((k) => !Object.hasOwn(known, k))
+      .map((k) => `${on}: ${type} has no setting "${k}" (it has: ${Object.keys(known).join(', ')})`);
+  });
+
+const inLayer = (l: unknown, n: number): string[] => {
+  if (!isObj(l)) return [`Layer ${n + 1} is not a layer`];
+  const on = `Layer "${String(l.name ?? l.id ?? n + 1)}"`;
+  if (!(LAYER_TYPES as string[]).includes(String(l.type))) return [`${on} was left out: there is no layer type "${String(l.type)}" (there are: ${LAYER_TYPES.join(', ')})`];
+  return [
+    ...inEffects(l.effects, on),
+    ...(oneOf(BLEND_MODES, l.blend) ? [] : [`${on}: there is no blend "${String(l.blend)}" (there are: ${BLEND_MODES.join(', ')})`]),
+    ...(oneOf(SURFACES, l.surface) ? [] : [`${on}: there is no surface "${String(l.surface)}" (there are: ${SURFACES.join(', ')})`]),
+    ...(!isObj(l.particles) || oneOf(PARTICLE_SHAPES, l.particles.shape) ? [] : [`${on}: there is no particle shape "${String(l.particles.shape)}" (there are: ${PARTICLE_SHAPES.join(', ')})`]),
+  ];
+};
+
+/** What of `raw` (a comp as it was given) will not be drawn, in words; empty when all of it will. */
+export const unreadIn = (raw: unknown): string[] => {
+  if (!isObj(raw) || !Array.isArray(raw.layers)) return [];
+  const own = raw.layers.flatMap(inLayer);
+  const inside = isObj(raw.assets) ? Object.entries(raw.assets).flatMap(([id, a]) => unreadIn(a).map((s) => `In ${id}: ${s}`)) : [];
+  return [...new Set([...own, ...inside])].slice(0, 30);
+};

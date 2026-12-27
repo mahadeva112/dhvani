@@ -66,6 +66,12 @@ test('a broken or empty format is not one', () => {
   assert.equal(cleanFormat({ id: 'a', name: 'x', parts: { logo: { data: 'http://elsewhere/x.png' } } })!.parts.logo!.data, '');
 });
 
+test('a format says which videos it is for; that alone is no format', () => {
+  assert.equal(cleanFormat({ id: 'a', name: 'x', uses: ' প্রশ্নোত্তরের রিল ', parts: partsOfSpec(SAID) })!.uses, 'প্রশ্নোত্তরের রিল');
+  assert.equal(format().uses, '', 'one saved before there was such a field');
+  assert.equal(cleanFormat({ id: 'a', name: 'x', uses: 'প্রশ্নোত্তরের রিল', parts: {} }), null);
+});
+
 test('a format is found by its name, however it is written', () => {
   const list = [format(), { ...format(), id: 'f2', name: 'Long talk' }, { ...format(), id: 'f3', name: 'Long interview' }];
   assert.equal(findFormat(list, 'sadhguru reel')!.id, 'f1');

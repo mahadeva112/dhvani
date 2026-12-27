@@ -35,11 +35,12 @@ export const runSettings = (raw) => {
  * What the arranged video is made of, in whole frames so no cut drifts from the
  * sound: stretches of the file (`from` seconds) and gaps (`from` null), each
  * `frames` long. Outside `start`–`end`, which the MP4 leaves out, it is a gap.
+ * `skip` seconds at the front are not made at all: the file starts there.
  */
-export const arrangedPieces = (runs, fps, { start = 0, end = Infinity } = {}) => {
+export const arrangedPieces = (runs, fps, { start = 0, end = Infinity, skip = 0 } = {}) => {
   const frame = (t) => Math.round(t * fps);
   const out = [];
-  let at = 0;
+  let at = frame(skip);
   const gap = (to) => {
     if (to > at) out.push({ from: null, frames: to - at });
     at = Math.max(at, to);
@@ -145,8 +146,8 @@ export const arrangeSound = async (video, arranged, soundRuns, { dir, run, start
  * Makes `video` as V1 plays it, in `dir`, and gives the new file's path.
  * `run(args, onTime)` runs one ffmpeg; `onShare` hears how much is made.
  */
-export const arrangeVideo = async (video, runs, { dir, run, onShare, start, end, graph = async (args) => args, ...look }) => {
-  const pieces = arrangedPieces(runs, look.fps, { start, end });
+export const arrangeVideo = async (video, runs, { dir, run, onShare, start, end, skip, graph = async (args) => args, ...look }) => {
+  const pieces = arrangedPieces(runs, look.fps, { start, end, skip });
   const total = pieces.reduce((sum, p) => sum + p.frames, 0) / look.fps || 1;
   const parts = [];
   let before = 0;

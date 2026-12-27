@@ -70,6 +70,8 @@ const WANTED = { c1: 'उसे सिर्फ इसकी जरूरत ह
 
 const sentences = (prompts) => async ({ contents }) => {
   const prompt = contents.parts[0].text;
+  // The read that looks for full stops inside a sentence writes nothing.
+  if (prompt.includes('{"falseStops":')) return { response: { text: '{"falseStops":[]}' }, modelUsed: 'stub' };
   prompts.push(prompt);
   if (prompt.includes('strict reviewer')) return { response: { text: JSON.stringify({ sentences: [] }) }, modelUsed: 'stub' };
   const list = [['n-1', SAID.c1], ['n-2', SAID.c2]];
@@ -103,7 +105,7 @@ test('sentences and key terms saved before the rules are put in them', async () 
   assert.ok(prompts[0].includes('need') && !prompts.some((prompt) => prompt.includes('ज़रूरत')));
 });
 
-test('the cue-by-cue translation (SRT files) keeps the rules, fast or checked', async () => {
+test('the cue-by-cue translation keeps the rules, fast or checked', async () => {
   const generate = async () => ({ response: { text: JSON.stringify({ translations: Object.entries(SAID).map(([id, translatedText]) => ({ id, translatedText })) }) }, modelUsed: 'stub' });
   for (const options of [{ fast: true }, { check: false }, {}]) {
     const out = await translateCueTexts(cues, { targetLanguage: 'Hindi', generate, ...options });

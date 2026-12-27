@@ -4,6 +4,7 @@ import { ApiError } from '../errors.js';
 import { BOOKISH_WORDS } from '../lib/spokenWords.js';
 import { countNew, forgetPair, learnPairs, learnedFor, setLearnedUse, settleWord, teachingPairs } from '../lib/learnedLines.js';
 import { memoryWords } from '../lib/memory.js';
+import { sentenceEnding } from '../lib/translationChecks.js';
 import { buildNaturalUnits } from '../providers/gemini/naturalTranslation.js';
 
 /**
@@ -23,6 +24,25 @@ const languageOf = (value) => {
 const shown = (language) =>
   learnedFor(language, { known: [...(BOOKISH_WORDS[language] || []).flatMap(({ word, forms = [] }) => [word, ...forms]), ...memoryWords(language).map(({ word }) => word)] });
 
+/**
+ * Sentences whose dub line runs on past the original's full stop, joined with
+ * what follows: the translation read them as one (falseStops.js), so half of
+ * one says nothing about the other. Only in a script that ends its lines.
+ */
+const joinRunOns = (sentences) => {
+  const open = ({ line }) => sentenceEnding(line) === 'open';
+  if (sentences.filter(open).length * 2 > sentences.length) return sentences;
+  const runsOn = (sentence) => sentenceEnding(sentence.text) !== 'open' && open(sentence);
+  const out = [];
+  for (const sentence of sentences) {
+    const last = out.at(-1);
+    if (last && last.speaker === sentence.speaker && runsOn(last)) {
+      out[out.length - 1] = { ...sentence, text: `${last.text} ${sentence.text}`, line: `${last.line} ${sentence.line}`.trim() };
+    } else out.push(sentence);
+  }
+  return out;
+};
+
 /** Cues as sentences, the way a translation writes them: `{ text, line, end }`. */
 const sentencesOf = (cues) => {
   const clean = (Array.isArray(cues) ? cues : [])
@@ -36,11 +56,14 @@ const sentencesOf = (cues) => {
     }))
     .filter((cue) => cue.text)
     .sort((a, b) => a.startTime - b.startTime);
-  return buildNaturalUnits(clean).map((unit) => ({
-    text: unit.cues.map((cue) => cue.text).join(' '),
-    line: unit.cues.map((cue) => cue.line).filter(Boolean).join(' '),
-    end: unit.cues.at(-1).endTime,
-  }));
+  return joinRunOns(
+    buildNaturalUnits(clean).map((unit) => ({
+      text: unit.cues.map((cue) => cue.text).join(' '),
+      line: unit.cues.map((cue) => cue.line).filter(Boolean).join(' '),
+      end: unit.cues.at(-1).endTime,
+      speaker: unit.cues[0].speaker,
+    }))
+  );
 };
 
 /** GET /api/translation/learned?language=Hindi — `{ language, on, pairs, words, proposals }`. */

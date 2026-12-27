@@ -418,7 +418,7 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
 type SectionId = 'chat' | 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
 type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
-  { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line', pages: [{ id: 'chat', label: 'Chat' }] },
+  { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line, or one of your formats', pages: [{ id: 'chat', label: 'Chat' }] },
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
   { id: 'media', label: 'Media', icon: MediaIcon, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
   {
@@ -3044,11 +3044,13 @@ export const VideoEditWindow: React.FC<{
     },
     pickedId: focus === 'clip' ? (insertLane.picked?.id ?? null) : focus === 'text' ? selectedTextId : null,
     takeFrame: canTakeFrame ? takeChatFrame : null,
+    whole: whole || null,
+    timeline: length,
     onSeek,
-    onKeep: (clips, nextTexts, last) => {
+    onKeep: (clips, nextTexts, last, format) => {
       const texts = graphicsNow.current.length ? refitCopies(nextTexts, graphicsNow.current) : nextTexts;
       // One step however much it is, so one Ctrl + Z takes all of it back.
-      if (whole) whole.apply((job) => ({ updates: { ...(clips !== inserts && updateVideoInserts(job, clips, insertLimit, [], { linked: true })), ...(nextTexts !== textsNow && { videoTexts: texts }) } }), 'Chat');
+      if (whole) whole.apply((job) => ({ updates: { ...(clips !== inserts && updateVideoInserts(job, clips, insertLimit, [], { linked: true })), ...(nextTexts !== textsNow && { videoTexts: texts }), ...(format && job.videoFormat && { videoFormat: { ...job.videoFormat, kept: true } }) } }), 'Chat');
       else {
         if (clips !== inserts) onInsertsChange(clips, insertLimit, undefined, { linked: true });
         if (nextTexts !== textsNow) onTextsChange(nextTexts);
