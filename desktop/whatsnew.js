@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.92',
+    changes: [
+      'When Claude, Codex or another AI app changes a voice, it can now undo it. A voice’s name, or a voice you do not have, is refused at once with the voices it may mean.',
+      'The Voice changer counts its credits right for very short lines, which are sent with some of the speech around them. They showed less than they cost.',
+      'A voice change that fails no longer uses up the credit limit you gave an AI app, and it says which lines were not changed and why.',
+    ],
+  },
+  {
     version: '1.6.91',
     changes: [
       'The fonts that come with Dhvani, Montserrat among them, are always in the font lists. Montserrat was marked as not on this computer, and could go from the list once you picked another font.',
