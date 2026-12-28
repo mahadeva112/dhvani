@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changeInParts, fitToLength, lineOutOf, missingStretch, needsCheck, partsOfFile, toLength, withNeighbours } from './voiceChange.js';
+import { changeInParts, fitToLength, lineOutOf, missingStretch, needsCheck, partsOfFile, toLength, withNeighbours, sentLength } from './voiceChange.js';
 import { stsControls } from '../providers/elevenlabs/speech.js';
 
 /** A stand-in for atempo: `rate` times faster, same pitch, a few samples off as atempo is. */
@@ -84,6 +84,12 @@ test('a short line goes with the speech around it and comes back out of it', () 
   const sent = withNeighbours(line, { before: tone(5), after: tone(1) }, RATE);
   assert.equal(sent.samples.length, Math.round((2 + 0.35 + 0.5 + 0.35 + 1) * RATE));
   assert.deepEqual([...lineOutOf(sent.samples, sent)], [...line]);
+  // What it costs is counted from the lengths alone: the same as what is sent.
+  for (const [length, before, after] of [[0.5, 5, 1], [0.5, 0, 3], [1.4, 1, 0], [0.5, 0, 0], [1.5, 5, 5], [2, 1, 1]]) {
+    const near = { ...(before && { before: tone(before) }), ...(after && { after: tone(after) }) };
+    const whole = withNeighbours(tone(length), near, RATE)?.samples.length ?? tone(length).length;
+    assert.equal(sentLength(tone(length).length, { before: near.before?.length, after: near.after?.length }, RATE), whole);
+  }
   // Given back 2% longer: the line is found where it went, 2% longer too.
   const longer = Float32Array.from({ length: Math.round(sent.samples.length * 1.02) }, (_, i) => sent.samples[Math.min(sent.samples.length - 1, Math.round(i / 1.02))]);
   assert.ok(Math.abs(lineOutOf(longer, sent).length - line.length * 1.02) <= 2);

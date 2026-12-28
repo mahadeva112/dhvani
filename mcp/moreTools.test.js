@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { z } from 'zod';
+import { createBudget } from './budget.js';
 import { qualityOf, registerMoreTools } from './moreTools.js';
+import { voiceTrouble } from './voiceIds.js';
 
 const PAID = { readOnlyHint: false };
-const setup = ({ answer = () => ({}), api = async () => ({}) } = {}) => {
+const setup = ({ answer = () => ({}), api = async () => ({}), budget = createBudget() } = {}) => {
   const tools = new Map();
   const calls = [];
   const spent = [];
@@ -19,11 +21,11 @@ const setup = ({ answer = () => ({}), api = async () => ({}) } = {}) => {
         return answer(command, args);
       },
       api,
-      charged: async (cost, what, work) => {
+      ...budget,
+      charged: (cost, what, work) => {
         spent.push([cost, what]);
-        return work(cost);
+        return budget.charged(cost, what, work);
       },
-      budgetState: () => ({ spent: 0 }),
       PAID,
       CHANGE: { readOnlyHint: false },
     }
@@ -65,6 +67,63 @@ test('Changing a voice counts its credits first; an effect and reading count non
   await run({ action: 'effect', effect: 'radio' });
   await run({ action: 'read' });
   assert.equal(spent.length, 1);
+});
+
+test('What a voice change really spent is counted in place of its estimate, once', async () => {
+  const budget = createBudget(200);
+  let lastRun;
+  const { tools } = setup({ budget, answer: (_c, a) => (a.action === 'read' ? { projectId: 'p', credits: 120, lines: [{}, {}], ...(lastRun && { lastRun }), userChanged: ['Line 2'] } : { projectId: 'p', started: true }) });
+  const change = () => tools.get('dhvani_app_voice_changer').run({ action: 'change', lines: [1, 2], voices: { A: 'v' } });
+  // What the user did meanwhile came with the read before it, and is passed on.
+  assert.deepEqual((await change()).userChanged, ['Line 2']);
+  assert.equal(budget.budgetState().spent, 120);
+  // Over the limit until it is known that nothing was changed: the next call hears it from the window.
+  await assert.rejects(change(), /Over the credit limit/);
+  lastRun = { credits: 0, changed: 0, of: 2 };
+  assert.equal((await change()).creditLimit.spent, 120);
+  budget.settle('p', 150);
+  budget.settle('p', 999);
+  budget.settle('p', undefined);
+  assert.equal(budget.budgetState().spent, 150);
+  assert.deepEqual(budget.budgetState().recent.map((e) => e.spent), [0, 150]);
+});
+
+test('A call that fails at once gives its credits back, and the limit can be taken away', async () => {
+  const budget = createBudget(100);
+  await assert.rejects(budget.charged(60, 'x', async () => { throw new Error('no'); }), /no/);
+  assert.deepEqual([budget.budgetState().spent, budget.budgetState().remaining], [0, 100]);
+  budget.setLimit(0);
+  assert.equal(budget.budgetState().limit, null);
+  await budget.charged(5000, 'x', async () => null);
+  assert.equal(createBudget(NaN).budgetState().limit, null);
+});
+
+test('A voice name in place of an id is refused, with the voices it may mean', () => {
+  const voices = [{ id: 'idA', name: 'Asha - warm' }, { id: 'idB', name: 'Bharat - deep' }];
+  assert.equal(voiceTrouble(['idA', 'idB'], voices), null);
+  assert.match(voiceTrouble(['idA', 'Asha'], voices), /no voice with the id "Asha".*Asha - warm = idA/);
+  assert.match(voiceTrouble(['zzzzzzzz9'], voices), /no voice with the id "zzzzzzzz9" on this account\. Nothing was changed/);
+  for (const name of ['dhvani_app_set_voices', 'dhvani_dub_start']) {
+    const from = read('mcp/server.js').split(`'${name}',\n  {`)[1];
+    assert.match(from.slice(0, from.indexOf('server.registerTool(')), /await checkVoiceIds\(voices\)/, name);
+  }
+});
+
+test('The voice changer says its settings, takes a number for the seed, and no value out of range', async () => {
+  const { tools } = setup();
+  const schema = z.object(tools.get('dhvani_app_voice_changer').inputSchema);
+  const ok = (settings) => schema.safeParse({ action: 'change', settings }).success;
+  assert.ok(ok({ seed: 7, stability: 0.4, accent: 'indian', melody: 1, boost: false }));
+  for (const wrong of [{ stability: 5 }, { stabilty: 0.4 }, { seed: 1.5 }, { accent: 'french' }, { removeNoise: 'yes' }]) assert.ok(!ok(wrong), JSON.stringify(wrong));
+  // The same settings and accents as the app has, and as ElevenLabs is asked for.
+  const app = read('components/voiceChanger/settings.ts');
+  const given = Object.keys(schema.shape.settings.unwrap().shape);
+  const names = [.../^export const DEFAULT_SOUND[^{]*\{([\s\S]*?)^\};/m.exec(app)[1].matchAll(/^ {2}(\w+):/gm)].map((m) => m[1]);
+  assert.deepEqual([...given, 'effect'].sort(), names.sort());
+  const { STS_ACCENTS } = await import('../server/providers/elevenlabs/speech.js');
+  const inApp = [.../VOICE_ACCENTS = \[(.*?)\]/.exec(app)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.deepEqual([...inApp].sort(), [...STS_ACCENTS].sort());
+  for (const accent of STS_ACCENTS) assert.ok(ok({ accent }), accent);
 });
 
 test('A link is looked at, downloaded, opened and tidied away', async () => {

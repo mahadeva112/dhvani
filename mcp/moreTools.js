@@ -21,7 +21,7 @@ export const qualityOf = (choices, wanted) => {
   return pictures.find((c) => Number(c.id) <= 1080) ?? pictures[pictures.length - 1] ?? choices[0];
 };
 
-export function registerMoreTools(server, { tool, text, inApp, api, charged, budgetState, PAID, CHANGE }) {
+export function registerMoreTools(server, { tool, text, inApp, api, charged, budgetState, owe, settle, PAID, CHANGE }) {
   const projectId = z.string().optional().describe('Leave out for the open project.');
   const secs = z.number().min(0).optional();
   const OUTSIDE = { ...CHANGE, openWorldHint: true };
@@ -134,16 +134,33 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
 
   /* ---------- voices and words ---------- */
 
+  const share = z.number().min(0).max(1).optional();
   reg('dhvani_app_voice_changer', 'Voice changer',
     'Changes the voice of dubbed lines while keeping how they were said, their place and length. action read {lines?, speaker?}: the lines, the ElevenLabs credits, the models and the effects; ' +
-      'change {voices: {speaker: voiceId}, lines?, speaker?, settings?}: spends those credits, so tell the user the number and ask first; effect {effect, lines?} (free); ' +
-      `back {lines?} (the voice before); keep {lines?} (checked by ear, good). change and effect: ${FOLLOW}`,
-    { projectId, action: z.enum(['read', 'change', 'effect', 'back', 'keep']).optional(), lines: z.array(z.number().int().min(1)).max(2000).optional(), speaker: z.string().optional(), voices: z.record(z.string(), z.string()).optional(),
-      effect: z.string().optional(), settings: z.record(z.string(), z.any()).optional() }, PAID,
+      'change {voices: {speaker: voice id}, lines?, speaker?, settings?}: spends those credits, so tell the user the number and ask first; effect {effect, lines?} (free); ' +
+      `back {lines?} (the voice before); keep {lines?} (checked by ear, good). change and effect: ${FOLLOW} Its result says which lines were notChanged and why, which to listenTo, and the credits really spent.`,
+    { projectId, action: z.enum(['read', 'change', 'effect', 'back', 'keep']).optional(), lines: z.array(z.number().int().min(1)).max(2000).optional(), speaker: z.string().optional(),
+      voices: z.record(z.string(), z.string()).optional().describe('Voice ids from dhvani_voices, never names.'),
+      effect: z.string().optional(),
+      settings: z.object({
+        model: z.string().optional().describe('An id from action read.'),
+        similarity: share.describe('How close to the new voice.'),
+        stability: share.describe('Higher is steadier.'),
+        melody: share.describe('0 keeps the ups and downs of the reading, 1 takes the new voice\'s own.'),
+        accent: z.enum(['', 'voice', 'indian', 'british', 'american', 'australian', 'canadian', 'scottish', 'nigerian', 'south_african']).optional().describe('"" the speaker\'s own, voice the new voice\'s.'),
+        accentStrength: share, removeNoise: z.boolean().optional(), style: share, boost: z.boolean().optional(),
+        seed: z.number().int().min(0).max(4294967295).optional().describe('The same seed gives about the same take.'),
+      }).strict().optional().describe('The app\'s own when left out; accent and melody only for Voice Changer v2.') }, PAID,
     async (a) => {
       if (a.action !== 'change') return inApp('voice_changer', a);
-      const { credits, lines } = await inApp('voice_changer', { projectId: a.projectId, action: 'read', lines: a.lines, speaker: a.speaker });
-      return charged(credits, `changing the voice of ${lines.length} line(s)`, async (cost) => ({ ...(await inApp('voice_changer', a)), creditsCharged: cost, creditLimit: budgetState() }));
+      const { projectId: id, credits, lines, lastRun, userChanged, userChangedNote } = await inApp('voice_changer', { projectId: a.projectId, action: 'read', lines: a.lines, speaker: a.speaker });
+      // The change before this one, when nobody asked how it went.
+      if (lastRun) settle(id, lastRun.credits);
+      return charged(credits, `changing the voice of ${lines.length} line(s)`, async (cost, entry) => {
+        const started = await inApp('voice_changer', a);
+        owe(started.projectId, entry);
+        return { ...started, ...(userChanged && { userChanged, userChangedNote }), creditsCharged: cost, creditLimit: budgetState() };
+      });
     });
   plain('dhvani_app_grammar', 'grammar', 'Check the grammar',
     'Checks the dub lines for grammar and spelling with the AI model set in Dhvani; it changes nothing. ' + FOLLOW + ' Show the user the fixes; send the ones they accept back as fixes: [{line, was, fixed}], ' +
