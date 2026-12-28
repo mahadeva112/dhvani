@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { BUNDLED_FONTS } from '../services/bundledFonts';
 import { Select, type SelectOption } from './Select';
 import { CAPTION_FONTS } from '../services/captionStyle';
 import { canListSystemFonts, loadSystemFonts, loadSystemFontsIfAllowed, onSystemFonts, systemFontsNow } from '../services/systemFonts';
@@ -32,7 +33,8 @@ export const FontSelect: React.FC<{
     const scriptFonts = script ? (SCRIPT_FONTS[script.name] ?? []).filter(fontInstalled) : [];
     const own: string[] = [...new Set([...scriptFonts, ...CAPTION_FONTS])];
     const seen = new Set(own.map((f) => f.toLowerCase()));
-    const rest = system.filter((f) => !seen.has(f.toLowerCase()));
+    // The fonts that come with Dhvani are there on every computer, whatever its own list says.
+    const rest = [...new Map([...BUNDLED_FONTS.map((f) => f.family), ...system].map((f) => [f.toLowerCase(), f])).values()].filter((f) => !seen.has(f.toLowerCase())).sort((a, b) => a.localeCompare(b));
     // A font this project uses that this computer lacks still shows, so the list names it.
     const missing = value && !seen.has(value.toLowerCase()) && !rest.some((f) => f.toLowerCase() === value.toLowerCase()) ? [value] : [];
     const listed: SelectOption[] = [

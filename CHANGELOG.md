@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Font lists have Dhvani's own fonts
+
+- **The fonts that come with Dhvani are listed on every computer.** Montserrat, which the Clean lower thirds use, was marked "not on this computer" and left the list once another font was picked.
+
 ### Nine animated lower thirds
 
 - **Titles › Lower thirds has nine Clean ones**: plate, ribbon, underline, frame, slant, tag, slant grey, chip and stripe. A line draws up with a flash running through it, a first plate opens with the name cut out of it, a second follows with the name on it, and the role slides out from under. The way out is the way in backwards.

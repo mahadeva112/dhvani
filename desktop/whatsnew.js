@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.91',
+    changes: [
+      'The fonts that come with Dhvani, Montserrat among them, are always in the font lists. Montserrat was marked as not on this computer, and could go from the list once you picked another font.',
+    ],
+  },
+  {
     version: '1.6.90',
     changes: [
       'Nine new animated lower thirds in Titles › Lower thirds: Clean plate, ribbon, underline, frame, slant, tag, slant grey, chip and stripe. A line draws up, the plates open with the name on them and the role slides out; at the end it all goes back the same way.',
