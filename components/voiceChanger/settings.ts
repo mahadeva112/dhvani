@@ -35,6 +35,9 @@ export const DEFAULT_SOUND: SoundSettings = {
   effect: 'studio',
 };
 
+/** The accents Voice Changer v2 can put on besides the voice's own (STS_ACCENTS in server/providers/elevenlabs/speech.js). */
+export const VOICE_ACCENTS = ['indian', 'british', 'american', 'australian', 'canadian', 'scottish', 'nigerian', 'south_african'];
+
 const KEY = 'dhvani_voice_changer';
 
 const readSound = (): SoundSettings => {
@@ -80,4 +83,31 @@ export const changeSettings = (sound: SoundSettings): VoiceChangeSettings => {
       },
     }),
   };
+};
+
+/** The sound settings an AI app gave, each checked, on top of the app's own; says what is wrong with which. */
+export const soundFrom = (given: Record<string, unknown>): SoundSettings => {
+  const { effect: _effect, ...takes } = DEFAULT_SOUND;
+  const wrong: string[] = [];
+  const out: Record<string, unknown> = { ...DEFAULT_SOUND };
+  for (const [name, value] of Object.entries(given)) {
+    if (!Object.hasOwn(takes, name)) wrong.push(`there is no "${name}" (there are: ${Object.keys(takes).join(', ')})`);
+    else if (name === 'seed') {
+      const seed = value === '' ? '' : Number(value);
+      if (seed !== '' && !(Number.isInteger(seed) && seed >= 0 && seed < 2 ** 32)) wrong.push('seed is a whole number from 0 to 4294967295');
+      else out.seed = String(seed);
+    } else if (name === 'model') {
+      if (!VOICE_CHANGER_MODELS.some((x) => x.id === value)) wrong.push(`model is ${VOICE_CHANGER_MODELS.map((x) => x.id).join(' or ')}`);
+      else out.model = value;
+    } else if (name === 'accent') {
+      if (value !== '' && value !== 'voice' && !(VOICE_ACCENTS as unknown[]).includes(value)) wrong.push(`accent is "" (the speaker's own), voice (the new voice's) or ${VOICE_ACCENTS.join(', ')}`);
+      else out.accent = value;
+    } else if (typeof DEFAULT_SOUND[name as keyof SoundSettings] === 'number') {
+      if (typeof value !== 'number' || !(value >= 0 && value <= 1)) wrong.push(`${name} is a number from 0 to 1`);
+      else out[name] = value;
+    } else if (typeof value !== 'boolean') wrong.push(`${name} is true or false`);
+    else out[name] = value;
+  }
+  if (wrong.length) throw new Error(`These settings cannot be used: ${wrong.join('; ')}.`);
+  return out as unknown as SoundSettings;
 };

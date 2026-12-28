@@ -116,6 +116,8 @@ export const HISTORY_STEP_LIMIT = 1000;
 export const HISTORY_MERGE_MS = 1500;
 /** A key that begins so names one run of work (a voice change over many lines): its steps are one, however long it takes. */
 export const RUN_KEY = 'run:';
+/** Whether a step was made by an AI app: its key begins so, a run's too. */
+export const isAiStep = (key: string | undefined) => /^(run:)?ai-/.test(key ?? '');
 /** The Syncs before the one playing whose bank is kept, so undo can go back past them. */
 export const KEPT_SYNCS = 3;
 /** Where undo stops on a project that had no history yet. */

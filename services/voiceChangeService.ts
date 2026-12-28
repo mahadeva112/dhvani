@@ -4,6 +4,7 @@ import { partsOf, type SyncBank, type SyncBankLine, type SyncEdits } from './syn
 import { appendManyToBank, knownWords, sayWords, takesOf, wavHeader, type SyncTake, type SyncTakes } from './syncTakes.ts';
 import { takeBefore, takeToChange, type ChangedVoice } from './changedVoices.ts';
 import { takeSamples } from './autoRetake.ts';
+import { sentLength } from '../server/lib/voiceChange.js';
 import { applyVoiceEffect, type VoiceEffect } from './voiceEffects.ts';
 
 export * from './changedVoices.ts';
@@ -53,6 +54,8 @@ export interface VoiceLine {
   start: number;
   /** Seconds of sound the voice changer takes and gives back. */
   seconds: number;
+  /** Seconds sent to it, and paid for: a very short line goes with some of the speech around it. */
+  sent: number;
   text: string;
   /** The voice it was changed into, when it was. */
   voice?: { id?: string; name: string };
@@ -63,9 +66,25 @@ export interface VoiceLine {
   after: SyncTake | null;
 }
 
+/** Each line's neighbours: what the same speaker says before and after it, sent along with a very short line. */
+const neighboursOf = (bank: SyncBank, report: SyncReport) => {
+  const units = new Set(report.units.map((u) => u.key));
+  const last = new Map<string, SyncBankLine>();
+  const near = new Map<string, { before?: SyncBankLine; after?: SyncBankLine }>();
+  for (const line of bank.lines) {
+    if (line.original || !(line.length > 0)) continue;
+    const before = last.get(line.speaker);
+    near.set(line.key, before && units.has(before.key) ? { before } : {});
+    if (before && units.has(line.key)) near.get(before.key)!.after = line;
+    last.set(line.speaker, line);
+  }
+  return near;
+};
+
 /** The lines the voice changer can change: every one heard in the dub, where Audio edit has it now. */
-export const voiceLines = (bank: SyncBank, edits: SyncEdits | null | undefined, takes: SyncTakes | null | undefined, report: SyncReport): VoiceLine[] =>
-  bank.lines.flatMap((line) => {
+export const voiceLines = (bank: SyncBank, edits: SyncEdits | null | undefined, takes: SyncTakes | null | undefined, report: SyncReport): VoiceLine[] => {
+  const near = neighboursOf(bank, report);
+  return bank.lines.flatMap((line) => {
     const unit = report.units.find((u) => u.key === line.key);
     if (line.original || !unit || unit.silent || !(line.length > 0)) return [];
     const parts = partsOf(edits, line, bank.sampleRate).filter((part) => !part.muted);
@@ -81,6 +100,7 @@ export const voiceLines = (bank: SyncBank, edits: SyncEdits | null | undefined, 
         speaker: line.speaker,
         start: Math.min(...parts.map((p) => p.start)),
         seconds: line.length / bank.sampleRate,
+        sent: sentLength(line.length, { before: near.get(line.key)?.before?.length, after: near.get(line.key)?.after?.length }, bank.sampleRate) / bank.sampleRate,
         text: playing.text || unit.text,
         ...((playing.voiceId || playing.voice) && { voice: { id: playing.voiceId, name: playing.voice || 'Another voice' } }),
         ...(playing.effect && { effect: playing.effect }),
@@ -90,6 +110,7 @@ export const voiceLines = (bank: SyncBank, edits: SyncEdits | null | undefined, 
       },
     ];
   });
+};
 
 /** The word a take says at `[start, end]` seconds, when its words are timed: the one most of the stretch falls on. */
 const wordAt = (take: SyncTake, unit: SyncReport['units'][number], sampleRate: number, [start, end]: [number, number]) => {
@@ -320,15 +341,14 @@ export const voiceChangeLines = async (
 ) => {
   const { signal } = options;
   let resent: Promise<unknown> | null = null;
+  const neighbours = neighboursOf(bank, report);
   const nearOf = (line: SyncBankLine) => {
-    const own = bank.lines.filter((l) => l.speaker === line.speaker && !l.original && l.length > 0);
-    const n = own.findIndex((l) => l.key === line.key);
     const region = (l: SyncBankLine | undefined): Region | undefined => {
-      if (!l || !report.units.some((u) => u.key === l.key)) return undefined;
+      if (!l) return undefined;
       const { bankStart, length } = sourceTake(l, takes, report, false, bank.sampleRate);
       return { bankStart, length };
     };
-    return { before: region(own[n - 1]), after: region(own[n + 1]) };
+    return { before: region(neighbours.get(line.key)?.before), after: region(neighbours.get(line.key)?.after) };
   };
   return runLines(
     lines,

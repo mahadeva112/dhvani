@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changing voices from AI apps
+
+- **`dhvani_app_undo` takes back a voice change an AI app made**, an effect and the old voice put back too. It said they were not made by an AI app.
+- **A voice's name, or an id the account does not have, is refused** by `dhvani_app_set_voices`, `dhvani_dub_start` and the voice changer, with the voices it may mean. `dhvani_app_set_voices` answered "Voices set" to anything.
+- **The credits of a voice change count what is really sent.** A line under 1.5 seconds goes with some of the speech around it, which ElevenLabs is paid for: one could cost more than twice what was shown. The Voice changer window shows the same number.
+- **A voice change that fails no longer uses up the credit limit.** Only lines that came back count.
+- The result says which lines were not changed and why, apart from those to listen to.
+- `back` and `keep` on a line that was never changed say so. The settings are listed with their ranges, and `seed` takes a number.
+
 ### Font lists have Dhvani's own fonts
 
 - **The fonts that come with Dhvani are listed on every computer.** Montserrat, which the Clean lower thirds use, was marked "not on this computer" and left the list once another font was picked.

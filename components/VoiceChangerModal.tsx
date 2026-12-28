@@ -350,7 +350,7 @@ const VoiceChangerWindow: React.FC<VoiceChangerModalProps & { own: Recording | n
   }, [onClose, childOpen, running, isRecording]);
 
   const seg = (on: boolean) => `h-[26px] px-3 rounded-md text-[12px] whitespace-nowrap cursor-default disabled:opacity-45 ${on ? 'bg-slate-800 text-slate-100 font-semibold' : 'text-slate-400 enabled:hover:text-slate-100'}`;
-  const sum = toChange.reduce((total, line) => total + line.seconds, 0);
+  const sum = toChange.reduce((total, line) => total + line.sent, 0);
   const secondsToPay = byLine ? sum : seconds;
   const cost = kind === 'effect' ? 'free' : `about ${voiceChangeCredits(secondsToPay ?? 0).toLocaleString()} credits`;
   const result = recording?.result;

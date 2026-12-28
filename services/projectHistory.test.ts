@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { isAiStep,
   describeProjectChange,
   epochsIn,
   fromReviewHistory,
@@ -327,4 +327,8 @@ test('a step changes where the script comes from only when the script itself goe
   assert.equal(sourceAtStep('custom', none, true), 'custom');
   assert.equal(sourceAtStep(undefined, none, false), undefined);
   assert.equal(sourceAtStep('pending', none, false), 'pending');
+});
+
+test('a step an AI app made is known by its key, a long run of work too', () => {
+  assert.deepEqual(['ai-voices-1', 'run:ai-voice-changer-1', 'run:voice-changer-1', 'auto-fix-1', '', undefined].map(isAiStep), [true, true, false, false, false, false]);
 });

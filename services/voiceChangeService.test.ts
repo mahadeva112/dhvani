@@ -120,3 +120,10 @@ test('muted lines are not listed, moved ones where they are now; speakers in ord
   assert.deepEqual(speakersOf(list), [{ name: 'A', lines: 1 }, { name: 'B', lines: 1 }]);
   assert.equal(voiceChangeCredits(90), 1500);
 });
+
+test('a short line costs the speech sent around it too; a long one only itself', () => {
+  const long = { ...line(1), length: 2 * RATE };
+  const list = voiceLines({ ...bank, lines: [line(0), long, line(2, 'B')] }, null, null, report);
+  // The short first line goes with 2 s of the next and the silence between; the other speaker has no one beside them.
+  assert.deepEqual(list.map((l) => [l.seconds, l.sent]), [[0.5, 0.5 + 0.35 + 2], [2, 2], [0.5, 0.5]]);
+});
