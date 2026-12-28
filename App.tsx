@@ -546,7 +546,7 @@ import { loadPassagePause } from './components/review/passages';
 import type { TranscriptExportResult, TranscriptFormat } from './components/TranscriptExportMenu';
 import { OpenProjectJsonPanel, type PendingProjectJson } from './components/OpenProjectJsonPanel';
 import { addSignoffs, signoffsForJob } from './services/signoffService';
-import { speakerSyllableRates, usualVoiceRate, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
+import { readAsOf, speakerSyllableRates, usualVoiceRate, useVoiceRates, type VoiceRateVoice } from './services/voiceRate';
 import { fitsToVoice, setFitsToVoice } from './services/fitToVoice';
 import { learnedPace, voicePaceKey } from './services/voicePace';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
@@ -1324,6 +1324,7 @@ export default function App() {
   );
   const voiceRates = useVoiceRates(rateVoice, castRateVoices, activeJob?.language || selectedLanguage, { apiKey: elApiKey });
   const voiceRate = voiceRates.main;
+  const voiceReadAs = useMemo(() => readAsOf(rateVoice, jobCast, activeJob?.language || selectedLanguage), [rateVoice, jobCast, activeJob?.language, selectedLanguage]);
   /*
    * The pace a translation sizes its lines for: each voice's pace as learned
    * from every Sync of it (services/voicePace.ts) once it has said enough,
@@ -5354,7 +5355,8 @@ export default function App() {
       const runsNow = queueRef.current.find((job) => job.id === activeJob.id)?.videoRuns;
       const onRuns = runsNow ? placeOnRuns({ bank: voicedOnto, base: voicedReport, edits: keptEdits, takes: takesNow }, runsNow) : null;
       const bank = onRuns?.bank ?? voicedOnto;
-      const report = onRuns?.base ?? voicedReport;
+      // With what set each voice's pace, so Review knows these lines' real lengths while it stays the same.
+      const report = { ...(onRuns?.base ?? voicedReport), readAs: readAsOf(voice, activeJob.cast, language) };
       const keptTakes = onRuns ? onRuns.takes ?? null : takesNow;
       if (onRuns) keptEdits = onRuns.edits ?? {};
       const edited = hasEdits(keptEdits);
@@ -9965,6 +9967,7 @@ export default function App() {
             ) : undefined
           }
           voiceRate={voiceRate}
+          voiceReadAs={voiceReadAs}
           speakerVoiceRates={voiceRates.speakers}
           fitTranslationToVoice={fitTranslationToVoice}
           onFitTranslationToVoiceChange={handleFitTranslationToVoiceChange}

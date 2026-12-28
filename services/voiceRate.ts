@@ -45,6 +45,21 @@ export const voiceRateKey = ({ voiceId, modelId, voiceSettings, cartesia }: Voic
     ? JSON.stringify([voiceId, cartesia?.modelId || '', cartesia?.speed ?? 1, language])
     : JSON.stringify([voiceId, modelId || '', voiceSettings?.speed ?? 'saved', language]);
 
+/**
+ * What sets each voice's pace in a dub, by voice id: kept with the Sync report
+ * (SyncReport.readAs), so a line's real length counts only while its voice
+ * would read it the same way (realLengths.ts). A speaker's own voice reads on
+ * the dub's model, at its saved speed.
+ */
+export const readAsOf = (main: VoiceRateVoice | null, cast: Record<string, { voiceId?: string | null }> | null | undefined, language: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const voice of Object.values(cast || {})) {
+    if (voice?.voiceId) out[voice.voiceId] = voiceRateKey({ voiceId: voice.voiceId, modelId: main?.modelId, cartesia: main?.cartesia }, language);
+  }
+  if (main?.voiceId) out[main.voiceId] = voiceRateKey(main, language);
+  return out;
+};
+
 // The last read of storage, so a rate read on every render is the same object while storage is unchanged.
 let lastRaw: string | null = null;
 let lastRates: Record<string, VoiceRate> = {};

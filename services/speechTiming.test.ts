@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lipClosuresIn, matchedLips, sourceLipTimes, syllableFit, syllableRate, syllablesIn, timeLine } from './speechTiming.ts';
+import { lipClosuresIn, matchedLips, pauseKindAfter, sourceLipTimes, syllableFit, syllableRate, syllablesIn, timeLine } from './speechTiming.ts';
 
 test('counts Hindi syllables: joined letters, vowel signs and the dropped final "a"', () => {
   assert.equal(syllablesIn('साफ'), 1);
@@ -29,6 +29,26 @@ test('a real line from a sync: 20 syllables, near its synced 4.7 s at a typical 
   // The comma's pause sits between सेहत and ये.
   const [, , , , sehat, ye] = line.words;
   assert.ok(ye.start - sehat.end >= 0.25 - 1e-9);
+});
+
+test('a number is as long as it is said, in any script\'s digits', () => {
+  assert.equal(syllablesIn('7'), 1);
+  assert.equal(syllablesIn('45'), 2);
+  assert.equal(syllablesIn('3200'), 5); // "three thousand two hundred" in Hindi: ti-n ha-zaar do sau
+  for (const same of ['३२००', '৩২০০', '3,200']) assert.equal(syllablesIn(same), 5, same);
+  assert.equal(syllablesIn('10:30'), 3);
+  assert.equal(syllablesIn('9876543210'), 10, 'a phone number is read digit by digit');
+  assert.equal(syllablesIn('21वीं'), 3);
+  assert.equal(syllablesIn('70%'), 5);
+});
+
+test('the pause after a word is told by its mark, inside a closing quote too, and dots left hanging are no full stop', () => {
+  assert.equal(pauseKindAfter('था,'), 'comma');
+  assert.equal(pauseKindAfter('था,”'), 'comma');
+  assert.equal(pauseKindAfter('है।"'), 'stop');
+  assert.equal(pauseKindAfter('तो...'), 'comma');
+  assert.equal(pauseKindAfter('तो…'), 'comma');
+  assert.equal(pauseKindAfter('और'), 'gap');
 });
 
 test('a hyphenated word is said as its parts', () => {

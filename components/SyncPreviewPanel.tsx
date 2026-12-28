@@ -1246,6 +1246,8 @@ export const DubEstimateLane: React.FC<{
     const parts = partsOf.get(u.key) ?? lanePartsOf(u);
     return partEnd(parts[parts.length - 1]);
   };
+  /** Where each line is among all of them: the ones beside it count, drawn or not, or its words would be laid out anew as those scroll in. */
+  const placeOf = useMemo(() => new Map(units.map((u, i) => [u.key, i])), [units]);
   const visible = units.filter((u) => {
     const parts = partsOf.get(u.key) ?? [];
     return Math.max(u.srcEnd, lastEnd(u)) >= windowStart && Math.min(u.srcStart, parts[0]?.start ?? u.srcStart) <= end;
@@ -1556,7 +1558,8 @@ export const DubEstimateLane: React.FC<{
   return (
     <>
       <span ref={probe} aria-hidden="true" className="hidden" />
-      {visible.map((u, at) => {
+      {visible.map((u) => {
+        const at = placeOf.get(u.key) ?? -1;
         const over = u.estimate - u.slot;
         const hue = hueOf(u.index);
         const selected = u.key === selectedKey;
@@ -1570,18 +1573,18 @@ export const DubEstimateLane: React.FC<{
         const trim = cut ? undefined : drag?.key === u.key ? drag.seconds : u.wantSeconds;
         const handleAt = trim ?? Math.min(u.estimate, u.slot);
         const cues = cueRange(u, cueNumbers);
-        const title = `${cues ? `Cue ${cues.join('–')} · line` : 'Line'} ${u.index + 1}\n${u.text}\nAbout ${u.estimate.toFixed(1)} s${readNote(u)}${
-          u.expert ? ` (${u.expert.low.toFixed(1)} to ${u.expert.high.toFixed(1)} s, ${u.expert.syllables} syllables)` : ''
+        const title = `${cues ? `Cue ${cues.join('–')} · line` : 'Line'} ${u.index + 1}\n${u.text}\n${u.real ? `${u.estimate.toFixed(1)} s, as the voice read it` : `About ${u.estimate.toFixed(1)} s`}${readNote(u)}${
+          u.expert && !u.real ? ` (${u.expert.low.toFixed(1)} to ${u.expert.high.toFixed(1)} s, ${u.expert.syllables} syllables)` : ''
         } · slot ${u.slot.toFixed(1)} s${over > 0 ? ` · +${over.toFixed(1)} s` : ''}${
           u.wantSeconds !== undefined ? ` · your trim ${u.wantSeconds.toFixed(1)} s` : ''
         }${onSelect ? '\nClick to pick this line' : ''}${onPlace ? ' · drag to move it' : ''}${onCut ? '\nPoint between two words for the scissors, or press S, to cut it there' : ''}`;
         // Its fit is drawn with the Fit layer on, and always on the line picked or being stretched.
         const showFit = layers.fit || selected || stretchDraft?.key === u.key;
         /** Seconds clear after its dub, before the next line's: room for the Mark pauses button beside it. */
-        const nextStart = visible[at + 1] ? (partsOf.get(visible[at + 1].key)?.[0].start ?? Infinity) : Infinity;
+        const nextStart = units[at + 1] ? (partsOf.get(units[at + 1].key)?.[0].start ?? Infinity) : Infinity;
         const clear = nextStart - finish;
         /** Where the line before runs on to over this one, in red: the words keep clear of it. */
-        const before = visible[at - 1];
+        const before = units[at - 1];
         const redUntil = before && before.estimate > before.slot && (layers.fit || before.key === selectedKey || stretchDraft?.key === before.key) ? lastEnd(before) : -Infinity;
         if (editable && editing?.key === u.key)
           return (
@@ -2203,7 +2206,7 @@ export const LineFitRow: React.FC<{
       </span>
       <div
         className="min-w-0 py-2"
-        title={`Dub about ${unit.estimate.toFixed(1)} s (a guess from the text) · room ${unit.slot.toFixed(1)} s · the original speaker talks ${unit.spoken.toFixed(1)} s (white tick)`}
+        title={`Dub ${unit.real ? `${unit.estimate.toFixed(1)} s (as the voice read it)` : `about ${unit.estimate.toFixed(1)} s (a guess from the text)`} · room ${unit.slot.toFixed(1)} s · the original speaker talks ${unit.spoken.toFixed(1)} s (white tick)`}
       >
         <div className="relative h-2.5 rounded-full bg-slate-800 border border-slate-700">
           <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: at(fill), background: hue, opacity: 0.85 }} />

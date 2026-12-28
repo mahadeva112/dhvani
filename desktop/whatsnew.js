@@ -5,6 +5,24 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.95',
+    changes: [
+      'Fixed: in some videos (25 frames a second among them) an advanced transition showed the new shot on both sides in the MP4. It goes from the old shot to the new one now.',
+      'Your own animations keep their size on a video of another shape: a wide title on a tall reel was too small to read.',
+      'An MP4 with animated titles is made much faster while Dhvani is behind another window.',
+      'Transitions and 3D models play smoothly the first time too.',
+      'Lower thirds added by AI apps fit a tall video.',
+    ],
+  },
+  {
+    version: '1.6.94',
+    changes: [
+      'Review shows the real length of every line that is already voiced, instead of guessing it again. Change its words, its voice or its speed and it is a guess until the next Sync.',
+      'Lines not voiced yet are guessed better: Dhvani learns from each Sync how long your voice takes over each word. Numbers and % are now counted as they are said.',
+      'Fixed: Review’s timeline flickered while it scrolled. The wave jumped, a quick scroll showed empty lanes, and the words of the dub changed size.',
+    ],
+  },
+  {
     version: '1.6.93',
     changes: [
       'Motion has a new look and a real curve editor. Things fly round a bend, one shape melts into another, moves spring and bounce, layers come in one after another, and a title can beat with the music or come in on a word of the dub.',
