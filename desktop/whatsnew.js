@@ -7,14 +7,20 @@ window.WHATS_NEW = [
   {
     version: '1.6.93',
     changes: [
-      'The Motion page has a new look and a real curve editor: in Spline every keyframe and its curve is dragged in time and value, or seen as speed.',
-      'Things fly round a bend, one shape melts into another, moves can spring and bounce, several layers come in one after another, and an SVG logo comes in part by part.',
-      'A title can beat with the music, or come in on a word of the dub and stay on it when the dub moves.',
-      'Keep your own animations: they stand in Titles › Mine, and their words, fonts and colours change in the Inspector.',
+      'Motion has a new look and a real curve editor. Things fly round a bend, one shape melts into another, moves spring and bounce, layers come in one after another, and a title can beat with the music or come in on a word of the dub.',
       '3D models: add a .glb file in Motion, turn it, light it and give it a shadow on the floor.',
+      'Keep your own animations: they stand in Titles › Mine, and their words, fonts and colours change in the Inspector.',
       'Eight advanced transitions in Effects › Transitions, for cuts of the video and between clips: Cube, Ripple, Swirl, Blocks, Burn, Ink, Broken glass and Stretch push.',
-      'AI apps can do all of this too, make new transitions, and keep animations for you.',
+      'AI apps can do all of this too, and make new transitions for you.',
       'Fixed in Motion: it opened on an empty picture, Delete took a whole layer when a keyframe was picked, and Space stopped working after a slider was used.',
+    ],
+  },
+  {
+    version: '1.6.92',
+    changes: [
+      'When Claude, Codex or another AI app changes a voice, it can now undo it. A voice’s name, or a voice you do not have, is refused at once with the voices it may mean.',
+      'The Voice changer counts its credits right for very short lines, which are sent with some of the speech around them. They showed less than they cost.',
+      'A voice change that fails no longer uses up the credit limit you gave an AI app, and it says which lines were not changed and why.',
     ],
   },
   {

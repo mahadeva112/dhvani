@@ -13,7 +13,8 @@ import type { BatchJob } from '../types';
 import { readDuration, readInsertAudio } from '../components/VideoInsertLane';
 import { readMedia } from '../components/MediaBin';
 import { exportCatalog } from '../components/useAppMemory';
-import { DEFAULT_SOUND, changeSettings } from '../components/voiceChanger/settings';
+import { changeSettings, soundFrom } from '../components/voiceChanger/settings';
+import { RUN_KEY } from './projectHistory';
 import { openFillers, openPauses, pieceEdit, scriptCut, scriptCutState, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces';
 import { apiGet, apiGetAudio, apiPutBlob } from './apiClient';
 import { CATEGORIES } from '../server/lib/archiveNamer.js';
@@ -63,7 +64,7 @@ import { cropSize, type FrameRatio } from './videoFrame';
 import { aspectOfRatio } from './agentText';
 import type { ChangeVideoInserts, VideoInsertAudio } from './videoInsertAudio';
 import { normalizeLooks } from './videoLooks';
-import { VOICE_CHANGER_MODELS, voiceChangeCredits, voiceLines, type LineProgress, type SpeakerVoices, type VoiceChangeSettings } from './voiceChangeService';
+import { VOICE_CHANGER_MODELS, voiceChangeCredits, voiceLines, type LineProgress, type SpeakerVoices, type VoiceChangeSettings, type VoiceLine } from './voiceChangeService';
 import { VOICE_EFFECTS, type VoiceEffect } from './voiceEffects';
 import { afterTime, cutEverything, moveAfter } from './wholeTimeline';
 
@@ -74,12 +75,14 @@ export interface AiMoreLive {
   handleVideoInsertsChange: ChangeVideoInserts;
   handleVoiceChangerRun: (
     what: { voices: SpeakerVoices; settings: VoiceChangeSettings } | { effect: VoiceEffect },
-    run: { keys: string[]; onLine: (key: string, progress: LineProgress) => void; signal: AbortSignal }
+    run: { keys: string[]; onLine: (key: string, progress: LineProgress) => void; signal: AbortSignal; step?: { label: string; key: string } }
   ) => Promise<{ changed: number; error: string | null }>;
-  handleVoiceChangerBack: (keys: string[]) => void;
-  handleVoiceChangerKeep: (keys: string[]) => void;
+  handleVoiceChangerBack: (keys: string[], step?: { label: string; key?: string }) => void;
+  handleVoiceChangerKeep: (keys: string[], step?: { label: string; key?: string }) => void;
   fileMakers: ExportMakers;
   availableVoices: { voice_id: string; name: string }[];
+  /** Reads the account's voices again: one made or added elsewhere is not in the list yet. */
+  refreshVoices: () => Promise<void>;
   memoryKeep: (item: Omit<MemoryItem, 'id' | 'on' | 'at'>, replaces?: string[]) => Promise<MemoryItem>;
   memoryAbout: { language: string; people: string[] };
   memoryStyle: (tall: boolean) => Style;
@@ -855,6 +858,9 @@ const sayIt = async (m: AiMore) => {
 
 /* ---------- voices and words ---------- */
 
+/** What the last voice change by an AI app came to, by project: its credits are settled against the user's limit (mcp/budget.js). */
+const lastVoiceRun = new Map<string, { credits: number; changed: number; of: number }>();
+
 const voiceChanger = async (m: AiMore) => {
   const action = str(m.args.action) || 'read';
   let job = m.projectFor(m.args.projectId);
@@ -863,59 +869,106 @@ const voiceChanger = async (m: AiMore) => {
   const asked = Array.isArray(m.args.lines) && m.args.lines.length ? new Set(m.args.lines.map(Number)) : null;
   const speaker = str(m.args.speaker);
   const lines = all.filter((l) => (!asked || asked.has(l.number)) && (!speaker || l.speaker === speaker));
-  const credits = voiceChangeCredits(lines.reduce((n, l) => n + l.seconds, 0));
-  if (action === 'read')
+  const creditsOf = (of: VoiceLine[]) => voiceChangeCredits(of.reduce((n, l) => n + l.sent, 0));
+  const credits = creditsOf(lines);
+  if (action === 'read') {
+    const lastRun = lastVoiceRun.get(job.id);
     return {
+      projectId: job.id,
       lines: lines.map((l) => ({ line: l.number, speaker: l.speaker, start: r2(l.start), seconds: r2(l.seconds), text: l.text, ...(l.voice && { changedInto: l.voice.name }), ...(l.effect && { effect: l.effect }), ...(l.check && { listenTo: l.check }) })),
       credits,
       models: VOICE_CHANGER_MODELS.map((x) => ({ id: x.id, label: x.label })),
       effects: VOICE_EFFECTS.map((x) => ({ id: x.id, label: x.label, hint: x.hint })),
-      note: 'Changing a voice costs these ElevenLabs credits; an effect is free.',
+      ...(lastRun && { lastRun }),
+      note: 'Changing a voice costs about these ElevenLabs credits (a line under 1.5 s is sent with some of the speech around it, which is paid for too); an effect is free.',
     };
+  }
   if (!lines.length) throw new Error('No line of the dub matches; action read lists them.');
+  if (action === 'back' || action === 'keep') {
+    const back = action === 'back';
+    // Only a line that was changed has a voice to go back to, and only one to check can be kept.
+    const now = lines.filter((l) => (back ? l.after : l.check));
+    if (!now.length) throw new Error(back ? 'None of those lines has a changed voice or an effect, so there is nothing to go back to. Nothing was changed.' : 'None of those lines is waiting to be checked. Nothing was changed.');
+    job = await m.open(job);
+    const keys = now.map((l) => l.key);
+    if (back) m.live().handleVoiceChangerBack(keys, step(m, 'old voice back'));
+    else m.live().handleVoiceChangerKeep(keys, step(m, 'changed line kept'));
+    const others = lines.filter((l) => !now.includes(l)).map((l) => l.number);
+    return {
+      lines: now.map((l) => l.number),
+      ...(asked && others.length && { leftAsTheyWere: others }),
+      note: back ? 'The take before the change plays again, where it was.' : 'Kept.',
+    };
+  }
   const keys = lines.map((l) => l.key);
   job = await m.open(job);
-  if (action === 'back' || action === 'keep') {
-    if (action === 'back') m.live().handleVoiceChangerBack(keys);
-    else m.live().handleVoiceChangerKeep(keys);
-    return { lines: lines.map((l) => l.number), note: action === 'back' ? 'The take before the change plays again, where it was.' : 'Kept.' };
-  }
   let what: Parameters<AiMoreLive['handleVoiceChangerRun']>[0];
   if (action === 'effect') {
     if (!VOICE_EFFECTS.some((e) => e.id === m.args.effect)) throw new Error(`effect is ${VOICE_EFFECTS.map((e) => e.id).join(', ')}.`);
     what = { effect: m.args.effect as VoiceEffect };
   } else if (action === 'change') {
     const voices = m.args.voices && typeof m.args.voices === 'object' ? (m.args.voices as Record<string, unknown>) : {};
-    const given = m.args.settings && typeof m.args.settings === 'object' ? (m.args.settings as Record<string, unknown>) : {};
-    const wrong = Object.keys(given).filter((k) => k === 'effect' || typeof given[k] !== typeof DEFAULT_SOUND[k as keyof typeof DEFAULT_SOUND]);
-    if (wrong.length) throw new Error(`These settings are not as they should be: ${wrong.join(', ')}.`);
-    const settings = changeSettings({ ...DEFAULT_SOUND, ...given });
-    if (!VOICE_CHANGER_MODELS.some((x) => x.id === settings.modelId)) throw new Error(`settings.model is ${VOICE_CHANGER_MODELS.map((x) => x.id).join(' or ')}.`);
+    const settings = changeSettings(soundFrom(m.args.settings && typeof m.args.settings === 'object' ? (m.args.settings as Record<string, unknown>) : {}));
     const speakers = [...new Set(lines.map((l) => l.speaker))];
+    for (const name of Object.keys(voices)) if (!speakers.includes(name)) throw new Error(`No speaker ${name} in those lines: ${speakers.join(', ')}.`);
+    const without = speakers.filter((s) => !str(voices[s]));
+    if (without.length) throw new Error(`Give voices for ${without.join(', ')}, or name only the lines to change.`);
+    const find = (id: unknown) => m.live().availableVoices.find((v) => v.voice_id === id);
+    if (Object.values(voices).some((id) => !find(id))) {
+      await m.live().refreshVoices().catch(() => {});
+      // The new list is there with the next render.
+      await new Promise((done) => setTimeout(done, 100));
+    }
     const into: SpeakerVoices = {};
     for (const [name, id] of Object.entries(voices)) {
-      if (!speakers.includes(name)) throw new Error(`No speaker ${name} in those lines: ${speakers.join(', ')}.`);
-      const voice = m.live().availableVoices.find((v) => v.voice_id === id);
-      if (!voice) throw new Error(`No voice ${String(id)} on this account; dhvani_voices lists them.`);
+      if (String(id).startsWith('cartesia:')) throw new Error('Cartesia has no voice changer any more: give an ElevenLabs voice.');
+      const voice = find(id);
+      if (!voice) throw new Error(`No voice ${String(id)} on this account. Give a voice's id, not its name; dhvani_voices lists them.`);
       into[name] = { voiceId: voice.voice_id, name: voice.name.split(/\s+[-–—|]\s+/)[0] || voice.name };
     }
-    const without = speakers.filter((s) => !into[s]);
-    if (without.length) throw new Error(`Give voices for ${without.join(', ')}, or name only the lines to change.`);
     what = { voices: into, settings };
   } else throw new Error('action is read, change, effect, back or keep.');
+  const doing = action === 'effect' ? 'voice effect' : 'voice changer';
+  const { label, key } = step(m, doing);
+  lastVoiceRun.delete(job.id);
   m.task(job.id, action === 'effect' ? 'putting an effect on the voice' : 'changing the voice', async () => {
-    const failed: { line: number; state: string; message?: string }[] = [];
+    const paid = new Set<string>();
+    const notChanged = new Map<string, string>();
+    const listenTo = new Set<string>();
+    const lineOf = (k: string) => lines.find((l) => l.key === k)?.number ?? 0;
     const done = await m.live().handleVoiceChangerRun(what, {
       keys,
       signal: never(),
-      onLine: (key, p) => {
-        if (p.state === 'error' || p.state === 'silent' || p.state === 'flag') failed.push({ line: lines.find((l) => l.key === key)?.number ?? 0, state: p.state });
+      step: { label, key: `${RUN_KEY}${key}` },
+      onLine: (k, p) => {
+        // What came back was paid for, silent or not; a line that was refused was not.
+        if (p.state === 'done' || p.state === 'flag' || p.state === 'silent') paid.add(k);
+        if (p.state === 'flag') listenTo.add(k);
+        if (p.state === 'silent') notChanged.set(k, 'ElevenLabs gave it back silent, so it keeps the voice it had');
+        if (p.state === 'error') {
+          listenTo.delete(k);
+          notChanged.set(k, p.message ?? 'It was not changed');
+        }
       },
     });
-    if (!done.changed) throw new Error(done.error ?? 'No line was changed.');
-    return { changed: done.changed, of: keys.length, ...(done.error && { stopped: done.error }), ...(failed.length && { listenTo: failed }), note: 'Each line kept its place and length; action back brings the old voice back.' };
+    const spent = action === 'effect' ? 0 : creditsOf(lines.filter((l) => paid.has(l.key)));
+    if (action === 'change') lastVoiceRun.set(job.id, { credits: spent, changed: done.changed, of: keys.length });
+    // The run stops when every other line would fail too: those were never sent.
+    if (done.error) for (const k of keys) if (!paid.has(k) && !notChanged.has(k)) notChanged.set(k, 'Not tried: the run stopped before it');
+    const result = {
+      changed: done.changed,
+      of: keys.length,
+      ...(action === 'change' && { credits: spent }),
+      ...(notChanged.size && { notChanged: [...notChanged].map(([k, why]) => ({ line: lineOf(k), why })).sort((a, b) => a.line - b.line) }),
+      ...(listenTo.size && { listenTo: [...listenTo].map(lineOf).sort((a, b) => a - b) }),
+    };
+    if (!done.changed) throw Object.assign(new Error(done.error ?? 'No line was changed.'), { result });
+    return {
+      ...result,
+      note: `Each changed line kept its place and length; action back brings the old voice back.${listenTo.size ? ' The lines in listenTo were changed, but a word may be missing or the timing was far off: action read says what.' : ''}`,
+    };
   });
-  return { started: true, lines: keys.length, credits: action === 'effect' ? 0 : credits, next: STATUS };
+  return { projectId: job.id, started: true, lines: keys.length, credits: action === 'effect' ? 0 : credits, next: STATUS };
 };
 
 const grammar = async (m: AiMore) => {

@@ -27,6 +27,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Fixed: Motion opened on an empty first frame; the second viewer drew a layer without what it hangs on; the ruler's times were uneven and a keyframe at 0 was cut in half; Delete took the layer off when a keyframe was picked, and only one of several layers; Space did nothing after a slider was used, nor Play at the end; Ctrl + D undid with Caps Lock on; a double-click on a motion in the picture opened an empty text box over it (it opens Motion now, as on the timeline). In an MP4 the last frame of an effect on V1 could go without it, in a video whose frames lie between the MP4's.
 - Fixed: dragging a keyframe or a layer on a keyframe no longer loses its ease, and a font that comes with Dhvani is no longer marked as having no Bangla or Hindi letters before it has loaded.
 
+### Changing voices from AI apps
+
+- **`dhvani_app_undo` takes back a voice change an AI app made**, an effect and the old voice put back too. It said they were not made by an AI app.
+- **A voice's name, or an id the account does not have, is refused** by `dhvani_app_set_voices`, `dhvani_dub_start` and the voice changer, with the voices it may mean. `dhvani_app_set_voices` answered "Voices set" to anything.
+- **The credits of a voice change count what is really sent.** A line under 1.5 seconds goes with some of the speech around it, which ElevenLabs is paid for: one could cost more than twice what was shown. The Voice changer window shows the same number.
+- **A voice change that fails no longer uses up the credit limit.** Only lines that came back count.
+- The result says which lines were not changed and why, apart from those to listen to.
+- `back` and `keep` on a line that was never changed say so. The settings are listed with their ranges, and `seed` takes a number.
+
 ### Font lists have Dhvani's own fonts
 
 - **The fonts that come with Dhvani are listed on every computer.** Montserrat, which the Clean lower thirds use, was marked "not on this computer" and left the list once another font was picked.

@@ -458,6 +458,8 @@ import {
   stateAt,
   type HistoryState,
   type ProjectHistory,
+  isAiStep,
+  RUN_KEY,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { DUB_LOCK, audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
@@ -7383,7 +7385,9 @@ export default function App() {
       (err) => {
         if (aiTasksRef.current[jobId] !== task) return;
         const error = err instanceof Error ? err.message : String(err);
-        aiTasksRef.current[jobId] = { ...task, state: 'failed', error };
+        // What there is to say of work that failed (what it cost, which lines and why).
+        const result = (err as { result?: unknown } | null)?.result;
+        aiTasksRef.current[jobId] = { ...task, state: 'failed', error, ...(result !== undefined && { result }) };
         aiWork.taskEnded(jobId, { error });
       }
     );
@@ -8776,7 +8780,7 @@ export default function App() {
         const step = history?.steps[history.at];
         if (!history || !step || history.at <= 0) throw new Error('There is nothing to undo in this project.');
         const wanted = typeof args.undoKey === 'string' && args.undoKey ? args.undoKey : null;
-        if (wanted ? step.key !== wanted : !String(step.key || '').startsWith('ai-')) {
+        if (wanted ? step.key !== wanted : !isAiStep(step.key)) {
           throw new Error(
             wanted
               ? `The project was changed after that AI change (its last change is "${step.label}"), so undoing now would take back that later change. The user can go back in the app's undo history.`
@@ -9128,7 +9132,7 @@ export default function App() {
   const runInDub = async (
     jobId: string,
     run: (commit: (changed: ChangedLine[]) => Promise<string[]>) => Promise<{ changed: number; failed: number; error: Error | null }>,
-    step = { label: 'Voice changer', key: `run:voice-changer-${newSyncId()}` }
+    step = { label: 'Voice changer', key: `${RUN_KEY}voice-changer-${newSyncId()}` }
   ): Promise<{ changed: number; error: string | null }> => {
     const jobNow = () => queueRef.current.find((j) => j.id === jobId);
     let bankPut: string | null = null;
@@ -9173,13 +9177,13 @@ export default function App() {
       busy = false,
       onLine,
       signal,
-    }: { settings?: VoiceChangeSettings; remember?: boolean; busy?: boolean; onLine?: (key: string, progress: LineProgress) => void; signal?: AbortSignal } = {}
+      step = { label: 'Voice changer', key: `${RUN_KEY}voice-changer-${newSyncId()}` },
+    }: { settings?: VoiceChangeSettings; remember?: boolean; busy?: boolean; onLine?: (key: string, progress: LineProgress) => void; signal?: AbortSignal; step?: { label: string; key: string } } = {}
   ): Promise<{ changed: number; error: string | null }> => {
     const fallback = settings ?? Object.values(voices).find((v) => v.settings)?.settings;
     const job = queueRef.current.find((j) => j.id === jobId);
     if (!fallback || lines.length === 0 || !job?.syncBaseReport) return { changed: 0, error: null };
     const report = job.syncBaseReport;
-    const step = { label: 'Voice changer', key: `run:voice-changer-${newSyncId()}` };
     const result = await runInDub(jobId, (commit) =>
       voiceChangeLines(
         { bank, bankBlob, lines, takes: job.syncTakes, report, voices, settings: fallback },
@@ -9222,29 +9226,29 @@ export default function App() {
    */
   const handleVoiceChangerRun = async (
     what: { voices: SpeakerVoices; settings: VoiceChangeSettings } | { effect: VoiceEffect },
-    { keys, onLine, signal }: { keys: string[]; onLine: (key: string, progress: LineProgress) => void; signal: AbortSignal }
+    { keys, onLine, signal, step }: { keys: string[]; onLine: (key: string, progress: LineProgress) => void; signal: AbortSignal; step?: { label: string; key: string } }
   ): Promise<{ changed: number; error: string | null }> => {
     const job = activeJob;
     if (!job?.syncBank || !job.syncBankBlob || !job.syncBaseReport) return { changed: 0, error: 'This dub has no synced lines to change.' };
     const { syncBank: bank, syncBankBlob: bankBlob, syncBaseReport: report } = job;
     const lines = bank.lines.filter((line) => keys.includes(line.key));
-    if ('effect' in what) return runInDub(job.id, (commit) => effectOnLines({ bank, bankBlob, lines, takes: job.syncTakes, report, effect: what.effect }, { commit, onLine, signal }));
-    return changeSyncLines(job.id, bank, bankBlob, lines.filter((line) => what.voices[line.speaker]), what.voices, { settings: what.settings, remember: true, onLine, signal });
+    if ('effect' in what) return runInDub(job.id, (commit) => effectOnLines({ bank, bankBlob, lines, takes: job.syncTakes, report, effect: what.effect }, { commit, onLine, signal }), step);
+    return changeSyncLines(job.id, bank, bankBlob, lines.filter((line) => what.voices[line.speaker]), what.voices, { settings: what.settings, remember: true, onLine, signal, step });
   };
 
   /** Voice changer: lines back in the take they were changed from, where they are, edits kept. */
-  const handleVoiceChangerBack = (keys: string[]) => {
+  const handleVoiceChangerBack = (keys: string[], step: { label: string; key?: string } = { label: 'Old voice back' }) => {
     const job = activeJob;
     if (!job?.syncBank || !job.syncBankBlob || !job.syncBaseReport) return;
     const back = putLinesBack(job.syncBank, job.syncTakes, keys);
     const edits = copiesWith(job.syncEdits, job.syncBank, back.bank);
-    updateJob(job.id, { syncBank: back.bank, syncTakes: back.takes, ...(edits !== (job.syncEdits || null) && { syncEdits: edits }) }, { label: 'Old voice back' });
+    updateJob(job.id, { syncBank: back.bank, syncTakes: back.takes, ...(edits !== (job.syncEdits || null) && { syncEdits: edits }) }, step);
     scheduleSyncEditRender(job.id, { bank: back.bank, bankBlob: job.syncBankBlob, baseReport: job.syncBaseReport, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer }, 0);
   };
 
   /** Voice changer: lines to check, listened to and kept. */
-  const handleVoiceChangerKeep = (keys: string[]) => {
-    if (activeJob) updateJob(activeJob.id, { syncTakes: keepCheckedLines(activeJob.syncTakes, keys) }, { label: 'Changed line kept' });
+  const handleVoiceChangerKeep = (keys: string[], step: { label: string; key?: string } = { label: 'Changed line kept' }) => {
+    if (activeJob) updateJob(activeJob.id, { syncTakes: keepCheckedLines(activeJob.syncTakes, keys) }, step);
   };
 
   aiMoreLiveRef.current = {
@@ -9256,6 +9260,7 @@ export default function App() {
     handleVoiceChangerKeep,
     fileMakers,
     availableVoices,
+    refreshVoices: fetchVoices,
     memoryKeep: appMemory.keep,
     memoryAbout: appMemory.about,
     memoryStyle: appMemory.styleFor,

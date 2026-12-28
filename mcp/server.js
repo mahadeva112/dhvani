@@ -19,6 +19,8 @@ import { registerVideo } from './video.js';
 import { registerVideoEditTools } from './videoEditTools.js';
 import { animatePrompt } from './animationGuide.js';
 import { withoutPictures } from './pictures.js';
+import { createBudget } from './budget.js';
+import { voiceTrouble } from './voiceIds.js';
 import { registerCompTools } from './compTools.js';
 import { registerBatchTools } from './batchTools.js';
 import { registerWorkTools } from './workTools.js';
@@ -219,43 +221,13 @@ const WAIT_DEFAULT_S = 50;
 const WAIT_MAX_S = 600;
 const WAIT_STEP_MS = 3000;
 
-/*
- * Credit limit: a ceiling on the ElevenLabs credits the voicing tools may
- * spend while this server runs, set by the user (DHVANI_CREDIT_LIMIT, or
- * dhvani_credit_limit when they ask). Each voicing call is estimated before
- * it starts and refused when it would go over; a call that fails gives its
- * estimate back. Estimates are rough (characters, as ElevenLabs counts them).
- */
-const budget = {
-  limit: Number(process.env.DHVANI_CREDIT_LIMIT) > 0 ? Math.floor(Number(process.env.DHVANI_CREDIT_LIMIT)) : null,
-  spent: 0,
-  log: [],
-};
-const budgetState = () => ({
-  limit: budget.limit,
-  spent: budget.spent,
-  remaining: budget.limit === null ? null : Math.max(0, budget.limit - budget.spent),
-  recent: budget.log.slice(-10),
-});
-/** Runs `work` charged `estimate` credits against the limit; refused when over it, given back when it fails. */
-const charged = async (estimate, what, work) => {
-  const cost = Math.max(0, Math.ceil(estimate));
-  if (budget.limit !== null && budget.spent + cost > budget.limit) {
-    throw new Error(
-      `Over the credit limit the user set: ${what} needs about ${cost} ElevenLabs credits and ${Math.max(0, budget.limit - budget.spent)} of ` +
-        `${budget.limit} are left. Nothing was spent. Ask the user whether to raise the limit (dhvani_credit_limit).`
-    );
-  }
-  budget.spent += cost;
-  const entry = { what, estimate: cost, at: new Date().toISOString() };
-  budget.log.push(entry);
-  try {
-    return await work(cost);
-  } catch (err) {
-    budget.spent -= cost;
-    entry.refunded = true;
-    throw err;
-  }
+// The user's credit limit and what counts against it (mcp/budget.js).
+const { charged, budgetState, setLimit, owe, settle } = createBudget(Number(process.env.DHVANI_CREDIT_LIMIT));
+/** A project's status, with what a voice change really spent counted in place of its estimate. */
+const statusOf = async (projectId) => {
+  const status = await inApp('project_status', { projectId });
+  if (status?.task?.kind === 'changing the voice' && status.task.state !== 'running') settle(status.projectId, status.task.result?.credits);
+  return status;
 };
 /** Rough ElevenLabs credits to voice these dub lines: their characters, with room for retakes of lines cut off. */
 const voicingCredits = (texts) => Math.ceil((texts.reduce((sum, t) => sum + String(t || '').length, 0) * 1.2) / 10) * 10;
@@ -374,6 +346,28 @@ server.registerTool(
     return text({ total: list.length, matched: found.length, voices });
   })
 );
+
+/**
+ * Refuses voice ids the account does not have, before anything is set or paid
+ * for with them. A list that cannot be read in time stops nothing: the voice
+ * is then found wrong, if it is, when it speaks.
+ */
+const checkVoiceIds = async (voices) => {
+  const ids = Object.values(voices ?? {}).map((id) => String(id).trim());
+  for (const provider of ['elevenlabs', 'cartesia']) {
+    const mine = ids.filter((id) => id.startsWith('cartesia:') === (provider === 'cartesia'));
+    if (!mine.length) continue;
+    const read = () => Promise.race([loadVoices(provider).catch(() => null), sleep(VOICES_WAIT_MS).then(() => null)]);
+    let list = await read();
+    // One made or added a moment ago is not in the list kept here.
+    if (list?.length && voiceTrouble(mine, list)) {
+      voiceLists.delete(provider);
+      list = await read();
+    }
+    const trouble = list?.length ? voiceTrouble(mine, list) : null;
+    if (trouble) throw new Error(trouble);
+  }
+};
 
 server.registerTool(
   'dhvani_transcribe',
@@ -585,6 +579,7 @@ server.registerTool(
     annotations: PAID,
   },
   tool(async ({ planId, voices, modelId, targetScript }) => {
+    await checkVoiceIds(voices);
     const plan = await api(`/agent/plans/${encodeURIComponent(planId)}`);
     const estimate = targetScript ? voicingCredits([targetScript]) : Number(plan?.estimate?.elevenLabsCredits) || 0;
     return text(
@@ -672,13 +667,13 @@ server.registerTool(
     title: 'Credit limit',
     description:
       'Shows, or sets, a ceiling on the ElevenLabs credits the voicing tools (dhvani_dub_start, dhvani_app_dub_sync, dhvani_app_retake_lines, ' +
-      'dhvani_speak) may spend while this server runs: each is estimated first and refused when it would go over. Set limit only when the user ' +
+      'dhvani_app_voice_changer, dhvani_speak) may spend while this server runs: each is estimated first and refused when it would go over. Set limit only when the user ' +
       'gives a number; 0 removes it. Without limit, shows what was spent. Free.',
     inputSchema: { limit: z.number().int().min(0).optional().describe('Credits; 0 removes the limit.') },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   tool(async ({ limit }) => {
-    if (limit !== undefined) budget.limit = limit > 0 ? limit : null;
+    if (limit !== undefined) setLimit(limit);
     return text({ ...budgetState(), note: 'Estimates are rough; dhvani_credits shows what ElevenLabs itself has left.' });
   })
 );
@@ -726,7 +721,7 @@ registerBatchTools(server, { tool, text, api, charged, budgetState, progressFor,
 registerCompTools(server, { tool, text, inApp, FREE, CHANGE: IN_APP_CHANGE });
 registerWorkTools(server, { tool, text, inApp, CHANGE: IN_APP_CHANGE });
 registerSyncTools(server, { tool, text, inApp, CHANGE: IN_APP_CHANGE, PAID });
-registerMoreTools(server, { tool, text, inApp, api, charged, budgetState, PAID, CHANGE: IN_APP_CHANGE });
+registerMoreTools(server, { tool, text, inApp, api, charged, budgetState, owe, settle, PAID, CHANGE: IN_APP_CHANGE });
 
 server.registerTool(
   'dhvani_app_projects',
@@ -748,7 +743,7 @@ server.registerTool(
     inputSchema: { projectId: z.string().optional() },
     annotations: FREE,
   },
-  tool(async ({ projectId }) => text(await inApp('project_status', { projectId })))
+  tool(async ({ projectId }) => text(await statusOf(projectId)))
 );
 
 server.registerTool(
@@ -769,12 +764,12 @@ server.registerTool(
   tool(async ({ projectId, maxSeconds }, extra) => {
     const progress = progressFor(extra);
     const until = Date.now() + maxSeconds * 1000;
-    let status = await inApp('project_status', { projectId });
+    let status = await statusOf(projectId);
     let busy = busyWith(status);
     while (busy && Date.now() < until && !extra?.signal?.aborted) {
       await progress(`${status.name}: ${busy}`);
       await sleep(WAIT_STEP_MS);
-      status = await inApp('project_status', { projectId });
+      status = await statusOf(projectId);
       busy = busyWith(status);
     }
     return text({
@@ -897,7 +892,10 @@ server.registerTool(
     },
     annotations: IN_APP_CHANGE,
   },
-  tool(async ({ projectId, voices }) => text(await inApp('set_voices', { projectId, voices })))
+  tool(async ({ projectId, voices }) => {
+    await checkVoiceIds(voices);
+    return text(await inApp('set_voices', { projectId, voices }));
+  })
 );
 
 server.registerTool(

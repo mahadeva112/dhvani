@@ -32,6 +32,8 @@ files:
   - mcp/compTools.js
   - mcp/animationGuide.js
   - mcp/pictures.js
+  - mcp/budget.js
+  - mcp/voiceIds.js
   - mcp/batchTools.js
   - mcp/moreTools.js
   - mcp/workTools.js

@@ -74,6 +74,18 @@ const CONTEXT_SECONDS = 2;
 const CONTEXT_GAP_SECONDS = 0.35;
 
 /**
+ * How many samples go to the voice changer for a line of `length`: the line,
+ * and for a short one the neighbours sent along (withNeighbours). ElevenLabs
+ * is paid for all of it. `before` and `after` are the neighbours' lengths.
+ */
+export const sentLength = (length, { before = 0, after = 0 } = {}, sampleRate) => {
+  if (length >= SHORT_LINE_SECONDS * sampleRate) return length;
+  const most = Math.round(CONTEXT_SECONDS * sampleRate);
+  const gap = Math.round(CONTEXT_GAP_SECONDS * sampleRate);
+  return length + (before > 0 ? Math.min(before, most) + gap : 0) + (after > 0 ? Math.min(after, most) + gap : 0);
+};
+
+/**
  * A short line with the end of what the same speaker says before it and the
  * start of what they say after it, silence between. Returns what to send and
  * where the line is in it; null when the line is long enough, or alone.
