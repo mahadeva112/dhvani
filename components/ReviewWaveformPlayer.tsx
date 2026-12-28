@@ -18,7 +18,7 @@ import {
   Plus,
   Timer,
 } from 'lucide-react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useMenuMotion } from './useMenuMotion';
 import { AudioSegment } from '../types';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
@@ -433,7 +433,9 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
       else glide.raf = requestAnimationFrame(step);
       shiftRef.current = glide.at - viewStartRef.current;
       slideRef.current();
-      if (done || Math.abs(shiftRef.current) > spanRef.current * REDRAW_AT) setViewStartState(glide.at);
+      // Slid that far, it is drawn again within this frame: a frame later, a quick scroll is past what is drawn and shows bare lanes.
+      if (Math.abs(shiftRef.current) > spanRef.current * REDRAW_AT) flushSync(() => setViewStartState(glide.at));
+      else if (done) setViewStartState(glide.at);
     };
     glide.raf = requestAnimationFrame(step);
   };
@@ -728,19 +730,23 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     color: string | ((t: number) => WaveStyle)
   ) => drawPeaks(ctx, peaks, { x: 0, y: top, w, h: height, from, to, style: color });
   /** Inside a line, the wave in the line's own colour (dimmed until played); `base` between lines. */
-  const lineBars = (base: string, played: boolean): string | ((t: number) => WaveStyle) => {
+  const lineBars = (base: string, played: boolean, from: number, to: number): string | ((t: number) => WaveStyle) => {
     if (!lineSpans?.length) return base;
+    // Looked up for every bar, so only among the lines drawn: a long project has 1500.
+    const near = lineSpans.filter((l) => l.to >= from && l.from <= to);
     // What no line holds stays grey, played or not.
     const fixed = { color: palette.wave, alpha: played ? 1 : 0.6 };
     return (t: number) => {
-      const line = lineSpans.find((l) => t >= l.from && t <= l.to);
+      const line = near.find((l) => t >= l.from && t <= l.to);
       return line ? { color: played ? tintOf(line.color, 0.25) : line.color, alpha: played ? 1 : 0.5 } : fixed;
     };
   };
   /** Where the wave is drawn in its row, `h` tall: under the cue numbers, or under the lines' numbers on their columns. */
   const waveBox = (h: number): { top: number; height: number } => rows?.waveBox ?? { top: WAVE_TOP, height: h - WAVE_TOP - 3 };
 
-  useEffect(() => {
+  // Both drawn before the frame is painted: the canvases move with `viewStart`, and drawn
+  // after it they would show the stretch they held before, at the new place, for a frame.
+  useLayoutEffect(() => {
     const c = prepareCanvas(waveRef.current);
     if (!c) return;
     const { ctx, w, h } = c;
@@ -783,7 +789,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     const box = waveBox(h);
     // Where nothing is said the wave leaves the lane blank, as DaVinci does, but for this faint centre guide (none on the columns).
     if (!coloured) drawCentreLine(ctx, { x: 0, y: box.top, w, h: box.height, color: palette.guide });
-    drawBars(ctx, w, box.top, box.height, vs, ve, lineBars(palette.wave, false));
+    drawBars(ctx, w, box.top, box.height, vs, ve, lineBars(palette.wave, false, vs, ve));
     const cue = segments[activeIndex];
     if (cue && !coloured) {
       ctx.strokeStyle = palette.currentEdge;
@@ -801,12 +807,12 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peaks, segments, activeIndex, zoom, viewStart, span, palette, redrawTick, selectedCutId, fastSet, lineSpans, layered]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const c = prepareCanvas(wavePlayedRef.current);
     if (!c) return;
     const { from: vs, span: drawnSpan } = bufferOf(viewStart);
     const box = waveBox(c.h);
-    drawBars(c.ctx, c.w, box.top, box.height, vs, vs + drawnSpan, lineBars(palette.played, true));
+    drawBars(c.ctx, c.w, box.top, box.height, vs, vs + drawnSpan, lineBars(palette.played, true, vs, vs + drawnSpan));
     applyFrame(liveRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peaks, zoom, viewStart, span, palette, redrawTick, lineSpans, layered]);

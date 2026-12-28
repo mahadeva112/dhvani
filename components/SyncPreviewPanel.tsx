@@ -1246,6 +1246,8 @@ export const DubEstimateLane: React.FC<{
     const parts = partsOf.get(u.key) ?? lanePartsOf(u);
     return partEnd(parts[parts.length - 1]);
   };
+  /** Where each line is among all of them: the ones beside it count, drawn or not, or its words would be laid out anew as those scroll in. */
+  const placeOf = useMemo(() => new Map(units.map((u, i) => [u.key, i])), [units]);
   const visible = units.filter((u) => {
     const parts = partsOf.get(u.key) ?? [];
     return Math.max(u.srcEnd, lastEnd(u)) >= windowStart && Math.min(u.srcStart, parts[0]?.start ?? u.srcStart) <= end;
@@ -1556,7 +1558,8 @@ export const DubEstimateLane: React.FC<{
   return (
     <>
       <span ref={probe} aria-hidden="true" className="hidden" />
-      {visible.map((u, at) => {
+      {visible.map((u) => {
+        const at = placeOf.get(u.key) ?? -1;
         const over = u.estimate - u.slot;
         const hue = hueOf(u.index);
         const selected = u.key === selectedKey;
@@ -1578,10 +1581,10 @@ export const DubEstimateLane: React.FC<{
         // Its fit is drawn with the Fit layer on, and always on the line picked or being stretched.
         const showFit = layers.fit || selected || stretchDraft?.key === u.key;
         /** Seconds clear after its dub, before the next line's: room for the Mark pauses button beside it. */
-        const nextStart = visible[at + 1] ? (partsOf.get(visible[at + 1].key)?.[0].start ?? Infinity) : Infinity;
+        const nextStart = units[at + 1] ? (partsOf.get(units[at + 1].key)?.[0].start ?? Infinity) : Infinity;
         const clear = nextStart - finish;
         /** Where the line before runs on to over this one, in red: the words keep clear of it. */
-        const before = visible[at - 1];
+        const before = units[at - 1];
         const redUntil = before && before.estimate > before.slot && (layers.fit || before.key === selectedKey || stretchDraft?.key === before.key) ? lastEnd(before) : -Infinity;
         if (editable && editing?.key === u.key)
           return (
