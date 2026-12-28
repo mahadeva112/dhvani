@@ -490,9 +490,18 @@ export const drawText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx, pxScale: number,
     ctx.scale(Math.abs(sx) < 1e-4 ? 1e-4 : sx, Math.abs(sy) < 1e-4 ? 1e-4 : sy);
     ctx.globalAlpha *= Math.min(1, p.opacity);
     const blur = Math.max(p.blurX, p.blurY);
-    if (blur > 0.05) ctx.filter = `blur(${(blur * pxScale).toFixed(2)}px)`;
     const gx = pts ? -g.w / 2 : xs[i] - ax + (mid ? 0 : 0);
     const gy = pts ? 0 : g.y - ay;
+    if (blur > 0.05) {
+      // Only round the letter: a filter is worked out over all it may touch, the whole picture without this. Wide enough for any mark, stroke, shadow and the blur's own spread.
+      const spread = (4 * blur) / Math.max(1e-3, Math.min(Math.abs(sx), Math.abs(sy))) + p.strokeWidth;
+      if (!doc.shadow && Number.isFinite(spread)) {
+        ctx.beginPath();
+        ctx.rect(gx - lay.size * 1.5 - spread, gy - lay.size * 2.5 - spread, g.w + lay.size * 3 + 2 * spread, lay.size * 4 + 2 * spread);
+        ctx.clip();
+      }
+      ctx.filter = `blur(${(blur * pxScale).toFixed(2)}px)`;
+    }
     const fillIt = () => {
       ctx.fillStyle = cssColor(p.fill);
       ctx.fillText(ch, gx, gy);

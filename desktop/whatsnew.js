@@ -5,6 +5,17 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.90',
+    changes: [
+      'Nine new animated lower thirds in Titles › Lower thirds: Clean plate, ribbon, underline, frame, slant, tag, slant grey, chip and stripe. A line draws up, the plates open with the name on them and the role slides out; at the end it all goes back the same way.',
+      'Type the name and role in the Inspector and the plate fits them, in Indian letters too. The font, size and every colour are there as well, and a double-click opens it in Motion to change any part.',
+      'Make its clip longer or shorter: it still comes in at the start and goes out at the end.',
+      'Text that blurs in Motion titles draws much faster, above all on a computer without a graphics card.',
+      'AI apps can make an animation from an empty project, with pictures and logos from your files.',
+      'Joined letters such as those in অ্যানিমেশন stay whole when they move.',
+    ],
+  },
+  {
     version: '1.6.89',
     changes: [
       'A long dub is calm to look at from afar. Zoomed out, lines too narrow to tell apart are joined into larger clips in one colour a track, on the Dub page, in Audio edit and in Video edit, captions too. Zoom in and every line comes back in its own colour. Only the drawing joins: no line moves or changes.',

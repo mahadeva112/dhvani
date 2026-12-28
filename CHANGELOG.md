@@ -7,6 +7,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Nine animated lower thirds
+
+- **Titles › Lower thirds has nine Clean ones**: plate, ribbon, underline, frame, slant, tag, slant grey, chip and stripe. A line draws up with a flash running through it, a first plate opens with the name cut out of it, a second follows with the name on it, and the role slides out from under. The way out is the way in backwards.
+- **Name, role, tag, font, size and colours are set in the Inspector.** The plates are as wide as the words, a name too long for the picture is made smaller, and Indian letters are set to clear the plate's edges. Each is made of plain layers and opens in Motion.
+- **A clip of any length keeps the way in at its start and the way out at its end**: only the still middle is stretched (`fixedEnds` in a comp).
+- A comp can carry settings of its own for the Inspector (`controls`), and expressions have `sourceRectAtTime()`, as in After Effects.
+- AI apps add one with `dhvani_app_add_text` and a `clean-*` preset, and change its words with `dhvani_app_edit_text`.
+- Montserrat comes with Dhvani (SIL Open Font License), so they look the same on every computer.
+- **Blurred letters in motion comps draw many times faster** where the canvas has no graphics card: the filter is worked out round each letter, not over the whole picture. The picture is the same to the pixel.
+
 ### AI apps make animations from nothing
 
 - **`dhvani_app_new_project` starts an empty project**: a shape (16:9, 9:16, 1:1, 4:5) or a size, how long, and a colour. An AI app no longer needs a video file to put an animation on.

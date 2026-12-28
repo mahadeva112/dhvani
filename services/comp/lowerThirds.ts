@@ -239,8 +239,8 @@ export const buildLowerThird = (d: Design, o: LowerThirdOptions = {}): Comp => {
     slab('plate2', 'Plate', d.plate2, 7.5, -(d.inset ?? 0), d.high - 2 * (d.inset ?? 0), c.plate, { showMatte: true }),
     ...(d.ribbon ? [strip('ribbon', d.ribbon.corner ? 'Ribbon' : 'Role plate', 'role', d.role.at[0] + d.ribbon.past, d.ribbon.from, 40, RIBBON, d.ribbon.corner ? -1 : 0, c.extra ?? YELLOW)] : []),
     text('cut', 'Name, cut out', words.name, NAME_SIZE, tallName, d.nameAt[0], d.nameAt[1], 700, '#000000', {
-      effects: [{ type: 'gaussianBlur', p: { blurriness: 3.6 } }],
-      text: { text: { x: 'thisComp.layer("name").text.sourceText', v: words.name } },
+      // Blurred letter by letter, not by an effect: an effect needs a graphics card to keep up.
+      text: { text: { x: 'thisComp.layer("name").text.sourceText', v: words.name }, animators: [{ name: 'Soft', props: { blur: [3.6, 3.6] }, selectors: [{ type: 'range' }] }] },
     }),
     slab('plate1', 'First plate', d.plate1, 0, 0, d.high, c.line, { matte: { layer: 'cut', mode: 'alphaInv' } }),
     line('line3', 'Line, last', 8, c.line),
