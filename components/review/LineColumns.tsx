@@ -49,14 +49,20 @@ export const cueRange = (unit: Pick<SyncPreviewUnit, 'cueIds'>, numbers: Map<str
 export const useLaneWidth = () => {
   const [width, setWidth] = useState(0);
   const observer = useRef<ResizeObserver | null>(null);
+  const laneRef = useRef<HTMLElement | null>(null);
   const probe = useCallback((el: HTMLSpanElement | null) => {
     observer.current?.disconnect();
-    const lane = el?.parentElement;
+    const lane = (laneRef.current = el?.parentElement ?? null);
     if (!lane) return;
     observer.current = new ResizeObserver(() => setWidth(lane.clientWidth));
     observer.current.observe(lane);
     setWidth(lane.clientWidth);
   }, []);
+  // Near the track's ends the lane is drawn narrower or wider as it scrolls. The observer tells it
+  // a frame late, and for that frame the words were laid out, and sized, for the width before.
+  useLayoutEffect(() => {
+    if (laneRef.current) setWidth(laneRef.current.clientWidth);
+  });
   return [probe, width] as const;
 };
 
