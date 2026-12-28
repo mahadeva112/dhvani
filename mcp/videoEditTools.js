@@ -122,6 +122,25 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     (a) => inApp('cut_effects', a)
   );
   reg(
+    'dhvani_app_new_project',
+    'Start an empty project',
+    'Starts a new project from nothing, with no video or sound file: an empty picture of one colour, open in Video edit with nothing to transcribe or dub. ' +
+      'For an animation, a title, a chart or a film of clips that stands on its own. shape: 16:9 (1920×1080, the first), 9:16, 1:1 or 4:5; or width and height in px. ' +
+      'seconds: how long it is (10; 600 at most): give what the whole animation takes, as the MP4 is this long (longer only where a clip or sound runs on past it). Then dhvani_app_add_comp and dhvani_app_add_clip. ' +
+      'To make an animation, read dhvani_app_comp_presets {guide: true} first. Free.',
+    {
+      name: z.string().max(60).optional().describe('The project\'s name, and the MP4\'s.'),
+      shape: z.enum(['16:9', '9:16', '1:1', '4:5']).optional(),
+      width: z.number().int().min(128).max(3840).optional(),
+      height: z.number().int().min(128).max(3840).optional(),
+      seconds: z.number().min(1).max(600).optional(),
+      fps: z.number().min(12).max(60).optional().describe('30 when left out.'),
+      color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('The empty picture\'s colour, #rrggbb; black when left out.'),
+    },
+    CHANGE,
+    (a) => inApp('new_project', a)
+  );
+  reg(
     'dhvani_app_edit_only',
     'Edit a video with no dub',
     'Turns a video project with no transcript and no dub into Edit only: Video edit opens on the Dub step with the video\'s own sound, and texts, clips, ' +

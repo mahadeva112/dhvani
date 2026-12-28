@@ -7,6 +7,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### AI apps make animations from nothing
+
+- **`dhvani_app_new_project` starts an empty project**: a shape (16:9, 9:16, 1:1, 4:5) or a size, how long, and a colour. An AI app no longer needs a video file to put an animation on.
+- **A picture or logo in a motion comp is given as a file** (`image: {file, w, h}`), as are GIFs and short videos. A picture used to be cut off after 200,000 letters of its data, so only a very small one showed. Answers name the picture and no longer send it back as text.
+- **A guide to making animations** that every AI app can read (`dhvani_app_comp_presets` with `guide: true`), and the command `/dhvani-animate` in Claude. `docs/ai-apps-animation-prompt.md` has a prompt to paste.
+- An image layer with no picture is named in the answer; it used to show nothing without a word.
+
+### Joined letters stay whole when they move
+
+- **অ্যানিমেশন, অ্যাপ and other words with a vowel and a ya-phala** were drawn in two pieces in motion comps, with the hasant showing. Joined letters in Kannada (ಪ್ರೀ) and Punjabi (ਪ੍ਰੇ), and Tamil's க்ஷ and ஸ்ரீ, broke the same way. Captions that come in letter by letter had the same fault.
+- Tamil letters with a pulli (ம்) now move one by one in texts on the picture, as they stand.
+
 ### The timeline from afar: passages, not a barcode
 
 - **Zoomed out on a long dub, lines too narrow to tell apart are drawn joined into passages**, in one quiet colour a track, on the Dub page, in Audio edit and in Video edit, captions too. An hour of 532 lines shows as some 26 clips. Zooming in opens them, and each line's own colour comes back a little at a time.

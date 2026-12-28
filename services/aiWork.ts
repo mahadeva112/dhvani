@@ -337,7 +337,7 @@ export const chipRows = <T extends { start: number; end: number }>(items: T[], s
 
 const DOING: Record<string, string> = {
   list_projects: 'Looking at the projects', project_status: 'Looking at the project', open_project: 'Opening the project', read_lines: 'Reading the lines', edit_lines: 'Changing the words',
-  import_media: 'Opening a file', transcribe: 'Starting a transcription', set_voices: 'Setting the voices', mark_pauses: 'Marking the pauses', check_script: 'Checking meaning and flow',
+  import_media: 'Opening a file', new_project: 'Starting an empty project', comp_picture: 'Reading a picture', transcribe: 'Starting a transcription', set_voices: 'Setting the voices', mark_pauses: 'Marking the pauses', check_script: 'Checking meaning and flow',
   paste_script: 'Placing the script', dub_sync: 'Starting Dub & sync', retake_lines: 'Reading lines again', auto_fix: 'Fitting the lines that do not fit', auto_fix_report: 'Reading what Auto-fix did',
   auto_retake: 'Reading the lines that do not fit again', add_music: 'Adding music', add_video: 'Adding the video', set_caption_style: 'Styling the captions', add_text: 'Adding a text',
   edit_text: 'Changing a text', kinetic_text: 'Adding moving text', remove_text: 'Removing a text', text_options: 'Looking at the text looks', video_timeline: 'Looking at the timeline',

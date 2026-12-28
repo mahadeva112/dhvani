@@ -526,9 +526,12 @@ const normalizeLayer = (raw: unknown, k: number): Layer | null => {
   const type = (LAYER_TYPES as string[]).includes(String(raw.type)) ? (raw.type as LayerType) : null;
   if (!type) return null;
   const p = plain(raw) as Record<string, unknown>;
-  // Only the bounded WebP payload from the footage importer can exceed
-  // the general string cap. Do not truncate an embedded frame mid-base64.
-  if (type === 'image' && isObj(raw.image) && isObj(p.image) && Array.isArray(raw.image.frames)) {
+  // Only a bounded picture, or the WebP payload from the footage importer, can
+  // exceed the general string cap. Do not truncate one mid-base64.
+  if (type === 'image' && isObj(raw.image) && isObj(p.image) && !Array.isArray(raw.image.frames)) {
+    const src = raw.image.src;
+    if (typeof src === 'string' && src.length <= 16000000 && /^data:image\/[\w.+-]+;base64,/.test(src)) p.image.src = src;
+  } else if (type === 'image' && isObj(raw.image) && isObj(p.image) && Array.isArray(raw.image.frames)) {
     const srcs = [raw.image.src, ...raw.image.frames.slice(0, 600)];
     if (srcs.every(s => typeof s === 'string' && s.startsWith('data:image/webp;base64,')) &&
         srcs.reduce((n, s) => n + s.length, 0) <= 16000000) {

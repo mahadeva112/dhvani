@@ -8,6 +8,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { animationGuide } from './animationGuide.js';
+import { withPictures } from './pictures.js';
 
 const engine = () =>
   Promise.all([
@@ -127,7 +129,7 @@ const COMP_HELP =
   '{type: wiggly, maxAmount, minAmount, wigglesPerSecond, correlation} | {type: expression, amount: "expression with textIndex (from 1), textTotal → 0-100"}]}]}, ' +
   'shapes [{ty: group, items, transform} | rect {size, position, roundness} | ellipse | star {points, outerRadius, innerRadius} | path {path} | fill {color, opacity} | stroke {color, width, cap, join, dashes} | ' +
   'gfill|gstroke {kind, start, end, stops [[0,"#hex"],…]} | trim {start, end, offset, mode} | repeater {copies, offset, transform} | round {radius} | offset {amount} | merge {mode} | zigzag | pucker | wiggle | twist], ' +
-  'solid {color, w, h}, image {src (data: URL), w, h}, precomp {comp: asset id, timeRemap?}, camera {zoom, poi, oneNode}. ' +
+  'solid {color, w, h}, image {file: absolute path of a picture, logo, GIF or short video, w?, h? (the most room it takes)} (an answer says "picture kept in the comp" in its place; hand that back as it is to keep it), precomp {comp: asset id, timeRemap?}, camera {zoom, poi, oneNode}. ' +
   'Any property is a value, keyed {k: [{t (seconds from the layer start), v, e?: linear|hold|easeIn|easeOut|easeInOut|easyEase|outBack|outExpo|inOutExpo|…|[x1,y1,x2,y2]}]} (e eases to the next key), ' +
   'or an expression {x: "…", v?, k?} (value, time, wiggle(f,a), loopOut("cycle"|"pingpong"|"offset"|"continue"), linear, ease, clamp, random, seedRandom, Math.*, thisComp.layer("name").position…; arrays add element by element). ' +
   'Paths are {v: [[x,y]…], i: [[dx,dy]…], o: [[dx,dy]…], c: closed}. Colours "#rrggbb" or "#rrggbbaa". ' +
@@ -186,13 +188,15 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
     {
       title: 'Motion comp presets and parts',
       description:
+        'Before you make an animation of your own, read guide: true once: the order of the work, what looks right, what goes wrong, and recipes that draw as they stand. ' +
         'Lists the motion comp presets (ready After Effects-style animations for any words: the 20 essential text animations — accordion, bounce, boxed, clock, conveyor, elastic, expand, flicker, ' +
         'flooded, hangman, interlock, outline, peakUp, radiate, repeat, rolling, shuffle, sliced, springy, uncover —, 3D titles in gold, glass, marble, wood and more), the effects with their settings, the named eases, and the parts. ' +
         'preview: a preset id gives that preset\'s whole comp for these words, to read or change before adding. part: how to use one part, with every setting and an example that draws as it stands. Free.',
-      inputSchema: { preview: z.string().optional(), text: z.string().optional(), part: z.enum(Object.keys(COMP_PARTS)).optional().describe('solid3D: solid lit letters. particles: fire, smoke, water, sparks, confetti. bend: puppet pins, corner pin, mesh. camera: orbit, depth of field. code: JavaScript for a property.') },
+      inputSchema: { guide: z.boolean().optional().describe('How to make an animation here: read it before the first one.'), preview: z.string().optional(), text: z.string().optional(), part: z.enum(Object.keys(COMP_PARTS)).optional().describe('solid3D: solid lit letters. particles: fire, smoke, water, sparks, confetti. bend: puppet pins, corner pin, mesh. camera: orbit, depth of field. code: JavaScript for a property.') },
       annotations: FREE,
     },
-    tool(async ({ preview, text: words, part }) => {
+    tool(async ({ guide, preview, text: words, part }) => {
+      if (guide) return text(animationGuide());
       const e = await engine();
       if (part) return text({ part, ...COMP_PARTS[part], ...(part === 'particles' && { presets: Object.fromEntries(e.unread.PARTICLE_SHAPES.map((k) => [k, e.dynamics.emitterPreset(k)])) }) });
       if (preview) {
@@ -250,7 +254,7 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
         c = e.lottie.lottieToComp(JSON.parse(fs.readFileSync(path.resolve(lottiePath), 'utf8')));
         if (!c) throw new Error(`${lottiePath} is not a Lottie animation.`);
       } else if (comp) {
-        const whole = await withMade(comp, inApp);
+        const whole = await withPictures(await withMade(comp, inApp), inApp, { frame: comp });
         c = e.model.normalizeComp(whole);
         if (!c) throw new Error('comp is not a comp: it needs layers.');
         ignored = e.unread.unreadIn(whole);
@@ -294,7 +298,7 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
       const e = await engine();
       const item = await readComp(pid, textId);
       if (!ops && !comp) return text({ textId, start: item.start, end: item.end, outline: e.ops.describeComp(item.comp), ...(full ? { comp: item.comp } : {}) });
-      const given = await withMade(comp ?? ops, inApp);
+      const given = await withPictures(await withMade(comp ?? ops, inApp), inApp, { frame: comp ?? item.comp, was: item.comp });
       const ignored = comp ? e.unread.unreadIn(given) : [];
       const next = comp ? e.model.normalizeComp(given) : e.ops.applyOps(item.comp, given, ignored);
       if (!next) throw new Error('comp is not a comp: it needs layers.');

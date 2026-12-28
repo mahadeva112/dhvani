@@ -13,6 +13,7 @@ import { AiWorkContext, type AiWorkActions } from './components/AiWorkParts';
 import { changesBetween, putBack, spanOfLine, type AiChange } from './services/aiChanges';
 import { aiWork, doingOf } from './services/aiWork';
 import { effectsForAi } from './services/agentEffects';
+import { pictureForAi } from './services/agentPicture';
 import { loadAiAccess, applyLineEdits, autoFixForAi, busyCueIds, changesProject, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
 import { addGlossaryTerm, getGlossaryTerms, removeGlossaryTerm } from './services/glossaryService';
@@ -7565,7 +7566,7 @@ export default function App() {
     const args = (command.args ?? {}) as Record<string, unknown>;
     if (tool === 'list_projects' || tool === 'glossary') return runAiCommand(command);
     // A file being opened has no project yet.
-    const job = tool === 'import_media' || tool === 'import_link' ? undefined : queueRef.current.find((j) => j.id === (typeof args.projectId === 'string' && args.projectId ? args.projectId : activeJobIdRef.current));
+    const job = tool === 'import_media' || tool === 'import_link' || tool === 'new_project' ? undefined : queueRef.current.find((j) => j.id === (typeof args.projectId === 'string' && args.projectId ? args.projectId : activeJobIdRef.current));
     const id = job?.id ?? '';
     const name = job ? projectFileStem(job) : 'Dhvani';
     if (tool === 'plan' || tool === 'ask' || tool === 'ask_state') {
@@ -7764,6 +7765,33 @@ export default function App() {
           ...summaryOf(job),
           next: 'Opened in Dhvani. dhvani_app_transcribe makes its transcript.' + (music ? ' The music goes under the dub with dhvani_app_add_music once it is dubbed.' : ''),
         };
+      }
+      case 'new_project': {
+        // The empty video the backend made for it, opened as any file is and set to Edit only: there is nothing to dub.
+        const media = args.media as { token: string; name: string } | undefined;
+        if (!media?.token) throw new Error('No empty video was made to open.');
+        const blob = await apiGetAudio(`/agent/app/media/${encodeURIComponent(media.token)}`);
+        const [job] = (await handleAddFilesToQueue([new File([blob], media.name, { type: 'video/mp4' })])) || [];
+        if (!job) throw new Error('Dhvani could not open the empty video.');
+        updateJob(job.id, { agent: { client, jobId: 'import' } });
+        await openForAi(job);
+        const now = () => queueRef.current.find((j) => j.id === job.id) ?? job;
+        await waitFor(() => (now().audioMetadata?.duration ?? 0) > 0, 15_000);
+        const problem = startEditOnly(now());
+        if (problem) throw new Error(problem);
+        return {
+          ...summaryOf(now()),
+          editOnly: true,
+          width: args.width,
+          height: args.height,
+          seconds: args.seconds,
+          next: 'An empty project, open in Video edit. dhvani_app_add_comp puts motion on it (w and h as here), dhvani_app_add_clip videos, pictures and sound; look with dhvani_app_frames; dhvani_app_export_video makes the MP4.',
+        };
+      }
+      case 'comp_picture': {
+        const offered = args.file as { token: string; name: string } | undefined;
+        if (!offered) throw new Error('Give the file of the picture.');
+        return pictureForAi(offered, args);
       }
       case 'transcribe': {
         const job = projectFor(args.projectId);

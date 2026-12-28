@@ -9,9 +9,8 @@ import { cssColor, mix, numAt, propAt, vecAt, bezierEase, type PropCtx } from '.
 import { evaluate, baseLibrary, noise1, seeded, toNumber, isArray } from './expression.ts';
 import { flatten, polyLength, pointAt } from './path.ts';
 import type { Ctx2D } from './canvas.ts';
+import { graphemes } from '../graphemes.ts';
 
-const graphemes = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
-const split = (s: string) => (graphemes ? Array.from(graphemes.segment(s), (g) => g.segment) : Array.from(s));
 
 export interface Glyph {
   ch: string;
@@ -62,7 +61,7 @@ export const layoutText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx): Layout => {
       let cur = '';
       for (const w of words) {
         const next = cur + w;
-        if (cur.trim() && ctx.measureText(next).width + tracking * split(next).length > doc.box.w) {
+        if (cur.trim() && ctx.measureText(next).width + tracking * graphemes(next).length > doc.box.w) {
           wrapped.push(cur.trimEnd());
           cur = w.trimStart();
         } else cur = next;
@@ -78,7 +77,7 @@ export const layoutText = (ctx: Ctx2D, doc: TextDoc, pc: PropCtx): Layout => {
   let word = -1;
   let inWord = false;
   rows.forEach((row, li) => {
-    const gs = split(row);
+    const gs = graphemes(row);
     let prefix = '';
     const y = li * leading;
     const start = glyphs.length;

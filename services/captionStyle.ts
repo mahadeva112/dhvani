@@ -9,6 +9,7 @@
  */
 
 import { DEFAULT_MOTION_SETTINGS, frameMs, graphemeCount, letterAt, lettersMoveAt, motionStep, playBuild, playFor, presetById, wholeAt, WORD_FX_SPAN, wordFxAt, type MotionOrder, type MotionOut, type MotionSettings, type Played, type WordEffect } from './motion/play.ts';
+import { graphemes } from './graphemes.ts';
 import type { Bezier } from './motion/anim.ts';
 import { BUILD_PARTS, buildMoves, buildPose, mixColor, normalizeBuild, tuneBuild, type TextBuild } from './motion/build.ts';
 import { smartList, type Mood } from './motion/smart.ts';
@@ -978,7 +979,6 @@ export const drawCaption = (
     }
   }
   const spreadPx = whole ? whole.spread * fontPx : 0;
-  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
   for (const word of layout.words) {
     if (word.index > shownUpTo) continue;
     const look = looks[word.index];
@@ -1009,7 +1009,7 @@ export const drawCaption = (
       // Letters are counted without the spaces between words.
       let letter = firsts[word.index] - layout.words.filter((w) => w.index < word.index).length;
       const wide = word.width / room;
-      for (const g of asWords ? [word.text] : [...segmenter.segment(word.text)].map((x) => x.segment)) {
+      for (const g of asWords ? [word.text] : graphemes(word.text)) {
         const gx = x0 + ctx.measureText(prefix).width;
         const gw = ctx.measureText(g).width;
         prefix += g;
@@ -1045,7 +1045,7 @@ export const drawCaption = (
       const line = lineOf.get(word.index);
       let prefix = '';
       let k = firsts[word.index];
-      for (const { segment: g } of segmenter.segment(word.text)) {
+      for (const g of graphemes(word.text)) {
         const gx = x0 + ctx.measureText(prefix).width;
         const gw = ctx.measureText(g).width;
         prefix += g;

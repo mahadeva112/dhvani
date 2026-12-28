@@ -17,6 +17,8 @@
  */
 import { registerVideo } from './video.js';
 import { registerVideoEditTools } from './videoEditTools.js';
+import { animatePrompt } from './animationGuide.js';
+import { withoutPictures } from './pictures.js';
 import { registerCompTools } from './compTools.js';
 import { registerBatchTools } from './batchTools.js';
 import { registerWorkTools } from './workTools.js';
@@ -139,7 +141,7 @@ const outputPath = (requested, besideInput, suffix, overwrite) => {
 const AUDIO_EXTENSIONS = { 'audio/mpeg': '.mp3', 'audio/wav': '.wav', 'audio/x-wav': '.wav', 'audio/ogg': '.ogg', 'audio/flac': '.flac' };
 
 const text = (value) => ({
-  content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }],
+  content: [{ type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value, withoutPictures, 2) }],
 });
 
 /** Every handler reports a failure as a tool error the model can read, rather than crashing the server. */
@@ -155,6 +157,7 @@ const tool = (handler) => async (args, extra) => {
 
 const INSTRUCTIONS = [
   'Editing the picture of the project open in Dhvani (texts, motion comps, clips, transitions, looks, captions): look at it with dhvani_app_frames after each change, fix what is wrong, and only then say it is done. It shows what the MP4 will have, with nothing exported.',
+  'To make an animation (a title, kinetic text, a chart, a logo, an explainer, a whole short film of motion graphics): read dhvani_app_comp_presets {guide: true} once, then work as it says. dhvani_app_new_project starts one from nothing.',
   'For local video editing use dhvani_video_inspect and dhvani_video_frames, then dhvani_video_render with preview true. Use the exported MP4 from dhvani_app_export_video for dubbed projects. Review frames at cuts and overlay times, inspect QA warnings, revise the plan with dhvani_video_revise, and repeat with preview false. Check final frames too. Never assume stream alignment proves lip sync.',
   'Dhvani dubs video and audio into Indian and other languages, using the Dhvani app open on this computer and the keys saved in it.',
   'To dub a whole file, follow these steps in order:',
@@ -1662,6 +1665,21 @@ server.registerPrompt(
         `4. dhvani_app_export_video${folder ? ` and dhvani_app_export_project into ${folder}` : ' and dhvani_app_export_project'}, dhvani_app_wait for each, then give me the paths.`,
       ].join('\n')
     )
+);
+
+server.registerPrompt(
+  'dhvani-animate',
+  {
+    title: 'Make an animation in Dhvani',
+    description: 'Makes an animation from your words: a title, moving text, a chart, a logo or a short film of motion graphics.',
+    argsSchema: {
+      what: z.string().describe('What it shows and says, in your own words.'),
+      shape: z.string().optional().describe('16:9, 9:16, 1:1 or 4:5.'),
+      seconds: z.string().optional().describe('About how long.'),
+      projectId: z.string().optional().describe('A project to put it on; leave out for a new one.'),
+    },
+  },
+  (args) => say(animatePrompt(args))
 );
 
 /* -------------------------------------------------------------- helpers -- */

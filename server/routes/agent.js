@@ -19,6 +19,7 @@ import {
   setProjectFile,
   loopback,
 } from '../lib/agentDub.js';
+import { makeBlankVideo } from '../lib/blankVideo.js';
 import { callWindow, nextCommand, windowGone, windowUsed, replyTo, offerMedia, mediaFile, windowOpen, projectFileTarget as appProjectTarget } from '../lib/appBridge.js';
 
 /**
@@ -171,12 +172,22 @@ agentRouter.post(
         ...(given.musicPath ? { music: offerMedia(given.musicPath) } : {}),
       };
     }
+    // A project from nothing: an empty video is made here, opened as any file is, and let go once the window has it.
+    let blank = null;
+    if (tool === 'new_project') {
+      blank = await makeBlankVideo(given);
+      given = { ...given, ...blank.is, media: offerMedia(blank.file) };
+    }
     if (tool === 'add_music' && given.filePath) given = { ...given, music: offerMedia(given.filePath) };
     if (tool === 'add_video' && given.filePath) given = { ...given, video: offerMedia(given.filePath) };
     // Video edit's Media bin and clips take pictures too (a logo, a still).
-    if (['add_media', 'add_clip', 'fill_clip', 'clip_takes', 'formats'].includes(tool) && given.filePath) given = { ...given, file: offerMedia(given.filePath, { images: true }) };
+    if (['add_media', 'add_clip', 'fill_clip', 'clip_takes', 'formats', 'comp_picture'].includes(tool) && given.filePath) given = { ...given, file: offerMedia(given.filePath, { images: true }) };
     if (tool === 'formats' && given.cardPath) given = { ...given, card: offerMedia(given.cardPath, { images: true }) };
-    res.json({ result: await callWindow(tool, given, { client }) });
+    try {
+      res.json({ result: await callWindow(tool, given, { client }) });
+    } finally {
+      await blank?.remove();
+    }
   })
 );
 

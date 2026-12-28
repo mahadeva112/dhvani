@@ -30,6 +30,8 @@ files:
   # DHVANI.exe; its packages come from the app's own node_modules.
   - mcp/server.js
   - mcp/compTools.js
+  - mcp/animationGuide.js
+  - mcp/pictures.js
   - mcp/batchTools.js
   - mcp/moreTools.js
   - mcp/workTools.js
@@ -37,6 +39,7 @@ files:
   - services/comp/*.ts
   - '!services/comp/*.test.ts'
   - services/spotTrack.ts
+  - services/graphemes.ts
   - mcp/video.js
   - mcp/videoEditTools.js
   - mcp/videoRuntime.js
