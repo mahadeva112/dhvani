@@ -4,6 +4,7 @@ import { TextMotionCanvas } from './TextMotionCanvas';
 import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem, type TextItem, type TitleGroup } from '../services/textOverlay';
 import { TEMPLATES, TEMPLATE_GROUPS, templateText } from '../services/motion/templateText';
 import type { TemplateGroup } from '../services/motion/templateKit';
+import { CLEAN_LOWER_THIRDS, newLowerThirdItem } from '../services/comp/lowerThirds';
 
 /** What a title tile carries when it is dragged onto the timeline: its id (titleMaker turns it back into a maker). */
 export const TITLE_DRAG = 'application/x-dhvani-title';
@@ -33,9 +34,19 @@ interface Entry {
   /** What it is, for its tip. */
   desc?: string;
   make: MakeText;
+  /** Its card's sample, for one that would be too small on a card as it stands on the video. */
+  card?: MakeText;
 }
 
 const ENTRIES: Entry[] = [
+  ...CLEAN_LOWER_THIRDS.map((d) => ({
+    id: d.id,
+    label: d.name,
+    group: 'Lower thirds' as Group,
+    desc: d.desc,
+    make: (at: number, total: number, aspect?: number) => newLowerThirdItem(d, at, total, aspect),
+    card: (at: number, total: number) => newLowerThirdItem(d, at, total, 16 / 9, { card: 1.9 }),
+  })),
   ...TEXT_TITLES.map((d) => ({ id: d.id, label: d.label, group: d.group as Group, make: (at: number, total: number) => newTitleItem(d, at, total) })),
   ...TEMPLATES.map((t) => ({ id: `mc-${t.id}`, label: TEXT_TITLES.some((d) => d.label === t.name) ? `${t.name} 2` : t.name, group: t.group as Group, desc: t.desc, make: (at: number, total: number, aspect?: number) => templateText(t, at, total, aspect) })),
   ...BEHIND_PRESETS.map((d) => ({ id: `behind-${d.id}`, label: d.label, group: BEHIND as Group, make: (at: number, total: number) => newBehindItem(d, at, total) })),
@@ -69,7 +80,9 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; onPreview?: (on: bo
   const behind = entry.group === BEHIND;
   // Half as big again as on the video, so a small card still reads; pulled in from the edges to fit.
   const sample = useMemo(() => {
-    const made = { ...entry.make(0, 10), id: `tile-${entry.id}` };
+    const made = { ...(entry.card ?? entry.make)(0, 10), id: `tile-${entry.id}` };
+    // It builds itself and goes again: its own length, not the card's usual one.
+    if (entry.card) return { ...made, end: 5 };
     if (behind) return { ...made, end: 2.6, y: 0.4 };
     return { ...made, end: 2.6, size: made.size * 1.5, x: 0.5 + (made.x - 0.5) * 0.6, y: 0.5 + (made.y - 0.5) * 0.75 };
   }, [entry, behind]);

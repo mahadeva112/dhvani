@@ -449,7 +449,23 @@ export function flowOrder(flow:Flow):FlowNode[]|undefined{
  const result=order.slice()
  if(flow.nodes.every(n=>visit(n.id)))return result
 }
+/** One setting of a comp shown in the Inspector (services/comp/controls.ts): its words, a colour, the font or its size. */
+export interface CompControl {
+  id: string;
+  label: string;
+  kind: 'text' | 'color' | 'font' | 'size';
+  /** What it sets: a property path on each of these layers. */
+  to: { layer: string; path: string }[];
+  /** Of a size: the scale in per cent that shows as 1. */
+  unit?: number;
+  /** Of a text: what else changes with it between Latin letters and the taller Indian ones (a size, a place), while it stands as it was made. */
+  tall?: { layer: string; path: string; plain: number; tall: number }[];
+}
 export interface Comp {
+  /** Settings the Inspector shows. */
+  controls?: CompControl[];
+  /** Seconds of its start and end that keep their pace and place however long its clip is. */
+  fixedEnds?: { in: number; out: number };
   flow?:Flow;
   soundtrack?: {id:string;name:string;levels:number[];fps:number;muted?:boolean};
   markers?:number[];
@@ -543,6 +559,21 @@ const normalizeLayer = (raw: unknown, k: number): Layer | null => {
   return layer;
 };
 
+const normalizeControls = (raw: unknown): CompControl[] => {
+  if (!Array.isArray(raw)) return [];
+  const target = (x: unknown): { layer: string; path: string }[] => {
+    const [layer, path] = isObj(x) ? [str(x.layer, 80), str(x.path, 200)] : [];
+    return layer && path && !path.split('.').some((k) => ['__proto__', 'constructor', 'prototype', 'id'].includes(k)) ? [{ layer, path }] : [];
+  };
+  return raw.slice(0, 40).flatMap((c): CompControl[] => {
+    if (!isObj(c) || !str(c.id, 40) || !str(c.label, 60) || !['text', 'color', 'font', 'size'].includes(String(c.kind)) || !Array.isArray(c.to)) return [];
+    const to = c.to.slice(0, 40).flatMap(target);
+    const tall = Array.isArray(c.tall) ? c.tall.slice(0, 40).flatMap((x) => target(x).map((t) => ({ ...t, plain: num((x as Record<string, unknown>).plain, -1e5, 1e5, 0), tall: num((x as Record<string, unknown>).tall, -1e5, 1e5, 0) }))) : [];
+    if (!to.length) return [];
+    return [{ id: str(c.id, 40)!, label: str(c.label, 60)!, kind: c.kind as CompControl['kind'], to, ...(c.unit !== undefined ? { unit: num(c.unit, 0.01, 10000, 1) } : {}), ...(tall.length ? { tall } : {}) }];
+  });
+};
+
 /** A comp from untrusted JSON, or undefined when it is not one. */
 export const normalizeComp = (raw: unknown): Comp | undefined => {
   if (!isObj(raw) || !Array.isArray(raw.layers)) return undefined;
@@ -562,7 +593,10 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
         assets[id.slice(0, 80)] = rest;
       }
     }
+  const controls = normalizeControls(raw.controls);
   return {
+    ...(controls.length ? { controls } : {}),
+    ...(isObj(raw.fixedEnds) ? { fixedEnds: { in: num(raw.fixedEnds.in, 0, 600, 0), out: num(raw.fixedEnds.out, 0, 600, 0) } } : {}),
     ...(raw.flow&&flowOrder(raw.flow as Flow)?{flow:plain(raw.flow) as Flow}:{}),
     w: Math.round(num(raw.w, 16, 8192, 1920)),
     h: Math.round(num(raw.h, 16, 8192, 1080)),

@@ -21,6 +21,7 @@ export const BUNDLED_FONTS: { family: string; file: string; weight: string; spar
   { family: 'Tiro Devanagari Hindi', file: 'fonts/TiroDevanagariHindi-Regular.ttf', weight: '400', spare: true },
   { family: 'Vesper Libre', file: 'fonts/VesperLibre-Regular.ttf', weight: '400', spare: true },
   { family: 'Vesper Libre', file: 'fonts/VesperLibre-Bold.ttf', weight: '700', spare: true },
+  { family: 'Montserrat', file: 'fonts/Montserrat-Variable.ttf', weight: '100 900', spare: true },
   { family: 'Mukta', file: 'fonts/Mukta-Bold.ttf', weight: '700', spare: true },
   { family: 'Noto Serif Bengali', file: 'fonts/NotoSerifBengali-Medium.ttf', weight: '500', spare: true },
   { family: 'Noto Serif Bengali', file: 'fonts/NotoSerifBengali-Bold.ttf', weight: '700', spare: true },

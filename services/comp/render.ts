@@ -135,6 +135,15 @@ const propCtx = (sc: Scene, l: Layer, lt: number, extra?: Env): PropCtx => ({
 });
 
 const obj = (o: Record<string, EValue>): EObject => Object.assign(Object.create(null), o);
+/** Adds fields worked out only when an expression reads them, once: a layer's look must not work out every layer it hangs from. */
+const lazily = (o: EObject, fields: Record<string, () => EValue>): EObject => {
+  for (const [k, make] of Object.entries(fields)) {
+    let done = false;
+    let v: EValue;
+    Object.defineProperty(o, k, { enumerable: true, configurable: true, get: () => (done ? v : ((done = true), (v = make()))) });
+  }
+  return o;
+};
 
 const transformAt = (sc: Scene, l: Layer, lt: number, pc?: PropCtx) => {
   const p = pc ?? { t: lt, toComp: (x: number) => compTime(l, x), toLocal: (x: number) => localTime(l, x), seed: hashStr(l.id), fps: sc.comp.fps, errors: sc.opts.errors, env: layerEnv(sc, l) };
@@ -185,6 +194,37 @@ const worldMatrix = (sc: Scene, l: Layer, t: number, seen = new Set<string>()): 
   return mul(worldMatrix(sc, parent, t, seen), own);
 };
 
+let ruler: Ctx2D | null | undefined;
+/** The box round a layer's content before its transform: for an expression that fits a plate to its words. */
+const sourceRect = (sc: Scene, l: Layer, lt: number): EObject => {
+  const of = (x: number, y: number, w: number, h: number) => obj({ left: x, top: y, width: w, height: h });
+  if (exprDepth > 6) return of(0, 0, 0, 0);
+  exprDepth++;
+  try {
+    const pc = propCtx(sc, l, lt);
+    if (l.text) {
+      if (ruler === undefined) ruler = makeCanvas(4, 4)?.ctx ?? null;
+      // With nothing to measure on (as in tests), a guess a little wider than most letters.
+      if (!ruler) {
+        const size = numAt(l.text.size, 100, pc);
+        const rows = String(propAt(l.text.text, '', pc) ?? '').split('\n');
+        return of(0, -size * 0.8, Math.max(...rows.map((r) => Array.from(r).length)) * size * 0.62, size * 1.2 * rows.length);
+      }
+      const lay = layoutText(ruler, l.text, pc);
+      const left = Math.min(...lay.lines.map((n) => n.x0));
+      return of(left, lay.box.y, Math.max(...lay.lines.map((n) => n.x0 + n.w)) - left, lay.box.h);
+    }
+    if (l.shapes) {
+      const b = pathBounds(shapePaths(l.shapes, pc));
+      return of(b.x, b.y, b.w, b.h);
+    }
+    const size = contentSize(l, sc);
+    return of(0, 0, size?.w ?? sc.comp.w, size?.h ?? sc.comp.h);
+  } finally {
+    exprDepth--;
+  }
+};
+
 const layerEnv = (sc: Scene, l: Layer): Env => {
   const index = sc.comp.layers.indexOf(l) + 1;
   const layerObj = (x: Layer): EObject => {
@@ -198,18 +238,22 @@ const layerEnv = (sc: Scene, l: Layer): Env => {
         exprDepth--;
       }
     };
-    const tr = get();
-    const transform = obj({
-      position: tr?.position ?? [0, 0],
-      anchorPoint: tr?.anchor ?? [0, 0],
-      scale: tr?.scale ?? [100, 100],
-      rotation: tr?.rotation ?? 0,
-      xRotation: tr?.rotationX ?? 0,
-      yRotation: tr?.rotationY ?? 0,
-      opacity: tr?.opacity ?? 100,
-    });
+    let transform: EObject | undefined;
+    const placed = () => {
+      if (transform) return transform;
+      const tr = get();
+      return (transform = obj({
+        position: tr?.position ?? [0, 0],
+        anchorPoint: tr?.anchor ?? [0, 0],
+        scale: tr?.scale ?? [100, 100],
+        rotation: tr?.rotation ?? 0,
+        xRotation: tr?.rotationX ?? 0,
+        yRotation: tr?.rotationY ?? 0,
+        opacity: tr?.opacity ?? 100,
+      }));
+    };
     const size = contentSize(x, sc);
-    return obj({
+    return lazily(obj({
       name: x.name ?? x.id,
       index: sc.comp.layers.indexOf(x) + 1,
       inPoint: layerIn(x),
@@ -217,13 +261,9 @@ const layerEnv = (sc: Scene, l: Layer): Env => {
       startTime: x.start ?? 0,
       width: size?.w ?? sc.comp.w,
       height: size?.h ?? sc.comp.h,
-      transform,
-      position: transform.position,
-      scale: transform.scale,
-      rotation: transform.rotation,
-      opacity: transform.opacity,
-      anchorPoint: transform.anchorPoint,
       text: obj({ sourceText: x.text ? String(propAt(x.text.text, '', lt) ?? '') : '' }),
+      // As in After Effects: the box round what the layer draws, in its own space (a text's: as wide as its words are set).
+      sourceRectAtTime: () => sourceRect(sc, x, lt),
       toComp: (p: EValue) => {
         const m = worldMatrix(sc, x, sc.t);
         const v = Array.isArray(p) ? p.map(Number) : [0, 0];
@@ -237,6 +277,13 @@ const layerEnv = (sc: Scene, l: Layer): Env => {
         const v = e.p?.[k];
         return v === undefined ? undefined : (propAt(v as never, 0 as never, lt) as EValue);
       },
+    }), {
+      transform: placed,
+      position: () => placed().position,
+      scale: () => placed().scale,
+      rotation: () => placed().rotation,
+      opacity: () => placed().opacity,
+      anchorPoint: () => placed().anchorPoint,
     });
   };
   const thisComp = obj({

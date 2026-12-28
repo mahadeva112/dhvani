@@ -17,6 +17,7 @@ import { normalizeBezier } from './captionStyle.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
 import { iconBox, normalizeIcon, paintIcon, type TextIcon } from './iconItem.ts';
 import { drawCompItem, normalizeComp } from './comp/item.ts';
+import { heldTime } from './comp/controls.ts';
 import { borrowCanvas, returnCanvas } from './comp/canvas.ts';
 import { layOnSheet } from './comp/dynamics.ts';
 import { onPlane } from './plane.ts';
@@ -1150,6 +1151,7 @@ export const pickedMotion = (item: TextItem, t: number): TextMotion & { loopPhas
   const { ms } = textMotion(item, t);
   if (!item.comp && !item.lottie) return item.follow ? { ...whole, at: ms } : whole;
   const shown = item.end - item.start;
+  if (item.comp?.fixedEnds && !item.keys) return { ...whole, ms: Math.max(ms, Math.min(item.comp.fixedEnds.in, shown / 2) * 1000) };
   const inBy = item.keys ? 0 : Math.min(Math.min(item.comp?.duration ?? shown, shown) * 0.6, 1.6) * 1000;
   return { ...whole, ms: Math.max(ms, inBy) };
 };
@@ -1170,7 +1172,7 @@ export const textFrameKey = (item: TextItem, ms: number): string => {
     // Stuck to a thing: a new picture for each frame of the video.
     (item.follow ? `f${followFrameAt(item.follow, ms / 1000)}` : '') +
     // A motion comp (or a Lottie) moves by itself: a new picture for each of its frames.
-    (item.comp || item.lottie ? `c${Math.floor((ms * (item.comp?.fps ?? 30)) / 1000 + 1e-6)}` : '')
+    (item.comp || item.lottie ? `c${Math.floor(((item.comp ? heldTime(item.comp, ms, (item.end - item.start) * 1000) : ms) * (item.comp?.fps ?? 30)) / 1000 + 1e-6)}` : '')
   );
 };
 
@@ -3412,7 +3414,10 @@ export const drawTextItem = (
   // A motion comp draws itself whole: its own layers carry every look and move.
   if (item.comp) {
     const at = textPlacedAt(item, item.start + kt);
-    return drawCompItem(ctx, item.comp, width, height, motion.ms ?? 0, at.x, at.y, textKeyAt(item.keys?.scale, kt, 1));
+    // Drawn still (a Library card): one that comes in and goes shows itself whole, not its empty first frame.
+    const length = (item.end - item.start) * 1000;
+    const ms = motion.ms ?? (item.comp.fixedEnds ? length / 2 : 0);
+    return drawCompItem(ctx, item.comp, width, height, ms, at.x, at.y, textKeyAt(item.keys?.scale, kt, 1), undefined, length);
   }
   const tx = textKeyAt(item.keys?.tiltX, kt, item.tilt?.x ?? 0);
   const ty = textKeyAt(item.keys?.tiltY, kt, item.tilt?.y ?? 0);

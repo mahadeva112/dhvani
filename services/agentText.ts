@@ -28,6 +28,8 @@ import { captionBuild, normalizeCaptionStyle, OWN_MOTION, withCaptionBuild, with
 import { iconDeco, normalizeIcon, type TextIcon } from './iconItem.ts';
 import { findIcons, libraryIcon, type LibraryIcon } from './iconLibrary.ts';
 import { TEMPLATES, templateText } from './motion/templateText.ts';
+import { CLEAN_LOWER_THIRDS, lowerThirdById, newLowerThirdItem } from './comp/lowerThirds.ts';
+import { withControl } from './comp/controls.ts';
 import { KINETIC_STYLES } from './kineticText.ts';
 import { FONT_KINDS, faceFor } from './fontKinds.ts';
 
@@ -48,7 +50,7 @@ export const textOptions = (list?: string, search?: string) => {
     animIn: () => TEXT_INS.map(({ id, label, family, by }) => ({ id, label, family, ...(by ? { by } : {}) })),
     animOut: () => TEXT_OUTS.map(({ id, label, family, by }) => ({ id, label, family, ...(by ? { by } : {}) })),
     loops: () => TEXT_LOOPS.map(({ id, label }) => ({ id, label })),
-    titles: () => TEXT_TITLES.map(({ id, label, group }) => ({ id, label, group })),
+    titles: () => [...TEXT_TITLES.map(({ id, label, group }) => ({ id, label, group })), ...CLEAN_LOWER_THIRDS.map(({ id, name, desc }) => ({ id, label: name, group: 'Lower thirds', desc }))],
     templates: () => TEMPLATES.map(({ id, name, group, level, desc, text }) => ({ id, name, group, level, desc, sample: text })),
     motionPresets: () => PRESETS.map(({ id, name, family, desc }) => ({ id, name, family, desc })),
     // What a layer of an own animation (build) may move, and its curves.
@@ -195,6 +197,13 @@ export const changeText = (item: TextItem, change: Record<string, unknown>): { i
       const { [part]: _was, ...rest } = next.build as Record<string, unknown>;
       next.build = rest;
     }
+  // A motion title with settings of its own (a Clean lower third) holds its words in its layers: text is its name, sub its role.
+  if (item.comp?.controls && change.comp === undefined) {
+    let comp = item.comp;
+    if (typeof change.text === 'string') comp = withControl(comp, 'name', change.text);
+    if (typeof change.sub === 'string') comp = withControl(comp, 'role', change.sub);
+    next.comp = comp;
+  }
   // A whole new length when only the start moves: it keeps its length.
   if (typeof change.start === 'number' && change.end === undefined) next.end = (change.start as number) + (item.end - item.start);
   const [clean] = normalizeTextItems([next]);
@@ -241,8 +250,11 @@ export const newAgentText = (
     return { ...newBehindItem(def, start, total), ...(typeof args.text === 'string' ? { text: args.text } : {}) };
   }
   if (args.preset) {
+    const clean = lowerThirdById(args.preset);
+    // Its name and role; a role or a tag not given is not there, its ribbon neither.
+    if (clean) return newLowerThirdItem(clean, start, total, aspect, { name: args.text ?? '', role: args.sub ?? '', tag: '' });
     const title = TEXT_TITLES.find((t) => t.id === args.preset || t.label.toLowerCase() === args.preset!.toLowerCase());
-    if (!title) throw new Error(`No text preset ${args.preset}. Presets: ${TEXT_TITLES.map((t) => t.id).join(', ')}.`);
+    if (!title) throw new Error(`No text preset ${args.preset}. Presets: ${[...TEXT_TITLES, ...CLEAN_LOWER_THIRDS].map((t) => t.id).join(', ')}.`);
     // A preset's sample second line ("What you do") never stays: only the one given.
     return { ...newTitleItem(title, start, total), ...(typeof args.text === 'string' ? { text: args.text } : {}), sub: typeof args.sub === 'string' ? args.sub : '' };
   }

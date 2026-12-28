@@ -1,5 +1,6 @@
 /** A motion comp on the picture: carried by a text (TextItem.comp), fitted to the picture at the text's place. */
 import { normalizeComp, type Comp, type Effect } from './model.ts';
+import { heldTime } from './controls.ts';
 import { renderComp, compReady } from './render.ts';
 import { madeUniforms } from './effects.ts';
 import { madeFault, runGpu } from './gpu.ts';
@@ -41,9 +42,11 @@ export { setGpuEnabled, gpuAvailable } from './gpu.ts';
 /**
  * Draws `comp` at `ms` from its start, fitted inside width×height with its
  * middle at (x, y) (shares of the picture) and grown by `scale`.
+ * `length` is its clip's, in ms: one with fixed ends holds its middle to fill it.
  * Returns the box it covers.
  */
-export const drawCompItem = (ctx: Ctx2D, comp: Comp, width: number, height: number, ms: number, x = 0.5, y = 0.5, scale = 1, errors?: Set<string>) => {
+export const drawCompItem = (ctx: Ctx2D, comp: Comp, width: number, height: number, at: number, x = 0.5, y = 0.5, scale = 1, errors?: Set<string>, length?: number) => {
+  const ms = heldTime(comp, at, length);
   const fit = Math.min(width / comp.w, height / comp.h) * scale;
   const w = comp.w * fit;
   const h = comp.h * fit;

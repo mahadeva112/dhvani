@@ -77,6 +77,25 @@ const TALK = new URLSearchParams(location.search).has('talk');
 // ?video=/tmp/screen-text/demo.mp4: another video under the window (the Screen page's test video has English words burned in).
 const BENCH_VIDEO = new URLSearchParams(location.search).get('video') || '/docs/mock-assets/review-video-demo.mp4';
 const ORIGINAL = REAL ? makeOriginal() : null;
+/** Half a minute of silence as a real WAV, so an MP4 can be made here too (with BACKEND_PORT on a backend of this checkout). */
+const SILENT_DUB = (() => {
+  const rate = 8000;
+  const wav = new DataView(new ArrayBuffer(44 + rate * 2 * 30));
+  const word = (at: number, s: string) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+  word(0, 'RIFF');
+  wav.setUint32(4, wav.byteLength - 8, true);
+  word(8, 'WAVEfmt ');
+  wav.setUint32(16, 16, true);
+  wav.setUint16(20, 1, true);
+  wav.setUint16(22, 1, true);
+  wav.setUint32(24, rate, true);
+  wav.setUint32(28, rate * 2, true);
+  wav.setUint16(32, 2, true);
+  wav.setUint16(34, 16, true);
+  word(36, 'data');
+  wav.setUint32(40, wav.byteLength - 44, true);
+  return new Blob([wav.buffer], { type: 'audio/wav' });
+})();
 
 const RealTimeline: React.FC<{ total: number; dub: BenchDub; onDub: (patch: Partial<BenchDub>) => void; lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ total, dub, onDub, lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
   const edits = dub.syncEdits;
@@ -364,7 +383,8 @@ const Bench = () => {
               loadVideo={async () => (await fetch(BENCH_VIDEO)).blob()}
               videoName="review-video-demo.mp4"
               insertLimit={info.insertLimit}
-              dub={new Blob([new Uint8Array(44)], { type: 'audio/wav' })}
+              dub={SILENT_DUB}
+              texts={texts}
               audioReady
               captions={info.captions}
               words={[]}

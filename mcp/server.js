@@ -1398,7 +1398,7 @@ server.registerTool(
     description:
       'Adds a text on the picture (a super, title, lower third, a word behind the person, a dubbing note) in Video edit and the MP4, from start seconds ' +
       'on the dub\'s clock. Start from at most one of: template (a ready super with its look, shapes and animation; text and sub replace its words), ' +
-      'preset (a title: bigTitle, chapter, lowerThird…), behindPreset (a big word behind the person). x and y are 0-1 across and down. ' +
+      'preset (a title: bigTitle, chapter, lowerThird…, or an animated clean-* lower third, whose text is the name and sub the role), behindPreset (a big word behind the person). x and y are 0-1 across and down. ' +
       'look sets anything else at once, as dhvani_app_edit_text\'s change does. picturePath / backdropPath put a picture file beside or behind it. ' +
       'Returns the text with its id. Free.',
     inputSchema: {

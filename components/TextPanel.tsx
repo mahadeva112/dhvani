@@ -8,6 +8,7 @@ import { textScript } from '../services/fontScript';
 import { MotionTuneCards } from './MotionTuneCards';
 import { KeyedRange, type KeyControl } from './KeyedRange';
 import { FontSelect } from './FontSelect';
+import { CompControlsCard } from './CompControlsCard';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { TitlePartsCard } from './TitlePartsCard';
 import { MyTextPresets } from './MyTextPresets';
@@ -289,14 +290,23 @@ export const TextPanel: React.FC<{
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
       {/* A title made in Motion: opened from Motion in the rail, its bar's double-click or right-click (user, 2026-12-22: not here too) */}
+      {item?.comp?.controls && show('text') && (
+        <CompControlsCard
+          comp={item.comp}
+          onChange={(comp, control, value) => update({ comp, ...(control.kind === 'text' && control.id === 'name' ? { text: String(value), sub: String(value) } : {}) })}
+        />
+      )}
       {item && item.comp && (
         <div className="flex flex-col gap-2 px-1">
           <span className="text-[11px] text-slate-400">
             {item.comp.layers.length} {item.comp.layers.length === 1 ? 'layer' : 'layers'} · {item.comp.duration.toFixed(1)} s · {item.comp.w}×{item.comp.h}
           </span>
+          {/* One with fixed ends fills any clip: it has no length of its own to go back to. */}
+          {!item.comp.fixedEnds && (
           <button type="button" onClick={() => update({ end: item.start + item.comp!.duration })} className="self-start h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-default">
             Show for its own length ({item.comp.duration.toFixed(1)} s)
           </button>
+          )}
         </div>
       )}
 
