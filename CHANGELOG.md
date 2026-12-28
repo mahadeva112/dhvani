@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Review: real lengths, better guesses, a steady timeline
+
+- **A line already voiced has its real length.** With the same words, cues, voice and speed as in the last Sync it is no longer guessed; its tooltip says "as the voice read it", and its words stand where they were heard.
+- **Other lines are guessed better.** Each Sync teaches how long the voice takes over each word. On 1,422 real Hindi lines, those guessed within 10% went from 57% to 64% in a project dubbed before, and to 62% in a new one. Numbers in digits and % count as they are said, and pauses are no longer taken too short.
+- Fixed: the timeline flickered while it scrolled. The wave stood at the wrong place for a frame at every redraw, a quick scroll showed bare lanes, and the dub's words changed size near the ends of the track.
+
 ### Motion: curved ways, shapes into shapes, springs, 3D models, and titles that hear the dub
 
 - **A layer flies round a bend.** Layer › Path makes one smooth way through a position's keyframes; its round handles are pulled on the picture, a dot stands for every frame, and the layer can turn to face the way it goes, at one speed all along.
