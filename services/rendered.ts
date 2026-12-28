@@ -108,7 +108,7 @@ export const v1RenderKey = (start: number, end: number, { looks, fx = [], cutFx,
     at,
     personPasses(looks).filter((p) => over(p.start, p.end)).map(({ show: _s, ...p }) => p),
     fx.filter((f) => over(f.start, f.end)),
-    cutFx.filter((f) => f.kind === 'smooth' && over(f.at - f.seconds, f.at + f.seconds)).map((f) => [f.at, f.seconds]),
+    cutFx.filter((f) => (f.kind === 'smooth' || f.kind === 'made') && over(f.at - f.seconds, f.at + f.seconds)).map((f) => (f.join ? [f.at, f.seconds, f.join] : [f.at, f.seconds])),
   ]);
 };
 /** Whether V1 is heavy to play between two times. */

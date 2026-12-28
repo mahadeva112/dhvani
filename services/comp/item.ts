@@ -12,7 +12,7 @@ const frames=new Map<string,AnyCanvas>()
 const limit=96*1024*1024
 export function clearPreviewCache(){frames.clear();bytes=0}
 function preview(ctx:Ctx2D,c:Comp,ms:number,w:number,h:number){
- if(!('isConnected' in ctx.canvas && ctx.canvas.isConnected)||document.fonts.status!=='loaded'||c.assets||c.layers.some(l=>l.type==='image'))return false
+ if(!('isConnected' in ctx.canvas && ctx.canvas.isConnected)||document.fonts.status!=='loaded'||c.assets||c.layers.some(l=>l.type==='image'||l.type==='model'))return false
  const W=Math.round(w),H=Math.round(h),size=W*H*4
  if(size<=0||size>limit)return false
  if(!ids.has(c))ids.set(c,++seq)

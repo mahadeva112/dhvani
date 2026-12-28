@@ -879,7 +879,7 @@ const LOOK_ALL = 1e6;
 export const mainFxSettings = (raw, start, end) => {
   if (!Array.isArray(raw)) return [];
   const bad = () => new ApiError('An effect on the video has invalid settings: export again.', { status: 400, code: 'export_bad_effect' });
-  return raw.slice(0, 200).flatMap((fx) => {
+  return raw.slice(0, 600).flatMap((fx) => {
     const from = Number(fx?.start);
     const to = Number(fx?.end);
     if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) throw bad();
@@ -895,15 +895,20 @@ export const mainFxSettings = (raw, start, end) => {
     if (ramp && (ramp.length < 2 || ramp.some((p, n) => !Number.isFinite(p.t) || !(p.v >= 0.005 && p.v <= 200) || (n > 0 && p.t <= ramp[n - 1].t)))) throw bad();
     const motionBlur = Math.min(1, Math.max(0, Number(fx.motionBlur) || 0));
     const effects = EFFECT_NAME.test(fx.effects);
+    // A transition of both pictures: the part of the stretch it is on, and the moment whose picture is held beside it.
+    const [a, b] = [Number(fx.window?.from), Number(fx.window?.to)];
+    const window = Number.isFinite(a) && Number.isFinite(b) && b > a ? { from: a, to: b } : null;
+    const lead = effects && Number.isFinite(Number(fx.lead?.at)) && fx.lead ? { at: Math.max(0, Number(fx.lead.at)) } : null;
+    if (window && (window.to <= start || window.from >= end)) return [];
     if (!chroma && !glitch.length && !ramp && !motionBlur && fx.stabilise !== true && !effects) return [];
-    return [{ start: from, end: to, ...(effects && { effects: fx.effects }), ...(chroma && { chroma, color, ...(image && { image }) }), ...(glitch.length && { glitch, glitchAmount: Math.min(1, Math.max(0.05, Number(fx.glitchAmount) || 0.5)) }), ...(ramp && { ramp, ...((fx.slow === 'blend' || fx.slow === 'smooth') && { slow: fx.slow }) }), ...(motionBlur && { motionBlur }), ...(fx.stabilise === true && { stabilise: true }) }];
+    return [{ start: from, end: to, ...(window && { window }), ...(lead && { lead }), ...(effects && { effects: fx.effects }), ...(chroma && { chroma, color, ...(image && { image }) }), ...(glitch.length && { glitch, glitchAmount: Math.min(1, Math.max(0.05, Number(fx.glitchAmount) || 0.5)) }), ...(ramp && { ramp, ...((fx.slow === 'blend' || fx.slow === 'smooth') && { slow: fx.slow }) }), ...(motionBlur && { motionBlur }), ...(fx.stabilise === true && { stabilise: true }) }];
   });
 };
 
 /** Where an effect's stretch is read in V1's file and how long it plays: null when the export or the file does not reach it. */
 export const mainFxSpan = (fx, { start, end, sourceDuration = null }) => {
-  const from = Math.max(fx.start, start);
-  const to = Math.min(fx.end, end, sourceDuration > 0 ? sourceDuration : Infinity);
+  const from = Math.max(fx.start, start, fx.window?.from ?? 0);
+  const to = Math.min(fx.end, end, fx.window?.to ?? Infinity, sourceDuration > 0 ? sourceDuration : Infinity);
   if (!(to - from > 0.02)) return null;
   const from0 = from - fx.start;
   const steps = fx.ramp ? rampSteps(fx.ramp, fx.end - fx.start) : null;
@@ -944,7 +949,8 @@ export const mainFxFilters = (fx, at, { input, image = null, base, output, name,
     }
     out.push(`${behind}[${name}k]overlay=0:0:format=auto,${post.join(',')}[${name}]`);
   } else out.push(`${input}${[...pre, ...post].join(',')}[${name}]`);
-  out.push(`${base}[${name}]overlay=0:0:eof_action=pass:format=auto:enable='gte(t,${shown.toFixed(3)})*lt(t,${(at.to - start).toFixed(3)})'${output}`);
+  // Its last picture stays to the end of the stretch: in a video whose frames lie between the MP4's, the last of them came after the file's own end and went without.
+  out.push(`${base}[${name}]overlay=0:0:eof_action=repeat:format=auto:enable='gte(t,${shown.toFixed(3)})*lt(t,${(at.to - start).toFixed(3)})'${output}`);
   return out;
 };
 
@@ -1634,10 +1640,13 @@ const writeLookFiles = async (look, dir, name) => {
 export const stillSpan = (request, fps) => {
   const [start, end] = [Number(request.start) || 0, Number(request.end)];
   const read = mainFxSettings(request.mainFx, start, end).flatMap((fx) => mainFxSpan(fx, { start, end }) ?? []);
-  const from = Math.min(start - 2, ...read.map((r) => r.seek - 0.5));
+  const beside = besideOf(request);
+  const from = Math.min(start - 2, ...read.map((r) => r.seek - 0.5), ...beside.map((t) => t - 0.5));
   const skip = Math.max(0, Math.floor(from * fps) / fps);
-  return { start: skip, end: Math.max(end + 2, ...read.map((r) => r.seek + r.fileSpan + 0.5)), skip };
+  return { start: skip, end: Math.max(end + 2, ...read.map((r) => r.seek + r.fileSpan + 0.5), ...beside.map((t) => t + 0.5)), skip };
 };
+/** The moments of V1 whose picture a transition holds still: they may lie past what is exported. */
+const besideOf = (request) => mainFxSettings(request.mainFx, Number(request.start) || 0, Number(request.end) > 0 ? Number(request.end) : Infinity).flatMap((fx) => (fx.lead ? [fx.lead.at] : []));
 
 /** 29.97 is 30000/1001: over an hour the difference is frames. */
 const exactFps = (fps) => {
@@ -1740,7 +1749,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     const place = {
       dir,
       fps: reportFps(videoReport),
-      ...(still === null ? { start: Math.max(0, Number(request.start) || 0), end: Number(request.end) > 0 ? Number(request.end) : undefined } : stillSpan(request, reportFps(videoReport))),
+      ...(still === null ? { start: Math.max(0, Number(request.start) || 0), end: Number(request.end) > 0 ? Math.max(Number(request.end), ...besideOf(request).map((t) => t + 0.2)) : undefined } : stillSpan(request, reportFps(videoReport))),
       run: (args, onTime) => runWithProgress(binary, args, { signal, onTime }),
       graph: (args) => graphInFile(args, dir),
     };
@@ -1793,7 +1802,9 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       const file = path.join(dir, clip.file);
       // A picture (PNG, JPEG, WebP, GIF, BMP) has one frame: never seek into it (a trimmed or split one has an in point past 0, and ffmpeg then reads no frame at all).
       const picture = await isPictureFile(file);
-      inserts.push({ file, start: clip.start, end: clip.end, from: picture ? 0 : from, ...insertSettings(clip), ...(picture && { freeze: true, stabilise: undefined }) });
+      // The clip before it, whose picture a transition of both holds still (services/joins.ts).
+      const beside = clip.lead && INSERT_FILE.test(String(clip.lead.file)) && names.includes(clip.lead.file) && Number.isFinite(Number(clip.lead.at)) ? { path: path.join(dir, clip.lead.file), at: Math.max(0, Number(clip.lead.at)) } : null;
+      inserts.push({ file, start: clip.start, end: clip.end, from: picture ? 0 : from, ...insertSettings(clip), ...(picture && { freeze: true, stabilise: undefined }), ...(beside && { lead: beside }) });
     }
   }
   // An HDR video kept as it is (asked for) is not brought to BT.709, nor is anything laid on it.
@@ -1918,23 +1929,34 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       const { colour } = pictureFormat(report);
       return { colour, matrix: passMatrix(colour, size.height) };
     };
-    const pass = (name, size, { input, filters, from0, span, colour, matrix, clear }) => {
+    const pass = (name, size, { input, filters, from0, span, colour, matrix, clear, lead }) => {
       if (!onEffects) throw new ApiError('Effects on the video are drawn in the Dhvani window: export from there.', { status: 400, code: 'effects_need_page' });
       onEncoder?.('Drawing the effects');
-      return throughPage({ binary, id, name, dir, input, filters, ...passSize(size), fps: rate, frames: Math.max(1, Math.ceil(span * rate - 1e-6)), at: from0, colour, matrix, clear, signal, announce: onEffects });
+      return throughPage({ binary, id, name, dir, input, filters, ...passSize(size), fps: rate, frames: Math.max(1, Math.ceil(span * rate - 1e-6)), at: from0, colour, matrix, clear, lead, signal, announce: onEffects });
     };
     for (const fx of mainFx) {
       const at = fx.effects && !blank ? mainFxSpan(fx, { start, end, sourceDuration: streams.duration }) : null;
       if (!at) continue;
       const seek = Math.max(0, at.seek - videoFrom);
       const size = clipPictureSize(videoReport);
-      fx.madeFile = await pass(fx.effects, size, { input: [...(seek > 0 ? ['-ss', seek.toFixed(3)] : []), '-i', video], filters: mainFxRead(fx, at, { fps, hdr }), from0: at.from0, span: at.span, ...(hdr ? normal : colours(videoReport, size)) });
+      const beside = fx.lead && Math.max(0, fx.lead.at - videoFrom);
+      const lead = fx.lead && { input: [...(beside > 0 ? ['-ss', beside.toFixed(3)] : []), '-i', video], filters: hdr ? [HDR_TO_NORMAL] : [], ...passSize(size), matrix: (hdr ? normal : colours(videoReport, size)).matrix };
+      fx.madeFile = await pass(fx.effects, size, { lead, input: [...(seek > 0 ? ['-ss', seek.toFixed(3)] : []), '-i', video], filters: mainFxRead(fx, at, { fps, hdr }), from0: at.from0, span: at.span, ...(hdr ? normal : colours(videoReport, size)) });
     }
     for (const clip of inserts) {
       const plan = clip.effects ? insertPlan(clip, { start, end, frame: { width, height }, fps }) : null;
       if (!plan) continue;
       const input = [...(clip.decoder ? ['-c:v', clip.decoder] : []), ...(plan.seek > 0 ? ['-ss', plan.seek.toFixed(3)] : []), '-i', clip.file];
-      clip.madeFile = await pass(clip.effects, clip, { input, ...plan.source, ...(clip.hdr ? normal : colours((await mediaReport(clip.file)) || '', clip)), clear: true });
+      let lead = null;
+      if (clip.lead) {
+        // The clip before it, as it was when the transition began.
+        const report = (await mediaReport(clip.lead.path)) || '';
+        const size = clipPictureSize(report);
+        const picture = /Video: (mjpeg|webp|png|gif)/i.test(report);
+        const bright = !picture && isHdr(report);
+        if (size?.width) lead = { input: [...(!picture && clip.lead.at > 0 ? ['-ss', clip.lead.at.toFixed(3)] : []), '-i', clip.lead.path], filters: bright ? [HDR_TO_NORMAL] : [], ...passSize(size), matrix: bright ? 'bt709' : picture ? 'bt601' : colours(report, size).matrix };
+      }
+      clip.madeFile = await pass(clip.effects, clip, { lead, input, ...plan.source, ...(clip.hdr ? normal : colours((await mediaReport(clip.file)) || '', clip)), clear: true });
     }
   };
   if (still !== null) {

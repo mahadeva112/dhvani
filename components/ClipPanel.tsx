@@ -3,6 +3,7 @@ import React from 'react';
 import { Blend, Video, Crop, Droplets, Gauge, Layers, Move, Palette, Snowflake, SunDim } from 'lucide-react';
 import { Select } from './Select';
 import { hexColor, imageSize, solidFile } from '../services/stillFiles';
+import { JoinSettings } from './JoinTiles';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
 import { DynamicZoomRow } from './DynamicZoomRow';
 import { KeyedRange, keyAllControl, keyControl } from './KeyedRange';
@@ -441,6 +442,12 @@ export const ClipPanel: React.FC<{
                 </div>
               );
             })()}
+            {transitionKind(clip) === 'made' && clip.join && (
+              <>
+                <span className="text-[12px] text-slate-200">{clip.join.made.name}</span>
+                <JoinSettings join={clip.join} onChange={(join) => onChange({ ...clip, join })} />
+              </>
+            )}
             {transitionKind(clip) && (
               <InspectorRange
                 label="Transition length"

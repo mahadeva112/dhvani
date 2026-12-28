@@ -5,6 +5,8 @@ import { backdropPicture, drawBehind, drawMasks } from './clipMaskDraw';
 import type { V1Backdrop } from './v1Fx';
 import type { PathMask } from './clipMasks';
 import { drawEffects } from './videoEffects';
+import { drawJoin, type Join, type JoinMoment } from './joins';
+import type { AnyCanvas, Ctx2D } from './comp/canvas';
 
 /*
  * Motion's effects on the video, for the MP4: the local server reads a
@@ -23,6 +25,8 @@ export interface EffectPass {
   at: number;
   /** See-through: each frame goes back as its colours, then how solid each pixel is in grey. */
   clear: boolean;
+  /** One frame before the others: the picture a transition holds still. */
+  lead?: { width: number; height: number };
 }
 
 /** Bytes that go back at once: a few frames, so nothing waits long and little is held. */
@@ -71,6 +75,16 @@ export interface Drawn {
   masksFrom?: number;
   /** Behind V1 where its masks let nothing through. */
   bg?: V1Backdrop;
+  /** A transition of both pictures over all of the pass, drawn last; `at` takes seconds from the stretch's start. */
+  join?: {
+    join: Join;
+    at: (t: number) => JoinMoment | null;
+    /** The effects on the held picture where it was taken, with their clock. */
+    effects?: Effect[];
+    from?: number;
+    /** Between two clips: how the held one lies under the other. */
+    lay?: (onto: { canvas: AnyCanvas; ctx: Ctx2D }, picture: CanvasImageSource, size: { width: number; height: number }) => void;
+  };
 }
 
 /** The picture behind, read before the first frame is drawn. */
@@ -81,7 +95,7 @@ const backdropReady = (src: string) =>
   });
 
 /** Takes the frames of `pass`, draws on each and sends them back. */
-export const drawPass = async (job: string, pass: EffectPass, { effects, from, masks, masksFrom = 0, bg }: Drawn, { signal, onFrame }: { signal: AbortSignal; onFrame?: (share: number) => void }) => {
+export const drawPass = async (job: string, pass: EffectPass, { effects, from, masks, masksFrom = 0, bg, join }: Drawn, { signal, onFrame }: { signal: AbortSignal; onFrame?: (share: number) => void }) => {
   const url = `${API_BASE}/video-export/${encodeURIComponent(job)}/effects/${encodeURIComponent(pass.name)}`;
   const pic = makeCanvas(pass.width, pass.height);
   if (!pic) throw new Error('The effects could not be drawn here.');
@@ -97,8 +111,25 @@ export const drawPass = async (job: string, pass: EffectPass, { effects, from, m
   const errors = new Set<string>();
   let filled = 0;
   let done = 0;
+  /** The held picture, first of all that comes. */
+  const lead = pass.lead ? new Uint8ClampedArray(pass.lead.width * pass.lead.height * 4) : null;
+  let leading = lead ? lead.length : 0;
+  let held: CanvasImageSource | null = null;
+  const takeLead = () => {
+    if (!lead || !pass.lead || !join) return;
+    const taken = makeCanvas(pass.lead.width, pass.lead.height);
+    if (!taken) return;
+    taken.ctx.putImageData(new ImageData(lead, pass.lead.width, pass.lead.height), 0, 0);
+    if (join.effects?.length) drawEffects(taken, join.effects, join.from ?? 0, errors);
+    held = taken.canvas as CanvasImageSource;
+    if (!join.lay) return;
+    const laid = makeCanvas(pass.width, pass.height);
+    if (!laid) return;
+    join.lay(laid, held, pass.lead);
+    held = laid.canvas as CanvasImageSource;
+  };
   let batch = new Uint8Array(back * Math.min(perBatch, pass.frames));
-  let held = 0;
+  let kept = 0;
   /** The batch before on its way: the next is drawn meanwhile. */
   let sending: Promise<unknown> = Promise.resolve();
   const send = async (body: Uint8Array<ArrayBuffer>) => {
@@ -111,24 +142,34 @@ export const drawPass = async (job: string, pass: EffectPass, { effects, from, m
     if (masks) drawMasks(pic, masks, masksFrom + pass.at + (done + 0.48) / pass.fps);
     drawEffects(pic, effects, from + pass.at + done / pass.fps, errors);
     if (masks) drawBehind(pic, bg);
+    const moment = held && join?.at(pass.at + done / pass.fps);
+    if (held && join && moment) drawJoin(pic, held, join.join, moment, errors);
     if (errors.size) throw new Error([...errors][0]);
-    packFrame(pic.ctx.getImageData(0, 0, pass.width, pass.height).data, batch, held * back, pass.clear);
-    held++;
+    packFrame(pic.ctx.getImageData(0, 0, pass.width, pass.height).data, batch, kept * back, pass.clear);
+    kept++;
     done++;
     onFrame?.(done / pass.frames);
-    if (held < perBatch && done < pass.frames) return;
-    const full = batch.subarray(0, held * back);
+    if (kept < perBatch && done < pass.frames) return;
+    const full = batch.subarray(0, kept * back);
     await sending;
     sending = send(full);
     // Told of only where it is waited for.
     sending.catch(() => undefined);
     batch = new Uint8Array(back * Math.min(perBatch, Math.max(1, pass.frames - done)));
-    held = 0;
+    kept = 0;
   };
   for (;;) {
     const { value, done: over } = await reader.read();
     if (over) break;
     for (let at = 0; at < value.length; ) {
+      if (leading > 0) {
+        const take = Math.min(leading, value.length - at);
+        lead!.set(value.subarray(at, at + take), lead!.length - leading);
+        leading -= take;
+        at += take;
+        if (leading === 0) takeLead();
+        continue;
+      }
       const take = Math.min(size - filled, value.length - at);
       frame.set(value.subarray(at, at + take), filled);
       filled += take;

@@ -1,12 +1,13 @@
 import { loadPictures, shadePictures } from './textDeco';
 import { DhvaniApiError, apiGetBlob, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
-import { DEFAULT_TRANSFORM, hasKeys, insertLayers, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
+import { DEFAULT_TRANSFORM, hasKeys, insertLayers, joinsApart, isMoved, shiftKeys, transformAt, type ClipKeys, type ClipTransform, type SaidWord, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit';
 import { soundRuns, sourceAt, type V1Runs } from './v1Runs';
 import { overlayAt, overlayRun, type ExportQuality } from './videoExportPlan';
 import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
-import { v1FxForExport, v1SourceTime } from './v1Fx';
+import { v1FxDrawn, v1FxForExport, v1SourceTime } from './v1Fx';
+import { layUnder, v1Joins } from './joins';
 import { looksForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
 import { personPasses, type PersonPass } from './personLook';
@@ -240,16 +241,48 @@ export const exportVideoMp4 = async ({
   };
   try {
     let entries: { file: string; duration: number }[] | null = null;
-    const layers = insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks).filter((layer) => layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end);
+    const layers = joinsApart(insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks)).filter((layer) => layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end);
     // Motion's effects on V1's stretches and on the clips, by the name the server asks for them with.
     const effectsOn = new Map<string, Drawn>();
-    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg'] }) => {
-      if (!on.effects && !on.masks) return undefined;
-      effectsOn.set(name, { effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg });
+    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg']; join?: Drawn['join'] }) => {
+      if (!on.effects && !on.masks && !on.join) return undefined;
+      effectsOn.set(name, { effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg, join: on.join });
       return name;
     };
     const mainFx = videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx), masks: undefined, masksFrom: undefined }));
-    layers.forEach((layer, n) => named(`c${n}`, layer));
+    // Transitions of both pictures on V1's cuts: each side is a stretch of its own, over whatever effects are there.
+    const joined = videoTracks?.v1Off
+      ? []
+      : v1Joins(cutFx, trim.removed ?? [], transform?.fx)
+          .filter((j) => j.end > trim.start && j.start < trim.end)
+          .map((j, n) => {
+            const under = j.fx ? v1FxDrawn(j.fx) : { start: j.start, end: j.end };
+            const on = under as { effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg'] };
+            return {
+              ...under,
+              window: { from: j.start, to: j.end },
+              lead: { at: j.held.t },
+              effects: named(`m${mainFx.length + n}`, { effects: on.effects, effectsFrom: on.effectsFrom, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg, join: { join: j.join, at: (t) => j.at(under.start + t), effects: j.held.effects, from: j.held.from } }),
+              masks: undefined,
+              masksFrom: undefined,
+            };
+          });
+    const v1Drawn = [...mainFx, ...joined];
+    layers.forEach((layer, n) => {
+      const held = layer.join?.held;
+      const joint = layer.join && held ? { join: layer.join, held } : null;
+      named(`c${n}`, {
+        ...layer,
+        join: joint
+          ? {
+              join: joint.join,
+              // Only while it comes in; past that the clip is as it is.
+              at: (t) => (t < joint.join.seconds ? { progress: Math.min(1, Math.max(0, t / joint.join.seconds)), after: true, time: t } : null),
+              lay: (onto, picture, picked) => layUnder(onto, picture, { size: picked, transform: joint.held.transform }, { size: { width: onto.canvas.width, height: onto.canvas.height }, transform: transformAt(layer.transform, layer.keys, layer.start) }, size),
+            }
+          : undefined,
+      });
+    });
     const wrong = madeTrouble(texts.filter((t) => t.end > trim.start && t.start < trim.end), [...effectsOn.values()].flatMap((e) => e.effects));
     if (wrong) throw new DhvaniApiError(wrong, { code: 'made_effect' });
     // Looks on the person alone, or on what is behind them: the person cut out of every frame they need, sent as a small video each.
@@ -479,11 +512,11 @@ export const exportVideoMp4 = async ({
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
       ...(personOf().length > 0 && { persons: personOf() }),
-      ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
+      ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.kind !== 'made' && fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
       ...(transform?.hdr === 'keep' && { keepHdr: true }),
       // V1's own effects: green screen, glitch, motion blur, speed ramp, stabilise.
-      ...(mainFx.length > 0 && { mainFx }),
+      ...(v1Drawn.length > 0 && { mainFx: v1Drawn }),
       // V1 off (the eye on its head): its picture black under the clips.
       ...(videoTracks?.v1Off && { pictureOff: true }),
       // On the MP4's own clock (0 at the trim's start).
@@ -491,6 +524,7 @@ export const exportVideoMp4 = async ({
       inserts: videoClips.map(({ file, layer }, n) => ({
         file,
         effects: effectsOn.has(`c${n}`) ? `c${n}` : undefined,
+        ...(layer.join?.held && sent.has(layer.join.held.file) && { lead: { file: sent.get(layer.join.held.file), at: layer.join.held.t } }),
         start: layer.start,
         end: layer.end,
         from: layer.from,

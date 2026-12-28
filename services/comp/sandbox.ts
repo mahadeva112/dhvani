@@ -64,7 +64,7 @@ export function runSandbox(src: string, env: Env): EValue {
   if (!engine) throw new Error('JavaScript engine is loading.');
   if (src.length > 12000) throw new Error('JavaScript expression exceeds 12000 characters.');
   const data = Object.fromEntries(
-    ['time', 'value', 'velocity', 'index', 'audioLevel', 'beat', 'textIndex', 'textTotal', 'inPoint', 'outPoint', 'thisComp', 'thisLayer']
+    ['time', 'value', 'velocity', 'index', 'audioLevel', 'beat', 'music', 'voice', 'textIndex', 'textTotal', 'inPoint', 'outPoint', 'thisComp', 'thisLayer']
       .filter((key) => env[key] !== undefined)
       .map((key) => [key, env[key]])
   );

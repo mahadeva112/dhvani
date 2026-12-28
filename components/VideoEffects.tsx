@@ -6,6 +6,8 @@ import { drawBehind, drawMasks } from '../services/clipMaskDraw';
 import type { V1Backdrop } from '../services/v1Fx';
 import { masksMove, type PathMask } from '../services/clipMasks';
 import { drawEffects, effectsMove } from '../services/videoEffects';
+import { drawJoin, type Join, type JoinMoment } from '../services/joins';
+import { watchHeld } from '../services/joinStills';
 
 /*
  * Motion's effects on the video in the preview: the frame on screen drawn
@@ -25,6 +27,8 @@ export interface EffectSpan {
   speed?: number;
   /** V1's: what shows outside its masks. */
   bg?: V1Backdrop;
+  /** A transition of both pictures over this stretch, drawn last: the other picture is `held`, null until it is read. */
+  join?: { join: Join; at: (t: number) => JoinMoment; held: (w: number, h: number) => CanvasImageSource | null };
 }
 type Picture = HTMLVideoElement | HTMLImageElement;
 type FrameVideo = HTMLVideoElement & { requestVideoFrameCallback?: (cb: (now: number, meta: { mediaTime: number }) => void) => number };
@@ -84,6 +88,8 @@ export const VideoEffects = React.forwardRef<
     const p = video();
     watch(p);
     const on = spans.find((s) => t >= s.start && t < s.end);
+    // The other picture of a transition soon to come is read ahead of it.
+    for (const s of spans) if (s.join && s.start > t && s.start - t < 5) s.join.held(2, 2);
     const size = p ? sizeOf(p) : null;
     const hide = () => {
       canvas.style.visibility = 'hidden';
@@ -108,7 +114,11 @@ export const VideoEffects = React.forwardRef<
     const shownAt = !playing || media.current === null ? clocked : on.speed ? media.current / on.speed + 0.004 : now !== null ? clocked + media.current + 0.004 - now : clocked;
     const masked = Math.abs(shownAt - clocked) < 0.2 ? shownAt : clocked;
     const source = over?.() ?? p;
-    const key = `${w}x${h}|${isVideo(p) ? `${frame.current}|${playing ? '' : p.currentTime}` : ''}|${source === p ? '' : Math.round(t * 60)}|${effectsMove(on.effects) ? Math.round(own * 60) : ''}|${masksMove(on.masks) ? Math.round(masked * 120) : ''}`;
+    const joined = on.join?.at(t);
+    const held = on.join?.held(w, h) ?? null;
+    // Nothing else on it, and the other picture not read yet: the cut as it is.
+    if (on.join && !held && !on.effects.length && !on.masks) return hide();
+    const key = `${joined ? `${joined.after}${joined.progress.toFixed(4)}${held ? 'h' : ''}${on.join!.join.made.id}${JSON.stringify(on.join!.join.p ?? '')}` : ''}|${w}x${h}|${isVideo(p) ? `${frame.current}|${playing ? '' : p.currentTime}` : ''}|${source === p ? '' : Math.round(t * 60)}|${effectsMove(on.effects) ? Math.round(own * 60) : ''}|${masksMove(on.masks) ? Math.round(masked * 120) : ''}`;
     if (key === last.current) return;
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
@@ -128,6 +138,7 @@ export const VideoEffects = React.forwardRef<
         last.current = '';
         drawNow.current(time.current);
       });
+    if (on.join && joined && held) drawJoin({ canvas, ctx }, held, on.join.join, joined);
     last.current = key;
     canvas.style.visibility = 'visible';
     cover(p);
@@ -140,6 +151,8 @@ export const VideoEffects = React.forwardRef<
   };
   const drawNow = useRef(draw);
   drawNow.current = draw;
+  const clockNow = useRef<() => number>(() => 0);
+  clockNow.current = () => clock.getLiveTime?.() ?? clock.currentTime;
 
   /** Hears each frame the video puts on screen. */
   const watch = (p: Picture | null) => {
@@ -185,6 +198,15 @@ export const VideoEffects = React.forwardRef<
     last.current = '';
     drawNow.current(clock.getLiveTime?.() ?? clock.currentTime);
   }, [spans, clock.isPlaying]);
+  // The other picture of a transition has been read.
+  useEffect(
+    () =>
+      watchHeld(() => {
+        last.current = '';
+        drawNow.current(clockNow.current());
+      }),
+    []
+  );
   useEffect(() => {
     const box = ref.current?.parentElement;
     if (!box) return;

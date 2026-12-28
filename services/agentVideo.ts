@@ -1,5 +1,6 @@
 import type { BatchJob } from '../types.ts';
-import { cleanKeys, clipCrop, clipOpacity, mainKeys, mainTransform, duckedTracks, normalizeVideoMix, withTransition, type TransitionKind } from './videoEdit.ts';
+import { cleanKeys, clipCrop, clipOpacity, mainKeys, mainTransform, duckedTracks, normalizeVideoMix, withJoin, withTransition, type TransitionKind } from './videoEdit.ts';
+import type { Join } from './joins.ts';
 import { normalizeFrame } from './videoFrame.ts';
 import { cleanEffects, effectSaid } from './videoEffects.ts';
 
@@ -10,7 +11,7 @@ export const videoState = (job: BatchJob) => ({
   mix: mixState(job.videoMix),
   // A picture behind V1's green screen can be megabytes: only that there is one.
   transform: { ...mainTransform(job.videoTransform), fx: mainTransform(job.videoTransform).fx?.map((e) => ({ ...e, ...(e.bg?.image && { bg: { image: '(a picture)' } }), ...(e.effects && { effects: e.effects.map(effectSaid) }) })), keys: mainKeys(job.videoTransform) },
-  inserts: (job.videoInserts ?? []).map(({file,...clip}) => ({...clip, fileName:file.name, ...(cleanEffects(clip.effects) && {effects: cleanEffects(clip.effects)!.map(effectSaid)})})),
+  inserts: (job.videoInserts ?? []).map(({file,...clip}) => ({...clip, fileName:file.name, ...(clip.join && {join: {made: clip.join.made.name, p: clip.join.p ?? {}}}), ...(cleanEffects(clip.effects) && {effects: cleanEffects(clip.effects)!.map(effectSaid)})})),
   looks: job.videoLooks ?? [],
 });
 
@@ -33,7 +34,7 @@ export interface TimelineChange {
   frame?: BatchJob['videoFrame'];
   mix?: BatchJob['videoMix'];
   transform?: BatchJob['videoTransform'];
-  insert?: Pick<Insert,'id'|'transform'|'crop'|'opacity'|'keys'> & { transition?: TransitionKind | null; seconds?: number };
+  insert?: Pick<Insert,'id'|'transform'|'crop'|'opacity'|'keys'> & { transition?: TransitionKind | null; seconds?: number; /** With `transition` "made": the transition itself. */ join?: Join };
 }
 
 /** Appearance edits leave all linked audio, clip IDs, timing and File objects intact. */
@@ -68,6 +69,10 @@ export function timelinePatch(job:BatchJob, edit:TimelineChange): Partial<BatchJ
       if (change.opacity !== undefined) next.opacity = clipOpacity(change);
       if (change.keys !== undefined) next.keys = cleanKeys(change.keys);
       if (change.transition === undefined) return next;
+      if (change.transition === 'made') {
+        if (!change.join) throw Error('transition "made" needs made: the name of one drawn from both pictures.');
+        return withJoin(next, change.join, change.seconds);
+      }
       return withTransition({...next,dissolve:change.seconds},change.transition,change.seconds);
     });
   }

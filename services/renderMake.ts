@@ -73,12 +73,12 @@ export const makeClipRender = async (given: VideoInsert, { signal, onProgress }:
   return { file: new File([made.file!], `${clip.file.name.replace(/\.[^.]+$/, '')} (rendered).mp4`, { type: 'video/mp4' }), duration: span.length, key, from: span.from };
 };
 
-/** V1 rendered from `start` to `end`: its own effects, the looks on the person and its Smooth Cuts. */
+/** V1 rendered from `start` to `end`: its own effects, the looks on the person, its Smooth Cuts and transitions of both pictures. */
 export const makeV1Render = async (video: Blob, name: string, start: number, end: number, parts: V1Parts & { runs: V1Runs | null; transform: ClipTransform | null }, { signal, onProgress }: Making): Promise<V1Render> => {
   const key = v1RenderKey(start, end, parts);
   const only = parts.looks.filter((l) => l.only || l.fx?.blur).map((l) => (l.only ? l : { id: l.id, start: l.start, end: l.end, look: 'grade' as const, strength: l.strength, fx: { blur: l.fx!.blur } }));
   const made = await exportVideoMp4({
-    ...base, video, videoName: name, runs: parts.runs, dub: silence(end), trim: { start, end }, looks: only, cutFx: parts.cutFx.filter((f) => f.kind === 'smooth'),
+    ...base, video, videoName: name, runs: parts.runs, dub: silence(end), trim: { start, end }, looks: only, cutFx: parts.cutFx.filter((f) => f.kind === 'smooth' || f.kind === 'made'),
     transform: parts.transform?.fx?.length ? { zoom: 1, x: 0, y: 0, rotation: 0, fx: parts.transform.fx, ...(parts.transform.hdr && { hdr: parts.transform.hdr }) } : null,
     size: sized(await pictureOf(video)), signal, onProgress: shareOf(onProgress),
   });

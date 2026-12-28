@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { InspectorRange } from './InspectorCard';
 import { SmoothStrip } from './SmoothCuts';
 import type { SmoothFrames } from '../services/smoothCuts';
-import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
+import { CUT_FX, cutFxName, setCutFx, setCutJoin, type CutFx, type CutFxKind } from '../services/cutFx';
+import { JOIN_SECONDS, READY_JOINS, type Join } from '../services/joins';
+import { loadEffects, useTransitions } from '../services/effectStore';
+import { JoinSettings, JoinTile } from './JoinTiles';
 import { startCardDrag } from './LibraryMarks';
 import { AddsTo, LibraryTile, TileGrid, TileHead } from './LibraryTile';
 import { type TransitionKind } from '../services/videoEdit';
@@ -36,7 +39,7 @@ const TILES: { kind: TransitionKind; label: string; hint: string; swatch: string
 ];
 
 /** The V1 cut effects' tiles: how each looks at the cut. */
-const CUT_SWATCH: Record<CutFxKind, string> = {
+const CUT_SWATCH: Record<Exclude<CutFxKind, 'made'>, string> = {
   smooth: `linear-gradient(90deg,${A},${A} 20%,${B} 80%,${B})`,
   whip: `linear-gradient(90deg,${A},${A}66 35%,${B}66 65%,${B})`,
   zoomBlur: `radial-gradient(circle at 50% 50%,${B} 15%,${B}88 35%,${A} 80%)`,
@@ -55,8 +58,11 @@ const KINDS: { id: string; kinds: TransitionKind[] }[] = [
   { id: 'Fast moves', kinds: ['whipLeft', 'whipRight', 'zoomBlur'] },
 ];
 const V1_KIND = 'On V1’s cuts';
+/** Drawn from both pictures, on V1's cuts and between clips alike: Dhvani's own, and those an AI app made. */
+const BOTH_KIND = 'Advanced';
+const MADE_KIND = 'Made with AI';
 /** The kinds and how many each has (the Library's list of kinds). */
-export const transitionKinds = (onV1: boolean) => [...KINDS.map((k) => ({ id: k.id, count: k.kinds.length })), ...(onV1 ? [{ id: V1_KIND, count: CUT_FX.length }] : [])];
+export const transitionKinds = (onV1: boolean, made = 0) => [{ id: BOTH_KIND, count: READY_JOINS.length }, ...(made ? [{ id: MADE_KIND, count: made }] : []), ...KINDS.map((k) => ({ id: k.id, count: k.kinds.length })), ...(onV1 ? [{ id: V1_KIND, count: CUT_FX.length }] : [])];
 
 const fmt = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${(Math.max(0, s) % 60).toFixed(1).padStart(4, '0')}`;
 
@@ -65,11 +71,14 @@ export const findTransitions = (query: string) => {
   const q = query.trim().toLowerCase();
   return TILES.filter((t) => !q || t.label.toLowerCase().includes(q) || t.hint.toLowerCase().includes(q)).map((t) => t.kind as string);
 };
+const joinFound = (m: { name: string; about?: string }, q: string) => !q || m.name.toLowerCase().includes(q) || Boolean(m.about?.toLowerCase().includes(q));
 
 export const TransitionsPage: React.FC<{
   /** The lane's last word (why a transition could not go on), shown under the tiles. */
   note: string;
   onAdd: (kind: TransitionKind) => void;
+  /** One drawn from both pictures: on the cut nearest the playhead, V1's or between two clips; `every`: on all of V1's. */
+  onJoin: (join: Join, every: boolean) => void;
   /** The Effects Library's one search. */
   query?: string;
   /** The one kind shown alone, or null for every kind. */
@@ -83,9 +92,11 @@ export const TransitionsPage: React.FC<{
   onCutFx?: (list: CutFx[]) => void;
   onSeek?: (t: number) => void;
   /** Pointing at a tile plays the cut nearest the playhead with it (the Viewer's Preview); null when the pointer leaves. */
-  onPreview?: (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | null) => void;
-}> = ({ onPreview, note, onAdd, query, kind = null, onOnly, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
+  onPreview?: (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | { join: Join; label: string } | null) => void;
+}> = ({ onPreview, note, onAdd, onJoin, query, kind = null, onOnly, cutFx = [], v1Cuts = [], playhead = 0, onCutFx, onSeek }) => {
   const [cutNote, setCutNote] = useState('');
+  const made = useTransitions();
+  useEffect(() => void loadEffects().catch(() => undefined), []);
   /** The V1 cut nearest the playhead (within a second), or none. */
   const nearCut = () => {
     const best = [...v1Cuts].sort((a, b) => Math.abs(a - playhead) - Math.abs(b - playhead))[0];
@@ -136,6 +147,20 @@ export const TransitionsPage: React.FC<{
         />
       )}
       {note && <p className="text-[11px] text-amber-300 leading-snug">{note}</p>}
+      {([[BOTH_KIND, READY_JOINS], [MADE_KIND, made]] as const).map(([id, all]) => {
+        const list = all.filter((m) => joinFound(m, q));
+        if (!list.length || (kind && kind !== id)) return null;
+        return (
+          <section key={id} aria-label={id} data-lib-sub={bare ? undefined : id} className="flex flex-col gap-1">
+            <TileHead label={id} count={list.length} onOnly={bare ? undefined : only(id)} />
+            <TileGrid>
+              {list.map((m) => (
+                <JoinTile key={m.id} made={m} onClick={(every) => onJoin({ made: m }, every)} onPoint={onPreview && ((on) => onPreview(on ? { join: { made: m }, label: m.name } : null))} />
+              ))}
+            </TileGrid>
+          </section>
+        );
+      })}
       {bare ? (
         found.length > 0 && <TileGrid>{TILES.filter((t) => found.includes(t.kind)).map(tile)}</TileGrid>
       ) : (
@@ -155,7 +180,7 @@ export const TransitionsPage: React.FC<{
               <LibraryTile
                 key={k.kind}
                 label={k.label}
-                thumb={swatch(CUT_SWATCH[k.kind])}
+                thumb={swatch(CUT_SWATCH[k.kind as Exclude<CutFxKind, 'made'>])}
                 onClick={(e) => {
                   onPreview?.(null);
                   putCutFx(k.kind, e.shiftKey);
@@ -192,13 +217,24 @@ export const V1CutFxList: React.FC<{ cutFx: CutFx[]; onCutFx: (list: CutFx[]) =>
           <div className="h-7 px-1 rounded-[3px] flex items-center gap-2 text-[11.5px] text-slate-200 hover:bg-white/[0.04]">
             <button type="button" onClick={() => onSeek(fx.at)} title="Go to this cut" className="flex-1 min-w-0 flex items-center gap-2 text-left cursor-default">
               <span className="font-mono tabular-nums text-slate-400">{fmt(fx.at)}</span>
-              <span className="flex-1 truncate">{CUT_FX.find((k) => k.kind === fx.kind)?.label}</span>
+              <span className="flex-1 truncate">{cutFxName(fx)}</span>
             </button>
             <span className="font-mono tabular-nums text-slate-500">{fx.seconds.toFixed(1)} s</span>
             <button type="button" aria-label="Take it off" title="Take it off" onClick={() => onCutFx(setCutFx(cutFx, fx.at, null))} className="w-6 h-6 grid place-items-center rounded text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-default">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+          {fx.kind === 'made' && fx.join && (
+            <div className="flex flex-col px-1 pb-2">
+              <InspectorRange label="Length" value={fx.seconds} min={0.2} max={3} step={0.05} shown={`${fx.seconds.toFixed(2)} s`} onChange={(s) => onCutFx(setCutJoin(cutFx, fx.at, fx.join!, s))} def={JOIN_SECONDS} />
+              <JoinSettings join={fx.join} onChange={(join) => onCutFx(setCutJoin(cutFx, fx.at, join))} />
+              {onPlayCut && (
+                <button type="button" aria-pressed={playing === fx.id} onClick={() => onPlayCut(playing === fx.id ? null : fx)} className={`self-start mt-1 h-7 px-2.5 rounded-md text-[12px] whitespace-nowrap cursor-default ${playing === fx.id ? 'bg-indigo-500 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'}`}>
+                  {playing === fx.id ? 'Stop' : 'Play it'}
+                </button>
+              )}
+            </div>
+          )}
           {fx.kind === 'smooth' && (
             <div className="flex flex-col gap-1 px-1 pb-2">
               <InspectorRange label="Length" value={Math.round(fx.seconds * 25)} min={3} max={15} step={1} shown={`${Math.round(fx.seconds * 25)} fr`} onChange={(n) => onCutFx(setCutFx(cutFx, fx.at, 'smooth', n / 25))} def={7} />

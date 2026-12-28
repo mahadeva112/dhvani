@@ -107,7 +107,8 @@ export function registerVideo(server,tool,text,allLines,inApp,callApi) {
     transform:z.object({...transform,keys}).partial().strict().nullable().optional(),
     insert:z.object({id:z.string(),transform:z.object(transform).partial().strict().optional(),opacity:unit.optional(),
       crop:z.object({left:unit.max(.45),right:unit.max(.45),top:unit.max(.45),bottom:unit.max(.45)}).partial().strict().optional(),
-      keys,transition:z.enum(['dissolve','black','white','wipeLeft','wipeRight','wipeUp','wipeDown','slideLeft','slideRight','slideUp','slideDown','iris','whipLeft','whipRight','zoomBlur','lightLeak']).nullable().optional(),
+      keys,transition:z.enum(['dissolve','black','white','wipeLeft','wipeRight','wipeUp','wipeDown','slideLeft','slideRight','slideUp','slideDown','iris','whipLeft','whipRight','zoomBlur','lightLeak','made']).nullable().optional(),
+      made:z.string().max(80).optional(),p:z.record(z.string(),z.any()).optional(),
       seconds:z.number().min(.05).max(5).optional()}).strict().optional()
   }).strict();
   server.registerTool('dhvani_app_video_timeline',{
@@ -115,7 +116,7 @@ export function registerVideo(server,tool,text,allLines,inApp,callApi) {
     inputSchema:{projectId},annotations:{readOnlyHint:true,openWorldHint:false}
   },tool(async args=>text(await inApp('video_timeline',args))));
   server.registerTool('dhvani_app_edit_video_timeline',{
-    description:'Edit native Video edit settings as one undo step. Null resets a section. Trim keeps at least 1s. Keys replace the key set, t in seconds. Insert transitions need adjacent touching clips on one track. Use dhvani_app_undo with returned undoKey.',
+    description:'Edit native Video edit settings as one undo step. Null resets a section. Trim keeps at least 1s. Keys replace the key set, t in seconds. Insert transitions need adjacent touching clips on one track; transition "made" with made (the name of one drawn from both pictures: dhvani_app_cut_effects read lists them) and p {setting: value}. Use dhvani_app_undo with returned undoKey.',
     inputSchema:{projectId,change},annotations:{readOnlyHint:false,destructiveHint:false,openWorldHint:false}
   },tool(async args=>text(await inApp('edit_video_timeline',args))));
   add('frames','View JPEG frames, face boxes and optional project speaker labels at exact seconds. Use to review composition, text and cuts.',

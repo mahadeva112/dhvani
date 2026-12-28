@@ -5,6 +5,19 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.93',
+    changes: [
+      'The Motion page has a new look and a real curve editor: in Spline every keyframe and its curve is dragged in time and value, or seen as speed.',
+      'Things fly round a bend, one shape melts into another, moves can spring and bounce, several layers come in one after another, and an SVG logo comes in part by part.',
+      'A title can beat with the music, or come in on a word of the dub and stay on it when the dub moves.',
+      'Keep your own animations: they stand in Titles › Mine, and their words, fonts and colours change in the Inspector.',
+      '3D models: add a .glb file in Motion, turn it, light it and give it a shadow on the floor.',
+      'Eight advanced transitions in Effects › Transitions, for cuts of the video and between clips: Cube, Ripple, Swirl, Blocks, Burn, Ink, Broken glass and Stretch push.',
+      'AI apps can do all of this too, make new transitions, and keep animations for you.',
+      'Fixed in Motion: it opened on an empty picture, Delete took a whole layer when a keyframe was picked, and Space stopped working after a slider was used.',
+    ],
+  },
+  {
     version: '1.6.91',
     changes: [
       'The fonts that come with Dhvani, Montserrat among them, are always in the font lists. Montserrat was marked as not on this computer, and could go from the list once you picked another font.',

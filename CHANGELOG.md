@@ -7,6 +7,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Motion: curved ways, shapes into shapes, springs, 3D models, and titles that hear the dub
+
+- **A layer flies round a bend.** Layer › Path makes one smooth way through a position's keyframes; its round handles are pulled on the picture, a dot stands for every frame, and the layer can turn to face the way it goes, at one speed all along.
+- **A shape turns into another.** Shape has thirteen ready ones; pick one now and another later, and the first melts into it, whatever their points.
+- **Spring and Bounce** among the eases, with how many swings and how strong. Every ease is now a small curve to pick, and the graph is drawn against time.
+- **Several layers at once** (Ctrl + click): one after another with a gap and an order, all quicker or slower, and one layer's motion given to the rest.
+- **An SVG logo comes in as layers**, gradients, groups and styles too, each part to move and recolour, under one that carries them all. It says what it had to leave out, and can be kept as one picture.
+- **With the music and the voice.** The music and the words that are said show over the layers. A layer can beat with the music or the voice, and a click on a word brings the picked layer in on it. When the dub or the music moves, the title moves with it.
+- **3D models.** A .glb file (Blender, Sketchfab, a product scan) comes in as a layer: turned, sized and keyed as any other, with its own animations, four surroundings (studio, day, sunset, night), a main, a second and an edge light, and its shadow and mirror picture on a floor. It is kept in the project; big pictures in it are made smaller by themselves. Draco, Meshopt and KTX2 packing are not opened, and it says so.
+- **Eight advanced transitions** drawn from both pictures: Cube, Ripple, Swirl, Blocks, Burn, Ink, Broken glass and Stretch push, on V1's cuts and between clips alike, each with its own settings in the Inspector. The shot that is not playing is held still while they pass.
+- **AI apps make new transitions**: `dhvani_app_effects` takes `vec4 transition(vec2 uv)` with both pictures, shows it at six moments and keeps it under Effects › Transitions › Made with AI.
+- **AI apps do all of it too**, with the same steps, and `dhvani_app_comp_sound` tells them every word's second and the beats.
+- **Spline is a real curve editor.** Every keyframed setting of the layer is drawn as its value over time, or its speed. Drag a keyframe in time and value (Shift: one way only), pull the ease's handles, double-click to add one, right-click to take one off, Ctrl + wheel to look closer.
+- **Your own animations as ready titles.** Keep in My animations puts a motion in Titles › Mine, for every project. Its words, fonts and colours are rows in the Inspector, so it is used again without opening Motion. In Motion › Motion › In Video edit you choose what is shown there, name it, join two colours into one, or add any number or a layer to show and hide; a right-click on a setting does it too. A longer clip can hold the middle, with the way in and out at their own pace.
+- **AI apps keep and use them too**: `dhvani_app_my_animations` lists, reads, keeps and changes them, and `dhvani_app_add_comp` puts one on the picture with your words. They are files in Dhvani's own folder now, not in the window; those kept before come along by themselves.
+- **A finer look for the whole Motion page**: nodes with icons, clips with every keyframe on them, a play bar with the layer's keyframes, sliders filled to where they stand, thin grey scroll bars.
+- **A shape's parts are rows**, each with its settings and colours, instead of code. History names each step.
+- Fixed: Motion opened on an empty first frame; the second viewer drew a layer without what it hangs on; the ruler's times were uneven and a keyframe at 0 was cut in half; Delete took the layer off when a keyframe was picked, and only one of several layers; Space did nothing after a slider was used, nor Play at the end; Ctrl + D undid with Caps Lock on; a double-click on a motion in the picture opened an empty text box over it (it opens Motion now, as on the timeline). In an MP4 the last frame of an effect on V1 could go without it, in a video whose frames lie between the MP4's.
+- Fixed: dragging a keyframe or a layer on a keyframe no longer loses its ease, and a font that comes with Dhvani is no longer marked as having no Bangla or Hindi letters before it has loaded.
+
 ### Font lists have Dhvani's own fonts
 
 - **The fonts that come with Dhvani are listed on every computer.** Montserrat, which the Clean lower thirds use, was marked "not on this computer" and left the list once another font was picked.

@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { BEHIND_PRESETS, TEXT_TITLES, TITLE_GROUPS, newBehindItem, newTitleItem, type TextItem, type TitleGroup } from '../services/textOverlay';
 import { TEMPLATES, TEMPLATE_GROUPS, templateText } from '../services/motion/templateText';
 import type { TemplateGroup } from '../services/motion/templateKit';
 import { CLEAN_LOWER_THIRDS, newLowerThirdItem } from '../services/comp/lowerThirds';
+import { loadMotions, motionsNow, newKeptItem, useMotions, type KeptMotion } from '../services/motionStore';
 
 /** What a title tile carries when it is dragged onto the timeline: its id (titleMaker turns it back into a maker). */
 export const TITLE_DRAG = 'application/x-dhvani-title';
@@ -18,10 +19,12 @@ export const TITLE_DRAG = 'application/x-dhvani-title';
  */
 
 const BEHIND = 'Behind person';
-export type TitleKind = TitleGroup | TemplateGroup | typeof BEHIND;
+/** The user's own: My animations, kept in Motion or by an AI app. Listed only once there is one. */
+const MINE = 'Mine';
+export type TitleKind = TitleGroup | TemplateGroup | typeof BEHIND | typeof MINE;
 type Group = TitleKind;
-/** The kinds of title, as the Effects Library's tree lists them under Titles: Dhvani's own, MotionCaption's templates, then behind the person. */
-export const TITLE_KINDS: Group[] = [...new Set<Group>([...TITLE_GROUPS, ...TEMPLATE_GROUPS, BEHIND])];
+/** The kinds of title, as the Effects Library's tree lists them under Titles: the user's own, Dhvani's, MotionCaption's templates, then behind the person. */
+export const TITLE_KINDS: Group[] = [...new Set<Group>([MINE, ...TITLE_GROUPS, ...TEMPLATE_GROUPS, BEHIND])];
 const GROUPS = TITLE_KINDS;
 
 /** Makes the text at the playhead. */
@@ -36,6 +39,8 @@ interface Entry {
   make: MakeText;
   /** Its card's sample, for one that would be too small on a card as it stands on the video. */
   card?: MakeText;
+  /** Changes when what it draws does: one of the user's own kept again. */
+  of?: number;
 }
 
 const ENTRIES: Entry[] = [
@@ -52,21 +57,42 @@ const ENTRIES: Entry[] = [
   ...BEHIND_PRESETS.map((d) => ({ id: `behind-${d.id}`, label: d.label, group: BEHIND as Group, make: (at: number, total: number) => newBehindItem(d, at, total) })),
 ];
 
+/** The user's own as titles, made once for each list there is. */
+let mineOf: KeptMotion[] | null = null;
+let mine: Entry[] = [];
+const entries = (): Entry[] => {
+  const now = motionsNow();
+  if (now !== mineOf) {
+    mineOf = now;
+    mine = now.map((m) => {
+      const make: MakeText = (at, total) => newKeptItem(m, at, total);
+      return { id: `${MINE_ID}${m.id}`, label: m.name, group: MINE as Group, desc: m.about, make, card: make, of: m.at };
+    });
+  }
+  return mine.length ? [...mine, ...ENTRIES] : ENTRIES;
+};
+const MINE_ID = 'mine-';
+/** The kept motion a title's card stands for. */
+export const keptOfTitle = (id: string): KeptMotion | undefined => (id.startsWith(MINE_ID) ? motionsNow().find((m) => m.id === id.slice(MINE_ID.length)) : undefined);
+
 const matches = (d: Entry, q: string) => !q || d.label.toLowerCase().includes(q) || d.group.toLowerCase().includes(q) || Boolean(d.desc?.toLowerCase().includes(q));
 /** The maker for a title's id (a dragged tile), or null. */
-export const titleMaker = (id: string): MakeText | null => ENTRIES.find((d) => d.id === id)?.make ?? null;
+export const titleMaker = (id: string): MakeText | null => entries().find((d) => d.id === id)?.make ?? null;
 
 /** How many titles each kind has, in the tree's order (the Library's list of kinds). */
 /** How many titles each kind has (those a search finds, given one), in the tree's order (the Library's list of kinds). */
 export const titleKindCounts = (query = '') => {
   const q = query.trim().toLowerCase();
-  return GROUPS.map((g) => ({ id: g, count: ENTRIES.filter((d) => d.group === g && matches(d, q)).length }));
+  const all = entries();
+  return GROUPS.filter((g) => g !== MINE || mine.length > 0).map((g) => ({ id: g, count: all.filter((d) => d.group === g && matches(d, q)).length }));
 };
 /** Behind the person goes on T2: it sits apart in the list of kinds. */
 export const TITLE_BEHIND = BEHIND;
+/** The user's own stand first, apart from the kinds. */
+export const TITLE_MINE = MINE;
 
 /** The titles a search finds (the Effects Library's one search). */
-export const findTitles = (query: string) => ENTRIES.filter((d) => matches(d, query.trim().toLowerCase())).map((d) => d.id);
+export const findTitles = (query: string) => entries().filter((d) => matches(d, query.trim().toLowerCase())).map((d) => d.id);
 
 /** A head and shoulders in front of a behind-the-person sample, so the card shows the text going behind someone. */
 const Person: React.FC = () => (
@@ -82,7 +108,7 @@ const TitleTile: React.FC<{ entry: Entry; onAdd: () => void; onPreview?: (on: bo
   const sample = useMemo(() => {
     const made = { ...(entry.card ?? entry.make)(0, 10), id: `tile-${entry.id}` };
     // It builds itself and goes again: its own length, not the card's usual one.
-    if (entry.card) return { ...made, end: 5 };
+    if (entry.card) return entry.group === MINE ? made : { ...made, end: 5 };
     if (behind) return { ...made, end: 2.6, y: 0.4 };
     return { ...made, end: 2.6, size: made.size * 1.5, x: 0.5 + (made.x - 0.5) * 0.6, y: 0.5 + (made.y - 0.5) * 0.75 };
   }, [entry, behind]);
@@ -146,7 +172,10 @@ export const TitlesPanel: React.FC<{
   const group = groupFromTree ?? ownGroup;
   const q = (queryFromLibrary ?? ownQuery).trim().toLowerCase();
   const bare = only !== undefined || queryFromLibrary !== undefined;
-  const pool = only ? only.map((id) => ENTRIES.find((d) => d.id === id)).filter((d): d is Entry => Boolean(d)) : ENTRIES;
+  const kept = useMotions();
+  useEffect(() => void loadMotions().catch(() => undefined), []);
+  const all = useMemo(entries, [kept]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pool = only ? only.map((id) => all.find((d) => d.id === id)).filter((d): d is Entry => Boolean(d)) : all;
   const shown = pool.filter((d) => (group === 'All' || d.group === group) && matches(d, q));
   const groups = only ? [] : GROUPS.filter((g) => shown.some((d) => d.group === g));
   const add = (d: Entry) => {
@@ -186,7 +215,7 @@ export const TitlesPanel: React.FC<{
       {only && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-2.5">
           {shown.map((d) => (
-            <TitleTile key={d.id} entry={d} onAdd={() => add(d)} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
+            <TitleTile key={`${d.id} ${d.of ?? ''}`} entry={d} onAdd={() => add(d)} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
           ))}
         </div>
       )}
@@ -211,12 +240,13 @@ export const TitlesPanel: React.FC<{
                 </button>
               )}
             </span>
+            {g === MINE && !bare && <p className="text-[11px] text-slate-500 -mt-1">Kept in Motion, or by an AI app. Its words and colours change in the Inspector.</p>}
             {g === BEHIND && !bare && <p className="text-[11px] text-slate-500 -mt-1">Goes on T2: the speaker is cut out of each frame and laid over the text.</p>}
             <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-2.5">
               {shown
                 .filter((d) => d.group === g)
                 .map((d) => (
-                  <TitleTile key={d.id} entry={d} onAdd={() => add(d)} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
+                  <TitleTile key={`${d.id} ${d.of ?? ''}`} entry={d} onAdd={() => add(d)} onPreview={onPreview && ((on) => onPreview(on ? { make: d.make, label: d.label } : null))} />
                 ))}
             </div>
           </section>

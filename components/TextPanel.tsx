@@ -9,6 +9,7 @@ import { MotionTuneCards } from './MotionTuneCards';
 import { KeyedRange, type KeyControl } from './KeyedRange';
 import { FontSelect } from './FontSelect';
 import { CompControlsCard } from './CompControlsCard';
+import { wordControls } from '../services/comp/controls';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { TitlePartsCard } from './TitlePartsCard';
 import { MyTextPresets } from './MyTextPresets';
@@ -293,7 +294,7 @@ export const TextPanel: React.FC<{
       {item?.comp?.controls && show('text') && (
         <CompControlsCard
           comp={item.comp}
-          onChange={(comp, control, value) => update({ comp, ...(control.kind === 'text' && control.id === 'name' ? { text: String(value), sub: String(value) } : {}) })}
+          onChange={(comp, control, value) => update({ comp, ...(control === wordControls(item.comp!)[0] ? { text: String(value), sub: String(value) } : {}) })}
         />
       )}
       {item && item.comp && (

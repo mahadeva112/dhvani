@@ -3,10 +3,11 @@
  * an animation made in After Effects opens here layer by layer, editable, and
  * a comp made here can go to LottieFiles or an app.
  */
-import type { Comp, Ease, Key, Layer, Mask, MaskMode, PathData, Prop, ShapeItem, TextAnimator, TextDoc, TextSelector, TextUnit, Transform } from './model.ts';
+import type { Comp, Ease, Key, Keyed, Layer, Mask, MaskMode, PathData, Prop, ShapeItem, TextAnimator, TextDoc, TextSelector, TextUnit, Transform } from './model.ts';
 import { normalizeComp } from './model.ts';
 import { checkExpression } from './expression.ts';
-import { isExpr, isKeyed, keyedAt, sortKeys, toHex, parseColor } from './value.ts';
+import { isExpr, isKeyed, isSpringy, keyedAt, sortKeys, toHex, parseColor, valueOf } from './value.ts';
+import { isPlace } from './motionPath.ts';
 
 type J = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -40,7 +41,11 @@ const prop = <T>(p: unknown, c: Ctx, conv: (v: any) => T, fallback?: T): Prop<T>
       // Old files keep the end value on the key (e); new ones on the next key (s).
       const s = k.s ?? p.k[n - 1]?.e;
       if (s === undefined) return;
-      keys.push({ t: (Number(k.t) / c.fr - c.start) / c.stretch, v: conv(s), e: easeOfKey(k) });
+      // The handles of a place's curved way sit on the key it leaves: "to" its own, "ti" the next one's.
+      const back = p.k[n - 1]?.ti;
+      const bend = (h: unknown) => (Array.isArray(h) && h.some((x) => Number(x)) ? h.map(Number) : undefined);
+      const [i, o] = [bend(back), bend(k.to)];
+      keys.push({ t: (Number(k.t) / c.fr - c.start) / c.stretch, v: conv(s), e: easeOfKey(k), ...(i ? { i } : {}), ...(o ? { o } : {}) });
     });
     out = keys.length ? { k: keys } : fallback;
   } else out = p.k === undefined ? fallback : conv(p.k);
@@ -326,6 +331,7 @@ const layersOf = (list: J[], fr: number, assets: Map<string, J>, fonts: Map<stri
       ...(l.hd ? { hidden: true } : {}),
       ...(threeD ? { threeD: true } : {}),
       ...(l.mb ? { motionBlur: true } : {}),
+      ...(l.ao === 1 ? { orient: true } : {}),
       transform: transformOf(l.ks, c, threeD),
     };
     const bm = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'colorDodge', 'colorBurn', 'hardLight', 'softLight', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'add'][Number(l.bm) || 0] as Layer['blend'];
@@ -426,7 +432,7 @@ export const lottieToComp = (raw: unknown): Comp | null => {
 
 const ease = (e: Ease | undefined) => {
   if (e === 'hold') return { h: 1 };
-  const [x1, y1, x2, y2] = !e || e === 'linear' ? [0.333, 0.333, 0.667, 0.667] : e;
+  const [x1, y1, x2, y2] = !e || e === 'linear' || isSpringy(e) ? [0.333, 0.333, 0.667, 0.667] : e;
   return { o: { x: [x1], y: [y1] }, i: { x: [x2], y: [y2] } };
 };
 
@@ -435,7 +441,25 @@ const lprop = <T>(p: Prop<T> | undefined, fallback: T, fr: number, start: number
   const keyed = isKeyed(p) ? p.k : isExpr(p) ? p.k : undefined;
   const expr = isExpr(p) ? { x: p.x } : {};
   if (keyed?.length) {
-    return { a: 1, k: sortKeys(keyed).map((k) => ({ t: (k.t * stretch + start) * fr, s: toL(k.v), ...ease(k.e) })), ...expr };
+    const keys = sortKeys(keyed as Key<T>[]);
+    // Lottie has no springs, and no one speed over several keys: those go frame by frame.
+    const every = isKeyed(p) && Boolean(p.even) && keys.length > 2;
+    const frame = 1 / (fr * Math.abs(stretch));
+    const baked = keys.flatMap((k, n): Key<T>[] => {
+      const next = keys[n + 1];
+      if (!next || !(every || isSpringy(k.e))) return [k];
+      const steps = Math.max(1, Math.min(600, Math.round((next.t - k.t) / frame)));
+      return Array.from({ length: steps }, (_, j) => { const t = k.t + ((next.t - k.t) * j) / steps; return { t, v: j ? valueOf(isKeyed(p) ? p : { k: keys }, t) : every ? valueOf(p as Keyed<T>, t) : k.v }; });
+    });
+    return {
+      a: 1,
+      k: baked.map((k, n) => {
+        const next = baked[n + 1];
+        const bent = isPlace(k.v) && next && (k.o || next.i);
+        return { t: (k.t * stretch + start) * fr, s: toL(k.v), ...ease(k.e), ...(bent ? { to: k.o ?? [0, 0], ti: next.i ?? [0, 0] } : {}) };
+      }),
+      ...expr,
+    };
   }
   const v = isExpr(p) ? (p.v ?? fallback) : (p as T);
   return { a: 0, k: toL(v), ...expr };
@@ -526,7 +550,7 @@ export const compToLottie = (comp: Comp): J => {
       st: start * fr,
       sr: stretch,
       ks,
-      ao: 0,
+      ao: l.orient ? 1 : 0,
       bm: ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'colorDodge', 'colorBurn', 'hardLight', 'softLight', 'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity', 'add'].indexOf(l.blend ?? 'normal'),
       ...(l.parent && idmap.has(l.parent) ? { parent: idmap.get(l.parent) } : {}),
       ...(l.hidden ? { hd: true } : {}),

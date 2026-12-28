@@ -8,13 +8,18 @@ import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLo
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { PersonGrade } from './PersonGrade';
-import { VideoEffects, type VideoEffectsHandle } from './VideoEffects';
+import { VideoEffects, type EffectSpan, type VideoEffectsHandle } from './VideoEffects';
+import { v1Joins } from '../services/joins';
+import { heldFrame, heldWith } from '../services/joinStills';
 import { SmoothCutLayer, type SmoothCut } from './SmoothCuts';
 import { personPasses } from '../services/personLook';
 import { masksOn } from '../services/clipMasks';
 import { v1SourceTime, type V1Fx } from '../services/v1Fx';
 import { sourceAt } from '../services/v1Runs';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
+
+const NO_CUT_FX: CutFx[] = [];
+const NO_REMOVED: { start: number; end: number }[] = [];
 
 /*
  * Video edit's Frame: the picture cut to another shape, and the Frame tab
@@ -49,6 +54,8 @@ export const FramedPicture: React.FC<{
   compare?: boolean;
   /** Effects on V1's cuts: the picture whips, zooms, flashes or dips round each. */
   cutFx?: CutFx[];
+  /** Stretches of V1 left out: a cut round one has its two sides at the ends of it. */
+  removed?: readonly { start: number; end: number }[];
   /** V1's effects over stretches of it, on the video alone. */
   fx?: V1Fx[];
   /** Grows as the person is cut out of V1's frames ahead of play. */
@@ -57,7 +64,7 @@ export const FramedPicture: React.FC<{
   smoothCuts?: SmoothCut[];
   /** Stretches of V1 that play from their render, laid over V1's own picture; none of what is in them is drawn again. */
   rendered?: { node: React.ReactNode; spans: { start: number; end: number }[] } | null;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, insertOver, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = [], fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
+}> = ({ video, clock, frame, videoSize, onAspect, insert, insertOver, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = NO_CUT_FX, removed = NO_REMOVED, fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
   const smooth = useRef<{ draw: (t: number) => ImageBitmap | null }>(null);
   const smoothUp = useRef<ImageBitmap | null>(null);
   const runs = useContext(V1RunsContext);
@@ -87,12 +94,37 @@ export const FramedPicture: React.FC<{
       const masks = masksOn(e.masks) ? e.masks : undefined;
       return on || masks ? [{ start: e.start, end: e.end, effects: on ?? [], from: e.effectsFrom ?? 0, ...(masks && { masks, masksFrom: e.masksFrom ?? 0, bg: e.bg }) }] : [];
     });
-    // A stretch that plays from its render has them in it.
+    // Transitions of both pictures on V1's cuts, over whatever effects are there.
+    const joins = v1Joins(cutFx, removed, fx).map((j): EffectSpan => {
+      const e = j.fx;
+      const by = e ? j.start - e.start : 0;
+      return {
+        start: j.start,
+        end: j.end,
+        effects: e?.effects?.filter((x) => x.enabled !== false) ?? [],
+        from: (e?.effectsFrom ?? 0) + by,
+        ...(masksOn(e?.masks) && { masks: e!.masks, masksFrom: (e!.masksFrom ?? 0) + by, bg: e!.bg }),
+        join: {
+          join: j.join,
+          at: j.at,
+          held: () => {
+            const moment = sourceAt(runs, j.held.t);
+            const frame = moment === null ? null : heldFrame({ url: video.url, t: moment });
+            return frame && heldWith(frame, j.held.effects, j.held.from);
+          },
+        },
+      };
+    });
+    const under = joins.reduce(
+      (list, j) => list.flatMap((s) => (s.end <= j.start || s.start >= j.end ? [s] : [{ ...s, end: Math.min(s.end, j.start) }, { ...s, start: Math.max(s.start, j.end), from: s.from + Math.max(0, j.end - s.start), ...(s.masks && { masksFrom: (s.masksFrom ?? 0) + Math.max(0, j.end - s.start) }) }].filter((p) => p.end - p.start > 1e-3))),
+      all as EffectSpan[]
+    );
+    // A stretch that plays from its render has all of them in it.
     return (rendered?.spans ?? []).reduce(
       (list, r) => list.flatMap((s) => (s.end <= r.start || s.start >= r.end ? [s] : [{ ...s, end: Math.min(s.end, r.start) }, { ...s, start: Math.max(s.start, r.end), from: s.from + Math.max(0, r.end - s.start), ...(s.masks && { masksFrom: (s.masksFrom ?? 0) + Math.max(0, r.end - s.start) }) }].filter((p) => p.end - p.start > 0.001))),
-      all
+      [...under, ...joins].sort((a, b) => a.start - b.start)
     );
-  }, [fx, pictureOff, rendered?.spans]);
+  }, [fx, pictureOff, rendered?.spans, cutFx, removed, runs, video.url]);
   const effects = spans.length > 0 && <VideoEffects ref={drawn} spans={spans} clock={clock} moment={(t) => sourceAt(runs, v1SourceTime(fx, t).t)} over={() => smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} />;
   const person = passes.length > 0 && <PersonGrade passes={passes} clock={clock} url={video.url} version={personVersion} over={() => drawn.current?.picture() ?? smoothUp.current} video={() => mover.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />;
   const cropped = frame.ratio !== 'source' && videoSize;

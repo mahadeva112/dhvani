@@ -20,6 +20,9 @@ import { loadTimelineAudio } from '../services/originalAudio';
 import { ClipFxSvg, fxFilter, hasFx } from './ClipFxSvg';
 import { PersonGrade } from './PersonGrade';
 import { VideoEffects, type EffectSpan, type VideoEffectsHandle } from './VideoEffects';
+import { heldFrame } from '../services/joinStills';
+import { layUnder, type Join } from '../services/joins';
+import { makeCanvas } from '../services/comp/canvas';
 import { rampSource, rampSpeedAt, rampSteps } from '../server/lib/clipFx.js';
 import {
   isTilted,
@@ -65,6 +68,7 @@ import {
   revealCss,
   transitionKind,
   withTransition,
+  withJoin,
   type TransitionKind,
   pasteVideoInserts,
   placeVideoInsert,
@@ -740,6 +744,24 @@ export const useVideoInsertLanes = (
     change(clips.map((c) => (c.id === chosen.id ? withTransition(c, kind) : c)));
     pick(chosen.id);
     return true;
+  };
+  /** One drawn from both pictures on the cut nearest `at` (the playhead's when left out); false when there is none within a second. */
+  const joinAt = (join: Join, at?: number, track?: number) => {
+    const chosen = cutNear(at ?? now(), track);
+    if (!chosen) return false;
+    change(clips.map((c) => (c.id === chosen.id ? withJoin(c, join) : c)));
+    pick(chosen.id);
+    return true;
+  };
+  /** The clips as they would be with it, and that cut's time; nothing is saved. */
+  const joinPreview = (join: Join) => {
+    const chosen = cutNear();
+    return chosen ? { clips: clips.map((c) => (c.id === chosen.id ? withJoin(c, join) : c)), at: chosen.start } : null;
+  };
+  /** How far the cut a transition would go on is from the playhead; null with none near. */
+  const cutDistance = () => {
+    const chosen = cutNear();
+    return chosen ? Math.abs(chosen.start - now()) : null;
   };
   /** A transition (or none) at the cut nearest the playhead; false when there is no cut there. */
   const transitionAtPlayhead = (kind: TransitionKind | null) => {
@@ -2089,6 +2111,9 @@ export const useVideoInsertLanes = (
     dissolveAtPlayhead,
     transitionAtPlayhead,
     transitionAt,
+    joinAt,
+    joinPreview,
+    cutDistance,
     transitionPreview,
     cutAtPlayhead,
     linked,
@@ -2344,8 +2369,48 @@ const pictureAt = (layer: InsertLayer, t: number, frame: HTMLElement, svg: SVGSV
 
 const NO_EFFECTS: EffectSpan['effects'] = [];
 /** A clip's masks and its effects of Motion's, for the preview; null without any. */
-const useEffectSpan = ({ effects, effectsFrom = 0, masks, masksFrom, start, end, speed, freeze, ramp }: InsertLayer): EffectSpan[] | null =>
-  useMemo(() => (effects || masks ? [{ start, end, effects: effects ?? NO_EFFECTS, from: effectsFrom, masks, masksFrom, ...(!freeze && !ramp && { speed }) }] : null), [effects, effectsFrom, masks, masksFrom, start, end, speed, freeze, ramp]);
+const useEffectSpan = ({ effects, effectsFrom = 0, masks, masksFrom, start, end, speed, freeze, ramp, join, transform, keys }: InsertLayer, shape: () => { size: { width: number; height: number } | null; frame: { width: number; height: number } }): EffectSpan[] | null => {
+  const shapeNow = useRef(shape);
+  shapeNow.current = shape;
+  return useMemo(() => {
+    const own = { effects: effects ?? NO_EFFECTS, masks, ...(!freeze && !ramp && { speed }) };
+    const rest = (from: number): EffectSpan[] => (effects || masks ? [{ ...own, start: from, end, from: effectsFrom + from - start, masksFrom: masks && (masksFrom ?? 0) + from - start }] : []);
+    const held = join?.held;
+    if (!join || !held) return effects || masks ? rest(start) : null;
+    const until = Math.min(end, start + join.seconds);
+    /** The clip before, as it lies under this one: made once for each size it is asked in. */
+    let laid: { key: string; canvas: CanvasImageSource } | null = null;
+    return [
+      {
+        ...own,
+        start,
+        end: until,
+        from: effectsFrom,
+        masksFrom,
+        join: {
+          join,
+          at: (t) => {
+            const progress = Math.min(1, Math.max(0, (t - start) / Math.max(0.01, join.seconds)));
+            return { progress, after: true, time: t - start };
+          },
+          held: (w, h) => {
+            const frame = heldFrame({ file: held.file, still: held.still, t: held.t });
+            const now = shapeNow.current();
+            if (!frame || !now.size || w < 4) return null;
+            const key = `${w}x${h}|${now.frame.width}x${now.frame.height}`;
+            if (laid?.key === key) return laid.canvas;
+            const pic = makeCanvas(w, h);
+            if (!pic) return null;
+            layUnder(pic, frame, { size: { width: frame.width, height: frame.height }, transform: held.transform }, { size: now.size, transform: transformAt(transform, keys, start) }, now.frame);
+            laid = { key, canvas: pic.canvas as HTMLCanvasElement };
+            return laid.canvas;
+          },
+        },
+      },
+      ...rest(until),
+    ];
+  }, [effects, effectsFrom, masks, masksFrom, start, end, speed, freeze, ramp, join?.made, join?.p, join?.seconds, join?.held?.t, join?.held?.file, transform, keys]);
+};
 
 /** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
 const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
@@ -2355,7 +2420,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
-  const spans = useEffectSpan(layer);
+  const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   const follow = (t: number) => {
@@ -2424,7 +2489,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const followState = useRef(createFollowState());
-  const spans = useEffectSpan(layer);
+  const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
   const drawn = useRef<VideoEffectsHandle>(null);
   const watch = useVideoWatch('a clip on a track', url, () => video.current);
   const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);

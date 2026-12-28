@@ -1,4 +1,6 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Box, Camera, Combine, Crosshair, Droplet, Group as GroupIcon, Image as ImageIcon, MonitorPlay, Move, PaintBucket, Palette, Shapes, Type } from 'lucide-react';
+import { EffectsIcon } from './icons/railIcons';
 import type { Comp, Layer } from '../services/comp/model.ts';
 import type { CompOp } from '../services/comp/ops.ts';
 import { effectName, nice } from './MotionParts';
@@ -33,10 +35,10 @@ interface Wire {
   kind: 'line' | 'over' | 'matte';
 }
 
-const CELL_W = 128;
-const CELL_H = 44;
-const NODE_W = 108;
-const NODE_H = 26;
+const CELL_W = 136;
+const CELL_H = 48;
+const NODE_W = 114;
+const NODE_H = 28;
 
 /** Places the chains: the bottom layer starts the main line, each one above it merges onto it from its own row. */
 export const layerGraph = (comp: Comp, colorOf: (l: Layer) => string): { nodes: GraphNode[]; wires: Wire[]; cols: number; rows: number } => {
@@ -112,6 +114,12 @@ export const layerGraph = (comp: Comp, colorOf: (l: Layer) => string): { nodes: 
   return { nodes, wires, cols: Math.max(col + 1, side), rows: top + 1 };
 };
 
+/** What a node is, at a glance. */
+const iconOf = (n: GraphNode, l: Layer | undefined) => {
+  const Icon = n.kind === 'transform' ? Move : n.kind === 'merge' ? Combine : n.kind === 'out' ? MonitorPlay : n.kind === 'effect' ? EffectsIcon : !l ? null : l.text ? Type : l.camera ? Camera : l.model ? Box : l.image ? ImageIcon : l.particles ? Droplet : l.shapes ? Shapes : l.solid ? PaintBucket : l.precomp ? GroupIcon : l.type === 'adjustment' ? Palette : Crosshair;
+  return Icon && <Icon aria-hidden="true" />;
+};
+
 export const LayerGraph: React.FC<{
   comp: Comp;
   picked: string | null;
@@ -138,6 +146,15 @@ export const LayerGraph: React.FC<{
   const places = comp.nodePlaces ?? {};
   const x = (n: GraphNode) => (move?.id === n.id ? move.x : places[n.id]?.[0] ?? 16 + n.col * CELL_W);
   const y = (n: GraphNode) => (move?.id === n.id ? move.y : places[n.id]?.[1] ?? 16 + (graph.rows - 1 - n.row) * CELL_H);
+  // A layer picked elsewhere: its node comes into view, and no further.
+  useEffect(() => {
+    const tree = board.current?.closest<HTMLElement>('.ms-tree');
+    const n = graph.nodes.find((q) => q.kind === 'source' && q.layer === picked);
+    if (!tree || !n) return;
+    const near = (at: number, size: number, from: number, room: number) => (at - 16 < from ? at - 16 : at + size + 16 > from + room ? at + size + 16 - room : from);
+    tree.scrollLeft = near(x(n) * zoom, NODE_W * zoom, tree.scrollLeft, tree.clientWidth);
+    tree.scrollTop = near(y(n) * zoom, NODE_H * zoom, tree.scrollTop, tree.clientHeight);
+  }, [picked]); // eslint-disable-line react-hooks/exhaustive-deps
   /** The node under a point of the graph, but `not` itself. */
   const nodeAt = (px: number, py: number, not?: string) => graph.nodes.find((n) => n.id !== not && px >= x(n) - 6 && px <= x(n) + NODE_W + 6 && py >= y(n) - 6 && py <= y(n) + NODE_H + 6);
   const pointOf = (e: { clientX: number; clientY: number }) => {
@@ -278,7 +295,8 @@ export const LayerGraph: React.FC<{
             const matte = w.kind === 'matte';
             return (
               <g key={`${w.from}>${w.to}`}>
-                <path d={d} fill="none" strokeWidth={1.5} stroke={matte ? '#5b8cff' : '#8b8e98'} strokeDasharray={matte ? '4 3' : undefined} />
+                <path d={d} fill="none" strokeWidth={4} stroke="#0009" />
+                <path d={d} fill="none" strokeWidth={1.75} strokeLinecap="round" stroke={matte ? '#6f9bff' : '#aeb2be'} strokeDasharray={matte ? '4 4' : undefined} />
                 {matte && (
                   <path d={d} fill="none" stroke="transparent" strokeWidth={12} style={{ pointerEvents: 'stroke' }} onClick={() => commit([{ op: 'set', layer: b.layer!, path: 'matte', value: null }])}>
                     <title>Matte: click to take it off</title>
@@ -349,6 +367,7 @@ export const LayerGraph: React.FC<{
               remove(n);
             }}
           >
+            {iconOf(n, layerOf(n))}
             <span>{n.label}</span>
           </button>
         ))}

@@ -366,6 +366,18 @@ export const madeUniforms = (made: MadeEffect, p: Effect['p'], fx: FxCtx): Recor
   ),
 });
 
+/**
+ * A transition (services/joins.ts) on `t`, which holds the picture that plays;
+ * `held` is the other one. False where it could not be drawn: `t` is then as it was.
+ */
+export const drawTransition = (t: FxTarget, held: AnyCanvas, made: MadeEffect, p: Effect['p'], { progress, after, time }: { progress: number; after: boolean; time: number }, errors?: Set<string>): boolean => {
+  const { width: w, height: h } = t.canvas;
+  const uniforms = madeUniforms(made, p, { w, h, s: Math.min(w, h) / 1080, pc: { t: time, fps: 30, seed: 1, errors } });
+  if (runGpu(t, { overlay: held, passes: [{ shader: made, uniforms: { ...uniforms, progress, dh_after: after ? 1 : 0 } }] }, w, h)) return true;
+  errors?.add(`${made.name}: ${madeFault(made) ?? 'transitions of this kind need a graphics card with WebGL 2, which is not there'}`);
+  return false;
+};
+
 const drawMade = (t: FxTarget, made: MadeEffect, e: Effect, fx: FxCtx) => {
   if (runGpu(t, { passes: [{ shader: made, uniforms: madeUniforms(made, e.p, fx) }] }, fx.w, fx.h)) return;
   // There is no other way to draw it: the picture stays as it was, and whoever asked is told.

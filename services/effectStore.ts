@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { apiGet, apiJson } from './apiClient.ts';
-import { cleanMade, type MadeEffect } from './comp/made.ts';
+import { cleanMade, cleanTransition, type MadeEffect } from './comp/made.ts';
 
 /*
  * The effects made in Dhvani and kept on this computer
@@ -16,10 +16,13 @@ interface Kept {
 }
 let kept: Kept = { rev: 0, effects: [] };
 let usable: MadeEffect[] = [];
+/** The transitions among them (services/joins.ts): kept in one file, listed apart. */
+let transitions: MadeEffect[] = [];
 const listeners = new Set<() => void>();
 const show = (next: Kept) => {
   kept = next;
   usable = next.effects.map(cleanMade).filter((e): e is MadeEffect => e !== null);
+  transitions = next.effects.map(cleanTransition).filter((e): e is MadeEffect => e !== null);
   listeners.forEach((l) => l());
 };
 const subscribe = (l: () => void) => {
@@ -28,6 +31,8 @@ const subscribe = (l: () => void) => {
 };
 export const effectsNow = () => usable;
 export const useEffects = () => useSyncExternalStore(subscribe, effectsNow);
+export const transitionsNow = () => transitions;
+export const useTransitions = () => useSyncExternalStore(subscribe, transitionsNow);
 export const loadEffects = async () => {
   show(await apiGet<Kept>('/effects'));
   return usable;

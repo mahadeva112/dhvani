@@ -294,6 +294,8 @@ import { captionsFromSrt, clampTrim, dragCaption, fitCaptionsToVoice, insertTrac
 import { normalizeTextItems } from '../services/textOverlay';
 import type { ScriptPair } from '../services/screenText';
 import { scriptLinesOf } from '../services/scriptCuts';
+import { projectSound } from '../services/compSound';
+import { followsSound, tuneTexts } from '../services/comp/heard';
 import { screenStills } from '../services/screenTextStills';
 import { normalizeFrame } from '../services/videoFrame';
 import { normalizeLooks } from '../services/videoLooks';
@@ -1690,7 +1692,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The Screen page's replacements, for DaVinci: a still each on a track over the clips. */
   /** The picture's clips, texts and sounds for Resolve: a nested timeline as what is inside it. */
   const flatForResolve = useMemo(() => (activeJob ? flattenNests(activeJob) : { inserts: [], texts: [], edits: {}, tracks: [], changed: [] as string[] }), [activeJob]);
-  const davinciStills = useMemo(() => (activeJob ? screenStills(flatForResolve.texts, projectFileStem(activeJob)) : []), [activeJob, flatForResolve]);
 
   // Several speakers: who they are, labels that look like slips, and where two talk at once.
   const speakers = useMemo(() => listSpeakers(segments), [segments]);
@@ -2421,7 +2422,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** How the MP4 mixes its sound, set in Video edit's Mix tab. */
   const videoMix = useMemo(() => normalizeVideoMix(activeJob?.videoMix), [activeJob?.videoMix]);
   /** Video edit's own text over the picture. */
-  const videoTexts = useMemo(() => normalizeTextItems(pictureJob?.videoTexts), [pictureJob?.videoTexts]);
+  const keptTexts = useMemo(() => normalizeTextItems(pictureJob?.videoTexts), [pictureJob?.videoTexts]);
   /** Video edit's Frame: the MP4's shape and its window. */
   const videoFrame = useMemo(() => normalizeFrame(pictureJob?.videoFrame), [pictureJob?.videoFrame]);
   /** Video edit's Looks: colour grades on the Look lane. */
@@ -2454,6 +2455,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         : undefined,
     [activeJob?.videoRuns, videoEditOpen, segments, editOnlyScript, voiceWords, syncedCues, multiSpeaker, activeJob?.detectedLanguage, activeJob?.sourceLanguage]
   );
+  /** What the project sounds like, for motion titles that move with the music or come in on a word; read only while there can be one. */
+  const compSoundOn = videoEditOpen || flatForResolve.texts.some((t) => t.comp && followsSound(t.comp));
+  const compSound = useMemo(() => {
+    if (!compSoundOn || !activeJob) return null;
+    const dubbed = Boolean(syncedCues) && !editOnlyScript;
+    return projectSound(activeJob, {
+      lines: scriptLinesOf(segments, { ...(dubbed && { dubWords: voiceWords, synced: syncedCues }), runs: activeJob.videoRuns }),
+      dubbed,
+      files: syncAudio?.files,
+      buffers: syncAudio?.buffers,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compSoundOn, segments, editOnlyScript, voiceWords, syncedCues, activeJob?.videoRuns, activeJob?.syncEdits, activeJob?.syncAudioTracks, activeJob?.syncedAudioBuffer, activeJob?.audioBuffer, syncAudio?.files, syncAudio?.buffers]);
+  /** The texts with those titles where their words are said now, and moving with the sound as it lies now. */
+  const videoTexts = useMemo(() => tuneTexts(keptTexts, compSound), [keptTexts, compSound]);
+  const davinciStills = useMemo(() => (activeJob ? screenStills(tuneTexts(flatForResolve.texts, compSound), projectFileStem(activeJob)) : []), [activeJob, flatForResolve, compSound]);
   /** Where the dub's lines say their words: a caption cut with its line is cut between the words said on either side. */
   const dubVoices = useMemo(() => {
     const now = lineVoices({
@@ -7605,6 +7622,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               captionStyle={captionStyle}
               onCaptionStyleChange={(style) => onUpdateJobFields?.({ captionStyle: style })}
               captionSaidWords={videoEditSaidWords}
+              compSound={compSound}
               wordTiming={{ status: voice.status, retry: voice.retry }}
               onSeek={seekSource}
               onTogglePlay={onTogglePlay}

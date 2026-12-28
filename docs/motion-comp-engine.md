@@ -20,6 +20,10 @@ Video edit preview and the MP4 export draw the very same frames.
   - `effects.ts` — the effect stack.
   - `made.ts` — effects made by AI apps: what their code may do, and the
     shader it becomes.
+  - `glb.ts`, `glbDraw.ts`, `modelFile.ts` — 3D models: read, drawn, and brought
+    into a comp from a file.
+  - `controls.ts`, `settings.ts` — the settings Video edit's Inspector shows
+    for a comp (`comp.controls`), and picking them by themselves.
   - `render.ts` — `renderComp(ctx, comp, t, w, h)`: parenting, masks, track
     mattes, blend modes, 3D layers and camera, motion blur, precomps.
   - `lottie.ts` — Bodymovin/Lottie ⇄ comp.
@@ -31,7 +35,7 @@ Video edit preview and the MP4 export draw the very same frames.
 - `components/CompEditor.tsx` — the editor window: layer list, property twirl,
   keyframe lanes, graph editor, on-picture handles.
 - MCP: `dhvani_app_add_comp`, `dhvani_app_edit_comp`, `dhvani_app_comp_presets`,
-  `dhvani_app_effects`; `dhvani_app_new_project` for a comp with no video of its
+  `dhvani_app_effects`, `dhvani_app_my_animations`; `dhvani_app_new_project` for a comp with no video of its
   own (`server/lib/blankVideo.js` makes the empty one it stands on). The guide AI
   apps read first is `mcp/animationGuide.js`.
 
@@ -46,7 +50,7 @@ Layer  { id, name, type: text|shape|solid|image|null|precomp|camera|adjustment,
          masks?: Mask[], effects?: Effect[], text?, shapes?, solid?, image?,
          precomp?, camera?, hidden? }
 Prop<T> = T | { k: Key<T>[] } | { x: string, v?: T }    // static | keyed | expression
-Key<T>  { t, v, e?: 'linear'|'hold'|[x1,y1,x2,y2] }    // e eases from this key to the next
+Key<T>  { t, v, e?: 'linear'|'hold'|[x1,y1,x2,y2]|spring|bounce, i?, o?, turn? }    // e eases from this key to the next
 ```
 
 Units: comp pixels (default 1920×1080); the comp is fitted to the picture.
@@ -81,6 +85,87 @@ would come out without one.
 The kept ones are in `effects.json` beside `formats.json`
 (`server/lib/madeEffects.js`, `services/effectStore.ts`). AI apps make them
 with `dhvani_app_effects` (`services/agentEffects.ts`).
+
+## My animations
+
+A comp kept to use again: Titles › Mine, Motion › Mine and
+`dhvani_app_my_animations` (`services/agentMotions.ts`). Each is a file in
+`my-motions` beside `formats.json` (`server/lib/myMotions.js`,
+`services/motionStore.ts`), its pictures in it, 24 MB at most. One put on the
+video is a copy. Those kept in the window's own storage until 1.6.91
+(`dhvani:compPresets`) are brought over the first time the list is read, and
+stay there too.
+
+What can be changed without opening Motion is `comp.controls`: each has a name,
+a kind (text, font, size, color, number, show) and the properties it sets, one
+or several, in the comp or in one nested in it (`asset`). The op `settings`
+picks them all (`autoControls`: each wording, font and colour once), `setting`
+makes, joins, names, moves, sets or takes off one. When a layer's parts or
+effects change places, a setting stays on its own part (`controlsAfter`).
+`fixedEnds` keeps the way in and out at their pace in a clip of any length;
+`autoEnds` finds them when the comp stands still in its middle.
+
+## 3D models
+
+A layer of type `model` holds a glTF 2.0 file whole (`model.src`, a data
+address, 12 MB of file at most; `modelFile.ts` makes its pictures smaller when it
+is over). `glb.ts` reads it into plain arrays with no library: meshes, sparse and
+normalised numbers, strips and fans, metal-and-roughness materials (and the older
+specular ones), skins, node animations. Draco, Meshopt and Basis need decoders of
+their own and are refused in words. Faces that change shape (morph targets) are
+drawn as they rest.
+
+`glbDraw.ts` draws it on a WebGL 2 canvas of its own with the comp's camera, so it
+is always `threeD`. The surroundings are worked out in the shader; there is no
+picture of them. It has a depth of its own: a model and a 3D text do not cut into
+each other, the one higher in the list (or nearer) lies over. The lights are the
+layer's own, as for 3D letters. Comps are copied with `copyOf`, which shares their
+long strings: a history of a hundred steps holds one model.
+
+## Transitions of both pictures
+
+`services/joins.ts`: code like a made effect's (`made.ts`), but
+`vec4 transition(vec2 uv)` with `from(uv)`, `to(uv)` and `progress`. They are kept in
+the same `effects.json`, told apart by their code. On V1 one is a cut effect of kind
+`made` (`CutFx.join`), between clips the clip's `wipe: 'made'` and `join`; both carry
+the code whole. The side that is not playing is held still, so a cut needs no spare
+frames: `v1Joins` makes the two sides of a V1 cut, `insertLayers` the clip's. In the
+MP4 the exporter sends the held frame before the stretch's own (`lead` in
+`server/lib/pageEffects.js`) and the page draws each frame, as for effects.
+
+## Moves
+
+- A key of a place may have handles `i` and `o` (px from the key itself): the
+  way between two keys is then a curve (`motionPath.ts`), walked by its length,
+  so an ease means the same on a bend as on a line. `even: true` on the
+  property is one speed curve over the whole way. `Layer.orient` turns the
+  layer to face it, `orientAngle` round from there; its own rotation is added.
+- An ease may be `{spring, strength}` or `{bounce, strength}` (`easeAt`).
+- Paths with different points turn into each other by their outlines
+  (`morph.ts`): both get points where the other has one, and begin where they
+  lie nearest. `Key.turn` moves that start. Paths with as many points as each
+  other, and no `turn`, go point to point as before. In a path's place a shape
+  may be named (`shapeLibrary.ts`) or given as an SVG `d`; `normalizeComp`
+  writes the points.
+- `svg.ts` opens an SVG as layers, without a browser, so the MCP server does it
+  too: a shape layer for every part, about its own middle, under one null.
+  What cannot be a layer is named in `left`.
+- `several.ts`: layers one after another, quicker or slower, and one layer's
+  motion on the rest. The steps `stagger`, `speed`, `sameMotion`, `way` and
+  `moveKey` of `ops.ts` are what the editor and the tools both use.
+
+## With the sound
+
+`Layer.moves` moves a layer with the beat, the music or the voice; `Layer.cue`
+brings one in on a word. Neither needs sound to draw: the levels and beats are
+kept in `Comp.heard`, and a cue has moved the layer's `in`, `start` (and its
+words, with `show`). `tuneTexts` (`heard.ts`) works both out again from what the
+project sounds like now (`services/compSound.ts`): ExpressDubWizard passes every
+text through it before Video edit, the MP4, the frames and Resolve read them, so
+a dub or music that moved takes its titles along with nothing to press. A cue
+finds its word by line and place, then by its text in the same line; a word that
+is gone leaves the layer where it was. Loudness is read from the peaks every
+sound is already kept with, never from a whole decoded file.
 
 ## Effects on the video
 

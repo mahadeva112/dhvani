@@ -228,7 +228,10 @@ export const replyTo = (id, { ok, result, error } = {}) => {
 /** Pictures a Video edit clip or the Media bin may take, besides video and audio. */
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
 
-export const offerMedia = (filePath, { images = false } = {}) => {
+/** 3D models a motion takes. */
+const MODEL_EXTENSIONS = new Set(['.glb', '.gltf']);
+
+export const offerMedia = (filePath, { images = false, models = false } = {}) => {
   if (typeof filePath !== 'string' || !filePath.trim()) throw err('Give the absolute path of a video or audio file.', 400, 'app_media_path');
   const file = path.resolve(filePath.trim());
   if (!path.isAbsolute(filePath.trim())) throw err(`Give an absolute path; got ${filePath}.`, 400, 'app_media_path');
@@ -240,7 +243,7 @@ export const offerMedia = (filePath, { images = false } = {}) => {
   }
   if (!stat.isFile()) throw err(`${file} is not a file.`, 400, 'app_media_path');
   const ext = path.extname(file).toLowerCase();
-  if (!MEDIA_EXTENSIONS.has(ext) && !(images && IMAGE_EXTENSIONS.has(ext))) {
+  if (!MEDIA_EXTENSIONS.has(ext) && !(images && IMAGE_EXTENSIONS.has(ext)) && !(models && MODEL_EXTENSIONS.has(ext))) {
     throw err(`${path.basename(file)} is not a ${images ? 'video, audio or picture' : 'video or audio'} file Dhvani opens.`, 415, 'app_media_type');
   }
   const now = Date.now();

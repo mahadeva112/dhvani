@@ -4,7 +4,8 @@
  * sets. What a control shows is read back from the comp, so a change made in
  * Motion shows here too, and a layer taken away in Motion is passed over.
  */
-import type { Comp, CompControl, Prop } from './model.ts';
+import type { Comp, CompControl, ControlTarget, Layer, Prop } from './model.ts';
+import { copyOf } from './model.ts';
 import { isExpr, isKeyed } from './value.ts';
 
 const read = (root: unknown, path: string) => path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), root);
@@ -12,13 +13,21 @@ const read = (root: unknown, path: string) => path.split('.').reduce<unknown>((o
 /** A property's still value: its first key's when it moves, nothing when an expression makes it. */
 const still = (v: unknown): unknown => (isKeyed(v as Prop<unknown>) ? (v as { k: { v: unknown }[] }).k[0]?.v : isExpr(v as Prop<unknown>) ? undefined : v);
 
+export type ControlValue = string | number | boolean;
+/** The layer a control sets, in the comp itself or in a comp nested in it. */
+export const layerOf = (comp: Comp, t: Pick<ControlTarget, 'asset' | 'layer'>): Layer | undefined => (t.asset ? comp.assets?.[t.asset]?.layers : comp.layers)?.find((x) => x.id === t.layer);
+
 /** What a control stands at now; undefined when nothing it sets is there any more. */
-export const controlValue = (comp: Comp, c: CompControl): string | number | undefined => {
-  for (const { layer, path } of c.to) {
-    const l = comp.layers.find((x) => x.id === layer);
-    const v = l && still(read(l, path));
+export const controlValue = (comp: Comp, c: CompControl): ControlValue | undefined => {
+  for (const to of c.to) {
+    const l = layerOf(comp, to);
+    if (!l) continue;
+    if (c.kind === 'show') return !l.hidden;
+    const v = still(read(l, to.path));
     if (c.kind === 'size') {
       if (Array.isArray(v) && typeof v[0] === 'number') return v[0] / (c.unit ?? 1);
+    } else if (c.kind === 'number') {
+      if (typeof v === 'number') return v;
     } else if (typeof v === 'string') return v;
   }
   return undefined;
@@ -28,28 +37,51 @@ export const controlValue = (comp: Comp, c: CompControl): string | number | unde
 export const isTall = (words: string) => /[^\u0000-\u036f\u1e00-\u1eff\u2000-\u214f]/.test(words);
 
 /** The comp with a control set. */
-export const withControl = (comp: Comp, id: string, value: string | number): Comp => {
+export const withControl = (comp: Comp, id: string, value: ControlValue): Comp => {
   const c = comp.controls?.find((x) => x.id === id);
   if (!c) return comp;
-  const next: Comp = JSON.parse(JSON.stringify(comp));
-  for (const { layer, path } of c.to) {
-    const keys = path.split('.');
+  const next: Comp = copyOf(comp);
+  /** Where a property sits: the layer itself, or what is in it. */
+  const place = (to: ControlTarget, keys: string[]) => {
+    const l = layerOf(next, to);
+    return (keys.length ? read(l, keys.join('.')) : l) as Record<string, unknown> | undefined;
+  };
+  for (const to of c.to) {
+    const keys = to.path.split('.');
     const last = keys.pop()!;
-    const bag = read(next.layers.find((x) => x.id === layer), keys.join('.')) as Record<string, unknown> | undefined;
+    if (c.kind === 'show') {
+      const l = layerOf(next, to);
+      if (l && value) delete l.hidden;
+      else if (l) l.hidden = true;
+      continue;
+    }
+    const bag = place(to, keys);
     // A layer or a property taken away in Motion stays away; one an expression makes keeps it.
     if (!bag || typeof bag !== 'object' || !Object.hasOwn(bag, last) || isExpr(bag[last] as Prop<unknown>)) continue;
-    const v = c.kind === 'size' ? [Number(value) * (c.unit ?? 1), Number(value) * (c.unit ?? 1)] : value;
     const old = bag[last];
-    bag[last] = isKeyed(old as Prop<unknown>) ? { k: (old as { k: { v: unknown }[] }).k.map((k) => ({ ...k, v })) } : v;
+    /** A colour keeps how see-through it was made. */
+    const made = (was: unknown): unknown => (c.kind === 'size' ? [Number(value) * (c.unit ?? 1), Number(value) * (c.unit ?? 1)] : c.kind === 'number' ? Number(value) : c.kind === 'color' && typeof was === 'string' && /^#[0-9a-f]{8}$/i.test(was) && /^#[0-9a-f]{6}$/i.test(String(value)) ? String(value) + was.slice(7) : value);
+    if (c.kind === 'number' && !Number.isFinite(Number(value))) continue;
+    bag[last] = isKeyed(old as Prop<unknown>) ? { ...(old as object), k: (old as { k: { v: unknown }[] }).k.map((k) => ({ ...k, v: made(k.v) })) } : made(old);
   }
   // A size or a place the words brought with them, not one set by hand in Motion.
   for (const { layer, path, plain, tall } of c.tall ?? []) {
     const keys = path.split('.');
     const last = keys.pop()!;
-    const bag = read(next.layers.find((x) => x.id === layer), keys.join('.')) as Record<string, unknown> | undefined;
+    const bag = place({ layer, path }, keys);
     if (bag && (bag[last] === plain || bag[last] === tall)) bag[last] = isTall(String(value)) ? tall : plain;
   }
   return next;
+};
+
+/** The comp's wordings, in their order: what its first and second lines say (a name and a role). */
+export const wordControls = (comp: Pick<Comp, 'controls'>): CompControl[] => (comp.controls ?? []).filter((c) => c.kind === 'text');
+/** The comp saying these words: its first line, its second… One left undefined stays. */
+export const withWords = (comp: Comp, words: (string | undefined)[]): Comp => wordControls(comp).reduce((c, w, n) => (words[n] === undefined ? c : withControl(c, w.id, words[n]!)), comp);
+/** A control by its id, or by its name as the user reads it. */
+export const findControl = (comp: Pick<Comp, 'controls'>, asked: string): CompControl | undefined => {
+  const same = (a: string) => a.normalize('NFC').trim().toLowerCase();
+  return comp.controls?.find((c) => c.id === asked) ?? comp.controls?.find((c) => same(c.label) === same(asked));
 };
 
 /**

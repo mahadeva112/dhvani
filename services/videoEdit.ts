@@ -9,7 +9,8 @@ import { cleanEffects } from './videoEffects.ts';
 import { lookMath, normalizeLooks, type LookMath, type VideoLook } from './videoLooks.ts';
 import { personPass, type PersonPass } from './personLook.ts';
 import { COMP_START, cleanSound } from '../server/lib/soundMix.js';
-import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, TILT_DEPTH } from '../server/lib/clipFx.js';
+import { cleanJoin, JOIN_SECONDS, type Join } from './joins.ts';
+import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, rampSource, rampSteps, TILT_DEPTH } from '../server/lib/clipFx.js';
 import { normalizeMask } from './clipMask.ts';
 import { cleanMasks, masksOn, shiftMasks } from './clipMasks.ts';
 
@@ -50,6 +51,8 @@ export interface VideoInsert {
   dip?: DipColor;
   /** With `dissolve`: a wipe, slide or iris instead of a cross dissolve, this clip coming in over the one before. */
   wipe?: WipeKind;
+  /** With `wipe` "made": the transition itself (services/joins.ts), and what is set on it. */
+  join?: Join;
   /** Its own sound no longer moves, trims or goes with it (Detach sound); it stays where it is, even when the clip is removed. */
   detached?: boolean;
   /**
@@ -404,18 +407,22 @@ export type DipColor = 'black' | 'white';
  */
 export type WipeKind =
   | 'wipeLeft' | 'wipeRight' | 'wipeUp' | 'wipeDown' | 'slideLeft' | 'slideRight' | 'slideUp' | 'slideDown' | 'iris'
-  | 'whipLeft' | 'whipRight' | 'zoomBlur' | 'lightLeak';
+  | 'whipLeft' | 'whipRight' | 'zoomBlur' | 'lightLeak'
+  /** One drawn from both pictures (services/joins.ts), carried whole in the clip's `join`. */
+  | 'made';
 export const WIPE_KINDS: readonly WipeKind[] = [
   'wipeLeft', 'wipeRight', 'wipeUp', 'wipeDown', 'slideLeft', 'slideRight', 'slideUp', 'slideDown', 'iris',
-  'whipLeft', 'whipRight', 'zoomBlur', 'lightLeak',
+  'whipLeft', 'whipRight', 'zoomBlur', 'lightLeak', 'made',
 ];
 /** The moving transitions: these also blur, brighten or fade the clip as it comes in. */
 export const MOTION_WIPES: readonly WipeKind[] = ['whipLeft', 'whipRight', 'zoomBlur', 'lightLeak'];
 export const isWipeKind = (v: unknown): v is WipeKind => typeof v === 'string' && (WIPE_KINDS as readonly string[]).includes(v);
 /** The transition into a clip from the one before it: what `dissolve`, `dip` and `wipe` say. */
 export type TransitionKind = 'dissolve' | DipColor | WipeKind;
-export const transitionKind = (clip: Pick<VideoInsert, 'dissolve' | 'dip' | 'wipe'>): TransitionKind | null =>
-  clip.dissolve && clip.dissolve > 0 ? (clip.dip === 'black' || clip.dip === 'white' ? clip.dip : isWipeKind(clip.wipe) ? clip.wipe : 'dissolve') : null;
+export const transitionKind = (clip: Pick<VideoInsert, 'dissolve' | 'dip' | 'wipe' | 'join'>): TransitionKind | null =>
+  clip.dissolve && clip.dissolve > 0 ? (clip.dip === 'black' || clip.dip === 'white' ? clip.dip : isWipeKind(clip.wipe) && (clip.wipe !== 'made' || clip.join) ? clip.wipe : 'dissolve') : null;
+/** The clip with one drawn from both pictures; a new one is a little longer than a dissolve. */
+export const withJoin = <T extends VideoInsert>(clip: T, join: Join, seconds?: number): T => ({ ...withTransition(clip, 'made', seconds ?? JOIN_SECONDS), ...(seconds && { dissolve: seconds }), join });
 /** The clip with that transition (`null` takes it off), `seconds` long when it had none. */
 export const withTransition = <T extends VideoInsert>(clip: T, kind: TransitionKind | null, seconds = DISSOLVE_SECONDS): T =>
   kind === null
@@ -1138,6 +1145,8 @@ export interface InsertLayer {
   dipOut?: { seconds: number; color: DipColor };
   /** A wipe, slide or iris: seconds after `start` it comes in over, and how. */
   reveal?: { seconds: number; kind: WipeKind };
+  /** One drawn from both pictures: seconds after `start` it takes, and the clip before it as it is held under it. */
+  join?: Join & { seconds: number; before: string; held?: { file: File; still: boolean; t: number; transform: ClipTransform } };
   /** Its keyframes, on the timeline's clock (seconds); its transform and opacity are then where they start. */
   keys?: ClipKeys;
   /** A picture rather than a video (and for a blur box, its box and strength). */
@@ -1184,6 +1193,12 @@ const clipLookOf = (clip: Pick<VideoInsert, 'look'>): { look: LookMath | null; p
   return math;
 };
 
+/** The moment of its file a layer shows at `t` of the timeline. */
+export const layerMoment = (layer: Pick<InsertLayer, 'start' | 'end' | 'from' | 'freeze' | 'speed' | 'ramp'>, t: number): number => {
+  const on = Math.max(0, t - layer.start);
+  return layer.from + (layer.freeze ? 0 : layer.ramp ? rampSource(rampSteps(layer.ramp, Math.max(0.01, layer.end - layer.start)), on) : on * layer.speed);
+};
+
 /** The shown clips' pictures, bottom track first, then by time: each covers the ones drawn before it. */
 export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: VideoTracks | null): InsertLayer[] => {
   const shown = visibleInserts(clips, tracks);
@@ -1201,7 +1216,9 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
     const before = clipBefore(clip, shown, limit);
     const dissolve = within(finite(clip.dissolve, 0), 0, length);
     const dip = clip.dip === 'black' || clip.dip === 'white' ? clip.dip : null;
-    const wipe = !dip && isWipeKind(clip.wipe) ? clip.wipe : null;
+    const join = !dip && clip.wipe === 'made' && clip.still !== 'blur' ? cleanJoin(clip.join) : undefined;
+    const wipe = !dip && isWipeKind(clip.wipe) && clip.wipe !== 'made' ? clip.wipe : null;
+    let joined: InsertLayer['join'];
     let dipIn: InsertLayer['dipIn'];
     let reveal: InsertLayer['reveal'];
     if (before && dissolve > 0 && dip) {
@@ -1215,7 +1232,8 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       start = clip.start - lead;
       if (!clip.freeze) from -= lead * speed;
       // A wipe, slide or iris brings it in over the same stretch a cross dissolve would fade it in over.
-      if (wipe) reveal = { seconds: ms(lead + dissolve / 2), kind: wipe };
+      if (join) joined = { ...join, seconds: ms(lead + dissolve / 2), before: before.id };
+      else if (wipe) reveal = { seconds: ms(lead + dissolve / 2), kind: wipe };
       else fadeIn = Math.max(fadeIn, lead + dissolve / 2);
       tail.set(before.id, Math.max(tail.get(before.id) ?? 0, dissolve / 2));
     }
@@ -1235,6 +1253,7 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
       crop: clipCrop(clip),
       ...(dipIn && { dipIn }),
       ...(reveal && { reveal }),
+      ...(joined && { join: joined }),
       ...(keys && { keys }),
       ...(clip.still && { still: clip.still }),
       ...(clip.still === 'blur' && { box: blurBox(clip), blur: within(finite(clip.blur, 0.5), 0, 1) }),
@@ -1258,12 +1277,30 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
     };
   });
   // The clip before a dissolve plays on under the next one until the dissolve ends (holding its last frame past its file's end).
-  return layers.map((layer) => {
+  return layers.map((given) => {
+    const under = given.join && layers.find((l) => l.id === given.join!.before);
+    // The clip before as it is when the transition begins: that picture is held while this one comes in.
+    const layer = under ? { ...given, join: { ...given.join!, held: { file: under.file, still: Boolean(under.still), t: ms(layerMoment(under, given.start)), transform: transformAt(under.transform, under.keys, given.start) } } } : given.join ? { ...given, join: undefined } : given;
     const out = tail.has(layer.id) ? { ...layer, end: ms(Math.min(limit, layer.end + (tail.get(layer.id) ?? 0))) } : layer;
     const dipOut = dipOuts.get(layer.id);
     return dipOut ? { ...out, dipOut } : out;
   });
 };
+
+/**
+ * For the MP4: a clip that comes in with a transition of both pictures made
+ * two layers, so the page draws only the transition's own frames and not the
+ * whole clip. One with something on it that runs from its start is left whole.
+ */
+export const joinsApart = (layers: InsertLayer[]): InsertLayer[] =>
+  layers.flatMap((layer) => {
+    const cut = layer.join?.held ? ms(layer.start + layer.join.seconds) : 0;
+    if (!cut || cut > layer.end - 0.1 || layer.effects || layer.masks || layer.ramp || layer.glitch || layer.motionBlur || layer.stabilise || layer.person || layer.slow || layer.fadeIn > 0 || layer.fadeOut > layer.end - cut || (layer.dipOut?.seconds ?? 0) > layer.end - cut) return [layer];
+    return [
+      { ...layer, end: cut, fadeOut: 0, dipOut: undefined },
+      { ...layer, id: `${layer.id}~`, start: cut, from: layer.freeze ? layer.from : ms(layer.from + (cut - layer.start) * layer.speed), join: undefined },
+    ];
+  });
 
 /** How far a layer has gone to its dip's colour at `t` (0 none, 1 all), or null with no dip there. */
 export const layerDip = (layer: Pick<InsertLayer, 'start' | 'end' | 'dipIn' | 'dipOut'>, t: number): { color: DipColor; amount: number } | null => {

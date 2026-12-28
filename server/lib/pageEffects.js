@@ -70,18 +70,34 @@ const ended = (child, what) =>
   });
 
 /**
+ * One frame that goes before the others: the picture a transition holds still
+ * while the stretch plays (services/joins.ts). Clear when there is none to read.
+ */
+const leadFrame = async (binary, { input, filters = [], width, height, matrix }) => {
+  const size = width * height * 4;
+  const child = spawn(binary, readArgs({ input, filters, width, height, fps: 25, frames: 1, matrix }), { stdio: ['ignore', 'pipe', 'pipe'] });
+  const chunks = [];
+  child.stdout.on('data', (chunk) => chunks.push(chunk));
+  await ended(child, 'The picture beside a transition could not be read').catch((err) => logger.warn(err.message));
+  const got = Buffer.concat(chunks);
+  return got.length === size ? got : Buffer.alloc(size);
+};
+
+/**
  * One stretch through the page: `announce` tells it which, how big and how
  * many frames. Resolves with the file made of what came back.
  */
-export const throughPage = async ({ binary, id, name, dir, input, filters, width, height, fps, frames, at, matrix, colour, clear = false, signal, announce }) => {
+export const throughPage = async ({ binary, id, name, dir, input, filters, width, height, fps, frames, at, matrix, colour, clear = false, lead = null, signal, announce }) => {
   if (signal?.aborted) throw cancelledError('ffmpeg');
   const output = path.join(dir, `effects_${name}.mp4`);
   const size = { width, height };
+  const first = lead && (await leadFrame(binary, lead));
+  if (signal?.aborted) throw cancelledError('ffmpeg');
   const writer = spawn(binary, writeArgs({ ...size, fps, matrix, colour, clear, output }), { stdio: ['pipe', 'ignore', 'pipe'] });
   const made = ended(writer, 'The effects could not be written');
   // Closed early, the next write says so: `made` has the reason.
   writer.stdin.on('error', () => {});
-  const pass = { closed: new Promise((resolve) => writer.once('close', resolve)), bytes: 0, want: frames * width * height * 4 * (clear ? 2 : 1), writer, reader: null, busy: false, read: () => spawn(binary, readArgs({ input, filters, ...size, fps, frames, matrix }), { stdio: ['ignore', 'pipe', 'pipe'] }) };
+  const pass = { closed: new Promise((resolve) => writer.once('close', resolve)), bytes: 0, want: frames * width * height * 4 * (clear ? 2 : 1), writer, reader: null, busy: false, first, read: () => spawn(binary, readArgs({ input, filters, ...size, fps, frames, matrix }), { stdio: ['ignore', 'pipe', 'pipe'] }) };
   passes.set(keyOf(id, name), pass);
   const stop = () => {
     pass.reader?.kill('SIGKILL');
@@ -89,7 +105,7 @@ export const throughPage = async ({ binary, id, name, dir, input, filters, width
   };
   signal?.addEventListener('abort', stop, { once: true });
   try {
-    announce({ name, ...size, fps, frames, at, clear });
+    announce({ name, ...size, fps, frames, at, clear, ...(lead && { lead: { width: lead.width, height: lead.height } }) });
     await made;
     if (signal?.aborted) throw cancelledError('ffmpeg');
     return output;
@@ -121,6 +137,7 @@ export const sendFrames = (id, name, res) => {
   });
   res.on('close', () => reader.exitCode === null && reader.kill('SIGKILL'));
   res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store, no-transform' });
+  if (pass.first) res.write(pass.first);
   reader.stdout.pipe(res);
 };
 

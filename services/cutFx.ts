@@ -8,7 +8,10 @@
  * server/lib/videoExport.js cutFxFilters).
  */
 
-export type CutFxKind = 'smooth' | 'whip' | 'zoomBlur' | 'lightLeak' | 'flash' | 'dip' | 'glitch';
+import { cleanJoin, JOIN_SECONDS, type Join } from './joins.ts';
+
+/** `made` is one drawn from both pictures (services/joins.ts), carried whole in `join`. */
+export type CutFxKind = 'smooth' | 'whip' | 'zoomBlur' | 'lightLeak' | 'flash' | 'dip' | 'glitch' | 'made';
 
 export interface CutFx {
   id: string;
@@ -17,7 +20,10 @@ export interface CutFx {
   kind: CutFxKind;
   /** How long it takes, all told (half before the cut, half after). */
   seconds: number;
+  join?: Join;
 }
+/** What a cut effect is called. */
+export const cutFxName = (fx: Pick<CutFx, 'kind' | 'join'>): string => fx.join?.made.name ?? CUT_FX.find((k) => k.kind === fx.kind)?.label ?? 'Cut';
 
 export const CUT_FX: { kind: CutFxKind; label: string; hint: string }[] = [
   { kind: 'smooth', label: 'Smooth Cut', hint: 'Hides a jump in one shot: the frames between its two sides are made, so the picture glides over' },
@@ -29,11 +35,11 @@ export const CUT_FX: { kind: CutFxKind; label: string; hint: string }[] = [
   { kind: 'glitch', label: 'Glitch', hint: 'The colours split sideways with grain and a flicker through the cut' },
 ];
 
-const KINDS = new Set<CutFxKind>(CUT_FX.map((k) => k.kind));
+const KINDS = new Set<CutFxKind>([...CUT_FX.map((k) => k.kind), 'made']);
 export const CUT_FX_SECONDS = 0.5;
 /** A Smooth Cut is short: 7 frames at 25 a second. */
 export const SMOOTH_SECONDS = 0.28;
-const secondsOf = (kind: unknown) => (kind === 'smooth' ? SMOOTH_SECONDS : CUT_FX_SECONDS);
+const secondsOf = (kind: unknown) => (kind === 'smooth' ? SMOOTH_SECONDS : kind === 'made' ? JOIN_SECONDS : CUT_FX_SECONDS);
 /** The id of V1's glitch SVG filter in the preview (FramePanel draws it). */
 export const GLITCH_V1 = 'v1-glitch';
 export const isCutFxKind = (v: unknown): v is CutFxKind => typeof v === 'string' && KINDS.has(v as CutFxKind);
@@ -50,8 +56,10 @@ export const normalizeCutFx = (raw: unknown): CutFx[] => {
     const x = r as Partial<CutFx>;
     const at = Number(x.at);
     if (!isCutFxKind(x.kind) || !Number.isFinite(at) || at < 0) continue;
+    const join = x.kind === 'made' ? cleanJoin(x.join) : undefined;
+    if (x.kind === 'made' && !join) continue;
     const seconds = Math.min(3, Math.max(0.1, Number.isFinite(Number(x.seconds)) ? Number(x.seconds) : secondsOf(x.kind)));
-    out.push({ id: typeof x.id === 'string' && x.id ? x.id : newId(), at: Math.round(at * 1000) / 1000, kind: x.kind, seconds: Math.round(seconds * 1000) / 1000 });
+    out.push({ id: typeof x.id === 'string' && x.id ? x.id : newId(), at: Math.round(at * 1000) / 1000, kind: x.kind, seconds: Math.round(seconds * 1000) / 1000, ...(join && { join }) });
   }
   out.sort((a, b) => a.at - b.at);
   return out.filter((fx, n) => n === 0 || Math.abs(fx.at - out[n - 1].at) > 0.02);
@@ -63,6 +71,12 @@ export const setCutFx = (list: CutFx[], at: number, kind: CutFxKind | null, seco
   if (!kind) return rest;
   const was = list.find((fx) => Math.abs(fx.at - at) <= 0.02);
   return normalizeCutFx([...rest, { id: was?.id ?? newId(), at, kind, seconds: was && !seconds ? was.seconds : seconds }]);
+};
+
+/** A transition of both pictures put on the cut `at`, or changed there: its settings, or how long it is. */
+export const setCutJoin = (list: CutFx[], at: number, join: Join, seconds?: number): CutFx[] => {
+  const was = list.find((fx) => Math.abs(fx.at - at) <= 0.02);
+  return normalizeCutFx([...list.filter((fx) => fx !== was), { id: was?.id ?? newId(), at, kind: 'made', join, seconds: seconds ?? (was?.kind === 'made' ? was.seconds : JOIN_SECONDS) }]);
 };
 
 /** How strong a cut effect is at `t`: 1 on the cut, falling to 0 at half its length either side. */
@@ -84,8 +98,9 @@ export const cutFxAt = (list: CutFx[], t: number): { fx: CutFx; peak: number } |
 export const cutFxLook = (kind: CutFxKind, p: number) => {
   const q = Math.min(1, Math.max(0, p));
   switch (kind) {
-    // Its frames are drawn over the picture (components/SmoothCuts.tsx); the picture itself stays as it is.
+    // Their frames are drawn over the picture (components/SmoothCuts.tsx, VideoEffects.tsx); the picture itself stays as it is.
     case 'smooth':
+    case 'made':
       return { blur: 0, sideways: false, zoom: 1, light: 0, white: 0, black: 0 };
     case 'whip':
       return { blur: 0.045 * q, sideways: true, zoom: 1 + 0.04 * q, light: 0, white: 0, black: 0 };

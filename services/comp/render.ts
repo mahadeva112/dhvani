@@ -5,9 +5,10 @@
  * comp. 3D layers are seen through the comp's camera (or a default one) and
  * sorted by depth. Adjustment layers apply their effects to all below them.
  */
-import type { Comp, Layer, Mask, MatteMode, PathData } from './model.ts';
+import type { Comp, Heard, Layer, Mask, MatteMode, PathData } from './model.ts';
 import { SURFACES } from './model.ts';
-import { numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
+import { headingAt, numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
+import { heardAt, heardOf } from './heard.ts';
 import { tracePath, pathBounds } from './path.ts';
 import { apply as applyM, affine, identity, mul, translate, rotateX, rotateY, transformMatrix, type M4 } from './mat.ts';
 import { drawShapes, shapePaths } from './shapes.ts';
@@ -17,6 +18,7 @@ import { usesSandbox, loadSandbox } from './sandbox.ts';
 import { previewClip, prepareClips, hasClip } from './stream.ts';
 import { frameAt } from './media.ts';
 import { drawMesh, clearGeometry } from './mesh.ts';
+import { drawModel, loadModel, modelBox, modelLoaded, modelTrouble, type ModelLook } from './glbDraw.ts';
 import { runGpu, gpuComposite, gpuAvailable } from './gpu.ts';
 import { applyEffect, fxNum, fxStr } from './effects.ts';
 import { madeMoves, type MadeEffect } from './made.ts';
@@ -35,6 +37,9 @@ export interface RenderOpts {
   depth?: number;
   /** Draw nothing but this layer (and what it needs). */
   only?: string;
+  /** What is heard over the top comp, and the second of it this is: a precomp's layers move with it too. */
+  heard?: Heard;
+  heardTime?: number;
 }
 
 const hashStr = (s: string) => {
@@ -91,6 +96,7 @@ export const compReady = async (comp: Comp): Promise<void> => {
   await Promise.all([
     ...(hasClip(comp) ? [prepareClips(comp,0)] : []),
     ...(usesSandbox(comp) ? [loadSandbox()] : []),
+    ...all.flatMap((c) => c.layers.flatMap((l) => (l.model?.src ? [loadModel(l.model.src)] : []))),
     ...sources.map(async source => {
       const decoded = plates.get(source) ?? new Map<string, Decoded>();
       plates.set(source, decoded);
@@ -145,16 +151,37 @@ const lazily = (o: EObject, fields: Record<string, () => EValue>): EObject => {
   return o;
 };
 
+/** How much of its move a layer makes now, 0-1, from what is heard. */
+const soundOn = (sc: Scene, l: Layer): number =>
+  l.moves ? (heardAt(sc.opts.heard, l.moves.to, sc.opts.heardTime ?? sc.t, l.moves.settle) * l.moves.amount) / 100 : 0;
+
 const transformAt = (sc: Scene, l: Layer, lt: number, pc?: PropCtx) => {
   const p = pc ?? { t: lt, toComp: (x: number) => compTime(l, x), toLocal: (x: number) => localTime(l, x), seed: hashStr(l.id), fps: sc.comp.fps, errors: sc.opts.errors, env: layerEnv(sc, l) };
   const tr = l.skipTransform ? {} : l.transform ?? {};
   const size = contentSize(l, sc);
   const defAnchor = size ? [size.w / 2, size.h / 2, 0] : [0, 0, 0];
+  const middle = [sc.comp.w / 2, sc.comp.h / 2, 0];
+  let position = vecAt(tr.position, middle, p);
+  let scale = vecAt(tr.scale, [100, 100, 100], p);
+  let facing = 0;
+  if (l.orient && !l.skipTransform) {
+    let way = isKeyed(tr.position) ? headingAt(tr.position, lt) : null;
+    if (way === null && isExpr(tr.position)) {
+      const [a, b] = [-0.01, 0.01].map((d) => vecAt(tr.position, middle, { ...p, t: lt + d }));
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-4) way = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+    }
+    facing = (way ?? 0) + (l.orientAngle ?? 0);
+  }
+  if (l.moves && l.moves.what !== 'glow' && !l.skipTransform) {
+    const by = soundOn(sc, l);
+    if (l.moves.what === 'size') scale = scale.map((v) => v * (1 + by));
+    else position = position.map((v, d) => (d === 1 ? v - by * sc.comp.h * 0.25 : v));
+  }
   return {
     anchor: vecAt(tr.anchor, defAnchor, p),
-    position: vecAt(tr.position, [sc.comp.w / 2, sc.comp.h / 2, 0], p),
-    scale: vecAt(tr.scale, [100, 100, 100], p),
-    rotation: numAt(tr.rotation, 0, p),
+    position,
+    scale,
+    rotation: numAt(tr.rotation, 0, p) + facing,
     rotationX: numAt(tr.rotationX, 0, p),
     rotationY: numAt(tr.rotationY, 0, p),
     opacity: numAt(tr.opacity, 100, p),
@@ -311,8 +338,10 @@ const layerEnv = (sc: Scene, l: Layer): Env => {
   return {
     thisComp,
     thisLayer: self,
-    beat: numAt(l.beat, 0, { t: localTime(l, sc.t) }),
-    audioLevel: numAt(l.audioLevel, 0, { t: localTime(l, sc.t) }),
+    beat: l.beat ? numAt(l.beat, 0, { t: localTime(l, sc.t) }) : 100 * heardAt(sc.opts.heard, 'beat', sc.opts.heardTime ?? sc.t),
+    audioLevel: l.audioLevel ? numAt(l.audioLevel, 0, { t: localTime(l, sc.t) }) : 100 * heardAt(sc.opts.heard, 'music', sc.opts.heardTime ?? sc.t),
+    music: 100 * heardAt(sc.opts.heard, 'music', sc.opts.heardTime ?? sc.t),
+    voice: 100 * heardAt(sc.opts.heard, 'voice', sc.opts.heardTime ?? sc.t),
     index,
     inPoint: layerIn(l),
     outPoint: layerOut(l, sc.comp),
@@ -447,8 +476,17 @@ const animatorReach = (l: Layer, letters: number, size: number, pc: PropCtx) => 
   return { x: x + (grow - 1) * size, y: y + (grow - 1) * size };
 };
 
+/** A new model's size: near half of the picture's shorter side. */
+export const modelSize = (comp: Pick<Comp, 'w' | 'h'>) => Math.round(Math.min(comp.w, comp.h) * 0.55);
+
 /** The layer's own box. `tight`: round what is seen (the editor's handles), not the sheet it is drawn on. */
 const contentBox = (sc: Scene, l: Layer, pc: PropCtx, measure: Ctx2D, tight = false): { x: number; y: number; w: number; h: number } => {
+  if (l.model) {
+    // Its middle is the layer's own place.
+    const side = numAt(l.model.size, modelSize(sc.comp), pc);
+    const [w, h] = modelBox(l.model.src, side) ?? (l.model.dims ?? [1, 1]).map((d) => d * side);
+    return { x: -w / 2, y: -h / 2, w, h };
+  }
   const size = contentSize(l, sc);
   if (size) return { x: 0, y: 0, ...size };
   if (l.text) {
@@ -572,13 +610,94 @@ const drawContent = (sc: Scene, l: Layer, pc: PropCtx, ctx: Ctx2D, pxScale: numb
     const res = Math.max(0.05, pxScale);
     const sub = borrowCanvas(a.w * res, a.h * res);
     if (!sub) return;
-    renderComp(sub.ctx, { ...a, assets: sc.opts.assets }, nt, a.w * res, a.h * res, { ...sc.opts, depth: (sc.opts.depth ?? 0) + 1, only: undefined });
+    renderComp(sub.ctx, { ...a, assets: sc.opts.assets }, nt, a.w * res, a.h * res, { ...sc.opts, depth: (sc.opts.depth ?? 0) + 1, only: undefined, heardTime: sc.opts.heardTime ?? sc.t });
     ctx.drawImage(sub.canvas as CanvasImageSource, 0, 0, a.w, a.h);
     returnCanvas(sub);
   }
 };
 
 const fxCtx = (sc: Scene, pc: PropCtx, w: number, h: number, s: number) => ({ w, h, s, pc });
+
+/** A 3D model with its own lights, and its shadow and mirror picture on an unseen floor under it. */
+const modelSample = (sc: Scene, l: Layer, pc: PropCtx, ctx: Ctx2D, M: M4, w: number, h: number, s: number, cam: Cam) => {
+  const m = l.model!;
+  if (!modelLoaded(m.src)) {
+    const trouble = modelTrouble(m.src);
+    if (trouble) sc.opts.errors?.add(`${m.name ?? 'The 3D model'}: ${trouble}`);
+    else void loadModel(m.src);
+    return;
+  }
+  const size = Math.max(1, numAt(m.size, modelSize(sc.comp), pc));
+  const spin = numAt(m.spin, 0, pc) * pc.t;
+  const at = spin ? mul(M, rotateY(spin)) : M;
+  const named = m.animation === undefined ? 0 : (m.animations ?? []).findIndex((a) => a.name === m.animation);
+  const middle = applyM(M, 0, 0, 0);
+  const source = vecAt(l.lightPosition, [middle[0] - sc.comp.w * 0.45, middle[1] - sc.comp.w * 0.5, middle[2] - sc.comp.w * 0.7], pc);
+  const strength = (v: number[] | undefined, by: number) => v && [...v.slice(0, 3), v[3] * by];
+  const look: ModelLook = {
+    animation: named,
+    time: (pc.t * numAt(m.speed, 100, pc)) / 100,
+    surroundings: m.surroundings ?? 'studio',
+    exposure: Math.max(0, numAt(m.brightness, 100, pc) / 100),
+    light: {
+      at: [source[0], source[1], source[2] ?? -sc.comp.w],
+      to: middle,
+      kind: l.lightType === 'spot' ? 2 : l.lightType === 'point' ? 1 : 0,
+      cone: Math.cos((Math.max(1, Math.min(179, numAt(l.spotAngle, 45, pc))) * Math.PI) / 360),
+      color: rgbOf(l.lightColor === undefined ? undefined : propAt(l.lightColor, '#ffffff', pc)) ?? [1, 1, 1],
+      strength: Math.max(0, numAt(l.lighting, 60, pc) / 100) * 1.5,
+    },
+    fill: strength(lightOf(l.fillLight, l.fillColor, pc), 1.4),
+    fillAt: vecAt(l.fillPosition, [sc.comp.w * 1.1, sc.comp.h * 0.8, -sc.comp.w * 0.5], pc).slice(0, 3),
+    rim: lightOf(l.rimLight, l.rimColor, pc),
+  };
+  const [shade, mirror] = [l.floorShadow, l.floorReflection].map((p) => Math.max(0, Math.min(1, numAt(p, 0, pc) / 100)));
+  if (shade > 0 || mirror > 0) {
+    const [bw, bh, bd] = modelBox(m.src, size)!;
+    const corners = [-0.5, 0.5].flatMap((x) => [-0.5, 0.5].flatMap((y) => [-0.5, 0.5].map((z) => applyM(at, x * bw, y * bh, z * bd))));
+    const floor = Math.max(...corners.map((p) => p[1]));
+    const under = borrowCanvas(w, h);
+    if (under) {
+      if (shade > 0) {
+        // Laid flat along the light, which always comes from over the floor.
+        const from = look.light.at.map((v, k) => v - middle[k]);
+        const down = -Math.max(0.35 * Math.hypot(from[0], from[2]), Math.abs(from[1]), 1e-6);
+        const [sx, sz] = [from[0] / down, from[2] / down];
+        const lay: M4 = [1, 0, 0, 0, -sx, 0.0001, -sz, 0, 0, 0, 1, 0, sx * floor, floor * 0.9999, sz * floor, 1];
+        if (drawModel(under.ctx, m.src, mul(lay, at), size, cam, s, { ...look, shadow: true })) {
+          ctx.save();
+          ctx.globalAlpha = shade * 0.8;
+          ctx.filter = `blur(${Math.max(1, size * 0.02 * s)}px)`;
+          ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+          ctx.restore();
+        }
+      }
+      if (mirror > 0) {
+        under.ctx.setTransform(1, 0, 0, 1, 0, 0);
+        under.ctx.clearRect(0, 0, w, h);
+        const flip: M4 = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * floor, 0, 1];
+        if (drawModel(under.ctx, m.src, mul(flip, at), size, cam, s, look)) {
+          const y = project(cam, sc.comp, [middle[0], floor, middle[2]])[1] * s;
+          const high = Math.max(20, ...corners.map((p) => y - project(cam, sc.comp, p)[1] * s));
+          const fade = under.ctx.createLinearGradient(0, y, 0, y + high * 0.85);
+          fade.addColorStop(0, 'rgba(0,0,0,1)');
+          fade.addColorStop(1, 'rgba(0,0,0,0)');
+          under.ctx.globalCompositeOperation = 'destination-in';
+          under.ctx.fillStyle = fade;
+          under.ctx.fillRect(0, 0, w, h);
+          under.ctx.globalCompositeOperation = 'source-over';
+          ctx.save();
+          ctx.globalAlpha = mirror;
+          ctx.filter = `blur(${Math.max(0.3, 1.2 * s)}px)`;
+          ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+          ctx.restore();
+        }
+      }
+      returnCanvas(under);
+    }
+  }
+  if (!drawModel(ctx, m.src, at, size, cam, s, look)) sc.opts.errors?.add(`${m.name ?? 'The 3D model'}: 3D models need a graphics card with WebGL 2, which is not there`);
+};
 
 /**
  * One sample of a layer at comp time t, on a comp-sized canvas (`s` device
@@ -592,6 +711,10 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
   const pc = propCtx(scene, l, lt);
   const M = pose ?? worldMatrix(scene, l, t);
   const ctx = pic.ctx;
+  if (l.type === 'model') {
+    if (l.model?.src) modelSample(scene, l, pc, ctx, M, w, h, s, cam ?? cameraAt(scene));
+    return pic;
+  }
   if (l.threeD && cam) {
     // Rasterize once in local space, including masks, before projecting the material.
     const box = contentBox(scene, l, pc, ctx);
@@ -795,7 +918,31 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
     if (e.type === 'echo' || e.type === 'posterizeTime') continue;
     applyEffect(pic, e, fxCtx(scene, pc, w, h, s));
   }
+  if (l.moves?.what === 'glow') {
+    const by = soundOn(sc, l);
+    if (by > 0.01) glowOver(pic, by, w, h);
+  }
   return pic;
+};
+/** Light round what is drawn, `by` of the brightest (0-1): its own picture softened and laid over it. */
+const glowOver = (pic: Pic, by: number, w: number, h: number) => {
+  // Softened small: a soft picture loses nothing by it, and it takes no time without a graphics card.
+  const small = Math.min(1, 480 / Math.max(w, h));
+  const [sw, sh] = [Math.max(1, Math.round(w * small)), Math.max(1, Math.round(h * small))];
+  const soft = borrowCanvas(sw, sh);
+  if (!soft) return;
+  soft.ctx.filter = `blur(${Math.max(1, sw * 0.018).toFixed(1)}px)`;
+  soft.ctx.drawImage(pic.canvas as CanvasImageSource, 0, 0, w, h, 0, 0, sw, sh);
+  soft.ctx.filter = 'none';
+  pic.ctx.save();
+  pic.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  pic.ctx.globalCompositeOperation = 'lighter';
+  for (let left = by * 1.6; left > 0.01; left -= 1) {
+    pic.ctx.globalAlpha = Math.min(1, left);
+    pic.ctx.drawImage(soft.canvas as CanvasImageSource, 0, 0, sw, sh, 0, 0, w, h);
+  }
+  pic.ctx.restore();
+  returnCanvas(soft);
 };
 
 /** A layer's picture with motion blur and echo: samples over time, averaged or stacked. */
@@ -817,7 +964,7 @@ const stillMemo = new WeakMap<Layer, boolean>();
 const isStill = (sc: Scene, l: Layer, depth = 0): boolean => {
   const memo = stillMemo.get(l);
   if (memo !== undefined) return memo;
-  let still = depth < 20 && l.type !== 'precomp' && l.type !== 'adjustment' && !l.threeD && !l.particles && !l.image?.clip && !l.image?.frames?.length && !timeBound(l);
+  let still = depth < 20 && !l.moves && l.type !== 'precomp' && l.type !== 'adjustment' && !l.threeD && !l.particles && !l.image?.clip && !l.image?.frames?.length && !timeBound(l);
   if (still && l.parent) {
     const p = sc.byId.get(l.parent);
     still = !p || isStill(sc, p, depth + 1);
@@ -831,6 +978,7 @@ const ready = (l: Layer) => {
     const img = plates.get(l.image)?.get(l.image.src) ?? images.get(l.image.src);
     if (!img || img === 'loading' || img === 'failed') return false;
   }
+  if (l.model && !modelLoaded(l.model.src)) return false;
   if (l.text && typeof document !== 'undefined' && document.fonts) {
     try {
       if (!document.fonts.check(`${l.text.italic ? 'italic ' : ''}${l.text.weight ?? 700} 40px "${(l.text.font ?? 'Montserrat').replace(/"/g, '')}"`)) return false;
@@ -1037,8 +1185,8 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
   const W = Math.max(1, Math.round(w));
   const H = Math.max(1, Math.round(h));
   const assets = opts.assets ?? (comp as Comp).assets;
-  const o: RenderOpts = { ...opts, assets };
   const t = comp.loop && comp.duration > 0 ? ((tIn % comp.duration) + comp.duration) % comp.duration : tIn;
+  const o: RenderOpts = opts.depth ? { ...opts, assets } : { ...opts, assets, heard: heardOf(comp), heardTime: undefined };
   const s = W / comp.w;
   const pool = sharedPool(W, H);
   const graph = !o.only && comp.flow ? flowOrder(comp.flow) : undefined
@@ -1248,7 +1396,7 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
 export const layerHandles = (comp: Comp, id: string, t: number) => {
   const l = comp.layers.find((x) => x.id === id);
   if (!l) return null;
-  const sc: Scene = { comp, t, opts: { assets: comp.assets }, byId: new Map(comp.layers.map((x) => [x.id, x])) };
+  const sc: Scene = { comp, t, opts: { assets: comp.assets, heard: heardOf(comp) }, byId: new Map(comp.layers.map((x) => [x.id, x])) };
   const M = worldMatrix(sc, l, t);
   const lt = localTime(l, t);
   const tr = transformAt(sc, l, lt);

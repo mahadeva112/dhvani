@@ -1,5 +1,5 @@
 /*
- * Effects made by AI apps (MCP tool dhvani_app_effects): the code checked
+ * Effects and transitions made by AI apps (MCP tool dhvani_app_effects): the code checked
  * (services/comp/made.ts), built and timed on this computer's graphics card,
  * drawn on three samples for the AI app to look at, and kept under a name.
  */
@@ -7,10 +7,11 @@
 import { makeCanvas } from './comp/canvas.ts';
 import { madeUniforms } from './comp/effects.ts';
 import { gpuAvailable, madeFault, timeMade } from './comp/gpu.ts';
-import { MAX_CODE, MAX_SETTINGS, checkMade, cleanMade, type MadeEffect, type MadeSetting } from './comp/made.ts';
+import { MAX_CODE, MAX_SETTINGS, checkMade, checkTransition, cleanMade, cleanTransition, isTransitionCode, type MadeEffect, type MadeSetting } from './comp/made.ts';
 import { normalizeComp, type Comp, type Layer } from './comp/model.ts';
 import { renderComp } from './comp/render.ts';
-import { deleteEffect, findEffect, loadEffects, saveEffect } from './effectStore.ts';
+import { deleteEffect, findEffect, loadEffects, saveEffect, transitionsNow } from './effectStore.ts';
+import { cleanJoin, drawJoin, READY_JOINS, type Join } from './joins.ts';
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
@@ -73,6 +74,71 @@ const sheet = async (made: MadeEffect, p: Record<string, unknown>, times: number
   return canvas.toDataURL('image/jpeg', 0.88).split(',')[1];
 };
 
+/** Two shots for a transition's samples: a person in one light, then another place. */
+const shots = (): [Comp, Comp] => [normalizeComp({ w: 640, h: 360, fps: 30, duration: 10, bg: '#1a1d26', layers: scene })!, normalizeComp({ w: 640, h: 360, fps: 30, duration: 10, bg: '#0d2b26', layers: [
+  { ...words, text: { text: 'ধ্যান', font: 'Montserrat', weight: 800, size: 120, fill: '#0c1a18', justify: 'center' }, transform: { position: [320, 230] } },
+  { id: 'moon', type: 'shape', shapes: [{ ty: 'star', points: 6, outerRadius: 90, innerRadius: 46 }, { ty: 'fill', color: '#ff7d5c' }] as never, transform: { position: [140, 110] } },
+  { id: 'sky', type: 'solid', solid: { color: '#ffffff', w: 640, h: 360 }, effects: [{ type: 'gradientRamp', p: { start: [0, 0], startColor: '#8ff0d0', end: [640, 360], endColor: '#2f9be0' } }] },
+] })!];
+/** How far a transition is in its samples. */
+export const STEPS = [0.1, 0.3, 0.45, 0.55, 0.7, 0.9];
+/** A transition at six moments, three to a row, as one JPEG in base64. */
+const passing = async (join: Join): Promise<string> => {
+  const canvas = document.createElement('canvas');
+  canvas.width = W * 3 + 8;
+  canvas.height = H * 2 + 4;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await document.fonts?.load('800 60px Montserrat').catch(() => undefined);
+  const [a, b] = shots().map((comp) => {
+    const pic = makeCanvas(W, H)!;
+    renderComp(pic.ctx, comp, 0, W, H);
+    return pic.canvas as CanvasImageSource;
+  });
+  const errors = new Set<string>();
+  for (const [n, progress] of STEPS.entries()) {
+    const cell = makeCanvas(W, H)!;
+    const after = progress >= 0.5;
+    cell.ctx.drawImage(after ? b : a, 0, 0);
+    drawJoin(cell, after ? a : b, join, { progress, after, time: progress * 0.8 }, errors);
+    ctx.drawImage(cell.canvas as CanvasImageSource, (n % 3) * (W + 4), Math.floor(n / 3) * (H + 4));
+  }
+  if (errors.size) throw new Error([...errors][0]);
+  return canvas.toDataURL('image/jpeg', 0.88).split(',')[1];
+};
+const triedTransition = async (raw: Record<string, unknown>, args: Record<string, unknown>) => {
+  const wrong = checkTransition(raw);
+  if (wrong) throw new Error(`Not kept, the code was not run. ${wrong}`);
+  if (!gpuAvailable()) throw new Error('Made transitions are drawn by the graphics card, and WebGL 2 is not there on this computer (or Dhvani turned it off after a fault: starting it again may bring it back).');
+  const made = cleanTransition({ ...raw, id: raw.id || crypto.randomUUID() })!;
+  const values = (args.values && typeof args.values === 'object' ? args.values : {}) as Record<string, unknown>;
+  const strange = Object.keys(values).find((k) => !Object.hasOwn(made.settings, k));
+  if (strange) throw new Error(`values: there is no setting "${strange}". There are: ${Object.keys(made.settings).join(', ') || 'none'}.`);
+  const hd = makeCanvas(1920, 1080)!;
+  const ms = timeMade(made, { ...madeUniforms(made, values as never, { w: 1920, h: 1080, s: 1, pc: { t: 0.4 } }), progress: 0.5, dh_after: 0 }, hd);
+  if (ms === undefined) throw new Error(`Not kept. The graphics card did not take the code (the lines are those of your code): ${madeFault(made) ?? 'it could not be drawn'}`);
+  return { made, look: { picture: await passing({ made, p: values as never }), progress: STEPS, msAFullHdPicture: ms, ...(ms > SLOW_MS && { slow: `${ms} ms a picture is slow: the preview will stutter. Fewer turns of the loops make it quicker.` }) } };
+};
+const PUT_ON = 'On a cut of V1: dhvani_app_cut_effects {action: "set", at, transition: its name, seconds, p}. Between two clips: dhvani_app_edit_video_timeline {insert: {id, transition: "made", made: its name, p, seconds}}.';
+
+/** A transition of both pictures an AI app asks for by name: Dhvani's own or a made one, with what is set on it. */
+export const joinForAi = async (name: unknown, p: unknown): Promise<Join> => {
+  await loadEffects().catch(() => undefined);
+  const all = [...READY_JOINS, ...transitionsNow()];
+  const made = findEffect(all, str(name));
+  if (!made) throw new Error(`There is no transition called “${str(name)}”. There are: ${all.map((m) => m.name).join(', ')}.`);
+  const given = p && typeof p === 'object' ? (p as Record<string, unknown>) : {};
+  const strange = Object.keys(given).find((k) => !Object.hasOwn(made.settings, k));
+  if (strange) throw new Error(`${made.name} has no setting "${strange}". It has: ${Object.keys(made.settings).join(', ') || 'none'}.`);
+  return cleanJoin({ made, p: given })!;
+};
+/** The transitions of both pictures there are, as an AI app reads them. */
+export const joinsShown = async () => {
+  await loadEffects().catch(() => undefined);
+  return { ready: READY_JOINS.map(effectShown), made: transitionsNow().map(effectShown) };
+};
+
 /** Slower than this on a full HD picture, and the user is better told: an MP4 has 30 pictures a second to draw. */
 const SLOW_MS = 120;
 
@@ -101,10 +167,13 @@ const tried = async (raw: Record<string, unknown>, args: Record<string, unknown>
   };
 };
 
+const triedAny = (raw: Record<string, unknown>, args: Record<string, unknown>) => (isTransitionCode(raw.code) ? triedTransition(raw, args) : tried(raw, args));
+
 /** dhvani_app_effects in the window. */
 export const effectsForAi = async (args: Record<string, unknown>): Promise<unknown> => {
   const action = str(args.action) || 'read';
-  const all = await loadEffects();
+  const effects = await loadEffects();
+  const all = [...effects, ...transitionsNow()];
   const asked = str(args.effect);
   const one = () => {
     const found = findEffect(all, asked);
@@ -118,21 +187,21 @@ export const effectsForAi = async (args: Record<string, unknown>): Promise<unkno
   switch (action) {
     case 'read':
       if (asked) return one();
-      return { effects: all.map(effectShown), limits: { characters: MAX_CODE, settings: MAX_SETTINGS } };
+      return { effects: effects.map(effectShown), transitions: transitionsNow().map(effectShown), limits: { characters: MAX_CODE, settings: MAX_SETTINGS } };
     case 'try': {
-      const { look } = await tried(effectWith(asked ? one() : null, { name: 'Try', ...args }), args);
+      const { look } = await triedAny(effectWith(asked ? one() : null, { name: 'Try', ...args }), args);
       return { ...look, note: 'Nothing is kept yet: action make keeps it under a name.' };
     }
     case 'make': {
       free(str(args.name));
-      const { made, look } = await tried(effectWith(null, args), args);
+      const { made, look } = await triedAny(effectWith(null, args), args);
       await saveEffect(made);
-      return { kept: effectShown(made), ...look };
+      return { kept: effectShown(made), ...look, ...(isTransitionCode(made.code) && { note: PUT_ON }) };
     }
     case 'change': {
       const was = one();
       free(str(args.name), was.id);
-      const { made, look } = await tried(effectWith(was, args), args);
+      const { made, look } = await triedAny(effectWith(was, args), args);
       await saveEffect(made);
       return { kept: effectShown(made), ...look, note: 'Where it is on already it stays as it was: put it on again to use the changed one.' };
     }

@@ -24,7 +24,9 @@ import { CaptionPresetBar } from './CaptionPresetBar';
 import { ScriptPanel } from './ScriptPanel';
 import type { ScriptLine, ScriptVoice } from '../services/scriptCuts';
 import { TextPanel } from './TextPanel';
-import { TitlesPanel, TITLE_BEHIND, findTitles, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
+import { TitlesPanel, TITLE_BEHIND, TITLE_MINE, findTitles, keptOfTitle, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
+import { deleteMotion, loadMotions, useMotions } from '../services/motionStore';
+import { heldTime } from '../services/comp/controls';
 import { AiBar, useAiFollow, useAiLane } from './AiWorkParts';
 import { AiToolsIcon, AudioIcon, ChatIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
@@ -51,7 +53,10 @@ import { EASES, KeyEaseMenu } from './KeyedRange';
 import { ColourScopes } from './ColourScopes';
 import { markerHue, markerName, newMarker, sortMarkers } from './TimelineMarkers';
 import { lookAt, lookDef, lookMath, NEUTRAL_GRADE, newLook, normalizeGrade, windowAt, type LookGrade, type LookId, type VideoLook } from '../services/videoLooks';
-import { CUT_FX, setCutFx, type CutFx, type CutFxKind } from '../services/cutFx';
+import { CUT_FX, cutFxName, setCutFx, setCutJoin, type CutFx, type CutFxKind } from '../services/cutFx';
+import { deleteEffect, loadEffects, transitionsNow, useTransitions } from '../services/effectStore';
+import type { Join } from '../services/joins';
+import { joinById } from './JoinTiles';
 import { useSmoothCuts } from './SmoothCuts';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
@@ -159,6 +164,7 @@ import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { CAPTION_PRESETS, captionPresets, lookOnCaptions, lookPatch, motionOnCaptions, motionOnEvery, OWN_MOTION, styleForCue, withCaptionMotion, type CaptionStyle } from '../services/captionStyle';
 import type { SaidWord, SoundTrack, TrackSound, VideoGenerations } from '../services/videoEdit';
 import { KineticFromSpeech } from './KineticFromSpeech';
+import type { ProjectSound } from '../services/comp/heard';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
 import { useAppSpacing } from './AppSize';
 import { frameFromVideo } from './GenerateBoxes';
@@ -502,8 +508,6 @@ const sectionOf = (page: PageId) => SECTIONS.find((s) => s.pages.some((p) => p.i
 const SEARCH_SECTIONS: SectionId[] = ['media', 'titles', 'effects', 'color'];
 type MotionKind = (typeof MOTION_KINDS)[number];
 const CLIP_FX_SUBS: LibrarySub[] = clipFxKinds().map((k) => ({ ...k, label: k.id }));
-const TRANSITION_SUBS: LibrarySub[] = transitionKinds(true).map((k) => ({ ...k, label: k.id }));
-const TRANSITION_SUBS_NO_V1: LibrarySub[] = transitionKinds(false).map((k) => ({ ...k, label: k.id }));
 /** The kinds whose own kinds list beside the rail (Mock D). */
 type TreeParent = 'titles' | 'text' | EffectsPageId;
 /** The three under Effects, in one tree. */
@@ -708,6 +712,8 @@ export const VideoEditWindow: React.FC<{
   onCaptionStyleChange: (style: CaptionStyle) => void;
   /** The dub's words in time order, for lighting the word being said. */
   captionSaidWords: SaidWord[];
+  /** The project's words, music and voice, for titles made in Motion that follow them. */
+  compSound?: ProjectSound | null;
   /** Where measuring the dub's words stands, while the highlight is on. */
   wordTiming: WordTimingState;
   onSeek: (t: number) => void;
@@ -856,6 +862,7 @@ export const VideoEditWindow: React.FC<{
   captionStyle,
   onCaptionStyleChange,
   captionSaidWords,
+  compSound = null,
   wordTiming,
   onSeek,
   onTogglePlay,
@@ -2216,7 +2223,18 @@ export const VideoEditWindow: React.FC<{
   const [searchKind, setSearchKind] = useState<PanelId | null>(null);
   /** Searching inside Titles or Effects (its kind picked in the rail): the list counts what the search finds in each kind. */
   const kindQuery = searchKind === 'titles' || searchKind === 'motion' ? libraryQuery.trim() : '';
-  const titleSubs = useMemo<LibrarySub[]>(() => titleKindCounts(kindQuery).map(({ id, count }) => ({ id, label: id, count, gapBefore: id === TITLE_BEHIND })), [kindQuery]);
+  /** The user's own titles, kept in Motion or by an AI app: in the list as soon as there is one. */
+  const keptMotions = useMotions();
+  useEffect(() => {
+    void loadMotions().catch(() => undefined);
+    // The transitions AI apps made, for the Library's list.
+    void loadEffects().catch(() => undefined);
+  }, []);
+  const titleSubs = useMemo<LibrarySub[]>(
+    () => titleKindCounts(kindQuery).map(({ id, count }, n, all) => ({ id, label: id, count, gapBefore: id === TITLE_BEHIND || (n === 1 && all[0].id === TITLE_MINE) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [kindQuery, keptMotions]
+  );
   const motionSubs = useMemo<LibrarySub[]>(
     () => motionKindCounts(kindQuery).map(({ id, count }, i) => ({ id, label: id, count, gapBefore: i === 2 })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -3265,7 +3283,7 @@ export const VideoEditWindow: React.FC<{
         })}
         {/* What is on each cut: a small mark on it. */}
         {cutFx.filter((fx) => onScreen(fx.at - 0.5, fx.at + 0.5)).map((fx) => (
-          <span key={`fx${fx.id}`} data-cut-fx={fx.kind} title={`${CUT_FX.find((k) => k.kind === fx.kind)?.label} on this cut: right-click the cut to change it`} className={`absolute top-1/2 z-[8] w-4 h-4 -ml-2 -mt-2 rounded-[3px] grid place-items-center border border-white/80 text-white pointer-events-none ${fx.kind === 'smooth' ? 'bg-teal-600' : 'bg-slate-900'}`} style={{ left: `${pct(fx.at)}%` }}>
+          <span key={`fx${fx.id}`} data-cut-fx={fx.kind} title={`${cutFxName(fx)} on this cut: right-click the cut to change it`} className={`absolute top-1/2 z-[8] w-4 h-4 -ml-2 -mt-2 rounded-[3px] grid place-items-center border border-white/80 text-white pointer-events-none ${fx.kind === 'smooth' ? 'bg-teal-600' : 'bg-slate-900'}`} style={{ left: `${pct(fx.at)}%` }}>
             <Blend className="w-2.5 h-2.5" />
           </span>
         ))}
@@ -4948,7 +4966,8 @@ export const VideoEditWindow: React.FC<{
   /** Room for the list beside the rail and still two cards across (a title card is 128 px at least, an effect 96). */
   const listFits = effectsTree ? libraryShown - railWidth - EFFECTS_TREE_WIDTH >= 180 : libraryShown - railWidth - SUB_LIST_WIDTH >= (panel === 'titles' || panel === 'text' ? 290 : 226);
   const subsShown: 'list' | 'bar' = !subFolded && listFits ? 'list' : 'bar';
-  const transitionSubs = onCutFxChange ? TRANSITION_SUBS : TRANSITION_SUBS_NO_V1;
+  const madeTransitions = useTransitions().length;
+  const transitionSubs = useMemo<LibrarySub[]>(() => transitionKinds(Boolean(onCutFxChange), madeTransitions).map((k) => ({ ...k, label: k.id })), [Boolean(onCutFxChange), madeTransitions]); // eslint-disable-line react-hooks/exhaustive-deps
   const effectsPages = [
     { id: 'motion', label: 'Text animations', subs: motionSubs, total: motionSubs.slice(2).reduce((n, s) => n + s.count, 0) },
     { id: 'clipfx', label: 'Clip effects', subs: CLIP_FX_SUBS, total: CLIP_FX_SUBS.reduce((n, s) => n + s.count, 0) },
@@ -5412,6 +5431,24 @@ export const VideoEditWindow: React.FC<{
         },
       };
     }
+    if (kind === 'join') {
+      const made = joinById(id);
+      if (!made) return none('');
+      const track = Number.isFinite(vTrack) && vTrack >= 2 ? vTrack : undefined;
+      if (track)
+        return {
+          label: `On the cut nearest ${formatTimecode(time)} on V${track}`,
+          ok: true,
+          el: row,
+          apply: () => {
+            if (!insertLane.joinAt({ made }, time, track)) setEditNote('Drop a transition on a cut between two clips (within a second of it).');
+            else setFocus('clip');
+          },
+        };
+      const at = [...v1CutTimes].sort((a, b) => Math.abs(a - time) - Math.abs(b - time))[0];
+      if (at === undefined || Math.abs(at - time) > 1 || !onCutFxChange) return none('Drop it on a cut, of V1 or between two clips (within a second of it).');
+      return { label: `On the V1 cut at ${formatTimecode(at)}`, ok: true, el: row, apply: () => onCutFxChange(setCutJoin(cutFx, at, { made })) };
+    }
     if (kind === 'cutfx') {
       const cuts = v1CutTimes;
       const at = [...cuts].sort((a, b) => Math.abs(a - time) - Math.abs(b - time))[0];
@@ -5516,8 +5553,46 @@ export const VideoEditWindow: React.FC<{
     });
   };
   /** A transition pointed at: the cut nearest the playhead plays with it, a second either side, over and over. */
-  const previewTransition = (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | null) => {
+  /** V1's cut nearest the playhead and how far it is, or none. */
+  const nearV1Cut = () => {
+    const at = [...v1CutTimes].sort((a, b) => Math.abs(a - clock.currentTime) - Math.abs(b - clock.currentTime))[0];
+    return at === undefined ? null : { at, far: Math.abs(at - clock.currentTime) };
+  };
+  /** Whether a transition of both pictures goes between two clips rather than on V1: their cut is the nearer one. */
+  const joinOnClips = () => {
+    const clips = insertLane.cutDistance();
+    const own = onCutFxChange ? nearV1Cut() : null;
+    return clips !== null && (!own || own.far > 1 || clips <= own.far);
+  };
+  const addJoin = (join: Join, every: boolean) => {
+    if (every && onCutFxChange) {
+      if (!v1CutTimes.length) return setEditNote('V1 has no cuts yet: cut it with the Blade, or Scene detect (⋯) to cut it at every shot change.');
+      onCutFxChange(v1CutTimes.reduce((list, at) => setCutJoin(list, at, join), cutFx));
+      return setEditNote(`${join.made.name} on all ${v1CutTimes.length} V1 cuts.`);
+    }
+    if (joinOnClips()) {
+      if (insertLane.joinAt(join)) setFocus('clip');
+      return;
+    }
+    if (!onCutFxChange) return;
+    const near = nearV1Cut();
+    // With no cut within a second, on the playhead itself (a shot change V1 is not cut at).
+    const at = near && near.far <= 1 ? near.at : clock.currentTime;
+    onCutFxChange(setCutJoin(cutFx, at, join));
+    setEditNote(near && near.far <= 1 ? '' : `Put at the playhead (${formatTimecode(at)}): no cut within a second of it.`);
+  };
+  const previewTransition = (p: { kind: TransitionKind; label: string } | { cutFx: CutFxKind; label: string } | { join: Join; label: string } | null) => {
     if (!p) return showLibPreview(null);
+    if ('join' in p) {
+      if (joinOnClips()) {
+        const made = insertLane.joinPreview(p.join);
+        if (made) showLibPreview({ label: p.label, inserts: made.clips, plays: made.at });
+        return;
+      }
+      const near = nearV1Cut();
+      if (near && near.far <= 1.5) showLibPreview({ label: p.label, cutFx: setCutJoin(cutFx, near.at, p.join), plays: near.at });
+      return;
+    }
     if ('kind' in p) {
       const made = insertLane.transitionPreview(p.kind);
       if (made) showLibPreview({ label: p.label, inserts: made.clips, plays: made.at });
@@ -5642,6 +5717,7 @@ export const VideoEditWindow: React.FC<{
             onAdd={(kind) => {
               if (insertLane.transitionAtPlayhead(kind)) setFocus('clip');
             }}
+            onJoin={addJoin}
             query={extra?.query}
             kind={librarySub.transitions}
             onOnly={(k) => setLibrarySub((was) => ({ ...was, transitions: k }))}
@@ -6326,7 +6402,7 @@ export const VideoEditWindow: React.FC<{
   const [cutPlaying, setCutPlaying] = useState<string | null>(null);
   const playCut = (fx: CutFx | null) => {
     setCutPlaying(fx?.id ?? null);
-    showLibPreview(fx ? { label: CUT_FX.find((k) => k.kind === fx.kind)?.label ?? 'Cut', cutFx, plays: fx.at } : null);
+    showLibPreview(fx ? { label: cutFxName(fx), cutFx, plays: fx.at } : null);
   };
   /** The right-click menu of a cut on V1. */
   const [cutMenu, setCutMenu] = useState<{ at: number; x: number; y: number } | null>(null);
@@ -7501,6 +7577,7 @@ export const VideoEditWindow: React.FC<{
       <PageScrollLock />
 
       {motionItem?.comp&&createPortal(<CompEditor fresh={motionItem===draftMotion} backdrop={motionBackdrop(motionItem)} comp={motionItem.comp} words={motionItem.sub} title={motionItem.sub}
+        sound={compSound} from={motionItem.start} length={motionItem.end-motionItem.start} at={heldTime(motionItem.comp,(clock.currentTime-motionItem.start)*1000,(motionItem.end-motionItem.start)*1000)/1000}
         onChange={comp=>{
          if(draftMotion&&!textsRef.current.some(t=>t.id===motionItem.id)){
           onTextsChange([...textsRef.current,{...motionItem,comp}].sort((a,b)=>a.start-b.start))
@@ -7651,6 +7728,7 @@ export const VideoEditWindow: React.FC<{
                   insertOver={ownColored ? <VideoInsertPicture own clips={poolTools.playback((preview?.inserts ?? inserts).map(asRendered))} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
                   looks={preview?.look ? [...looks, preview.look] : looks}
                   cutFx={preview?.cutFx ?? cutFx}
+                  removed={trimNow.removed ?? NO_SPANS}
                   move={v1}
                   moveKeys={v1Keys}
                   fx={v1.fx}
@@ -7689,6 +7767,7 @@ export const VideoEditWindow: React.FC<{
                     })()}
                     selectedTextId={shown === 'text' ? selectedTextId : null}
                     onTextDrag={onTextDrag}
+                    onTextOpen={(id) => openInMotion.current(id)}
                     onTextPick={(id) => {
                       setSelectedTextId(id);
                       setFocus('text');
@@ -8333,6 +8412,8 @@ export const VideoEditWindow: React.FC<{
                     ? { label: shown === 'caption' && picked >= 0 && !everyCaption ? `Use on ${captionsPicked}` : 'Use on every caption', icon: Plus, on: () => el.click() }
                     : kind === 'transition'
                       ? { label: 'Add on the cut at the playhead', icon: Plus, on: () => el.click() }
+                      : kind === 'join'
+                        ? { label: 'Add on the cut at the playhead', icon: Plus, on: () => el.click() }
                       : kind === 'cutfx'
                         ? { label: 'Add on the V1 cut at the playhead', icon: Plus, on: () => el.click() }
                         : { label: 'Add at the playhead', icon: Plus, on: () => el.click() };
@@ -8343,9 +8424,15 @@ export const VideoEditWindow: React.FC<{
                   const found = icons?.find((i) => i.id === iconId);
                   if (found) addIcon(libraryIcon(found, look === 'filled' ? 'filled' : 'line'), clock.currentTime, besideText);
                 } }] : []),
-                ...(kind === 'cutfx' ? [{ label: 'Add on every V1 cut', icon: Scissors, on: () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })) }] : []),
+                ...(kind === 'cutfx' || kind === 'join' ? [{ label: 'Add on every V1 cut', icon: Scissors, on: () => el.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })) }] : []),
               ];
-              const groups: MenuItem[][] = [[add, ...more]];
+              const own = kind === 'title' ? keptOfTitle(id) : undefined;
+              const ownJoin = kind === 'join' ? transitionsNow().find((m) => m.id === id) : undefined;
+              const groups: MenuItem[][] = [
+                [add, ...more],
+                ...(ownJoin ? [[{ label: 'Delete it for good', icon: Trash2, danger: true, on: () => void deleteEffect(ownJoin.id).then(() => setEditNote(`“${ownJoin.name}” is deleted. Cuts that have it keep it.`), () => setEditNote('It could not be deleted. Try again.')) }]] : []),
+                ...(own ? [[{ label: 'Delete it for good', icon: Trash2, danger: true, on: () => void deleteMotion(own.id).then(() => setEditNote(`“${own.name}” is deleted. Titles made from it stay.`), () => setEditNote('It could not be deleted. Try again.')) }]] : []),
+              ];
               return <PopupMenu x={cardMenu.x} y={cardMenu.y} title={el.title.split('\n')[0] || 'Card'} label="Library card: menu" groups={groups} onClose={() => setCardMenu(null)} />;
             })()}
             {laneMenu && (() => {
@@ -8353,10 +8440,11 @@ export const VideoEditWindow: React.FC<{
               return built ? <PopupMenu x={laneMenu.x} y={laneMenu.y} title={built.title} label={`${built.title}: menu`} groups={built.groups} onClose={() => setLaneMenu(null)} /> : null;
             })()}
             {cutMenu && (() => {
-              const now = cutFx.find((fx) => Math.abs(fx.at - cutMenu.at) <= 0.02)?.kind ?? null;
+              const here = cutFx.find((fx) => Math.abs(fx.at - cutMenu.at) <= 0.02);
+              const now = here?.kind ?? null;
               const put = (kind: CutFxKind | null) => onCutFxChange?.(setCutFx(cutFx, cutMenu.at, kind));
               const groups: MenuItem[][] = [
-                ...(onCutFxChange ? [[{ label: 'Cut', on: () => put(null), checked: now === null }, ...CUT_FX.map((k) => ({ label: k.label, on: () => put(k.kind), checked: now === k.kind }))]] : []),
+                ...(onCutFxChange ? [[{ label: 'Cut', on: () => put(null), checked: now === null }, ...CUT_FX.map((k) => ({ label: k.label, on: () => put(k.kind), checked: now === k.kind })), ...(here?.join ? [{ label: cutFxName(here), on: () => undefined, checked: true }] : [])]] : []),
                 ...(onArrangeV1 ? [[{ label: 'Trim this cut', icon: SquareSplitHorizontal, shortcut: 'T', on: () => void openTrim.current({ track: 1, at: cutMenu.at }) }]] : []),
                 [{ label: 'Join the two pieces', icon: Link2, on: () => v1Ops.current.join(cutMenu.at) }],
               ];

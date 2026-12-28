@@ -25,6 +25,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
   const projectId = z.string().optional().describe('Leave out for the open project.');
   const secs = z.number().min(0).optional();
   const OUTSIDE = { ...CHANGE, openWorldHint: true };
+  const LOOK = { ...CHANGE, readOnlyHint: true };
   const reg = (name, title, description, inputSchema, annotations, call) =>
     server.registerTool(name, { title, description, inputSchema, annotations }, tool(async (args) => text(await call(args))));
   const plain = (name, command, title, description, inputSchema, annotations = CHANGE) => reg(name, title, description, inputSchema, annotations, (a) => inApp(command, a));
@@ -127,6 +128,11 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
       leaveOut: z.array(z.enum(['place', 'color', 'key', 'letters', 'caps', 'behind', 'motion', 'cues', 'title', 'fonts', 'fit', 'logo', 'fade', 'card', 'pace', 'look', 'music'])).optional(),
       filePath: z.string().optional().describe('Absolute path of the logo\'s picture, for save and change.'),
       cardPath: z.string().optional().describe('Absolute path of the end card\'s picture or video, for save and change.') });
+  plain('dhvani_app_comp_sound', 'comp_sound', 'What is heard, to animate to',
+    'The words that are said (the dub\'s, or the original\'s in a project with no dub), each with its second on the timeline, the music\'s beats, and how loud the music and the voice are each half second. ' +
+      'textId: over that motion comp; else from and to (seconds; a minute from from when to is left out, ten minutes at most). ' +
+      'For a layer that comes in on a word (cue) or moves with the beat or the voice (moves): dhvani_app_comp_presets {part: "sound"} says how. Changes nothing. Free.',
+    { projectId, textId: z.string().optional(), from: secs, to: secs }, LOOK);
   plain('dhvani_app_say_it', 'say_it', 'Animate a text by saying it',
     'Makes or changes one text on the picture from a sentence, such as: "Inner Peace" drops in letter by letter, gold, stays 3 seconds. Words to show go in quotes. ' +
       'say with textId changes that text; without it a new one is made at at. quick (slower, faster, bigger, smaller) with textId needs no model. Otherwise it uses the AI model set in Dhvani.',

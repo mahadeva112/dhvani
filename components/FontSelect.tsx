@@ -44,8 +44,10 @@ export const FontSelect: React.FC<{
     ];
     if (!script) return listed;
     const draws = `Draws ${script.name}`;
+    // One that comes with Dhvani may not be loaded yet, and then measures as if it had none of them.
+    const comesWith = new Set((SCRIPT_FONTS[script.name] ?? []).filter((f) => BUNDLED_FONTS.some((b) => b.family === f)));
     const not = `No ${script.name} letters: shows the system font`;
-    const marked = listed.map((o) => (fontDrawsScript(o.value, script) ? { ...o, group: draws } : { ...o, group: not, hint: o.hint ?? `no ${script.name}` }));
+    const marked = listed.map((o) => ((comesWith.has(o.value) || fontDrawsScript(o.value, script)) ? { ...o, group: draws } : { ...o, group: not, hint: o.hint ?? `no ${script.name}` }));
     return [...marked.filter((o) => o.group === draws), ...marked.filter((o) => o.group !== draws)];
   }, [system, value, script]);
   // Reading the fonts may ask for permission, which a browser only allows on a click or key press.

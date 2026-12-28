@@ -341,16 +341,86 @@ export const pathBounds = (paths: PathData[]) => {
   return Number.isFinite(x0) ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : { x: 0, y: 0, w: 0, h: 0 };
 };
 
-/** A path from an SVG path's `d` (M, L, H, V, C, S, Q, Z; absolute and relative), as one or more PathData. */
+/** An SVG arc from (x0, y0) as cubic beziers: [c1x, c1y, c2x, c2y, x, y] each. */
+const arcCurves = (x0: number, y0: number, rxIn: number, ryIn: number, turn: number, large: boolean, sweep: boolean, x: number, y: number): number[][] => {
+  let rx = Math.abs(rxIn);
+  let ry = Math.abs(ryIn);
+  if (x0 === x && y0 === y) return [];
+  if (!rx || !ry) return [[x0, y0, x, y, x, y]];
+  const a = (turn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  const [hx, hy] = [(x0 - x) / 2, (y0 - y) / 2];
+  const [px, py] = [cos * hx + sin * hy, -sin * hx + cos * hy];
+  const grow = (px * px) / (rx * rx) + (py * py) / (ry * ry);
+  if (grow > 1) {
+    rx *= Math.sqrt(grow);
+    ry *= Math.sqrt(grow);
+  }
+  const q = Math.max(0, (rx * rx * ry * ry - rx * rx * py * py - ry * ry * px * px) / (rx * rx * py * py + ry * ry * px * px));
+  const k = (large === sweep ? -1 : 1) * Math.sqrt(q);
+  const [ux, uy] = [(k * rx * py) / ry, (-k * ry * px) / rx];
+  const [cx, cy] = [cos * ux - sin * uy + (x0 + x) / 2, sin * ux + cos * uy + (y0 + y) / 2];
+  const from = Math.atan2((py - uy) / ry, (px - ux) / rx);
+  let by = Math.atan2((-py - uy) / ry, (-px - ux) / rx) - from;
+  if (sweep && by < 0) by += 2 * Math.PI;
+  if (!sweep && by > 0) by -= 2 * Math.PI;
+  const n = Math.max(1, Math.ceil(Math.abs(by) / (Math.PI / 2) - 1e-9));
+  const step = by / n;
+  const h = (4 / 3) * Math.tan(step / 4);
+  const at = (u: number, v: number) => [cos * rx * u - sin * ry * v + cx, sin * rx * u + cos * ry * v + cy];
+  return Array.from({ length: n }, (_, j) => {
+    const [s, e] = [from + j * step, from + (j + 1) * step];
+    const end = j === n - 1 ? [x, y] : at(Math.cos(e), Math.sin(e));
+    return [...at(Math.cos(s) - h * Math.sin(s), Math.sin(s) + h * Math.cos(s)), ...at(Math.cos(e) + h * Math.sin(e), Math.sin(e) - h * Math.cos(e)), ...end];
+  });
+};
+/** A `d` cut into its letters and numbers; an arc's two flags may be written with nothing between them. */
+const pathTokens = (d: string): string[] => {
+  const out: string[] = [];
+  const next = /\s*,?\s*(?:([a-zA-Z])|([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?))/y;
+  let arc = -1;
+  let at = 0;
+  while (at < d.length) {
+    if (arc >= 0 && (arc % 7 === 3 || arc % 7 === 4)) {
+      const flag = /\s*,?\s*([01])/y;
+      flag.lastIndex = at;
+      const m = flag.exec(d);
+      if (m) {
+        out.push(m[1]);
+        at = flag.lastIndex;
+        arc++;
+        continue;
+      }
+    }
+    next.lastIndex = at;
+    const m = next.exec(d);
+    if (!m) {
+      at++;
+      continue;
+    }
+    at = next.lastIndex;
+    if (m[1]) {
+      arc = m[1] === 'a' || m[1] === 'A' ? 0 : -1;
+      out.push(m[1]);
+    } else {
+      out.push(m[2]);
+      if (arc >= 0) arc++;
+    }
+  }
+  return out;
+};
+
+/** A path from an SVG path's `d` (every command; absolute and relative), as one or more PathData. */
 export const svgPath = (d: string): PathData[] => {
   const out: PathData[] = [];
-  const toks = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/g) ?? [];
+  const toks = pathTokens(d);
   let k = 0;
   let cur: PathData | null = null;
   let x = 0;
   let y = 0;
   let cmd = '';
   let lastC: P | null = null;
+  let lastQ: P | null = null;
   const num = () => Number(toks[k++]);
   const start = (px: number, py: number) => {
     cur = { v: [[px, py]], i: [[0, 0]], o: [[0, 0]], c: false };
@@ -374,6 +444,8 @@ export const svgPath = (d: string): PathData[] => {
   while (k < toks.length) {
     if (/[a-zA-Z]/.test(toks[k])) cmd = toks[k++];
     const rel = cmd === cmd.toLowerCase();
+    const quad = lastQ;
+    lastQ = null;
     const ox = rel ? x : 0;
     const oy = rel ? y : 0;
     switch (cmd.toUpperCase()) {
@@ -421,6 +493,30 @@ export const svgPath = (d: string): PathData[] => {
         curve(x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), px + (2 / 3) * (qx - px), py + (2 / 3) * (qy - py), px, py);
         x = px;
         y = py;
+        lastC = null;
+        lastQ = [qx, qy];
+        break;
+      }
+      case 'T': {
+        const [qx, qy]: P = quad ? [2 * x - quad[0], 2 * y - quad[1]] : [x, y];
+        const [px, py] = [ox + num(), oy + num()];
+        curve(x + (2 / 3) * (qx - x), y + (2 / 3) * (qy - y), px + (2 / 3) * (qx - px), py + (2 / 3) * (qy - py), px, py);
+        x = px;
+        y = py;
+        lastC = null;
+        lastQ = [qx, qy];
+        break;
+      }
+      case 'A': {
+        const [rx, ry, turn, large, sweep, px, py] = [num(), num(), num(), num() === 1, num() === 1, ox + num(), oy + num()];
+        for (const c of arcCurves(x, y, rx, ry, turn, large, sweep, px, py)) {
+          curve(c[0], c[1], c[2], c[3], c[4], c[5]);
+          x = c[4];
+          y = c[5];
+        }
+        x = px;
+        y = py;
+        lastC = null;
         break;
       }
       case 'Z': {
@@ -446,6 +542,13 @@ export const svgPath = (d: string): PathData[] => {
       default:
         k++;
     }
+  }
+  // A drawing broken off in the middle of a command keeps what came before it.
+  for (const p of out) {
+    const bad = p.v.findIndex((q, n) => ![...q, ...p.i[n], ...p.o[n]].every(Number.isFinite));
+    if (bad < 0) continue;
+    p.v.length = p.i.length = p.o.length = bad;
+    if (bad) p.o[bad - 1] = [0, 0];
   }
   return out.filter((p) => p.v.length > 0);
 };

@@ -12,7 +12,8 @@ import { AiEditChip, AI_STOPPED, AiMarksContext, type AiMarks } from './componen
 import { AiWorkContext, type AiWorkActions } from './components/AiWorkParts';
 import { changesBetween, putBack, spanOfLine, type AiChange } from './services/aiChanges';
 import { aiWork, doingOf } from './services/aiWork';
-import { effectsForAi } from './services/agentEffects';
+import { effectsForAi, joinForAi, joinsShown } from './services/agentEffects';
+import { motionsForAi } from './services/agentMotions';
 import { pictureForAi } from './services/agentPicture';
 import { loadAiAccess, applyLineEdits, autoFixForAi, busyCueIds, changesProject, glossaryTermFrom, linesOf, linesWithoutDub, projectSummary, qaForAi, scriptCheckForAi, scriptFromLineEdits, settleAiExport, syncForAi, lineTagsForAi, tagEdits, takesForAi, uncheckedNote, waitAiExport, type BridgeCommand, type LineEdit } from './services/appBridge';
 import { loadQaConfig, runQa } from './services/qaService';
@@ -22,7 +23,9 @@ import { cleanPastedScript } from './services/scriptAlignService';
 import { CAPTION_FONTS, DEFAULT_CAPTION_STYLE, normalizeCaptionStyle } from './services/captionStyle';
 import { fontInstalled } from './services/fontScript';
 import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems, stickText } from './services/textOverlay';
+import type { TextItem } from './services/textOverlay';
 import { readStick, stickClipMask, stickTextTo, textSaid } from './services/agentFollow';
+import { followsSound } from './services/comp/heard';
 import { asksForIcon, aspectOfRatio, changeCaptionStyle, changeText, iconOptions, newAgentText, textOptions, withAgentIcon } from './services/agentText';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
@@ -544,7 +547,7 @@ import { fitsToVoice, setFitsToVoice } from './services/fitToVoice';
 import { learnedPace, voicePaceKey } from './services/voicePace';
 import { currentStep, hasTranscript, openSteps } from './services/steps';
 import { dubHasAudioToRender, editOnlyUpdates, isEditOnly } from './services/editOnly';
-import { CUT_FX, isCutFxKind, normalizeCutFx, setCutFx, type CutFxKind } from './services/cutFx';
+import { CUT_FX, isCutFxKind, normalizeCutFx, setCutFx, setCutJoin, type CutFx, type CutFxKind } from './services/cutFx';
 import { setDubLanguage } from './services/dubLanguage';
 import {
   BatchJob,
@@ -7680,6 +7683,14 @@ export default function App() {
     }
   }, [syncingJobId, syncProgress, dubQueue, syncGuard, transcriptions]);
 
+  /** A motion title an AI app gave, put on the words and beats it names, and in words what it names that is not heard. */
+  const heardForAi = async (job: BatchJob, item: TextItem): Promise<{ item: TextItem; missing: string[] }> => {
+    if (!item.comp || !followsSound(item.comp)) return { item, missing: [] };
+    const { hearComp, soundOfJob } = await import('./services/agentSound');
+    const { comp, missing } = hearComp(item.comp, item.start, item.end - item.start, soundOfJob(job, trackBuffersRef.current));
+    return { item: { ...item, comp }, missing };
+  };
+
   const runAiCommand = async ({ tool, args, client }: BridgeCommand): Promise<unknown> => {
     // Auto-fix at work after a Sync: its lines are about to change, so a command waits to see them as they will be.
     if (tool !== 'list_projects' && tool !== 'project_status') await autoFixSettled();
@@ -8026,7 +8037,8 @@ export default function App() {
         if (WORKING.has(job.status) || syncRunRef.current?.projectId === job.id || job.id in transcriptions)
           throw new Error('Wait for the project to finish processing.');
         const edit = args.change as TimelineChange;
-        const patch = timelinePatch(job, edit);
+        const asked = edit.insert as (TimelineChange['insert'] & { made?: string; p?: unknown }) | undefined;
+        const patch = timelinePatch(job, asked?.transition === 'made' ? { ...edit, insert: { ...asked, join: await joinForAi(asked.made, asked.p) } } : edit);
         const undoKey = `ai-video-${crypto.randomUUID()}`;
         updateJobWith(job.id, () => patch, { label: `${client}: video timeline`, key: undoKey });
         return { ...videoState({ ...job, ...patch }), undoKey };
@@ -8069,10 +8081,12 @@ export default function App() {
         if (look.icon) {
           look = { text: (look.icon as { name: string }).name, effect: 'plain', color: '#ffffff', size: 12, y: 0.5, ...plain, ...look };
         }
-        const { item: clean, ignored } = changeText(base, { ...plain, ...look });
+        const { item: made, ignored } = changeText(base, { ...plain, ...look });
+        const { item: clean, missing } = await heardForAi(job, made);
         updateJobWith(job.id, (j) => ({ videoTexts: [...(j.videoTexts || []), clean] }), { label: `${client}: text`, key: `ai-text-${Date.now()}` });
         return {
           added: textSaid(clean),
+          ...(missing.length ? { missing } : {}),
           ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}),
           note: 'On the picture in Video edit and in the MP4. dhvani_app_edit_text changes it.',
         };
@@ -8087,7 +8101,8 @@ export default function App() {
         if (!Object.keys(change).length) return { text: textSaid(was), note: 'Nothing changed: change holds the fields to set.' };
         if (asksForIcon(change)) change = withAgentIcon(change, await loadIcons());
         const { stick, ...plain } = change;
-        const { item: changed, ignored } = changeText(was, plain);
+        const { item: given, ignored } = changeText(was, plain);
+        const { item: changed, missing } = await heardForAi(job, given);
         // Stuck to a thing in the picture, or let go: the thing is found here, as the Inspector's button does.
         const item = !stick
           ? stick === null ? stickText(changed, undefined, changed.start) : changed
@@ -8101,7 +8116,7 @@ export default function App() {
           label: `${client}: text changed`,
           key: `ai-text-${Date.now()}`,
         });
-        return { text: textSaid(item), ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}) };
+        return { text: textSaid(item), ...(missing.length ? { missing } : {}), ...(ignored.length ? { ignored, hint: 'These were not values the app takes; dhvani_app_text_options lists them.' } : {}) };
       }
       case 'kinetic_text': {
         const job = projectFor(args.projectId);
@@ -8235,22 +8250,25 @@ export default function App() {
         const cuts = job.videoTrim?.splits ?? [];
         const options = CUT_FX.map(({ kind, label, hint }) => ({ kind, label, hint }));
         const action = String(args.action || 'read');
-        if (action === 'read') return { cutEffects: now, v1Cuts: cuts, options };
+        const said = (list: CutFx[]) => list.map(({ join, ...fx }) => (join ? { ...fx, kind: 'transition', transition: join.made.name, p: join.p ?? {} } : fx));
+        if (action === 'read') return { cutEffects: said(now), v1Cuts: cuts, options, transitions: await joinsShown() };
         const asked = args.kind === null || args.kind === '' || args.kind === 'none' ? null : args.kind;
-        if (asked !== null && !isCutFxKind(asked)) throw new Error(`No cut effect ${String(args.kind)}. Kinds: ${CUT_FX.map((k) => k.kind).join(', ')}.`);
+        const join = typeof args.transition === 'string' && args.transition.trim() ? await joinForAi(args.transition, args.p) : null;
+        if (!join && asked === 'made') throw new Error('Give transition: the name of one drawn from both pictures.');
+        if (!join && asked !== null && !isCutFxKind(asked)) throw new Error(`No cut effect ${String(args.kind)}. Kinds: ${CUT_FX.map((k) => k.kind).join(', ')}.`);
         const kind = asked as CutFxKind | null;
         const seconds = Number.isFinite(Number(args.seconds)) ? Number(args.seconds) : undefined;
         let next = now;
         if (action === 'all') {
           if (cuts.length === 0) throw new Error('V1 has no cuts: cut it first (dhvani_app_v1_cut, or Scene detect in Video edit).');
-          next = cuts.reduce((list, at) => setCutFx(list, at, kind, seconds), now);
+          next = cuts.reduce((list, at) => (join ? setCutJoin(list, at, join, seconds) : setCutFx(list, at, kind, seconds)), now);
         } else if (action === 'set') {
           const at = Number(args.at);
           if (!Number.isFinite(at) || at < 0) throw new Error('Give at: the cut, in seconds.');
-          next = setCutFx(now, at, kind, seconds);
+          next = join ? setCutJoin(now, at, join, seconds) : setCutFx(now, at, kind, seconds);
         } else throw new Error('action is read, set or all.');
         updateJobWith(job.id, () => ({ videoCutFx: next.length ? next : null }), { label: `${client}: cut effects`, key: `ai-cutfx-${Date.now()}` });
-        return { cutEffects: next, v1Cuts: cuts };
+        return { cutEffects: said(next), v1Cuts: cuts };
       }
       case 'edit_only': {
         const job = projectFor(args.projectId);
@@ -8525,6 +8543,8 @@ export default function App() {
       }
       case 'effects':
         return effectsForAi(args);
+      case 'my_animations':
+        return motionsForAi(args);
       case 'frames': {
         const job = projectFor(args.projectId);
         if (!job.syncedBlob || !job.syncBank) throw new Error('Frames come from Video edit, and this project has no dub yet: run dhvani_app_dub_sync, or dhvani_app_edit_only for a video with no dub.');

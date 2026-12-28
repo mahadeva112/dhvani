@@ -29,9 +29,17 @@ dhvani_app_frames shows up to 8 moments of the open project as JPEGs, with the c
 
 dhvani_app_add_comp and dhvani_app_edit_comp take whole comps or single steps. dhvani_app_comp_presets with `part` explains what their descriptions only name: solid3D, particles, bend, camera and code, each with its settings and an example that draws as it stands. An effect, layer type, setting, blend, surface or particle shape the engine does not know is named in `ignored`.
 
+### My animations
+
+dhvani_app_my_animations lists the animations the user kept, reads one with a picture of it, keeps one that is on the picture (`textId`) or a whole `comp` under a name, changes and deletes them. `ops` are the steps of dhvani_app_edit_comp, made on the copy that is kept: `[{"op": "settings", "list": "auto"}, {"op": "setting", "name": "Words", "label": "Name"}]` gives it settings for the Inspector. dhvani_app_add_comp puts one on the picture: `{"mine": "Guest name", "start": 8, "end": 16, "text": "…", "values": {"Plate": "#ff8800"}}`.
+
 ### Effects of your own
 
 dhvani_app_effects makes an effect the engine does not have, from GLSL and settings: `try` checks, runs, times and shows it, `make` keeps it under a name, `change` and `delete` work on a kept one. An error names the line of the code. A kept effect goes on a layer as `{"type": "custom", "effect": "Lens flare", "p": {"strength": 1.2}}` in dhvani_app_add_comp and dhvani_app_edit_comp. What the code may do is in motion-comp-engine.md.
+
+### Transitions of your own
+
+The same tool makes a transition when the code is `vec4 transition(vec2 uv)`: `from(uv)` and `to(uv)` are the two pictures and `progress` goes from 0 to 1. dhvani_app_cut_effects puts it on V1's cut (`{"action": "set", "at": 12.4, "transition": "Doors", "p": {"zoom": 0.5}}`), dhvani_app_edit_video_timeline between two clips (`{"insert": {"id": "…", "transition": "made", "made": "Doors"}}`). Eight come with Dhvani; `read` lists them.
 
 ### Effects on the video itself
 

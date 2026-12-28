@@ -6,22 +6,28 @@
  */
 import { PlainSelect } from './PlainSelect';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Comp, Ease, Effect, Key, Layer, LayerType, Prop } from '../services/comp/model.ts';
-import { BLEND_MODES, EFFECT_TYPES, SURFACES, normalizeComp } from '../services/comp/model.ts';
+import type { Comp, CompControl, ControlTarget, Ease, Effect, Key, Layer, LayerType, Prop, ShapeItem } from '../services/comp/model.ts';
+import { BLEND_MODES, EFFECT_TYPES, SURFACES, SURROUNDINGS, normalizeComp } from '../services/comp/model.ts';
 import type { MadeEffect } from '../services/comp/made.ts';
 import { deleteEffect, loadEffects, useEffects } from '../services/effectStore';
 import { applyOps, type CompOp } from '../services/comp/ops.ts';
 import { renderComp, layerHandles } from '../services/comp/render.ts';
 import { emitterPreset } from '../services/comp/dynamics.ts';
 import { linkVideo, playClips, hasClip, prepareClips } from '../services/comp/stream.ts';
-import { beatsOf, importFootage, svgLayers } from '../services/comp/media.ts';
+import { beatsOf, importFootage } from '../services/comp/media.ts';
+import { svgToLayers } from '../services/comp/svg.ts';
+import { isModelFile, modelFrom, modelLayer } from '../services/comp/modelFile.ts';
+import { modelSize } from '../services/comp/render.ts';
 import { compReady } from '../services/comp/item.ts';
 import { FlowEditor } from './FlowEditor';
 import { EFFECT_PARAMS } from '../services/comp/effects.ts';
 import { EASES, bezierEase, easeOf, isExpr, isKeyed, keyedAt, propAt, sortKeys } from '../services/comp/value.ts';
 import { checkExpression } from '../services/comp/expression.ts';
 import { compToLottie, lottieToComp } from '../services/comp/lottie.ts';
-import { COMP_PRESETS, buildPreset, fromUserPreset, toUserPreset } from '../services/comp/presets.ts';
+import { COMP_PRESETS, buildPreset } from '../services/comp/presets.ts';
+import { withWords } from '../services/comp/controls.ts';
+import { controlsAfter } from '../services/comp/settings.ts';
+import { deleteMotion, findMotion, keepMotion, loadMotions, toKeep, useMotions, type KeptMotion } from '../services/motionStore';
 import { affine, invertAffine } from '../services/comp/mat.ts';
 import { ellipsePath, rectPath } from '../services/comp/path.ts';
 
@@ -98,10 +104,15 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { Grade, drag, clock, clamp, splitOps } from './MotionWorkspace';
-import { FINISHES, finishPatch, finishSample, effectSample, madeSample, lightSample, particleSample, LiveCard, Group as PlainGroup, nice, nicePath, effectName, rangeOf, layerColor, type Finish } from './MotionParts';
+import { FINISHES, finishPatch, finishSample, effectSample, madeSample, lightSample, particleSample, LiveCard, Group as PlainGroup, LANE_PAD, NumIn, PART_NAMES, Ticks, fmt, nice, nicePath, effectName, rangeOf, layerColor, type Finish } from './MotionParts';
 import { FontSelect } from './FontSelect';
 import { AudioIcon, EffectsIcon, MediaIcon, TitlesIcon } from './icons/railIcons';
 import { LayerGraph, type NodeKind } from './LayerGraph';
+import { filled } from './rangeFill';
+import { SplineEditor } from './SplineEditor';
+import { SettingsCard } from './MotionSettings';
+import { PathCard, SeveralCard, ShapeCard, SoundCards, SoundLanes, WayOverlay, outlineOf, type MotionHears } from './MotionMoves';
+import { measure, soundUnder, tuneComp, type ProjectSound } from '../services/comp/heard.ts';
 import { InspectorTabs, InspectorToggle, TallIcon } from './InspectorCard';
 import { RowTail, type KeyControl } from './RowTail';
 import { PopupMenu, type MenuItem } from './VideoInsertLane';
@@ -121,19 +132,8 @@ interface PropDef {
   range?: [number, number, number];
 }
 
-const USER_PRESETS_KEY = 'dhvani:compPresets';
-export const loadUserPresets = (): { name: string; comp: string; words: string }[] => {
-  try {
-    return JSON.parse(localStorage.getItem(USER_PRESETS_KEY) ?? '[]');
-  } catch {
-    return [];
-  }
-};
-
 const getAt = (o: unknown, path: string) =>
   path.split('.').reduce<unknown>((x, k) => (x && typeof x === 'object' ? (x as Record<string, unknown>)[k] : undefined), o);
-/** 1.50 as 1.5, 100 as 100: no zeros that say nothing. */
-const fmt = (n: number) => String(Number(Math.abs(n) >= 100 ? n.toFixed(0) : Math.abs(n) >= 10 ? n.toFixed(1) : n.toFixed(2)));
 
 const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
   {
@@ -157,9 +157,9 @@ const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
         { path: 'surfaceScale', label: 'Pattern (%)', kind: 'num' as Kind, def: 100, animatable: true },
         { path: 'bevelStyle', label: 'Edge', kind: 'select' as Kind, def: 'soft', options: ['soft', 'round', 'chamfer'] },
         { path: 'extrusion', label: 'Extrusion (px)', kind: 'num' as Kind, def: 0, animatable: true },
-        { path: 'lighting', label: 'Lighting (%)', kind: 'num' as Kind, def: 0, animatable: true },
+        { path: 'lighting', label: 'Lighting (%)', kind: 'num' as Kind, def: l.model ? 60 : 0, animatable: true },
         { path: 'lightType', label: 'Light', kind: 'select' as Kind, def: 'directional', options: ['directional', 'point', 'spot'] },
-        { path: 'lightPosition', label: 'Light at', kind: 'vec' as Kind, def: [0, 0, -comp.w], animatable: true },
+        { path: 'lightPosition', label: 'Light at', kind: 'vec' as Kind, def: l.model ? [Math.round(comp.w * 0.05), Math.round(comp.h / 2 - comp.w / 2), Math.round(-comp.w * 0.7)] : [0, 0, -comp.w], animatable: true },
         { path: 'spotAngle', label: 'Cone angle', kind: 'num' as Kind, def: 45, animatable: true },
         ...Object.entries({ bevel: 0, metallic: 0, roughness: 35, reflection: 0 }).map(([path, def]) => ({
           path,
@@ -187,6 +187,19 @@ const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
   { path: 'transform.opacity', label: 'Opacity', kind: 'num', def: 100, animatable: true },
   { path: 'transform.skew', label: 'Skew', kind: 'num', def: 0, animatable: true },
   { path: 'transform.skewAxis', label: 'Skew axis', kind: 'num', def: 0, animatable: true },
+];
+/** A 3D model's own settings. */
+const modelDefs = (l: Layer, comp: Comp): PropDef[] => [
+  { path: 'model.size', label: 'Size (px)', kind: 'num', def: modelSize(comp), animatable: true, range: [10, Math.max(comp.w, comp.h) * 1.5, 1] },
+  { path: 'model.spin', label: 'Spin (° / s)', kind: 'num', def: 0, animatable: true, range: [-180, 180, 1] },
+  { path: 'model.surroundings', label: 'Surroundings', kind: 'select', def: 'studio', options: SURROUNDINGS },
+  { path: 'model.brightness', label: 'Brightness (%)', kind: 'num', def: 100, animatable: true, range: [0, 300, 1] },
+  ...(l.model?.animations?.length
+    ? [
+        { path: 'model.animation', label: 'Animation', kind: 'select' as Kind, def: l.model.animations[0].name, options: [...l.model.animations.map((a) => a.name), 'none'] },
+        { path: 'model.speed', label: 'Its speed (%)', kind: 'num' as Kind, def: 100, animatable: true, range: [0, 300, 1] as [number, number, number] },
+      ]
+    : []),
 ];
 const particleDefs: PropDef[] = [
   { path: 'shape', label: 'Shape', kind: 'select', def: 'confetti', options: ['confetti', 'circle', 'fire', 'smoke', 'water', 'sparks'] },
@@ -371,53 +384,6 @@ const LAYER_TEMPLATES: Record<string, (comp: Comp) => Partial<Layer> & { type: L
 
 // ---- Small inputs ------------------------------------------------------------
 
-const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?: string; /** What a pixel of dragging changes; by its size when left out. */ drag?: number }> = ({ v, onV, w = 'w-16', label, drag }) => {
-  const [txt, setTxt] = useState(fmt(v));
-  const scrub = useRef<{ x: number; v: number; moved: boolean } | null>(null);
-  useEffect(() => setTxt(fmt(v)), [v]);
-  return (
-    <input
-      value={txt}
-      aria-label={label}
-      onChange={(e) => setTxt(e.target.value)}
-      onBlur={() => {
-        const n = Number(txt);
-        if (txt === fmt(v)) return;
-        if (txt.trim() && Number.isFinite(n)) onV(n);
-        else setTxt(fmt(v));
-      }}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      onPointerDown={(e) => {
-        // In the box already: the pointer picks the digits, as in any box.
-        if (e.button !== 0 || document.activeElement === e.currentTarget) return;
-        scrub.current = { x: e.clientX, v, moved: false };
-        e.currentTarget.setPointerCapture(e.pointerId);
-        e.preventDefault();
-      }}
-      onPointerMove={(e) => {
-        const d = scrub.current;
-        if (!d) return;
-        const dx = e.clientX - d.x;
-        if (!d.moved && Math.abs(dx) < 3) return;
-        d.moved = true;
-        const step = (drag ?? (Math.abs(d.v) >= 20 ? 1 : 0.1)) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
-        onV(Math.round((d.v + dx * step) * 100) / 100);
-      }}
-      onPointerUp={(e) => {
-        const d = scrub.current;
-        scrub.current = null;
-        if (d && !d.moved) {
-          e.currentTarget.focus();
-          e.currentTarget.select();
-        }
-      }}
-      onPointerCancel={() => (scrub.current = null)}
-      title="Drag to change it (Shift: faster, Alt: finer) · click to type"
-      className={`ms-num ${w}`}
-    />
-  );
-};
-
 const AXES = ['X', 'Y', 'Z'];
 const WEIGHTS = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold'], ['900', 'Black']];
 const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; owner?: string; range?: PropDef['range']; label?: string; sample?: string; options?: readonly string[]; onV: (v: unknown) => void }> = ({ kind, v, def, path = '', owner, range: own, label, sample, options, onV }) => {
@@ -445,7 +411,7 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; 
     const now = Number(v) || 0;
     return (
       <>
-        {range && <input type="range" aria-label={label} min={range[0]} max={range[1]} step={range[2]} value={clamp(now, range[0], range[1])} onChange={(e) => onV(Number(e.target.value))} />}
+        {range && <input type="range" style={filled(now, range[0], range[1])} aria-label={label} min={range[0]} max={range[1]} step={range[2]} value={clamp(now, range[0], range[1])} onChange={(e) => onV(Number(e.target.value))} />}
         <NumIn v={now} onV={onV} label={label} drag={own?.[2]} />
       </>
     );
@@ -507,109 +473,6 @@ const ValueIn: React.FC<{ kind: Kind; v: unknown; def?: unknown; path?: string; 
   );
 };
 
-// ---- The graph editor: one key's ease as a bezier you drag -------------------
-
-const EaseGraph: React.FC<{ ease: Ease | undefined; onEase: (e: Ease) => void; values?: number[] }> = ({ ease, onEase, values }) => {
-  const S = 180;
-  const P = 24;
-  const e = !ease || ease === 'linear' ? [0, 0, 1, 1] : ease === 'hold' ? [1, 0, 1, 0] : ease;
-  const ref = useRef<SVGSVGElement>(null);
-  const [drag, setDrag] = useState<0 | 1 | null>(null);
-  const toXY = (x: number, y: number) => [P + x * S, P + S - y * S];
-  const fromXY = (cx: number, cy: number) => {
-    const r = ref.current!.getBoundingClientRect();
-    return [Math.min(1, Math.max(0, (cx - r.left - P) / S)), Math.round(((P + S - (cy - r.top)) / S) * 1000) / 1000];
-  };
-  const curve = Array.from({ length: 41 }, (_, i) => {
-    const x = i / 40;
-    const y = ease === 'hold' ? 0 : !ease || ease === 'linear' ? x : bezierEase(ease, x);
-    return toXY(x, y).join(',');
-  }).join(' ');
-  const [h1x, h1y] = toXY(e[0], e[1]);
-  const [h2x, h2y] = toXY(e[2], e[3]);
-  return (
-    <div className="flex gap-3 items-start">
-      <svg
-        ref={ref}
-        width={S + P * 2}
-        height={S + P * 2}
-        className="bg-[#0c0d10] rounded border border-edge select-none"
-        onPointerMove={(ev) => {
-          if (drag === null) return;
-          const [x, y] = fromXY(ev.clientX, ev.clientY);
-          const next = [...e] as [number, number, number, number];
-          next[drag * 2] = x;
-          next[drag * 2 + 1] = y;
-          onEase(next);
-        }}
-        onPointerUp={() => setDrag(null)}
-        onPointerLeave={() => setDrag(null)}
-      >
-        <rect x={P} y={P} width={S} height={S} fill="none" stroke="#2a2c33" />
-        <line x1={P} y1={P + S} x2={P + S} y2={P} stroke="#2a2c33" strokeDasharray="3 3" />
-        {values && values.length > 1 && (
-          <polyline
-            fill="none"
-            stroke="#5fcead80"
-            points={values
-              .map((v, i) => {
-                const lo = Math.min(...values);
-                const hi = Math.max(...values);
-                return toXY(i / (values.length - 1), hi === lo ? 0.5 : (v - lo) / (hi - lo)).join(',');
-              })
-              .join(' ')}
-          />
-        )}
-        <polyline points={curve} fill="none" stroke="#8f9af5" strokeWidth={2} />
-        {ease !== 'hold' && (
-          <>
-            <line x1={P} y1={P + S} x2={h1x} y2={h1y} stroke="#f59e0b" />
-            <line x1={P + S} y1={P} x2={h2x} y2={h2y} stroke="#f59e0b" />
-            <circle
-              cx={h1x}
-              cy={h1y}
-              r={6}
-              fill="#f59e0b"
-              onPointerDown={(ev) => {
-                (ev.target as Element).setPointerCapture(ev.pointerId);
-                setDrag(0);
-              }}
-            />
-            <circle
-              cx={h2x}
-              cy={h2y}
-              r={6}
-              fill="#f59e0b"
-              onPointerDown={(ev) => {
-                (ev.target as Element).setPointerCapture(ev.pointerId);
-                setDrag(1);
-              }}
-            />
-          </>
-        )}
-      </svg>
-      <div className="flex flex-col gap-1 text-[11px]">
-        <span className="text-slate-500">Ease to the next key</span>
-        <div className="grid grid-cols-4 gap-1">
-          {Object.keys(EASES).map((n) => (
-            <button
-              key={n}
-              type="button"
-              onClick={() => onEase(EASES[n])}
-              className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-left"
-            >
-              {nice(n)}
-            </button>
-          ))}
-        </div>
-        <span className="font-mono text-slate-400">
-          {Array.isArray(ease) ? `cubic-bezier(${ease.map((x) => x.toFixed(2)).join(', ')})` : (ease ?? 'linear')}
-        </span>
-      </div>
-    </div>
-  );
-};
-
 interface Ed {
   comp: Comp;
   commit: (ops: CompOp[]) => void;
@@ -618,6 +481,8 @@ interface Ed {
   selProp: { base: string; path: string; t?: number } | null;
   setSelProp: (p: { base: string; path: string; t?: number } | null) => void;
   setNote: (m: string) => void;
+  /** Inside another motion: what Video edit shows is set on that one. */
+  inside: boolean;
 }
 
 /** What ↺ writes: nothing, so the setting starts as it does, but for the ones a letter animator or a puppet pin can't be without. */
@@ -679,6 +544,17 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed; /
   };
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number } | null>(null);
   const tall = full === 'text.text';
+  // Whether Video edit's Inspector can have a row for it, and the one it has.
+  const settable: CompControl['kind'] | null = ed.inside || expr ? null : tall ? 'text' : full === 'text.font' ? 'font' : def.kind === 'color' ? 'color' : def.kind === 'num' && full !== 'text.weight' ? 'number' : null;
+  const isHere = (t: ControlTarget) => !t.asset && t.layer === layerId && t.path === full;
+  const shownAs = settable ? comp.controls?.find((c) => c.to.some(isHere)) : undefined;
+  const slider = def.range ?? rangeOf(full.split('.').pop()!, def.owner ?? (full.startsWith('text.') ? 'text' : undefined));
+  const plainName = tall ? (comp.controls?.some((c) => c.kind === 'text') ? l.name || 'Words' : 'Words') : settable === 'font' ? 'Font' : `${l.name || nice(l.type)} ${def.label.toLowerCase()}`;
+  let freshName = plainName;
+  for (let n = 2; comp.controls?.some((c) => c.label.toLowerCase() === freshName.toLowerCase()); n++) freshName = `${plainName} ${n}`;
+  /** One at its default holds nothing yet: it is given that first. */
+  const toStand: CompOp[] = raw === undefined ? [{ op: 'set', layer: layerId, path: full, value: startValue(base, def) ?? def.def }] : [];
+  const takeOff = (c: CompControl): CompOp[] => [c.to.length > 1 ? { op: 'settings', list: comp.controls!.map((x) => (x === c ? { ...x, to: x.to.filter((t) => !isHere(t)) } : x)) } : { op: 'setting', name: c.id, off: true }];
   return (
     <div
       className={selected ? 'ms-prop ms-prop-on' : 'ms-prop'}
@@ -700,6 +576,10 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed; /
               { label: 'Take every keyframe off (keeps the value here)', icon: Diamond, on: () => commit([{ op: 'set', layer: layerId, path: full, value }]), disabled: !keyed },
               { label: showX ? 'Close the expression' : 'Expression', on: () => setShowX((x) => !x), disabled: !def.animatable },
             ],
+            ...(settable ? [[
+              { label: 'Show in Video edit', icon: PanelRight, checked: Boolean(shownAs), on: () => commit(shownAs ? takeOff(shownAs) : [...toStand, { op: 'setting', name: freshName, layer: layerId, path: full, ...(settable === 'number' && slider ? { range: slider } : {}) }]) },
+              ...(comp.controls ?? []).filter((c) => c.kind === settable && c !== shownAs).slice(0, 6).map((c) => ({ label: `Together with “${c.label}”`, icon: Link2, on: () => commit([...toStand, { op: 'setting' as const, name: c.id, layer: layerId, path: full }]) })),
+            ]] : []),
             ...(onRemove ? [[{ label: 'Take this property off', icon: Trash2, on: onRemove, danger: true }]] : []),
           ]}
           onClose={() => setRowMenu(null)}
@@ -711,7 +591,7 @@ const PropRow: React.FC<{ base: string; def: PropDef; layerId: string; ed: Ed; /
             <X />
           </button>
         )}
-        <button type="button" onClick={() => setSelProp({ base, path: full })} className="ms-prop-name" data-changed={changed || keyed} title={`${def.label}: right-click for its expression and more`}>
+        <button type="button" onClick={() => setSelProp({ base, path: full })} className="ms-prop-name" data-changed={changed || keyed} data-shown={Boolean(shownAs) || undefined} title={`${def.label}${shownAs ? `: in Video edit as “${shownAs.label}”. Right-click for more` : ': right-click for its expression, to show it in Video edit, and more'}`}>
           {def.label}
         </button>
         <span className="ms-value">
@@ -837,6 +717,76 @@ const Part: React.FC<{ label: string; name?: React.ReactNode; left?: React.React
 const Filmstrip = React.memo(({ src }: { src: string }) => <div className="ms-film" style={{ backgroundImage: 'url(' + src + ')' }} />);
 // ---- The editor -----------------------------------------------------------------
 
+/** A second at which a title stands with everything in: after its last way in, before its first way out. */
+const restMoment = (comp: Comp): number => {
+  const times = [...new Set(comp.layers.flatMap((l) => layerKeyTimes(l)))].filter((x) => x > 0 && x < comp.duration).sort((a, b) => a - b);
+  const marks = [0, ...times, comp.duration];
+  // The longest stretch in which nothing starts or stops, a little way into it; not the empty one before the start.
+  let best = [0, comp.duration];
+  for (let n = 1; n < marks.length; n++) if (n > 1 || !times.length) if (marks[n] - marks[n - 1] > best[1] - best[0] || best[1] - best[0] === comp.duration) best = [marks[n - 1], marks[n]];
+  const x = times.length ? best[0] + (best[1] - best[0]) * 0.4 : Math.min(1.5, comp.duration * 0.5);
+  return Math.round(Math.max(x, Math.min(1.5, comp.duration * 0.5)) * comp.fps) / comp.fps;
+};
+/** Every setting of a layer that moves by keyframes. */
+const keyedIn = (l: Layer): { path: string; keys: Key<unknown>[]; even?: boolean }[] => {
+  const out: { path: string; keys: Key<unknown>[]; even?: boolean }[] = [];
+  const walk = (o: unknown, base: string) => {
+    if (!o || typeof o !== 'object') return;
+    if (isKeyed(o as never) || (isExpr(o as never) && (o as { k?: unknown[] }).k)) {
+      out.push({ path: base, keys: sortKeys((o as { k: Key<unknown>[] }).k), ...((o as { even?: boolean }).even ? { even: true } : {}) });
+      return;
+    }
+    for (const [name, v] of Object.entries(o as Record<string, unknown>)) if (name !== 'made' && name !== 'image' && name !== 'animations') walk(v, base ? `${base}.${name}` : name);
+  };
+  walk(l, '');
+  return out;
+};
+/** A step in words, for the history: "Scale · Box". */
+const saidStep = (ops: CompOp[], comp: Comp): string => {
+  const o = ops[0];
+  const nameOf = (id: string) => { const l = comp.layers.find((x) => x.id === id || x.name === id); return l?.name || (l ? nice(l.type) : id); };
+  const more = ops.length > 1 ? ` + ${ops.length - 1}` : '';
+  switch (o.op) {
+    case 'set':
+    case 'key':
+    case 'expr':
+    case 'way': {
+      const l = comp.layers.find((x) => x.id === o.layer);
+      return `${o.op === 'way' ? 'Path' : nicePath(o.path, l)}${o.op === 'key' ? ' keyframe' : o.op === 'expr' ? ' expression' : ''} · ${nameOf(o.layer)}${more}`;
+    }
+    case 'unkey':
+      return `Keyframe off · ${nameOf(o.layer)}${more}`;
+    case 'moveKey':
+      return `Keyframe moved · ${nameOf(o.layer)}`;
+    case 'addLayer':
+      return `Added ${o.layer.name || nice(o.layer.type)}${more}`;
+    case 'removeLayer':
+      return `Deleted ${nameOf(o.layer)}${more}`;
+    case 'moveLayer':
+      return `Order · ${nameOf(o.layer)}`;
+    case 'duplicate':
+      return `Copied ${nameOf(o.layer)}${more}`;
+    case 'stagger':
+      return 'One after another';
+    case 'speed':
+      return `Speed ${Math.round(o.by)}%`;
+    case 'sameMotion':
+      return `Same motion as ${nameOf(o.as)}`;
+    case 'asset':
+      return ops[1] ? saidStep(ops.slice(1), comp) : 'Nested';
+    case 'settings':
+      return 'In Video edit';
+    case 'setting':
+      return `In Video edit · ${comp.controls?.find((c) => c.id === o.name)?.label ?? o.name}`;
+    case 'comp':
+      return `This motion · ${Object.keys(o.set ?? {}).map(nice).join(', ')}`;
+  }
+};
+/** The comp seconds its keyframes stand at, each once. */
+const layerKeyTimes = (l: Layer): number[] => [...new Set(keyedIn(l).flatMap(({ keys }) => keys.map((k) => Math.round((k.t * (l.stretch || 1) + (l.start ?? 0)) * 1000) / 1000)))].sort((a, b) => a - b);
+/** Whether an expression moves anything in it. */
+const hasExpression = (o: unknown): boolean => Boolean(o) && typeof o === 'object' && (isExpr(o as never) || Object.entries(o as object).some(([name, v]) => (name === 'amount' && typeof v === 'string') || (name !== 'made' && name !== 'image' && hasExpression(v))));
+
 export interface Backdrop {
   url: string;
   /** The video's second at this motion's start. */
@@ -884,8 +834,13 @@ const BehindVideo: React.FC<{ backdrop: Backdrop; t: number; playing: boolean }>
 export const upToNode = (comp: Comp, node: { layer?: string; kind: NodeKind; effect?: number } | null): Comp => {
   const at = comp.layers.findIndex((l) => l.id === node?.layer);
   if (!node || node.kind === 'out' || at < 0) return comp;
-  const cameras = comp.layers.filter((l, k) => k !== at && (l.type === 'camera' || l.type === 'null'));
-  if (node.kind === 'merge') return { ...comp, flow: undefined, layers: comp.layers.filter((l, k) => k >= at || l.type === 'camera' || l.type === 'null') };
+  // What it hangs on comes along, unseen: without its parents it would stand somewhere else.
+  const holds = new Set<string>();
+  for (let up = comp.layers[at].parent; up && !holds.has(up); up = comp.layers.find((l) => l.id === up)?.parent) holds.add(up);
+  const cameras = comp.layers.flatMap((l, k): Layer[] =>
+    k === at ? [] : l.type === 'camera' || l.type === 'null' ? [l] : holds.has(l.id) ? [{ id: l.id, type: 'null', transform: l.transform, parent: l.parent, in: l.in, out: l.out, start: l.start, stretch: l.stretch, orient: l.orient, orientAngle: l.orientAngle, moves: l.moves, ...(l.solid || l.image ? { transform: { anchor: [(l.solid ?? l.image)!.w / 2, (l.solid ?? l.image)!.h / 2], ...l.transform } } : {}) }] : [],
+  );
+  if (node.kind === 'merge') return { ...comp, flow: undefined, layers: [...comp.layers.slice(at), ...cameras.filter((l) => comp.layers.findIndex((x) => x.id === l.id) < at)] };
   const l = comp.layers[at];
   if (l.type === 'adjustment') return { ...comp, flow: undefined, layers: [{ ...l, effects: (l.effects ?? []).slice(0, node.kind === 'effect' ? node.effect! + 1 : 0) }, ...comp.layers.slice(at + 1), ...cameras.filter((x) => comp.layers.indexOf(x) < at)] };
   return {
@@ -922,8 +877,8 @@ const NodeView: React.FC<{ comp: Comp; t: number; name: string; onClose: () => v
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
-      <div ref={box} className="flex-1 min-h-0 min-w-0 overflow-hidden grid place-items-center bg-[#0b0c0e]">
-        <canvas ref={canvas} width={w} height={h} style={{ width: w, height: h }} className="ms-check" />
+      <div ref={box} className="ms-stage flex-1 min-h-0 min-w-0 overflow-hidden grid place-items-center">
+        <canvas ref={canvas} width={w} height={h} style={{ width: w, height: h }} className="ms-check ms-picture" />
       </div>
     </section>
   );
@@ -931,7 +886,7 @@ const NodeView: React.FC<{ comp: Comp; t: number; name: string; onClose: () => v
 
 type LeftView = 'Nodes' | 'Color';
 type RightView = 'Keyframes' | 'Spline';
-type Tab = 'Text' | 'Layer' | '3D' | 'Effects' | 'Motion';
+type Tab = 'Text' | 'Shape' | 'Layer' | '3D' | 'Effects' | 'Motion';
 type Kinds = '3D' | 'Titles' | 'Mine' | 'Particles' | 'Lighting' | 'Effects' | 'Audio' | 'Media';
 const KINDS: { id: Kinds; label: string; icon: React.ComponentType<{ className?: string }>; hint: string }[] = [
   { id: '3D', label: '3D text', icon: Box, hint: 'gold, glass, marble, wood and other finishes for the picked text' },
@@ -941,10 +896,10 @@ const KINDS: { id: Kinds; label: string; icon: React.ComponentType<{ className?:
   { id: 'Lighting', label: 'Lighting', icon: Sun, hint: 'a light on the picked layer' },
   { id: 'Effects', label: 'Effects', icon: EffectsIcon, hint: 'blur, glow, wipes and more, for the picked layer' },
   { id: 'Audio', label: 'Audio', icon: AudioIcon, hint: 'a soundtrack, and movement that follows a sound' },
-  { id: 'Media', label: 'Media', icon: MediaIcon, hint: 'videos and pictures of your own, and the layers here' },
+  { id: 'Media', label: 'Media', icon: MediaIcon, hint: 'videos, pictures and 3D models of your own, and the layers here' },
 ];
 const LAYER_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
-  text: Type, shape: Shapes, solid: Square, image: ImageIcon, camera: Camera, null: Circle, adjustment: Palette, precomp: GroupIcon,
+  text: Type, shape: Shapes, solid: Square, image: ImageIcon, model: Box, camera: Camera, null: Circle, adjustment: Palette, precomp: GroupIcon,
 };
 const ADD_ICONS: Record<string, React.ComponentType<{ className?: string }>> = { Text: Type, Particles: Droplet, Rectangle: Square, Ellipse: Circle, Star, Line: Minus, Solid: PaintBucket, Null: Crosshair, Camera, Adjustment: Palette };
 const ADD_NAMES: Record<string, string> = { Solid: 'Background (one colour)', Null: 'Null (to move others with)', Adjustment: 'Adjustment (effects on everything under it)' };
@@ -960,14 +915,26 @@ export const CompEditor: React.FC<{
   title?: string;
   /** Where the way back goes, in its button: Video edit, or the motion a nested one is in. */
   back?: string;
+  /** One nested in another motion. */
+  inside?: boolean;
   /** The video this title stands over, shown behind it: its place round the comp's picture, in shares of it. */
   backdrop?: Backdrop;
   /** A new title, nothing made in it yet: opens on the ready titles, and one clicked takes its place. */
   fresh?: boolean;
-}> = ({ comp, onChange, onClose, words, title, back = 'Video edit', backdrop, fresh = false }) => {
+  /** What the project sounds like, and where on its timeline this lies: for layers that follow the music and the words. */
+  sound?: ProjectSound | null;
+  from?: number;
+  length?: number;
+  /** The playhead, in this title's own seconds. */
+  at?: number;
+}> = ({ comp, onChange, onClose, words, title, back = 'Video edit', inside = false, backdrop, fresh = false, sound: heardHere = null, from: clipStart = 0, length: clipLength, at }) => {
   const [behind, setBehind] = useState(true);
   const shownBehind = behind && backdrop ? backdrop : null;
-  const [t, setT] = useState(0);
+  /** The moment to open on: the playhead's when it is over this title, else one where the title stands. */
+  const [opened] = useState(() => (at !== undefined && at > 0.1 && at < comp.duration ? { t: at, posed: false } : { t: fresh ? 0 : restMoment(comp), posed: !fresh }));
+  const [t, setT] = useState(opened.t);
+  /** Still on the moment it opened on: Play starts at the beginning. */
+  const posed = useRef(opened.posed);
   const [playing, setPlaying] = useState(false);
   const [sel, setSel] = useState<string | null>(comp.layers[0]?.id ?? null);
   const [selProp, setSelProp] = useState<{ base: string; path: string; t?: number } | null>(null);
@@ -1039,8 +1006,11 @@ export const CompEditor: React.FC<{
     mark = (fn: (prev: number[]) => number[]) => commit([{ op: 'comp', set: { markers: fn(markers) } }]),
     [tabPicked, setTab] = useState<Tab>('Text');
   const lastEdit = useRef({ on: '', at: 0 });
-  const remember = () => {
+  /** What was done to each comp the history holds, in words. */
+  const done = useRef(new WeakMap<Comp, string>());
+  const remember = (what = 'Moved on the picture') => {
     lastEdit.current = { on: '', at: 0 };
+    done.current.set(comp, what);
     setHistory((h) => [...h.slice(-49), comp]);
     redoStack([]);
   };
@@ -1065,17 +1035,20 @@ export const CompEditor: React.FC<{
     }
   };
   const seek = (x: number) => {
+    posed.current = false;
     setPlaying(false);
     setT(clamp(Math.round(x * comp.fps) / comp.fps, 0, comp.duration));
   };
   const toggle = () => {
-    if (!playing && t >= comp.duration) setT(0);
+    // At the end (its last frame), or on the still it opened with: from the start.
+    if (!playing && (posed.current || t >= comp.duration - 1.5 / comp.fps)) setT(0);
+    posed.current = false;
     setPlaying(!playing);
   };
   const scrub = (e: React.PointerEvent) => {
-    const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
-    seek((x / tlW) * comp.duration);
-    drag(e, (dx) => seek(((x + dx) / tlW) * comp.duration));
+    const x = e.clientX - e.currentTarget.getBoundingClientRect().left - LANE_PAD;
+    seek((x / spanW) * comp.duration);
+    drag(e, (dx) => seek(((x + dx) / spanW) * comp.duration));
   };
   const canvas = useRef<HTMLCanvasElement>(null);
   const errors = useRef(new Set<string>());
@@ -1085,24 +1058,26 @@ export const CompEditor: React.FC<{
     (ops: CompOp[]) => {
       try {
         if (!ops.length) return;
-        const next = applyOps(comp, ops);
+        const made = applyOps(comp, ops);
+        const next = heardHere ? tuneComp(made, clipStart, clipLength ?? made.duration, heardHere) : made;
 
         if (
           ops.some(
             (o) =>
-              'layer' in o &&
-              typeof o.layer === 'string' &&
-              comp.layers.find((l) => l.id === o.layer)?.locked &&
+              ('layer' in o && typeof o.layer === 'string' ? [o.layer] : 'layers' in o && Array.isArray(o.layers) ? o.layers : []).some((id) => comp.layers.find((l) => l.id === id)?.locked) &&
               !(o.op === 'set' && ['locked', 'hidden'].includes(o.path)),
           )
         )
           throw new Error('Unlock this layer to edit');
         // One drag or one word typed is one Undo, not one for every step of it.
-        const only = ops.length === 1 && (ops[0].op === 'key' || (ops[0].op === 'set' && typeof ops[0].value !== 'boolean')) ? ops[0] : null;
-        const on = only ? `${only.layer} ${only.path}` : '';
+        const one = ops.length === 1 ? ops[0] : null;
+        // A keyframe pulled along its curve: its time and its value, one Undo for the whole pull.
+        const pulled = ops.length > 1 && ops.every((o) => (o.op === 'key' || o.op === 'moveKey') && o.layer === (ops[0] as { layer: string }).layer && o.path === (ops[0] as { path: string }).path) ? (ops[0] as { layer: string; path: string }) : null;
+        const on = pulled ? `${pulled.layer} ${pulled.path}` :
+          one?.op === 'key' || (one?.op === 'set' && typeof one.value !== 'boolean') ? `${one.layer} ${one.path}` : one?.op === 'moveKey' ? `${one.layer} ${one.path}` : one?.op === 'stagger' || one?.op === 'speed' ? `${one.op} ${one.layers?.join()}` : '';
         const now = performance.now();
         if (on && lastEdit.current.on === on && now - lastEdit.current.at < 700) redoStack([]);
-        else remember();
+        else remember(saidStep(ops, comp));
         lastEdit.current = { on, at: now };
         onChange(next);
         setNote('');
@@ -1110,7 +1085,7 @@ export const CompEditor: React.FC<{
         setNote(e instanceof Error ? e.message : String(e));
       }
     },
-    [comp, onChange],
+    [comp, onChange, heardHere, clipStart, clipLength],
   );
   const undo = () => {
     const prev = history[history.length - 1];
@@ -1162,7 +1137,6 @@ export const CompEditor: React.FC<{
   }, [comp, loaded, space.w, space.h, proxy, zoom, Boolean(shownBehind)]);
   const [onion, setOnion] = useState(false);
 
-  const [easeAll, setEaseAll] = useState(false);
   const [snap, setSnap] = useState(false);
   const [nested, setNested] = useState<string | null>(null);
   const [maskIndex, setMaskIndex] = useState(-1);
@@ -1207,11 +1181,26 @@ export const CompEditor: React.FC<{
         if (!layer) throw new Error('Select a layer for the audio keys.');
         await addMusic(files[0]);
       } else {
-        const paths = files.length === 1 && files[0].type === 'image/svg+xml' ? await svgLayers(files[0], comp) : null;
-        if (paths) {
+        const svg = files.length === 1 && (files[0].type === 'image/svg+xml' || /\.svg$/i.test(files[0].name)) ? files[0] : null;
+        const drawing = svg ? svgToLayers(await svg.text(), { size: [comp.w * 0.6, comp.h * 0.6], at: [comp.w / 2, comp.h / 2], name: svg.name.replace(/\.svg$/i, '') }) : null;
+        if (svg && drawing) {
           if (latest.current !== comp) throw new Error('Comp changed. Import again.');
-          commit(paths.map((layer) => ({ op: 'addLayer', layer })));
-          setSel(paths[paths.length - 1].id);
+          // Top first, each over the last: put in from the bottom up they lie as drawn.
+          commit([...drawing.layers].reverse().map((l) => ({ op: 'addLayer', layer: l })));
+          // The one that carries the whole drawing: moved and sized first, its parts after.
+          selectLayer(drawing.layers[drawing.layers.length - 1].id);
+          setCameIn({ name: svg.name, ids: drawing.layers.map((l) => l.id), parts: drawing.parts, left: drawing.left, file: svg });
+          return;
+        }
+        const models = files.filter(isModelFile);
+        if (models.length) {
+          setNote(`Reading ${models[0].name}`);
+          const made = await Promise.all(models.map(async (f, n) => ({ ...modelLayer(await modelFrom(f, setNote), comp), id: `model${Date.now().toString(36)}${n}` })));
+          if (latest.current !== comp) throw new Error('Comp changed. Import again.');
+          commit(made.map((l) => ({ op: 'addLayer', layer: l })));
+          selectLayer(made[made.length - 1].id);
+          setTab('Shape');
+          setNote('');
           return;
         }
         const media = await importFootage(files, comp, setNote);
@@ -1220,7 +1209,23 @@ export const CompEditor: React.FC<{
         selectLayer(media.id);
       }
     } catch (error) {
-      setNote(String(error));
+      setNote(error instanceof Error ? error.message : String(error));
+    }
+  };
+  /** An SVG that has just come in as layers, for the line that says so. */
+  const [cameIn, setCameIn] = useState<{ name: string; ids: string[]; parts: number; left: string[]; file: File } | null>(null);
+  const newest = cameIn && comp.layers.some((l) => cameIn.ids.includes(l.id)) ? cameIn : null;
+  /** The drawing as one picture in the place of its layers. */
+  const asOnePicture = async () => {
+    if (!newest) return;
+    try {
+      const media = await importFootage([newest.file], comp, setNote);
+      if (latest.current !== comp) return;
+      commit([...newest.ids.filter((id) => comp.layers.some((l) => l.id === id)).map((layer) => ({ op: 'removeLayer' as const, layer })), { op: 'addLayer', layer: media }]);
+      selectLayer(media.id);
+      setCameIn(null);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -1244,6 +1249,31 @@ export const CompEditor: React.FC<{
       }
     };
   }, [comp.soundtrack?.id]);
+  const [canHear, setCanHear] = useState(false);
+  const hasSound = Boolean(heardHere && soundUnder(heardHere, clipStart, clipStart + comp.duration));
+  useEffect(() => {
+    // The project's own music and voice under this title, mixed only once it is asked for.
+    if (comp.soundtrack || !monitor || !heardHere || !hasSound) return;
+    let active = true;
+    let url = '';
+    void import('../services/comp/music.ts')
+      .then((m) => m.mixUnder(heardHere, clipStart, clipStart + comp.duration))
+      .then((f) => {
+        if (!active || !f) return;
+        url = URL.createObjectURL(f);
+        audioPreview.current = new Audio(url);
+        setCanHear((x) => !x);
+      })
+      .catch((e) => active && setNote(e instanceof Error ? e.message : String(e)));
+    return () => {
+      active = false;
+      if (url && audioPreview.current?.src === url) {
+        audioPreview.current.pause();
+        audioPreview.current = null;
+      }
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [comp.soundtrack?.id, monitor, heardHere, hasSound, clipStart, comp.duration]);
 
   useEffect(() => () => playClips(comp, 0, false, false), [comp]);
   const [decoded, setDecoded] = useState(0);
@@ -1272,7 +1302,7 @@ export const CompEditor: React.FC<{
       if (Math.abs(v.currentTime - t) > 0.1) v.currentTime = t;
       if (v.paused && !v.ended) void v.play().catch(() => setMonitor(false));
     } else v.pause();
-  }, [playing, monitor, t, exporting, comp.soundtrack?.muted, nested]);
+  }, [playing, monitor, t, exporting, comp.soundtrack?.muted, nested, canHear]);
 
   // Draw.
   useEffect(() => {
@@ -1369,7 +1399,9 @@ export const CompEditor: React.FC<{
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (nested) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+      // A slider or a tick just used keeps the arrows and nothing else: Space plays, as anywhere here.
+      const quiet = e.target instanceof HTMLInputElement && /^(range|checkbox|color)$/.test(e.target.type) && !/^(Arrow|Home|End|Page|Tab|Enter)/.test(e.key);
+      if (!quiet && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) {
         if (e.key === 'Escape') e.target.blur();
         return;
       }
@@ -1384,17 +1416,27 @@ export const CompEditor: React.FC<{
       if (ctrl && ['d', 's', 'z', 'y'].includes(e.key.toLowerCase())) {
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (e.key === 's') void startExport('template');
-        else if (e.key === 'd') {
-          if (layer) commit([{ op: 'duplicate', layer: layer.id }]);
-        } else if (e.key === 'y' || e.shiftKey) redo();
+        // Read without its case: with Caps Lock on, Ctrl+D came out as Undo.
+        const letter = e.key.toLowerCase();
+        if (letter === 's') void startExport('template');
+        else if (letter === 'd') {
+          commit(selected.map((l) => ({ op: 'duplicate', layer: l.id })));
+        } else if (letter === 'y' || e.shiftKey) redo();
         else undo();
         return;
       }
-      if (!ctrl && e.key === 'Delete' && layer && !layer.locked) {
+      if (!ctrl && (e.key === 'Delete' || e.key === 'Backspace') && layer && !layer.locked) {
         e.preventDefault();
-        commit([{ op: 'removeLayer', layer: layer.id }]);
-        selectLayer(comp.layers.find((x) => x !== layer)?.id ?? null);
+        // The keyframe that is picked, before the layer it is on.
+        if (selProp?.t !== undefined && selectedKeys.some((q) => Math.abs(q.t - selProp.t!) < 1e-6)) {
+          commit([{ op: 'unkey', layer: layer.id, path: selProp.path, t: selProp.t }]);
+          setSelProp({ base: '', path: selProp.path });
+          return;
+        }
+        if (e.key === 'Backspace') return;
+        const gone = selected.filter((l) => !l.locked);
+        commit(gone.map((l) => ({ op: 'removeLayer', layer: l.id })));
+        selectLayer(comp.layers.find((x) => !gone.includes(x))?.id ?? null);
         return;
       }
       if (!ctrl && e.key === 'f') full(!cinema);
@@ -1419,7 +1461,7 @@ export const CompEditor: React.FC<{
         if (e.key === 'v' && copied.current && layer) {
           const { path, key } = copied.current;
           e.preventDefault();
-          commit([{ op: 'key', layer: layer.id, path, t: lt(layer), v: key.v, e: key.e }]);
+          commit([{ op: 'key', layer: layer.id, path, t: lt(layer), v: key.v, e: key.e, i: key.i, o: key.o, turn: key.turn }]);
           return;
         }
       }
@@ -1444,10 +1486,12 @@ export const CompEditor: React.FC<{
   // The layer's own time at the playhead (its keys are in it).
   const lt = (l: Layer | null) => (l ? (t - (l.start ?? 0)) / (l.stretch || 1) : t);
 
-  const ed: Ed = { comp, commit, lt, setT, selProp, setSelProp, setNote };
+  const ed: Ed = { comp, commit, lt, setT, selProp, setSelProp, setNote, inside };
 
   // Picture handles: drag the selected layer's anchor to move it.
   const handles = useMemo(() => (layer && layer.type !== 'camera' ? layerHandles(comp, layer.id, t) : null), [comp, layer, t]);
+  /** What the picked layer hangs on, where it is now: its way is drawn in there. */
+  const hungOn = useMemo(() => (layer?.parent ? (layerHandles(comp, layer.parent, t)?.matrix ?? null) : null), [comp, layer?.parent, t]);
   const dragging = useRef<{ x: number; y: number; pos: number[] } | null>(null);
   // The picture as big as its space allows, in the comp's shape.
   const viewBox = useRef<HTMLDivElement>(null);
@@ -1466,7 +1510,9 @@ export const CompEditor: React.FC<{
   const editMask = layer?.masks?.[maskIndex];
   const pathName = editMask ? 'masks.' + maskIndex + '.path' : 'shapes.0.path';
   const rawPath = editMask?.path ?? (layer?.shapes?.[0]?.ty === 'path' ? layer.shapes[0].path : null);
-  const editablePath = rawPath && !isExpr(rawPath) && !layer?.threeD ? propAt(rawPath, { v: [], i: [], o: [], c: false }, { t: lt(layer) }) : null;
+  // On its way from one shape to another it has points of neither: those are pulled at its keyframes.
+  const changing = isKeyed(rawPath ?? undefined) && (rawPath as { k: Key<unknown>[] }).k.some((q) => q.turn !== undefined) && !(rawPath as { k: Key<unknown>[] }).k.some((q) => Math.abs(q.t - lt(layer)) < 0.5 / comp.fps);
+  const editablePath = rawPath && !changing && !isExpr(rawPath) && !layer?.threeD ? propAt(rawPath, { v: [], i: [], o: [], c: false }, { t: lt(layer) }) : null;
   useEffect(() => setMaskIndex(-1), [sel]);
   const precompose = () => {
     if (!layer) return;
@@ -1505,21 +1551,33 @@ export const CompEditor: React.FC<{
   };
 
   // Timeline.
-  const animatedPaths = (l: Layer): { path: string; keys: Key<unknown>[] }[] => {
-    const out: { path: string; keys: Key<unknown>[] }[] = [];
-    const walk = (o: unknown, base: string) => {
-      if (!o || typeof o !== 'object') return;
-      if (isKeyed(o as never) || (isExpr(o as never) && (o as { k?: unknown[] }).k)) {
-        out.push({ path: base, keys: sortKeys((o as { k: Key<unknown>[] }).k) });
-        return;
-      }
-      for (const [k2, v] of Object.entries(o as Record<string, unknown>)) walk(v, base ? `${base}.${k2}` : k2);
-    };
-    walk(l, '');
-    return out;
-  };
+  const animatedPaths = keyedIn;
+  const layerTracks = useMemo(() => (layer ? keyedIn(layer).filter((p) => p.keys.length > 0) : []), [layer]);
 
   const labelWidth = HEADS;
+  /** What is said and played under this title, in its own seconds. */
+  const hears = useMemo((): MotionHears | null => {
+    if (!heardHere) return null;
+    const end = clipStart + comp.duration;
+    const [music, voice] = (['music', 'voice'] as const).map((k) => measure(heardHere, k, clipStart, end));
+    const words = heardHere.words.filter((w) => w.end > clipStart && w.start < end).map((w) => ({ ...w, start: w.start - clipStart, end: w.end - clipStart }));
+    return music || voice || words.length ? { words, music: music?.levels ?? null, voice: voice?.levels ?? null, beats: music?.beats ?? [] } : null;
+  }, [heardHere, clipStart, comp.duration]);
+  const [lanes, setLanes] = useState(() => {
+    try {
+      return localStorage.getItem('dhvani.motion.soundLanes') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const flipLanes = () => {
+    setLanes(!lanes);
+    try {
+      localStorage.setItem('dhvani.motion.soundLanes', lanes ? '0' : '1');
+    } catch {
+      // Kept for this window only.
+    }
+  };
   const [room, setRoom] = useState(900);
   const bottomBox = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1530,7 +1588,9 @@ export const CompEditor: React.FC<{
     return () => ro.disconnect();
   }, [nested, rightView]);
   const tlW = Math.max(180, (room - labelWidth - 14) * timelineZoom);
-  const timeX = (s: number) => (s / comp.duration) * tlW;
+  /** Seconds as pixels across the lanes, which leave a keyframe at either end room to be seen whole. */
+  const spanW = tlW - 2 * LANE_PAD;
+  const timeX = (s: number) => LANE_PAD + (s / comp.duration) * spanW;
   const keyDrag = useRef<{ layer: string; path: string; from: number; x0: number } | null>(null);
 
   const selectedKeys: Key<unknown>[] = useMemo(() => {
@@ -1544,30 +1604,8 @@ export const CompEditor: React.FC<{
     selectedKeys[0];
   const setEase = (ease: Ease) => {
     if (!layer || !selProp || !graphKey) return;
-    if (easeAll) {
-      const keys = selectedKeys.map((p, i) => (i + 1 < selectedKeys.length ? { ...p, e: ease } : p));
-      commit([{ op: 'set', layer: layer.id, path: selProp.path + '.k', value: keys }]);
-    } else commit([{ op: 'key', layer: layer.id, path: selProp.path, t: graphKey.t, v: graphKey.v, e: ease }]);
+    commit([{ op: 'key', layer: layer.id, path: selProp.path, t: graphKey.t, e: ease }]);
   };
-  const [speedGraph, setSpeedGraph] = useState(false);
-  const graphValues = useMemo(() => {
-    if (!graphKey || !layer || !selProp) return undefined;
-    const i = selectedKeys.indexOf(graphKey);
-    const next = selectedKeys[i + 1];
-    if (!next) return undefined;
-    if (speedGraph) {
-      const dt = (next.t - graphKey.t) / 60;
-      const vector = (v: unknown) => (Array.isArray(v) ? v.map(Number) : [Number(v)]);
-      if (!vector(graphKey.v).every(Number.isFinite) || dt <= 0) return undefined;
-      return Array.from({ length: 60 }, (_, j) => {
-        const a = vector(keyedAt(selectedKeys, graphKey.t + j * dt));
-        const b = vector(keyedAt(selectedKeys, graphKey.t + (j + 1) * dt));
-        return Math.hypot(...a.map((x, i) => x - b[i])) / dt;
-      });
-    }
-    if (typeof graphKey.v !== 'number') return undefined;
-    return Array.from({ length: 30 }, (_, j) => Number(keyedAt(selectedKeys, graphKey.t + ((next.t - graphKey.t) * j) / 29)));
-  }, [graphKey, selectedKeys, layer, selProp, speedGraph]);
 
   const exportLottie = () => {
     const blob = new Blob([JSON.stringify(compToLottie(comp))], { type: 'application/json' });
@@ -1591,14 +1629,37 @@ export const CompEditor: React.FC<{
       setNote(`${file.name} could not be read.`);
     }
   };
+  const mine = useMotions();
+  useEffect(() => void loadMotions().catch(() => undefined), []);
   const savePreset = (given: string) => {
     const name = given.trim();
     if (!name) return;
-    const list = loadUserPresets().filter((p) => p.name !== name);
-    list.push({ name, comp: toUserPreset(comp, words ?? ''), words: words ?? '' });
-    localStorage.setItem(USER_PRESETS_KEY, JSON.stringify(list));
     setNaming(null);
-    setNote(`Saved "${name}" to My animations.`);
+    if (renaming) {
+      setRenaming(null);
+      void keepMotion({ ...renaming, name }).then(() => setNote(`It is “${name}” now.`), (e) => setNote(e instanceof Error ? e.message : String(e)));
+      return;
+    }
+    // Kept with what Video edit can change of it; the same here, so both are alike.
+    const whole = toKeep({ ...comp, name });
+    if (!comp.controls?.length && whole.controls?.length) commit([{ op: 'settings', list: 'auto' }]);
+    const said = (whole.controls ?? []).map((c) => c.label).filter((x, n, all) => all.indexOf(x) === n);
+    void keepMotion({ id: findMotion(mine, name)?.id, about: findMotion(mine, name)?.about, name, comp: whole }).then(
+      () => setNote(`“${name}” is in Titles › Mine. ${said.length ? `Changed in Video edit: ${said.slice(0, 6).join(', ')}${said.length > 6 ? ` and ${said.length - 6} more` : ''}.` : ''}`),
+      (e) => setNote(e instanceof Error ? e.message : String(e))
+    );
+  };
+  /** A setting of Video edit's, seen where it is made: its layer picked, its row lit. */
+  const showSetting = (t: ControlTarget) => {
+    if (t.asset) {
+      const holder = comp.layers.find((x) => x.precomp?.comp === t.asset);
+      if (holder) selectLayer(holder.id);
+      setNote('It is inside a nested one: open that to see it.');
+      return;
+    }
+    selectLayer(t.layer);
+    setSelProp({ base: '', path: t.path });
+    setTab(t.path.startsWith('text.') ? 'Text' : t.path.startsWith('shapes.') || t.path.startsWith('solid.') ? 'Shape' : t.path.startsWith('effects.') ? 'Effects' : 'Layer');
   };
   const lottieInput = useRef<HTMLInputElement>(null);
   const [selection, setSelection] = useState<string[]>([]);
@@ -1609,6 +1670,9 @@ export const CompEditor: React.FC<{
   /** Effects made by AI apps and kept in Dhvani. */
   const made = useEffects();
   useEffect(() => void loadEffects().catch(() => undefined), []);
+  const [mineMenu, setMineMenu] = useState<{ of: KeptMotion; x: number; y: number } | null>(null);
+  /** The kept one being given another name, in the same strip as a new one. */
+  const [renaming, setRenaming] = useState<KeptMotion | null>(null);
   const [madeMenu, setMadeMenu] = useState<{ made: MadeEffect; x: number; y: number } | null>(null);
   /** An effect as it is put on: one of the engine's by its kind, or a made one ("made:" and its id), whole. */
   const effectOf = (code: string): Effect | null => {
@@ -1687,10 +1751,10 @@ export const CompEditor: React.FC<{
         setPlaying(false);
         moved = true;
       }
-      const d = (dx / tlW) * comp.duration;
+      const d = (dx / spanW) * comp.duration;
       const base = edge === 'end' ? b : a;
       const points = [t, ...markers, ...comp.layers.filter((x) => x !== l).flatMap((x) => [x.in ?? 0, x.out ?? comp.duration])];
-      const target = snap ? points.find((x) => Math.abs(timeX(x - base - d)) < 7) : undefined;
+      const target = snap ? points.find((x) => Math.abs(((x - base - d) / comp.duration) * spanW) < 7) : undefined;
       const n = target ?? Math.round((base + d) * comp.fps) / comp.fps;
       const start = clamp(n, 0, comp.duration - b + a);
       const update =
@@ -1698,7 +1762,7 @@ export const CompEditor: React.FC<{
           ? { in: clamp(n, 0, b - min) }
           : edge === 'end'
             ? { out: clamp(n, a + min, comp.duration) }
-            : { in: start, out: b + start - a, start: (l.start ?? 0) + start - a };
+            : { in: start, out: b + start - a, start: (l.start ?? 0) + start - a, ...(l.cue ? { cue: { ...l.cue, lead: Math.round(((l.cue.lead ?? 0) + a - start) * 1000) / 1000 } } : {}) };
       onChange({ ...comp, layers: comp.layers.map((x) => (x === l ? { ...x, ...update } : x)) });
     });
   };
@@ -1715,7 +1779,7 @@ export const CompEditor: React.FC<{
     if (!next && !leftView) setLeftView('Nodes');
     if (next === 'Spline' && layer && !selProp) {
       const first = animatedPaths(layer).find((p) => p.keys.length > 1);
-      if (first) setSelProp({ base: '', path: first.path, t: first.keys[0].t });
+      if (first) setSelProp({ base: '', path: first.path });
     }
   };
   const openDemo = async () => {
@@ -1763,13 +1827,19 @@ export const CompEditor: React.FC<{
         comp={{ ...comp.assets[nested], assets: comp.assets }}
         onChange={(updated) => {
           const { assets, ...sub } = updated;
-          remember();
-          onChange({ ...comp, assets: { ...comp.assets, ...assets, [nested]: sub } });
+          remember('Changed inside a nested one');
+          // What Video edit shows of it stays on the same parts.
+          const controls = sub.layers.reduce((list, l) => {
+            const was = comp.assets?.[nested]?.layers.find((x) => x.id === l.id);
+            return was && list ? controlsAfter(list, was, l, nested) : list;
+          }, comp.controls);
+          onChange({ ...comp, ...(controls ? { controls } : {}), assets: { ...comp.assets, ...assets, [nested]: sub } });
         }}
         onClose={() => setNested(null)}
         title={'Nested · ' + (layer?.name ?? nested)}
         words={words}
         back={title || comp.name || 'Back'}
+        inside
       />
     );
 
@@ -1871,6 +1941,18 @@ export const CompEditor: React.FC<{
     setPen(null);
   };
   const setComp = (set: Partial<Comp>) => commit([{ op: 'comp', set }]);
+  /** A fill, a trim or another part, into the layer's first group, where its outlines are. */
+  const addPart = (l: Layer, name: string) => {
+    const list: ShapeItem[] = structuredClone(l.shapes ?? []);
+    const group = list.find((g) => g.ty === 'group');
+    const into = group?.ty === 'group' ? group.items : list;
+    const item = structuredClone(PART_ADDS[name]) as ShapeItem;
+    // Colours paint what stands over them, the first on top; what bends an outline goes before the colours.
+    const paint = into.findIndex((x) => /fill|stroke/.test(x.ty));
+    if (paint >= 0) into.splice(paint, 0, item);
+    else into.push(item);
+    commit([{ op: 'set', layer: l.id, path: 'shapes', value: list }]);
+  };
   const openMenu = (kind: 'tools' | 'save' | 'layer', e: React.MouseEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     setMenu({ kind, x: kind === 'layer' ? box.left : box.right - 236, y: box.bottom + 4 });
@@ -1881,7 +1963,7 @@ export const CompEditor: React.FC<{
       headings: ['Footage', 'Picked layer', 'Preview', 'More'],
       groups: [
         [
-          { label: 'Add videos or pictures', icon: ImageIcon, on: () => footage.current?.click() },
+          { label: 'Add videos, pictures or 3D models (.glb)', icon: ImageIcon, on: () => footage.current?.click() },
           { label: 'Link a long video', icon: Link2, on: () => linkedInput.current?.click() },
           { label: "Copy a title's motion from a video", icon: Film, on: () => referenceInput.current?.click() },
         ],
@@ -1899,6 +1981,7 @@ export const CompEditor: React.FC<{
         ],
         [
           { label: 'Sound', on: () => setMonitor(!monitor), checked: monitor },
+          ...(hears ? [{ label: 'Music and words over the layers', on: flipLanes, checked: lanes }] : []),
           { label: 'Onion skin', on: () => setOnion(!onion), checked: onion },
           { label: 'Snap', on: () => setSnap(!snap), checked: snap },
           { label: 'Loop', on: () => setComp({ loop: !comp.loop }), checked: Boolean(comp.loop) },
@@ -1950,16 +2033,18 @@ export const CompEditor: React.FC<{
       />
     ));
   const mineCards = () =>
-    loadUserPresets()
+    mine
       .filter((p) => found(p.name))
       .map((p) => (
         <LiveCard
-          key={p.name}
+          key={p.id}
           label={p.name}
-          title={`${p.name}: kept in My animations`}
+          of={String(p.at)}
+          title={`${p.name}${p.about ? `: ${p.about}` : ''}. Kept in My animations; right-click to rename or delete it`}
           still={1.5}
-          make={() => fromUserPreset(p.comp, p.words || 'TYPE')}
-          onPick={() => placeTitle(p.name, (text) => fromUserPreset(p.comp, text))}
+          make={() => p.comp}
+          onPick={() => placeTitle(p.name, () => JSON.parse(JSON.stringify(!fresh && words?.trim() ? withWords(p.comp, [words]) : p.comp)))}
+          onMenu={(x, y) => setMineMenu({ of: p, x, y })}
         />
       ));
   const madeCards = () =>
@@ -2023,11 +2108,15 @@ export const CompEditor: React.FC<{
   // ---- The Inspector's tabs: only what the picked layer has ----
   const tabs: { id: Tab; label: string; icon: React.ComponentType<{ className?: string }>; badge?: string }[] = [
     ...(layer?.text ? [{ id: 'Text' as const, label: 'Text', icon: Type }] : []),
+    ...(layer?.shapes ? [{ id: 'Shape' as const, label: 'Shape', icon: Shapes }] : []),
+    ...(layer?.model ? [{ id: 'Shape' as const, label: 'Model', icon: Box }] : []),
     ...(layer ? [{ id: 'Layer' as const, label: 'Layer', icon: Move }] : []),
     ...(layer && layer.type !== 'camera' && layer.type !== 'null' ? [{ id: '3D' as const, label: '3D', icon: Box }, { id: 'Effects' as const, label: 'Effects', icon: EffectsIcon, badge: layer.effects?.length ? String(layer.effects.length) : undefined }] : []),
     { id: 'Motion' as const, label: 'Motion', icon: Film },
   ];
+  // A shape's own tab stands where a text's does.
   const tab: Tab = tabs.some((x) => x.id === tabPicked) ? tabPicked : tabs[0].id;
+  const many = selected.length > 1 && tab !== 'Motion';
   const depthRows = /^(surface|surfaceScale|bevelStyle|extrusion|bevel|sideColor|metallic|roughness|reflection|gloss)$/;
   const lightRows = /^(light|spot|castShadow)/;
   const LayerIcon = layer ? (LAYER_ICONS[layer.type] ?? Layers) : Film;
@@ -2058,7 +2147,7 @@ export const CompEditor: React.FC<{
           ref={footage}
           type="file"
           multiple
-          accept="video/*,image/*"
+          accept="video/*,image/*,.glb,.gltf"
           onChange={(ev) => {
             void importMedia(Array.from(ev.target.files ?? []), false);
             ev.target.value = '';
@@ -2166,6 +2255,20 @@ export const CompEditor: React.FC<{
       {menu && (
         <PopupMenu x={menu.x} y={menu.y} title={menus[menu.kind].title} label={menus[menu.kind].title} headings={menus[menu.kind].headings} groups={menus[menu.kind].groups} onClose={() => setMenu(null)} />
       )}
+      {mineMenu && (
+        <PopupMenu
+          x={mineMenu.x}
+          y={mineMenu.y}
+          title={mineMenu.of.name}
+          label={mineMenu.of.name}
+          headings={[undefined, 'Titles made from it stay']}
+          groups={[
+            [{ label: 'Rename', icon: Type, on: () => { setRenaming(mineMenu.of); setNaming(mineMenu.of.name); } }],
+            [{ label: 'Delete it for good', icon: Trash2, danger: true, on: () => void deleteMotion(mineMenu.of.id).then(() => setNote(`“${mineMenu.of.name}” is deleted`), () => setNote('It could not be deleted. Try again.')) }],
+          ]}
+          onClose={() => setMineMenu(null)}
+        />
+      )}
       {madeMenu && (
         <PopupMenu
           x={madeMenu.x}
@@ -2188,12 +2291,12 @@ export const CompEditor: React.FC<{
             savePreset(naming);
           }}
         >
-          <label htmlFor="motion-preset-name">Keep in My animations as</label>
-          <input id="motion-preset-name" autoFocus value={naming} maxLength={60} onChange={(e) => setNaming(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === 'Escape' && setNaming(null)} />
-          <button type="submit" className="ms-done" disabled={!naming.trim()}>
-            {loadUserPresets().some((p) => p.name === naming.trim()) ? 'Replace' : 'Save'}
+          <label htmlFor="motion-preset-name">{renaming ? `Rename “${renaming.name}” to` : 'Keep in My animations as'}</label>
+          <input id="motion-preset-name" autoFocus value={naming} maxLength={60} onChange={(e) => setNaming(e.target.value)} onFocus={(e) => e.target.select()} onKeyDown={(e) => e.key === 'Escape' && (setNaming(null), setRenaming(null))} />
+          <button type="submit" className="ms-done" disabled={!naming.trim() || Boolean(renaming && findMotion(mine, naming) && findMotion(mine, naming)?.id !== renaming.id)} title={renaming && findMotion(mine, naming) && findMotion(mine, naming)?.id !== renaming.id ? 'There is one by that name already' : undefined}>
+            {!renaming && findMotion(mine, naming) ? 'Replace' : 'Save'}
           </button>
-          <button type="button" onClick={() => setNaming(null)}>
+          <button type="button" onClick={() => (setNaming(null), setRenaming(null))}>
             Cancel
           </button>
         </form>
@@ -2335,7 +2438,7 @@ export const CompEditor: React.FC<{
                       <div className={listed(library) ? 'ms-rows' : 'ms-cards'}>{cardsOf(library)}</div>
                     )}
                     {library === 'Effects' && made.length === 0 && <p>Missing one? Ask Claude or another AI app to make it: it is kept here for every project.</p>}
-                    {library === 'Mine' && loadUserPresets().length === 0 && <p>Titles you keep show here: Save, then Keep in My animations.</p>}
+                    {library === 'Mine' && mine.length === 0 && <p>Titles you keep show here and in Titles › Mine: Save or export, then Keep in My animations. An AI app can keep one here too.</p>}
                     {library === 'Audio' && <p>Mute A1 on the timeline to export without the sound.</p>}
                   </>
                 )}
@@ -2346,8 +2449,8 @@ export const CompEditor: React.FC<{
         <section aria-label="Viewer" className="ms-view">
           <div className="vphead ms-head-bar">
             <b>Viewer</b>
-            <span className="ms-wide-only flex-1 min-w-0 px-2 text-center truncate text-[11px] font-semibold text-slate-200">{comp.name || title || 'Motion'}</span>
             <span className="flex-1" />
+            <span className="ms-wide-only ms-title-mid">{comp.name || title || 'Motion'}</span>
             <PlainSelect className="w-[68px]" aria-label="Viewer zoom" title="How big the picture is shown" menuWidth={100} value={zoom} onChange={(e) => Z(+e.target.value)}>
               {[1, 0.5, 0.75, 1.25, 1.5, 2].map((v) => (
                 <option key={v} value={v}>
@@ -2407,8 +2510,8 @@ export const CompEditor: React.FC<{
           )}
           <div className="flex-1 min-h-0 min-w-0 flex">
           {twoViews && !cinema && <NodeView comp={nodeComp} t={t} name={nodeName} onClose={flipViews} />}
-          <div ref={viewBox} className="flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center bg-[#0b0c0e] relative">
-            <div className="relative shrink-0" style={{ width: viewW, height: viewH }}>
+          <div ref={viewBox} className="ms-stage flex-1 min-h-0 min-w-0 overflow-hidden flex items-center justify-center relative">
+            <div className="ms-picture relative shrink-0" style={{ width: viewW, height: viewH }}>
               {shownBehind && <BehindVideo backdrop={shownBehind} t={t} playing={playing} />}
               <canvas ref={canvas} width={Math.round(viewW * proxy)} height={Math.round(viewH * proxy)} className="relative block rounded w-full h-full" />
 
@@ -2460,44 +2563,8 @@ export const CompEditor: React.FC<{
                   onPointerUp={() => (dragging.current = null)}
                   style={{ pointerEvents: 'none' }}
                 >
-                  {layer && !layer.parent && !layer.threeD && isKeyed(layer.transform?.position) && (
-                    <>
-                      <polyline
-                        points={layer.transform.position.k.map((p) => [p.v[0] * k, p.v[1] * k].join(',')).join(' ')}
-                        fill="none"
-                        stroke="#67e8f9"
-                      />
-                      {layer.transform.position.k.map((p, i) => (
-                        <circle
-                          key={i}
-                          cx={p.v[0] * k}
-                          cy={p.v[1] * k}
-                          r={4}
-                          fill="#67e8f9"
-                          style={{ pointerEvents: 'all', cursor: 'move' }}
-                          onPointerDown={(ev) => {
-                            ev.currentTarget.setPointerCapture(ev.pointerId);
-                            remember();
-                          }}
-                          onPointerMove={(ev) => {
-                            if (!ev.currentTarget.hasPointerCapture(ev.pointerId)) return;
-                            const b = ev.currentTarget.ownerSVGElement!.getBoundingClientRect();
-                            onChange(
-                              applyOps(comp, [
-                                {
-                                  op: 'key',
-                                  layer: layer.id,
-                                  path: 'transform.position',
-                                  t: p.t,
-                                  e: p.e,
-                                  v: [(ev.clientX - b.left) / k, (ev.clientY - b.top) / k],
-                                },
-                              ]),
-                            );
-                          }}
-                        />
-                      ))}
-                    </>
+                  {layer && !layer.threeD && (
+                    <WayOverlay comp={comp} layer={layer} parent={hungOn} k={k} at={lt(layer)} onStart={remember} onOps={(ops) => onChange(applyOps(comp, ops))} onGo={seek} />
                   )}
                   {layer?.pin?.joints?.map((j, i) => {
                     const off = propAt(j.offset, [0, 0], { t: lt(layer) });
@@ -2703,8 +2770,11 @@ export const CompEditor: React.FC<{
                 drag(e, (dx) => at(from + dx));
               }}
             >
-              <span aria-hidden="true" className="absolute inset-x-0 top-1/2 h-[2px] -translate-y-1/2 bg-slate-700" />
-              <span aria-hidden="true" className="absolute top-0.5 bottom-0.5 w-[2px] -ml-px rounded-full pointer-events-none bg-[#e5484d]" style={{ left: (t / comp.duration) * 100 + '%' }} />
+              <span aria-hidden="true" className="ms-scrub">
+                <u style={{ width: (t / comp.duration) * 100 + '%' }} />
+                {layer && layerKeyTimes(layer).slice(0, 120).map((k) => <i key={k} style={{ left: (k / comp.duration) * 100 + '%' }} />)}
+                <b style={{ left: (t / comp.duration) * 100 + '%' }} />
+              </span>
             </div>
             <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 h-[30px]">
               <code>{clock(t, comp.fps)}</code>
@@ -2718,7 +2788,7 @@ export const CompEditor: React.FC<{
                 <button type="button" title="Previous frame (←)" aria-label="Previous frame" onClick={() => seek(t - 1 / comp.fps)}>
                   <StepBack />
                 </button>
-                <button type="button" title={playing ? 'Pause (Space)' : 'Play (Space)'} aria-label={playing ? 'Pause' : 'Play'} onClick={toggle} className="text-white">
+                <button type="button" title={playing ? 'Pause (Space)' : 'Play (Space)'} aria-label={playing ? 'Pause' : 'Play'} onClick={toggle} className="ms-play">
                   {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
                 </button>
                 <button type="button" title="Next frame (→)" aria-label="Next frame" onClick={() => seek(t + 1 / comp.fps)}>
@@ -2727,7 +2797,7 @@ export const CompEditor: React.FC<{
                 <button type="button" title="Go to the end (End)" aria-label="Go to the end" onClick={() => seek(comp.duration - 1 / comp.fps)}>
                   <SkipForward />
                 </button>
-                <button type="button" aria-pressed={monitor} title={monitor ? 'Sound on' : audioPreview.current || linked ? 'Sound off' : 'No sound here yet: click to import one'} aria-label="Sound" onClick={() => (audioPreview.current || linked ? setMonitor(!monitor) : sound.current?.click())}>
+                <button type="button" aria-pressed={monitor} title={monitor ? 'Sound on' : audioPreview.current || linked || hasSound ? 'Sound off' : 'No sound here yet: click to import one'} aria-label="Sound" onClick={() => (audioPreview.current || linked || hasSound ? setMonitor(!monitor) : sound.current?.click())}>
                   {monitor ? <Volume2 /> : <VolumeX />}
                 </button>
               </span>
@@ -2754,7 +2824,7 @@ export const CompEditor: React.FC<{
               <button type="button" title="Draw a path or a mask on the picture" aria-label="Draw a path or a mask" aria-pressed={Boolean(pen)} onClick={() => setPen(pen ? null : [])}>
                 <PenTool />
               </button>
-              <button type="button" title="Add videos or pictures" aria-label="Add videos or pictures" onClick={() => footage.current?.click()}>
+              <button type="button" title="Add videos, pictures or 3D models (.glb)" aria-label="Add videos, pictures or 3D models (.glb)" onClick={() => footage.current?.click()}>
                 <ImageIcon />
               </button>
             </div>
@@ -2778,6 +2848,19 @@ export const CompEditor: React.FC<{
               })}
             </div>
           </div>
+          {newest && (
+            <div className="ms-strip" role="status">
+              <span>
+                {newest.name} came in as {newest.parts} layer{newest.parts === 1 ? '' : 's'}, on one that moves them all.{newest.left.length > 0 && ` Left out: ${newest.left.join('; ')}.`}
+              </span>
+              <button type="button" title="The whole drawing as a picture that cannot be taken apart" onClick={() => void asOnePicture()}>
+                Keep it as one picture
+              </button>
+              <button type="button" onClick={() => setCameIn(null)}>
+                OK
+              </button>
+            </div>
+          )}
           <div className="ms-panes">
             {leftView && (
               <div className="ms-pane" role="region" aria-label={leftView} style={rightView ? { width: split2 * 100 + '%' } : { flex: 1 }}>
@@ -2922,7 +3005,7 @@ export const CompEditor: React.FC<{
                   <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => TZ(Math.max(1, timelineZoom - 1))}>
                     <ZoomOut />
                   </button>
-                  <input type="range" min={1} max={10} aria-label="Timeline zoom" value={timelineZoom} onChange={(e) => TZ(+e.target.value)} />
+                  <input type="range" style={filled(timelineZoom, 1, 10)} min={1} max={10} aria-label="Timeline zoom" value={timelineZoom} onChange={(e) => TZ(+e.target.value)} />
                   <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => TZ(Math.min(10, timelineZoom + 1))}>
                     <ZoomIn />
                   </button>
@@ -2940,66 +3023,33 @@ export const CompEditor: React.FC<{
                   </div>
                 </div>
                 {rightView === 'Spline' ? (
-            <div className="ms-curves">
-              <div>
-                {layer &&
-                  animatedPaths(layer).map(({ path, keys }) => (
-                    <button
-                      key={path}
-                      className={selProp?.path === path ? 'ms-on' : ''}
-                      onClick={() => setSelProp({ path, base: '', t: keys[0]?.t })}
-                    >
-                      {nicePath(path, layer)} <span>
-                              {keys.length} key{keys.length === 1 ? '' : 's'}
-                            </span>
-                    </button>
-                  ))}
-              </div>
-              <div className="shrink-0 border-t border-edge p-2">
-                <div className="text-[11.5px] text-slate-400 mb-1">
-                  {selectedKeys.length > 1 && (
-                    <label className="float-right">
-                      <input type="checkbox" checked={easeAll} onChange={(ev) => setEaseAll(ev.target.checked)} /> All keys
-                    </label>
-                  )}
-                  <button type="button" className="text-indigo-300 mr-2" onClick={() => setSpeedGraph((v) => !v)}>
-                    {speedGraph ? 'Speed' : 'Value'} ↔
-                  </button>
-                  Graph editor {selProp ? <span className="text-slate-200">· {nicePath(selProp.path, layer)}</span> : '· pick a setting with keys'}
-                </div>
-                {layer && selProp && graphKey && selectedKeys.indexOf(graphKey) < selectedKeys.length - 1 ? (
-                  <EaseGraph ease={graphKey.e} values={graphValues} onEase={(e) => setEase(easeOf(e) ?? 'linear')} />
-                ) : (
-                  <p className="text-[11px] text-slate-600">A key eases into the one after it: give a setting two keys, then pick one on the timeline.</p>
-                )}
-              </div>
-            </div>
+            <SplineEditor
+              comp={comp}
+              layer={layer}
+              tracks={layerTracks}
+              t={t}
+              picked={selProp}
+              onPick={(q) => setSelProp({ base: '', ...q })}
+              commit={commit}
+              onSeek={seek}
+              onGrab={() => (lastEdit.current = { on: '', at: 0 })}
+            />
                 ) : (
             <div className="ms-roll" style={{ ['--row' as string]: clamp((height - 71) / 5, 33, 56) + 'px' }}>
               <div style={{ width: labelWidth + tlW, position: 'relative' }}>
                 <div className="ms-head">
                   <code style={{ width: labelWidth }}>{clock(t, comp.fps)}</code>
                   <div className="ms-ruler" style={{ width: tlW }} onPointerDown={scrub}>
-                    {Array.from({ length: Math.max(1, Math.floor(tlW / 72)) }, (_, i) => {
-                      const n = (i * comp.duration) / Math.max(1, Math.floor(tlW / 72));
-                      return (
-                        <small key={i} style={{ left: timeX(n) }}>
-                          {clock(n, comp.fps).slice(3)}
-                        </small>
-                      );
-                    })}
+                    <Ticks duration={comp.duration} fps={comp.fps} width={spanW} timeX={timeX} />
                     {markers.map((x) => (
                       <b key={x} style={{ left: timeX(x) }} />
                     ))}
                   </div>
                 </div>
                 <div className="ms-needle" style={{ left: labelWidth + timeX(t) }} />
+                {hears && lanes && <SoundLanes comp={comp} hears={hears} layer={layer} labelWidth={labelWidth} width={tlW} timeX={timeX} commit={commit} onScrub={scrub} onGo={seek} />}
                 {comp.layers.map((l, i) => {
                   const keyed = animatedPaths(l);
-                  const overview =
-                    keyed.find((k) => k.path === (l.id === sel ? selProp?.path : '')) ??
-                    keyed.find((k) => k.path === 'transform.scale') ??
-                    keyed[0];
                   const color = layerColor(l);
                   return (
                     <div
@@ -3063,11 +3113,12 @@ export const CompEditor: React.FC<{
                         </div>
                         <div className="ms-lane" style={{ width: tlW }} onPointerDown={scrub}>
                           <div
-                            className={'ms-clip ' + (sel === l.id ? 'ms-chosen' : '')}
+                            className={'ms-clip ' + (selected.includes(l) ? 'ms-chosen' : '')}
+                            data-cued={l.cue ? '' : undefined}
                             style={{
                               left: timeX(l.in ?? 0),
-                              width: Math.max(2, timeX((l.out ?? comp.duration) - (l.in ?? 0))),
-                              backgroundColor: color,
+                              width: Math.max(2, timeX(l.out ?? comp.duration) - timeX(l.in ?? 0)),
+                              ['--of' as string]: color,
                               opacity: l.hidden ? 0.4 : 1,
                             }}
                             onPointerDown={(e) => {
@@ -3076,15 +3127,14 @@ export const CompEditor: React.FC<{
                             }}
                           >
                             {l.image?.src?.startsWith('data:image/webp;base64,') && <Filmstrip src={l.image.src} />}
-                            <span>{l.name || l.id}</span>
-                            {overview &&
-                              (!expanded || l.id !== sel) &&
-                              overview.keys
-                                .slice(0, 120)
-                                .map((k) => <b key={k.t} style={{ left: timeX(k.t * (l.stretch || 1) + (l.start ?? 0) - (l.in ?? 0)) }} />)}
+                            <span>
+                              {l.name || l.id}
+                              {hasExpression(l) && <em title="Moved by an expression or by letters coming in">ƒ</em>}
+                            </span>
                             <i onPointerDown={(e) => slide(e, l, 'start')} />
                             <i onPointerDown={(e) => slide(e, l, 'end')} />
                           </div>
+                          {(!expanded || l.id !== sel) && layerKeyTimes(l).slice(0, 200).map((at) => <b key={at} className="ms-kf" style={{ left: timeX(at) }} />)}
                         </div>
                       </div>
                       {expanded &&
@@ -3097,7 +3147,7 @@ export const CompEditor: React.FC<{
                               onClick={() => setSelProp({ base: '', path })}
                               className="ms-path shrink-0 pl-5 pr-1 text-left text-[10.5px] text-slate-400 truncate cursor-default"
                             >
-                              {path}
+                              {nicePath(path, l)}
                             </button>
                             <div
                               className="relative h-4"
@@ -3105,18 +3155,15 @@ export const CompEditor: React.FC<{
                               onPointerMove={(e) => {
                                 const d = keyDrag.current;
                                 if (!d || l.locked) return;
-                                const nt = Math.max(0, d.from + (((e.clientX - d.x0) / tlW) * comp.duration) / (l.stretch || 1));
+                                const nt = Math.max(0, d.from + (((e.clientX - d.x0) / spanW) * comp.duration) / (l.stretch || 1));
                                 const snapped = Math.round(nt * comp.fps) / comp.fps;
                                 const raw = getAt(l, d.path) as { k: Key<unknown>[] };
                                 const key = raw.k.find((kk) => Math.abs(kk.t - d.from) < 1e-6);
                                 if (!key || Math.abs(snapped - d.from) < 1e-6) return;
                                 onChange(
-                                  applyOps(comp, [
-                                    { op: 'unkey', layer: l.id, path: d.path, t: d.from },
-                                    { op: 'key', layer: l.id, path: d.path, t: snapped, v: key.v, ...(key.e ? { e: key.e } : {}) },
-                                  ]),
+                                  applyOps(comp, [{ op: 'moveKey', layer: l.id, path: d.path, t: d.from, to: snapped }]),
                                 );
-                                keyDrag.current = { ...d, from: snapped, x0: e.clientX - ((nt - snapped) / comp.duration) * tlW };
+                                keyDrag.current = { ...d, from: snapped, x0: e.clientX - ((nt - snapped) / comp.duration) * spanW };
                                 setSelProp({ base: '', path: d.path, t: snapped });
                               }}
                               onPointerUp={() => (keyDrag.current = null)}
@@ -3127,7 +3174,7 @@ export const CompEditor: React.FC<{
                                 return (
                                   <span
                                     key={kk.t}
-                                    title={`${kk.t.toFixed(2)} s · ${JSON.stringify(kk.v).slice(0, 40)} · ${Array.isArray(kk.e) ? 'Curve' : nice(String(kk.e ?? 'linear'))}\nDrag to move it · double-click to take it away`}
+                                    title={`${kk.t.toFixed(2)} s · ${JSON.stringify(kk.v).slice(0, 40)} · ${Array.isArray(kk.e) ? 'Curve' : typeof kk.e === 'object' ? ('spring' in kk.e ? 'Spring' : 'Bounce') : nice(kk.e ?? 'linear')}\nDrag to move it · double-click to take it away`}
                                     onPointerDown={(e) => {
                                       e.stopPropagation();
                                       (e.currentTarget.parentElement as Element).setPointerCapture(e.pointerId);
@@ -3164,11 +3211,11 @@ export const CompEditor: React.FC<{
                     </div>
                     <div className="ms-lane" style={{ width: tlW }} onPointerDown={scrub}>
                       <svg
-                        width={tlW}
+                        width={spanW}
                         height="100%"
                         viewBox={'0 0 ' + comp.duration * comp.soundtrack.fps + ' 200'}
                         preserveAspectRatio="none"
-                        style={{ background: '#19433e', opacity: comp.soundtrack.muted ? 0.4 : 1 }}
+                        style={{ marginLeft: LANE_PAD, background: '#19433e', opacity: comp.soundtrack.muted ? 0.4 : 1 }}
                       >
                         <path
                           stroke="#5fcead"
@@ -3189,7 +3236,7 @@ export const CompEditor: React.FC<{
         <aside aria-label="Inspector" className="ms-ins" data-tall={tall} hidden={!right || cinema}>
           <div className="ms-size" title="Drag to make the Inspector wider or narrower" onPointerDown={(e) => drag(e, (x) => RW(clamp(rightW - x, 310, innerWidth * 0.42)))} />
           <div className="vphead ms-head-bar">
-            <b>{hist ? 'History' : layer && tab !== 'Motion' ? 'Layer' : 'Motion'}</b>
+            <b>{hist ? 'History' : many ? 'Layers' : layer && tab !== 'Motion' ? 'Layer' : 'Motion'}</b>
             <span className="flex-1" />
             <button type="button" aria-pressed={hist} aria-label="History" title={hist ? 'Back to the settings' : 'History: go back to an earlier step'} onClick={() => showHist(!hist)} className={`${chip} w-6`}>
               <History className="w-3.5 h-3.5" />
@@ -3200,34 +3247,48 @@ export const CompEditor: React.FC<{
           </div>
           {hist ? (
             <div className="ms-content custom-scrollbar">
-              <div className="ms-rows">
-                {history
-                  .map((c, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      className="ms-row"
-                      title="Go back to here (Redo comes forward again)"
-                      onClick={() => {
-                        redoStack([...history.slice(i + 1), comp, ...future]);
-                        setHistory(history.slice(0, i));
-                        restore(c);
-                        showHist(true);
-                      }}
-                    >
-                      <RotateCcw />
-                      Step {i + 1} · {c.layers.length} layer{c.layers.length === 1 ? '' : 's'}
-                    </button>
-                  ))
+              <div className="ms-rows ms-steps">
+                {[...history, comp, ...future]
+                  .map((c, i, all) => {
+                    const now = i === history.length;
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        className="ms-row"
+                        aria-pressed={now}
+                        data-ahead={i > history.length || undefined}
+                        title={now ? 'Where you are now' : i > history.length ? 'Forward to here' : 'Back to here (Redo comes forward again)'}
+                        onClick={() => {
+                          if (now) return;
+                          setHistory(all.slice(0, i));
+                          redoStack(all.slice(i + 1));
+                          restore(c);
+                          showHist(true);
+                        }}
+                      >
+                        <i aria-hidden="true" />
+                        {i === 0 ? 'As it was opened' : (done.current.get(all[i - 1]) ?? 'Changed')}
+                      </button>
+                    );
+                  })
                   .reverse()}
               </div>
-              {!history.length && <p>No changes yet.</p>}
+              {!history.length && !future.length && <p>No changes yet.</p>}
             </div>
           ) : (
             <>
-              {layer && (
+              {many && (
                 <div className="ms-who">
                   <span aria-hidden="true">
+                    <Layers />
+                  </span>
+                  <b className="flex-1 font-semibold">{selected.length} layers</b>
+                </div>
+              )}
+              {layer && !many && (
+                <div className="ms-who">
+                  <span aria-hidden="true" style={{ ['--of' as string]: layerColor(layer) }}>
                     <LayerIcon />
                   </span>
                   <input
@@ -3240,9 +3301,14 @@ export const CompEditor: React.FC<{
                   <small>{layer.threeD ? '3D ' + nice(layer.type).toLowerCase() : nice(layer.type)}</small>
                 </div>
               )}
-              <InspectorTabs<Tab> label="Settings" tabs={tabs} value={tab} onChange={setTab} className="px-1" />
+              {!many && <InspectorTabs<Tab> label="Settings" tabs={tabs} value={tab} onChange={setTab} className="px-1" />}
               <div className="ms-settings custom-scrollbar">
-                {tab === 'Motion' ? (
+                {many ? (
+                  <SeveralCard key={selected.map((l) => l.id).join()} comp={comp} layers={selected} commit={commit} open={open} setOpen={setOpen} />
+                ) : tab === 'Motion' ? (
+                  <>
+                  {layer && !layer.locked && <SoundCards comp={comp} layer={layer} hears={hears} commit={commit} open={open} setOpen={setOpen} />}
+                  {!inside && <SettingsCard comp={comp} commit={commit} onShow={showSetting} open={open} setOpen={setOpen} />}
                   <Group open={open} setOpen={setOpen} id="motion" label="This motion">
                     <div className="ms-fields">
                       <span>Picture</span>
@@ -3267,6 +3333,7 @@ export const CompEditor: React.FC<{
                       </label>
                     </div>
                   </Group>
+                  </>
                 ) : !layer ? null : layer.locked ? (
                   <button type="button" className="ms-wide" onClick={() => commit([{ op: 'set', layer: layer.id, path: 'locked', value: false }])}>
                     <LockOpen />
@@ -3274,6 +3341,47 @@ export const CompEditor: React.FC<{
                   </button>
                 ) : (
                   <>
+                    {tab === 'Shape' && layer.model && (
+                      <>
+                        <Group open={open} setOpen={setOpen} id="model" label={layer.model.name ?? '3D model'}>
+                          {modelDefs(layer, comp).map((d) => (
+                            <PropRow key={d.path} base="" def={d} layerId={layer.id} ed={ed} />
+                          ))}
+                        </Group>
+                        <p>Turn it with X, Y and Z rotation on the Layer tab; its lights and floor are on the 3D tab.</p>
+                      </>
+                    )}
+                    {tab === 'Shape' && layer.shapes && (
+                      <>
+                        {outlineOf(layer) && <ShapeCard comp={comp} layer={layer} at={lt(layer)} commit={commit} onGo={seek} open={open} setOpen={setOpen} />}
+                        {layer.shapes && (
+                          <Group
+                            open={open}
+                            setOpen={setOpen}
+                            id="shapes"
+                            label="Parts"
+                            tail={<RowTail label="Parts" />}
+                            right={
+                              <PlainSelect value="" aria-label="Add a part" onChange={(e) => e.target.value && addPart(layer, e.target.value)}>
+                                <option value="">+ Add…</option>
+                                {Object.keys(PART_ADDS).map((n) => (
+                                  <option key={n} value={n}>
+                                    {n}
+                                  </option>
+                                ))}
+                              </PlainSelect>
+                            }
+                          >
+                            <ShapeParts layer={layer} ed={ed} />
+                            <ShapesEditor
+                              layer={layer}
+                              onSet={(v) => commit([{ op: 'set', layer: layer.id, path: 'shapes', value: v }])}
+                              onError={setNote}
+                            />
+                          </Group>
+                        )}
+                      </>
+                    )}
                     {tab === 'Text' && layer.text && (
                       <Group open={open} setOpen={setOpen} id="text" label="Text">
                         {TEXT_DEFS.map((d) => (
@@ -3472,6 +3580,7 @@ export const CompEditor: React.FC<{
                               ))}
                           </Group>
                         )}
+                        {!layer.threeD && layer.type !== 'camera' && <PathCard layer={layer} commit={commit} open={open} setOpen={setOpen} />}
                         {layer.camera && (
                           <Group open={open} setOpen={setOpen} id="camera" label="Camera">
                             <PropRow
@@ -3587,15 +3696,6 @@ export const CompEditor: React.FC<{
                             {pinDefs(comp).map((d) => (
                               <PropRow key={d.path} base="pin" def={d} layerId={layer.id} ed={ed} />
                             ))}
-                          </Group>
-                        )}
-                        {layer.shapes && (
-                          <Group open={open} setOpen={setOpen} id="shapes" label="Contents">
-                            <ShapesEditor
-                              layer={layer}
-                              onSet={(v) => commit([{ op: 'set', layer: layer.id, path: 'shapes', value: v }])}
-                              onError={setNote}
-                            />
                           </Group>
                         )}
                         {layer.solid && (
@@ -3783,7 +3883,7 @@ export const CompEditor: React.FC<{
                     )}
                     {tab === '3D' && (
                       <>
-                        <button
+                        {!layer.model && <button
                           type="button"
                           className="ms-wide"
                           aria-pressed={Boolean(layer.threeD)}
@@ -3800,12 +3900,12 @@ export const CompEditor: React.FC<{
                         >
                           <Box />
                           {layer.threeD ? 'Make it flat again' : 'Make it 3D'}
-                        </button>
+                        </button>}
                         {layer.threeD &&
                           (
                             [
-                              ['depth', 'Depth and material', depthRows],
-                              ['light', 'Main light', lightRows],
+                              ...(layer.model ? [] : [['depth', 'Depth and material', depthRows] as const]),
+                              ['light', 'Main light', layer.model ? /^(light|spot)/ : lightRows],
                               ['fill', 'Second light', /^fill/],
                               ['rim', 'Edge light', /^rim/],
                               ['floor', 'Floor', /^floor/],
@@ -3919,7 +4019,7 @@ export const CompEditor: React.FC<{
               ['F9', 'Easy ease'],
               ['Ctrl C, V', 'Copy a key, paste it here'],
               ['Ctrl D', 'Duplicate'],
-              ['Del', 'Delete the layer'],
+              ['Del', 'Delete the picked keyframe, or the layer'],
               ['Ctrl Z, Y', 'Undo, redo'],
               ['Ctrl S', 'Save a template'],
               ['Esc', `Back to ${back}`],
@@ -3962,83 +4062,108 @@ const ExprBox: React.FC<{ value: string; onUse: (x: string) => void; onError: (m
   );
 };
 
-/** A shape layer's contents: quick parts to add, and the whole list as JSON for anything else. */
-const ShapesEditor: React.FC<{ layer: Layer; onSet: (v: unknown) => void; onError: (m: string) => void }> = ({ layer, onSet, onError }) => {
-  const [txt, setTxt] = useState(JSON.stringify(layer.shapes, null, 1));
-  useEffect(() => setTxt(JSON.stringify(layer.shapes, null, 1)), [layer.shapes]);
-  const add = (item: unknown) => {
-    const list = JSON.parse(JSON.stringify(layer.shapes ?? []));
-    const group = list.find((g: { ty: string }) => g.ty === 'group');
-    if (group) group.items.push(item);
-    else list.push(item);
-    onSet(list);
-  };
+const PART_ADDS: Record<string, unknown> = {
+  Fill: { ty: 'fill', color: '#ffffff' },
+  Stroke: { ty: 'stroke', color: '#ffffff', width: 4 },
+  'Gradient fill': { ty: 'gfill', kind: 'linear', start: [-200, 0], end: [200, 0], stops: [[0, '#ffb35c'], [1, '#e5484d']] },
+  'Trim (draws itself)': { ty: 'trim', start: 0, end: { k: [{ t: 0, v: 0, e: EASES.easeInOut }, { t: 1, v: 100 }] } },
+  Repeater: { ty: 'repeater', copies: 5, transform: { position: [80, 0] } },
+  'Round corners': { ty: 'round', radius: 20 },
+  'Zig zag': { ty: 'zigzag', size: 10, ridges: 6 },
+  Wiggle: { ty: 'wiggle', size: 8, detail: 4, speed: 2 },
+  Twist: { ty: 'twist', angle: 90 },
+  'Pucker and bloat': { ty: 'pucker', amount: 30 },
+};
+const num = (path: string, label: string, def: number, range?: [number, number, number]): PropDef => ({ path, label, kind: 'num', def, animatable: true, ...(range ? { range } : {}) });
+const pair = (path: string, label: string, def: number[]): PropDef => ({ path, label, kind: 'vec', def, animatable: true });
+const seen = num('opacity', 'Opacity', 100, [0, 100, 1]);
+const ends = [{ path: 'cap', label: 'Ends', kind: 'select' as Kind, def: 'round', options: ['butt', 'round', 'square'] }, { path: 'join', label: 'Corners', kind: 'select' as Kind, def: 'round', options: ['miter', 'round', 'bevel'] }];
+/** The settings each part of a shape has, as rows. */
+const PART_ROWS: Record<string, PropDef[]> = {
+  rect: [pair('size', 'Size', [100, 100]), pair('position', 'Position', [0, 0]), num('roundness', 'Roundness', 0, [0, 200, 1])],
+  ellipse: [pair('size', 'Size', [100, 100]), pair('position', 'Position', [0, 0])],
+  star: [num('points', 'Points', 5, [3, 24, 1]), num('outerRadius', 'Outer radius', 50, [1, 600, 1]), num('innerRadius', 'Inner radius', 25, [1, 600, 1]), num('rotation', 'Rotation', 0, [-180, 180, 1]), num('outerRoundness', 'Tip roundness', 0, [0, 200, 1]), num('innerRoundness', 'Dip roundness', 0, [0, 200, 1])],
+  path: [],
+  fill: [{ path: 'color', label: 'Colour', kind: 'color', def: '#ffffff', animatable: true }, seen],
+  stroke: [{ path: 'color', label: 'Colour', kind: 'color', def: '#ffffff', animatable: true }, num('width', 'Width', 2, [0, 80, 0.5]), seen, ...ends],
+  gfill: [{ path: 'kind', label: 'Kind', kind: 'select', def: 'linear', options: ['linear', 'radial'] }, pair('start', 'From', [0, 0]), pair('end', 'To', [100, 0]), seen],
+  gstroke: [{ path: 'kind', label: 'Kind', kind: 'select', def: 'linear', options: ['linear', 'radial'] }, pair('start', 'From', [0, 0]), pair('end', 'To', [100, 0]), num('width', 'Width', 2, [0, 80, 0.5]), seen, ...ends],
+  trim: [num('start', 'Start', 0, [0, 100, 1]), num('end', 'End', 100, [0, 100, 1]), num('offset', 'Offset', 0, [-360, 360, 1])],
+  repeater: [num('copies', 'Copies', 3, [0, 40, 1]), num('offset', 'Offset', 0, [-20, 20, 0.1]), pair('transform.position', 'Step', [100, 0]), pair('transform.scale', 'Scale', [100, 100]), num('transform.rotation', 'Rotation', 0, [-180, 180, 1]), num('transform.startOpacity', 'First opacity', 100, [0, 100, 1]), num('transform.endOpacity', 'Last opacity', 100, [0, 100, 1])],
+  round: [num('radius', 'Radius', 0, [0, 200, 1])],
+  offset: [num('amount', 'Amount', 0, [-100, 100, 1])],
+  merge: [{ path: 'mode', label: 'Mode', kind: 'select', def: 'add', options: ['add', 'subtract', 'intersect', 'exclude'] }],
+  zigzag: [num('size', 'Size', 10, [0, 100, 1]), num('ridges', 'Ridges', 5, [0, 40, 1]), { path: 'smooth', label: 'Smooth', kind: 'bool', def: false }],
+  pucker: [num('amount', 'Amount', 0, [-100, 100, 1])],
+  wiggle: [num('size', 'Size', 10, [0, 100, 1]), num('detail', 'Detail', 3, [1, 20, 1]), num('speed', 'Speed', 2, [0, 20, 0.1])],
+  twist: [num('angle', 'Angle', 0, [-720, 720, 1])],
+};
+const MOST_PARTS = 24;
+/** A shape layer's parts, each with its settings: the shape itself, its colours, and what bends it. */
+const ShapeParts: React.FC<{ layer: Layer; ed: Ed }> = ({ layer, ed }) => {
+  const parts: { path: string; item: ShapeItem }[] = [];
+  const walk = (items: ShapeItem[], base: string) => items.forEach((item, n) => (item.ty === 'group' ? walk(item.items ?? [], `${base}.${n}.items`) : parts.push({ path: `${base}.${n}`, item })));
+  walk(layer.shapes ?? [], 'shapes');
+  const outlines = parts.filter((p) => p.item.ty === 'path').length;
+  const shown = parts.filter((p) => p.item.ty !== 'path').slice(0, MOST_PARTS);
   return (
-    <div className="px-1 flex flex-col gap-1">
-      <div className="flex flex-wrap gap-1">
-        {(
-          [
-            ['Fill', { ty: 'fill', color: '#ffffff' }],
-            ['Stroke', { ty: 'stroke', color: '#ffffff', width: 4 }],
-            [
-              'Trim paths',
-              {
-                ty: 'trim',
-                start: 0,
-                end: {
-                  k: [
-                    { t: 0, v: 0, e: EASES.easeInOut },
-                    { t: 1, v: 100 },
-                  ],
-                },
-              },
-            ],
-            ['Repeater', { ty: 'repeater', copies: 5, transform: { position: [80, 0] } }],
-            ['Round corners', { ty: 'round', radius: 20 }],
-            ['Zig zag', { ty: 'zigzag', size: 10, ridges: 6 }],
-            ['Wiggle paths', { ty: 'wiggle', size: 8, detail: 4, speed: 2 }],
-            ['Twist', { ty: 'twist', angle: 90 }],
-            ['Pucker & bloat', { ty: 'pucker', amount: 30 }],
-            [
-              'Gradient fill',
-              {
-                ty: 'gfill',
-                kind: 'linear',
-                start: [-200, 0],
-                end: [200, 0],
-                stops: [
-                  [0, '#7c3aed'],
-                  [1, '#e0262b'],
-                ],
-              },
-            ],
-          ] as const
-        ).map(([n, it]) => (
-          <button key={n} type="button" onClick={() => add(it)} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10.5px]">
-            + {n}
-          </button>
-        ))}
-      </div>
-      <textarea
-        value={txt}
-        onChange={(e) => setTxt(e.target.value)}
-        rows={10}
-        spellCheck={false}
-        className="rounded bg-[#0b0c0f] border border-edge p-1 font-mono text-[10.5px] text-slate-200"
-      />
-      <button
-        type="button"
-        onClick={() => {
-          try {
-            onSet(JSON.parse(txt));
-          } catch (e) {
-            onError(`Contents: ${e instanceof Error ? e.message : String(e)}`);
-          }
-        }}
-        className="self-end px-2 py-0.5 rounded bg-violet-600 text-white text-[11px]"
-      >
-        Apply contents
+    <>
+      {shown.map(({ path, item }) => (
+        <Part key={path} label={PART_NAMES[item.ty] ?? nice(item.ty)} onDelete={() => ed.commit([{ op: 'set', layer: layer.id, path, value: null }])}>
+          {(PART_ROWS[item.ty] ?? []).map((d) => (
+            <PropRow key={d.path} base={path} def={d} layerId={layer.id} ed={ed} />
+          ))}
+          {(item.ty === 'gfill' || item.ty === 'gstroke') && Array.isArray(item.stops) && (
+            <div className="ms-prop">
+              <div>
+                <span className="ms-prop-name">Colours</span>
+                <span className="ms-value">
+                  {item.stops.map(([, c], n) => (
+                    <input key={n} type="color" aria-label={`Colour ${n + 1}`} value={c.slice(0, 7)} onChange={(e) => ed.commit([{ op: 'set', layer: layer.id, path: `${path}.stops.${n}.1`, value: e.target.value + c.slice(7) }])} />
+                  ))}
+                </span>
+                <RowTail label="Colours" />
+              </div>
+            </div>
+          )}
+        </Part>
+      ))}
+      {parts.length - outlines > shown.length && <p>{parts.length - outlines - shown.length} more parts: they are in the code below.</p>}
+    </>
+  );
+};
+
+/** The whole list as code, for what the rows do not have; put away until asked for. */
+const ShapesEditor: React.FC<{ layer: Layer; onSet: (v: unknown) => void; onError: (m: string) => void }> = ({ layer, onSet, onError }) => {
+  const [open, setOpen] = useState(false);
+  const [txt, setTxt] = useState('');
+  useEffect(() => {
+    if (open) setTxt(JSON.stringify(layer.shapes, (_, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v), 1));
+  }, [open, layer.shapes]);
+  return (
+    <div className="ms-code">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown /> : <ChevronRight />}
+        As code
       </button>
+      {open && (
+        <>
+          <textarea value={txt} onChange={(e) => setTxt(e.target.value)} rows={10} spellCheck={false} aria-label="The parts as code" />
+          <button
+            type="button"
+            className="ms-tab ms-small"
+            onClick={() => {
+              try {
+                onSet(JSON.parse(txt));
+              } catch (e) {
+                onError(`The code does not read: ${e instanceof Error ? e.message : String(e)}`);
+              }
+            }}
+          >
+            Use this code
+          </button>
+        </>
+      )}
     </div>
   );
 };

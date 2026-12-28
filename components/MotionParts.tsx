@@ -30,6 +30,8 @@ export const nice = (name: string): string => {
 /** An effect as the lists name it: its own name, or its kind; the ones the Color page made say so. */
 export const effectName = (e: { type: string; name?: string }): string => (e.name?.startsWith('Grade · ') ? `Color · ${nice(e.type)}` : e.name || nice(e.type));
 
+/** The parts of a shape by their names. */
+export const PART_NAMES: Record<string, string> = { rect: 'Rectangle', ellipse: 'Ellipse', star: 'Star', path: 'Outline', fill: 'Fill', stroke: 'Stroke', gfill: 'Gradient fill', gstroke: 'Gradient stroke', trim: 'Trim', repeater: 'Repeater', round: 'Round corners', offset: 'Offset', merge: 'Merge', zigzag: 'Zig zag', pucker: 'Pucker and bloat', wiggle: 'Wiggle', twist: 'Twist', group: 'Group' };
 /** A keyed setting's place in its layer as words: "effects.0.p.radius" is "Glow · Radius". */
 export const nicePath = (path: string, layer?: Layer | null): string => {
   const p = path.split('.');
@@ -41,6 +43,12 @@ export const nicePath = (path: string, layer?: Layer | null): string => {
   if (p[0] === 'masks') return `Mask ${Number(p[1]) + 1} · ${last}`;
   if (p[0] === 'text' && p[1] === 'animators') return `Animator ${Number(p[2]) + 1} · ${last}`;
   if (p[0] === 'pin') return `Pin · ${last}`;
+  if (p[0] === 'shapes') {
+    const at = p.reduce((found, x, n) => (/^\d+$/.test(x) && n < p.length - 1 ? n : found), -1);
+    const item = at > 0 ? (p.slice(0, at + 1).reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], layer) as { ty?: string } | undefined) : undefined;
+    if (item?.ty && item.ty !== 'path') return `${PART_NAMES[item.ty] ?? nice(item.ty)} · ${last}`;
+    if (item?.ty === 'path') return 'Shape';
+  }
   return last;
 };
 
@@ -252,7 +260,98 @@ export const Group: React.FC<{
         {right}
         {tail}
       </div>
-      {shown && children && <div className="ms-group-body">{children}</div>}
+      {shown && React.Children.toArray(children).length > 0 && <div className="ms-group-body">{children}</div>}
     </section>
   );
+};
+
+/** 1.50 as 1.5, 100 as 100: no zeros that say nothing. */
+export const fmt = (n: number) => String(Number(Math.abs(n) >= 100 ? n.toFixed(0) : Math.abs(n) >= 10 ? n.toFixed(1) : n.toFixed(2)));
+/** A number you drag across, or click to type. */
+export const NumIn: React.FC<{ v: number; onV: (n: number) => void; w?: string; label?: string; /** What a pixel of dragging changes; by its size when left out. */ drag?: number }> = ({ v, onV, w = 'w-16', label, drag }) => {
+  const [txt, setTxt] = useState(fmt(v));
+  const scrub = useRef<{ x: number; v: number; moved: boolean } | null>(null);
+  useEffect(() => setTxt(fmt(v)), [v]);
+  return (
+    <input
+      value={txt}
+      aria-label={label}
+      onChange={(e) => setTxt(e.target.value)}
+      onBlur={() => {
+        const n = Number(txt);
+        if (txt === fmt(v)) return;
+        if (txt.trim() && Number.isFinite(n)) onV(n);
+        else setTxt(fmt(v));
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      onPointerDown={(e) => {
+        // In the box already: the pointer picks the digits, as in any box.
+        if (e.button !== 0 || document.activeElement === e.currentTarget) return;
+        scrub.current = { x: e.clientX, v, moved: false };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      }}
+      onPointerMove={(e) => {
+        const d = scrub.current;
+        if (!d) return;
+        const dx = e.clientX - d.x;
+        if (!d.moved && Math.abs(dx) < 3) return;
+        d.moved = true;
+        const step = (drag ?? (Math.abs(d.v) >= 20 ? 1 : 0.1)) * (e.shiftKey ? 10 : e.altKey ? 0.1 : 1);
+        onV(Math.round((d.v + dx * step) * 100) / 100);
+      }}
+      onPointerUp={(e) => {
+        const d = scrub.current;
+        scrub.current = null;
+        if (d && !d.moved) {
+          e.currentTarget.focus();
+          e.currentTarget.select();
+        }
+      }}
+      onPointerCancel={() => (scrub.current = null)}
+      title="Drag to change it (Shift: faster, Alt: finer) · click to type"
+      className={`ms-num ${w}`}
+    />
+  );
+};
+
+/** Room before the first second and after the last on the lanes. */
+export const LANE_PAD = 9;
+/** Times to write on a ruler: whole frames, seconds and minutes, never closer than `room` pixels. */
+export const rulerSteps = (duration: number, fps: number, width: number, room = 66): { label: number; tick: number } => {
+  const f = Math.max(1, Math.round(fps));
+  const half = f % 2 ? [] : [f / 2];
+  const steps = [1, 2, 5, 10, ...half, f, 2 * f, 5 * f, 10 * f, 15 * f, 30 * f, 60 * f, 120 * f, 300 * f, 600 * f].filter((x, n, all) => all.indexOf(x) === n && (x >= f || f % x === 0)).sort((a, b) => a - b);
+  const perFrame = width / Math.max(1, duration * f);
+  const label = steps.find((x) => x * perFrame >= room) ?? steps[steps.length - 1];
+  // The marks between: as fine as can still be told apart, always parts of a label's.
+  const tick = steps.find((x) => label % x === 0 && x * perFrame >= 7) ?? label;
+  return { label: label / f, tick: tick / f };
+};
+export const Ticks: React.FC<{ duration: number; fps: number; width: number; timeX: (s: number) => number }> = ({ duration, fps, width, timeX }) => {
+  const { label, tick } = rulerSteps(duration, fps, width);
+  const every = Math.round(label / tick);
+  const count = Math.min(4000, Math.floor(duration / tick + 1e-6));
+  return (
+    <>
+      {Array.from({ length: count + 1 }, (_, n) => {
+        const at = n * tick;
+        const named = n % every === 0;
+        return (
+          <React.Fragment key={n}>
+            <i data-long={named || undefined} style={{ left: timeX(at) }} />
+            {named && timeX(at) < timeX(duration) - 24 && <small style={{ left: timeX(at) }}>{timeSaid(at, fps, duration)}</small>}
+          </React.Fragment>
+        );
+      })}
+    </>
+  );
+};
+/** 1:15 as seconds and frames, with minutes only where there are any. */
+export const timeSaid = (at: number, fps: number, duration: number): string => {
+  const f = Math.max(1, Math.round(fps));
+  const all = Math.round(at * f);
+  const two = (x: number) => String(x).padStart(2, '0');
+  const s = Math.floor(all / f);
+  return duration >= 60 ? `${two(Math.floor(s / 60))}:${two(s % 60)}:${two(all % f)}` : `${two(s)}:${two(all % f)}`;
 };

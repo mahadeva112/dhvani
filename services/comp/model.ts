@@ -5,6 +5,7 @@
  * See docs/motion-comp-engine.md.
  */
 import { cleanMade, type MadeEffect } from './made.ts';
+import { pathFrom } from './shapeLibrary.ts';
 import { easeOf } from './value.ts';
 
 export type Vec = number[];
@@ -18,16 +19,25 @@ export interface PathData {
   c: boolean;
 }
 
-/** How a key eases to the next one: straight, held, or a CSS-style cubic bezier [x1, y1, x2, y2]. */
-export type Ease = 'linear' | 'hold' | [number, number, number, number];
+/** Swings past the next key and back, `spring` times, or drops onto it and bounces, `bounce` times; strength 0-100. */
+export type Springy = { spring: number; strength: number } | { bounce: number; strength: number };
+/** How a key eases to the next one: straight, held, a CSS-style cubic bezier [x1, y1, x2, y2], a spring or a bounce. */
+export type Ease = 'linear' | 'hold' | [number, number, number, number] | Springy;
 export interface Key<T> {
   /** Seconds from the layer's start. */
   t: number;
   v: T;
   e?: Ease;
+  /** Of a place: the handles its curved way comes in and goes out by, from the place itself (After Effects' spatial tangents). */
+  i?: Vec;
+  o?: Vec;
+  /** Of a path: how far round from the nearest place the next shape's points start, in per cent. Without it, shapes with as many points as each other go point to point. */
+  turn?: number;
 }
 export interface Keyed<T> {
   k: Key<T>[];
+  /** Of a place: one speed curve (the first key's ease) from the first key to the last; the keys between only shape the way. */
+  even?: boolean;
 }
 export interface Expr<T> {
   /** An expression (services/comp/expression.ts); `value` in it is `v`. */
@@ -339,8 +349,12 @@ export type ShapeItem =
 
 // ---- Layers ----------------------------------------------------------------
 
-export type LayerType = 'text' | 'shape' | 'solid' | 'image' | 'null' | 'precomp' | 'camera' | 'adjustment';
-export const LAYER_TYPES: LayerType[] = ['text', 'shape', 'solid', 'image', 'null', 'precomp', 'camera', 'adjustment'];
+export type LayerType = 'text' | 'shape' | 'solid' | 'image' | 'model' | 'null' | 'precomp' | 'camera' | 'adjustment';
+export const LAYER_TYPES: LayerType[] = ['text', 'shape', 'solid', 'image', 'model', 'null', 'precomp', 'camera', 'adjustment'];
+/** What a 3D model stands in: it lights it all round and shows in what shines. */
+export const SURROUNDINGS = ['studio', 'day', 'sunset', 'night'] as const;
+/** The longest a model's file may be in a comp, as letters: about 12 MB of it. */
+export const MOST_MODEL = 16_000_000;
 
 export interface Layer {
   locked?: boolean;
@@ -395,6 +409,13 @@ export interface Layer {
   pin?: { joints?: {point: Vec; offset?: Prop<Vec>; radius?: number}[]; grid?: Prop<Vec>[]; tl?: Prop<Vec>; tr?: Prop<Vec>; br?: Prop<Vec>; bl?: Prop<Vec>; point?: Prop<Vec>; offset?: Prop<Vec>; radius?: Prop<number> };
   beat?: Keyed<number>;
   audioLevel?: Keyed<number>;
+  /** Turns to face the way its place moves, `orientAngle` degrees round from that. */
+  orient?: boolean;
+  orientAngle?: number;
+  /** Moves with what is heard (services/comp/heard.ts). */
+  moves?: Moves;
+  /** Comes in on a word that is said. */
+  cue?: Cue;
   motionBlur?: boolean;
   blend?: BlendMode;
   matte?: { layer: string; mode: MatteMode };
@@ -407,8 +428,56 @@ export interface Layer {
   shapes?: ShapeItem[];
   solid?: { color: Prop<Color>; w: number; h: number };
   image?: { clip?: string; src: string; w: number; h: number; frames?: string[]; fps?: number };
+  /** A 3D model (glTF, services/comp/glb.ts), always in 3D; its light is the layer's own (lighting, fillLight, rimLight…). */
+  model?: {
+    /** The .glb itself, as a data address. */
+    src: string;
+    name?: string;
+    /** px on its longest side. */
+    size?: Prop<number>;
+    /** What it does by itself, by the name it has in the file ("none" for nothing; its first when unset), and how fast in per cent. */
+    animation?: string;
+    speed?: Prop<number>;
+    /** Turns round by itself, degrees a second. */
+    spin?: Prop<number>;
+    surroundings?: (typeof SURROUNDINGS)[number];
+    /** Per cent. */
+    brightness?: Prop<number>;
+    /** Read from the file as it was brought in: its animations, and its sides with the longest 1. */
+    animations?: { name: string; seconds: number }[];
+    dims?: number[];
+  };
   precomp?: { comp: string; timeRemap?: Prop<number> };
   camera?: { orbit?: Prop<number>; elevation?: Prop<number>; dolly?: Prop<number>; zoom?: Prop<number>; poi?: Prop<Vec>; oneNode?: boolean; dof?: boolean; focus?: Prop<number>; aperture?: Prop<number> };
+}
+
+/** What moves a layer: the music's beat, the music's loudness or the voice's; and what of the layer it moves. */
+export interface Moves {
+  to: 'beat' | 'music' | 'voice';
+  what: 'size' | 'glow' | 'move';
+  /** 0-100: per cent bigger, brighter, or of a quarter of the picture up. */
+  amount: number;
+  /** Seconds a beat takes to die away. */
+  settle?: number;
+}
+export const MOVES_TO: Moves['to'][] = ['beat', 'music', 'voice'];
+export const MOVES_WHAT: Moves['what'][] = ['size', 'glow', 'move'];
+/** The word a layer comes in on: which line of the script and which word of it, and the word itself. */
+export interface Cue {
+  text: string;
+  line?: string;
+  word?: number;
+  /** Seconds before the word. */
+  lead?: number;
+  /** The layer's text is the word, and follows it. */
+  show?: boolean;
+}
+/** What is heard over the comp, kept with it so it draws the same with no sound at hand: levels 0-100 at `fps`, beats in comp seconds. */
+export interface Heard {
+  fps: number;
+  music?: number[];
+  voice?: number[];
+  beats?: number[];
 }
 
 export const SURFACES = ['plain', 'brushed', 'wood', 'marble', 'stone', 'glass', 'glitter'] as const;
@@ -449,13 +518,24 @@ export function flowOrder(flow:Flow):FlowNode[]|undefined{
  const result=order.slice()
  if(flow.nodes.every(n=>visit(n.id)))return result
 }
-/** One setting of a comp shown in the Inspector (services/comp/controls.ts): its words, a colour, the font or its size. */
+/** What a control of a comp may be: its words, a colour, the font, its size, any number, or a layer shown or not. */
+export const CONTROL_KINDS = ['text', 'color', 'font', 'size', 'number', 'show'] as const;
+/** What a control sets: a property of a layer; with `asset`, of a layer in that nested comp. */
+export interface ControlTarget {
+  asset?: string;
+  layer: string;
+  path: string;
+}
+/** One setting of a comp shown in the Inspector (services/comp/controls.ts). */
 export interface CompControl {
   id: string;
   label: string;
-  kind: 'text' | 'color' | 'font' | 'size';
+  kind: (typeof CONTROL_KINDS)[number];
   /** What it sets: a property path on each of these layers. */
-  to: { layer: string; path: string }[];
+  to: ControlTarget[];
+  /** Of a number: its slider's ends and step, and what it was made at. */
+  range?: [number, number, number];
+  def?: number;
   /** Of a size: the scale in per cent that shows as 1. */
   unit?: number;
   /** Of a text: what else changes with it between Latin letters and the taller Indian ones (a size, a place), while it stands as it was made. */
@@ -468,6 +548,7 @@ export interface Comp {
   fixedEnds?: { in: number; out: number };
   flow?:Flow;
   soundtrack?: {id:string;name:string;levels:number[];fps:number;muted?:boolean};
+  heard?: Heard;
   markers?:number[];
   w: number;
   h: number;
@@ -503,17 +584,40 @@ const num = (v: unknown, lo: number, hi: number, d: number) => {
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 
 /** Bounded copy of untrusted JSON: no functions, no prototypes, limited depth and size. */
-const plain = (v: unknown, depth = 0, budget = { n: 0 }): unknown => {
+const plain = (v: unknown): unknown => bounded(v, 0, { n: 0 });
+/**
+ * A comp (or a part of one) copied, to be changed. Its words are the same ones
+ * in memory, not written out again: a picture or a 3D model in it is megabytes,
+ * and every step of the history has one.
+ */
+export const copyOf = <T>(v: T): T => {
+  if (Array.isArray(v)) return v.map(copyOf) as T;
+  if (typeof v !== 'object' || v === null) return v;
+  const out: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) if (x !== undefined) out[k] = copyOf(x);
+  return out as T;
+};
+/** A path said by name ({shape: "star", size: 300}) or as an SVG's ({d: "M0 0…"}), as its points; its keys' too. */
+const namedKey = (key: Record<string, unknown>) => {
+  const v = pathFrom(key.v);
+  // A shape by its name has points of its own making: matched by its outline, not point to point.
+  return v ? { ...key, v, turn: key.turn ?? 0 } : key;
+};
+const drawnPath = (v: unknown): unknown => {
+  if (isObj(v) && Array.isArray(v.k)) return { ...v, k: v.k.map((key) => (isObj(key) && 'v' in key ? namedKey(key) : key)) };
+  return pathFrom(v) ?? v;
+};
+const bounded = (v: unknown, depth: number, budget: { n: number }): unknown => {
   if (++budget.n > 400_000 || depth > 40) return undefined;
   if (v === null || typeof v === 'boolean') return v;
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   if (typeof v === 'string') return v.length > 200_000 ? v.slice(0, 200_000) : v;
-  if (Array.isArray(v)) return v.slice(0, 20_000).map((x) => plain(x, depth + 1, budget));
+  if (Array.isArray(v)) return v.slice(0, 20_000).map((x) => bounded(x, depth + 1, budget));
   if (isObj(v)) {
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v)) {
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-      const c = plain(x, depth + 1, budget);
+      const c = bounded(k === 'path' ? drawnPath(x) : x, depth + 1, budget);
       if (c !== undefined) out[k] = c;
     }
     // Keys may name their ease ("outCubic"): kept as its curve, which is what drawing takes; an unknown one is left out.
@@ -537,6 +641,32 @@ const readEffect = (e: unknown): Effect | null => {
   return made && ({ ...e, made } as unknown as Effect);
 };
 
+const readMoves = (m: unknown): Moves | null => {
+  if (!isObj(m) || !(MOVES_TO as unknown[]).includes(m.to)) return null;
+  const what = (MOVES_WHAT as unknown[]).includes(m.what) ? (m.what as Moves['what']) : 'size';
+  return { to: m.to as Moves['to'], what, amount: num(m.amount, 0, 100, 25), ...(m.settle !== undefined ? { settle: num(m.settle, 0.05, 3, 0.35) } : {}) };
+};
+const readCue = (c: unknown): Cue | null => {
+  const text = isObj(c) ? str(c.text ?? c.word, 200)?.trim() : undefined;
+  if (!isObj(c) || !text) return null;
+  const line = typeof c.line === 'number' ? String(c.line) : str(c.line, 80);
+  return {
+    text,
+    ...(line ? { line } : {}),
+    ...(typeof c.word === 'number' && c.word >= 0 ? { word: Math.round(c.word) } : {}),
+    ...(c.lead ? { lead: num(c.lead, -5, 5, 0) } : {}),
+    ...(c.show === true ? { show: true } : {}),
+  };
+};
+const levels = (v: unknown): number[] | undefined => (Array.isArray(v) && v.length ? v.slice(0, 20001).map((x) => Math.round(num(x, 0, 100, 0))) : undefined);
+const readHeard = (h: unknown): Heard | undefined => {
+  if (!isObj(h)) return undefined;
+  const music = levels(h.music);
+  const voice = levels(h.voice);
+  const beats = Array.isArray(h.beats) && h.beats.length ? h.beats.slice(0, 5000).map((x) => num(x, 0, 3600, 0)) : undefined;
+  return music || voice || beats ? { fps: num(h.fps, 1, 120, 30), ...(music ? { music } : {}), ...(voice ? { voice } : {}), ...(beats ? { beats } : {}) } : undefined;
+};
+
 const normalizeLayer = (raw: unknown, k: number): Layer | null => {
   if (!isObj(raw)) return null;
   const type = (LAYER_TYPES as string[]).includes(String(raw.type)) ? (raw.type as LayerType) : null;
@@ -555,25 +685,43 @@ const normalizeLayer = (raw: unknown, k: number): Layer | null => {
       p.image.frames = srcs.slice(1);
     } else delete p.image.frames;
   }
+  if (type === 'model' && isObj(raw.model) && isObj(p.model)) {
+    const src = raw.model.src;
+    if (typeof src === 'string' && src.length <= MOST_MODEL && /^data:model\/gltf-binary;base64,/.test(src)) p.model.src = src;
+    else delete p.model;
+  }
   const layer: Layer = { ...(p as unknown as Layer), id: str(raw.id, 80) || `l${k + 1}`, type };
+  if (type === 'model') {
+    layer.threeD = true;
+    if (layer.model?.surroundings && !SURROUNDINGS.includes(layer.model.surroundings)) delete layer.model.surroundings;
+  }
   if (layer.blend && !BLEND_MODES.includes(layer.blend)) delete layer.blend;
   if (layer.effects) layer.effects = layer.effects.flatMap((e) => readEffect(e) ?? []);
   if (layer.stretch !== undefined) layer.stretch = num(layer.stretch, -100, 100, 1) || 1;
+  if (layer.orient !== undefined && layer.orient !== true) delete layer.orient;
+  if (layer.orientAngle !== undefined) layer.orientAngle = num(layer.orientAngle, -360, 360, 0);
+  const moves = readMoves(raw.moves);
+  if (moves) layer.moves = moves;
+  else delete layer.moves;
+  const cue = readCue(raw.cue);
+  if (cue) layer.cue = cue;
+  else delete layer.cue;
   return layer;
 };
 
 const normalizeControls = (raw: unknown): CompControl[] => {
   if (!Array.isArray(raw)) return [];
-  const target = (x: unknown): { layer: string; path: string }[] => {
-    const [layer, path] = isObj(x) ? [str(x.layer, 80), str(x.path, 200)] : [];
-    return layer && path && !path.split('.').some((k) => ['__proto__', 'constructor', 'prototype', 'id'].includes(k)) ? [{ layer, path }] : [];
+  const target = (x: unknown): ControlTarget[] => {
+    const [layer, path, asset] = isObj(x) ? [str(x.layer, 80), str(x.path, 200), str(x.asset, 80)] : [];
+    return layer && path && !path.split('.').some((k) => ['__proto__', 'constructor', 'prototype', 'id'].includes(k)) ? [{ ...(asset ? { asset } : {}), layer, path }] : [];
   };
+  const range = (r: unknown): Pick<CompControl, 'range'> => (Array.isArray(r) && r.length === 3 && r.every((n) => typeof n === 'number' && Number.isFinite(n)) && r[1] > r[0] && r[2] > 0 ? { range: r as [number, number, number] } : {});
   return raw.slice(0, 40).flatMap((c): CompControl[] => {
-    if (!isObj(c) || !str(c.id, 40) || !str(c.label, 60) || !['text', 'color', 'font', 'size'].includes(String(c.kind)) || !Array.isArray(c.to)) return [];
+    if (!isObj(c) || !str(c.id, 40) || !str(c.label, 60) || !(CONTROL_KINDS as readonly string[]).includes(String(c.kind)) || !Array.isArray(c.to)) return [];
     const to = c.to.slice(0, 40).flatMap(target);
     const tall = Array.isArray(c.tall) ? c.tall.slice(0, 40).flatMap((x) => target(x).map((t) => ({ ...t, plain: num((x as Record<string, unknown>).plain, -1e5, 1e5, 0), tall: num((x as Record<string, unknown>).tall, -1e5, 1e5, 0) }))) : [];
     if (!to.length) return [];
-    return [{ id: str(c.id, 40)!, label: str(c.label, 60)!, kind: c.kind as CompControl['kind'], to, ...(c.unit !== undefined ? { unit: num(c.unit, 0.01, 10000, 1) } : {}), ...(tall.length ? { tall } : {}) }];
+    return [{ id: str(c.id, 40)!, label: str(c.label, 60)!, kind: c.kind as CompControl['kind'], to, ...(c.unit !== undefined ? { unit: num(c.unit, 0.01, 10000, 1) } : {}), ...(c.kind === 'number' ? { ...range(c.range), ...(typeof c.def === 'number' && Number.isFinite(c.def) ? { def: c.def } : {}) } : {}), ...(tall.length ? { tall } : {}) }];
   });
 };
 
@@ -597,7 +745,9 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
       }
     }
   const controls = normalizeControls(raw.controls);
+  const heard = readHeard(raw.heard);
   return {
+    ...(heard ? { heard } : {}),
     ...(controls.length ? { controls } : {}),
     ...(isObj(raw.fixedEnds) ? { fixedEnds: { in: num(raw.fixedEnds.in, 0, 600, 0), out: num(raw.fixedEnds.out, 0, 600, 0) } } : {}),
     ...(raw.flow&&flowOrder(raw.flow as Flow)?{flow:plain(raw.flow) as Flow}:{}),

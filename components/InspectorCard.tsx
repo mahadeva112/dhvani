@@ -3,6 +3,7 @@ import { ChevronDown, RotateCcw } from 'lucide-react';
 import { createAppIcon } from './icons/createAppIcon';
 import { ColorPicker } from './ColorPicker';
 import { RowTail, type KeyControl } from './RowTail';
+import { filled } from './rangeFill';
 
 /*
  * The Video edit inspector's building blocks, so every tab (Mix, Captions,
@@ -219,7 +220,7 @@ export const InspectorRange: React.FC<{ label: string; value: number; min: numbe
         <span className={`ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] truncate ${changed ? 'text-white' : 'text-slate-400'}`} title={label}>
           {label}
         </span>
-        <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-300'}`} />
+        <input type="range" style={filled(value, min, max)} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-300'}`} />
         <span className={`w-[58px] h-[22px] shrink-0 px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-right font-mono text-[13px] leading-[20px] tabular-nums truncate ${changed ? 'text-indigo-300' : 'text-slate-100'}`}>{shown}</span>
       </label>
       <RowTail label={label} changed={changed} onReset={def === undefined ? undefined : () => onChange(def)} />

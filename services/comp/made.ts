@@ -37,13 +37,28 @@ const MAX_TURNS = 256;
 const KINDS: MadeKind[] = ['number', 'color', 'point', 'switch'];
 
 /** What the code may call besides GLSL's own, and what one call costs. */
-const HELPERS: Record<string, number> = { pic: 1, picEdge: 1, noise: 1, fbm: 5, rand: 0.1, hsv: 0.1, luma: 0.1, spin: 0.1 };
-const GIVEN = ['time', 'size', ...Object.keys(HELPERS), 'effect'];
+const MATHS: Record<string, number> = { noise: 1, fbm: 5, rand: 0.1, hsv: 0.1, luma: 0.1, spin: 0.1 };
+/** An effect draws on one picture; a transition on two, the one before and the one after, `progress` of the way. */
+interface Sort {
+  entry: 'effect' | 'transition';
+  helpers: Record<string, number>;
+  given: string[];
+  look: string;
+}
+const sort = (entry: Sort['entry'], pictures: string[], look: string, more: string[] = []): Sort => {
+  const helpers = { ...Object.fromEntries(pictures.map((p) => [p, 1])), ...MATHS };
+  return { entry, helpers, given: ['time', 'size', ...more, ...Object.keys(helpers), entry], look };
+};
+const EFFECT = sort('effect', ['pic', 'picEdge'], 'look at the picture with pic(uv)');
+const TRANSITION = sort('transition', ['from', 'fromEdge', 'to', 'toEdge'], 'look at the pictures with from(uv) and to(uv)', ['progress']);
+/** Whether code is a transition's: they are kept in one list with the effects. */
+export const isTransitionCode = (code: unknown): code is string => typeof code === 'string' && /\bvec4\s+transition\s*\(/.test(withoutComments(code));
+const sortOf = (code: unknown): Sort => (isTransitionCode(code) ? TRANSITION : EFFECT);
 /** Words that reach past the picture given, or make work that cannot be added up beforehand. */
 const REFUSED: Record<string, string> = {
   while: 'write a for loop with fixed ends instead of while', do: 'write a for loop with fixed ends instead of do',
   uniform: 'settings are declared by themselves: list them in settings', varying: 'only the uv given can be used', attribute: 'only the uv given can be used',
-  layout: 'it is not needed', precision: 'it is set already', discard: 'return vec4(0.0) instead', main: 'write vec4 effect(vec2 uv); main is there already',
+  layout: 'it is not needed', precision: 'it is set already', discard: 'return vec4(0.0) instead', main: 'write the function asked for; main is there already',
   inout: 'return the value instead', out: 'return the value instead',
 };
 const WORDS = new Set(
@@ -106,7 +121,7 @@ const loopAt = (t: Token[], i: number) => {
 };
 
 /** What the tokens cost one pixel, loops turned and functions called; throws where they cannot be added up. */
-const costOf = (t: Token[], functions: Map<string, Token[][]>, calling: string[]): number => {
+const costOf = (t: Token[], functions: Map<string, Token[][]>, calling: string[], helpers: Record<string, number>): number => {
   let cost = 0;
   for (let i = 0; i < t.length; i++) {
     const { s, line } = t[i];
@@ -122,22 +137,22 @@ const costOf = (t: Token[], functions: Map<string, Token[][]>, calling: string[]
         while (inside[before]?.s === '(' && inside[after]?.s === ')') [before, after] = [before - 1, after + 1];
         if (/^([-+*/%&|^]?=|\+\+|--)$/.test(inside[after]?.s ?? '') || /^(\+\+|--|int)$/.test(inside[before]?.s ?? '')) no(x.line, `${counter} is the loop's own counter: do not change it inside`);
       });
-      cost += turns * (0.05 + costOf(inside, functions, calling));
+      cost += turns * (0.05 + costOf(inside, functions, calling, helpers));
       i = end - 1;
     } else if (t[i + 1]?.s === '(') {
       if (functions.has(s)) {
         if (calling.includes(s)) no(line, `${s} calls itself, which GLSL does not allow`);
-        cost += Math.max(...functions.get(s)!.map((body) => costOf(body, functions, [...calling, s])));
-      } else cost += HELPERS[s] ?? 0;
+        cost += Math.max(...functions.get(s)!.map((body) => costOf(body, functions, [...calling, s], helpers)));
+      } else cost += Object.hasOwn(helpers, s) ? helpers[s] : 0;
     }
     // Added up as it goes: calls inside calls could otherwise take this check itself forever.
-    if (cost > MAX_COST) no(line, 'this is too much work for one pixel: fewer turns of the loops, or fewer looks at the picture (pic) and noises in them');
+    if (cost > MAX_COST) no(line, 'this is too much work for one pixel: fewer turns of the loops, or fewer looks at the picture and noises in them');
   }
   return cost;
 };
 
 /** The functions written, by name, each with its body; refuses what cannot be there. */
-const functionsOf = (t: Token[]) => {
+const functionsOf = (t: Token[], helpers: Record<string, number>) => {
   const functions = new Map<string, Token[][]>();
   for (let i = 0; i < t.length; i++) {
     if (t[i].s === '{') i = past(t, i, '{', '}') - 1;
@@ -145,7 +160,7 @@ const functionsOf = (t: Token[]) => {
       const name = t[i].s;
       const args = past(t, i + 1, '(', ')');
       if (t[args]?.s !== '{') continue;
-      if (name in HELPERS || WORDS.has(name)) no(t[i].line, `there is a ${name} already: give yours another name`);
+      if (Object.hasOwn(helpers, name) || WORDS.has(name)) no(t[i].line, `there is a ${name} already: give yours another name`);
       const end = past(t, args, '{', '}');
       functions.set(name, [...(functions.get(name) ?? []), t.slice(args + 1, end - 1)]);
       i = end - 1;
@@ -154,7 +169,7 @@ const functionsOf = (t: Token[]) => {
   return functions;
 };
 
-const checkCode = (raw: string): string | null => {
+const checkCode = (raw: string, { entry, helpers, look }: Sort): string | null => {
   if (raw.length > MAX_CODE) return `The code is ${raw.length} characters; ${MAX_CODE} is the most.`;
   const code = withoutComments(raw);
   const strange = /[^\t\n\r\x20-\x7e]|[#\\"'`$@]/.exec(code);
@@ -163,13 +178,13 @@ const checkCode = (raw: string): string | null => {
     const t = tokensOf(code);
     for (const { s, line } of t) {
       if (Object.hasOwn(REFUSED, s)) no(line, `${s} cannot be used: ${REFUSED[s]}`);
-      if (/^(gl_|dh_|webgl_|_webgl_|texture|texel|image)|[siu]?sampler|__/i.test(s)) no(line, `${s} cannot be used: look at the picture with pic(uv)`);
+      if (/^(gl_|dh_|webgl_|_webgl_|texture|texel|image)|[siu]?sampler|__/i.test(s)) no(line, `${s} cannot be used: ${look}`);
     }
-    const functions = functionsOf(t);
-    if (!/\bvec4\s+effect\s*\(\s*(in\s+)?vec2\s+\w+\s*\)\s*\{/.test(code)) return 'The code needs vec4 effect(vec2 uv) { … }, which returns the colour at uv.';
-    costOf(functions.get('effect')![0], functions, ['effect']);
-    // One not called from effect is compiled all the same.
-    for (const [name, bodies] of functions) for (const body of bodies) costOf(body, functions, [name]);
+    const functions = functionsOf(t, helpers);
+    if (!new RegExp(`\\bvec4\\s+${entry}\\s*\\(\\s*(in\\s+)?vec2\\s+\\w+\\s*\\)\\s*\\{`).test(code)) return `The code needs vec4 ${entry}(vec2 uv) { … }, which returns the colour at uv.`;
+    costOf(functions.get(entry)![0], functions, [entry], helpers);
+    // One not called from there is compiled all the same.
+    for (const [name, bodies] of functions) for (const body of bodies) costOf(body, functions, [name], helpers);
     return null;
   } catch (err) {
     if (err instanceof Refused) return `${err.message}.`;
@@ -177,14 +192,14 @@ const checkCode = (raw: string): string | null => {
   }
 };
 
-const checkSettings = (settings: unknown): string | null => {
+const checkSettings = (settings: unknown, { given }: Sort): string | null => {
   if (settings === undefined) return null;
   if (!isObj(settings)) return 'settings is {name: {kind, def, …}}.';
   const names = Object.keys(settings);
   if (names.length > MAX_SETTINGS) return `${MAX_SETTINGS} settings are the most; this has ${names.length}.`;
   for (const name of names) {
     const s = settings[name];
-    if (!/^[a-z][a-zA-Z0-9]{0,23}$/.test(name) || GIVEN.includes(name) || WORDS.has(name) || Object.hasOwn(REFUSED, name)) return `A setting cannot be called "${name}": a small letter first, then letters and digits, and no word GLSL or Dhvani has.`;
+    if (!/^[a-z][a-zA-Z0-9]{0,23}$/.test(name) || given.includes(name) || WORDS.has(name) || Object.hasOwn(REFUSED, name)) return `A setting cannot be called "${name}": a small letter first, then letters and digits, and no word GLSL or Dhvani has.`;
     if (!isObj(s) || !KINDS.includes(s.kind as MadeKind)) return `Setting "${name}": kind is ${KINDS.join(', ')}.`;
     const right =
       s.kind === 'number' ? Number.isFinite(s.def) : s.kind === 'color' ? isColor(s.def) : s.kind === 'switch' ? typeof s.def === 'boolean' : Array.isArray(s.def) && s.def.length === 2 && s.def.every(Number.isFinite);
@@ -195,24 +210,27 @@ const checkSettings = (settings: unknown): string | null => {
   return null;
 };
 
-/** What is wrong with an effect someone wrote, in words they can act on; null when it may run. */
-export const checkMade = (raw: unknown): string | null => {
-  if (!isObj(raw)) return 'An effect is {name, code, settings}.';
-  if (typeof raw.name !== 'string' || !raw.name.trim()) return 'An effect needs a name.';
-  if (typeof raw.code !== 'string' || !raw.code.trim()) return 'An effect needs its code.';
-  return checkSettings(raw.settings) ?? checkCode(raw.code);
+const checkAs = (raw: unknown, as: Sort): string | null => {
+  const a = as.entry === 'effect' ? 'An effect' : 'A transition';
+  if (!isObj(raw)) return `${a} is {name, code, settings}.`;
+  if (typeof raw.name !== 'string' || !raw.name.trim()) return `${a} needs a name.`;
+  if (typeof raw.code !== 'string' || !raw.code.trim()) return `${a} needs its code.`;
+  return checkSettings(raw.settings, as) ?? checkCode(raw.code, as);
 };
+/** What is wrong with an effect someone wrote, in words they can act on; null when it may run. */
+export const checkMade = (raw: unknown): string | null => checkAs(raw, EFFECT);
+/** The same for a transition. */
+export const checkTransition = (raw: unknown): string | null => checkAs(raw, TRANSITION);
 
 const words = (v: unknown, most: number) => (typeof v === 'string' ? v.normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, most) : '');
 const known = new Map<string, MadeEffect | null>();
-/** An effect from untrusted JSON (a project, the kept ones), or null when it may not run. The same one is read once. */
-export const cleanMade = (raw: unknown): MadeEffect | null => {
+const cleanAs = (raw: unknown, check: (raw: unknown) => string | null): MadeEffect | null => {
   if (!isObj(raw)) return null;
-  const key = JSON.stringify([raw.id, raw.name, raw.about, raw.code, raw.settings]);
+  const key = JSON.stringify([check === checkMade, raw.id, raw.name, raw.about, raw.code, raw.settings]);
   if (key.length > 40_000) return null;
   const had = known.get(key);
   if (had !== undefined) return had;
-  const made: MadeEffect | null = checkMade(raw)
+  const made: MadeEffect | null = check(raw)
     ? null
     : {
         id: words(raw.id, 80) || words(raw.name, 60),
@@ -230,10 +248,26 @@ export const cleanMade = (raw: unknown): MadeEffect | null => {
   known.set(key, made);
   return made;
 };
+/** An effect from untrusted JSON (a project, the kept ones), or null when it may not run. The same one is read once. */
+export const cleanMade = (raw: unknown): MadeEffect | null => cleanAs(raw, checkMade);
+/** A transition from untrusted JSON, or null. */
+export const cleanTransition = (raw: unknown): MadeEffect | null => cleanAs(raw, checkTransition);
 
 /** Whether it moves by itself: its code reads the time. */
 export const madeMoves = (made: MadeEffect | undefined): boolean => Boolean(made && /\btime\b/.test(withoutComments(made.code)));
 
+const ONE_PICTURE = `vec4 picEdge(vec2 uv) { vec2 half_px = 0.5 / vec2(textureSize(u_src, 0)); uv = clamp(uv, half_px, 1.0 - half_px); return dh_plain(texture(u_src, vec2(uv.x, 1.0 - uv.y))); }
+vec4 pic(vec2 uv) { return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(0.0) : picEdge(uv); }`;
+/** The picture that plays is u_src, the other one held still u_saved; dh_after says the one that plays is the one after. */
+const TWO_PICTURES = `uniform sampler2D u_saved;
+uniform float progress, dh_after;
+vec4 dh_live(vec2 uv) { vec2 half_px = 0.5 / vec2(textureSize(u_src, 0)); uv = clamp(uv, half_px, 1.0 - half_px); return dh_plain(texture(u_src, vec2(uv.x, 1.0 - uv.y))); }
+vec4 dh_held(vec2 uv) { vec2 half_px = 0.5 / vec2(textureSize(u_saved, 0)); uv = clamp(uv, half_px, 1.0 - half_px); return dh_plain(texture(u_saved, vec2(uv.x, 1.0 - uv.y))); }
+vec4 fromEdge(vec2 uv) { return dh_after > 0.5 ? dh_held(uv) : dh_live(uv); }
+vec4 toEdge(vec2 uv) { return dh_after > 0.5 ? dh_live(uv) : dh_held(uv); }
+bool dh_outside(vec2 uv) { return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))); }
+vec4 from(vec2 uv) { return dh_outside(uv) ? vec4(0.0) : fromEdge(uv); }
+vec4 to(vec2 uv) { return dh_outside(uv) ? vec4(0.0) : toEdge(uv); }`;
 const TYPES: Record<MadeKind, string> = { number: 'float', color: 'vec4', point: 'vec2', switch: 'bool' };
 /**
  * The whole shader. Colours are plain (not multiplied by their alpha) in the
@@ -250,8 +284,7 @@ uniform vec2 size;
 uniform float time;
 ${Object.entries(made.settings).map(([name, s]) => `uniform ${TYPES[s.kind]} ${name};`).join('\n')}
 vec4 dh_plain(vec4 c) { return vec4(c.a > 0.0 ? c.rgb / c.a : vec3(0.0), c.a); }
-vec4 picEdge(vec2 uv) { vec2 half_px = 0.5 / vec2(textureSize(u_src, 0)); uv = clamp(uv, half_px, 1.0 - half_px); return dh_plain(texture(u_src, vec2(uv.x, 1.0 - uv.y))); }
-vec4 pic(vec2 uv) { return any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(0.0) : picEdge(uv); }
+${sortOf(made.code) === TRANSITION ? TWO_PICTURES : ONE_PICTURE}
 float rand(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float noise(vec3 p) {
   vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -269,7 +302,7 @@ mat2 spin(float a) { return mat2(cos(a), sin(a), -sin(a), cos(a)); }
 #line 1
 ${withoutComments(made.code)}
 void main() {
-  vec4 c = effect(vec2(v_uv.x, 1.0 - v_uv.y));
+  vec4 c = ${sortOf(made.code).entry}(vec2(v_uv.x, 1.0 - v_uv.y));
   // A sum gone wrong (0.0 / 0.0) is clear, not a hole that blurs spread.
   c = mix(vec4(0.0), clamp(c, 0.0, 1.0), equal(c, c));
   dh_out = vec4(c.rgb * c.a, c.a);

@@ -29,7 +29,7 @@ import { iconDeco, normalizeIcon, type TextIcon } from './iconItem.ts';
 import { findIcons, libraryIcon, type LibraryIcon } from './iconLibrary.ts';
 import { TEMPLATES, templateText } from './motion/templateText.ts';
 import { CLEAN_LOWER_THIRDS, lowerThirdById, newLowerThirdItem } from './comp/lowerThirds.ts';
-import { withControl } from './comp/controls.ts';
+import { withWords } from './comp/controls.ts';
 import { KINETIC_STYLES } from './kineticText.ts';
 import { FONT_KINDS, faceFor } from './fontKinds.ts';
 
@@ -197,12 +197,9 @@ export const changeText = (item: TextItem, change: Record<string, unknown>): { i
       const { [part]: _was, ...rest } = next.build as Record<string, unknown>;
       next.build = rest;
     }
-  // A motion title with settings of its own (a Clean lower third) holds its words in its layers: text is its name, sub its role.
+  // A motion title with settings of its own (a Clean lower third, one of My animations) holds its words in its layers: text is its first line, sub its second.
   if (item.comp?.controls && change.comp === undefined) {
-    let comp = item.comp;
-    if (typeof change.text === 'string') comp = withControl(comp, 'name', change.text);
-    if (typeof change.sub === 'string') comp = withControl(comp, 'role', change.sub);
-    next.comp = comp;
+    next.comp = withWords(item.comp, [change.text, change.sub].map((w) => (typeof w === 'string' ? w : undefined)));
   }
   // A whole new length when only the start moves: it keeps its length.
   if (typeof change.start === 'number' && change.end === undefined) next.end = (change.start as number) + (item.end - item.start);

@@ -2,8 +2,10 @@
  * A property's value at a time: still, keyframed (eased from each key to the
  * next) or worked out by its expression.
  */
-import type { Ease, Expr, Key, Keyed, Prop } from './model.ts';
+import type { Ease, Expr, Key, Keyed, Prop, Springy, Vec } from './model.ts';
 import { baseLibrary, evaluate, isArray, noise1, seeded, toNumber, type EFunc, type EObject, type EValue, type Env } from './expression.ts';
+import { bentAt, evenAt, heading, isPlace } from './motionPath.ts';
+import { isPath, morph } from './morph.ts';
 
 export const isKeyed = <T>(p: Prop<T> | undefined): p is Keyed<T> =>
   typeof p === 'object' && p !== null && !Array.isArray(p) && Array.isArray((p as Keyed<T>).k);
@@ -50,10 +52,23 @@ export const bezierEase = (e: readonly [number, number, number, number], x: numb
   return coord((lo + hi) / 2, y1, y2);
 };
 
+export const isSpringy = (e: unknown): e is Springy => typeof e === 'object' && e !== null && !Array.isArray(e) && (typeof (e as { spring?: unknown }).spring === 'number' || typeof (e as { bounce?: unknown }).bounce === 'number');
+/**
+ * A spring goes past the next key and swings about it, `spring` times by the
+ * end; a bounce falls onto it and comes back up, `bounce` times. The stronger,
+ * the further, and the longer it takes to die away. Both end on the key.
+ */
+const springAt = (e: Springy, x: number): number => {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const s = e.strength / 100;
+  if ('spring' in e) return 1 - (1 - x ** 4) * Math.exp(-(9 - 6.2 * s) * x) * Math.cos(2 * Math.PI * e.spring * x);
+  return 1 - (1 - x ** 3) * Math.exp(-(6.5 - 4.5 * s) * x) * Math.abs(Math.cos(Math.PI * (e.bounce + 0.5) * x ** 1.15));
+};
 export const easeAt = (e: Ease | undefined, p: number) => {
   if (e === 'hold') return 0;
   if (!e || e === 'linear') return p;
-  return bezierEase(e, p);
+  return isSpringy(e) ? springAt(e, p) : bezierEase(e, p);
 };
 
 /** Ready-made eases, by name (also what the MCP tools and the editor offer). */
@@ -79,6 +94,8 @@ export const EASES: Record<string, Ease> = {
   outBack: [0.175, 0.885, 0.32, 1.275],
   inOutBack: [0.68, -0.55, 0.265, 1.55],
   snap: [0.9, 0, 0.1, 1],
+  spring: { spring: 3, strength: 55 },
+  bounce: { bounce: 3, strength: 50 },
 };
 export const easeOf = (e: unknown): Ease | undefined => {
   if (e === 'linear' || e === 'hold') return e;
@@ -89,6 +106,11 @@ export const easeOf = (e: unknown): Ease | undefined => {
     return name ? EASES[name] : undefined;
   }
   if (Array.isArray(e) && e.length === 4 && e.every((x) => typeof x === 'number' && Number.isFinite(x))) return e as [number, number, number, number];
+  if (isSpringy(e)) {
+    const within = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+    const strength = within(e.strength, 0, 100, 50);
+    return 'spring' in e ? { spring: Math.round(within(e.spring, 1, 12, 3)), strength } : { bounce: Math.round(within(e.bounce, 1, 12, 3)), strength };
+  }
   return undefined;
 };
 
@@ -125,7 +147,28 @@ export const keyedAt = <T>(keys: Key<T>[], t: number): T => {
   const span = b.t - a.t;
   if (span <= 0) return b.v;
   if (a.e === 'hold') return a.v;
-  return mix(a.v, b.v, easeAt(a.e, (t - a.t) / span)) as T;
+  const p = easeAt(a.e, (t - a.t) / span);
+  if (isPath(a.v) && isPath(b.v)) return morph(a.v, b.v, p, a.turn) as T;
+  return (bentAt(a, b, p) ?? mix(a.v, b.v, p)) as T;
+};
+/** A keyed property at local time t: as its keys say, or all along its way at one speed curve. */
+export const valueOf = <T>(p: Keyed<T>, t: number): T => {
+  const keys = sortKeys(p.k);
+  if (!p.even || keys.length < 3 || !keys.every((k) => isPlace(k.v))) return keyedAt(keys, t);
+  const [first, last] = [keys[0], keys[keys.length - 1]];
+  if (t <= first.t || last.t <= first.t) return first.v;
+  if (t >= last.t) return last.v;
+  return evenAt(keys as unknown as Key<Vec>[], easeAt(first.e === 'hold' ? 'linear' : first.e, (t - first.t) / (last.t - first.t))) as T;
+};
+/** The degrees a keyed place heads in at local time t; null when it never moves. */
+export const headingAt = (p: Keyed<Vec>, t: number): number | null => {
+  const keys = sortKeys(p.k);
+  if (keys.length < 2 || !keys.every((k) => isPlace(k.v))) return null;
+  const share = (a: Key<Vec>, b: Key<Vec>) => (t <= a.t ? 0 : t >= b.t ? 1 : a.e === 'hold' ? 0 : easeAt(a.e, (t - a.t) / (b.t - a.t)));
+  if (p.even && keys.length > 2) return heading({ k: keys, even: true }, 0, share(keys[0], keys[keys.length - 1]));
+  let n = 0;
+  while (n < keys.length - 2 && keys[n + 1].t <= t) n++;
+  return heading({ k: keys }, n, share(keys[n], keys[n + 1]));
 };
 
 /** Keys sorted by time (kept as given when already sorted). */
@@ -283,7 +326,7 @@ export const propAt = <T>(p: Prop<T> | undefined, fallback: T, ctx?: PropCtx | n
   const c: PropCtx = typeof ctx === 'number' ? { t: ctx } : ctx ?? { t: 0 };
   if (p === undefined || p === null) return fallback;
   if (isExpr(p)) {
-    const base = (t: number): T => (p.k?.length ? (keyedAt(sortKeys(p.k), t) ?? fallback) : (p.v ?? fallback));
+    const base = (t: number): T => (p.k?.length ? (valueOf(p as Keyed<T>, t) ?? fallback) : (p.v ?? fallback));
     try {
       return coerce(evaluate(p.x, exprEnv(p, base, c)), base(c.t) ?? fallback);
     } catch (e) {
@@ -291,7 +334,7 @@ export const propAt = <T>(p: Prop<T> | undefined, fallback: T, ctx?: PropCtx | n
       return base(c.t);
     }
   }
-  if (isKeyed(p)) return p.k.length ? (keyedAt(sortKeys(p.k), c.t) ?? fallback) : fallback;
+  if (isKeyed(p)) return p.k.length ? (valueOf(p, c.t) ?? fallback) : fallback;
   return p as T;
 };
 

@@ -115,9 +115,9 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'Effects on the video\'s own cuts',
     'Transitions on V1\'s cuts, where two shots of the one video meet (clips on V2 and up use dhvani_app_edit_video_timeline insert.transition instead). ' +
       'kind: whip (smeared sideways like a fast pan), zoomBlur (rushes in big and soft), lightLeak (warm burst of light), flash (white), dip (to black); ' +
-      'smooth (Smooth Cut: hides a jump cut by blending the picture across it). They are strongest on the cut, gone seconds/2 either side (0.1-3, default 0.5). action read (the effects, V1\'s cuts and the kinds), set {at, kind or null ' +
-      'to take it off, seconds?} (any time, cut or not), all {kind, seconds?} (on every V1 cut). Free.',
-    { projectId, action: z.enum(['read', 'set', 'all']).optional(), at: z.number().min(0).optional(), kind: z.string().nullable().optional(), seconds: z.number().min(0.1).max(3).optional() },
+      'smooth (Smooth Cut: hides a jump cut by blending the picture across it). Or transition: the name of one drawn from both pictures (Cube, Ripple, Swirl, Blocks, Burn, Ink, Broken glass, Stretch push, and those made with dhvani_app_effects; read lists them with their settings), with p {setting: value}; 0.8 s is usual. They are strongest on the cut, gone seconds/2 either side (0.1-3, default 0.5). action read (the effects, V1\'s cuts and the kinds), set {at, kind or null ' +
+      'to take it off, or transition and p, seconds?} (any time, cut or not), all {kind or transition, seconds?} (on every V1 cut). Free.',
+    { projectId, action: z.enum(['read', 'set', 'all']).optional(), at: z.number().min(0).optional(), kind: z.string().nullable().optional(), transition: z.string().max(80).optional(), p: z.record(z.string(), z.any()).optional(), seconds: z.number().min(0.1).max(3).optional() },
     CHANGE,
     (a) => inApp('cut_effects', a)
   );

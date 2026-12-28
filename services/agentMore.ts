@@ -501,7 +501,7 @@ const sizeOf = (file: Blob) =>
 /* ---------- cutting by words ---------- */
 
 /** The dub's words where they are heard, by cue, as the captions have them. */
-const dubWordsOf = (job: BatchJob) => {
+export const dubWordsOf = (job: BatchJob) => {
   const units = job.syncReport?.units;
   if (!job.syncBank || !units) return null;
   const { sampleRate } = job.syncBank;
@@ -1130,6 +1130,18 @@ const renameProject = async (m: AiMore) => {
   return { projectId: job.id, was: projectName(job), name };
 };
 
+/** The words, beats and loudness under a stretch of the timeline: what a motion title can follow. */
+const compSound = async (m: AiMore) => {
+  const job = m.projectFor(m.args.projectId);
+  const { soundOfJob, soundReport } = await import('./agentSound');
+  const text = str(m.args.textId) ? (job.videoTexts ?? []).find((t) => t.id === str(m.args.textId)) : undefined;
+  if (str(m.args.textId) && !text) throw new Error(`No text ${str(m.args.textId)}; dhvani_app_project_status lists them.`);
+  const from = Math.max(0, num(m.args.from) ?? text?.start ?? 0);
+  const to = Math.min(from + 600, Math.max(from + 0.1, num(m.args.to) ?? text?.end ?? from + 60));
+  const files = (job.syncAudioFiles ?? []).flatMap(({ id }) => { const b = m.bufferOf(id); return b ? [[id, b] as const] : []; });
+  return soundReport(soundOfJob(job, Object.fromEntries(files)), from, to);
+};
+
 /** Every command here by the name the bridge calls it. */
 export const AI_MORE: Record<string, (m: AiMore) => Promise<unknown>> = {
   v1_pieces: v1Pieces,
@@ -1141,6 +1153,7 @@ export const AI_MORE: Record<string, (m: AiMore) => Promise<unknown>> = {
   render_in_place: renderInPlace,
   timelines,
   script_cuts: scriptCuts,
+  comp_sound: compSound,
   story,
   my_style: myStyle,
   memory,

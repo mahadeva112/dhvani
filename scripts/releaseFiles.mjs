@@ -13,6 +13,7 @@ export const INCLUDE = [
   'services/comp',
   'services/spotTrack.ts',
   'services/graphemes.ts',
+  'services/waveform.ts',
   // Read by the backend for expression tags.
   'prompts/Performance_Tags_Prompt.txt',
   'scripts/generate-icon.mjs',

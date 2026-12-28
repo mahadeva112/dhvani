@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { z } from 'zod';
 import { COMP_PARTS, registerCompTools } from './compTools.js';
 import { registerVideoEditTools } from './videoEditTools.js';
@@ -111,6 +113,33 @@ test('the effects tool shows the picture, and what it says of the code is true',
   assert.match(read('App.tsx'), /case 'effects'/);
 });
 
+test('one of My animations goes on the picture with words and settings of its own, and one is kept with them', async () => {
+  const kept = { name: 'অতিথির নাম', comp: { w: 1920, h: 1080, fps: 30, duration: 6, controls: [
+    { id: 'text1', label: 'নাম', kind: 'text', to: [{ layer: 'n', path: 'text.text' }] },
+    { id: 'color1', label: 'Plate', kind: 'color', to: [{ layer: 'p', path: 'solid.color' }] },
+  ], layers: [{ id: 'n', type: 'text', text: { text: 'আশা', size: 80, fill: '#ffffff', font: 'Hind Siliguri' } }, { id: 'p', type: 'solid', solid: { color: '#112233', w: 500, h: 120 } }] } };
+  const { ask, calls, tools } = setup((command, args) => {
+    if (command === 'my_animations') return args.action === 'read' ? kept : { kept: { name: args.name }, picture: 'AAAA' };
+    if (command === 'edit_text') return { text: { id: 't', start: 0, end: 5, comp: kept.comp } };
+    return { added: { id: 't' } };
+  });
+  await ask('dhvani_app_add_comp', { start: 2, mine: 'অতিথির নাম', text: 'রবি', values: { plate: '#ff8800' } });
+  const { text: said, end, look } = calls.at(-1)[1];
+  assert.deepEqual([said, end, look.comp.layers[0].text.text, look.comp.layers[1].solid.color], ['রবি', 8, 'রবি', '#ff8800']);
+  await assert.rejects(ask('dhvani_app_add_comp', { start: 2, mine: 'অতিথির নাম', values: { Plat: '#ff8800' } }), /no setting "Plat"\. There are: নাম, Plate/);
+
+  const { run } = tools.get('dhvani_app_my_animations');
+  const { content } = await run({ action: 'keep', name: 'Guest', textId: 't', ops: [{ op: 'setting', name: 'Plate', label: 'পাত' }, { op: 'setting', name: 'Plate shown', layer: 'p', path: 'hidden' }].slice(0, 1) });
+  assert.deepEqual(calls.at(-1)[1].comp.controls.map((c) => c.label), ['নাম', 'পাত']);
+  assert.deepEqual(content[1], { type: 'image', mimeType: 'image/jpeg', data: 'AAAA' });
+  await run({ action: 'change', animation: 'Guest', ops: [{ op: 'settings', list: null }] });
+  assert.equal(calls.at(-1)[1].comp.controls, undefined);
+  await run({ action: 'delete', animation: 'Guest' });
+  assert.deepEqual(calls.at(-1), ['my_animations', { action: 'delete', animation: 'Guest' }]);
+  await assert.rejects(run({ action: 'keep', name: 'Nothing' }), /what to keep/);
+  assert.match(read('App.tsx'), /case 'my_animations'/);
+});
+
 test('every preset is known to the engine in full', async () => {
   const { COMP_PRESETS, buildPreset } = await import('../services/comp/presets.ts');
   const { unreadIn } = await import('../services/comp/unread.ts');
@@ -187,11 +216,11 @@ test('the animation guide says what is so: its recipes draw, its tools and fonts
   const { recipes } = animationGuide();
   const comp = { w: 1920, h: 1080, fps: 30, duration: 3, layers: Object.values(recipes).map((r) => r.layer) };
   assert.deepEqual(unreadIn(comp), []);
-  assert.equal(normalizeComp(comp).layers.length, 3);
+  assert.equal(normalizeComp(comp).layers.length, comp.layers.length);
   assert.equal(checkExpression(recipes.numberCounts.layer.text.text.x), null);
 
   const said = JSON.stringify(animationGuide());
-  const everyTool = ['mcp/server.js', 'mcp/videoEditTools.js', 'mcp/compTools.js'].map(read).join('\n');
+  const everyTool = ['mcp/server.js', 'mcp/videoEditTools.js', 'mcp/compTools.js', 'mcp/moreTools.js'].map(read).join('\n');
   for (const [name] of said.matchAll(/dhvani_app_\w+/g)) assert.ok(everyTool.includes(`'${name}'`), name);
   for (const [name] of said.matchAll(/\b(?:in|out|inOut|ease)(?:Cubic|Expo|InOut)\b/g)) assert.ok(name in EASES, name);
   const fonts = new Set(BUNDLED_FONTS.map((f) => f.family));
@@ -211,4 +240,31 @@ test('an empty project: the window and the backend know the command, and it coun
   assert.match(read('App.tsx'), /case 'comp_picture'/);
   assert.match(read('server/routes/agent.js'), /tool === 'new_project'/);
   assert.match(read('services/appBridge.ts'), /CHANGING_TOOLS = new Set\(\[[^\]]*'new_project'/);
+});
+
+test('an SVG goes in as layers, on its own and into a comp that is there; the new steps reach the engine', async () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-svg-')), 'mark.svg');
+  fs.writeFileSync(file, '<svg viewBox="0 0 100 100"><circle id="sun" cx="50" cy="30" r="20" fill="gold"/><rect id="sea" y="70" width="100" height="30" fill="#04f"/><image href="far.png" width="5" height="5"/></svg>');
+  let kept = null;
+  const { ask } = setup((command, args) => {
+    if (command === 'add_text') kept = args.look.comp;
+    if (command === 'edit_text' && args.change.comp) kept = args.change.comp;
+    return command === 'add_text' ? { added: { id: 't' } } : { text: { id: 't', comp: kept }, ...(command === 'edit_text' && args.change.comp ? { missing: ['said nowhere'] } : {}) };
+  });
+  const made = await ask('dhvani_app_add_comp', { start: 0, svgPath: file });
+  assert.deepEqual(kept.layers.map((l) => l.name), ['sea', 'sun', 'mark']);
+  assert.match(made.ignored[0], /In mark: a picture kept in another file/);
+  assert.deepEqual(made.outline.layers.map((l) => l.name), ['sea', 'sun', 'mark']);
+  const step = await ask('dhvani_app_edit_comp', { textId: 't', ops: [
+    { op: 'svg', file, w: 200, h: 200, x: 100, y: 100, name: 'small' },
+    { op: 'stagger', layers: ['sun', 'sea'], gap: 0.3 },
+    { op: 'key', layer: 'sun', path: 'transform.scale', t: 0, v: [0, 0], e: 'spring' },
+    { op: 'key', layer: 'sun', path: 'transform.scale', t: 1, v: [100, 100] },
+    { op: 'set', layer: 'sea', path: 'cue', value: { text: 'সাগর' } },
+  ] });
+  assert.equal(kept.layers.length, 6);
+  assert.equal(kept.layers[2].name, 'small');
+  assert.deepEqual(step.missing, ['said nowhere']);
+  assert.deepEqual(kept.layers.find((l) => l.name === 'sun').transform.scale.k[0].e, { spring: 3, strength: 55 });
+  await assert.rejects(ask('dhvani_app_add_comp', { start: 0, svgPath: 'mark.png' }), /not an \.svg/);
 });

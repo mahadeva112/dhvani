@@ -116,6 +116,8 @@ export const CaptionOverlay: React.FC<{
   onTextDrag?: (id: string, x: number, y: number, done: boolean) => void;
   /** A text clicked on the picture: it is picked (and can be dragged at once). */
   onTextPick?: (id: string) => void;
+  /** A motion double-clicked: it has no words to type here, so it opens in Motion, as from the timeline. */
+  onTextOpen?: (id: string) => void;
   /** The picked text changed on the picture: sized, boxed, turned or typed in; `done` when the drag ends. */
   onTextChange?: (id: string, patch: Partial<TextItem>, done: boolean) => void;
   /** The captions dragged up or down: where they now sit. */
@@ -124,7 +126,8 @@ export const CaptionOverlay: React.FC<{
   zoom?: number;
   /** For texts behind the person: the picture to cut them from. */
   person?: PersonCut;
-}> = ({ captions: allCaptions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick, onTextChange, onCaptionMove, zoom = 1, person }) => {
+}> = ({ captions: allCaptions, words, style, clock, aspect, guides = false, platform = null, thirds = false, texts = [], selectedTextId = null, onTextDrag, onTextPick,
+  onTextOpen, onTextChange, onCaptionMove, zoom = 1, person }) => {
   // Words at a time: each caption as its pieces, the same list the MP4 draws.
   const captions = chunkCaptions(style, allCaptions, (c) => captionWordTimes(c, words), words);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -595,6 +598,8 @@ export const CaptionOverlay: React.FC<{
             target.addEventListener('pointermove', move);
             target.addEventListener('pointerup', up);
           };
+          /** Nothing of it is typed on the picture: an icon, a Lottie, a motion (its words are its layers'). */
+          const wordless = Boolean(item.icon || item.comp || item.lottie);
           const isTyping = typing?.id === item.id;
           // Its parts (box, shapes, picture), each picked on its own; under the text, so a click on the letters still picks the text.
           const parts = isPicked && !titled && !isTyping && onTextChange ? hitBoxes.parts : null;
@@ -707,13 +712,15 @@ export const CaptionOverlay: React.FC<{
               key={b.id}
               role="button"
               tabIndex={isPicked ? 0 : -1}
-              aria-label={isPicked ? 'The picked text: drag to move it, arrow keys nudge it, double-click to type' : `Pick and move the text: ${item.text}`}
+              aria-label={isPicked ? `The picked ${wordless ? 'graphic' : 'text'}: drag to move it, arrow keys nudge it${item.comp ? ', double-click to open it in Motion' : wordless ? '' : ', double-click to type'}` : `Pick and move the ${wordless ? 'graphic' : 'text'}: ${item.text}`}
               title={
                 isPicked
-                  ? item.icon
-                    ? 'Drag to move · corners: size · knob: turn (Shift: 15°) · arrow keys nudge (Shift: more) · Alt: no snapping'
+                  ? wordless
+                    ? `Drag to move · corners: size · knob: turn (Shift: 15°)${item.comp ? ' · double-click or Enter: open in Motion' : ''} · arrow keys nudge (Shift: more) · Alt: no snapping`
                     : `Drag to move · corners: text size (Shift: all of it) · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
-                  : 'Click to pick this text, drag to move it, double-click to type'
+                  : wordless
+                    ? `Click to pick it, drag to move it${item.comp ? ', double-click to open it in Motion' : ''}`
+                    : 'Click to pick this text, drag to move it, double-click to type'
               }
               className={`pointer-events-auto absolute rounded-sm cursor-move touch-none focus:outline-none ${
                 isPicked ? `outline outline-2 outline-violet-400 outline-offset-4 ${item.behind ? 'outline-dashed' : ''}` : 'hover:outline hover:outline-1 hover:outline-dashed hover:outline-violet-300/80 hover:outline-offset-4'
@@ -721,15 +728,26 @@ export const CaptionOverlay: React.FC<{
               style={{ left: pic.x + box.x, top: pic.y + box.y, width: box.w, height: box.h, zIndex: isPicked ? 3 : 2, ...(turn ? { transform: `rotate(${turn}deg)` } : {}) }}
               onPointerDown={isTyping ? undefined : startMove}
               onDoubleClick={(e) => {
-                // An icon has no words to type.
-                if (!onTextChange || item.icon) return;
+                if (!onTextChange) return;
+                if (wordless) {
+                  // Not the timeline's or the picture's own double-click either.
+                  e.stopPropagation();
+                  if (item.comp) onTextOpen?.(item.id);
+                  return;
+                }
                 e.stopPropagation();
                 if (!isPicked) onTextPick?.(item.id);
                 setTyping({ id: item.id, text: item.text });
               }}
               onKeyDown={(e) => {
                 if (isTyping) return;
-                if (e.key === 'Enter' && onTextChange && !item.icon) {
+                if (e.key === 'Enter' && item.comp && onTextOpen) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onTextOpen(item.id);
+                  return;
+                }
+                if (e.key === 'Enter' && onTextChange && !wordless) {
                   e.preventDefault();
                   e.stopPropagation();
                   setTyping({ id: item.id, text: item.text });

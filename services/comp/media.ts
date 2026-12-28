@@ -167,42 +167,6 @@ export async function importFootage(files: File[], comp: Comp, progress: (messag
   };
 }
 
-/** Keep simple SVG paths editable. Complex paints and transforms use the
- * browser's SVG decoder through the normal still-image import instead. */
-export async function svgLayers(file: File, comp: Comp): Promise<Layer[] | null> {
-  const { svgPath } = await import('./path.ts');
-  const doc = new DOMParser().parseFromString(await file.text(), 'image/svg+xml');
-  const root = doc.documentElement;
-  if (root.localName !== 'svg' || doc.querySelector('style, [style], [transform], [mask], [clip-path], [opacity], [class], defs'))
-    return null;
-  const paths = Array.from(root.children);
-  if (!paths.length || paths.length > 100 || paths.some((p) => p.localName !== 'path')) return null;
-  const view = root.getAttribute('viewBox')?.split(/[ ,]+/).map(Number);
-  if (!view || view.length !== 4 || !(view[2] > 0 && view[3] > 0)) return null;
-  const scale = Math.min(1, comp.w / view[2], comp.h / view[3]) * 100;
-  const layers: Layer[] = [];
-  for (const p of paths) {
-    const d = p.getAttribute('d') || '';
-    if (/[aAtT]|[zZ]\s*[-.0-9]/.test(d) || d.length > 100000) return null;
-    const parts = svgPath(d);
-    if (parts.length !== 1 || parts[0].v.some((v) => !v.every(Number.isFinite))) return null;
-    const fill = p.getAttribute('fill') ?? '#000000';
-    const stroke = p.getAttribute('stroke') ?? 'none';
-    if (![fill, stroke].every((s) => /^(none|#[0-9a-f]{3}|#[0-9a-f]{6})$/i.test(s))) return null;
-    const shapes: NonNullable<Layer['shapes']> = [{ ty: 'path', path: parts[0] }];
-    if (fill !== 'none') shapes.push({ ty: 'fill', color: fill });
-    if (stroke !== 'none') shapes.push({ ty: 'stroke', color: stroke, width: Number(p.getAttribute('stroke-width') || 1) });
-    layers.push({
-      id: 'svg' + Date.now() + '_' + layers.length,
-      type: 'shape',
-      name: p.id || file.name,
-      shapes,
-      transform: { anchor: [view[0] + view[2] / 2, view[1] + view[3] / 2], position: [comp.w / 2, comp.h / 2], scale: [scale, scale] },
-    });
-  }
-  return layers;
-}
-
 // Track attacks against a rolling noise floor and reject double triggers.
 export function beatsOf(levels: Key<number>[], fps: number) {
   let previous = -Infinity;
