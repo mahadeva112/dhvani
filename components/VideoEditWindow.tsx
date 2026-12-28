@@ -3436,7 +3436,8 @@ export const VideoEditWindow: React.FC<{
         : [];
       return (
         <div
-          className="absolute inset-0"
+          // A layer of its own: with an hour of captions on screen, the hatching was drawn again on every frame the playhead moved.
+          className="absolute inset-0 will-change-transform"
           onContextMenu={(e) => {
             e.preventDefault();
             openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'captions' });

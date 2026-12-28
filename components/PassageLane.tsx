@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { leastPassage, nearness, passageIds, passageRuns, passageSeams, usualLine, type Run, type Span } from '../services/farView';
 import { drawCentreLine, drawPeaks, type Peaks } from '../services/waveform';
+import { drawTogether, sizeChanged } from './drawTogether';
 import { clipColoursOf, mixHex, type TrackTone } from './lineColors';
 
 /** Under this many px, what lies between two clips is too narrow to see as a gap. */
@@ -102,7 +103,7 @@ export const PassageLane: React.FC<{
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(() => setSize((n) => n + 1));
+    const observer = new ResizeObserver(() => sizeChanged(canvas) && setSize((n) => n + 1));
     observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
@@ -112,63 +113,63 @@ export const PassageLane: React.FC<{
   useLayoutEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (!w || !h || span <= 0) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const x = (t: number) => ((t - from) / span) * w;
-    const foot = band * near;
-    const top = 3;
-    const height = h - 6 - foot;
-    if (height <= 0) return;
-    if (data && gapColor) drawPeaks(ctx, data, { x: 0, y: top, w, h: height, from, to: from + span, style: gapColor });
-    /** The wave's two layers over [a, b) seconds of the lane, `at` its place in the sound. */
-    const wave = (sound: Peaks | null, a: number, b: number, at: number, rate: number, colour: string, gain?: (t: number) => number) => {
-      const [t0, t1] = [Math.max(a, from), Math.min(b, from + span)];
-      if (!sound || t1 <= t0) return;
-      const o = { x: x(t0), y: top, w: x(t1) - x(t0), h: height, from: at + (t0 - a) * rate, to: at + (t1 - a) * rate, ...(gain && { gain: (t: number) => gain((t - at) / rate) }) };
-      drawPeaks(ctx, sound, { ...o, style: () => ({ color: colour, alpha: quiet * (0.36 + 0.64 * near) }) });
-      if (near < 1) drawPeaks(ctx, sound, { ...o, mean: true, style: () => ({ color: colour, alpha: quiet }) });
-    };
-    clips.forEach((clip, k) => {
-      if (clip.to < from || clip.from > from + span) return;
-      const next = clips[k + 1];
-      const a = Math.round(x(clip.from) * dpr) / dpr;
-      // Two px between passages, so each stands by itself; near, the lines' own pauses do that.
-      const end = next && view.far ? Math.min(x(clip.to), x(next.from) - 2 * (1 - near)) : x(clip.to);
-      const b = Math.max(a + 1, Math.round(end * dpr) / dpr);
-      const { hue, tone: ownTone = tone, faint } = clip.items[0];
-      const own = hue ? clipColoursOf(hue) : null;
-      ctx.save();
-      ctx.globalAlpha = faint ? 0.35 : 1;
-      ctx.beginPath();
-      ctx.roundRect(a, 1, b - a, h - 2, Math.min(4 - 3 * near, (b - a) / 2));
-      ctx.fillStyle = own ? mixHex(ownTone.body, own.body, near) : ownTone.body;
-      ctx.fill();
-      ctx.clip();
-      if (foot > 0) {
-        ctx.fillStyle = own ? own.band : 'rgba(0,0,0,0.25)';
+    return drawTogether(canvas, (w, h) => {
+      if (!w || !h || span <= 0) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const x = (t: number) => ((t - from) / span) * w;
+      const foot = band * near;
+      const top = 3;
+      const height = h - 6 - foot;
+      if (height <= 0) return;
+      if (data && gapColor) drawPeaks(ctx, data, { x: 0, y: top, w, h: height, from, to: from + span, style: gapColor });
+      /** The wave's two layers over [a, b) seconds of the lane, `at` its place in the sound. */
+      const wave = (sound: Peaks | null, a: number, b: number, at: number, rate: number, colour: string, gain?: (t: number) => number) => {
+        const [t0, t1] = [Math.max(a, from), Math.min(b, from + span)];
+        if (!sound || t1 <= t0) return;
+        const o = { x: x(t0), y: top, w: x(t1) - x(t0), h: height, from: at + (t0 - a) * rate, to: at + (t1 - a) * rate, ...(gain && { gain: (t: number) => gain((t - at) / rate) }) };
+        drawPeaks(ctx, sound, { ...o, style: () => ({ color: colour, alpha: quiet * (0.36 + 0.64 * near) }) });
+        if (near < 1) drawPeaks(ctx, sound, { ...o, mean: true, style: () => ({ color: colour, alpha: quiet }) });
+      };
+      clips.forEach((clip, k) => {
+        if (clip.to < from || clip.from > from + span) return;
+        const next = clips[k + 1];
+        const a = Math.round(x(clip.from) * dpr) / dpr;
+        // Two px between passages, so each stands by itself; near, the lines' own pauses do that.
+        const end = next && view.far ? Math.min(x(clip.to), x(next.from) - 2 * (1 - near)) : x(clip.to);
+        const b = Math.max(a + 1, Math.round(end * dpr) / dpr);
+        const { hue, tone: ownTone = tone, faint } = clip.items[0];
+        const own = hue ? clipColoursOf(hue) : null;
         ctx.save();
-        ctx.globalAlpha *= near;
-        ctx.fillRect(a, h - 1 - foot, b - a, foot);
+        ctx.globalAlpha = faint ? 0.35 : 1;
+        ctx.beginPath();
+        ctx.roundRect(a, 1, b - a, h - 2, Math.min(4 - 3 * near, (b - a) / 2));
+        ctx.fillStyle = own ? mixHex(ownTone.body, own.body, near) : ownTone.body;
+        ctx.fill();
+        ctx.clip();
+        if (foot > 0) {
+          ctx.fillStyle = own ? own.band : 'rgba(0,0,0,0.25)';
+          ctx.save();
+          ctx.globalAlpha *= near;
+          ctx.fillRect(a, h - 1 - foot, b - a, foot);
+          ctx.restore();
+        }
+        drawCentreLine(ctx, { x: a, y: top, w: b - a, h: height, color: 'rgba(255,255,255,0.14)' });
+        let last = clip.from;
+        clip.items.forEach((part, i) => {
+          const colour = part.hue ? mixHex(ownTone.wave, clipColoursOf(part.hue).wave, near) : ownTone.wave;
+          if (part.sound) return wave(part.sound.data, part.from, part.to, part.sound.at, part.sound.rate, colour, part.sound.gain);
+          // The lane's own sound goes on through the short pauses between a passage's lines.
+          const until = i < clip.items.length - 1 ? Math.max(last, clip.items[i + 1].from) : clip.to;
+          wave(data, last, until, last, 1, colour);
+          last = until;
+        });
         ctx.restore();
-      }
-      drawCentreLine(ctx, { x: a, y: top, w: b - a, h: height, color: 'rgba(255,255,255,0.14)' });
-      let last = clip.from;
-      clip.items.forEach((part, i) => {
-        const colour = part.hue ? mixHex(ownTone.wave, clipColoursOf(part.hue).wave, near) : ownTone.wave;
-        if (part.sound) return wave(part.sound.data, part.from, part.to, part.sound.at, part.sound.rate, colour, part.sound.gain);
-        // The lane's own sound goes on through the short pauses between a passage's lines.
-        const until = i < clip.items.length - 1 ? Math.max(last, clip.items[i + 1].from) : clip.to;
-        wave(data, last, until, last, 1, colour);
-        last = until;
       });
-      ctx.restore();
     });
   }, [clips, data, from, span, size, tone, near, view.far, gapColor, band, quiet]);
   return <canvas ref={ref} aria-hidden="true" className={`absolute pointer-events-none ${className}`} style={style} />;

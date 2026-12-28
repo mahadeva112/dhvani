@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { computePeaks, coversRange, drawCentreLine, drawPeaks, wantsDetail, type Peaks, type WaveAudio } from '../services/waveform';
+import { drawTogether, sizeChanged } from './drawTogether';
 import { mutedOf, shadeOf, timelineClipOf, tintOf } from './lineColors';
 
 export type PeakData = Peaks;
@@ -45,7 +46,7 @@ export const WindowWaveform: React.FC<{
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const observer = new ResizeObserver(() => setSize((n) => n + 1));
+    const observer = new ResizeObserver(() => sizeChanged(canvas) && setSize((n) => n + 1));
     observer.observe(canvas);
     return () => observer.disconnect();
   }, []);
@@ -54,40 +55,40 @@ export const WindowWaveform: React.FC<{
   useLayoutEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
-    if (!w || !h) return;
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    if (!data || data.seconds <= 0 || span <= 0) return;
-    let peaks = data;
-    if (wantsDetail(data, from, from + span, w * dpr)) {
-      if (coversRange(detail, from, from + span)) peaks = detail;
-      else void data.detail?.(from - span, from + 2 * span).then((d) => d && setDetail(d)).catch(() => {});
-    }
-    const gapColor = getComputedStyle(canvas).color;
-    if (look === 'clips') {
-      drawClips(ctx, peaks, from, span, spans, gapColor, w, h, dpr, muted, bright, band);
-      return;
-    }
-    // Silence leaves the lane blank but for a faint centre guide, as in DaVinci.
-    drawCentreLine(ctx, { x: 0, y: 2, w, h: h - 4, color: gapColor });
-    drawPeaks(ctx, peaks, {
-      x: 0,
-      y: 2,
-      w,
-      h: h - 4,
-      from,
-      to: from + span,
-      style: (t) => {
-        const line = spans.find((s) => t >= s.from && t < s.to);
-        return line ? { color: line.color, alpha: line.faded ? 0.35 : 1 } : { color: gapColor };
-      },
+    return drawTogether(canvas, (w, h) => {
+      if (!w || !h) return;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      if (!data || data.seconds <= 0 || span <= 0) return;
+      let peaks = data;
+      if (wantsDetail(data, from, from + span, w * dpr)) {
+        if (coversRange(detail, from, from + span)) peaks = detail;
+        else void data.detail?.(from - span, from + 2 * span).then((d) => d && setDetail(d)).catch(() => {});
+      }
+      const gapColor = getComputedStyle(canvas).color;
+      if (look === 'clips') {
+        drawClips(ctx, peaks, from, span, spans, gapColor, w, h, dpr, muted, bright, band);
+        return;
+      }
+      // Silence leaves the lane blank but for a faint centre guide, as in DaVinci.
+      drawCentreLine(ctx, { x: 0, y: 2, w, h: h - 4, color: gapColor });
+      drawPeaks(ctx, peaks, {
+        x: 0,
+        y: 2,
+        w,
+        h: h - 4,
+        from,
+        to: from + span,
+        style: (t) => {
+          const line = spans.find((s) => t >= s.from && t < s.to);
+          return line ? { color: line.color, alpha: line.faded ? 0.35 : 1 } : { color: gapColor };
+        },
+      });
     });
   }, [data, detail, from, span, spans, size, look, muted, bright, band]);
   return <canvas ref={ref} aria-hidden="true" className={`absolute inset-0 w-full h-full pointer-events-none ${className}`} />;

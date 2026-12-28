@@ -168,6 +168,9 @@ function PreviewCaption({ lines, pictureAspect }: { lines: string[]; pictureAspe
   );
 }
 
+/** The subtitles while the window is closed: always this same list. */
+const NOTHING_CUT: ReturnType<typeof buildSubtitleSegments> = [];
+
 export const SrtExportModal: React.FC<SrtExportModalProps> = ({
   isOpen: asked,
   large: largeAsked = false,
@@ -403,8 +406,9 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
     return () => clearInterval(timer);
   }, [aligningDub, dubTimingStartedAt]);
 
+  // Only while it is asked for: closed, every edit of the dub cut an hour of subtitles that nobody saw.
   const processedSegments = useMemo(
-    () =>
+    () => !asked ? NOTHING_CUT :
       buildSubtitleSegments({
         segments,
         syncedSegments,
@@ -414,7 +418,7 @@ export const SrtExportModal: React.FC<SrtExportModalProps> = ({
         dubWordTimings: onVoice ? null : dubWordTimings,
         voiceWords: onVoice ? voice?.words : null,
       }),
-    [segments, syncedSegments, syncMode, hasSynthAudio, synthAudioDuration, options, dubWordTimings, onVoice, voice?.words]
+    [asked, segments, syncedSegments, syncMode, hasSynthAudio, synthAudioDuration, options, dubWordTimings, onVoice, voice?.words]
   );
 
   /** Lines whose cues are not cut on measured ElevenLabs words. */

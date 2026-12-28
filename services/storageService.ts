@@ -1,7 +1,8 @@
 import { BatchJob } from "../types";
 import { putFilesBack, takeFilesApart } from "./filesApart";
 import { trackSave } from "./pendingSaves";
-import { fromStoredHistory, isStoredHistory, toStoredHistory } from "./projectHistory";
+import { isPackedHistory, packHistory, unpackHistory, type KnownPacks } from "./historyPacks";
+import { fromStoredHistory, isStoredHistory, shareWithHistory } from "./projectHistory";
 import { openLinked, savedVideo } from "./fileLinks";
 import { saveLanes } from "./saveLanes";
 
@@ -15,12 +16,16 @@ const REVIEW_VIDEO_STORE = "reviewVideos";
 const FILE_STORE = "projectFiles";
 const DB_VERSION = 4;
 /**
- * Where a project's undo history is kept on disk, in its stored form
- * (services/projectHistory.ts); `projectHistory` itself is left empty there,
+ * Where a project's undo history is kept on disk, most of it in files of its
+ * own written once (services/historyPacks.ts); `projectHistory` itself is left empty there,
  * so a Dhvani from before it opens the project without its undo steps
  * rather than failing on them.
  */
 const STORED_HISTORY = "storedHistory";
+/** Each project's history packs as last saved or read, by project, so a save makes only the new ones. */
+const packsOf = new Map<string, KnownPacks>();
+/** How long an edit's save waits for the rest of the edit: one edit changes the project two or three times. */
+const EDIT_SAVE_WAIT_MS = 300;
 
 /**
  * Opens the IndexedDB database.
@@ -67,6 +72,9 @@ const openDB = (): Promise<IDBDatabase> => {
  */
 export const saveJobToStorage = (job: BatchJob): Promise<void> => trackSave(lanes.save(job.id, job));
 
+/** The same for an edit: in a moment, with what else the edit changes. Closing the app waits for it as for any save. */
+export const saveEditToStorage = (job: BatchJob): Promise<void> => trackSave(lanes.save(job.id, job, EDIT_SAVE_WAIT_MS));
+
 /** True while a big video is being added as a smaller copy: its original is only in memory. */
 export const isAddingSmaller = (job: Pick<BatchJob, "smallerVideo">) =>
   job.smallerVideo?.mode === "adding" && job.smallerVideo.state === "running";
@@ -87,6 +95,9 @@ const writeJob = async (job: BatchJob): Promise<void> => {
     // A big video kept as a link (fileLinks.ts) is saved as the link only, while the project's file is
     // still that very file; a file put in its place since (a smaller copy, a changed voice) is saved as before.
     const video = savedVideo(job);
+    const history = job.projectHistory ? packHistory(job.projectHistory, packsOf.get(job.id)) : null;
+    if (history) packsOf.set(job.id, history.known);
+    else packsOf.delete(job.id);
     // Create a clone that only contains serializable data (File, Blob, strings, numbers, objects)
     // We EXCLUDE: audioBuffer, synthAudioBuffer, syncedAudioBuffer, synthesizedAudioUrl, syncedAudioUrl, srtUrl
     const serializableJob = {
@@ -106,7 +117,7 @@ const writeJob = async (job: BatchJob): Promise<void> => {
       syncedAudioUrl: null, // Revoked on reload
       srtUrl: null, // Revoked on reload
       projectHistory: null,
-      [STORED_HISTORY]: job.projectHistory ? toStoredHistory(job.projectHistory) : null,
+      [STORED_HISTORY]: history?.stored ?? null,
     };
 
     const { record, files } = takeFilesApart(serializableJob);
@@ -147,16 +158,20 @@ const lanes = saveLanes(writeJob);
 
 /**
  * A project as read from disk, its undo history back in the form the app
- * uses. (Its script and dub still share their objects with the history: one
- * record keeps that as it was.) Should that fail, the project opens without
+ * uses, its script and dub sharing their objects with it again. Should that fail, the project opens without
  * its undo steps rather than not at all.
  */
-const fromDisk = (stored: BatchJob): BatchJob => {
+const fromDisk = async (stored: BatchJob): Promise<BatchJob> => {
   const { [STORED_HISTORY]: kept, ...read } = stored as BatchJob & { [STORED_HISTORY]?: unknown };
   // A smaller copy still being made when Dhvani closed was never finished: the page that made it is gone.
   const job = read.smallerVideo?.state === "running" ? { ...read, smallerVideo: { ...read.smallerVideo, state: "interrupted" as const, seen: false } } : read;
-  if (!isStoredHistory(kept)) return job as BatchJob;
+  if (!isPackedHistory(kept) && !isStoredHistory(kept)) return job as BatchJob;
   try {
+    if (isPackedHistory(kept)) {
+      const { history, known } = await unpackHistory(kept);
+      packsOf.set(job.id, known);
+      return { ...job, ...shareWithHistory(job as BatchJob, history), projectHistory: history } as BatchJob;
+    }
     return { ...job, projectHistory: fromStoredHistory(kept) } as BatchJob;
   } catch (err) {
     console.warn("A project's undo history could not be read back; it opens without it:", err);
@@ -191,7 +206,7 @@ export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
   };
   try {
     const stored = await Promise.all((await read((store) => store.getAll() as IDBRequest<BatchJob[]>)).map(withFiles));
-    return { jobs: await withLinkedFiles(stored.map(fromDisk)), unreadable: [] };
+    return { jobs: await withLinkedFiles(await Promise.all(stored.map(fromDisk))), unreadable: [] };
   } catch (err) {
     console.warn("Projects could not be read together; reading them one at a time:", err);
   }
@@ -201,7 +216,7 @@ export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
   for (const key of keys) {
     try {
       const job = await read((store) => store.get(key) as IDBRequest<BatchJob | undefined>);
-      if (job) jobs.push(fromDisk(await withFiles(job)));
+      if (job) jobs.push(await fromDisk(await withFiles(job)));
     } catch (err) {
       console.warn(`Project ${String(key)} could not be read:`, err);
       unreadable.push(String(key));
@@ -230,6 +245,7 @@ const withLinkedFiles = (jobs: BatchJob[]) =>
 export const deleteJobFromStorage = async (id: string): Promise<void> => {
   // A save still waiting would bring the project back.
   await lanes.clear(id);
+  packsOf.delete(id);
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction([STORE_NAME, FILE_STORE, HISTORY_STORE, REVIEW_VIDEO_STORE], "readwrite");
@@ -294,6 +310,7 @@ export const getHistoryBanks = async (jobId: string): Promise<HistoryBank[]> => 
  */
 export const clearAllJobsFromStorage = async (): Promise<void> => {
   await lanes.clear();
+  packsOf.clear();
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction([STORE_NAME, FILE_STORE, HISTORY_STORE, REVIEW_VIDEO_STORE], "readwrite");

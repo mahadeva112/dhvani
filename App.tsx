@@ -491,7 +491,7 @@ import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMo
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
   getAllJobsFromStorage,
-  saveJobToStorage,
+  saveEditToStorage, saveJobToStorage,
   deleteJobFromStorage,
   deleteHistoryBanks,
   getHistoryBank,
@@ -1671,7 +1671,7 @@ export default function App() {
             saveHistoryBank(id, { epoch: leaving, ...kept }).catch((err) => console.warn('The bank before this Sync could not be kept for undo:', err));
           }
           if (recorded.dropped.length > 0) deleteHistoryBanks(id, recorded.dropped).catch(console.warn);
-          saveJobToStorage(updatedJob).then(
+          saveEditToStorage(updatedJob).then(
             () => setSaveFailure((failure) => (failure?.jobId === id ? null : failure)),
             (err) => {
               console.error('Storage Save Error:', err);

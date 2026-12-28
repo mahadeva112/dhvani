@@ -20,6 +20,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **A track's level stays on one line.** "-24.5 dB" broke in two, pushed the name down and put it over "1 Clip".
 
+### The timeline stays smooth while you edit
+
+- **An edit no longer holds the window still.** Each one saved the project two or three times, and each save wrote the whole undo history again. Old steps are now written once, and an edit's saves are joined into one. On an hour-long project with a thousand steps, deleting a clip held the window for about 640 ms; now about 70.
+- The Export subtitles window no longer cuts every subtitle again on each edit while it is closed.
+- **Zooming on a whole dub** lays the page out once a step, not once for each clip.
+- **Video edit, zoomed out and playing**, draws about 45 frames a second where it drew 16: the captions' hatching is no longer drawn again on every frame.
+- A project saved by this version opens in an older Dhvani without its undo steps; everything else is there.
+
 ### Retake: the words first, every take against the slot
 
 - **The line's words are the biggest thing in the window**, with no box around them. The thin line under them shows how much of the slot they fill, and turns amber when they run past it.

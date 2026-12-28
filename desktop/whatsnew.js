@@ -5,6 +5,23 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.89',
+    changes: [
+      'A long dub is calm to look at from afar. Zoomed out, lines too narrow to tell apart are joined into larger clips in one colour a track, on the Dub page, in Audio edit and in Video edit, captions too. Zoom in and every line comes back in its own colour. Only the drawing joins: no line moves or changes.',
+      'Places in the dub with no voice stay open, so you can spot them with the whole dub in view.',
+      'From afar, a click picks the one line under the pointer, and a drag no longer moves a line by accident. Zoom in to move or trim it; several picked lines still move together.',
+      'The name of a track no longer lies over its clip count.',
+    ],
+  },
+  {
+    version: '1.6.88',
+    changes: [
+      'Editing the timeline stays smooth however long you have been working. Each edit used to save your whole undo history again, so the window stuck a little more with every hour of edits.',
+      'Zooming on a whole long dub is quicker, and Video edit plays much more smoothly when the whole timeline is in view.',
+      'Your projects and their undo steps carry over. If you open one in an older Dhvani afterwards, everything is there except its undo steps.',
+    ],
+  },
+  {
     version: '1.6.87',
     changes: [
       'The Retake window has a new look. The line’s words are the biggest thing in it, and a thin line under them shows how much of the slot they fill.',

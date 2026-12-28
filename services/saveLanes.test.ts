@@ -68,3 +68,36 @@ test('a project deleted is not saved again by what waited', async () => {
   assert.deepEqual(written, ['1']);
   assert.equal(ends.length, 1);
 });
+
+test('a save asked for in a while takes what comes until then with it, and is written once', async () => {
+  const { lanes, written, ends } = slowDisk();
+  const saves = ['1', '2', '3'].map((v) => lanes.save('a', v, 20));
+  assert.equal(ends.length, 0);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(ends.length, 1);
+  ends[0].end();
+  await Promise.all(saves);
+  await turn();
+  assert.deepEqual(written, ['3']);
+});
+
+test('a save asked for now does not wait, and the one waiting goes with it', async () => {
+  const { lanes, written, ends } = slowDisk();
+  const waits = lanes.save('a', '1', 10_000);
+  const now = lanes.save('a', '2');
+  assert.equal(ends.length, 1);
+  ends[0].end();
+  await Promise.all([waits, now]);
+  assert.deepEqual(written, ['2']);
+});
+
+test('a project deleted while its save waits for its time is not saved', async () => {
+  const { lanes, ends } = slowDisk();
+  const waits = lanes.save('a', '1', 10);
+  await lanes.clear();
+  await waits;
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(ends.length, 0);
+  void lanes.save('a', '2');
+  assert.equal(ends.length, 1);
+});
