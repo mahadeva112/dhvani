@@ -115,6 +115,12 @@ const quote = (text: string) => {
   const one = text.replace(/\s+/g, ' ').trim();
   return `“${one.length > 28 ? `${one.slice(0, 27).trimEnd()}…` : one}”`;
 };
+/** A text by its words; one that is only drawn, by its motion's name. */
+const textName = (t: { text?: string; sub?: string; comp?: { name?: string } | null }) => {
+  const words = t.text?.trim() || t.sub?.trim();
+  if (words || !t.comp) return `Text ${quote(words ?? '')}`;
+  return t.comp.name?.trim() ? `Motion ${quote(t.comp.name)}` : 'Motion';
+};
 const list = (words: string[]) => {
   const said = words.slice(0, 3).join(', ');
   return said ? said[0].toUpperCase() + said.slice(1) : 'Changed';
@@ -178,7 +184,7 @@ const itemSpan = (field: ListField, item: any): Span | null => {
 };
 
 const ITEM: Record<ListField, { kind: ChangeKind; name: (item: any) => string }> = {
-  videoTexts: { kind: 'text', name: (t) => `Text ${quote(t.text || t.sub || '')}` },
+  videoTexts: { kind: 'text', name: textName },
   videoInserts: { kind: 'clip', name: (c) => c.name || c.file?.name || 'Clip' },
   videoLooks: { kind: 'colour', name: () => 'Colour' },
   videoCutFx: { kind: 'cut', name: () => 'Cut effect' },

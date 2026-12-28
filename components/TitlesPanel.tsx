@@ -65,8 +65,8 @@ const entries = (): Entry[] => {
   if (now !== mineOf) {
     mineOf = now;
     mine = now.map((m) => {
-      const make: MakeText = (at, total) => newKeptItem(m, at, total);
-      return { id: `${MINE_ID}${m.id}`, label: m.name, group: MINE as Group, desc: m.about, make, card: make, of: m.at };
+      const make: MakeText = (at, total, aspect) => newKeptItem(m, at, total, aspect);
+      return { id: `${MINE_ID}${m.id}`, label: m.name, group: MINE as Group, desc: m.about, make, card: (at: number, total: number) => newKeptItem(m, at, total), of: m.at };
     });
   }
   return mine.length ? [...mine, ...ENTRIES] : ENTRIES;

@@ -1,4 +1,5 @@
 
+import { useWarmUp } from './useWarmUp';
 import { PanelBottom, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
 import {Angles,CompoundTimeline} from './StudioTimeline'
 import type { StudioMonitor } from './VideoStudio';
@@ -2230,6 +2231,7 @@ export const VideoEditWindow: React.FC<{
     // The transitions AI apps made, for the Library's list.
     void loadEffects().catch(() => undefined);
   }, []);
+  useWarmUp(texts, cutFx, inserts, clock.isPlaying);
   const titleSubs = useMemo<LibrarySub[]>(
     () => titleKindCounts(kindQuery).map(({ id, count }, n, all) => ({ id, label: id, count, gapBefore: id === TITLE_BEHIND || (n === 1 && all[0].id === TITLE_MINE) })),
     // eslint-disable-next-line react-hooks/exhaustive-deps

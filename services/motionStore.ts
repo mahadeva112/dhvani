@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { apiGet, apiJson } from './apiClient.ts';
 import { withWords, wordControls, controlValue, type ControlValue } from './comp/controls.ts';
 import { copyOf, normalizeComp, type Comp } from './comp/model.ts';
+import { drawnBox, laidOn } from './comp/laid.ts';
 import { applyOps } from './comp/ops.ts';
 import { fromUserPreset } from './comp/presets.ts';
 import { newTextItem, type TextItem } from './textOverlay.ts';
@@ -116,9 +117,16 @@ export const firstWords = (m: Pick<KeptMotion, 'name' | 'comp'>): string => {
   const said = first && controlValue(m.comp, first);
   return (typeof said === 'string' && said.trim()) || m.name;
 };
-/** A kept motion on the timeline at `at`, over the whole picture. */
-export const newKeptItem = (m: KeptMotion, at: number, total: number): TextItem => {
+/** A title with a comp made for another shape of picture, laid on one `aspect` wide for its height. */
+export const laidItem = (item: TextItem, aspect: number): TextItem => {
+  if (!item.comp) return item;
+  const { x, y, scale } = laidOn(item.comp, aspect, drawnBox(item.comp));
+  return { ...item, x, y, ...(scale !== 1 && { keys: { ...item.keys, scale: [{ t: 0, v: scale }] } }) };
+};
+/** A kept motion on the timeline at `at`: as large on a picture of another shape as on its own. */
+export const newKeptItem = (m: KeptMotion, at: number, total: number, aspect?: number): TextItem => {
   const base = newTextItem(at, total);
   const words = firstWords(m);
-  return { ...base, text: words, sub: words, comp: copyOf(m.comp), x: 0.5, y: 0.5, animIn: 'none', animOut: 'none', end: Math.max(base.start + 0.5, Math.min(total > base.start ? total : base.start + m.comp.duration, base.start + m.comp.duration)) };
+  const item: TextItem = { ...base, text: words, sub: words, comp: copyOf(m.comp), x: 0.5, y: 0.5, animIn: 'none', animOut: 'none', end: Math.max(base.start + 0.5, Math.min(total > base.start ? total : base.start + m.comp.duration, base.start + m.comp.duration)) };
+  return aspect ? laidItem(item, aspect) : item;
 };

@@ -61,7 +61,7 @@ import { runsEnd, sourceAt, type TimeMap } from './v1Runs';
 import { makeReversed } from './videoAnalyse';
 import { insertFrom, insertLength, insertSpeed, insertTrack, mainKeys, mainTransform, mediaKey, normalizeVideoMix, turnedClip, videoTimelineEnd, type MediaItem, type VideoInsert } from './videoEdit';
 import { cropSize, type FrameRatio } from './videoFrame';
-import { aspectOfRatio } from './agentText';
+import { aspectOfJob } from './pictureAspect';
 import type { ChangeVideoInserts, VideoInsertAudio } from './videoInsertAudio';
 import { normalizeLooks } from './videoLooks';
 import { VOICE_CHANGER_MODELS, voiceChangeCredits, voiceLines, type LineProgress, type SpeakerVoices, type VoiceChangeSettings, type VoiceLine } from './voiceChangeService';
@@ -835,7 +835,7 @@ const sayIt = async (m: AiMore) => {
   const base = m.args.textId ? texts.find((t) => t.id === m.args.textId) : null;
   if (m.args.textId && !base) throw new Error(`No text ${String(m.args.textId)}; dhvani_app_project_status lists them.`);
   if (base && (base.comp || base.lottie || base.icon)) throw new Error('That one carries its own movement; change it with dhvani_app_edit_comp or dhvani_app_edit_text.');
-  const aspect = aspectOfRatio(job.videoFrame?.ratio);
+  const aspect = await aspectOfJob(job);
   const length = m.limitOf(job);
   const quick = str(m.args.quick);
   if (quick) {

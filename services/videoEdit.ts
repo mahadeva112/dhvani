@@ -1280,7 +1280,9 @@ export const insertLayers = (clips: VideoInsert[], limit: number, tracks?: Video
   return layers.map((given) => {
     const under = given.join && layers.find((l) => l.id === given.join!.before);
     // The clip before as it is when the transition begins: that picture is held while this one comes in.
-    const layer = under ? { ...given, join: { ...given.join!, held: { file: under.file, still: Boolean(under.still), t: ms(layerMoment(under, given.start)), transform: transformAt(under.transform, under.keys, given.start) } } } : given.join ? { ...given, join: undefined } : given;
+    // It begins on the cut itself when this clip has nothing before its in point: then its last frame, not the one past it.
+    const from = under ? Math.max(under.start, Math.min(given.start, under.end - 1 / 60)) : 0;
+    const layer = under ? { ...given, join: { ...given.join!, held: { file: under.file, still: Boolean(under.still), t: ms(layerMoment(under, from)), transform: transformAt(under.transform, under.keys, from) } } } : given.join ? { ...given, join: undefined } : given;
     const out = tail.has(layer.id) ? { ...layer, end: ms(Math.min(limit, layer.end + (tail.get(layer.id) ?? 0))) } : layer;
     const dipOut = dipOuts.get(layer.id);
     return dipOut ? { ...out, dipOut } : out;

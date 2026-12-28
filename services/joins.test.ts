@@ -74,6 +74,10 @@ test('between two clips: the one before is held as it is when the transition beg
   assert.equal(on.start, 3.6);
   assert.equal(on.join!.seconds, 0.8);
   assert.deepEqual([on.join!.held!.file.name, on.join!.held!.t, on.fadeIn, on.reveal], ['a.mp4', 5.6, 0, undefined]);
+  // One with no picture before its in point comes in on the cut: the last frame before it is held, not the first past it.
+  const whole = insertLayers([clip('a', 0), { ...b, from: 0 }], 60).find((l) => l.id === 'b')!;
+  assert.equal(whole.start, 4);
+  assert.ok(whole.join!.held!.t < 6 && whole.join!.held!.t > 5.97);
   // For the MP4 only the transition's own frames go through the page.
   const apart = joinsApart(layers);
   assert.deepEqual(apart.map((l) => [l.id, l.start, l.end, l.from, Boolean(l.join)]), [['a', 0, 4.4, 2, false], ['b', 3.6, 4.4, 1.6, true], ['b~', 4.4, 8, 2.4, false]]);

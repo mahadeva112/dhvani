@@ -1940,7 +1940,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
       const seek = Math.max(0, at.seek - videoFrom);
       const size = clipPictureSize(videoReport);
       const beside = fx.lead && Math.max(0, fx.lead.at - videoFrom);
-      const lead = fx.lead && { input: [...(beside > 0 ? ['-ss', beside.toFixed(3)] : []), '-i', video], filters: hdr ? [HDR_TO_NORMAL] : [], ...passSize(size), matrix: (hdr ? normal : colours(videoReport, size)).matrix };
+      const lead = fx.lead && { file: video, at: beside, filters: hdr ? [HDR_TO_NORMAL] : [], ...passSize(size), matrix: (hdr ? normal : colours(videoReport, size)).matrix };
       fx.madeFile = await pass(fx.effects, size, { lead, input: [...(seek > 0 ? ['-ss', seek.toFixed(3)] : []), '-i', video], filters: mainFxRead(fx, at, { fps, hdr }), from0: at.from0, span: at.span, ...(hdr ? normal : colours(videoReport, size)) });
     }
     for (const clip of inserts) {
@@ -1954,7 +1954,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
         const size = clipPictureSize(report);
         const picture = /Video: (mjpeg|webp|png|gif)/i.test(report);
         const bright = !picture && isHdr(report);
-        if (size?.width) lead = { input: [...(!picture && clip.lead.at > 0 ? ['-ss', clip.lead.at.toFixed(3)] : []), '-i', clip.lead.path], filters: bright ? [HDR_TO_NORMAL] : [], ...passSize(size), matrix: bright ? 'bt709' : picture ? 'bt601' : colours(report, size).matrix };
+        if (size?.width) lead = { file: clip.lead.path, at: picture ? null : clip.lead.at, filters: bright ? [HDR_TO_NORMAL] : [], ...passSize(size), matrix: bright ? 'bt709' : picture ? 'bt601' : colours(report, size).matrix };
       }
       clip.madeFile = await pass(clip.effects, clip, { lead, input, ...plan.source, ...(clip.hdr ? normal : colours((await mediaReport(clip.file)) || '', clip)), clear: true });
     }

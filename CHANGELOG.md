@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Tried on a real dub: transitions, own titles and the MP4
+
+- **A transition of both pictures holds the shot before the cut** in the MP4 at any frame rate. In a 25 fps video it held the first frame of the next one, so both sides showed the same shot. The same for a clip that comes in right on the cut.
+- **A title of your own keeps its size on a picture of another shape.** One made at 16:9 was a third of its size on a 9:16 video; now its words are as large, and low on the left stays low on the left.
+- **AI apps' titles know a tall video's shape** when no frame ratio is picked: a lower third is laid for it, not for 16:9.
+- **The MP4 is made as fast behind other windows**: pictures of animated titles are made by workers, so they no longer wait for a page that is not in view.
+- **The first play is as smooth as the next**: transitions, 3D models and effects are made ready while nothing plays.
+- A motion with no words has its name on the AI's track instead of an empty “”.
+
 ### Motion: curved ways, shapes into shapes, springs, 3D models, and titles that hear the dub
 
 - **A layer flies round a bend.** Layer › Path makes one smooth way through a position's keyframes; its round handles are pulled on the picture, a dot stands for every frame, and the layer can turn to face the way it goes, at one speed all along.

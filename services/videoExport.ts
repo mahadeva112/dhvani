@@ -1,3 +1,4 @@
+import { pngMaker } from './pngFrames';
 import { loadPictures, shadePictures } from './textDeco';
 import { DhvaniApiError, apiGetBlob, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
 import { captionFont, drawCaption, styleForCue, type CaptionCue, type CaptionStyle } from './captionStyle';
@@ -385,8 +386,9 @@ export const exportVideoMp4 = async ({
       await loadPictures([...shadePictures(style.shade), ...captions.flatMap((c) => shadePictures(c.look?.shade)), ...texts.flatMap((t) => shadePictures(t.shade))]);
       let drawn = 0;
       onProgress?.({ phase: 'captions', share: 0, encoder: null });
-      // Drawing is quick; sending is the slow part, so a few go at once.
+      // A few at once: one is drawn while others are made and sent.
       const linked=texts.some(item=>item.comp && hasClip(item.comp));
+      const pngs = pngMaker();
       await eachLimited(run.frames, linked?1:4, async (frame, index) => {
         if(linked) for(const shown of frame.texts){
           const c=textById.get(shown.id)?.comp;
@@ -394,7 +396,7 @@ export const exportVideoMp4 = async ({
         }
         if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
         const mask = frame.person !== null ? await maskAt(frame.person) : null;
-        const blob = await new Promise<Blob>((resolve, reject) => {
+        const draw = () => {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           // What hides the video's own words (the Screen page's replacements) first: it is part of the picture.
           for (const shown of frame.texts) {
@@ -423,12 +425,18 @@ export const exportVideoMp4 = async ({
             const item = textById.get(shown.id);
             if (item && !item.behind) drawTextItem(ctx, item, canvas.width, canvas.height, { inShare: shown.inShare, outShare: shown.outShare, loopPhase: shown.loopPhase, ms: shown.ms });
           }
-          canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A caption picture could not be made.'))), 'image/png');
-        });
+        };
+        draw();
+        let blob = await pngs.png(canvas);
+        if (!blob) {
+          // No worker here. Drawn again: another frame may be on the canvas by now.
+          draw();
+          blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('A caption picture could not be made.'))), 'image/png'));
+        }
         await apiPutBlob(`${base}/files/c_${pad5(index)}.png`, blob, { signal, retry: false });
         drawn++;
         onProgress?.({ phase: 'captions', share: drawn / run.frames.length, encoder: null });
-      });
+      }).finally(pngs.close);
       entries = run.entries.map((entry) => ({ file: `c_${pad5(entry.frame)}.png`, duration: Math.round(entry.duration * 1e6) / 1e6 }));
     }
 

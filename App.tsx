@@ -26,7 +26,9 @@ import { TEXT_TITLES, newTextItem, newTitleItem, normalizeTextItems, stickText }
 import type { TextItem } from './services/textOverlay';
 import { readStick, stickClipMask, stickTextTo, textSaid } from './services/agentFollow';
 import { followsSound } from './services/comp/heard';
-import { asksForIcon, aspectOfRatio, changeCaptionStyle, changeText, iconOptions, newAgentText, textOptions, withAgentIcon } from './services/agentText';
+import { asksForIcon, changeCaptionStyle, changeText, iconOptions, newAgentText, textOptions, withAgentIcon } from './services/agentText';
+import { aspectOfJob } from './services/pictureAspect';
+import { laidItem } from './services/motionStore';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
@@ -8073,7 +8075,7 @@ export default function App() {
             behindPreset: typeof args.behindPreset === 'string' ? args.behindPreset : undefined,
           },
           total,
-          aspectOfRatio(job.videoFrame?.ratio)
+          await aspectOfJob(job)
         );
         // The plain fields, then any finer look (`look`: what dhvani_app_edit_text takes), over the start it was given.
         const plain: Record<string, unknown> = {};
@@ -8085,7 +8087,8 @@ export default function App() {
         if (look.icon) {
           look = { text: (look.icon as { name: string }).name, effect: 'plain', color: '#ffffff', size: 12, y: 0.5, ...plain, ...look };
         }
-        const { item: made, ignored } = changeText(base, { ...plain, ...look });
+        const { item: given, ignored } = changeText(base, { ...plain, ...look });
+        const made = args.fitPicture === true && given.comp ? laidItem(given, await aspectOfJob(job)) : given;
         const { item: clean, missing } = await heardForAi(job, made);
         updateJobWith(job.id, (j) => ({ videoTexts: [...(j.videoTexts || []), clean] }), { label: `${client}: text`, key: `ai-text-${Date.now()}` });
         return {
@@ -8188,7 +8191,7 @@ export default function App() {
         const start = Math.max(0, Number(args.start) || 0);
         const track = Math.max(2, Math.round(Number(args.track) || 2));
         const id = crypto.randomUUID();
-        const aspect = aspectOfRatio(job.videoFrame?.ratio);
+        const aspect = await aspectOfJob(job);
         let fresh: NonNullable<BatchJob['videoInserts']>[number];
         let file: File | null = null;
         if (args.still === 'solid' || args.still === 'blur') {
@@ -8335,7 +8338,7 @@ export default function App() {
           return screenState(screenText);
         }
         if (action === 'apply') {
-          const done = applyFinds(job.screenText, job.videoTexts ?? [], Array.isArray(args.findIds) ? (args.findIds as string[]) : undefined, aspectOfRatio(job.videoFrame?.ratio), () => `t${crypto.randomUUID().slice(0, 8)}`);
+          const done = applyFinds(job.screenText, job.videoTexts ?? [], Array.isArray(args.findIds) ? (args.findIds as string[]) : undefined, await aspectOfJob(job), () => `t${crypto.randomUUID().slice(0, 8)}`);
           updateJobWith(job.id, () => ({ screenText: done.screenText, videoTexts: done.videoTexts }), { label: `${client}: screen text replaced`, key: `ai-screen-${Date.now()}` });
           return {
             applied: done.applied,

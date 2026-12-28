@@ -72,15 +72,29 @@ const ended = (child, what) =>
 /**
  * One frame that goes before the others: the picture a transition holds still
  * while the stretch plays (services/joins.ts). Clear when there is none to read.
+ *
+ * It is the frame on screen at `at` seconds, as a player shows it: the last one
+ * that has begun. A seek alone gives the next one that begins, and just before
+ * a cut that is the shot after it.
  */
-const leadFrame = async (binary, { input, filters = [], width, height, matrix }) => {
+export const leadFrame = async (binary, { file, at = null, filters = [], width, height, matrix }) => {
   const size = width * height * 4;
-  const child = spawn(binary, readArgs({ input, filters, width, height, fps: 25, frames: 1, matrix }), { stdio: ['ignore', 'pipe', 'pipe'] });
-  const chunks = [];
-  child.stdout.on('data', (chunk) => chunks.push(chunk));
-  await ended(child, 'The picture beside a transition could not be read').catch((err) => logger.warn(err.message));
-  const got = Buffer.concat(chunks);
-  return got.length === size ? got : Buffer.alloc(size);
+  const read = async (input, first = []) => {
+    const child = spawn(binary, readArgs({ input: [...input, '-i', file], filters: [...first, ...filters], width, height, fps: 25, frames: 1, matrix }), { stdio: ['ignore', 'pipe', 'pipe'] });
+    const chunks = [];
+    child.stdout.on('data', (chunk) => chunks.push(chunk));
+    await ended(child, 'The picture beside a transition could not be read').catch((err) => logger.warn(err.message));
+    const got = Buffer.concat(chunks);
+    return got.length === size ? got : null;
+  };
+  if (at === null) return (await read([])) ?? Buffer.alloc(size);
+  // A short stretch up to it, back to front; a longer one for a video of few frames. (Not `-t`: it counts from the first frame read.)
+  for (const back of [0.25, 3]) {
+    const from = Math.max(0, at - back);
+    const got = await read(['-ss', from.toFixed(4)], [`trim=end=${(at - from + 0.0005).toFixed(4)}`, 'reverse']);
+    if (got) return got;
+  }
+  return (await read(['-ss', at.toFixed(3)])) ?? Buffer.alloc(size);
 };
 
 /**

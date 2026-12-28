@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PassThrough, Readable } from 'node:stream';
 import { ffmpegBinary } from './media.js';
-import { EFFECT_NAME, passMatrix, passSize, sendFrames, takeFrames } from './pageEffects.js';
+import { EFFECT_NAME, leadFrame, passMatrix, passSize, sendFrames, takeFrames } from './pageEffects.js';
 import { jobDir, renderVideoExport, startJob } from './videoExport.js';
 
 const exec = promisify(execFile);
@@ -162,6 +162,27 @@ test('each frame with its effects is where the video has it, at 30 frames a seco
     const { stdout } = await ff(['-i', made.path, '-vf', 'scale=8:1:flags=area,format=gray', '-f', 'rawvideo', '-'], { encoding: 'buffer' });
     const numbers = Array.from({ length: stdout.length / 8 }, (_, n) => [...stdout.subarray(n * 8, n * 8 + 8)].reduce((sum, v, b) => sum + (v > 125 ? 2 ** b : 0), 0));
     assert.deepEqual(numbers, Array.from({ length: 90 }, (_, n) => n));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the picture a transition holds is the frame on screen then, at any frame rate', { timeout: 60_000 }, async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'page-lead-'));
+  try {
+    await Promise.all([25, 30, 50, 2].map(async (rate) => {
+      const file = path.join(root, `${rate}.mp4`);
+      await exec(binary, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=black:s=320x180:r=${rate}`, '-t', '3', '-vf', "geq=lum='if(mod(floor(N/pow(2,floor(X/40))),2),220,30)':cb=128:cr=128", '-pix_fmt', 'yuv420p', file]);
+      const shown = async (at) => {
+        const got = await leadFrame(binary, { file, at, width: 320, height: 180, matrix: 'bt601' });
+        return Array.from({ length: 8 }, (_, b) => (got[(90 * 320 + b * 40 + 20) * 4] > 125 ? 2 ** b : 0)).reduce((a, b) => a + b, 0);
+      };
+      // Half a thirtieth before and after a cut at 2 s, on it, at the start, and past the end.
+      const seen = await Promise.all([2 - 1 / 60, 2 + 1 / 60, 2, 0, 3].map(shown));
+      assert.deepEqual(seen, [2 * rate - 1, 2 * rate, 2 * rate, 0, 3 * rate - 1], `${rate} frames a second`);
+    }));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

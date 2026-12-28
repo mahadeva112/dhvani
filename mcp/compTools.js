@@ -372,7 +372,8 @@ export function registerCompTools(server, { tool, text, inApp, CHANGE, FREE }) {
       const made = await inApp('add_text', {
         projectId: pid,
         text: said,
-        ...(mine ? { sub: said } : {}),
+        // Made for another shape of picture, the app lays it as large on this one; a place or size given stays.
+        ...(mine ? { sub: said, fitPicture: x === undefined && y === undefined && !scale } : {}),
         start,
         end: end ?? start + c.duration,
         x: x ?? 0.5,
