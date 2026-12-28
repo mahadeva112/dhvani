@@ -386,6 +386,8 @@ export interface SyncReport {
   /** This sync on the server, for Best sync to place its takes again (POST /api/sync/tune). */
   syncRun?: string;
   language?: string;
+  /** By voice id, what set its pace (voiceRateKey) when it read the lines; absent in reports before 2026-12-28. */
+  readAs?: Record<string, string>;
   timingProtection?: 'warn' | 'strict';
   precision: SyncPrecision;
   /** The join settings the sync ran with, as the server kept them. */
@@ -755,6 +757,8 @@ export interface SyncPreviewUnit {
   slot: number;
   /** Seconds the original speaker talks for. */
   spoken: number;
+  /** The voice read the line in the last Sync, unchanged since: `read` and `estimate` are measured, not guessed; set only client-side, by withRealLengths. */
+  real?: boolean;
   /** Estimated seconds the voice takes to say the line. */
   read: number;
   /** Estimated seconds the line lasts once Sync has placed it: `read` closed up as the last sync closed its lines up. */
@@ -951,7 +955,7 @@ export const expertPreview = (
       .flatMap((id) => sourceLipTimes(cueById.get(String(id))?.words))
       .filter((t) => t >= unit.srcStart - 0.05 && t <= unit.srcStart + unit.slot);
     const dubLips = timing.lips;
-    const holds = syllablesHeld(read, unit.slot / share, rate);
+    const holds = syllablesHeld(read, unit.slot / share, rate, Boolean(pauses?.words));
     return {
       ...unit,
       read: read.seconds,

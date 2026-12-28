@@ -224,6 +224,7 @@ import { DEFAULT_DUB_AUDIO_QUALITY, DUB_AUDIO_QUALITIES, type DubAudioQuality } 
 import type { EstimateMethod, LineContext, SpeakerFitRates, SyncOptions, SyncPreviewUnit, SyncProgress, SyncReport, SyncUnitReport } from '../services/syncService';
 import { syllableFit, syllableRate, timeLine } from '../services/speechTiming';
 import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '../services/voicePace';
+import { withRealLengths } from '../services/realLengths';
 import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
 import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
@@ -856,6 +857,8 @@ interface ExpressDubWizardProps {
   onApplyTranscriptSegments?: (segments: AudioSegment[], label?: string) => void;
   /** The dub voice's speaking rate, measured from a sample read when it is picked (services/voiceRate.ts). */
   voiceRate?: VoiceRateState;
+  /** By voice id, what sets each dub voice's pace now (voiceRateKey): a line read otherwise is estimated again. */
+  voiceReadAs?: Record<string, string>;
   /** With several speakers: the rate of each speaker's own voice from the cast, by speaker name. */
   speakerVoiceRates?: Record<string, VoiceRateState>;
   /** Translation sizes each cue for the voice's rate. */
@@ -1060,6 +1063,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onTranslateTranscript,
   elevenTranslationCard,
   voiceRate,
+  voiceReadAs,
   speakerVoiceRates,
   fitTranslationToVoice = true,
   onFitTranslationToVoiceChange,
@@ -3043,6 +3047,19 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     },
     [speakerPaces, mainPace]
   );
+  /** The last Sync as Sync placed it (hand edits aside), for the lines it has already voiced. */
+  const realReport = useMemo(() => {
+    const report = activeJob?.syncBaseReport ?? activeJob?.syncReport;
+    return report && (!report.language || report.language === targetLanguage) ? report : null;
+  }, [activeJob?.syncBaseReport, activeJob?.syncReport, targetLanguage]);
+  /** The voice a speaker is dubbed in now, and what sets its pace. */
+  const voiceNowOf = useCallback(
+    (speaker?: string | null) => {
+      const voiceId = (multiSpeaker && activeJob?.cast?.[speaker || 'Speaker']?.voiceId) || elVoiceId;
+      return { voiceId, readAs: voiceId ? voiceReadAs?.[voiceId] : undefined };
+    },
+    [multiSpeaker, activeJob?.cast, elVoiceId, voiceReadAs]
+  );
   /** Where the Expert estimate's pace comes from, as Review says it. */
   const expertBasis: RateBasis = mainPace ? 'learned' : rateBasis;
   /** A part of a dub line being dragged on Review's dub lane: the fit follows it before it is let go. */
@@ -3053,7 +3070,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const judgeLines = (preview: typeof syncPreview.preview, join: SyncOptions['join'], placeDrag: PlaceDrag | null = null, stretchDraft: StretchDraft | null = null) => {
     // The script as typed now, not as the server last saw it: the fit follows each key.
     const base = withLiveText(preview, segments);
-    const targeted = withLineTargets(base && estimateMethod === 'expert' ? expertPreview(base, segments, syllablesPerSecond, syllableRateOf, pausesOf) : base, segments);
+    const timed = base && estimateMethod === 'expert' ? expertPreview(base, segments, syllablesPerSecond, syllableRateOf, pausesOf) : base;
+    // A line the voice has read, unchanged since, is as long as it was, not as long as guessed.
+    const targeted = withLineTargets(withRealLengths(timed, realReport, voiceNowOf), segments);
     // Judged where the user placed each line, and the one being dragged where it is now;
     // with Cut at the original's pauses, each line cut there as Sync will cut it.
     const pauseCuts = join.chunkSync && join.cutAtSourcePauses ? { minPause: join.sourceCutMinPause, maxInsert: join.sourceCutMaxInsert } : null;
@@ -3062,7 +3081,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     const draft = placeDrag ?? (stretchDraft && stretchDraft.start !== undefined ? { key: stretchDraft.key, part: 0, start: stretchDraft.start ?? null } : null);
     return withLinePlaces(rated, segments, draft, pauseCuts);
   };
-  const linePreview = useMemo(() => judgeLines(syncPreview.preview, syncOptions.join, placeDrag, stretchDraft), [syncPreview.preview, segments, estimateMethod, syllablesPerSecond, syllableRateOf, pausesOf, placeDrag, stretchDraft, syncOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const linePreview = useMemo(() => judgeLines(syncPreview.preview, syncOptions.join, placeDrag, stretchDraft), [syncPreview.preview, segments, estimateMethod, syllablesPerSecond, syllableRateOf, pausesOf, realReport, voiceNowOf, placeDrag, stretchDraft, syncOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Lines whose real length is known, for how the estimate was made. */
+  const realLines = linePreview?.units.filter((unit) => unit.real).length ?? 0;
   /** The fit is still being worked out: nothing is said about any line yet, rather than a guess that goes a moment later. */
   const fitPending = !linePreview && !syncPreview.error && !isSyncing;
   /** The dub bar picked on the Dub step's preview timeline, for trimming. */
@@ -5789,7 +5810,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 linePreview
                                   ? `${estimateBasis(linePreview, rateBasis, expertBasis, mainPace?.lines)}${
                                       linePreview.placedShare < 1 ? `, each line at ${Math.round(linePreview.placedShare * 100)}% of its read once placed` : ''
-                                    }.`
+                                    }.${realLines ? ` ${realLines} of ${linePreview.units.length} lines need no estimate: they are as long as the voice read them.` : ''}`
                                   : undefined
                               }
                               toFix={{

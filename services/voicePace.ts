@@ -1,4 +1,5 @@
-import { DEFAULT_PAUSES, pauseKindAfter, syllablesIn, type LinePauses } from './speechTiming.ts';
+import { DEFAULT_PAUSES, pauseKindAfter, syllablesIn, type LinePauses, type PauseKind } from './speechTiming.ts';
+import { wordPaceFrom, wordSumsOf, type SaidWord, type WordSums } from './wordPace.ts';
 import { letterCount } from './linePlaces.ts';
 import type { SyncReport, SyncUnitReport } from './syncService.ts';
 
@@ -8,7 +9,8 @@ import type { SyncReport, SyncUnitReport } from './syncService.ts';
  * report keeps them (SyncUnitReport.readWords). From them: how many syllables
  * a second the voice says while it speaks, and how long it pauses after a
  * comma, after a full stop inside a line, and between two words said in one
- * breath. Nothing is voiced or sent for this: it costs nothing.
+ * breath; and how long it takes over each word (wordPace.ts). Nothing is voiced
+ * or sent for this: it costs nothing.
  *
  * Kept per voice, model and language, across projects: each project counts
  * with its last Sync (a new Sync of it replaces what it taught), so a voice
@@ -27,6 +29,8 @@ export interface PaceSample {
   comma: number[];
   stop: number[];
   gap: number[];
+  /** How long it took over its words (wordPace.ts); absent in what was learned before 2026-12-28. */
+  word?: WordSums;
   /** ISO time it was learned. */
   at: string;
 }
@@ -86,6 +90,7 @@ const ownRead = (unit: SyncUnitReport) =>
  */
 export const paceSamplesOf = (report: Pick<SyncReport, 'units'> | null | undefined, at = new Date().toISOString()): Map<string, PaceSample> => {
   const out = new Map<string, PaceSample>();
+  const said = new Map<string, SaidWord[]>();
   for (const unit of report?.units || []) {
     if (!ownRead(unit)) continue;
     const tokens = unit.text.trim().split(/\s+/).filter((t) => letterCount(t) > 0);
@@ -98,6 +103,9 @@ export const paceSamplesOf = (report: Pick<SyncReport, 'units'> | null | undefin
     if (!words.length || words.reduce((n, w) => n + w.letters, 0) !== sum) continue;
     const sample = out.get(unit.voiceId!) || { syllables: 0, seconds: 0, lines: 0, words: 0, comma: [], stop: [], gap: [], at };
     let through = 0;
+    // The script's words as said: the voice may split one, whose pieces are one word here.
+    const spoken = said.get(unit.voiceId!) || [];
+    let from = words[0].start;
     words.forEach((w, k) => {
       sample.syllables += syllablesOfWord(w.text);
       sample.seconds += w.end - w.start;
@@ -105,6 +113,11 @@ export const paceSamplesOf = (report: Pick<SyncReport, 'units'> | null | undefin
       through += w.letters;
       const next = words[k + 1];
       const token = tokenEnds.get(through);
+      if (token !== undefined) {
+        const text = tokens[token];
+        spoken.push({ text, syllables: syllablesOfWord(text), seconds: w.end - from, paused: !next || pauseKindAfter(text) !== 'gap' });
+        if (next) from = next.start;
+      }
       if (!next || token === undefined) return;
       const pause = next.start - w.end;
       if (pause < 0 || pause > MAX_PAUSE) return;
@@ -113,16 +126,14 @@ export const paceSamplesOf = (report: Pick<SyncReport, 'units'> | null | undefin
     });
     sample.lines++;
     out.set(unit.voiceId!, sample);
+    said.set(unit.voiceId!, spoken);
   }
+  for (const [voiceId, sample] of out) sample.word = wordSumsOf(said.get(voiceId) || []);
   return out;
 };
 
-const median = (values: number[]) => {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
+/** The mean: a line's pauses add up, and a median leaves out what the few long ones add. */
+const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / values.length;
 
 /** A voice's pace from what its projects taught; null until it has said enough. */
 export const paceFrom = (samples: PaceSample[]): LearnedPace | null => {
@@ -131,13 +142,16 @@ export const paceFrom = (samples: PaceSample[]): LearnedPace | null => {
     { syllables: 0, seconds: 0, lines: 0, words: 0 }
   );
   if (total.lines < MIN_PACE_LINES || total.words < MIN_PACE_WORDS || !(total.seconds > 0)) return null;
-  const pauseOf = (kind: keyof LinePauses) => {
+  const pauseOf = (kind: PauseKind) => {
     const all = samples.flatMap((s) => s[kind]);
-    return all.length >= MIN_PAUSE_SAMPLES ? Math.round(median(all) * 1000) / 1000 : DEFAULT_PAUSES[kind];
+    return all.length >= MIN_PAUSE_SAMPLES ? Math.round(mean(all) * 1000) / 1000 : DEFAULT_PAUSES[kind];
   };
+  const syllablesPerSecond = Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, total.syllables / total.seconds)) * 100) / 100;
+  // Only from projects that kept their words: the others' syllables and pauses still count above.
+  const words = wordPaceFrom(samples.flatMap((s) => (s.word ? [s.word] : [])), syllablesPerSecond);
   return {
-    syllablesPerSecond: Math.round(Math.min(MAX_RATE, Math.max(MIN_RATE, total.syllables / total.seconds)) * 100) / 100,
-    pauses: { comma: pauseOf('comma'), stop: pauseOf('stop'), gap: pauseOf('gap') },
+    syllablesPerSecond,
+    pauses: { comma: pauseOf('comma'), stop: pauseOf('stop'), gap: pauseOf('gap'), ...(words && { words }) },
     lines: total.lines,
     projects: samples.length,
   };
@@ -176,7 +190,7 @@ export const learnPaceFromSync = (jobId: string, report: Pick<SyncReport, 'units
       if (!key) continue;
       const projects = { ...(store[key] || {}) };
       const was = projects[jobId];
-      if (was && was.lines === sample.lines && was.words === sample.words && Math.abs(was.seconds - sample.seconds) < 1e-6) continue;
+      if (was?.word && was.lines === sample.lines && was.words === sample.words && Math.abs(was.seconds - sample.seconds) < 1e-6) continue;
       delete projects[jobId];
       projects[jobId] = sample;
       const ids = Object.keys(projects);

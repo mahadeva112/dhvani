@@ -21,7 +21,10 @@ const TYPICAL_SYLLABLES_PER_SECOND = 4.5;
 /** services/syncService.ts TYPICAL_CHARS_PER_SECOND. */
 export const TYPICAL_CHARS_PER_SECOND = 14;
 
-const pauseAfter = (word) => (/[,;:—–]$/.test(word) ? PAUSES.comma : /[.!?।॥]$/.test(word) ? PAUSES.stop : PAUSES.gap);
+const pauseAfter = (word) => {
+  const end = word.replace(/["'”’)\]]+$/, '');
+  return /(?:[,;:—–…]|\.\.)$/.test(end) ? PAUSES.comma : /[.!?।॥]$/.test(end) ? PAUSES.stop : PAUSES.gap;
+};
 const bare = (word) => word.replace(/[,;:.!?।॥—–"'“”‘’()]+/g, '');
 
 /** services/speechTiming.ts syllableRate: syllables a second from characters a second, less the pauses. */

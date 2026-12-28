@@ -7,7 +7,9 @@
  *
  * Mirrors syllablesIn and the counting in timeLine (services/speechTiming.ts),
  * which the app's Expert estimate uses; syllables.test.js holds the two to
- * the same counts.
+ * the same counts. Only a number in digits is left out here: a translation has
+ * to write it out, and is counted for it apart (markSyllables,
+ * translationChecks.js), while the estimate times the line as it stands.
  */
 
 /*

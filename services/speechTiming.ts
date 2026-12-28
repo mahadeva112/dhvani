@@ -12,6 +12,8 @@
  * Pure functions, no audio: the Expert estimate of the Sync preview.
  */
 
+import { wordSeconds, type WordPace } from './wordPace.ts';
+
 /** One word of a line, timed from the line's start. */
 export interface TimedWord {
   text: string;
@@ -105,10 +107,32 @@ const brahmicSyllables = (word: string, base: number): number => {
   return Math.max(1, units.length);
 };
 
-/** Syllables in one word, in any script: Brahmic by its letters, Latin by vowel groups, others roughly. */
-export const syllablesIn = (word: string): number => {
-  const first = [...word].find((ch) => /\p{L}/u.test(ch));
-  if (!first) return 0;
+/**
+ * Syllables in a number written in digits, about as the Indian languages say
+ * it: 7 is one (सात), 45 two (पैंतालीस is longer, सोलह shorter), 3200 a digit
+ * and "thousand", a digit and "hundred". Checked against real Hindi reads
+ * (2026-12-28): 24 took 2.5 syllables' time, 2026 4.7, 11,000 3.7.
+ */
+const numberSyllables = (digits: string): number => {
+  // A long string of digits (a phone number) is read digit by digit.
+  if (digits.length > 9) return digits.length;
+  const n = Number(digits);
+  if (n <= 10) return 1;
+  if (n < 100) return 2;
+  // How many of `unit` there are, the unit's own word, and what is left.
+  const [unit, word] = n < 1e3 ? [100, 1] : n < 1e5 ? [1e3, 2] : n < 1e7 ? [1e5, 1] : [1e7, 2];
+  const rest = n % unit;
+  return numberSyllables(String(Math.floor(n / unit))) + word + (rest ? numberSyllables(String(rest)) : 0);
+};
+/** The numbers in a word, in any script's digits: "3,200" is one, "10:30" and "3.5" two. */
+const numbersIn = (word: string): string[] =>
+  (word.replace(/(\p{Nd}),(?=\p{Nd})/gu, '$1').match(/\p{Nd}+/gu) || []).map((digits) =>
+    // An Indian script's zero is at 6 in its row of sixteen (०, ০, ௦), its other digits after it.
+    [...digits].map((ch) => (/[0-9]/.test(ch) ? ch : String((ch.codePointAt(0)! - 6) & 15))).join('')
+  );
+
+/** Syllables in a word's letters; `first` is its first letter, which tells the script. */
+const letterSyllables = (word: string, first: string): number => {
   const base = blockOf(first);
   if (base !== null) return brahmicSyllables(word, base);
   if (/\p{Script=Latin}/u.test(first)) {
@@ -120,6 +144,15 @@ export const syllablesIn = (word: string): number => {
   // Scripts not read here: about one syllable for every two and a half letters.
   const letters = [...word].filter((ch) => /\p{L}/u.test(ch)).length;
   return Math.max(1, Math.round(letters / 2.5));
+};
+
+/** Syllables in one word, in any script: Brahmic by its letters, Latin by vowel groups, others roughly, and its numbers as they are said. */
+export const syllablesIn = (word: string): number => {
+  // "%" after a number is a word too, about three syllables (प्रतिशत, শতাংশ, percent).
+  const numbers = numbersIn(word).reduce((sum, digits) => sum + numberSyllables(digits), /\p{Nd}%/u.test(word) ? 3 : 0);
+  const first = [...word].find((ch) => /\p{L}/u.test(ch));
+  if (!first) return numbers;
+  return numbers + letterSyllables(word, first);
 };
 
 /** Where in a word the lips close, as fractions of the word. */
@@ -143,16 +176,22 @@ export interface LinePauses {
   comma: number;
   stop: number;
   gap: number;
+  /** How long the voice takes over each word, once learned (wordPace.ts); without it every syllable takes the same. */
+  words?: WordPace;
 }
 /** Until a voice's own pauses are learned (voicePace.ts). */
 export const DEFAULT_PAUSES: LinePauses = { comma: COMMA_PAUSE, stop: STOP_PAUSE, gap: WORD_GAP };
 
-/** Which pause follows a word, by the mark it ends with. */
-export const pauseKindAfter = (word: string): keyof LinePauses => (/[,;:—–]$/.test(word) ? 'comma' : /[.!?।॥]$/.test(word) ? 'stop' : 'gap');
+export type PauseKind = 'comma' | 'stop' | 'gap';
+/** Which pause follows a word, by the mark it ends with, inside a closing quote or not. Dots left hanging (…) hold the line open, as a comma does. */
+export const pauseKindAfter = (word: string): PauseKind => {
+  const end = word.replace(/["'”’)\]]+$/, '');
+  return /(?:[,;:—–…]|\.\.)$/.test(end) ? 'comma' : /[.!?।॥]$/.test(end) ? 'stop' : 'gap';
+};
 const trailingPause = (word: string, pauses: LinePauses = DEFAULT_PAUSES) => pauses[pauseKindAfter(word)];
 const bare = (word: string) => word.replace(/[,;:.!?।॥—–"'“”‘’()]+/g, '');
 
-/** A line timed word by word at `rate` syllables a second, with `pauses` between its words. */
+/** A line timed word by word, at `rate` syllables a second or at the voice's own seconds a word (`pauses.words`), with `pauses` between its words. */
 export const timeLine = (text: string, rate: number, pauses: LinePauses = DEFAULT_PAUSES): LineTiming => {
   const parts = text.trim().split(/\s+/).filter((p) => bare(p));
   const words: TimedWord[] = [];
@@ -164,11 +203,12 @@ export const timeLine = (text: string, rate: number, pauses: LinePauses = DEFAUL
       .split('-')
       .filter(Boolean)
       .reduce((sum, w) => sum + syllablesIn(w), 0);
-    const seconds = syllables / rate;
+    const last = k === parts.length - 1;
+    const seconds = pauses.words && syllables ? wordSeconds(pauses.words, part, syllables, last || pauseKindAfter(part) !== 'gap') : syllables / rate;
     lipClosuresIn(bare(part)).forEach((f) => lips.push(t + f * seconds));
     words.push({ text: part, start: t, end: t + seconds, syllables });
     t += seconds;
-    if (k < parts.length - 1) t += trailingPause(part, pauses);
+    if (!last) t += trailingPause(part, pauses);
   });
   return { seconds: t, syllables: words.reduce((sum, w) => sum + w.syllables, 0), words, lips };
 };
@@ -176,8 +216,10 @@ export const timeLine = (text: string, rate: number, pauses: LinePauses = DEFAUL
 /** A line aims a little under its slot, as Sync's suggestions do (SUGGESTION_MARGIN in syncService). */
 const FIT_MARGIN = 0.92;
 
-/** The syllables `slot` seconds hold at `rate`, once the timed line's own pauses are taken out. */
-export const syllablesHeld = (timing: LineTiming, slot: number, rate: number): number => {
+/** The syllables `slot` seconds hold at `lineRate`, once the timed line's own pauses are taken out. A line timed at the voice's own seconds a word (`ownWords`) holds them at the rate its words came out at. */
+export const syllablesHeld = (timing: LineTiming, slot: number, lineRate: number, ownWords = false): number => {
+  const said = ownWords ? timing.words.reduce((sum, word) => sum + word.end - word.start, 0) : 0;
+  const rate = said > 0 && timing.syllables > 0 ? timing.syllables / said : lineRate;
   const pauses = timing.seconds - timing.syllables / rate;
   return Math.floor(Math.max(0, slot * FIT_MARGIN - pauses) * rate);
 };
