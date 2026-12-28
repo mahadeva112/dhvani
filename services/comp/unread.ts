@@ -35,6 +35,7 @@ const inLayer = (l: unknown, n: number): string[] => {
   const on = `Layer "${String(l.name ?? l.id ?? n + 1)}"`;
   if (!(LAYER_TYPES as string[]).includes(String(l.type))) return [`${on} was left out: there is no layer type "${String(l.type)}" (there are: ${LAYER_TYPES.join(', ')})`];
   return [
+    ...(l.type === 'image' && !(isObj(l.image) && ((typeof l.image.src === 'string' && l.image.src) || l.image.clip)) ? [`${on} shows nothing: it has no picture (image: {file: absolute path})`] : []),
     ...inEffects(l.effects, on),
     ...(oneOf(BLEND_MODES, l.blend) ? [] : [`${on}: there is no blend "${String(l.blend)}" (there are: ${BLEND_MODES.join(', ')})`]),
     ...(oneOf(SURFACES, l.surface) ? [] : [`${on}: there is no surface "${String(l.surface)}" (there are: ${SURFACES.join(', ')})`]),

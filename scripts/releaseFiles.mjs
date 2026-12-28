@@ -12,6 +12,7 @@ export const INCLUDE = [
   // The Motion engine, which its comp tools run.
   'services/comp',
   'services/spotTrack.ts',
+  'services/graphemes.ts',
   // Read by the backend for expression tags.
   'prompts/Performance_Tags_Prompt.txt',
   'scripts/generate-icon.mjs',

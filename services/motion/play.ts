@@ -12,6 +12,7 @@
  * space 1 is as laid out, each 0.1 more is about 0.17 em between letters.
  */
 
+import { graphemes } from '../graphemes.ts';
 import { EASE, type Bezier, type Key, type Target, type Track, type Value } from './anim.ts';
 import { PRESETS, presetById, type Family, type Preset } from './presets.ts';
 import { buildSpans, buildUnitMs, tuneBuild, type TextBuild, type UnitCounts } from './build.ts';
@@ -94,8 +95,7 @@ const LETTERS_DONE_BY = 0.75;
 /** Devanagari, Bengali, Gurmukhi: letters joined along a top line, which a wider letter space would break. */
 const JOINED = /[ऀ-੿]/;
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-export const graphemeCount = (s: string) => Array.from(graphemes.segment(s)).length;
+export const graphemeCount = (s: string) => graphemes(s).length;
 
 /** y of a CSS cubic-bezier at progress x (0–1). */
 export const bezierAt = (e: Bezier, x: number): number => {

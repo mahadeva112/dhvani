@@ -41,7 +41,7 @@ export const saveAiAccess = (access: AiAccess) => {
 
 /** Tools that change a project or add one; the rest only look. */
 export const CHANGING_TOOLS = new Set([
-  'edit_lines', 'import_media', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'check_script', 'paste_script', 'dub_sync',
+  'edit_lines', 'import_media', 'new_project', 'transcribe', 'open_project', 'set_voices', 'mark_pauses', 'check_script', 'paste_script', 'dub_sync',
   'retake_lines', 'add_music', 'add_video', 'set_caption_style', 'add_text', 'kinetic_text', 'remove_text', 'edit_video_timeline', 'add_media', 'add_clip', 'v1_cut', 'video_tracks', 'lead_in', 'edit_only', 'cut_effects', 'generate_clip', 'audio_levels', 'export_davinci', 'make_smaller', 'export_project', 'export_video', 'export_srt',
   'undo', 'translate', 'glossary_add', 'glossary_remove', 'set_line_tags', 'use_take', 'auto_fix', 'auto_retake',
   'fill_clip', 'reverse_clip', 'say_it', 'export_transcript', 'import_link', 'rename_project',

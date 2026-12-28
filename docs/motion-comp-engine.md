@@ -31,7 +31,9 @@ Video edit preview and the MP4 export draw the very same frames.
 - `components/CompEditor.tsx` — the editor window: layer list, property twirl,
   keyframe lanes, graph editor, on-picture handles.
 - MCP: `dhvani_app_add_comp`, `dhvani_app_edit_comp`, `dhvani_app_comp_presets`,
-  `dhvani_app_effects`.
+  `dhvani_app_effects`; `dhvani_app_new_project` for a comp with no video of its
+  own (`server/lib/blankVideo.js` makes the empty one it stands on). The guide AI
+  apps read first is `mcp/animationGuide.js`.
 
 ## Data model (JSON, stored in the project)
 
@@ -49,6 +51,13 @@ Key<T>  { t, v, e?: 'linear'|'hold'|[x1,y1,x2,y2] }    // e eases from this key 
 
 Units: comp pixels (default 1920×1080); the comp is fitted to the picture.
 Times are seconds from the start of the comp.
+
+Pictures are embedded (`image.src`, a data URL up to 16 million letters). An AI app
+gives `image: {file, w?, h?}`; the window reads it (`services/agentPicture.ts`), and
+`mcp/pictures.js` leaves the data out of every answer and puts it back when the comp
+is handed in again.
+
+Letters are cut by `services/graphemes.ts`, shared with captions and texts.
 
 ## Rendering
 

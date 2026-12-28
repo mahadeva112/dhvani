@@ -110,5 +110,6 @@ Files to make:                       <mp4, wav, srt, project>
 4. dhvani_batch_results: give me the folders, anything that stopped and why, and the lines I should hear.
 Never say yes for me, never change a translation I did not ask you to change, and never call a line right yourself.
 ```
+- For an animation in place of a dub, see `ai-apps-animation-prompt.md`.
 - From the release after 1.6.52: `dhvani_app_import_link` opens a YouTube or Drive link, `dhvani_app_grammar` checks the script before the dub, `dhvani_app_script_cuts` cuts by words, pauses and filler words, `dhvani_app_story` makes a film from raw footage, and `dhvani_app_archive` names and files the finished dub.
 - From the release after 1.6.63: `dhvani_app_formats` keeps how a whole video is edited under one name and puts it on another ("save this as Sadhguru Reel", later "do this video in Sadhguru Reel"). It saves only what the user agreed to, never changes the words or the dub, and hands back the rules only the AI can follow. From the release after 1.6.69 a format also says which videos it is for (`uses`), so "this is a question and answer reel" is enough: the AI takes the one that fits, and asks when none or several could.
