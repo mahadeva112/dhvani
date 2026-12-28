@@ -132,3 +132,83 @@ test('frames come back as pictures, each with what is on screen, and the window 
   assert.match(read('mcp/server.js'), /dhvani_app_frames/);
   for (const agent of ['caption-designer', 'motion-copy']) assert.match(read(`.claude/agents/${agent}.md`), /mcp__dhvani__dhvani_app_frames/);
 });
+
+test('a picture is given as a file, never sent back as text, and kept by what stands in its place', async () => {
+  const { withoutPictures } = await import('./pictures.js');
+  const src = `data:image/webp;base64,${'A'.repeat(900_000)}`;
+  let kept = null;
+  const { ask, calls } = setup((command, args) => {
+    if (command === 'comp_picture') return { image: { src, w: 400, h: 200, fps: 30, frames: [] } };
+    if (command === 'add_text') kept = args.look.comp;
+    if (command === 'edit_text' && args.change.comp) kept = args.change.comp;
+    return command === 'add_text' ? { id: 't' } : { text: { id: 't', comp: kept } };
+  });
+  const logo = { id: 'logo', type: 'image', image: { file: '/pics/logo.png', w: 400 } };
+  const made = await ask('dhvani_app_add_comp', { start: 0, comp: { w: 1080, h: 1920, fps: 25, duration: 4, layers: [logo, { ...logo, id: 'again' }] } });
+  assert.equal(made.ignored, undefined);
+  // The same file is read once, to fit the room it was given.
+  assert.deepEqual(calls.filter(([c]) => c === 'comp_picture').map(([, a]) => a), [{ filePath: '/pics/logo.png', w: 400, h: 1920, fps: 25, duration: 4 }]);
+  // Whole, though longer than any other text in a comp may be.
+  assert.equal(kept.layers[0].image.src, src);
+
+  const seen = JSON.parse(JSON.stringify(kept, withoutPictures));
+  assert.match(seen.layers[0].image.src, /^picture kept in the comp \(\d+ KB\)$/);
+  assert.ok(JSON.stringify(seen).length < 2000);
+  seen.layers[0].transform = { position: [540, 300] };
+  await ask('dhvani_app_edit_comp', { textId: 't', comp: seen });
+  assert.equal(kept.layers[0].image.src, src);
+  assert.deepEqual(kept.layers[0].transform.position, [540, 300]);
+
+  // In a step: a new layer with a file, and a picture put in another's place.
+  await ask('dhvani_app_edit_comp', { textId: 't', ops: [{ op: 'addLayer', layer: { id: 'new', type: 'image', image: { file: '/pics/b.png' } } }, { op: 'set', layer: 'logo', path: 'image', value: { file: '/pics/c.png' } }] });
+  assert.equal(kept.layers.find((l) => l.id === 'new').image.src, src);
+  assert.equal(calls.filter(([c]) => c === 'comp_picture').length, 3);
+
+  await assert.rejects(ask('dhvani_app_edit_comp', { textId: 't', ops: [{ op: 'addLayer', layer: { id: 'x', type: 'image', image: seen.layers[0].image } }] }), /no picture to keep/);
+  const empty = await ask('dhvani_app_add_comp', { start: 0, comp: { layers: [{ id: 'e', type: 'image', image: { w: 10, h: 10 } }] } });
+  assert.match(empty.ignored[0], /has no picture/);
+});
+
+test('a long picture with frames is named in answers too, and short texts are left as they are', async () => {
+  const { withoutPictures } = await import('./pictures.js');
+  const frame = `data:image/webp;base64,${'B'.repeat(5000)}`;
+  assert.deepEqual(JSON.parse(JSON.stringify({ image: { src: frame, frames: [frame, frame] }, text: 'x'.repeat(5000) }, withoutPictures)), { image: { src: 'picture kept in the comp (4 KB)', frames: '2 more frames' }, text: 'x'.repeat(5000) });
+});
+
+test('the animation guide says what is so: its recipes draw, its tools and fonts are there', async () => {
+  const { animationGuide, animatePrompt } = await import('./animationGuide.js');
+  const { ask, tools } = setup(() => ({}));
+  const { normalizeComp } = await import('../services/comp/model.ts');
+  const { unreadIn } = await import('../services/comp/unread.ts');
+  const { checkExpression } = await import('../services/comp/expression.ts');
+  const { BUNDLED_FONTS } = await import('../services/bundledFonts.ts');
+  const { EASES } = await import('../services/comp/value.ts');
+  assert.deepEqual(await ask('dhvani_app_comp_presets', { guide: true }), JSON.parse(JSON.stringify(animationGuide())));
+  const { recipes } = animationGuide();
+  const comp = { w: 1920, h: 1080, fps: 30, duration: 3, layers: Object.values(recipes).map((r) => r.layer) };
+  assert.deepEqual(unreadIn(comp), []);
+  assert.equal(normalizeComp(comp).layers.length, 3);
+  assert.equal(checkExpression(recipes.numberCounts.layer.text.text.x), null);
+
+  const said = JSON.stringify(animationGuide());
+  const everyTool = ['mcp/server.js', 'mcp/videoEditTools.js', 'mcp/compTools.js'].map(read).join('\n');
+  for (const [name] of said.matchAll(/dhvani_app_\w+/g)) assert.ok(everyTool.includes(`'${name}'`), name);
+  for (const [name] of said.matchAll(/\b(?:in|out|inOut|ease)(?:Cubic|Expo|InOut)\b/g)) assert.ok(name in EASES, name);
+  const fonts = new Set(BUNDLED_FONTS.map((f) => f.family));
+  const named = /come with Dhvani: (.+?)\. Look/.exec(said)[1].split(/[,;]/).map((s) => s.replace(/\(.*\)/, '').trim());
+  assert.ok(named.length > 12);
+  for (const font of named) assert.ok(fonts.has(font), font);
+  for (const r of Object.values(recipes)) if (r.layer.text) assert.ok(fonts.has(r.layer.text.font));
+
+  const prompt = animatePrompt({ what: 'দীপাবলির শুভেচ্ছা', shape: '9:16', seconds: '8' });
+  for (const part of ['দীপাবলির শুভেচ্ছা', 'Shape 9:16', 'About 8 seconds', 'new empty project']) assert.ok(prompt.includes(part), part);
+  assert.match(read('mcp/server.js'), /'dhvani-animate'/);
+  assert.ok(tools.has('dhvani_app_new_project'));
+});
+
+test('an empty project: the window and the backend know the command, and it counts as a change', () => {
+  assert.match(read('App.tsx'), /case 'new_project'/);
+  assert.match(read('App.tsx'), /case 'comp_picture'/);
+  assert.match(read('server/routes/agent.js'), /tool === 'new_project'/);
+  assert.match(read('services/appBridge.ts'), /CHANGING_TOOLS = new Set\(\[[^\]]*'new_project'/);
+});

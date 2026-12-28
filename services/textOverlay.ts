@@ -14,6 +14,7 @@ import { advancedIns, advancedOuts, advancedLoops, advancedPeriods, advancedPose
 import { DEFAULT_MOTION_SETTINGS, frameMs, letterAt, lettersMoveAt, motionStep, playBuild, playFor, presetById, wholeAt, type MotionSettings, type Played } from './motion/play.ts';
 import { BUILD_PARTS, buildMoves, buildPose, buildSpans, buildWholeView, matMul, mixColor, normalizeBuild, wholeBuild, type BuildPart, type PieceAt, type TextBuild, type UnitCounts } from './motion/build.ts';
 import { normalizeBezier } from './captionStyle.ts';
+import { graphemes } from './graphemes.ts';
 import { drawLottie, normalizeLottie, type TextLottie } from './lottieLayer.ts';
 import { iconBox, normalizeIcon, paintIcon, type TextIcon } from './iconItem.ts';
 import { drawCompItem, normalizeComp } from './comp/item.ts';
@@ -1291,19 +1292,7 @@ const normalizeTune = (raw: unknown): Partial<MotionSettings> | undefined => {
   return Object.keys(out).length ? out : undefined;
 };
 
-/** Whole letters, so motion never splits a conjunct or a vowel sign from its letter. */
-export const graphemes = (text: string): string[] => {
-  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<{ segment: string }> } }).Segmenter;
-  const parts = Seg ? [...new Seg(undefined, { granularity: 'grapheme' }).segment(text)].map((s) => s.segment) : Array.from(text);
-  // Older text engines split a conjunct at its virama (ক্ + ষ): it is one letter on screen, so it moves as one.
-  const out: string[] = [];
-  for (const g of parts) {
-    const last = out[out.length - 1];
-    if (last !== undefined && g.trim() && /[\u094D\u09CD\u0A4D\u0ACD\u0B4D\u0BCD\u0C4D\u0CCD\u0D4D\u200D]$/.test(last)) out[out.length - 1] = last + g;
-    else out.push(g);
-  }
-  return out;
-};
+export { graphemes };
 
 /** The text a typewriter shows at `share` of its coming in: whole letters, the rest still to come. */
 export const typedText = (text: string, share: number) => {
