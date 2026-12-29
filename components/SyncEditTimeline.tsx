@@ -20,6 +20,7 @@ import {
   ClipboardPaste,
   Copy,
   CopyPlus,
+  ArrowUpDown,
   Download,
   FileAudio,
   Music,
@@ -137,6 +138,8 @@ import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor }
 import { drawTogether, sizeChanged } from './drawTogether';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { PageScrollLock } from './usePageScrollLock';
+import { CenteredPanel } from './CenteredPanel';
+import { clipCount, duplicateTrack, emptyTracks, pickTracks, withoutTracks } from '../services/trackActions';
 import { arrangePeaks } from '../services/waveform';
 import { nextRun, playedOf, runAt, runEnd, runsEnd, soundRuns, type V1Runs } from '../services/v1Runs';
 import { videoInsertClipKey } from '../services/videoInsertAudio';
@@ -451,6 +454,14 @@ const PLACE_WORDS: Record<TrackPlace, string> = { top: 'above the Original', abo
 
 /** Colours a new track takes in turn: away from the dub's indigo and the original's cyan. */
 const TRACK_COLORS = ['#34d399', '#a3e635', '#fbbf24', '#fb7185', '#f472b6', '#2dd4bf', '#facc15', '#c084fc'];
+
+/** The colours a track's menu offers, by name. */
+const TINTS: [string, string][] = [
+  ['#34d399', 'Green'], ['#2dd4bf', 'Teal'], ['#60a5fa', 'Blue'], ['#c084fc', 'Purple'],
+  ['#f472b6', 'Pink'], ['#fb7185', 'Red'], ['#fb923c', 'Orange'], ['#facc15', 'Yellow'],
+];
+/** The heights a track's menu offers, as shares of its own size. */
+const TRACK_SHARES: [string, string, number][] = [['Small', 'S', 0.6], ['Medium', 'M', 1], ['Large', 'L', 1.8]];
 
 const newTrackId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
@@ -1235,6 +1246,12 @@ const TimelineDisclosure: React.FC<{
 /** One entry of a line's right-click menu, or a rule between groups of them. */
 type MenuEntry = { label: string; shortcut?: string; icon: React.ReactNode; run: () => void; danger?: boolean } | 'rule';
 type MenuItem = Exclude<MenuEntry, 'rule'>;
+/** A track's menu: its entries (some off when they have nothing to do), a row of colours and one of heights. */
+type TrackMenuEntry =
+  | 'rule'
+  | (MenuItem & { off?: boolean })
+  | { colours: { value: string | null; name: string; on: boolean; pick: () => void }[] }
+  | { heights: { name: string; short: string; on: boolean; pick: () => void }[] };
 /**
  * A line's right-click menu (Mock B, 2026-12-11): the one-key everyday actions as a row of
  * icons on top, then a short list by how often it is wanted, with a side menu for timing.
@@ -1345,7 +1362,8 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
     title: 'Tracks',
     keys: [
       ['Drop audio files', 'On a track: there. Elsewhere: a new track'],
-      ['Right-click a lane name', 'Add audio, add, rename, move, lock, delete'],
+      ['Click a track name', 'Pick the track: Del deletes it, F2 renames it (Ctrl, Shift: several)'],
+      ['Right-click a track name', 'Add audio, add, copy, rename, move, colour, height, lock, delete, delete every empty track'],
       ['Padlock on a lane name', 'Lock the track: nothing on it moves, trims or cuts by hand'],
       ['Drag a clip up or down', 'Onto another track'],
       ['Drag a track’s name up or down', 'Move the track'],
@@ -1568,7 +1586,9 @@ const TrackLaneHead: React.FC<{
   first?: boolean;
   /** Its badge (A3…), as Resolve numbers its audio tracks. */
   badge?: string;
-}> = ({ track, clips, caption, heard, monitor, renaming, onMonitor, onLevel, onRename, onStartRename, onMenu, height, onDragStart, dragging, lock, first = false, badge }) => {
+  /** Picked by a click on it. */
+  picked?: boolean;
+}> = ({ track, clips, caption, heard, monitor, renaming, onMonitor, onLevel, onRename, onStartRename, onMenu, height, onDragStart, dragging, lock, first = false, badge, picked = false }) => {
   const [db, setDb] = useState(track.gainDb);
   useEffect(() => setDb(track.gainDb), [track.gainDb]);
   const commit = (value: number) => {
@@ -1581,9 +1601,11 @@ const TrackLaneHead: React.FC<{
   return (
     <div
       data-badge={badge}
+      data-track-head
+      data-head-picked={picked || undefined}
       className={`calm-row px-2 flex flex-col justify-center gap-0.5 ${first ? '' : 'border-t border-edge/80'} min-w-0 overflow-hidden touch-none select-none ${dragging ? 'bg-indigo-500/15 opacity-70' : ''}`}
       style={{ height, cursor: 'default' }}
-      title="Drag up or down to move the track"
+      title="Click to pick the track (Delete takes it away), drag up or down to move it"
       onPointerDown={(e) => {
         if (e.button !== 0 || renaming || (e.target as HTMLElement).closest('button, input')) return;
         onDragStart(e);
@@ -1594,7 +1616,7 @@ const TrackLaneHead: React.FC<{
       }}
     >
       <span className="flex items-center gap-1.5 text-[11.5px] text-slate-200 min-w-0">
-        <span data-calm-dot className="w-2 h-2 rounded-sm shrink-0" style={{ background: track.color }} />
+        <span data-calm-dot data-tint={track.tint ? '' : undefined} className="w-2 h-2 rounded-sm shrink-0" style={{ background: track.tint ?? track.color }} />
         {renaming ? (
           <input
             autoFocus
@@ -1624,7 +1646,7 @@ const TrackLaneHead: React.FC<{
         <button
           type="button"
           aria-label={`${track.name}: track menu`}
-          title="Add audio, add a track, rename, move or delete"
+          title="Add audio, copy, rename, colour, height, move or delete"
           onClick={(e) => {
             const r = e.currentTarget.getBoundingClientRect();
             onMenu(r.left, r.bottom + 4);
@@ -1821,6 +1843,8 @@ export interface DubLineActions {
   paste: () => void;
   /** A stretch of the original is picked, for Ctrl + C. */
   stretchPicked: () => boolean;
+  /** Whether a track picked by its name takes this key (Delete, F2, Esc): the timeline's own listener acts on it, nothing else may. */
+  headKey: (e: KeyboardEvent) => boolean;
   /** The own sound of the video clips `ids` and the track it is on, for a cut clip to get it back when pasted. */
   soundsOf: (ids: string[]) => Record<string, { edit: SyncLineEdit; track: AudioTrack }>;
   /** The timeline's own keys (D, Q, L, N, /, ← →, F2, ?…), for a key pressed with the focus elsewhere in Video edit; true when one acted. */
@@ -4393,7 +4417,7 @@ export const SyncEditTimeline: React.FC<{
   latest.current = { committed, tracks };
   const [renamingTrack, setRenamingTrack] = useState<string | null>(null);
   /** `at`: opened on an empty spot of a lane, at that time (play, a marker and picking go with it). */
-  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: string | null; at?: number } | null>(null);
+  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: string | null; at?: number; source?: boolean } | null>(null);
   const trackMenuRef = useRef<HTMLDivElement>(null);
   useDismiss(trackMenu !== null, trackMenuRef, () => setTrackMenu(null));
   const fileInput = useRef<HTMLInputElement>(null);
@@ -4523,7 +4547,12 @@ export const SyncEditTimeline: React.FC<{
     const up = (e: PointerEvent) => {
       const d = trackDragRef.current;
       setTrackDrag(null);
-      if (!d || !(d.moved || Math.abs(e.clientY - d.y0) > 4)) return;
+      if (!d) return;
+      // Let go where it was pressed: a click, which picks the track.
+      if (!(d.moved || Math.abs(e.clientY - d.y0) > 4)) {
+        if (e.type === 'pointerup') pickHead(d.id, e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'add' : 'one');
+        return;
+      }
       const to = trackDropAt(e.clientY, d.id);
       if (!sameSlot(to, slotOf(d.id))) moveTrackTo(d.id, to);
     };
@@ -4557,16 +4586,132 @@ export const SyncEditTimeline: React.FC<{
     return { group, top: group === 'main' ? dubLanesHeight : 0 };
   })();
 
-  const deleteTrack = (id: string) => {
-    const track = trackById.get(id);
-    if (!track) return;
-    if (trackLocked(id)) return sayLocked(trackLane(id));
-    const gone = new Set(clipsOn(id).map(([key]) => key));
-    const next = Object.fromEntries(Object.entries(committed).filter(([key]) => !gone.has(key)));
-    commit(next, `Delete ${track.name}`, tracks.filter((t) => t.id !== id));
-    setSelectedIds((ids) => ids.filter((pid) => !chunks.some((c) => c.part.id === pid && gone.has(c.key))));
-    say(`${track.name} deleted${gone.size > 0 ? `, with its ${gone.size === 1 ? 'clip' : `${gone.size} clips`}` : ''}. Undo brings it back.`);
+  /*
+   * Tracks picked by a click on their names, as in Resolve: Delete, F2 and the
+   * menu work on them. The dub's and the Original's heads can be picked too,
+   * alone (DUB_LOCK, SOURCE_ROW_KEY), so Delete there says why it does nothing
+   * rather than take a line picked earlier. What is picked is one or the
+   * other: a track, or lines and clips.
+   */
+  const [pickedHeads, setPickedHeads] = useState<string[]>([]);
+  const headAnchor = useRef<string | null>(null);
+  const trackOrder = [...topTracks, ...midTracks, ...bottomTracks].map((t) => t.id);
+  const pickHead = (id: string, how: 'one' | 'add' | 'range' = 'one') => {
+    const isTrack = trackById.has(id);
+    setPickedHeads(isTrack ? pickTracks(trackOrder, pickedHeads, headAnchor.current, id, how) : [id]);
+    if (how !== 'range' || headAnchor.current === null) headAnchor.current = isTrack ? id : null;
+    setSelected(null);
+    setPick(null);
   };
+  const headPicked = (id: string) => pickedHeads.includes(id) || undefined;
+  /** What makes the dub's and the Original's heads pickable, with their menu. */
+  const headProps = (id: string, source = false) => ({
+    'data-track-head': '',
+    'data-head-picked': headPicked(id),
+    onClick: (e: React.MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('button, input')) pickHead(id);
+    },
+    onContextMenu: audio
+      ? (e: React.MouseEvent) => {
+          e.preventDefault();
+          pickHead(id);
+          setTrackMenu({ x: e.clientX, y: e.clientY, track: null, source });
+        }
+      : undefined,
+  });
+  // A press anywhere else, or a line picked by a key, lets the tracks go.
+  useEffect(() => {
+    if (pickedHeads.length === 0) return;
+    const away = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.('[data-track-head], [data-track-menu]')) setPickedHeads([]);
+    };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [pickedHeads.length === 0]);
+  useEffect(() => {
+    if (selectedIds.length > 0) setPickedHeads((was) => (was.length > 0 ? [] : was));
+  }, [selectedIds]);
+
+  const deleteTracks = (ids: string[]) => {
+    const gone = tracks.filter((t) => ids.includes(t.id));
+    if (gone.length === 0) return;
+    const clips = clipCount(committed, ids);
+    const next = withoutTracks(tracks, committed, ids);
+    const what = gone.length === 1 ? gone[0].name : `${gone.length} tracks`;
+    setPickedHeads([]);
+    setSelected(null);
+    commit(next.edits, `Delete ${what}`, next.tracks);
+    say(`${what} deleted${clips > 0 ? `, with ${clips === 1 ? 'its clip' : `${clips} clips`}` : ''}. Undo brings ${gone.length === 1 ? 'it' : 'them'} back.`);
+  };
+  /** Tracks with clips on them, waiting for a yes. */
+  const [deleting, setDeleting] = useState<{ ids: string[]; name: string; clips: number } | null>(null);
+  const closeDeleting = () => {
+    setDeleting(null);
+    rootRef.current?.focus({ preventScroll: true });
+  };
+  /** Deletes the tracks `ids`: at once when nothing is on them, else after asking. */
+  const askDeleteTracks = (ids: string[]) => {
+    if (ids.includes(SOURCE_ROW_KEY)) return say('The Original stays: M on its name mutes it.');
+    if (ids.includes(DUB_LOCK)) return say("The dub is not a track to delete: pick its lines to take them off.");
+    const gone = tracks.filter((t) => ids.includes(t.id));
+    const held = gone.find((t) => trackLocked(t.id));
+    if (held) return sayLocked(trackLane(held.id));
+    const clips = clipCount(committed, ids);
+    if (clips === 0) return deleteTracks(ids);
+    setDeleting({ ids: gone.map((t) => t.id), name: gone.length === 1 ? gone[0].name : `${gone.length} tracks`, clips });
+  };
+  const empties = emptyTracks(tracks, committed, lockSet);
+  const deleteEmptyTracks = () => {
+    if (empties.length === 0) return;
+    setPickedHeads([]);
+    commit(committed, `Delete ${empties.length === 1 ? empties[0].name : `${empties.length} empty tracks`}`, tracks.filter((t) => !empties.includes(t)));
+    say(`${empties.length === 1 ? `${empties[0].name}, empty,` : `${empties.length} empty tracks`} deleted. Undo brings ${empties.length === 1 ? 'it' : 'them'} back.`);
+  };
+  const copyTrack = (id: string) => {
+    const made = duplicateTrack(tracks, committed, id, {
+      track: newTrackId(),
+      clip: () => `${Date.now().toString(36)}${(partCounter++).toString(36)}`,
+      part: newPartId,
+    });
+    if (!made) return;
+    commit(made.edits, `Duplicate ${trackById.get(id)?.name ?? 'track'}`, made.tracks);
+    pickHead(made.copy.id);
+    say(`${made.copy.name} is under it. Undo takes it away.`);
+  };
+  const tintTracks = (ids: string[], tint: string | null) =>
+    commit(
+      committed,
+      `Colour ${ids.length === 1 ? trackById.get(ids[0])?.name ?? 'track' : `${ids.length} tracks`}`,
+      tracks.map((t) => {
+        if (!ids.includes(t.id)) return t;
+        const { tint: _was, ...rest } = t;
+        return tint ? { ...rest, tint } : rest;
+      })
+    );
+
+  /** The keys a picked track takes, wherever the focus is; not while typing or with a window open over the timeline. */
+  const takesHeadKey = (e: KeyboardEvent) => {
+    if (pickedHeads.length === 0 || e.ctrlKey || e.metaKey || e.altKey || trackMenu) return false;
+    if (!['Delete', 'Backspace', 'F2', 'Escape'].includes(e.key)) return false;
+    if ((e.target as HTMLElement | null)?.closest?.('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return false;
+    if (document.querySelector('.ms-root')) return false;
+    return ![...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some((box) => !box.contains(rootRef.current));
+  };
+  const headKeys = useRef<(e: KeyboardEvent) => void>(() => {});
+  headKeys.current = (e) => {
+    if (!takesHeadKey(e)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key === 'Escape') setPickedHeads([]);
+    else if (e.key !== 'F2') askDeleteTracks(pickedHeads);
+    else if (pickedHeads.length === 1 && trackById.has(pickedHeads[0])) setRenamingTrack(pickedHeads[0]);
+    else say(pickedHeads.length > 1 ? 'Pick one track to rename it.' : 'Its name is the language and the original: only added tracks are renamed.');
+  };
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => headKeys.current(e);
+    window.addEventListener('keydown', listener, true);
+    return () => window.removeEventListener('keydown', listener, true);
+  }, []);
   const setTrackLevel = (id: string, db: number) => {
     const track = trackById.get(id);
     if (!track) return;
@@ -4720,7 +4865,23 @@ export const SyncEditTimeline: React.FC<{
   };
 
   /** What a track's menu offers; on the dub's own lanes, adding and its lock. */
-  const trackMenuEntries = (id: string | null, at?: number): MenuEntry[] => {
+  const trackMenuEntries = (id: string | null, at?: number, source = false): TrackMenuEntry[] => {
+    /** Small, Medium and Large for the tracks `keys`. */
+    const heightRow = (keys: string[]): TrackMenuEntry => ({
+      heights: TRACK_SHARES.map(([name, short, share]) => ({
+        name,
+        short,
+        on: keys.every((key) => (share === 1 ? heights[key] === undefined : heights[key] === clampHeight(key, ownHeight(key) * share))),
+        pick: () => sizeTracks(keys, share),
+      })),
+    });
+    const emptyEntry: TrackMenuEntry = {
+      label: `Delete all empty tracks${empties.length > 0 ? ` (${empties.length})` : ''}`,
+      icon: <Trash2 className="w-3.5 h-3.5" />,
+      run: deleteEmptyTracks,
+      danger: true,
+      off: empties.length === 0,
+    };
     const icon = 'w-3.5 h-3.5';
     const index = id ? tracks.findIndex((t) => t.id === id) : -1;
     const background: MenuEntry[] = onOpenBackground
@@ -4740,7 +4901,7 @@ export const SyncEditTimeline: React.FC<{
                   } }]
                 : []),
             ];
-      const add: MenuEntry[] = audio
+      const add: TrackMenuEntry[] = audio
         ? [
             { label: 'Add audio…', icon: <FileAudio className={icon} />, run: () => pickAudio(null) },
             { label: 'Add track', icon: <Plus className={icon} />, run: () => addTrack(null) },
@@ -4748,13 +4909,34 @@ export const SyncEditTimeline: React.FC<{
           ]
         : [];
       // On the dub's name: its lock too.
-      if (at === undefined && onLockedLanesChange) add.push(...(add.length > 0 ? ['rule' as const] : []), lockEntry(DUB_LOCK));
+      if (at === undefined) {
+        add.push(...(add.length > 0 ? ['rule' as const] : []), heightRow(source ? [SOURCE_ROW_KEY] : baseLanes));
+        if (!source && onLockedLanesChange) add.push('rule', lockEntry(DUB_LOCK));
+        if (audio) add.push('rule', emptyEntry);
+      }
       return here.length > 0 && add.length > 0 ? [...here, 'rule', ...add] : [...here, ...add];
     }
-    const list: MenuEntry[] = [
+    // Several picked: only what goes to all of them.
+    const all = pickedHeads.includes(id) ? pickedHeads.filter((p) => trackById.has(p)) : [id];
+    const colourRow: TrackMenuEntry = {
+      colours: [
+        { value: null, name: 'As the others', on: all.every((t) => !trackById.get(t)?.tint), pick: () => tintTracks(all, null) },
+        ...TINTS.map(([value, name]) => ({ value, name, on: all.every((t) => trackById.get(t)?.tint === value), pick: () => tintTracks(all, value) })),
+      ],
+    };
+    const looks: TrackMenuEntry[] = [colourRow, heightRow(all.map(trackLane))];
+    if (all.length > 1)
+      return [
+        ...looks,
+        'rule',
+        { label: `Delete ${all.length} tracks`, shortcut: 'Del', icon: <Trash2 className={icon} />, run: () => askDeleteTracks(all), danger: true },
+        emptyEntry,
+      ];
+    const list: TrackMenuEntry[] = [
       { label: 'Add audio…', icon: <FileAudio className={icon} />, run: () => pickAudio(id) },
       { label: 'Add track below', icon: <Plus className={icon} />, run: () => addTrack(id, 'below') },
       { label: 'Add track above', icon: <ArrowUp className={icon} />, run: () => addTrack(id, 'above') },
+      { label: 'Duplicate track', icon: <CopyPlus className={icon} />, run: () => copyTrack(id) },
       { label: 'Rename', shortcut: 'F2', icon: <Pencil className={icon} />, run: () => setRenamingTrack(id) },
       'rule',
     ];
@@ -4762,11 +4944,13 @@ export const SyncEditTimeline: React.FC<{
     const down = stepSlot(id, 1);
     if (up) list.push({ label: moveWords(id, up), icon: <ArrowUp className={icon} />, run: () => moveTrackTo(id, up) });
     if (down) list.push({ label: moveWords(id, down), icon: <ArrowDown className={icon} />, run: () => moveTrackTo(id, down) });
+    if (up || down) list.push('rule');
+    list.push(...looks);
     if (onLockedLanesChange) list.push('rule', lockEntry(trackLane(id)));
-    list.push('rule', { label: 'Delete track', shortcut: 'Del', icon: <Trash2 className={icon} />, run: () => deleteTrack(id), danger: true });
+    list.push('rule', { label: 'Delete track', shortcut: 'Del', icon: <Trash2 className={icon} />, run: () => askDeleteTracks([id]), danger: true }, emptyEntry);
     return list.filter((entry, n) => entry !== 'rule' || (n > 0 && n < list.length - 1 && list[n - 1] !== 'rule'));
   };
-  const trackEntries = trackMenu ? trackMenuEntries(trackMenu.track, trackMenu.at) : [];
+  const trackEntries = trackMenu ? trackMenuEntries(trackMenu.track, trackMenu.at, trackMenu.source) : [];
   const closeTrackMenu = () => {
     setTrackMenu(null);
     rootRef.current?.focus({ preventScroll: true });
@@ -5410,7 +5594,7 @@ export const SyncEditTimeline: React.FC<{
   const draggedOver = drag.current?.zone === 'move' ? overlapsOf(new Set(drag.current.group.map((c) => c.part.id))) : [];
   /** A part's colour: its line's (or its speaker's, with Colour: Speaker); a clip of the original the Original lane's. */
   const laneHue = (chunk: Chunk) =>
-    !clipsByLine ? DAVINCI_AUDIO : chunk.file ? FILE_HUE : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
+    chunk.file && trackById.get(trackOfLane(chunk.lane) ?? '')?.tint ? trackById.get(trackOfLane(chunk.lane) ?? '')!.tint! : !clipsByLine ? DAVINCI_AUDIO : chunk.file ? FILE_HUE : chunk.original ? ORIGINAL_HUE : bySpeakerColour && speakerLanes ? speakerLanes.colors[chunk.lane] ?? hueOf(laneOfChunk(chunk)) : hueOf(chunk.unitIndex);
   /** The part of the dub playing most between two times. */
   const dubUnder = (start: number, end: number) => {
     let best: Chunk | undefined;
@@ -5589,7 +5773,7 @@ export const SyncEditTimeline: React.FC<{
             key: `track:${track.id}`,
             badge: `A${baseLanes.length + k + 1}`,
             name: track.name,
-            color: track.color,
+            color: track.tint ?? track.color,
             db: track.gainDb,
             min: MIN_SPEAKER_DB,
             max: MAX_SPEAKER_DB,
@@ -5713,6 +5897,7 @@ export const SyncEditTimeline: React.FC<{
       hasCopied: hasCopiedSound,
       paste,
       stretchPicked: () => pick !== null,
+      headKey: takesHeadKey,
       soundsOf: (ids) =>
         Object.fromEntries(
           ids.flatMap((id) => {
@@ -6154,7 +6339,11 @@ export const SyncEditTimeline: React.FC<{
         onLevel={(db) => setTrackLevel(track.id, db)}
         onRename={(name) => renameTrack(track.id, name)}
         onStartRename={() => setRenamingTrack(track.id)}
-        onMenu={(x, y) => setTrackMenu({ x, y, track: track.id })}
+        onMenu={(x, y) => {
+          if (!pickedHeads.includes(track.id)) pickHead(track.id);
+          setTrackMenu({ x, y, track: track.id });
+        }}
+        picked={pickedHeads.includes(track.id)}
         onDragStart={(e) => startTrackDrag(e, track.id)}
         dragging={Boolean(trackDrag?.moved && trackDrag.id === track.id)}
         lock={lockButton(trackLane(track.id))}
@@ -7046,12 +7235,12 @@ export const SyncEditTimeline: React.FC<{
           {trackHeadRow('top', topTracks)}
           {!dubFolded && <div className={`border-b border-edge ${compactVideo ? 'relative' : 'sticky top-[32px] z-20 bg-[#212126]'}`} style={{ height: sourceHeight }}>
             {renderTrackHead ? (
-              <div data-badge="SRC" className="calm-row h-full px-2 flex items-center overflow-hidden">
+              <div data-badge="SRC" {...headProps(SOURCE_ROW_KEY, true)} className="calm-row h-full px-2 flex items-center overflow-hidden">
                 {renderTrackHead('source', 'Original', 'bg-cyan-400', <Lock className="w-3 h-3 text-slate-600" aria-label="Locked" />)}
                 {clipCountTag(sourceClipCount)}
               </div>
             ) : (
-              <div data-badge="SRC" className="calm-row h-full px-2 flex items-center gap-1.5 overflow-hidden">
+              <div data-badge="SRC" {...headProps(SOURCE_ROW_KEY, true)} className="calm-row h-full px-2 flex items-center gap-1.5 overflow-hidden">
                 <span data-calm-dot className="w-2 h-2 rounded-sm bg-cyan-400" /> Original <Lock className="w-3 h-3 text-slate-600 ml-auto" aria-label="Locked" />
                 {clipCountTag(sourceClipCount)}
               </div>
@@ -7086,7 +7275,7 @@ export const SyncEditTimeline: React.FC<{
             <span aria-hidden="true" className="absolute left-0 right-0 z-30 h-0.5 -mt-px bg-indigo-400 pointer-events-none" style={{ top: trackDropLine.top }} />
           )}
           {dubFolded ? null : speakerLanes && oneTrack ? (
-            <div className="flex flex-col" onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}>
+            <div className="flex flex-col" {...headProps(DUB_LOCK)}>
               {/* One Dub track: the whole dub's level, mute and solo; who speaks, by colour; a track each on a click */}
               <div data-badge="A1" className="calm-row px-2 py-1 flex flex-col justify-center gap-1 overflow-hidden" style={{ height: laneHeights[laneIndex.get('') ?? 0] }}>
                 {renderTrackHead ? (
@@ -7139,7 +7328,7 @@ export const SyncEditTimeline: React.FC<{
               />
             </div>
           ) : speakerLanes ? (
-            <div className="flex flex-col" onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}>
+            <div className="flex flex-col" {...headProps(DUB_LOCK)}>
               {baseLanes.map((name, k) => (
                 <SpeakerLaneHead
                   key={name}
@@ -7159,7 +7348,7 @@ export const SyncEditTimeline: React.FC<{
               data-badge="A1"
               className="calm-row px-2 flex items-center overflow-hidden"
               style={{ height: laneHeights[laneIndex.get('') ?? 0] }}
-              onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
+              {...headProps(DUB_LOCK)}
             >
               {renderTrackHead('synth', `${targetLanguage} dub`, 'bg-indigo-400', lockButton(DUB_LOCK))}
               {clipCountTag(dubClipCount)}
@@ -7169,7 +7358,7 @@ export const SyncEditTimeline: React.FC<{
               data-badge="A1"
               className="calm-row px-2 flex items-center gap-1.5 overflow-hidden"
               style={{ height: laneHeights[laneIndex.get('') ?? 0] }}
-              onContextMenu={audio ? (e) => (e.preventDefault(), setTrackMenu({ x: e.clientX, y: e.clientY, track: null })) : undefined}
+              {...headProps(DUB_LOCK)}
             >
               <span data-calm-dot className="w-2 h-2 rounded-sm bg-indigo-400" /> <span className="truncate">{targetLanguage} dub</span>
                     {lockButton(DUB_LOCK)}
@@ -8015,6 +8204,7 @@ export const SyncEditTimeline: React.FC<{
         createPortal(
           <div
             ref={trackMenuRef}
+            data-track-menu
             role="menu"
             aria-label={trackMenu.track ? `${trackById.get(trackMenu.track)?.name ?? 'Track'}: track menu` : 'Tracks'}
             className="fixed z-[70] w-56 rounded-xl border border-slate-700 bg-slate-900 p-1 shadow-xl shadow-black/50"
@@ -8022,18 +8212,18 @@ export const SyncEditTimeline: React.FC<{
             onContextMenu={(e) => e.preventDefault()}
             onKeyDown={(e) => {
               e.stopPropagation();
-              const items = [...(trackMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+              const items = [...(trackMenuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
               const at = items.indexOf(document.activeElement as HTMLElement);
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              if (e.key.startsWith('Arrow')) {
                 e.preventDefault();
-                items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+                items[(at + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length]?.focus();
               } else if (e.key === 'Escape' || e.key === 'Tab') {
                 e.preventDefault();
                 closeTrackMenu();
               } else {
                 const pressed = e.key === 'Delete' || e.key === 'Backspace' ? 'del' : e.key.toLowerCase();
-                const entry = trackEntries.find((x) => x !== 'rule' && x.shortcut?.toLowerCase() === pressed);
-                if (entry && entry !== 'rule') {
+                const entry = trackEntries.find((x) => x !== 'rule' && 'run' in x && x.shortcut?.toLowerCase() === pressed);
+                if (entry && entry !== 'rule' && 'run' in entry) {
                   e.preventDefault();
                   closeTrackMenu();
                   entry.run();
@@ -8042,21 +8232,68 @@ export const SyncEditTimeline: React.FC<{
             }}
           >
             <div className="px-2.5 pt-1 pb-1.5 text-[11px] text-slate-500 truncate">
-              {trackMenu.track ? trackById.get(trackMenu.track)?.name : trackMenu.at !== undefined ? `Here · ${formatTimecode(trackMenu.at)}` : 'Tracks'}
+              {trackMenu.track ? (pickedHeads.length > 1 && pickedHeads.includes(trackMenu.track) ? `${pickedHeads.length} tracks` : trackById.get(trackMenu.track)?.name) : trackMenu.source ? 'Original' : trackMenu.at !== undefined ? `Here · ${formatTimecode(trackMenu.at)}` : 'Tracks'}
             </div>
             {trackEntries.map((entry, n) =>
               entry === 'rule' ? (
                 <div key={`rule-${n}`} role="separator" className="my-1 mx-1.5 h-px bg-slate-800" />
+              ) : 'colours' in entry ? (
+                <div key="colours" role="group" aria-label="Track colour" className="h-8 px-2.5 flex items-center justify-between">
+                  {entry.colours.map((c) => (
+                    <button
+                      key={c.name}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={c.on}
+                      aria-label={c.name}
+                      title={c.name}
+                      onClick={() => {
+                        closeTrackMenu();
+                        c.pick();
+                      }}
+                      className={`w-4 h-4 rounded-[5px] grid place-items-center cursor-default ring-offset-2 ring-offset-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 ${c.on ? 'ring-2 ring-slate-100' : 'hover:ring-2 hover:ring-slate-500'} ${c.value ? '' : 'border border-slate-600'}`}
+                      style={{ background: c.value ?? 'transparent' }}
+                    >
+                      {!c.value && <X className="w-2.5 h-2.5 text-slate-400" />}
+                    </button>
+                  ))}
+                </div>
+              ) : 'heights' in entry ? (
+                <div key="heights" role="group" aria-label="Track height" className="h-8 px-2.5 flex items-center gap-2.5 text-[12.5px] text-slate-200">
+                  <span className="text-slate-400"><ArrowUpDown className="w-3.5 h-3.5" /></span>
+                  Height
+                  <span className="ml-auto flex rounded-md border border-slate-700 overflow-hidden">
+                    {entry.heights.map((h) => (
+                      <button
+                        key={h.name}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={h.on}
+                        aria-label={h.name}
+                        title={h.name}
+                        onClick={() => {
+                          closeTrackMenu();
+                          h.pick();
+                        }}
+                        className={`w-7 h-[22px] text-[11px] font-semibold cursor-default focus:outline-none focus-visible:bg-slate-700 ${h.on ? 'bg-slate-700 text-slate-50' : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'}`}
+                      >
+                        {h.short}
+                      </button>
+                    ))}
+                  </span>
+                </div>
               ) : (
                 <button
                   key={entry.label}
                   type="button"
                   role="menuitem"
+                  aria-disabled={entry.off || undefined}
                   onClick={() => {
+                    if (entry.off) return;
                     closeTrackMenu();
                     entry.run();
                   }}
-                  className={`w-full h-7 px-2.5 rounded-md flex items-center gap-2.5 text-left text-[12.5px] hover:bg-slate-800 focus:bg-slate-800 focus:outline-none cursor-default ${entry.danger ? 'text-rose-300' : 'text-slate-200'}`}
+                  className={`w-full h-7 px-2.5 rounded-md flex items-center gap-2.5 text-left text-[12.5px] whitespace-nowrap hover:bg-slate-800 focus:bg-slate-800 focus:outline-none cursor-default ${entry.off ? 'opacity-40' : ''} ${entry.danger ? 'text-rose-300' : 'text-slate-200'}`}
                 >
                   <span className={entry.danger ? 'text-rose-300' : 'text-slate-400'}>{entry.icon}</span>
                   {entry.label}
@@ -8067,6 +8304,34 @@ export const SyncEditTimeline: React.FC<{
           </div>,
           document.body
         )}
+
+      {/* Tracks with clips on them go only after a yes */}
+      <CenteredPanel open={deleting !== null} onClose={closeDeleting} label="Delete track" className="max-w-[23rem] p-5" layerClassName="z-[80]">
+        {deleting && (
+          <>
+            <h2 className="text-[15px] font-semibold text-slate-50 break-words">Delete {deleting.name}?</h2>
+            <p className="mt-2 text-[13px] leading-relaxed text-slate-300">
+              {deleting.clips === 1 ? 'The clip' : `The ${deleting.clips.toLocaleString('en-US')} clips`} on {deleting.ids.length === 1 ? 'it' : 'them'} will go too. Undo brings everything back.
+            </p>
+            <div className="mt-5 flex justify-end gap-2 text-[13px] font-medium">
+              <button type="button" onClick={closeDeleting} className="h-8 px-3.5 rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 cursor-default">
+                Cancel
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  closeDeleting();
+                  deleteTracks(deleting.ids);
+                }}
+                className="h-8 px-3.5 rounded-lg bg-rose-600 text-white hover:bg-rose-500 cursor-default"
+              >
+                Delete
+              </button>
+            </div>
+          </>
+        )}
+      </CenteredPanel>
 
       {/* The line's right-click menu: the everyday actions as icons, then the rest by priority */}
       {menu &&
