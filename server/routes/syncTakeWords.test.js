@@ -146,3 +146,78 @@ test('a continuous retake reads the lines either side with the line, and keeps o
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+/** 16-bit PCM with a tone of its own level in each stretch (`[from, to, level]`, seconds), silence around them. */
+const tones = (seconds, stretches) => {
+  const pcm = Buffer.alloc(2 * Math.round(seconds * RATE));
+  for (const [from, to, level] of stretches) {
+    for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) pcm.writeInt16LE(Math.round(level * Math.sin(i * 0.3)), 2 * i);
+  }
+  return pcm;
+};
+
+test('a retake of some words says where they are in the take, and every other sample and the line gain stay', async () => {
+  const app = express();
+  app.use(express.json({ limit: '32mb' }));
+  app.use('/api', syncRouter);
+  app.use((err, req, res, next) => res.status(err.status || 500).json({ error: { code: err.code, message: err.message } }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  const local = `http://127.0.0.1:${server.address().port}`;
+  const fetchLocal = globalThis.fetch;
+  // The line: "one" 0.1–0.4 s, "two" 0.8–1.1, "three" 1.5–1.8. "two" is read again louder, and longer.
+  const words = [[0.1, 0.4], [0.8, 1.1], [1.5, 1.8]];
+  const lineSeconds = 1.9;
+  globalThis.fetch = async (url) => {
+    const path = String(url);
+    if (path.includes('/forced-alignment')) {
+      return Response.json({ characters: [], words: ['one', 'two', 'three'].map((text, i) => ({ text, start: words[i][0], end: words[i][1], loss: 0 })), loss: 0 });
+    }
+    if (path.includes('/settings')) return Response.json({ stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1 });
+    return Response.json({
+      audio_base64: tones(1, [[0.2, 0.8, 16000]]).toString('base64'),
+      alignment: { characters: ['t', 'w', 'o'], character_start_times_seconds: [0.2, 0.4, 0.6], character_end_times_seconds: [0.4, 0.6, 0.8] },
+    });
+  };
+  try {
+    const old = tones(lineSeconds, words.map(([from, to]) => [from, to, 8000]));
+    const put = await fetchLocal(`${local}/api/sync/edit/banks/part-test-bank`, { method: 'PUT', headers: { 'content-type': 'audio/wav' }, body: pcmToWav(old, { sampleRate: RATE }) });
+    assert.equal(put.status, 200);
+    const res = await fetchLocal(`${local}/api/sync/takes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-elevenlabs-key': 'test-only' },
+      body: JSON.stringify({
+        bankId: 'part-test-bank',
+        line: { bankStart: 0, length: Math.round(lineSeconds * RATE), gain: 0.8, text: 'one two three', speaker: 'A', readCount: 1, words },
+        phrase: { before: 'one', words: 'two', after: 'three' },
+        seeds: [7],
+        matchLoudness: true,
+        voiceId: 'voice-for-part-test',
+        modelId: 'eleven_v4',
+        outputFormat: `pcm_${RATE}`,
+        join: {},
+      }),
+    });
+    const body = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(body));
+    const [take] = body.takes;
+    assert.equal(take.gain, 0.8, 'the words not voiced again play at the level they had');
+    const { from, to, newFrom, newTo } = take.splice;
+    assert.ok(from > 0.4 && from <= 0.8 && to >= 1.1 && to < 1.5, `"two" alone: ${from} to ${to}`);
+    const wav = Buffer.from(await (await fetchLocal(`${local}/api/sync/audio/${body.audioId}`)).arrayBuffer());
+    const samples = wav.subarray(44);
+    const at = (t) => Math.round(t * RATE);
+    // Before it and after it: the old line's samples, one for one.
+    const head = Math.min(at(from), at(newFrom));
+    assert.ok(samples.subarray(2 * (at(newFrom) - head), 2 * at(newFrom)).equals(old.subarray(2 * (at(from) - head), 2 * at(from))), 'the words before are untouched');
+    const tail = Math.min(at(lineSeconds) - at(to), take.length - at(newTo));
+    assert.ok(at(to) + tail >= at(1.8), "three is whole");
+    assert.ok(samples.subarray(2 * at(newTo), 2 * (at(newTo) + tail)).equals(old.subarray(2 * at(to), 2 * (at(to) + tail))), 'the words after are untouched');
+    assert.equal(take.words.length, 3);
+    assert.ok(take.words[1][0] >= newFrom && take.words[1][1] <= newTo, 'the new words are inside the stretch');
+  } finally {
+    globalThis.fetch = fetchLocal;
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

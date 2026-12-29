@@ -72,6 +72,15 @@ export const readNeighbours = <U extends { speaker?: string }>(units: U[], n: nu
   return { before: near(-1), after: near(1) };
 };
 
+/** A stretch of a take voiced anew: from `from` to `to` of the take with the hash `on`, now from `newFrom` to `newTo` (seconds into each). */
+export interface TakeSplice {
+  on: string;
+  from: number;
+  to: number;
+  newFrom: number;
+  newTo: number;
+}
+
 /** One take of a line: where its samples are in the bank, and what a line needs to play them. */
 export interface SyncTake {
   id: string;
@@ -95,6 +104,8 @@ export interface SyncTake {
   direction?: TakeDirection;
   /** The words voiced again, for a phrase take. */
   phrase?: string;
+  /** What it reads anew of the take it was made from, for a phrase take: the rest is that take's samples (services/takeParts.ts). */
+  splice?: TakeSplice;
   /** Cut from one read of the line with the lines either side of it. */
   continuous?: boolean;
   /** The voice a voice-changed take was changed into (the voice changer, line by line). */
@@ -437,6 +448,7 @@ export const carryTakes = async ({
           ...(active.seed !== undefined && { seed: active.seed }),
           ...(active.direction && { direction: active.direction }),
           ...(active.phrase && { phrase: active.phrase }),
+          ...(active.splice && { splice: active.splice }),
           ...(active.voice && { voice: active.voice }),
           ...(active.voiceId && { voiceId: active.voiceId }),
           ...(active.was && { was: active.was }),
@@ -778,18 +790,23 @@ export interface SpokenWord {
 /** A word is still played by a part with its middle, or this share of it. */
 const PLAYED_SHARE = 0.25;
 
+/** Which of a line's `words` its `parts` play. */
+export const playedWords = (words: SpokenWord[], parts: SyncEditPart[], line: Pick<SyncBankLine, 'bankStart' | 'length'>): boolean[] => {
+  const mine = parts.filter((p) => !p.audio || (p.audio.bankStart === line.bankStart && p.audio.length === line.length));
+  return words.map(({ start, end }) => {
+    const mid = (start + end) / 2;
+    return !(end > start) || mine.some((p) => (p.from <= mid && mid <= p.to) || Math.min(end, p.to) - Math.max(start, p.from) >= PLAYED_SHARE * (end - start));
+  });
+};
+
 /**
  * What a line's `parts` play of it: `tokens` without the words of pieces that
  * were trimmed or taken out. A muted part counts, as a take put in its place
  * is muted too. Null when every word is played.
  */
 export const playedText = (tokens: string[], words: SpokenWord[], parts: SyncEditPart[], line: Pick<SyncBankLine, 'bankStart' | 'length'>): string | null => {
-  const mine = parts.filter((p) => !p.audio || (p.audio.bankStart === line.bankStart && p.audio.length === line.length));
-  const played = tokens.filter((_, i) => {
-    const { start, end } = words[i];
-    const mid = (start + end) / 2;
-    return !(end > start) || mine.some((p) => (p.from <= mid && mid <= p.to) || Math.min(end, p.to) - Math.max(start, p.from) >= PLAYED_SHARE * (end - start));
-  });
+  const heard = playedWords(words, parts, line);
+  const played = tokens.filter((_, i) => heard[i]);
   return played.length < tokens.length && played.length > 0 ? played.join(' ') : null;
 };
 

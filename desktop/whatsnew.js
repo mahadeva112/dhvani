@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.102',
+    changes: [
+      'Retake only the picked part of a cut line: pick 5b on the timeline, press T, and only its words are voiced again, the same or in other words. The other parts keep their sound and speed. They move only when the new part needs more room than there is.',
+      'In the Retake window the wave shows the parts of the line: click one to pick it, Shift + click to pick up to it. Whole line is one click away.',
+    ],
+  },
+  {
     version: '1.6.101',
     changes: [
       'A project opens where you left it, also after Dhvani was closed: the playhead is at the same second, and Review’s list is at the same line. It used to go back to the start.',

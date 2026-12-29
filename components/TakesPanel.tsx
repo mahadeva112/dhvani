@@ -17,8 +17,10 @@ import { readRetakePlacement, writeRetakePlacement } from '../services/retakePla
 import { SpeakerPicker } from './SpeakerPanel';
 import type { SpeakerSummary } from '../services/speakers';
 import { takeDiff } from '../services/takeDiff';
+import { tokenTimes, wordsOfPart, type LinePart } from '../services/takeParts';
 import { drawnSpan, TakeWave, usePeaks } from './TakeWave';
 import {
+  knownWords,
   phraseLine,
   phraseOf,
   SYNC_TAKE_ID,
@@ -396,6 +398,10 @@ export const TakesPanel: React.FC<{
   /** Opens the voice picker for the new speaker. */
   onPickVoice?: () => void;
   initialPhrase?: { from: number; to: number } | null;
+  /** The line's own parts when it is cut in several (services/takeParts.ts): shown on the wave, each picked with a click. */
+  parts?: LinePart[];
+  /** The parts picked on the timeline: the window opens with their words picked. */
+  openOn?: string[] | null;
   /** With `text`, the whole line is voiced in those words; the script takes them only when one of the takes is used. */
   onVoice: (options: TakeAsk) => void;
   /** Whether this line's voice reads tags typed in its words. */
@@ -441,6 +447,8 @@ export const TakesPanel: React.FC<{
   newSpeaker = null,
   onPickVoice,
   initialPhrase,
+  parts = [],
+  openOn = null,
   onVoice,
   onSuggestWording,
   onUse,
@@ -472,10 +480,26 @@ export const TakesPanel: React.FC<{
   const [pick, setPick] = useState<{ from: number; to: number } | null>(null);
   // The whole line in the words of the box, or only some words of the take in the dub.
   const [mode, setModeState] = useState<'line' | 'pick'>(initialPhrase ? 'pick' : 'line');
+  // The take in the dub, and its words where they are known already: no alignment is asked for them.
+  const inDub = lineTakes.takes.find((take) => take.id === lineTakes.active) ?? lineTakes.takes[0];
+  const known = useMemo(() => tokenTimes(unit.text, inDub && knownWords(inDub, unit, sampleRate)), [unit, inDub, sampleRate]);
+  // Picked words can be voiced only while the line is as Sync left it, in the voice it has.
+  const partly = parts.length > 1 && !pending && !newSpeaker;
+  const nameOf = (part: LinePart) => `${lineNumber}${part.letter}`;
+  /** The words of a run of parts, the parts between them included. */
+  const wordsOfParts = (ids: string[], times: TakeWord[]) => {
+    const said = parts.filter((part) => ids.includes(part.id)).flatMap((part) => wordsOfPart(part, times, words.length) ?? []);
+    return said.length > 0 ? { from: Math.min(...said.map((s) => s.from)), to: Math.max(...said.map((s) => s.to)) } : null;
+  };
+  /** Opened on parts of the line: their words, or the first of them when others lie between. */
+  const openKey = partly && openOn?.length ? openOn.join() : '';
   useEffect(() => {
-    setPick(initialPhrase ?? null);
-    setModeState(initialPhrase ? 'pick' : 'line');
-  }, [unit.key, unit.text, initialPhrase]);
+    const at = openKey ? parts.flatMap((part, i) => (openOn!.includes(part.id) ? [i] : [])) : [];
+    const run = at.filter((i, n) => i === at[0] + n).map((i) => parts[i].id);
+    const onParts = run.length > 0 && known ? wordsOfParts(run, known) : null;
+    setPick(initialPhrase ?? onParts);
+    setModeState(initialPhrase || run.length > 0 ? 'pick' : 'line');
+  }, [unit.key, unit.text, initialPhrase, openKey]);
   const phrase = pick ? phraseOf(unit.text, pick.from, pick.to) : null;
   const wholeLine = !phrase || (!phrase.before && !phrase.after);
   // Esc lets go of the words picked before it closes the window.
@@ -503,17 +527,30 @@ export const TakesPanel: React.FC<{
   const sayTags = tagsOf(sayMarked);
 
   // The take in the dub, drawn from its samples; its words where forced alignment finds them, asked only on a drag (it may use credits).
-  const inDub = lineTakes.takes.find((take) => take.id === lineTakes.active) ?? lineTakes.takes[0];
   const takeSeconds = inDub ? inDub.length / sampleRate : 0;
   const peaks = usePeaks(bankBlob, inDub ? drawnSpan(inDub, sampleRate, false) : null, float);
-  const [takeWords, setTakeWords] = useState<TakeWord[] | null>(null);
+  const [takeWords, setTakeWords] = useState<TakeWord[] | null>(known);
   const [aligning, setAligning] = useState(false);
   const aligned = useRef(0);
   useEffect(() => {
-    setTakeWords(null);
+    setTakeWords(known);
     setAligning(false);
     aligned.current += 1;
   }, [unit.key, unit.text, inDub?.bankStart]);
+  /** Each part's words, and the parts whose words are picked whole. */
+  const partWords = useMemo(
+    () => (partly && takeWords ? parts.map((part) => wordsOfPart(part, takeWords, words.length)) : parts.map(() => null)),
+    [partly, takeWords, words, parts.map((part) => `${part.id}:${part.from}:${part.to}`).join()]
+  );
+  const range = pick && { from: Math.min(pick.from, pick.to), to: Math.max(pick.from, pick.to) };
+  const pickedParts = parts.filter((_, i) => range && partWords[i] && partWords[i]!.from >= range.from && partWords[i]!.to <= range.to);
+  /** "5b", or "5a–5b", when just whole parts are picked. */
+  const pickedName = (() => {
+    const said = partWords.filter((_, i) => pickedParts.includes(parts[i]));
+    if (!range || said.length === 0 || Math.min(...said.map((s) => s!.from)) !== range.from || Math.max(...said.map((s) => s!.to)) !== range.to) return null;
+    const last = pickedParts[pickedParts.length - 1];
+    return pickedParts.length === 1 ? nameOf(last) : `${nameOf(pickedParts[0])}–${nameOf(last)}`;
+  })();
   const wave = useRef<HTMLDivElement>(null);
   // A drag across the wave, as shares of its width: kept while its words are looked for.
   const [drag, setDrag] = useState<{ a: number; b: number } | null>(null);
@@ -524,8 +561,12 @@ export const TakesPanel: React.FC<{
     return box && box.width > 0 ? Math.min(1, Math.max(0, (clientX - box.left) / box.width)) : 0;
   };
   /** Picks the words a drag crossed, or the one nearest a click. */
-  const pickFromWave = (words: TakeWord[], { a, b }: { a: number; b: number }) => {
+  const pickFromWave = (words: TakeWord[], { a, b }: { a: number; b: number }, extend: boolean) => {
     if (!words.length) return;
+    // A click on a part of a cut line picks all of it; Shift + click, up to it.
+    const part = partly && Math.abs(a - b) * (wave.current?.clientWidth ?? 0) < 4 && parts.find((p) => b * takeSeconds >= p.from && b * takeSeconds <= p.to);
+    const said = part && wordsOfParts([part.id], words);
+    if (said) return setPick(extend && range ? { from: Math.min(range.from, said.from), to: Math.max(range.to, said.to) } : said);
     const lo = Math.min(a, b) * takeSeconds;
     const hi = Math.max(a, b) * takeSeconds;
     let crossed = words.filter((w) => w.end > lo && w.start < hi);
@@ -535,10 +576,10 @@ export const TakesPanel: React.FC<{
     }
     setPick({ from: crossed[0].index, to: crossed[crossed.length - 1].index });
   };
-  const endDrag = async (range: { a: number; b: number }) => {
+  const endDrag = async (across: { a: number; b: number }, extend = false) => {
     if (takeWords) {
       setDrag(null);
-      return pickFromWave(takeWords, range);
+      return pickFromWave(takeWords, across, extend);
     }
     if (!onAlignWords) return setDrag(null);
     const id = ++aligned.current;
@@ -547,7 +588,7 @@ export const TakesPanel: React.FC<{
       const words = await onAlignWords();
       if (aligned.current !== id) return;
       setTakeWords(words);
-      pickFromWave(words, range);
+      pickFromWave(words, across, extend);
     } catch (err) {
       if (aligned.current !== id) return;
       reportError(err, { title: 'The words could not be found in the take', safe: 'Nothing was voiced, and the take is as it was.' });
@@ -755,7 +796,7 @@ export const TakesPanel: React.FC<{
   const action = some
     ? resay
       ? `Retake as “${short(saySaid || sayMarked)}”`
-      : `Retake “${short(some.words)}” only`
+      : `Retake ${pickedName ?? `“${short(some.words)}”`} only`
     : nothingPicked
       ? 'Pick words to retake'
       : lineReworded
@@ -775,7 +816,7 @@ export const TakesPanel: React.FC<{
           ? 'Type the words to say in place of the picked ones'
           : sayProblems.unclosed
             ? 'Close the tag with ] first'
-            : `Voices ${plural(takeCount)} of ${resay ? 'your words' : 'the picked words'} now, read with the words around them, and puts them in place of the picked ones; the rest of the take stays as it is, sample for sample. Nothing changes in the dub until you use one. Characters are an estimate; finding the words also uses forced alignment.`
+            : `Voices ${plural(takeCount)} of ${resay ? 'your words' : 'the picked words'} now, read with the words around them, and puts them in place of the picked ones; the rest of the take stays as it is, sample for sample${partly ? ', and the other parts stay where they are' : ''}. Nothing changes in the dub until you use one. Characters are an estimate; finding the words also uses forced alignment.`
     : noVoice
       ? `Pick a voice for ${newSpeaker!.to} first`
       : blocked
@@ -964,11 +1005,13 @@ export const TakesPanel: React.FC<{
               {peaks && takeSeconds > 0 && (
                 <div
                   ref={wave}
-                  className="relative h-16 select-none touch-none"
+                  className={`relative select-none touch-none ${partly ? 'h-[82px]' : 'h-16'}`}
                   title={
                     onAlignWords
                       ? takeWords
-                        ? 'Drag across words to pick them; picks snap to whole words'
+                        ? partly
+                          ? 'Click a part to pick its words · Shift + click to pick up to it · drag across words for just those'
+                          : 'Drag across words to pick them; picks snap to whole words'
                         : 'Drag across words to pick them. The first drag finds the words with ElevenLabs forced alignment; it may use alignment credits. No voice is made until you retake.'
                       : undefined
                   }
@@ -985,17 +1028,31 @@ export const TakesPanel: React.FC<{
                     setDrag(dragging.current);
                   }}
                   onPointerUp={(e) => {
-                    const range = dragging.current;
-                    if (!range) return;
+                    const drawn = dragging.current;
+                    if (!drawn) return;
                     dragging.current = null;
-                    void endDrag({ ...range, b: shareAt(e.clientX) });
+                    void endDrag({ ...drawn, b: shareAt(e.clientX) }, e.shiftKey);
                   }}
                 >
-                  <TakeWave
-                    peaks={peaks}
-                    tone={pickedSpan ? 'dim' : 'quiet'}
-                    hot={pickedSpan && { from: pickedSpan.start / takeSeconds, to: pickedSpan.end / takeSeconds }}
-                  />
+                  {partly &&
+                    parts.map((part) => (
+                      <span
+                        key={part.id}
+                        className={`absolute inset-y-0 rounded-md pl-1.5 pt-0.5 overflow-hidden text-[12px] tabular-nums pointer-events-none ${
+                          pickedParts.includes(part) ? 'bg-indigo-500/25 text-white' : 'bg-slate-900 text-slate-400'
+                        }`}
+                        style={{ left: `${(part.from / takeSeconds) * 100}%`, width: `calc(${((part.to - part.from) / takeSeconds) * 100}% - 2px)` }}
+                      >
+                        {nameOf(part)}
+                      </span>
+                    ))}
+                  <span className={`absolute inset-x-0 bottom-0 ${partly ? 'top-5' : 'top-0'}`}>
+                    <TakeWave
+                      peaks={peaks}
+                      tone={pickedSpan ? 'dim' : 'quiet'}
+                      hot={pickedSpan && { from: pickedSpan.start / takeSeconds, to: pickedSpan.end / takeSeconds }}
+                    />
+                  </span>
                   {drag && (
                     <div
                       className="absolute inset-y-0 bg-indigo-400/20 pointer-events-none"
@@ -1014,6 +1071,9 @@ export const TakesPanel: React.FC<{
                   const on = inPick(index);
                   return (
                     <React.Fragment key={index}>
+                      {partly && index > 0 && partWords.some((said) => said?.from === index) && (
+                        <span aria-hidden="true" className="inline-block w-px h-[17px] mx-1.5 bg-slate-600 align-[-3px]" />
+                      )}
                       <button
                         type="button"
                         onClick={(e) => clickWord(index, e.shiftKey)}
@@ -1032,7 +1092,7 @@ export const TakesPanel: React.FC<{
                   );
                 })}
               </p>
-              {!pick && <p className="mt-2 text-slate-500">{onAlignWords ? 'Drag across the wave, or click a word and Shift + click another.' : 'Click a word, then Shift + click another.'}</p>}
+              {!pick && <p className="mt-2 text-slate-500">{partly && onAlignWords ? 'Click a part, drag across the wave, or click a word and Shift + click another.' : onAlignWords ? 'Drag across the wave, or click a word and Shift + click another.' : 'Click a word, then Shift + click another.'}</p>}
               {pick && wholeLine && <p className="mt-2 text-slate-500">Every word is picked: the whole line is voiced again.</p>}
               {some && (
                 <>
@@ -1239,7 +1299,7 @@ export const TakesPanel: React.FC<{
                       : take.text !== lineNow
                         ? 'Put this take in the dub, and its words in the script'
                         : 'Put this take in the dub, where the line is now'
-                  }${take.kind === 'sync' ? '' : placement === 'old' ? ', then cut where the old parts were' : ', then cut and placed as Sync places a line'}`}
+                  }${take.kind === 'phrase' && parts.length > 1 ? '; the other parts of the line stay as they are' : take.kind === 'sync' ? '' : placement === 'old' ? ', then cut where the old parts were' : ', then cut and placed as Sync places a line'}`}
                   onUse={() => {
                     stop();
                     onUse(take.id);

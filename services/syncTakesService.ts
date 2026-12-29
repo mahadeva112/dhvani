@@ -6,7 +6,7 @@ import type { SyncBank, SyncBankLine } from './syncEditModel.ts';
 import type { SyncJoinSettings, SyncUnitReport } from './syncService';
 import type { ElevenLabsVoiceSettings } from './elevenLabsService';
 import type { AudioSegment, SpeakerVoice } from '../types';
-import { appendToBank, phraseOf, type SyncTake, type TakeChunk, type TakeDirection } from './syncTakes.ts';
+import { appendToBank, phraseOf, type SyncTake, type TakeChunk, type TakeDirection, type TakeSplice } from './syncTakes.ts';
 
 /** Takes of a synced line (syncTakes.ts); here, voicing them on the server. */
 export * from './syncTakes.ts';
@@ -158,7 +158,7 @@ export const voiceTakes = async (
     bankId: string;
     baseLength: number;
     audioId: string;
-    takes: { seed: number; bankStart: number; length: number; lead: number; speech: number; cutOff: boolean; gain: number; hash: string; words?: [number, number][]; gaps?: number[] }[];
+    takes: { seed: number; bankStart: number; length: number; lead: number; speech: number; cutOff: boolean; gain: number; hash: string; words?: [number, number][]; gaps?: number[]; splice?: Omit<TakeSplice, 'on'> }[];
   };
   const send = () =>
     apiJson<Voiced>('/sync/takes', {
@@ -230,6 +230,7 @@ export const voiceTakes = async (
       seed: take.seed,
       direction: request.direction,
       ...(words && { phrase: say ?? words.words }),
+      ...(words && take.splice && { splice: { on: line.hash, ...take.splice } }),
       ...(around && { continuous: true }),
       ...(take.words?.length && { words: take.words, ...(take.gaps && { gaps: take.gaps }) }),
       ...((request.speaker || line.speaker) && { speaker: request.speaker || line.speaker }),

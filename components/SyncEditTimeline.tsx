@@ -1945,8 +1945,11 @@ export const SyncEditTimeline: React.FC<{
   speakerLanes?: SpeakerLanes;
   /** Opens the takes of a line (TakesPanel): new readings of it, voiced now, to pick from. */
   /** Opens the retake window on a line; with `follow`, only moves an open window to it. */
-  /** `copy`: the Alt + drag copy picked, retaken on its own; the line itself doesn't change. */
-  onOpenTakes?: (key: string, phrase?: { from: number; to: number }, follow?: boolean, copy?: string) => void;
+  /**
+   * `copy`: the Alt + drag copy picked, retaken on its own; the line itself doesn't change.
+   * `parts`: the picked parts of a line cut in several: the window opens on their words.
+   */
+  onOpenTakes?: (key: string, phrase?: { from: number; to: number }, follow?: boolean, copy?: string, parts?: string[]) => void;
   /** Saves one line of the dub as it plays now (WAV); absent while there is no rendered dub. */
   onDownloadLine?: (key: string) => void;
   /** Opens the Background window: Keep background (ElevenLabs, uses credits), or the kept one's level and M&E. */
@@ -2770,11 +2773,17 @@ export const SyncEditTimeline: React.FC<{
   const copyIdOf = (chunk: Chunk) => (chunk.part.copy ? chunk.part.id : undefined);
   // An open retake window follows the picked line of the dub, or the picked copy. T or Takes opens it; selecting a range opens it with the words picked.
   const pickedLine = group.length === 1 && current && !current.original ? current : null;
-  const pickedLineKey = pickedLine ? `${pickedLine.key}\u0000${copyIdOf(pickedLine) ?? ''}` : null;
+  /** The picked parts of `chunk`'s line, when the line is cut in several: a retake is of them alone. */
+  const partsToRetake = (chunk: Chunk) => {
+    if (chunk.part.copy || chunks.filter((c) => c.key === chunk.key && !c.part.copy).length < 2) return undefined;
+    const ids = group.filter((c) => c.key === chunk.key && !c.part.copy).map((c) => c.part.id);
+    return ids.length > 0 ? ids : [chunk.part.id];
+  };
+  const pickedLineKey = pickedLine ? `${pickedLine.key}\u0000${copyIdOf(pickedLine) ?? partsToRetake(pickedLine)?.join() ?? ''}` : null;
   useEffect(() => {
-    if (pickedLine && !rangeTool) onOpenTakes?.(pickedLine.key, undefined, true, copyIdOf(pickedLine));
+    if (pickedLine && !rangeTool) onOpenTakes?.(pickedLine.key, undefined, true, copyIdOf(pickedLine), partsToRetake(pickedLine));
   }, [pickedLineKey]);
-  const openTakes = () => (current && !current.original ? onOpenTakes?.(current.key, undefined, false, copyIdOf(current)) : say('Pick a line of the dub to retake it'));
+  const openTakes = () => (current && !current.original ? onOpenTakes?.(current.key, undefined, false, copyIdOf(current), partsToRetake(current)) : say('Pick a line of the dub to retake it'));
   /** How the picked parts are named in the history: "line 4", "clip O1", or "3 lines". */
   const groupName = (list: Chunk[]) => (list.length === 1 ? `${list[0].original ? 'clip' : 'line'} ${list[0].label}` : `${list.length} lines`);
 
@@ -6759,7 +6768,7 @@ export const SyncEditTimeline: React.FC<{
                   </LineAction>
                 )}
                 {onOpenTakes && (
-                  <LineAction label="Takes" shortcut="T" onClick={() => openTakes()} title="Voice new takes of the line, or of some of its words, and use one">
+                  <LineAction label="Takes" shortcut="T" onClick={() => openTakes()} title={current && !current.original && partsToRetake(current) ? 'Voice new takes of the picked part alone, or of the whole line, and use one' : 'Voice new takes of the line, or of some of its words, and use one'}>
                     <Mic className="w-3.5 h-3.5 text-slate-400" />
                   </LineAction>
                 )}

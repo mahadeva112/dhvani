@@ -301,10 +301,10 @@ export const DubLineInspector: React.FC<{
             <button
               type="button"
               onClick={() => actions.retake()}
-              title="New readings of this line to pick from (T)"
+              title={/\D/.test(line.label) ? 'New readings of this part to pick from; the other parts stay as they are (T)' : 'New readings of this line to pick from (T)'}
               className="h-8 px-3 rounded-lg border border-edge text-[12px] text-slate-200 hover:text-white hover:bg-slate-800 flex items-center justify-center gap-1.5 cursor-default"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Retake this line
+              <RotateCcw className="w-3.5 h-3.5" /> {/\D/.test(line.label) ? `Retake ${line.label}` : 'Retake this line'}
             </button>
           )}
         </InspectorCard>

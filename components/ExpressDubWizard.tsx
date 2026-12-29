@@ -304,7 +304,8 @@ import { masksOn } from '../services/clipMasks';
 import { v1SourceTime } from '../services/v1Fx';
 import { normalizeCaptionStyle } from '../services/captionStyle';
 import { useVoiceWords } from '../services/useVoiceWords';
-import { isAutoEdit, isClip, partLine, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
+import { isAutoEdit, isClip, partLine, partsOf, spokenSpan, type AudioTrack, type SyncEdits } from '../services/syncEditService';
+import { linePartsOf } from '../services/takeParts';
 import { alignTakeWords, firstWordAt, readNeighbours, takesOf, type TakeAsk } from '../services/syncTakesService';
 import { TakesPanel, TakesTitle } from './TakesPanel';
 import { PageScrollLock } from './usePageScrollLock';
@@ -1375,6 +1376,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** Raised by Check the dub's Save the dub…: opens the Save the dub window. */
   const [saveRequest, setSaveRequest] = useState(0);
   const [timingTakesPhrase, setTimingTakesPhrase] = useState<{ from: number; to: number } | null>(null);
+  /** The parts of that line picked on the timeline, when it is cut in several: the window opens on their words. */
+  const [timingTakesParts, setTimingTakesParts] = useState<string[] | null>(null);
   /** The Alt + drag copy of that line being retaken on its own, or null for the line itself. */
   const [timingTakesCopy, setTimingTakesCopy] = useState<string | null>(null);
   /** The retake window holds edited words not yet voiced. */
@@ -6866,7 +6869,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 unit: SyncUnitReport,
                 close: () => void,
                 initialPhrase: { from: number; to: number } | null,
-                inWindow: { onDirtyChange: (dirty: boolean) => void; copy?: string | null }
+                inWindow: { onDirtyChange: (dirty: boolean) => void; copy?: string | null; parts?: string[] | null }
               ) => {
                 const line = takesBank.lines.find((l) => l.key === unit.key);
                 const n = takesBase.units.findIndex((u) => u.key === unit.key);
@@ -6895,6 +6898,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     key={`${activeJob.id}:${unit.key}:${copyPart?.id ?? ''}`}
                     unit={unit}
                     initialPhrase={initialPhrase}
+                    parts={copyPart ? undefined : linePartsOf(partsOf(activeJob.syncEdits, line, takesBank.sampleRate))}
+                    openOn={inWindow.parts}
                     // The line's number as the line card, the dub lane and the Dub player show it, not its first cue's (2026-12-12).
                     lineNumber={unit.index + 1}
                     lineTakes={lineTakes}
@@ -7357,7 +7362,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                         dub={cues.length ? cues.map(getTargetText).join(' ') : unit?.text ?? ''}
                         currentTime={currentTime}
                         isPlaying={isPlaying}
-                        onTakes={renderTakes && unit ? () => { setTimingTakesKey(unit.key); setTimingTakesCopy(null); setTimingTakesPhrase(null); } : undefined}
+                        onTakes={renderTakes && unit ? () => { setTimingTakesKey(unit.key); setTimingTakesCopy(null); setTimingTakesPhrase(null); setTimingTakesParts(null); } : undefined}
                       />
                     );
                   }}
@@ -7398,14 +7403,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   onLockedLanesChange={onUpdateJobFields && ((lanes) => onUpdateJobFields({ syncLockedLanes: lanes.length > 0 ? lanes : null }))}
                   onOpenTakes={
                     renderTakes
-                      ? (key, phrase, follow, copy) => {
+                      ? (key, phrase, follow, copy, parts) => {
                           // Following the picked line moves an open window only; it never opens one.
                           if (follow && timingTakesKey === null) return;
                           // Nor does it leave edited words that are not voiced yet.
-                          if (follow && ((key === timingTakesKey && (copy ?? null) === timingTakesCopy) || timingTakesDirty)) return;
+                          if (follow && ((key === timingTakesKey && (copy ?? null) === timingTakesCopy && parts?.join() === timingTakesParts?.join()) || timingTakesDirty)) return;
                           setTimingTakesKey(key);
                           setTimingTakesCopy(copy ?? null);
                           setTimingTakesPhrase(phrase ?? null);
+                          setTimingTakesParts(parts ?? null);
                         }
                       : undefined
                   }
@@ -7522,7 +7528,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     setTimingTakesDirty(false);
                   }}
                 >
-                  {renderTakes(timingTakesUnit, () => { setTimingTakesKey(null); setTimingTakesDirty(false); }, timingTakesPhrase, { onDirtyChange: setTimingTakesDirty, copy: timingTakesCopy })}
+                  {renderTakes(timingTakesUnit, () => { setTimingTakesKey(null); setTimingTakesDirty(false); }, timingTakesPhrase, { onDirtyChange: setTimingTakesDirty, copy: timingTakesCopy, parts: timingTakesParts })}
                 </FloatingWindow>
               )}
               {report && syncedPlayer && (
@@ -7900,6 +7906,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       setTimingTakesKey(key);
                       setTimingTakesCopy(null);
                       setTimingTakesPhrase(null);
+                      setTimingTakesParts(null);
                     }
                   : undefined
               }

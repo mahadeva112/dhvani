@@ -1298,14 +1298,22 @@ syncRouter.post(
               start: take.start,
               sampleRate,
             });
-      takes.push({ seed, ...take, ...(words && words.length > 0 && refineWords(take.samples, sampleRate, words, { lead: take.lead, speech: take.speech })) });
+      // What it reads anew of the take it was made from, seconds into each: the rest is the same samples.
+      const splice = cut && {
+        from: cut.from / sampleRate,
+        to: cut.to / sampleRate,
+        newFrom: (cut.from - take.start) / sampleRate,
+        newTo: (cut.from + fitted.samples.length - take.start) / sampleRate,
+      };
+      takes.push({ seed, ...take, ...(splice && { splice }), ...(words && words.length > 0 && refineWords(take.samples, sampleRate, words, { lead: take.lead, speech: take.speech })) });
     }
     if (takes.length === 0) throw new ApiError('The voice gave back no sound for this line. Try again.', { status: 502, code: 'takes_silent' });
 
     // The takes go on the end of the bank, written once in its own format and read back, as a sync's bank is.
     const lineGain = Number(line?.gain);
+    // A phrase take keeps the line's gain: the words not voiced again sound as they did.
     const gains = takes.map((take) =>
-      matchLoudness === true && !several ? takeGain(take.samples, lineSamples, lineGain > 0 ? lineGain : 1, sampleRate) : 1
+      cut ? (lineGain > 0 ? lineGain : 1) : matchLoudness === true && !several ? takeGain(take.samples, lineSamples, lineGain > 0 ? lineGain : 1, sampleRate) : 1
     );
     const all = new Float32Array(takes.reduce((sum, take) => sum + take.samples.length, 0));
     let at = 0;
@@ -1339,6 +1347,7 @@ syncRouter.post(
           gain: gains[n],
           hash: clipHash(written.subarray(at, at + take.samples.length)),
           ...(take.words && { words: take.words, gaps: take.gaps }),
+          ...(take.splice && { splice: take.splice }),
         };
         at += take.samples.length;
         return out;

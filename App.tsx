@@ -466,7 +466,8 @@ import {
 } from './services/projectHistory';
 import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
 import { DUB_LOCK, audioTimelineEnd, newAudioPlacement, isTrackLane, trackOfLane } from './services/syncEditModel';
-import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, playedText, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, wordsOnCopies, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, playedText, playedWords, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, wordsOnCopies, type LineTakes, type SyncTake, type TakeAsk } from './services/syncTakesService';
+import { changeBetween, putInParts } from './services/takeParts';
 import { readRetakePlacement } from './services/retakePlacement';
 import { roomForTake } from './services/takeRoom';
 import { dotsToPauses, normalizePauses, stripPauses } from './server/lib/linePauses.js';
@@ -6123,6 +6124,35 @@ export default function App() {
   };
 
   /**
+   * A line in parts whose new take reads only some words anew: the parts it
+   * plays in, every other part left alone (services/takeParts.ts). Null for a
+   * line in one part, for a take that is a reading of its own, and where the
+   * parts can't be told apart.
+   */
+  const partsAlone = (job: BatchJob, list: LineTakes, take: SyncTake, line: SyncBankLine) => {
+    const bank = job.syncBank;
+    const units = job.syncBaseReport?.units;
+    const oldTake = list.takes.find((t) => t.id === list.active);
+    const change = oldTake && changeBetween(list.takes, oldTake, take);
+    if (!bank || !units || !oldTake || !change) return null;
+    const rate = bank.sampleRate;
+    const oldParts = partsOf(job.syncEdits, line, rate).filter((part) => !part.copy);
+    if (oldParts.length < 2) return null;
+    const n = units.findIndex((u) => u.key === line.key);
+    return putInParts({
+      key: line.key,
+      change,
+      oldParts,
+      oldWords: knownWords(oldTake, units[n], rate),
+      newWords: knownWords(take, units[n], rate),
+      takeSeconds: take.length / rate,
+      prevEnd: lineSpanIn(bank, job.syncEdits, units[n - 1]?.key)?.end ?? null,
+      nextStart: lineSpanIn(bank, job.syncEdits, units[n + 1]?.key)?.start ?? null,
+      cuts: take.gaps,
+    });
+  };
+
+  /**
    * What putting one of a line's takes in the dub changes in `job`, and the
    * render that follows; null when the take can't go in (already in, gone,
    * or the line's words changed since Sync).
@@ -6142,8 +6172,19 @@ export default function App() {
     // Where the old parts were, at once, when both takes' words are known: no alignment, one step, one render.
     let placed = false;
     const rate = job.syncBank.sampleRate;
-    if (readRetakePlacement() !== 'sync' || !job.syncBaseReport.join?.chunkSync) {
-      const oldList = takesOf(job.syncTakes, line, unit, rate);
+    const oldList = takesOf(job.syncTakes, line, unit, rate);
+    const newLine = bank.lines.find((l) => l.key === key)!;
+    /** The words the new take is heard saying, when a part taken out of the line stays out. */
+    let heard: boolean[] | null = null;
+    const oneByOne = partsAlone(job, oldList, take, line);
+    if (oneByOne) {
+      // Only some words were voiced anew: the parts that say none of them stay exactly as they are.
+      const copies = edits?.[key]?.parts.filter((part) => part.copy) ?? [];
+      edits = { ...(edits ?? {}), [key]: { locked: Boolean(edits?.[key]?.locked), parts: [...oneByOne.parts, ...copies] } };
+      placed = true;
+      const words = knownWords(take, unit, rate);
+      heard = words && playedWords(words, edits[key].parts, newLine);
+    } else if (readRetakePlacement() !== 'sync' || !job.syncBaseReport.join?.chunkSync) {
       const oldTake = oldList.takes.find((t) => t.id === oldList.active);
       const oldParts = partsOf(job.syncEdits, line, rate).filter((part) => !part.copy);
       const oldWords = oldTake ? knownWords(oldTake, unit, rate) : null;
@@ -6202,7 +6243,12 @@ export default function App() {
     // So do they a word whose piece was taken out of the old take: the new one says it again.
     const oldSaid = voicesOf(job)(key);
     const played = oldSaid && playedText(oldSaid.tokens, oldSaid.words, partsOf(job.syncEdits, line, rate), line);
-    const updates = otherWords || played ? withCaptionsReworded(job, changed, key, { from: played ?? unit.text, to: take.text, said: knownWords(take, unit, rate) }) : changed;
+    const newWords = knownWords(take, unit, rate);
+    const sayable = sayWords(take.text);
+    const partial = heard?.includes(false) && sayable.length === heard.length ? heard : null;
+    const says = partial ? sayable.filter((_, i) => partial[i]).join(' ') : take.text;
+    const saidThen = partial ? newWords?.filter((_, i) => partial[i]) : newWords;
+    const updates = otherWords || played ? withCaptionsReworded(job, changed, key, { from: played ?? unit.text, to: says, said: saidThen }) : changed;
     const render = { bank, bankBlob: job.syncBankBlob, baseReport, edits, sourceDuration: sourceDurationOf(job), source: job.audioBuffer };
     return { updates, render, placed };
   };
