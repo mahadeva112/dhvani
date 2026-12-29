@@ -225,6 +225,9 @@ const describeIssue = (issue) => {
   if (issue.kind === 'script') {
     return `- id ${issue.id}: ${issue.words.map((word) => `"${word}"`).join(', ')} is written in the letters of another language. Write it in ${issue.language} letters, as the ${issue.language} word people say, and change nothing else.`;
   }
+  if (issue.kind === 'repetition') {
+    return `- id ${issue.id}: remove this needless echo: ${issue.problem}. Use a shared word once across a list when natural. Keep every item, its owner, speaker emphasis, wordplay and all line and pause marks. Change only the redundant wording.`;
+  }
   if (issue.kind === 'meaning') {
     return `- id ${issue.id}: a reviewer found: ${issue.problem}. Say exactly what the English says, no more and no less, in natural spoken words and the language's own sentence shape, never the English word order.`;
   }
@@ -347,7 +350,7 @@ const markedRules = (targetLanguage) => `
 
 The English and the translation show where the sentence breaks into lines: "${PAUSE_SPLIT}" where the speaker stops, "${LINE_SPLIT}" where a subtitle line ends while they talk on. The voice says each piece at the time of the same English piece. Ignore the marks when you judge the meaning. Separately, as "offLine", say where a piece of the translation says something that is in a different piece of the English (an idea moved across a mark), when a natural spoken ${targetLanguage} order exists that would keep it in its own piece: speech allows an afterthought ("most people run every day, ${LINE_SPLIT} without knowing where they go"). A verb or ending that ${targetLanguage} must put later in the same sentence is not off. Leave it empty when every piece says what its English piece says.`;
 
-export const buildMeaningReviewPrompt = ({ cues, translations, targetLanguage, spoken = false, register = false, marked = false }) => `You are a strict reviewer checking a ${targetLanguage} dubbing translation against the English it was translated from.
+export const buildMeaningReviewPrompt = ({ cues, translations, targetLanguage, spoken = false, register = false, marked = false, compact = false }) => `You are a strict reviewer checking a ${targetLanguage} dubbing translation against the English it was translated from.
 
 The translation is meant to be free, not word for word, and a word may sit one cue earlier or later than in the English. Judge each sentence as a whole, across its cues.
 
@@ -374,8 +377,11 @@ For every English sentence:
 CUES (JSON):
 ${JSON.stringify(cues.map((cue) => ({ id: cue.id, ...speakerField(cue), english: marked ? cue.markedText ?? cue.text : cue.text, translation: marked ? String(translations.get(cue.id) ?? '').trim() : withoutSplits(translations.get(cue.id)) })), null, 2)}
 
-Respond with ONLY this JSON, one entry per English sentence, "problem" empty when the sentence keeps its meaning:
-{"sentences":[{"ids":["<id>", "..."],"backTranslation":"<literal English of the translation>","words":[{"english":"<word>","translatedAs":"<literal English of the translation's word, or empty>","same":true}],"problem":"<anything else missing, added or changed, in English; empty if nothing>","englishShaped":"<what follows English instead of ${targetLanguage}, in English; empty if nothing>"${register ? `,"bookish":[{"word":"<the word as the translation writes it>","say":"<what a speaker says instead>"}]` : ''}${marked ? `,"offLine":"<which piece says what another English piece says, in English; empty if every piece is in its place>"` : ''}}]}`;
+${compact ? `Check every key word silently. Report only changed or missing words in "words" (empty array if none). A possessive shared across a list can be stated once. Flag lost wordplay when the speaker's point depends on repeating the same word.
+Separately in "repetition", quote only avoidable echoes a native speaker would drop, including a possessive repeated before every item in a plain list. Ignore repeats required by grammar, ownership changes, contrast, deliberate rhythm, emphasis, punchlines and recurring key terms. Leave empty when uncertain.
+Return a JSON object with a "sentences" array, one entry per sentence. For a correct sentence include only its "ids" field. Omit empty fields. For problems use the relevant fields below:
+{"sentences":[{"ids":["<id>"],"words":[{"english":"<changed word>","translatedAs":"<literal sense or empty>","same":false}],"problem":"<other meaning change>","englishShaped":"<unnatural English structure>","repetition":"<needless echo or empty>"}]}` : `Respond with ONLY this JSON, one entry per English sentence, "problem" empty when the sentence keeps its meaning:
+{"sentences":[{"ids":["<id>", "..."],"backTranslation":"<literal English of the translation>","words":[{"english":"<word>","translatedAs":"<literal English of the translation's word, or empty>","same":true}],"problem":"<anything else missing, added or changed, in English; empty if nothing>","englishShaped":"<what follows English instead of ${targetLanguage}, in English; empty if nothing>"${register ? `,"bookish":[{"word":"<the word as the translation writes it>","say":"<what a speaker says instead>"}]` : ''}${marked ? `,"offLine":"<which piece says what another English piece says, in English; empty if every piece is in its place>"` : ''}}]}`}`;
 
 /** Asks for the cues the reviewer found, with what it found. */
 export const buildMeaningFixPrompt = ({ cues, translations, problems, targetLanguage, customPrompt = '', brief = null }) => `You are correcting a ${targetLanguage} dubbing translation where a reviewer found the meaning changed or the sentence shaped like English.

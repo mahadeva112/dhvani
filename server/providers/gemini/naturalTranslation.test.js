@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNaturalUnits, cutPiece, cutUnit, evenOut, readNaturalLine, naturalIssues, translateNatural } from './naturalTranslation.js';
-import { reviewEffort, writeEffort } from './translation.js';
+import { reviewEffort, translationParallel, writeEffort } from './translation.js';
+import { shareListOwner } from '../../lib/naturalLists.js';
+import { config } from '../../env.js';
 
 /** The read that looks for full stops inside a sentence (falseStops.js). */
 const isStopCheck = (prompt) => prompt.includes('{"falseStops":');
@@ -88,6 +90,85 @@ const writer = (falseStops, prompts = []) => async ({ contents }) => {
   return { response: { text: JSON.stringify({ sentences, terms: [] }) }, modelUsed: 'fake' };
 };
 const broken = [cue('a', 'If you do not know.', 0, 2), cue('b', 'How to handle your own mind.', 2.3, 5), cue('c', 'You will suffer.', 5.1, 7), cue('d', 'This is not a philosophy.', 7.5, 9)];
+
+test('short Natural jobs overlap drafting and review with punctuation checks without publishing early', async () => {
+  const calls = [];
+  const saved = [];
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const generate = async (request) => {
+    const p = request.contents.parts[0].text;
+    if (isStopCheck(p)) {
+      calls.push('stops');
+      await pending;
+    } else if (p.includes('INPUT SENTENCES')) {
+      calls.push('draft');
+      assert.equal(request.effort, writeEffort());
+    } else if (p.includes('strict reviewer')) calls.push('review');
+    return writer([])(request);
+  };
+  const running = translateNatural([cue('a', 'I read.', 0, 2), cue('b', 'I write.', 2.2, 4)], {
+    targetLanguage: 'Bengali', generate, onBatchDone: (progress) => saved.push(progress),
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  const early = calls.slice();
+  const published = saved.length;
+  release();
+  await running;
+  assert.equal(published, 0);
+  assert.deepEqual(early, translationParallel() > 1 ? ['stops', 'draft', 'review'] : ['stops']);
+  assert.deepEqual(calls, ['stops', 'draft', 'review']);
+  assert.equal(saved.length, 1);
+});
+
+test('Natural keeps one draft prompt across durations, languages and review outcomes', async (t) => {
+  t.mock.getter(config, 'translationEffort', () => 'medium');
+  t.mock.getter(config, 'translationParallel', () => 2);
+  const source = [cue('a', 'I read.', 0, 1)];
+  for (const status of ['clear', 'array', 'incomplete', 'wrong', 'unsized', 'other language', 'long']) {
+    const drafts = [];
+    const generate = async ({ contents, effort }) => {
+      const prompt = contents.parts[0].text;
+      let body;
+      if (prompt.includes('INPUT SENTENCES')) {
+        assert.equal(effort, 'medium');
+        drafts.push(prompt);
+        body = { sentences: [{ id: 'n-1', split: 'আমি পড়ি।' }] };
+      } else {
+        const first = drafts.length === 1;
+        body = { sentences: status === 'incomplete' ? [] : [
+          { ids: ['n-1'], problem: status === 'wrong' ? 'tense changed' : '' },
+        ] };
+        if (status === 'array') body = [{ ids: ['n-1'] }];
+      }
+      return { response: { text: JSON.stringify(body) }, modelUsed: 'fake' };
+    };
+    const result = await translateNatural(status === 'long' ? [cue('a', 'I read.', 0, 45)] : source, {
+      sourceLanguage: status === 'other language' ? 'Hindi' : 'English',
+      targetLanguage: 'Bengali', voiceRate: status === 'unsized' ? null : 5, generate,
+    });
+    assert.equal(drafts.length, 1, status);
+    assert.match(drafts[0], /dubbing script for one continuous talk/);
+    assert.doesNotMatch(drafts[0], /HOW TO WRITE EACH SENTENCE/);
+    assert.equal(result.doubts.length, ['incomplete', 'wrong'].includes(status) ? 1 : 0, status);
+  }
+});
+
+test('a late punctuation correction discards even a reviewed draft before checkpointing', async () => {
+  const prompts = [];
+  const saved = [];
+  const model = writer([1, 2], prompts);
+  const generate = async (request) => {
+    if (isStopCheck(request.contents.parts[0].text)) await new Promise((resolve) => setImmediate(resolve));
+    return model(request);
+  };
+  const result = await translateNatural(broken, {
+    targetLanguage: 'Bengali', generate, onBatchDone: ({ translations }) => saved.push([...translations.keys()]),
+  });
+  assert.equal(prompts.filter((p) => p.includes('INPUT SENTENCES')).length, translationParallel() > 1 ? 2 : 1);
+  assert.deepEqual(saved, [['n-1', 'n-2']]);
+  assert.deepEqual(result.units.map((u) => u.cueIds), [['a', 'b', 'c'], ['d']]);
+});
 
 test('full stops the transcription put inside a sentence are found, and the sentence is written whole', async () => {
   const prompts = [];
@@ -636,6 +717,137 @@ test('every sentence-first mode keeps one respect form per person', async () => 
   assert.ok(!prompt.includes('keeps each idea in its own piece'), 'the line-order rule is Full only');
 });
 
+test('Natural gives each marked phrase a budget, splitting a cue at its pause and adding spare time only at the end', async () => {
+  const { buildNaturalPrompt, withRoomAfter } = await import('./naturalTranslation.js');
+  const cues = [
+    cue('a', 'My pen,', 0, 1, { syllables: 5 }),
+    cue('b', 'my notebook.', 1, 3.5, {
+      syllables: 10,
+      words: [{ text: 'my', start: 1, end: 1.5 }, { text: 'notebook.', start: 2, end: 3.5 }],
+    }),
+    cue('c', 'Your bag.', 5, 6, { syllables: 5 }),
+  ];
+  const batch = withRoomAfter(buildNaturalUnits(cues), cues, () => 5);
+  const prompt = buildNaturalPrompt({ batch, targetLanguage: 'Bengali' });
+  const input = JSON.parse(prompt.split('INPUT SENTENCES (JSON):')[1].split('Respond with ONLY')[0]);
+  assert.deepEqual(input[0].pieceSyllables, [5, 3, 8]);
+  assert.equal(input[1].pieceSyllables, undefined);
+  assert.match(prompt, /আমার কলম, আপনার খাতা/);
+  const full = buildNaturalPrompt({ batch, targetLanguage: 'Bengali', spokenFirst: true });
+  assert.doesNotMatch(full, /SPOKEN EDIT|pieceSyllables/);
+  assert.match(full, /"natural":"<the sentence/);
+});
+
+test('Natural can return only the marked sentence, still reviews meaning and keeps all cue ids', async () => {
+  const cues = [cue('a', 'My pen,', 0, 1), cue('b', 'my notebook.', 1, 2)];
+  const prompts = [];
+  const generate = async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    prompts.push(prompt);
+    const body = prompt.includes('INPUT SENTENCES')
+      ? { sentences: [{ id: 'n-1', split: 'আমার কলম, ¦ খাতা।' }] }
+      : { sentences: [{ ids: ['n-1'], words: [], problem: '', englishShaped: '' }] };
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'fake' };
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Bengali', generate });
+  assert.deepEqual([...out.translations], [['a', 'আমার কলম,'], ['b', 'খাতা।']]);
+  assert.equal(prompts.length, 2);
+  assert.doesNotMatch(prompts[0].split('INPUT SENTENCES (JSON):')[1], /"pieceSyllables"|"natural":/);
+  assert.match(prompts[1], /strict reviewer/);
+  assert.match(prompts[1], /Report only changed or missing words/);
+});
+
+test('Natural suggests sharing one owner without rewriting the original or joining across a pause', async () => {
+  const { buildNaturalPrompt } = await import('./naturalTranslation.js');
+  const inputFor = (text, spokenFirst = false) => {
+    const batch = buildNaturalUnits([cue('s', text, 0, 4)]);
+    const prompt = buildNaturalPrompt({ batch, targetLanguage: 'Tamil', spokenFirst });
+    return JSON.parse(prompt.split('INPUT SENTENCES (JSON):')[1].split('Respond with ONLY')[0])[0];
+  };
+  const list = 'Our books, ¦ our pens, ¦ and our bags.';
+  assert.deepEqual(inputFor(list).spokenLists, ['Our books, ¦ pens, ¦ and bags']);
+  assert.equal(inputFor(list).english, list);
+  assert.equal(inputFor(list, true).spokenLists, undefined);
+  for (const text of ['My pen, your pen, my bag.', 'My pen, my pen, my pen!', 'My dog, ‖ my cat, my bird.']) {
+    assert.equal(inputFor(text).spokenLists, undefined);
+  }
+});
+
+test('Natural shares an aligned list owner in every dub language without changing the item words or marks', () => {
+  const examples = {
+    Assamese: 'আমাৰ ঘৰ, ¦ আমাৰ কাম, ¦ আমাৰ পৰিয়াল।',
+    Bengali: 'আমাদের ঘর, ¦ আমাদের কাজ, ¦ আমাদের পরিবার।',
+    Gujarati: 'આપણું ઘર, ¦ આપણું કામ, ¦ આપણો પરિવાર.',
+    Hindi: 'हमारा घर, ¦ हमारी नौकरी, ¦ हमारे बच्चे।',
+    Kannada: 'ನಮ್ಮ ಮನೆ, ¦ ನಮ್ಮ ಕೆಲಸ, ¦ ನಮ್ಮ ಕುಟುಂಬ.',
+    Malayalam: 'നമ്മുടെ വീട്, ¦ നമ്മുടെ ജോലി, ¦ നമ്മുടെ കുടുംബം.',
+    Marathi: 'आपलं घर, ¦ आपलं काम, ¦ आपली मुलं.',
+    Nepali: 'हाम्रो घर, ¦ हाम्रो काम, ¦ हाम्रा बच्चाहरू।',
+    Odia: 'ଆମ ଘର, ¦ ଆମ କାମ, ¦ ଆମ ପରିବାର।',
+    Punjabi: 'ਸਾਡਾ ਘਰ, ¦ ਸਾਡੀ ਨੌਕਰੀ, ¦ ਸਾਡੇ ਬੱਚੇ।',
+    Tamil: 'நம்ம வீடு, ¦ நம்ம வேலை, ¦ நம்ம குடும்பம்.',
+    Telugu: 'మన ఇల్లు, ¦ మన పని, ¦ మన కుటుంబం.',
+  };
+  for (const [language, line] of Object.entries(examples)) {
+    const source = 'Our house, ¦ our job, ¦ our family.';
+    const result = shareListOwner(source, line, language);
+    assert.equal(result, line.replace(/¦ \S+ /g, '¦ '), language);
+    assert.equal(shareListOwner(source, result, language), result);
+  }
+  const line = examples.Bengali;
+  assert.equal(shareListOwner('Our house, ¦ our job, ¦ our family.', 'আমাদের ঘর, ¦ কাজ, ¦ আমাদের পরিবার।', 'Bengali'), 'আমাদের ঘর, ¦ কাজ, ¦ পরিবার।');
+  for (const source of ['Our house, ¦ my job, ¦ our family.', 'Our house, ‖ our job, ¦ our family.', 'Our house, ¦ our house, ¦ our house!']) {
+    assert.equal(shareListOwner(source, line, 'Bengali'), line);
+  }
+  const mixed = 'మన ఇల్లు, ¦ మా పని, ¦ మన కుటుంబం.';
+  assert.equal(shareListOwner('Our house, ¦ our job, ¦ our family.', mixed, 'Telugu'), mixed);
+});
+
+test('only Natural shares list owners and the original survives an incomplete review', async () => {
+  const source = [cue('a', 'Our house,', 0, 1), cue('b', 'our job,', 1, 2), cue('c', 'our family.', 2, 4)];
+  for (const [thorough, reviewed] of [[true, true], [false, false], [false, true]]) {
+    const generate = async ({ contents }) => {
+      const prompt = contents.parts[0].text;
+      const body = prompt.includes('INPUT SENTENCES')
+        ? { sentences: [{ id: 'n-1', split: 'আমাদের ঘর, ¦ আমাদের কাজ, ¦ আমাদের পরিবার।' }] }
+        : { sentences: reviewed ? [{ ids: ['n-1'], problem: '' }] : [] };
+      return { response: { text: JSON.stringify(body) }, modelUsed: 'fake' };
+    };
+    const result = await translateNatural(source, { targetLanguage: 'Bengali', thorough, generate });
+    assert.equal(result.translations.get('b'), !thorough && reviewed ? 'কাজ,' : 'আমাদের কাজ,');
+  }
+});
+
+test('Natural accepts an echo fix only after a clear second review and leaves unflagged sentences untouched', async () => {
+  const source = [cue('a', 'My book, my pen, my bag.', 0, 4), cue('b', 'I read.', 5, 7)];
+  const draft = 'আমার বই, আমার কলম, আমার ব্যাগ।';
+  const shorter = 'আমার বই, কলম, ব্যাগ।';
+  for (const status of ['clear', 'missing', 'meaning', 'repeated']) {
+    let reviews = 0;
+    const generate = async ({ contents }) => {
+      const prompt = contents.parts[0].text;
+      let body;
+      if (isStopCheck(prompt)) body = { falseStops: [] };
+      else if (prompt.includes('INPUT SENTENCES')) body = { sentences: [{ id: 'n-1', split: draft }, { id: 'n-2', split: 'আমি পড়ি।' }] };
+      else if (prompt.includes('strict reviewer')) {
+        const first = ++reviews === 1;
+        body = { sentences: !first && status === 'missing' ? [] : [{
+          ids: ['n-1'], repetition: first || status === 'repeated' ? 'আমার' : '',
+          problem: !first && status === 'meaning' ? 'lost bag' : '',
+        }] };
+      } else {
+        assert.match(prompt, /remove this needless echo/);
+        body = { translations: [{ id: 'n-1', translatedText: shorter }, { id: 'n-2', translatedText: 'অন্য কথা।' }] };
+      }
+      return { response: { text: JSON.stringify(body) }, modelUsed: 'fake' };
+    };
+    const result = await translateNatural(source, { targetLanguage: 'Bengali', generate });
+    assert.equal(reviews, 2);
+    assert.equal(result.translations.get('a'), status === 'clear' ? shorter : draft);
+    assert.equal(result.translations.get('b'), 'আমি পড়ি।');
+  }
+});
+
 test('a line that lost its "not" is sent back from code, and a fix that loses one is never kept', async () => {
   const neg = [cue('c1', 'You do not need a mantra.', 0, 2)];
   let fixes = 0;
@@ -774,7 +986,7 @@ test('a saved term list is used as it is and the talk is not read for terms agai
     prompts.push(prompt);
     let body;
     if (prompt.includes('INPUT SENTENCES')) {
-      const ids = [...prompt.matchAll(/"id": "(n-\d+)"/g)].map((m) => m[1]);
+      const ids = [...prompt.matchAll(/"id":\s*"(n-\d+)"/g)].map((m) => m[1]);
       body = { sentences: ids.map((id) => ({ id, natural: 'साधना ही रास्ता है, बिल्कुल यही रास्ता है।', split: 'साधना ही रास्ता है, बिल्कुल यही रास्ता है।' })), terms: [] };
     } else if (prompt.includes('strict reviewer')) body = { sentences: [] };
     else body = { translations: [] };
@@ -798,7 +1010,7 @@ test('a meaning problem no kept fix cleared comes back as a doubt on its cues', 
         ],
         terms: [],
       };
-    } else if (prompt.includes('strict reviewer')) body = { sentences: [{ ids: ['n-2'], problem: '"some" is missing', words: [{ english: 'some', translatedAs: '', same: false }] }] };
+    } else if (prompt.includes('strict reviewer')) body = { sentences: [{ ids: ['n-1'], problem: '' }, { ids: ['n-2'], problem: '"some" is missing', words: [{ english: 'some', translatedAs: '', same: false }] }] };
     else body = { translations: [] };
     return { response: { text: JSON.stringify(body) }, modelUsed: 'test-model' };
   };
@@ -838,7 +1050,7 @@ test('the silence after a line counts for it, but not when only some of the line
     let asked = [];
     const generate = async ({ contents }) => {
       const prompt = contents.parts[0].text;
-      if (prompt.includes('INPUT SENTENCES')) asked = [...prompt.split('INPUT SENTENCES')[1].matchAll(/"syllables": (\d+)/g)].map((m) => Number(m[1]));
+      if (prompt.includes('INPUT SENTENCES')) asked = [...prompt.split('INPUT SENTENCES')[1].matchAll(/"syllables":\s*(\d+)/g)].map((m) => Number(m[1]));
       return { response: { text: JSON.stringify({ sentences: [{ id: 'n-1', natural: 'कोई भगवान जिसे आप मानते हैं।' }, { id: 'n-2', natural: 'वो कभी वापस नहीं आया।' }], translations: [], terms: [] }) }, modelUsed: 'test-model' };
     };
     await translateNatural(cues, { targetLanguage: 'Hindi', voiceRate: 6, generate, ...options });
