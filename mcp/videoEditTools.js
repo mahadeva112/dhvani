@@ -66,7 +66,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
   reg(
     'dhvani_app_add_clip',
     'Put a clip on the timeline',
-    'Audio files go on a new track in a synced project. Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
+    'Audio files go on a new track in a synced project; several sounds, or pickup lines, go side by side on one track with dhvani_app_track_clips. Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
       'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 2 is V2 (the first free one above it is used when ' +
       'it is taken). from and length select part of a video or audio file; seconds sets how long a picture shows (5 by default). A video\'s own sound goes on a track of its own. Free.',
     {
@@ -229,10 +229,45 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'Reads or changes where dub lines play, as Audio edit does. Without change: each line\'s pieces (start, end, rate, gainDb, fades, muted), the audio tracks ' +
       'and speaker levels (from: first line, 200 at a time). change.op: move {line, to | by}, split {line, at}, trim {line, edge: start|end, at}, ' +
       'set {line, gainDb -24..12?, fadeIn?, fadeOut?, rate 0.7-1.3?, muted?}, remove {line}, reset {line} (back to as Sync placed it), useOriginal {line} ' +
-      '(the original voice plays there instead), useDub {line}. The words never change. The dub is made again after each change. Free.',
+      '(the original voice plays there instead), useDub {line}. Clips on the sound tracks: dhvani_app_track_clips. The words never change. The dub is made again after each change. Free.',
     { projectId, from: z.number().int().min(1).optional(), change: z.record(z.string(), z.any()).optional() },
     CHANGE,
     (a) => inApp('dub_lines', a)
+  );
+  reg(
+    'dhvani_app_track_clips',
+    'Clips on the sound tracks',
+    'The sound tracks under the dub in Audio edit (A2, A3…: pickups, music, effects). Without add or changes: the tracks and their clips (clipId, file, start, end, fileFrom, fileTo, ' +
+      'rate, gainDb, fades, muted), 200 a track; trackId, from and to keep to a part of it. ' +
+      'add [{filePath, start, from?, length?, gainDb?}] lays files on one track, each a clip of its own the user can move: on trackId, or on the track called trackName (made when there is none). ' +
+      'Lay pickup lines this way, one file a line at its own start; never join them into one long file with silence between, which nobody can edit line by line. ' +
+      'changes [{op, …}], up to 200 done in order as one step to undo, none of them if one cannot be done: move {clipId, to | by, trackId?}, trim {clipId, edge: start|end, at}, split {clipId, at}, ' +
+      'splitAtPauses {clipId, minPause? (seconds, 0.6), keepSilence?} (a long file becomes a clip for each stretch of sound, each where it was; the silence goes unless kept), ' +
+      'set {clipId, gainDb -24..12?, fadeIn?, fadeOut?, rate 0.7-1.3?, muted?}, remove {clipId}, renameTrack {trackId, name}, removeTrack {trackId} (with its clips). ' +
+      'Times are seconds of the timeline. It says where clips play over each other. A clip here has no line of the script: a line itself is voiced again with dhvani_app_retake_lines. Free.',
+    {
+      projectId,
+      trackId: z.string().optional().describe('A track\'s id or name.'),
+      trackName: z.string().max(60).optional().describe('For add: the track to lay them on, made when there is none of that name.'),
+      from: z.number().min(0).optional(),
+      to: z.number().min(0).optional(),
+      add: z
+        .array(
+          z.object({
+            filePath: z.string().describe('Absolute path of an audio file.'),
+            start: z.number().min(0),
+            from: z.number().min(0).optional(),
+            length: z.number().positive().optional(),
+            gainDb: z.number().optional(),
+          })
+        )
+        .min(1)
+        .max(200)
+        .optional(),
+      changes: z.array(z.object({ op: z.string() }).passthrough()).min(1).max(200).optional(),
+    },
+    CHANGE,
+    (a) => inApp('track_clips', a)
   );
   reg(
     'dhvani_app_audio_levels',

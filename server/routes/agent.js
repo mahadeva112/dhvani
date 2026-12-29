@@ -182,6 +182,14 @@ agentRouter.post(
     if (tool === 'add_video' && given.filePath) given = { ...given, video: offerMedia(given.filePath) };
     // Video edit's Media bin and clips take pictures too (a logo, a still).
     if (['add_media', 'add_clip', 'fill_clip', 'clip_takes', 'formats', 'comp_picture'].includes(tool) && given.filePath) given = { ...given, file: offerMedia(given.filePath, { images: true, models: tool === 'comp_picture' }) };
+    // Many sounds for one track: a file cut into several clips is handed over once.
+    if (tool === 'track_clips' && Array.isArray(given.add)) {
+      const offered = new Map();
+      given.add = given.add.map(({ filePath, ...clip }) => {
+        if (!offered.has(filePath)) offered.set(filePath, offerMedia(filePath));
+        return { ...clip, file: offered.get(filePath) };
+      });
+    }
     if (tool === 'formats' && given.cardPath) given = { ...given, card: offerMedia(given.cardPath, { images: true }) };
     try {
       res.json({ result: await callWindow(tool, given, { client }) });

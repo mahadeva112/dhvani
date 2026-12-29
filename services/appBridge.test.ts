@@ -23,6 +23,9 @@ test('access: off refuses all, look only refuses changes, edit allows all', () =
   assert.equal(accessRefusal('read', 'captions', { action: 'read' }), null);
   assert.match(accessRefusal('read', 'captions', { linked: false }) || '', /only look/);
   assert.match(accessRefusal('read', 'add_clip') || '', /only look/);
+  assert.equal(accessRefusal('read', 'track_clips', { trackId: 'a' }), null);
+  assert.match(accessRefusal('read', 'track_clips', { changes: [{ op: 'remove', clipId: 'a' }] }) || '', /only look/);
+  assert.match(accessRefusal('read', 'track_clips', { add: [] }) || '', /only look/);
   assert.equal(accessRefusal('read', 'edit_text', { textId: 'a', change: {} }), null);
   assert.match(accessRefusal('read', 'edit_text', { textId: 'a', change: { size: 9 } }) || '', /only look/);
   for (const [tool, args] of [['v1_pieces', { action: 'read' }], ['story', {}], ['v1_effects', {}], ['sound', {}], ['grammar', { lines: [1] }], ['learned', { action: 'check' }], ['clickup', { action: 'comments' }], ['archive', {}]] as const)

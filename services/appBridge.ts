@@ -82,6 +82,7 @@ const READING: Record<string, string[]> = {
 
 /** Tools that only look unless asked for a change: the change is in `change`, or an action other than reading. */
 const changesWith = (tool: string, args: Record<string, unknown>): boolean => {
+  if (tool === 'track_clips') return Array.isArray(args.add) || Array.isArray(args.changes);
   if (tool === 'clips' || tool === 'looks' || tool === 'dub_lines' || tool === 'markers') return args.change !== undefined && args.change !== null;
   if (tool === 'screen_text' || tool === 'captions') return (args.action !== undefined && args.action !== 'read') || args.linked !== undefined;
   if (tool in READING) return args.action !== undefined && args.action !== 'read' && !READING[tool].includes(String(args.action));

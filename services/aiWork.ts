@@ -343,7 +343,7 @@ const DOING: Record<string, string> = {
   edit_text: 'Changing a text', kinetic_text: 'Adding moving text', remove_text: 'Removing a text', text_options: 'Looking at the text looks', video_timeline: 'Looking at the timeline',
   edit_video_timeline: 'Changing the timeline', clips: 'Changing the clips', add_media: 'Adding to the Media bin', add_clip: 'Adding a clip', v1_cut: 'Cutting V1', v1_pieces: 'Moving pieces of V1',
   v1_effects: 'Setting effects on V1', video_tracks: 'Changing the video tracks', lead_in: 'Setting the lead-in', edit_only: 'Opening Edit only', cut_effects: 'Setting the cut effects',
-  looks: 'Colouring', generate_clip: 'Making a clip', screen_text: 'Replacing the text on screen', copy_animation: 'Copying the animation', dub_lines: 'Changing the dub lines',
+  looks: 'Colouring', generate_clip: 'Making a clip', screen_text: 'Replacing the text on screen', copy_animation: 'Copying the animation', dub_lines: 'Changing the dub lines', track_clips: 'Changing the clips on the sound tracks',
   audio_levels: 'Setting the levels', sound: 'Setting the sound', captions: 'Changing the captions', caption_looks: 'Setting a caption look', markers: 'Setting markers', fill_clip: 'Fitting a clip into its place',
   clip_takes: 'Choosing a take of a clip', reverse_clip: 'Turning a clip round', render_in_place: 'Making a clip play smoothly', timelines: 'Changing the timelines', script_cuts: 'Cutting by the words',
   story: 'Making the story', my_style: 'Reading your style', memory: 'Looking at the memory', formats: 'Working with a format', say_it: 'Making an animation', comp_sound: 'Listening to the words and the beat', voice_changer: 'Changing the voice', grammar: 'Checking the grammar',
