@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect, useCallback, useContext } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useContext } from 'react';
 import { updateQueueItem } from '../services/renderQueue';
 import type { ExportSettings } from '../services/exportPresets';
 import { useVideoTimecodeFps } from './useVideoTimecodeFps';
@@ -1498,9 +1498,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         ];
   const genderMatters = speakerGenderMatters(targetLanguage);
 
+  // Not on Review's opening or a change of view: those go back to where the user was (reviewPlace).
+  const lastFilter = useRef(`${pacingFilter}|${searchQuery}`);
   useEffect(() => {
+    const filter = `${pacingFilter}|${searchQuery}`;
+    if (lastFilter.current === filter) return;
+    lastFilter.current = filter;
     setCurrentPage(1);
-  }, [searchQuery, pacingFilter, reviewMode]);
+  }, [searchQuery, pacingFilter]);
 
   // All cues change in one write: onUpdateSegment in a loop would keep only
   // the last cue, since every call starts from the same render's segments.
@@ -3761,6 +3766,65 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setCurrentPage(Math.floor(idx / itemsPerPage) + 1);
   }, [activeSegmentId, filteredSegments]);
 
+  /*
+   * Review comes back to where the user was, not to its first line (user,
+   * 2026-12-29). Back from another step or view with the playhead where it
+   * was: the list is scrolled as it was left. Opened anew, or played elsewhere
+   * meanwhile: the line at the playhead is in the middle.
+   */
+  const reviewPlace = useRef<{ jobId: string | null; views: Map<string, { page: number; top: number; at: number; count: number }> }>({ jobId: null, views: new Map() });
+  /** The view on screen, and whether it is still to be brought to its place. */
+  const reviewShown = useRef<{ view: string | null; waiting: boolean }>({ view: null, waiting: false });
+  useLayoutEffect(() => {
+    const box = scriptScrollRef.current;
+    const shown = reviewShown.current;
+    if (activeStep !== 2 || !activeJob || !box) {
+      reviewShown.current = { view: null, waiting: false };
+      return;
+    }
+    const place = reviewPlace.current;
+    if (place.jobId !== activeJob.id) {
+      reviewPlace.current = { jobId: activeJob.id, views: new Map() };
+      shown.view = null;
+    }
+    const views = reviewPlace.current.views;
+    if (shown.view !== reviewMode) {
+      shown.view = reviewMode;
+      shown.waiting = true;
+      box.scrollTop = 0;
+    }
+    const count = filteredSegments.length;
+    if (shown.waiting) {
+      const was = views.get(reviewMode);
+      if (was && was.count === count && Math.abs(was.at - sourceClockTime) < 0.5) {
+        if (reviewMode === 'table' && was.page !== currentPage) return setCurrentPage(was.page);
+        box.scrollTop = was.top;
+      } else if (reviewMode !== 'qa') {
+        // At the very start there is nowhere to go yet: a project just opened gets its playhead a moment later.
+        if (sourceClockTime < 0.5 || count === 0) return;
+        let index = 0;
+        while (index + 1 < count && filteredSegments[index + 1].startTime <= sourceClockTime) index++;
+        const page = Math.floor(index / itemsPerPage) + 1;
+        if (reviewMode === 'table' && page !== currentPage) return setCurrentPage(page);
+        const id = String(filteredSegments[index].id);
+        scrollWithin(reviewMode === 'script' ? box.querySelector(`[data-dub-cue="${CSS.escape(id)}"]`) : document.getElementById(`cue-card-${id}`), 'center');
+      }
+      shown.waiting = false;
+    }
+    views.set(reviewMode, { page: currentPage, top: box.scrollTop, at: sourceClockTime, count });
+  });
+  /** The list scrolled: its place from now on. */
+  const noteReviewScroll = () => {
+    const top = scriptScrollRef.current?.scrollTop ?? 0;
+    // Scrolled before it had a place to go to (the Bottom button): it stays there.
+    if (top > 0) reviewShown.current.waiting = false;
+    if (!reviewShown.current.waiting) reviewPlace.current.views.set(reviewMode, { page: currentPage, top, at: sourceClockTime, count: filteredSegments.length });
+  };
+  /** The user is at work in the list already: it is not moved under them. */
+  const reviewTouched = () => {
+    reviewShown.current.waiting = false;
+  };
+
   const riskCuesCount = useMemo(() => {
     return segments.filter((seg) => {
       const cps = seg.duration > 0 ? getTargetText(seg).length / seg.duration : 0;
@@ -5906,7 +5970,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
 
               {/* Active view */}
-              <div ref={scriptScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
+              <div
+                ref={scriptScrollRef}
+                onScroll={noteReviewScroll}
+                onWheel={reviewTouched}
+                onPointerDown={reviewTouched}
+                onKeyDown={reviewTouched}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar"
+              >
                 <div
                   className={
                     reviewMode === 'qa' ? 'p-3 sm:p-4 space-y-4' : ''

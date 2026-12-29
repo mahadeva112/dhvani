@@ -512,6 +512,7 @@ import {
 } from './services/storageService';
 import { byNewest, projectFileStem, projectName } from './services/projects';
 import { forgetPlace, goingBackTo, leftInAudioEdit, withOpen, type Place } from './services/openProjects';
+import { KEEP_MS, forgetLastPlace, keepLastPlace, lastPlaceOf } from './services/lastPlace';
 import { createPlayedPlaces, isQuiet, localPlaces, quietly, type PlayedPlace, type PlayerNow } from './services/playedPlaces';
 import type { ProjectState } from './components/ProHeader';
 import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
@@ -2717,6 +2718,28 @@ export default function App() {
     [elementsFor, seekAll, setPlaying, pauseAll, mixer.prepare, startOverrun]
   );
 
+  /**
+   * Puts the player at `time` in an original just opened: again once its sound
+   * is read, unless the user moved or played it meanwhile. `play`: it plays on
+   * from there. Returns what calls it off.
+   */
+  const resumeAt = useCallback(
+    (time: number, play = false) => {
+      const el = sourceAudioRef.current;
+      quietly(() => seekAll(time));
+      const go = () => {
+        if (isPlayingRef.current || Math.abs(currentTimeRef.current - time) > 0.01) return;
+        // Another file of the project may be shorter.
+        const at = timelineModeRef.current ? time : Math.min(time, sourceEnd());
+        quietly(() => (play ? startPlayback(playModeRef.current, at) : seekAll(at)));
+      };
+      if (!el) return undefined;
+      el.addEventListener('loadedmetadata', go, { once: true });
+      return () => el.removeEventListener('loadedmetadata', go);
+    },
+    [seekAll, startPlayback]
+  );
+
   const syncPlayback = useCallback(
     (action: 'play' | 'pause' | 'seek', seekTime?: number) => {
       if (action === 'seek') {
@@ -2951,21 +2974,24 @@ export default function App() {
    * new element starting at zero. Playback that used it stops, and the new
    * element is put where the playhead was so the two still agree.
    */
-  const lastUrlsRef = useRef({ source: sourceAudioUrl, synth: synthAudioUrl });
+  const lastUrlsRef = useRef({ source: sourceAudioUrl, synth: synthAudioUrl, jobId: activeJobId });
   /** The dub's element as the last file left it: where it was when a new render took its place. */
   const lastSynthElRef = useRef<HTMLAudioElement | null>(null);
   useEffect(() => {
     const last = lastUrlsRef.current;
-    lastUrlsRef.current = { source: sourceAudioUrl, synth: synthAudioUrl };
+    lastUrlsRef.current = { source: sourceAudioUrl, synth: synthAudioUrl, jobId: activeJobId };
     const before = lastSynthElRef.current;
     lastSynthElRef.current = synthAudioRef.current;
     const sourceChanged = last.source !== sourceAudioUrl;
     const synthChanged = last.synth !== synthAudioUrl;
     if (!sourceChanged && !synthChanged) return;
-    // A new original (another job) starts from zero; its loaders reset the position.
     if (sourceChanged) {
-      if (isPlayingRef.current) pauseAll();
-      return;
+      const at = currentTimeRef.current;
+      const playing = isPlayingRef.current;
+      if (playing) pauseAll();
+      // Another project goes to its own last place (below). The same one with a new file (its smaller copy
+      // is ready, its video was found again) stays where it is: Play used to start it from 0:00.
+      return last.jobId === activeJobId && sourceAudioUrl ? resumeAt(at, playing) : undefined;
     }
     const el = synthAudioRef.current;
     if (!el) {
@@ -3001,7 +3027,7 @@ export default function App() {
     if (el.readyState >= 1) restore();
     else el.addEventListener('loadedmetadata', restore, { once: true });
     return () => el.removeEventListener('loadedmetadata', restore);
-  }, [sourceAudioUrl, synthAudioUrl, soundGeneration, pauseAll, mixer.prepare]);
+  }, [sourceAudioUrl, synthAudioUrl, activeJobId, soundGeneration, pauseAll, mixer.prepare, resumeAt]);
 
   /*
    * While playing, every frame: stop a solo cue exactly at its end, and in
@@ -6813,10 +6839,12 @@ export default function App() {
   // Projects: only deleting one, or clearing them all, removes a project's files.
   const handleSelectJob = useCallback(
     (id: string) => {
-      const place = activeJobIdRef.current === id ? undefined : places.current.get(id);
+      // The one that is open already stays where it is.
+      if (activeJobIdRef.current === id) return pauseAll();
+      const place = places.current.get(id);
       setActiveJobId(id);
       // Shut with the project it was open on, not a moment later over the next one.
-      if (activeJobIdRef.current !== id) setVideoEditStep(false);
+      setVideoEditStep(false);
       goingBackTo(place ? id : null);
       setComingBack(place ? { id, place } : null);
       pauseAll();
@@ -6827,7 +6855,9 @@ export default function App() {
   leaveProject.current = (to) => {
     const id = activeJobIdRef.current;
     if (!id || id === to) return;
-    places.current.set(id, { time: getLiveTime() ?? currentTimeRef.current, video: videoEditStep && activeStep === 3 });
+    const time = getLiveTime() ?? currentTimeRef.current;
+    places.current.set(id, { time, video: videoEditStep && activeStep === 3 });
+    if (placedRef.current === id) keepLastPlace(id, time);
     if (to) setPreviousProject(id);
   };
   /** Takes a project out of the open ones, from the name's menu. */
@@ -6837,19 +6867,32 @@ export default function App() {
     places.current.delete(id);
     forgetPlace(id);
   }, []);
-  // A project gone back to: its playhead where it was, again once its sound is read, unless it was moved or played meanwhile.
+  /*
+   * The playhead stays with its project (services/lastPlace.ts): kept as it is
+   * moved or stopped, every few seconds while it plays, and as Dhvani closes.
+   */
+  const placedRef = useRef<string | null>(null);
+  const keptAt = useRef(0);
   useEffect(() => {
-    if (!comingBack || comingBack.id !== activeJobId) return;
-    const { time } = comingBack.place;
-    if (Math.abs(time) < 0.001) return;
-    seekAll(time);
-    const el = sourceAudioRef.current;
-    if (!el || el.readyState >= 1) return;
-    const again = () => {
-      if (!isPlayingRef.current && Math.abs(currentTimeRef.current - time) < 0.001) seekAll(time);
+    // Not before the project just opened is at its own place (the next effect).
+    if (!activeJobId || placedRef.current !== activeJobId) return;
+    if (isPlaying && Date.now() - keptAt.current < KEEP_MS) return;
+    keptAt.current = Date.now();
+    keepLastPlace(activeJobId, currentTime);
+  }, [activeJobId, currentTime, isPlaying]);
+  useEffect(() => {
+    const leave = () => {
+      const id = activeJobIdRef.current;
+      if (id && placedRef.current === id) keepLastPlace(id, getLiveTime() ?? currentTimeRef.current);
     };
-    el.addEventListener('loadedmetadata', again, { once: true });
-    return () => el.removeEventListener('loadedmetadata', again);
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, [getLiveTime]);
+  // A project opened: its playhead where it was left, today or another day.
+  useEffect(() => {
+    placedRef.current = activeJobId;
+    if (!activeJobId) return;
+    return resumeAt(comingBack?.id === activeJobId ? comingBack.place.time : lastPlaceOf(activeJobId));
     // Once, as it opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeJobId]);
@@ -7055,10 +7098,11 @@ export default function App() {
       addSignoffs(pending.signoffs);
       pickedMediaRef.current = null;
       setPendingProjectJson(null);
+      setQueue((prev) => [job, ...prev.filter((j) => j.id !== job.id)].sort(byNewest));
+      // First: it notes where the project being left is.
+      setActiveJobId(job.id);
       pauseAll();
       seekAll(0);
-      setQueue((prev) => [job, ...prev.filter((j) => j.id !== job.id)].sort(byNewest));
-      setActiveJobId(job.id);
     },
     [pendingProjectJson, selectedLanguage, pauseAll, seekAll]
   );
@@ -7086,11 +7130,9 @@ export default function App() {
   const handleOpenAgentProject = useCallback(
     (id: string) => {
       if (!queueRef.current.some((j) => j.id === id)) return;
-      pauseAll();
-      seekAll(0);
-      setActiveJobId(id);
+      handleSelectJob(id);
     },
-    [pauseAll, seekAll]
+    [handleSelectJob]
   );
 
   /** A dub made by Dub many, opened: made a project here the first time, the same one after that. */
@@ -7106,14 +7148,12 @@ export default function App() {
           await batchProjectOpened(dub.id, job.id);
         }
         closeBatchWindow();
-        pauseAll();
-        seekAll(0);
-        setActiveJobId(id);
+        handleSelectJob(id);
       } catch (err) {
         reportError(err, { title: 'The dub could not be opened', safe: 'Its files are in its folder, and your projects are unchanged.' });
       }
     },
-    [pauseAll, seekAll]
+    [handleSelectJob]
   );
 
   /** Opens a .dhvani file as a new project, beside the ones here, and switches to it. */
@@ -7148,10 +7188,11 @@ export default function App() {
         const job = reviveSavedJob(imported);
         await saveJobToStorage(job);
         addSignoffs(signoffs);
+        setQueue((prev) => [job, ...prev.filter((j) => j.id !== id)].sort(byNewest));
+        // First: it notes where the project being left is.
+        setActiveJobId(id);
         pauseAll();
         seekAll(0);
-        setQueue((prev) => [job, ...prev.filter((j) => j.id !== id)].sort(byNewest));
-        setActiveJobId(id);
       } catch (err) {
         reportError(err, { title: 'Opening the project failed', safe: 'Your other projects are unchanged.' });
       }
@@ -7222,6 +7263,7 @@ export default function App() {
     async (id: string) => {
       await deleteJobFromStorage(id);
       played.forget(id);
+      forgetLastPlace(id);
       // Its dub waiting its turn comes out of the line; one running stops, with nothing left to save to.
       setDubQueue((waiting) => waiting.filter((dub) => dub.jobId !== id));
       const run = syncRunRef.current;
@@ -7247,7 +7289,8 @@ export default function App() {
   );
 
   const handleClearAllQueue = useCallback(async () => {
-    queueRef.current.forEach((job) => played.forget(job.id));
+    const gone = queueRef.current.map((job) => job.id);
+    gone.forEach((id) => played.forget(id));
     await clearAllJobsFromStorage();
     setDubQueue([]);
     const run = syncRunRef.current;
@@ -7259,6 +7302,8 @@ export default function App() {
     }
     setQueue([]);
     setActiveJobId(null);
+    // After it: leaving the open one notes its place.
+    gone.forEach((id) => forgetLastPlace(id));
     pauseAll();
     seekAll(0);
   }, [pauseAll, seekAll]);

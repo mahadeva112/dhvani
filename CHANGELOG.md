@@ -7,6 +7,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### A project opens where you left it
+
+- **The playhead stays with its project**, also after Dhvani is closed or reloaded, in Review, Dub, Audio edit and Video edit. It went back to 0:00.
+- **Review's list comes back too**: to the line at the playhead when a project is opened, and scrolled as you left it after another step or view.
+- Fixed: Play started from 0:00 when the project's file was replaced while it was open (its smaller copy was ready), and when the project already open was picked again.
+
+### Lines end where phrases do
+
+- **A new transcript is cut where a phrase ends** instead of where a line is full.
+- **A translated sentence is spread evenly over its lines**: only the line breaks move, onto a mark or a known phrase end; no word changes. `dhvani_app_balance_lines` follows the same rule.
+
 ### Sound tracks: pick one by its name, Delete takes it away
 
 - **A click on a sound track's name picks the track**, in Audio edit and in Video edit; Ctrl or Shift + click picks several. Delete takes them away: at once when they are empty, after asking when clips are on them. Undo brings everything back. A clip or text picked before stays where it is.

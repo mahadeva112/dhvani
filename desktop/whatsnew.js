@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.101',
+    changes: [
+      'A project opens where you left it, also after Dhvani was closed: the playhead is at the same second, and Review’s list is at the same line. It used to go back to the start.',
+      'A new transcript is cut into lines where a phrase ends, not where a line is full, and a translated sentence is spread evenly over its lines. No word changes.',
+    ],
+  },
+  {
     version: '1.6.100',
     changes: [
       'A line cut in the wrong place: take hold of the cut from its left side, its middle or its right side and move it, in Audio edit and on the sound tracks of Video edit. Both parts follow, and at the end of the line the cut is gone. Shift + drag trims one part alone.',
