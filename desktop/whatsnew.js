@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.98',
+    changes: [
+      'Fixed: Split at pauses (D) and Tighten silences (Q) with a clip on an added sound track picked worked on the whole dub instead. They take only the clips you picked now, so one long recording becomes separate clips in its own place.',
+      'AI apps can change the clips of your sound tracks: move, trim, split, delete, gain, fades and speed, and lay many files as separate clips on one track. A locked track is left alone, and one Undo takes a change back. Restart the AI app once after this update.',
+    ],
+  },
+  {
     version: '1.6.95',
     changes: [
       'Fixed: in some videos (25 frames a second among them) an advanced transition showed the new shot on both sides in the MP4. It goes from the old shot to the new one now.',
