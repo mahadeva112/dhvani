@@ -988,13 +988,6 @@ const translateUnitBatch = async (batch, options) => {
   const fixed = new Set();
   let reverted = 0;
   const problems = new Map(meaning.map((m) => [m.id, m.problem]));
-  // Flag an incomplete review instead of rewriting the whole batch.
-  if (!thorough) {
-    const checked = meaningLosses(reviewed, ids);
-    for (const id of ids) {
-      if (lines.has(id) && !checked.has(id) && !problems.has(id)) problems.set(id, 'Meaning review incomplete. Check this sentence.');
-    }
-  }
   /** Sentences a kept fix was read again for and found whole. */
   const cleared = new Set();
   /** What the reads found lost in each sentence as it stands now; null when the first read could not be made. */
@@ -1116,6 +1109,16 @@ const translateUnitBatch = async (batch, options) => {
   }
   const stillLong = naturalIssues(batch, lines).filter((issue) => issue.kind === 'long').length;
   const unsure = doubtsOf(ids, problems, cleared, lines, batch, targetLanguage);
+  // Preserve specific warnings from the final wording when review is incomplete.
+  if (!thorough) {
+    for (const id of ids) {
+      if (!lines.has(id) || losses?.has(id) || cleared.has(id) || problems.has(id)) continue;
+      const warning = unsure.find((entry) => entry.id === id);
+      const message = 'Meaning review incomplete. Check this sentence.';
+      if (warning) warning.problem += '. ' + message;
+      else unsure.push({ id, problem: message });
+    }
+  }
   return { lines, modelUsed: written.modelUsed, terms: reported, fixed: fixed.size, reverted, stillLong, found: issues.length, meaning: meaning.length, heard: heard.length, offline: offline.length, chosen, unsure };
 };
 

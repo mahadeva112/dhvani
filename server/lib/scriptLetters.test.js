@@ -95,6 +95,7 @@ test('Natural marks a line for Review when another script stays in it', async ()
   };
   const out = await translateNatural([cue], { targetLanguage: 'Bengali', voiceRate: 5.8, generate });
   assert.match(out.doubts[0].problem, /"मतलब" has letters of another script/);
+  assert.match(out.doubts[0].problem, /Meaning review incomplete/);
 });
 
 test('Fast asks again for a written word or another script', async () => {
