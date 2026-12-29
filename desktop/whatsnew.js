@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.99',
+    changes: [
+      'Click the name of an added sound track and press Delete to take the track away; Ctrl or Shift + click picks several. An empty one goes at once, one with clips asks first, and Undo brings it back. The dub, the original and locked tracks stay.',
+      'Right-click a track’s name for more: a copy of the track, a colour, its height, and Delete all empty tracks.',
+    ],
+  },
+  {
     version: '1.6.98',
     changes: [
       'Fixed: Split at pauses (D) and Tighten silences (Q) with a clip on an added sound track picked worked on the whole dub instead. They take only the clips you picked now, so one long recording becomes separate clips in its own place.',
