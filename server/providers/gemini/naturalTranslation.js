@@ -40,6 +40,8 @@ import { PAUSE_SPLIT, TRANSLATION_PAUSE_SECONDS, cuePauses } from '../../lib/tra
 import { normalizePauses, stripPauses } from '../../lib/linePauses.js';
 import { cleanSpeakerGenders, genderOfCue, speakerField, speakerGenderRule } from '../../lib/speakerGender.js';
 import { findFalseStops, runOnStops, withoutStops } from '../../lib/falseStops.js';
+import { balanceLines } from '../../lib/lineBalance.js';
+import { cutsPhrase } from '../../lib/phraseBreaks.js';
 import {
   sentenceBatches,
   cleanVoiceRate,
@@ -400,6 +402,31 @@ const cutByMarks = (unit, line) => {
         : null
     ),
   };
+};
+
+/** Seconds of overrun a sentence must lose for its words to change lines. */
+const EVEN_GAIN_SECONDS = 0.15;
+
+/**
+ * A cut sentence with its words evened out over its own lines: where one line
+ * holds more than its time and a neighbour has room, or a phrase is cut in two,
+ * the place between them moves to the nearest end of a phrase (lineBalance.js).
+ * The same words in the same order; a line with a pause mark inside stays.
+ * `rate`: syllables a second of the voice; `nextStart`: when the next sentence starts.
+ */
+export const evenOut = (unit, cut, { rate, language, nextStart }) => {
+  if (!rate || unit.cues.length < 2 || !cut.lines.every(Boolean)) return cut;
+  const segments = unit.cues.map((cue, i) => ({ startTime: cue.startTime, endTime: cue.endTime, speaker: '', textSource: cue.text, textTarget: cut.paused[i] ?? cut.lines[i] }));
+  if (nextStart > segments.at(-1).startTime) segments.push({ startTime: nextStart, endTime: nextStart, speaker: '', textSource: '', textTarget: '' });
+  const { edits, brokenBefore, brokenAfter } = balanceLines(segments, { rate, language, size: dubSyllables });
+  if (!edits.length) return cut;
+  const lines = [...cut.lines];
+  for (const { line, after } of edits) lines[line - 1] = after;
+  // The model put each idea by its English: that is changed only for something the ear gains.
+  const over = (list) => list.reduce((sum, line, i) => sum + Math.max(0, dubSyllables(line) / rate - (unit.cues[i].endTime - unit.cues[i].startTime) - ROOM_AFTER_SECONDS), 0);
+  const cutPhrases = (list) => list.slice(1).filter((line, i) => cutsPhrase(list[i], line, language)).length;
+  const gains = over(cut.lines) - over(lines) >= EVEN_GAIN_SECONDS || cutPhrases(lines) < cutPhrases(cut.lines) || brokenAfter < brokenBefore;
+  return gains ? { ...cut, lines } : cut;
 };
 
 const mergeCueTalk = (parts) => {
@@ -1251,11 +1278,16 @@ export const translateNatural = async (
   const translations = new Map();
   const pausedTexts = new Map();
   const unitLines = [];
+  const starts = sized.map((cue) => cue.startTime);
+  let evened = 0;
   for (const unit of units) {
     const written = lines.get(unit.id);
     if (!written) continue;
     const line = inHouseWriting(ownLetters(mendLineSplits(written), targetLanguage), targetLanguage);
-    const cut = cutUnit(unit, line);
+    const placed = cutUnit(unit, line);
+    const last = unit.cues.at(-1);
+    const cut = evenOut(unit, placed, { rate: rateForCue(last, rate, ownRates), language: targetLanguage, nextStart: starts.find((t) => t > last.startTime) });
+    if (cut !== placed) evened += 1;
     unit.cues.forEach((cue, i) => {
       if (cut.lines[i]) translations.set(cue.id, cut.lines[i]);
       if (cut.paused[i] && stripPauses(cut.paused[i]) === cut.lines[i]) pausedTexts.set(cue.id, cut.paused[i]);
@@ -1268,6 +1300,6 @@ export const translateNatural = async (
     .map(({ id, problem }) => ({ unit: units.find((u) => u.id === id), problem }))
     .filter(({ unit }) => unit && lines.has(unit.id))
     .map(({ unit, problem }) => ({ cueIds: unit.cues.map((c) => c.id), english: unit.text, problem }));
-  logger.info(`${thorough ? 'Full' : quick ? 'Fast' : 'Natural'} translation: ${units.length} sentences over ${sized.length} cues${stops.length ? ` (${stops.length} full stop(s) inside a sentence passed over)` : ''}; ${found} issue(s) found${thorough ? ` (${heard} bookish word(s) heard by the review, ${offline} sentence(s) with an idea in another line)` : ''}, ${fixed} line(s) fixed, ${reverted} fix(es) undone after a second read; ${rate || Object.keys(ownRates).length ? `sized for ${[rate, ...Object.values(ownRates)].filter(Boolean).join(', ')} syllables a second${quick ? '' : `, ${stillLong} still long`}` : 'no length to keep to'}.`);
+  logger.info(`${thorough ? 'Full' : quick ? 'Fast' : 'Natural'} translation: ${units.length} sentences over ${sized.length} cues${stops.length ? ` (${stops.length} full stop(s) inside a sentence passed over)` : ''}; ${found} issue(s) found${thorough ? ` (${heard} bookish word(s) heard by the review, ${offline} sentence(s) with an idea in another line)` : ''}, ${fixed} line(s) fixed, ${reverted} fix(es) undone after a second read; ${evened} sentence(s) evened out over their lines; ${rate || Object.keys(ownRates).length ? `sized for ${[rate, ...Object.values(ownRates)].filter(Boolean).join(', ')} syllables a second${quick ? '' : `, ${stillLong} still long`}` : 'no length to keep to'}.`);
   return { translations, pausedTexts, modelUsed, translatedCount: translations.size, missingIds, failedBatches, terms, brief, units: unitLines, fixed, found, reverted, heard, offline, chosen, doubts };
 };

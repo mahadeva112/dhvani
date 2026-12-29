@@ -81,3 +81,33 @@ test('a script much shorter than the original is not taken for a slow voice; a d
   assert.equal(dubLetterRate([unit, unit]), undefined);
   assert.equal(dubLetterRate(Array(6).fill(unit)), 8);
 });
+
+test('with the language known, a crowded line gives words up at the end of a phrase, never between an adjective and its noun', () => {
+  const lines = [
+    seg(1, 0, 2.3, 'तब तक दुआत के गहरे अंधकार में पुनर्जन्म की प्रक्रिया पहले ही', 'the process of regeneration has already'),
+    seg(2, 3, 7.9, 'शुरू हो चुकी होती है।', 'begun to take place deep within the darkness of Duat.'),
+  ];
+  assert.deepEqual(balanceLines(lines, { rate: 9 }).edits, []);
+  assert.deepEqual(balanceLines(lines, { rate: 9, language: 'Hindi' }).edits.map((e) => e.after), [
+    'तब तक दुआत के गहरे अंधकार में',
+    'पुनर्जन्म की प्रक्रिया पहले ही शुरू हो चुकी होती है।',
+  ]);
+});
+
+test('no line that fits the voice is made too long, in any language', () => {
+  const pool = 'में है की और एक सूर्य चाँद, ध्यान। করে থেকে আমার জন্য மற்றும் ஒரு'.split(' ');
+  let n = 5;
+  const random = () => ((n = (n * 16807) % 2147483647) / 2147483647);
+  for (let round = 0; round < 80; round++) {
+    let at = 0;
+    const lines = Array.from({ length: 20 }, (_, i) => {
+      const start = at + random();
+      at = start + 0.6 + random() * 4;
+      return seg(i, start, at, Array.from({ length: 1 + Math.floor(random() * 12) }, () => pool[Math.floor(random() * pool.length)]).join(' '));
+    });
+    const { edits } = balanceLines(lines, { rate: 9, language: ['Hindi', 'Bengali', 'Tamil'][round % 3] });
+    assert.deepEqual(words(lines, edits), words(lines, []));
+    const over = (text: string, s: AudioSegment) => Math.max(0, (text.match(/[\p{L}\p{N}]/gu) || []).length / 9 - (s.endTime - s.startTime + 0.3));
+    for (const edit of edits) assert.ok(over(edit.after, lines[edit.line - 1]) <= over(edit.before, lines[edit.line - 1]) + 1e-6, JSON.stringify(edit));
+  }
+});

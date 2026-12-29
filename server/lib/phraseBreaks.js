@@ -113,7 +113,7 @@ const RULES = {
  * of one, where they are most likely the ending of the word before.
  */
 const REPAIR = {
-  Hindi: { end: words('अपना अपनी अपने इस उस इन उन ये वो वे वह यह एक दो दोनों हर कई कुछ सब सभी बहुत बड़ा बड़ी बड़े खास ख़ास ज़्यादा ज्यादा सबसे किसी किस जिस पहले न नहीं सिर्फ़ सिर्फ ना'), start: words('पर साथ बीच बाद पास लिए तरह ओर वजह बारे') },
+  Hindi: { end: words('अपना अपनी अपने इस उस इन उन ये वो वे वह यह एक दो दोनों हर कई कुछ सब सभी बहुत बड़ा बड़ी बड़े खास ख़ास ज़्यादा ज्यादा सबसे किसी किस जिस पहले न नहीं सिर्फ़ सिर्फ ना'), start: words('पर साथ बीच बाद पास लिए तरह ओर वजह बारे मौजूद नहीं') },
   Bengali: { end: words('এই সেই ওই এক একটা একটি দুই দুটো প্রতিটি প্রতি সব খুব অনেক কিছু কোনো কোন সবচেয়ে নিজের না শুধু'), start: words('মধ্যে সঙ্গে সাথে কাছে মতো মত দিকে পরে নিয়ে দিয়ে না') },
   Assamese: { end: words('এই সেই এটা এক দুটা প্ৰতিটো সকলো বহুত বৰ কিছু কোনো আটাইতকৈ নিজৰ'), start: words('মাজত লগত কাৰণে দৰে ফালে পিছত নাই') },
   Odia: { end: words('ଏହି ସେହି ଏଇ ସେଇ ଏକ ଗୋଟିଏ ଦୁଇ ପ୍ରତି ସବୁ ବହୁତ କିଛି କୌଣସି ନିଜର'), start: words('ମଧ୍ୟରେ ସହ ସହିତ ପାଖରେ ଭଳି ପରି ପରେ ନାହିଁ') },
@@ -187,6 +187,44 @@ export const phraseBreak = (before, after, language) => {
   return leans && !rules.joins.has(start) ? { kind: 'lean', word: end } : null;
 };
 
+/** A word left waiting at the end of a line ("this ‖ year"), or an ending at the head of one (REPAIR). */
+const leavesWaiting = (before, after, language) => {
+  const wait = REPAIR[String(language ?? '').trim()];
+  const last = tokensOf(before).at(-1);
+  if (!wait || !last || STOPS.test(last)) return false;
+  return wait.end.has(bare(last)) || wait.start.has(bare(tokensOf(after)[0]));
+};
+
+/**
+ * True when a line should not end between `before` and `after`: a phrase cut
+ * in two, a word left waiting, or a clause parted from the "and" or "that" it
+ * starts with. Wider than phraseBreak, whose finds are shown to the user: this
+ * is for choosing a place, not for judging one.
+ */
+export const cutsPhrase = (before, after, language) => {
+  if (phraseBreak(before, after, language) || leavesWaiting(before, after, language)) return true;
+  const last = tokensOf(before).at(-1);
+  if (!last || STOPS.test(last)) return false;
+  // Not Hindi "पर", which also closes a phrase ("on").
+  return Boolean(rulesOf(language)?.joins.has(bare(last))) && !REPAIR[String(language).trim()]?.start.has(bare(last));
+};
+
+/**
+ * True when a phrase is known to end between `before` and `after`: at a mark,
+ * after a word that closes its phrase ("अंधकार में ‖ पुनर्जन्म"), or before one
+ * that starts a clause. False when that can't be told, as between "गहरे" and
+ * "अंधकार", which only a reader knows belong together.
+ */
+export const endsPhrase = (before, after, language) => {
+  const last = tokensOf(before).at(-1);
+  const first = tokensOf(after)[0];
+  if (!last || !first) return false;
+  if (STOPS.test(last)) return true;
+  const rules = rulesOf(language);
+  if (!rules || cutsPhrase(before, after, language)) return false;
+  return (rules.cling.has(bare(last)) && !rules.lean.has(bare(last))) || rules.joins.has(bare(first));
+};
+
 /**
  * The same words with the stop moved to the nearest place that cuts no phrase:
  * `{ before, after }`, or null when there is none within a few words. A line is
@@ -209,11 +247,9 @@ export const moveBreak = (before, after, language, { fits = () => true } = {}) =
       before: (k > 0 ? [...left, ...moved] : left.slice(0, k)).join(' '),
       after: (k > 0 ? right.slice(k) : [...moved, ...right]).join(' '),
     };
-    const wait = REPAIR[String(language).trim()];
-    const end = tokensOf(next.before).at(-1);
     // One tiny word alone on a line is most likely the first half of a name ("तै पूसम").
     if ([next.before, next.after].some((side) => tokensOf(side).length === 1 && [...bare(tokensOf(side)[0])].length <= 2)) continue;
-    if (phraseBreak(next.before, next.after, language) || (!STOPS.test(end) && (wait?.end.has(bare(end)) || wait?.start.has(bare(tokensOf(next.after)[0]))))) continue;
+    if (phraseBreak(next.before, next.after, language) || leavesWaiting(next.before, next.after, language)) continue;
     if (!fits(next.before, next.after)) continue;
     // The least text moved; a place with a mark of its own is a little better.
     const cost = [...moved.join(' ')].length - (STOPS.test(next.before) ? 3 : 0);

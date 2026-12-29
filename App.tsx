@@ -8625,7 +8625,7 @@ export default function App() {
         const busy = busyCueIds();
         const typing = job.segments.flatMap((seg, i) => (busy.has(String(seg.id)) ? [i + 1] : []));
         const asked = Array.isArray(args.keep) ? args.keep.map(Number) : [];
-        const found = balanceLines(job.segments, { rate: dubLetterRate(job.syncBaseReport?.units), keep: [...asked, ...typing], ...(Number(args.from) > 0 && { from: Number(args.from) }), ...(Number(args.to) > 0 && { to: Number(args.to) }) });
+        const found = balanceLines(job.segments, { rate: dubLetterRate(job.syncBaseReport?.units), language: job.language || selectedLanguage, keep: [...asked, ...typing], ...(Number(args.from) > 0 && { from: Number(args.from) }), ...(Number(args.to) > 0 && { to: Number(args.to) }) });
         const shown = { projectId: job.id, lines: found.edits.length, sentenceEndsInsideLines: { before: found.brokenBefore, after: found.brokenAfter }, edits: found.edits.slice(0, 200) };
         if (args.apply !== true || found.edits.length === 0) {
           return { ...shown, note: found.edits.length ? 'Nothing is changed yet: the same words, divided differently. Show the user some of it, then call again with apply: true.' : 'Every line already ends where it can.' };

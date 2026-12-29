@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNaturalUnits, cutPiece, cutUnit, readNaturalLine, naturalIssues, translateNatural } from './naturalTranslation.js';
+import { buildNaturalUnits, cutPiece, cutUnit, evenOut, readNaturalLine, naturalIssues, translateNatural } from './naturalTranslation.js';
 import { reviewEffort, writeEffort } from './translation.js';
 
 /** The read that looks for full stops inside a sentence (falseStops.js). */
@@ -232,7 +232,8 @@ test('translateNatural writes whole sentences, checks them and cuts them back on
   const out = await translateNatural(talk, { targetLanguage: 'Hindi', voiceRate: 5.8, generate });
   assert.equal(out.translations.size, 5);
   assert.deepEqual(out.missingIds, []);
-  assert.equal(out.translations.get('c3'), 'एक तरीका है जो आपको होती है।');
+  // The model's cut left "निपटने का" (of dealing) waiting for its noun: the phrase goes on one line.
+  assert.equal(out.translations.get('c3'), 'निपटने का एक तरीका है जो आपको होती है।');
   assert.equal(out.modelUsed, 'test-model');
   assert.equal(out.units.length, 2);
   // Timings never reach the model.
@@ -888,4 +889,21 @@ test('two drafts only when asked for; the picked one is voiced, and one that los
   assert.equal(out.translations.get('c1'), first['n-1']);
   assert.equal(out.translations.get('c2'), second['n-2']);
   assert.equal(out.chosen, 1);
+});
+
+test('a sentence crowded on one line gives words to its other lines, at the end of a phrase', () => {
+  const cues = [
+    { id: 'a', startTime: 0, endTime: 5.6, speaker: 'A', text: 'beings were expected to take part in keeping the cosmic harmony', syllables: 30 },
+    { id: 'b', startTime: 6, endTime: 9.5, speaker: 'A', text: 'within oneself and in the world around them.', syllables: 20 },
+  ];
+  const [unit] = buildNaturalUnits(cues);
+  const cut = { lines: ['इंसानों से अपेक्षा की जाती थी', 'कि वो अपने भीतर और आसपास की दुनिया में इस ब्रह्मांडीय संतुलन को बनाए रखने में योगदान दें।'], paused: [null, null] };
+  const even = evenOut(unit, cut, { rate: 5.9, language: 'Hindi', nextStart: 10 });
+  assert.deepEqual(even.lines, ['इंसानों से अपेक्षा की जाती थी कि वो अपने भीतर और आसपास की दुनिया में', 'इस ब्रह्मांडीय संतुलन को बनाए रखने में योगदान दें।']);
+  assert.equal(even.lines.join(' '), cut.lines.join(' '));
+  // Nothing to gain, no voice pace, or a pause mark inside a line: left as the model put it.
+  assert.equal(evenOut(unit, cut, { rate: 12, language: 'Hindi', nextStart: 10 }), cut);
+  assert.equal(evenOut(unit, cut, { rate: null, language: 'Hindi', nextStart: 10 }), cut);
+  const marked = { ...cut, paused: [null, 'कि वो अपने भीतर [pause 0.5s] और आसपास की दुनिया में इस ब्रह्मांडीय संतुलन को बनाए रखने में योगदान दें।'] };
+  assert.equal(evenOut(unit, marked, { rate: 5.9, language: 'Hindi', nextStart: 10 }), marked);
 });

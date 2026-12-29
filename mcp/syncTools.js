@@ -60,7 +60,7 @@ export function registerSyncTools(server, { tool, text, inApp, CHANGE, PAID }) {
     {
       title: 'Divide the script over the lines',
       description:
-        'Moves words between neighbouring lines so a sentence or clause ends where its line does: Sync goes back to the original\'s time there. The script stays the same, word for word, and in the same order; ' +
+        'Moves words between neighbouring lines so a sentence, a clause or a phrase ends where its line does (Sync goes back to the original\'s time there) and a line too full for its time gives words to one with room. The script stays the same, word for word, and in the same order; ' +
         'that is checked, and nothing is changed if it would not. Words never move past another speaker, an empty line, a pause mark, a tag, a line in keep or one placed by hand, nor far from the moment they are said. ' +
         'Without apply it only shows the edits. apply: true makes them, as one undo step. Best before the first Dub & sync; on a finished dub the changed lines need Dub & sync again (credits: ask first). ' +
         'Then dhvani_app_mark_pauses. Free.',

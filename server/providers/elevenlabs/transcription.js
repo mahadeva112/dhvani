@@ -155,8 +155,8 @@ export const transcribeFile = async (
     if (!envelope) logger.warn('Onset sync unavailable (no ffmpeg); using a fixed lead on word starts.');
     const words = snapWordOnsets(scribeWords, envelope);
 
-    const cues = buildCuesFromWords(words, cueOptions);
     const detectedIso = data.language_code || isoCode;
+    const cues = buildCuesFromWords(words, { ...cueOptions, language: toDisplayName(detectedIso, sourceLanguage || '') });
     const duration = (await probeDuration(uploadPath)) ?? cues.at(-1)?.endTime ?? 0;
 
     const speakerCount = new Set(cues.map((cue) => cue.speaker)).size;

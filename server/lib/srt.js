@@ -8,6 +8,8 @@
  * cue *text* only — see `retextCues`.
  */
 
+import { cutIntoLines } from './cueCuts.js';
+
 export const DEFAULT_CUE_OPTIONS = {
   maxCharsPerCue: 84,
   maxWordsPerCue: 14,
@@ -55,70 +57,28 @@ export const filterSpokenWords = (words = []) =>
 /**
  * Groups ElevenLabs words into subtitle cues.
  *
- * Boundaries come from silence gaps, sentence punctuation, speaker changes and
- * the configured length limits. A cue's start is its first word's start and its
- * end is its last word's end — both verbatim from ElevenLabs.
+ * Boundaries come from silence gaps, sentence punctuation and speaker changes;
+ * what is too long between those is cut where a phrase ends (cueCuts.js, by
+ * `options.language`). A cue's start is its first word's start and its end is
+ * its last word's end — both verbatim from ElevenLabs.
  */
 export const buildCuesFromWords = (words, options = {}) => {
   const config = { ...DEFAULT_CUE_OPTIONS, ...options };
   const spoken = filterSpokenWords(words);
   if (spoken.length === 0) return [];
 
-  const cues = [];
-  let current = null;
-
-  const flush = () => {
-    if (!current || current.words.length === 0) return;
-    cues.push({
-      id: `cue-${cues.length + 1}`,
-      index: cues.length + 1,
-      startTime: current.words[0].start,
-      endTime: current.words[current.words.length - 1].end,
-      speaker: current.speaker || 'Speaker',
-      text: current.words
-        .map((word) => word.text)
-        .join(' ')
-        .replace(/\s+([,.;:!?])/g, '$1'),
-      words: current.words.map(({ text, start, end }) => ({ text, start, end })),
-    });
-    current = null;
-  };
-
-  for (const word of spoken) {
-    if (!current) {
-      current = { words: [word], speaker: word.speaker, chars: word.text.length };
-      continue;
-    }
-
-    const previous = current.words[current.words.length - 1];
-    const gap = word.start - previous.end;
-    const prospectiveChars = current.chars + 1 + word.text.length;
-    const prospectiveDuration = word.end - current.words[0].start;
-
-    const speakerChanged =
-      Boolean(word.speaker) && Boolean(current.speaker) && word.speaker !== current.speaker;
-    const sentenceClosed =
-      SENTENCE_END.test(previous.text) && current.chars >= config.minCharsBeforeSentenceBreak;
-
-    const mustBreak =
-      speakerChanged ||
-      gap >= config.gapThresholdSeconds ||
-      sentenceClosed ||
-      prospectiveChars > config.maxCharsPerCue ||
-      current.words.length >= config.maxWordsPerCue ||
-      prospectiveDuration > config.maxDurationSeconds;
-
-    if (mustBreak) {
-      flush();
-      current = { words: [word], speaker: word.speaker, chars: word.text.length };
-    } else {
-      current.words.push(word);
-      current.chars = prospectiveChars;
-    }
-  }
-
-  flush();
-  return cues;
+  return cutIntoLines(spoken, config, config.language).map((words, i) => ({
+    id: `cue-${i + 1}`,
+    index: i + 1,
+    startTime: words[0].start,
+    endTime: words[words.length - 1].end,
+    speaker: words[0].speaker || 'Speaker',
+    text: words
+      .map((word) => word.text)
+      .join(' ')
+      .replace(/\s+([,.;:!?])/g, '$1'),
+    words: words.map(({ text, start, end }) => ({ text, start, end })),
+  }));
 };
 
 /** Formats seconds as the SRT timecode `HH:MM:SS,mmm`. */
