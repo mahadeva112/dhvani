@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.100',
+    changes: [
+      'A line cut in the wrong place: take hold of the cut from its left side, its middle or its right side and move it, in Audio edit and on the sound tracks of Video edit. Both parts follow, and at the end of the line the cut is gone. Shift + drag trims one part alone.',
+      'The start or end of a line goes on past a cut both ways, and its hidden sound comes back when you pull it out again.',
+      'With the Blade on, a click cuts as before, and a drag moves the cut.',
+    ],
+  },
+  {
     version: '1.6.99',
     changes: [
       'Click the name of an added sound track and press Delete to take the track away; Ctrl or Shift + click picks several. An empty one goes at once, one with clips asks first, and Undo brings it back. The dub, the original and locked tracks stay.',
