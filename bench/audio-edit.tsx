@@ -1,6 +1,7 @@
 // Audio edit bench: the page's panels (AudioEditPanels: the row, the lines, the
 // video, the meters) over the real Edit timing, on the made-up dub, to look at
 // them without a synced project. ?four: a track for each speaker and one of music;
+// ?tracks: added sound tracks, two of them empty, to pick, delete, copy and colour;
 // ?long: ten minutes of lines; ?video=path: a video on this server.
 // Nothing here reaches the app's build.
 import React, { useMemo, useRef, useState } from 'react';
@@ -13,13 +14,14 @@ import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, Audio
 import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { hueOf } from '../components/lineColors';
 import { createPlayedPlaces, localPlaces, type PlayedPlace } from '../services/playedPlaces';
-import type { SyncEdits } from '../services/syncEditModel';
+import type { AudioTrack, SyncEdits } from '../services/syncEditModel';
 import { TOTAL, bank, bankWav, makeOriginal, report, speakerLanes } from './fake-dub';
 
 const query = new URLSearchParams(location.search);
 const FOUR = query.has('four');
 if (FOUR) localStorage.setItem('dhvani.editTiming.speakerTracks', 'by');
 const original = makeOriginal();
+const TRACKS = query.has('tracks');
 const video = query.get('video');
 const SOURCE = ['Hello, I am Priya', 'Today we will talk', 'about the voice, and how it carries a feeling from one language into another without losing it', 'A good dub', 'how it is made', 'Let us begin'];
 
@@ -27,7 +29,18 @@ const Bench = () => {
   const { panels, change } = useAudioEditPanels();
   const ref = useRef<HTMLElement>(null);
   const height = useFillWindow(ref, true) ?? 700;
-  const [edits, setEdits] = useState<SyncEdits | null>(null);
+  const clip = (id: string, start: number, to: number) => ({ id, start, from: 0, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false });
+  const [edits, setEdits] = useState<SyncEdits | null>(
+    TRACKS ? { 'audio:a': { audio: { file: 'f', track: 'p' }, parts: [clip('a1', 1, 3), clip('a2', 6, 2)], locked: true }, 'audio:b': { audio: { file: 'f', track: 'p' }, parts: [clip('b1', 10, 3)], locked: true } } : null
+  );
+  const [added, setAdded] = useState<AudioTrack[]>([
+    { id: 'p', name: 'Hindi-pickups', color: '#34d399', gainDb: 0 },
+    { id: 'e1', name: 'Track 2', color: '#a3e635', gainDb: 0 },
+    { id: 'e2', name: 'Track 3', color: '#fbbf24', gainDb: 0 },
+  ]);
+  const [locks, setLocks] = useState<string[]>([]);
+  const [heights, setHeights] = useState<Record<string, number> | null>(null);
+  (window as unknown as { benchTracks: unknown }).benchTracks = { edits, added, heights };
   const [t, setT] = useState(4);
   const [playing, setPlaying] = useState(false);
   const from = useRef({ t: 0, at: 0 });
@@ -113,13 +126,14 @@ const Bench = () => {
           </>
         )}
         <SyncEditTimeline
-          bank={bank} bankBlob={bankWav} baseReport={report} edits={edits} onChange={(next) => setEdits(next)} status={{ state: 'ready' }} onRetry={() => {}}
+          bank={bank} bankBlob={bankWav} baseReport={report} edits={edits} onChange={(next, _label, tracks) => { setEdits(next); if (tracks) setAdded(tracks); }} status={{ state: 'ready' }} onRetry={() => {}}
           sourceBuffer={original} total={TOTAL} targetLanguage="Hindi" currentTime={t} isPlaying={playing} getLiveTime={live}
           played={{ subscribe: played.subscribe, get: played.get, go: goPlayed }}
           onSeek={seek} onPlayFrom={(at) => { seek(at); setPlaying(true); }} onClose={() => {}} onPickLine={setPicked}
           bareBar pickRequest={ask} onClipsByLine={setByLine} onTracksHeight={setTracks}
           mixer={panels.mixer ? { source: strip('source', 'Original'), synth: strip('synth', 'Hindi dub'), getMain: peak('synth') } : null}
-          audio={FOUR ? { tracks: [{ id: 'm', name: 'Music', color: '#34d399', gainDb: -8 }], files: {}, buffers: {}, monitor: { m: monitor.m ?? { muted: false, solo: false } }, onMonitor: (id, patch) => monitorOf(id, patch), onImport: async () => [] } : undefined}
+          audio={FOUR ? { tracks: [{ id: 'm', name: 'Music', color: '#34d399', gainDb: -8 }], files: {}, buffers: {}, monitor: { m: monitor.m ?? { muted: false, solo: false } }, onMonitor: (id, patch) => monitorOf(id, patch), onImport: async () => [] } : TRACKS ? { tracks: added, files: { f: { id: 'f', name: 'pickups.wav', duration: original.duration, sampleRate: original.sampleRate, channels: 1 } }, buffers: { f: original }, monitor, onMonitor: monitorOf, onImport: async () => [] } : undefined}
+          lockedLanes={TRACKS ? locks : undefined} onLockedLanesChange={TRACKS ? setLocks : undefined} trackHeights={heights} onTrackHeightsChange={setHeights}
           transport={<button type="button" aria-label="Play" onClick={toggle} className="h-7 px-3 text-slate-100">{playing ? 'Pause' : 'Play'}</button>}
           autoFix={<button type="button" className="h-7 px-2 text-xs">Auto-fix 3</button>}
           renderTrackHead={(track, label, dot, badge) => { const s = strip(track, label); return <TrackStrip label={label} dot={dot} badge={badge} level={levels[track]} soloed={s.soloed} heard={s.heard} onLevelChange={(p) => setLevels((l) => ({ ...l, [track]: { ...l[track], ...p } }))} onSolo={s.onSolo} getPeak={s.getPeak} isPlaying={playing} />; }}

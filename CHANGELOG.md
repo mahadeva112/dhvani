@@ -7,6 +7,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Sound tracks: pick one by its name, Delete takes it away
+
+- **A click on a sound track's name picks the track**, in Audio edit and in Video edit; Ctrl or Shift + click picks several. Delete takes them away: at once when they are empty, after asking when clips are on them. Undo brings everything back. A clip or text picked before stays where it is.
+- **More in a track's right-click menu**: Duplicate track, a colour (its edge and its clips), a height (S, M, L) and **Delete all empty tracks**. The Original's name has a menu too.
+- The dub and the Original are never deleted this way, nor is a locked track: Dhvani says why.
+
 ### Tried on a real dub: transitions, own titles and the MP4
 
 - **A transition of both pictures holds the shot before the cut** in the MP4 at any frame rate. In a 25 fps video it held the first frame of the next one, so both sides showed the same shot. The same for a clip that comes in right on the cut.

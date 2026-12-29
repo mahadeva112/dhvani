@@ -1908,6 +1908,8 @@ export const VideoEditWindow: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
+      // A sound track picked by its name was picked last: Delete, F2 and Esc are the timeline's, not a clip's picked before it.
+      if (dubActions.current?.headKey(e)) return;
       if (scriptKeys.current?.(e) || trimKeys.current?.(e)) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2983,7 +2985,7 @@ export const VideoEditWindow: React.FC<{
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const { focus: now, selectedTextId: id, remove } = textKeys.current;
-      if (now !== 'text' || !id || dubActions.current?.stretchPicked()) return;
+      if (now !== 'text' || !id || dubActions.current?.stretchPicked() || dubActions.current?.headKey(e)) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       e.preventDefault();

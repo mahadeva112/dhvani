@@ -383,7 +383,9 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
  */
 :is(.ve-pro, .et-panel) .pro-heads .calm-row > :is(span, button).font-mono,
 .et-panel .pro-heads .calm-row[data-badge]::before { color: var(--color-slate-300); background: var(--color-slate-800); box-shadow: inset 0 0 0 1px var(--color-slate-700); }
-:is(.ve-pro, .et-panel) .pro-heads [data-badge] [data-calm-dot] { background: #22a05a !important; }
+:is(.ve-pro, .et-panel) .pro-heads [data-badge] [data-calm-dot]:not([data-tint]) { background: #22a05a !important; }
+/* A track picked by a click on its name: Delete, F2 and its menu work on it. */
+:is(.calm-row[data-head-picked], [data-head-picked] .calm-row) { background-color: color-mix(in srgb, var(--color-indigo-500) 26%, transparent); }
 :is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) input[type="range"],
 :is(.ve-pro, .et-panel) .calm-row:not(:hover, :focus-within) [data-colour-switch] { visibility: hidden; }
 :is(.ve-pro, .et-panel) .pro-heads button[title^="Solo"][aria-pressed="true"] { background: var(--color-slate-200); border-color: var(--color-slate-200); color: #111; }

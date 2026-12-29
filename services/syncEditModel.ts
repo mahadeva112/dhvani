@@ -206,6 +206,8 @@ export interface AudioTrack {
   id: string;
   name: string;
   color: string;
+  /** A colour picked for it in its menu: its edge and its clips are drawn in it. Unset, they are as every sound track's. */
+  tint?: string;
   /** The track's level, in dB, on top of each clip's own gain. */
   gainDb: number;
   /** Where its lane is in Edit timing: above the Original, above the dub, or (unset) under the dub. */
