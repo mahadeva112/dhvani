@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { tightenPart, closeUpParts, quietSpans, DEFAULT_TIGHTEN, DEFAULT_SPLIT } from './tightenEdit.ts';
+import { tightenPart, closeUpParts, quietSpans, DEFAULT_TIGHTEN, DEFAULT_SPLIT, TRACK_SPLIT } from './tightenEdit.ts';
 import type { SyncEditPart } from './syncEditModel.ts';
 
 const RATE = 8000;
@@ -246,4 +246,21 @@ test('split only needs no margin: a short gap between checked words is split, an
   for (const cut of tightenPart(samples, RATE, part(), { ...DEFAULT_TIGHTEN, minPause: 0.04 }, words).cuts) {
     for (const w of words) assert.ok(cut.to <= w.start - DEFAULT_TIGHTEN.margin + 1e-9 || cut.from >= w.end + DEFAULT_TIGHTEN.margin - 1e-9, `cut ${cut.from}-${cut.to}`);
   }
+});
+
+test('a long file on a track splits into its takes, each where it was, a pause over the end of a minute counted once', () => {
+  // 200 s with takes far apart; the silence from 55 to 65 runs over a minute's end, the 0.3 s one inside the third take is no split.
+  const samples = line(200, [[2, 6], [50, 55], [65, 68], [68.3, 70], [150, 155]]);
+  const clip = part({ id: 'audio:x:1', start: 0, from: 0, to: 200, gainDb: 0, fadeIn: 0, fadeOut: 0 });
+  const split = tightenPart(samples, RATE, clip, TRACK_SPLIT, [], { inPlace: true });
+  assert.equal(split.cuts.length, 3);
+  assert.ok(split.parts.every((p) => Math.abs(p.start - p.from) < 1e-9));
+  assert.equal(split.parts[0].from, 0);
+  assert.equal(split.parts.at(-1)!.to, 200);
+
+  const taken = tightenPart(samples, RATE, clip, { ...TRACK_SPLIT, silence: 'remove' }, [], { inPlace: true });
+  assert.equal(taken.parts.length, 4);
+  assert.equal(taken.removed, 0);
+  assert.ok(taken.parts.every((p) => Math.abs(p.start - p.from) < 1e-9 && p.to - p.from < 7));
+  assert.equal(sounds(played(samples, taken.parts)).length, sounds(samples).length);
 });

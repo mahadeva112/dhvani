@@ -66,7 +66,7 @@ import { MarkerFlags, MarkerLines, markerBeside, newMarker, sortMarkers } from '
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { PassageLane, useFarView, type FarView, type PassagePart } from './PassageLane';
-import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, wantsDetail, type WaveAudio } from '../services/waveform';
+import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, oneWaveOf, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
 import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
@@ -80,7 +80,7 @@ import { alignTakeWords } from '../services/syncTakesService';
 import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
 import { wordsInTakeRange, type TakeWord } from '../services/takeRange';
-import { tightenPart, tightenLevelDb, quietSpans, closeUpParts, markExtraCuts, DEFAULT_TIGHTEN, DEFAULT_SPLIT, type MorePauses, type TightenSettings } from '../services/tightenEdit';
+import { tightenPart, tightenLevelDb, quietSpans, closeUpParts, markExtraCuts, DEFAULT_TIGHTEN, DEFAULT_SPLIT, TRACK_SPLIT, type MorePauses, type TightenSettings } from '../services/tightenEdit';
 
 const MORE_PAUSES_KEY = 'dhvani_more_pauses';
 /** The More pauses choice last made in the Split at pauses panel; Normal with breaths until one is made. */
@@ -3761,8 +3761,12 @@ export const SyncEditTimeline: React.FC<{
   };
   useEffect(() => setLineAudio({}), [bankBuffer]);
 
-  /** The line's samples, and their rate: from the decoded bank, or as read for the panel (null until they are). */
+  /** The line's samples, and their rate: from the decoded bank, or as read for the panel (null until they are); a clip on a track, its file's. */
   const lineSamples = (chunk: Chunk) => {
+    if (chunk.file) {
+      const buffer = audio?.buffers[chunk.file.id];
+      return buffer ? { samples: oneWaveOf(buffer), sr: buffer.sampleRate } : null;
+    }
     const decoded = decodedBuffer(bankBuffer);
     if (!decoded) return lineAudio[lineAudioKey(chunk)] ?? null;
     const sr = decoded.sampleRate;
@@ -3790,11 +3794,14 @@ export const SyncEditTimeline: React.FC<{
   /** A part that is, or was tightened from, one of `ids`. */
   const amongParts = (ids: string[], id: string) => ids.some((picked) => id === picked || id.startsWith(`${picked}~`));
   const tightenAll = tighten ? tighten.closeUp === 'all' || tighten.picked.length === 0 : false;
-  const tightenTargets = tighten ? chunks.filter((c) => !c.original && (tightenAll || tighten.picked.includes(c.part.id))) : [];
+  // Every line is the dub's; a clip on a track is worked on only when it is picked.
+  const tightenTargets = tighten ? chunks.filter((c) => (tightenAll ? !c.original : tighten.picked.includes(c.part.id))) : [];
+  /** Only clips on tracks: they have no words to check, and the dub is never touched. */
+  const tightenOnTrack = tightenTargets.length > 0 && tightenTargets.every((c) => c.file);
 
   /** The edits with the picked parts tightened, what is cut from each, and in all. */
   const tightenPreview = useMemo(() => {
-    if (!tighten || !bankBuffer) return null;
+    if (!tighten || (!bankBuffer && !tightenOnTrack)) return null;
     let next: SyncEdits = committed;
     const cutsByPart = new Map<string, { from: number; to: number }[]>();
     let cuts = 0;
@@ -3802,9 +3809,9 @@ export const SyncEditTimeline: React.FC<{
     let waiting = 0;
     let failed = 0;
     for (const chunk of tightenTargets) {
-      const words = tightenWords[wordsKey(chunk)];
-      if (tighten.checkWords && words === 'failed') { failed++; continue; }
-      if (tighten.checkWords && !Array.isArray(words)) { waiting++; continue; }
+      const words = chunk.file ? undefined : tightenWords[wordsKey(chunk)];
+      if (tighten.checkWords && !chunk.file && words === 'failed') { failed++; continue; }
+      if (tighten.checkWords && !chunk.file && !Array.isArray(words)) { waiting++; continue; }
       const audio = lineSamples(chunk);
       if (!audio) { waiting++; continue; }
       const protect = Array.isArray(words) ? words : [];
@@ -3825,18 +3832,22 @@ export const SyncEditTimeline: React.FC<{
       next = withParts(next, chunk.key, partsOf(next, line, rate).flatMap((p) => (p.id === chunk.part.id ? result.parts : [p])));
     }
     // Close up: the picked parts follow one another at the shortest pause kept.
-    const closed =
-      tighten.closeUp === 'off'
-        ? { parts: new Map<string, SyncEditPart[]>(), moved: 0, shift: 0 }
-        : closeUpParts(
-            lines.map((line) => ({ key: line.key, parts: partsOf(next, line, rate) })),
-            (part, key) => !isOriginalClip(key) && (tightenAll || amongParts(tighten.picked, part.id)),
-            tighten.settings.minPause
-          );
-    for (const [key, parts] of closed.parts) next = withParts(next, key, parts);
+    const closed = { moved: 0, shift: 0 };
+    if (tighten.closeUp !== 'off') {
+      const close = (among: SyncBankLine[], joins: (part: SyncEditPart, key: string) => boolean) => {
+        const done = closeUpParts(among.map((line) => ({ key: line.key, parts: partsOf(next, line, rate) })), joins, tighten.settings.minPause);
+        for (const [key, parts] of done.parts) next = withParts(next, key, parts);
+        closed.moved += done.moved;
+        closed.shift = Math.max(closed.shift, done.shift);
+      };
+      // Each track closes up on its own: what plays on another one is not in its way.
+      const trackLanes = tightenAll ? [] : [...new Set(tightenTargets.filter((c) => c.file).map((c) => c.lane))];
+      if (!tightenOnTrack) close(lines, (part, key) => !isOriginalClip(key) && (tightenAll || (!isAudioClip(key) && amongParts(tighten.picked, part.id))));
+      for (const lane of trackLanes) close(lines.filter((line) => isAudioClip(line.key) && line.speaker === lane), (part) => amongParts(tighten.picked, part.id));
+    }
     return { next, cutsByPart, cuts, removed: Math.max(removed, closed.shift), moved: closed.moved, waiting, failed };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tighten, bankBuffer, lineAudio, committed, tightenWords, chunks, lines]);
+  }, [tighten, bankBuffer, lineAudio, committed, tightenWords, chunks, lines, audio?.buffers]);
 
   // The lines the panel works on, read from the file while it is open; closed, they are let go.
   const tightenOpen = Boolean(tighten);
@@ -3873,12 +3884,15 @@ export const SyncEditTimeline: React.FC<{
 
   /** The panel as D opens it ('keep': split only) or as Q does ('remove': tighten and close up). */
   const openPauses = async (silence: TightenSettings['silence'], wholeDub = false) => {
-    if (!bankBuffer) return say('The lines are still loading.');
-    if (dubLocked) return sayLocked(DUB_LOCK);
-    const picked = wholeDub ? [] : group.filter((c) => !c.original);
-    const targets = picked.length > 0 ? picked : chunks.filter((c) => !c.original);
-    if (targets.length === 0) return say(`Pick a dub line to ${silence === 'keep' ? 'split' : 'tighten'}: clips of the original are left as they are.`);
-    const settings = { ...(silence === 'keep' ? DEFAULT_SPLIT : DEFAULT_TIGHTEN), ...readMorePauses() };
+    // The dub's lines and the clips on tracks. With only clips of the original picked, nothing: never the whole dub instead.
+    const picked = wholeDub ? [] : group.filter((c) => !c.original || c.file);
+    const targets = picked.length > 0 ? picked : wholeDub || group.length === 0 ? chunks.filter((c) => !c.original) : [];
+    if (targets.length === 0) return say(`Pick a dub line or a clip on a track to ${silence === 'keep' ? 'split' : 'tighten'}: clips of the original are left as they are.`);
+    const onTrack = targets.every((c) => c.file);
+    if (!onTrack && !bankBuffer) return say('The lines are still loading.');
+    if (!onTrack && dubLocked) return sayLocked(DUB_LOCK);
+    if (targets.some((c) => c.file && !audio?.buffers[c.file.id])) return say('The clip’s file is still loading.');
+    const settings: TightenSettings = onTrack ? { ...TRACK_SPLIT, silence } : { ...(silence === 'keep' ? DEFAULT_SPLIT : DEFAULT_TIGHTEN), ...readMorePauses() };
     let first = lineSamples(targets[0]);
     if (!first) {
       try {
@@ -3888,7 +3902,8 @@ export const SyncEditTimeline: React.FC<{
       }
     }
     const manualDb = first ? Math.round(tightenLevelDb(first.samples, first.sr, settings)) : -50;
-    const closeUp = silence === 'keep' ? 'off' : picked.length > 0 ? 'picked' : 'all';
+    // A clip on a track was put where it is on purpose: its pieces stay there until Close up is picked.
+    const closeUp = silence === 'keep' || onTrack ? 'off' : picked.length > 0 ? 'picked' : 'all';
     setTighten({ settings, manualDb, closeUp, checkWords: true, picked: picked.map((c) => c.part.id), listening: false });
     askWords(targets);
   };
@@ -3913,7 +3928,7 @@ export const SyncEditTimeline: React.FC<{
 
   const silenceTighten = (silence: TightenSettings['silence']) => {
     if (!tighten) return;
-    const closeUp = silence === 'keep' ? 'off' : tighten.closeUp !== 'off' ? tighten.closeUp : tighten.picked.length > 0 ? 'picked' : 'all';
+    const closeUp = silence === 'keep' || tightenOnTrack ? 'off' : tighten.closeUp !== 'off' ? tighten.closeUp : tighten.picked.length > 0 ? 'picked' : 'all';
     setTighten({ ...tighten, settings: { ...tighten.settings, silence }, closeUp });
   };
 
@@ -3930,7 +3945,9 @@ export const SyncEditTimeline: React.FC<{
       return say(splitOnly ? 'Nothing to split: no pause is that long or that quiet.' : 'Nothing to tighten: no pause is that long or that quiet, and the parts already sit close.');
     }
     const keys = [...new Set(tightenTargets.map((c) => c.unitIndex + 1))];
-    const which = tightenAll ? 'every line' : keys.length === 1 ? `line ${keys[0]}` : `${keys.length} lines`;
+    const which = tightenOnTrack
+      ? tightenTargets.length === 1 ? `clip ${tightenTargets[0].label}` : `${tightenTargets.length} clips`
+      : tightenAll ? 'every line' : keys.length === 1 ? `line ${keys[0]}` : `${keys.length} lines`;
     const label = splitOnly ? `Split ${which} at pauses` : tighten.closeUp === 'off' ? `Take the silences out of ${which}` : `Tighten and close up ${which}`;
     commit(tightenPreview.next, label);
     say(`${tightenSummary(tightenPreview)} · Ctrl + Z undoes it`);
@@ -7752,7 +7769,7 @@ export const SyncEditTimeline: React.FC<{
             <ScissorsLineDashed className="w-4 h-4 shrink-0 text-slate-300" />
             <span className="text-[13px] font-semibold text-slate-100 whitespace-nowrap">Split at pauses</span>
             <span className="text-[11.5px] text-slate-500">
-              {tightenTargets.length === 1 ? `line ${tightenTargets[0].label}` : `${tightenTargets.length} parts`} · red is cut · Enter applies, Esc cancels
+              {tightenTargets.length === 1 ? `${tightenOnTrack ? 'clip' : 'line'} ${tightenTargets[0].label}` : `${tightenTargets.length} parts`} · red is cut · Enter applies, Esc cancels
             </span>
           </div>
           <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
@@ -7781,7 +7798,7 @@ export const SyncEditTimeline: React.FC<{
                     key={mode}
                     type="button"
                     onClick={() => closeUpTighten(mode)}
-                    disabled={mode === 'picked' && tighten.picked.length === 0}
+                    disabled={(mode === 'picked' && tighten.picked.length === 0) || (mode === 'all' && tightenOnTrack)}
                     aria-pressed={tighten.closeUp === mode}
                     className={panelChip(tighten.closeUp === mode)}
                     title={
@@ -7794,7 +7811,7 @@ export const SyncEditTimeline: React.FC<{
                           : 'Every part plays back to back from the first: for audio with no picture, as later lines drift from the video'
                     }
                   >
-                    {mode === 'off' ? 'Off' : mode === 'picked' ? 'Picked lines only' : 'All lines'}
+                    {mode === 'off' ? 'Off' : mode === 'picked' ? (tightenOnTrack ? 'Picked clips only' : 'Picked lines only') : 'All lines'}
                   </button>
                 ))}
               </div>
@@ -7829,7 +7846,7 @@ export const SyncEditTimeline: React.FC<{
               <input
                 type="range"
                 min={0.04}
-                max={0.6}
+                max={tightenOnTrack ? 3 : 0.6}
                 step={0.01}
                 value={tighten.settings.minPause}
                 onChange={(e) => setTighten({ ...tighten, settings: { ...tighten.settings, minPause: Number(e.target.value) } })}
@@ -7852,7 +7869,7 @@ export const SyncEditTimeline: React.FC<{
               <span className="w-12 shrink-0 text-right tabular-nums whitespace-nowrap text-indigo-300">{Math.round(tighten.settings.margin * 1000)} ms</span>
             </label>
           </div>
-          <label className="flex items-center gap-2 text-[12px] leading-snug text-slate-400 cursor-default w-fit">
+          {!tightenOnTrack && <label className="flex items-center gap-2 text-[12px] leading-snug text-slate-400 cursor-default w-fit">
             <input
               type="checkbox"
               checked={tighten.checkWords}
@@ -7863,7 +7880,7 @@ export const SyncEditTimeline: React.FC<{
               className="shrink-0 accent-indigo-500"
             />
             Check words first: forced alignment, one request per line, so nothing said is cut
-          </label>
+          </label>}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12.5px] text-slate-300">
             <span className="w-[8.5rem] shrink-0 whitespace-nowrap" title="Pauses the plain reading misses: on room tone, with a breath in them, or after a comma or a danda">
               More pauses

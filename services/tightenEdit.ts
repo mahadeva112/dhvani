@@ -70,6 +70,30 @@ export const DEFAULT_TIGHTEN: TightenSettings = { levelDb: 'auto', minPause: 0.1
 /** Split at pauses: a pause is one when it runs longer than `minPause`, and nothing is taken out. */
 export const DEFAULT_SPLIT: TightenSettings = { ...DEFAULT_TIGHTEN, silence: 'keep' };
 
+/**
+ * A clip on a track (a file of pickups, music) starts from here: its longer
+ * silences only, read plainly, as it has no line whose words could be checked.
+ */
+export const TRACK_SPLIT: TightenSettings = { ...DEFAULT_SPLIT, minPause: 0.6, more: 'off' };
+
+/** Longer stretches are read this many seconds at a time: a file on a track can run an hour, and its running sums would take a gigabyte. */
+const READ_SECONDS = 60;
+/** quietStretches, a minute at a time for a long clip; a pause over the end of a minute is still one pause. */
+const readQuiet = (samples: Float32Array, sampleRate: number, level: number, { from, to, close }: { from: number; to: number; close?: number }) => {
+  const step = READ_SECONDS * sampleRate;
+  if (to - from <= 2 * step) return quietStretches(samples, sampleRate, level, { from, to, ...(close !== undefined && { close }) }) as { start: number; end: number }[];
+  const out: { start: number; end: number }[] = [];
+  for (let at = from; at < to; at += step) {
+    const found = quietStretches(samples, sampleRate, level, { from: at, to: Math.min(to, at + step), ...(close !== undefined && { close }) }) as { start: number; end: number }[];
+    for (const stretch of found) {
+      const last = out[out.length - 1];
+      if (last && stretch.start <= last.end) last.end = Math.max(last.end, stretch.end);
+      else out.push({ ...stretch });
+    }
+  }
+  return out;
+};
+
 /** Silence shorter than this is a gap inside a word, not a pause. */
 const MIN_SILENCE_SECONDS = 0.02;
 
@@ -89,6 +113,17 @@ export interface TightenedPart {
 }
 
 type LineLevels = { floor: number; speech: number } | null;
+/** A long file's levels, measured once: every clip cut from it asks for the same ones, on every move of a slider. */
+const once = <T,>(measure: (samples: Float32Array, sampleRate: number) => T) => {
+  const kept = new WeakMap<Float32Array, T>();
+  return (samples: Float32Array, sampleRate: number): T => {
+    if (samples.length <= 2 * READ_SECONDS * sampleRate) return measure(samples, sampleRate);
+    if (!kept.has(samples)) kept.set(samples, measure(samples, sampleRate));
+    return kept.get(samples) as T;
+  };
+};
+const levelsOf = once((samples, sampleRate) => lineLevelsDb(samples, sampleRate) as LineLevels);
+const quietLevelOf = once((samples, sampleRate) => silenceLevel(samples, sampleRate) as number);
 const moreOf = (settings: TightenSettings): Exclude<MorePauses, 'off'> | null =>
   settings.more === 'normal' || settings.more === 'strong' ? settings.more : null;
 
@@ -99,9 +134,9 @@ const moreOf = (settings: TightenSettings): Exclude<MorePauses, 'off'> | null =>
  */
 export const tightenLevelDb = (samples: Float32Array, sampleRate: number, settings: TightenSettings) => {
   if (settings.levelDb !== 'auto') return settings.levelDb;
-  const plain = 20 * Math.log10(silenceLevel(samples, sampleRate));
+  const plain = 20 * Math.log10(quietLevelOf(samples, sampleRate));
   const more = moreOf(settings);
-  const levels = more ? (lineLevelsDb(samples, sampleRate) as LineLevels) : null;
+  const levels = more ? (levelsOf(samples, sampleRate)) : null;
   if (!more || !levels) return plain;
   const { lift, belowSpeech } = MORE_PAUSES[more];
   return Math.max(plain, Math.min(levels.floor + lift, levels.speech - belowSpeech, CEILING_DB));
@@ -110,7 +145,7 @@ export const tightenLevelDb = (samples: Float32Array, sampleRate: number, settin
 /** The level a started pause lasts below with More pauses, in dBFS; null without. */
 const holdLevelDb = (samples: Float32Array, sampleRate: number, settings: TightenSettings, levelDb: number) => {
   if (!moreOf(settings)) return null;
-  const levels = lineLevelsDb(samples, sampleRate) as LineLevels;
+  const levels = levelsOf(samples, sampleRate);
   const hold = Math.min(levelDb + HOLD_DB, levels ? levels.speech - HOLD_BELOW_SPEECH_DB : levelDb + HOLD_DB);
   return hold > levelDb ? hold : null;
 };
@@ -137,7 +172,7 @@ const extraPauses = (samples: Float32Array, sampleRate: number, settings: Tighte
   if (settings.breaths !== false) {
     for (const breath of breathSpans(samples, sampleRate) as { start: number; end: number }[]) spans.push({ from: breath.start / sampleRate, to: breath.end / sampleRate });
   }
-  const levels = lineLevelsDb(samples, sampleRate) as LineLevels;
+  const levels = levelsOf(samples, sampleRate);
   if (!levels) return spans;
   const limit = 10 ** ((levels.speech - PUNCTUATION_GAP_BELOW_SPEECH_DB) / 20);
   const sorted = words.filter((w) => Number.isFinite(w.start) && Number.isFinite(w.end)).sort((a, b) => a.start - b.start);
@@ -194,7 +229,7 @@ export const tightenPart = (
   const guards = protect.map((word) => ({ start: word.start - guard, end: word.end + guard }));
 
   // Quiet stretches inside the part, in seconds into the line, with what More pauses adds; less any word.
-  const read = (quietStretches(samples, sampleRate, level, { from, to, ...(holdDb !== null && { close: 10 ** (holdDb / 20) }) }) as { start: number; end: number }[]).map(
+  const read = readQuiet(samples, sampleRate, level, { from, to, ...(holdDb !== null && { close: 10 ** (holdDb / 20) }) }).map(
     (stretch) => ({ from: stretch.start / sampleRate, to: stretch.end / sampleRate })
   );
   const extra = extraPauses(samples, sampleRate, settings, protect)

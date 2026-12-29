@@ -32,6 +32,7 @@ import { laidItem } from './services/motionStore';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
+import { changeTracks as changeSoundTracks, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
 import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
@@ -91,7 +92,7 @@ import {
   readStreamedAudioUrl,
   resegmentAudioBuffer,
 } from './services/audioService';
-import { decodedBuffer, isStreamedAudio, type StreamedAudio, type WaveAudio } from './services/waveform';
+import { decodedBuffer, isStreamedAudio, oneWaveOf, type StreamedAudio, type WaveAudio } from './services/waveform';
 import { closeOriginal, loadOriginal } from './services/originalAudio';
 import { wavWithSilenceBefore } from './services/audioDownloads';
 import { backgroundOf, floatWav, keepBackground } from './services/backgroundStems';
@@ -464,7 +465,7 @@ import {
   RUN_KEY,
 } from './services/projectHistory';
 import { audioParts, hasEdits, isAutoEdit, isClip, lockedLines, measureEdits, moveCopyAudio, originalParts, partLine, spokenSpan, partEnd, partsOf, rebaseEdits, renderSyncEdits, SyncEdits, withoutAudioClips, type AudioFileInfo, type AudioFileRecord, type AudioTrack, type SyncBank, type SyncBankLine, type SyncEditPart } from './services/syncEditService';
-import { DUB_LOCK, audioTimelineEnd, newAudioPlacement, isTrackLane } from './services/syncEditModel';
+import { DUB_LOCK, audioTimelineEnd, newAudioPlacement, isTrackLane, trackOfLane } from './services/syncEditModel';
 import { alignTakeWords, carryCopyAudio, carryTakes, firstWordAt, fitTakeToParts, knownWords, takeFit, phraseLine, phraseOf, pickedTakes, readNeighbours, sayWords, placeTakeChunks, placeTakeLikeSync, playedText, putTake, SYNC_TAKE_ID, takeOnCopy, takesOf, TAKES_PER_ASK, voiceTakes, wordsOnCopies, type SyncTake, type TakeAsk } from './services/syncTakesService';
 import { readRetakePlacement } from './services/retakePlacement';
 import { roomForTake } from './services/takeRoom';
@@ -8421,6 +8422,70 @@ export default function App() {
         aiLiveRef.current.handleSyncEditsChange(edits, `${client}: ${label}`);
         const n = Number((args.change as { line?: number }).line);
         return { line: linesState({ ...ctx, edits })[n - 1], note: 'The dub is made again with this change in a moment.' };
+      }
+      case 'track_clips': {
+        const job = projectFor(args.projectId);
+        const only = { trackId: typeof args.trackId === 'string' ? args.trackId : undefined, from: args.from === undefined ? undefined : Number(args.from), to: args.to === undefined ? undefined : Number(args.to) };
+        const ctxOf = (j: BatchJob) => ({
+          edits: j.syncEdits ?? {},
+          tracks: j.syncAudioTracks ?? [],
+          files: Object.fromEntries((j.syncAudioFiles ?? []).map(({ blob: _blob, ...info }) => [info.id, info as AudioFileInfo])),
+          locked: (j.syncLockedLanes ?? []).flatMap((lane) => trackOfLane(lane) ?? []),
+        });
+        const adding = Array.isArray(args.add) ? (args.add as { start: number; from?: number; length?: number; gainDb?: number; file: { token: string; name: string } }[]) : [];
+        const ops = Array.isArray(args.changes) ? (args.changes as TrackOp[]) : [];
+        if (adding.length === 0 && ops.length === 0) return { tracks: tracksState(ctxOf(job), only) };
+        if (adding.length > 0 && ops.length > 0) throw new Error('Give add or changes, not both in one call.');
+        if (!job.syncBank) throw new Error('This project has no dub yet, so no sound tracks. Run dhvani_app_dub_sync first.');
+        await openForAi(job);
+        await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const latest = () => queueRef.current.find((j) => j.id === job.id) ?? job;
+        /** What the tracks hold where something changed, and the clips there that play over each other. */
+        const after = (ctx: ReturnType<typeof ctxOf>, touched: string[]) => {
+          const over = overlapsOn(ctx, touched);
+          return {
+            tracks: touched.map((id) => tracksState(ctx, { trackId: id })[0]),
+            ...(over.length > 0 ? { overlaps: over.slice(0, 50), overlapNote: `${over.length} place${over.length === 1 ? '' : 's'} where two clips play at once; move or trim them unless that is meant.` } : {}),
+          };
+        };
+        if (adding.length > 0) {
+          const trackName = typeof args.trackName === 'string' ? args.trackName : undefined;
+          // Refused before any file is read.
+          if (only.trackId) openTrack(trackOf(ctxOf(latest()).tracks, only.trackId), ctxOf(latest()).locked);
+          const read = new Map<string, AudioFileInfo | null>();
+          for (const { file: offered } of adding) {
+            if (read.has(offered.token)) continue;
+            const data = await apiGetAudio(`/agent/app/media/${encodeURIComponent(offered.token)}`);
+            const file = new File([data], offered.name, { type: data.type || '' });
+            const [info] = mediaKindOf(file) === 'audio' ? await aiLiveRef.current.handleImportTrackAudio([file]) : [];
+            read.set(offered.token, info ?? null);
+          }
+          const failed = [...new Set(adding.filter(({ file }) => !read.get(file.token)).map(({ file }) => file.name))];
+          const good = adding.flatMap(({ file, start, from, length, gainDb }) => {
+            const info = read.get(file.token);
+            return info ? [{ file: info, start: Number(start), from, length, gainDb }] : [];
+          });
+          if (good.length === 0) throw new Error(`${failed.join(', ')} could not be read as audio.`);
+          const now = ctxOf(latest());
+          const laid = layClips(now, { trackId: only.trackId, trackName }, good);
+          aiLiveRef.current.handleSyncEditsChange(laid.edits, `${client}: add ${good.length === 1 ? 'a clip' : `${good.length} clips`} on ${laid.track.name}`, laid.tracks);
+          return { added: laid.clipIds, trackId: laid.track.id, ...(failed.length > 0 ? { failed, failedNote: 'These files could not be read as audio; the others are on the track.' } : {}), ...after({ ...now, files: { ...now.files, ...Object.fromEntries(good.map(({ file }) => [file.id, file])) }, edits: laid.edits, tracks: laid.tracks }, [laid.track.id]) };
+        }
+        const filesReady = () => (latest().syncAudioFiles ?? []).every((file) => trackBuffersRef.current[file.id]);
+        if (ops.some((op) => op?.op === 'splitAtPauses')) await waitFor(filesReady, 60_000);
+        const now = ctxOf(latest());
+        const done = changeSoundTracks(
+          {
+            ...now,
+            samplesOf: (id) => {
+              const buffer = trackBuffersRef.current[id];
+              return buffer ? { samples: oneWaveOf(buffer), sampleRate: buffer.sampleRate } : null;
+            },
+          },
+          ops
+        );
+        aiLiveRef.current.handleSyncEditsChange(done.edits, `${client}: ${done.label}`, done.tracks);
+        return { done: ops.length, ...after({ ...now, edits: done.edits, tracks: done.tracks }, done.touched) };
       }
       case 'audio_levels': {
         const job = projectFor(args.projectId);

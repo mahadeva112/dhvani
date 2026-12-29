@@ -292,6 +292,22 @@ export const isStreamedAudio = (audio: WaveAudio | null | undefined): audio is S
 export const decodedBuffer = (audio: WaveAudio | null | undefined): AudioBuffer | null =>
   !audio || isStreamedAudio(audio) ? null : audio;
 
+const oneWaves = new WeakMap<AudioBuffer, Float32Array>();
+/** A buffer as one wave: of a stereo file the louder side at each moment, so a sound on one side only is never read as silence. */
+export const oneWaveOf = (buffer: AudioBuffer): Float32Array => {
+  if (buffer.numberOfChannels < 2) return buffer.getChannelData(0);
+  let wave = oneWaves.get(buffer);
+  if (!wave) {
+    wave = buffer.getChannelData(0).slice();
+    for (let c = 1; c < buffer.numberOfChannels; c++) {
+      const side = buffer.getChannelData(c);
+      for (let i = 0; i < wave.length; i++) if (Math.abs(side[i]) > Math.abs(wave[i])) wave[i] = side[i];
+    }
+    oneWaves.set(buffer, wave);
+  }
+  return wave;
+};
+
 export const quantize = (v: number) => Math.max(-Q, Math.min(Q, Math.round(v * Q)));
 
 /**
