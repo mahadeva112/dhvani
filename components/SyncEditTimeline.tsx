@@ -58,6 +58,7 @@ import {
 import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineGrid, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { timecodeFps } from '../services/timecode';
 import { bladeTime, type SnapMark } from '../services/clipEdit';
+import { cutRun, meetAtCut, moveCut, partsBeside, pullEdge } from '../services/cutMove';
 import { HeldAfter, type HeldRest } from './HeldAfter';
 import { TrimLine, type TrimLineStore } from './TrimMode';
 
@@ -189,16 +190,16 @@ export type SyncEditStatus = {
 };
 
 /** How close to a line's edge (px) a drag trims or stretches rather than moves. */
-const EDGE_PX = 7;
+const EDGE_PX = 10;
 /**
- * At a cut between two parts, as in DaVinci Resolve: the middle (this many px
- * either side) rolls the cut, and out to CUT_EDGE_PX each side trims its own part.
+ * At a cut between two parts, this many px either side move the cut: its left
+ * side, its middle and its right side alike (user, 2026-12-29). Shift: that
+ * side's part alone.
  */
-const ROLL_PX = 3;
-const CUT_EDGE_PX = 12;
+const CUT_EDGE_PX = 14;
+/** With the Blade, a press moves the cut only past this many px: a hand that shakes still cuts where the line was. */
+const BLADE_DRAG_PX = 4;
 
-/** Two parts of a line closer than this (s) on the timeline and in the line meet at a cut. */
-const SEAM_SECONDS = 0.001;
 /** The band along a line's top (px) where its fade corners and gain are. */
 const TOP_BAND_PX = 10;
 /** The band along a line's top (px) where its round fade knobs can be caught. */
@@ -1339,10 +1340,10 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
   {
     title: 'Timeline',
     keys: [
-      ['B', 'Blade: a click cuts a line there'],
+      ['B', 'Blade: a click cuts a line there, a drag moves the cut'],
       ['N', 'Snap'],
       ['Shift + drag', 'Ripple: push the lines after along'],
-      ['Drag a cut', 'Move it: both parts follow (Shift: one part)'],
+      ['Drag a cut', 'Move it, from either side: at the end of the line it is gone (Shift: one part)'],
       ['Esc while dragging', 'Put it back'],
       ['Shift + M', 'Marker at the playhead (on one: edit it)'],
       ['Shift + ↑  Shift + ↓', 'Previous, next marker'],
@@ -2650,7 +2651,7 @@ export const SyncEditTimeline: React.FC<{
     });
   };
   const bladeLine = () =>
-    blade && bladeAt ? (
+    blade && bladeAt && !drag.current?.seam && hover?.zone !== 'rollLeft' && hover?.zone !== 'rollRight' ? (
       <div aria-hidden="true" data-blade-line="" className="absolute top-0 bottom-0 z-[45] pointer-events-none" style={{ left: bladeAt.x }}>
         <span className={`absolute inset-y-0 border-l border-dashed ${bladeAt.on ? 'border-cyan-300/80' : 'border-white/35'}`} />
         {bladeAt.cut && (
@@ -2777,8 +2778,8 @@ export const SyncEditTimeline: React.FC<{
   /** How the picked parts are named in the history: "line 4", "clip O1", or "3 lines". */
   const groupName = (list: Chunk[]) => (list.length === 1 ? `${list[0].original ? 'clip' : 'line'} ${list[0].label}` : `${list.length} lines`);
 
-  /** The room a part has: from the end of the part before it to the start of the one after, ignoring parts it already overlaps. */
-  const roomOf = (id: string, among: Chunk[] = chunks) => {
+  /** The room a part has: from the end of the part before it to the start of the one after, ignoring parts it already overlaps, and `over`. */
+  const roomOf = (id: string, among: Chunk[] = chunks, over?: Set<string>) => {
     const me = among.find((c) => c.part.id === id);
     if (!me) return { lo: 0, hi: total };
     const start = me.part.start;
@@ -2787,7 +2788,7 @@ export const SyncEditTimeline: React.FC<{
     let hi = Math.max(total, end) + 600;
     for (const other of among) {
       // Each lane's lines make room only for their own: two speakers on their own tracks may talk at once.
-      if (other.part.id === id || other.part.muted || laneOfChunk(other) !== laneOfChunk(me)) continue;
+      if (other.part.id === id || other.part.muted || over?.has(other.part.id) || laneOfChunk(other) !== laneOfChunk(me)) continue;
       const oEnd = partEnd(other.part);
       if (oEnd <= start + 1e-6) lo = Math.max(lo, oEnd);
       else if (other.part.start >= end - 1e-6) hi = Math.min(hi, other.part.start);
@@ -3038,9 +3039,10 @@ export const SyncEditTimeline: React.FC<{
    * and DaVinci Resolve: no tool has to be picked first.
    *
    *   the middle             move (Shift: ripple)        Alt: copy, Alt + Shift: slip
-   *   either edge            trim                        Alt: stretch
-   *   a cut between parts    its middle rolls: both edges move, either side trims its own part
-   *                          (Shift: trim in the middle too)
+   *   either edge            trim, both ways: over the line's own cuts too (Shift: up to them)
+   *                                                      Alt: stretch
+   *   a cut between parts    the cut moves, both parts follow, whichever side is held; at an end
+   *                          of the line it is gone (Shift: trim that side's part alone)
    *   a top corner           fade in / fade out
    *   the top edge between   gain (drag up or down)
    */
@@ -3053,11 +3055,15 @@ export const SyncEditTimeline: React.FC<{
    * REAPER and DaVinci Resolve roll an edit.
    */
   const seamPartner = (chunk: Chunk, side: 'left' | 'right') =>
-    chunks.find((c) => {
-      if (c.part.id === chunk.part.id || c.key !== chunk.key || c.lane !== chunk.lane || c.part.rate !== chunk.part.rate || !!c.part.muted !== !!chunk.part.muted) return false;
-      const [a, b] = side === 'right' ? [chunk.part, c.part] : [c.part, chunk.part];
-      return Math.abs(partEnd(a) - b.start) < SEAM_SECONDS && Math.abs(a.to - b.from) < SEAM_SECONDS;
-    }) ?? null;
+    chunks.find((c) => c.key === chunk.key && c.lane === chunk.lane && (side === 'right' ? meetAtCut(chunk.part, c.part) : meetAtCut(c.part, chunk.part))) ?? null;
+  /** The cut within reach of `clientX`, if one is. */
+  const cutZoneAt = (el: HTMLElement, chunk: Chunk, clientX: number): 'rollLeft' | 'rollRight' | null => {
+    const box = el.getBoundingClientRect();
+    const x = clientX - box.left;
+    const reach = Math.min(CUT_EDGE_PX, box.width / 3);
+    if (x <= reach && seamPartner(chunk, 'left')) return 'rollLeft';
+    return x >= box.width - reach && seamPartner(chunk, 'right') ? 'rollRight' : null;
+  };
 
   const zoneAt = (el: HTMLElement, chunk: Chunk, clientX: number, clientY: number, alt: boolean, shift = false): Zone => {
     if (farView.far && !chunk.file) return 'move';
@@ -3079,10 +3085,8 @@ export const SyncEditTimeline: React.FC<{
       const lineY = 3 + volumeY(chunk.part.gainDb, box.height - NAME_BAND_PX - 6);
       if (y < box.height - NAME_BAND_PX && Math.abs(y - lineY) <= 4 && box.width >= 24 && x > edge && x < box.width - edge && !chunk.part.vol?.length) return 'gain';
     } else if (y <= TOP_BAND_PX && box.width >= 24 && x > edge && x < box.width - edge) return 'gain';
-    // At a cut the edge is wider: its middle rolls, the rest trims this part alone.
-    const cutEdge = Math.min(CUT_EDGE_PX, box.width / 4);
-    if (!alt && seamPartner(chunk, 'left') && x <= cutEdge) return !shift && x <= ROLL_PX ? 'rollLeft' : 'trimLeft';
-    if (!alt && seamPartner(chunk, 'right') && x >= box.width - cutEdge) return !shift && x >= box.width - ROLL_PX ? 'rollRight' : 'trimRight';
+    const cut = alt ? null : cutZoneAt(el, chunk, clientX);
+    if (cut) return !shift ? cut : cut === 'rollLeft' ? 'trimLeft' : 'trimRight';
     if (x <= edge) return alt ? 'stretchLeft' : 'trimLeft';
     if (x >= box.width - edge) return alt ? 'stretchRight' : 'trimRight';
     // Alt copies, as DaVinci Resolve and Premiere duplicate a clip; Alt + Shift slips.
@@ -3111,12 +3115,12 @@ export const SyncEditTimeline: React.FC<{
       : { text: 'Drag anywhere, over other lines too', keys: [['Shift', 'push the rest'], ['Alt', 'copy'], ['Esc', 'put back']] },
     copy: { text: 'Drag to copy: the line stays, a copy goes where you drop it', keys: [['Alt + Shift', 'slip instead'], ['Esc', 'put back']] },
     slip: { text: 'Drag to slip the audio inside' },
-    trimLeft: { text: 'Drag to trim the start', keys: [['Alt', 'stretch']] },
-    trimRight: { text: 'Drag to trim the end', keys: [['Alt', 'stretch']] },
+    trimLeft: { text: 'Drag to trim the start', keys: [['Shift', 'this part alone'], ['Alt', 'stretch']] },
+    trimRight: { text: 'Drag to trim the end', keys: [['Shift', 'this part alone'], ['Alt', 'stretch']] },
     stretchLeft: { text: 'Drag to stretch, pitch kept' },
     stretchRight: { text: 'Drag to stretch, pitch kept' },
-    rollLeft: { text: 'Drag to move the cut: both parts follow', keys: [['either side', 'trim one part'], ['Alt', 'stretch']] },
-    rollRight: { text: 'Drag to move the cut: both parts follow', keys: [['either side', 'trim one part'], ['Alt', 'stretch']] },
+    rollLeft: { text: 'Drag to move the cut: to the end of the line it is gone', keys: [['Shift', 'trim one part'], ['Alt', 'stretch']] },
+    rollRight: { text: 'Drag to move the cut: to the end of the line it is gone', keys: [['Shift', 'trim one part'], ['Alt', 'stretch']] },
     fadeIn: { text: 'Drag to fade in', keys: [['Shift', 'both ends together'], ['Double-click', 'no fade']] },
     fadeOut: { text: 'Drag to fade out', keys: [['Shift', 'both ends together'], ['Double-click', 'no fade']] },
     gain: { text: 'Drag up or down for gain' },
@@ -3137,6 +3141,12 @@ export const SyncEditTimeline: React.FC<{
     next: SyncEdits | null;
     /** A roll: the parts either side of the cut, and the pauses (seconds into the line) the cut snaps to. */
     seam?: { left: Chunk; right: Chunk; pauses: { from: number; to: number }[] };
+    /** The parts whose edges the drag holds now: a cut's two sides, or the part a trim went on into. */
+    held?: { left: string | null; right: string | null };
+    /** Shift on an edge: only this part is trimmed, up to the parts beside it. */
+    alone?: boolean;
+    /** Pressed with the Blade: the edits with the cut made there, for a press let go without a drag. */
+    cut?: { edits: SyncEdits | null; x: number };
     /** A fade dragged with Shift: both ends of the part take the same fade. */
     both?: boolean;
     /** Video edit's level line: the clip's wave area on screen, so the line stays under the pointer. */
@@ -3316,6 +3326,13 @@ export const SyncEditTimeline: React.FC<{
     window.addEventListener('pointercancel', cancel);
   };
 
+  /** A cut as a drag holds it, with the pauses it snaps to: all along the parts it can go over. */
+  const seamOf = (left: Chunk, right: Chunk): NonNullable<Drag['seam']> => {
+    const run = cutRun([left.part, right.part, ...chunks.filter((c) => c.key === left.key && c.part.id !== left.part.id && c.part.id !== right.part.id).map((c) => c.part)], left.part);
+    const audio = left.original ? null : lineSamples(left);
+    return { left, right, pauses: audio ? quietSpans(audio.samples, audio.sr, run[0].from, run[run.length - 1].to) : [] };
+  };
+
   const onLanePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     rootRef.current?.focus({ preventScroll: true });
@@ -3362,9 +3379,26 @@ export const SyncEditTimeline: React.FC<{
     if (keepGroup) setSelectedIds((ids) => [...ids.filter((x) => x !== chunk.part.id), chunk.part.id]);
     else setSelected(chunk.part.id);
     if (blade) {
-      const next = splitAt(committed, chunk, videoBridge?.bladeT?.current ?? t);
-      if (next) commit(next, `Split line ${chunk.label}`);
-      else say('Too close to the edge of the line to cut there.');
+      const at = videoBridge?.bladeT?.current ?? t;
+      const next = splitAt(committed, chunk, at);
+      const near = farView.far && !chunk.file ? null : cutZoneAt(el, chunk, e.clientX);
+      if (!next && !near) return say('Too close to the edge of the line to cut there.');
+      const partner = near && seamPartner(chunk, near === 'rollLeft' ? 'left' : 'right');
+      // A drag moves the cut under the pointer, or the one this press makes; a click cuts.
+      let base = committed;
+      let seam: Drag['seam'];
+      if (partner) seam = seamOf(...(near === 'rollLeft' ? ([partner, chunk] as const) : ([chunk, partner] as const)));
+      else {
+        const parts = partsOf(next, lineOf(chunk), rate);
+        const left = parts.find((p) => p.id === chunk.part.id);
+        const right = left && parts.find((p) => meetAtCut(left, p));
+        if (!next || !left || !right || (farView.far && !chunk.file)) return next ? commit(next, `Split line ${chunk.label}`) : undefined;
+        base = next;
+        seam = seamOf({ ...chunk, part: left }, { ...chunk, part: right });
+        setDraft(next);
+      }
+      drag.current = { seam, zone: near ?? 'rollRight', chunk, among: chunks, base, t0: t, y0: e.clientY, rippled: false, group: [chunk], moved: false, label: '', next: null, cut: { edits: next, x: e.clientX }, held: { left: seam.left.part.id, right: seam.right.part.id } };
+      capture(e);
       return;
     }
     const zone = zoneAt(el, chunk, e.clientX, e.clientY, e.altKey, e.shiftKey);
@@ -3378,9 +3412,7 @@ export const SyncEditTimeline: React.FC<{
     let seam: Drag['seam'];
     if (zone === 'rollLeft' || zone === 'rollRight') {
       const partner = seamPartner(chunk, zone === 'rollLeft' ? 'left' : 'right')!;
-      const [left, right] = zone === 'rollLeft' ? [partner, chunk] : [chunk, partner];
-      const audio = chunk.original ? null : lineSamples(left);
-      seam = { left, right, pauses: audio ? quietSpans(audio.samples, audio.sr, left.part.from, right.part.to) : [] };
+      seam = zone === 'rollLeft' ? seamOf(partner, chunk) : seamOf(chunk, partner);
     }
     const takes = keepGroup ? group : [chunk];
     const copied = zone === 'copy' ? withCopies(committed, takes) : null;
@@ -3399,6 +3431,8 @@ export const SyncEditTimeline: React.FC<{
       moved: false,
       label: '',
       next: null,
+      alone: (zone === 'trimLeft' || zone === 'trimRight') && e.shiftKey,
+      ...(seam && { held: { left: seam.left.part.id, right: seam.right.part.id } }),
       both: (zone === 'fadeIn' || zone === 'fadeOut') && e.shiftKey,
       ...(zone === 'gain' && compactVideo && (() => {
         const box = el.getBoundingClientRect();
@@ -3461,7 +3495,7 @@ export const SyncEditTimeline: React.FC<{
       const under = over && !lockedParts.has(over.chunk.part.id) ? over : null;
       if (under) pointerTime.current = { id: under.chunk.part.id, at: timeAt(e.clientX) };
       else pointerTime.current = null;
-      const zone = under && !blade ? zoneAt(under.el, under.chunk, e.clientX, e.clientY, e.altKey, e.shiftKey) : null;
+      const zone = !under ? null : blade ? (farView.far && !under.chunk.file) || e.shiftKey ? null : cutZoneAt(under.el, under.chunk, e.clientX) : zoneAt(under.el, under.chunk, e.clientX, e.clientY, e.altKey, e.shiftKey);
       const next = under && zone ? { id: under.chunk.part.id, zone } : null;
       if (next?.id !== hover?.id || next?.zone !== hover?.zone) setHover(next);
       return;
@@ -3469,12 +3503,11 @@ export const SyncEditTimeline: React.FC<{
     const t = timeAt(e.clientX);
     const dt = t - d.t0;
     const dy = e.clientY - d.y0;
-    if (!d.moved && Math.abs(dt) < windowSeconds / 2000 && Math.abs(dy) < 2) return;
+    if (!d.moved && (d.cut ? Math.abs(e.clientX - d.cut.x) < BLADE_DRAG_PX : Math.abs(dt) < windowSeconds / 2000 && Math.abs(dy) < 2)) return;
     d.moved = true;
     const { chunk, base, zone } = d;
     const part = chunk.part;
     const line = lineOf(chunk);
-    const { lo, hi } = roomOf(part.id, d.among);
     const laneBox = laneRef.current!.getBoundingClientRect();
     let next: SyncEdits = base;
     let text = '';
@@ -3543,57 +3576,65 @@ export const SyncEditTimeline: React.FC<{
       // Slipping needs audio hidden past a trimmed edge, as in REAPER.
       text = span >= lineSeconds(chunk) - 1e-6 ? 'nothing to slip: trim an edge first, then slip' : `slip ${formatShift(from - part.from)}`;
     } else if ((zone === 'rollLeft' || zone === 'rollRight') && d.seam) {
-      // Roll: the cut moves and both parts follow it, so nothing is lost or heard twice.
+      // The cut moves and both parts follow it, so nothing is lost or heard twice; at an end of the line it is gone.
       const { left, right, pauses } = d.seam;
       const a = left.part;
-      const b = right.part;
+      const parts = partsOf(base, lineOf(left), rate);
+      const run = cutRun(parts, parts.find((p) => p.id === a.id) ?? a);
+      const ends = [run[0].start, partEnd(run[run.length - 1])];
       const cut0 = partEnd(a);
       const inLine = (t: number) => a.from + (t - a.start) * a.rate;
       const onTimeline = (s: number) => a.start + (s - a.from) / a.rate;
-      let cut = cut0 + dt;
-      // The middle of the nearest pause first, within twice the snap reach: that is where a cut was meant to go.
+      const cut = cut0 + dt;
+      // The middle of the nearest pause first, within twice the snap reach: that is where a cut was meant to go. The line's own ends hold as far.
       const reach = ((2 * SNAP_PX) / laneBox.width) * windowSeconds;
-      const pause = snap
-        ? pauses.map((p) => onTimeline((p.from + p.to) / 2)).filter((t) => Math.abs(t - cut) <= reach).sort((x, y) => Math.abs(x - cut) - Math.abs(y - cut))[0]
+      const near = snap
+        ? [...ends.map((at) => ({ at, label: '' })), ...pauses.map((p) => ({ at: onTimeline((p.from + p.to) / 2), label: 'pause' }))]
+            .filter((x) => Math.abs(x.at - cut) <= reach)
+            .sort((x, y) => Math.abs(x.at - cut) - Math.abs(y.at - cut))[0]
         : undefined;
-      if (pause !== undefined) snapped = { at: pause, label: 'pause' };
+      if (near) snapped = near;
       else {
-        const hit = snapNear([{ t: cut, kinds: ANY_SNAP }], new Set([a.id, b.id]));
+        const hit = snapNear([{ t: cut, kinds: ANY_SNAP }], new Set([a.id, right.part.id]));
         if (hit) snapped = hit;
       }
       const wanted = snapped ? snapped.at : cut;
-      cut = clamp(wanted, a.start + MIN_PART_SECONDS, partEnd(b) - MIN_PART_SECONDS);
-      if (cut !== wanted) snapped = null;
-      const at = inLine(cut);
-      next = replacePart(base, left, { ...a, to: at, fadeOut: Math.min(a.fadeOut, (at - a.from) / a.rate / 2) });
-      next = replacePart(next, right, { ...b, start: cut, from: at, fadeIn: Math.min(b.fadeIn, (b.to - at) / b.rate / 2) });
-      d.label = `Move the cut between ${left.label} and ${right.label}`;
-      const where = snapped ? ` · snap: ${snapped.label}` : pauses.some((p) => at > p.from && at < p.to) ? ' · in a pause' : !chunk.original && bankBuffer ? ' · through sound' : '';
-      text = `cut ${formatShift(cut - cut0)}${where}`;
-    } else if (zone === 'trimLeft') {
-      const hit = snapNear([{ t: part.start + dt, kinds: ANY_SNAP }], part.id);
-      let start = clamp(part.start + dt + (hit?.delta ?? 0), lo, partEnd(part) - MIN_PART_SECONDS);
-      let from = part.from + (start - part.start) * part.rate;
-      if (from < 0) {
-        from = 0;
-        start = part.start - part.from / part.rate;
-      }
-      next = replacePart(base, chunk, { ...part, start, from, fadeIn: Math.min(part.fadeIn, (part.to - from) / part.rate / 2) });
+      const moved = moveCut(parts, a.id, wanted);
+      if (!moved) return;
+      if (Math.abs(moved.at - wanted) > 1e-6 || moved.gone) snapped = null;
+      next = withParts(base, left.key, moved.parts);
+      d.held = { left: moved.left, right: moved.right };
+      const at = inLine(moved.at);
+      const line = left.label.replace(/[a-z]+$/, '').trim() || left.label;
+      d.label = moved.gone ? `Take the cut out of ${left.original ? 'clip' : 'line'} ${line}` : left.label === right.label ? `Split line ${left.label}` : `Move the cut between ${left.label} and ${right.label}`;
+      const where = moved.gone ? ' · no cut left here' : snapped ? ` · snap: ${snapped.label}` : pauses.some((p) => at > p.from && at < p.to) ? ' · in a pause' : !chunk.original && bankBuffer ? ' · through sound' : '';
+      text = `cut ${formatShift(moved.at - cut0)}${where}`;
+    } else if (zone === 'trimLeft' || zone === 'trimRight') {
+      // Out, the hidden sound comes back, over the line's own next part; in, past this part into the next. Never over another line.
+      const side = zone === 'trimLeft' ? 'start' : 'end';
+      const edge0 = side === 'start' ? part.start : partEnd(part);
+      const parts = partsOf(base, line, rate);
+      const beside = partsBeside(parts, part);
+      const own = new Set(d.alone ? [] : [...beside.before, ...beside.after].map((p) => p.id));
+      const hit = snapNear([{ t: edge0 + dt, kinds: ANY_SNAP }], part.id);
+      const pulled = pullEdge(parts, part.id, side, edge0 + dt + (hit?.delta ?? 0), { ...roomOf(part.id, d.among, own), seconds: lineSeconds(chunk) }, d.alone);
+      if (!pulled) return;
+      next = withParts(base, chunk.key, pulled.parts);
+      d.held = side === 'start' ? { left: null, right: pulled.id } : { left: pulled.id, right: null };
       if (hit) snapped = hit;
-      d.label = `Trim the start of line ${chunk.label}`;
-      // A clip of the original says where in the original it now starts, as its own time.
-      text = `${chunk.original && !chunk.file ? `Original from ${formatTime(from)}` : `${Math.round(from * 1000)} ms off the start`}${snapped ? ` · snap: ${snapped.label}` : ''}`;
-    } else if (zone === 'trimRight') {
-      const hit = snapNear([{ t: partEnd(part) + dt, kinds: ANY_SNAP }], part.id);
-      const end = clamp(partEnd(part) + dt + (hit?.delta ?? 0), part.start + MIN_PART_SECONDS, hi);
-      const to = clamp(part.from + (end - part.start) * part.rate, part.from + MIN_PART_SECONDS * part.rate, lineSeconds(chunk));
-      next = replacePart(base, chunk, { ...part, to, fadeOut: Math.min(part.fadeOut, (to - part.from) / part.rate / 2) });
-      if (hit) snapped = hit;
-      d.label = `Trim the end of line ${chunk.label}`;
-      text = `${chunk.original && !chunk.file ? `Original until ${formatTime(to)}` : `${Math.round((lineSeconds(chunk) - to) * 1000)} ms off the end`}${snapped ? ` · snap: ${snapped.label}` : ''}`;
+      d.label = `Trim the ${side} of line ${chunk.label}`;
+      const at = part.from + (pulled.at - part.start) * part.rate;
+      const taken = parts.length - pulled.parts.length;
+      // A clip of the original says where in the original it now starts or ends, as its own time.
+      text = `${
+        chunk.original && !chunk.file
+          ? `Original ${side === 'start' ? 'from' : 'until'} ${formatTime(at)}`
+          : `${Math.max(0, Math.round((side === 'start' ? at : lineSeconds(chunk) - at) * 1000))} ms off the ${side}`
+      }${taken > 0 ? ` · ${taken} part${taken > 1 ? 's' : ''} taken in` : ''}${snapped ? ` · snap: ${snapped.label}` : ''}`;
     } else {
       // Stretch: the edge dragged moves, the other stays where it is.
       const span = part.to - part.from;
+      const { lo, hi } = roomOf(part.id, d.among);
       const right = zone === 'stretchRight';
       const hit = snapNear([{ t: (right ? partEnd(part) : part.start) + dt, kinds: ANY_SNAP }], part.id);
       const moved = (right ? partEnd(part) : part.start) + dt + (hit?.delta ?? 0);
@@ -3728,11 +3769,20 @@ export const SyncEditTimeline: React.FC<{
     setHud(null);
     setSnapLine(null);
     stopEdgeScroll();
+    if (d?.cut && !d.moved) {
+      // The Blade, pressed and let go: a cut there.
+      setDraft(null);
+      if (d.cut.edits) commit(d.cut.edits, `Split line ${d.chunk.label}`);
+      else say('Too close to the edge of the line to cut there.');
+      return;
+    }
+    // A cut made and dragged in one go is told from the line as it was before it.
+    const from = d?.cut ? committed : d?.base;
     // A drag that changed nothing (a slip with nothing to slip, a move against a wall) leaves no step.
     const changed =
       d?.next &&
-      (bank.lines.some((line) => JSON.stringify(partsOf(d.next, line, rate)) !== JSON.stringify(partsOf(d.base, line, rate))) ||
-        originalsOf(d.next) !== originalsOf(d.base));
+      (bank.lines.some((line) => JSON.stringify(partsOf(d.next, line, rate)) !== JSON.stringify(partsOf(from, line, rate))) ||
+        originalsOf(d.next) !== originalsOf(from));
     if (d?.moved && d.next && changed) commit(d.next, d.label || `Edit line ${d.chunk.label}`);
     // Committed edits reach the live dub with the job's; a drag that changed nothing puts it back.
     else if (d?.moved) onDraftRef.current?.(null);
@@ -5935,15 +5985,25 @@ export const SyncEditTimeline: React.FC<{
   const originalSpans = useMemo(() => originalClips.map(({ n, from, to }) => ({ from, to, color: clipsByLine ? hueOf(n) : DAVINCI_AUDIO })), [originalClips, clipsByLine]);
   const originalParts = useMemo<PassagePart[]>(() => originalClips.map(({ n, from, to }) => ({ from, to, line: n, hue: clipsByLine ? hueOf(n) : null })), [originalClips, clipsByLine]);
   const statusColor = (chunk: Chunk) => (chunk.original ? laneHue(chunk) : landing(chunk.unit, tolerance).color);
-  const laneCursor = blade || rangeTool ? 'crosshair' : drag.current ? ZONE_CURSOR[drag.current.zone] : hover ? ZONE_CURSOR[hover.zone] : 'default';
+  const overCut = blade && !rangeTool && (drag.current?.seam || hover?.zone === 'rollLeft' || hover?.zone === 'rollRight');
+  const laneCursor = overCut ? ZONE_CURSOR.rollLeft : blade || rangeTool ? 'crosshair' : drag.current ? ZONE_CURSOR[drag.current.zone] : hover ? ZONE_CURSOR[hover.zone] : 'default';
   /** A cut being pointed at or rolled lights the edge across it too, so both parts read as one cut. */
   const seamLit = (() => {
-    const active = drag.current ?? hover;
-    if (!active || (active.zone !== 'rollLeft' && active.zone !== 'rollRight')) return null;
-    const own = chunkOf('chunk' in active ? active.chunk.part.id : active.id);
-    const partner = own && seamPartner(own, active.zone === 'rollLeft' ? 'left' : 'right');
-    return partner ? { id: partner.part.id, zone: active.zone === 'rollLeft' ? ('rollRight' as const) : ('rollLeft' as const) } : null;
+    if (drag.current) return null;
+    if (!hover || (hover.zone !== 'rollLeft' && hover.zone !== 'rollRight')) return null;
+    const own = chunkOf(hover.id);
+    const partner = own && seamPartner(own, hover.zone === 'rollLeft' ? 'left' : 'right');
+    return partner ? { id: partner.part.id, zone: hover.zone === 'rollLeft' ? ('rollRight' as const) : ('rollLeft' as const) } : null;
   })();
+  /** What a drag or the pointer does to a part's edge, lit on it. A cut or a trim that went on into another part lights that one. */
+  const zoneOf = (id: string): Zone | null => {
+    const d = drag.current;
+    if (d?.held) {
+      const roll = Boolean(d.seam);
+      return id === d.held.left ? (roll ? 'rollRight' : 'trimRight') : id === d.held.right ? (roll ? 'rollLeft' : 'trimLeft') : null;
+    }
+    return hover?.id === id ? hover.zone : d?.chunk.part.id === id ? d.zone : seamLit?.id === id ? seamLit.zone : null;
+  };
   const currentUnit = current ? unitByKey.get(current.key) : undefined;
   const currentLocked = current ? committed[current.key]?.locked ?? false : false;
   /** The picked line's start, speed, gain and fades: in a row on the line bar, or stacked in its properties. */
@@ -6176,8 +6236,7 @@ export const SyncEditTimeline: React.FC<{
               const n = laneOfChunk(chunk);
               const slot = stacked.get(part.id);
               const half = slot === undefined ? null : (laneHeights[n] - 10) / 2;
-              const zone =
-                hover?.id === part.id ? hover.zone : drag.current?.chunk.part.id === part.id ? drag.current.zone : seamLit?.id === part.id ? seamLit.zone : null;
+              const zone = zoneOf(part.id);
               return (
                 <ClipBox
                   key={part.id}
@@ -6201,7 +6260,7 @@ export const SyncEditTimeline: React.FC<{
                   details={false}
                   cuts={tightenPreview?.cutsByPart.get(part.id)}
                   zone={zone}
-                  tool={blade || rangeTool}
+                  tool={(blade && zone === null) || rangeTool}
                   shown={shownOf(part)}
                   pro
                   far={farView.far && !chunk.file}
@@ -8153,7 +8212,9 @@ export const SyncEditTimeline: React.FC<{
             <span aria-live="polite" className="truncate min-w-0 text-[12px] text-amber-300">{toast}</span>
           ) : (
             (() => {
-              const hint: Hint | null = blade
+              const hint: Hint | null = overCut
+                ? { text: 'Drag to move the cut', keys: [['Click', 'cut here'], ['B', 'blade off']] }
+                : blade
                 ? { text: compactVideo ? 'Click to cut where the line is' : 'Click a line to cut it', keys: [...(compactVideo ? [['Shift', 'every track'], ['Alt', 'no snap']] as [string, string][] : []), ['B', 'blade off']] }
                 : hover && farView.far && !hoverOnFile && group.length <= 1
                   ? { text: 'Click to pick the line', keys: [['Ctrl + scroll', 'zoom in to move or trim it']] }
