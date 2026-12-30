@@ -5,6 +5,17 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.1',
+    changes: [
+      'In Video edit the main video (V1) fades in from black and out to it: drag the white handle in a top corner of the video, or of any piece of it, inwards. Or set Fade in and Fade out in the Inspector. Clips over it and the sound stay as they are.',
+      'Every track is in sight when Video edit opens: the timeline takes the height its tracks need, and with less room they all get a little smaller. What you size by hand stays; Fit tracks puts it back.',
+      'Video edit plays smoothly with clips over V1, and heavy parts are made ready by themselves while you do nothing. A line on the ruler shows them: red is still to be made, blue is ready.',
+      'The playhead is heard while you drag it (Shift + S turns it off), and a sound meter always stands beside the timeline.',
+      'Color, and Mix under Audio, are pages of their own in Video edit. Esc goes back.',
+      'Export has H.265 10-bit. Light copies of big videos in Media are kept when Dhvani closes.',
+    ],
+  },
+  {
     version: '1.7.0',
     changes: [
       'In Audio edit, the project list and the box with Restart now open in front of the timeline. They used to open behind it. The same goes for every menu of the top bar, on every step.',

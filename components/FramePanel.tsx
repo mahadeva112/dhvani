@@ -5,6 +5,7 @@ import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
 import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLooks';
+import { fadeLevel, type PlacedFade } from '../services/v1Fades';
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { PersonGrade } from './PersonGrade';
@@ -19,6 +20,7 @@ import { sourceAt } from '../services/v1Runs';
 import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 
 const NO_CUT_FX: CutFx[] = [];
+const NO_FADES: PlacedFade[] = [];
 const NO_REMOVED: { start: number; end: number }[] = [];
 
 /*
@@ -58,13 +60,15 @@ export const FramedPicture: React.FC<{
   removed?: readonly { start: number; end: number }[];
   /** V1's effects over stretches of it, on the video alone. */
   fx?: V1Fx[];
+  /** V1's fades, on its own picture: what is over it stays. */
+  fades?: PlacedFade[];
   /** Grows as the person is cut out of V1's frames ahead of play. */
   personVersion?: number;
   /** V1's Smooth Cuts, with the frames made for them. */
   smoothCuts?: SmoothCut[];
   /** Stretches of V1 that play from their render, laid over V1's own picture; none of what is in them is drawn again. */
   rendered?: { node: React.ReactNode; spans: { start: number; end: number }[] } | null;
-}> = ({ video, clock, frame, videoSize, onAspect, insert, insertOver, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = NO_CUT_FX, removed = NO_REMOVED, fx, personVersion = 0, smoothCuts = [], rendered = null }) => {
+}> = ({ video, clock, frame, videoSize, onAspect, insert, insertOver, looks = [], move = null, moveKeys = null, children, pictureOff = false, compare = false, cutFx = NO_CUT_FX, removed = NO_REMOVED, fx, fades = NO_FADES, personVersion = 0, smoothCuts = [], rendered = null }) => {
   const smooth = useRef<{ draw: (t: number) => ImageBitmap | null }>(null);
   const smoothUp = useRef<ImageBitmap | null>(null);
   const runs = useContext(V1RunsContext);
@@ -134,6 +138,11 @@ export const FramedPicture: React.FC<{
     lastTime.current = t;
     smoothUp.current = smooth.current?.draw(t) ?? null;
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
+    if (mover.current) {
+      const level = fades.length > 0 ? fadeLevel(fades, t) : 1;
+      const dark = level < 0.999 ? `brightness(${level.toFixed(3)})` : '';
+      if (mover.current.style.filter !== dark) mover.current.style.filter = dark;
+    }
     if (graded.current && whole.current) {
       // Looks one over another (an adjustment clip over a grade) each draw on what the one before made, as the MP4 does.
       const on = looksAt(looks, t).filter((l) => !l.only);

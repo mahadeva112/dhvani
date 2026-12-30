@@ -4,6 +4,7 @@ import { ChevronsLeft, ChevronsRight, Maximize2, Pause, Play, ZoomIn, ZoomOut } 
 import { ranOffRight, zoomHold } from '../services/playheadFollow';
 import { withAlpha } from './lineColors';
 import { useLiveFrame, useLiveTime } from './useLiveTime';
+import { scrub } from '../services/scrubSound';
 
 /**
  * Controls for the sync timelines (the preview's and the report's): zoom and
@@ -649,7 +650,7 @@ export const TimelineRuler: React.FC<{
     onSeek(timeAt(e.clientX));
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (scrubbing.current) onSeek(timeAt(e.clientX));
+    if (scrubbing.current) scrub(() => onSeek(timeAt(e.clientX)));
   };
   const endScrub = () => {
     if (!scrubbing.current) return;

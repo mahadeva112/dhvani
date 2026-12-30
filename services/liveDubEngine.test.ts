@@ -218,3 +218,28 @@ test('a line deleted while it plays at 1.5x stops there, and the next one is sti
   assert.deepEqual(sources.map((s) => s.stoppedAt), [1.01, null]);
   engine.dispose();
 });
+
+test('a playhead being dragged is heard: a moment of what is under it, the one before let go', () => {
+  const { ctx, started, sources } = fakeContext();
+  const bank = ctx.createBuffer(1, 6000, 1000) as unknown as AudioBuffer;
+  const engine = new LiveDubEngine(ctx as unknown as AudioContext, {} as AudioNode, bank);
+  engine.setOriginal(ctx.createBuffer(1, 60000, 1000) as unknown as AudioBuffer);
+  engine.setClips([clipAt(3, 2, 0), clipAt(10, 1, 2)]);
+  engine.grain(1);
+  assert.equal(started.length, 0, 'nothing is there');
+  engine.grain(3.5);
+  assert.equal(started.length, 1);
+  assert.equal(sources.length, 1);
+  // The original's own stretch comes along when its element plays it; alone when the player is on the original.
+  const bed = { ...clipAt(0, 10, 0), id: 'bed', original: true, bed: true };
+  engine.grain(3.6, [bed]);
+  assert.equal(started.length, 3);
+  engine.grain(3.7, [bed], true);
+  assert.equal(started.length, 4);
+  // While the timeline plays, a drag seeks and plays on: no moments of their own.
+  engine.follow(3);
+  const playing = started.length;
+  engine.grain(3.5);
+  assert.equal(started.length, playing);
+  engine.dispose();
+});

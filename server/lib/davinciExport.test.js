@@ -8,6 +8,7 @@ import { buffer } from 'node:stream/consumers';
 import { pcmToWav } from './wav.js';
 import {
   buildFcpxml,
+  fadeKeys,
   cutClips,
   insertChains,
   fcpTime,
@@ -813,4 +814,16 @@ test("V1's pieces rearranged: each a clip where it is, reading its own place in 
   // With a piece left out of the export too, from 1 s to 2 s: the clip in two, the rest that much earlier.
   const cut = make({ cut: { start: 0, end: 10, removed: [{ start: 1, end: 2 }] } });
   assert.deepEqual([...cut.matchAll(/<asset-clip ref="s1"[^>]*offset="(\d+)\/25s" start="(\d+)(?:\/25)?s" duration="(\d+)\/25s"/g)].map((m) => m.slice(1).map(Number)), [[90000, 150, 25], [90025, 200, 50], [90125, 0, 100]]);
+});
+
+test('V1 fades go to Resolve as opacity keyframes, black between a fade out and the next piece', () => {
+  const placed = [{ side: 'in', start: 0, end: 1, until: 1 }, { side: 'out', start: 4, end: 5, until: 6 }];
+  assert.deepEqual(fadeKeys(placed, 0, 10, 0.04).filter((k) => [0, 1, 4, 5, 6, 10].includes(k.t)).map((k) => [k.t, k.v]), [[0, 0], [1, 1], [4, 1], [5, 0], [6, 1], [10, 1]]);
+  assert.equal(fadeKeys(placed, 0, 10, 0.04).find((k) => Math.abs(k.t - 5.96) < 1e-6).v, 0);
+  // A clip that ends where the fade does ends black; one with no fade on it gets nothing.
+  assert.equal(fadeKeys(placed, 0, 5, 0.04).at(-1).v, 0);
+  assert.equal(fadeKeys(placed, 7, 3, 0.04), null);
+  const xml = (videoTransform) => buildFcpxml({ title: 'Fades', fps: '25', tracks: [], video: { file: '/x/v.mp4', duration: 10, width: 1920, height: 1080 }, videoTransform });
+  assert.match(xml({ placed }), /<adjust-blend amount="0">[\s\S]*<keyframe time="[^"]*" value="1"/);
+  assert.doesNotMatch(xml({}), /adjust-blend/);
 });

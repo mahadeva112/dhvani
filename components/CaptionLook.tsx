@@ -29,6 +29,7 @@ import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, t
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
+import { filled } from './rangeFill';
 
 /** What the overlay needs to cut the speaker out of the picture for texts on T2. */
 export interface PersonCut {
@@ -885,7 +886,7 @@ const Range: React.FC<{ value: number; min: number; max: number; step: number; o
       <span className={label}>{text}</span>
       <span className="font-mono text-[11px] text-slate-300 tabular-nums">{shown}</span>
     </span>
-    <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-indigo-500" aria-label={text} />
+    <input type="range" style={filled(value, min, max)} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="w-full accent-indigo-500" aria-label={text} />
   </label>
 );
 

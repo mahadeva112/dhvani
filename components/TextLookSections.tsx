@@ -8,6 +8,7 @@ import { FontScriptNote, FontSelect } from './FontSelect';
 import { InspectorCard, InspectorToggle } from './InspectorCard';
 import { RowTail } from './RowTail';
 import { WEIGHTS, type ShadeLayers, type TextShade } from '../services/textShade';
+import { filled } from './rangeFill';
 
 /*
  * The fine look of a text or a caption in the Inspector, laid out as
@@ -137,6 +138,7 @@ export const LookSlider: React.FC<{
       max={max}
       step={step}
       value={value * scale}
+      style={filled(value * scale, min, max)}
       onChange={(e) => onChange(Number(e.target.value) / scale)}
       aria-label={label}
       className="flex-1 min-w-0 accent-violet-500"

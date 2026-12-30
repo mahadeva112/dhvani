@@ -27,6 +27,7 @@ import {
   Flag,
   ListChecks,
   FoldHorizontal,
+  Headphones,
   History,
   Link2,
   Loader2,
@@ -72,6 +73,9 @@ import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, is
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
 import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
+import { scrubSoundOn, setScrubSound, useScrubSound } from '../services/scrubSound';
+import type { CacheSpan } from '../services/renderCache';
+import { CacheLine } from './CacheLine';
 import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, TRACK_TONES, clipColoursOf, hueOf, mixHex, type TrackTone, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -79,6 +83,7 @@ import { copiedNow, fromElsewhere, setCopied, type CopiedPart, type CopiedStretc
 import { keepView, viewToRestore } from '../services/openProjects';
 import type { CopyDesk } from './copyDesk';
 import { alignTakeWords } from '../services/syncTakesService';
+import { dividerAt, fitTracks, roomForTracks, type FitTrack } from '../services/trackFit';
 import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
 import { wordsInTakeRange, type TakeWord } from '../services/takeRange';
@@ -346,6 +351,13 @@ const CAPTIONS_PART_KEY = 'dhvani.videoEdit.captionsHeight';
 /** The least the divider under the subtitles leaves on either side of it (px). */
 const MIN_CAPTIONS_PART_PX = 24;
 const MIN_PICTURE_PART_PX = 36;
+/** Where a project keeps how far the divider between the picture's tracks and the sound's was dragged, beside its tracks' heights. */
+const DIVIDER_KEY = '\u0000divider';
+/** The empty strip over the subtitle tracks and over the video tracks (index.css), and each divider's height, px. */
+const PART_STRIP_PX = 12;
+const DIVIDER_PX = 5;
+/** Under the last sound track, for its height's grip: without it the part would scroll by that much. */
+const SOUND_FOOT_PX = 4;
 const VIDEO_END_GUTTER = 0.08;
 /** Edit timing, on the whole track: a little room after the last clip, so its end is in sight. */
 const TIMING_END_GUTTER = 0.04;
@@ -497,6 +509,8 @@ const sameEdits = (a: SyncEdits | null | undefined, b: SyncEdits | null | undefi
 
 /** Height of the darker band along a clip's foot that carries its name. */
 const NAME_BAND_PX = 16;
+/** The name's band on a clip `px` tall: none on a thin one, where it would leave no room for the wave. */
+const bandOf = (px: number) => (px >= 36 ? NAME_BAND_PX : 0);
 
 /** A part's level at `at` seconds into it as played: its gain, and its fades at the ends. */
 const levelAt = ({ from, to, rate, gainDb, fadeIn, fadeOut }: SyncEditPart) => {
@@ -558,7 +572,7 @@ const PartWave: React.FC<{
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
       const top = 3;
-      const height = h - NAME_BAND_PX - 6;
+      const height = h - bandOf(h) - 6;
       if (height <= 0) return;
       // The centre line and the half-height guides, faint, so silence still reads as part of the clip.
       const hair = 1 / dpr;
@@ -595,7 +609,7 @@ const PartWave: React.FC<{
       });
       // The fades, plain as REAPER's (2026-12-10): the faded end darkens, and a thin light line shows the ramp.
       const ceiling = 0;
-      const bottom = h - NAME_BAND_PX;
+      const bottom = h - bandOf(h);
       const x = (at: number) => ((at - a) / (b - a)) * w;
       const shade = (x0: number, x1: number) => {
         const fill = ctx.createLinearGradient(x0, 0, x1, 0);
@@ -782,6 +796,7 @@ const ClipBox = React.memo<ClipBoxProps>(
     const showOffset = showDetails && offset != null && line && part.from <= line.lead + 1e-6;
     const tags = showDetails && [part.rate !== 1 && `${Math.round(part.rate * 100)}%`, part.gainDb !== 0 && `${part.gainDb > 0 ? '+' : ''}${part.gainDb.toFixed(1)} dB`].filter(Boolean).join(' · ');
     const lit = (picked || zone !== null) && !tool;
+    const band = bandOf(laneHeight - 10);
     /** Split at pauses / Tighten silences: what would be cut, or where it splits. */
     const cutMarks = cuts?.map((cut) => (
       <span
@@ -846,11 +861,11 @@ const ClipBox = React.memo<ClipBoxProps>(
           <span
             aria-hidden="true"
             className={`absolute inset-x-0 pointer-events-none ${zone === 'gain' ? 'h-[2px] bg-sky-300' : 'h-px bg-white/80'}`}
-            style={{ top: `calc(3px + (100% - ${NAME_BAND_PX + 6}px) * ${volumeY(part.gainDb, 1).toFixed(4)})` }}
+            style={{ top: `calc(3px + (100% - ${band + 6}px) * ${volumeY(part.gainDb, 1).toFixed(4)})` }}
           />
         )}
         {/* The name along the foot, as DaVinci's clips (Video edit, Mock D 2026-12-18): number · what is said, cut off with … */}
-        <span
+        {band > 0 && <span
           className={`absolute inset-x-0 bottom-0 ${pro ? 'text-[11px] px-1.5 leading-[16px]' : 'text-[10.5px] px-1 leading-none'} flex items-center gap-1 overflow-hidden whitespace-nowrap font-medium pointer-events-none`}
           // Always white: the band is a dark shade of the line's colour in either theme (Light turns text-white black).
           style={{ height: NAME_BAND_PX, background: pro ? timelineClipOf(hue).band : shadeOf(hue, 0.38), color: 'rgba(255,255,255,0.92)' }}
@@ -862,7 +877,7 @@ const ClipBox = React.memo<ClipBoxProps>(
           {tags && <span className="font-normal text-slate-300">· {tags}</span>}
           {locked && <Lock className="w-2.5 h-2.5 text-slate-300" aria-label="Locked" />}
           {part.muted && <VolumeX className="w-3 h-3 text-slate-300" aria-label="Muted" />}
-        </span>
+        </span>}
         {showDetails && edited && <span className="absolute right-1 top-1 w-1.5 h-1.5 rounded-full bg-amber-400 pointer-events-none" aria-hidden="true" />}
         {/* Where Sync took silence out of a pause: a tick at each join */}
         {line &&
@@ -1347,6 +1362,8 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Shift + drag', 'Ripple: push the lines after along'],
       ['Drag a cut', 'Move it, from either side: at the end of the line it is gone (Shift: one part)'],
       ['Esc while dragging', 'Put it back'],
+      ['Drag on the ruler', 'Move the playhead and hear what is there'],
+      ['Shift + S', 'Sound while dragging, on or off'],
       ['Shift + M', 'Marker at the playhead (on one: edit it)'],
       ['Shift + ↑  Shift + ↓', 'Previous, next marker'],
       ['Right-click the ruler', 'Marker there'],
@@ -1856,6 +1873,8 @@ export interface DubLineActions {
 
 /** Video edit's hold on the dub's lanes: one Blade for every track, and the picked line for its Inspector. */
 export interface VideoTimelineBridge {
+  /** The render cache's line on the ruler: heavy stretches, made or not yet. */
+  cache?: CacheSpan[];
   /** The stretch on screen when the timeline opens (a short film on a long video's timeline); null for all of it. */
   openOn?: { start: number; end: number } | null;
   mediaFile?: (id: string) => File | undefined;
@@ -1876,6 +1895,8 @@ export interface VideoTimelineBridge {
   /** Drawn over the Original lane: V1's sound edges. */
   sourceOver?: (clock: LaneClock) => React.ReactNode;
   onPicked: (line: PickedDubLine | null) => void;
+  /** The room Video edit has for the tracks: its height with the picture's (`body`), the least the picture keeps, and whether the border between them was dragged (then the tracks fit what that leaves). `onFit` lets it go again. */
+  room?: { body: number; stage: number; dragged: boolean; /** `dragged` is the page's doing (the Sound page gives the timeline all under its top), not the user's. */ byPage?: boolean; onFit: () => void };
   /** Filled in by the timeline on each draw. */
   actions: { current: DubLineActions | null };
   /** How the video's clips are drawn on their tracks (stills all along, the ends only, the name): picked in View options. */
@@ -2366,7 +2387,7 @@ export const SyncEditTimeline: React.FC<{
   const [fill, setFill] = useState({ extra: 0, base: 0 });
   const [fillTick, setFillTick] = useState(0);
   /** Edit timing: the lane for clips of the original stays one line tall until there is one, so the dub has the room (2026-12-26). */
-  const noOriginalClips = !compactVideo && !Object.keys(view).some(isOriginalClip);
+  const noOriginalClips = !Object.keys(view).some(isOriginalClip);
   const thinLane = (key: string) => noOriginalClips && key === ORIGINAL_SPEAKER;
   const ownHeight = (key: string) =>
     thinLane(key) ? MIN_TRACK_PX : extraOwn.get(key) ?? (compactVideo ? (oneTrack && key === '' ? VIDEO_EDIT_ONE_DUB_PX : VIDEO_EDIT_AUDIO_PX) : key === SOURCE_ROW_KEY ? SOURCE_ROW_PX : key === '' ? (oneTrack ? ONE_DUB_LANE_PX : !multi ? DUB_LANE_PX : LANE_PX) : LANE_PX);
@@ -2390,13 +2411,39 @@ export const SyncEditTimeline: React.FC<{
   /** A drag keeps a track within its kind's limits: picture, caption and text tracks go thinner. */
   const clampHeight = (key: string, px: number) =>
     key.startsWith('x:') ? Math.round(clamp(px, MIN_EXTRA_PX, MAX_TRACK_PX)) : compactVideo ? clampTrackHeight(px) : Math.round(clamp(px, MIN_TRACK_PX, MAX_EDIT_TRACK_PX));
-  /** A track's size before anyone drags it: its own, plus its share of the window's spare height. */
-  const fittedHeight = (key: string) => ownHeight(key) + fillOf(key);
-  const heightOf = (key: string) => clampHeight(key, heights[key] ?? ownHeight(key)) + fillOf(key);
+  /*
+   * Video edit: every track in sight (Mock A, 2026-12-30, services/trackFit.ts). While a track's edge is dragged
+   * the others and the divider hold still, so the edge stays under the hand; they fit again when it is let go.
+   */
+  const kindOfItem = (item: ExtraItem) => ('lane' in item ? item.lane.kind : item.lanes[0]?.kind);
+  const partOf = (captions: boolean) => {
+    const items = compactVideo ? laneItems.filter((item) => (kindOfItem(item) === 'captions') === captions) : [];
+    const lanes = items.flatMap((item) => ('lane' in item ? [item.lane] : isFolded(item.group) ? [] : item.lanes));
+    const heads = items.reduce((sum, item) => sum + ('lane' in item ? 0 : isFolded(item.group) ? GROUP_FOLDED_PX : GROUP_OPEN_PX), 0);
+    return { any: items.length > 0, keys: lanes.map((lane) => extraHeightKey(lane.key)), extra: items.length > 0 ? heads + PART_STRIP_PX : 0 };
+  };
+  const captionPart = partOf(true);
+  const videoPart = partOf(false);
+  const soundKeys = compactVideo ? [...(dubFolded ? [] : [SOURCE_ROW_KEY]), ...laneNames.filter((name) => !(dubFolded && baseLanes.includes(name)))] : [];
+  const leastHeight = (key: string) =>
+    Math.min(ownHeight(key), key === extraHeightKey('video') ? 34 : key === extraHeightKey('captions') ? 24 : key.startsWith('x:') ? MIN_EXTRA_PX : key === '' ? 42 : baseLanes.includes(key) && key !== ORIGINAL_SPEAKER ? 36 : MIN_TRACK_PX);
+  const fitting: FitTrack[] = [...captionPart.keys, ...videoPart.keys, ...soundKeys].map((key) => ({
+    key, own: ownHeight(key), least: leastHeight(key), ...(heights[key] !== undefined && { kept: clampHeight(key, heights[key]) }),
+  }));
+  /** What is between the tracks: the strips over each part, open and folded groups' rows, the dividers. */
+  const betweenTracks = captionPart.extra + videoPart.extra + (captionPart.any && videoPart.any ? DIVIDER_PX : 0) + (captionPart.any || videoPart.any ? DIVIDER_PX : 0) + (soundKeys.length > 0 ? SOUND_FOOT_PX : 0);
+  const [tracksRoom, setTracksRoom] = useState({ height: 0, chrome: 130 });
+  const roomGiven = videoBridge?.room;
+  const roomNow = roomGiven?.dragged && tracksRoom.height > 0 ? tracksRoom.height : roomForTracks(fitting, betweenTracks, { body: roomGiven?.body ?? 0, chrome: tracksRoom.chrome, stage: roomGiven?.stage ?? 0 });
+  const heldFit = useRef<{ room: number; tracks: Map<string, number>; at: number } | null>(null);
+  const fitNow = compactVideo && roomGiven ? (heightDrag.current && heldFit.current) || { room: roomNow, tracks: fitTracks(fitting, roomNow - betweenTracks), at: 0 } : null;
+  /** A track's size before anyone drags it: its own, plus its share of the window's spare height; in Video edit, what fits. */
+  const fittedHeight = (key: string) => (heights[key] === undefined ? fitNow?.tracks.get(key) : undefined) ?? ownHeight(key) + fillOf(key);
+  const heightOf = (key: string) => (heights[key] === undefined ? fitNow?.tracks.get(key) : undefined) ?? clampHeight(key, heights[key] ?? ownHeight(key)) + fillOf(key);
   /** A picture, caption or text lane's height: its own, or where it was dragged (Video edit). */
   const extraHeight = (lane: ExtraLane) => (compactVideo ? heightOf(extraHeightKey(lane.key)) : lane.height);
   // The speakers' lanes of a folded dub take no room; the tracks under them stay.
-  const laneHeights = useMemo(() => laneNames.map((name) => (dubFolded && baseLanes.includes(name) ? 0 : heightOf(name))), [laneNames, multi, heights, dubFolded, baseLanes, fillTotal, noOriginalClips]);
+  const laneHeights = useMemo(() => laneNames.map((name) => (dubFolded && baseLanes.includes(name) ? 0 : heightOf(name))), [laneNames, multi, heights, dubFolded, baseLanes, fillTotal, noOriginalClips, fitNow && [...fitNow.tracks.values()].join()]);
   // Measure the spare height only when the box or its tracks change size (the watcher below ticks), never on
   // every draw: a drag redraws each frame, and reading layout then would force it each frame.
   useLayoutEffect(() => {
@@ -2538,9 +2585,6 @@ export const SyncEditTimeline: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const splitBoxRef = useRef<HTMLDivElement>(null);
-  const [videoShare, setVideoShare] = useState(0.5);
-  const splitDrag = useRef<{ y: number; share: number; height: number } | null>(null);
-  const resizeSplit = (share: number) => setVideoShare(clamp(share, 0.15, 0.85));
   // The divider under the subtitle tracks moves too, as DaVinci's (user, 2026-12-24): their part's height, kept per machine.
   const captionsPartRef = useRef<HTMLDivElement>(null);
   const captionsDrag = useRef<{ y: number; from: number } | null>(null);
@@ -2562,6 +2606,50 @@ export const SyncEditTimeline: React.FC<{
     } catch {
       // Not kept: it holds until the window closes.
     }
+  };
+  /** Where the divider between the picture's tracks and the sound's is: after the picture's, and as far from there as this project's was dragged. */
+  const [splitMoved, setSplitMoved] = useState<number | null>(null);
+  const splitDrag = useRef<{ y: number; from: number } | null>(null);
+  const partHeight = (part: { keys: string[]; extra: number }) => (part.keys.length > 0 || part.extra > 0 ? part.extra + part.keys.reduce((sum, key) => sum + heightOf(key), 0) : 0);
+  const picturesHeight = (captionPart.any ? captionsPx ?? partHeight(captionPart) : 0) + partHeight(videoPart) + (captionPart.any && videoPart.any ? DIVIDER_PX : 0);
+  const soundHeight = soundKeys.length > 0 ? soundKeys.reduce((sum, key) => sum + heightOf(key), SOUND_FOOT_PX) : 0;
+  const splitRoom = (fitNow?.room ?? 0) - DIVIDER_PX;
+  const splitAuto = dividerAt(picturesHeight, soundHeight, splitRoom);
+  const dividerNow = heightDrag.current && heldFit.current ? heldFit.current.at : dividerAt(picturesHeight, soundHeight, splitRoom, splitMoved ?? heights[DIVIDER_KEY] ?? 0);
+  if (fitNow && !heightDrag.current) heldFit.current = { ...fitNow, at: dividerNow };
+  /** The divider let go `moved` px from its own place; there, the project keeps nothing. */
+  const keepSplit = (moved: number) => {
+    setSplitMoved(null);
+    const { [DIVIDER_KEY]: _was, ...rest } = heightsRef.current;
+    // What was really shown: a drag past the end is not kept as one.
+    const by = dividerAt(picturesHeight, soundHeight, splitRoom, moved) - splitAuto;
+    saveHeights(Math.abs(by) < 3 ? rest : { ...rest, [DIVIDER_KEY]: by });
+  };
+  // The tracks' box as it is, for a border dragged by hand, and what the timeline takes besides it.
+  const tracksBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = tracksBox.current;
+    const root = rootRef.current;
+    if (!compactVideo || !box || !root || typeof ResizeObserver === 'undefined') return;
+    const read = () => {
+      const height = box.offsetHeight;
+      const chrome = root.offsetHeight - height;
+      if (height > 0) setTracksRoom((was) => (was.height === height && Math.abs(was.chrome - chrome) < 2 ? was : { height, chrome }));
+    };
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(box);
+    watch.observe(root);
+    return () => watch.disconnect();
+  }, [compactVideo]);
+  const sizedByHand = Boolean(fitNow) && (Boolean(roomGiven?.dragged && !roomGiven.byPage) || captionsPx !== null || heights[DIVIDER_KEY] !== undefined || fitting.some((t) => t.kept !== undefined));
+  /** Every track in sight again: what was sized by hand let go. */
+  const fitAllTracks = () => {
+    const next = { ...heightsRef.current };
+    for (const key of [DIVIDER_KEY, ...fitting.map((t) => t.key)]) delete next[key];
+    saveHeights(next);
+    resizeCaptions(null);
+    roomGiven?.onFit();
   };
   // The video lanes already listen for the wheel (time, and zoom with Ctrl). The ruler and the audio lanes too;
   // the heads don't, so a wheel over the track names still moves the tracks up and down.
@@ -2690,6 +2778,7 @@ export const SyncEditTimeline: React.FC<{
     return () => { alignmentRequest.current?.abort(); };
   }, [bank, edits, baseReport]);
   // Snap is the project's when it keeps one (shared with Video edit), so turning it off sticks.
+  const scrubHeard = useScrubSound();
   const [snapOwn, setSnapOwn] = useState(true);
   const snap = snapKept ?? snapOwn;
   // Read through refs: the N key's handler may be an older render's.
@@ -3093,8 +3182,8 @@ export const SyncEditTimeline: React.FC<{
     }
     if (compactVideo) {
       // Video edit: on the level line (within 4 px), as DaVinci's; the name strip at the foot moves the clip.
-      const lineY = 3 + volumeY(chunk.part.gainDb, box.height - NAME_BAND_PX - 6);
-      if (y < box.height - NAME_BAND_PX && Math.abs(y - lineY) <= 4 && box.width >= 24 && x > edge && x < box.width - edge && !chunk.part.vol?.length) return 'gain';
+      const lineY = 3 + volumeY(chunk.part.gainDb, box.height - bandOf(box.height) - 6);
+      if (y < box.height - bandOf(box.height) && Math.abs(y - lineY) <= 4 && box.width >= 24 && x > edge && x < box.width - edge && !chunk.part.vol?.length) return 'gain';
     } else if (y <= TOP_BAND_PX && box.width >= 24 && x > edge && x < box.width - edge) return 'gain';
     const cut = alt ? null : cutZoneAt(el, chunk, clientX);
     if (cut) return !shift ? cut : cut === 'rollLeft' ? 'trimLeft' : 'trimRight';
@@ -3447,7 +3536,7 @@ export const SyncEditTimeline: React.FC<{
       both: (zone === 'fadeIn' || zone === 'fadeOut') && e.shiftKey,
       ...(zone === 'gain' && compactVideo && (() => {
         const box = el.getBoundingClientRect();
-        return { gainBox: { top: box.top + 3, height: Math.max(1, box.height - NAME_BAND_PX - 6) } };
+        return { gainBox: { top: box.top + 3, height: Math.max(1, box.height - bandOf(box.height) - 6) } };
       })()),
     };
     capture(e);
@@ -5536,6 +5625,7 @@ export const SyncEditTimeline: React.FC<{
     else if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
+    else if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') setScrubSound(!scrubSoundOn());
     // Resolve's marker keys: Shift + M a marker at the playhead (on one, its dialog), Shift + ↑ ↓ the one before, after.
     else if (onMarkersChange && e.shiftKey && e.key.toLowerCase() === 'm') addMarker();
     else if (onMarkersChange && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -5593,6 +5683,7 @@ export const SyncEditTimeline: React.FC<{
       else say(current ? 'Pick one line to set its start, speed, gain and fades.' : 'Pick a line first.');
     } else if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) trimAtPlayhead(e.code === 'BracketLeft' ? 'start' : 'end');
     else if (key === '?') setShowHelp(true);
+    else if (e.shiftKey && lower === 's') setScrubSound(!scrubSoundOn());
     else if (key === ',' || key === '<') act.nudge(e.shiftKey ? -0.1 : -0.01);
     else if (key === '.' || key === '>') act.nudge(e.shiftKey ? 0.1 : 0.01);
     else if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -6128,7 +6219,7 @@ export const SyncEditTimeline: React.FC<{
       .sort((a, b) => a.y - b.y)[0];
     if (!below) return;
     // From the newest height, not this draw's: wheel steps can come faster than the timeline draws.
-    const px = clampHeight(below.key, clampHeight(below.key, heightsRef.current[below.key] ?? ownHeight(below.key)) + (delta > 0 ? 8 : -8));
+    const px = clampHeight(below.key, clampHeight(below.key, heightsRef.current[below.key] ?? fittedHeight(below.key)) + (delta > 0 ? 8 : -8));
     const own = ownHeight(below.key);
     const { [below.key]: _was, ...rest } = heightsRef.current;
     setHeightsSoon(Math.abs(px - own) < 1 ? rest : { ...rest, [below.key]: px });
@@ -6235,7 +6326,7 @@ export const SyncEditTimeline: React.FC<{
                   tone={dubTone}
                   from={windowStart - behind}
                   span={behind + windowSeconds + ahead}
-                  band={NAME_BAND_PX}
+                  band={bandOf(laneHeights[n] - 10)}
                   className={`${geometry ? '' : 'top-1.5 h-[calc(100%-0.75rem)]'} ${silencedLanes.has(laneNames[n]) ? 'opacity-35' : ''}`}
                   style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%`, ...(geometry && { top: laneTops[n] + 5, height: laneHeights[n] - 10 }) }}
                 />
@@ -7007,6 +7098,9 @@ export const SyncEditTimeline: React.FC<{
           >
             <ArrowRightToLine className="w-4 h-4" />
           </ToolButton>
+          <ToolButton label="Sound while dragging" shortcut="Shift + S" hint="The dub, the original and the music are heard where the playhead is while it is dragged on the ruler, or moved a frame at a time." pressed={scrubHeard} onClick={() => setScrubSound(!scrubHeard)}>
+            <Headphones className="w-4 h-4" />
+          </ToolButton>
           {extraTools}
           {compactVideo && (
             // Video edit (Mock A, 2026-12-18): the same button after the edit tools; O stays Out there, as in Resolve.
@@ -7122,6 +7216,16 @@ export const SyncEditTimeline: React.FC<{
         {(transport || !compactVideo) && <span className="mx-auto flex items-center">{transport}</span>}
         {/* Top right, where the hand goes for it: the zoom, then Shortcuts, then whether it is saved, Reset and Done. */}
         <span className={`ml-auto flex items-center justify-end gap-2 ${compactVideo ? 'flex-wrap' : ''}`}>
+          {compactVideo && sizedByHand && (
+            <button
+              type="button"
+              onClick={fitAllTracks}
+              title="Every track in sight again: heights, dividers and the timeline's border go back to fitting by themselves"
+              className="shrink-0 h-[26px] px-2 rounded-[3px] text-[12px] whitespace-nowrap text-slate-200 hover:bg-white/10 cursor-default"
+            >
+              Fit tracks
+            </button>
+          )}
           {compactVideo && zoomGroup}
           {!compactVideo && zoomGroup}
           {compactVideo && (
@@ -7279,7 +7383,6 @@ export const SyncEditTimeline: React.FC<{
          * one under the subtitle tracks, one between the picture's tracks and the
          * sound's (Video edit only). Both are dragged there: each part scrolls by itself.
          */
-        const kindOfItem = (item: ExtraItem) => ('lane' in item ? item.lane.kind : item.lanes[0]?.kind);
         const captionsEndAt = compactVideo ? laneItems.findIndex((item, i) => i > 0 && kindOfItem(laneItems[i - 1]) === 'captions' && kindOfItem(item) !== 'captions') : -1;
         const trackDivider = (key: string) =>
           <div key={key} aria-hidden="true" data-track-divider className="h-[5px] shrink-0 border-y bg-[#3a3a3a] border-black" />;
@@ -7448,6 +7551,7 @@ export const SyncEditTimeline: React.FC<{
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
             <TimelineRuler zoom={zoom} marks timecode onSeek={(t) => onSeek(clamp(t, zoom.start, zoom.extent))} />
+            {videoBridge?.cache && videoBridge.cache.length > 0 && <CacheLine spans={videoBridge.cache} zoom={zoom} ahead={ahead} behind={behind} />}
             {onMarkersChange && (
               <div ref={zoom.strip} className="absolute inset-0 pointer-events-none">
                 <MarkerFlags
@@ -7486,6 +7590,7 @@ export const SyncEditTimeline: React.FC<{
               data-video-drop={lane.fileDrop}
               data-video-track={lane.videoTrack}
               data-lane-row
+              data-thin={(compactVideo && extraHeight(lane) < 32) || undefined}
               className="relative border-b border-edge bg-slate-950/40 overflow-hidden"
               style={{ height: extraHeight(lane) }}
               title={
@@ -7550,9 +7655,9 @@ export const SyncEditTimeline: React.FC<{
             <div ref={zoom.strip} className="absolute inset-0">
             <div className="absolute top-0 bottom-0" style={{ left: `${(-behind / windowSeconds) * 100}%`, width: `${((behind + windowSeconds + ahead) / windowSeconds) * 100}%` }}>
               {farView.far ? (
-                <PassageLane parts={originalParts} view={farView} tone={clipsByLine ? TRACK_TONES.original : GREEN_TONE} data={lanePeaks} gapColor="rgba(139, 142, 152, 0.5)" from={windowStart - behind} span={behind + windowSeconds + ahead} band={NAME_BAND_PX} />
+                <PassageLane parts={originalParts} view={farView} tone={clipsByLine ? TRACK_TONES.original : GREEN_TONE} data={lanePeaks} gapColor="rgba(139, 142, 152, 0.5)" from={windowStart - behind} span={behind + windowSeconds + ahead} band={bandOf(sourceHeight - 6)} />
               ) : (
-                <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band />
+                <WindowWaveform data={lanePeaks} from={windowStart - behind} span={behind + windowSeconds + ahead} spans={originalSpans} className="text-slate-500/50" look="clips" bright band foot={bandOf(sourceHeight - 6) > 0} />
               )}
             </div>
             {videoBridge?.sourceOver?.({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
@@ -7583,7 +7688,7 @@ export const SyncEditTimeline: React.FC<{
                 </span>
               </span>
             )}
-            {!farView.far && originalClips.map(({ key, n, from, to, text }) =>
+            {!farView.far && bandOf(sourceHeight - 6) > 0 && originalClips.map(({ key, n, from, to, text }) =>
               onScreen(from, to) ? (
                 // Video edit and Edit timing (Mock D/E): the name in the band at the foot, number · what is said, cut off with …
                 <span
@@ -7814,8 +7919,12 @@ export const SyncEditTimeline: React.FC<{
               <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>{ruler}</div>
             </div>
             <div
-              className="relative grid min-h-0 flex-auto"
-              style={{ gridTemplateRows: split ? `minmax(0,${videoShare}fr) 5px minmax(0,${1 - videoShare}fr)` : '0px 0px minmax(0,1fr)' }}
+              ref={tracksBox}
+              className={`relative grid min-h-0 ${fitNow && !roomGiven?.dragged ? 'shrink-0' : 'flex-auto'}`}
+              style={{
+                gridTemplateRows: !split ? '0px 0px minmax(0,1fr)' : fitNow ? `${dividerNow}px ${DIVIDER_PX}px minmax(0,1fr)` : `minmax(0,1fr) ${DIVIDER_PX}px minmax(0,1fr)`,
+                ...(fitNow && !roomGiven?.dragged && { height: fitNow.room }),
+              }}
             >
               {/* Everything after a time held together (Y): one block over every track. */}
               {videoBridge?.held && (
@@ -7930,32 +8039,33 @@ export const SyncEditTimeline: React.FC<{
                 role="separator"
                 aria-label="Video and audio track space"
                 aria-orientation="horizontal"
-                aria-valuemin={15}
-                aria-valuemax={85}
-                aria-valuenow={Math.round(videoShare * 100)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={splitRoom > 0 ? Math.round((dividerNow / splitRoom) * 100) : 50}
                 tabIndex={split ? 0 : -1}
-                title="Drag to resize video and audio areas / double-click for equal space"
+                title="Drag to give the picture's or the sound's tracks more room / double-click: back to its place"
                 className={split ? 'relative cursor-ns-resize select-none touch-none bg-[#3a3a3a] border-y border-black focus:outline-none' : 'invisible'}
                 onPointerDown={(e) => {
                   if (e.button !== 0) return;
-                  const height = (e.currentTarget.parentElement?.clientHeight ?? 0) - e.currentTarget.offsetHeight;
-                  if (height <= 0) return;
                   e.preventDefault();
                   e.currentTarget.focus({ preventScroll: true });
                   e.currentTarget.setPointerCapture(e.pointerId);
-                  splitDrag.current = { y: e.clientY, share: videoShare, height };
+                  splitDrag.current = { y: e.clientY, from: dividerNow - splitAuto };
                 }}
                 onPointerMove={(e) => {
                   const drag = splitDrag.current;
-                  if (drag && e.currentTarget.hasPointerCapture(e.pointerId)) resizeSplit(drag.share + (e.clientY - drag.y) / drag.height);
+                  if (drag && e.currentTarget.hasPointerCapture(e.pointerId)) setSplitMoved(drag.from + e.clientY - drag.y);
                 }}
-                onLostPointerCapture={() => { splitDrag.current = null; }}
-                onDoubleClick={() => resizeSplit(0.5)}
+                onLostPointerCapture={() => {
+                  splitDrag.current = null;
+                  if (splitMoved !== null) keepSplit(splitMoved);
+                }}
+                onDoubleClick={() => keepSplit(0)}
                 onKeyDown={(e) => {
                   if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
                   e.preventDefault();
                   e.stopPropagation();
-                  resizeSplit(videoShare + (e.key === 'ArrowUp' ? -0.05 : 0.05));
+                  keepSplit(dividerNow - splitAuto + (e.key === 'ArrowUp' ? -12 : 12));
                 }}
               >
                 {/* As DaVinci's (measured 2026-12-19): a black line, 3 px grey, a black line, no grip; a taller unseen strip keeps it easy to grab. */}

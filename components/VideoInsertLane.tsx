@@ -3,6 +3,7 @@ import { makeReversed } from '../services/videoAnalyse';
 import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
 import { timecodeFps } from '../services/timecode';
+import { FadeNote } from './V1Fades';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -98,6 +99,7 @@ import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { useVideoWatch } from './useVideoWatch';
+import { useFrameCanvas } from './useFrameCanvas';
 
 export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -273,6 +275,8 @@ export const useVideoInsertLanes = (
   /** What the dragged edge is on now: a line there, with its name. */
   const snapHit = useRef<SnapMark | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** The fade under the hand, `clip:side`, which says how long it is. */
+  const [fading, setFading] = useState<string | null>(null);
   /** The right-click menu: where, and for which clip. */
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   /** A keyframe diamond under a clip being dragged: which clip, its time (keyframes' clock) and where it is going. */
@@ -1410,12 +1414,14 @@ export const useVideoInsertLanes = (
       if (from?.id !== clip.id || from.mode !== mode) return;
       if (!from.moved && Math.abs(e.clientX - from.x) < 3 && Math.abs(e.clientY - from.y) < 6) return;
       from.moved = true;
+      if (mode === 'fadeIn' || mode === 'fadeOut') setFading(`${clip.id}:${mode}`);
       setDraft(dragged(clip, from, e, lane));
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
       const from = drag.current;
       drag.current = null;
       setDraft(null);
+      setFading(null);
       snapHit.current = null;
       if (from?.id !== clip.id || from.mode !== mode) return;
       if (!from.moved) {
@@ -1440,6 +1446,7 @@ export const useVideoInsertLanes = (
       drag.current = null;
       snapHit.current = null;
       setDraft(null);
+      setFading(null);
     },
   });
 
@@ -1462,7 +1469,7 @@ export const useVideoInsertLanes = (
         key={ghost ? `ghost-${clip.id}` : clip.id}
         data-insert-clip={ghost ? undefined : clip.id}
         data-blade={ghost || lock ? undefined : ''}
-        className={`group @container absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
+        className={`fade-host group @container absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
           ghost
             ? `border border-dashed ${ghost === 'ok' ? 'border-violet-300 bg-violet-500/25' : 'border-rose-400 bg-rose-500/20'} pointer-events-none`
             : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-400 outline outline-2 -outline-offset-1 outline-amber-400 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : clip.off ? 'opacity-45 grayscale' : ''}`
@@ -1687,12 +1694,15 @@ export const useVideoInsertLanes = (
                   key={mode}
                   aria-hidden="true"
                   title={mode === 'fadeIn' ? 'Drag to fade in' : 'Drag to fade out'}
-                  className={`absolute -top-[5px] z-20 w-[9px] h-[9px] -ml-[4.5px] rounded-[2px] bg-white border-[1.5px] border-violet-500 cursor-ew-resize touch-none ${
-                    isPicked || (mode === 'fadeIn' ? fadeIn : fadeOut) > 0 ? '' : 'opacity-0 group-hover:opacity-100'
+                  data-on={isPicked || (mode === 'fadeIn' ? fadeIn : fadeOut) > 0 || undefined}
+                  className={`fade-handle absolute -top-[4px] z-20 cursor-ew-resize touch-none ${mode === 'fadeOut' ? '-translate-x-full' : ''} ${
+                    lane.pct(end) - lane.pct(clip.start) < 1.6 && !isPicked ? 'hidden' : ''
                   }`}
                   style={{ left: mode === 'fadeIn' ? share(fadeIn) : `calc(100% - ${share(fadeOut)})` }}
                   {...pointerHandlers(clip, mode, lane)}
-                />
+                >
+                  {fading === `${clip.id}:${mode}` && <FadeNote side={mode === 'fadeIn' ? 'in' : 'out'} seconds={mode === 'fadeIn' ? fadeIn : fadeOut} />}
+                </span>
               ))}
           </>
         )}
@@ -2485,6 +2495,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const url = useObjectUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  // The video plays hidden; what is seen is its frames on a canvas (components/useFrameCanvas.ts), each styled the same.
+  const picture = useFrameCanvas(video, clock.isPlaying, url);
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -2501,6 +2513,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const b = box.current;
     const v = video.current;
     if (!b || !v) return;
+    const styled = picture.current ? [v.style, picture.current.style] : [v.style];
     const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
@@ -2513,12 +2526,14 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     if (moving) {
       // Keyframed (or turned in depth, or with effects): its size, place and filter at this frame.
       const p = pictureAt(layer, t, b, svg.current, fxId);
-      v.style.transform = p.css;
-      if (v.style.filter !== p.filter) v.style.filter = p.filter;
+      for (const s of styled) {
+        s.transform = p.css;
+        if (s.filter !== p.filter) s.filter = p.filter;
+      }
     }
     if (cropKeyed) {
       const k = cropAt(layer.crop, layer.keys, t);
-      v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
+      for (const s of styled) s.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
     }
     const inside = t >= layer.start && t < layer.end;
     const duration = v.duration || 0;
@@ -2549,6 +2564,17 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   if (!url) return null;
   const { zoom, x, y, rotation } = layer.transform;
   const c = layer.crop;
+  const place: React.CSSProperties = {
+    width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
+    aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
+    objectFit: 'fill',
+    // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
+    ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
+    clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
+    // Keyframed, follow() sets it every frame.
+    transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+    gridArea: '1 / 1',
+  };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
       <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
@@ -2570,19 +2596,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
         onError={(e) => noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget)}
-        className="block max-w-none"
-        style={{
-          width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
-          aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
-          objectFit: 'fill',
-          // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
-          ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
-          clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
-          // Keyframed, follow() sets it every frame.
-          transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
-          ...((layer.person || spans) && { gridArea: '1 / 1' }),
-        }}
+        className="clip-video invisible block max-w-none"
+        style={place}
       />
+      <canvas ref={picture} data-clip-frame="" aria-hidden="true" className="block max-w-none" style={place} />
       {spans && <VideoEffects ref={drawn} spans={spans} clock={clock} video={() => video.current} follow />}
       {passes && <PersonGrade passes={passes} clock={clock} video={() => video.current} over={() => drawn.current?.picture() ?? null} follow aspect={size ? size.w / size.h : undefined} />}
     </div>

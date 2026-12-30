@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BatchJob } from '../types.ts';
-import { openFillers, openPauses, pieceEdit, scriptCut, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces.ts';
+import { fadePiece, openFillers, openPauses, pieceEdit, scriptCut, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces.ts';
 import { normalizeVideoMix } from './videoEdit.ts';
 import type { ScriptLine } from './scriptCuts.ts';
 
@@ -71,4 +71,18 @@ test('Pauses and filler words are found, and gone once cut', () => {
   assert.equal(openPauses({ ...ctx, trim: pauses.trim }, 'original', 0.8, 0.2).length, 0);
   assert.equal(JSON.stringify(openFillers(ctx)).includes('um'), true);
   assert.ok(scriptCut(ctx, 'original', { action: 'cut_fillers' }).cut > 0);
+});
+
+test('a piece of V1 is faded in and out, and read back so', () => {
+  const videoTransform = fadePiece(job, 30, { piece: 2, fadeIn: 1, fadeOut: 2 });
+  assert.deepEqual(videoTransform, { zoom: 1, x: 0, y: 0, rotation: 0, fades: [{ side: 'in', at: 10, seconds: 1 }, { side: 'out', at: 20, seconds: 2 }] });
+  const faded = { ...job, videoTransform } as BatchJob;
+  assert.deepEqual(v1State(faded, 30).pieces.map((p) => [p.fadeIn, p.fadeOut]), [[undefined, undefined], [1, 2], [undefined, undefined]]);
+  // One given leaves the other; both 0 leave nothing to keep.
+  assert.equal(fadePiece(faded, 30, { piece: 2, fadeIn: 0 })?.fades?.length, 1);
+  assert.equal(fadePiece(faded, 30, { piece: 2, fadeIn: 0, fadeOut: 0 }), null);
+  assert.throws(() => fadePiece(job, 30, { fadeIn: 1 }), /piece, 1 to 3/);
+  assert.throws(() => fadePiece(job, 30, { piece: 1 }), /fadeIn, fadeOut/);
+  // V1's effects set by an AI app leave its fades.
+  assert.equal(withV1Effects(videoTransform, { start: 0, end: 30 }, { motionBlur: 0.5 })?.fades?.length, 2);
 });

@@ -197,25 +197,15 @@
 .vs-mixer .vs-fader input[type='range']:disabled {
   opacity: 0.35;
 }
-.vs-mixer .vs-meter {
-  position: relative;
-  display: block;
-  width: 5px;
-  border-radius: 2px;
-  background: #0f1012;
-  overflow: hidden;
+.vs-mixer .vs-bar {
+  width: 6px;
 }
-.vs-mixer section > .vs-meter {
+.vs-mixer .vs-sides {
   flex: 1;
-  width: 14px;
   min-height: 36px;
-}
-.vs-mixer .vs-meter i {
-  position: absolute;
-  inset: auto 0 0;
-  background: linear-gradient(to top, var(--color-emerald-600) 0 75%, #b8892f 88%, #c2413b 100%);
-  background-size: 100% 200px;
-  background-position: bottom;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
 }
 .vs-mixer section button[aria-pressed='true'] {
   color: #17181b;
@@ -361,3 +351,66 @@
 .vs-angle-tools button:disabled { opacity: 0.4; }
 .vs-angle-tools svg { width: 14px; height: 14px; }
 .vs-grid label em { font-style: normal; font-size: 11px; color: #94a3b8; }
+
+/* The Sound page's columns are narrow: their names take less, the sliders more. */
+.vs-sound label > .ve-small {
+  width: 62px;
+}
+
+/*
+ * The Inspector light (docs/video-edit-studio-mock.html): a section is a name
+ * and its rows over a hairline, not a box; a slider is a thin line filled to
+ * where it stands, grey while it is as it starts and lit once it is changed.
+ */
+.vs-studio [data-inspector-section] {
+  border-width: 0 0 1px;
+  border-color: var(--color-edge);
+  border-radius: 0;
+  background: none;
+}
+.vs-studio [data-inspector-section]:last-child {
+  border-bottom-width: 0;
+}
+.vs-studio [data-inspector-section] > :first-child {
+  background: none;
+  border-bottom: 0;
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range'] {
+  --fill: var(--color-slate-400);
+  appearance: none;
+  height: 16px;
+  background: none;
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range']:is(.accent-indigo-400, .accent-indigo-500) {
+  --fill: var(--color-indigo-400);
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range'].accent-amber-400 {
+  --fill: var(--color-amber-400);
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range']::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, #3a3c43 var(--a, 0%), var(--fill) var(--a, 0%) var(--b, 0%), #3a3c43 var(--b, 0%));
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: #c9cbd2;
+  box-shadow: 0 0 0 2px var(--color-slate-900);
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range']:hover::-webkit-slider-thumb {
+  background: #fff;
+}
+.vs-studio :is([data-inspector-section], .thin-sliders) input[type='range']:focus-visible {
+  outline: 1px solid var(--color-indigo-500);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* A clip's effects or its person drawn over it hide its video (its opacity, 0): the canvas its frames are seen on goes with it. */
+.clip-video[style*='opacity: 0;'] + canvas {
+  opacity: 0;
+}

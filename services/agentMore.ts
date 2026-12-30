@@ -15,7 +15,7 @@ import { readMedia } from '../components/MediaBin';
 import { exportCatalog } from '../components/useAppMemory';
 import { changeSettings, soundFrom } from '../components/voiceChanger/settings';
 import { RUN_KEY } from './projectHistory';
-import { openFillers, openPauses, pieceEdit, scriptCut, scriptCutState, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces';
+import { fadePiece, openFillers, openPauses, pieceEdit, scriptCut, scriptCutState, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces';
 import { apiGet, apiGetAudio, apiPutBlob } from './apiClient';
 import { CATEGORIES } from '../server/lib/archiveNamer.js';
 import { archiveState, newArchive, readArchiveStatus, saveToArchive, withCategory } from './archive';
@@ -201,6 +201,11 @@ const v1Pieces = async (m: AiMore) => {
     if (!moved) throw new Error('It cannot go that way: what stays is right before it.');
     m.live().handleWholeEdit(() => ({ updates: moved.updates }), `${m.client}: move everything after`);
     return { from: after.at, moved: moved.by, ...(Math.abs(moved.by - by) > 0.01 && { note: 'Only this far: it met what stays.' }) };
+  }
+  if (action === 'fade') {
+    const videoTransform = fadePiece(job, source, m.args as Parameters<typeof fadePiece>[2]);
+    m.update(job.id, () => ({ videoTransform }), step(m, 'V1 fade'));
+    return v1State({ ...job, videoTransform }, source);
   }
   const was = m.now(job.id) ?? job;
   const made = pieceEdit(job, source, { ...(m.args as object), op: action } as PieceOp);

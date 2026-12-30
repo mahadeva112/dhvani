@@ -69,11 +69,18 @@ const HEVC_ENCODERS = [
   { name: 'hevc_videotoolbox', label: 'Apple', platforms: ['darwin'], pix: 'yuv420p', args: (rate) => ['-b:v', rate, '-maxrate', rate * 1.5] },
   { name: 'libx265', label: 'Processor', platforms: null, pix: 'yuv420p', args: (rate) => ['-preset', 'medium', '-b:v', rate, '-x265-params', 'log-level=error'] },
 ];
+/** H.265 with 10 bits a colour: a sky or a wall graded has no steps in it. */
+const HEVC10_ENCODERS = [
+  { name: 'hevc_nvenc', label: 'NVIDIA', platforms: ['win32', 'linux'], pix: 'p010le', args: (rate) => ['-preset', 'p4', '-profile:v', 'main10', '-rc', 'vbr', '-b:v', rate, '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
+  { name: 'hevc_qsv', label: 'Intel', platforms: ['win32', 'linux'], pix: 'p010le', args: (rate) => ['-preset', 'faster', '-profile:v', 'main10', '-b:v', rate, '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
+  { name: 'hevc_videotoolbox', label: 'Apple', platforms: ['darwin'], pix: 'p010le', args: (rate) => ['-profile:v', 'main10', '-b:v', rate, '-maxrate', rate * 1.5] },
+  { name: 'libx265', label: 'Processor', platforms: null, pix: 'yuv420p10le', args: (rate) => ['-preset', 'medium', '-b:v', rate, '-x265-params', 'log-level=error'] },
+];
 /** ProRes for a master (.mov), on the processor. */
 const PRORES_ENCODERS = [{ name: 'prores_ks', label: 'Processor', platforms: null, pix: 'yuv422p10le', args: () => ['-profile:v', '2', '-vendor', 'apl0'] }];
 /** VP9 for the web (.webm), on the processor. */
 const VP9_ENCODERS = [{ name: 'libvpx-vp9', label: 'Processor', platforms: null, pix: 'yuv420p', args: (rate) => ['-b:v', rate, '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1'] }];
-const ENCODER_LISTS = { h264: ENCODERS, h265: HEVC_ENCODERS, prores: PRORES_ENCODERS, vp9: VP9_ENCODERS };
+const ENCODER_LISTS = { h264: ENCODERS, h265: HEVC_ENCODERS, h265x: HEVC10_ENCODERS, prores: PRORES_ENCODERS, vp9: VP9_ENCODERS };
 
 const encodersByKind = new Map();
 

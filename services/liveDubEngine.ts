@@ -68,6 +68,12 @@ const MAX_DRIFT = 0.05;
 const driftAt = (speed: number) => MAX_DRIFT * Math.max(1, speed);
 /** Lead before the first part plays, so its start is never in the past. */
 const START_LEAD = 0.02;
+/** A moment heard while the playhead is dragged: how long it is, and how it comes in and goes into the next. */
+const GRAIN = 0.11;
+const GRAIN_IN = 0.008;
+const GRAIN_OUT = 0.03;
+/** Parts read for a drag that are kept, when the dub is read from its file. */
+const GRAIN_READS = 24;
 
 /** The original is read and played this much at a time: a long piece of V1 is never whole in memory. */
 const BED_SECONDS = 10;
@@ -369,6 +375,8 @@ export class LiveDubEngine {
 
   dispose() {
     this.stop();
+    this.grains.forEach((node) => this.release(node, this.ctx.currentTime));
+    this.grains = [];
     this.stretched.clear();
     this.read.clear();
     this.reading.clear();
@@ -376,14 +384,70 @@ export class LiveDubEngine {
     this.originalFile = null;
   }
 
+  /** The pace the parts are kept at from here: copies made for another one go. */
+  private pace(speed: number) {
+    if (speed === this.speed) return;
+    this.speed = speed;
+    const keys = new Set(this.clips.map((clip) => this.keyOf(clip)));
+    for (const key of this.stretched.keys()) if (!keys.has(key)) this.stretched.delete(key);
+    for (const key of this.read.keys()) if (!keys.has(key)) this.read.delete(key);
+  }
+
+  private grains: Playing[] = [];
+  /**
+   * A moment of the timeline at `t`, for a playhead being dragged: every part
+   * under it, and `more` (the original, when its own element plays it), each
+   * at its level there. The moment before fades into it. A part not read from
+   * its file yet is read now, and heard from the next move on. `only`: `more`
+   * alone, when the player is on the original.
+   */
+  grain(t: number, more: LiveClip[] = [], only = false) {
+    if (this.clock) return;
+    this.pace(1);
+    const at = this.ctx.currentTime;
+    this.grains.forEach((node) => this.release(node, at));
+    this.grains = [];
+    for (const clip of only ? more : [...more, ...this.clips]) {
+      const from = Math.max(clip.start, t);
+      const left = Math.min(clip.start + clipLength(clip), t + GRAIN) - from;
+      if (left < 0.004) continue;
+      const audio = this.bufferFor(clip);
+      if (!audio) continue;
+      const into = from - clip.start;
+      const length = clipLength(clip);
+      const mid = into + left / 2;
+      const level =
+        clip.gain *
+        (clip.fadeIn > 0 ? rise(mid / Math.min(length / 2, clip.fadeIn)) : 1) *
+        (clip.fadeOut > 0 ? rise((length - mid) / Math.min(length / 2, clip.fadeOut)) : 1) *
+        (clip.vol ? volumeGainAt(clip.vol, clip.bankFrom + mid * clip.rate) : 1);
+      const source = this.ctx.createBufferSource();
+      source.buffer = audio.buffer;
+      const gain = this.ctx.createGain();
+      const fade = this.ctx.createGain();
+      source.connect(gain);
+      gain.connect(fade);
+      fade.connect(clip.file ? this.trackOutput : clip.bed ? this.bedOutput : this.output);
+      const when = at + from - t;
+      gain.gain.setValueAtTime(0, when);
+      gain.gain.linearRampToValueAtTime(level, when + Math.min(GRAIN_IN, left / 2));
+      gain.gain.setValueAtTime(level, when + Math.max(left / 2, left - GRAIN_OUT));
+      gain.gain.linearRampToValueAtTime(0, when + left);
+      source.start(when, Math.min(audio.buffer.duration, audio.offset + into), left);
+      this.grains.push({ source, fade });
+    }
+    // A long drag over a dub read from its file leaves only its last parts in memory.
+    for (const key of this.read.keys()) {
+      if (this.read.size <= GRAIN_READS) break;
+      this.read.delete(key);
+    }
+  }
+
   private start(t: number, speed: number) {
     this.stop();
-    if (speed !== this.speed) {
-      this.speed = speed;
-      const keys = new Set(this.clips.map((clip) => this.keyOf(clip)));
-      for (const key of this.stretched.keys()) if (!keys.has(key)) this.stretched.delete(key);
-      for (const key of this.read.keys()) if (!keys.has(key)) this.read.delete(key);
-    }
+    this.grains.forEach((node) => this.release(node, this.ctx.currentTime));
+    this.grains = [];
+    this.pace(speed);
     this.clock = { t0: t + START_LEAD * speed, ctx0: this.ctx.currentTime + START_LEAD, speed };
     this.schedule();
   }

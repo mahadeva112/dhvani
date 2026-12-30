@@ -5,7 +5,7 @@
  * own presets kept on this computer.
  */
 
-export type ExportCodec = 'h264' | 'h265' | 'prores' | 'vp9';
+export type ExportCodec = 'h264' | 'h265' | 'h265x' | 'prores' | 'vp9';
 export type ExportQuality = 'small' | 'standard' | 'high';
 
 export interface ExportFormat {
@@ -56,6 +56,7 @@ export const DEFAULT_SETTINGS: ExportSettings = { ...DEFAULT_FORMAT, height: nul
 export const CODECS: { value: ExportCodec; label: string; ext: 'mp4' | 'mov' | 'webm'; note: string }[] = [
   { value: 'h264', label: 'H.264 · MP4', ext: 'mp4', note: 'Plays everywhere' },
   { value: 'h265', label: 'H.265 · MP4', ext: 'mp4', note: 'Same picture, about 40 % smaller' },
+  { value: 'h265x', label: 'H.265 10-bit · MP4', ext: 'mp4', note: 'Smooth skies and walls after a grade; for newer phones, TVs and YouTube' },
   { value: 'prores', label: 'ProRes 422 · MOV', ext: 'mov', note: 'A master for editing: large' },
   { value: 'vp9', label: 'VP9 · WebM', ext: 'webm', note: 'For web pages; slow to make' },
 ];
