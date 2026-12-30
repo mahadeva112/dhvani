@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { COMP_START, Compressor, LoudnessMeter, SoundMixer, cleanSound, eqGainAt, integratedLufs, listenForCleanUp, soundNeeded } from './soundMix.js';
-import { renderSoundMix } from './soundRender.js';
+import { isMono, renderSoundMix } from './soundRender.js';
 import { ffmpegBinary } from './media.js';
 
 const SR = 48000;
@@ -45,6 +45,14 @@ test('with nothing set, the dub comes out sample for sample and on time', () => 
   assert.equal(latency, 0);
   assert.deepEqual(outs[0], dub);
   assert.deepEqual(outs[1], dub);
+});
+
+test('one channel is one channel, however ffmpeg says it', () => {
+  assert.equal(isMono('  Stream #0:0: Audio: pcm_f32le ([3][0][0][0] / 0x0003), 48000 Hz, 1 channels, flt, 1536 kb/s'), true);
+  assert.equal(isMono('  Stream #0:0: Audio: pcm_s16le, 48000 Hz, mono, s16, 768 kb/s'), true);
+  assert.equal(isMono('  Stream #0:1(und): Audio: aac (LC), 48000 Hz, stereo, fltp, 192 kb/s'), false);
+  assert.equal(isMono('  Stream #0:1: Audio: ac3, 48000 Hz, 5.1(side), fltp'), false);
+  assert.equal(isMono(), false);
 });
 
 test('only settings that do something are kept, in range', () => {

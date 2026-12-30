@@ -156,7 +156,9 @@
 }
 .vs-mixer section > div {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  align-self: stretch;
+  padding: 0 4px;
 }
 .vs-mixer section button {
   display: grid;
@@ -167,6 +169,31 @@
   background: #36373c;
   border-radius: 3px;
   padding: 0 4px;
+}
+.vs-mixer section > div button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.vs-mixer section > div button[data-write][aria-pressed='true'] {
+  color: #fff;
+  background: #be123c;
+}
+/* Where sounds come together: a shade apart, with a gap before the first. */
+.vs-mixer section[data-bus] {
+  background: #1d1e22;
+}
+.vs-mixer section[data-first-bus] {
+  margin-left: 3px;
+}
+.vs-mixer[data-strips]:not([data-strips='4']) section {
+  border-top: 2px solid var(--strip);
+}
+.vs-mixer section button.vs-name span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vs-mixer section button.vs-name {
   height: 28px;

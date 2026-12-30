@@ -4,6 +4,7 @@ import { textFrom, type TextItem } from './textOverlay.ts';
 import { mediaKey, type MediaItem } from './videoEdit.ts';
 import { TIMELINE_FIELDS, switchTimeline, timelinesOf, type TimelineFields, type TimelineSlot } from './timelines.ts';
 import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
+import { underTrackLine } from './volumeLine.ts';
 import { freeVideoTrack, insertFrom, insertLength, insertSpeed, insertTrack, trimVideoInsert, videoInsertEnd, videoTimelineEnd, type VideoInsert } from './videoEdit.ts';
 
 /*
@@ -287,6 +288,7 @@ export const soundsOf = (fields: TimelineFields, files: Record<string, AudioFile
   return audioParts(fields.sounds, fields.tracks, files).flatMap(({ part, file, track }) => {
     const until = part.start + (part.to - part.from) / part.rate;
     if (until <= start || part.start >= end) return [];
-    return [{ file, at: part.start - start, from: part.from, seconds: (part.to - part.from) / part.rate, rate: part.rate, gain: 10 ** (((part.gainDb ?? 0) + (gain.get(track) ?? 0)) / 20), fadeIn: part.fadeIn ?? 0, fadeOut: part.fadeOut ?? 0 }];
+    const vol = underTrackLine(part, (fields.tracks ?? []).find((t) => t.id === track)?.line).vol;
+    return [{ ...(vol?.length && { vol }), file, at: part.start - start, from: part.from, seconds: (part.to - part.from) / part.rate, rate: part.rate, gain: 10 ** (((part.gainDb ?? 0) + (gain.get(track) ?? 0)) / 20), fadeIn: part.fadeIn ?? 0, fadeOut: part.fadeOut ?? 0 }];
   });
 };

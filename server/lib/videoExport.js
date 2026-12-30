@@ -2064,17 +2064,22 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   // Video edit's sound settings: the sound mixed first by the preview's own sums (soundRender.js), then put in as it is.
   let sound = { dub, master: request.master, tracks, duck, duckDb, original: originalDb };
-  const soundMix = { sound: request.sound, master: request.master, original: originalDb !== null, originalDb: originalDb ?? 0, tracks: tracks.length > 0, duck: Boolean(request.duck), duckDb };
-  if (soundNeeded(soundMix)) {
+  const strips = Array.isArray(request.strips) ? request.strips.slice(0, tracks.length).map((s) => ({ bus: typeof s?.bus === 'string' ? s.bus : undefined, sound: s?.sound })) : [];
+  const soundMix = { sound: request.sound, strips, master: request.master, original: originalDb !== null, originalDb: originalDb ?? 0, tracks: tracks.length > 0, duck: Boolean(request.duck), duckDb };
+  const past = streams.duration > 0 && start >= streams.duration;
+  const withMono = async (file) => ({ file, mono: isMono((await mediaReport(file)) || '') });
+  const trackFiles = await Promise.all(tracks.map(withMono));
+  const voice = trackFiles.length || originalDb !== null ? await withMono(dub) : null;
+  // A voice in one channel under stereo music: ffmpeg's own mix would fold the music to one channel with it.
+  const wide = Boolean(voice?.mono) && (trackFiles.some((t) => !t.mono) || (originalDb !== null && !past && !isMono(videoReport)));
+  if (soundNeeded(soundMix) || wide) {
     onEncoder?.('Mixing the sound');
-    const withMono = async (file) => ({ file, mono: isMono((await mediaReport(file)) || '') });
-    const past = streams.duration > 0 && start >= streams.duration;
     const mixed = path.join(dir, 'mixed_sound.wav');
     await renderSoundMix({
       binary,
-      dub: await withMono(dub),
+      dub: voice ?? (await withMono(dub)),
       original: originalDb !== null && !past ? { file: video, mono: isMono(videoReport) } : null,
-      tracks: await Promise.all(tracks.map(withMono)),
+      tracks: trackFiles,
       mix: soundMix,
       start,
       duration,

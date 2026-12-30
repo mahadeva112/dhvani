@@ -203,7 +203,7 @@ export const InspectorToggle: React.FC<{ on: boolean; onChange: (on: boolean) =>
  * A slider on one line, as Resolve's: its label, the slider, the value on the right. With `def` (how it
  * starts), a changed value lights (label white, value indigo) and gets its own ↺.
  */
-export const InspectorRange: React.FC<{ label: string; value: number; min: number; max: number; step: number; shown: string; onChange: (v: number) => void; def?: number }> = ({
+export const InspectorRange: React.FC<{ label: string; value: number; min: number; max: number; step: number; shown: string; onChange: (v: number) => void; def?: number; title?: string; disabled?: boolean }> = ({
   label,
   value,
   min,
@@ -212,15 +212,17 @@ export const InspectorRange: React.FC<{ label: string; value: number; min: numbe
   shown,
   onChange,
   def,
+  title,
+  disabled,
 }) => {
   const changed = differs(value, def, step);
   return (
     <div className="flex items-center gap-1.5 h-[26px] min-w-0" data-changed={def !== undefined ? String(changed) : undefined}>
       <label className="flex-1 min-w-0 flex items-center gap-2">
-        <span className={`ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] truncate ${changed ? 'text-white' : 'text-slate-400'}`} title={label}>
+        <span className={`ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] truncate ${changed ? 'text-white' : 'text-slate-400'}`} title={title ?? label}>
           {label}
         </span>
-        <input type="range" style={filled(value, min, max)} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-300'}`} />
+        <input type="range" disabled={disabled} style={filled(value, min, max)} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-300'}`} />
         <span className={`w-[58px] h-[22px] shrink-0 px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-right font-mono text-[13px] leading-[20px] tabular-nums truncate ${changed ? 'text-indigo-300' : 'text-slate-100'}`}>{shown}</span>
       </label>
       <RowTail label={label} changed={changed} onReset={def === undefined ? undefined : () => onChange(def)} />

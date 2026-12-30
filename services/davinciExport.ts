@@ -6,6 +6,7 @@ import type { PlacedFade } from './v1Fades.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, isImageFile, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { cleanMasks, masksOn } from './clipMasks.ts';
 import { asPng } from './stillFiles.ts';
+import { underTrackLine } from './volumeLine.ts';
 import { cropSize, type VideoFrame } from './videoFrame.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 import { renderScreenStill, stillTracks, type ScreenStill } from './screenTextStills.ts';
@@ -540,8 +541,9 @@ export const davinciInserts = ({
     if (!laneOf.has(track.id)) laneOf.set(track.id, laneOf.size);
     const name = nameOf(file, 'video.mp4');
     if (!name) continue;
-    for (const part of edit.parts) {
-      if (!(part.to > part.from)) continue;
+    for (const own of edit.parts) {
+      if (!(own.to > own.from)) continue;
+      const part = underTrackLine(own, track.line);
       out.sounds.push({
         file: name,
         lane: laneOf.get(track.id)!,
@@ -569,7 +571,8 @@ export const davinciInserts = ({
     const length = record.duration > 0 ? record.duration : Infinity;
     const name = nameOf(record.blob, record.name || 'audio.wav', 'track');
     if (!name) continue;
-    for (const part of edit.parts) {
+    for (const own of edit.parts) {
+      const part = underTrackLine(own, track.line);
       const from = Math.max(0, Math.min(part.from, length));
       const to = Math.max(from, Math.min(part.to, length));
       if (!(to > from)) continue;

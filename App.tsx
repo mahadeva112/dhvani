@@ -498,6 +498,7 @@ import {
 } from './services/voiceChangeService';
 import type { VoiceEffect } from './services/voiceEffects';
 import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
+import { underTrackLine } from './services/volumeLine';
 import { runsEnd, soundRuns, type TimeMap, piecesOf, runsOf } from './services/v1Runs';
 import { type ArrangeHow, arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
 import { changeOnV1, onV1, ownStretches } from './services/v1Clips';
@@ -2415,7 +2416,10 @@ export default function App() {
   const liveTrackParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, silenced: Set<string>) =>
     audioParts(edits, tracks, trackFiles)
       .filter(({ track }) => !silenced.has(track))
-      .map(({ part, file, track }) => ({ part, file, gain: 10 ** ((tracks?.find((t) => t.id === track)?.gainDb ?? 0) / 20) }));
+      .map(({ part, file, track }) => {
+        const own = tracks?.find((t) => t.id === track);
+        return { part: underTrackLine(part, own?.line), file, track, gain: 10 ** ((own?.gainDb ?? 0) / 20) };
+      });
   const liveDubClips = useMemo(
     () =>
       liveDub && liveBank
@@ -3243,7 +3247,7 @@ export default function App() {
       if (engine) return engine;
       const out = mixer.liveOutput();
       if (!out) return null;
-      engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music, out.bed);
+      engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.track, out.bed);
       engine.setOriginal(liveOriginalRef.current);
       engine.setFiles(trackBuffersRef.current);
       engine.setClips(liveDubClipsRef.current);
@@ -6816,10 +6820,10 @@ export default function App() {
 
   /**
    * Each track of outside audio alone (music, sounds), as long as the dub and
-   * at the level set on its lane, for Video edit's MP4 to mix with the dub.
-   * None without tracks.
+   * at the level set on its lane, for Video edit's MP4 to mix with the dub,
+   * and the track it is of. None without tracks.
    */
-  const renderTrackStems = useCallback(async (): Promise<Blob[]> => {
+  const renderTrackStems = useCallback(async (): Promise<import('./services/videoExport').TrackStem[]> => {
     const job = activeJob;
     if (!job?.syncBank || !job.syncBaseReport || !job.syncAudioTracks?.length) return [];
     const { stems } = await renderSyncEdits({
@@ -6831,7 +6835,10 @@ export default function App() {
       source: job.audioBuffer,
       tracks: { tracks: job.syncAudioTracks, files: trackFiles, buffers: trackBuffersRef.current },
     });
-    return stems.filter((stem) => isTrackLane(stem.speaker)).map((stem) => stem.blob);
+    return stems.filter((stem) => isTrackLane(stem.speaker)).map((stem) => {
+      const { id, bus, sound } = job.syncAudioTracks!.find((t) => t.id === trackOfLane(stem.speaker)) ?? { id: '' };
+      return { blob: stem.blob, id, bus, sound };
+    });
   }, [activeJob, trackFiles]);
 
   /** The dub as MP3. The dub stays WAV; only the saved copy is encoded. */

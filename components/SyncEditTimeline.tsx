@@ -54,6 +54,7 @@ import {
   Minus,
   FoldVertical,
   UnfoldVertical,
+  SlidersVertical,
   Spline,
   Metronome,
 } from 'lucide-react';
@@ -70,6 +71,7 @@ import { MarkerFlags, MarkerLines, markerBeside, newMarker, sortMarkers } from '
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { PassageLane, useFarView, type FarView, type PassagePart } from './PassageLane';
+import { TrackVolumeLine } from './TrackVolumeLine';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, oneWaveOf, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
@@ -1913,6 +1915,10 @@ export interface VideoTimelineBridge {
   trimLine?: TrimLineStore | null;
   /** A track of its own under all the others, always in sight (an AI app's work): its height for the seconds on screen. */
   foot?: { head: React.ReactNode; height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
+  /** The volume lines of the dub and of the Original, which are the mix's; a sound track keeps its own. */
+  busLines?: { dub?: VolumeKey[]; original?: VolumeKey[]; onChange: (bus: 'dub' | 'original', line: VolumeKey[] | undefined) => void } | null;
+  /** The buses a sound track can go to: Music first, then the dub's and the user's own. */
+  buses?: { list: { id: string; name: string }[]; /** A new bus, with this track sent to it. */ onNew: (trackId: string) => void } | null;
   /** Drawn over the Original lane: V1's sound edges. */
   sourceOver?: (clock: LaneClock) => React.ReactNode;
   onPicked: (line: PickedDubLine | null) => void;
@@ -2165,6 +2171,10 @@ export const SyncEditTimeline: React.FC<{
   // Clip colours: DaVinci's green for every sound clip (the start), or a colour per line, picked in ⋯.
   // Video edit since Mock C (2026-12-18); Edit timing too since its Mock B (2026-12-19, docs/edit-timing-video-edit-timeline-mocks.html).
   const clipsByLine = isShown('clipLines', true);
+  /** The tracks' volume lines to be worked on (Alt + V): from the start on the Sound page, elsewhere when asked for. Points already there are always seen. */
+  const linesKey = videoBridge?.room?.byPage ? 'trackLines:sound' : 'trackLines';
+  const linesOn = isShown(linesKey, Boolean(videoBridge?.room?.byPage));
+  const toggleLines = () => setTimelineView((previous) => ({ ...previous, [linesKey]: !linesOn }));
   useEffect(() => {
     onClipsByLine?.(clipsByLine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -4901,6 +4911,20 @@ export const SyncEditTimeline: React.FC<{
     window.addEventListener('keydown', listener, true);
     return () => window.removeEventListener('keydown', listener, true);
   }, []);
+  const setTrackLine = (id: string, line: VolumeKey[] | undefined) => {
+    const track = trackById.get(id);
+    if (!track) return;
+    const { line: _was, ...rest } = track;
+    commit(committed, `${line ? 'Volume line' : 'Clear the volume line'} of ${track.name}`, tracks.map((t) => (t.id !== id ? t : line ? { ...rest, line } : rest)));
+  };
+  /** The bus a track goes to in the mix; Music is the start. */
+  const sendTrack = (id: string, bus: string, name: string) => {
+    const track = trackById.get(id);
+    if (!track) return;
+    const { bus: _was, ...rest } = track;
+    commit(committed, `${track.name} to ${name}`, tracks.map((t) => (t.id !== id ? t : bus === 'music' ? rest : { ...rest, bus })));
+    say(`${track.name} goes to ${name} now.`);
+  };
   const setTrackLevel = (id: string, db: number) => {
     const track = trackById.get(id);
     if (!track) return;
@@ -5128,7 +5152,19 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Duplicate track', icon: <CopyPlus className={icon} />, run: () => copyTrack(id) },
       { label: 'Rename', shortcut: 'F2', icon: <Pencil className={icon} />, run: () => setRenamingTrack(id) },
       { label: trackById.get(id)?.beats ? 'Beat marks: take off' : 'Beat marks on the ruler', icon: <Metronome className={icon} />, run: () => markBeats(id) },
+      { label: linesOn ? 'Volume lines: put away' : 'Volume line', shortcut: 'Alt V', icon: <Spline className={icon} />, run: toggleLines },
+      ...(trackById.get(id)?.line ? [{ label: 'Clear the volume line', icon: <RotateCcw className={icon} />, run: () => setTrackLine(id, undefined) }] : []),
       'rule',
+      ...(videoBridge?.buses
+        ? [
+            ...videoBridge.buses.list.map((b): TrackMenuEntry => {
+              const on = (trackById.get(id)?.bus ?? 'music') === b.id;
+              return { label: `To ${b.name}${on ? ' ✓' : ''}`, icon: <SlidersVertical className={icon} />, run: () => sendTrack(id, b.id, b.name), off: on };
+            }),
+            { label: 'To a new bus…', icon: <Plus className={icon} />, run: () => videoBridge.buses!.onNew(id) },
+            'rule' as const,
+          ]
+        : []),
     ];
     const up = stepSlot(id, -1);
     const down = stepSlot(id, 1);
@@ -5650,7 +5686,8 @@ export const SyncEditTimeline: React.FC<{
     if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
     // Alt + ← and →, as a browser's Back and Forward (which they must not be here): where the user was listening.
     const travel = played && e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
-    if (e.altKey && !travel) return;
+    const lines = e.altKey && !e.shiftKey && e.code === 'KeyV';
+    if (e.altKey && !travel && !lines) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     // A window over the timeline takes the keys, unless the timeline is inside it (Video edit).
@@ -5662,6 +5699,7 @@ export const SyncEditTimeline: React.FC<{
       onSeek(time);
     };
     if (travel) goPlayed(e.key === 'ArrowLeft' ? 'back' : 'forward');
+    else if (lines) toggleLines();
     else if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
@@ -5845,6 +5883,11 @@ export const SyncEditTimeline: React.FC<{
   /** ⋯'s Clip colours: DaVinci green or By line, in Video edit and Edit timing alike. */
   const clipColourItems = (close: () => void) => (
     <>
+      <button type="button" role="menuitemcheckbox" aria-checked={linesOn} onClick={() => { close(); toggleLines(); }} title="A line over each sound track: press it to put a point there, and drag it up or down" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+        <Spline className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Track volume lines</span>
+        {linesOn ? <Check className="w-3.5 h-3.5 text-indigo-300" /> : <kbd className="text-[10px] text-slate-400">Alt V</kbd>}
+      </button>
+      <div aria-hidden="true" className="my-1 border-t border-edge" />
       <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Clip colours</div>
       {([[true, 'By line', 'A colour per line, the same in the Original and the dub'], [false, 'DaVinci green', 'Every sound clip green, as in DaVinci']] as const).map(([byLine, label, hint]) => (
         <button key={label} type="button" role="menuitemradio" aria-checked={clipsByLine === byLine} title={hint} onClick={() => { close(); setTimelineView((previous) => ({ ...previous, clipLines: byLine })); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
@@ -5976,7 +6019,7 @@ export const SyncEditTimeline: React.FC<{
             onDb: (next) => setTrackLevel(track.id, next),
             onMute: () => audio?.onMonitor(track.id, { muted: !own.muted }),
             onSolo: () => audio?.onMonitor(track.id, { solo: !own.solo }),
-            getPeak: () => laneLevel.current(trackLane(track.id), 10 ** (track.gainDb / 20)),
+            getPeak: () => laneLevel.current(trackLane(track.id), 10 ** ((track.gainDb + volumeDbAt(track.line, getLiveTime?.() ?? currentTime)) / 20)),
           };
         }),
       ]
@@ -6462,6 +6505,28 @@ export const SyncEditTimeline: React.FC<{
           {main && currentUnit && onScreen(currentUnit.srcStart, currentUnit.srcStart) && (
             <span aria-hidden="true" className="absolute top-0 bottom-0 border-l border-dashed border-amber-300/80 pointer-events-none" style={{ left: `${pct(currentUnit.srcStart)}%` }} />
           )}
+          {/* The volume line of each sound track, and of the dub where it is on one track */}
+          {lanes.map((n) => {
+            const track = trackById.get(trackOfLane(laneNames[n]) ?? '');
+            const bus = !track && main && laneNames[n] === '' ? videoBridge?.busLines : null;
+            if ((!track && !bus) || !(laneHeights[n] > 0)) return null;
+            const locked = lockSet.has(lockKeyOf(laneNames[n]));
+            return (
+              <TrackVolumeLine
+                key={`line:${laneNames[n]}`}
+                name={track?.name ?? 'Dub'}
+                line={track ? track.line : bus!.dub}
+                editing={linesOn && !locked && !blade && !rangeTool}
+                onChange={(line) => (track ? setTrackLine(track.id, line) : bus!.onChange('dub', line))}
+                pct={pct}
+                timeAt={timeAt}
+                from={windowStart - behind}
+                to={windowStart + windowSeconds + ahead}
+                style={{ top: geometry ? laneTops[n] : 0 }}
+                height={laneHeights[n]}
+              />
+            );
+          })}
           {fileDrop && !fileDrop.video && onScreen(fileDrop.at, fileDrop.at) && (
             <span aria-hidden="true" className="absolute top-0 bottom-0 z-30 border-l-2 border-indigo-300 pointer-events-none" style={{ left: `${pct(fileDrop.at)}%` }} />
           )}
@@ -7703,6 +7768,20 @@ export const SyncEditTimeline: React.FC<{
               )}
             </div>
             {videoBridge?.sourceOver?.({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
+            {videoBridge?.busLines && (
+              <TrackVolumeLine
+                name="Original"
+                line={videoBridge.busLines.original}
+                editing={linesOn && !blade && !rangeTool}
+                onChange={(line) => videoBridge.busLines!.onChange('original', line)}
+                pct={pct}
+                timeAt={timeAt}
+                from={windowStart - behind}
+                to={windowStart + windowSeconds + ahead}
+                style={{ top: 0 }}
+                height={sourceHeight}
+              />
+            )}
             {/* The picked piece of V1 has its sound with it (Mock A, 2026-12-24). */}
             {videoBridge?.pickedV1 && onScreen(videoBridge.pickedV1.start, videoBridge.pickedV1.end) && (
               <span

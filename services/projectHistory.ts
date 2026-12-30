@@ -705,7 +705,12 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('syncEdits')) return { label: 'Audio edit' };
   if (changed.includes('syncSpeakerLevels')) return { label: 'Speaker level', key: 'levels' };
   if (changed.includes('syncMarkers')) return { label: 'Markers', key: 'markers' };
-  if (changed.includes('syncAudioTracks')) return { label: 'Tracks' };
+  if (changed.includes('syncAudioTracks')) {
+    // A fader or a knob of the mixer on the way: one step, as the mix's own.
+    const ids = (tracks: HistoryState['syncAudioTracks']) => (tracks ?? []).map((t) => `${t.id}:${t.name}:${t.place ?? ''}`).join();
+    if (changed.every((k) => k === 'syncAudioTracks' || k === 'videoMix') && ids(before.syncAudioTracks) === ids(after.syncAudioTracks)) return { label: 'Track sound', key: 'trackSound' };
+    return { label: 'Tracks' };
+  }
   if (changed.includes('videoInserts')) return listChange(before.videoInserts, after.videoInserts, 'clip', 'clips', 'insert');
   if (changed.includes('syncChangedVoices')) return { label: 'Voice changer' };
   if (changed.includes('videoTexts')) return listChange(before.videoTexts, after.videoTexts, 'text', 'texts', 'text');

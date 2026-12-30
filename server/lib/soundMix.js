@@ -4,15 +4,21 @@
  * (server/lib/soundRender.js runs it on the files), so what plays is what
  * the MP4 gets.
  *
- * Three buses, the dub, the original and the music, each go through their own
- * chain: low cut, hum, noise and echo, de-ess, gate, EQ, compressor, gain,
- * left to right. The original and the music then dip under the dub, all are
+ * Three buses, the dub, the original and the music (and those the user made),
+ * and each sound track before it joins its bus, go through a chain of their
+ * own: low cut, hum, noise and echo, de-ess, gate, EQ, compressor, the match
+ * to a room (soundRoom.js), gain, left to right, the volume line. The original and the music then dip under the dub, all are
  * added up, and the master chain does the rest: gain automation, multiband
  * compression, EQ, compressor, a start-to-end ramp, a limiter.
  *
  * Every setting starts off, and one that is off touches no sample. Nothing
  * here is ever turned on by itself.
  */
+
+import { Delay, Fft, FilterBank, biquad } from './soundParts.js';
+import { Air, Ring, cleanRoom, ringKeep, toneFilters } from './soundRoom.js';
+
+export { biquad };
 
 const finite = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const within = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -30,6 +36,10 @@ export const EQ_BANDS = [
 ];
 export const EQ_MAX_DB = 15;
 export const SOUND_TRACKS = ['dub', 'original', 'music'];
+/** A bus the user made, beside the dub's, the original's and the music's: its id starts with this. */
+export const OWN_BUS = 'bus:';
+export const isOwnBus = (id) => typeof id === 'string' && id.startsWith(OWN_BUS);
+export const MAX_OWN_BUSES = 6;
 
 /** A compressor as it starts: `threshold` 0 is off. */
 export const COMP_START = { threshold: 0, ratio: 3, attack: 15, release: 180, makeup: 0 };
@@ -50,6 +60,18 @@ export const cleanComp = (raw) => {
     makeup: within(finite(raw.makeup, 0), 0, 24),
   };
   return Object.keys(comp).some((k) => comp[k] !== COMP_START[k]) ? comp : undefined;
+};
+
+/** A track's volume line: points of level at the timeline's own seconds, in order; undefined with none. */
+export const cleanLine = (raw) => {
+  if (!Array.isArray(raw)) return undefined;
+  const line = raw
+    .filter((p) => p && Number.isFinite(p.t) && Number.isFinite(p.db))
+    .map((p) => ({ t: Math.round(Math.max(0, p.t) * 1000) / 1000, db: Math.round(within(p.db, -60, 12) * 10) / 10 }))
+    .sort((a, b) => a.t - b.t)
+    .filter((p, n, all) => n === 0 || p.t - all[n - 1].t >= 0.005)
+    .slice(0, 2000);
+  return line.length ? line : undefined;
 };
 
 /** One track's settings made safe, with only what differs from off; undefined when nothing does. */
@@ -76,6 +98,10 @@ export const cleanTrackSound = (raw) => {
   // The original and the music: whether they dip under the dub, and by how much, when it is not the mix's own.
   if (typeof raw.duck === 'boolean') out.duck = raw.duck;
   if (typeof raw.duckDb === 'number' && Number.isFinite(raw.duckDb)) out.duckDb = within(raw.duckDb, -24, -3);
+  const room = cleanRoom(raw.room);
+  if (room) out.room = room;
+  const line = cleanLine(raw.line);
+  if (line) out.line = line;
   return Object.keys(out).length ? out : undefined;
 };
 
@@ -83,7 +109,7 @@ export const cleanTrackSound = (raw) => {
 export const cleanSound = (raw) => {
   if (!raw || typeof raw !== 'object') return undefined;
   const out = {};
-  for (const track of SOUND_TRACKS) {
+  for (const track of [...SOUND_TRACKS, ...Object.keys(raw).filter(isOwnBus).slice(0, MAX_OWN_BUSES)]) {
     const sound = cleanTrackSound(raw[track]);
     if (sound) out[track] = sound;
   }
@@ -97,84 +123,12 @@ const anyBand = (bands) => Array.isArray(bands) && bands.some((v) => Number.isFi
 /** Whether the mix has a setting this file does (else the MP4's sound is mixed as it always was, by ffmpeg). */
 export const soundNeeded = (mix) => {
   if (cleanSound(mix?.sound)) return true;
+  if (mix?.strips?.some((s) => cleanTrackSound(s?.sound))) return true;
   const m = mix?.master;
   return Boolean(m && (anyBand(m.bands) || m.ceilingDb || m.startDb || m.endDb || m.bed || m.bass || m.mid || m.treble || m.threshold || m.voice || m.highPass || m.gateDb || m.automation?.length));
 };
 
-/* ---------- small filters ---------- */
-
-/** A second-order filter's five numbers (Audio EQ Cookbook). */
-export const biquad = (type, hz, sampleRate, { q = Math.SQRT1_2, gain = 0 } = {}) => {
-  const w = (2 * Math.PI * Math.min(hz, sampleRate * 0.49)) / sampleRate;
-  const c = Math.cos(w);
-  const s = Math.sin(w);
-  const alpha = s / (2 * q);
-  const A = 10 ** (gain / 40);
-  let b;
-  let a;
-  if (type === 'highpass') {
-    b = [(1 + c) / 2, -(1 + c), (1 + c) / 2];
-    a = [1 + alpha, -2 * c, 1 - alpha];
-  } else if (type === 'lowpass') {
-    b = [(1 - c) / 2, 1 - c, (1 - c) / 2];
-    a = [1 + alpha, -2 * c, 1 - alpha];
-  } else if (type === 'peak') {
-    b = [1 + alpha * A, -2 * c, 1 - alpha * A];
-    a = [1 + alpha / A, -2 * c, 1 - alpha / A];
-  } else {
-    const r = 2 * Math.sqrt(A) * alpha;
-    const low = type === 'lowshelf' ? 1 : -1;
-    b = [A * (A + 1 - low * (A - 1) * c + r), low * 2 * A * (A - 1 - low * (A + 1) * c), A * (A + 1 - low * (A - 1) * c - r)];
-    a = [A + 1 + low * (A - 1) * c + r, -low * 2 * (A - 1 + low * (A + 1) * c), A + 1 + low * (A - 1) * c - r];
-  }
-  return [b[0] / a[0], b[1] / a[0], b[2] / a[0], a[1] / a[0], a[2] / a[0]];
-};
-
-/** Runs one filter over any number of channels, its memory kept between blocks. */
-class Filter {
-  constructor(coefs, channels) {
-    this.c = coefs;
-    this.z = Array.from({ length: channels }, () => [0, 0]);
-  }
-  run(bufs, n) {
-    const [b0, b1, b2, a1, a2] = this.c;
-    for (let ch = 0; ch < bufs.length; ch++) {
-      const x = bufs[ch];
-      const z = this.z[ch];
-      let z1 = z[0];
-      let z2 = z[1];
-      for (let i = 0; i < n; i++) {
-        const v = x[i];
-        const y = b0 * v + z1;
-        z1 = b1 * v - a1 * y + z2;
-        z2 = b2 * v - a2 * y;
-        x[i] = y;
-      }
-      // A filter ringing down to nothing would otherwise crawl through the tiniest numbers.
-      z[0] = Math.abs(z1) < 1e-20 ? 0 : z1;
-      z[1] = Math.abs(z2) < 1e-20 ? 0 : z2;
-    }
-  }
-}
-
-/** A list of filters whose numbers can change while it plays, each keeping its memory. */
-class FilterBank {
-  constructor(channels) {
-    this.channels = channels;
-    this.filters = [];
-  }
-  set(list) {
-    this.filters = list.map((coefs, i) => {
-      const was = this.filters[i];
-      if (!was) return new Filter(coefs, this.channels);
-      was.c = coefs;
-      return was;
-    });
-  }
-  run(bufs, n) {
-    for (const f of this.filters) f.run(bufs, n);
-  }
-}
+/* ---------- the EQ ---------- */
 
 const eqFilters = (eq, sr) => (eq ? EQ_BANDS.map((b, i) => biquad(b.type, b.hz, sr, { gain: eq[i], q: b.type === 'peak' ? 1 : Math.SQRT1_2 })) : []);
 
@@ -190,31 +144,6 @@ export const eqGainAt = (eq, hz, sampleRate = 48000) => {
   }
   return db;
 };
-
-/** Holds the sound back by a whole number of samples. */
-class Delay {
-  constructor(length, channels) {
-    this.length = length;
-    this.bufs = Array.from({ length: channels }, () => new Float32Array(Math.max(1, length)));
-    this.at = 0;
-  }
-  run(bufs, n) {
-    if (!this.length) return;
-    let at = this.at;
-    for (let ch = 0; ch < bufs.length; ch++) {
-      const line = this.bufs[ch];
-      const x = bufs[ch];
-      at = this.at;
-      for (let i = 0; i < n; i++) {
-        const v = line[at];
-        line[at] = x[i];
-        x[i] = v;
-        if (++at === this.length) at = 0;
-      }
-    }
-    this.at = at;
-  }
-}
 
 /* ---------- compressor, gate, de-ess ---------- */
 
@@ -338,64 +267,6 @@ class DeEsser {
 }
 
 /* ---------- noise and echo ---------- */
-
-/** A complex FFT of a fixed size, in place. */
-class Fft {
-  constructor(size) {
-    this.size = size;
-    this.cos = new Float64Array(size / 2);
-    this.sin = new Float64Array(size / 2);
-    for (let i = 0; i < size / 2; i++) {
-      this.cos[i] = Math.cos((2 * Math.PI * i) / size);
-      this.sin[i] = Math.sin((2 * Math.PI * i) / size);
-    }
-    const bits = Math.log2(size);
-    this.swap = new Uint16Array(size);
-    for (let i = 0; i < size; i++) {
-      let r = 0;
-      for (let b = 0; b < bits; b++) if (i & (1 << b)) r |= 1 << (bits - 1 - b);
-      this.swap[i] = r;
-    }
-  }
-  run(re, im, inverse = false) {
-    const { size, cos, sin, swap } = this;
-    for (let i = 0; i < size; i++) {
-      const j = swap[i];
-      if (j <= i) continue;
-      let t = re[i];
-      re[i] = re[j];
-      re[j] = t;
-      t = im[i];
-      im[i] = im[j];
-      im[j] = t;
-    }
-    const sign = inverse ? 1 : -1;
-    for (let len = 2; len <= size; len <<= 1) {
-      const half = len >> 1;
-      const step = size / len;
-      for (let i = 0; i < size; i += len) {
-        for (let k = 0, w = 0; k < half; k++, w += step) {
-          const wr = cos[w];
-          const wi = sign * sin[w];
-          const a = i + k;
-          const b = a + half;
-          const xr = re[b] * wr - im[b] * wi;
-          const xi = re[b] * wi + im[b] * wr;
-          re[b] = re[a] - xr;
-          im[b] = im[a] - xi;
-          re[a] += xr;
-          im[a] += xi;
-        }
-      }
-    }
-    if (inverse) {
-      for (let i = 0; i < size; i++) {
-        re[i] /= size;
-        im[i] /= size;
-      }
-    }
-  }
-}
 
 /** How long a window noise and echo are heard in: about 21 ms. It holds the sound back by as much. */
 export const spectralSize = (sampleRate) => (sampleRate > 50000 ? 2048 : 1024);
@@ -575,6 +446,14 @@ class TrackChain {
     this.spectral = null;
     this.left = new Glide(sr, 1, instant);
     this.right = new Glide(sr, 1, instant);
+    this.instant = instant;
+    this.tone = new FilterBank(2);
+    this.ring = null;
+    this.ringBy = new Glide(sr, 0, instant);
+    this.keep = new Glide(sr, 1, instant);
+    this.air = null;
+    this.airBy = new Glide(sr, 0, instant);
+    this.line = null;
   }
   get heavy() {
     return this.s.noise > 0 || this.s.echo > 0;
@@ -597,10 +476,24 @@ class TrackChain {
     else this.deEss = null;
     const gain = level * fromDb(s.gain ?? 0);
     const pan = (s.pan ?? 0) / 100;
+    // The match: its tone, its ring, its hush, each as much as asked.
+    const room = s.room?.off ? undefined : s.room;
+    this.tone.set(room?.tone && room.toneBy !== 0 ? toneFilters(room.tone, room.toneBy ?? 100, sr) : []);
+    const ringBy = room?.wet ? (room.roomBy ?? 100) / 100 : 0;
+    if (ringBy > 0) (this.ring ??= new Ring(sr, this.instant)).set(room);
+    else if (this.instant) this.ring = null;
+    this.ringBy.to = ringBy;
+    this.keep.to = ringBy > 0 ? ringKeep(room.wet, ringBy) : 1;
+    const airBy = room?.air ? (room.airBy ?? 100) / 100 : 0;
+    if (airBy > 0) (this.air ??= new Air(sr)).set(room.air, room.wide ?? 0);
+    else if (this.instant) this.air = null;
+    this.airTo = airBy;
+    this.line = s.line ?? null;
     this.left.to = gain * Math.min(1, 1 - pan);
     this.right.to = gain * Math.min(1, 1 + pan);
   }
-  run(bufs, n) {
+  /** `t`: the timeline's time at the first sample; `still`: the player stands, so a place's hush is not heard either. */
+  run(bufs, n, t = 0, still = false) {
     const { s } = this;
     this.lowCut.run(bufs, n);
     this.hum.run(bufs, n);
@@ -609,13 +502,30 @@ class TrackChain {
     if (s.gate) this.gate.run(bufs, n, s.gate);
     this.eq.run(bufs, n);
     this.comp.run(bufs, n);
+    this.tone.run(bufs, n);
+    if (this.ring) {
+      this.ring.run(bufs, n, this.ringBy);
+      for (let i = 0; i < n; i++) {
+        const g = this.keep.next();
+        bufs[0][i] *= g;
+        bufs[1][i] *= g;
+      }
+      if (this.ringBy.to === 0 && this.ringBy.value === 0 && this.keep.value === 1) this.ring = null;
+    }
+    if (this.air) {
+      this.airBy.to = still ? 0 : this.airTo;
+      this.air.run(bufs, n, this.airBy);
+      if (this.airTo === 0 && this.airBy.value === 0) this.air = null;
+    }
     const [L, R] = bufs;
     const { left, right } = this;
-    if (left.value === 1 && left.to === 1 && right.value === 1 && right.to === 1) return;
-    for (let i = 0; i < n; i++) {
-      L[i] *= left.next();
-      R[i] *= right.next();
+    if (left.value !== 1 || left.to !== 1 || right.value !== 1 || right.to !== 1) {
+      for (let i = 0; i < n; i++) {
+        L[i] *= left.next();
+        R[i] *= right.next();
+      }
     }
+    if (this.line) levelAlong(bufs, n, t - (this.heavy ? this.spectral.size / this.sr : 0), this.sr, (time) => lineAt(this.line, time));
   }
 }
 
@@ -734,15 +644,32 @@ class Limiter {
   }
 }
 
-/** A line of points {t, v} at `t`: straight between them, held at the ends. */
+const levelOf = (p) => p.db ?? p.v;
+/** A line of points, { t, db } or the master's { t, v }, at `t`: straight between them, held at the ends. */
 const lineAt = (points, t) => {
-  if (t <= points[0].t) return points[0].v;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1];
-    const b = points[i];
-    if (t < b.t) return a.v + ((b.v - a.v) * (t - a.t)) / Math.max(1e-6, b.t - a.t);
+  let lo = 0;
+  let hi = points.length - 1;
+  if (t <= points[0].t) return levelOf(points[0]);
+  if (t >= points[hi].t) return levelOf(points[hi]);
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].t <= t) lo = mid;
+    else hi = mid;
   }
-  return points[points.length - 1].v;
+  const a = points[lo];
+  const b = points[hi];
+  return levelOf(a) + ((levelOf(b) - levelOf(a)) * (t - a.t)) / Math.max(1e-6, b.t - a.t);
+};
+/** A level that changes over time, worked out every 64 samples and straight between. */
+const levelAlong = (bufs, n, t, sr, dbAt) => {
+  let from = fromDb(dbAt(t));
+  for (let i = 0; i < n; i += 64) {
+    const m = Math.min(64, n - i);
+    const to = fromDb(dbAt(t + (i + m) / sr));
+    const step = (to - from) / m;
+    if (from !== 1 || step !== 0) for (const b of bufs) for (let k = 0; k < m; k++) b[i + k] *= from + step * k;
+    from = to;
+  }
 };
 
 /** The compressor's ratio for a dip of about `db` under speech at the dub's usual level. */
@@ -751,16 +678,21 @@ export const duckRatio = (db = -9) => Math.min(20, Math.max(1.5, 1 + Math.abs(Nu
 /** How many channels a layout has, and ffmpeg's name for it. */
 export const layoutChannels = (layout) => (layout === '7.1.4' ? 12 : layout === '5.1' ? 6 : 2);
 
-/** The whole mix: three buses in, the finished sound out. */
+/** The whole mix: the buses in, and the sound tracks that join them; the finished sound out. */
 export class SoundMixer {
   /** `instant`: settings take hold at once (a file), not over 15 ms (while it plays). */
   constructor(sampleRate, { layout = null, instant = false } = {}) {
     this.sr = sampleRate;
     this.layout = layout === '5.1' || layout === '7.1.4' ? layout : null;
     this.channels = layoutChannels(this.layout);
-    this.tracks = Object.fromEntries(SOUND_TRACKS.map((t) => [t, new TrackChain(sampleRate, instant)]));
-    this.waits = Object.fromEntries(SOUND_TRACKS.map((t) => [t, null]));
-    this.ducks = { original: new Compressor(sampleRate), music: new Compressor(sampleRate) };
+    this.instant = instant;
+    this.tracks = {};
+    this.waits = {};
+    this.ducks = {};
+    this.own = {};
+    this.strips = [];
+    this.stripAlign = 0;
+    for (const t of SOUND_TRACKS) this.bus(t);
     this.multiband = null;
     this.limiter = null;
     this.eq = new FilterBank(this.channels);
@@ -772,14 +704,23 @@ export class SoundMixer {
 
   /** How many samples the sound comes out late. */
   get latency() {
-    return this.align + (this.limiter ? this.limiter.length : 0);
+    return this.stripAlign + this.align + (this.limiter ? this.limiter.length : 0);
+  }
+
+  /** A bus's chain, made the first time it is asked for. */
+  bus(id) {
+    this.waits[id] ??= null;
+    this.ducks[id] ??= new Compressor(this.sr);
+    return (this.tracks[id] ??= new TrackChain(this.sr, this.instant));
   }
 
   /**
    * `mix`: Video edit's mix (services/videoEdit.ts VideoMix). `listen`: what is
-   * muted while listening ({ dub, original, music }), never in a file.
+   * muted while listening ({ dub, original, music, and any own bus }), never in
+   * a file. `strips`: the sound tracks that come in by themselves, each
+   * { id, bus, sound }; without them the music comes in as one.
    */
-  set(mix, { span = null, listen = null } = {}) {
+  set(mix, { span = null, listen = null, strips = [] } = {}) {
     const m = mix.master ?? {};
     const sound = cleanSound(mix.sound) ?? {};
     const db = (v) => fromDb(within(finite(v, 0), -60, 12));
@@ -791,14 +732,39 @@ export class SoundMixer {
     this.tracks.dub.set(withPan(sound.dub, swing.dub), heard('dub'));
     this.tracks.original.set(withPan(sound.original, swing.bed), this.on.original ? bed * fromDb(finite(mix.originalDb, 0)) * heard('original') : 0);
     this.tracks.music.set(withPan(sound.music, swing.bed), this.on.music ? bed * heard('music') : 0);
-    for (const t of ['original', 'music']) {
+    // The user's own buses: only those a track goes to.
+    const owned = [...new Set(strips.map((s) => s.bus).filter(isOwnBus))].slice(0, MAX_OWN_BUSES);
+    for (const id of Object.keys(this.own)) if (!owned.includes(id)) for (const kept of [this.own, this.tracks, this.waits, this.ducks]) delete kept[id];
+    for (const id of owned) {
+      this.own[id] ??= [new Float32Array(0), new Float32Array(0)];
+      this.bus(id).set(withPan(sound[id], swing.bed), this.on.music ? bed * heard(id) : 0);
+    }
+    this.all = [...SOUND_TRACKS, ...owned];
+    this.beds = ['original', 'music', ...owned];
+    for (const t of this.beds) {
       const on = sound[t]?.duck ?? mix.duck !== false;
       if (on) this.ducks[t].set({ threshold: 0.02, ratio: duckRatio(sound[t]?.duckDb ?? mix.duckDb), attack: 40, release: 450 });
       else this.ducks[t].on = false;
     }
-    // Noise and echo hold a track back 21 ms: the others wait for it, so all stay together.
-    const align = SOUND_TRACKS.some((t) => this.tracks[t].heavy) ? spectralSize(this.sr) : 0;
-    for (const t of SOUND_TRACKS) {
+    // The sound tracks, each with its own chain, kept by its id as tracks come and go.
+    const was = new Map(this.strips.map((s) => [s.id, s]));
+    this.strips = strips.map(({ id, bus, sound: own }) => {
+      const strip = was.get(id) ?? { id, chain: new TrackChain(this.sr, this.instant), wait: null };
+      strip.bus = this.all.includes(bus) && bus !== 'original' ? bus : 'music';
+      strip.chain.set(cleanTrackSound(own));
+      return strip;
+    });
+    // Noise and echo hold a track back 21 ms: the others wait for it, so all stay together. First among the tracks, then among the buses.
+    const holdBack = (chain, wait, by) => {
+      const length = by && !chain?.heavy ? by : 0;
+      return (wait?.length ?? 0) === length ? wait : length ? new Delay(length, 2) : null;
+    };
+    this.stripAlign = this.strips.some((s) => s.chain.heavy) ? spectralSize(this.sr) : 0;
+    for (const s of this.strips) s.wait = holdBack(s.chain, s.wait, this.stripAlign);
+    this.direct ??= {};
+    for (const t of SOUND_TRACKS) this.direct[t] = holdBack(null, this.direct[t], this.stripAlign);
+    const align = this.all.some((t) => this.tracks[t].heavy) ? spectralSize(this.sr) : 0;
+    for (const t of this.all) {
       const wait = align && !this.tracks[t].heavy ? align : 0;
       if ((this.waits[t]?.length ?? 0) !== wait) this.waits[t] = wait ? new Delay(wait, 2) : null;
     }
@@ -820,15 +786,41 @@ export class SoundMixer {
     this.height = this.layout === '7.1.4' ? (finite(m.heightDb, -18) <= -60 ? 0 : fromDb(finite(m.heightDb, -18))) : 0;
   }
 
-  /** Mixes `n` samples. `buses`: { dub, original, music }, each [left, right], changed in place. `t`: the timeline's time at the first. */
-  run(buses, out, n, t = 0) {
-    for (const track of SOUND_TRACKS) {
-      this.tracks[track].run(buses[track], n);
-      this.waits[track]?.run(buses[track], n);
+  /**
+   * Mixes `n` samples. `buses`: { dub, original, music }, each [left, right], and
+   * `strips`, the tracks in the order they were set, all changed in place. `t`:
+   * the timeline's time at the first; `still`: the player stands.
+   */
+  run(buses, out, n, t = 0, still = false) {
+    for (const id in this.own) {
+      if (this.own[id][0].length < n) this.own[id] = [new Float32Array(n), new Float32Array(n)];
+      for (const b of this.own[id]) b.fill(0, 0, n);
+    }
+    if (this.stripAlign) for (const track of SOUND_TRACKS) this.direct[track]?.run(buses[track], n);
+    this.strips.forEach((strip, k) => {
+      const bufs = buses.strips?.[k];
+      if (!bufs) return;
+      strip.chain.run(bufs, n, t, still);
+      strip.wait?.run(bufs, n);
+      const into = this.own[strip.bus] ?? buses[strip.bus];
+      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) into[ch][i] += bufs[ch][i];
+    });
+    const early = t - this.stripAlign / this.sr;
+    for (const track of this.all) {
+      const bufs = this.own[track] ?? buses[track];
+      this.tracks[track].run(bufs, n, early, still);
+      this.waits[track]?.run(bufs, n);
     }
     const { dub, original, music } = buses;
     if (this.on.original) this.ducks.original.run(original, n, dub);
-    if (this.on.music) this.ducks.music.run(music, n, dub);
+    if (this.on.music) {
+      this.ducks.music.run(music, n, dub);
+      // The own buses dip by themselves, then go with the music from here.
+      for (const id in this.own) {
+        this.ducks[id].run(this.own[id], n, dub);
+        for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) music[ch][i] += this.own[id][ch][i];
+      }
+    }
     const [L, R] = out;
     if (this.layout) {
       const [, , C, LFE, BL, BR] = out;
@@ -854,26 +846,16 @@ export class SoundMixer {
         R[i] = dub[1][i] + original[1][i] + music[1][i];
       }
     }
-    const at = t - this.align / this.sr;
-    if (this.automation) this.level(out, n, at, (time) => lineAt(this.automation, time));
+    const at = early - this.align / this.sr;
+    if (this.automation) levelAlong(out, n, at, this.sr, (time) => lineAt(this.automation, time));
     this.multiband?.run(out, n);
     this.eq.run(out, n);
     this.comp.run(out, n);
     if (this.ramp) {
       const { from, to, start, length } = this.ramp;
-      this.level(out, n, at, (time) => from + (to - from) * within((time - start) / length, 0, 1));
+      levelAlong(out, n, at, this.sr, (time) => from + (to - from) * within((time - start) / length, 0, 1));
     }
     this.limiter?.run(out, n, this.ceiling);
-  }
-
-  /** A level that changes over time, worked out every 64 samples and straight between. */
-  level(out, n, t, dbAt) {
-    for (let i = 0; i < n; i += 64) {
-      const m = Math.min(64, n - i);
-      const a = fromDb(dbAt(t + i / this.sr));
-      const step = (fromDb(dbAt(t + (i + m) / this.sr)) - a) / m;
-      for (const b of out) for (let k = 0; k < m; k++) b[i + k] *= a + step * k;
-    }
   }
 }
 

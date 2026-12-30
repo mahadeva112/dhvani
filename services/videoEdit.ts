@@ -9,7 +9,8 @@ import { cleanFades, type V1Fade } from './v1Fades.ts';
 import { cleanEffects } from './videoEffects.ts';
 import { lookMath, normalizeLooks, type LookMath, type VideoLook } from './videoLooks.ts';
 import { personPass, type PersonPass } from './personLook.ts';
-import { COMP_START, cleanSound } from '../server/lib/soundMix.js';
+import { COMP_START, MAX_OWN_BUSES, cleanSound, isOwnBus } from '../server/lib/soundMix.js';
+import type { VolumeKey } from './volumeLine';
 import { cleanJoin, JOIN_SECONDS, type Join } from './joins.ts';
 import { cleanChroma, cleanGlitch, cleanRamp, glitchBursts, rampSource, rampSteps, TILT_DEPTH } from '../server/lib/clipFx.js';
 import { normalizeMask } from './clipMask.ts';
@@ -1917,14 +1918,46 @@ export interface TrackSound {
   /** The original and the music: whether they dip under the dub and by how much, when it is not the mix's own. */
   duck?: boolean;
   duckDb?: number;
+  /** Made to sound as if said where the original was (server/lib/soundRoom.js). */
+  room?: RoomMatch;
+  /** Its volume line, at the timeline's own seconds: a bus's (a sound track keeps its own on itself). */
+  line?: VolumeKey[];
+}
+/** What the original has that the dub lacks, and how much of each is put on it (100: as heard). */
+export interface RoomMatch {
+  /** dB at soundRoom.js ROOM_BANDS. */
+  tone?: number[];
+  toneBy?: number;
+  /** Seconds the place rings, and how loud against the voice (dB), for lows, middle and top. */
+  decay?: number[];
+  wet?: number[];
+  roomBy?: number;
+  /** 0: the ring in the middle, 1: all round. */
+  wide?: number;
+  /** Its hush, dB at ROOM_BANDS. */
+  air?: number[];
+  airBy?: number;
+  /** Kept, but not heard. */
+  off?: boolean;
+  /** Where in the original it was heard. */
+  heard?: string;
 }
 export type SoundTrack = 'dub' | 'original' | 'music';
-export type SoundSettings = Partial<Record<SoundTrack, TrackSound>> & { master?: Pick<TrackSound, 'eq' | 'comp'> };
+/** A bus: one of the three, or one the user made. */
+export type BusId = SoundTrack | `bus:${string}`;
+/** A bus the user made: sound tracks sent to it go through its own fader and sound. */
+export interface SoundBus {
+  id: `bus:${string}`;
+  name: string;
+}
+export type SoundSettings = Partial<Record<BusId, TrackSound>> & { master?: Pick<TrackSound, 'eq' | 'comp'> };
 export const flatMaster:MasterLevels={voice:0,bass:0,mid:0,treble:0,threshold:0,startDb:0,endDb:0,bed:0}
 export interface VideoMix {
   master?:MasterMix;
-  /** Each track's own sound settings, and the master's EQ and compressor. */
+  /** Each bus's own sound settings, and the master's EQ and compressor. */
   sound?: SoundSettings;
+  /** The buses the user made. */
+  buses?: SoundBus[];
   tracks: boolean;
   original: boolean;
   originalDb: number;
@@ -1970,14 +2003,28 @@ const withOwnDip = (mix: Partial<VideoMix>): Partial<VideoMix> => {
   return { ...mix, sound, duck: false };
 };
 
+/** The user's own buses made safe: each with a name, none twice. */
+const cleanBuses = (raw: unknown): SoundBus[] | undefined => {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const buses = raw.flatMap((b): SoundBus[] => {
+    if (!b || !isOwnBus(b.id) || seen.has(b.id)) return [];
+    seen.add(b.id);
+    return [{ id: b.id, name: String(b.name ?? '').trim().slice(0, 40) || 'Bus' }];
+  });
+  return buses.length ? buses.slice(0, MAX_OWN_BUSES) : undefined;
+};
+
 /** A saved mix made whole, its levels kept in range. */
 export const normalizeVideoMix = (raw: Partial<VideoMix> | null | undefined): VideoMix => {
   const d = DEFAULT_VIDEO_MIX;
   const r = withOwnDip(withTrackSound(raw || {}));
-  const sound = cleanSound(r.sound) as SoundSettings | undefined;
+  const sound = cleanSound(r.sound) as unknown as SoundSettings | undefined;
+  const buses = cleanBuses(r.buses);
   const db = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
     ...(sound && { sound }),
+    ...(buses && { buses }),
     ...(r.master?{master:{
       ...(r.master.layout === 'stereo' || r.master.layout === '5.1' || r.master.layout === '7.1.4' ? {layout: r.master.layout} : {}),
       ...(r.master.layout === 'stereo' ? {voicePan: db(r.master.voicePan,-100,100,0), bedPan: db(r.master.bedPan,-100,100,0)} : {}),

@@ -33,6 +33,15 @@ export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQ
 /** Of making an MP4 with effects on the video, the share that drawing them is; 'encode' goes on from there. */
 export const EFFECTS_PART = 0.6;
 
+/** One sound track rendered alone, with what the mix does to it. */
+export interface TrackStem {
+  id: string;
+  blob: Blob;
+  /** Its bus and own sound (syncEditModel's AudioTrack). */
+  bus?: string;
+  sound?: import('./videoEdit').TrackSound;
+}
+
 export interface VideoExportProgress {
   /** 'effects': drawing Motion's effects on the video's frames. 'person': cutting them out of the frames whose looks need it; 'captions': drawing them; 'upload': sending the video and dub; 'encode': making the MP4. */
   phase: 'person' | 'captions' | 'upload' | 'effects' | 'encode';
@@ -178,7 +187,7 @@ export const exportVideoMp4 = async ({
   autoDialogue?: boolean;
   pauseOnly?: boolean;
   /** Music and sounds to mix in, each as its own file at the level it was rendered with. */
-  tracks?: Blob[];
+  tracks?: TrackStem[];
   /** Turn the tracks (and the video's own sound) down while the dub speaks, by about `duckDb`. */
   duck?: boolean;
   duckDb?: number;
@@ -453,7 +462,7 @@ export const exportVideoMp4 = async ({
       return [{ layer, file, blob: layer.file, upload: !known }];
     });
     const ext = (videoName.split('.').pop() || '').toLowerCase();
-    const total = video.size + dub.size + tracks.reduce((s, t) => s + t.size, 0) + videoClips.reduce((sum, clip) => sum + (clip.upload ? clip.blob.size : 0), 0) || 1;
+    const total = video.size + dub.size + tracks.reduce((s, t) => s + t.blob.size, 0) + videoClips.reduce((sum, clip) => sum + (clip.upload ? clip.blob.size : 0), 0) || 1;
     onProgress?.({ phase: 'upload', share: 0, encoder: null });
     if (!nothingUnder && !still?.job.sent) await apiPutBlobWithProgress(`${base}/files/video.${VIDEO_EXTS.has(ext) ? ext : 'mp4'}`, video, {
       signal,
@@ -465,7 +474,7 @@ export const exportVideoMp4 = async ({
     });
     if (still) still.job.sent = true;
     let sentBefore = video.size + dub.size;
-    for (const [n, track] of tracks.entries()) {
+    for (const [n, { blob: track }] of tracks.entries()) {
       const before = sentBefore;
       await apiPutBlobWithProgress(`${base}/files/track_${String(n).padStart(2, '0')}.${track.type.includes('mpeg') ? 'mp3' : 'wav'}`, track, {
         signal,
@@ -520,6 +529,8 @@ export const exportVideoMp4 = async ({
       duck,
       duckDb,master,
       sound,
+      // Each track's bus and own sound, in the files' order.
+      ...(tracks.some((t) => t.bus || t.sound) && { strips: tracks.map(({ bus, sound: own }) => ({ bus, sound: own })) }),
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),

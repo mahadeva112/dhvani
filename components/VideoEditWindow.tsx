@@ -108,7 +108,7 @@ import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './T
 import { Select } from './Select';
 import { CrashGuard } from './CrashGuard';
 import { MainMeter } from './MainMeter';
-import { SoundMixer, SoundPage, SoundPanel, type SoundChoice, type SoundProps } from './SoundPanel';
+import { SoundMixer, SoundPage, SoundPanel, stripsOf, withNewBus, type BusListen, type SoundChoice, type SoundProps } from './SoundPanel';
 import { ShotStrip } from './ShotStrip';
 import { NodeGraph } from './NodeGraph';
 import { GalleryPage, StillWipe } from './Gallery';
@@ -181,7 +181,10 @@ import { StylePanel, findCaptionLooks } from './StylePanel';
 import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, InspectorTabs, Segmented, useChangedCount } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { CAPTION_PRESETS, captionPresets, lookOnCaptions, lookPatch, motionOnCaptions, motionOnEvery, OWN_MOTION, styleForCue, withCaptionMotion, type CaptionStyle } from '../services/captionStyle';
-import type { SaidWord, SoundTrack, TrackSound, VideoGenerations } from '../services/videoEdit';
+import type { SaidWord, TrackSound, VideoGenerations } from '../services/videoEdit';
+import type { AudioTrack } from '../services/syncEditModel';
+import type { SpeakerMonitor } from '../services/speakerLevels';
+import type { RoomHeard } from '../services/roomListen';
 import { KineticFromSpeech } from './KineticFromSpeech';
 import type { ProjectSound } from '../services/comp/heard';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
@@ -693,6 +696,9 @@ const DRAG_PX = 3;
 /** How near (px) an edge must come to the playhead to land on it. */
 const SNAP_PX = 8;
 
+/** No sound tracks: the same empty list every time, so nothing is told anew. */
+const NO_TRACKS: AudioTrack[] = [];
+
 export const VideoEditWindow: React.FC<{
   video: ReviewVideo;
   clock: ReviewClock;
@@ -780,12 +786,19 @@ export const VideoEditWindow: React.FC<{
   trim: VideoTrim | null;
   onTrimChange: (trim: VideoTrim | null) => void;
   /** Tracks of outside audio Edit timing has, for the Mix tab. */
-  audioTracks?: { name: string; gainDb: number; color: string }[];
+  audioTracks?: AudioTrack[];
+  /** The sound tracks changed in the mixer (level, bus, own sound, volume line); `mix` in the same step when it changed too. */
+  onAudioTracksChange?: (tracks: AudioTrack[], mix?: VideoMix) => void;
+  /** Each sound track's mute and solo, the timeline's own. */
+  trackMonitor?: Record<string, SpeakerMonitor>;
+  onTrackMonitor?: (id: string, patch: Partial<SpeakerMonitor>) => void;
   /** How the MP4 mixes its sound, set in the Mix tab. */
   mix: VideoMix;
   onMixChange: (mix: VideoMix) => void;
   /** Hears a track and says which clean-up suits it (Audio, Listen and set). */
-  onListenTrack?: (track: SoundTrack) => Promise<Partial<TrackSound> | null>;
+  onListenTrack?: (track: SoundChoice) => Promise<Partial<TrackSound> | null>;
+  /** Match the room: hears the original (round `near`, in its own seconds, or all of it) and this strip. */
+  onHearRoom?: (track: SoundChoice, near: number | null) => Promise<RoomHeard | null>;
   /** Whether Edit timing has saved every edit into the dub. */
   saveState?: 'saved' | 'saving' | 'error';
   /** Text over the picture (the Text tab), in time order. */
@@ -909,10 +922,14 @@ export const VideoEditWindow: React.FC<{
   trim,
   onTrimChange,
   renderExport,
-  audioTracks = [],
+  audioTracks = NO_TRACKS,
+  onAudioTracksChange,
+  trackMonitor,
+  onTrackMonitor,
   mix,
   onMixChange,
   onListenTrack,
+  onHearRoom,
   saveState = 'saved',
   texts,
   onTextsChange: sendTexts,
@@ -2332,12 +2349,22 @@ export const VideoEditWindow: React.FC<{
   const [soundTracks, setSoundTracks] = useState<TrackView>('audio');
   const [soundInspector, setSoundInspector] = useState(false);
   const [withEffects, setWithEffects] = useState(true);
-  const [musicListen, setMusicListen] = useState<'muted' | 'solo' | null>(null);
+  const [busListen, setBusListen] = useState<BusListen>({});
+  // A track or a bus that went: its strip's page gives way to the music's.
+  const soundShown = stripsOf(mix, audioTracks).some((s) => s.id === soundTrack) ? soundTrack : 'music';
   const soundSpanEnd = trim?.end ?? total;
   const soundSpanStart = trim?.start ?? 0;
   const hearOriginalAlone = monitor?.solo === 'source';
+  // Only what the mix is told of them: a track renamed or coloured is the same sound.
+  const stripsKey = JSON.stringify(audioTracks.map(({ id, bus, sound }) => [id, bus, sound]));
   useEffect(() => {
-    const listen = { dub: musicListen !== 'solo', original: musicListen !== 'solo', music: musicListen !== 'muted' };
+    const beds = ['music', ...(mix.buses ?? []).map((b) => b.id)] as const;
+    const soloed = beds.find((b) => busListen[b as 'music'] === 'solo');
+    const listen = {
+      dub: !soloed,
+      original: !soloed,
+      ...Object.fromEntries(beds.map((b) => [b, soloed ? b === soloed : busListen[b as 'music'] !== 'muted'])),
+    };
     const span = { start: soundSpanStart, end: soundSpanEnd };
     // What plays is the MP4's own mix. The original soloed is heard even when it is not in the MP4; Without plays every track as it came.
     const played = !withEffects
@@ -2345,8 +2372,9 @@ export const VideoEditWindow: React.FC<{
       : hearOriginalAlone && !mix.original
         ? { ...mix, original: true, originalDb: 0 }
         : mix;
-    setMonitorSound({ mix: played, span, listen });
-  }, [mix, withEffects, musicListen, hearOriginalAlone, soundSpanStart, soundSpanEnd]);
+    const strips = audioTracks.map(({ id, bus, sound }) => ({ id, ...(withEffects && { bus, sound }) }));
+    setMonitorSound({ mix: played, span, listen, strips });
+  }, [mix, withEffects, busListen, stripsKey, hearOriginalAlone, soundSpanStart, soundSpanEnd]);
   // Another setting is another sound: its loudness is measured from here.
   useEffect(() => loudnessLog.reset(), [mix, withEffects]);
   useEffect(() => () => {
@@ -2370,11 +2398,17 @@ export const VideoEditWindow: React.FC<{
     onChange: onMixChange,
     clock,
     tracks: audioTracks,
-    track: soundTrack,
+    onTracks: (tracks, next) => onAudioTracksChange?.(tracks, next),
+    track: soundShown,
     onTrack: setSoundTrack,
     withEffects,
     onWithEffects: setWithEffects,
     onListen: async (track) => (onListenTrack ? onListenTrack(track) : null),
+    onHearRoom: async (track, place) => {
+      if (!onHearRoom) return null;
+      const t = clock.getLiveTime?.() ?? clock.currentTime;
+      return onHearRoom(track, place === 'here' ? (v1SourceAt(runs, t) ?? t) : null);
+    },
   };
   /** An effect clicked in the Library opens its card in the Clip inspector. */
   const [clipFocus, setClipFocus] = useState<CardFocus>(null);
@@ -6941,14 +6975,19 @@ export const VideoEditWindow: React.FC<{
     <SoundMixer
       mix={mix}
       onChange={onMixChange}
-      track={soundTrack}
+      track={soundShown}
+      tracks={audioTracks}
+      onTracks={(tracks, next) => onAudioTracksChange?.(tracks, next)}
+      clock={clock}
+      trackMonitor={trackMonitor}
+      onTrackMonitor={onTrackMonitor}
       onTrack={(track) => {
         setSoundTrack(track);
         if (panel !== 'mix' || !leftOpen) openPage('mix');
       }}
       monitor={monitor}
-      musicListen={musicListen}
-      onMusicListen={setMusicListen}
+      busListen={busListen}
+      onBusListen={setBusListen}
     />
   );
   /** V1's frame at `t`, small. */
@@ -8718,6 +8757,16 @@ export const VideoEditWindow: React.FC<{
                 cutAll: whole && ((t) => wholeOps.current.cutAll(t)),
                 trimLine: trimCut && roundPlay === null ? trimLine : null,
                 held: held && { from: held.from, lo: held.lo, count: held.count, marks: () => v1EdgeMarks.current(), onMove: moveHeld, onClear: () => setHoldAt(null) },
+                busLines: { dub: mix.sound?.dub?.line, original: mix.original ? mix.sound?.original?.line : undefined, onChange: (bus, line) => onMixChange({ ...mix, sound: { ...mix.sound, [bus]: { ...mix.sound?.[bus], line } } }) },
+                buses: onAudioTracksChange
+                  ? {
+                      list: [{ id: 'music', name: 'Music' }, { id: 'dub', name: 'the Dub bus' }, ...(mix.buses ?? [])],
+                      onNew: (id) => {
+                        const made = withNewBus(mix);
+                        if (made) onAudioTracksChange(audioTracks.map((t) => (t.id === id ? { ...t, bus: made.id } : t)), made.mix);
+                      },
+                    }
+                  : null,
                 sourceOver: whole && onArrangeV1 && duration > 0 && !blade
                   ? (laneClock) => <V1SoundEdges clock={laneClock} pieces={pieces} source={duration} marks={() => v1EdgeMarks.current()} onEdit={(next, by, asked) => v1Sound.current.edit(next, by, asked)} onReset={(n) => v1Sound.current.reset(n)} />
                   : undefined,

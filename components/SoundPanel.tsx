@@ -1,12 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Activity, AudioLines, AudioWaveform, Columns2, Ear, Film, Music, Minimize2, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { COMP_START } from '../server/lib/soundMix.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Activity, AudioLines, AudioWaveform, Columns2, Ear, Film, GitMerge, Music, Minimize2, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { COMP_START, MAX_OWN_BUSES, isOwnBus } from '../server/lib/soundMix.js';
+import type { RoomHeard } from '../services/roomListen';
+import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, type SpeakerMonitor } from '../services/speakerLevels';
+import type { AudioTrack } from '../services/syncEditModel';
+import { lineWritten, type VolumeKey } from '../services/volumeLine';
 import { LOUDNESS_OPTIONS, keepExportSettings, readExportSettings, type ExportLoudness } from '../services/exportPresets';
 import { loudnessLog } from '../services/soundMonitor';
-import { DEFAULT_VIDEO_MIX, flatMaster, type SoundSettings, type SoundTrack, type TrackSound, type VideoMix } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, flatMaster, type BusId, type SoundSettings, type TrackSound, type VideoMix } from '../services/videoEdit';
 import { EqGraph } from './EqGraph';
 import { SideMeters, TrackMeter } from './MainMeter';
 import { InspectorCard, InspectorRange } from './InspectorCard';
+import { RoomCard, type RoomPlace } from './RoomCard';
 import { Select } from './Select';
 import type { ReviewClock } from './ReviewVideoPanel';
 import type { StudioMonitor } from './VideoStudio';
@@ -19,12 +24,27 @@ import type { StudioMonitor } from './VideoStudio';
  * (server/lib/soundMix.js).
  */
 
-export type SoundChoice = SoundTrack | 'master';
-export const SOUND_CHOICES: { id: SoundChoice; label: string; hint: string }[] = [
-  { id: 'dub', label: 'Dub', hint: 'The dubbed voice' },
-  { id: 'original', label: 'Original', hint: "The video's own sound" },
-  { id: 'music', label: 'Music', hint: 'Every track of music and sounds' },
-  { id: 'master', label: 'Master', hint: 'All of it together' },
+/** What has a strip: a bus, one sound track before its bus, or all of it. */
+export type SoundChoice = BusId | `track:${string}` | 'master';
+export interface SoundStrip {
+  id: SoundChoice;
+  label: string;
+  hint: string;
+  /** Sounds come together here. */
+  bus?: boolean;
+  color?: string;
+}
+export const trackOfChoice = (choice: SoundChoice) => (choice.startsWith('track:') ? choice.slice(6) : null);
+/** Where a track goes in the mix. */
+const busOf = (track: AudioTrack) => (track.bus as BusId | undefined) ?? 'music';
+/** Every strip there is, left to right: the dub, the original and each sound track, then the buses, then all of it. */
+export const stripsOf = (mix: VideoMix, tracks: AudioTrack[]): SoundStrip[] => [
+  { id: 'dub', label: 'Dub', hint: tracks.some((t) => busOf(t) === 'dub') ? 'The dubbed voice, and the tracks sent to it' : 'The dubbed voice', color: '#818cf8' },
+  { id: 'original', label: 'Original', hint: "The video's own sound", color: '#8b8e98' },
+  ...tracks.map((t): SoundStrip => ({ id: `track:${t.id}`, label: t.name, hint: `${t.name}, before its bus`, color: t.tint ?? t.color })),
+  { id: 'music', label: 'Music', hint: 'The bus of music and sounds: every track not sent elsewhere', bus: tracks.length > 0 },
+  ...(mix.buses ?? []).map((b): SoundStrip => ({ id: b.id, label: b.name, hint: `${b.name}: the tracks sent to this bus`, bus: true })),
+  { id: 'master', label: 'Master', hint: 'All of it together', bus: true },
 ];
 
 type Comp = NonNullable<TrackSound['comp']>;
@@ -32,15 +52,19 @@ export interface SoundProps {
   mix: VideoMix;
   onChange: (mix: VideoMix) => void;
   clock: ReviewClock;
-  /** The tracks of music and sounds, for the Music track. */
-  tracks: { name: string; gainDb: number; color: string }[];
+  /** The tracks of music and sounds, each with a strip of its own. */
+  tracks: AudioTrack[];
+  /** `mix`: changed in the same step. */
+  onTracks: (tracks: AudioTrack[], mix?: VideoMix) => void;
   track: SoundChoice;
   onTrack: (track: SoundChoice) => void;
   /** Heard with the sound settings, or as it came. */
   withEffects: boolean;
   onWithEffects: (on: boolean) => void;
   /** Hears the track and says which clean-up suits it; null when it cannot be read. */
-  onListen: (track: SoundTrack) => Promise<Partial<TrackSound> | null>;
+  onListen: (track: SoundChoice) => Promise<Partial<TrackSound> | null>;
+  /** Hears the original and this one, and says what the place adds. */
+  onHearRoom: (track: SoundChoice, place: RoomPlace) => Promise<RoomHeard | null>;
 }
 
 const db = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
@@ -55,17 +79,29 @@ const EQ_PRESETS: { id: string; label: string; eq?: number[] }[] = [
 ];
 
 /** The settings of one track, and how to change them; only what is not off is kept. */
-const useTrackSettings = (mix: VideoMix, onChange: (mix: VideoMix) => void, track: SoundChoice) => {
-  const sound: TrackSound = mix.sound?.[track] ?? {};
-  const set = (patch: Partial<TrackSound>) => onChange({ ...mix, sound: { ...mix.sound, [track]: { ...sound, ...patch } } as SoundSettings });
+type HasSound = Pick<SoundProps, 'mix' | 'onChange' | 'tracks' | 'onTracks'>;
+const soundOf = ({ mix, tracks }: Pick<HasSound, 'mix' | 'tracks'>, choice: SoundChoice): TrackSound | undefined => {
+  const id = trackOfChoice(choice);
+  return id === null ? mix.sound?.[choice as BusId | 'master'] : tracks.find((t) => t.id === id)?.sound;
+};
+const useTrackSettings = ({ mix, onChange, tracks, onTracks }: HasSound, choice: SoundChoice) => {
+  const sound: TrackSound = soundOf({ mix, tracks }, choice) ?? {};
+  const id = trackOfChoice(choice);
+  const set = (patch: Partial<TrackSound>) => {
+    const next = { ...sound, ...patch };
+    if (id === null) return onChange({ ...mix, sound: { ...mix.sound, [choice]: next } as SoundSettings });
+    // Only what is not off is kept with the track.
+    const kept = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== undefined && v !== 0));
+    onTracks(tracks.map((t) => (t.id === id ? { ...t, sound: Object.keys(kept).length ? kept : undefined } : t)));
+  };
   return { sound, set };
 };
 
 /** The tracks to pick from, and the With effects / Without switch. */
-export const SoundPicker: React.FC<Pick<SoundProps, 'track' | 'onTrack' | 'withEffects' | 'onWithEffects' | 'mix'>> = ({ track, onTrack, withEffects, onWithEffects, mix }) => (
+export const SoundPicker: React.FC<Pick<SoundProps, 'track' | 'onTrack' | 'withEffects' | 'onWithEffects' | 'mix' | 'tracks'>> = ({ track, onTrack, withEffects, onWithEffects, mix, tracks }) => (
   <div className="flex flex-col gap-1.5">
     <div role="tablist" aria-label="Track" className="grid grid-cols-4 gap-1">
-      {SOUND_CHOICES.map((c) => (
+      {stripsOf(mix, tracks).map((c) => (
         <button
           key={c.id}
           type="button"
@@ -76,7 +112,7 @@ export const SoundPicker: React.FC<Pick<SoundProps, 'track' | 'onTrack' | 'withE
           className={`h-7 min-w-0 truncate rounded-md text-[11px] cursor-default ${track === c.id ? 'bg-slate-700 text-white font-semibold' : 'bg-[#0c0d0f] text-slate-400 hover:text-slate-100'}`}
         >
           {c.label}
-          {mix.sound?.[c.id] && <span aria-label="has sound settings" className="inline-block w-1 h-1 ml-1 mb-0.5 rounded-full bg-indigo-400" />}
+          {soundOf({ mix, tracks }, c.id) && <span aria-label="has sound settings" className="inline-block w-1 h-1 ml-1 mb-0.5 rounded-full bg-indigo-400" />}
         </button>
       ))}
     </div>
@@ -101,40 +137,120 @@ const HearSwitch: React.FC<Pick<SoundProps, 'withEffects' | 'onWithEffects'>> = 
   </div>
 );
 
-const LevelCard: React.FC<SoundProps & { track: SoundTrack }> = ({ mix, onChange, track, tracks }) => {
-  const { sound, set } = useTrackSettings(mix, onChange, track);
+/** The tracks that come together in a bus, a click away. */
+const TracksIn: React.FC<{ tracks: AudioTrack[]; onTrack: (choice: SoundChoice) => void }> = ({ tracks, onTrack }) => (
+  <>
+    {tracks.map((t) => (
+      <button key={t.id} type="button" onClick={() => onTrack(`track:${t.id}`)} title={`${t.name}: open its sound`} className="flex w-full items-center gap-2 h-[22px] text-[11px] text-left rounded hover:bg-white/5 cursor-default">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: t.tint ?? t.color }} />
+        <span className="flex-1 min-w-0 truncate text-slate-200">{t.name}</span>
+        <span className="font-mono text-slate-400 tabular-nums">{db(t.gainDb)}</span>
+      </button>
+    ))}
+  </>
+);
+
+const newBusId = () => `bus:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}` as const;
+/** The mix with a bus more; its id. Null when there are as many as there can be. */
+export const withNewBus = (mix: VideoMix): { mix: VideoMix; id: BusId } | null => {
+  const buses = mix.buses ?? [];
+  if (buses.length >= MAX_OWN_BUSES) return null;
+  const id = newBusId();
+  let n = buses.length + 1;
+  while (buses.some((b) => b.name === `Bus ${n}`)) n++;
+  return { mix: { ...mix, buses: [...buses, { id, name: `Bus ${n}` }] }, id };
+};
+
+/** Where a sound track goes: its bus, or a new one. */
+const GoesTo: React.FC<HasSound & { of: AudioTrack }> = ({ mix, tracks, onTracks, of }) => (
+  <div className="flex items-center gap-2 h-[26px]">
+    <span className="ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] text-slate-400">Goes to</span>
+    <Select
+      size="sm"
+      ariaLabel={`Where ${of.name} goes`}
+      className="flex-1 min-w-0"
+      value={busOf(of)}
+      onChange={(to) => {
+        const made = to === 'new' ? withNewBus(mix) : null;
+        if (to === 'new' && !made) return;
+        const bus = made?.id ?? to;
+        onTracks(tracks.map((t) => (t.id === of.id ? { ...t, bus: bus === 'music' ? undefined : bus } : t)), made?.mix);
+      }}
+      options={[
+        { value: 'music', label: 'Music' },
+        { value: 'dub', label: 'Dub', description: 'With the voice: music dips under it too' },
+        ...(mix.buses ?? []).map((b) => ({ value: b.id, label: b.name })),
+        ...((mix.buses?.length ?? 0) < MAX_OWN_BUSES ? [{ value: 'new', label: 'A new bus' }] : []),
+      ]}
+    />
+  </div>
+);
+
+const LevelCard: React.FC<SoundProps & { track: Exclude<SoundChoice, 'master'> }> = (props) => {
+  const { mix, onChange, track, tracks, onTracks, onTrack } = props;
+  const { sound, set } = useTrackSettings(props, track);
+  const own = tracks.find((t) => t.id === trackOfChoice(track));
+  const bus = isOwnBus(track) ? mix.buses?.find((b) => b.id === track) : undefined;
   const music = track === 'music';
   const original = track === 'original';
   const inMp4 = original ? mix.original : music ? mix.tracks && tracks.length > 0 : undefined;
+  const drop = () => {
+    const { [track as BusId]: _gone, ...rest } = mix.sound ?? {};
+    onTrack('music');
+    const without = { ...mix, buses: mix.buses?.filter((b) => b.id !== track), sound: rest };
+    if (tracks.some((t) => t.bus === track)) onTracks(tracks.map((t) => (t.bus === track ? { ...t, bus: undefined } : t)), without);
+    else onChange(without);
+  };
   return (
     <InspectorCard
-      icon={original ? Film : music ? Music : AudioLines}
+      icon={original ? Film : music || own ? Music : bus ? GitMerge : AudioLines}
       title="Level"
       value={inMp4 === undefined ? undefined : music && !tracks.length ? 'no tracks yet' : inMp4 ? 'in the MP4' : 'not in the MP4'}
       on={inMp4}
       onToggle={inMp4 === undefined ? undefined : (on) => onChange(original ? { ...mix, original: on } : { ...mix, tracks: on })}
       toggleDisabled={music && tracks.length === 0}
     >
-      {original ? (
+      {bus && (
+        <label className="flex items-center gap-2 h-[26px]">
+          <span className="ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] text-slate-400">Name</span>
+          <input
+            key={bus.name}
+            defaultValue={bus.name}
+            maxLength={40}
+            onBlur={(e) => {
+              const name = e.currentTarget.value.trim();
+              if (name && name !== bus.name) onChange({ ...mix, buses: mix.buses?.map((b) => (b.id === bus.id ? { ...b, name } : b)) });
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+            className="flex-1 min-w-0 h-[22px] px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-[12px] text-slate-100 focus:outline-none focus:border-indigo-400"
+          />
+        </label>
+      )}
+      {own ? (
+        <InspectorRange label="Gain" value={own.gainDb} min={MIN_SPEAKER_DB} max={MAX_SPEAKER_DB} step={0.5} shown={db(own.gainDb)} onChange={(gainDb) => onTracks(tracks.map((t) => (t.id === own.id ? { ...t, gainDb } : t)))} def={0} />
+      ) : original ? (
         <InspectorRange label="Gain" value={mix.originalDb} min={-40} max={0} step={0.5} shown={db(mix.originalDb)} onChange={(originalDb) => onChange({ ...mix, originalDb })} def={DEFAULT_VIDEO_MIX.originalDb} />
       ) : (
         <InspectorRange label="Gain" value={sound.gain ?? 0} min={-40} max={12} step={0.5} shown={db(sound.gain ?? 0)} onChange={(gain) => set({ gain })} def={0} />
       )}
       <InspectorRange label="Left · right" value={sound.pan ?? 0} min={-100} max={100} step={1} shown={sound.pan ? `${sound.pan < 0 ? 'L' : 'R'} ${Math.abs(sound.pan)}` : 'Centre'} onChange={(pan) => set({ pan })} def={0} />
-      {music &&
-        tracks.map((t, i) => (
-          <div key={`${i}-${t.name}`} className="flex items-center gap-2 h-[22px] text-[11px]" title="A track's own level is set on its lane in the timeline">
-            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: t.color }} />
-            <span className="flex-1 min-w-0 truncate text-slate-200">{t.name}</span>
-            <span className="font-mono text-slate-400 tabular-nums">{db(t.gainDb)}</span>
-          </div>
-        ))}
+      {own && <GoesTo {...props} of={own} />}
+      {(music || bus || track === 'dub') && <TracksIn tracks={tracks.filter((t) => busOf(t) === track)} onTrack={onTrack} />}
+      {bus && (
+        <button type="button" onClick={drop} title="Its tracks go to Music again" className="self-start h-7 px-2.5 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 inline-flex items-center gap-1.5 cursor-default">
+          <Trash2 className="w-3 h-3" /> Delete this bus
+        </button>
+      )}
     </InspectorCard>
   );
 };
 
-const DipCard: React.FC<SoundProps & { track: 'original' | 'music' }> = ({ mix, onChange, track }) => {
-  const { sound, set } = useTrackSettings(mix, onChange, track);
+const DipCard: React.FC<SoundProps & { track: BusId }> = (props) => {
+  const { mix, track } = props;
+  const { sound, set } = useTrackSettings(props, track);
   const on = sound.duck ?? mix.duck;
   const by = sound.duckDb ?? mix.duckDb;
   return (
@@ -144,8 +260,9 @@ const DipCard: React.FC<SoundProps & { track: 'original' | 'music' }> = ({ mix, 
   );
 };
 
-const CleanUpCard: React.FC<SoundProps & { track: SoundTrack }> = ({ mix, onChange, track, onListen }) => {
-  const { sound, set } = useTrackSettings(mix, onChange, track);
+const CleanUpCard: React.FC<SoundProps> = (props) => {
+  const { track, onListen } = props;
+  const { sound, set } = useTrackSettings(props, track);
   const [listening, setListening] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   // The mix as it is when the listening ends, not when it began.
@@ -198,12 +315,13 @@ const CleanUpCard: React.FC<SoundProps & { track: SoundTrack }> = ({ mix, onChan
   );
 };
 
-const EqCard: React.FC<SoundProps & { wide?: boolean }> = ({ mix, onChange, track, wide }) => {
-  const { sound, set } = useTrackSettings(mix, onChange, track);
+const EqCard: React.FC<SoundProps & { wide?: boolean }> = (props) => {
+  const { mix, tracks, track, wide } = props;
+  const { sound, set } = useTrackSettings(props, track);
   const same = (eq?: number[]) => (eq ?? []).join() === (sound.eq ?? []).join();
   return (
     <InspectorCard icon={Activity} title="EQ" onReset={() => set({ eq: undefined })} resetDisabled={!sound.eq} resetTip="Flat again" foldable={!wide}>
-      <EqGraph value={sound.eq} onChange={(eq) => set({ eq })} label={`${SOUND_CHOICES.find((c) => c.id === track)?.label} EQ`} />
+      <EqGraph value={sound.eq} onChange={(eq) => set({ eq })} label={`${stripsOf(mix, tracks).find((c) => c.id === track)?.label} EQ`} />
       <Select
         size="sm"
         ariaLabel="EQ preset"
@@ -217,8 +335,9 @@ const EqCard: React.FC<SoundProps & { wide?: boolean }> = ({ mix, onChange, trac
   );
 };
 
-const CompressorCard: React.FC<SoundProps & { wide?: boolean }> = ({ mix, onChange, track, wide }) => {
-  const { sound, set } = useTrackSettings(mix, onChange, track);
+const CompressorCard: React.FC<SoundProps & { wide?: boolean }> = (props) => {
+  const { track, wide } = props;
+  const { sound, set } = useTrackSettings(props, track);
   const comp: Comp = sound.comp ?? COMP_START;
   const put = (patch: Partial<Comp>) => set({ comp: { ...comp, ...patch } });
   return (
@@ -399,6 +518,12 @@ const OutputCards: React.FC<SoundProps & { wide?: boolean }> = (props) => {
   );
 };
 
+const MatchCard: React.FC<SoundProps> = (props) => {
+  const { mix, track, onHearRoom } = props;
+  const { sound, set } = useTrackSettings(props, track);
+  return <RoomCard of={track} room={sound.room} onChange={(room) => set({ room })} onHear={(place) => onHearRoom(track, place)} originalOn={mix.original} />;
+};
+
 /** The parts of the picked track, in columns for Wide or one after the other. */
 const partsOf = (props: SoundProps, wide: boolean): { id: string; body: React.ReactNode }[] => {
   const { track } = props;
@@ -417,11 +542,12 @@ const partsOf = (props: SoundProps, wide: boolean): { id: string; body: React.Re
       body: (
         <>
           <LevelCard {...props} track={track} />
-          {track !== 'dub' && <DipCard {...props} track={track} />}
+          {(track === 'original' || track === 'music' || isOwnBus(track)) && <DipCard {...props} track={track as BusId} />}
+          {track !== 'original' && track !== 'music' && <MatchCard {...props} />}
         </>
       ),
     },
-    { id: 'clean', body: <CleanUpCard {...props} track={track} /> },
+    { id: 'clean', body: <CleanUpCard {...props} /> },
     { id: 'eq', body: <EqCard {...props} wide={wide} /> },
     { id: 'comp', body: <CompressorCard {...props} wide={wide} /> },
   ];
@@ -449,11 +575,11 @@ export const SoundPage: React.FC<SoundProps & { pages: { id: string; label: stri
         ))}
       </div>
       <span className="flex-1" />
-      <div role="tablist" aria-label="Track" className="flex gap-0.5">
-        {SOUND_CHOICES.map((c) => (
-          <button key={c.id} type="button" role="tab" aria-selected={props.track === c.id} title={c.hint} onClick={() => props.onTrack(c.id)} className={`px-2.5 rounded text-[11px] cursor-default ${props.track === c.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}>
+      <div role="tablist" aria-label="Track" className="flex gap-0.5 min-w-0 overflow-x-auto custom-scrollbar">
+        {stripsOf(props.mix, props.tracks).map((c) => (
+          <button key={c.id} type="button" role="tab" aria-selected={props.track === c.id} title={c.hint} onClick={() => props.onTrack(c.id)} className={`px-2.5 shrink-0 max-w-[112px] truncate rounded text-[11px] cursor-default ${props.track === c.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}>
             {c.label}
-            {props.mix.sound?.[c.id] && <span aria-label="has sound settings" className="inline-block w-1 h-1 ml-1 mb-0.5 rounded-full bg-indigo-400" />}
+            {soundOf(props, c.id) && <span aria-label="has sound settings" className="inline-block w-1 h-1 ml-1 mb-0.5 rounded-full bg-indigo-400" />}
           </button>
         ))}
       </div>
@@ -475,62 +601,147 @@ export const SoundPage: React.FC<SoundProps & { pages: { id: string; label: stri
 );
 
 /**
- * The mixer: a fader per track (its gain, in the MP4 too), a mute and a solo
- * for listening only, and the master's loudness. A name opens that track's sound.
+ * A strip's fader. With W on, moving it while it plays draws the volume line
+ * (as a mixing desk's automation): what is held stays held, and what was
+ * drawn there before goes. Its own gain stays.
+ */
+const Fader: React.FC<{
+  label: string;
+  title: string;
+  value: number;
+  min: number;
+  max: number;
+  def: number;
+  disabled?: boolean;
+  onChange: (v: number) => void;
+  /** W is on and it plays: the line there is, and what to do with the new one. */
+  writing?: { clock: ReviewClock; line: VolumeKey[] | undefined; onLine: (line: VolumeKey[] | undefined) => void } | null;
+}> = ({ label, title, value, min, max, def, disabled, onChange, writing }) => {
+  const [ride, setRide] = useState<number | null>(null);
+  const held = useRef<{ keys: VolumeKey[]; now: number; timer: number } | null>(null);
+  const latest = useRef({ writing, value });
+  latest.current = { writing, value };
+  const stop = () => {
+    const h = held.current;
+    if (!h) return;
+    held.current = null;
+    window.clearInterval(h.timer);
+    setRide(null);
+    const { writing: w } = latest.current;
+    if (w && h.keys.length > 1) w.onLine(lineWritten(w.line, h.keys));
+  };
+  useEffect(() => () => window.clearInterval(held.current?.timer), []);
+  const start = () => {
+    if (!writing || held.current) return;
+    const put = () => {
+      const { writing: w, value: base } = latest.current;
+      const h = held.current;
+      if (!h || !w) return stop();
+      const t = Math.round((w.clock.getLiveTime?.() ?? w.clock.currentTime) * 100) / 100;
+      const last = h.keys[h.keys.length - 1];
+      if (!last || t - last.t > 0.03) h.keys.push({ t, db: h.now - base });
+    };
+    held.current = { keys: [], now: value, timer: window.setInterval(put, 80) };
+    setRide(value);
+    put();
+  };
+  return (
+    <input
+      type="range"
+      aria-label={`${label} gain`}
+      title={writing ? 'Moving it while it plays draws the volume line' : title}
+      disabled={disabled}
+      min={min}
+      max={max}
+      step={0.5}
+      value={ride ?? value}
+      onPointerDown={start}
+      onPointerUp={stop}
+      onLostPointerCapture={stop}
+      onChange={(e) => {
+        const v = Number(e.target.value);
+        if (!held.current) return onChange(v);
+        held.current.now = v;
+        setRide(v);
+      }}
+      onDoubleClick={() => !writing && onChange(def)}
+    />
+  );
+};
+
+/** What a bus of music or sounds is, for listening only. */
+export type BusListen = Partial<Record<BusId, 'muted' | 'solo'>>;
+
+/**
+ * The mixer: a fader per strip (its gain, in the MP4 too), a mute and a solo
+ * for listening only, W to draw its volume line by hand while it plays, and
+ * the master's loudness. A name opens that strip's sound.
  */
 export const SoundMixer: React.FC<
-  Pick<SoundProps, 'mix' | 'onChange' | 'track' | 'onTrack'> & {
+  Pick<SoundProps, 'mix' | 'onChange' | 'track' | 'onTrack' | 'tracks' | 'onTracks' | 'clock'> & {
     monitor?: StudioMonitor;
-    /** The music's own mute and solo, for listening. */
-    musicListen: 'muted' | 'solo' | null;
-    onMusicListen: (listen: 'muted' | 'solo' | null) => void;
+    /** The buses' own mute and solo, for listening. */
+    busListen: BusListen;
+    onBusListen: (listen: BusListen) => void;
+    /** Each sound track's, the timeline's own. */
+    trackMonitor?: Record<string, SpeakerMonitor>;
+    onTrackMonitor?: (id: string, patch: Partial<SpeakerMonitor>) => void;
   }
-> = ({ mix, onChange, track, onTrack, monitor, musicListen, onMusicListen }) => {
+> = ({ mix, onChange, track, onTrack, tracks, onTracks, clock, monitor, busListen, onBusListen, trackMonitor, onTrackMonitor }) => {
   const heard = useLoudness();
-  const gainOf = (t: SoundTrack) => (t === 'original' ? mix.originalDb : (mix.sound?.[t]?.gain ?? 0));
-  const setGain = (t: SoundTrack, v: number) => {
-    if (t === 'original') onChange({ ...mix, originalDb: v });
-    else onChange({ ...mix, sound: { ...mix.sound, [t]: { ...mix.sound?.[t], gain: v } } });
-  };
-  const listen = (t: SoundTrack) => {
-    if (t === 'music') {
+  const strips = useMemo(() => stripsOf(mix, tracks), [mix, tracks]);
+  const [writes, setWrites] = useState<SoundChoice[]>([]);
+  const setSound = (id: BusId, patch: Partial<TrackSound>) => onChange({ ...mix, sound: { ...mix.sound, [id]: { ...mix.sound?.[id], ...patch } } });
+  const setTrack = (id: string, patch: Partial<AudioTrack>) => onTracks(tracks.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+  const beds: BusId[] = ['music', ...(mix.buses ?? []).map((b) => b.id)];
+  const listen = (id: SoundChoice) => {
+    const own = trackOfChoice(id);
+    if (own !== null) {
+      const now = trackMonitor?.[own] ?? { muted: false, solo: false };
+      return { muted: now.muted, solo: now.solo, mute: () => onTrackMonitor?.(own, { muted: !now.muted }), soloing: () => onTrackMonitor?.(own, { solo: !now.solo }) };
+    }
+    if (id !== 'dub' && id !== 'original') {
+      const bus = id as BusId;
+      const now = busListen[bus];
+      const { [bus]: _was, ...others } = busListen;
       return {
-        muted: musicListen === 'muted',
-        solo: musicListen === 'solo',
-        mute: () => onMusicListen(musicListen === 'muted' ? null : 'muted'),
+        muted: now === 'muted',
+        solo: now === 'solo',
+        mute: () => onBusListen(now === 'muted' ? others : { ...others, [bus]: 'muted' }),
         soloing: () => {
           // One solo at a time.
-          if (musicListen !== 'solo') monitor?.hear('both');
-          onMusicListen(musicListen === 'solo' ? null : 'solo');
+          if (now !== 'solo') monitor?.hear('both');
+          onBusListen({ ...(Object.fromEntries(Object.entries(others).filter(([, v]) => v !== 'solo')) as BusListen), ...(now !== 'solo' && { [bus]: 'solo' }) });
         },
       };
     }
-    const side = t === 'dub' ? 'synth' : 'source';
+    const side = id === 'dub' ? 'synth' : 'source';
     // The player's Dub mode leaves the original out but plays the music: the original shows as muted, and the dub is soloed only with the music quiet too.
-    const leftOut = t === 'original' && monitor?.solo === 'synth';
+    const leftOut = id === 'original' && monitor?.solo === 'synth';
     const muted = Boolean(monitor?.levels[side].muted) || leftOut;
-    const solo = monitor?.solo === side && (t === 'original' || musicListen === 'muted');
+    const solo = monitor?.solo === side && (id === 'original' || beds.every((b) => busListen[b] === 'muted'));
     return {
       muted,
       solo,
       mute: () => (leftOut ? monitor?.hear('both') : monitor?.set(side, { muted: !muted })),
       soloing: () => {
-        onMusicListen(solo || t === 'original' ? null : 'muted');
+        onBusListen(solo || id === 'original' ? {} : (Object.fromEntries(beds.map((b) => [b, 'muted'])) as BusListen));
         monitor?.hear(solo ? 'both' : side);
       },
     };
   };
   return (
-    <div className="vs-mixer">
-      {SOUND_CHOICES.map(({ id, label, hint }) => {
+    <div className="vs-mixer" data-strips={strips.length}>
+      {strips.map(({ id, label, hint, bus, color }, n) => {
         const name = (
-          <button type="button" className="vs-name" aria-pressed={track === id} title={`${hint}: open its sound`} onClick={() => onTrack(id)}>
-            {label}
+          <button type="button" className="vs-name" aria-pressed={track === id} title={`${hint}. Open its sound`} onClick={() => onTrack(id)}>
+            <span>{label}</span>
           </button>
         );
+        const frame = { 'data-bus': bus || undefined, 'data-first-bus': (bus && !strips[n - 1]?.bus) || undefined, style: { '--strip': color ?? '#a5adf5' } as React.CSSProperties };
         if (id === 'master') {
           return (
-            <section key={id}>
+            <section key={id} {...frame}>
               {name}
               <SideMeters />
               <output title="Loudness of all that has played so far, LUFS">{lufs(heard.whole)}</output>
@@ -539,32 +750,43 @@ export const SoundMixer: React.FC<
           );
         }
         const { muted, solo, mute, soloing } = listen(id);
-        const left = id === 'original' ? !mix.original : id === 'music' && !mix.tracks;
+        const own = tracks.find((t) => t.id === trackOfChoice(id));
+        const original = id === 'original';
+        const left = original ? !mix.original : (id === 'music' || own) && !mix.tracks;
+        const gain = own ? own.gainDb : original ? mix.originalDb : (mix.sound?.[id as BusId]?.gain ?? 0);
+        const def = original ? DEFAULT_VIDEO_MIX.originalDb : 0;
+        const line = own ? own.line : mix.sound?.[id as BusId]?.line;
+        const armed = writes.includes(id);
         return (
-          <section key={id}>
+          <section key={id} {...frame}>
             {name}
             <span className="vs-fader">
-              <input
-                type="range"
-                aria-label={`${label} gain`}
-                title={left ? `${label} is not in the MP4: turn it on in its Level` : `${label} gain, in the MP4 too · double-click for ${id === 'original' ? '−12' : '0'} dB`}
+              <Fader
+                label={label}
+                title={left ? `${original ? label : 'Music'} is not in the MP4: turn it on in its Level` : `${label} gain, in the MP4 too · double-click for ${original ? '−12' : '0'} dB`}
                 disabled={left}
-                min={-40}
-                max={id === 'original' ? 0 : 12}
-                step={0.5}
-                value={gainOf(id)}
-                onChange={(e) => setGain(id, Number(e.target.value))}
-                onDoubleClick={() => setGain(id, id === 'original' ? DEFAULT_VIDEO_MIX.originalDb : 0)}
+                min={own ? MIN_SPEAKER_DB : -40}
+                max={original ? 0 : 12}
+                value={gain}
+                def={def}
+                onChange={(v) => (own ? setTrack(own.id, { gainDb: v }) : original ? onChange({ ...mix, originalDb: v }) : setSound(id as BusId, { gain: v }))}
+                writing={armed && clock.isPlaying ? { clock, line, onLine: (next) => (own ? setTrack(own.id, { line: next }) : setSound(id as BusId, { line: next })) } : null}
               />
-              <TrackMeter track={id} className="vs-bar" />
+              <TrackMeter track={own ? own.id : id} className="vs-bar" />
             </span>
-            <output>{left ? 'Off' : gainOf(id).toFixed(1).replace('-', '−')}</output>
+            <output title={line ? 'Its gain; its volume line is on top of it' : undefined}>
+              {left ? 'Off' : gain.toFixed(1).replace('-', '−')}
+              {line && !left ? ' ~' : ''}
+            </output>
             <div>
               <button type="button" aria-label={`Mute ${label}`} title="Mute, while listening only" aria-pressed={muted} onClick={mute}>
                 M
               </button>
               <button type="button" aria-label={`Solo ${label}`} title="Solo, while listening only" aria-pressed={solo} onClick={soloing}>
                 S
+              </button>
+              <button type="button" data-write="" aria-label={`Write the volume line of ${label}`} title="Write: with this on, moving the fader while it plays draws its volume line" aria-pressed={armed} onClick={() => setWrites((was) => (armed ? was.filter((w) => w !== id) : [...was, id]))}>
+                W
               </button>
             </div>
           </section>
