@@ -32,7 +32,7 @@ import { laidItem } from './services/motionStore';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
-import { changeTracks as changeSoundTracks, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
+import { changeTracks as changeSoundTracks, fitAsked, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
 import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
@@ -8687,6 +8687,17 @@ export default function App() {
         const filesReady = () => (latest().syncAudioFiles ?? []).every((file) => trackBuffersRef.current[file.id]);
         if (ops.some((op) => op?.op === 'splitAtPauses')) await waitFor(filesReady, 60_000);
         const now = ctxOf(latest());
+        // A song fitted to a length is heard first; what comes before it in the same call is taken into account.
+        if (ops.some((op) => op?.op === 'fitMusic')) {
+          await waitFor(filesReady, 60_000);
+          const { fitBuffer } = await import('./services/musicFit');
+          for (const [n, op] of ops.entries()) {
+            if (op?.op !== 'fitMusic') continue;
+            const ask = fitAsked({ ...now, ...changeSoundTracks(now, ops.slice(0, n)) }, op);
+            const buffer = trackBuffersRef.current[ask.file];
+            ops[n] = { ...op, fit: (buffer && (await fitBuffer(buffer, ask.range, ask.seconds, ask.take))) || undefined };
+          }
+        }
         const done = changeSoundTracks(
           {
             ...now,

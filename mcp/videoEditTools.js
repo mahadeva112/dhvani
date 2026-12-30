@@ -246,6 +246,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
       'Lay pickup lines this way, one file a line at its own start; never join them into one long file with silence between, which nobody can edit line by line. ' +
       'changes [{op, …}], up to 200 done in order as one step to undo, none of them if one cannot be done: move {clipId, to | by, trackId?}, trim {clipId, edge: start|end, at}, split {clipId, at}, ' +
       'splitAtPauses {clipId, minPause? (seconds, 0.6), keepSilence?} (a long file becomes a clip for each stretch of sound, each where it was; the silence goes unless kept), ' +
+      'fitMusic {clipId, seconds | until (where it should end), version? (2, 3… join it elsewhere)} (a song made that long on its beats, with its own beginning and end; nothing is stretched), ' +
       'set {clipId, gainDb -24..12?, fadeIn?, fadeOut?, rate 0.7-1.3?, muted?}, remove {clipId}, renameTrack {trackId, name}, removeTrack {trackId} (with its clips). ' +
       'Times are seconds of the timeline. It says where clips play over each other. A clip here has no line of the script: a line itself is voiced again with dhvani_app_retake_lines. Free.',
     {

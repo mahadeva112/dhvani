@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BatchJob } from '../types.ts';
-import { fadePiece, openFillers, openPauses, pieceEdit, scriptCut, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces.ts';
+import { changeStrip, fadePiece, openFillers, openPauses, pieceEdit, scriptCut, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces.ts';
 import { normalizeVideoMix } from './videoEdit.ts';
 import type { ScriptLine } from './scriptCuts.ts';
 
@@ -85,4 +85,24 @@ test('a piece of V1 is faded in and out, and read back so', () => {
   assert.throws(() => fadePiece(job, 30, { piece: 1 }), /fadeIn, fadeOut/);
   // V1's effects set by an AI app leave its fades.
   assert.equal(withV1Effects(videoTransform, { start: 0, end: 30 }, { motionBlur: 0.5 })?.fades?.length, 2);
+});
+
+test('a sound track, a bus and a volume line for an AI app', () => {
+  const tracks = [{ id: 't1', name: 'Song', color: '#fff', gainDb: -6 }, { id: 't2', name: 'Bell', color: '#fff', gainDb: 0 }];
+  const sent = changeStrip(null, tracks, 'bell', { bus: 'Effects', pan: -40, line: [{ t: 4, db: -12 }, { t: 1, db: 0 }] });
+  const bus = sent.videoMix.buses![0];
+  assert.equal(bus.name, 'Effects');
+  assert.deepEqual(sent.syncAudioTracks![1], { id: 't2', name: 'Bell', color: '#fff', gainDb: 0, bus: bus.id, sound: { pan: -40 }, line: [{ t: 1, db: 0 }, { t: 4, db: -12 }] });
+  assert.equal(sent.syncAudioTracks![0], tracks[0]);
+  // The same bus by its name, then back to Music.
+  const again = changeStrip(sent.videoMix, sent.syncAudioTracks, 't1', { bus: 'effects' });
+  assert.equal(again.videoMix.buses!.length, 1);
+  assert.equal(again.syncAudioTracks![0].bus, bus.id);
+  assert.equal('bus' in changeStrip(again.videoMix, again.syncAudioTracks, 't1', { bus: 'music' }).syncAudioTracks![0], false);
+  assert.equal(changeStrip(again.videoMix, tracks, 'Effects', { gain: -3, duck: true }).videoMix.sound![bus.id]!.gain, -3);
+  assert.deepEqual(changeStrip(null, tracks, 'dub', { line: [{ t: 2, db: -3 }] }).videoMix.sound!.dub!.line, [{ t: 2, db: -3 }]);
+  assert.throws(() => changeStrip(null, tracks, 'dub', { line: [{ t: 2 }] }), /volume line/);
+  assert.throws(() => changeStrip(null, tracks, 'nobody', { pan: 1 }), /Song/);
+  assert.throws(() => changeStrip(null, tracks, 'Song', { gain: 1 }), /audio_levels/);
+  assert.throws(() => changeStrip(null, tracks, 'dub', { room: { decay: [1, 1, 1] } }), /matchRoom/);
 });

@@ -7,6 +7,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 4: sound
+
+- **Match the room.** A dub is recorded dry; the original was said in a hall, a room, a garden. Audio › Mix › Dub › Match the original hears both and makes the dub sound as if said there: its tone, how long the place rings, and its hush, each a slider of its own. Nothing is sent anywhere and nothing is on until asked for. For a voice on a sound track too, and by the lines round the playhead when the place changes.
+- **A strip for every sound track** in the Mixer and on the Sound page, with its own pan, clean-up, EQ and compressor.
+- **Buses.** A track goes to Music, to the Dub, or to a bus of your own (its menu, or Goes to in its Level): one fader, EQ and dip for all that is sent there.
+- **Volume lines on tracks** (Alt + V; on the Sound page from the start): press the line over a track to put a point there and drag it. For the dub and the original too. **W** in the Mixer draws it by hand: move the fader while it plays. A sound track's line is in every file its clips go into, DaVinci Resolve too.
+- **Fit music to a length.** Right-click a song › Fit music to a length: shorter or longer, joined on its beats where the music is most alike, with its own beginning and end. Hear the join, or take another version. Nothing is stretched.
+- AI apps can match the room, use buses and volume lines (dhvani_app_sound) and fit music (dhvani_app_track_clips).
+
+### Fixed
+
+- **A dub came out 3 dB too quiet in the MP4** as soon as any setting of Audio › Mix was used (an EQ, a clean-up, a limiter): it played at its right level in the app only.
+- **Stereo music was folded to one channel** in the MP4 and in Dub + tracks. It stays stereo.
+- A clip's volume line is kept when its timeline is nested into another.
+
 ### Video edit nearer to DaVinci Studio, step 3: colour
 
 - **A look can be a graph of nodes**, over the Inspector on the Color page. Alt + S puts a node after the picked one, Alt + P beside it (what the two change adds up), Alt + L over it, Alt + O for what is outside its colour or window; D turns one off, and lines are drawn from a node's right side. The wheels, curves, a picked colour and a window all work on the node picked. A window on a node can be tracked.

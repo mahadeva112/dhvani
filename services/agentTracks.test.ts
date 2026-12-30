@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { changeTracks, layClips, overlapsOn, tracksState, type TrackOp, type TracksCtx } from './agentTracks.ts';
+import { changeTracks, fitAsked, layClips, overlapsOn, tracksState, type TrackOp, type TracksCtx } from './agentTracks.ts';
 import type { SyncEditPart } from './syncEditModel.ts';
 
 const RATE = 8000;
@@ -74,4 +74,16 @@ test('many files go on one track, each its own clip, and clips over each other a
   const fresh = layClips(ctx(), { trackName: 'Effects' }, [{ file: file('x', 3), start: 0 }]);
   assert.deepEqual([fresh.tracks.length, fresh.track.name], [3, 'Effects']);
   assert.throws(() => layClips(ctx(), {}, [{ file: file('x', 3), start: 0, from: 5 }]), /outside the file/);
+});
+
+test('a song fitted to a length becomes parts of the same clip, from its beginning', () => {
+  const op = { op: 'fitMusic', clipId: 'p2', until: 22 } as Extract<TrackOp, { op: 'fitMusic' }>;
+  assert.deepEqual(fitAsked(ctx(), op), { file: 'f', range: { from: 0, to: 40 }, seconds: 12, take: 0 });
+  assert.throws(() => fitAsked(ctx(), { ...op, until: undefined }), /seconds/);
+  assert.throws(() => changeTracks(ctx(), [op]), /could not be made/);
+  const fit = { pieces: [{ from: 0, to: 6.05, cross: 0 }, { from: 33.95, to: 40, cross: 0.1 }], seconds: 12, alike: 1, loose: false };
+  const made = after(ctx(), { ...op, fit });
+  const parts = made.edits['audio:a'].parts;
+  assert.deepEqual(parts.map((q) => [q.start, q.from, q.to, q.fadeIn, q.fadeOut]), [[10, 0, 6.05, 0, 0.1], [15.95, 33.95, 40, 0.1, 0]]);
+  assert.equal(made.edits['cue-1'], dub);
 });

@@ -1,4 +1,6 @@
 import { listenForRoom } from '../server/lib/soundRoom.js';
+import type { BatchJob } from '../types';
+import { audioParts } from './syncEditModel.ts';
 import type { RoomMatch } from './videoEdit';
 import { isStreamedAudio, type WaveAudio } from './waveform.ts';
 
@@ -108,4 +110,31 @@ export const listenToRoom = async (
     samplesOf(dub.audio, stretchesOf(dub.spoken, dub.audio.duration)),
   ]);
   return a && b ? heardIn(a, b) : null;
+};
+
+type RoomJob = Pick<BatchJob, 'audioBuffer' | 'syncedAudioBuffer' | 'syncReport' | 'segments' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles'>;
+
+/**
+ * What a sound track's strip (`track:…`), or a bus's, mostly plays: the file
+ * with the most of it on the timeline, and where in that file.
+ */
+export const stripAudio = (job: RoomJob | null | undefined, strip: string, bufferOf: (file: string) => WaveAudio | undefined): { audio: WaveAudio; spoken: Span[] } | null => {
+  const tracks = (job?.syncAudioTracks ?? []).filter((t) => (strip.startsWith('track:') ? t.id === strip.slice(6) : (t.bus ?? 'music') === strip));
+  const files = Object.fromEntries((job?.syncAudioFiles ?? []).map(({ blob: _blob, ...info }) => [info.id, info]));
+  const byFile = new Map<string, Span[]>();
+  for (const { part, file } of audioParts(job?.syncEdits, tracks, files)) byFile.set(file, [...(byFile.get(file) ?? []), { start: part.from, end: part.to }]);
+  const long = (spans: Span[]) => spans.reduce((sum, s) => sum + s.end - s.start, 0);
+  const [file, spoken] = [...byFile].filter(([id]) => bufferOf(id)).sort((a, b) => long(b[1]) - long(a[1]))[0] ?? [];
+  return file && spoken ? { audio: bufferOf(file)!, spoken } : null;
+};
+
+/** Match the room for a strip of the project's mix; `near`: only the lines round there, in the original's own seconds. */
+export const roomOf = async (job: RoomJob, strip: string, near: number | null, bufferOf: (file: string) => WaveAudio | undefined): Promise<RoomHeard | null> => {
+  if (!job.audioBuffer) return null;
+  const spoken = (job.segments ?? []).map((s) => ({ start: s.startTime, end: s.endTime }));
+  const dub =
+    strip === 'dub' && job.syncedAudioBuffer && job.syncReport
+      ? { audio: job.syncedAudioBuffer, spoken: job.syncReport.units.flatMap((u) => (u.placedStart !== null && u.placedEnd !== null ? [{ start: u.placedStart, end: u.placedEnd }] : [])) }
+      : stripAudio(job, strip, bufferOf);
+  return dub ? listenToRoom({ audio: job.audioBuffer, spoken, near: near === null ? null : { start: near - 30, end: near + 30 } }, dub) : null;
 };

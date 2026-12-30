@@ -296,7 +296,7 @@ import {
 } from '../services/backgroundStems';
 import { CrashGuard } from './CrashGuard';
 import { listenToTrack } from '../services/soundListen';
-import { listenToRoom, type Span } from '../services/roomListen';
+import { roomOf, stripAudio } from '../services/roomListen';
 import { audioParts } from '../services/syncEditModel';
 import { captionsFromSrt, clampTrim, dragCaption, fitCaptionsToVoice, insertTrack, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
@@ -2452,15 +2452,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const captionStyle = useMemo(() => normalizeCaptionStyle(pictureJob?.captionStyle), [pictureJob?.captionStyle]);
   /** How the MP4 mixes its sound, set in Video edit's Mix tab. */
   const videoMix = useMemo(() => normalizeVideoMix(activeJob?.videoMix), [activeJob?.videoMix]);
-  /** What a sound track's strip, or a bus's, mostly plays: the file with the most of it on the timeline, and where in that file. */
-  const stripAudio = (strip: string): { audio: import('../services/waveform').WaveAudio; spoken: Span[] } | null => {
-    const tracks = (activeJob?.syncAudioTracks ?? []).filter((t) => (strip.startsWith('track:') ? t.id === strip.slice(6) : (t.bus ?? 'music') === strip));
-    const byFile = new Map<string, Span[]>();
-    for (const { part, file } of audioParts(activeJob?.syncEdits, tracks, syncAudio?.files ?? {})) byFile.set(file, [...(byFile.get(file) ?? []), { start: part.from, end: part.to }]);
-    const long = (spans: Span[]) => spans.reduce((sum, s) => sum + s.end - s.start, 0);
-    const [file, spoken] = [...byFile].filter(([id]) => syncAudio?.buffers[id]).sort((a, b) => long(b[1]) - long(a[1]))[0] ?? [];
-    return file && spoken ? { audio: syncAudio!.buffers[file], spoken } : null;
-  };
   /** Video edit's own text over the picture. */
   const keptTexts = useMemo(() => normalizeTextItems(pictureJob?.videoTexts), [pictureJob?.videoTexts]);
   /** Video edit's Frame: the MP4's shape and its window. */
@@ -7872,19 +7863,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               mix={videoMix}
               onMixChange={(mix) => onUpdateJobFields?.({ videoMix: mix })}
               onListenTrack={async (track) => {
-                const audio = track === 'dub' ? activeJob.syncedAudioBuffer : track === 'original' ? activeJob.audioBuffer : stripAudio(track)?.audio;
+                const audio = track === 'dub' ? activeJob.syncedAudioBuffer : track === 'original' ? activeJob.audioBuffer : stripAudio(activeJob, track, (id) => syncAudio?.buffers[id])?.audio;
                 return audio ? listenToTrack(audio) : null;
               }}
-              onHearRoom={async (track, near) => {
-                const original = activeJob.audioBuffer;
-                if (!original) return null;
-                const spoken = activeJob.segments.map((s) => ({ start: s.startTime, end: s.endTime }));
-                const dub =
-                  track === 'dub' && activeJob.syncedAudioBuffer && activeJob.syncReport
-                    ? { audio: activeJob.syncedAudioBuffer, spoken: activeJob.syncReport.units.flatMap((u) => (u.placedStart !== null && u.placedEnd !== null ? [{ start: u.placedStart, end: u.placedEnd }] : [])) }
-                    : stripAudio(track);
-                return dub ? listenToRoom({ audio: original, spoken, near: near === null ? null : { start: near - 30, end: near + 30 } }, dub) : null;
-              }}
+              onHearRoom={(track, near) => roomOf(activeJob, track, near, (id) => syncAudio?.buffers[id])}
               texts={videoTexts}
               onTextsChange={(texts) => onUpdateJobFields?.({ videoTexts: texts.length > 0 ? texts : null })}
               screenText={activeJob.screenText}
