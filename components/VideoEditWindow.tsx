@@ -107,6 +107,7 @@ import { SoundDeck, SoundMixer, SoundPanel, SoundPicker, type SoundChoice, type 
 import { loudnessLog, setMonitorClock, setMonitorSound } from '../services/soundMonitor';
 import { fpsLabel } from '../services/timecode';
 import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode';
+import { scrub as heardSeek, scrubSoundOn, setScrubSound } from '../services/scrubSound';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, keyBase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
@@ -1842,7 +1843,7 @@ export const VideoEditWindow: React.FC<{
     const step = (frames: number) => {
       const at = keys().at();
       stop();
-      keys().seek(stepFrames(at, frames, timecodeFps()));
+      heardSeek(() => keys().seek(stepFrames(at, frames, timecodeFps())));
     };
     return { restoreRate, stopReverse, stop, forward, reverse, step };
   })();
@@ -1968,6 +1969,8 @@ export const VideoEditWindow: React.FC<{
       else if (!mod && !e.altKey && e.shiftKey && k === 'g') lane.generateAtPlayhead();
       // Shift + C: the Captions panel, open or closed (it takes the Library's place).
       else if (!mod && !e.altKey && e.shiftKey && k === 'c') showPanel('captions', 'flip');
+      // Shift + S: the sound heard, or not, while the playhead is dragged.
+      else if (!mod && !e.altKey && e.shiftKey && k === 's') setScrubSound(!scrubSoundOn());
       // Ctrl + Shift + L: Link, as Resolve's linked selection: the dub and its captions move together, or each on its own.
       // Ctrl + Shift + G: what is picked on a timeline of its own.
       else if (mod && e.shiftKey && !e.altKey && k === 'g') done = nestOps.current.make();
@@ -8626,7 +8629,7 @@ const ViewerBar: React.FC<{ clock: ReviewClock; length: number; leadIn: number; 
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     onSeek(timeAt(el, e.clientX));
-    const move = (ev: PointerEvent) => onSeek(timeAt(el, ev.clientX));
+    const move = (ev: PointerEvent) => heardSeek(() => onSeek(timeAt(el, ev.clientX)));
     const up = () => {
       el.removeEventListener('pointermove', move);
       el.removeEventListener('pointerup', up);

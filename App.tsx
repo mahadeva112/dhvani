@@ -517,6 +517,7 @@ import {
 import { byNewest, projectFileStem, projectName } from './services/projects';
 import { forgetPlace, goingBackTo, leftInAudioEdit, withOpen, type Place } from './services/openProjects';
 import { KEEP_MS, forgetLastPlace, keepLastPlace, lastPlaceOf } from './services/lastPlace';
+import { isScrubbing, paced, scrubSoundOn } from './services/scrubSound';
 import { createPlayedPlaces, isQuiet, localPlaces, quietly, type PlayedPlace, type PlayerNow } from './services/playedPlaces';
 import type { ProjectState } from './components/ProHeader';
 import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
@@ -2795,6 +2796,8 @@ export default function App() {
     [seekAll, startPlayback]
   );
 
+  /** The playhead being dragged is heard (services/scrubSound.ts): a moment of the live dub, the original and the music where it is. */
+  const hearScrub = useRef<(t: number) => void>(() => undefined);
   const syncPlayback = useCallback(
     (action: 'play' | 'pause' | 'seek', seekTime?: number) => {
       if (action === 'seek') {
@@ -2806,6 +2809,7 @@ export default function App() {
           return;
         }
         seekAll(seekTime);
+        if (isScrubbing() && !isPlayingRef.current) hearScrub.current(seekTime);
         return;
       }
       if (action === 'play') {
@@ -3233,6 +3237,17 @@ export default function App() {
   useEffect(() => {
     if (!liveDub || !editTimingAudio) return;
     let engine: LiveDubEngine | null = null;
+    const engineNow = () => {
+      if (engine) return engine;
+      const out = mixer.liveOutput();
+      if (!out) return null;
+      engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music, out.bed);
+      engine.setOriginal(liveOriginalRef.current);
+      engine.setFiles(trackBuffersRef.current);
+      engine.setClips(liveDubClipsRef.current);
+      liveEngineRef.current = engine;
+      return engine;
+    };
     const tick = () => {
       const el = heardElement();
       // Past the end of the original the live dub runs on the page clock.
@@ -3242,22 +3257,26 @@ export default function App() {
         engine?.stop();
         return;
       }
-      if (!engine) {
-        const out = mixer.liveOutput();
-        if (!out) return;
-        engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music, out.bed);
-        engine.setOriginal(liveOriginalRef.current);
-        engine.setFiles(trackBuffersRef.current);
-        engine.setClips(liveDubClipsRef.current);
-        liveEngineRef.current = engine;
-      }
-      if (past !== null) engine.follow(past, overrunRate.current);
-      else engine.follow(el.currentTime, el.playbackRate);
+      const live = engineNow();
+      if (!live) return;
+      if (past !== null) live.follow(past, overrunRate.current);
+      else live.follow(el.currentTime, el.playbackRate);
     };
     tick();
+    hearScrub.current = paced((t) => {
+      if (isPlayingRef.current || !scrubSoundOn()) return;
+      const mode = playModeRef.current;
+      const live = engineNow();
+      if (!live) return;
+      // With V1 in pieces the original is among the live clips already; else its own element plays it, so its samples are given here.
+      const length = sourceAudioRef.current?.duration || 0;
+      const bed = liveRunsRef.current || mode === 'synth' || soloingRef.current || !length ? [] : bedClips([{ at: 0, from: 0, to: length }]);
+      live.grain(t, bed.filter((c) => c.start < t + 1 && c.start > t - 11), mode === 'source' && !liveRunsRef.current);
+    });
     const timer = window.setInterval(tick, 40);
     return () => {
       window.clearInterval(timer);
+      hearScrub.current = () => undefined;
       engine?.dispose();
       liveEngineRef.current = null;
     };

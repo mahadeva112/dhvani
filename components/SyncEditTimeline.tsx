@@ -27,6 +27,7 @@ import {
   Flag,
   ListChecks,
   FoldHorizontal,
+  Headphones,
   History,
   Link2,
   Loader2,
@@ -72,6 +73,7 @@ import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, is
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
 import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
+import { scrubSoundOn, setScrubSound, useScrubSound } from '../services/scrubSound';
 import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, TRACK_TONES, clipColoursOf, hueOf, mixHex, type TrackTone, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -1347,6 +1349,8 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['Shift + drag', 'Ripple: push the lines after along'],
       ['Drag a cut', 'Move it, from either side: at the end of the line it is gone (Shift: one part)'],
       ['Esc while dragging', 'Put it back'],
+      ['Drag on the ruler', 'Move the playhead and hear what is there'],
+      ['Shift + S', 'Sound while dragging, on or off'],
       ['Shift + M', 'Marker at the playhead (on one: edit it)'],
       ['Shift + ↑  Shift + ↓', 'Previous, next marker'],
       ['Right-click the ruler', 'Marker there'],
@@ -2690,6 +2694,7 @@ export const SyncEditTimeline: React.FC<{
     return () => { alignmentRequest.current?.abort(); };
   }, [bank, edits, baseReport]);
   // Snap is the project's when it keeps one (shared with Video edit), so turning it off sticks.
+  const scrubHeard = useScrubSound();
   const [snapOwn, setSnapOwn] = useState(true);
   const snap = snapKept ?? snapOwn;
   // Read through refs: the N key's handler may be an older render's.
@@ -5536,6 +5541,7 @@ export const SyncEditTimeline: React.FC<{
     else if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
+    else if (e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') setScrubSound(!scrubSoundOn());
     // Resolve's marker keys: Shift + M a marker at the playhead (on one, its dialog), Shift + ↑ ↓ the one before, after.
     else if (onMarkersChange && e.shiftKey && e.key.toLowerCase() === 'm') addMarker();
     else if (onMarkersChange && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -5593,6 +5599,7 @@ export const SyncEditTimeline: React.FC<{
       else say(current ? 'Pick one line to set its start, speed, gain and fades.' : 'Pick a line first.');
     } else if (e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight')) trimAtPlayhead(e.code === 'BracketLeft' ? 'start' : 'end');
     else if (key === '?') setShowHelp(true);
+    else if (e.shiftKey && lower === 's') setScrubSound(!scrubSoundOn());
     else if (key === ',' || key === '<') act.nudge(e.shiftKey ? -0.1 : -0.01);
     else if (key === '.' || key === '>') act.nudge(e.shiftKey ? 0.1 : 0.01);
     else if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -7006,6 +7013,9 @@ export const SyncEditTimeline: React.FC<{
             onClick={() => setRipple((v) => !v)}
           >
             <ArrowRightToLine className="w-4 h-4" />
+          </ToolButton>
+          <ToolButton label="Sound while dragging" shortcut="Shift + S" hint="The dub, the original and the music are heard where the playhead is while it is dragged on the ruler, or moved a frame at a time." pressed={scrubHeard} onClick={() => setScrubSound(!scrubHeard)}>
+            <Headphones className="w-4 h-4" />
           </ToolButton>
           {extraTools}
           {compactVideo && (
