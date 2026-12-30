@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Flow: the sentence first, the pauses after
+
+- **Flow, a new way to translate**, beside Natural, Fast, Full and 3-Step Script. Each sentence is written whole, as people say it, and checked for its meaning; the translator is not told where the speaker stopped. Only then are the pauses fitted into the finished words, and no word changes for them.
+- **A pause goes where a thought is whole**, as near as it can to its moment: after a finished idea, a clause, the one being spoken of, or a word or two said for weight ("जीवन ‖ बस यही है"). A second read then listens for silences that tear a thought, and those move or go.
+- **A stop to look for a word** ("uh", or a word said twice) gets no pause. The line shows ‖ on the Timeline with why, and a click puts the pause in.
+- **A line with no good place for its pause** shows ‖ in amber. Where the video itself stops between two lines in the middle of a thought, the line says Check pause.
+- The words said at a moment can differ from the original's more than in Natural: the sentence keeps the dub language's order. It makes two or three more short calls to the translation model for every ten sentences.
+
 ### Pauses are right before the dub, not cut in after it
 
 - **The original's pauses go into the dub lines by themselves on Review**, a few seconds after the script is there or a line is changed: no button, no word changed. With Timeline on, each line is split where the dub will pause, and that can be corrected before anything is voiced. They were worked out then before too, but stayed out of sight until Dub & sync.

@@ -3623,13 +3623,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return seg ? needsPauseMarks(seg) : false;
     }));
   }, [linePreview, segments]);
-  /** Of those: being asked about by the app now, and asked with no place found. */
+  /** Of those: being asked about by the app now, asked with no place found, and left out as only a search for a word. */
   const pauseAnswers = useSyncExternalStore(watchPauseAnswers, pauseAnswersVersion);
-  const [askedLines, noPlaceLines] = useMemo(() => {
+  const [askedLines, noPlaceLines, searchedLines] = useMemo(() => {
     const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
-    const keysOf = (state: 'asking' | 'no-place') =>
+    const keysOf = (state: 'asking' | 'no-place' | 'searching') =>
       new Set(unmarkedLines.filter((u) => u.cueIds.some((id) => { const seg = byId.get(String(id)); return seg ? pauseAskOf(seg, targetLanguage) === state : false; })).map((u) => u.key));
-    return [keysOf('asking'), keysOf('no-place')];
+    return [keysOf('asking'), keysOf('no-place'), keysOf('searching')];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unmarkedLines, segments, targetLanguage, pauseAnswers]);
   const markingLines = useMemo(() => (askedLines.size ? new Set([...pauseMarking, ...askedLines]) : pauseMarking), [pauseMarking, askedLines]);
@@ -5440,6 +5440,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       onMarkPauses={(u) => markPausesOf([u])}
                       marking={markingLines}
                       noPlace={noPlaceLines}
+                      searched={searchedLines}
                       unmarkable={noMarkButton}
                     />
                   )

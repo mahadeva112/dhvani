@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guessMissingMarks, linesToPause, markPausesAhead, needsPauseMarks, pauseAskOf, pauseAnswersVersion, pausesLeftToMark, requestPauseMarks, unvoicedCues, watchPauseAnswers, withoutForcedCuts, withPauseMarks } from './pauseMarks.ts';
+import { guessMissingMarks, linesToPause, markPausesAhead, needsPauseMarks, pauseAskOf, pauseAnswersVersion, pausesLeftOutOf, pausesLeftToMark, requestPauseMarks, unvoicedCues, watchPauseAnswers, withoutForcedCuts, withPauseMarks } from './pauseMarks.ts';
 import type { AudioSegment } from '../types';
 
 const words = [
@@ -160,4 +160,32 @@ test('marks go in by themselves only on lines the last Sync did not voice', () =
   const cues = [seg({ id: 'a' }), seg({ id: 'b' }), seg({ id: 'c' })];
   assert.equal(unvoicedCues(cues, null), cues);
   assert.deepEqual(unvoicedCues(cues, { units: [{ cueIds: ['a'] }, { cueIds: ['b'], silent: true }] }).map((c) => c.id), ['b', 'c']);
+});
+
+test('pauses a Flow translation left out are not asked about again by themselves, only when the user asks or the line changes', async () => {
+  const line = 'Lekin ye log, yahan aakar';
+  const none = seg({ id: 'left1', textTarget: line, pausesLeftOut: { text: line } });
+  const search = seg({ id: 'left2', textTarget: line, pausesLeftOut: { text: line, searching: true } });
+  assert.deepEqual([none, search].map((c) => pauseAskOf(c, 'hi')), ['no-place', 'searching']);
+  assert.equal(pausesLeftToMark([none, search], 'hi'), 0);
+  assert.equal(linesToPause([none, search], 'hi'), false);
+  const realFetch = globalThis.fetch;
+  const asked: string[][] = [];
+  globalThis.fetch = (async (_url, init) => {
+    asked.push(JSON.parse(String((init as RequestInit).body)).cues.map((c: { id: string }) => c.id));
+    return new Response(JSON.stringify({ marked: [{ id: 'left1', pausedTarget: 'Lekin ye log, [pause 0.5s] yahan aakar' }], missed: [] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    assert.deepEqual(await markPausesAhead([none, search], 'hi'), []);
+    assert.deepEqual(asked, []);
+    const { marked } = await requestPauseMarks([none], 'hi', { retryMissed: true });
+    assert.deepEqual(asked, [['left1']]);
+    assert.equal(pausesLeftOutOf(withPauseMarks([none], marked)![0]), null, 'marked now');
+    // Reworded: what was found of the old words says nothing of the new.
+    const reworded = { ...none, textTarget: 'Lekin ye log yahan aakar, dekho' };
+    assert.equal(pausesLeftOutOf(reworded), null);
+    assert.equal(linesToPause([reworded], 'hi'), true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

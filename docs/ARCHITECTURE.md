@@ -108,6 +108,12 @@ inside a sentence: `falseStops.js`), and cuts each translated sentence back onto
 
 **There is no timing field in the request.** The model cannot shift what it never receives.
 
+Natural, Fast and Full show the model where the speaker stopped (`‖`) while it writes. Flow
+(`natural` with `pausesAfter`) does not: the sentence is written and checked first, then
+`pausePlaces.js` asks where a voice could fall silent in the finished line, and code gives each stop
+one of those places by how far through the sentence it falls. The words are compared letter for
+letter, and the model still sees no time.
+
 Batching also gives long-file resilience: a batch that fails is logged and skipped, the batches that
 already succeeded are kept, and the merge is keyed by cue id so nothing can reorder.
 

@@ -638,7 +638,7 @@ export function runQa(segments: AudioSegment[], options: RunQaOptions): QaReport
       cueNumber: at + 1,
       startTime: cues[at].startTime,
       endTime: cues[at].endTime,
-      title: `Cue ${at + 1} was still in doubt when it was translated`,
+      title: doubt.kind === 'pause' ? `The voice stops in the middle of a thought after cue ${at + 1}` : `Cue ${at + 1} was still in doubt when it was translated`,
       detail: doubt.problem,
     });
   }

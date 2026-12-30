@@ -1134,12 +1134,12 @@ server.registerTool(
     title: 'Translate a project in Dhvani',
     description:
       "Translates a transcribed project's lines into its dub language with the app's own translation, as the Translation panel does. " +
-      'mode: full (default), fast, natural or threeStep. prompt: extra instructions for this run (tone, audience); the glossary is always used. ' +
+      'mode: full (default), fast, natural, flow (the sentence is written whole first, the speaker\'s pauses are fitted into it after) or threeStep. prompt: extra instructions for this run (tone, audience); the glossary is always used. ' +
       'A project that already has dub words is only translated again with replace: true, after the user agrees (every line is replaced). ' +
       'Returns at once; follow dhvani_app_project_status until task.state is done, then check with dhvani_app_qa_report. Spends the translation model.',
     inputSchema: {
       projectId: z.string().optional(),
-      mode: z.enum(['full', 'fast', 'natural', 'threeStep']).default('full'),
+      mode: z.enum(['full', 'fast', 'natural', 'flow', 'threeStep']).default('full'),
       prompt: z.string().optional().describe('Extra instructions for the translator, for this run.'),
       replace: z.boolean().default(false).describe('Replace dub words the project already has. Only when the user said so.'),
     },

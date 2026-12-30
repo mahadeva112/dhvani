@@ -1183,6 +1183,8 @@ export const DubEstimateLane: React.FC<{
   unmarkable?: ReadonlySet<string>;
   /** Lines the app looked for places in by itself and found none, by key: shown in amber, to look at or ask again. */
   noPlace?: ReadonlySet<string>;
+  /** Lines the translation (Flow) left without a pause because the speaker was only searching for a word there, by key. */
+  searched?: ReadonlySet<string>;
 }> = ({
   units,
   windowStart,
@@ -1211,6 +1213,7 @@ export const DubEstimateLane: React.FC<{
   marking,
   unmarkable,
   noPlace,
+  searched,
 }) => {
   /** The line whose words are being typed in its bar, and what they are so far. */
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
@@ -1832,7 +1835,7 @@ export const DubEstimateLane: React.FC<{
                           type="button"
                           aria-label="Mark pauses"
                           disabled={marking?.has(u.key)}
-                          title={marking?.has(u.key) ? 'Marking pauses…' : noPlace?.has(u.key) ? `Pause without a place\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but no place in the dub line's word order matches, so the voice reads on. Reword the line so it can stop there, or click to look again; no word changes.` : `Mark pauses\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'}, so it isn't split there. Click to put the marks in; no word changes.`}
+                          title={marking?.has(u.key) ? 'Marking pauses…' : noPlace?.has(u.key) ? `Pause without a place\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but no place in the dub line's word order matches, so the voice reads on. Reword the line so it can stop there, or click to look again; no word changes.` : searched?.has(u.key) ? `Pause left out\nThe speaker seems to stop here only to find the next word, so the voice reads on. Click to put the pause in; no word changes.` : `Mark pauses\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'}, so it isn't split there. Click to put the marks in; no word changes.`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onDoubleClick={(e) => e.stopPropagation()}
                           onClick={(e) => {

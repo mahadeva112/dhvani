@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildNaturalUnits, cutPiece, cutUnit, evenOut, readNaturalLine, naturalIssues, translateNatural } from './naturalTranslation.js';
+import { buildNaturalUnits, cutPiece, cutUnit, evenOut, evenOutBetweenStops, readNaturalLine, naturalIssues, translateNatural } from './naturalTranslation.js';
 import { reviewEffort, translationParallel, writeEffort } from './translation.js';
 import { shareListOwner } from '../../lib/naturalLists.js';
 import { config } from '../../env.js';
@@ -1118,4 +1118,75 @@ test('a sentence crowded on one line gives words to its other lines, at the end 
   assert.equal(evenOut(unit, cut, { rate: null, language: 'Hindi', nextStart: 10 }), cut);
   const marked = { ...cut, paused: [null, 'कि वो अपने भीतर [pause 0.5s] और आसपास की दुनिया में इस ब्रह्मांडीय संतुलन को बनाए रखने में योगदान दें।'] };
   assert.equal(evenOut(unit, marked, { rate: 5.9, language: 'Hindi', nextStart: 10 }), marked);
+});
+
+test('Flow writes the sentence without its stops, then places them in the finished words', async () => {
+  const cues = [cue('c1', 'You', 0, 0.4), cue('c2', 'must look', 1.1, 1.9), cue('c3', 'within yourself.', 2.6, 4)];
+  const prompts = [];
+  const flow = (bodies) => async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    prompts.push(prompt);
+    const kind = prompt.includes('INPUT SENTENCES') ? 'write' : prompt.includes('strict reviewer') ? 'review' : prompt.includes('Find where in it') ? 'places' : prompt.includes('was a thought torn') ? 'torn' : 'other';
+    return { response: { text: JSON.stringify(bodies[kind] ?? {}) }, modelUsed: 'm' };
+  };
+  const bodies = {
+    // A mark the writer was told not to use is taken out, not counted as wrong.
+    write: { sentences: [{ id: 'n-1', natural: 'आपको अपने भीतर ‖ देखना ही होगा।' }], terms: [] },
+    review: { sentences: [{ ids: ['n-1'], problem: '', words: [] }] },
+    places: { lines: [{ id: 'n-1', marked: 'आपको ‖1 अपने भीतर ‖2 देखना ही होगा।', stress: [1], search: [] }] },
+    torn: { lines: [{ id: 'n-1', torn: [] }] },
+  };
+  const out = await translateNatural(cues, { targetLanguage: 'Hindi', voiceRate: 5.8, generate: flow(bodies), pausesAfter: true });
+  assert.deepEqual([...out.translations.values()], ['आपको', 'अपने भीतर', 'देखना ही होगा।']);
+  assert.deepEqual([out.leftOut, out.doubts.filter((d) => d.kind === 'pause')], [[], []]);
+  const [draft] = prompts.filter((p) => p.includes('INPUT SENTENCES'));
+  const input = draft.split('INPUT SENTENCES (JSON):')[1];
+  assert.match(input, /"english":"You must look within yourself\."/);
+  assert.doesNotMatch(input, /partSyllables|pieceSyllables|"pauses"/);
+  assert.doesNotMatch(draft, /place exactly the same sequence|before placing any marks/);
+  assert.ok(!prompts.some((p) => p.includes('"kind":"pauses"')) && !prompts.some((p) => /where the speaker stops\) and the line has/.test(p)), 'no fix is asked for a stop count');
+  assert.ok(prompts.every((p) => !/startTime|endTime/.test(p)), 'no time reaches the model');
+  // Natural's own prompt is as it was.
+  prompts.length = 0;
+  await translateNatural(cues, { targetLanguage: 'Hindi', voiceRate: 5.8, generate: flow(bodies) });
+  assert.match(prompts.find((p) => p.includes('INPUT SENTENCES')), /You ‖ must look ‖ within yourself\./);
+  assert.ok(!prompts.some((p) => p.includes('Find where in it')));
+});
+
+test('Flow says which cues kept no pause and where a cue ends inside a thought, and a failed placing never loses the translation', async () => {
+  // "if you ‖ do it" pauses inside the first cue; the second cue is another line of the same sentence.
+  const first = cue('c1', 'if you do it', 0, 2);
+  first.words = [['if', 0, 0.3], ['you', 0.35, 0.6], ['do', 1.2, 1.5], ['it', 1.55, 2]].map(([text, start, end]) => ({ text, start, end }));
+  const cues = [first, cue('c2', 'it works.', 2.7, 3.6)];
+  const said = 'ऐसा करने से फल मिलता है।';
+  const flow = (places, torn) => async ({ contents }) => {
+    const prompt = contents.parts[0].text;
+    if (prompt.includes('Find where in it') && !places) throw new Error('busy');
+    const body = prompt.includes('INPUT SENTENCES') ? { sentences: [{ id: 'n-1', natural: said }], terms: [] }
+      : prompt.includes('strict reviewer') ? { sentences: [{ ids: ['n-1'], problem: '', words: [] }] }
+      : prompt.includes('Find where in it') ? { lines: [{ id: 'n-1', ...places }] }
+      : prompt.includes('was a thought torn') ? { lines: [{ id: 'n-1', torn }] } : {};
+    return { response: { text: JSON.stringify(body) }, modelUsed: 'm' };
+  };
+  const run = (places, torn) => translateNatural(cues, { targetLanguage: 'Hindi', voiceRate: 5.8, generate: flow(places, torn), pausesAfter: true });
+  const out = await run({ marked: 'ऐसा करने से ‖2 फल मिलता है।', stress: [], search: [] }, [2]);
+  assert.deepEqual([...out.translations.values()], ['ऐसा करने से', 'फल मिलता है।']);
+  assert.equal(out.pausedTexts.size, 0);
+  assert.deepEqual(out.leftOut, [{ cueId: 'c1', searching: false }]);
+  assert.deepEqual(out.doubts.filter((d) => d.kind === 'pause').map((d) => d.cueIds), [['c1']]);
+  const failed = await run(null, []);
+  assert.equal([...failed.translations.values()].join(' '), said);
+  assert.deepEqual([failed.missingIds, failed.leftOut], [[], []], 'left for Mark pauses, not called placeless');
+});
+
+test('evening out a Flow line never carries a word over a stop', () => {
+  const soft = [cue('a', 'we go on', 0, 1), cue('b', 'and on and on we go.', 1.1, 4)];
+  const hard = [cue('a', 'we go on', 0, 1), cue('b', 'and on and on we go.', 1.6, 4.5)];
+  const cut = { lines: ['हम चलते रहते हैं, और फिर भी हम', 'चलते हैं।'], paused: [null, null] };
+  const options = { rate: 5, language: 'Hindi' };
+  const [unitSoft] = buildNaturalUnits(soft);
+  const [unitHard] = buildNaturalUnits(hard);
+  assert.notDeepEqual(evenOut(unitHard, cut, options).lines, cut.lines, 'evening out would move words here');
+  assert.deepEqual(evenOutBetweenStops(unitHard, cut, options).lines, cut.lines);
+  assert.deepEqual(evenOutBetweenStops(unitSoft, cut, options).lines, evenOut(unitSoft, cut, options).lines);
 });

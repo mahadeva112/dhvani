@@ -143,10 +143,10 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   const percent = fraction === null ? null : Math.round(fraction * 100);
   const translatingLabel = runningMode === 'fast'
     ? 'Fast translating'
-    : runningMode === 'natural'
+    : runningMode === 'natural' || (runningMode === 'flow' && translationProgress?.step !== 'check')
       ? 'Natural translating'
       : translationProgress?.step === 'check'
-        ? 'Checking meaning and length'
+        ? runningMode === 'flow' ? 'Placing the pauses' : 'Checking meaning and length'
         : 'Translating';
 
   const handleTranslate = async (mode: TranslationMode) => {
@@ -155,7 +155,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
       await onTranslate(mode);
     } catch (err: any) {
       reportError(err, {
-        title: `${mode === 'fast' ? 'Fast translation' : mode === 'natural' ? 'Natural translation' : 'Translation'} to ${targetLanguage} failed`,
+        title: `${mode === 'fast' ? 'Fast translation' : mode === 'natural' ? 'Natural translation' : mode === 'flow' ? 'Flow translation' : 'Translation'} to ${targetLanguage} failed`,
         safe: 'Your transcript and timestamps are intact. You can also use your own script instead.',
         retry: () => handleTranslate(mode),
       });
