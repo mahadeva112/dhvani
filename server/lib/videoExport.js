@@ -10,6 +10,7 @@ import { ApiError, badRequest } from '../errors.js';
 import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { cleanPictureFx, keyCube, keySettings as pickedColour, pictureFilters } from './pictureTools.js';
+import { stepFilters, stepSettings, writeStepFiles } from './gradeSteps.js';
 import { personFilters } from './personFilters.js';
 import { smoothCount, smoothFrames, smoothSides } from './smoothCut.js';
 import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
@@ -1168,10 +1169,12 @@ export const lookSettings = (raw, start, end) => {
     }
     let hues = null;
     if (look.hues !== undefined && look.hues !== null) hues = list(look.hues, 18, -4, 4);
-    const w=look.window
-    const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.w<=1&&w.h>0&&w.h<=1?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.slice(0,32).filter(p=>p&&[p.t,p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)):[]}:null
+    const windowOf=(w)=>w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.w<=1&&w.h>0&&w.h<=1?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.slice(0,32).filter(p=>p&&[p.t,p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)):[]}:null
+    const window=windowOf(look.window)
+    // A graph of nodes with windows of their own (server/lib/gradeSteps.js), in place of the sums.
+    const steps = stepSettings(look.steps, windowOf, bad);
     const denoise=Number.isFinite(look.denoise)?Math.max(0,Math.min(10,look.denoise)):0
-    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }), ...(hues && { hues }), ...(pickedColour(look.key) && { key: pickedColour(look.key) }), ...(cleanPictureFx(look.fx) && { fx: cleanPictureFx(look.fx) }) });
+    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(steps && { steps }),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }), ...(hues && { hues }), ...(pickedColour(look.key) && { key: pickedColour(look.key) }), ...(cleanPictureFx(look.fx) && { fx: cleanPictureFx(look.fx) }) });
   }
   return out;
 };
@@ -1367,7 +1370,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
-    const regional=looks.some(l=>l.window||l.denoise)
+    const regional=looks.some(l=>l.window||l.denoise||l.steps)
     const labelled = regional || Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0 || v1Fades.length > 0 || Boolean(v1Blur);
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
@@ -1419,6 +1422,18 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
         const on="enable='between(t,"+Math.max(0,l.start-start)+","+(l.end-start)+")'"
         const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep})
         const next='[region'+i+']',w=l.window
+        if(l.steps){
+          // What is clear stays clear: the steps have no see-through of their own.
+          const from=clear?'[stepc'+i+']':picture,to=clear?'[stepd'+i+']':next
+          if(clear)filters.push(picture+'format=rgba,split=2[stepc'+i+'][stepa'+i+']','[stepa'+i+']alphaextract[stepm'+i+']')
+          const before=l.denoise?'hqdn3d='+l.denoise+':'+on+',':''
+          const place=(win,k,size)=>win.points?.length?'('+pathExpr(win.points.map(p=>({t:p.t-start,v:p[k]*10000})))+')/10000*'+size:num(win[k],5)+'*'+size
+          const after=pictureFilters(l.fx,on)
+          filters.push(...stepFilters(l.steps,{input:from+before,output:(after?','+after:'')+to,tag:'st'+i+'_',width,height,on:on.slice(8,-1),place,filePath:filterPath,format:rgb}))
+          if(clear)filters.push(to+'[stepm'+i+']alphamerge'+next)
+          picture=next
+          return
+        }
         if(!w)filters.push(picture+grade+next)
         else{
           const center=k=>w.points.length?'('+pathExpr(w.points.map(p=>({t:p.t-start,v:p[k]*10000}))).replace(/\bt\b/g,'T')+')/10000':String(w[k])
@@ -1662,6 +1677,7 @@ const writeLookFiles = async (look, dir, name) => {
     look.keyFile = path.join(dir, `${name}_colour.cube`);
     await fs.promises.writeFile(look.keyFile, keyCube(look.key));
   }
+  if (look.steps) await writeStepFiles(look.steps, dir, name);
   const w = look.window;
   if (w && (w.shape || w.soft || w.outside)) {
     look.maskFile = path.join(dir, `${name}_window.pgm`);

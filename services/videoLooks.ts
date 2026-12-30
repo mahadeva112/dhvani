@@ -16,7 +16,7 @@ import { cleanHues, hueCorners, type HueCurves } from './hueCurves.ts';
 import { cleanKey, cleanPictureFx, keyMath } from '../server/lib/pictureTools.js';
 import { lookPixel, packLut, cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
 import { cameraOf, cleanHdr, cleanLog, gridOf, needsTable, runGrade, TABLE, type HdrWheels, type LogWheels } from './gradeBake.ts';
-import { cleanGraph, graphSteps, graphTable, hasGraph, oneTable, type ColourGraph, type GradeStep } from './colourGraph.ts';
+import { cleanGraph, graphSteps, graphTable, hasGraph, oneTable, type ColourGraph, type GradeStep, type Part } from './colourGraph.ts';
 
 /** One colour picked and changed, the rest left alone: its hue and how wide (degrees either side), and what becomes of it. */
 export interface LookKey {
@@ -449,8 +449,24 @@ export const newLook = (look: LookId, at: number, total: number): VideoLook => {
 export const svgMatrixValues = ({ matrix: m }: LookMath) =>
   [m[0], m[1], m[2], 0, 0, m[3], m[4], m[5], 0, 0, m[6], m[7], m[8], 0, 0, 0, 0, 0, 1, 0].join(' ');
 
+const packed = new WeakMap<GradeStep[], unknown[]>();
+/** A graph with windows as the MP4 takes it (server/lib/gradeSteps.js): its tables packed, its windows on the timeline's clock. One that is a single table is in the sums already. */
+const stepsForExport = (l: VideoLook): { steps?: unknown[]; lut?: undefined } => {
+  if (!l.graph) return {};
+  const steps = graphSteps(l.graph, l.strength);
+  if (steps.length === 0 || oneTable(steps)) return {};
+  let list = packed.get(steps);
+  if (!list) {
+    const part = (p: Part) => ({ reg: p.reg, ...(p.lut && { lut: { size: p.lut.size, data: packLut(p.lut).data } }) });
+    list = steps.map((s) => (s.kind === 'add' ? { kind: s.kind, base: part(s.base), of: s.of.map(part) } : { ...s, a: part(s.a), b: part(s.b), ...(s.weight && { weight: part(s.weight) }) }));
+    packed.set(steps, list);
+  }
+  // Whole, the look's table is only for what shows it small.
+  return { lut: undefined, steps: list.map((s) => { const w = (s as { window?: GradeWindow }).window; return w?.points ? { ...(s as object), window: { ...w, points: w.points.map((p) => ({ ...p, t: p.t + l.start })) } } : s; }) };
+};
+
 /** The looks the MP4 needs, inside the kept stretch [from, to): times as on the dub's clock, with their sums. */
 export const looksForExport = (looks: VideoLook[], from: number, to: number) =>
   looks
     .filter((l) => l.end > from && l.start < to && l.strength > 0 && !l.only)
-    .map((l) => ({ start: Math.max(l.start, from), end: Math.min(l.end, to), ...(l.window?{window:{...l.window,points:l.window.points?.map(p=>({...p,t:p.t+l.start}))}}:{}),...(l.denoise?{denoise:l.denoise}:{}), ...lookMath(l) }));
+    .map((l) => ({ start: Math.max(l.start, from), end: Math.min(l.end, to), ...(l.window?{window:{...l.window,points:l.window.points?.map(p=>({...p,t:p.t+l.start}))}}:{}),...(l.denoise?{denoise:l.denoise}:{}), ...lookMath(l), ...stepsForExport(l) }));
