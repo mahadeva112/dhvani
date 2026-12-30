@@ -32,6 +32,8 @@ import { mixSpeakers, speakerGains } from './speakerMix.js';
 import { tooDeepCut } from './syncRewrite.js';
 import { validateAlignedWords, measureWordTiming } from './syncWordTiming.js';
 import { sourcePausesOf } from './sourcePauses.js';
+import { joinForSpeaker } from './joinPresets.js';
+import { isEarlyLine, protectedEndOf } from './lineEnds.js';
 import { sourcePauseCuts } from './sourceCuts.js';
 import { kindOf, pauseFloor, linePauses, chunkLine } from './chunkSync.js';
 import { takeDiffers } from './takeChecks.js';
@@ -359,12 +361,13 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     debug = false,
     verifyWords = false,
     timingProtection = 'warn',
+    speakerRules = {},
     takeChoices = {},
     declinedTakes = [],
     trial = false,
   } = params;
   const precision = SYNC_PRECISION[params.precision] ? params.precision : 'phrase';
-  const { tolerance, allowedOverflow } = SYNC_PRECISION[precision];
+  const { tolerance } = SYNC_PRECISION[precision];
   // Fit to this video may swap the placement settings once the lines are voiced (syncRefit.js).
   let join = resolveJoinSettings(params.join);
   // Chunk sync: each line placed as the chunks of speech between its pauses (see chunkSync.js).
@@ -650,6 +653,21 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     return cuts ? { start: Math.max(0, lock.start), end: lock.end, cuts, crossfade: Math.max(0, Number(lock.crossfade) || 0) } : null;
   });
 
+  /*
+   * A speaker's own rules (Sync settings, Speakers): how close their lines
+   * have to be, and the length their dub runs at. Only settings that place a
+   * line are taken from the length, so a rule never has a line voiced again.
+   */
+  const ruleOf = (i) => (speakerRules && typeof speakerRules === 'object' && Object.hasOwn(speakerRules, speakerOf(units[i])) ? speakerRules[speakerOf(units[i])] : null);
+  const limitsOf = units.map((_, i) => SYNC_PRECISION[ruleOf(i)?.precision] ?? SYNC_PRECISION[precision]);
+  const joinOf = units.map((_, i) => joinForSpeaker(join, ruleOf(i)));
+  /** A line the voice reads in much less than the original's time: where the original pauses it may pause as long (spreadPauses). */
+  const endsEarly = units.map((_, i) => chunked && Boolean(clips[i]) && isEarlyLine(reads[i], spokenOf(i), join));
+  /** The most silence a cut at the original's pause may add in line `i`. */
+  const insertOf = (i) => (endsEarly[i] ? Math.max(joinOf[i].sourceCutMaxInsert, join.spreadMax) : joinOf[i].sourceCutMaxInsert);
+  /** How far line `i` may end after its original line when the pause after it is protected. */
+  const protectedEnd = (i) => protectedEndOf(units[i], join);
+
   /**
    * The part of clip `i` that is spaced out against its neighbours: from just
    * before its first word to the end of its tail. `head` is the pre-roll before
@@ -668,7 +686,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   const overlapAfter = (i) =>
     multiSpeaker && units[i].speakerChangeAfter && units[i + 1] ? Math.max(0, units[i].srcEnd - units[i + 1].srcStart) : 0;
   /** The pause the dub must leave after unit `i`; negative where an overlap is kept. */
-  const gapAfterUnit = (i) => (overlapAfter(i) > 0 ? -overlapAfter(i) : unitGapAfter(units[i], join));
+  const gapAfterUnit = (i) => (overlapAfter(i) > 0 ? -overlapAfter(i) : unitGapAfter(units[i], joinOf[i]));
 
   /** How long unit `i`'s core may be: from its wanted start to where the next clip's core wants to start, less a breath. */
   const budget = (i) => {
@@ -676,7 +694,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     const start = unit.srcStart - core(i).lead;
     const limit =
       join.preserveLongPauses && unit.gapAfter >= join.protectedPause
-        ? unit.srcEnd
+        ? protectedEnd(i)
         : unit.nextStart !== null
         ? unit.nextStart - (clips[i + 1] ? core(i + 1).lead : 0) - gapAfterUnit(i)
         : sourceDuration > 0
@@ -883,7 +901,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   }
 
   // Chunk sync, line by line (see chunkSync.js and placeChunks below).
-  const chunkGaps = { gapShare: join.chunkGapShare, wordGap: join.wordGap, commaGap: join.commaGap, stopGap: join.stopGap, maxGap: join.maxChunkGap };
+  const chunkGapsOf = joinOf.map((own) => ({ gapShare: own.chunkGapShare, wordGap: own.wordGap, commaGap: own.commaGap, stopGap: own.stopGap, maxGap: own.maxChunkGap }));
   /**
    * Line `i` as Chunk sync splits it (chunkLine in chunkSync.js). A locked
    * line is one block, the whole line.
@@ -900,7 +918,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       text: unit.text,
       cues: unit.cueIds.map((id) => segmentById.get(id)).filter(Boolean).sort((a, b) => a.startTime - b.startTime),
       words: chunkWords.get(i) || null,
-      join,
+      join: joinOf[i],
       place: places[i],
       autoCuts: autoCuts[i],
       off: off.has(i),
@@ -915,12 +933,12 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   /** The least pause after block `b` of `line` at priority `tier`; after its last block, the join to the next line. */
   const chunkGapAfter = (line, b, tier) => {
     const next = line.blocks[b + 1];
-    if (next) return pauseFloor(next.kindBefore, next.pauseBefore, tier, chunkGaps);
+    if (next) return pauseFloor(next.kindBefore, next.pauseBefore, tier, chunkGapsOf[line.i]);
     if (line.i === lastVoiced()) return 0;
     const unit = units[line.i];
     if (overlapAfter(line.i) > 0) return -overlapAfter(line.i);
     const sourceGap = Math.max(0, unit.gapAfter ?? 0);
-    const gap = pauseFloor(kindOf(unit.text.trim().split(/\s+/).at(-1) || ''), sourceGap, tier, chunkGaps);
+    const gap = pauseFloor(kindOf(unit.text.trim().split(/\s+/).at(-1) || ''), sourceGap, tier, chunkGapsOf[line.i]);
     return unit.speakerChangeAfter ? Math.max(gap, join.speakerGap) : gap;
   };
 
@@ -1127,7 +1145,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
           if (line.locked) {
             const lock = lockOf[line.i];
             if (tier === 2 && join.preserveLongPauses && ((unit.gapBefore >= join.protectedPause && lock.start < unit.srcStart - 1 / sampleRate) ||
-              (unit.gapAfter >= join.protectedPause && lock.end > unit.srcEnd + 1 / sampleRate))) {
+              (unit.gapAfter >= join.protectedPause && lock.end > protectedEnd(line.i) + 1 / sampleRate))) {
               timingConflicts.set(line.i, 'Your locked edit of this line runs into a protected pause. It is kept where you put it.');
             }
             items.push({ line, block, want: lock.start, length: lock.end - lock.start, gapAfter: gapAfter(line, b, tier), weight: LOCK_WEIGHT, fixed: true, earliest: lock.start, floor: 0 });
@@ -1159,7 +1177,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
           const last = line.n === placedIndex.length - 1 && b === line.blocks.length - 1;
           // A part cut at the original's pause opens no more new silence before it than sourceCutMaxInsert (settleSourceCuts).
           const capped = block.auto ? autoCaps.get(`${line.i}:${block.auto}`) ?? Infinity : Infinity;
-          const latest = Math.min(strict, preserveAfter ? unit.srcEnd - length : Infinity, last ? endLimit - length : Infinity, capped);
+          const latest = Math.min(strict, preserveAfter ? protectedEnd(line.i) - length : Infinity, last ? endLimit - length : Infinity, capped);
           items.push({
             line,
             block,
@@ -1177,13 +1195,13 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       const conflicts = [];
       const overlaps = [];
       const at = placeClips(items, { conflicts, overlaps, hold: holdLocked });
-      let worst = 0;
+      let fits = true;
       items.forEach((item, k) => {
         if (item.line.locked) return;
         // A chunk joined on was moved off its word on purpose: it doesn't keep the pauses from shrinking in punctuation order.
-        for (const chunk of item.block.chunks) if (!chunk.follows) worst = Math.max(worst, Math.abs(at[k] + chunk.at + chunk.onset - chunk.from / sampleRate - chunk.target));
+        for (const chunk of item.block.chunks) if (!chunk.follows && Math.abs(at[k] + chunk.at + chunk.onset - chunk.from / sampleRate - chunk.target) > limitsOf[item.line.i].tolerance) fits = false;
       });
-      return { items, at, conflicts, overlaps, worst };
+      return { items, at, conflicts, overlaps, fits };
     };
     // Pauses between words shrink first, then those at a comma, a sentence end's last, while any chunk is still out.
     const solveAll = (lines) => {
@@ -1191,7 +1209,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       if (join.punctuationPriority) {
         for (const tier of [0, 1]) {
           const tried = solve(lines, tier);
-          if (tried.worst <= tolerance) {
+          if (tried.fits) {
             solved = tried;
             break;
           }
@@ -1249,7 +1267,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
           changed = true;
         };
         solved.items.forEach((item, k) => {
-          const maxGap = tightened.has(item.line.i) ? Math.min(SOURCE_CUT_SLACK, join.sourceCutMaxInsert) : join.sourceCutMaxInsert;
+          const maxGap = tightened.has(item.line.i) ? Math.min(SOURCE_CUT_SLACK, insertOf(item.line.i)) : insertOf(item.line.i);
           capGap(item, k, maxGap);
         });
         for (const [i, fit] of fitOf(solved)) {
@@ -1260,7 +1278,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
           const canKeepCut = timingProtection !== 'strict' && !holdLocked && autoCuts[blamed].some((cut) => cut.sure);
           if (canKeepCut && !tightened.has(blamed)) {
             tightened.add(blamed);
-            const maxGap = Math.min(SOURCE_CUT_SLACK, join.sourceCutMaxInsert);
+            const maxGap = Math.min(SOURCE_CUT_SLACK, insertOf(blamed));
             solved.items.forEach((item, k) => {
               if (item.line.i === blamed) capGap(item, k, maxGap);
             });
@@ -1359,7 +1377,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       // A locked line is one rigid block, the stretch its edits take, held where the user put it.
       if (lock) {
         if (join.preserveLongPauses && ((unit.gapBefore >= join.protectedPause && lock.start < unit.srcStart - 1 / sampleRate) ||
-          (unit.gapAfter >= join.protectedPause && lock.end > unit.srcEnd + 1 / sampleRate))) {
+          (unit.gapAfter >= join.protectedPause && lock.end > protectedEnd(i) + 1 / sampleRate))) {
           timingConflicts.set(i, 'Your locked edit of this line runs into a protected pause. It is kept where you put it.');
         }
         return {
@@ -1385,10 +1403,10 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
         length: cores[n].length,
         gapAfter: n < placedIndex.length - 1 ? gapAfterUnit(i) : 0,
         weight: unit.hardAnchor ? join.anchorWeight : 1,
-        earliest: preserveBefore ? want : want - tolerance,
+        earliest: preserveBefore ? want : want - limitsOf[i].tolerance,
         latest: Math.min(
           timingProtection === 'strict' ? want + join.maxLateStart : Infinity,
-          preserveAfter ? unit.srcEnd - cores[n].length : Infinity,
+          preserveAfter ? protectedEnd(i) - cores[n].length : Infinity,
           n === placedIndex.length - 1 ? endLimit - cores[n].length : Infinity
         ),
         // Only the first word has to be inside the track; what comes before it may be dropped.
@@ -1404,6 +1422,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   for (const n of placeConflicts) {
     const i = placedIndex[n];
     const moved = lockOf[i] ? positions[n] - lockOf[i].start : null;
+    // What the limit was: a line on time that runs into the protected pause after it isn't late.
+    const starts = positions[n] + cores[n].lead - placedStart(i);
+    const runsInto = join.preserveLongPauses && units[i].gapAfter >= join.protectedPause ? positions[n] + cores[n].length - units[i].srcEnd : 0;
     const late = chunked ? pinnedLate.get(i) : isPlaced(i) ? positions[n] + cores[n].lead - places[i].start : undefined;
     timingConflicts.set(
       i,
@@ -1411,6 +1432,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
         ? `The lines before it needed more room, so your locked line moved ${moved.toFixed(2)} s later. Shorten or retake the line before it, or move the lock.`
         : late !== undefined
           ? `The lines before it needed more room, so the line you placed starts ${Math.max(0, late).toFixed(2)} s later than where you put it. Shorten the line before it, or place this one later.`
+          : starts <= limitsOf[i].tolerance && runsInto > 0
+          ? `It ends ${runsInto.toFixed(2)} s into the long pause after it. Shorten or retake it, or let a line run further into a protected pause.`
           : 'The lines before it need more room than its timing limit allows, so it starts late. Shorten or retake the line before it, or relax the limit.'
     );
   }
@@ -1558,7 +1581,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     placedIndex.map((i) => (isPlaced(i) ? { ...units[i], srcStart: places[i].start } : units[i])),
     cores,
     positions,
-    { tolerance }
+    { tolerance: placedIndex.map((i) => limitsOf[i].tolerance) }
   );
   if (chunked) {
     // Chunks of one line playing over another's, as the chunks lie rather than as each line would whole.
@@ -1576,7 +1599,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   const exceededBy = units.map((_, i) => Math.max(0, chunkOverflow.has(i) ? chunkOverflow.get(i) : overflow(i)));
   const exceeded = units.map((_, i) => {
     const line = lineFor.get(i);
-    return Boolean(line) && (exceededBy[i] > allowedOverflow || (!line.inSync && exceededBy[i] > 0));
+    return Boolean(line) && (exceededBy[i] > limitsOf[i].allowedOverflow || (!line.inSync && exceededBy[i] > 0));
   });
   // A line pushed later than the user allows, and a join with too little silence between the words either side.
   const late = units.map((_, i) => Boolean(lineFor.get(i)) && lineFor.get(i).offset > join.maxLateStart);
@@ -1804,6 +1827,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       // Fit to this video after voicing: the band the voice really read in, and whether the settings were swapped.
       ...(refitted && { refit: { status: refitted.status, from: refitted.from, to: refitted.to, ratio: refitted.ratio, inSync: refitted.inSync } }),
       timingProtection: timingProtection === 'strict' ? 'strict' : 'warn',
+      ...(speakerRules && Object.keys(speakerRules).length > 0 && { speakerRules }),
       duration: trial ? dubEnd : track.length / sampleRate,
       summary: {
         ...summary,

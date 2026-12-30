@@ -92,14 +92,39 @@ test('a fitting Strict dub meets the start limit and is reported as Strict', asy
 
 test('long-pause protection blocks grouping and pause borrowing in preview and Sync', async () => {
   const segments = [cue(1, 1, 2, 'one'), cue(2, 2.8, 4, 'two.')];
-  const join = { preserveLongPauses: true, protectedPause: 0.5 };
+  const join = { preserveLongPauses: true, protectedPause: 0.5, protectedSlack: 0 };
   assert.equal(buildSyncUnits(segments).length, 1, 'open sentence normally joins');
   assert.equal(buildSyncUnits(segments, join).length, 2);
   assert.equal(previewSync({ segments, join, charsPerSecond: 10 }).units[0].slot, 1);
   const protectedRun = await run(segments, { join }, {}, tone(2));
   assert.ok(protectedRun.buffer, 'a line that runs into a protected pause is flagged, not refused');
-  assert.match(protectedRun.report.units[0].timingConflict, /timing limit/);
+  assert.match(protectedRun.report.units[0].timingConflict, /long pause after it/);
   assert.equal(protectedRun.report.units[1].timingConflict, null);
+});
+
+test('a line on time that ends a little into a protected pause is not flagged, and one that ends far into it says so', async () => {
+  const segments = [cue(1, 1, 2, 'one.'), cue(2, 3, 4, 'two.'), cue(3, 5.5, 6.5, 'three.')];
+  const join = { preserveLongPauses: true, protectedPause: 0.6 };
+  const near = await run(segments, { join }, {}, tone(1.15));
+  assert.equal(near.report.units[1].timingConflict, null, 'inside the slack');
+  const far = await run(segments, { join }, {}, tone(1.5));
+  assert.match(far.report.units[1].timingConflict, /into the long pause after it/);
+  assert.doesNotMatch(far.report.units[1].timingConflict, /late/);
+});
+
+test('maxSentence holds an open sentence too, and leaves the lines of older dubs alone by default', () => {
+  const segments = [1, 2, 3, 4, 5].map((n) => cue(n, (n - 1) * 6, (n - 1) * 6 + 5.8, `part ${n}${n === 5 ? '.' : ''}`));
+  assert.equal(buildSyncUnits(segments).length, 1);
+  assert.ok(buildSyncUnits(segments, { maxSentence: 15 }).every((unit) => unit.srcEnd - unit.srcStart <= 15));
+});
+
+test("a speaker's own rule places only their lines, and never regroups them", async () => {
+  const say = (n, start, speaker) => ({ ...cue(n, start, start + 1, `line ${n}.`), speaker });
+  const segments = [say(1, 1, 'A'), say(2, 2.4, 'B'), say(3, 3.8, 'A')];
+  const all = await run(segments, { multiSpeaker: true }, {}, tone(1.25));
+  const own = await run(segments, { multiSpeaker: true, speakerRules: { B: { precision: 'loose', length: 'vlong' } } }, {}, tone(1.25));
+  assert.deepEqual(own.report.units.map((u) => u.text), all.report.units.map((u) => u.text));
+  assert.deepEqual(own.report.speakerRules, { B: { precision: 'loose', length: 'vlong' } });
 });
 
 test('pause shortening preserves long internal silence and can still trim shorter pauses', () => {

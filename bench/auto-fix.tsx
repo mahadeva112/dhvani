@@ -1,5 +1,4 @@
-// Auto-fix bench: the real Auto-fix card and window (AutoDirectorPanel) and
-// its setting (AutoFixToggle), on a made-up dub of eight lines run through the
+// Auto-fix bench: the real Auto-fix card and window (AutoDirectorPanel), on a made-up dub of eight lines run through the
 // real autoDirect, to look at them without a synced project. Open
 // bench/auto-fix.html on the "bench" server. Nothing voices and nothing here
 // reaches the app's build.
@@ -7,7 +6,6 @@ import React, { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
 import { AutoDirectorPanel, AutoFixButton } from '../components/AutoDirectorPanel';
-import { AutoFixToggle } from '../components/SyncJoinSettings';
 import { autoDirect, autoFixLimitsOf, lineBadness, type AutoFixOutcome, type AutoFixResult } from '../services/autoDirector';
 import { autoRetakeLimitsOf, planRetakes, retakeEstimate, withInnerPauses } from '../services/autoRetake';
 import { measureEdits, partsOf, type SyncBank, type SyncBankLine } from '../services/syncEditModel';
@@ -189,9 +187,6 @@ const Bench: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6 flex flex-col gap-6 max-w-[64rem] mx-auto">
       <h1 className="text-lg font-semibold">Auto-fix bench</h1>
-      <div className="max-w-[40rem]">
-        <AutoFixToggle options={options} onChange={(patch) => setOptions((o) => ({ ...o, ...patch }))} />
-      </div>
       {/* Edit timing's Edit group, with Auto-fix as its button (Mock A). */}
       <div className="flex items-center gap-px w-fit rounded-[9px] border border-edge bg-slate-950 p-[2px] text-xs text-slate-300">
         <span className="h-8 px-2 flex items-center">Snap</span>

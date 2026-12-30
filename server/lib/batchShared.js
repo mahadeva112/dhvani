@@ -1119,6 +1119,7 @@ var autoDirect = (state, limits = DEFAULT_AUTO_FIX_LIMITS) => {
 
 // services/autoRetake.ts
 import { kindOf as kindOf2 } from "./chunkSync.js";
+import { sourcePauseCuts } from "./sourceCuts.js";
 import { takeDiffers } from "./takeChecks.js";
 var INNER_PAUSE = 0.3;
 var withInnerPauses = (text, seconds = INNER_PAUSE) => {
@@ -1131,18 +1132,36 @@ var withInnerPauses = (text, seconds = INNER_PAUSE) => {
   });
   return marked ? out.join(" ") : null;
 };
-var retakeAsks = (item, text, perLine) => {
+var lettersIn = (text) => text.normalize("NFC").replace(/[^\p{L}\p{N}]/gu, "").length;
+var withPhraseCommas = (text, cues) => {
+  const cuts = sourcePauseCuts(cues, text, { minPause: 0.3 });
+  const at = new Set(cuts.map((cut) => cut.letters));
+  const tokens = String(text || "").trim().split(/\s+/).filter(Boolean);
+  let letters = 0;
+  let marked = false;
+  const out = tokens.map((token, i) => {
+    letters += lettersIn(token);
+    if (i === tokens.length - 1 || !at.has(letters) || kindOf2(token) !== "word" || lettersIn(token) === 0) return token;
+    marked = true;
+    return `${token},`;
+  });
+  return marked ? out.join(" ") : null;
+};
+var retakeAsks = (item, text, perLine, commas = null) => {
   const asks = item.reason === "too_long" ? [{ direction: "faster" }, { direction: "faster" }, { direction: "faster" }] : item.reason === "too_short" ? (() => {
     const paused = withInnerPauses(text);
+    if (commas) return [{ direction: "same", text: commas }, { direction: "slower", text: commas }, { direction: "slower" }];
     return paused ? [{ direction: "slower" }, { direction: "slower", text: paused }, { direction: "slower" }] : [{ direction: "slower" }, { direction: "slower" }, { direction: "slower" }];
   })() : item.reason === "needs_retake" ? [{ direction: "same" }, { direction: "same" }, { direction: "same" }] : [];
   return asks.slice(0, Math.max(0, perLine));
 };
 var creditsFor = (text, factor = 1) => Math.max(1, Math.ceil(String(text || "").length * (factor > 0 ? factor : 1)));
-var planRetakes = (left, report, limits, factor = 1) => left.flatMap((item) => {
+var planRetakes = (left, report, limits, factor = 1, segments = null) => left.flatMap((item) => {
   const unit = report.units.find((u) => u.key === item.key);
   if (!unit) return [];
-  const asks = retakeAsks(item, unit.text, limits.perLine);
+  const ids = new Set(unit.cueIds.map(String));
+  const commas = segments && item.reason === "too_short" ? withPhraseCommas(unit.text, segments.filter((seg) => ids.has(String(seg.id)))) : null;
+  const asks = retakeAsks(item, unit.text, limits.perLine, commas);
   if (asks.length === 0) return [];
   return [{ key: item.key, cueIds: item.cueIds, text: unit.text, reason: item.reason, asks, creditsEach: creditsFor(unit.pausedText || unit.text, factor) }];
 });

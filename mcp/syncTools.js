@@ -16,14 +16,14 @@ export function registerSyncTools(server, { tool, text, inApp, CHANGE, PAID }) {
       title: 'Read or set the sync settings',
       description:
         'The settings the next Dub & sync places the lines with, as Sync settings in Dhvani shows them. Without set: reads them, with what each number may be. ' +
-        'set {preset: short|natural|long|vlong, precision: lipsync|phrase|loose, voicing: lines|continuous, join: {any setting by name}} changes them: the preset goes in first, ' +
+        'set {preset: auto|short|natural|long|vlong, precision: lipsync|phrase|loose, voicing: lines|continuous, join: {any setting by name}} changes them: the preset goes in first (auto, the default, has Sync measure each video and pick the settings itself before a dub), ' +
         'join on top of it. It returns what changed, from and to: keep that to put them back. voicedAnewAtNextSync says the change makes the next Dub & sync voice lines again (credits): tell the user. ' +
         'To find good settings for a finished dub use dhvani_app_tune_sync, never guesses. Settings that have lines read again on every Sync (speedFit, bestTakes) are the user\'s to set. Free.',
       inputSchema: {
         projectId,
         set: z
           .object({
-            preset: z.enum(['short', 'natural', 'long', 'vlong']).optional(),
+            preset: z.enum(['auto', 'short', 'natural', 'long', 'vlong']).optional(),
             precision: z.enum(['lipsync', 'phrase', 'loose']).optional(),
             voicing: z.enum(['lines', 'continuous']).optional(),
             join: z.record(z.string(), z.union([z.number(), z.boolean()])).optional(),

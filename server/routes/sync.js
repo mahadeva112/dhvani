@@ -88,6 +88,18 @@ const cleanLineTakes = (value) =>
     Object.entries(value && typeof value === 'object' ? value : {}).filter(([key, n]) => key.length <= 128 && Number.isInteger(n) && n >= 1)
   );
 
+/** Speakers with rules of their own, by name: how close their lines are, and the length their dub runs at. */
+const cleanSpeakerRules = (value) =>
+  Object.fromEntries(
+    Object.entries(value && typeof value === 'object' && !Array.isArray(value) ? value : {})
+      .slice(0, 100)
+      .flatMap(([name, rule]) => {
+        const precision = ['lipsync', 'phrase', 'loose'].includes(rule?.precision) ? rule.precision : null;
+        const length = ['short', 'natural', 'long', 'vlong'].includes(rule?.length) ? rule.length : null;
+        return name.length <= 200 && (precision || length) ? [[name, { ...(precision && { precision }), ...(length && { length }) }]] : [];
+      })
+  );
+
 const cleanLineSeeds = (value) =>
   Object.fromEntries(
     Object.entries(value && typeof value === 'object' ? value : {}).filter(
@@ -549,6 +561,7 @@ syncRouter.post(
       refit,
       verifyWords,
       timingProtection,
+      speakerRules,
       suggest,
       suggestLonger,
       keep,
@@ -664,6 +677,7 @@ syncRouter.post(
         refit: cleanRefit(refit),
         verifyWords: verifyWords === true,
         timingProtection: timingProtection === 'strict' ? 'strict' : 'warn',
+        speakerRules: cleanSpeakerRules(speakerRules),
         suggest: suggest === true,
         suggestLonger: suggestLonger === true,
         keep: keepTermsOf(keep),

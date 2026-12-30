@@ -5,32 +5,22 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ChartColumn,
-  AudioWaveform,
   Bookmark,
   Check,
-  ChevronRight,
   ChevronDown,
   ChevronUp,
-  Combine,
   Download,
-  Flag,
-  ListMusic,
   Loader2,
   Lock,
   Mic,
-  MoveHorizontal,
-  Layers,
   Pause,
-  PencilLine,
   Play,
   RefreshCw,
   RotateCcw,
   Search,
   Settings2,
-  ShieldCheck,
   SlidersHorizontal,
   Timer,
-  TrendingDown,
   TriangleAlert,
   X,
 } from 'lucide-react';
@@ -43,6 +33,7 @@ import {
   SYNC_PRECISION_OPTIONS,
   SYNC_STEPS,
   SyncOptions,
+  SpeakerRules,
   SyncJoinSettings,
   SyncPrecision,
   SyncProgress,
@@ -53,32 +44,11 @@ import {
 import type { DubProgress } from '../services/elevenLabsService';
 import { apiGetAudio } from '../services/apiClient';
 import type { presetSuggestion } from '../services/syncPresets';
-import {
-  FitCard,
-  FitOnSyncToggle,
-  AutoFixToggle,
-  JOIN_SECTION_INFO,
-  JOIN_SECTIONS,
-  joinPresetOf,
-  joinPresetLabel,
-  JoinPresetPicker,
-  presetName,
-  describeChange,
-  joinSectionChangedCount,
-  joinSectionMeasured,
-  joinSectionSummary,
-  readJoinSettings,
-  resetJoinSection,
-  SettingsCard,
-  SettingToggle,
-  SyncFitSource,
-  SyncJoinSection,
-  SyncJoinSectionControls,
-} from './SyncJoinSettings';
-import { SyncSettingsDiagram } from './SyncSettingsDiagram';
+import { joinPresetOf, joinPresetLabel, presetName, describeChange, readJoinSettings, type SyncFitSource } from './SyncJoinSettings';
+import { changedOn, fittedOn, pageOf, pagesFound, resetPage, SYNC_PAGES, SyncSettingsPage, type PageContext, type SyncPage } from './SyncSettingsPages';
 import { SyncPresetLibrary } from './SyncPresetLibrary';
 import { reportError } from '../services/errorPopup';
-import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
+import { forNewProject, isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
 import { CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
@@ -132,6 +102,7 @@ const isDefaultOptions = (options: SyncOptions) => {
     options.precision === defaults.precision &&
     options.preset === defaults.preset &&
     (options.screen ?? 'any') === 'any' &&
+    options.lengthAuto !== false && options.fitOnSync !== false && options.commaRetake !== false && !options.speakerRules &&
     options.suggest === defaults.suggest &&
     options.suggestLonger === defaults.suggestLonger &&
     !options.verifyWords && options.timingProtection !== 'strict' &&
@@ -146,7 +117,7 @@ const fittedOf = (saved: unknown, preset: string | null, join: SyncJoinSettings)
   const from = (Object.keys(SYNC_JOIN_PRESETS) as (keyof typeof SYNC_JOIN_PRESETS)[]).find((id) => id === record.preset);
   if (!from) return null;
   const fittedJoin = readJoinSettings(record.join);
-  return (Object.keys(join) as (keyof SyncJoinSettings)[]).every((key) => fittedJoin[key] === join[key]) ? { preset: from, join: fittedJoin } : null;
+  return (Object.keys(join) as (keyof SyncJoinSettings)[]).every((key) => fittedJoin[key] === join[key]) ? { preset: from, join: fittedJoin, ...((record as { measured?: unknown }).measured === true && { measured: true }) } : null;
 };
 
 /** Auto-fix's limits as saved, kept only when they are among the choices offered. */
@@ -157,7 +128,26 @@ const autoFixSaved = (saved: Partial<SyncOptions>) => ({
   ...(CREDIT_CEILING_CHOICES.some((v) => v === saved.autoFixCredits) && { autoFixCredits: saved.autoFixCredits }),
 });
 
+/** Speakers' rules as saved, only the choices offered. */
+const speakerRulesOf = (saved: unknown): SpeakerRules | undefined => {
+  if (!saved || typeof saved !== 'object') return undefined;
+  const rules = Object.fromEntries(
+    Object.entries(saved as Record<string, { precision?: SyncPrecision; length?: string }>).flatMap(([name, rule]) => {
+      const precision = SYNC_PRECISION_OPTIONS.find((o) => o.id === rule?.precision)?.id;
+      const length = (Object.keys(SYNC_JOIN_PRESETS) as (keyof typeof SYNC_JOIN_PRESETS)[]).find((id) => id === rule?.length);
+      return precision || length ? [[name, { ...(precision && { precision }), ...(length && { length }) }]] : [];
+    })
+  ) as SpeakerRules;
+  return Object.keys(rules).length ? rules : undefined;
+};
+
+/** A project's settings as saved. With none, a new project's: the last ways of working, and Auto (forNewProject). */
 export const readOptions = (value?: unknown): SyncOptions => {
+  if (value === undefined || value === null) return forNewProject(readSaved());
+  return readSaved(value);
+};
+
+const readSaved = (value?: unknown): SyncOptions => {
   try {
     const saved = (value ?? JSON.parse(localStorage.getItem(OPTIONS_KEY) || '{}')) as Partial<SyncOptions>;
     // A saved preset is read as the preset is now, so a retuned preset reaches everyone who picked it.
@@ -183,6 +173,8 @@ export const readOptions = (value?: unknown): SyncOptions => {
       // On unless turned off here: until 1.6.13 it was off, and only "on" was ever saved.
       autoFix: saved.autoFix !== false,
       ...autoFixSaved(saved),
+      ...(saved.commaRetake === false && { commaRetake: false }),
+      ...(speakerRulesOf(saved.speakerRules) && { speakerRules: speakerRulesOf(saved.speakerRules) }),
       // Auto unless a length was picked by hand.
       ...(saved.lengthAuto === false && { lengthAuto: false }),
       // What Fit to this video left, kept while the join still is it: then Custom is Fit's, not the user's.
@@ -193,6 +185,9 @@ export const readOptions = (value?: unknown): SyncOptions => {
     return defaultSyncOptions();
   }
 };
+
+/** The settings last used in any project, just as they were. */
+export const lastUsedOptions = () => readSaved();
 
 /** Keeps sync options for the next project, the way a project without its own reads them. */
 export const rememberSyncOptions = (options: SyncOptions) => {
@@ -523,8 +518,6 @@ const VOICING_OPTIONS: { id: SyncVoicing; label: string; detail: string }[] = [
   },
 ];
 
-const sectionLabel ='text-[10.5px] uppercase tracking-wider font-semibold text-slate-500';
-
 /** A button on the player's row, once synced: Voice, the settings, Cancel. */
 const syncAction =
   'h-8 px-3 flex items-center gap-1.5 rounded-lg border border-slate-700 text-xs font-medium text-slate-200 hover:text-white hover:bg-slate-800 whitespace-nowrap transition-colors disabled:opacity-40 cursor-default';
@@ -572,6 +565,8 @@ export interface SyncSettingsPanelProps {
   subtitles?: React.ReactNode;
   /** Several speakers: a continuous read needs one voice, so each line is voiced on its own. */
   multiSpeaker?: boolean;
+  /** The project's speakers, when it has several: each may have rules of their own. */
+  speakers?: string[];
   /** What Fit to this video measures from; the card is left out without it. */
   fitSource?: SyncFitSource;
   /** Raised by Sync settings in the header's Tools and settings menu: each new value opens the window. */
@@ -596,133 +591,42 @@ export interface SyncSettingsPanelProps {
   settingsButton?: React.ReactNode;
 }
 
-/** The sections of the Sync settings window, in the order its list shows them. */
-type SettingsSection = 'basics' | SyncJoinSection | 'suggestions' | 'checks' | 'presets';
-
 const voicingLabel = (options: SyncOptions, multiSpeaker: boolean) =>
   VOICING_OPTIONS.find((o) => o.id === options.voicing)?.label ?? 'Line by line';
 const precisionLabelOf = (options: SyncOptions) => SYNC_PRECISION_OPTIONS.find((o) => o.id === options.precision)?.label ?? options.precision;
 const presetLabelOf = joinPresetLabel;
 
-/** Every section of the window, with its one-line summary, what it is for, and how many of its settings differ from the default. */
-const settingsSections = (options: SyncOptions, multiSpeaker: boolean) => {
-  const suggestions = [options.suggest && 'shorter', options.suggestLonger && 'fuller'].filter(Boolean);
-  const basicsChanged = [options.voicing !== 'lines', options.precision !== 'phrase', options.preset !== 'natural'].filter(Boolean).length;
-  return [
-    {
-      id: 'basics' as SettingsSection,
-      group: 'Setup',
-      icon: Settings2,
-      title: 'Basics',
-      summary: `${voicingLabel(options, multiSpeaker)} · ${precisionLabelOf(options)} · ${presetLabelOf(options)}`,
-      description: 'How the dub is voiced, how close the timing has to be, and the line joins to start from.',
-      terms: 'voice voicing line by line continuous read narration precision phrase close-up loose line joins preset natural tight fit measure original',
-      changedCount: basicsChanged,
-    },
-    {
-      id: 'presets' as SettingsSection,
-      group: 'Setup',
-      icon: Bookmark,
-      title: 'My sync presets',
-      summary: 'Save, apply, import and export',
-      description: 'Save the settings you like, apply them to another dub, or share them as a file.',
-      terms: 'preset save apply import export file',
-      changedCount: 0,
-    },
-    ...JOIN_SECTIONS.map((s) => ({
-      id: s.id as SettingsSection,
-      group: s.id === 'fit' || s.id === 'review' ? 'Fit and review' : 'Placement',
-      icon: JOIN_SECTION_ICONS[s.id],
-      title: s.title,
-      summary: joinSectionSummary(s.id, options),
-      description: JOIN_SECTION_INFO[s.id].description,
-      terms: JOIN_SECTION_INFO[s.id].terms,
-      changedCount: joinSectionChangedCount(s.id, options),
-    })),
-    {
-      id: 'suggestions' as SettingsSection,
-      group: 'Fit and review',
-      icon: PencilLine,
-      title: 'Suggestions',
-      summary: suggestions.length ? `Suggests ${suggestions.join(' and ')} lines` : 'Off',
-      description: 'Other wordings offered in Review for lines that run long or end early. Your script is never changed.',
-      terms: 'suggest shorter fuller wording reword',
-      changedCount: [options.suggest, options.suggestLonger].filter(Boolean).length,
-    },
-    {
-      id: 'checks' as SettingsSection,
-      group: 'Fit and review',
-      icon: ShieldCheck,
-      title: 'Extra checks',
-      summary: options.verifyWords ? 'Verifies actual word timing' : 'Off',
-      description: 'Checks only: the dub comes out the same with them on or off.',
-      terms: 'verify word timing alignment elevenlabs check',
-      changedCount: options.verifyWords ? 1 : 0,
-    },
-  ]
-    // The order the list shows them in: setup, how lines are placed, then what happens when they don't fit.
-    .sort((a, b) => SECTION_ORDER.indexOf(a.id) - SECTION_ORDER.indexOf(b.id));
-};
-
-const SECTION_ORDER: SettingsSection[] = ['basics', 'presets', 'chunks', 'gaps', 'pauses', 'long', 'edges', 'grouping', 'fit', 'review', 'suggestions', 'checks'];
-
-const JOIN_SECTION_ICONS: Record<SyncJoinSection, typeof Settings2> = {
-  chunks: AudioWaveform,
-  long: Layers,
-  gaps: MoveHorizontal,
-  pauses: Pause,
-  edges: TrendingDown,
-  fit: Timer,
-  grouping: Combine,
-  review: Flag,
-};
-
-/** "Phrase (±150 ms)" as a name and its detail, for the two-line buttons. */
-const splitLabel = (label: string) => {
-  const match = /^(.*?)\s*\((.*)\)$/.exec(label);
-  return match ? { name: match[1], detail: match[2] } : { name: label, detail: '' };
-};
-
 /**
- * Every sync setting, in a window of its own opened from the Dub step's rail.
- * It opens in the middle of the screen like the other tool windows: a grouped
- * list of sections on the left, each with what it is set to and an amber dot
- * when changed, and the chosen one on the right. Changes apply as they are
- * made, so the preview follows them.
+ * Every sync setting, in a window of its own opened from the Dub step's rail:
+ * the pages on the left, each with what it is set to and an amber dot when
+ * changed, and the chosen one on the right (SyncSettingsPages.tsx). Changes
+ * apply as they are made, so the preview follows them.
  */
-const SyncSettingsWindow: React.FC<{
+export const SyncSettingsWindow: React.FC<{
   options: SyncOptions;
   onOptionsChange: React.Dispatch<React.SetStateAction<SyncOptions>>;
-  multiSpeaker: boolean;
+  speakers?: string[];
+  fitSource?: SyncFitSource;
   isSyncing: boolean;
   synced: boolean;
   blockedReason?: string | null;
   previewShown: boolean;
   lineCount?: number;
-  fitSource?: SyncFitSource;
-  /** The values Fit to this video set, kept by the rail so they outlast the window. */
-  fitted: Partial<SyncJoinSettings>;
-  onFitted: (changes: Partial<SyncJoinSettings>) => void;
   /** Absent when the window is opened away from the Dub step: there is nothing to sync from there. */
   onSync?: () => void;
   onClose: () => void;
   presetSuggestion?: PresetSuggestion | null;
-}> = ({ options, onOptionsChange, multiSpeaker, isSyncing, synced, blockedReason, previewShown, lineCount, fitSource, fitted, onFitted, onSync, onClose, presetSuggestion }) => {
-  const [section, setSection] = useState<SettingsSection>('basics');
-  const [onlyChanged, setOnlyChanged] = useState(false);
+}> = ({ options, onOptionsChange, speakers = [], fitSource, isSyncing, synced, blockedReason, previewShown, lineCount, onSync, onClose, presetSuggestion }) => {
+  const [page, setPage] = useState<SyncPage | 'presets'>('basics');
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const sections = settingsSections(options, multiSpeaker);
-  const changedSections = sections.filter((s) => s.changedCount > 0).length;
+  const context: PageContext = { options, setOptions: onOptionsChange, disabled: isSyncing, speakers, suggestion: presetSuggestion, fitSource, lineCount };
+  const [onlyChanged, setOnlyChanged] = useState(false);
   const needle = query.trim().toLowerCase();
-  const listed = sections.filter(
-    (s) =>
-      (!onlyChanged || s.changedCount > 0 || s.id === section) &&
-      (!needle || `${s.title} ${s.summary} ${s.description} ${s.terms}`.toLowerCase().includes(needle))
-  );
-  // A search that leaves the open section out opens the first section it finds.
-  const current = (needle && !listed.some((s) => s.id === section) ? listed[0] : undefined) ?? sections.find((s) => s.id === section) ?? sections[0];
-  const measured = (id: SettingsSection) => id !== 'basics' && id !== 'suggestions' && id !== 'checks' && id !== 'presets' && joinSectionMeasured(id, fitted, options.join);
+  const changed = SYNC_PAGES.reduce((sum, p) => sum + (p.id === 'speakers' && speakers.length === 0 ? 0 : changedOn(p.id, options)), 0);
+  const listed = pagesFound(needle, context).filter((id) => !onlyChanged || changed === 0 || needle || changedOn(id, options) > 0 || id === page);
+  // A search that leaves the open page out opens the first page it finds.
+  const current = needle && page !== 'presets' && !listed.includes(page) && listed.length ? listed[0] : needle && page === 'presets' && listed.length ? listed[0] : page;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -739,248 +643,46 @@ const SyncSettingsWindow: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const applyFit = (changes: Partial<SyncJoinSettings>) => {
-    onFitted(changes);
-    onOptionsChange((o) => {
-      const next = { ...o.join, ...changes };
-      const preset = joinPresetOf(next, o.screen);
-      // Applied onto a preset (not the user's own Custom), it stays Fit's: Sync may fit it again.
-      return { ...o, join: next, preset, fitted: preset === 'custom' && !isOwnCustom(o) ? { preset: lengthPresetOf(o), join: next } : undefined };
-    });
-  };
-
-  const open = (id: SettingsSection) => {
-    setQuery('');
-    setSection(id);
-  };
-
-  const resetSection = () => {
-    switch (current.id) {
-      case 'basics':
-        return onOptionsChange((o) => ({ ...o, voicing: 'lines', precision: 'phrase' }));
-      case 'suggestions':
-        return onOptionsChange((o) => ({ ...o, suggest: false, suggestLonger: false }));
-      case 'checks':
-        return onOptionsChange((o) => ({ ...o, verifyWords: false }));
-      case 'presets':
-        return;
-      default:
-        return onOptionsChange((o) => resetJoinSection(current.id as SyncJoinSection, o));
-    }
-  };
-  // Basics puts back the voicing and precision; the line joins are reset in their own sections or by Natural.
-  const resettable =
-    current.id === 'basics'
-      ? [options.voicing !== 'lines', options.precision !== 'phrase'].filter(Boolean).length
-      : current.changedCount;
-
-  const body = (() => {
-    switch (current.id) {
-      case 'basics':
-        return (
-          <div className="flex flex-col gap-4">
-            {fitSource && (
-              <FitCard
-                source={fitSource}
-                join={options.join}
-                disabled={isSyncing}
-                onApply={applyFit}
-                suggestion={presetSuggestion}
-                fitOnSync={options.fitOnSync !== false}
-              />
-            )}
-            <FitOnSyncToggle on={options.fitOnSync !== false} disabled={isSyncing} onChange={(on) => onOptionsChange((o) => ({ ...o, fitOnSync: on }))} />
-            <AutoFixToggle options={options} disabled={isSyncing} onChange={(patch) => onOptionsChange((o) => ({ ...o, ...patch }))} />
-            <fieldset className="flex flex-col gap-2" disabled={isSyncing}>
-              <legend className={`${sectionLabel} mb-2`}>How to voice</legend>
-              <div className="grid lg:grid-cols-2 gap-3">
-                {VOICING_OPTIONS.map((o) => {
-                  const checked = options.voicing === o.id;
-                  const Icon = o.id === 'lines' ? ListMusic : AudioWaveform;
-                  return (
-                    <label
-                      key={o.id}
-                      className={`flex items-start gap-3 rounded-xl border p-3.5 transition-colors ${
-                        checked ? 'border-indigo-500/70 bg-indigo-500/10' : 'border-edge bg-slate-800/20 hover:border-slate-700'
-                      } cursor-default`}
-                    >
-                      <input
-                        type="radio"
-                        name="sync-voicing"
-                        checked={checked}
-                        onChange={() => onOptionsChange((opts) => ({ ...opts, voicing: o.id }))}
-                        className="sr-only"
-                      />
-                      <span
-                        className={`w-9 h-9 shrink-0 rounded-[10px] flex items-center justify-center ${checked ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-950 text-slate-400'}`}
-                      >
-                        <Icon className="w-[18px] h-[18px]" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-2 text-[13.5px] font-medium text-slate-100">
-                          {o.label}
-                          {o.id === 'lines' && <span className="font-normal text-slate-500">default</span>}
-                          {checked && <Check className="w-4 h-4 ml-auto text-indigo-300" />}
-                        </span>
-                        <span className="block text-[11.5px] text-slate-400 mt-0.5">
-                          {o.detail}
-                        </span>
-                        <span className="flex flex-wrap gap-1.5 mt-2">
-                          {(o.id === 'lines' ? ['Any number of voices', 'Best timing'] : [multiSpeaker ? 'One take per speaker' : 'One voice', 'Most natural flow']).map((tag) => (
-                            <span key={tag} className="px-1.5 py-px rounded-md bg-slate-800 text-[10.5px] text-slate-400">
-                              {tag}
-                            </span>
-                          ))}
-                        </span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-            <SettingsCard title="Precision">
-              <div className="py-3 flex flex-col gap-2">
-                <div role="radiogroup" aria-label="Precision" className="flex gap-1 p-1 rounded-xl bg-slate-950 border border-edge">
-                  {(['loose', 'phrase', 'lipsync'] as SyncPrecision[])
-                    .map((id) => SYNC_PRECISION_OPTIONS.find((o) => o.id === id))
-                    .filter((o): o is (typeof SYNC_PRECISION_OPTIONS)[number] => Boolean(o))
-                    .map((o) => {
-                      const { name, detail } = splitLabel(o.label);
-                      const on = options.precision === o.id;
-                      return (
-                        <button
-                          key={o.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={on}
-                          disabled={isSyncing}
-                          onClick={() => onOptionsChange((opts) => ({ ...opts, precision: o.id }))}
-                          className={`flex-1 rounded-lg px-2 py-2 text-center transition-colors cursor-default disabled:cursor-not-allowed ${
-                            on ? 'bg-slate-800 text-slate-100 ring-1 ring-slate-600' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
-                          }`}
-                        >
-                          <span className="block text-[12.5px] font-medium">{name}</span>
-                          <span className="block text-[11px] text-slate-500 tabular-nums">
-                            {detail}
-                            {o.id === 'phrase' ? ' · default' : ''}
-                          </span>
-                        </button>
-                      );
-                    })}
-                </div>
-                {previewShown && <span className="text-[11.5px] text-slate-400">The preview updates when you change this.</span>}
-              </div>
-            </SettingsCard>
-            <SettingsCard title="Line joins">
-              <div className="py-3">
-                <JoinPresetPicker options={options} onOptionsChange={onOptionsChange} disabled={isSyncing} onShowChanged={() => setOnlyChanged(true)} suggestion={presetSuggestion} />
-              </div>
-            </SettingsCard>
-            {/* The same settings as their own section, here too: what Sync does once pauses can't make a line fit. */}
-            <div className="flex flex-col gap-1.5">
-              <span className={sectionLabel}>When a line still runs long</span>
-              <SyncJoinSectionControls section="long" options={options} onOptionsChange={onOptionsChange} disabled={isSyncing} />
-            </div>
-          </div>
-        );
-      case 'suggestions':
-        return (
-          <SettingsCard title="Suggest">
-            <SettingToggle
-              label="Suggest shorter lines"
-              hint="For lines too long for the time the original line had. Your script is never changed."
-              checked={options.suggest}
-              disabled={isSyncing}
-              onChange={(v) => onOptionsChange((o) => ({ ...o, suggest: v }))}
-            />
-            <SettingToggle
-              label="Suggest fuller lines"
-              hint="For lines that end well before the original speaker stops. Same meaning, said in full. Your script is never changed."
-              checked={options.suggestLonger}
-              disabled={isSyncing}
-              onChange={(v) => onOptionsChange((o) => ({ ...o, suggestLonger: v }))}
-            />
-          </SettingsCard>
-        );
-      case 'checks':
-        return (
-          <SettingsCard title="Word timing">
-            <SettingToggle
-              label="Verify actual word timing"
-              hint={
-                <>
-                  Only checks: the dub comes out the same with it on or off. Uses ElevenLabs alignment for each line, including Cartesia dubs. Adds
-                  requests and processing time; requires an ElevenLabs key. Checks spoken timing and cue boundaries, not mouth movements.
-                  {lineCount ? (
-                    <span className={`block mt-1 ${options.verifyWords ? 'text-indigo-300' : 'text-slate-500'}`}>
-                      About {lineCount} alignment request{lineCount === 1 ? '' : 's'} for this dub, one per line.
-                    </span>
-                  ) : null}
-                </>
-              }
-              checked={Boolean(options.verifyWords)}
-              disabled={isSyncing}
-              onChange={(v) => onOptionsChange((o) => ({ ...o, verifyWords: v }))}
-            />
-          </SettingsCard>
-        );
-      case 'presets':
-        return <SyncPresetLibrary options={options} onChange={onOptionsChange} normalize={readOptions} disabled={isSyncing} />;
-      default:
-        return (
-          <div className="flex flex-col gap-3">
-            {current.id !== 'long' && <SyncSettingsDiagram section={current.id as SyncJoinSection} options={options} />}
-            <SyncJoinSectionControls section={current.id as SyncJoinSection} options={options} onOptionsChange={onOptionsChange} disabled={isSyncing} />
-          </div>
-        );
-    }
-  })();
-
-  const findSetting = (
-    <label className="hidden sm:flex items-center gap-2 h-[34px] w-56 px-2.5 rounded-[10px] border border-slate-700 bg-slate-950 text-slate-500 focus-within:border-indigo-500">
-      <Search className="w-4 h-4 shrink-0" />
-      <input
-        ref={searchRef}
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Find a setting"
-        aria-label="Find a setting"
-        className="flex-1 min-w-0 bg-transparent text-[13px] text-slate-200 placeholder:text-slate-500 focus:outline-none"
-      />
-      {!query && <span className="text-[10.5px] px-1 rounded border border-slate-700">Ctrl F</span>}
-    </label>
+  const header = (
+    <>
+      <label className="hidden sm:flex items-center gap-2 h-[34px] w-52 px-2.5 rounded-[10px] border border-slate-700 bg-slate-950 text-slate-500 focus-within:border-indigo-500">
+        <Search className="w-4 h-4 shrink-0" />
+        <input
+          ref={searchRef}
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Find a setting"
+          title="Find a setting (Ctrl F)"
+          aria-label="Find a setting"
+          className="flex-1 min-w-0 bg-transparent text-[13px] text-slate-200 placeholder:text-slate-500 focus:outline-none"
+        />
+        {!query && <span className="text-[10.5px] px-1 rounded border border-slate-700 whitespace-nowrap">Ctrl F</span>}
+      </label>
+      <button type="button" aria-pressed={current === 'presets'} onClick={() => { setQuery(''); setPage(current === 'presets' ? 'basics' : 'presets'); }} className={toolSecondaryButton}>
+        <Bookmark className="w-4 h-4" /> My presets
+      </button>
+    </>
   );
 
   // Dub & sync sits at the far right on the Dub step; Done is the window's last word everywhere else.
   const syncShown = !isSyncing && Boolean(onSync);
   const footer = (
     <>
-      <button
-        type="button"
-        onClick={() => onOptionsChange(defaultSyncOptions())}
-        disabled={isSyncing || isDefaultOptions(options)}
-        title={isDefaultOptions(options) ? 'Already on the default settings' : 'Line by line, phrase precision, Natural line joins, no suggestions'}
-        className={toolTextButton}
-      >
-        <RotateCcw className="w-3.5 h-3.5" /> Reset all to defaults
+      <button type="button" onClick={() => onOptionsChange(defaultSyncOptions())} disabled={isSyncing || isDefaultOptions(options)} title="Auto, line by line, phrase timing" className={toolTextButton}>
+        <RotateCcw className="w-3.5 h-3.5" /> Reset all
       </button>
-      <button
-        type="button"
-        onClick={() => setOnlyChanged(changedSections > 0 && !onlyChanged)}
-        className={`hidden sm:flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[12px] transition-colors cursor-default ${
-          changedSections ? 'bg-amber-400/10 text-amber-200 hover:bg-amber-400/15' : 'text-slate-500'
-        }`}
-      >
-        {changedSections ? (
-          <>
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-            {changedSections} {changedSections === 1 ? 'section' : 'sections'} changed{onlyChanged ? ' · show all' : ''}
-          </>
-        ) : (
-          'All on the defaults'
-        )}
-      </button>
+      {changed > 0 && (
+        <button
+          type="button"
+          aria-pressed={onlyChanged}
+          title={onlyChanged ? 'Show every page' : 'Show only the pages with a change'}
+          onClick={() => setOnlyChanged(!onlyChanged)}
+          className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-400/10 hover:bg-amber-400/15 text-[12px] text-amber-200 cursor-default"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> {changed} changed{onlyChanged ? ', show all' : ''}
+        </button>
+      )}
       {blockedReason && !isSyncing && <span className="text-[11.5px] text-amber-300">{blockedReason}</span>}
       <span className="flex-1" />
       {previewShown && <span className="hidden lg:inline text-[11.5px] text-slate-500">The preview follows your changes.</span>}
@@ -1003,6 +705,8 @@ const SyncSettingsWindow: React.FC<{
       )}
     </>
   );
+  const shown = current === 'presets' ? null : pageOf(current);
+  const here = current === 'presets' ? 0 : changedOn(current, options);
 
   // On the page itself, not in the rail: the sticky rail would keep it under the timeline's markers.
   return createPortal(
@@ -1010,90 +714,58 @@ const SyncSettingsWindow: React.FC<{
       onClose={onClose}
       title="Sync settings"
       titleId="sync-settings-title"
-      subtitle={isSyncing ? 'Locked while the dub syncs.' : 'How each line is placed. Changes apply as you make them, for the next sync.'}
+      subtitle={isSyncing ? 'Locked while the dub syncs' : 'For the next Dub & sync'}
       icon={SlidersHorizontal}
       tone="violet"
       widthClassName="max-w-[66rem]"
-      // A set height, so the window does not jump from one section to the next.
+      // A set height, so the window does not jump from one page to the next.
       heightClassName="h-[min(46rem,100%)]"
-      headerExtra={findSetting}
+      headerExtra={header}
       footer={footer}
       bodyScrolls={false}
     >
-      <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[15rem_minmax(0,1fr)] lg:grid-cols-[17rem_minmax(0,1fr)]">
-        <nav
-          aria-label="Sync settings sections"
-          // Each row grows into the room the window has, up to a comfortable height, and shrinks back to its content when it is short.
-          className="shrink-0 flex md:flex-col gap-0.5 p-2 md:px-2.5 md:py-2 overflow-x-auto md:overflow-x-hidden md:overflow-y-auto [scrollbar-width:thin] border-b md:border-b-0 md:border-r border-edge bg-slate-950/40"
-        >
-          {onlyChanged && (
-            <div className="hidden md:flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-amber-400/10 text-[11.5px] text-amber-200 shrink-0">
-              Changed sections only
-              <button type="button" onClick={() => setOnlyChanged(false)} className="text-amber-100 underline underline-offset-2 cursor-default">
-                Show all
-              </button>
-            </div>
-          )}
+      <div className="flex-1 min-h-0 flex flex-col md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
+        <nav aria-label="Sync settings pages" className="shrink-0 flex md:flex-col gap-0.5 p-2.5 overflow-auto [scrollbar-width:thin] border-b md:border-b-0 md:border-r border-edge bg-slate-950/40">
           {listed.length === 0 && <p className="px-2 py-6 text-center text-[12px] text-slate-500">No setting matches “{query.trim()}”.</p>}
-          {listed.map((s, n) => {
-            const Icon = s.icon;
-            const on = current.id === s.id;
+          {listed.map((id) => {
+            const p = pageOf(id);
+            const Icon = p.icon;
+            const on = current === id;
             return (
-              <React.Fragment key={s.id}>
-                {(n === 0 || listed[n - 1].group !== s.group) && (
-                  <span className="hidden md:flex md:grow md:max-h-9 items-end px-2 pt-1.5 pb-0.5 text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">{s.group}</span>
-                )}
+              <React.Fragment key={id}>
+                {id === 'pauses' && !needle && <span className="hidden md:block h-px my-2 mx-1 bg-edge shrink-0" />}
                 <button
                   type="button"
-                  onClick={() => open(s.id)}
+                  onClick={() => setPage(id)}
                   aria-current={on ? 'true' : undefined}
-                  className={`shrink-0 md:w-full md:grow md:max-h-[3.5rem] flex items-center gap-2.5 text-left rounded-lg px-2 py-[3px] border transition-colors cursor-default ${
-                    on ? 'bg-slate-800 border-slate-700 text-slate-100' : 'border-transparent text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
-                  }`}
+                  className={`shrink-0 md:w-full flex items-center gap-2.5 text-left rounded-lg px-2.5 py-2 transition-colors cursor-default ${on ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'}`}
                 >
-                  <span
-                    className={`hidden md:flex w-6 h-6 shrink-0 rounded-md items-center justify-center ${on ? 'bg-indigo-500/15 text-indigo-300' : 'bg-slate-900 text-slate-500'}`}
-                  >
-                    <Icon className="w-3.5 h-3.5" />
-                  </span>
+                  <Icon className={`hidden md:block w-4 h-4 shrink-0 ${on ? 'text-indigo-300' : ''}`} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[13px] font-medium whitespace-nowrap md:truncate leading-tight">{s.title}</span>
-                    <span className="hidden md:block text-[11px] text-slate-500 truncate leading-tight mt-0.5">{s.summary}</span>
+                    <span className="block text-[13px] font-medium whitespace-nowrap leading-tight">{p.title}</span>
+                    <span className="hidden md:block text-[11.5px] text-slate-500 truncate leading-tight mt-0.5">{p.summary(options)}</span>
                   </span>
-                  {measured(s.id) && (
-                    <span title="Set by Fit to this video" className="hidden lg:inline px-1.5 py-px rounded-md bg-indigo-500/15 text-indigo-300 text-[10px] font-medium">
-                      measured
-                    </span>
-                  )}
-                  {s.changedCount > 0 && (
-                    <span title={`${s.changedCount} changed from the default`} className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />
-                  )}
+                  {fittedOn(id, options) && <span title="Set by Fit to this video" className="hidden lg:inline px-1.5 py-px rounded-md bg-indigo-500/15 text-indigo-300 text-[10.5px] font-medium">fitted</span>}
+                  {changedOn(id, options) > 0 && <span title="Changed from the default" className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />}
                 </button>
               </React.Fragment>
             );
           })}
         </nav>
-
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-7 py-5">
-          <div className="max-w-[64rem]">
-            <div className="flex items-start gap-3 mb-4">
-              <div className="min-w-0 flex-1">
-                <h3 className="text-[17px] font-semibold text-slate-100">{current.title}</h3>
-                <p className="text-[12.5px] text-slate-400 mt-0.5">{current.description}</p>
-                <p className="text-[11.5px] text-slate-500 mt-1">{current.summary}</p>
-              </div>
-              {resettable > 0 && (
-                <button
-                  type="button"
-                  onClick={resetSection}
-                  disabled={isSyncing}
-                  className="shrink-0 flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-700 text-[12px] text-slate-300 hover:bg-slate-800 hover:text-slate-100 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-default"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> {current.id === 'basics' ? 'Reset voicing and precision' : `Reset this section (${resettable})`}
-                </button>
-              )}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
+          <div className="flex items-start gap-3 mb-3">
+            <div className="min-w-0 flex-1">
+              <h3 className="text-[16px] font-semibold text-slate-100">{shown ? shown.title : 'My presets'}</h3>
+              <p className="text-[12.5px] text-slate-400">{shown ? shown.about : 'Your own sets of sync settings, for any project'}</p>
             </div>
-            <div className={isSyncing ? 'opacity-60' : ''}>{body}</div>
+            {shown && here > 0 && (
+              <button type="button" onClick={() => onOptionsChange((o) => resetPage(shown.id, o))} disabled={isSyncing} className={toolTextButton}>
+                <RotateCcw className="w-3.5 h-3.5" /> Reset page
+              </button>
+            )}
+          </div>
+          <div className={isSyncing ? 'opacity-60' : ''}>
+            {shown ? <SyncSettingsPage page={shown.id} context={context} needle={needle} /> : <SyncPresetLibrary options={options} onChange={onOptionsChange} normalize={readOptions} disabled={isSyncing} />}
           </div>
         </div>
       </div>
@@ -1105,31 +777,25 @@ const SyncSettingsWindow: React.FC<{
 /**
  * The Sync settings window on its own, for the header's Tools and settings
  * menu away from the Dub step: the same window and settings, for this
- * project or, before there is one, for the next. Fit to this video and the
- * Sync button stay in the Dub step, where there is a dub to measure and sync.
+ * project or, before there is one, for the next. The Sync button stays in the Dub step, where there is a dub to sync.
  */
 export const SyncSettingsDialog: React.FC<{
   options: SyncOptions;
   onOptionsChange: React.Dispatch<React.SetStateAction<SyncOptions>>;
-  multiSpeaker?: boolean;
+  speakers?: string[];
   isSyncing?: boolean;
   onClose: () => void;
-}> = ({ options, onOptionsChange, multiSpeaker = false, isSyncing = false, onClose }) => {
-  const [fitted, setFitted] = useState<Partial<SyncJoinSettings>>({});
-  return (
-    <SyncSettingsWindow
-      options={options}
-      onOptionsChange={onOptionsChange}
-      multiSpeaker={multiSpeaker}
-      isSyncing={isSyncing}
-      synced={false}
-      previewShown={false}
-      fitted={fitted}
-      onFitted={setFitted}
-      onClose={onClose}
-    />
-  );
-};
+}> = ({ options, onOptionsChange, speakers, isSyncing = false, onClose }) => (
+  <SyncSettingsWindow
+    options={options}
+    onOptionsChange={onOptionsChange}
+    speakers={speakers}
+    isSyncing={isSyncing}
+    synced={false}
+    previewShown={false}
+    onClose={onClose}
+  />
+);
 
 /** The Dub step's rail: what the sync will use, in brief, with every setting a click away; the Dub & sync button; and the files. */
 /**
@@ -1204,6 +870,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   onOpenVoiceChanger,
   subtitles,
   multiSpeaker = false,
+  speakers,
   fitSource,
   lineCount,
   openRequest = 0,
@@ -1252,10 +919,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
     setSettingsOpen(true);
   }, [openRequest]);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
-  /** The values Fit to this video set; a section is marked measured while it still holds one. */
-  const [fitted, setFitted] = useState<Partial<SyncJoinSettings>>({});
-  const changed = settingsSections(options, multiSpeaker).filter((s) => s.changedCount > 0).length;
-  const fittedNow = JOIN_SECTIONS.some((s) => joinSectionMeasured(s.id, fitted, options.join));
+  const changed = SYNC_PAGES.reduce((sum, p) => sum + changedOn(p.id, options), 0);
   const chips = [
     voicingLabel(options, multiSpeaker),
     precisionLabelOf(options),
@@ -1290,15 +954,13 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
     <SyncSettingsWindow
       options={options}
       onOptionsChange={onOptionsChange}
-      multiSpeaker={multiSpeaker}
+      speakers={speakers}
+      fitSource={fitSource}
       isSyncing={isSyncing}
       synced={synced}
       blockedReason={blockedReason}
       previewShown={previewShown}
       lineCount={lineCount}
-      fitSource={fitSource}
-      fitted={fitted}
-      onFitted={setFitted}
       onSync={onSync}
       onClose={closeSettings}
       presetSuggestion={presetSuggestion}

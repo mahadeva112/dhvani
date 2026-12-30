@@ -22,6 +22,8 @@ import { syncJoinPreset } from './joinPresets.js';
 export const TUNED = Object.freeze({
   sourceCutMaxInsert: [0.4, 0.7, 1],
   sourceCutMinPause: [0.3, 0.5, 0.8],
+  fillUnder: [0.75, 0.85, 0.95],
+  spreadMax: [0.4, 0.8, 1.2],
   gapShare: [0.15, 0.3, 0.5, 0.8],
   chunkGapShare: [0.25, 0.5, 0.75, 1],
   maxChunkGap: [0.7, 1, 2, 3],

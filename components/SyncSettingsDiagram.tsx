@@ -1,6 +1,8 @@
 import React from 'react';
 import type { SyncJoinSettings, SyncOptions } from '../services/syncService';
-import type { SyncJoinSection } from './SyncJoinSettings';
+
+/** What a picture shows. */
+export type SyncPicture = 'chunks' | 'gaps' | 'pauses' | 'edges' | 'fit' | 'grouping' | 'review';
 
 /**
  * A small picture at the top of a Sync settings section: the original
@@ -54,7 +56,7 @@ const Guide: React.FC<{ x: number }> = ({ x }) => (
   <line x1={x} x2={x} y1={ROW_ORIGINAL + H} y2={ROW_DUB} strokeDasharray="3 3" className="stroke-indigo-400/70" />
 );
 
-const scene = (section: SyncJoinSection, join: SyncJoinSettings, options: SyncOptions): React.ReactNode => {
+const scene = (section: SyncPicture, join: SyncJoinSettings, options: SyncOptions): React.ReactNode => {
   switch (section) {
     case 'chunks': {
       if (!join.chunkSync)
@@ -88,7 +90,7 @@ const scene = (section: SyncJoinSection, join: SyncJoinSettings, options: SyncOp
           <Block x={X0 + 330} y={ROW_ORIGINAL} w={260} label="Line 13" tone="original" />
           <Block x={X0} y={ROW_DUB} w={260} label="Line 12" tone="dub" />
           <Block x={X0 + 260 + gap} y={ROW_DUB} w={250} label="Line 13" tone="dub" />
-          <Span x1={X0 + 260} x2={X0 + 260 + gap} y={ROW_DUB + H + 12} label={`Minimum gap ${ms(join.minGap)}`} />
+          <Span x1={X0 + 260} x2={X0 + 260 + gap} y={ROW_DUB + H + 12} label={`Least silence ${ms(join.minGap)}`} />
         </>
       );
     }
@@ -162,7 +164,7 @@ const scene = (section: SyncJoinSection, join: SyncJoinSettings, options: SyncOp
   }
 };
 
-export const SyncSettingsDiagram: React.FC<{ section: SyncJoinSection; options: SyncOptions }> = ({ section, options }) => (
+export const SyncSettingsDiagram: React.FC<{ section: SyncPicture; options: SyncOptions }> = ({ section, options }) => (
   <figure className="rounded-xl border border-edge bg-slate-950/50 px-4 pt-2 pb-2.5">
     <svg viewBox="0 0 780 132" className="w-full h-auto max-h-36" aria-hidden="true">
       <text x={0} y={ROW_ORIGINAL + 17} className="fill-slate-500 text-[11px]">

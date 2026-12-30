@@ -30,8 +30,10 @@ export const DEFAULT_JOIN_SETTINGS = Object.freeze({
   /** Kept before each chunk's first sound, and after its last. */
   leadPad: 0.01,
   trailPad: 0.02,
-  /** A pause between chunks may shrink to this share of what the voice left (Samanvaya: half)... */
-  chunkGapShare: 0.5,
+  /** A pause between chunks may shrink to this share of what the voice left, where a line needs the room.
+   * Measured on 19 real dubs, 671 lines (2026-12-30): at 0.2 485 lines start in
+   * time, at half (Samanvaya's) 457, and 106 run long against 124... */
+  chunkGapShare: 0.2,
   /** ...but never below this between words, at a comma, or at a sentence end... */
   wordGap: 0.12,
   commaGap: 0.18,
@@ -106,7 +108,7 @@ export const DEFAULT_JOIN_SETTINGS = Object.freeze({
   /** Pauses of the original shorter than this are left to the voice. */
   sourceCutMinPause: 0.3,
   /** The most silence a cut at a pause adds to what the voice left there. */
-  sourceCutMaxInsert: 0.4,
+  sourceCutMaxInsert: 0.7,
   /**
    * A line still too long once its pauses are shortened loses silence measured
    * against its own room tone: its tail, then its pauses (see tightenSilences).
@@ -144,8 +146,26 @@ export const DEFAULT_JOIN_SETTINGS = Object.freeze({
   maxUnit: 12,
   /** A join with less than this between one line's last word and the next one's first is flagged. */
   flagJoin: 0.15,
+  /**
+   * A sentence left open keeps its next cue past `maxUnit`, up to this length.
+   * It decides which text a line is voiced from, so its default never moves:
+   * another one would have projects already dubbed voice their lines again.
+   */
+  maxSentence: 30,
   preserveLongPauses: false,
   protectedPause: 1.2,
+  /** A line may end this far into a protected pause before it is flagged. */
+  protectedSlack: 0.2,
+  /**
+   * A line that ends early (Chunk sync): one the voice reads in under
+   * `fillUnder` of the original's time may pause up to `spreadMax` longer
+   * where the original does, so each part starts with the original's phrase
+   * instead of leaving one hole at the end. Only silence is added; the voice
+   * is never slowed here.
+   */
+  spreadPauses: true,
+  fillUnder: 0.85,
+  spreadMax: 1,
 });
 
 /** A long source pause lends everything past this to a line that runs long. */
@@ -191,6 +211,10 @@ export const JOIN_SETTING_RANGES = {
   maxUnit: [3, 30],
   flagJoin: [0, 0.5],
   protectedPause: [0.5, 5],
+  protectedSlack: [0, 0.5],
+  maxSentence: [5, 30],
+  fillUnder: [0.5, 0.95],
+  spreadMax: [0.1, 1.5],
   breathReduction: [0, 1],
 };
 
@@ -208,7 +232,7 @@ export const resolveJoinSettings = (requested) => {
     const value = Number(requested[key]);
     if (requested[key] !== undefined && requested[key] !== null && Number.isFinite(value)) settings[key] = clamp(value, range);
   }
-  for (const key of ['chunkSync', 'punctuationPriority', 'joinSpokenChunks', 'endByVideo', 'breathClear', 'removeBreaths', 'dropEndBursts','shortenPauses', 'matchSourcePauses', 'cutAtSourcePauses', 'tightenSilences', 'checkCutWords', 'preserveLongPauses']) {
+  for (const key of ['chunkSync', 'punctuationPriority', 'joinSpokenChunks', 'endByVideo', 'breathClear', 'removeBreaths', 'dropEndBursts','shortenPauses', 'matchSourcePauses', 'cutAtSourcePauses', 'tightenSilences', 'checkCutWords', 'preserveLongPauses', 'spreadPauses']) {
     if (typeof requested[key] === 'boolean') settings[key] = requested[key];
   }
   // Off, ask or auto; a speedFit from before it had modes reads as it did: on is auto.

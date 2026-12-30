@@ -134,6 +134,8 @@ const percentile = (sorted, p) =>
  * source line starts (give or take `tolerance`).
  */
 export const measureSync = (units, clips, positions, { tolerance }) => {
+  // One tolerance, or each line's own (a speaker with a rule of their own).
+  const toleranceOf = (i) => (Array.isArray(tolerance) ? tolerance[i] : tolerance);
   const lines = units.map((unit, i) => {
     const onset = positions[i] + clips[i].lead;
     const end = onset + clips[i].speech;
@@ -144,7 +146,7 @@ export const measureSync = (units, clips, positions, { tolerance }) => {
       overrun,
       placedStart: onset,
       placedEnd: end,
-      inSync: Math.abs(offset) <= tolerance && overrun <= tolerance,
+      inSync: Math.abs(offset) <= toleranceOf(i) && overrun <= toleranceOf(i),
     };
   });
 

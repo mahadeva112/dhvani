@@ -232,7 +232,7 @@ test('a sample read alone never makes a dub Short before it is voiced; a rate fr
   // 7 characters at 10 a second over 0.9 s said: about 22% shorter.
   const sampled = (await autoFitForSync(request(cues(12, 7), { source: { charsPerSecond: 10, rateMeasured: true, rateSample: true } })))!;
   assert.equal(sampled.outcome.presetTo, 'natural');
-  assert.notEqual(sampled.options.join.chunkGapShare, syncJoinPreset('short').chunkGapShare);
+  assert.notEqual(sampled.options.join.maxChunkGap, syncJoinPreset('short').maxChunkGap);
   const synced = (await autoFitForSync(request(cues(12, 7), { source: { charsPerSecond: 10, rateMeasured: true } })))!;
   assert.equal(synced.outcome.presetTo, 'short');
 });
