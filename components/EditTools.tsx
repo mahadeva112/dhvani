@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { makeProxy, proxyHeightFor } from '../services/videoAnalyse';
-import type { MediaItem, VideoInsert } from '../services/videoEdit';
+import { mediaKey, type MediaItem, type VideoInsert } from '../services/videoEdit';
+import { getBinCopy, saveBinCopy } from '../services/storageService';
 
 /** Lighter copies of the bin's big videos, as the Media bin's menu offers them. */
 export interface PoolOptimize {
@@ -32,6 +33,18 @@ export function useOptimizedMedia(items: MediaItem[]) {
       return old.size === next.size ? old : next;
     });
   }, [items]);
+  // Copies made before, in this project or another, are there again.
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    for (const m of items) {
+      const key = mediaKey(m.file);
+      if (m.kind !== 'video' || !proxyHeightFor(m.height ?? 0) || asked.current.has(key)) continue;
+      asked.current.add(key);
+      void getBinCopy(key)
+        .then((copy) => copy && set((prev) => (prev.has(m.file) ? prev : new Map(prev).set(m.file, copy))))
+        .catch(() => undefined);
+    }
+  }, [items]);
   const pending = items.filter((m) => m.kind === 'video' && proxyHeightFor(m.height ?? 0) && !files.has(m.file));
   async function run() {
     if (work.current) {
@@ -46,6 +59,8 @@ export function useOptimizedMedia(items: MediaItem[]) {
         const copy = await makeProxy(m.file, m.file.name, proxyHeightFor(m.height!)!, { signal: controller.signal });
         if (controller.signal.aborted) return;
         set((prev) => new Map(prev).set(m.file, copy));
+        // Kept for the next time; without room on the disk it lasts until the app closes, as before.
+        void saveBinCopy(mediaKey(m.file), copy).catch((err) => console.warn('A light copy could not be kept:', err));
       }
       enable(true);
       report('');

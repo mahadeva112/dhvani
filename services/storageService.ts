@@ -5,6 +5,7 @@ import { isPackedHistory, packHistory, unpackHistory, type KnownPacks } from "./
 import { fromStoredHistory, isStoredHistory, shareWithHistory } from "./projectHistory";
 import { openLinked, savedVideo } from "./fileLinks";
 import { saveLanes } from "./saveLanes";
+import { copiesToDrop } from "./binCopies";
 
 const DB_NAME = "DhvaniDB";
 const STORE_NAME = "jobs";
@@ -373,4 +374,20 @@ export const saveProxyVideo = async (jobId: string, file: File, of: string): Pro
 
 export const deleteProxyVideo = async (jobId: string): Promise<void> => {
   await reviewVideoRequest("readwrite", (store) => store.delete(proxyKey(jobId)));
+};
+
+/** A big video of the Media bin has a light copy of it here, by the file it was made from (services/binCopies.ts). */
+const BIN_COPY = "#bin:";
+type BinCopyRow = { id: string; file: Blob; name: string; used: number };
+export const getBinCopy = async (of: string): Promise<File | null> => {
+  const row = await reviewVideoRequest<BinCopyRow | undefined>("readonly", (store) => store.get(BIN_COPY + of));
+  if (!row || !(row.file instanceof Blob)) return null;
+  // Used now: the ones not used for longest are the first to go.
+  void reviewVideoRequest("readwrite", (store) => store.put({ ...row, used: Date.now() })).catch(() => undefined);
+  return row.file instanceof File ? row.file : new File([row.file], row.name || "Copy.mp4", { type: "video/mp4" });
+};
+export const saveBinCopy = async (of: string, file: File): Promise<void> => {
+  await reviewVideoRequest("readwrite", (store) => store.put({ id: BIN_COPY + of, file, name: file.name, used: Date.now() }));
+  const rows = await reviewVideoRequest<BinCopyRow[]>("readonly", (store) => store.getAll(IDBKeyRange.bound(BIN_COPY, BIN_COPY + "\uffff")));
+  for (const id of copiesToDrop(rows.map((r) => ({ id: r.id, size: r.file.size, used: r.used })))) await reviewVideoRequest("readwrite", (store) => store.delete(id));
 };
