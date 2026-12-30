@@ -17,9 +17,9 @@ import { SyncSettingsDiagram, type SyncPicture } from './SyncSettingsDiagram';
  * the left and the control on the right, and the three about a line's length
  * and place have a picture that follows them.
  *
- * A setting that does nothing with the others as they are is not shown as if
- * it did: the ones Chunk sync replaces come only with it off, and what needs
- * Line by line says so and offers it.
+ * Every setting is always listed (the user's rule: nothing left out). One that
+ * does nothing with the others as they are is dimmed, under a line that says
+ * what it needs.
  */
 
 export type SyncPage = 'basics' | 'long' | 'early' | 'ends' | 'pauses' | 'speakers' | 'advanced';
@@ -249,6 +249,12 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
     ),
   });
 
+  const withoutChunks: RowSpec = {
+    id: 'without-chunks',
+    name: '',
+    hint: chunks ? 'For lines placed whole: these work with Chunk sync off, in Advanced' : 'For lines placed whole',
+  };
+
   switch (page) {
     case 'basics': {
       const auto = isAutoLength(options);
@@ -402,7 +408,7 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
       });
       const again = join.bestTakes !== 'off' || join.speedFit !== 'off';
       return [
-        ...(chunks ? [slide('chunkGapShare', 'Shrink its pauses to', 0.05, share, { hint: 'Of what the voice left, only as far as the line needs', terms: 'pause gap' })] : []),
+        slide('chunkGapShare', 'Shrink its pauses to', 0.05, share, { off: !chunks, hint: chunks ? 'Of what the voice left, only as far as the line needs' : 'Needs Chunk sync, in Advanced', terms: 'pause gap' }),
         toggle('tightenSilences', 'Tighten its silences', { hint: 'Takes room tone from its end and its pauses. Words are never cut', terms: 'room tone' }),
         slide('tightMinPause', 'Shortest pause left', 0.01, ms, { sub: true, off: !join.tightenSilences }),
         slide('tightMargin', 'Silence kept around words', 0.01, ms, { sub: true, off: !join.tightenSilences }),
@@ -429,12 +435,9 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
                 ),
               },
             ]
-          : again
-            ? [
-                slide('maxVoiceSpeed', 'Fastest read', 0.01, (v) => `${v.toFixed(2)}×`, { sub: true, off: join.speedFit === 'off' }),
-                slide('maxRevoice', 'Lines voiced again, at most', 1, (v) => String(Math.round(v)), { sub: true }),
-              ]
-            : []),
+          : []),
+        slide('maxVoiceSpeed', 'Fastest read', 0.01, (v) => `${v.toFixed(2)}×`, { sub: true, off: voicedAgain || join.speedFit === 'off', hint: 'For Read faster' }),
+        slide('maxRevoice', 'Lines voiced again, at most', 1, (v) => String(Math.round(v)), { sub: true, off: voicedAgain || !again, hint: 'For Best of 3 takes and Read faster' }),
         { id: 'suggest', name: 'Suggest a shorter wording', hint: 'Shown in Review, never applied by itself', control: <Switch label="Suggest a shorter wording" on={options.suggest} disabled={disabled} onChange={(suggest) => patch({ suggest })} /> },
       ];
     }
@@ -486,25 +489,21 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
       return [
         toggle('matchSourcePauses', 'Pause only where the original does', { terms: 'match source' }),
         slide('unmatchedPause', 'Cut other pauses to', 0.01, ms, { sub: true, off: !join.matchSourcePauses }),
-        ...(chunks
-          ? [
-              toggle('joinSpokenChunks', 'Close up what is said in one go', { terms: 'chunks join' }),
-              toggle('cutAtSourcePauses', 'Cut at the original’s pauses', { hint: 'The part after the pause starts where the speaker starts again' }),
-              slide('sourceCutMinPause', 'Pauses from', 0.05, ms, { sub: true, off: !join.cutAtSourcePauses }),
-              slide('sourceCutMaxInsert', 'Most silence a cut adds', 0.05, ms, { sub: true, off: !join.cutAtSourcePauses }),
-              slide('wordGap', 'Shortest pause between words', 0.01, ms),
-              slide('commaGap', 'Shortest pause at a comma', 0.01, ms),
-              slide('stopGap', 'Shortest pause at a sentence end', 0.01, ms),
-              slide('maxChunkGap', 'A pause need not stay over', 0.05, ms, { terms: 'longest chunk wait' }),
-            ]
-          : [
-              slide('minGap', 'Least silence between lines', 0.01, ms, { terms: 'minimum gap' }),
-              slide('gapShare', 'Keep of the original’s pause', 0.05, share),
-              toggle('breathClear', 'Keep breaths clear of the line before'),
-            ]),
+        toggle('joinSpokenChunks', 'Close up what is said in one go', { off: !chunks, terms: 'chunks join' }),
+        toggle('cutAtSourcePauses', 'Cut at the original’s pauses', { off: !chunks, hint: 'The part after the pause starts where the speaker starts again' }),
+        slide('sourceCutMinPause', 'Pauses from', 0.05, ms, { sub: true, off: !chunks || !join.cutAtSourcePauses }),
+        slide('sourceCutMaxInsert', 'Most silence a cut adds', 0.05, ms, { sub: true, off: !chunks || !join.cutAtSourcePauses }),
+        slide('wordGap', 'Shortest pause between words', 0.01, ms, { off: !chunks }),
+        slide('commaGap', 'Shortest pause at a comma', 0.01, ms, { off: !chunks }),
+        slide('stopGap', 'Shortest pause at a sentence end', 0.01, ms, { off: !chunks }),
+        slide('maxChunkGap', 'A pause need not stay over', 0.05, ms, { off: !chunks, terms: 'longest chunk wait' }),
         slide('speakerGap', 'Least silence at a new speaker', 0.01, ms),
         toggle('removeBreaths', 'Reduce breaths', { hint: 'Changes the sound' }),
-        slide('breathReduction', 'By', 0.05, share, { sub: true, off: !join.removeBreaths, hint: '100% removes them' }),
+        slide('breathReduction', 'Reduce them by', 0.05, share, { sub: true, off: !join.removeBreaths, hint: '100% removes them' }),
+        withoutChunks,
+        slide('minGap', 'Least silence between lines', 0.01, ms, { off: chunks, terms: 'minimum gap' }),
+        slide('gapShare', 'Keep of the original’s pause', 0.05, share, { off: chunks }),
+        toggle('breathClear', 'Keep breaths clear of the line before', { off: chunks }),
       ];
     case 'speakers':
       return speakers.map((name) => {
@@ -549,21 +548,13 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
     case 'advanced':
       return [
         toggle('chunkSync', 'Chunk sync', { hint: chunks ? 'Each line is placed in pieces, between its pauses' : 'Each line is placed whole', terms: 'chunks' }),
-        ...(chunks
-          ? [
-              toggle('punctuationPriority', 'Shrink word pauses first', { hint: 'Then commas, then sentence ends', terms: 'punctuation order' }),
-              slide('gateOpenDb', 'Split below', 1, db, { terms: 'threshold gate reaper' }),
-              slide('gateHysteresisDb', 'End a piece lower by', 1, db, { terms: 'hysteresis' }),
-              slide('minSilenceLength', 'Shortest silence that splits', 0.01, ms),
-              slide('minSliceLength', 'Shortest piece', 0.01, ms, { terms: 'slice' }),
-              slide('leadPad', 'Kept before a piece', 0.005, (v) => `${v.toFixed(3)} s`, { terms: 'leading pad' }),
-              slide('trailPad', 'Kept after a piece', 0.005, (v) => `${v.toFixed(3)} s`, { terms: 'trailing pad' }),
-            ]
-          : [
-              toggle('shortenPauses', 'Shorten pauses when a line runs long'),
-              slide('minInnerPause', 'Shortest pause kept', 0.01, ms, { sub: true, off: !join.shortenPauses }),
-              slide('maxPauseTake', 'Most taken from one pause', 0.05, share, { sub: true, off: !join.shortenPauses }),
-            ]),
+        toggle('punctuationPriority', 'Shrink word pauses first', { sub: true, off: !chunks, hint: 'Then commas, then sentence ends', terms: 'punctuation order' }),
+        slide('gateOpenDb', 'Split below', 1, db, { sub: true, off: !chunks, terms: 'threshold gate reaper' }),
+        slide('gateHysteresisDb', 'End a piece lower by', 1, db, { sub: true, off: !chunks, terms: 'hysteresis' }),
+        slide('minSilenceLength', 'Shortest silence that splits', 0.01, ms, { sub: true, off: !chunks }),
+        slide('minSliceLength', 'Shortest piece', 0.01, ms, { sub: true, off: !chunks, terms: 'slice' }),
+        slide('leadPad', 'Kept before a piece', 0.005, (v) => `${v.toFixed(3)} s`, { sub: true, off: !chunks, terms: 'leading pad' }),
+        slide('trailPad', 'Kept after a piece', 0.005, (v) => `${v.toFixed(3)} s`, { sub: true, off: !chunks, terms: 'trailing pad' }),
         toggle('checkCutWords', 'Never cut inside a word', { hint: 'Times the words with ElevenLabs alignment, one request a line', terms: 'forced alignment word timing' }),
         slide('tailFloorDb', 'A line’s tail ends below', 5, db, { terms: 'decay' }),
         slide('tailHold', 'Silence kept after it', 0.005, (v) => `${v.toFixed(3)} s`, { sub: true, terms: 'tail hold' }),
@@ -577,6 +568,10 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
           terms: 'verify',
           control: <Switch label="Check word timing after Sync" on={Boolean(options.verifyWords)} disabled={disabled} onChange={(verifyWords) => patch({ verifyWords })} />,
         },
+        withoutChunks,
+        toggle('shortenPauses', 'Shorten pauses when a line runs long', { off: chunks }),
+        slide('minInnerPause', 'Shortest pause kept', 0.01, ms, { sub: true, off: chunks || !join.shortenPauses }),
+        slide('maxPauseTake', 'Most taken from one pause', 0.05, share, { sub: true, off: chunks || !join.shortenPauses }),
       ];
   }
 };
