@@ -44,8 +44,8 @@ import {
 import type { DubProgress } from '../services/elevenLabsService';
 import { apiGetAudio } from '../services/apiClient';
 import type { presetSuggestion } from '../services/syncPresets';
-import { joinPresetOf, joinPresetLabel, presetName, describeChange, readJoinSettings } from './SyncJoinSettings';
-import { changedOn, pageOf, pagesFound, resetPage, SYNC_PAGES, SyncSettingsPage, type PageContext, type SyncPage } from './SyncSettingsPages';
+import { joinPresetOf, joinPresetLabel, presetName, describeChange, readJoinSettings, type SyncFitSource } from './SyncJoinSettings';
+import { changedOn, fittedOn, pageOf, pagesFound, resetPage, SYNC_PAGES, SyncSettingsPage, type PageContext, type SyncPage } from './SyncSettingsPages';
 import { SyncPresetLibrary } from './SyncPresetLibrary';
 import { reportError } from '../services/errorPopup';
 import { forNewProject, isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
@@ -567,6 +567,8 @@ export interface SyncSettingsPanelProps {
   multiSpeaker?: boolean;
   /** The project's speakers, when it has several: each may have rules of their own. */
   speakers?: string[];
+  /** What Fit to this video measures from; the card is left out without it. */
+  fitSource?: SyncFitSource;
   /** Raised by Sync settings in the header's Tools and settings menu: each new value opens the window. */
   openRequest?: number;
   /** Raised by Check the dub's Save the dub…: each new value opens the Save the dub window. */
@@ -600,10 +602,11 @@ const presetLabelOf = joinPresetLabel;
  * changed, and the chosen one on the right (SyncSettingsPages.tsx). Changes
  * apply as they are made, so the preview follows them.
  */
-const SyncSettingsWindow: React.FC<{
+export const SyncSettingsWindow: React.FC<{
   options: SyncOptions;
   onOptionsChange: React.Dispatch<React.SetStateAction<SyncOptions>>;
   speakers?: string[];
+  fitSource?: SyncFitSource;
   isSyncing: boolean;
   synced: boolean;
   blockedReason?: string | null;
@@ -613,16 +616,17 @@ const SyncSettingsWindow: React.FC<{
   onSync?: () => void;
   onClose: () => void;
   presetSuggestion?: PresetSuggestion | null;
-}> = ({ options, onOptionsChange, speakers = [], isSyncing, synced, blockedReason, previewShown, lineCount, onSync, onClose, presetSuggestion }) => {
+}> = ({ options, onOptionsChange, speakers = [], fitSource, isSyncing, synced, blockedReason, previewShown, lineCount, onSync, onClose, presetSuggestion }) => {
   const [page, setPage] = useState<SyncPage | 'presets'>('basics');
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const context: PageContext = { options, setOptions: onOptionsChange, disabled: isSyncing, speakers, suggestion: presetSuggestion, lineCount };
+  const context: PageContext = { options, setOptions: onOptionsChange, disabled: isSyncing, speakers, suggestion: presetSuggestion, fitSource, lineCount };
+  const [onlyChanged, setOnlyChanged] = useState(false);
   const needle = query.trim().toLowerCase();
-  const listed = pagesFound(needle, context);
+  const changed = SYNC_PAGES.reduce((sum, p) => sum + (p.id === 'speakers' && speakers.length === 0 ? 0 : changedOn(p.id, options)), 0);
+  const listed = pagesFound(needle, context).filter((id) => !onlyChanged || changed === 0 || needle || changedOn(id, options) > 0 || id === page);
   // A search that leaves the open page out opens the first page it finds.
   const current = needle && page !== 'presets' && !listed.includes(page) && listed.length ? listed[0] : needle && page === 'presets' && listed.length ? listed[0] : page;
-  const changed = SYNC_PAGES.reduce((sum, p) => sum + (p.id === 'speakers' && speakers.length === 0 ? 0 : changedOn(p.id, options)), 0);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -653,6 +657,7 @@ const SyncSettingsWindow: React.FC<{
           aria-label="Find a setting"
           className="flex-1 min-w-0 bg-transparent text-[13px] text-slate-200 placeholder:text-slate-500 focus:outline-none"
         />
+        {!query && <span className="text-[10.5px] px-1 rounded border border-slate-700 whitespace-nowrap">Ctrl F</span>}
       </label>
       <button type="button" aria-pressed={current === 'presets'} onClick={() => { setQuery(''); setPage(current === 'presets' ? 'basics' : 'presets'); }} className={toolSecondaryButton}>
         <Bookmark className="w-4 h-4" /> My presets
@@ -667,7 +672,17 @@ const SyncSettingsWindow: React.FC<{
       <button type="button" onClick={() => onOptionsChange(defaultSyncOptions())} disabled={isSyncing || isDefaultOptions(options)} title="Auto, line by line, phrase timing" className={toolTextButton}>
         <RotateCcw className="w-3.5 h-3.5" /> Reset all
       </button>
-      {changed > 0 && <span className="text-[12px] text-amber-300">{changed} changed</span>}
+      {changed > 0 && (
+        <button
+          type="button"
+          aria-pressed={onlyChanged}
+          title={onlyChanged ? 'Show every page' : 'Show only the pages with a change'}
+          onClick={() => setOnlyChanged(!onlyChanged)}
+          className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-400/10 hover:bg-amber-400/15 text-[12px] text-amber-200 cursor-default"
+        >
+          <span className="w-1.5 h-1.5 rounded-full bg-amber-400" /> {changed} changed{onlyChanged ? ', show all' : ''}
+        </button>
+      )}
       {blockedReason && !isSyncing && <span className="text-[11.5px] text-amber-300">{blockedReason}</span>}
       <span className="flex-1" />
       {previewShown && <span className="hidden lg:inline text-[11.5px] text-slate-500">The preview follows your changes.</span>}
@@ -730,6 +745,7 @@ const SyncSettingsWindow: React.FC<{
                     <span className="block text-[13px] font-medium whitespace-nowrap leading-tight">{p.title}</span>
                     <span className="hidden md:block text-[11.5px] text-slate-500 truncate leading-tight mt-0.5">{p.summary(options)}</span>
                   </span>
+                  {fittedOn(id, options) && <span title="Set by Fit to this video" className="hidden lg:inline px-1.5 py-px rounded-md bg-indigo-500/15 text-indigo-300 text-[10.5px] font-medium">fitted</span>}
                   {changedOn(id, options) > 0 && <span title="Changed from the default" className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />}
                 </button>
               </React.Fragment>
@@ -855,6 +871,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
   subtitles,
   multiSpeaker = false,
   speakers,
+  fitSource,
   lineCount,
   openRequest = 0,
   saveRequest = 0,
@@ -938,6 +955,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
       options={options}
       onOptionsChange={onOptionsChange}
       speakers={speakers}
+      fitSource={fitSource}
       isSyncing={isSyncing}
       synced={synced}
       blockedReason={blockedReason}

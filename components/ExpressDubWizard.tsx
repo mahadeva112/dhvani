@@ -7043,6 +7043,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onOpenVoiceChanger={report ? onOpenVoiceChanger : undefined}
             openRequest={syncSettingsRequest + cardSettingsRequest}
             speakers={speakerNamesForSync}
+            fitSource={fitSource}
             subtitles={
               report && syncedCues && syncedCues.length > 0 && (
                 <button

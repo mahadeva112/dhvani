@@ -1,13 +1,15 @@
-import React, { useEffect, useRef } from 'react';
-import { AlignHorizontalSpaceAround, ArrowRightToLine, Pause, RotateCcw, Settings2, SlidersHorizontal, Timer, Users } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { AlignHorizontalSpaceAround, ArrowRightToLine, ChevronRight, Info, Pause, RotateCcw, Settings2, SlidersHorizontal, Timer, Users } from 'lucide-react';
 import { SYNC_SCREEN_OPTIONS, syncJoinPreset, type SpeakerRules, type SyncFitMode, type SyncJoinPreset, type SyncJoinSettings, type SyncOptions, type SyncPrecision, type SyncScreen, type SyncVoicing } from '../services/syncService';
 import { JOIN_SETTING_RANGES } from '../server/lib/syncSettings.js';
 import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { autoFixLimitsOf, DEFAULT_AUTO_FIX_LIMITS, MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
 import { autoRetakeLimitsOf, CREDIT_CEILING_CHOICES, DEFAULT_AUTO_RETAKE, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 import { fitsToVoice } from '../services/fitToVoice';
-import { applyJoinPreset, AUTO_LENGTH_HINT, describeChange, isAutoLength, joinPresetOf, pickAutoLength, pickLengthByHand, presetName } from './SyncJoinSettings';
+import { applyJoinPreset, AUTO_LENGTH_HINT, describeChange, isAutoLength, joinPresetLabel, joinPresetOf, pickAutoLength, pickLengthByHand, presetName, type SyncFitSource } from './SyncJoinSettings';
 import { Select } from './Select';
+import { FitCard } from './SyncFitCard';
+import { SyncSettingsDiagram, type SyncPicture } from './SyncSettingsDiagram';
 
 /**
  * The pages of the Sync settings window: seven, by what goes wrong with a line
@@ -34,6 +36,8 @@ export interface PageContext {
   speakers: string[];
   /** The length the last sync suits, and how much longer (+) or shorter its dub ran. */
   suggestion?: { preset: Length; change: number } | null;
+  /** What Fit to this video measures from; its card is left out without it. */
+  fitSource?: SyncFitSource;
   /** Lines Check word timing would send, one request each. */
   lineCount?: number;
 }
@@ -135,6 +139,52 @@ interface RowSpec {
   terms?: string;
 }
 
+/** More about a setting, opened from its row. */
+const TIPS: Record<string, string> = {
+  length: "Within 5% of the original is Natural; over 5% shorter is Short; 5-15% longer is Long; more is Very long. Sync measures again once the lines are voiced, and may change it for the voice's real pace.",
+  voicing: 'Line by line: any number of voices, and a retake matches the lines around it. One read: the script is read in one take, then each line is cut from it and placed; with several speakers, each reads their own lines in one take.',
+  fitOnSync: 'The changes go in only when the preview has no fewer lines in sync, and Sync then shows what changed, with Undo. Settings you made yourself are left alone.',
+  autoFix: "Each line that doesn't fit gets a take it already has, or a small move or stretch, and a line pushed late by the one before it goes back to its own time. Lines that fit still fit after. No words change and nothing is voiced. One Undo takes it all back.",
+  autoFixRetakes: 'Retakes read a line again in the same words, faster or slower. They use credits, so Auto-fix shows what they may cost and waits for your yes.',
+  chunkGapShare: 'A pause also grows where the original pauses longer.',
+  tightenSilences: "Measures each line's own room tone, then takes silence from its end and from its pauses, longest first, until it fits.",
+  tightMargin: "Left before and after every sound, so a word's start and its dying sound stay whole.",
+  bestTakes: 'The same voice, settings and lines around it; the take that fits its slot is kept. Takes of one line differ by 5-10% on their own.',
+  speedFit: "Only as much faster as the line needs. Multilingual v2 and Cartesia sonic-3 raise the voice's speed; Eleven v3 and v4 ignore speed and read with a calm pace direction instead (about 12% shorter). The audio is never stretched.",
+  maxVoiceSpeed: "Of the voice's own speed, on voices that take speed. Capped at 1.10×.",
+  maxRevoice: 'The longest lines first. Each costs its characters again for every take tried.',
+  suggest: 'For lines too long for the time the original line had. Your script is never changed.',
+  suggestLonger: 'For lines that end well before the original speaker stops: the same meaning, said in full. Your script is never changed.',
+  maxLateStart: 'A line pushed later than this after its original line is listed for review.',
+  timingProtection: 'Off, a late line is only listed. On, it is held, and never left out. Locked lines keep their place unless the lines before them need the room, and are flagged when they move.',
+  preserveLongPauses: 'Also keeps long silence inside the dub. A line too long to finish before the pause is flagged in the results.',
+  protectedPause: "Goes by the pause's length. It does not look for scene cuts in the video.",
+  unitGap: 'Close cues by the same speaker are voiced as one line, so the voice flows across them.',
+  maxSentence: 'Voiced in two halves, a sentence sounds finished in the middle. A lower value cuts long sentences sooner, and voices those lines again.',
+  anchorWeight: 'The lines around it take up the difference.',
+  endByVideo: "A long dub's extra time is shared across every line instead of piling up at the end. If it still can't, the last line is flagged.",
+  matchSourcePauses: "A pause the original speaker never made is cut down, even when the line fits. Needs the original's word times.",
+  joinSpokenChunks: "Where the original speaker doesn't pause, the dub doesn't either: those pieces play back to back at the shortest pause below. A line's first piece, and one after a pause the original has, still land on their own word.",
+  cutAtSourcePauses: 'Between words, if the voice reads on. The next part follows the original speaker as closely as the timing allows.',
+  minGap: 'However little the original speaker paused.',
+  gapShare: 'Up to 0.6 s. A longer pause lends the rest of its time to a line that runs long.',
+  breathClear: "A breath before a line's first word never plays over the end of the line before.",
+  removeBreaths: 'Reduces the breaths it finds before, between and after words.',
+  breathReduction: '0% keeps breaths. Lower values keep a softer breath.',
+  chunkSync: "Splits each line where it goes quiet, as REAPER's Dynamic split does, and places every piece on the original's words, as Samanvaya does. The voice is never stretched; only silence between pieces is left out.",
+  punctuationPriority: "A sentence end's pause shrinks only when the line still doesn't fit.",
+  gateOpenDb: 'A piece starts when the voice rises above this.',
+  gateHysteresisDb: "A piece ends only when the voice falls this far below the level above, so a word's dying sound stays in.",
+  minSilenceLength: "A shorter silence doesn't split.",
+  shortenPauses: 'Only silence between words is taken out.',
+  checkCutWords: "No split and no tightened silence falls inside a word. A line whose words can't be timed is placed whole, and not tightened.",
+  tailHold: 'Before the line counts as finished.',
+  edgeFade: 'Off keeps a 3 ms fade, only where it is needed.',
+  spliceCrossfade: 'Smooths room tone where a pause is shortened. Off keeps every sample as voiced.',
+  flagJoin: "Silence between one line's last word and the next line's first.",
+  verifyWords: 'The dub comes out the same with it on or off. One request for each line, Cartesia dubs too; needs an ElevenLabs key. Checks spoken timing and cue boundaries, not mouth movements.',
+};
+
 const FIT_MODES: { id: SyncFitMode; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'Nothing is voiced again.' },
   { id: 'ask', label: 'Ask', hint: 'The new take is kept aside; you choose in Review.' },
@@ -183,7 +233,7 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
   const stretch = (hint: string): RowSpec => ({
     id: 'autoFixStretch',
     name: 'Stretch it, at most',
-    hint: autoFix ? hint : 'Auto-fix does this, and it is off in Basics',
+    hint: autoFix ? `${hint}${limits.maxFaster !== undefined && limits.maxFaster > limits.maxStretch ? `. A long line may go ${(1 + limits.maxFaster).toFixed(2)}×: Fit to the voice's speed is on` : ''}` : 'Auto-fix does this, and it is off in Basics',
     terms: 'faster slower speed pitch auto-fix',
     off: !autoFix,
     control: (
@@ -221,7 +271,12 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
               </button>
             </>
           ) : suggestion && suggestion.preset !== lengthPresetOf(options) ? (
-            `The last dub ran ${describeChange(suggestion.change)} than the original: ${presetName(suggestion.preset)} suits it.`
+            <>
+              The last dub ran {describeChange(suggestion.change)} than the original.{' '}
+              <button type="button" disabled={disabled} onClick={() => setOptions((o) => pickLengthByHand(o, suggestion.preset))} className="text-indigo-300 hover:text-indigo-200 underline underline-offset-2 cursor-default">
+                Use {presetName(suggestion.preset)}
+              </button>
+            </>
           ) : (
             `${now}, kept for this project. Auto picks it for each video.`
           ),
@@ -549,6 +604,14 @@ const JOIN_KEYS: Record<SyncPage, JoinKey[]> = {
   advanced: ['chunkSync', 'punctuationPriority', 'gateOpenDb', 'gateHysteresisDb', 'minSilenceLength', 'minSliceLength', 'leadPad', 'trailPad', 'shortenPauses', 'minInnerPause', 'maxPauseTake', 'checkCutWords', 'tailFloorDb', 'tailHold', 'edgeFade', 'spliceCrossfade', 'flagJoin'],
 };
 
+/** True while a page still holds a value Sync fitted to this video. */
+export const fittedOn = (page: SyncPage, options: SyncOptions) => {
+  const { fitted } = options;
+  if (!fitted || isOwnCustom(options)) return false;
+  const preset = syncJoinPreset(fitted.preset, options.screen ?? 'any');
+  return JOIN_KEYS[page].some((key) => !same(fitted.join[key], preset[key]) && same(options.join[key], fitted.join[key]));
+};
+
 export const SYNC_PAGES: { id: SyncPage; title: string; about: string; icon: React.ComponentType<{ className?: string }>; summary: (o: SyncOptions) => string }[] = [
   { id: 'basics', title: 'Basics', about: 'How the dub is voiced and how close it has to be', icon: Settings2, summary: (o) => `${isAutoLength(o) ? 'Auto' : isOwnCustom(o) ? 'Your own' : presetName(lengthPresetOf(o)).replace(' dub', '')} · ${o.voicing === 'lines' ? 'Line by line' : 'One read'}` },
   { id: 'long', title: 'Line runs long', about: 'More words than the original leaves time for', icon: ArrowRightToLine, summary: (o) => (o.join.chunkSync ? `Pauses down to ${share(o.join.chunkGapShare)}` : 'Silences tightened') },
@@ -578,7 +641,7 @@ export const resetPage = (page: SyncPage, o: SyncOptions): SyncOptions => {
   return { ...next, join, preset: joinPresetOf(join, o.screen) };
 };
 
-const wordsOf = (row: RowSpec) => `${row.name} ${typeof row.hint === 'string' ? row.hint : ''} ${row.terms ?? ''}`.toLowerCase();
+const wordsOf = (row: RowSpec) => `${row.name} ${typeof row.hint === 'string' ? row.hint : ''} ${TIPS[row.id] ?? ''} ${row.terms ?? ''}`.toLowerCase();
 
 /** The pages with a setting `needle` finds, or every page. */
 export const pagesFound = (needle: string, context: PageContext): SyncPage[] =>
@@ -676,32 +739,144 @@ const Picture: React.FC<{ page: 'long' | 'early' | 'ends'; options: SyncOptions 
   );
 };
 
+/** Something more, folded away until asked for. */
+const Fold: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <details className="group border-b border-edge">
+    <summary className="flex items-center gap-2 min-h-11 list-none cursor-default text-[13px] text-slate-300 hover:text-slate-100 [&::-webkit-details-marker]:hidden">
+      <ChevronRight className="w-3.5 h-3.5 transition-transform group-open:rotate-90" />
+      {title}
+    </summary>
+    <div className="pb-3">{children}</div>
+  </details>
+);
+
+/** Every value a preset, or the settings as they are, puts in. */
+const Sets: React.FC<{ options: SyncOptions }> = ({ options }) => {
+  const { join } = options;
+  const mode = { off: 'Off', ask: 'Ask', auto: 'Auto' };
+  const rows: [string, string][] = [
+    ['Shrink a pause to', share(join.chunkGapShare)],
+    ['Shortest pause: word, comma, sentence end', `${ms(join.wordGap)}, ${ms(join.commaGap)}, ${ms(join.stopGap)}`],
+    ['A pause need not stay over', ms(join.maxChunkGap)],
+    ['Most silence a cut adds', ms(join.sourceCutMaxInsert)],
+    ['A short line opens its pauses', join.spreadPauses ? `Under ${share(join.fillUnder)}, by up to ${ms(join.spreadMax)}` : 'No'],
+    ['Best of 3 takes', mode[join.bestTakes]],
+    ['Read faster', join.speedFit === 'off' ? 'Off' : `${mode[join.speedFit]}, up to ${join.maxVoiceSpeed.toFixed(2)}×`],
+    ['Ends with the original', join.endByVideo ? `Yes, within ${ms(join.endSlack)}` : 'No'],
+    ['Long pauses kept clear', join.preserveLongPauses ? `From ${ms(join.protectedPause)}` : 'No'],
+    ['Pull after a long pause or a new speaker', `${Math.round(join.anchorWeight)}×`],
+    ['A line starting late', options.timingProtection === 'strict' ? `Held within ${ms(join.maxLateStart)}` : `Flagged past ${ms(join.maxLateStart)}`],
+    ['Wordings suggested', [options.suggest && 'shorter', options.suggestLonger && 'fuller'].filter(Boolean).join(' and ') || 'None'],
+  ];
+  return (
+    <dl className="grid gap-y-1 text-[12.5px]">
+      {rows.map(([what, value]) => (
+        <div key={what} className="flex justify-between gap-4">
+          <dt className="text-slate-400">{what}</dt>
+          <dd className="text-slate-100 text-right tabular-nums">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+};
+
+const PICTURES: Partial<Record<SyncPage, (join: SyncJoinSettings) => SyncPicture[]>> = {
+  ends: () => ['fit', 'grouping'],
+  pauses: (join) => (join.chunkSync ? ['pauses'] : ['pauses', 'gaps']),
+  advanced: () => ['chunks', 'edges', 'review'],
+};
+
+/** What Sync does with a line that doesn't fit, and what it never does. */
+const LongLines: React.FC = () => (
+  <div className="text-[12.5px] text-slate-300 flex flex-col gap-2">
+    <ol className="list-decimal pl-5 flex flex-col gap-0.5">
+      <li>Its pauses are shortened, then its silences tightened.</li>
+      <li>The lines around it move, never over each other.</li>
+      <li>Best of 3 takes, then Read faster, if they are on.</li>
+      <li>Auto-fix moves or stretches it a little, within its limits.</li>
+      <li>What is left is flagged, with a shorter wording if you asked for one.</li>
+    </ol>
+    <ul className="list-disc pl-5 flex flex-col gap-0.5 text-slate-400">
+      <li>Locked lines, takes you picked and takes you chose or kept are never voiced again.</li>
+      <li>A new take whose voice sits more than 6% higher or lower than the one it would replace is not used; with Even out loudness off, nor one more than 2 dB louder or softer.</li>
+      <li>A new take must finish every word, and with Never cut inside a word on, every word is found where it should be.</li>
+    </ul>
+  </div>
+);
+
+/** Fit to this video, applied: onto a preset it stays Fit's, so Sync may fit it again; the user's own settings stay theirs. */
+const withFit = (o: SyncOptions, changes: Partial<SyncJoinSettings>): SyncOptions => {
+  const next = { ...o.join, ...changes };
+  const preset = joinPresetOf(next, o.screen);
+  return { ...o, join: next, preset, fitted: preset === 'custom' && !isOwnCustom(o) ? { preset: lengthPresetOf(o), join: next } : undefined };
+};
+
+const RowView: React.FC<{ row: RowSpec; found: boolean }> = ({ row, found }) => {
+  const [open, setOpen] = useState(false);
+  const tip = TIPS[row.id];
+  return (
+    <div
+      data-found={found ? '' : undefined}
+      className={`flex flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-edge py-2 min-h-11 ${row.sub ? 'pl-5' : ''} ${found ? 'bg-indigo-500/10 shadow-[inset_2px_0_0_var(--color-indigo-500)] pl-2.5' : ''}`}
+    >
+      <span className="flex-1 min-w-[12rem]">
+        {row.name && (
+          <span className={`flex items-center gap-1 text-[13px] ${row.off ? 'text-slate-500' : 'text-slate-200'}`}>
+            {row.name}
+            {tip && (
+              <button type="button" aria-expanded={open} aria-label={`About ${row.name}`} title={tip} onClick={() => setOpen(!open)} className={`w-6 h-6 -my-1 inline-flex items-center justify-center rounded-md hover:bg-slate-800 hover:text-slate-200 cursor-default ${open ? 'text-indigo-300' : 'text-slate-600'}`}>
+                <Info className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </span>
+        )}
+        {row.hint && <span className={`block text-[12px] ${row.off ? 'text-slate-500' : 'text-slate-400'}`}>{row.hint}</span>}
+      </span>
+      {row.control && <span className={row.off ? 'opacity-45' : ''}>{row.control}</span>}
+      {tip && open && <p className="basis-full max-w-[42rem] text-[12px] text-slate-300">{tip}</p>}
+    </div>
+  );
+};
+
 /** One page: its picture, if it has one, and its rows. `needle` marks the rows a search found. */
 export const SyncSettingsPage: React.FC<{ page: SyncPage; context: PageContext; needle?: string }> = ({ page, context, needle = '' }) => {
+  const { options, setOptions, disabled, suggestion, fitSource } = context;
   const box = useRef<HTMLDivElement>(null);
   // The first row a search finds may be below the fold.
   useEffect(() => {
     if (needle) box.current?.querySelector('[data-found]')?.scrollIntoView({ block: 'center' });
   }, [needle, page]);
+  const pictures = (PICTURES[page]?.(options.join) ?? []).map((name) => <SyncSettingsDiagram key={name} section={name} options={options} />);
   return (
-  <>
-    {(page === 'long' || page === 'early' || page === 'ends') && <Picture page={page} options={context.options} />}
-    <div ref={box} className="border-t border-edge">
-      {rowsOf(page, context).map((row) => (
-        <div
-          key={row.id}
-          data-found={needle && wordsOf(row).includes(needle) ? '' : undefined}
-          className={`flex flex-wrap items-center gap-x-5 gap-y-1.5 border-b border-edge py-2 min-h-11 ${row.sub ? 'pl-5' : ''} ${needle && wordsOf(row).includes(needle) ? 'bg-indigo-500/10 shadow-[inset_2px_0_0_var(--color-indigo-500)] pl-2.5' : ''}`}
-        >
-          <span className={`flex-1 min-w-[12rem] ${row.off ? 'opacity-50' : ''}`}>
-            {row.name && <span className="block text-[13px] text-slate-200">{row.name}</span>}
-            {row.hint && <span className="block text-[12px] text-slate-400">{row.hint}</span>}
-          </span>
-          {row.control && <span className={row.off ? 'opacity-45' : ''}>{row.control}</span>}
+    <>
+      {page === 'basics' && fitSource && (
+        <div className="mb-3">
+          <FitCard source={fitSource} join={options.join} disabled={disabled} suggestion={suggestion} fitOnSync={isAutoLength(options)} onApply={(changes) => setOptions((o) => withFit(o, changes))} />
         </div>
-      ))}
-    </div>
-  </>
+      )}
+      {(page === 'long' || page === 'early' || page === 'ends') && <Picture page={page} options={options} />}
+      {page === 'pauses' && <div className="mb-3 flex flex-col gap-2">{pictures}</div>}
+      <div ref={box} className="border-t border-edge">
+        {rowsOf(page, context).map((row) => (
+          <RowView key={row.id} row={row} found={Boolean(needle) && wordsOf(row).includes(needle)} />
+        ))}
+        {page === 'basics' && (
+          <Fold title={`What ${joinPresetLabel(options)} sets`}>
+            <Sets options={options} />
+          </Fold>
+        )}
+        {page === 'long' && (
+          <Fold title="What Sync tries, in order">
+            <LongLines />
+          </Fold>
+        )}
+        {(page === 'ends' || page === 'advanced') && (
+          <Fold title="See what these set">
+            <div className="flex flex-col gap-2">{pictures}</div>
+          </Fold>
+        )}
+      </div>
+    </>
   );
 };
 
