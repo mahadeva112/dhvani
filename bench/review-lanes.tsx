@@ -208,6 +208,9 @@ function Bench() {
             rateMarks="drag"
             segments={segments}
             onMarkPauses={(u) => console.log('Mark pauses', u.key)}
+            // The same unmarked line as the app is asking about it (second time round) and once no place was found (third).
+            marking={new Set([String(LINES.length + 1)])}
+            noPlace={new Set([String(2 * LINES.length + 1)])}
           />
         )}
       />

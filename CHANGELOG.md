@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Pauses are right before the dub, not cut in after it
+
+- **The original's pauses go into the dub lines by themselves on Review**, a few seconds after the script is there or a line is changed: no button, no word changed. With Timeline on, each line is split where the dub will pause, and that can be corrected before anything is voiced. They were worked out then before too, but stayed out of sight until Dub & sync.
+- **A line whose word order has no place for a pause shows ‖ in amber** on the Timeline, with why. Click it to look again, or reword the line. A look that failed (no connection) no longer counts as "no place".
+- **Lines already dubbed are left as they are**, so no line waits for Sync or is voiced again for a mark nobody asked for. Mark pauses still marks one when pressed.
+- **Lines with delivery tags pause where the speaker did.** With Expression Natural, or tags placed by hand, the voice got the tags but none of the measured pauses. It gets both now, in Sync, Match pace and pauses and retakes. A line dubbed before keeps its read until its words or voice change, it is retaken, or Sync from scratch. One read is as it was.
+- **Short pauses are no longer lost in the transcript.** ElevenLabs often lets a word's end run on into the silence after it, so a pause of 0.4 s could read as 0.25 s and be passed over. Each word's end now comes back to where the word stops being heard. Over music or loud noise it stays where it was. Counts for videos transcribed from now on.
+
 ### 3D titles with the light of a film
 
 - **Surroundings** for 3D letters and shapes, in Motion's 3D tab under Main light: Studio, Stage, Fire, Moonlight, Day, Sunset or Night. What is all round lights the letters as real metal, paint, stone or glass and shows in what shines; corners and the insides of letters take less light, and the floor's shadow and mirror are sharp at the foot and softer further off. 3D models get Stage, Fire and Moonlight too.

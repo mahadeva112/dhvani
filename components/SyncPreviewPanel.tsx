@@ -1181,6 +1181,8 @@ export const DubEstimateLane: React.FC<{
   marking?: ReadonlySet<string>;
   /** Lines Mark pauses found no place in (the word order differs), by key. */
   unmarkable?: ReadonlySet<string>;
+  /** Lines the app looked for places in by itself and found none, by key: shown in amber, to look at or ask again. */
+  noPlace?: ReadonlySet<string>;
 }> = ({
   units,
   windowStart,
@@ -1208,6 +1210,7 @@ export const DubEstimateLane: React.FC<{
   onMarkPauses,
   marking,
   unmarkable,
+  noPlace,
 }) => {
   /** The line whose words are being typed in its bar, and what they are so far. */
   const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
@@ -1829,14 +1832,14 @@ export const DubEstimateLane: React.FC<{
                           type="button"
                           aria-label="Mark pauses"
                           disabled={marking?.has(u.key)}
-                          title={`Mark pauses\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'}, so it isn't split there. Click to put the marks in; no word changes.`}
+                          title={marking?.has(u.key) ? 'Marking pauses…' : noPlace?.has(u.key) ? `Pause without a place\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but no place in the dub line's word order matches, so the voice reads on. Reword the line so it can stop there, or click to look again; no word changes.` : `Mark pauses\nThe original pauses ${unmarked === 1 ? 'once' : `${unmarked} times`} in this line, but the dub line has no mark for ${unmarked === 1 ? 'it' : 'them'}, so it isn't split there. Click to put the marks in; no word changes.`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onDoubleClick={(e) => e.stopPropagation()}
                           onClick={(e) => {
                             e.stopPropagation();
                             onMarkPauses(u);
                           }}
-                          className="grid place-items-center rounded-md text-slate-400 cursor-default hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400"
+                          className={`grid place-items-center rounded-md ${noPlace?.has(u.key) && !marking?.has(u.key) ? 'text-amber-400' : 'text-slate-400'} cursor-default hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-400`}
                           style={{ width: PAUSE_BUTTON_PX, height: PAUSE_BUTTON_PX }}
                         >
                           {marking?.has(u.key) ? <Loader2 className="w-3 h-3 animate-spin" /> : <PauseMarkIcon />}

@@ -414,6 +414,8 @@ export interface SyncReport {
   language?: string;
   /** By voice id, what set its pace (voiceRateKey) when it read the lines; absent in reports before 2026-12-28. */
   readAs?: Record<string, string>;
+  /** Ids of the cues whose voice text could carry the original's measured pauses (services/voicePauses.ts); absent in reports from before tagged lines did. */
+  measuredPauses?: string[];
   timingProtection?: 'warn' | 'strict';
   precision: SyncPrecision;
   /** The join settings the sync ran with, as the server kept them. */

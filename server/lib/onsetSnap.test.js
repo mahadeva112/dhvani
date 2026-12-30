@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENVELOPE_HOP, onsetBefore, snapWordOnsets } from './onsetSnap.js';
+import { ENVELOPE_HOP, onsetBefore, snapWordOnsets, trimWordEnds } from './onsetSnap.js';
 
 /** An envelope that is loud over each [start, end) second range and silent elsewhere. */
 const envelopeOf = (seconds, loud) => {
@@ -83,4 +83,32 @@ test('a dip that stays above the close level is not a gap', () => {
 test('a start that is only above the close level does not snap', () => {
   const env = levelsOf(3, [[0.9, 1.6, 0.03]]);
   assert.equal(onsetBefore(env, 1.07), null);
+});
+
+test('a word end that runs on into the pause comes back to where the sound stops, so the pause is as long as it was', () => {
+  // Heard to 1.00 s, 0.40 s of silence; Scribe ran the word to 1.15 s, which left 0.25 s: too short to count as a pause.
+  const env = envelopeOf(3, [[0.5, 1.0], [1.4, 1.9]]);
+  const [one, two] = trimWordEnds([{ text: 'one', start: 0.5, end: 1.15, type: 'word' }, { text: 'two', start: 1.4, end: 1.9, type: 'word' }], env);
+  assert.equal(one.end, 1.03);
+  assert.ok(two.start - one.end >= 0.3);
+  assert.equal(two.end, 1.9, 'an end where the sound ends is left alone');
+});
+
+test('a word end is left alone where the voice goes on, over noise, in a quiet too short for a pause, and with no waveform', () => {
+  const word = { text: 'one', start: 0.5, end: 1.15, type: 'word' };
+  // The next word follows at once; room noise above the close level; a 60 ms stop before a "t".
+  for (const env of [levelsOf(3, [[0.5, 1.5, 0.8]]), levelsOf(3, [[0, 3, 0.03], [0.5, 1.0, 0.8]]), levelsOf(3, [[0.5, 1.12, 0.8], [1.18, 1.5, 0.8]]), null]) {
+    assert.deepEqual(trimWordEnds([word], env), [word]);
+  }
+  // Said too softly to tell from silence.
+  assert.deepEqual(trimWordEnds([word], levelsOf(3, [[0.5, 0.9, 0.03]])), [word]);
+});
+
+test('a soft ending above the close level is part of the word, a very short word is never trimmed away, and spacing passes through', () => {
+  const soft = levelsOf(3, [[0.5, 1.0, 0.8], [1.0, 1.1, 0.025]]);
+  assert.equal(trimWordEnds([{ text: 'eyes', start: 0.5, end: 1.4, type: 'word' }], soft)[0].end, 1.13);
+  const click = levelsOf(3, [[0.5, 0.52, 0.8]]);
+  assert.equal(trimWordEnds([{ text: 'a', start: 0.5, end: 0.9, type: 'word' }], click)[0].end, 0.58);
+  const space = { text: ' ', start: 1.0, end: 1.4, type: 'spacing' };
+  assert.deepEqual(trimWordEnds([space], envelopeOf(3, [[0.5, 1.0]])), [space]);
 });

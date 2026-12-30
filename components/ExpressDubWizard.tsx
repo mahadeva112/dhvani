@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useContext } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useLayoutEffect, useCallback, useContext, useSyncExternalStore } from 'react';
 import { updateQueueItem } from '../services/renderQueue';
 import type { ExportSettings } from '../services/exportPresets';
 import { useVideoTimecodeFps } from './useVideoTimecodeFps';
@@ -156,7 +156,7 @@ import { ReviewTranslationPanel } from './review/ReviewTranslationPanel';
 import { ScriptCheckButton, ScriptCheckPanel, type ScriptCheckScope } from './review/ScriptCheckPanel';
 import { allFindings, checkableLines, checkedLines, chosenWords, pauseFindings, runScriptCheck, withDismissed, withMovedWords } from '../services/scriptCheck';
 import { checkGrammar as checkGrammarLines, type GrammarFix, type GrammarState } from '../services/grammarCheck';
-import { needsPauseMarks, requestPauseMarks, withPauseMarks } from '../services/pauseMarks';
+import { needsPauseMarks, pauseAnswersVersion, pauseAskOf, requestPauseMarks, watchPauseAnswers, withPauseMarks } from '../services/pauseMarks';
 import { SelectedVoiceSummary, POPULAR_ELEVENLABS_VOICES, VoiceEngine } from './VoiceSelectorCard';
 import { CastWindow, type CastWindowSpeaker } from './CastWindow';
 import { ProjectsStrip } from './ProjectsStrip';
@@ -3602,7 +3602,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   };
   /*
     Mark pauses: the original's pauses put into lines that have no marks for
-    them, words unchanged, so the positions can be reviewed before Sync.
+    them, words unchanged, so the positions can be reviewed before Sync. The
+    app does it by itself (App.tsx); the button is for a line that took none,
+    and for one already voiced, where new marks mean another Sync.
   */
   const [pauseMarking, setPauseMarking] = useState<ReadonlySet<string>>(() => new Set());
   const [noPlaceForMarks, setNoPlaceForMarks] = useState<ReadonlySet<string>>(() => new Set());
@@ -3621,6 +3623,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return seg ? needsPauseMarks(seg) : false;
     }));
   }, [linePreview, segments]);
+  /** Of those: being asked about by the app now, and asked with no place found. */
+  const pauseAnswers = useSyncExternalStore(watchPauseAnswers, pauseAnswersVersion);
+  const [askedLines, noPlaceLines] = useMemo(() => {
+    const byId = new Map(segments.map((seg) => [String(seg.id), seg]));
+    const keysOf = (state: 'asking' | 'no-place') =>
+      new Set(unmarkedLines.filter((u) => u.cueIds.some((id) => { const seg = byId.get(String(id)); return seg ? pauseAskOf(seg, targetLanguage) === state : false; })).map((u) => u.key));
+    return [keysOf('asking'), keysOf('no-place')];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unmarkedLines, segments, targetLanguage, pauseAnswers]);
+  const markingLines = useMemo(() => (askedLines.size ? new Set([...pauseMarking, ...askedLines]) : pauseMarking), [pauseMarking, askedLines]);
   const markPausesOf = async (units: SyncPreviewUnit[]) => {
     const keys = units.map((u) => u.key).filter((key) => !pauseMarking.has(key));
     if (!keys.length) return;
@@ -5426,7 +5438,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       rateMarks="drag"
                       segments={segments}
                       onMarkPauses={(u) => markPausesOf([u])}
-                      marking={pauseMarking}
+                      marking={markingLines}
+                      noPlace={noPlaceLines}
                       unmarkable={noMarkButton}
                     />
                   )
