@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.105',
+    changes: [
+      'Voice commas: a line the voice would finish well before the original is read with commas only the voice hears, so it stops where the original does and Sync spreads it over the original’s time. Your script and subtitles never get them, and no word changes.',
+      'In Review, the open line shows them: click between two words to add or remove one, or pick Auto or None. Lines already dubbed stay as they are. To turn it off: Sync settings, Line ends early, Commas before the dub.',
+    ],
+  },
+  {
     version: '1.6.103',
     changes: [
       'Sample script: give Dhvani a script you like, and translations into that language are written like it: its kind of words, its sentence shape and its punctuation. Its sentences and facts are never taken. Add it on the Translate card, beside Style: paste it, open a file, or take it from a project.',
