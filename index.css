@@ -308,6 +308,13 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
  */
 /* Plain grey scroll bars, as Resolve's (2026-12-22): the indigo is for what is picked. The standard properties
    are let go so the thin bar below draws, without Windows' arrows. */
+/* A thin track (many of them in a small window): its boxes use all of it, and their one line of words sits in the middle. */
+.ve-pro [data-thin] :is(.top-1.bottom-1) { top: 1px; bottom: 2px; }
+.ve-pro [data-thin] [data-caption-box] { padding-top: 0; line-height: 19px; }
+/* The handles in a clip's top corners that fade it, on V1 and the tracks over it: faint at rest so they are
+   found, clear on the clip under the pointer, the one picked, and one that fades. */
+.fade-handle { width: 11px; height: 11px; border-radius: 2px; background: #fff; border: 1.5px solid #16171a; opacity: .38; transition: opacity .12s; }
+.fade-host:hover .fade-handle, .fade-handle[data-on], .fade-handle:hover { opacity: 1; }
 .ve-pro .custom-scrollbar { scrollbar-width: auto; scrollbar-color: auto; }
 .ve-pro .custom-scrollbar::-webkit-scrollbar { width: 8px; }
 .ve-pro .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }

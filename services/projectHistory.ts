@@ -714,7 +714,12 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('videoMedia')) return listChange(before.videoMedia, after.videoMedia, 'media', 'media', 'media');
   if (changed.includes('subtitleEdits')) return { label: 'Captions', key: 'captions' };
   if (changed.includes('captionStyle')) return { label: 'Caption look', key: 'captionStyle' };
-  if (changed.includes('videoTransform')) return { label: 'V1 transform', key: 'videoTransform' };
+  if (changed.includes('videoTransform')) {
+    // Only its fades, or something else of V1's too.
+    const rest = (t: typeof before.videoTransform) => JSON.stringify({ ...t, fades: undefined, rendered: undefined });
+    const fades = JSON.stringify(before.videoTransform?.fades ?? []) !== JSON.stringify(after.videoTransform?.fades ?? []);
+    return fades && (rest(before.videoTransform) === rest(after.videoTransform) || !before.videoTransform || !after.videoTransform) ? { label: 'V1 fade', key: 'videoFades' } : { label: 'V1 transform', key: 'videoTransform' };
+  }
   if (changed.includes('videoFrame')) return { label: 'Frame', key: 'videoFrame' };
   if (changed.includes('videoMix')) return { label: 'Video sound mix', key: 'videoMix' };
   if (changed.includes('videoRuns')) return { label: 'V1 pieces' };

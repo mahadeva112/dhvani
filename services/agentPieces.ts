@@ -13,10 +13,11 @@ import {
 import { effectSaid, effectsRefused } from './videoEffects.ts';
 import { cleanV1Fx, maskStretch, setV1Fx, type V1Fx, type V1FxSettings } from './v1Fx.ts';
 import { givenMasks, maskSaid } from './clipMasks.ts';
+import { cleanFades, fadesOf, setFade } from './v1Fades.ts';
 import { clampTrim, isMoved, isTrimmed, mainKeys, mainTransform, normalizeVideoMix, type SoundTrack, type TrackSound, type VideoMix, type VideoSpan, type VideoTrim } from './videoEdit.ts';
 import { cutSpans, cutTest, fillersIn, pauseSpan, pausesOf, putAllBack, putBackSpans, removedSeconds, spansOfWords, wordsInOrder, type PlacedWord, type ScriptLine, type ScriptVoice } from './scriptCuts.ts';
 
-type V1Job = Pick<BatchJob, 'videoRuns' | 'videoTrim'>;
+type V1Job = Pick<BatchJob, 'videoRuns' | 'videoTrim'> & { videoTransform?: BatchJob['videoTransform'] };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const seconds = (v: unknown, name: string): number => {
   const n = typeof v === 'number' ? v : NaN;
@@ -31,6 +32,7 @@ export const v1PiecesOf = (job: V1Job, source: number) => piecesOf(runsOf(job.vi
 /** V1 as an AI app reads it: its pieces numbered in order, and the empty stretches between them. */
 export const v1State = (job: V1Job, source: number) => {
   const runs = runsOf(job.videoRuns, source);
+  const faded = cleanFades(mainTransform(job.videoTransform).fades);
   return {
     videoSeconds: r3(source),
     end: r3(runsEnd(runs)),
@@ -41,6 +43,8 @@ export const v1State = (job: V1Job, source: number) => {
       videoFrom: p.from,
       videoTo: r3(p.from + p.end - p.start),
       ...(p.removed && { leftOut: true }),
+      ...(fadesOf(faded, p).in > 0 && { fadeIn: fadesOf(faded, p).in }),
+      ...(fadesOf(faded, p).out > 0 && { fadeOut: fadesOf(faded, p).out }),
       ...(p.si || p.so ? { sound: { start: r3(p.start + (p.si ?? 0)), end: r3(p.end + (p.so ?? 0)) } } : {}),
     })),
     gaps: runGaps(runs),
@@ -60,6 +64,20 @@ export interface PieceOp {
   side?: string;
   ripple?: boolean;
 }
+
+/** V1's own settings with a piece fading in and out for so many seconds; one not given stays as it is. */
+export const fadePiece = (job: V1Job, source: number, given: { piece?: number; fadeIn?: number; fadeOut?: number }): SavedTransform => {
+  const pieces = v1PiecesOf(job, source);
+  const piece = Number.isInteger(given.piece) ? pieces[given.piece! - 1] : pieces.length === 1 ? pieces[0] : undefined;
+  if (!piece) throw new Error(`Give piece, 1 to ${pieces.length}, as action read numbers V1's pieces.`);
+  if (given.fadeIn === undefined && given.fadeOut === undefined) throw new Error('Give fadeIn, fadeOut or both, in seconds (0 for none).');
+  const { fades: was, ...rest } = mainTransform(job.videoTransform);
+  let fades = cleanFades(was);
+  if (given.fadeIn !== undefined) fades = setFade(fades, piece, 'in', Math.max(0, seconds(given.fadeIn, 'fadeIn')));
+  if (given.fadeOut !== undefined) fades = setFade(fades, piece, 'out', Math.max(0, seconds(given.fadeOut, 'fadeOut')));
+  const keys = mainKeys(job.videoTransform);
+  return isMoved(rest) || keys || rest.fx?.length || rest.hdr || rest.rendered?.length || fades.length ? { ...rest, ...(fades.length > 0 && { fades }), ...(keys && { keys }) } : null;
+};
 
 export const pieceEdit = (job: V1Job, source: number, given: PieceOp): PieceEdit => {
   const pieces = v1PiecesOf(job, source);
@@ -152,7 +170,7 @@ export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Recor
   const { fx: _old, ...rest } = t;
   const next = { ...rest, ...(fx.length && { fx }) };
   const keys = mainKeys(raw);
-  return isMoved(next) || keys || fx.length || next.hdr || next.rendered?.length ? { ...next, ...(keys && { keys }) } : null;
+  return isMoved(next) || keys || fx.length || next.fades?.length || next.hdr || next.rendered?.length ? { ...next, ...(keys && { keys }) } : null;
 };
 
 /* ---------- sound ---------- */

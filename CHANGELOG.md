@@ -19,6 +19,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **H.265 10-bit** in Export. Looks are worked out in 12 bits for it and for ProRes, so a graded sky has no steps.
 - **Light copies of the bin's big videos are kept** when Dhvani closes, and any project with the same file has them.
 
+### Video edit: the main video fades, and every track is in sight
+
+- **V1 fades in from black and out to it.** Drag the white handle in a top corner of the video, or of any piece of it, inwards; or set **Fade in** and **Fade out** in the Inspector. Double-click a handle for no fade. Clips over it and the sound stay as they are, and the MP4, single frames and DaVinci get the same fade. A fade goes with its piece when that is moved, trimmed or cut, and In and Out fade where the MP4 starts and ends.
+- **The fade handles are easier to find** on V2 and up too: faint on every clip, clear under the pointer, with the seconds beside them while they are dragged.
+- **Every track is in sight when Video edit opens.** The timeline takes the height its tracks need while the picture keeps about half the window; with less room all tracks get a little smaller together. It stayed at one small height before, which cut V1 in half and hid V2.
+- **What you size by hand stays**: a track's height, the border over the timeline and the divider between the picture's and the sound's tracks, which is now remembered with the project. **Fit tracks** puts all of it back.
+- Thin tracks show their whole wave and their names uncut, and **Original clips** takes one line until there is one.
+- AI apps: `dhvani_app_v1_pieces` has `fade`, and reads each piece's fades.
+
 ### The top bar's menus open in front
 
 - Fixed: in Audio edit the project list and the logo's **Restart now** opened behind the timeline. The top bar now lies over the page on every step, so what opens from it does too.

@@ -15,6 +15,7 @@ import type { TextItem } from '../services/textOverlay';
 import { cropPath, cropSize, type VideoFrame } from '../services/videoFrame';
 import type { VideoLook } from '../services/videoLooks';
 import type { CutFx } from '../services/cutFx';
+import type { PlacedFade } from '../services/v1Fades';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import { useVideoTools, videoToolsMb } from '../services/videoTools';
 
@@ -154,6 +155,8 @@ export const VideoExportWindow: React.FC<{
   looks?: VideoLook[];
   /** Effects on V1's cuts. */
   cutFx?: CutFx[];
+  /** V1's fades, as they play. */
+  v1Fades?: PlacedFade[];
   transform?: ClipTransform | null;
   /** V1's keyframes, on the dub's clock. */
   transformKeys?: ClipKeys | null;
@@ -184,7 +187,7 @@ export const VideoExportWindow: React.FC<{
   queueInfo?: { jobId: string; project: string } | null;
   /** Edit only: no dub, so no lip sync; the sound is the video's own. */
   editOnly?: boolean;
-}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, videoUrl, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, runs = null, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
+}> = ({ auto = null, queueInfo = null, editOnly = false, onClose, loadVideo, videoName, videoUrl, inserts, videoTracks, insertLimit, dub, pauseOnly = false, audioReady, captions, words, style, trim, runs = null, leadIn = 0, length, videoSize, defaultName, mix, texts = [], looks = [], cutFx = [], v1Fades = [], transform = null, transformKeys = null, frame, trackCount = 0, loadTracks, onError }) => {
   /** What the next export starts with: an AI app's or the queue's own, else the last one's. */
   const startWith = (): ExportSettings => {
     const start = auto?.settings ? cleanSettings(auto.settings) : auto?.quality ? { ...DEFAULT_SETTINGS, quality: auto.quality } : readExportSettings();
@@ -359,6 +362,7 @@ export const VideoExportWindow: React.FC<{
       texts,
       looks,
       cutFx,
+      v1Fades,
       transform,
       transformKeys,
       crop: framed && frame ? { width: framed.width, height: framed.height, path: cropPath(frame, videoSize, framed, kept) } : null,

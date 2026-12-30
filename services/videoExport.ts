@@ -11,6 +11,7 @@ import { v1FxDrawn, v1FxForExport, v1SourceTime } from './v1Fx';
 import { layUnder, v1Joins } from './joins';
 import { looksForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
+import type { PlacedFade } from './v1Fades';
 import { personPasses, type PersonPass } from './personLook';
 import { maskVideo } from './maskVideo';
 import { rampSource, rampSteps } from '../server/lib/clipFx.js';
@@ -150,6 +151,7 @@ export const exportVideoMp4 = async ({
   crop = null,
   looks = [],
   cutFx = [],
+  v1Fades = [],
   transform = null,
   transformKeys = null,
   leadIn = 0,
@@ -191,6 +193,8 @@ export const exportVideoMp4 = async ({
   looks?: VideoLook[];
   /** Effects on V1's cuts, on the dub's clock. */
   cutFx?: CutFx[];
+  /** V1 fading in from black and out to it, as placed on its pieces (services/v1Fades.ts). */
+  v1Fades?: PlacedFade[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
   /** Rendered in place: the MP4 comes back as a file, and none is left in the Videos folder. */
@@ -521,6 +525,9 @@ export const exportVideoMp4 = async ({
       looks: looksForExport(looks, trim.start, trim.end),
       ...(personOf().length > 0 && { persons: personOf() }),
       ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.kind !== 'made' && fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
+      ...(v1Fades.some((f) => f.until > trim.start && f.start < trim.end) && {
+        v1Fades: v1Fades.filter((f) => f.until > trim.start && f.start < trim.end).map((f) => ({ ...f, until: Number.isFinite(f.until) ? f.until : trim.end + 1 })),
+      }),
       transform: transform && (isMoved(transform) || hasKeys(transformKeys)) ? transform : null,
       ...(transform?.hdr === 'keep' && { keepHdr: true }),
       // V1's own effects: green screen, glitch, motion blur, speed ramp, stabilise.

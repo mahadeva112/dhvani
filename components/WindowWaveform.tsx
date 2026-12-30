@@ -38,7 +38,9 @@ export const WindowWaveform: React.FC<{
   bright?: boolean;
   /** With `look="clips"`: Audio edit's and Video edit's clips (`timelineClipOf`), with a darker band at the foot for the name. */
   band?: boolean;
-}> = ({ data, from, span, spans, className, look = 'bars', muted = false, bright = false, band = false }) => {
+  /** Off on a thin track: the clips' colours without the band, so the wave has the room. */
+  foot?: boolean;
+}> = ({ data, from, span, spans, className, look = 'bars', muted = false, bright = false, band = false, foot = true }) => {
   const ref = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState(0);
   /** Zoomed in past the finest blocks of audio held as peaks: the samples on screen, read from its file. */
@@ -72,7 +74,7 @@ export const WindowWaveform: React.FC<{
       }
       const gapColor = getComputedStyle(canvas).color;
       if (look === 'clips') {
-        drawClips(ctx, peaks, from, span, spans, gapColor, w, h, dpr, muted, bright, band);
+        drawClips(ctx, peaks, from, span, spans, gapColor, w, h, dpr, muted, bright, band, foot);
         return;
       }
       // Silence leaves the lane blank but for a faint centre guide, as in DaVinci.
@@ -90,7 +92,7 @@ export const WindowWaveform: React.FC<{
         },
       });
     });
-  }, [data, detail, from, span, spans, size, look, muted, bright, band]);
+  }, [data, detail, from, span, spans, size, look, muted, bright, band, foot]);
   return <canvas ref={ref} aria-hidden="true" className={`absolute inset-0 w-full h-full pointer-events-none ${className}`} />;
 };
 
@@ -98,11 +100,11 @@ export const WindowWaveform: React.FC<{
 /** The name band along a clip's foot in Video edit, as the dub's clips have it. */
 const BAND_PX = 16;
 
-const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, span: number, spans: WaveSpan[], gapColor: string, w: number, h: number, dpr: number, muted = false, bright = false, band = false) => {
+const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, span: number, spans: WaveSpan[], gapColor: string, w: number, h: number, dpr: number, muted = false, bright = false, band = false, foot = true) => {
   const to = from + span;
   const x = (t: number) => ((t - from) / span) * w;
   const top = 3;
-  const height = h - 6 - (band ? BAND_PX : 0);
+  const height = h - 6 - (band && foot ? BAND_PX : 0);
   const mid = top + height / 2;
   const hair = 1 / dpr;
   const snap = (y: number) => Math.round(y * dpr) / dpr;
@@ -122,7 +124,7 @@ const drawClips = (ctx: CanvasRenderingContext2D, data: PeakData, from: number, 
     ctx.lineWidth = hair;
     ctx.stroke();
     ctx.clip();
-    if (band) {
+    if (band && foot) {
       ctx.fillStyle = clip.band;
       ctx.fillRect(a, h - 1 - BAND_PX, b - a, BAND_PX);
     }

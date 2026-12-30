@@ -41,7 +41,7 @@ export const MainTransformPanel: React.FC<{
         title="Transform"
         value={keyed ? 'Keyframed' : isMoved(t) ? `${Math.round(t.zoom * 100)} %` : 'Fill'}
         foldable={false}
-        onReset={() => onChange({ ...IDENTITY, ...(t.fx && { fx: t.fx }) }, null)}
+        onReset={() => onChange({ ...IDENTITY, ...(t.fx && { fx: t.fx }), ...(t.fades && { fades: t.fades }), ...(t.hdr && { hdr: t.hdr }), ...(t.rendered && { rendered: t.rendered }) }, null)}
         resetDisabled={!isMoved(t) && !keyed}
         resetTip="Fill the frame again, with no keyframes"
         keyed={keyAllControl(keys, [['zoom', now.zoom], ['x', now.x], ['y', now.y], ['rotation', now.rotation]], playhead, (next, plain = {}) => onChange({ ...t, ...plain }, next), onSeek)}

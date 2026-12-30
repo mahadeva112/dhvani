@@ -37,10 +37,11 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
       'move {piece, to (seconds)}; swap {piece, other}; delete {piece, ripple? (close the gap)}; close_gap {at}; ' +
       'trim {piece, side: start|end|roll (the cut moves, both pieces change), by (seconds, minus is earlier), ripple?}; ' +
       'sound_trim {piece, side: start|end, by} (only its sound: J and L cuts), sound_reset {piece}, sound_meet {piece}; ' +
+      'fade {piece, fadeIn?, fadeOut?} (seconds the picture comes from black and goes to it, 0 for none; V1 only, clips over it and the sound stay); ' +
       'cut_all {at} (cuts every track there); move_after {at, by} (everything from there on, on every track). ' +
       'With Link on, the dub, captions and texts over V1 go along. Read again after each change: the numbers move. Free.',
-    { projectId, action: z.enum(['read', 'move', 'swap', 'delete', 'close_gap', 'trim', 'sound_trim', 'sound_reset', 'sound_meet', 'cut_all', 'move_after']).optional(),
-      piece: z.number().int().min(1).optional(), other: z.number().int().min(1).optional(), to: secs, by: z.number().optional(), at: secs, side: z.enum(['start', 'end', 'roll']).optional(), ripple: z.boolean().optional() });
+    { projectId, action: z.enum(['read', 'move', 'swap', 'delete', 'close_gap', 'trim', 'sound_trim', 'sound_reset', 'sound_meet', 'fade', 'cut_all', 'move_after']).optional(),
+      piece: z.number().int().min(1).optional(), other: z.number().int().min(1).optional(), to: secs, by: z.number().optional(), at: secs, side: z.enum(['start', 'end', 'roll']).optional(), ripple: z.boolean().optional(), fadeIn: z.number().min(0).optional(), fadeOut: z.number().min(0).optional() });
   reg('dhvani_app_v1_effects', 'Effects on the project\'s own video',
     'Motion\'s effects and your own, green screen, glitch, speed ramp, motion blur and stabilising on a stretch of V1 (dhvani_app_clips does it for clips on V2 and up). Without set: what is on. ' +
       'set: {chroma {color, strength 0-1, spill 0-1}, bg {color} (what shows where the green was), glitch {amount 0-1, every (seconds), seed}, motionBlur 0-1, ' +
