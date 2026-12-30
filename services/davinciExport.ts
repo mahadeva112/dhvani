@@ -470,7 +470,10 @@ export const davinciInserts = ({
   const at = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
   let maskedCount = 0;
   // V1's masked stretches lie right over V1, so every clip goes up a track.
-  const over = v1?.masked.length ? 1 : 0;
+  // Other files on V1 go on a track of their own over it, as V1 there is the one video.
+  const lifted = clips.some((c) => insertTrack(c) === 1) ? 1 : 0;
+  const over = (v1?.masked.length ? 1 : 0) + lifted;
+  if (lifted) leftOut.push(`The other files on V1 come in on V${1 + over}, right over V1; ${clips.some((c) => insertTrack(c) > 1) ? 'the tracks above it are higher by one' : 'they cover the video there, as in Dhvani'}`);
   for (const [n, span] of (v1?.masked ?? []).entries()) {
     const length = Math.min(limit, span.end) - span.start;
     if (!(length > 0.04)) continue;
@@ -507,7 +510,7 @@ export const davinciInserts = ({
         start: clip.start,
         from: masked ? 0 : insertFrom(clip),
         length: end - clip.start,
-        enabled: !clip.off && !hidden.has(insertTrack(clip)),
+        enabled: !clip.off && !hidden.has(insertTrack(clip)) && !(videoTracks?.v1Off && insertTrack(clip) === 1),
         speed: masked ? 1 : insertSpeed(clip),
         freeze: !masked && Boolean(clip.freeze),
         opacity: clipOpacity(clip),

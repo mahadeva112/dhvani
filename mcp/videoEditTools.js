@@ -17,7 +17,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
   reg(
     'dhvani_app_clips',
     'Video clips on the timeline',
-    'Reads or changes the clips on V2, V3… in Video edit, as its own buttons do (their own sound follows them). Without change: the clips (id, file, track, ' +
+    'Reads or changes the clips on V2, V3… and other files on V1 (track 1: over the video there, whose sound and dub play on, or in an empty stretch of it) in Video edit, as its own buttons do (their own sound follows them). Without change: the clips (id, file, track, ' +
       'start, end, from, speed…), the Media bin, V1\'s pieces and cuts, and the video tracks. change.op is one of: move {clipId, start?, track?}, ' +
       'trim {clipId, edge: start|end, at}, split {clipId, at}, join {clipId} (with the touching piece after it), speed {clipId, speed 0.25-4}, ' +
       'freeze {clipId, at} (a 2 s freeze frame there), delete {clipId, ripple?}, set {clipId, fadeIn?, fadeOut?, blend?: normal|screen|multiply|overlay|add, ' +
@@ -67,7 +67,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'dhvani_app_add_clip',
     'Put a clip on the timeline',
     'Audio files go on a new track in a synced project; several sounds, or pickup lines, go side by side on one track with dhvani_app_track_clips. Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
-      'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 2 is V2 (the first free one above it is used when ' +
+      'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 1 is V1 (it covers the video there, or fills an empty stretch), 2 is V2 (the first free one above it is used when ' +
       'it is taken). from and length select part of a video or audio file; seconds sets how long a picture shows (5 by default). A video\'s own sound goes on a track of its own. Free.',
     {
       projectId,
@@ -76,7 +76,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
       mediaId: z.string().optional(),
       still: z.enum(['solid', 'blur']).optional(),
       color: z.string().optional(),
-      track: z.number().int().min(2).optional(),
+      track: z.number().int().min(1).optional(),
       from: z.number().min(0).optional(),
       length: z.number().positive().optional(),
       seconds: z.number().positive().optional(),

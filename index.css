@@ -448,6 +448,9 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge] > [data-clip-count] { position: absolute; left: calc(0.75rem + var(--patch)); top: 46px; line-height: 14px; }
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-badge="A1"]::before,
 :is(.ve-pro, .et-panel) .pro-heads .calm-row[data-live] > :is(span, button).font-mono { color: #f6c1c5; background: #4a2328; box-shadow: inset 0 0 0 1px #6b2e35; }
+/* New video goes on this track (a click on its number). */
+:is(.ve-pro, .et-panel) .pro-heads .calm-row > button[data-dest].font-mono { color: #fff; background: var(--color-indigo-500); box-shadow: none; }
+.pro-heads .calm-row > button.font-mono:not([data-dest]):hover { box-shadow: inset 0 0 0 1px var(--color-slate-400); }
 /* Picture, caption and text heads: one row when short; on a track tall enough, the name drops under a hairline. */
 :is(.ve-pro, .et-panel) .pro-heads .calm-row:not([data-badge]) { padding-left: calc(0.75rem + var(--patch)); flex-wrap: wrap; align-content: flex-start; padding-top: 1px; container-type: size; }
 /* A track made small never stacks its words on each other: what has no room hides (user, 2026-12-18). */

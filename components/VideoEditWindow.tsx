@@ -76,6 +76,7 @@ import { contentSpan, nestKey } from '../services/nested';
 import { Layers2 } from 'lucide-react';
 import { TakesCard } from './ClipTakes';
 import { v1Gaps } from '../services/clipFill';
+import { onV1, openGaps, ownStretches } from '../services/v1Clips';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 import { clearPreviewCache } from '../services/comp/item'
 import { IconMark, IconsPage, useIcons } from './IconsPage';
@@ -1736,6 +1737,8 @@ export const VideoEditWindow: React.FC<{
   const chatPicked = useSyncExternalStore(chatStore.subscribe, () => chatStore.get().picked);
   const chatShown = panels.chat ? chatDrafts : NO_DRAFTS;
   const pickChatDraft = useRef((_id: string) => {});
+  /** A piece or a clip on V1 in its neighbour's place; `pick`: the piece stays picked. */
+  const swapOnV1 = useRef((_span: VideoSpan, _way: 1 | -1, _pick?: boolean): boolean => false);
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation, {
     fileByKey: (key) => media.find((m) => mediaKey(m.file) === key)?.file,
     keepFile: (file) => void keepInBin(file),
@@ -1744,6 +1747,8 @@ export const VideoEditWindow: React.FC<{
     onAdjust: (clip) => adjustment.current(clip.start, videoInsertEnd(clip, insertLimit)),
     whole: () => wholeMenu.current(clock.getLiveTime?.() ?? clock.currentTime, 'at the playhead'),
     gaps: () => v1Gaps(runs),
+    // On V1 itself: its own pieces, and what goes along when it opens or closes. Not inside a nested timeline, whose V1 is the one outside.
+    v1: onArrangeV1 && { pieces: piecesOf(runsOf(runs, duration), null), how: { source: duration, length, link: captionsLinked }, swap: (span, way) => swapOnV1.current(span, way) },
     nest: timelines?.nests && {
       of: (file) => insertsAll.current.find((c) => c.nest && mediaKey(c.file) === mediaKey(file))?.nest,
       canOpen: (clip) => Boolean(clip.nest && timelines.nests!.has(clip)),
@@ -1768,7 +1773,7 @@ export const VideoEditWindow: React.FC<{
     appending.current = true;
     const pending = item.kind === 'audio'
       ? dubActions.current?.addAudio(item.file, length)
-      : insertLane.importFiles([item.file], length, undefined, [item.sub ?? null]);
+      : insertLane.importFiles([item.file], length, insertLane.dest ?? (onArrangeV1 ? 1 : undefined), [item.sub ?? null]);
     Promise.resolve(pending).catch((error) => setEditNote(String(error))).finally(() => {
       appending.current = false;
       setAppendQueue(queue => queue.slice(1));
@@ -2514,13 +2519,15 @@ export const VideoEditWindow: React.FC<{
   const [v1Pick, setV1Pick] = useState<VideoSpan | null>(null);
   const pieces = useMemo(() => piecesOf(v1Runs, trimNow), [v1Runs, JSON.stringify([trimNow.splits, trimNow.removed])]);
   const shots = useMemo(() => shotsOf(pieces, looks), [pieces, looks]);
-  const gaps = useMemo(() => runGaps(v1Runs), [v1Runs]);
+  const gaps = useMemo(() => openGaps(runGaps(v1Runs), inserts), [v1Runs, inserts]);
+  /** V1's clips of other files where they stand by themselves: a piece goes round them, and is swapped with them. */
+  const ownOnV1 = useMemo(() => ownStretches(inserts, v1Runs.map((r) => ({ start: r.at, end: r.at + r.to - r.from }))), [v1Runs, inserts]);
   /** V1's fades, as they play on its pieces between In and Out. */
   const v1Placed = useMemo(() => placeFades(v1.fades, pieces, trimmed ? trimNow : {}), [JSON.stringify(v1.fades), pieces, trimmed, trimNow.start, trimNow.end]);
   /** Every cut on V1: the Blade's, and where pieces from different places in the video meet. */
   const v1CutTimes = useMemo(() => cutsOf(v1Runs, trimNow.splits), [v1Runs, JSON.stringify(trimNow.splits)]);
   /** V1 is in pieces that can be moved: cut by the Blade, or moved before. */
-  const inPieces = Boolean(onArrangeV1) && (pieces.length > 1 || gaps.length > 0);
+  const inPieces = Boolean(onArrangeV1) && (pieces.length > 1 || runGaps(v1Runs).length > 0);
   const v1PickNow = focus === 'main' && v1Pick && pieces.some((p) => Math.abs(p.start - v1Pick.start) < 1e-6 && Math.abs(p.end - v1Pick.end) < 1e-6) ? v1Pick : null;
   /** The cut pieces as a key, so the lanes draw again only when they change. */
   /** An empty stretch of V1 picked: Delete closes it. */
@@ -2620,17 +2627,41 @@ export const VideoEditWindow: React.FC<{
     },
   };
   /** Ctrl + Shift + , and . : the picked piece of V1 in its neighbour's place. */
-  const swapV1 = (way: 1 | -1) => {
-    const n = pieces.findIndex((p) => v1PickNow && Math.abs(p.start - v1PickNow.start) < 1e-3);
-    const [a, b] = way === 1 ? [pieces[n], pieces[n + 1]] : [pieces[n - 1], pieces[n]];
+  /** V1's lane with the clips of other files on it: drawn apart from the video, so a drag of one redraws only them. */
+  const withV1Clips = (lane: ExtraLane): ExtraLane => {
+    const over = lane.key === 'video' ? insertLane.onV1 : null;
+    if (!over) return lane;
+    const own = inserts.filter(onV1).map((c) => ({ start: c.start, end: videoInsertEnd(c, insertLimit), id: c.id }));
+    return {
+      ...lane,
+      // A video dropped on V1 stands there.
+      fileDrop: 'video',
+      videoTrack: 1,
+      pick: 'c',
+      bars: [...(lane.bars ?? []), ...own],
+      render: (at) => (
+        <>
+          {lane.render(at)}
+          {over(at)}
+        </>
+      ),
+    };
+  };
+  const swapV1 = (way: 1 | -1) => Boolean(v1PickNow) && swapOnV1.current(v1PickNow!, way, true);
+  swapOnV1.current = (span, way, pick = false) => {
+    const row = [...pieces, ...ownOnV1].sort((p, q) => p.start - q.start);
+    const n = row.findIndex((p) => Math.abs(p.start - span.start) < 1e-3);
+    const [a, b] = way === 1 ? [row[n], row[n + 1]] : [row[n - 1], row[n]];
     if (n < 0 || !onArrangeV1) return false;
     if (!a || !b) {
       setEditNote(`There is no piece of V1 ${way === 1 ? 'after' : 'before'} it.`);
       return true;
     }
-    const len = pieces[n].end - pieces[n].start;
+    const len = row[n].end - row[n].start;
     const start = way === 1 ? b.end - len : a.start;
-    arrange(swapMap(a, b), 'Swap two pieces of V1', { start: Math.round(start * 1000) / 1000, end: Math.round((start + len) * 1000) / 1000 });
+    const to = { start: Math.round(start * 1000) / 1000, end: Math.round((start + len) * 1000) / 1000 };
+    if (pick) arrange(swapMap(a, b), 'Swap two pieces of V1', to);
+    else onArrangeV1(swapMap(a, b), { source: duration, length, link: captionsLinked }, 'Swap two pieces of V1');
     setEditNote(`Swapped with the piece ${way === 1 ? 'after' : 'before'} it.${along}`);
     return true;
   };
@@ -3235,6 +3266,7 @@ export const VideoEditWindow: React.FC<{
           <V1Pieces
             clock={laneClock}
             pieces={pieces}
+            others={ownOnV1}
             gaps={gaps}
             picked={v1PickNow}
             pickedGap={gapPickNow}
@@ -3831,9 +3863,10 @@ export const VideoEditWindow: React.FC<{
         color: '#8b5cf6',
         // Right-click: add a track above V1 (the menu only sets state, so an older copy of it is as good).
         onHeadMenu: (e) => insertLane.openTrackMenu(e, 1),
+
         head: (
           <>
-            <span className="font-mono text-[10.5px] font-semibold text-slate-200">V1</span>
+            {insertLane.v1Badge}
             <span className={`truncate flex-1 ${v1Off ? 'text-slate-500' : ''}`} title={video.name}>Video</span>
             <button
               type="button"
@@ -4217,7 +4250,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, gaps, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked]);
+  }, [pieces, gaps, ownOnV1, insertLane.dest, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -7822,7 +7855,7 @@ export const VideoEditWindow: React.FC<{
               {source&&<button type="button" title="Return to original" onClick={()=>setSource(null)}><X/></button>}</div>
               <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!motionItem} named file={source?.file} sourceUrl={programVideo.url}
                 marks={sourceMarks[sourceId]??{in:0,out:null}} onMarks={value=>setSourceMarks(m=>({...m,[sourceId]:value}))}
-                track={insertLane.picked?insertTrack(insertLane.picked):2} busy={insertLane.status==='Reading video and audio…'}
+                track={insertLane.dest??(insertLane.picked?insertTrack(insertLane.picked):2)} busy={insertLane.status==='Reading video and audio…'}
                 onPlace={placeSource} onPreview={insertLane.previewFill} at={sourceAt} onSubclip={(from,to)=>void makeSubclip(from,to)}/></div>
             </section>}
             {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
@@ -8346,7 +8379,7 @@ export const VideoEditWindow: React.FC<{
                     file={source.file}
                     marks={sourceMarks[source.id] ?? { in: 0, out: null }}
                     onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
-                    track={insertLane.picked ? insertTrack(insertLane.picked) : 2}
+                    track={insertLane.dest ?? (insertLane.picked ? insertTrack(insertLane.picked) : 2)}
                     busy={insertLane.status === 'Reading video and audio…'}
                     onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode).then(() => (mode === 'fit' || mode === 'replace') && showProgram())}
                     onPreview={insertLane.previewFill}
@@ -8458,7 +8491,7 @@ export const VideoEditWindow: React.FC<{
               split={()=>insertLane.splitPicked()} change={next=>onInsertsChange(next,insertLimit,undefined,{linked:true})}/>}
             <CrashGuard name="The timeline">
             {renderTimeline(
-              [...insertLane.lanes, ...lanes]
+              [...insertLane.lanes, ...lanes.map(withV1Clips)]
                 .map((lane, n) => ({ lane, n }))
                 .sort((a, b) => laneRank(a.lane) - laneRank(b.lane) || a.n - b.n)
                 .map(({ lane }) => lane),

@@ -4972,7 +4972,7 @@ export const SyncEditTimeline: React.FC<{
     e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(MEDIA_DRAG_TYPE);
   const droppedVideoTrack = (e: React.DragEvent) => {
     const track = Number((e.target as HTMLElement).closest('[data-video-track]')?.getAttribute('data-video-track'));
-    return Number.isFinite(track) && track >= 2 ? track : undefined;
+    return Number.isFinite(track) && track >= 1 ? track : undefined;
   };
   const onFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
@@ -7620,7 +7620,7 @@ export const SyncEditTimeline: React.FC<{
             >
               <div ref={zoom.strip} className="absolute inset-0">
                 {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt, far: laneFar })}
-                {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
+                {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined ? lane.videoTrack !== 1 : fileDrop.videoTrack === lane.videoTrack) && (
                   <>
                     <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
                     {onScreen(fileDrop.at, fileDrop.at) && (
@@ -7825,7 +7825,7 @@ export const SyncEditTimeline: React.FC<{
                 ) : fileDrop ? (
                   <>
                     <FileAudio className="w-3.5 h-3.5 text-indigo-300" />
-                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
+                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}${fileDrop.videoTrack === 1 ? ', over the video' : ''}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
                     <span className="text-slate-400">
                       · at {formatTime(fileDrop.at)}
                       {fileDrop.snapped ? ` (${fileDrop.snapped})` : ''}

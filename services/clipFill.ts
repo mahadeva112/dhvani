@@ -1,5 +1,6 @@
 import { shiftMasks } from './clipMasks.ts';
 import { MAX_SPEED, MIN_SPEED, insertSpeed, insertTrack, keyBase, openStretchAt, shiftKeys, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
+import { openGaps } from './v1Clips.ts';
 
 /*
  * Replace and Fit to Fill (Resolve's F11 and Shift + F11): a stretch of a file
@@ -19,7 +20,8 @@ export interface FillSpot {
 /**
  * What Replace and Fit to Fill go into: the picked clip, else the gap the
  * playhead is in on the lowest unlocked track that has one (a clip after it
- * closes it), else V1's own gap there, filled on the first track with room.
+ * closes it), else V1's own gap there, filled on V1 itself, or on the first
+ * track with room when a clip is there.
  */
 export const fillSpot = (
   clips: VideoInsert[],
@@ -30,14 +32,15 @@ export const fillSpot = (
 ): FillSpot | null => {
   const chosen = clips.find((c) => c.id === picked);
   if (chosen) return locked.includes(insertTrack(chosen)) ? null : { track: insertTrack(chosen), start: chosen.start, end: videoInsertEnd(chosen, limit), clip: chosen };
-  const tracks = [...new Set(clips.map(insertTrack))].sort((a, b) => a - b).filter((n) => !locked.includes(n));
+  const tracks = [...new Set(clips.map(insertTrack))].sort((a, b) => a - b).filter((n) => n > 1 && !locked.includes(n));
   for (const track of tracks) {
     const open = openStretchAt(clips, [], t, limit, track);
     if (open && clips.some((c) => insertTrack(c) === track && Math.abs(c.start - open.end) < 0.002)) return { track, ...open, clip: null };
   }
-  const gap = gaps.find((g) => t >= g.start - 1e-6 && t < g.end - 1e-6 && g.end - g.start >= 0.1);
+  // A clip on V1 fills its part of the gap.
+  const gap = openGaps(gaps, clips).find((g) => t >= g.start - 1e-6 && t < g.end - 1e-6 && g.end - g.start >= 0.1);
   if (!gap) return null;
-  for (let track = 2; ; track++) {
+  for (let track = 1; ; track++) {
     if (locked.includes(track) || clips.some((c) => insertTrack(c) === track && c.start < gap.end - 1e-6 && videoInsertEnd(c, limit) > gap.start + 1e-6)) continue;
     return { track, start: ms(gap.start), end: ms(gap.end), clip: null };
   }

@@ -582,6 +582,8 @@ export interface VideoTracks {
   locked?: number[];
   /** V1's picture turned off: black under the clips, here, in the MP4 and in Resolve; its sound and the dub stay. */
   v1Off?: boolean;
+  /** Where new video goes, picked on a track's number (1 is V1); unset: the picked clip's track, else V2. */
+  dest?: number;
   /** ST1 turned off on its head, as DaVinci's subtitle track: no captions in the preview or the MP4. */
   captionsOff?: boolean;
   /** What a subtitle does where a copied animation lies over it (services/captionUnder.ts); it moves up unless told otherwise. */
@@ -593,7 +595,8 @@ export interface VideoTracks {
 /** The shortest a clip can be trimmed to, seconds. */
 export const MIN_INSERT_SECONDS = 0.1;
 
-export const insertTrack = (clip: VideoInsert): number => Math.max(2, Math.round(clip.track ?? 2));
+/** Its track: 2 is V2, and 1 is V1, where a clip of another file stands in an empty stretch or over the video (services/v1Clips.ts). */
+export const insertTrack = (clip: VideoInsert): number => Math.max(1, Math.round(clip.track ?? 2));
 export const insertFrom = (clip: VideoInsert): number => Math.max(0, clip.from ?? 0);
 export const insertLength = (clip: VideoInsert): number =>
   clip.freeze
@@ -613,7 +616,7 @@ export const topVideoTrack = (clips: VideoInsert[], tracks?: VideoTracks | null)
 /** The clips drawn in the picture, bottom track first, so each covers the ones under it. */
 export const visibleInserts = (clips: VideoInsert[], tracks?: VideoTracks | null): VideoInsert[] => {
   const hidden = new Set(tracks?.hidden ?? []);
-  return clips.filter((clip) => !clip.off && !hidden.has(insertTrack(clip))).sort((a, b) => insertTrack(a) - insertTrack(b) || a.start - b.start);
+  return clips.filter((clip) => !clip.off && !hidden.has(insertTrack(clip)) && !(tracks?.v1Off && insertTrack(clip) === 1)).sort((a, b) => insertTrack(a) - insertTrack(b) || a.start - b.start);
 };
 
 /** The clip on top at `time`: the highest track's. */
@@ -634,7 +637,7 @@ const fits = (clip: VideoInsert, clips: VideoInsert[], limit: number) => {
 
 /** Place a clip at `at`, on `track` when given. Moving it can reveal more of the file at the timeline's end. Null where it would cover another clip on that track. */
 export const placeVideoInsert = (clip: VideoInsert, at: number, clips: VideoInsert[], limit: number, track?: number): VideoInsert | null => {
-  const next = { ...clip, start: Math.max(0, ms(at)), ...(track !== undefined && { track: Math.max(2, Math.round(track)) }) };
+  const next = { ...clip, start: Math.max(0, ms(at)), ...(track !== undefined && { track: Math.max(1, Math.round(track)) }) };
   return fits(next, clips, limit) ? next : null;
 };
 
@@ -855,7 +858,7 @@ export const freeVideoTrack = (clip: VideoInsert, clips: VideoInsert[], limit: n
   for (const other of clips) {
     if (other.id !== clip.id && other.start < end && videoInsertEnd(other, limit) > clip.start) occupied.add(insertTrack(other));
   }
-  let track = Number.isFinite(from) ? Math.max(2, Math.round(from)) : 2;
+  let track = Number.isFinite(from) ? Math.max(1, Math.round(from)) : 2;
   while (occupied.has(track)) track++;
   return track;
 };

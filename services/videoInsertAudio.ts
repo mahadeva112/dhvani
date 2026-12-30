@@ -1,6 +1,6 @@
 import type { BatchJob } from '../types';
 import { AUDIO_CLIP_PREFIX, trackLane, type AudioFileRecord, type AudioTrack, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
-import { insertFrom, insertSpeed, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
+import { insertFrom, insertSpeed, insertTrack, videoInsertEnd, type VideoInsert } from './videoEdit.ts';
 
 export interface VideoInsertAudio {
   record: AudioFileRecord;
@@ -14,10 +14,14 @@ export interface VideoInsertChange {
   splitFrom?: Record<string, string>;
   /** Clips cut and pasted back, by new id: the sound the cut one had and its track, as the cut one is no longer there to copy it from. */
   sounds?: Record<string, { edit: SyncLineEdit; track: AudioTrack }>;
+  /** V1 opened for a clip put into it, or closed where one was (services/v1Clips.ts changeOnV1). */
+  v1?: import('./v1Clips').V1Change;
 }
 
 export type ChangeVideoInserts = (clips: VideoInsert[], limit: number, audio?: VideoInsertAudio[], change?: VideoInsertChange) => void;
 
+/** The one track the sounds of V1's clips are on, however many there are: they follow each other. */
+export const V1_SOUND = 'V1 clips';
 export const videoInsertClipKey = (id: string) => `${AUDIO_CLIP_PREFIX}video:${id}`;
 const close = (a: number, b: number) => Math.abs(a - b) < 0.001;
 
@@ -73,7 +77,8 @@ export const updateVideoInserts = (
       if (clip.detached || held(edit)) continue;
       delete edits[key];
       const used = new Set(Object.values(edits).map((other) => other.audio?.track));
-      const remaining = tracks.filter((track) => track.videoInsertId !== clip.id || used.has(track.id));
+      // Its own track goes with it, and one it shared once nothing is left there.
+      const remaining = tracks.filter((track) => !track.videoInsertId || (track.videoInsertId !== clip.id && track.id !== edit?.audio?.track) || used.has(track.id));
       audioChanged ||= Boolean(edit) || remaining.length !== tracks.length;
       tracks = remaining;
       continue;
@@ -136,9 +141,12 @@ export const updateVideoInserts = (
     if (parts.length === 0) continue;
     const id = `video:${clip.id}`;
     const name = clip.file.name.replace(/\.[^.]+$/, '').trim() || clip.file.name;
-    const track: AudioTrack = { id, name: `${name} audio`, color: '#a78bfa', gainDb: 0, place: 'top', videoInsertId: clip.id };
-    tracks = [...tracks, track];
-    edits[key] = { audio: { file: file.id, track: id }, parts, locked: true };
+    const v1 = insertTrack(clip) === 1;
+    const clear = (t: AudioTrack) =>
+      Object.values(edits).every((e) => e.audio?.track !== t.id || e.parts.every((p) => p.start >= parts[0].start + (parts[0].to - parts[0].from) / parts[0].rate - 1e-3 || p.start + (p.to - p.from) / p.rate <= parts[0].start + 1e-3));
+    const shared = v1 ? tracks.find((t) => t.videoInsertId && t.name === V1_SOUND && !locked.has(trackLane(t.id)) && clear(t)) : undefined;
+    if (!shared) tracks = [...tracks, { id, name: v1 ? V1_SOUND : `${name} audio`, color: '#a78bfa', gainDb: 0, place: 'top', videoInsertId: clip.id }];
+    edits[key] = { audio: { file: file.id, track: shared?.id ?? id }, parts, locked: true };
     audioChanged = true;
   }
 

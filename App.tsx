@@ -498,8 +498,9 @@ import {
 } from './services/voiceChangeService';
 import type { VoiceEffect } from './services/voiceEffects';
 import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
-import { runsEnd, soundRuns, type TimeMap } from './services/v1Runs';
+import { runsEnd, soundRuns, type TimeMap, piecesOf, runsOf } from './services/v1Runs';
 import { type ArrangeHow, arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
+import { changeOnV1, onV1, ownStretches } from './services/v1Clips';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
@@ -4732,7 +4733,10 @@ export default function App() {
       const buffers = Object.fromEntries(audio.map(({ record, buffer }) => [record.id, buffer]));
       setTrackBuffers((all) => ({ ...all, ...buffers }));
     }
-    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, audio.map(({ record }) => record), change), { label: 'Edit video clips' });
+    const records = audio.map(({ record }) => record);
+    // Put into V1, or closed up on it: the dub goes along, so it is made again when it changed.
+    if (change?.v1) return handleWholeEdit((job) => ({ updates: changeOnV1(job, clips, limit, records, change, change.v1!), render: change.v1!.link }), change.v1.open ? 'Insert on V1' : 'Ripple delete on V1');
+    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, records, change), { label: 'Edit video clips' });
   };
 
   /** A video insert's audio mute is saved and follows the track into exports. */
@@ -8364,6 +8368,15 @@ export default function App() {
           return { clips: clipsState({ ...now, videoInserts: next }, limit).clips };
         }
         const { clips, change, note } = changeClip(now.videoInserts ?? [], args.change as ClipOp, limit, now.videoTracks, () => crypto.randomUUID());
+        const op = args.change as ClipOp;
+        const gone = op.op === 'delete' && op.ripple ? (now.videoInserts ?? []).find((c) => c.id === op.clipId && onV1(c)) : undefined;
+        if (gone) {
+          // Off V1 itself: all of V1 closes up, as its own button does.
+          const source = sourceDurationOf(now);
+          const close = ownStretches([gone], piecesOf(runsOf(now.videoRuns, source), null));
+          aiLiveRef.current.handleVideoInsertsChange((now.videoInserts ?? []).filter((c) => c !== gone), limit, [], { linked: true, v1: { source, length: limit, link: true, close } });
+          return { clips: clipsState({ ...now, ...(queueRef.current.find((j) => j.id === job.id) ?? {}) }, limit).clips };
+        }
         aiLiveRef.current.handleVideoInsertsChange(clips, limit, [], change);
         return { ...(note ? { note } : {}), clips: clipsState({ ...now, videoInserts: clips }, limit).clips };
       }
