@@ -35,7 +35,7 @@ import { validateAlignedWords, measureWordTiming } from './syncWordTiming.js';
 import { sourcePausesOf } from './sourcePauses.js';
 import { joinForSpeaker } from './joinPresets.js';
 import { isEarlyLine, protectedEndOf } from './lineEnds.js';
-import { sourcePauseCuts } from './sourceCuts.js';
+import { pausesKeptAt, sourcePauseCuts } from './sourceCuts.js';
 import { kindOf, pauseFloor, linePauses, chunkLine } from './chunkSync.js';
 import { takeDiffers } from './takeChecks.js';
 import { readStoredClip, storeClip } from './clipStore.js';
@@ -757,41 +757,6 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   const sourcePauseTrimmed = new Map();
   const pauseTrimmed = new Map();
   const pauseCuts = new Map();
-  units.forEach((_, i) => {
-    // A locked line is cut exactly as the sync it was edited on cut it, whatever the settings now say.
-    if (lockOf[i]) {
-      const { cuts, crossfade } = lockOf[i];
-      if (cuts.length === 0) return;
-      const samples = applyCuts(clips[i].samples, cuts, Math.round(crossfade * sampleRate));
-      const removed = (clips[i].samples.length - samples.length) / sampleRate;
-      clips[i] = { ...clips[i], samples, speech: clips[i].speech - removed };
-      pauseTrimmed.set(i, removed);
-      pauseCuts.set(i, cuts);
-      return;
-    }
-    if (!clips[i]) return;
-    // With Chunk sync a line that runs long gives up the pauses between its chunks instead;
-    // a pause the original never made goes all the same, chunk or no chunk.
-    const excess = join.shortenPauses && !chunked ? Math.max(0, overflow(i)) : 0;
-    // A line given commas to last longer keeps the pauses they make while it has the time for them.
-    const spare = commasOf[i].length > 0 && overflow(i) <= 0;
-    const source = sourcePauses[i] && !spare ? { lead: clips[i].lead, speech: clips[i].speech, pauses: sourcePauses[i], keep: join.unmatchedPause } : null;
-    if (excess <= 0 && !source) return;
-    const { samples, removed, cuts, matched } = shortenPauses(clips[i].samples, sampleRate, excess, {
-      minPause: join.minInnerPause,
-      maxTake: join.maxPauseTake,
-      crossfade: join.spliceCrossfade,
-      protectAbove: join.preserveLongPauses ? join.protectedPause : Infinity,
-      source,
-    });
-    if (removed > 0) {
-      clips[i] = { ...clips[i], samples, speech: clips[i].speech - removed };
-      pauseTrimmed.set(i, removed);
-      pauseCuts.set(i, cuts);
-      if (matched > 0) sourcePauseTrimmed.set(i, matched);
-    }
-  });
-
   /**
    * Line `samples`' words, by forced alignment, checked to cover `text`; from
    * the cache when this take was aligned before. For line `i` as it stands,
@@ -830,6 +795,55 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     if (voicedKey) rememberWords(voicedKey, wordsBeforeCuts(checked, cuts, sampleRate));
     return checked;
   };
+
+  /** By line: the voice's pauses the original has too, by the words they follow (pausesKeptAt), for Match source pauses to leave. */
+  const keptPauses = new Map();
+  const shortenLine = (i) => {
+    // A locked line is cut exactly as the sync it was edited on cut it, whatever the settings now say.
+    if (lockOf[i]) {
+      const { cuts, crossfade } = lockOf[i];
+      if (cuts.length === 0) return;
+      const samples = applyCuts(clips[i].samples, cuts, Math.round(crossfade * sampleRate));
+      const removed = (clips[i].samples.length - samples.length) / sampleRate;
+      clips[i] = { ...clips[i], samples, speech: clips[i].speech - removed };
+      pauseTrimmed.set(i, removed);
+      pauseCuts.set(i, cuts);
+      return;
+    }
+    if (!clips[i]) return;
+    // With Chunk sync a line that runs long gives up the pauses between its chunks instead;
+    // a pause the original never made goes all the same, chunk or no chunk.
+    const excess = join.shortenPauses && !chunked ? Math.max(0, overflow(i)) : 0;
+    // A line given commas to last longer keeps the pauses they make while it has the time for them.
+    const spare = commasOf[i].length > 0 && overflow(i) <= 0;
+    const source = sourcePauses[i] && !spare ? { lead: clips[i].lead, speech: clips[i].speech, pauses: sourcePauses[i], keep: join.unmatchedPause, kept: keptPauses.get(i) } : null;
+    if (excess <= 0 && !source) return;
+    const { samples, removed, cuts, matched } = shortenPauses(clips[i].samples, sampleRate, excess, {
+      minPause: join.minInnerPause,
+      maxTake: join.maxPauseTake,
+      crossfade: join.spliceCrossfade,
+      protectAbove: join.preserveLongPauses ? join.protectedPause : Infinity,
+      source,
+    });
+    if (removed > 0) {
+      clips[i] = { ...clips[i], samples, speech: clips[i].speech - removed };
+      pauseTrimmed.set(i, removed);
+      pauseCuts.set(i, cuts);
+      if (matched > 0) sourcePauseTrimmed.set(i, matched);
+    }
+  };
+  // Lines the original pauses in are timed word by word to be cut there (chunkWords below): timed as voiced, before any
+  // pause is taken out, the words also say which of the voice's pauses are the original's. A line that can't be timed goes by position.
+  await mapLimit(units.map((_, i) => i).filter((i) => clips[i] && !lockOf[i] && sourcePauses[i] && autoCuts[i].length > 0), 6, async (i) => {
+    checkCancelled();
+    try {
+      keptPauses.set(i, pausesKeptAt(autoCuts[i], await alignedWords(clips[i].samples, units[i].text, i), sampleRate));
+    } catch {
+      checkCancelled();
+    }
+  });
+  checkCancelled();
+  units.forEach((_, i) => shortenLine(i));
 
   // A line still too long once its pauses are shortened tightens its silences:
   // its tail, then the pauses between its words, measured against its own
