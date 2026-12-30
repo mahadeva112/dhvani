@@ -8080,7 +8080,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
             {/* Voice, once synced: a window from the Voice button on the player's row. Before the first sync it is on the Dub settings card. */}
             {report && (
-              <CenteredPanel open={voiceOpen} onClose={() => !isVoicePickerOpen && setVoiceOpen(false)} label="Voice and delivery" className="max-w-[44rem]" layerClassName="z-40">
+              <CenteredPanel open={voiceOpen} onClose={() => !isVoicePickerOpen && setVoiceOpen(false)} label="Voice and delivery" className="max-w-[44rem]" layerClassName="z-[47]">
                 <div className="flex items-center gap-3 px-4 sm:px-5 pt-4 pb-3">
                   <span className="min-w-0 flex-1">
                     <h2 className="text-[15px] font-semibold text-slate-100">Voice and delivery</h2>

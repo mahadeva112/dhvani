@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.0',
+    changes: [
+      'In Audio edit, the project list and the box with Restart now open in front of the timeline. They used to open behind it. The same goes for every menu of the top bar, on every step.',
+    ],
+  },
+  {
     version: '1.6.105',
     changes: [
       'Voice commas: a line the voice would finish well before the original is read with commas only the voice hears, so it stops where the original does and Sync spreads it over the original’s time. Your script and subtitles never get them, and no word changes.',

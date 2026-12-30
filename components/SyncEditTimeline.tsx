@@ -1199,7 +1199,9 @@ const TimelineDisclosure: React.FC<{
     const anchor = trigger.current.getBoundingClientRect();
     const menu = panel.current;
     const below = window.innerHeight - anchor.bottom - 14;
-    const above = anchor.top - 14;
+    // Up to the app's bar, which lies over the page and would hide the menu's top.
+    const bar = document.getElementById('app-header')?.getBoundingClientRect().bottom ?? 0;
+    const above = anchor.top - 14 - Math.max(0, bar);
     const height = menu.scrollHeight + 2;
     const flip = height > below && above > below;
     const available = Math.max(0, flip ? above : below);

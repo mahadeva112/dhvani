@@ -201,7 +201,7 @@ export const DubCheckWindow: React.FC<
       onClose={onClose}
       label="Check the dub"
       // Under the retake window (z-50), so Takes opens over it and the list stays where it was.
-      layerClassName="z-[45]"
+      layerClassName="z-[47]"
       className="max-w-[1240px] h-[min(820px,100%)] !overflow-hidden"
     >
       <header className="flex items-center gap-3 px-5 pt-4 pb-3 border-b border-edge shrink-0">

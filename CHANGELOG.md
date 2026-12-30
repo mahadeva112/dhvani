@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The top bar's menus open in front
+
+- Fixed: in Audio edit the project list and the logo's **Restart now** opened behind the timeline. The top bar now lies over the page on every step, so what opens from it does too.
+- **Voice and delivery** and **Check the dub** open over the top bar, and a timeline menu that opens upwards stops below it.
+
 ### Voice commas: short lines last as long as the original
 
 - **A line the voice would read in under 85% of the original's time gets commas only the voice hears**, before anything is voiced. The voice stops there, and Sync cuts the line at the stop and spreads it over the original's time. They go where the original speaker pauses, then at phrase ends (Indian languages), and never more than the line has time for. The script, the subtitles and the exports have none, and no word changes.

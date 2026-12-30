@@ -794,7 +794,9 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
   const languagesAndLength = `${sourceLanguage || 'Auto'} to ${targetLanguage || DEFAULT_TARGET_LANGUAGE}${mediaDuration ? ` · ${formatClock(mediaDuration)}` : ''}`;
 
   return (
-    <header id="app-header" className={`relative ${editing ? 'z-[46]' : 'z-20'} w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none`}>
+    // Over whatever a page holds (z-45 at most) on every step: what hangs from the bar (the projects, the logo's
+    // Restart, a step's menus) opens inside its layer. Windows over the whole page start at z-47.
+    <header id="app-header" className="relative z-[46] w-full bg-[#0d0f14]/95 border-b border-edge/80 backdrop-blur-md select-none">
       {/* The steps sit in the middle while both sides fit. The right side is never narrower than its buttons, so when they need more the steps move left for them and nothing lies over the steps. */}
       <div className="h-11 pl-3 pr-2.5 sm:pl-4 grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)]">
         {/* Left: the logo, then the project in hand (its name opens the project list) */}

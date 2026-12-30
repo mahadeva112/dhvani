@@ -3,6 +3,7 @@
 // them without a synced project. ?four: a track for each speaker and one of music;
 // ?tracks: added sound tracks, two of them empty, to pick, delete, copy and colour;
 // ?long: ten minutes of lines; ?video=path: a video on this server.
+// ?bar: the app's bar over it, with projects and an installed update, to see that what hangs from it opens in front.
 // Nothing here reaches the app's build.
 import React, { useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -13,6 +14,9 @@ import { TrackStrip } from '../components/TrackStrip';
 import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditPanels, useFillWindow } from '../components/AudioEditPanels';
 import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { hueOf } from '../components/lineColors';
+import { ProHeader } from '../components/ProHeader';
+import type { AppUpdateState } from '../components/UpdateControl';
+import type { BatchJob } from '../types';
 import { createPlayedPlaces, localPlaces, type PlayedPlace } from '../services/playedPlaces';
 import type { AudioTrack, SyncEdits } from '../services/syncEditModel';
 import { TOTAL, bank, bankWav, makeOriginal, report, speakerLanes } from './fake-dub';
@@ -24,6 +28,16 @@ const original = makeOriginal();
 const TRACKS = query.has('tracks');
 const video = query.get('video');
 const SOURCE = ['Hello, I am Priya', 'Today we will talk', 'about the voice, and how it carries a feeling from one language into another without losing it', 'A good dub', 'how it is made', 'Let us begin'];
+
+const BAR = query.has('bar');
+const projects = BAR
+  ? Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, file: new File([], `Project ${i + 1}.mp4`), segments: [], status: 'idle', createdAt: Date.now() - i * 1e6 }) as unknown as BatchJob)
+  : [];
+if (BAR) {
+  const state = { status: 'downloaded', canInstall: true, sideBySide: true, justUpdated: false, currentVersion: '1.0.0', version: '1.0.1', releaseNotes: '', releaseDate: null, percent: 100, transferred: 0, total: 0, error: null } as AppUpdateState;
+  const nothing = async () => {};
+  window.dhvaniUpdates = { getState: async () => state, check: nothing, download: nothing, install: nothing, showDownload: nothing, onState: () => () => {}, onOpenRequest: () => () => {} };
+}
 
 const Bench = () => {
   const { panels, change } = useAudioEditPanels();
@@ -112,7 +126,9 @@ const Bench = () => {
   const top = topHeight(height, panels.share, tracks);
   const monitorOf = (name: string, patch: object) => setMonitor((m) => ({ ...m, [name]: { ...(m[name] ?? { muted: false, solo: false }), ...patch } }));
   return (
-    <main className="h-screen flex flex-col p-6 pt-[68px] bg-[#08090a]">
+    <>
+    {BAR && <ProHeader activeJob={projects[0]} activeStep={3} onStepChange={() => {}} projects={projects} onSelectProject={() => {}} onOpenQueue={() => {}} onResetSession={() => {}} />}
+    <main className={BAR ? 'flex flex-col p-6 bg-[#08090a]' : 'h-screen flex flex-col p-6 pt-[68px] bg-[#08090a]'}>
       <section ref={ref} style={{ height, flex: 'none' }} className="bg-slate-900 border border-black/50 rounded-lg flex flex-col overflow-hidden">
         <AudioEditHeader panels={panels} onChange={change} hasVideo={Boolean(video)} videoOut={false} onAddVideo={() => {}} onVideoBack={() => {}} hasMixer onDone={() => {}} />
         {(panels.lines || shown) && (
@@ -146,6 +162,7 @@ const Bench = () => {
         <div className="shrink-0 h-[48px] border-t border-black/50 px-3 flex items-center text-xs text-slate-400">Voice · Sync again · Save the dub</div>
       </section>
     </main>
+    </>
   );
 };
 
