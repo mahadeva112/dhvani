@@ -74,6 +74,8 @@ import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
 import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services/playedPlaces';
 import { scrubSoundOn, setScrubSound, useScrubSound } from '../services/scrubSound';
+import type { CacheSpan } from '../services/renderCache';
+import { CacheLine } from './CacheLine';
 import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, TRACK_TONES, clipColoursOf, hueOf, mixHex, type TrackTone, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -1860,6 +1862,8 @@ export interface DubLineActions {
 
 /** Video edit's hold on the dub's lanes: one Blade for every track, and the picked line for its Inspector. */
 export interface VideoTimelineBridge {
+  /** The render cache's line on the ruler: heavy stretches, made or not yet. */
+  cache?: CacheSpan[];
   /** The stretch on screen when the timeline opens (a short film on a long video's timeline); null for all of it. */
   openOn?: { start: number; end: number } | null;
   mediaFile?: (id: string) => File | undefined;
@@ -7458,6 +7462,7 @@ export const SyncEditTimeline: React.FC<{
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
             <TimelineRuler zoom={zoom} marks timecode onSeek={(t) => onSeek(clamp(t, zoom.start, zoom.extent))} />
+            {videoBridge?.cache && videoBridge.cache.length > 0 && <CacheLine spans={videoBridge.cache} zoom={zoom} ahead={ahead} behind={behind} />}
             {onMarkersChange && (
               <div ref={zoom.strip} className="absolute inset-0 pointer-events-none">
                 <MarkerFlags

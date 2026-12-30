@@ -66,8 +66,11 @@ import { SourceViewer, type PlaceMode, type SourceMarks } from './SourceViewer';
 import { ViewerDrop } from './ViewerDrop';
 import { RenderCard } from './RenderCard';
 import { useRenderInPlace } from './useRenderInPlace';
-import { asRendered, isHeavy, renderKey, renderState, v1Heavy, v1Ready, type V1Parts, type V1Render } from '../services/rendered';
+import { asRendered, isHeavy, renderKey, renderState, v1Heavy, v1Ready, type ClipRender, type V1Parts, type V1Render } from '../services/rendered';
 import { makeClipRender, makeV1Render } from '../services/renderMake';
+import { cacheFiles, cacheJobs, clipCacheId } from '../services/renderCache';
+import { useRenderCache } from './useRenderCache';
+import { useExportView } from './ExportNav';
 import { makeNest } from '../services/nestMake';
 import { contentSpan, nestKey } from '../services/nested';
 import { Layers2 } from 'lucide-react';
@@ -1681,6 +1684,12 @@ export const VideoEditWindow: React.FC<{
   const renderShare = (id: string) => renders.now.find((r) => r.id === id || (r.id === NESTING && nesting.has(id)))?.share ?? null;
   const clipsNow = useRef({ inserts, limit: insertLimit });
   clipsNow.current = { inserts, limit: insertLimit };
+  /** A clip as the preview plays it: from its own render, else from the one the cache made of it, else as it is. */
+  const played = (clip: VideoInsert) => {
+    if (!isHeavy(clip) || renderState(clip) === 'ready') return asRendered(clip);
+    const kept = cacheOn ? (cacheFiles.get(clipCacheId(clip)) as ClipRender | undefined) : undefined;
+    return asRendered(kept ? { ...clip, rendered: kept } : clip);
+  };
   const renderClip = (clip: VideoInsert) =>
     renders.add(clip.id, async (making) => {
       const now = clipsNow.current.inserts.find((c) => c.id === clip.id);
@@ -2279,6 +2288,9 @@ export const VideoEditWindow: React.FC<{
   const [wideColor, setWideColor] = useKeptFlag('dhvani.videoEdit.colorPage', true);
   /** The timeline shown on the Color page too, in place of the strip. */
   const [colorTimeline, setColorTimeline] = useKeptFlag('dhvani.videoEdit.colorTimeline', false);
+  /** Heavy stretches made ready by themselves (services/renderCache.ts). */
+  const [cacheOn, setCacheOn] = useKeptFlag('dhvani.videoEdit.renderCache', true);
+  const exportOpen = useExportView().kind !== null;
   /** Audio › Mix: the track whose sound is shown, its wide panel, and what is heard of it all. */
   const [soundTrack, setSoundTrack] = useState<SoundChoice>('dub');
   const [wideSound, setWideSound] = useKeptFlag('dhvani.videoEdit.soundPage', true);
@@ -6334,11 +6346,35 @@ export const VideoEditWindow: React.FC<{
   /** V1's renders: what goes into one, the ones that are good now, and the clips that play them. */
   const v1Parts: V1Parts = { looks, fx: v1.fx, cutFx, source: (t) => v1SourceAt(runs, v1SourceTime(v1.fx, t).t) };
   const v1Good = v1Ready(v1.rendered, v1Parts);
-  const v1GoodKey = v1Good.map((r) => `${r.start}:${r.end}:${r.key}`).join('|');
+  /** The render cache: what is heavy, made by itself while nothing is done here, and the ruler's line for it. */
+  // A picture behind a green screen is megabytes of text: its end tells it apart.
+  const partsKey = JSON.stringify([looks, v1.fx ?? null, cutFx, runs, video.url], (_, v) => (typeof v === 'string' && v.length > 300 ? v.length + v.slice(-40) : v));
+  const heavyJobs = useMemo(
+    () => cacheJobs(inserts, insertLimit, pieces, v1Parts, video.url, v1Good),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [inserts, insertLimit, pieces, partsKey, v1.rendered]
+  );
+  const cacheLine = useRenderCache({
+    on: cacheOn && Boolean(videoFile),
+    jobs: heavyJobs,
+    time: () => clock.getLiveTime?.() ?? clock.currentTime,
+    isPlaying: clock.isPlaying,
+    busy: renders.now.length > 0 || exportOpen,
+    make: async (job, making) => {
+      if (job.clip) return makeClipRender(job.clip, making);
+      const file = await videoFile?.();
+      if (!file) return null;
+      const { parts, runs: laid, v1: own } = v1Now.current;
+      return makeV1Render(file, video.name, job.start, job.end, { ...parts, runs: laid ?? null, transform: own }, making);
+    },
+  });
+  const cached = cacheLine.filter((s) => s.state === 'ready' && s.id.startsWith('v1|')).flatMap((s) => (cacheFiles.get(s.id) as V1Render | undefined) ?? []);
+  const v1Play = cached.length ? [...v1Good, ...cached] : v1Good;
+  const v1GoodKey = v1Play.map((r) => `${r.start}:${r.end}:${r.key}`).join('|');
   const v1Rendered = useMemo(() => {
-    if (!v1Good.length) return null;
-    const over: VideoInsert[] = v1Good.map((r) => ({ id: `v1r-${r.start}`, file: r.file, duration: r.end - r.start, start: r.start, track: 2, from: 0, length: r.end - r.start }));
-    return { spans: v1Good.map(({ start, end }) => ({ start, end })), node: <VideoInsertPicture clips={over} limit={insertLimit} clock={clock} /> };
+    if (!v1Play.length) return null;
+    const over: VideoInsert[] = v1Play.map((r) => ({ id: `v1r-${r.start}`, file: r.file, duration: r.end - r.start, start: r.start, track: 2, from: 0, length: r.end - r.start }));
+    return { spans: v1Play.map(({ start, end }) => ({ start, end })), node: <VideoInsertPicture clips={over} limit={insertLimit} clock={clock} /> };
     // The clock is a new object every tick; its players read it themselves.
   }, [v1GoodKey, insertLimit, clock]);
   // A logo that keeps its own colour is drawn over the coloured picture; with no colour on the video every clip keeps its place.
@@ -7772,7 +7808,7 @@ export const VideoEditWindow: React.FC<{
                     inserts.length > 0 || chatShown.length > 0 ? (
                       <>
                       <VideoInsertPicture
-                        clips={poolTools.playback((preview?.inserts ?? clipsWithDrafts(chatShown, inserts, insertLimit)).map(asRendered))}
+                        clips={poolTools.playback((preview?.inserts ?? clipsWithDrafts(chatShown, inserts, insertLimit)).map(played))}
                         own={ownColored ? false : undefined}
                         limit={insertLimit}
                         clock={clock}
@@ -7785,7 +7821,7 @@ export const VideoEditWindow: React.FC<{
                       </>
                     ) : undefined
                   }
-                  insertOver={ownColored ? <VideoInsertPicture own clips={poolTools.playback((preview?.inserts ?? inserts).map(asRendered))} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
+                  insertOver={ownColored ? <VideoInsertPicture own clips={poolTools.playback((preview?.inserts ?? inserts).map(played))} limit={insertLimit} clock={clock} tracks={videoTracks} /> : undefined}
                   looks={preview?.look ? [...looks, preview.look] : looks}
                   cutFx={preview?.cutFx ?? cutFx}
                   removed={trimNow.removed ?? NO_SPANS}
@@ -8188,6 +8224,7 @@ export const VideoEditWindow: React.FC<{
                         <span className="flex-1">Scopes</span>
                         <span className={`w-4 h-4 rounded grid place-items-center border ${scopesOpen ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{scopesOpen && <Check className="w-3 h-3" />}</span>
                       </button>
+                      {viewerCheck(cacheOn, Zap, 'Heavy parts ready by themselves', 'What is heavy to play (a person cut out, a steadied or smoothed clip) is made into a file while you do nothing here, and plays from it. Red on the ruler: still to be made; blue: ready. The MP4 is always made from the originals.', () => setCacheOn((v) => !v))}
                       {proxy.state === 'none' && (
                         <button
                           type="button"
@@ -8430,7 +8467,7 @@ export const VideoEditWindow: React.FC<{
               </>,
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               soundPage ? { value: soundTracks, onChange: setSoundTracks } : { value: trackView, onChange: setTrackView },
-              { foot: aiLane, openOn: storyOpen && trim ? { start: trim.start, end: trim.end } : null,
+              { foot: aiLane, cache: cacheLine, openOn: storyOpen && trim ? { start: trim.start, end: trim.end } : null,
                 blade, setBlade, bladeT, bladeMarks: () => v1EdgeMarks.current(),
                 cutAll: whole && ((t) => wholeOps.current.cutAll(t)),
                 trimLine: trimCut && roundPlay === null ? trimLine : null,
