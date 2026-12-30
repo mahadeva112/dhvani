@@ -2863,7 +2863,9 @@ export const VideoEditWindow: React.FC<{
       setEditNote(
         close
           ? `Piece deleted: what came after it is ${seconds} s earlier.${along}`
-          : `Piece deleted, ${seconds} s left empty (black in the MP4). Delete again closes it.${along}`
+          : inserts.some((c) => onV1(c) && c.start < piece.end && videoInsertEnd(c, Infinity) > piece.start)
+            ? `Piece deleted; the other files on V1 there stay, and the rest of it is empty (black in the MP4). Click a gap and press Delete to close it.${along}`
+            : `Piece deleted, ${seconds} s left empty (black in the MP4). Delete again closes it.${along}`
       );
       return true;
     },
