@@ -7,6 +7,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### 3D titles with the light of a film
+
+- **Surroundings** for 3D letters and shapes, in Motion's 3D tab under Main light: Studio, Stage, Fire, Moonlight, Day, Sunset or Night. What is all round lights the letters as real metal, paint, stone or glass and shows in what shines; corners and the insides of letters take less light, and the floor's shadow and mirror are sharp at the foot and softer further off. 3D models get Stage, Fire and Moonlight too.
+- **Smooth sides and edges**: the pixel steps of a letter's outline no longer show as ribs on its sides, and thin strokes have no line down their middle.
+- **Cinema Glow**, a new effect: only what is bright glows, as through a lens, with a tight core and a wide, faint veil, and it never burns out. **Streak** draws a long line of light from the brightest spots. It also goes on a video.
+- **Motion blur is smooth however fast something moves**: it takes as many moments of the shutter as the movement needs (8 to 36), added up as light. Eight showed as separate copies in a title that flies in. A number of samples set by hand stays.
+- New 3D titles and finishes use the new light. **3D titles in projects made before look as they did**, until Surroundings is picked for them.
+- 3D letters that come in one by one, or change size, are measured once instead of at every frame.
+- Removed: Glow's **Threshold**, which did nothing.
+
 ### The top bar's menus open in front
 
 - Fixed: in Audio edit the project list and the logo's **Restart now** opened behind the timeline. The top bar now lies over the page on every step, so what opens from it does too.

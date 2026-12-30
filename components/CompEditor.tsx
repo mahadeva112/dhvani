@@ -153,6 +153,7 @@ const transformDefs = (l: Layer, comp: Comp): PropDef[] => [
   { path: 'transform.scale', label: 'Scale', kind: 'vec', def: l.threeD ? [100, 100, 100] : [100, 100], animatable: true },
   ...(l.threeD
     ? [
+        ...(l.model ? [] : [{ path: 'surroundings', label: 'Surroundings', kind: 'select' as Kind, def: 'simple', options: ['simple', ...SURROUNDINGS] }]),
         { path: 'surface', label: 'Made of', kind: 'select' as Kind, def: 'plain', options: SURFACES },
         { path: 'surfaceScale', label: 'Pattern (%)', kind: 'num' as Kind, def: 100, animatable: true },
         { path: 'bevelStyle', label: 'Edge', kind: 'select' as Kind, def: 'soft', options: ['soft', 'round', 'chamfer'] },
@@ -1800,7 +1801,7 @@ export const CompEditor: React.FC<{
   };
   const finish = (f: Finish) => {
     const { name, fill } = f;
-    const patch = finishPatch(f, comp.w);
+    const patch = finishPatch(f, comp.w, layer?.surroundings);
     if (layer?.text) {
       commit(Object.entries({ ...patch, 'text.fill': fill }).map(([path, value]) => ({ op: 'set', layer: layer.id, path, value })));
     } else {
@@ -2118,7 +2119,7 @@ export const CompEditor: React.FC<{
   const tab: Tab = tabs.some((x) => x.id === tabPicked) ? tabPicked : tabs[0].id;
   const many = selected.length > 1 && tab !== 'Motion';
   const depthRows = /^(surface|surfaceScale|bevelStyle|extrusion|bevel|sideColor|metallic|roughness|reflection|gloss)$/;
-  const lightRows = /^(light|spot|castShadow)/;
+  const lightRows = /^(surroundings|light|spot|castShadow)/;
   const LayerIcon = layer ? (LAYER_ICONS[layer.type] ?? Layers) : Film;
   const chip = 'h-6 rounded-md flex items-center justify-center text-slate-200 hover:bg-white/10 disabled:opacity-40 cursor-default';
 
@@ -3894,6 +3895,7 @@ export const CompEditor: React.FC<{
                                 : [
                                     { op: 'set', layer: layer.id, path: 'threeD', value: true },
                                     { op: 'set', layer: layer.id, path: 'lighting', value: 100 },
+                                    ...(layer.surroundings ? [] : [{ op: 'set' as const, layer: layer.id, path: 'surroundings', value: 'studio' }]),
                                   ],
                             )
                           }

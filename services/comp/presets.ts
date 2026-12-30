@@ -116,7 +116,7 @@ const extent = (o: Required<PresetOptions>, tracking = 0) => ({ hw: measureText(
  */
 const solid3D = (o: Required<PresetOptions>, material: Partial<Layer>, turn: NonNullable<Layer['transform']> = {}, doc: Partial<TextDoc> = {}, id = 'text'): Layer =>
   textLayer(o, id, {
-    threeD: true, extrusion: o.size * 0.22, bevel: o.size * 0.05, bevelStyle: 'round', lighting: 100, gloss: 60, castShadow: 0,
+    threeD: true, extrusion: o.size * 0.22, bevel: o.size * 0.05, bevelStyle: 'round', lighting: 100, gloss: 60, castShadow: 0, surroundings: 'studio',
     ...material,
     transform: { position: [o.w / 2, o.h / 2 + o.size * 0.35, 0], ...turn },
   }, doc);
@@ -164,7 +164,7 @@ const TITLES_3D: CompPreset[] = [
     id: 'steel-sweep', name: 'Light sweep', group: '3D',
     description: 'Brushed steel in the dark, a light passing over it from left to right.',
     build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#d2d8e2' : o.color }, {
-      surface: 'brushed', bevelStyle: 'chamfer', metallic: 70, reflection: 22, roughness: 30, gloss: 90, lightType: 'point',
+      surroundings: 'moonlight', surface: 'brushed', bevelStyle: 'chamfer', metallic: 70, reflection: 22, roughness: 30, gloss: 90, lightType: 'point',
       lightPosition: { k: [{ t: 0.2, v: [-o.w * 0.2, o.h * 0.2, -o.w * 0.3], e: EASES.inOutCubic }, { t: Math.min(2.4, o.duration), v: [o.w * 0.75, o.h * 0.2, -o.w * 0.32] }] },
       rimLight: 35, rimColor: '#7fb2ff',
     }, { rotationY: to(-14, 8, o.duration, 0, EASES.linear), opacity: to(0, 100, 0.5) })]),
@@ -172,7 +172,7 @@ const TITLES_3D: CompPreset[] = [
   {
     id: 'two-lights', name: 'Warm and cool', group: '3D',
     description: 'White letters between an orange and a blue light.',
-    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#8e929c' : o.color }, { gloss: 80, roughness: 25, reflection: 8, lightColor: '#59a0ff', lightPosition: [-o.w * 0.4, o.h * 0.1, -o.w * 0.5], fillLight: 100, fillColor: '#ff7a3c', rimLight: 40, rimColor: '#9fd0ff', floorReflection: 30 },
+    build: (o) => comp(o, [solid3D({ ...o, color: o.color === '#ffffff' ? '#8e929c' : o.color }, { surroundings: 'moonlight', gloss: 80, roughness: 25, reflection: 8, lightColor: '#59a0ff', lightPosition: [-o.w * 0.4, o.h * 0.1, -o.w * 0.5], fillLight: 100, fillColor: '#ff7a3c', rimLight: 40, rimColor: '#9fd0ff', floorReflection: 30 },
       { rotationY: to(40, -14, 1.7), opacity: to(0, 100, 0.4) })]),
   },
   {
@@ -200,7 +200,7 @@ const TITLES_3D: CompPreset[] = [
       const e = extent(o);
       const wide = Math.min(o.w * 0.94, e.hw * 2 + o.size * 1.4);
       const bar: Layer = {
-        id: 'bar', name: 'Bar', type: 'shape', threeD: true, extrusion: o.size * 0.16, bevel: o.size * 0.03, bevelStyle: 'round', lighting: 100, gloss: 40, roughness: 30, floorShadow: 40,
+        id: 'bar', name: 'Bar', type: 'shape', threeD: true, extrusion: o.size * 0.16, bevel: o.size * 0.03, bevelStyle: 'round', lighting: 100, gloss: 40, roughness: 30, floorShadow: 40, surroundings: 'studio',
         shapes: [{ ty: 'group', items: [{ ty: 'rect', size: [wide, o.size * 1.7], roundness: o.size * 0.2 }, { ty: 'fill', color: o.accent === '#ffffff' ? '#24407e' : o.accent }] }],
         transform: { position: [o.w / 2, o.h / 2, o.size * 0.22], scale: to([0, 100, 100], [100, 100, 100], 0.8), rotationY: -12 },
       } as Layer;
@@ -217,7 +217,7 @@ export const COMP_PRESETS: CompPreset[] = [
     group: '3D',
     description: 'A beveled metal title lit by moving studio reflections.',
     build: o => comp(o,[textLayer(o,'text',{
-      threeD:true,extrusion:o.size*.22,bevel:o.size*.042,metallic:92,reflection:55,roughness:18,lighting:100,gloss:65,castShadow:65,
+      threeD:true,surroundings:'studio',extrusion:o.size*.22,bevel:o.size*.042,metallic:92,reflection:55,roughness:18,lighting:100,gloss:65,castShadow:65,
       transform:{position:[o.w/2,o.h/2+o.size*.35,0],rotationX:{k:[{t:0,v:-32,e:EASES.outCubic},{t:1.5,v:12}]},
       rotationY:{k:[{t:0,v:-42,e:EASES.outCubic},{t:1.5,v:22}]}}
     })]),
@@ -228,7 +228,7 @@ export const COMP_PRESETS: CompPreset[] = [
     group: '3D',
     description: 'A solid title turns into the light.',
     build: (o) => comp(o, [textLayer(o, 'text', {
-      threeD: true, extrusion: o.size * 0.24, lighting: 85, gloss: 30, castShadow: 60,
+      threeD: true, surroundings: 'studio', extrusion: o.size * 0.24, bevel: o.size * 0.03, bevelStyle: 'round', lighting: 85, gloss: 30, castShadow: 60,
       transform: { position: [o.w / 2, o.h / 2 + o.size * 0.35, 0], rotationX: -10,
         rotationY: { k: [{ t: 0, v: -70, e: EASES.outExpo }, { t: 1.2, v: 22 }] } },
     })]),

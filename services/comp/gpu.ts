@@ -5,6 +5,7 @@
  * is missing (tests, old machines) or a pass fails, the CPU path runs instead.
  */
 import type { AnyCanvas, Ctx2D } from './canvas.ts';
+import { LIT_GLSL } from './light.ts';
 import { madeShader, type MadeEffect } from './made.ts';
 
 type GL = WebGL2RenderingContext;
@@ -175,6 +176,69 @@ void main() {
     if (u_useColor > 0.5) g = vec4(u_color.rgb * g.a, g.a);
     o = min(base + g * u_intensity, vec4(1.0));
   }`,
+  // Cinema glow, first: only what is bright, in light sums. What the screen had to hold back (a lamp in gold, a white
+  // letter) is given its brightness again, so it throws more light than what is merely pale.
+  filmBright: `uniform float u_from;
+  ${LIT_GLSL}
+  void main() {
+    vec2 d = 0.5 / u_size; vec3 sum = vec3(0.0);
+    for (int k = 0; k < 4; k++) {
+      vec4 c = texture(u_src, v_uv + d * vec2(k < 2 ? -1.0 : 1.0, (k & 1) == 0 ? -1.0 : 1.0));
+      vec3 light = linear_(unpm(c));
+      float peak = max(light.r, max(light.g, light.b));
+      float real = peak > 0.76 ? 0.0576 / (1.0 - min(peak, 0.984)) + 0.52 : peak;
+      sum += light * (real / max(peak, 1e-4)) * smoothstep(u_from * 0.55, u_from * 1.35 + 0.02, peak) * c.a;
+    }
+    o = vec4(sum / 4.0, 1.0);
+  }`,
+  filmDown: `void main() {
+    vec2 d = 1.0 / vec2(textureSize(u_src, 0));
+    vec3 c = texture(u_src, v_uv).rgb * 0.125;
+    for (int k = 0; k < 4; k++) {
+      vec2 way = vec2(k < 2 ? -1.0 : 1.0, (k & 1) == 0 ? -1.0 : 1.0);
+      c += texture(u_src, v_uv + d * way).rgb * 0.125 + texture(u_src, v_uv + d * way * 2.0).rgb * 0.03125;
+      c += texture(u_src, v_uv + d * 2.0 * (k < 2 ? vec2(way.y, 0.0) : vec2(0.0, way.y))).rgb * 0.0625;
+    }
+    o = vec4(c, 1.0);
+  }`,
+  // The wider, softer step (u_src) laid into the sharper one (u_saved).
+  filmUp: `uniform float u_wide;
+  void main() {
+    vec2 d = 1.0 / vec2(textureSize(u_src, 0)); vec3 c = texture(u_src, v_uv).rgb * 4.0;
+    for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) if (x != 0 || y != 0) c += texture(u_src, v_uv + d * vec2(x, y)).rgb * (x == 0 || y == 0 ? 2.0 : 1.0);
+    o = vec4(mix(texture(u_saved, v_uv).rgb, c / 16.0, u_wide), 1.0);
+  }`,
+  // The long thin line of light an anamorphic lens draws.
+  filmStreak: `uniform float u_step, u_cut;
+  void main() {
+    float d = u_step / float(textureSize(u_src, 0).x); vec3 c = vec3(0.0); float all = 0.0;
+    for (int k = -6; k <= 6; k++) { float w = exp(-0.12 * float(k * k)); c += max(texture(u_src, v_uv + vec2(d * float(k), 0.0)).rgb - u_cut, 0.0) * w; all += w; }
+    o = vec4(c / all, 1.0);
+  }`,
+  filmOver: `uniform float u_amount, u_streak, u_tinted, u_over; uniform vec4 u_color; uniform sampler2D u_line;
+  ${LIT_GLSL}
+  void main() {
+    vec4 base = texture(u_orig, v_uv);
+    vec3 light = texture(u_src, v_uv).rgb * u_amount;
+    vec3 line = texture(u_line, v_uv).rgb * u_streak;
+    line = mix(line, vec3(0.35, 0.6, 1.0) * dot(line, vec3(0.33)), 0.45);
+    light += line;
+    // The letters keep their own shades: the light lies round them more than over them.
+    light *= mix(1.0, u_over, base.a);
+    if (u_tinted > 0.5) light = linear_(u_color.rgb) * max(light.r, max(light.g, light.b)) * 1.3;
+    // Laid on as light is on film: it lifts what is dark and never burns out what is bright.
+    vec3 b = srgb(neutral(light + min(light, vec3(0.04)) * 1.0));
+    float dither = (h21(vec3(gl_FragCoord.xy, 1.0)) - 0.5) / 255.0;
+    b = clamp(b + dither * step(0.002, max(b.r, max(b.g, b.b))), 0.0, 1.0);
+    float a = max(b.r, max(b.g, b.b));
+    o = vec4(base.rgb + b * (1.0 - base.rgb), base.a + a * (1.0 - base.a));
+  }`,
+  // Motion blur: one moment of the shutter, as light, a share of the whole.
+  sumAdd: `uniform float u_share;
+  ${LIT_GLSL}
+  void main() { vec4 c = texture(u_src, v_uv); o = vec4(linear_(unpm(c)) * c.a, c.a) * u_share; }`,
+  sumEnd: `${LIT_GLSL}
+  void main() { vec4 c = texture(u_src, v_uv); o = vec4(srgb(unpm(c)) * c.a, c.a); }`,
   // Shadow: the blurred, moved alpha (u_src), coloured, behind the original.
   shadowUnder: `uniform vec4 u_color;
   void main() {
@@ -496,6 +560,198 @@ export const runGpu = (t: { canvas: AnyCanvas; ctx: Ctx2D }, job: GpuJob, w: num
     failed = true;
     state = null;
     return false;
+  }
+};
+
+// ---- Light in wider numbers than a canvas has ---------------------------------
+
+interface Wide {
+  tex: WebGLTexture;
+  fb: WebGLFramebuffer;
+  w: number;
+  h: number;
+}
+let wideOk: { gl: GL; ok: boolean; full: boolean } | undefined;
+/** Whether this card draws into half floats (and adds up in whole ones). */
+const widely = (gl: GL) => {
+  if (wideOk?.gl !== gl) {
+    const full = Boolean(gl.getExtension('EXT_color_buffer_float'));
+    wideOk = { gl, ok: full || Boolean(gl.getExtension('EXT_color_buffer_half_float')), full: full && Boolean(gl.getExtension('EXT_float_blend')) };
+  }
+  return wideOk;
+};
+const wideTarget = (gl: GL, w: number, h: number, full = false): Wide => {
+  const tex = newTex(gl, 1, 1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, full ? gl.RGBA32F : gl.RGBA16F, w, h, 0, gl.RGBA, full ? gl.FLOAT : gl.HALF_FLOAT, null);
+  if (full) for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
+  const fb = gl.createFramebuffer()!;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+};
+const dropWide = (gl: GL, t: Wide) => {
+  gl.deleteTexture(t.tex);
+  gl.deleteFramebuffer(t.fb);
+};
+/** One shader onto `to` (the canvas when null). */
+const drawOn = (st: State, shader: keyof typeof FRAGS, to: Wide | null, size: [number, number], textures: Record<string, WebGLTexture>, uniforms: Record<string, number | number[]> = {}) => {
+  const gl = st.gl;
+  const pr = program(st, shader);
+  gl.useProgram(pr.p);
+  gl.bindVertexArray(st.vao);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, to?.fb ?? null);
+  gl.viewport(0, 0, to?.w ?? size[0], to?.h ?? size[1]);
+  Object.entries(textures).forEach(([name, tex], unit) => {
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(gl.getUniformLocation(pr.p, name), unit);
+  });
+  gl.uniform2f(gl.getUniformLocation(pr.p, 'u_size'), size[0], size[1]);
+  for (const [n, v] of Object.entries(uniforms)) {
+    const at = gl.getUniformLocation(pr.p, n);
+    if (typeof v === 'number') gl.uniform1f(at, v);
+    else gl.uniform4f(at, v[0], v[1], v[2], v[3]);
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.activeTexture(gl.TEXTURE0);
+};
+const takeIn = (gl: GL, tex: WebGLTexture, canvas: AnyCanvas) => {
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas as TexImageSource);
+};
+const handBack = (st: State, t: { canvas: AnyCanvas; ctx: Ctx2D }, w: number, h: number) => {
+  t.ctx.save();
+  t.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  t.ctx.globalAlpha = 1;
+  t.ctx.globalCompositeOperation = 'copy';
+  t.ctx.filter = 'none';
+  t.ctx.drawImage(st.canvas as CanvasImageSource, 0, 0, w, h, 0, 0, w, h);
+  t.ctx.restore();
+};
+
+export interface FilmGlow {
+  /** How strong (1 as a lens gives it) and how far it reaches, in pixels. */
+  amount: number;
+  reach: number;
+  /** Brightness it starts at, 0-1. */
+  from: number;
+  /** The long line of light, 0 for none. */
+  streak: number;
+  color?: number[];
+  /** How much of the light lies over what throws it: letters keep their own shades, a whole picture takes it all. */
+  over: number;
+}
+let glowSteps: { gl: GL; key: string; steps: Wide[]; spare: Wide[] } | undefined;
+/** Light from the bright parts of `t` spread as a lens spreads it: a tight core and a wide, faint veil. False where the card cannot. */
+export const filmGlow = (t: { canvas: AnyCanvas; ctx: Ctx2D }, g: FilmGlow, w: number, h: number): boolean => {
+  if (!gpuAvailable()) return false;
+  const st = state!;
+  const gl = st.gl;
+  if (!widely(gl).ok) return false;
+  try {
+    resize(st, w, h);
+    gl.disable(gl.BLEND);
+    const key = `${w}x${h}`;
+    if (glowSteps?.gl !== gl || glowSteps.key !== key) {
+      if (glowSteps?.gl === gl) [...glowSteps.steps, ...glowSteps.spare].forEach((x) => dropWide(gl, x));
+      const sizes: [number, number][] = [];
+      for (let [a, b] = [w, h]; sizes.length < 8 && Math.min(a, b) > 6; ) sizes.push([(a = Math.max(1, a >> 1)), (b = Math.max(1, b >> 1))]);
+      if (!sizes.length) return false;
+      glowSteps = { gl, key, steps: sizes.map(([a, b]) => wideTarget(gl, a, b)), spare: sizes.map(([a, b]) => wideTarget(gl, a, b)) };
+    }
+    const { steps, spare } = glowSteps;
+    // Each step reaches twice as far as the one before; the last is weighed so the reach grows smoothly between two.
+    const deep = Math.log2(Math.max(4, g.reach) / 2);
+    const count = Math.max(2, Math.min(steps.length, Math.ceil(deep)));
+    takeIn(gl, st.orig, t.canvas);
+    drawOn(st, 'filmBright', steps[0], [w, h], { u_src: st.orig }, { u_from: g.from });
+    for (let k = 1; k < count; k++) drawOn(st, 'filmDown', steps[k], [w, h], { u_src: steps[k - 1].tex });
+    let from = steps[count - 1];
+    for (let k = count - 2; k >= 0; k--) {
+      const last = k === count - 2 ? Math.max(0.15, Math.min(1, deep - (count - 1))) : 1;
+      drawOn(st, 'filmUp', spare[k], [w, h], { u_src: from.tex, u_saved: steps[k].tex }, { u_wide: 0.62 * last });
+      from = spare[k];
+    }
+    let line = from;
+    const at = Math.min(1, count - 1);
+    if (g.streak > 0) {
+      // Four passes, each wider: a line right across the picture. A spare step this small has been read already.
+      const [a, b] = [wideTarget(gl, steps[at].w, steps[at].h), wideTarget(gl, steps[at].w, steps[at].h)];
+      let src = steps[at];
+      [1.5, 5, 14, 34].forEach((step, k) => {
+        const to = k % 2 ? b : a;
+        drawOn(st, 'filmStreak', to, [w, h], { u_src: src.tex }, { u_step: step, u_cut: k ? 0 : 1.5 });
+        src = to;
+      });
+      line = src;
+      drawOn(st, 'filmOver', null, [w, h], { u_src: from.tex, u_orig: st.orig, u_line: line.tex }, { u_over: g.over, u_amount: g.amount, u_streak: g.streak * 7, u_tinted: g.color ? 1 : 0, u_color: g.color ?? [1, 1, 1, 1] });
+      dropWide(gl, a);
+      dropWide(gl, b);
+    } else drawOn(st, 'filmOver', null, [w, h], { u_src: from.tex, u_orig: st.orig, u_line: line.tex }, { u_over: g.over, u_amount: g.amount, u_streak: 0, u_tinted: g.color ? 1 : 0, u_color: g.color ?? [1, 1, 1, 1] });
+    const err = gl.getError();
+    if (err !== gl.NO_ERROR || gl.isContextLost()) return false;
+    handBack(st, t, w, h);
+    return true;
+  } catch (e) {
+    console.warn('[comp] Cinema glow is drawn without the graphics card:', e);
+    if (wideOk) wideOk.ok = false;
+    return false;
+  }
+};
+
+/** The moments of an open shutter added up as light, in numbers fine enough for any count of them. */
+export interface ShutterSum {
+  add: (picture: AnyCanvas) => void;
+  /** Puts their average on `t`; false where the card failed on the way. */
+  end: (t: { canvas: AnyCanvas; ctx: Ctx2D }) => boolean;
+}
+const sums: { gl: GL; key: string; to: Wide; tex: WebGLTexture }[] = [];
+export const openShutter = (count: number, w: number, h: number): ShutterSum | null => {
+  if (!gpuAvailable()) return null;
+  const st = state!;
+  const gl = st.gl;
+  const wide = widely(gl);
+  if (!wide.ok) return null;
+  try {
+    const key = `${w}x${h}`;
+    const kept = sums.findIndex((x) => x.gl === gl && x.key === key);
+    const own = kept >= 0 ? sums.splice(kept, 1)[0] : { gl, key, to: wideTarget(gl, w, h, wide.full), tex: newTex(gl, w, h) };
+    // The program is built now: where it cannot be, the older way takes over before anything is drawn.
+    program(st, 'sumAdd');
+    program(st, 'sumEnd');
+    gl.bindFramebuffer(gl.FRAMEBUFFER, own.to.fb);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null;
+    return {
+      add: (picture) => {
+        takeIn(gl, own.tex, picture);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE);
+        drawOn(st, 'sumAdd', own.to, [w, h], { u_src: own.tex }, { u_share: 1 / count });
+        gl.disable(gl.BLEND);
+      },
+      end: (t) => {
+        resize(st, w, h);
+        drawOn(st, 'sumEnd', null, [w, h], { u_src: own.to.tex });
+        const ok = gl.getError() === gl.NO_ERROR && !gl.isContextLost();
+        if (ok) handBack(st, t, w, h);
+        sums.push(own);
+        for (const old of sums.splice(0, Math.max(0, sums.length - 3)))
+          if (old.gl === gl) {
+            dropWide(gl, old.to);
+            gl.deleteTexture(old.tex);
+          }
+        return ok;
+      },
+    };
+  } catch (e) {
+    console.warn('[comp] Fine motion blur off:', e);
+    wide.ok = false;
+    return null;
   }
 };
 

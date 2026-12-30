@@ -70,7 +70,7 @@ const RANGES: Record<string, [number, number, number]> = {
 };
 /** Names that mean something else on one kind of thing. */
 const OWN_RANGES: Record<string, [number, number, number]> = {
-  'text.size': [1, 500, 1], 'particles.size': [1, 200, 1], 'stroke.size': [0, 60, 0.5], 'turbulentDisplace.size': [1, 400, 1], 'fractalNoise.scale': [1, 600, 1], 'fractalNoise.contrast': [0, 400, 1], 'chromaticAberration.amount': [0, 60, 0.5], 'turbulentDisplace.amount': [0, 300, 1],
+  'text.size': [1, 500, 1], 'particles.size': [1, 200, 1], 'stroke.size': [0, 60, 0.5], 'turbulentDisplace.size': [1, 400, 1], 'fractalNoise.scale': [1, 600, 1], 'fractalNoise.contrast': [0, 400, 1], 'chromaticAberration.amount': [0, 60, 0.5], 'cinemaGlow.amount': [0, 200, 1], 'cinemaGlow.size': [4, 500, 1], 'cinemaGlow.streak': [0, 100, 1], 'turbulentDisplace.amount': [0, 300, 1],
 };
 export const rangeOf = (name: string, owner = ''): [number, number, number] | undefined => OWN_RANGES[`${owner}.${name}`] ?? RANGES[name];
 
@@ -111,7 +111,8 @@ export const FINISHES: Finish[] = [
 ];
 
 /** What a finish sets on a layer, for a picture `w` wide; what it does not have goes back to how it starts. */
-export const finishPatch = (f: Finish, w: number) => ({
+export const finishPatch = (f: Finish, w: number, surroundings: Layer['surroundings'] = 'studio') => ({
+  surroundings,
   threeD: true, extrusion: w * 0.012, bevel: w * 0.0028, lighting: 95, castShadow: 40,
   surface: null, surfaceScale: null, rimLight: null, rimColor: null, sideColor: null, ...f.set,
 }) as unknown as Partial<Layer>;
@@ -152,7 +153,8 @@ export const lightSample = (lightType: 'directional' | 'point' | 'spot'): Comp =
 const SHOWN: Partial<Record<EffectType, Record<string, unknown>>> = {
   directionalBlur: { direction: 90, length: 60 },
   radialBlur: { amount: 25, center: [320, 180] },
-  glow: { radius: 40, intensity: 2, threshold: 0 },
+  glow: { radius: 40, intensity: 2 },
+  cinemaGlow: { amount: 90, size: 120, threshold: 30, streak: 30 },
   dropShadow: { color: '#8f9af5', opacity: 90, distance: 26, softness: 6 },
   fill: { color: '#e5484d' },
   tint: { black: '#1b2350', white: '#9cc4ff' },

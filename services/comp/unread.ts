@@ -49,6 +49,7 @@ const inLayer = (l: unknown, n: number): string[] => {
     ...(l.type === 'image' && !(isObj(l.image) && ((typeof l.image.src === 'string' && l.image.src) || l.image.clip)) ? [`${on} shows nothing: it has no picture (image: {file: absolute path})`] : []),
     ...(l.type === 'model' && !(isObj(l.model) && (typeof l.model.src === 'string' || typeof l.model.file === 'string') && (l.model.src || l.model.file)) ? [`${on} shows nothing: it has no 3D model (model: {file: absolute path of a .glb})`] : []),
     ...(isObj(l.model) && !oneOf(SURROUNDINGS, l.model.surroundings) ? [`${on}: there are no surroundings "${String(l.model.surroundings)}" (there are: ${SURROUNDINGS.join(', ')})`] : []),
+    ...(oneOf(SURROUNDINGS, l.surroundings) ? [] : [`${on}: there are no surroundings "${String(l.surroundings)}" (there are: ${SURROUNDINGS.join(', ')})`]),
     ...(isObj(l.model) && typeof l.model.animation === 'string' && l.model.animation !== 'none' && Array.isArray(l.model.animations) && !l.model.animations.some((a) => isObj(a) && isObj(l.model) && a.name === l.model.animation) ? [`${on}: the model has no animation "${l.model.animation}" (it has: ${l.model.animations.map((a) => (isObj(a) ? a.name : '')).join(', ') || 'none'})`] : []),
     ...inEffects(l.effects, on),
     ...inPaths(l, on),
