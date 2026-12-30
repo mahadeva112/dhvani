@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sourcePauseCuts, soundFirstCut, levelDb, nearestResume, pausesOfMarks } from './sourceCuts.js';
+import { sourcePauseCuts, soundFirstCut, levelDb, nearestResume, pausesOfMarks, pausesKeptAt } from './sourceCuts.js';
 import { wordKinds } from './chunkSync.js';
 import { stripPauses } from './linePauses.js';
 import { runSync, clearClipCache } from './syncDub.js';
@@ -263,4 +263,70 @@ test('a cut the user turned off on the dub lane is not made', async () => {
   const segments = [{ ...PAUSED(), dubPlace: { text: 'aaaaaaa, bbbbbbb ccccccc', skip: [7] } }];
   const { bank } = await sync(segments);
   assert.equal(bank.lines[0].chunks.length, 1);
+});
+
+// ---- The voice's own pauses at the marks ----
+
+test('a word that dies away slowly before a pause: the pause is the voice\'s own, comma or not', () => {
+  const samples = new Float32Array(RATE * 2);
+  tone(samples, 0.1, 0.6);
+  tone(samples, 0.6, 1, 0.004); // still sounding under the gate's close, far below the speech
+  tone(samples, 1, 1.6);
+  const words = [{ text: 'aaaa', start: 0.1, end: 0.6 }, { text: 'bbbb', start: 1, end: 1.6 }];
+  const speechDb = levelDb(samples, 0.1 * RATE, 1.6 * RATE);
+  const at = (from = samples) => soundFirstCut({ samples: from, sampleRate: RATE, words, kinds: wordKinds('aaaa bbbb', words), chunks: [{ from: 0, to: RATE * 2 }], letters: 4, speechDb });
+  const cut = at();
+  assert.equal(cut.how, 'voice');
+  assert.ok(cut.at > 0.95 * RATE && cut.at <= RATE, `the part starts just before its first word, at ${cut.at / RATE}`);
+  // Quiet for only 0.1 s of it: a word gap, not a pause.
+  const short = new Float32Array(samples);
+  tone(short, 0.6, 0.9);
+  assert.deepEqual(at(short), { why: 'runs-on' });
+});
+
+test("the original's pauses in the voice are found by the words they follow", () => {
+  const words = [{ text: 'aaaa', start: 0.1, end: 0.6 }, { text: ' ', start: 0.6, end: 1 }, { text: 'bbbb', start: 1, end: 1.6 }];
+  const [kept, ...rest] = pausesKeptAt([{ letters: 4, seconds: 0.7, resume: 3 }, { letters: 5, seconds: 1, resume: 4 }, { letters: 8, seconds: 1, resume: 5 }], words, 1000);
+  assert.deepEqual(rest, [], 'inside a word, and after the last one, there is no pause');
+  assert.deepEqual({ ...kept, from: Math.round(kept.from), to: Math.round(kept.to) }, { from: 580, to: 1020, seconds: 0.7, resume: 3 });
+  assert.deepEqual(pausesKeptAt([{ letters: 4, seconds: 0.7, resume: 3 }], null, 1000), []);
+});
+
+/** Reads as runOn does, stopping `stops[n]` seconds after word `n`. */
+const stopping = (stops) => (text) => {
+  const words = stripPauses(text).replace(/<break[^>]*>|…/g, ' ').replace(/[.।]$/u, '').split(/\s+/).filter(Boolean);
+  const samples = new Float32Array(RATE * 5);
+  let at = 0.15;
+  words.forEach((w, n) => {
+    tone(samples, at, at + w.length * 0.08);
+    at += w.length * 0.08 + (stops[n] ?? 0.05);
+  });
+  return samples.slice(0, Math.round((at + 0.1) * RATE));
+};
+
+test('Match source pauses leaves the voice pausing at a mark, wherever in the line the words put it', async () => {
+  // The speaker stops after one short word, the translation after a long one: far apart by how much of the line is said.
+  const text = 'aaaaaaaaaa bbbb cccc';
+  const line = cue(1, 1, 4, text, [
+    { text: 'A', start: 1, end: 1.2 },
+    { text: 'B', start: 2, end: 3 },
+    { text: 'C', start: 3.05, end: 4 },
+  ], { pausedTarget: 'aaaaaaaaaa [pause 0.8s] bbbb cccc' });
+  let aligned = 0;
+  const run = async (stops) => {
+    clearClipCache();
+    aligned = 0;
+    const voiceLines = async (lines, { onLine }) => lines.map((l, n) => (onLine(n + 1), stopping(stops)(l.text)));
+    return runSync({ segments: [line], sourceDuration: 8, sampleRate: RATE, voice, join: {}, locked: {} }, { ...deps, voiceLines, align: async (request) => ((aligned += 1), align(request)) });
+  };
+  const { report, bank } = await run([0.5]);
+  assert.deepEqual(report.units[0].sourceCuts, { made: [{ letters: 10, how: 'voice' }], skipped: [] });
+  assert.equal(report.units[0].sourcePauseTrimmed ?? 0, 0, 'nothing is taken out of the pause');
+  assert.equal(aligned, 1, 'timed once, as before');
+  const second = bank.lines[0].chunks[1];
+  assert.ok(Math.abs(second.startSample / RATE - 2) < 0.05, `the part after it starts with the speaker, at ${(second.startSample / RATE).toFixed(3)} s`);
+  // A stop of the voice's own, where no mark is, is still cut to a word gap.
+  const own = await run([0.5, 0.5]);
+  assert.ok(own.report.units[0].sourcePauseTrimmed > 0.3, `${own.report.units[0].sourcePauseTrimmed}`);
+  assert.deepEqual(own.report.units[0].sourceCuts.made, [{ letters: 10, how: 'voice' }]);
 });
