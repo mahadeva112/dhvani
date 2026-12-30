@@ -72,6 +72,9 @@ import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { PassageLane, useFarView, type FarView, type PassagePart } from './PassageLane';
 import { TrackVolumeLine } from './TrackVolumeLine';
+import { MusicFitWindow } from './MusicFitWindow';
+import { fittedParts, type MusicFit } from '../services/musicFit';
+import { partClock } from '../services/dubPart';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, oneWaveOf, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
@@ -1368,6 +1371,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['L', 'Lock'],
       [',  .', 'Nudge 10 ms (Shift: 100 ms)'],
       ['T', 'Takes'],
+      ['Alt + V', 'Volume lines of the tracks'],
       ['D', 'Split at pauses'],
       ['Q', 'Tighten silences'],
       ['Shift + [   Shift + ]', 'Start or end it at the playhead'],
@@ -1915,6 +1919,8 @@ export interface VideoTimelineBridge {
   trimLine?: TrimLineStore | null;
   /** A track of its own under all the others, always in sight (an AI app's work): its height for the seconds on screen. */
   foot?: { head: React.ReactNode; height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
+  /** Where the MP4 ends on the timeline, for a song made to end with it. */
+  endAt?: number;
   /** The volume lines of the dub and of the Original, which are the mix's; a sound track keeps its own. */
   busLines?: { dub?: VolumeKey[]; original?: VolumeKey[]; onChange: (bus: 'dub' | 'original', line: VolumeKey[] | undefined) => void } | null;
   /** The buses a sound track can go to: Music first, then the dub's and the user's own. */
@@ -4575,6 +4581,7 @@ export const SyncEditTimeline: React.FC<{
           { label: 'Nudge 10 ms later', shortcut: '.', icon: <ArrowRight className={icon} />, run: () => act.nudge(0.01) },
         ]),
       },
+      !several && current.file && audio?.buffers[current.file.id] && { label: 'Fit music to a length…', icon: <Music className={icon} />, run: () => setSongFitting(current.key) },
       !several && { label: dub ? 'Line settings…' : 'Clip settings…', shortcut: 'F2', icon: <SlidersHorizontal className={icon} />, run: () => openProps(current.part.id) },
       'rule',
       { label: 'Cut', shortcut: 'Ctrl + X', icon: <Scissors className={icon} />, run: () => cutParts() },
@@ -4588,6 +4595,38 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Ripple delete', shortcut: 'Shift + Del', icon: <FoldHorizontal className={icon} />, run: () => act.remove(true), danger: true },
     ]);
     return { quick, list };
+  };
+
+  // ---- Music as long as it should be ----
+  /** The clip whose music is being fitted, by its key. */
+  const [songFitting, setSongFitting] = useState<string | null>(null);
+  const fitted = (() => {
+    const edit = songFitting ? committed[songFitting] : undefined;
+    const file = edit?.audio && trackFiles[edit.audio.file];
+    const buffer = file && audio?.buffers[file.id];
+    if (!edit || !file || !buffer || edit.parts.length === 0) return null;
+    const parts = [...edit.parts].sort((a, b) => a.start - b.start);
+    const [first, last] = [parts[0], parts[parts.length - 1]];
+    const end = videoBridge?.endAt ?? sourceTotal;
+    const here = getLiveTime?.() ?? currentTime;
+    return {
+      file,
+      buffer,
+      first,
+      last,
+      lengths: [
+        ...(end - first.start > 3 ? [{ id: 'end', label: 'To the end of the video', seconds: end - first.start }] : []),
+        ...(here - first.start > 3 && Math.abs(here - end) > 0.5 ? [{ id: 'here', label: 'To the playhead', seconds: here - first.start }] : []),
+      ],
+    };
+  })();
+  const useFit = (fit: MusicFit) => {
+    if (!songFitting || !fitted) return;
+    const parts = fittedParts(fitted.first, fitted.last, fit, () => newPartId(songFitting));
+    commit(withParts(committed, songFitting, parts), `Fit ${fitted.file.name} to ${partClock(fit.seconds / (fitted.first.rate || 1))}`);
+    setSongFitting(null);
+    setSelected(parts[0].id);
+    say(`${fitted.file.name} is ${partClock(fit.seconds / (fitted.first.rate || 1))} now, joined ${parts.length === 2 ? 'once' : `${parts.length - 1} times`} on its beat. Undo brings the clip back.`);
   };
 
   // ---- Tracks of outside audio ----
@@ -5689,7 +5728,8 @@ export const SyncEditTimeline: React.FC<{
     const lines = e.altKey && !e.shiftKey && e.code === 'KeyV';
     if (e.altKey && !travel && !lines) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    // A fader just moved still has the focus: a slider has no use for Alt + V.
+    if (target?.closest?.(lines ? 'input:not([type="range"]), textarea, select, [contenteditable="true"]' : 'input, textarea, select, [contenteditable="true"]')) return;
     // A window over the timeline takes the keys, unless the timeline is inside it (Video edit).
     if (document.querySelector('.ms-root')) return; // Motion, over Video edit: its keys are its own.
     const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
@@ -8503,6 +8543,19 @@ export const SyncEditTimeline: React.FC<{
       )}
 
       {/* A track's menu, or Add on the dub's lanes */}
+      {fitted && createPortal(
+        <MusicFitWindow
+          key={songFitting}
+          name={fitted.file.name}
+          buffer={fitted.buffer}
+          range={{ from: fitted.first.from, to: fitted.file.duration }}
+          rate={fitted.first.rate || 1}
+          lengths={fitted.lengths}
+          onUse={useFit}
+          onClose={() => setSongFitting(null)}
+        />,
+        document.body
+      )}
       {trackMenu &&
         createPortal(
           <div

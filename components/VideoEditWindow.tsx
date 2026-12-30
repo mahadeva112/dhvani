@@ -8758,6 +8758,7 @@ export const VideoEditWindow: React.FC<{
                 trimLine: trimCut && roundPlay === null ? trimLine : null,
                 held: held && { from: held.from, lo: held.lo, count: held.count, marks: () => v1EdgeMarks.current(), onMove: moveHeld, onClear: () => setHoldAt(null) },
                 busLines: { dub: mix.sound?.dub?.line, original: mix.original ? mix.sound?.original?.line : undefined, onChange: (bus, line) => onMixChange({ ...mix, sound: { ...mix.sound, [bus]: { ...mix.sound?.[bus], line } } }) },
+                endAt: trimmed ? trimNow.end : undefined,
                 buses: onAudioTracksChange
                   ? {
                       list: [{ id: 'music', name: 'Music' }, { id: 'dub', name: 'the Dub bus' }, ...(mix.buses ?? [])],
