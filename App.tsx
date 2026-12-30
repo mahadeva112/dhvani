@@ -150,6 +150,7 @@ import { readShare, spokenSeconds } from './services/readProgress';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
 import { expressionLineKey, expressionOf, fetchTagRules, tagsOffOf, handTaggedSegments, handTagsOf, hasHandTags, hearExpression, heardOf, keepCurrent, oldExpressionOf, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
+import { voiceCommasOf, withVoiceCommas, unitCommas, type CommaPace, type CueCommas } from './services/voiceCommas';
 import { keepCurrentEdits, measureLines, pacedVoiceTexts, voiceTextsKey, withPaceEdit, type PaceEdit } from './services/linePace';
 import type { PaceView } from './components/review/PaceTags';
 import type { ExpressionPrepView } from './components/ExpressionPrep';
@@ -1353,6 +1354,51 @@ export default function App() {
     },
     [elVoiceId, elModelId, cartesiaVoice.modelId, voiceRate.rate, voiceRates.speakers]
   );
+  /** How fast each speaker's voice reads and pauses, for Voice commas (services/voiceCommas.ts): learned, else the sample read, else usual in the language. */
+  const commaPacesFor = useCallback(
+    (language: string, cast: BatchJob['cast'] | undefined, segments: AudioSegment[]) => {
+      const rates = translationRates(language, cast, segments);
+      const several = isMultiSpeaker(segments);
+      const pausesOf = (voiceId?: string | null) =>
+        voiceId ? learnedPace(voicePaceKey(voiceId, isCartesiaVoice(voiceId) ? cartesiaVoice.modelId : elModelId, language))?.pauses : undefined;
+      const mainPauses = pausesOf(elVoiceId);
+      const main: CommaPace | null = rates.main > 0 ? { rate: rates.main, pauses: mainPauses } : null;
+      const own = new Map<string, CommaPace | null>();
+      if (several) {
+        for (const [name, voice] of Object.entries(cast || {})) {
+          if (voice?.voiceId && voice.voiceId !== elVoiceId) own.set(name, rates.speakers[name] > 0 ? { rate: rates.speakers[name], pauses: pausesOf(voice.voiceId) } : main);
+        }
+      }
+      return (speaker?: string | null): CommaPace | null => own.get(speaker || 'Speaker') ?? main;
+    },
+    [translationRates, elVoiceId, elModelId, cartesiaVoice.modelId]
+  );
+  /** The commas the voice gets with each cue of a project now. `reuses`: the lines are cut from its last one read again. */
+  const voiceCommasFor = (
+    job: BatchJob,
+    segments: AudioSegment[],
+    options: Pick<SyncOptions, 'join' | 'voiceCommas'>,
+    language: string,
+    { fresh = false, asVoiced = false, reuses = false }: { fresh?: boolean; asVoiced?: boolean; reuses?: boolean } = {}
+  ): CueCommas => {
+    const several = isMultiSpeaker(segments);
+    const now = readAsOf(rateVoice, job.cast, language);
+    return voiceCommasOf({
+      segments,
+      join: options.join,
+      language,
+      auto: options.voiceCommas !== false,
+      paceOf: commaPacesFor(language, job.cast, segments),
+      report: job.syncBaseReport ?? job.syncReport,
+      dubCues: reuses ? job.dubLines?.cues : null,
+      voiceOf: (speaker) => {
+        const voiceId = (several && job.cast?.[speaker || 'Speaker']?.voiceId) || elVoiceId;
+        return { voiceId, readAs: voiceId ? now[voiceId] : undefined };
+      },
+      fresh,
+      asVoiced,
+    });
+  };
   const [fitTranslationToVoice, setFitTranslationToVoice] = useState<boolean>(fitsToVoice);
   const handleFitTranslationToVoiceChange = useCallback((on: boolean) => {
     setFitTranslationToVoice(on);
@@ -4941,7 +4987,9 @@ export default function App() {
     matchLoudness: boolean,
     outputFormat: string,
     signal: AbortSignal,
-    cast?: Record<string, SpeakerVoice>
+    cast?: Record<string, SpeakerVoice>,
+    /** Commas only the voice gets, by cue id. */
+    commas: CueCommas = new Map()
   ): Promise<{ blob: Blob; lines: DubLines } | undefined> => {
     const newReadId = () =>
       typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -4996,6 +5044,14 @@ export default function App() {
         const texts = pacedVoiceTexts(job.segments, job.paceEdits, matchSource || handTagged ? base : undefined, { pauses: false });
         spoken = new Map([...spoken].map(([id, segment]) => [id, texts[id] ? { ...segment, textTarget: texts[id], targetText: undefined } : segment]));
       }
+      if (commas.size > 0) {
+        spoken = new Map(
+          [...spoken].map(([id, segment]) => [
+            id,
+            commas.has(id) ? { ...segment, textTarget: withVoiceCommas((segment.textTarget || segment.targetText || '').trim(), commas.get(id)), targetText: undefined } : segment,
+          ])
+        );
+      }
       const scripts = plan.map((part) => buildSpeechScript(part.segments.map((segment) => spoken.get(String(segment.id)) || segment)));
       lengths = scripts.map((script) => script.length);
       const takes: Blob[] = [];
@@ -5034,7 +5090,10 @@ export default function App() {
         readKey,
         cues: plan
           .flatMap((part) => part.segments)
-          .map((segment) => ({ id: String(segment.id), text: (segment.textTarget || segment.targetText || '').trim() }))
+          .map((segment) => {
+            const at = commas.get(String(segment.id));
+            return { id: String(segment.id), text: (segment.textTarget || segment.targetText || '').trim(), ...(at && { commas: at }) };
+          })
           .filter((cue) => cue.text),
       };
       updateJob(job.id, {
@@ -5151,7 +5210,7 @@ export default function App() {
 
   const runSyncDub = async (
     projectId: string,
-    { voicing, precision, join, refit, suggest, suggestLonger, matchLoudness, verifyWords, timingProtection, speakerRules, autoFix, autoFixMove, autoFixStretch }: SyncOptions,
+    { voicing, precision, join, refit, suggest, suggestLonger, matchLoudness, verifyWords, timingProtection, speakerRules, autoFix, autoFixMove, autoFixStretch, voiceCommas: commasOn }: SyncOptions,
     voice: DubVoice,
     // voiceNothing: only the takes the dub has are placed again; a line without one stops the run before anything is paid for.
     { fresh = false, voiceNothing = false }: { fresh?: boolean; voiceNothing?: boolean } = {}
@@ -5249,7 +5308,11 @@ export default function App() {
        * one step counts as a read by its voice, with one voice only.
        */
       const readCast = several ? castForVoicing(activeJob.cast, activeJob.speakerProfiles, voice.voiceId) : undefined;
+      /** Commas only the voice gets, where a line would end well before the original's (services/voiceCommas.ts). */
+      let commas: CueCommas = new Map();
+      const commasNow = (reuses: boolean) => voiceCommasFor(activeJob, syncSegments, { join, voiceCommas: commasOn }, language, { fresh, asVoiced: voiceNothing, reuses });
       const voiceDub = async (outputFormat: string) => {
+        commas = commasNow(false);
         let dub: { blob: Blob; lines: DubLines } | undefined;
         if (voicing === 'continuous') {
           const readKey = JSON.stringify([
@@ -5273,11 +5336,12 @@ export default function App() {
             last.modelId === voice.modelId &&
             // An old dub with no read key was one voice: never the read of several.
             (several ? last.readKey : last.readKey ?? readKey) === readKey;
+          commas = lastFits ? commasNow(true) : voiceCommasFor(activeJob, syncSegments, { join, voiceCommas: commasOn }, language, { fresh: true });
           if (voiceNothing && !lastFits) throw new Error('The voice or its settings changed since this dub was read, so its lines would have to be read again.');
           dub =
             lastFits && activeJob.synthesizedBlob && last
               ? { blob: activeJob.synthesizedBlob, lines: last }
-              : await readScript(activeJob, voice, language, readKey, matchLoudness, outputFormat, controller.signal, readCast ?? (several ? {} : undefined));
+              : await readScript(activeJob, voice, language, readKey, matchLoudness, outputFormat, controller.signal, readCast ?? (several ? {} : undefined), commas);
         }
         return syncDub(
           {
@@ -5308,6 +5372,7 @@ export default function App() {
             debug: audioDebugEnabled(),
             cartesia: cartesiaDub,
             ...(voiceTexts && { voiceTexts }),
+            ...(commas.size > 0 && { voiceCommas: commas }),
             ...(expression === 'neutral' && { steady: true }),
             ...(dub && { dub }),
             ...(several && { multiSpeaker: true, cast: castForVoicing(activeJob.cast, activeJob.speakerProfiles, voice.voiceId), peak: voice.mixPeak }),
@@ -5598,7 +5663,9 @@ export default function App() {
     // A line changed since Sync waits for Sync again, unless only its words changed: then its new words are voiced, whole.
     const reworded = rewordedOnly(job, unit.key);
     if (job.syncPendingLines?.includes(unit.key) && (!reworded || phrase)) return;
-    if (reworded && !text?.trim()) text = lineTextNow(job.segments, unit.cueIds);
+    // The script's own words, not typed for the voice: they are read with the line's commas (Voice commas).
+    const scripted = !text?.trim();
+    if (reworded && scripted) text = lineTextNow(job.segments, unit.cueIds);
     // New words are a new reading of the whole line: no phrase of the old take, no tags matched to the old words.
     const spoken = text?.trim() && text.trim() !== unit.text ? text.trim() : null;
     if (spoken && phrase) return;
@@ -5657,8 +5724,14 @@ export default function App() {
         const texts = pacedVoiceTexts(job.segments, job.paceEdits, naturalTexts);
         voiceText = normalizePauses(unit.cueIds.map((id) => (texts[String(id)] || '').trim()).filter(Boolean).join(' ')) || voiceText;
       }
+      // Commas only the voice gets, as Sync would read the line now: the user's own, those it was read with, or the app's.
+      const commas = phrase || !scripted
+        ? []
+        : unitCommas(unit.cueIds, new Map(job.segments.map((seg) => [String(seg.id), seg])), voiceCommasFor(job, job.segments, { ...readOptions(job.syncOptions), join: base.join }, language));
+      if (voiceText) voiceText = withVoiceCommas(voiceText, commas);
       // A line Sync read with the speaker's pauses is retaken with them too.
-      const paused = !spoken && !phrase && !voiceText ? base.units[n].pausedText || null : null;
+      const paused = !spoken && !phrase && !voiceText ? (commas.length ? withVoiceCommas(base.units[n].pausedText || unit.text, commas) : base.units[n].pausedText || null) : null;
+      const read = spoken && commas.length ? withVoiceCommas(spoken, commas) : spoken;
       // The lines either side, by the same speaker when there are several, as Sync tells the voice about them.
       const near = readNeighbours(base.units, n, several);
       const neighbour = (step: number) => {
@@ -5675,7 +5748,7 @@ export default function App() {
           bank,
           bankBlob: job.syncBankBlob,
           line,
-          unit: spoken ? { ...base.units[n], text: spoken } : paused ? { ...base.units[n], text: paused } : base.units[n],
+          unit: read ? { ...base.units[n], text: read } : paused ? { ...base.units[n], text: paused } : base.units[n],
           voiceText,
           previousText: neighbour(-1)?.text.slice(-300),
           nextText: neighbour(1)?.text.slice(0, 300),
@@ -5732,7 +5805,7 @@ export default function App() {
       const kept = takesOf(now.syncTakes, nowLine, base.units[n], now.syncBank.sampleRate);
       // A take keeps the words the script takes from it, and what the voice read, pauses and all.
       const added = voicedTakes.takes.map((take: SyncTake) =>
-        spoken ? { ...take, text: words, spoken } : resaid ? { ...take, text: words, spoken: resaid } : paused ? { ...take, text: base.units[n].text, spoken: paused } : take
+        read ? { ...take, text: words, spoken: read } : resaid ? { ...take, text: words, spoken: resaid } : paused ? { ...take, text: base.units[n].text, spoken: paused } : take
       );
       const voiced: BatchJob = {
         ...now,
@@ -10133,6 +10206,7 @@ export default function App() {
           }
           voiceRate={voiceRate}
           voiceReadAs={voiceReadAs}
+          commaPacesFor={commaPacesFor}
           speakerVoiceRates={voiceRates.speakers}
           fitTranslationToVoice={fitTranslationToVoice}
           onFitTranslationToVoiceChange={handleFitTranslationToVoiceChange}

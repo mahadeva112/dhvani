@@ -18,6 +18,7 @@ import { isEarlyLine, protectedEndOf } from './lineEnds.js';
 import { chunkLine, kindOf, pauseFloor } from './chunkSync.js';
 import { placeClips } from './syncPlace.js';
 import { sourcePauseCuts } from './sourceCuts.js';
+import { lineCommas, withVoiceCommas } from './voiceCommas.js';
 import { LOCK_WEIGHT, SOURCE_CUT_ROUNDS, SOURCE_CUT_SLACK } from './syncDub.js';
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
@@ -85,7 +86,9 @@ export const placeTake = ({
   // A line that ends early opens its pauses further, as Sync places one (lineEnds.js).
   const early = isEarlyLine(speech, unit.srcEnd - unit.srcStart, join);
   const insert = early ? Math.max(join.sourceCutMaxInsert, join.spreadMax) : join.sourceCutMaxInsert;
-  const build = (off) => chunkLine({ samples, sampleRate, lead, speech, text: unit.text, cues, words, join, place, autoCuts, off });
+  // After a comma only the voice was given the line may be cut as after one of the script's.
+  const spokenText = withVoiceCommas(unit.text, lineCommas(cues));
+  const build = (off) => chunkLine({ samples, sampleRate, lead, speech, text: spokenText, cues, words, join, place, autoCuts, off });
   const placedStart = place?.start ?? unit.srcStart;
   const endLimit = join.endByVideo && sourceDuration > 0 ? sourceDuration + join.endSlack : Infinity;
 

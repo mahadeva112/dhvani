@@ -102,7 +102,7 @@ const isDefaultOptions = (options: SyncOptions) => {
     options.precision === defaults.precision &&
     options.preset === defaults.preset &&
     (options.screen ?? 'any') === 'any' &&
-    options.lengthAuto !== false && options.fitOnSync !== false && options.commaRetake !== false && !options.speakerRules &&
+    options.lengthAuto !== false && options.fitOnSync !== false && options.commaRetake !== false && options.voiceCommas !== false && !options.speakerRules &&
     options.suggest === defaults.suggest &&
     options.suggestLonger === defaults.suggestLonger &&
     !options.verifyWords && options.timingProtection !== 'strict' &&
@@ -174,6 +174,7 @@ const readSaved = (value?: unknown): SyncOptions => {
       autoFix: saved.autoFix !== false,
       ...autoFixSaved(saved),
       ...(saved.commaRetake === false && { commaRetake: false }),
+      ...(saved.voiceCommas === false && { voiceCommas: false }),
       ...(speakerRulesOf(saved.speakerRules) && { speakerRules: speakerRulesOf(saved.speakerRules) }),
       // Auto unless a length was picked by hand.
       ...(saved.lengthAuto === false && { lengthAuto: false }),

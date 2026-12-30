@@ -225,6 +225,44 @@ export const endsPhrase = (before, after, language) => {
   return (rules.cling.has(bare(last)) && !rules.lean.has(bare(last))) || rules.joins.has(bare(first));
 };
 
+/** In REPAIR's `start` but no ending of a phrase: "not", which goes with its verb, and words that are more than one thing. */
+const NOT_ENDINGS = words('नहीं না নাই ନାହିଁ નથી नाही ਨਹੀਂ இல்லை లేదు ಇಲ್ಲ ഇല്ല അല്ല पर પર मौजूद');
+/** Words that join two of a kind ("चौथी और पाँचवीं") as often as two clauses. */
+const PAIRS = words('और या এবং আর বা অথবা আৰু ଏବଂ ଓ ଆଉ ବା અને आणि किंवा र वा ਅਤੇ ਤੇ ਜਾਂ மற்றும் அல்லது మరియు లేదా ಮತ್ತು ಅಥವಾ അല്ലെങ്കിൽ');
+
+/** Hindi words that wait for the noun after them: "होने वाली ‖ चीज़ें", "चक्रीय ‖ गति", "कोई ‖ घटना". */
+const WAITS_FOR_NOUN = /^(वाला|वाली|वाले|कोई|..+ीय)$/u;
+
+/**
+ * True when no stop may be put between `before` and `after` for the voice: it
+ * would cut a phrase (cutsPhrase), part a Hindi word from the noun it waits
+ * for, or fall inside "में से एक" or "कम से कम".
+ */
+export const noStopAt = (before, after, language) => {
+  if (cutsPhrase(before, after, language)) return true;
+  if (String(language ?? '').trim() !== 'Hindi') return false;
+  const said = tokensOf(before);
+  if (STOPS.test(said.at(-1) ?? '')) return false;
+  const last = bare(said.at(-1));
+  const earlier = bare(said.at(-2));
+  return WAITS_FOR_NOUN.test(last) || (last === 'से' && (earlier === 'में' || earlier === bare(tokensOf(after)[0])));
+};
+
+/**
+ * True when the voice can be given a stop between `before` and `after`: the
+ * phrase is known to end there (endsPhrase), also after an ending like "के लिए"
+ * or "এর মধ্যে". Stricter than endsPhrase at an "and" or "or", which as often
+ * joins two words.
+ */
+export const canStopAt = (before, after, language) => {
+  if (!rulesOf(language) || noStopAt(before, after, language)) return false;
+  const next = bare(tokensOf(after)[0]);
+  const last = bare(tokensOf(before).at(-1));
+  if (!last || !next || PAIRS.has(next)) return false;
+  if (endsPhrase(before, after, language)) return true;
+  return Boolean(REPAIR[String(language).trim()]?.start.has(last)) && !NOT_ENDINGS.has(last);
+};
+
 /**
  * The same words with the stop moved to the nearest place that cuts no phrase:
  * `{ before, after }`, or null when there is none within a few words. A line is

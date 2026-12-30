@@ -1463,19 +1463,33 @@ export const DubEstimateLane: React.FC<{
   });
 
   /** Words `from` to `to` of a line, each by its index for cutAt to find. With the scissors out, the two they part stand out from the rest. */
-  const wordsOf = (u: SyncPreviewUnit, from: number, to: number, cutting: CutPick | null) =>
-    (wordsByLine.get(u.key) ?? []).slice(from, to + 1).map((w, n) => {
+  const wordsOf = (u: SyncPreviewUnit, from: number, to: number, cutting: CutPick | null) => {
+    const words = wordsByLine.get(u.key) ?? [];
+    // A comma only the voice gets is in its own colour: the script has none there.
+    const commas = u.voiceCommas?.length ? new Set(u.voiceCommas) : null;
+    let through = 0;
+    const own = commas ? words.map((w) => commas.has((through += letterCount(w.text))) && w.text.endsWith(',')) : null;
+    const voiceOnly = (k: number) => own?.[k] === true;
+    return words.slice(from, to + 1).map((w, n) => {
       const k = from + n;
       const beside = cutting && (k === cutting.k || k === cutting.k + 1);
       return (
         <React.Fragment key={k}>
           {n > 0 && ' '}
           <span data-k={k} className={`transition-opacity duration-100 ${beside ? 'text-white' : cutting ? 'opacity-45' : ''}`}>
-            {w.text}
+            {voiceOnly(k) ? (
+              <>
+                {w.text.slice(0, -1)}
+                <span className="font-bold text-indigo-300">,</span>
+              </>
+            ) : (
+              w.text
+            )}
           </span>
         </React.Fragment>
       );
     });
+  };
 
   // ---- Stretching by the edges ----
   /** A press on a line's edge: its side, and the line as it was when the drag began. */

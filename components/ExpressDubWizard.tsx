@@ -146,6 +146,8 @@ import { davinciInserts, davinciLeftOut } from '../services/davinciExport';
 import { timelineMapper } from '../services/playbackTimeline';
 import { ReviewWaveformPlayer } from './ReviewWaveformPlayer';
 import { GrammarCheckButton, GrammarPanel, type GrammarScope } from './review/GrammarPanel';
+import { VoiceCommasChip } from './review/VoiceCommas';
+import { COMMA_SECONDS, autoCommasOf, voiceCommasOf, withCommasIn, type CommaPace } from '../services/voiceCommas';
 import { PaceChips, TagsButton, TagsPanel, TagsWindowBody, type PaceView } from './review/PaceTags';
 import { ReviewKeysHints, ReviewViewMenu, ShowLinesMenu, ToolCount, ToolDot, ToolTip, toolIcon, menuRow } from './review/ReviewMenus';
 import { CenteredPanel } from './CenteredPanel';
@@ -234,7 +236,7 @@ import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type Exp
 import { LineTagsButton } from './review/LineTagEditor';
 import { BulkTagBar } from './review/BulkTagBar';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
-import { placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseChoice, type PauseChoice } from '../services/linePlaces';
+import { letterCount, partEnd, pauseCutsOf, placeOf, withCut, withLinePlaces, withLineRate, withLineRates, withPartStart, withPauseChoice, type PauseChoice } from '../services/linePlaces';
 import type { WordingRequest } from './TakesPanel';
 import type { ChangedVoice, RetakeVoiceProgress } from '../services/changedVoices';
 import { stripPauses } from '../server/lib/linePauses.js';
@@ -863,6 +865,8 @@ interface ExpressDubWizardProps {
   voiceRate?: VoiceRateState;
   /** By voice id, what sets each dub voice's pace now (voiceRateKey): a line read otherwise is estimated again. */
   voiceReadAs?: Record<string, string>;
+  /** How fast each speaker's voice reads, for the commas only it gets (services/voiceCommas.ts), as Sync works them out. */
+  commaPacesFor?: (language: string, cast: BatchJob['cast'] | undefined, segments: AudioSegment[]) => (speaker?: string | null) => CommaPace | null;
   /** With several speakers: the rate of each speaker's own voice from the cast, by speaker name. */
   speakerVoiceRates?: Record<string, VoiceRateState>;
   /** Translation sizes each cue for the voice's rate. */
@@ -1068,6 +1072,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   elevenTranslationCard,
   voiceRate,
   voiceReadAs,
+  commaPacesFor,
   speakerVoiceRates,
   fitTranslationToVoice = true,
   onFitTranslationToVoiceChange,
@@ -1155,6 +1160,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const [openCueId, setOpenCueId] = useState<string | null>(null);
   /** The line whose tags are open, from the tag button at its end. */
   const [tagLineId, setTagLineId] = useState<string | null>(null);
+  /** The cue whose Voice commas card is open. */
+  const [commaLineId, setCommaLineId] = useState<string | null>(null);
   /** The Tags window (Match the original's pace and pauses), open over Review. */
   const [tagsOpen, setTagsOpen] = useState(false);
   /** Which tab the column beside Review's list shows while the video is docked and Tags or Grammar is open. */
@@ -3078,6 +3085,25 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     },
     [multiSpeaker, activeJob?.cast, elVoiceId, voiceReadAs]
   );
+  /*
+   * Commas only the voice gets, before anything is voiced (services/voiceCommas.ts):
+   * the ones Sync will send, and the app's own choice for Auto to put back.
+   * Worked out here, with no model and no wait.
+   */
+  const commaPace = useMemo(
+    () => commaPacesFor?.(targetLanguage, activeJob?.cast, segments) ?? null,
+    // The learned pace changes with each Sync (paceVersion).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [commaPacesFor, targetLanguage, activeJob?.cast, multiSpeaker, paceVersion]
+  );
+  const commaInputs = useMemo(
+    () => (commaPace && !awaitingScript ? { segments, join: syncOptions.join, language: targetLanguage, paceOf: commaPace, voiceOf: voiceNowOf } : null),
+    [commaPace, awaitingScript, segments, syncOptions.join, targetLanguage, voiceNowOf]
+  );
+  const voiceCommas = useMemo(
+    () => (commaInputs ? voiceCommasOf({ ...commaInputs, auto: syncOptions.voiceCommas !== false, report: realReport }) : new Map<string, number[]>()),
+    [commaInputs, syncOptions.voiceCommas, realReport]
+  );
   /** Where the Expert estimate's pace comes from, as Review says it. */
   const expertBasis: RateBasis = mainPace ? 'learned' : rateBasis;
   /** A part of a dub line being dragged on Review's dub lane: the fit follows it before it is let go. */
@@ -3087,19 +3113,20 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** A server preview judged as Review shows it: at the voice's learned pace, each line at its own speed and place. */
   const judgeLines = (preview: typeof syncPreview.preview, join: SyncOptions['join'], placeDrag: PlaceDrag | null = null, stretchDraft: StretchDraft | null = null) => {
     // The script as typed now, not as the server last saw it: the fit follows each key.
-    const base = withLiveText(preview, segments);
+    // Each line as the voice gets it, with the commas only it hears.
+    const base = withCommasIn(withLiveText(preview, segments), segments, voiceCommas);
     const timed = base && estimateMethod === 'expert' ? expertPreview(base, segments, syllablesPerSecond, syllableRateOf, pausesOf) : base;
     // A line the voice has read, unchanged since, is as long as it was, not as long as guessed.
     const targeted = withLineTargets(withRealLengths(timed, realReport, voiceNowOf), segments);
     // Judged where the user placed each line, and the one being dragged where it is now;
     // with Cut at the original's pauses, each line cut there as Sync will cut it.
-    const pauseCuts = join.chunkSync && join.cutAtSourcePauses ? { minPause: join.sourceCutMinPause, maxInsert: join.sourceCutMaxInsert } : null;
+    const pauseCuts = join.chunkSync && join.cutAtSourcePauses ? { minPause: join.sourceCutMinPause, maxInsert: join.sourceCutMaxInsert, early: join.spreadPauses ? { under: join.fillUnder, maxInsert: join.spreadMax } : null } : null;
     // Each stretched line read at its speed first; a left edge being dragged moves the line's first word too.
     const rated = withLineRates(targeted, segments, stretchDraft);
     const draft = placeDrag ?? (stretchDraft && stretchDraft.start !== undefined ? { key: stretchDraft.key, part: 0, start: stretchDraft.start ?? null } : null);
     return withLinePlaces(rated, segments, draft, pauseCuts);
   };
-  const linePreview = useMemo(() => judgeLines(syncPreview.preview, syncOptions.join, placeDrag, stretchDraft), [syncPreview.preview, segments, estimateMethod, syllablesPerSecond, syllableRateOf, pausesOf, realReport, voiceNowOf, placeDrag, stretchDraft, syncOptions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const linePreview = useMemo(() => judgeLines(syncPreview.preview, syncOptions.join, placeDrag, stretchDraft), [syncPreview.preview, segments, estimateMethod, syllablesPerSecond, syllableRateOf, pausesOf, realReport, voiceNowOf, placeDrag, stretchDraft, syncOptions, voiceCommas]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Lines whose real length is known, for how the estimate was made. */
   const realLines = linePreview?.units.filter((unit) => unit.real).length ?? 0;
   /** The fit is still being worked out: nothing is said about any line yet, rather than a guess that goes a moment later. */
@@ -3247,6 +3274,51 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     () => segments.flatMap((seg) => (seg.words || []).filter((w) => /[\p{L}\p{N}]/u.test(String(w.text ?? '')) && Number.isFinite(w.start)).map((w) => w.start)),
     [segments]
   );
+  /** Sets a cue's own commas for the voice; the app's own choice puts it back to that. */
+  const setCueCommas = (seg: AudioSegment, at: number[], auto: number[]) => {
+    const id = String(seg.id);
+    onReplaceSegments(
+      segments.map((s) => {
+        if (String(s.id) !== id) return s;
+        const { voiceCommas: _own, ...rest } = s;
+        const plain = voiceCommasOf({ ...commaInputs!, segments: segments.map((o) => (String(o.id) === id ? rest : o)), auto: syncOptions.voiceCommas !== false, report: realReport }).get(id) ?? [];
+        // What it would have without a choice of the user's is no choice of theirs.
+        return at.join() === auto.join() && plain.join() === at.join() ? rest : { ...rest, voiceCommas: { text: getTargetText(s).trim(), at } };
+      })
+    );
+  };
+  /** The open line's Voice commas, for its chip: null where the app can't tell how long the voice takes. */
+  const commasOfCue = (seg: AudioSegment) => {
+    const unit = unitOfCue.get(String(seg.id));
+    const text = getTargetText(seg).trim();
+    if (!commaInputs || !unit || !text) return null;
+    const byId = new Map(segments.map((s) => [String(s.id), s]));
+    const cues = unit.cueIds.map((id) => byId.get(String(id))).filter((s): s is AudioSegment => Boolean(s));
+    const auto = autoCommasOf({ ...commaInputs, segments: cues }).get(String(seg.id)) ?? [];
+    let before = 0;
+    for (const cue of cues) {
+      if (cue.id === seg.id) break;
+      before += letterCount(getTargetText(cue));
+    }
+    const letters = letterCount(text);
+    const pauses = pauseCutsOf(cues, unit.text, syncOptions.join.sourceCutMinPause)
+      .map((cut) => cut.letters - before)
+      .filter((n) => n > 0 && n <= letters);
+    // The line as written, timed as the estimate shown is.
+    const written = (unit.expert ? timeLine(unit.text, unit.expert.rate, unit.expert.pauses).seconds : unit.read - (unit.voiceCommas?.length ?? 0) * COMMA_SECONDS) * (syncPreview.preview?.placedShare || 1);
+    const last = unit.parts?.[unit.parts.length - 1];
+    const end = last ? partEnd(last) - (unit.parts![0].start ?? unit.srcStart) : unit.estimate;
+    const spoken = Math.max(0.1, unit.spoken);
+    return {
+      text,
+      at: voiceCommas.get(String(seg.id)) ?? [],
+      auto,
+      pauses,
+      fills: { plain: unit.voiceCommas?.length ? written / spoken : end / spoken, now: end / spoken },
+      voiced: Boolean(realReport?.units.some((u) => u.cueIds.some((id) => String(id) === String(seg.id)))),
+      goesOn: cues[cues.length - 1]?.id !== seg.id,
+    };
+  };
   /** Each cue's sync line, for Review to show a line's fit and rewording once, under its last cue. */
   const unitOfCue = useMemo(() => {
     const map = new Map<string, SyncPreviewUnit>();
@@ -6390,6 +6462,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                             <PaceChips segment={seg} info={paceView.lines.get(String(seg.id))!} onEdit={paceView.onEdit} />
                           </span>
                         )}
+                        {/* Commas only the voice gets, on the open line only (2026-12-30). */}
+                        {(isOpen || commaLineId === String(seg.id)) && (() => {
+                          const commas = commasOfCue(seg);
+                          return commas && (
+                            <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
+                              <VoiceCommasChip {...commas} open={commaLineId === String(seg.id)} onOpenChange={(open) => setCommaLineId(open ? String(seg.id) : null)} onChange={(at) => setCueCommas(seg, at, commas.auto)} />
+                            </span>
+                          );
+                        })()}
                         {lineFit && hasSyncFitPills(lineFit) && (
                           <span className="shrink-0 flex items-center" style={{ height: lineBox }}>
                             <SyncFitPills unit={lineFit.unit} cuesLabel={lineFit.cuesLabel} placed={lineFit.placed} onResetTrim={lineFit.onResetTrim} />

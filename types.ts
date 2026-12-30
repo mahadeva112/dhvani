@@ -72,6 +72,13 @@ export interface AudioSegment {
    */
   cutEveryPause?: boolean;
   /**
+   * Commas only the voice gets, as the user set them on Review (Voice commas):
+   * `at` the letters of the line said before each, while the line still says
+   * `text`. None (`at` empty) keeps the app from putting any in. Without this
+   * the app decides (services/voiceCommas.ts). Never part of the script.
+   */
+  voiceCommas?: { text: string; at: number[] };
+  /**
    * The marks of `pausedTarget` Sync placed by estimate, where the
    * line's word order had no place for a pause: `marks` are their indexes in
    * order, while `pausedTarget` is still `paused`. Shown in their own colour.
@@ -255,7 +262,12 @@ export interface DubLines {
    */
   readKey?: string;
   /** The cues as the dub says them, in spoken order. */
-  cues: { id: string; text: string }[];
+  cues: {
+    id: string;
+    text: string;
+    /** Commas the voice was given that the script doesn't have (voiceCommas.ts), as letters said before each. */
+    commas?: number[];
+  }[];
 }
 
 /**

@@ -139,7 +139,11 @@ export const planRetakes = (left: AutoFixLeft[], report: SyncReport, limits: Aut
     // Retake with commas (Sync settings, Line ends early): given the cues, a short line is read with a comma at the original's pauses.
     const ids = new Set(unit.cueIds.map(String));
     const commas = segments && item.reason === 'too_short' ? withPhraseCommas(unit.text, segments.filter((seg) => ids.has(String(seg.id)))) : null;
-    const asks = retakeAsks(item, unit.text, limits.perLine, commas);
+    // Read with commas only the voice gets already (Voice commas), a short line is read slower with them: with a text of its own the script would take them.
+    const asks =
+      item.reason === 'too_short' && unit.voiceCommas?.length
+        ? Array.from({ length: Math.max(0, Math.min(3, limits.perLine)) }, (): RetakeAsk => ({ direction: 'slower' }))
+        : retakeAsks(item, unit.text, limits.perLine, commas);
     if (asks.length === 0) return [];
     return [{ key: item.key, cueIds: item.cueIds, text: unit.text, reason: item.reason, asks, creditsEach: creditsFor(unit.pausedText || unit.text, factor) }];
   });

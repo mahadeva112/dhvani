@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { CREDIT_FACTOR, creditsLeft, extensionOf, freeFolder, languageTag, muxVideo, saveSynced, speakersOf, syncSegments, syncTranslated, syncedCues, transcribeFile, translateCues } from './agentDub.js';
 import { measureVoiceRates } from './agentFit.js';
+import { withVoiceCommas } from './voiceCommas.js';
 import {
   appendToBank,
   autoCastPlan,
@@ -537,7 +538,8 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     if (!unit || !line) return null;
     const near = readNeighbours(d.baseReport.units, n, d.several);
     const said = (at) => (at === null ? undefined : d.baseReport.units[at].text);
-    const words = text || unit.pausedText || unit.text;
+    // In its own words, a line Sync read with commas only the voice gets is read with them again.
+    const words = text || withVoiceCommas(unit.pausedText || unit.text, unit.voiceCommas);
     const voiced = await withBank(d, () =>
       api.json('/sync/takes', {
         method: 'POST',

@@ -39,6 +39,7 @@ import { addDeliveryCuesToPassages } from '../lib/deliveryCues.js';
 import { alignmentText, cueSpans, cutDubTakes, lettersOf } from '../lib/dubTakes.js';
 import { forceAlign } from '../providers/elevenlabs/alignment.js';
 import { buildSyncUnits } from '../lib/syncUnits.js';
+import { cleanCommas, stillAsRead } from '../lib/voiceCommas.js';
 import { validateAlignedWords } from '../lib/syncWordTiming.js';
 import { placeTake, placeOfCue } from '../lib/placeTake.js';
 import { refineWords, sayWords, splicedWords, wordsFromAlignment } from '../lib/takeWords.js';
@@ -351,7 +352,11 @@ const cleanDub = (value) => {
   if (!value || typeof value !== 'object' || !BANK_ID.test(String(value.dubId || '')) || !Array.isArray(value.cues)) return null;
   const cues = value.cues
     .filter((cue) => cue && (typeof cue.id === 'string' || typeof cue.id === 'number') && typeof cue.text === 'string')
-    .map((cue) => ({ id: String(cue.id), text: cue.text }));
+    // Commas the read had that its script doesn't (voiceCommas.js); left out when none, so an older dub keeps its key.
+    .map((cue) => {
+      const commas = cleanCommas(cue.commas, cue.text);
+      return { id: String(cue.id), text: cue.text, ...(commas.length > 0 && { commas }) };
+    });
   return cues.length ? { dubId: value.dubId, cues } : null;
 };
 
@@ -393,10 +398,6 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal, offline = fal
   }
   const spans = entry.spans.get(key);
   if (!spans) return [];
-  const dubbed = new Map(dub.cues.map((cue) => [cue.id, cue.text.trim()]));
-  const current = new Map(
-    segments.map((segment) => [String(segment?.id), String(segment?.textTarget || segment?.targetText || '').trim()])
-  );
   // The dub's own silence level (room tone for a cloned voice), measured once per dub.
   entry.quiet ??= silenceLevel(entry.samples, sampleRate);
   let unpaused = 0;
@@ -404,7 +405,7 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal, offline = fal
   const takes = cutDubTakes({
     units,
     spans,
-    usable: (id) => dubbed.has(id) && current.get(id) === dubbed.get(id),
+    usable: stillAsRead(dub.cues, segments),
     samples: entry.samples,
     sampleRate,
     quiet: entry.quiet,

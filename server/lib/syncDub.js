@@ -22,6 +22,7 @@ import { createHash } from 'node:crypto';
 import { ApiError } from '../errors.js';
 import { cancelledError } from './http.js';
 import { buildSyncUnits, unitGapAfter } from './syncUnits.js';
+import { lineCommas, withVoiceCommas } from './voiceCommas.js';
 import { resolveJoinSettings, dbToAmplitude } from './syncSettings.js';
 import { placeClips, measureSync } from './syncPlace.js';
 import { prepareClip, removeBreaths, dropEndBurst, shortenPauses, tightenSilences, composeCuts, applyCuts, overFullScale, renderTimeline, startAfterCut, TIGHT_BLEND_SECONDS } from './syncRender.js';
@@ -475,7 +476,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       }
     }
   }
-  const spoken = voiceTexts.map(withSentenceEnd);
+  /** By line: the commas only the voice gets (voiceCommas.js), as letters said before each. */
+  const commasOf = units.map((unit) => lineCommas(unit.cueIds.map((id) => firstCueOf.get(id)).filter(Boolean)));
+  const spoken = voiceTexts.map((text, i) => withSentenceEnd(withVoiceCommas(text, commasOf[i])));
   /** What line `i` is voiced from: with the pace direction of a take chosen read faster. */
   const textOf = (i) => (choiceOf(units[i])?.pace ? `${choiceOf(units[i]).pace} ${spoken[i]}` : spoken[i]);
   const buffers = new Array(units.length);
@@ -770,7 +773,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     // With Chunk sync a line that runs long gives up the pauses between its chunks instead;
     // a pause the original never made goes all the same, chunk or no chunk.
     const excess = join.shortenPauses && !chunked ? Math.max(0, overflow(i)) : 0;
-    const source = sourcePauses[i] ? { lead: clips[i].lead, speech: clips[i].speech, pauses: sourcePauses[i], keep: join.unmatchedPause } : null;
+    // A line given commas to last longer keeps the pauses they make while it has the time for them.
+    const spare = commasOf[i].length > 0 && overflow(i) <= 0;
+    const source = sourcePauses[i] && !spare ? { lead: clips[i].lead, speech: clips[i].speech, pauses: sourcePauses[i], keep: join.unmatchedPause } : null;
     if (excess <= 0 && !source) return;
     const { samples, removed, cuts, matched } = shortenPauses(clips[i].samples, sampleRate, excess, {
       minPause: join.minInnerPause,
@@ -915,7 +920,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       sampleRate,
       lead: clip.lead,
       speech: clip.speech,
-      text: unit.text,
+      // How the voice read it: after a comma only it was given, the line may be cut as after one of the script's.
+      text: withVoiceCommas(unit.text, commasOf[i]),
       cues: unit.cueIds.map((id) => segmentById.get(id)).filter(Boolean).sort((a, b) => a.startTime - b.startTime),
       words: chunkWords.get(i) || null,
       join: joinOf[i],
@@ -1740,6 +1746,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       text: unit.text,
       // The line as voiced with the speaker's pauses (syncUnits.js), so a retake of the same words keeps them.
       ...(unit.voiceText && unit.voiceText !== unit.text && stripPauses(unit.voiceText) === stripPauses(unit.text) && { pausedText: unit.voiceText }),
+      // Commas only the voice was given, as letters of the line said before each.
+      ...(commasOf[i].length > 0 && { voiceCommas: commasOf[i] }),
       sourceText: unit.sourceText,
       srcStart: unit.srcStart,
       srcEnd: unit.srcEnd,

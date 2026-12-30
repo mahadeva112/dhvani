@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Voice commas: short lines last as long as the original
+
+- **A line the voice would read in under 85% of the original's time gets commas only the voice hears**, before anything is voiced. The voice stops there, and Sync cuts the line at the stop and spreads it over the original's time. They go where the original speaker pauses, then at phrase ends (Indian languages), and never more than the line has time for. The script, the subtitles and the exports have none, and no word changes.
+- **Worked out in the app**, with no model, no wait and no second read, for Line by line, One read and Dub many. One read used to give the voice none of the original's pauses.
+- **Review shows them on the open line** ("2 voice commas"): click between two words to add or remove one, or go back to Auto or None. A hand change after a dub voices that line alone at the next Sync.
+- Lines already dubbed keep the read they have until their words or voice change. **Commas before the dub** in Sync settings, Line ends early, turns it off.
+
 ### Sync settings: seven pages, and the best settings by themselves
 
 - **A new project always starts on Auto.** Before each dub Sync measures that video and picks the settings, at no cost. It used to copy the last project's settings, and settings changed by hand there turned Auto off without a word. Projects not dubbed yet that only had such a copy go to Auto once, after the update; the last settings made by hand are kept under My presets.

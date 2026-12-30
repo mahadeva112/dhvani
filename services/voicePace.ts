@@ -1,6 +1,7 @@
 import { DEFAULT_PAUSES, pauseKindAfter, syllablesIn, type LinePauses, type PauseKind } from './speechTiming.ts';
 import { wordPaceFrom, wordSumsOf, type SaidWord, type WordSums } from './wordPace.ts';
 import { letterCount } from './linePlaces.ts';
+import { withVoiceCommas } from './voiceCommas.ts';
 import type { SyncReport, SyncUnitReport } from './syncService.ts';
 
 /*
@@ -93,7 +94,8 @@ export const paceSamplesOf = (report: Pick<SyncReport, 'units'> | null | undefin
   const said = new Map<string, SaidWord[]>();
   for (const unit of report?.units || []) {
     if (!ownRead(unit)) continue;
-    const tokens = unit.text.trim().split(/\s+/).filter((t) => letterCount(t) > 0);
+    // As it was read: a pause at a comma only the voice was given is a comma's, not one between words.
+    const tokens = withVoiceCommas(unit.text, unit.voiceCommas).trim().split(/\s+/).filter((t) => letterCount(t) > 0);
     let sum = 0;
     const tokenEnds = new Map(tokens.map((t, k) => [(sum += letterCount(t)), k] as const));
     const words = (unit.readWords || [])

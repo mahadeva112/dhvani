@@ -26,6 +26,8 @@ const heardLine = (unit: SyncPreviewUnit, said: SyncUnitReport | undefined): sai
   !said!.cutOff &&
   said!.speech > 0 &&
   said!.text.trim() === unit.text.trim() &&
+  // Read with other commas than it would be now, it would not be as long.
+  (said!.voiceCommas || []).join() === (unit.voiceCommas || []).join() &&
   said!.cueIds.length === unit.cueIds.length &&
   said!.cueIds.every((id, i) => String(id) === String(unit.cueIds[i]));
 

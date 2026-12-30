@@ -1161,7 +1161,7 @@ var planRetakes = (left, report, limits, factor = 1, segments = null) => left.fl
   if (!unit) return [];
   const ids = new Set(unit.cueIds.map(String));
   const commas = segments && item.reason === "too_short" ? withPhraseCommas(unit.text, segments.filter((seg) => ids.has(String(seg.id)))) : null;
-  const asks = retakeAsks(item, unit.text, limits.perLine, commas);
+  const asks = item.reason === "too_short" && unit.voiceCommas?.length ? Array.from({ length: Math.max(0, Math.min(3, limits.perLine)) }, () => ({ direction: "slower" })) : retakeAsks(item, unit.text, limits.perLine, commas);
   if (asks.length === 0) return [];
   return [{ key: item.key, cueIds: item.cueIds, text: unit.text, reason: item.reason, asks, creditsEach: creditsFor(unit.pausedText || unit.text, factor) }];
 });

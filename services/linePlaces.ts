@@ -2,6 +2,7 @@ import type { AudioSegment, DubCut, DubPlace } from '../types';
 import { ALLOWED_OVERFLOW, LENGTHEN_FILL, SUGGESTION_MARGIN, TIGHT_SHARE, isShortSpeech } from './fitThresholds.ts';
 import type { SyncPreview, SyncPreviewUnit } from './syncService.ts';
 import { pausesOfMarks } from '../server/lib/sourceCuts.js';
+import { isEarlyLine } from '../server/lib/lineEnds.js';
 
 /**
  * Placing dub lines by hand, before anything is voiced: on Review's dub lane a
@@ -21,7 +22,7 @@ export const PAUSE_MARK = /[,.;:!?।॥–—]$/;
  * Quick one shares the estimate out by characters, with a short pause after a
  * mark. A guess drawn from the text: nothing has been voiced yet.
  */
-export const estimatedWords = (u: Pick<SyncPreviewUnit, 'estimate' | 'text' | 'expert'>): { text: string; start: number; end: number }[] => {
+export const estimatedWords = (u: Pick<SyncPreviewUnit, 'estimate' | 'text' | 'expert' | 'spokenText'>): { text: string; start: number; end: number }[] => {
   const length = u.estimate;
   if (length <= 0) return [];
   const timed = u.expert?.words;
@@ -30,7 +31,7 @@ export const estimatedWords = (u: Pick<SyncPreviewUnit, 'estimate' | 'text' | 'e
     const k = last > 0 ? length / last : 1;
     return timed.map((w) => ({ text: w.text, start: w.start * k, end: w.end * k }));
   }
-  const tokens = u.text.split(/\s+/).filter(Boolean);
+  const tokens = (u.spokenText ?? u.text).split(/\s+/).filter(Boolean);
   if (!tokens.length) return [];
   const gaps = tokens.slice(0, -1).map((t) => (PAUSE_MARK.test(t) ? 0.25 : 0.04));
   const gapTotal = gaps.reduce((a, b) => a + b, 0);
@@ -105,6 +106,8 @@ export interface PauseMark {
 export interface PauseCutOptions {
   minPause: number;
   maxInsert: number;
+  /** A line read in under `under` of the original's time may open its pauses by this much instead (Sync settings, Line ends early). */
+  early?: { under: number; maxInsert: number } | null;
 }
 
 // ---- Cuts at the original's pauses: as server/lib/sourceCuts.js finds them ----
@@ -252,7 +255,7 @@ export const sourceChunksOf = (
  * it.
  */
 export const partPiecesOf = (
-  unit: Pick<SyncPreviewUnit, 'estimate' | 'text' | 'expert'>,
+  unit: Pick<SyncPreviewUnit, 'estimate' | 'text' | 'expert' | 'spokenText'>,
   part: Pick<LinePart, 'first' | 'last' | 'from' | 'to'>,
   letters: number[]
 ): { from: number; to: number; text: string; first: number; last: number }[] => {
@@ -437,7 +440,8 @@ export const withLinePlaces = (
       lineMarks.push({ pause, word, state: skipped.has(pause.letters) ? 'skipped' : pause.sure || PAUSE_MARK.test(words[word].text) ? 'cut' : 'maybe' });
     }
     const cutting = lineMarks.filter((m) => m.state === 'cut').map((m) => m.pause);
-    let parts = linePartsOf(unit, place, own, cutting, pauseCuts?.maxInsert ?? 0);
+    const early = pauseCuts?.early && isEarlyLine(unit.read, unit.spoken, { spreadPauses: true, fillUnder: pauseCuts.early.under }) ? pauseCuts.early.maxInsert : 0;
+    let parts = linePartsOf(unit, place, own, cutting, Math.max(pauseCuts?.maxInsert ?? 0, early));
     if (cutting.length) {
       // Never cut so the line runs later into the next one than it would uncut.
       const uncut = linePartsOf(unit, place, own);

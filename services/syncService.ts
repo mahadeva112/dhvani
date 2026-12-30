@@ -212,6 +212,8 @@ export interface SyncOptions {
   speakerRules?: SpeakerRules;
   /** Auto-fix's retakes read a short line with commas at the original's pauses. Asked first, as every retake. On unless turned off. */
   commaRetake?: boolean;
+  /** Lines that would end early are read with commas only the voice gets (services/voiceCommas.ts), before anything is voiced. On unless turned off. */
+  voiceCommas?: boolean;
   /** The changes a Fit the user undid would make again, so the next Sync doesn't put them straight back. */
   fitUndone?: string;
   /** Sent with one Sync only, never kept: each band's settings for the server to fit again once the lines are voiced. */
@@ -290,6 +292,8 @@ export interface SyncUnitReport {
   text: string;
   /** `text` as the voice read it, with the speaker's pauses kept by the translation; absent when it has none. */
   pausedText?: string;
+  /** Commas only the voice was given (services/voiceCommas.ts), as letters of the line said before each. */
+  voiceCommas?: number[];
   sourceText: string;
   srcStart: number;
   srcEnd: number;
@@ -573,6 +577,8 @@ export interface SyncRequest {
   holdLocked?: boolean;
   /** Voice expression Natural: each cue's text tagged from the source, by cue id; the cues are voiced from these. */
   voiceTexts?: Record<string, string>;
+  /** Commas only the voice gets, by cue id (services/voiceCommas.ts). */
+  voiceCommas?: Map<string, number[]>;
   /** Voice expression Expressive: delivery cues are added to the lines before they are voiced, as in a dub. */
   expressive?: boolean;
   /** Voice expression Neutral: every ElevenLabs voice is held calm and even. */
@@ -591,7 +597,7 @@ export interface SyncRequest {
 }
 
 /** Only what the server reads from each cue; source word timings only for word verification, legacy fields stay behind. */
-const slimSegment = (segment: SyncCue, voiceTexts?: Record<string, string>, withWords = false) => ({
+const slimSegment = (segment: SyncCue, voiceTexts?: Record<string, string>, withWords = false, commas?: Map<string, number[]>) => ({
   id: segment.id,
   startTime: segment.startTime,
   endTime: segment.endTime,
@@ -601,6 +607,7 @@ const slimSegment = (segment: SyncCue, voiceTexts?: Record<string, string>, with
   // The original's word timestamps: Match source pauses reads its pauses from them, and Verify its words.
   ...(segment.words && segment.words.length > 0 && { words: withWords ? segment.words : segment.words.map(({ start, end, text }) => ({ start, end, text })) }),
   ...(voiceTexts?.[segment.id] && { voiceText: voiceTexts[segment.id] }),
+  ...(commas?.has(String(segment.id)) && { voiceCommas: commas.get(String(segment.id)) }),
   // The speaker's pauses, kept by the translation: Sync voices them while the line is unedited.
   ...(segment.pausedTarget && { pausedTarget: segment.pausedTarget }),
   // Cut positions for a line whose lock might be released. They don't affect voicing.
@@ -620,7 +627,7 @@ export const syncDub = async (
   request: SyncRequest,
   { apiKey, jobId, signal }: { apiKey?: string; jobId?: string; signal?: AbortSignal } = {}
 ): Promise<{ blob: Blob; stems: DubStem[]; report: SyncReport; bank: SyncBank; bankBlob: Blob }> => {
-  const { cartesia, cast, multiSpeaker, voiceTexts, dub, picked, pickedBankBlob, ...rest } = request;
+  const { cartesia, cast, multiSpeaker, voiceTexts, voiceCommas, dub, picked, pickedBankBlob, ...rest } = request;
   // A Cartesia voice gets the same model and delivery as a Cartesia dub.
   const voice =
     cartesia && isCartesiaVoice(request.voiceId)
@@ -642,7 +649,7 @@ export const syncDub = async (
         ...rest,
         ...(keepPicked && picked && { picked }),
         ...voice,
-        segments: request.segments.map((segment) => slimSegment(segment, voiceTexts, request.verifyWords === true)),
+        segments: request.segments.map((segment) => slimSegment(segment, voiceTexts, request.verifyWords === true, voiceCommas)),
         keep: keepTermsFor(request.language || ''),
         ...(voiceTexts && { performanceTags: true }),
         ...(withDub && dub && { dub: { dubId: dub.lines.dubId, cues: dub.lines.cues } }),
@@ -803,6 +810,9 @@ export interface SyncPreviewUnit {
   rate?: number;
   /** Its cuts at the original's pauses, as Review's dub lane shows them; set only client-side, by withLinePlaces. */
   pauseMarks?: PauseMark[];
+  /** Commas only the voice gets, as letters of the line said before each, and the line as it reads it; set only client-side, by withCommasIn. */
+  voiceCommas?: number[];
+  spokenText?: string;
   /** Set by the Expert estimate (expertPreview): the line timed in syllables, and its lip closures. */
   expert?: ExpertLine;
   /** Marks in the line the voice may pause at where the original speaker talks straight through; `after` is the word before. */
@@ -963,7 +973,7 @@ export const expertPreview = (
   const units = preview.units.map((unit): SyncPreviewUnit => {
     const rate = rateOf(unit.speaker);
     const pauses = pausesOf(unit.speaker);
-    const read = timeLine(unit.text, rate, pauses);
+    const read = timeLine(unit.spokenText ?? unit.text, rate, pauses);
     const timing = share === 1 ? read : closeUp(read, share);
     const estimate = timing.seconds;
     const overflow = estimate - unit.slot;

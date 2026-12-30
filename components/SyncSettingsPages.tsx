@@ -443,6 +443,13 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
     }
     case 'early':
       return [
+        {
+          id: 'voiceCommas',
+          name: 'Commas before the dub',
+          terms: 'comma pause voice short',
+          hint: 'Same words. Only the voice gets the commas, on lines that would end early',
+          control: <Switch label="Commas before the dub" on={options.voiceCommas !== false} disabled={disabled} onChange={(voiceCommas) => patch({ voiceCommas })} />,
+        },
         toggle('spreadPauses', 'Open its pauses', { off: !chunks, hint: chunks ? 'Where the original pauses, so each part starts with its phrase' : 'Needs Chunk sync, in Advanced', terms: 'spread fill short' }),
         slide('fillUnder', 'Lines read in under', 0.05, share, { sub: true, off: !chunks || !join.spreadPauses, hint: 'Of the time the original takes' }),
         slide('spreadMax', 'Longer by, at most', 0.05, ms, { sub: true, off: !chunks || !join.spreadPauses }),
@@ -582,7 +589,7 @@ const rowsOf = (page: SyncPage, { options, setOptions, disabled, speakers, sugge
 const OWN_DEFAULTS: Record<SyncPage, Partial<Record<keyof SyncOptions, unknown>>> = {
   basics: { voicing: 'lines', precision: 'phrase', screen: 'any', fitOnSync: true, lengthAuto: true, autoFix: true, autoFixMove: DEFAULT_AUTO_FIX_LIMITS.maxMove, autoFixRetakes: DEFAULT_AUTO_RETAKE.perLine, autoFixCredits: DEFAULT_AUTO_RETAKE.ceiling },
   long: { suggest: false, autoFixStretch: DEFAULT_AUTO_FIX_LIMITS.maxStretch },
-  early: { suggestLonger: false, commaRetake: true },
+  early: { voiceCommas: true, suggestLonger: false, commaRetake: true },
   ends: { timingProtection: 'warn' },
   pauses: {},
   speakers: {},

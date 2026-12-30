@@ -20,6 +20,12 @@ const sourceText = (segment: AudioSegment) => (segment.textSource || segment.ori
 
 const pausedOf = (segment: AudioSegment) => `${(segment.pausedTarget || '').trim()}${segment.cutEveryPause ? '|cut' : ''}`;
 
+/** The user's own commas for the voice, while the cue still says what they were set on. */
+const commasOf = (segment: AudioSegment) => {
+  const own = segment.voiceCommas;
+  return own && own.text === dubText(segment) ? own.at.join() : null;
+};
+
 const sameCue = (a: AudioSegment, b: AudioSegment) =>
   a.startTime === b.startTime && a.endTime === b.endTime && dubText(a) === dubText(b) && sourceText(a) === sourceText(b);
 
@@ -57,6 +63,8 @@ export const changedSyncLineKinds = (before: AudioSegment[], after: AudioSegment
     } else if (!sameCue(was, segment)) mark(key, wordsOnly(was, segment) ? 'words' : 'structure');
     // Same words, new pause marks (Mark pauses) or Cut at pauses: Sync cuts the line at other places, so it needs Sync again.
     else if (pausedOf(was) !== pausedOf(segment)) mark(key, 'structure');
+    // Other commas for the voice (Voice commas): read again, but the line stays where it is.
+    else if (commasOf(was) !== commasOf(segment)) mark(key, 'words');
     lastKey = key;
   }
   for (const id of old.keys()) if (!now.has(id) && lineOf.has(id)) mark(lineOf.get(id)!, 'structure');

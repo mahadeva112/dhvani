@@ -1,4 +1,5 @@
 import { fitJoin, measureVoiceRates, translationRates } from './agentFit.js';
+import { planCueCommas } from './voiceCommas.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -572,8 +573,18 @@ export const syncTranslated = async (
 ) => {
   // The join settings fitted to this video, as the app's Auto length does before a Sync.
   const fitted = fitJoin({ segments, rates, voices, mainVoice, several, sourceDuration: duration });
-  const body = (outputFormat) => ({
+  // Lines the voice would read well short of the original get commas only it hears (voiceCommas.js), as in the app.
+  // By the voice's own measured pace: with none, nothing is guessed.
+  const paceOf = (speaker) => rates?.[(several && voices[speaker || 'Speaker']) || mainVoice]?.charsPerSecond;
+  const commas = planCueCommas({
     segments,
+    join: fitted.join,
+    language,
+    readOf: (unit) => (paceOf(unit.speaker) > 0 ? unit.text.length / paceOf(unit.speaker) : null),
+  });
+  const voiced = segments.map((cue) => (commas.has(String(cue.id)) ? { ...cue, voiceCommas: commas.get(String(cue.id)) } : cue));
+  const body = (outputFormat) => ({
+    segments: voiced,
     sourceDuration: duration,
     voiceId: mainVoice,
     modelId,
