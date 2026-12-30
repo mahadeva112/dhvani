@@ -1,6 +1,7 @@
 import { apiJson } from './apiClient';
 import type { CaptionCue, CaptionStyle } from './captionStyle';
 import type { CutFx } from './cutFx';
+import type { PlacedFade } from './v1Fades';
 import { silentWav } from './editOnly';
 import type { TextItem } from './textOverlay';
 import type { V1Runs } from './v1Runs';
@@ -36,6 +37,7 @@ export interface StillParts {
   texts?: TextItem[];
   looks?: VideoLook[];
   cutFx?: CutFx[];
+  v1Fades?: PlacedFade[];
   transform?: ClipTransform | null;
   transformKeys?: ClipKeys | null;
   frame?: VideoFrame;

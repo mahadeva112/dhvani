@@ -3,7 +3,7 @@
 // without a synced project. Open bench/video-edit.html on the "bench" server.
 // Nothing here reaches the app's build: Vite builds index.html only.
 import type { MixerLevels } from '../components/useTrackMixer';
-import { normalizeVideoMix, type VideoMix } from '../services/videoEdit';
+import { mainTransform, normalizeVideoMix, type VideoMix } from '../services/videoEdit';
 import type { VideoLook } from '../services/videoLooks';
 import type { ClipKeys, ClipTransform } from '../services/videoEdit';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -275,6 +275,7 @@ const Bench = () => {
     if (!('videoRuns' in out)) return;
     onDub({ videoRuns: out.videoRuns ?? null, syncBank: (out.syncBank ?? dub.syncBank) as typeof bank, syncBaseReport: (out.syncBaseReport ?? dub.syncBaseReport) as typeof report, syncEdits: out.syncEdits ?? null });
     setTrim(out.videoTrim ?? null);
+    if (out.videoTransform) setMainMove(mainTransform(out.videoTransform));
     if (out.videoInserts) setInserts(out.videoInserts);
     if (out.videoTexts) setTexts(out.videoTexts);
     if (out.videoLooks) setLooks(out.videoLooks);

@@ -67,6 +67,7 @@ import { MeaningDoubt } from './review/MeaningDoubt';
 import { hasTranscript } from '../services/steps';
 import { isEditOnly } from '../services/editOnly';
 import { normalizeCutFx } from '../services/cutFx';
+import { projectFades } from '../services/v1Fades';
 import { runsEnd, soundRuns, sourceAt, timelineAt, type TimeMap } from '../services/v1Runs';
 import type { ArrangeHow } from '../services/v1Arrange';
 import { V1RunsContext } from './ReviewVideoPanel';
@@ -2462,6 +2463,12 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** V1's masked stretches go to Resolve made, over V1; through a Frame's window they would lie elsewhere than it. */
   const v1MasksGo = Boolean(videoTransform.fx?.some((e) => masksOn(e.masks))) && normalizeFrame(activeJob?.videoFrame).ratio === 'source';
   const videoTransformKeys = useMemo(() => mainKeys(pictureJob?.videoTransform), [pictureJob?.videoTransform]);
+  /** V1's own settings for Resolve, its fades placed on its pieces. */
+  const davinciTransform = useMemo(() => {
+    if (!activeJob?.videoTransform) return null;
+    const placed = projectFades(activeJob, activeJob.audioBuffer?.duration || activeJob.audioMetadata?.duration || 0);
+    return { ...activeJob.videoTransform, ...(placed.length > 0 && { placed: placed.map((f) => ({ ...f, until: Math.min(f.until, 360000) })) }) };
+  }, [activeJob]);
   /** The dub's words as the captions are cut on them, for lighting the word being said. */
   const videoEditSaidWords = useMemo(
     () => (videoEditOpen ? [...videoEditAuto.words].sort((a, b) => a.start - b.start) : []),
@@ -7875,7 +7882,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               mainKeys={videoTransformKeys}
               markers={activeJob.syncMarkers || []}
               onMarkersChange={onUpdateJobFields && ((markers) => onUpdateJobFields({ syncMarkers: markers.length > 0 ? markers : null }))}
-              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys || t.fx?.length || t.hdr || t.rendered?.length ? { ...t, ...(keys && { keys }) } : null })}
+              onMainTransformChange={(t, keys) => onUpdateJobFields?.({ videoTransform: isMoved(t) || keys || t.fx?.length || t.fades?.length || t.hdr || t.rendered?.length ? { ...t, ...(keys && { keys }) } : null })}
               media={activeJob.videoMedia ?? []}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
@@ -7901,6 +7908,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   texts: videoTexts,
                   looks: videoLooks,
                   cutFx: videoCutFx,
+                  v1Fades: info.v1Fades,
                   transform: videoTransform,
                   transformKeys: videoTransformKeys,
                   frame: videoFrame,
@@ -8534,9 +8542,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           videoOff={Boolean(activeJob.videoTracks?.v1Off)}
           screenStills={davinciStills}
           leadIn={activeJob.leadIn ?? 0}
-          videoTransform={activeJob.videoTransform ?? null}
+          videoTransform={davinciTransform}
           frame={activeJob.videoFrame ? normalizeFrame(activeJob.videoFrame) : null}
-          leftOut={davinciLeftOut({ masksGo: v1MasksGo, nests: flatForResolve.changed, v1Fx: videoTransform.fx, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: flatForResolve.texts, captionStyle: activeJob.captionStyle })}
+          leftOut={davinciLeftOut({ masksGo: v1MasksGo, nests: flatForResolve.changed, v1Fx: videoTransform.fx, v1Fades: videoTransform.fades, looks: activeJob.videoLooks, cutFx: activeJob.videoCutFx, mix: activeJob.videoMix, texts: flatForResolve.texts, captionStyle: activeJob.captionStyle })}
           cut={activeJob.videoTrim ?? null}
           runs={activeJob.videoRuns ?? null}
           edits={activeJob.syncEdits}

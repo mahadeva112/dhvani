@@ -3,6 +3,7 @@ import { makeReversed } from '../services/videoAnalyse';
 import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
 import { timecodeFps } from '../services/timecode';
+import { FadeNote } from './V1Fades';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -273,6 +274,8 @@ export const useVideoInsertLanes = (
   /** What the dragged edge is on now: a line there, with its name. */
   const snapHit = useRef<SnapMark | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  /** The fade under the hand, `clip:side`, which says how long it is. */
+  const [fading, setFading] = useState<string | null>(null);
   /** The right-click menu: where, and for which clip. */
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   /** A keyframe diamond under a clip being dragged: which clip, its time (keyframes' clock) and where it is going. */
@@ -1410,12 +1413,14 @@ export const useVideoInsertLanes = (
       if (from?.id !== clip.id || from.mode !== mode) return;
       if (!from.moved && Math.abs(e.clientX - from.x) < 3 && Math.abs(e.clientY - from.y) < 6) return;
       from.moved = true;
+      if (mode === 'fadeIn' || mode === 'fadeOut') setFading(`${clip.id}:${mode}`);
       setDraft(dragged(clip, from, e, lane));
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
       const from = drag.current;
       drag.current = null;
       setDraft(null);
+      setFading(null);
       snapHit.current = null;
       if (from?.id !== clip.id || from.mode !== mode) return;
       if (!from.moved) {
@@ -1440,6 +1445,7 @@ export const useVideoInsertLanes = (
       drag.current = null;
       snapHit.current = null;
       setDraft(null);
+      setFading(null);
     },
   });
 
@@ -1462,7 +1468,7 @@ export const useVideoInsertLanes = (
         key={ghost ? `ghost-${clip.id}` : clip.id}
         data-insert-clip={ghost ? undefined : clip.id}
         data-blade={ghost || lock ? undefined : ''}
-        className={`group @container absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
+        className={`fade-host group @container absolute top-1 bottom-1 min-w-1 flex rounded-[3px] overflow-visible pointer-events-auto ${
           ghost
             ? `border border-dashed ${ghost === 'ok' ? 'border-violet-300 bg-violet-500/25' : 'border-rose-400 bg-rose-500/20'} pointer-events-none`
             : `border bg-violet-950 text-violet-100 ${isPicked ? 'border-amber-400 outline outline-2 -outline-offset-1 outline-amber-400 z-10' : 'border-violet-400/60'} ${leaving ? 'opacity-40' : clip.off ? 'opacity-45 grayscale' : ''}`
@@ -1687,12 +1693,15 @@ export const useVideoInsertLanes = (
                   key={mode}
                   aria-hidden="true"
                   title={mode === 'fadeIn' ? 'Drag to fade in' : 'Drag to fade out'}
-                  className={`absolute -top-[5px] z-20 w-[9px] h-[9px] -ml-[4.5px] rounded-[2px] bg-white border-[1.5px] border-violet-500 cursor-ew-resize touch-none ${
-                    isPicked || (mode === 'fadeIn' ? fadeIn : fadeOut) > 0 ? '' : 'opacity-0 group-hover:opacity-100'
+                  data-on={isPicked || (mode === 'fadeIn' ? fadeIn : fadeOut) > 0 || undefined}
+                  className={`fade-handle absolute -top-[4px] z-20 cursor-ew-resize touch-none ${mode === 'fadeOut' ? '-translate-x-full' : ''} ${
+                    lane.pct(end) - lane.pct(clip.start) < 1.6 && !isPicked ? 'hidden' : ''
                   }`}
                   style={{ left: mode === 'fadeIn' ? share(fadeIn) : `calc(100% - ${share(fadeOut)})` }}
                   {...pointerHandlers(clip, mode, lane)}
-                />
+                >
+                  {fading === `${clip.id}:${mode}` && <FadeNote side={mode === 'fadeIn' ? 'in' : 'out'} seconds={mode === 'fadeIn' ? fadeIn : fadeOut} />}
+                </span>
               ))}
           </>
         )}

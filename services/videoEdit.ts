@@ -5,6 +5,7 @@
  */
 
 import { cleanV1Fx, withOldBlur, type V1Fx } from './v1Fx.ts';
+import { cleanFades, type V1Fade } from './v1Fades.ts';
 import { cleanEffects } from './videoEffects.ts';
 import { lookMath, normalizeLooks, type LookMath, type VideoLook } from './videoLooks.ts';
 import { personPass, type PersonPass } from './personLook.ts';
@@ -449,6 +450,8 @@ export interface ClipTransform {
   motionBlur?: number;
   /** V1 only: its effects over stretches of it (services/v1Fx.ts). */
   fx?: V1Fx[];
+  /** V1 only: its pieces fading in from black and out to it (services/v1Fades.ts). */
+  fades?: V1Fade[];
   /** V1 only: stretches of it rendered, for the preview (services/rendered.ts). */
   rendered?: import('./rendered').V1Render[];
   /** V1 only: an HDR video's own colours left as they are in the MP4 (brought to normal ones unless set). */
@@ -492,10 +495,12 @@ export const isTilted = (t: Pick<ClipTransform, 'tiltX' | 'tiltY'>, keys?: ClipK
 /** The CSS that turns a picture in depth, after its move, turn and size: as the MP4's corners (server/lib/clipFx.js tiltPoint). */
 export const tiltCss = (t: Pick<ClipTransform, 'tiltX' | 'tiltY'>) => (t.tiltX || t.tiltY ? ` perspective(${TILT_DEPTH * 100}cqh) rotateY(${t.tiltY ?? 0}deg) rotateX(${t.tiltX ?? 0}deg)` : '');
 const mainFx = (fx: V1Fx[]) => (fx.length > 0 ? { fx } : {});
+const mainFades = (fades: V1Fade[]) => (fades.length > 0 ? { fades } : {});
 /** The main video's (V1's) size and place in the frame, and its effects, from a saved value; unset fills the frame as it always has. */
 export const mainTransform = (raw: Partial<ClipTransform> | null | undefined): ClipTransform => ({
   ...clipTransform({ transform: raw ?? null }),
   ...mainFx(withOldBlur(cleanV1Fx(raw?.fx), finite(raw?.motionBlur, 0))),
+  ...mainFades(cleanFades(raw?.fades)),
   ...(raw?.hdr === 'keep' && { hdr: 'keep' as const }),
   ...(Array.isArray(raw?.rendered) && raw.rendered.length > 0 && { rendered: raw.rendered }),
 });

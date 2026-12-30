@@ -6,8 +6,9 @@ import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
 import { freeVideoTrack, insertFrom, insertSpeed, insertTrack, keyValue, videoInsertEnd, type ClipKeys, type KeyParam, type VideoInsert, type VideoTrim } from './videoEdit.ts';
 import { centreAt, type FrameKey, type VideoFrame } from './videoFrame.ts';
 import { cleanV1Fx, later, type V1Fx } from './v1Fx.ts';
+import { cleanFades, moveFades } from './v1Fades.ts';
 import type { TimelineFields } from './timelines.ts';
-import { cutByMap, mapRuns, mostlyIn, movedTime, regionAt, runEnd, runsEnd, runsOf, savedRuns, sourceAt, type EdgeResult, type Grown, type Region, type TimeMap, type V1Run, type V1Runs } from './v1Runs.ts';
+import { cutByMap, mapRuns, mostlyIn, movedTime, piecesOf, regionAt, runEnd, runsEnd, runsOf, savedRuns, sourceAt, type EdgeResult, type Grown, type Region, type TimeMap, type V1Run, type V1Runs } from './v1Runs.ts';
 
 /*
  * What goes along when V1's pieces are moved, taken off or closed up
@@ -435,10 +436,17 @@ const mapClips = (clips: VideoInsert[], map: TimeMap, limit: number, locked: num
 };
 
 /** One timeline's own fields after a map: the open one's, or one that waits (services/timelines.ts). */
-const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: number, files: BatchJob['syncAudioFiles'], lockedLanes: string[], grew: Grown | null = null): TimelineFields => {
+const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: number, files: BatchJob['syncAudioFiles'], lockedLanes: string[], grew: Grown | null = null, v1?: { before: V1Runs; after: V1Runs; edge?: EdgeResult }): TimelineFields => {
   const out: TimelineFields = { ...fields };
   if (fields.videoTrim) out.videoTrim = mapTrim(fields.videoTrim, map, length);
   if (fields.videoTransform) out.videoTransform = { ...fields.videoTransform, ...(fields.videoTransform.keys && { keys: mapClipKeys(fields.videoTransform.keys, map) }), ...(fields.videoTransform.fx && { fx: mapFx(fields.videoTransform.fx, map) }) };
+  const fades = cleanFades(fields.videoTransform?.fades);
+  if (v1 && fades.length > 0 && out.videoTransform) {
+    const { before, after, edge } = v1;
+    // An edge dragged on the open timeline says where its cuts are now.
+    const splits = edge ? edge.splits : out.videoTrim?.splits;
+    out.videoTransform = { ...out.videoTransform, fades: moveFades(fades, piecesOf(before, fields.videoTrim), piecesOf(after, { splits }), Boolean(edge)) };
+  }
   if (fields.videoFrame?.keys?.length) {
     const frame = fields.videoFrame as VideoFrame;
     out.videoFrame = { ...frame, keys: mapKeys<FrameKey>(frame.keys, map, (t) => ({ t, ...centreAt(frame, t) })) };
@@ -548,7 +556,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
       videoTrim: job.videoTrim, videoInserts: job.videoInserts, videoTracks: job.videoTracks, videoTexts: job.videoTexts, videoFrame: job.videoFrame,
       videoLooks: job.videoLooks, videoCutFx: job.videoCutFx, videoTransform: job.videoTransform, sounds, tracks: job.syncAudioTracks,
     },
-    map, over, length, job.syncAudioFiles, lanes, grew
+    map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs, edge }
   );
   if (edge) {
     const { splits: _splits, ...trim } = (fields.videoTrim as VideoTrim | null | undefined) ?? { start: 0, end: OPEN_END };
@@ -594,7 +602,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
       }),
     };
   if (job.videoTimelines)
-    out.videoTimelines = { ...job.videoTimelines, list: job.videoTimelines.list.map((t) => (t.held && !t.nest ? { ...t, held: mapFields(t.held, map, over, length, job.syncAudioFiles, lanes, grew) } : t)) };
+    out.videoTimelines = { ...job.videoTimelines, list: job.videoTimelines.list.map((t) => (t.held && !t.nest ? { ...t, held: mapFields(t.held, map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs }) } : t)) };
   return out;
 };
 

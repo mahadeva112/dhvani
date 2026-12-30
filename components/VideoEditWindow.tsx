@@ -122,6 +122,8 @@ import type { ArrangeHow } from '../services/v1Arrange';
 import { V1SoundEdges } from './V1SoundEdges';
 import { afterTime, cutEverything, moveAfter } from '../services/wholeTimeline';
 import { edgeLabel, trimViewStore, V1Edges, V1TrimView } from './V1Edges';
+import { V1Fades } from './V1Fades';
+import { cleanFades, fadesOf, placeFades, setFade, type PlacedFade, type V1Fade } from '../services/v1Fades';
 import { SquareSplitHorizontal, Zap } from 'lucide-react';
 import { videoTimelineEnd } from '../services/videoEdit';
 import { TrimMode, trimLineStore, type TrimTarget } from './TrimMode';
@@ -788,7 +790,7 @@ export const VideoEditWindow: React.FC<{
   media?: MediaItem[];
   onMediaChange?: (items: MediaItem[]) => void;
   /** The export buttons, given what an export needs from here. */
-  renderExport?: (info: { trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
+  renderExport?: (info: { v1Fades: PlacedFade[]; trim: VideoTrim | null; length: number; insertLimit: number; videoSize: { width: number; height: number } | null; captions: EditedSubtitle[] }) => React.ReactNode;
   /** The Screen page's saved state (words found in the video, what replaces each). */
   screenText?: unknown;
   onScreenTextChange?: (state: ScreenTextState | null) => void;
@@ -1224,6 +1226,18 @@ export const VideoEditWindow: React.FC<{
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** The height the picture and the timeline share, for the timeline to fit its tracks in its part of it (services/trackFit.ts). */
+  const [bodyTall, setBodyTall] = useState(0);
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const read = () => setBodyTall(body.clientHeight);
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(read);
+    watch.observe(body);
+    return () => watch.disconnect();
   }, []);
   const timelineBoxRef = useRef<HTMLElement>(null);
   /** What an AI app's track takes of it, not kept with the height. */
@@ -2459,6 +2473,8 @@ export const VideoEditWindow: React.FC<{
   const [v1Pick, setV1Pick] = useState<VideoSpan | null>(null);
   const pieces = useMemo(() => piecesOf(v1Runs, trimNow), [v1Runs, JSON.stringify([trimNow.splits, trimNow.removed])]);
   const gaps = useMemo(() => runGaps(v1Runs), [v1Runs]);
+  /** V1's fades, as they play on its pieces between In and Out. */
+  const v1Placed = useMemo(() => placeFades(v1.fades, pieces, trimmed ? trimNow : {}), [JSON.stringify(v1.fades), pieces, trimmed, trimNow.start, trimNow.end]);
   /** Every cut on V1: the Blade's, and where pieces from different places in the video meet. */
   const v1CutTimes = useMemo(() => cutsOf(v1Runs, trimNow.splits), [v1Runs, JSON.stringify(trimNow.splits)]);
   /** V1 is in pieces that can be moved: cut by the Blade, or moved before. */
@@ -2715,6 +2731,13 @@ export const VideoEditWindow: React.FC<{
           ? `V1 piece ${s} shorter${edit.ripple ? ', and what came after it moved up' : ': black there in the MP4 where no clip is over it'}. Drag the edge back out to bring it back${captionsLinked && had > 0 ? ', with its dub and captions' : ''}.${along}`
           : `V1 piece ${s} longer${edit.ripple ? ', and what came after it moved along' : ''}.${along}`
     );
+  };
+  /** One end of a piece of V1 fading for `seconds`; 0 takes it off. */
+  const v1FadeSet = useRef((_piece: VideoSpan, _side: V1Fade['side'], _seconds: number) => {});
+  v1FadeSet.current = (piece, side, seconds) => {
+    const { fades: _was, ...rest } = v1;
+    const fades = setFade(cleanFades(v1.fades), piece, side, seconds);
+    onMainTransformChange?.({ ...rest, ...(fades.length > 0 && { fades }) }, v1Keys);
   };
   /** An edge of the picked piece moved `d` seconds. */
   const nudgeV1 = (kind: 'start' | 'end', d: number) => {
@@ -3309,6 +3332,22 @@ export const VideoEditWindow: React.FC<{
             onCutMenu={(at, x, y) => setCutMenu({ at, x, y })}
           />
         )}
+        {onMainTransformChange && duration > 0 && !blade && !v1Off && (
+          <V1Fades
+            clock={laneClock}
+            pieces={pieces}
+            fades={v1.fades}
+            trim={trimmed ? trimNow : null}
+            picked={v1PickNow}
+            marks={() => v1EdgeMarks.current()}
+            onPick={(piece) => {
+              groupApi.current.marquee([], false);
+              setV1Pick({ start: piece.start, end: piece.end });
+              setFocus('main');
+            }}
+            onSet={(piece, side, seconds) => v1FadeSet.current(piece, side, seconds)}
+          />
+        )}
         {duration > 0 && onScreen(v1End, v1End + 1) && (          <span className="absolute top-0 bottom-0 right-0 bg-slate-950/80 pointer-events-none" style={{ left: `${pct(v1End)}%` }} title="The video ends here" />
         )}
         {/* V1 Transform's keyframes: drag along to move one, right-click to ease it, double-click opens V1's inspector. */}
@@ -3526,6 +3565,7 @@ export const VideoEditWindow: React.FC<{
                     ? `${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice`
                     : 'On the voice: starts on its first word, ends on its last'
                 }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'} · drag an edge to go word by word · click to go there`}
+                data-caption-box=""
                 className={joined ? `absolute top-1 bottom-1 rounded-[1px] cursor-default touch-none select-none ${lit ? 'min-w-[3px] bg-white/45 z-10' : off !== null ? 'min-w-[2px] bg-amber-400/60' : 'hover:bg-white/30'}` : `@container group absolute top-1 bottom-1 min-w-[3px] rounded-[3px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   hue
                     ? `text-white hover:brightness-125 ${lit ? '!border-slate-200' : ''}`
@@ -3777,7 +3817,7 @@ export const VideoEditWindow: React.FC<{
         ),
         render: (lane: LaneClock) => (
           <div
-            className={`absolute inset-0 ${v1Off ? 'opacity-35' : ''}`}
+            className={`fade-host absolute inset-0 ${v1Off ? 'opacity-35' : ''}`}
             onContextMenu={(e) => {
               // V1 not cut yet is one piece: its menu too (a cut one's pieces and gaps open their own).
               if (e.defaultPrevented || inPieces || !pieces.length) return;
@@ -7362,6 +7402,28 @@ export const VideoEditWindow: React.FC<{
                         </div>
                       );
                     })()}
+                    {v1PieceNow && !pieces.find((p) => p.start === v1PieceNow.start)?.removed && onMainTransformChange && !v1Off && (() => {
+                      const set = fadesOf(v1.fades, v1PieceNow);
+                      const most = Math.max(0.1, Math.min(10, v1PieceNow.end - v1PieceNow.start));
+                      return (
+                        <InspectorCard
+                          icon={Blend}
+                          title="Fade"
+                          value={set.in || set.out ? 'On' : 'None'}
+                          foldable={false}
+                          onReset={() => {
+                            const { fades: _was, ...rest } = v1;
+                            const fades = setFade(setFade(cleanFades(v1.fades), v1PieceNow, 'in', 0), v1PieceNow, 'out', 0);
+                            onMainTransformChange({ ...rest, ...(fades.length > 0 && { fades }) }, v1Keys);
+                          }}
+                          resetDisabled={!set.in && !set.out}
+                          resetTip="No fades on this piece"
+                        >
+                          <InspectorRange label="Fade in" value={set.in} min={0} max={most} step={0.05} shown={`${set.in.toFixed(2)} s`} onChange={(v) => v1FadeSet.current(v1PieceNow, 'in', v)} def={0} />
+                          <InspectorRange label="Fade out" value={set.out} min={0} max={most} step={0.05} shown={`${set.out.toFixed(2)} s`} onChange={(v) => v1FadeSet.current(v1PieceNow, 'out', v)} def={0} />
+                        </InspectorCard>
+                      );
+                    })()}
                     <ShotsCard finder={shotFinder} cuts={v1CutTimes.length} />
                     <MainTransformPanel
                       transform={v1}
@@ -7609,7 +7671,7 @@ export const VideoEditWindow: React.FC<{
         </div>,
         barSlot
       )}
-      {renderExport?.({ trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : cuesOnPicture })}
+      {renderExport?.({ v1Fades: v1Placed, trim: trimmed ? trimNow : null, length, insertLimit, videoSize, captions: captionsOff ? [] : cuesOnPicture })}
 
 
       {barMenu && (
@@ -7736,6 +7798,7 @@ export const VideoEditWindow: React.FC<{
                   move={v1}
                   moveKeys={v1Keys}
                   fx={v1.fx}
+                  fades={v1Placed}
                   personVersion={personVersion}
                   smoothCuts={smoothCuts}
                   rendered={v1Rendered}
@@ -8280,7 +8343,7 @@ export const VideoEditWindow: React.FC<{
             ref={timelineBoxRef}
             aria-label="Timeline"
             className={`${PANEL} flex shrink-0 min-h-0`}
-            style={timelineDragged ? { height: timelineTall } : { maxHeight: timelineTall }}
+            style={timelineDragged ? { height: timelineTall } : { maxHeight: Math.max(MIN_TIMELINE_HEIGHT, (bodyTall || window.innerHeight) - MIN_STAGE_HEIGHT) }}
           >
             <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
             <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
@@ -8362,6 +8425,7 @@ export const VideoEditWindow: React.FC<{
               undefined, // No transport row: Space plays, [ ] set the speed, the corner shows where and how fast
               { value: trackView, onChange: setTrackView },
               { foot: aiLane, openOn: storyOpen && trim ? { start: trim.start, end: trim.end } : null,
+                room: { body: bodyTall, stage: MIN_STAGE_HEIGHT, dragged: timelineDragged, onFit: fitTimelineToTracks },
                 blade, setBlade, bladeT, bladeMarks: () => v1EdgeMarks.current(),
                 cutAll: whole && ((t) => wholeOps.current.cutAll(t)),
                 trimLine: trimCut && roundPlay === null ? trimLine : null,

@@ -649,6 +649,32 @@ export const cleanTransform = (raw) => {
   return { transform, ...(Object.keys(keys).length > 0 && { keys }) };
 };
 
+/** V1's fades as Dhvani placed them (services/v1Fades.ts), checked. */
+const fadesPlaced = (raw) =>
+  (Array.isArray(raw) ? raw.slice(0, 4000) : [])
+    .map((f) => ({ side: f?.side === 'out' ? 'out' : 'in', start: Number(f?.start), end: Number(f?.end), until: Number(f?.until) }))
+    .filter((f) => [f.start, f.end, f.until].every(Number.isFinite) && f.end > f.start && f.until >= f.end);
+
+/**
+ * V1's fades over `len` seconds from `clock` as opacity keyframes (seconds
+ * from there), or null with none there. A frame before each corner is keyed
+ * too, so a cut from black to a picture stays a cut.
+ */
+export const fadeKeys = (fades, clock, len, frame) => {
+  const on = fades.filter((f) => f.until > clock + frame / 2 && f.start < clock + len - frame / 2);
+  if (on.length === 0) return null;
+  const level = (t) =>
+    on.reduce((all, f) => {
+      if (t < f.start - 1e-6 || t >= f.until - 1e-6) return all;
+      const share = Math.min(1, Math.max(0, (t - f.start) / (f.end - f.start)));
+      return all * (f.side === 'in' ? share : 1 - share);
+    }, 1);
+  const times = new Map([0, len].map((s) => [Math.round(s / frame), s]));
+  for (const f of on) for (const at of [f.start, f.end, f.until]) for (const s of [at - clock - frame, at - clock]) if (s > 0 && s < len) times.set(Math.round(s / frame), s);
+  // At its very end a stretch is what its last moment was, not what comes after it.
+  return [...times.values()].sort((a, b) => a - b).map((s) => ({ t: s, v: Math.round(level(clock + (s >= len ? len - 1e-5 : s)) * 1e4) / 1e4 }));
+};
+
 export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width = 1920, height = 1080, tracks, video = null, guide = null, inserts = [], insertSounds = [], stills = [], lead = 0, cut = null, runs = null, soundRuns = null, videoTransform = null, frame = null, onNote = null }) => {
   const startFrames = timecodeFrames(startTimecode, fps);
   if (startFrames === null) throw new Error(`"${startTimecode}" is not a timecode at ${fps} fps.`);
@@ -993,13 +1019,16 @@ export const buildFcpxml = ({ title, fps, startTimecode = '01:00:00:00', width =
 
   // V1's own Transform (zoom, place, turn, keyframes on the dub's clock) and the Frame's window, on each of its clips.
   const v1Look = cleanTransform(videoTransform);
+  const v1Fades = fadesPlaced(videoTransform?.placed);
   const v1Lines = (el) => {
-    if (el.kind !== 'video' || (!v1Look && !framed)) return [];
+    if (el.kind !== 'video' || (!v1Look && !framed && v1Fades.length === 0)) return [];
     const at = el.at - leadF;
     const clock = clockAt(at);
-    const keys = v1Look?.keys
+    const opacity = fadeKeys(v1Fades, clock, el.len * frameSeconds, frameSeconds);
+    const moves = v1Look?.keys
       ? Object.fromEntries(Object.entries(v1Look.keys).map(([p, list]) => [p, list.map((k) => ({ ...k, t: k.t - clock }))]))
       : null;
+    const keys = opacity ? { ...moves, opacity } : moves;
     const pseudo = { info: video, transform: v1Look?.transform ?? {}, crop: {}, opacity: 1, ...(keys && { keys }) };
     const { lines } = clipAdjustments(pseudo, { from: el.start, len: el.len, picture, t, assetStart: video.start || 0, toFrames: near, frameView: windowFor(at, el.len) });
     return lines;

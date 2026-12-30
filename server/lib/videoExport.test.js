@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ffmpegBinary } from './media.js';
-import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, joinKept, graphInFile, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, videoBitrate } from './videoExport.js';
+import { buildExportArgs, cutFxFilters, cutFxSettings, keptParts, joinKept, graphInFile, exportAudioArgs, exportCodec, exportFps, EXPORT_CODECS, clipPictureSize, concatList, cropFilter, duckRatio, pathExpr, dropJob, exportEncoderArgs, freeName, insertPlan, insertSettings, isPictureFile, jobDir, jobFile, lookFilter, lookSettings, mainMoveFilters, startJob, v1FadeFilters, v1FadeSettings, videoBitrate } from './videoExport.js';
 import { clipLook, layerPlacement } from './clipPlacement.js';
 
 const X264 = { name: 'libx264', label: 'Processor', pix: 'yuv420p', args: (rate) => ['-b:v', rate] };
@@ -657,4 +657,18 @@ test('surround export keeps the voice centred and controls rear and height sends
   assert.match(args, /highpass=f=80,agate/);
   assert.match(args, /alimiter=limit=0\.794328/);
   assert.doesNotMatch(buildExportArgs(options).join(' '), /pan=|alimiter|agate/);
+});
+
+test('V1 fades: on its own picture under the clips, and the video is not copied', () => {
+  const fades = v1FadeSettings([{ side: 'in', start: 0, end: 1, until: 1 }, { side: 'out', start: 8, end: 10, until: 12 }, { side: 'in', start: 40, end: 41, until: 41 }, { side: 'out', start: 'x', end: 2, until: 2 }], 0, 12);
+  assert.equal(fades.length, 2);
+  assert.deepEqual(v1FadeFilters(fades), ["fade=t=in:st=0:d=1:enable='gte(t,0)*lt(t,0.9995)'", "fade=t=out:st=8:d=2:enable='gte(t,8)*lt(t,11.9995)'"]);
+  // An export that starts inside a fade: the clock is moved on by whole seconds and back.
+  assert.deepEqual(v1FadeFilters(fades.slice(1), 9.5), ['setpts=PTS+2/TB', "fade=t=out:st=0.5:d=2:enable='gte(t,0.5)*lt(t,4.4995)'", 'setpts=PTS-2/TB']);
+  const clip = { file: 'c.mp4', start: 1, end: 3, from: 0, width: 640, height: 360, ...insertSettings({}) };
+  const graph = (more) => { const a = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', inserts: [clip], v1Fades: fades, duration: 12, width: 640, height: 360, encoder: { args: ['-c:v', 'libx264'] }, output: 'o.mp4', ...more }); return a[a.indexOf('-filter_complex') + 1]; };
+  assert.ok(graph().indexOf('[v1faded]') < graph().indexOf('overlay'));
+  // V1 off has no picture to fade.
+  assert.ok(!graph({ blank: true }).includes('v1faded'));
+  assert.throws(() => v1FadeSettings('all'), /fades on V1/);
 });

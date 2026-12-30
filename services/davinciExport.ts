@@ -2,6 +2,7 @@ import { apiGet, apiJson, apiPutBlob } from './apiClient.ts';
 import type { SyncReport, SyncUnitReport } from './syncService';
 import { AUDIO_CLIP_PREFIX, ORIGINAL_SPEAKER, isOriginalClip, type AudioFileRecord, type AudioTrack, type SyncEdits } from './syncEditModel.ts';
 import { soundRuns } from './v1Runs.ts';
+import type { PlacedFade } from './v1Fades.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, isImageFile, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { cleanMasks, masksOn } from './clipMasks.ts';
 import { asPng } from './stillFiles.ts';
@@ -185,6 +186,7 @@ export const davinciLeftOut = ({
   texts,
   captionStyle,
   v1Fx,
+  v1Fades,
   nests,
   masksGo = false,
 }: {
@@ -197,6 +199,8 @@ export const davinciLeftOut = ({
   mix?: { original?: boolean; sound?: object; master?: object } | null;
   texts?: { behind?: boolean; screen?: unknown; end: number; start: number }[] | null;
   captionStyle?: object | null;
+  /** V1's fades: Resolve has them, but for the masked stretches that lie over V1. */
+  v1Fades?: unknown[] | null;
   /** V1's own effects (services/v1Fx.ts). */
   v1Fx?: { effects?: unknown; chroma?: unknown; ramp?: unknown; stabilise?: boolean; glitch?: unknown; motionBlur?: number }[] | null;
 }): string[] => {
@@ -205,6 +209,7 @@ export const davinciLeftOut = ({
   if (looks?.length) out.push(`${n(looks.length, 'look')} (colour) stay in Dhvani: grade those stretches on Resolve's Color page`);
   if (nests?.length) out.push(`${nests.map((name) => `“${name.replace(/\.webm$/, '')}”`).join(', ')} ${nests.length === 1 ? 'goes' : 'go'} in as the clips inside, without the speed, colour, size or fades set on the whole: make it a compound clip in Resolve and set them there`);
   if (cutFx?.length) out.push(`${n(cutFx.length, 'cut effect')} on V1 (whip, flash, dip…) stay in Dhvani: add Resolve's own transitions there`);
+  if (masksGo && v1Fades?.length) out.push('V1\'s fades are on V1 only: fade the masked stretches on V2 in Resolve too, where they overlap');
   if (mix?.original) out.push("The original's sound under the dub is in Dhvani's MP4 only: turn on the guide track in Resolve and set its level");
   if (mix?.sound || mix?.master) out.push("Your sound settings (Clean up, EQ, compressor, master) are in Dhvani's MP4 only: set them on Resolve's Fairlight page");
   const v1Kinds = [...(masksGo ? [] : [['masks', 'masks']]), ['Motion effects', 'effects'], ['green screen', 'chroma'], ['glitch', 'glitch'], ['motion blur', 'motionBlur'], ['a speed ramp', 'ramp'], ['stabilise', 'stabilise']].filter(([, k]) => v1Fx?.some((e) => e[k as keyof typeof e])).map(([name]) => name);
@@ -612,7 +617,7 @@ export const pickDavinciInserts = (inserts: DavinciInserts | null | undefined, {
 };
 
 /** Video edit's V1 Transform as the export takes it: zoom, place, turn, and keyframes in seconds on the dub's clock. */
-export type DavinciVideoTransform = Partial<ClipTransform> & { keys?: ClipKeys | null };
+export type DavinciVideoTransform = Partial<ClipTransform> & { keys?: ClipKeys | null; /** Its fades as they play (services/v1Fades.ts): Resolve gets them as opacity keyframes. */ placed?: PlacedFade[] };
 
 /** What the server read in a video or audio file. */
 export interface MediaInfo {
