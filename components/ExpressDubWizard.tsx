@@ -1708,6 +1708,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   // Several speakers: who they are, labels that look like slips, and where two talk at once.
   const speakers = useMemo(() => listSpeakers(segments), [segments]);
   const multiSpeaker = useMemo(() => isMultiSpeaker(segments), [segments]);
+  // Sync settings, Speakers: rules of their own, only where several speak.
+  const speakerNamesForSync = useMemo(() => (multiSpeaker ? speakers.map((s) => s.name) : undefined), [multiSpeaker, speakers]);
   /*
    * Natural and Expressive need every voice that speaks on a model that takes
    * tags: the main voice's engine, and with several speakers each voice of
@@ -7024,7 +7026,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             settingsButton={!report && dubSettingsButton}
             onOpenVoiceChanger={report ? onOpenVoiceChanger : undefined}
             openRequest={syncSettingsRequest + cardSettingsRequest}
-            fitSource={fitSource}
+            speakers={speakerNamesForSync}
             subtitles={
               report && syncedCues && syncedCues.length > 0 && (
                 <button
@@ -8287,7 +8289,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         <SyncSettingsDialog
           options={syncOptions}
           onOptionsChange={setSyncOptions}
-          multiSpeaker={multiSpeaker}
+          speakers={speakerNamesForSync}
           isSyncing={isSyncing}
           onClose={() => setSyncSettingsAlone(false)}
         />

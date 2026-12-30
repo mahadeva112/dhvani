@@ -6,7 +6,7 @@
 import { apiJson } from './apiClient.ts';
 import { withJobRecovery } from './syncResult.ts';
 import { syncJoinPreset } from './syncPresets.ts';
-import { REVOICE_KEYS, regroupCost } from './syncAutoFit.ts';
+import { forNewProject, heldByHand, REVOICE_KEYS, regroupCost } from './syncAutoFit.ts';
 import { FIT_MODE_KEYS, JOIN_SETTING_RANGES } from '../server/lib/syncSettings.js';
 import type { SyncDrift, SyncJoinSettings, SyncOptions, SyncRequest } from './syncService';
 import type { AudioSegment } from '../types';
@@ -44,8 +44,10 @@ export const changeSyncSettings = (options: SyncOptions, wanted: Record<string, 
   const stray = Object.keys(unknown).filter((key) => unknown[key] !== undefined);
   if (stray.length) throw new Error(`Not a sync setting: ${stray.join(', ')}.`);
   let next: SyncOptions = { ...options };
-  if (preset !== undefined) {
-    if (!LENGTHS.some((id) => id === preset)) throw new Error(`preset is one of ${LENGTHS.join(', ')}.`);
+  // Auto: Sync measures this video itself and picks the settings, before the next dub.
+  if (preset === 'auto') next = forNewProject({ ...next, fitOnSync: true });
+  else if (preset !== undefined) {
+    if (!LENGTHS.some((id) => id === preset)) throw new Error(`preset is one of auto, ${LENGTHS.join(', ')}.`);
     const id = preset as (typeof LENGTHS)[number];
     const join = syncJoinPreset(id, options.screen ?? 'any');
     // Read faster and Best of 3 takes cost credits: a preset picked from here leaves them as the user has them.
@@ -80,7 +82,10 @@ export const changeSyncSettings = (options: SyncOptions, wanted: Record<string, 
     // Custom: Sync's own Fit leaves the settings as they are from here.
     if (Object.keys(join).some((key) => join[key] !== (next.join as unknown as Record<string, unknown>)[key])) next = { ...next, preset: 'custom', join: join as unknown as SyncJoinSettings, fitted: undefined };
   }
-  const changes: SettingChange[] = (['preset', 'precision', 'voicing'] as const).filter((key) => next[key] !== options[key]).map((key) => ({ key, from: options[key], to: next[key] }));
+  const changes: SettingChange[] = [
+    ...(['preset', 'precision', 'voicing'] as const).filter((key) => next[key] !== options[key]).map((key) => ({ key, from: options[key], to: next[key] })),
+    ...(heldByHand(next) !== heldByHand(options) ? [{ key: 'auto', from: !heldByHand(options), to: !heldByHand(next) }] : []),
+  ];
   for (const key of Object.keys(next.join) as (keyof SyncJoinSettings)[]) if (next.join[key] !== options.join[key]) changes.push({ key, from: options.join[key], to: next.join[key] });
   return { options: next, changes, clamped };
 };

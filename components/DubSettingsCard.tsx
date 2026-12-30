@@ -531,6 +531,9 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
   const base: SyncJoinSettings = fittedFrom && options.fitted ? options.fitted.join : syncJoinPreset(lengthNow, screen);
   const joinChanged = (key: keyof SyncJoinSettings) => !same(join[key], base[key]);
 
+  // Lines cut from one read, or placed whole, are never voiced again to fit (server/lib/syncDub.js).
+  const notVoicedApart = options.voicing === 'continuous' || !join.chunkSync;
+  const needsLines = options.voicing === 'continuous' ? 'Needs Line by line' : 'Needs Chunk sync';
   const setJoinValues = (values: Partial<SyncJoinSettings>) =>
     onOptionsChange((o) => {
       const next = { ...o.join, ...values };
@@ -924,17 +927,18 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
           <Cap icon={Gauge} changed={longChanged} onReset={() => resetJoin(LONG_KEYS)} disabled={disabled}>
             Long lines
           </Cap>
-          <Row name="Read faster" changed={joinChanged('speedFit')} note={fitNote} fine={fine('maxVoiceSpeed', join.speedFit === 'off')} fineChanged={fineChanged('maxVoiceSpeed')}>
-            <Seg label="Read faster" value={join.speedFit} choices={FIT_CHOICES} onPick={(mode) => setJoin('speedFit', mode)} disabled={disabled} />
+          <Row name="Read faster" dim={notVoicedApart} changed={joinChanged('speedFit')} note={notVoicedApart ? needsLines : fitNote} fine={fine('maxVoiceSpeed', notVoicedApart || join.speedFit === 'off')} fineChanged={fineChanged('maxVoiceSpeed')}>
+            <Seg label="Read faster" value={join.speedFit} choices={FIT_CHOICES} onPick={(mode) => setJoin('speedFit', mode)} disabled={disabled || notVoicedApart} />
           </Row>
           <Row
             name="Best of three takes"
+            dim={notVoicedApart}
             changed={joinChanged('bestTakes')}
-            note="Voiced twice more; the take that fits best is kept"
-            fine={fine('maxRevoice', join.bestTakes === 'off' && join.speedFit === 'off')}
+            note={notVoicedApart ? needsLines : 'Voiced twice more; the take that fits best is kept'}
+            fine={fine('maxRevoice', notVoicedApart || join.bestTakes === 'off' && join.speedFit === 'off')}
             fineChanged={fineChanged('maxRevoice')}
           >
-            <Seg label="Best of three takes" value={join.bestTakes} choices={FIT_CHOICES} onPick={(mode) => setJoin('bestTakes', mode)} disabled={disabled} />
+            <Seg label="Best of three takes" value={join.bestTakes} choices={FIT_CHOICES} onPick={(mode) => setJoin('bestTakes', mode)} disabled={disabled || notVoicedApart} />
           </Row>
 
           <Cap icon={Volume2} changed={soundChanged} onReset={resetSound} disabled={disabled}>

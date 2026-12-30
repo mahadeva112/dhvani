@@ -243,6 +243,11 @@
 /* Review's timeline: the zoom, a thin line with a light knob, bright as far as it is zoomed in (--at). */
 .lane-zoom { appearance: none; height: 20px; background: none; }
 .lane-zoom::-webkit-slider-runnable-track { height: 3px; border-radius: 9px; background: linear-gradient(to right, var(--color-slate-500) var(--at, 0%), var(--color-slate-700) var(--at, 0%)); }
+/* Sync settings' sliders: the filled part in the accent, the rest dark. */
+.sync-range { appearance: none; height: 18px; background: none; }
+.sync-range::-webkit-slider-runnable-track { height: 4px; border-radius: 9px; background: linear-gradient(to right, var(--color-indigo-500) var(--at, 0%), var(--color-slate-700) var(--at, 0%)); }
+.sync-range::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--color-slate-50); }
+.sync-range:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 6px; }
 .lane-zoom::-webkit-slider-thumb { appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%; background: var(--color-slate-50); }
 .lane-zoom::-moz-range-track { height: 3px; border-radius: 9px; background: var(--color-slate-700); }
 .lane-zoom::-moz-range-thumb { width: 11px; height: 11px; border: 0; border-radius: 50%; background: var(--color-slate-50); }
