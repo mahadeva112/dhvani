@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { ClipboardPaste, GraduationCap, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import { ClipboardPaste, FileText, GraduationCap, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { CenteredPanel } from '../CenteredPanel';
 import { Select, languageOptions } from '../Select';
 import { toolPrimaryButton, toolSecondaryButton } from '../ToolWindow';
@@ -27,6 +27,10 @@ interface ReviewTranslationPanelProps {
   hasThreeStepRun?: boolean;
   /** Opens what Dhvani learned from the user's corrections, and teaches it this script. */
   onOpenLearned: () => void;
+  /** The script translations into this language are written like, by name; null for none. */
+  sampleName?: string | null;
+  /** Opens the Sample script window; omitted hides its row. */
+  onOpenSamples?: () => void;
   /** The Translate card's "Fit to the voice's speed", the same setting here. */
   fit?: FitToVoiceProps;
 }
@@ -48,6 +52,8 @@ export function ReviewTranslationPanel({
   onOpenThreeStep,
   hasThreeStepRun = false,
   onOpenLearned,
+  sampleName = null,
+  onOpenSamples,
   fit,
 }: ReviewTranslationPanelProps) {
   const languageId = useId();
@@ -99,6 +105,21 @@ export function ReviewTranslationPanel({
           Change
         </button>
       </div>
+
+      {onOpenSamples && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-edge bg-slate-950/60 p-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
+            <FileText className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold text-slate-100">Sample script</span>
+            <span className="block truncate text-[12.5px] text-slate-400">{sampleName ? `Written like ${sampleName}` : `None · a ${targetLanguage} script to write like`}</span>
+          </span>
+          <button type="button" onClick={onOpenSamples} disabled={isTranslating} className={`${toolSecondaryButton} h-7! px-2.5! text-[12px]!`} aria-label="Open the sample script window">
+            Open
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center gap-2.5 rounded-xl border border-edge bg-slate-950/60 p-2.5">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">

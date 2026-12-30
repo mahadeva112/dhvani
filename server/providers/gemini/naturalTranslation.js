@@ -7,6 +7,7 @@ import { scriptOf, toIsoCode } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import { listHints, shareListOwner } from '../../lib/naturalLists.js';
 import { learnedBlock } from '../../lib/learnedLines.js';
+import { sampleBlock, sampleKey, sampleSays } from '../../lib/sampleScripts.js';
 import { wishesBlock } from '../../lib/memory.js';
 import { inHouseWriting, writesInHouse, writingRule } from '../../lib/hindiWriting.js';
 import { ownLetters, strayWords, writesOwnLetters } from '../../lib/scriptLetters.js';
@@ -648,7 +649,7 @@ Translate each complete sentence as a native speaker would say it. Rebuild it in
 When an image or metaphor is figurative, say what the speaker means in this talk. Keep jokes and meaningful examples intact. When a joke hinges on two similar-sounding words, keep both in a form the audience can say if a natural equivalent would lose the punchline.
 Before returning each sentence, silently compare it with the source. Resolve unclear pronouns from the surrounding sentences and name what they refer to when needed. Preserve cause versus concession, the strength of the claim and the type of each concept (a path, a period, a practice and a place are distinct). Compare unfamiliar names sound by sound and preserve their syllables. Rewrite any phrase that sounds like translated prose, then confirm what it says is still the same. Return the final wording only.${guidance ? `\n${guidance}` : ''}${writingRule(targetLanguage) ? `\n${writingRule(targetLanguage)}` : ''}${englishWordsRule(texts, targetLanguage, customPrompt) ? `\n${englishWordsRule(texts, targetLanguage, customPrompt)}` : ''}
 Write the whole sentence before placing the source markers ${PAUSE_SPLIT} (a breath or pause) and ${SOFT_SPLIT} (a subtitle boundary) in order at the closest natural phrase breaks. Keep expressions, names and grammatical phrases together. The markers guide timing, never the word order.
-${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${termsBlock(terms)}${learnedBlock(targetLanguage, texts)}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
+${names.length ? `\nSOURCE NAMES FOR THESE SENTENCES (use the given spoken forms): ${JSON.stringify(names)}\n` : ''}${termsBlock(terms)}${sampleBlock(targetLanguage)}${learnedBlock(targetLanguage, texts)}${repairs.size ? `\nFIX THESE SENTENCES (keep the accurate wording and timing markers): ${JSON.stringify(Object.fromEntries(repairs))}\n` : ''}
 
 ${transcript ? `FULL SOURCE TRANSCRIPT (JSON):\n${transcript}` : `WHOLE-TALK CONTEXT (ordered source sections, JSON):\n${JSON.stringify(context)}\n\nSOURCE SENTENCES AND NEIGHBORS (JSON):\n${JSON.stringify(nearby)}`}
 
@@ -680,7 +681,7 @@ ${style}
 
 Express each whole sentence in everyday spoken ${targetLanguage}, using its own word order and idioms. Preserve intent, names, facts, numbers, negation and scope, tense, certainty, causality, quotes and who does what to whom. Direct experience stays direct: never imply hearsay. No extra emphasis. Keep each speaker's register. A person keeps one respect form throughout. Write numbers as spoken and keep bracketed sound notes verbatim. Retain familiar English loanwords. ${inEnglish}
 ${examples}
-${learnedBlock(targetLanguage, batch.map((u) => u.text))}${briefBlock(brief)}${speakerGenderRule(batch, targetLanguage)}${termsBlock(terms)}${contextBlock(before, after)}
+${sampleBlock(targetLanguage)}${learnedBlock(targetLanguage, batch.map((u) => u.text))}${briefBlock(brief)}${speakerGenderRule(batch, targetLanguage)}${termsBlock(terms)}${contextBlock(before, after)}
 ${spokenEdit(targetLanguage)}
 Compose each sentence freely, then place exactly the same sequence of "${PAUSE_SPLIT}" (real pause) and "${SOFT_SPLIT}" (subtitle boundary). Keep every piece nonempty. Break at natural phrase boundaries near the same meaning, never inside a pair joined by "and" or "or", a name or a grammatical unit.
 If provided, use syllables as the approximate speech budget, partSyllables between pauses and pieceSyllables between all marks. Prefer short spoken wording: a little under is better than over. Every idea still has to be there, even if it runs long. Avoid crowding one piece while another has room.
@@ -707,7 +708,7 @@ HOW TO WRITE EACH SENTENCE
 7. Pick each word for the picture it gives a ${targetLanguage} listener, not only for its dictionary meaning: a word tied to another religion, kind of place or kind of person is wrong (a village temple is not a church, a mosque, a dargah or a mazar; a monk is not a priest). Never hedge with "X or Y" when X is the wrong picture: pick the right word.
 8. A person keeps one respect form every time they are spoken of (pronoun and verb forms, respectful or familiar), the one their first mention set, and the listener is addressed with one form of "you" throughout: a man in a story who "said" respectfully never turns familiar a sentence later.
 9. Indian-English turns of phrase are said by what they mean, never word for word: "somewhere" in "somewhere I felt it was wrong" means "deep down, in some way", not a place; "simply" means "just, for no other reason"; "what to do" means "nothing can be done"; "itself" and "only" often just stress a word. Say that meaning the way a ${targetLanguage} speaker would.${inEnglish ? `\n10. ${inEnglish}` : ''}
-${examples ? `\n${examples}\n(These examples show cue lines; here you write the whole sentence, so the same idea applies to the whole sentence.)\n` : ''}${learnedBlock(targetLanguage, batch.map((u) => u.text))}${marked ? `
+${examples ? `\n${examples}\n(These examples show cue lines; here you write the whole sentence, so the same idea applies to the whole sentence.)\n` : ''}${sampleBlock(targetLanguage)}${learnedBlock(targetLanguage, batch.map((u) => u.text))}${marked ? `
 MARKS IN THE ENGLISH
 - "${PAUSE_SPLIT}" is where the speaker stops, even for a short breath; the dub voice stops at the same moments, so before each stop it should be saying what the speaker said before it.
 - "${SOFT_SPLIT}" is where a subtitle line ends while the speaker talks on. It only says where the line breaks: it never binds the wording.
@@ -1001,12 +1002,13 @@ const translateUnitBatch = async (batch, options) => {
     ...negations,
     ...(reviewed ? readMeaningIssues(reviewed, ids) : []).flatMap((p) => p.ids.map((id) => ({ id, kind: 'meaning', problem: p.problem }))),
   ];
-  // Full: bookish words the reviewer heard that the fixed lists don't know.
+  // Full: bookish words the reviewer heard that the fixed lists don't know. A word of the user's own sample script stays.
+  const inSample = sampleSays(targetLanguage);
   const heard = thorough && reviewed
     ? readRegisterIssues(reviewed, batch, new Map([...lines].map(([id, line]) => [id, withoutSoft(line)])), targetLanguage, {
         terms: known,
         skip: new Set(listed.map((issue) => `${issue.id}|${issue.said}`)),
-      })
+      }).filter((issue) => !inSample(issue.said))
     : [];
   // Full: an idea said in another piece than its English one, so the voice would say it at the wrong moment.
   const offline = thorough && reviewed ? readOfflineIssues(reviewed, ids) : [];
@@ -1241,7 +1243,9 @@ export const translateNatural = async (
   const modelOptions = { generate, sourceLanguage, targetLanguage, customPrompt, apiKey, models };
   // The project's term list from its last translation into this language with this style
   // (savedTerms): the same words come back, and the glossary call is not made again.
-  const saved = cleanSavedTerms(savedTerms);
+  // Words chosen before the sample script was changed would hold the talk to the old manner; lines filled in later keep to the rest of the talk.
+  const sample = sampleKey(targetLanguage);
+  const saved = partial || (savedTerms?.sample ?? null) === sample ? cleanSavedTerms(savedTerms) : null;
   const resuming = Object.keys(resumeFrom?.translations || {}).length > 0;
 
   // In Fast mode a long pause can be part of a complete sentence from one speaker.

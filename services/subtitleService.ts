@@ -186,6 +186,8 @@ export const translationFraction = (progress: RetranslateProgress | null): numbe
 export interface SavedTranslationTerms {
   terms: { english: string; translated: string }[];
   brief: Record<string, unknown> | null;
+  /** The sample script it was written like, by id; none when absent. */
+  sample?: string | null;
 }
 
 interface RetranslateResult {

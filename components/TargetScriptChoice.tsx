@@ -32,6 +32,12 @@ interface TargetScriptChoiceProps extends FitToVoiceProps {
   /** False when no translation engine is set up. */
   translationReady?: boolean;
   onOpenPromptModal: () => void;
+  /** The script translations into this language are written like: null for none, undefined while it is not known. */
+  sample?: { name: string; words: string } | null;
+  /** How many samples the language has. */
+  sampleCount?: number;
+  /** Opens the Sample script window; omitted hides its row. */
+  onOpenSamples?: () => void;
   /** Runs the selected mode when the user presses Translate. */
   /** Opens the 3-Step Script window on its language notes. */
   onOpenThreeStepNotes?: () => void;
@@ -82,6 +88,9 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
   translationSummary,
   translationReady = true,
   onOpenPromptModal,
+  sample,
+  sampleCount = 0,
+  onOpenSamples,
   voiceRate = null,
   voiceName = '',
   ownVoiceRates = 0,
@@ -249,8 +258,9 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
             </div>
 
             {!sameLanguage && (
-              <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg bg-slate-900 border border-edge">
-                <span className="text-[11.5px] text-slate-500 shrink-0">Style</span>
+              <div className="rounded-lg bg-slate-900 border border-edge divide-y divide-edge">
+              <div className="flex items-center gap-2.5 px-2.5 py-2">
+                <span className="w-[46px] text-[11.5px] text-slate-500 shrink-0">Style</span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[12.5px] font-semibold text-slate-100 truncate">{translationStyleName}</span>
                   {translationSummary && <span className="block text-[11px] text-slate-500 truncate">{translationSummary}</span>}
@@ -263,6 +273,25 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                 >
                   Change
                 </button>
+              </div>
+              {onOpenSamples && (
+                <div className="flex items-center gap-2.5 px-2.5 py-2">
+                  <span className="w-[46px] text-[11.5px] text-slate-500 shrink-0">Sample</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={`block text-[12.5px] truncate ${sample ? 'font-semibold text-slate-100' : 'text-slate-400'}`}>{sample ? sample.name : sample === null ? 'None' : '…'}</span>
+                    <span className="block text-[11px] text-slate-500 truncate">{sample ? `${sample.words} · written like this` : `A ${targetLanguage} script to write like`}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenSamples}
+                    disabled={busy}
+                    aria-label={sample ? 'Change the sample script' : sampleCount ? 'Choose a sample script' : 'Add a sample script'}
+                    className="px-2 py-0.5 rounded-md border border-edge hover:bg-slate-800 text-[11.5px] font-medium text-slate-200 disabled:opacity-40 cursor-default"
+                  >
+                    {sample ? 'Change' : sampleCount ? 'Choose' : 'Add'}
+                  </button>
+                </div>
+              )}
               </div>
             )}
 
@@ -345,7 +374,7 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                     ? 'Apply or cancel your segment changes first.'
                     : sameLanguage
                       ? 'Nothing is sent anywhere.'
-                      : `Sends ${spoken.length} ${spoken.length === 1 ? 'line' : 'lines'} to your translation engine.`}
+                      : `Sends ${spoken.length} ${spoken.length === 1 ? 'line' : 'lines'}${sample ? ' and parts of the sample' : ''} to your translation engine.`}
                 </p>
               </>
             )}

@@ -12,6 +12,7 @@
  */
 
 import { learnedWords } from './learnedLines.js';
+import { sampleSays } from './sampleScripts.js';
 import { memoryWords } from './memory.js';
 
 /**
@@ -284,13 +285,14 @@ const SAID_IN_ENGLISH = [
   },
 ];
 
-/** The app's list for `language`, then the words the user agreed to from their own corrections (learnedLines.js). */
+/** The app's list for `language` (but for words the sample script in use says itself, sampleScripts.js), then the words the user agreed to from their own corrections (learnedLines.js). */
 const wordsOf = (language) => {
   // The memory's come last and win: they are the newest, and may be for this project's people alone.
   const remembered = memoryWords(language);
   const own = [...learnedWords(language).filter(({ word }) => !remembered.some((w) => w.word === word)), ...remembered];
   const settled = new Set(own.map(({ word }) => word));
-  return [...(BOOKISH_WORDS[language] || []).filter(({ word }) => !settled.has(word)), ...own];
+  const inSample = sampleSays(language);
+  return [...(BOOKISH_WORDS[language] || []).filter(({ word, forms = [] }) => !settled.has(word) && ![word, ...forms].some(inSample)), ...own];
 };
 
 /** Where one word ends and the next starts, in any script: spaces, punctuation and the danda. */

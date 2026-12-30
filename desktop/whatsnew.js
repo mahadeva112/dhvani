@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.6.103',
+    changes: [
+      'Sample script: give Dhvani a script you like, and translations into that language are written like it: its kind of words, its sentence shape and its punctuation. Its sentences and facts are never taken. Add it on the Translate card, beside Style: paste it, open a file, or take it from a project.',
+      'Several samples can be kept for each language, one in use at a time, or none. Review → Script & translation opens the same window. Your own words in a sample are no longer changed for being bookish.',
+    ],
+  },
+  {
     version: '1.6.102',
     changes: [
       'Retake only the picked part of a cut line: pick 5b on the timeline, press T, and only its words are voiced again, the same or in other words. The other parts keep their sound and speed. They move only when the new part needs more room than there is.',

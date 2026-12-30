@@ -19,6 +19,7 @@ import {
   loadCheckpoint,
   pruneCheckpoints,
 } from '../lib/translationJobs.js';
+import { sampleKey } from '../lib/sampleScripts.js';
 
 export const pipelineRouter = Router();
 
@@ -199,8 +200,10 @@ pipelineRouter.post(
 
     // The same translation sent again under the same id, after a backend
     // restart, carries on from the batches it had finished.
+    // The script it is written like (sampleScripts.js): another one is another translation.
+    const sample = sampleKey(targetLanguage);
     const fingerprint = job
-      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 2 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
+      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, ...(sample && { sample }), voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 2 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
       : null;
     if (job) pruneCheckpoints();
     // All three write whole sentences first (naturalTranslation.js). Full
@@ -282,7 +285,7 @@ pipelineRouter.post(
         translationModel: outcome.modelUsed,
         untranslatedCueIds: outcome.missingIds,
         targetLanguage,
-        ...((outcome.terms?.length || outcome.brief) && { terms: { terms: outcome.terms || [], brief: outcome.brief || null } }),
+        ...((outcome.terms?.length || outcome.brief) && { terms: { terms: outcome.terms || [], brief: outcome.brief || null, ...(sample && { sample }) } }),
         doubts: outcome.doubts || [],
         // 3-Step Script: each part's Step 1, 2 and 3, for the Steps window.
         ...(scripted && { threeStep: { steps: outcome.steps || [], talkRate: outcome.talkRate ?? null } }),
