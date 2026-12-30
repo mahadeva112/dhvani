@@ -43,6 +43,7 @@ import {
   SYNC_PRECISION_OPTIONS,
   SYNC_STEPS,
   SyncOptions,
+  SpeakerRules,
   SyncJoinSettings,
   SyncPrecision,
   SyncProgress,
@@ -78,7 +79,7 @@ import {
 import { SyncSettingsDiagram } from './SyncSettingsDiagram';
 import { SyncPresetLibrary } from './SyncPresetLibrary';
 import { reportError } from '../services/errorPopup';
-import { isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
+import { forNewProject, isOwnCustom, lengthPresetOf } from '../services/syncAutoFit';
 import { MOVE_CHOICES, STRETCH_CHOICES } from '../services/autoDirector';
 import { CREDIT_CEILING_CHOICES, RETAKES_PER_LINE_CHOICES } from '../services/autoRetake';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
@@ -132,6 +133,7 @@ const isDefaultOptions = (options: SyncOptions) => {
     options.precision === defaults.precision &&
     options.preset === defaults.preset &&
     (options.screen ?? 'any') === 'any' &&
+    options.lengthAuto !== false && options.fitOnSync !== false && options.commaRetake !== false && !options.speakerRules &&
     options.suggest === defaults.suggest &&
     options.suggestLonger === defaults.suggestLonger &&
     !options.verifyWords && options.timingProtection !== 'strict' &&
@@ -146,7 +148,7 @@ const fittedOf = (saved: unknown, preset: string | null, join: SyncJoinSettings)
   const from = (Object.keys(SYNC_JOIN_PRESETS) as (keyof typeof SYNC_JOIN_PRESETS)[]).find((id) => id === record.preset);
   if (!from) return null;
   const fittedJoin = readJoinSettings(record.join);
-  return (Object.keys(join) as (keyof SyncJoinSettings)[]).every((key) => fittedJoin[key] === join[key]) ? { preset: from, join: fittedJoin } : null;
+  return (Object.keys(join) as (keyof SyncJoinSettings)[]).every((key) => fittedJoin[key] === join[key]) ? { preset: from, join: fittedJoin, ...((record as { measured?: unknown }).measured === true && { measured: true }) } : null;
 };
 
 /** Auto-fix's limits as saved, kept only when they are among the choices offered. */
@@ -157,7 +159,26 @@ const autoFixSaved = (saved: Partial<SyncOptions>) => ({
   ...(CREDIT_CEILING_CHOICES.some((v) => v === saved.autoFixCredits) && { autoFixCredits: saved.autoFixCredits }),
 });
 
+/** Speakers' rules as saved, only the choices offered. */
+const speakerRulesOf = (saved: unknown): SpeakerRules | undefined => {
+  if (!saved || typeof saved !== 'object') return undefined;
+  const rules = Object.fromEntries(
+    Object.entries(saved as Record<string, { precision?: SyncPrecision; length?: string }>).flatMap(([name, rule]) => {
+      const precision = SYNC_PRECISION_OPTIONS.find((o) => o.id === rule?.precision)?.id;
+      const length = (Object.keys(SYNC_JOIN_PRESETS) as (keyof typeof SYNC_JOIN_PRESETS)[]).find((id) => id === rule?.length);
+      return precision || length ? [[name, { ...(precision && { precision }), ...(length && { length }) }]] : [];
+    })
+  ) as SpeakerRules;
+  return Object.keys(rules).length ? rules : undefined;
+};
+
+/** A project's settings as saved. With none, a new project's: the last ways of working, and Auto (forNewProject). */
 export const readOptions = (value?: unknown): SyncOptions => {
+  if (value === undefined || value === null) return forNewProject(readSaved());
+  return readSaved(value);
+};
+
+const readSaved = (value?: unknown): SyncOptions => {
   try {
     const saved = (value ?? JSON.parse(localStorage.getItem(OPTIONS_KEY) || '{}')) as Partial<SyncOptions>;
     // A saved preset is read as the preset is now, so a retuned preset reaches everyone who picked it.
@@ -183,6 +204,8 @@ export const readOptions = (value?: unknown): SyncOptions => {
       // On unless turned off here: until 1.6.13 it was off, and only "on" was ever saved.
       autoFix: saved.autoFix !== false,
       ...autoFixSaved(saved),
+      ...(saved.commaRetake === false && { commaRetake: false }),
+      ...(speakerRulesOf(saved.speakerRules) && { speakerRules: speakerRulesOf(saved.speakerRules) }),
       // Auto unless a length was picked by hand.
       ...(saved.lengthAuto === false && { lengthAuto: false }),
       // What Fit to this video left, kept while the join still is it: then Custom is Fit's, not the user's.
@@ -193,6 +216,9 @@ export const readOptions = (value?: unknown): SyncOptions => {
     return defaultSyncOptions();
   }
 };
+
+/** The settings last used in any project, just as they were. */
+export const lastUsedOptions = () => readSaved();
 
 /** Keeps sync options for the next project, the way a project without its own reads them. */
 export const rememberSyncOptions = (options: SyncOptions) => {

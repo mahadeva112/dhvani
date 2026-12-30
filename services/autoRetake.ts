@@ -1,7 +1,9 @@
 import type { AutoFixLeft } from './autoDirector.ts';
 import type { SyncReport } from './syncService';
 import type { SyncTake } from './syncTakes.ts';
+import type { AudioSegment } from '../types';
 import { kindOf } from '../server/lib/chunkSync.js';
+import { sourcePauseCuts } from '../server/lib/sourceCuts.js';
 import { takeDiffers } from '../server/lib/takeChecks.js';
 
 /**
@@ -80,14 +82,38 @@ export const withInnerPauses = (text: string, seconds = INNER_PAUSE) => {
   return marked ? out.join(' ') : null;
 };
 
+const lettersIn = (text: string) => text.normalize('NFC').replace(/[^\p{L}\p{N}]/gu, '').length;
+
+/**
+ * The line as the voice is to read it with a comma where the original speaker
+ * pauses, so it pauses there too: only between two words, only where the line
+ * has no mark of its own. No word changes; the line takes the commas with the
+ * take, if that take is used. Null when there is no such place.
+ */
+export const withPhraseCommas = (text: string, cues: AudioSegment[]) => {
+  const cuts = (sourcePauseCuts as unknown as (cues: AudioSegment[], text: string, options: { minPause: number }) => { letters: number }[])(cues, text, { minPause: 0.3 });
+  const at = new Set(cuts.map((cut) => cut.letters));
+  const tokens = String(text || '').trim().split(/\s+/).filter(Boolean);
+  let letters = 0;
+  let marked = false;
+  const out = tokens.map((token, i) => {
+    letters += lettersIn(token);
+    if (i === tokens.length - 1 || !at.has(letters) || kindOf(token) !== 'word' || lettersIn(token) === 0) return token;
+    marked = true;
+    return `${token},`;
+  });
+  return marked ? out.join(' ') : null;
+};
+
 /** What to ask the voice for, in order, for a line left for the user; empty when a new read can't help it. */
-export const retakeAsks = (item: Pick<AutoFixLeft, 'reason'>, text: string, perLine: number): RetakeAsk[] => {
+export const retakeAsks = (item: Pick<AutoFixLeft, 'reason'>, text: string, perLine: number, commas: string | null = null): RetakeAsk[] => {
   const asks: RetakeAsk[] =
     item.reason === 'too_long'
       ? [{ direction: 'faster' }, { direction: 'faster' }, { direction: 'faster' }]
       : item.reason === 'too_short'
         ? (() => {
             const paused = withInnerPauses(text);
+            if (commas) return [{ direction: 'same' as const, text: commas }, { direction: 'slower' as const, text: commas }, { direction: 'slower' as const }];
             return paused
               ? [{ direction: 'slower' as const }, { direction: 'slower' as const, text: paused }, { direction: 'slower' as const }]
               : [{ direction: 'slower' as const }, { direction: 'slower' as const }, { direction: 'slower' as const }];
@@ -106,11 +132,14 @@ export const creditsFor = (text: string, factor = 1) => Math.max(1, Math.ceil(St
  * with what to ask and what one read costs. Lines left because the user
  * placed them by hand, or changed since Sync, are theirs.
  */
-export const planRetakes = (left: AutoFixLeft[], report: SyncReport, limits: AutoRetakeLimits, factor = 1): RetakePlan[] =>
+export const planRetakes = (left: AutoFixLeft[], report: SyncReport, limits: AutoRetakeLimits, factor = 1, segments: AudioSegment[] | null = null): RetakePlan[] =>
   left.flatMap((item) => {
     const unit = report.units.find((u) => u.key === item.key);
     if (!unit) return [];
-    const asks = retakeAsks(item, unit.text, limits.perLine);
+    // Retake with commas (Sync settings, Line ends early): given the cues, a short line is read with a comma at the original's pauses.
+    const ids = new Set(unit.cueIds.map(String));
+    const commas = segments && item.reason === 'too_short' ? withPhraseCommas(unit.text, segments.filter((seg) => ids.has(String(seg.id)))) : null;
+    const asks = retakeAsks(item, unit.text, limits.perLine, commas);
     if (asks.length === 0) return [];
     return [{ key: item.key, cueIds: item.cueIds, text: unit.text, reason: item.reason, asks, creditsEach: creditsFor(unit.pausedText || unit.text, factor) }];
   });

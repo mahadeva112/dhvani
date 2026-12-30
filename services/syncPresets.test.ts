@@ -26,8 +26,10 @@ test('every preset, with every screen, sets only values the server keeps as they
 
 test('the presets run from loosest to tightest, and what is on screen adds to them', () => {
   const [short, natural, long, vlong] = LENGTHS.map((id) => SYNC_JOIN_PRESETS[id]);
-  assert.ok(short.chunkGapShare > natural.chunkGapShare && natural.chunkGapShare > long.chunkGapShare && long.chunkGapShare > vlong.chunkGapShare);
-  assert.ok(short.stopGap > natural.stopGap && natural.stopGap > long.stopGap && long.stopGap > vlong.stopGap);
+  assert.ok(short.minGap > natural.minGap && natural.minGap > long.minGap && long.minGap > vlong.minGap);
+  // A line that is long all the same gives up its pauses in every preset: kept whole, it pushes the lines after it late.
+  assert.ok([short, natural, long, vlong].every((join) => join.chunkGapShare <= 0.2));
+  assert.ok(short.stopGap >= natural.stopGap && natural.stopGap > long.stopGap && long.stopGap > vlong.stopGap);
   assert.equal(short.speedFit, 'off', 'a short dub is never read faster');
   assert.equal(short.bestTakes, 'off', 'nor voiced again for a better take');
   assert.equal(natural.bestTakes, 'off', 'no line is voiced again unless the user asks');

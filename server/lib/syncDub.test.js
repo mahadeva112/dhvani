@@ -685,7 +685,7 @@ test('a line too long for its slot is voiced as written, flagged, and given a su
   assert.deepEqual(voiced, ['x'.repeat(30) + '.', 'yyyyyyyyyy.', 'zzzzzzzzzz.'], 'each line voiced once, as written and ending a sentence');
   assert.equal(report.units[0].text, 'x'.repeat(30));
   assert.equal(report.units[0].exceeded, true);
-  assert.ok(report.units[0].exceededBy > 0.5, `exceeded by ${report.units[0].exceededBy}`);
+  assert.ok(report.units[0].exceededBy > 0.4, `exceeded by ${report.units[0].exceededBy}`);
   assert.equal(requests.length, 1);
   assert.equal(requests[0].sourceText, 'src 1');
   assert.ok(requests[0].targetChars < 30);

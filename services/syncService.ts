@@ -133,8 +133,16 @@ export interface SyncJoinSettings {
   maxUnit: number;
   /** A join with less than this between the words either side is flagged. */
   flagJoin: number;
+  /** An unfinished sentence may stay one line up to this long, past `maxUnit`. */
+  maxSentence: number;
   preserveLongPauses: boolean;
   protectedPause: number;
+  /** A line may end this far into a protected pause before it is flagged. */
+  protectedSlack: number;
+  /** A line read in under `fillUnder` of the original's time may pause up to `spreadMax` longer where the original does. */
+  spreadPauses: boolean;
+  fillUnder: number;
+  spreadMax: number;
 }
 
 export * from './syncPresets.ts';
@@ -148,6 +156,9 @@ import type { SyncJoinPreset, SyncScreen } from './syncPresets.ts';
  * each one's lines are read in one take by their own voice.
  */
 export type SyncVoicing = 'lines' | 'continuous';
+
+/** A speaker's own rule: how close their lines have to be, and the length their dub runs at. */
+export type SpeakerRules = Record<string, { precision?: SyncPrecision; length?: Exclude<SyncJoinPreset, 'custom'> }>;
 
 export interface SyncOptions {
   verifyWords?: boolean;
@@ -191,7 +202,16 @@ export interface SyncOptions {
    * started from. While `join` still equals them, a Custom preset is Fit's,
    * not the user's own, and the next Sync may fit it again.
    */
-  fitted?: { preset: Exclude<SyncJoinPreset, 'custom'>; join: SyncJoinSettings };
+  fitted?: {
+    preset: Exclude<SyncJoinPreset, 'custom'>;
+    join: SyncJoinSettings;
+    /** Best sync measured these on the dub's own takes: the next Sync of that dub keeps them rather than estimate again. */
+    measured?: boolean;
+  };
+  /** Speakers with rules of their own, by name; a speaker not in it follows the settings above. */
+  speakerRules?: SpeakerRules;
+  /** Auto-fix's retakes read a short line with commas at the original's pauses. Asked first, as every retake. On unless turned off. */
+  commaRetake?: boolean;
   /** The changes a Fit the user undid would make again, so the next Sync doesn't put them straight back. */
   fitUndone?: string;
   /** Sent with one Sync only, never kept: each band's settings for the server to fit again once the lines are voiced. */
@@ -383,6 +403,8 @@ export interface SyncDrift {
 }
 
 export interface SyncReport {
+  /** The speakers' own rules the sync ran with. */
+  speakerRules?: SpeakerRules;
   /** This sync on the server, for Best sync to place its takes again (POST /api/sync/tune). */
   syncRun?: string;
   language?: string;
@@ -500,6 +522,7 @@ export interface SyncProgress {
 type SyncCue = AudioSegment & { sourcePauseText?: string };
 
 export interface SyncRequest {
+  speakerRules?: SpeakerRules;
   /** Only the takes the dub has: a line without one is an error (`would_voice`), nothing is voiced. */
   voiceNothing?: boolean;
   /** Fit to this video once the lines are voiced (SyncOptions.refit). */

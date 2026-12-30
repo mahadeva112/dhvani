@@ -167,11 +167,17 @@ test("a line the voice read straight on is cut at the original's pause, the part
 });
 
 test('a cut at a pause adds no more silence than sourceCutMaxInsert to what the voice left', async () => {
-  const { bank, report } = await sync([PAUSED()]);
+  const { bank, report } = await sync([PAUSED()], { spreadPauses: false, sourceCutMaxInsert: 0.4 });
   assert.equal(bank.lines[0].chunks.length, 2);
   const [gap] = gapsOf(bank);
   assert.ok(Math.abs(gap - 0.4) < 0.02, `0.4 s of new silence: ${gap.toFixed(3)}`);
   assert.equal(report.units[0].timingConflict, null, 'held back by its cap, which is no limit of the user');
+  // A line that ends early may open its pause further, up to spreadMax, to reach the original's next phrase.
+  const spread = gapsOf((await sync([PAUSED()], { sourceCutMaxInsert: 0.4, spreadMax: 0.6 })).bank)[0];
+  assert.ok(Math.abs(spread - 0.6) < 0.02, `0.6 s of new silence: ${spread.toFixed(3)}`);
+  // Not when the voice already fills enough of the original's time.
+  const enough = gapsOf((await sync([PAUSED()], { sourceCutMaxInsert: 0.4, fillUnder: 0.5 })).bank)[0];
+  assert.ok(Math.abs(enough - 0.4) < 0.02, `left at the cap: ${enough.toFixed(3)}`);
 });
 
 test('where the voice runs on with no comma, the line is left as it is, and says why', async () => {

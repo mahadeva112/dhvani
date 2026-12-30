@@ -33,7 +33,7 @@ const buildSyncUnits = groupCues as unknown as (segments: AudioSegment[], join: 
 export type LengthPreset = Exclude<SyncJoinPreset, 'custom'>;
 
 /** The join settings that decide which cues are voiced together as one line. */
-export const GROUPING_KEYS = ['unitGap', 'maxUnit', 'preserveLongPauses', 'protectedPause'] as const satisfies readonly (keyof SyncJoinSettings)[];
+export const GROUPING_KEYS = ['unitGap', 'maxUnit', 'maxSentence', 'preserveLongPauses', 'protectedPause'] as const satisfies readonly (keyof SyncJoinSettings)[];
 /**
  * The settings that voice lines again (Read faster, Best of 3 takes): every
  * take they ask for is new credit, so Sync's own fit leaves them as the user
@@ -98,6 +98,51 @@ export const sameJoin = (a: SyncJoinSettings, b: SyncJoinSettings) =>
 /** True for the user's own Custom settings: Custom, and not exactly what Fit to this video left. */
 export const isOwnCustom = (options: Pick<SyncOptions, 'preset' | 'join' | 'fitted'>) =>
   options.preset === 'custom' && !(options.fitted && sameJoin(options.fitted.join, options.join));
+
+/** True while the settings are the ones Best sync measured on this dub's takes, and those takes are still what Sync places. */
+export const keepsMeasured = (options: Pick<SyncOptions, 'join' | 'fitted'>, sameTakes: boolean) =>
+  Boolean(sameTakes && options.fitted?.measured && sameJoin(options.fitted.join, options.join));
+
+/** The settings Best sync found, as Fit's own: they never turn Auto off. */
+export const withMeasured = (options: SyncOptions, join: SyncJoinSettings): SyncOptions => ({
+  ...options,
+  preset: 'custom',
+  join,
+  fitted: { preset: lengthPresetOf(options), join, measured: true },
+  fitUndone: undefined,
+});
+
+/**
+ * The settings a new project starts with, from the last ones used: Auto, so
+ * its own video decides the length and the gaps. How it is voiced, how close
+ * it has to be, what is on screen and what may cost credits are the user's
+ * ways of working and come along; placement settings made for another video
+ * and rules for its speakers do not.
+ */
+export const forNewProject = (options: SyncOptions): SyncOptions => {
+  const screen = options.screen ?? 'any';
+  const join = { ...syncJoinPreset('natural', screen) };
+  for (const key of REVOICE_KEYS) (join as unknown as Record<string, unknown>)[key] = options.join[key];
+  const { fitUndone: _undone, speakerRules: _rules, fitted: _fitted, lengthAuto: _length, refit: _refit, ...kept } = options;
+  const plain = sameJoin(join, syncJoinPreset('natural', screen));
+  return { ...kept, fitOnSync: true, preset: plain ? 'natural' : 'custom', join, ...(!plain && { fitted: { preset: 'natural' as const, join } }) };
+};
+
+/** True for settings the user (or an AI app) fixed by hand: Auto does not touch them. */
+export const heldByHand = (options: SyncOptions) => options.lengthAuto === false || options.fitOnSync === false || isOwnCustom(options);
+
+/**
+ * Projects not dubbed yet whose hand-made settings only came along from
+ * another project: until now a new project copied the last one's, and with
+ * them Auto was off without anyone choosing it. Such a project has the very
+ * settings another one has. Returns their ids.
+ */
+export const inheritedSettings = (projects: { id: string; dubbed: boolean; options: SyncOptions | null }[]) => {
+  const sign = (o: SyncOptions) => JSON.stringify([o.preset, o.lengthAuto !== false, joinKeys(o.join).sort().map((key) => o.join[key])]);
+  const count = new Map<string, number>();
+  for (const { options } of projects) if (options && heldByHand(options)) count.set(sign(options), (count.get(sign(options)) ?? 0) + 1);
+  return projects.filter((p) => !p.dubbed && p.options && heldByHand(p.options) && (count.get(sign(p.options)) ?? 0) > 1).map((p) => p.id);
+};
 
 /** The length preset the settings came from: the preset itself, or the one Fit started from. */
 export const lengthPresetOf = (options: Pick<SyncOptions, 'preset' | 'join' | 'fitted'>): LengthPreset =>
@@ -166,6 +211,8 @@ export const autoFitForSync = async (request: AutoFitRequest): Promise<{ options
     signature: '',
   };
   if (isOwnCustom(options)) return { options, outcome: { ...base, status: 'custom' } };
+  // Measured on this dub's own voice: an estimate from its text says less.
+  if (keepsMeasured(options, voicedBefore && !fresh)) return { options, outcome: { ...base, presetTo: lengthPresetOf(options) } };
 
   try {
     const screen = options.screen ?? 'any';
@@ -301,9 +348,9 @@ export const canUndoAutoFit = (options: Pick<SyncOptions, 'join'>, outcome: Auto
  */
 export const refitRequestFor = async (
   options: SyncOptions,
-  { segments, source, fit }: Pick<AutoFitRequest, 'segments' | 'source' | 'fit'>
+  { segments, source, fit, keepMeasured = false }: Pick<AutoFitRequest, 'segments' | 'source' | 'fit'> & { keepMeasured?: boolean }
 ): Promise<SyncRefitRequest | null> => {
-  if (options.fitOnSync === false || options.lengthAuto === false || isOwnCustom(options)) return null;
+  if (options.fitOnSync === false || options.lengthAuto === false || isOwnCustom(options) || keepsMeasured(options, keepMeasured)) return null;
   try {
     const screen = options.screen ?? 'any';
     const bands: LengthPreset[] = ['short', 'natural', 'long', 'vlong'];

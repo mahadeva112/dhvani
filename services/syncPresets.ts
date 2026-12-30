@@ -43,10 +43,10 @@ export const presetExtras = (screen: SyncScreen) => ({
 });
 
 export const SYNC_JOIN_PRESET_OPTIONS: { id: SyncJoinPreset; label: string; sub: string; hint: string }[] = [
-  { id: 'short', label: 'Short dub', sub: 'over 5% shorter', hint: 'The dub runs over 5% shorter than the original. Pauses keep all they have and may grow.' },
+  { id: 'short', label: 'Short dub', sub: 'over 5% shorter', hint: 'The dub runs over 5% shorter than the original. More room between the lines, and pauses open where the original pauses.' },
   { id: 'natural', label: 'Natural (recommended)', sub: 'within 5%', hint: 'The dub runs about as long as the original, within 5%. Room to breathe between lines.' },
   { id: 'long', label: 'Long dub', sub: '5-15% longer', hint: 'The dub runs 5-15% longer. Pauses shrink further, and the dub ends with the original.' },
-  { id: 'vlong', label: 'Very long dub', sub: 'over 15% longer', hint: 'The dub runs over 15% longer. The tightest pauses, and a long line may be read up to 1.2x.' },
+  { id: 'vlong', label: 'Very long dub', sub: 'over 15% longer', hint: 'The dub runs over 15% longer. The tightest pauses, and a long line may be read up to 1.1x.' },
   { id: 'custom', label: 'Custom', sub: 'your settings', hint: 'Your own settings, in the sections of this window.' },
 ];
 

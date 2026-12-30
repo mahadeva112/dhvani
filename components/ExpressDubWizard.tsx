@@ -2123,7 +2123,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           }),
       });
       // Once the lines are voiced, Sync measures how long they really run and may swap these settings (syncRefit.js).
-      if (result) refit = await refitRequestFor(result.options, { segments, source, fit: (body) => fitJoinSettings(body) });
+      if (result) refit = await refitRequestFor(result.options, { segments, source, fit: (body) => fitJoinSettings(body), keepMeasured: !fresh && Boolean(job.syncReport || job.syncBank || job.syncedAudioUrl) });
     } finally {
       setAutoFitting(false);
     }

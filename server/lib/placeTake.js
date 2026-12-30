@@ -14,6 +14,7 @@
  * Nothing changes the voice: the chunks are the take's own samples, at the
  * speed it was voiced, and only the silence between them is left out.
  */
+import { isEarlyLine, protectedEndOf } from './lineEnds.js';
 import { chunkLine, kindOf, pauseFloor } from './chunkSync.js';
 import { placeClips } from './syncPlace.js';
 import { sourcePauseCuts } from './sourceCuts.js';
@@ -81,6 +82,9 @@ export const placeTake = ({
   const chunkGaps = { gapShare: join.chunkGapShare, wordGap: join.wordGap, commaGap: join.commaGap, stopGap: join.stopGap, maxGap: join.maxChunkGap };
   const place = placeOfCue(cues[0], unit.text);
   const autoCuts = join.cutAtSourcePauses ? sourcePauseCuts(cues, unit.text, { minPause: join.sourceCutMinPause, skip: skipsOf(cues[0], unit.text) }) : [];
+  // A line that ends early opens its pauses further, as Sync places one (lineEnds.js).
+  const early = isEarlyLine(speech, unit.srcEnd - unit.srcStart, join);
+  const insert = early ? Math.max(join.sourceCutMaxInsert, join.spreadMax) : join.sourceCutMaxInsert;
   const build = (off) => chunkLine({ samples, sampleRate, lead, speech, text: unit.text, cues, words, join, place, autoCuts, off });
   const placedStart = place?.start ?? unit.srcStart;
   const endLimit = join.endByVideo && sourceDuration > 0 ? sourceDuration + join.endSlack : Infinity;
@@ -126,7 +130,7 @@ export const placeTake = ({
       const strict = b === 0 && timingProtection === 'strict' ? want + join.maxLateStart : Infinity;
       const last = !nextUnit && b === blocks.length - 1;
       const capped = block.auto ? caps.get(block.auto) ?? Infinity : Infinity;
-      const latest = Math.min(strict, preserveAfter ? unit.srcEnd - length : Infinity, last ? endLimit - length : Infinity, capped);
+      const latest = Math.min(strict, preserveAfter ? protectedEndOf(unit, join) - length : Infinity, last ? endLimit - length : Infinity, capped);
       items.push({
         want,
         length,
@@ -184,8 +188,8 @@ export const placeTake = ({
       line.blocks.forEach((block, k) => {
         if (!block.auto || k === 0) return;
         const before = solved.at[k - 1] + line.blocks[k - 1].length + block.pauseBefore;
-        if (solved.at[k] - before <= join.sourceCutMaxInsert + 1e-3) return;
-        caps.set(block.auto, before + join.sourceCutMaxInsert);
+        if (solved.at[k] - before <= insert + 1e-3) return;
+        caps.set(block.auto, before + insert);
         changed = true;
       });
       const fit = fitOf(line.blocks, solved);

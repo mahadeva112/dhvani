@@ -117,7 +117,7 @@ export const fitJoinSettings = ({ segments = [], join: current, charsPerSecond, 
   let estimatedLines = 0;
   let sampledLines = 0;
   if (cps > 0) {
-    const units = buildSyncUnits(cues, { unitGap: proposed.unitGap, maxUnit: proposed.maxUnit });
+    const units = buildSyncUnits(cues, { unitGap: proposed.unitGap, maxUnit: proposed.maxUnit, maxSentence: proposed.maxSentence });
     const ratios = units
       .map((unit) => {
         const entry = speakerRates && Object.hasOwn(speakerRates, unit.speaker || 'Speaker') ? speakerRates[unit.speaker || 'Speaker'] : null;

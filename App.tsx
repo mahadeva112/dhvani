@@ -48,7 +48,8 @@ import type { TranslationModeOptions } from './components/TranslationModeSelect'
 import { activePromptSet, notesToSend, promptsToSend, stepModelsToSend } from './services/threeStep';
 import { CrashGuard } from './components/CrashGuard';
 import { useTrackMixer } from './components/useTrackMixer';
-import { readOptions, syncFraction } from './components/SyncPanel';
+import { lastUsedOptions, readOptions, syncFraction } from './components/SyncPanel';
+import { settled, startsOnAuto } from './services/syncStart';
 import { VoiceSettingsModal } from './components/VoiceSettingsModal';
 import { BatchQueueModal } from './components/BatchQueueModal';
 import { AddVideoWindow, type AddVideoChoice } from './components/AddVideoWindow';
@@ -420,7 +421,8 @@ import {
   SyncProgress,
   SyncUnitReport,
 } from './services/syncService';
-import { refittedOptions } from './services/syncAutoFit';
+import { refittedOptions, withMeasured } from './services/syncAutoFit';
+import { joinForSpeaker } from './server/lib/joinPresets.js';
 import { cameOutWorse, changeSyncSettings, driftForAi, findBestSync, syncSettingsForAi, tuneForAi, voicesAnew } from './services/agentSync';
 import { balanceLines, dubLetterRate } from './services/lineBalance';
 import { autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixResult, type AutoFixState, type AutoFixTry } from './services/autoDirector';
@@ -1609,7 +1611,13 @@ export default function App() {
         const { jobs: stored, unreadable } = await getAllJobsFromStorage();
         if (unreadable.length > 0) setUnreadableProjects(unreadable);
         if (stored.length > 0) {
-          const saved = stored.map(reviveSavedJob);
+          const revived = stored.map(reviveSavedJob);
+          // Once: projects not dubbed yet that only copied another one's sync settings start on Auto (services/syncStart.ts).
+          const onAuto = new Map(startsOnAuto(revived, lastUsedOptions(), readOptions, localStorage).map((p) => [p.id, p.syncOptions]));
+          const saved = revived.map((job) => (onAuto.has(job.id) ? { ...job, syncOptions: onAuto.get(job.id) } : job));
+          Promise.all(saved.filter((job) => onAuto.has(job.id)).map((job) => saveJobToStorage(job)))
+            .then(() => settled(localStorage))
+            .catch((err) => console.warn('The sync settings of some projects could not be saved yet:', err));
           saved.sort(byNewest);
           setQueue(saved);
           // Back to the project that was open, else the newest.
@@ -4435,7 +4443,7 @@ export default function App() {
     const run = job ? runs[job.id] : undefined;
     if (!job?.syncBaseReport || !run || run.undone || run.retake) return null;
     const factor = elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1;
-    const plans = planRetakes(run.outcome.left, job.syncBaseReport, limits, factor);
+    const plans = planRetakes(run.outcome.left, job.syncBaseReport, limits, factor, readOptions(job.syncOptions).commaRetake === false ? null : job.segments);
     return plans.length ? { ...retakeEstimate(plans, limits.ceiling), ceiling: limits.ceiling } : null;
   };
 
@@ -4453,7 +4461,7 @@ export default function App() {
     const run = autoFixRunsRef.current[jobId];
     if (!job0?.syncBank || !job0.syncBaseReport || !run || run.undone || run.retake || jobId !== aiLiveRef.current.activeId) return;
     const factor = elModels.find((m) => m.model_id === elModelId)?.token_cost_factor ?? 1;
-    const plans = planRetakes(run.outcome.left, job0.syncBaseReport, limits, factor);
+    const plans = planRetakes(run.outcome.left, job0.syncBaseReport, limits, factor, readOptions(job0.syncOptions).commaRetake === false ? null : job0.segments);
     if (plans.length === 0) return;
     const setRetake = (patch: Partial<AutoRetakeRun>) =>
       setAutoFixRuns((runs) => (runs[jobId] ? { ...runs, [jobId]: { ...runs[jobId], retake: { ...(runs[jobId].retake ?? { state: 'running', done: 0, of: plans.length, credits: 0 }), ...patch } } } : runs));
@@ -4505,7 +4513,7 @@ export default function App() {
         }
         credits += plan.creditsEach;
         retaken[plan.key] = (retaken[plan.key] ?? 0) + 1;
-        const how = `${ask.direction === 'same' ? 'read again' : `read ${ask.direction}`}${ask.text ? ', with a pause after each comma and sentence end' : ''}`;
+        const how = `${ask.direction === 'same' ? 'read again' : `read ${ask.direction}`}${ask.text ? (/\[pause/.test(ask.text) ? ', with a pause after each comma and sentence end' : ', with commas where the original pauses') : ''}`;
         // The same read: as the take it would replace, level and pitch. Level doesn't count when the lines are evened out afterwards.
         const playing = list.takes.find((t) => t.id === list.active);
         const evened = !isMultiSpeaker(after.segments) && after.syncBank.lines.some((l) => l.gain !== 1);
@@ -5143,7 +5151,7 @@ export default function App() {
 
   const runSyncDub = async (
     projectId: string,
-    { voicing, precision, join, refit, suggest, suggestLonger, matchLoudness, verifyWords, timingProtection, autoFix, autoFixMove, autoFixStretch }: SyncOptions,
+    { voicing, precision, join, refit, suggest, suggestLonger, matchLoudness, verifyWords, timingProtection, speakerRules, autoFix, autoFixMove, autoFixStretch }: SyncOptions,
     voice: DubVoice,
     // voiceNothing: only the takes the dub has are placed again; a line without one stops the run before anything is paid for.
     { fresh = false, voiceNothing = false }: { fresh?: boolean; voiceNothing?: boolean } = {}
@@ -5290,6 +5298,7 @@ export default function App() {
             matchLoudness,
             verifyWords,
             timingProtection,
+            ...(speakerRules && several && { speakerRules }),
             ...(!fresh && {
               lineSeeds: activeJob.syncLineSeeds || undefined,
               lineTakes: activeJob.syncLineTakes || undefined,
@@ -6092,7 +6101,7 @@ export default function App() {
           key,
           take,
           segments: job.segments,
-          join: base.join,
+          join: joinForSpeaker(base.join, base.speakerRules?.[base.units[n].speaker || 'Speaker']) as typeof base.join,
           tolerance: base.tolerance,
           timingProtection: base.timingProtection,
           sourceDuration: sourceDurationOf(job),
@@ -8872,7 +8881,7 @@ export default function App() {
           }
           if (working() || nowOf().syncBaseReport !== base) throw new Error('The dub changed while the settings were tried, so nothing was changed. Call again.');
           const epochBefore = nowOf().syncEpoch ?? null;
-          await place({ ...options, join: found.join, preset: 'custom', fitted: undefined });
+          await place(withMeasured(options, found.join));
           const drift = nowOf().syncBaseReport?.summary.drift;
           if (cameOutWorse(found.before.drift, drift)) {
             // Auto-fix may have made a step of its own over it by now: back until the dub before is there.

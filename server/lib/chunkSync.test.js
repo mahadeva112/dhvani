@@ -258,7 +258,7 @@ const SLOW = (pauseBeforeC = 0) => [
 ];
 const slowSync = async (segments, join) => {
   clearClipCache();
-  const { bank } = await runSync({ segments, sourceDuration: 6, sampleRate: RATE, voice, join: { matchSourcePauses: false, ...join } }, deps(0.5, { align: alignOf() }));
+  const { bank } = await runSync({ segments, sourceDuration: 6, sampleRate: RATE, voice, join: { matchSourcePauses: false, chunkGapShare: 0.5, ...join } }, deps(0.5, { align: alignOf() }));
   const chunks = bank.lines[0].chunks;
   return chunks.slice(1).map((chunk, n) => (chunk.startSample - (chunks[n].startSample + chunks[n].to - chunks[n].from)) / RATE);
 };
@@ -450,16 +450,16 @@ const endSync = (join) => {
 };
 
 test('with Must end by, a long dub shares its extra time across its lines instead of running past the end', async () => {
-  const free = await endSync({ endByVideo: false });
+  const free = await endSync({ chunkGapShare: 0.5, endByVideo: false });
   assert.ok(endOf(free.bank) > 7.3, `placed freely it ends at ${endOf(free.bank)}`);
 
-  const ends = await endSync({ endByVideo: true, endSlack: 0.2 });
+  const ends = await endSync({ chunkGapShare: 0.5, endByVideo: true, endSlack: 0.2 });
   assert.ok(endOf(ends.bank) <= 7.2 + 1 / RATE, `it ends by 7.2 s: ${endOf(ends.bank)}`);
   assert.ok(ends.report.units[0].offset < free.report.units[0].offset - 0.1, 'the lines before start earlier to make the room');
   assert.equal(ends.report.units.at(-1).timingConflict, null);
 
   // Too long to end in time at all: it ends as soon as it can, and the last line says so.
-  const late = await endSync({ endByVideo: true, endSlack: 0 });
+  const late = await endSync({ chunkGapShare: 0.5, endByVideo: true, endSlack: 0 });
   assert.match(late.report.units.at(-1).timingConflict, /past the original's end/);
   assert.ok(late.report.summary.endsPastVideo > 0);
 });

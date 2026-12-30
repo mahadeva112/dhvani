@@ -131,7 +131,7 @@ test('only where silence goes is tried: the sound, the takes and the words of a 
 test('a change that stops earning its place is taken back, and time and tries are bounded', async () => {
   const good = (settings) => (settings.sourceCutMaxInsert === 1 ? 0.5 : 1) - (settings.minGap === 0.09 && settings.sourceCutMaxInsert !== 1 ? 0.2 : 0);
   const tuned = await tuneSync({ join: {} }, async (settings) => report({ cost: good(settings) }));
-  assert.deepEqual(tuned.changes, [{ key: 'sourceCutMaxInsert', from: 0.4, to: 1 }]);
+  assert.deepEqual(tuned.changes, [{ key: 'sourceCutMaxInsert', from: 0.7, to: 1 }]);
   const few = await tuneSync({ join: {} }, async () => report(), { mostTries: 5 });
   assert.deepEqual([few.tries, few.stopped], [5, 'tries']);
   let clock = 0;
