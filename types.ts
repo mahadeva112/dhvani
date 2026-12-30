@@ -617,7 +617,7 @@ export interface BatchJob {
    * style (promptKey): the next translation says the same terms the same way
    * and skips reading the whole talk for them again.
    */
-  translationTerms?: { targetLanguage: string; promptKey: string; terms: { english: string; translated: string }[]; brief: Record<string, unknown> | null } | null;
+  translationTerms?: { targetLanguage: string; promptKey: string; terms: { english: string; translated: string }[]; brief: Record<string, unknown> | null; sample?: string | null } | null;
   /** Lines the last translation's meaning check still doubts (Review marks them; the user decides). */
   translationDoubts?: TranslationDoubt[] | null;
   /** Check meaning & flow: which lines were read against the original, and what was found (services/scriptCheck.ts). */

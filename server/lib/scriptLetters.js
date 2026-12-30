@@ -102,6 +102,13 @@ export const strayWords = (line, language, source = '') => {
   return [...new Set(text.match(WORD) || [])].filter((word) => !given.has(word) && countLetters(word, script).stray > 0);
 };
 
+/** The share of `text`'s letters that are of `language`'s own script, 0 to 1; 1 for a language with none of its own here. */
+export const ownScriptShare = (text, language) => {
+  const script = scriptFor(language);
+  const letters = script ? String(text ?? '').match(/\p{L}/gu) || [] : [];
+  return letters.length ? letters.filter((letter) => script.own.test(letter)).length / letters.length : 1;
+};
+
 /** `generate` with every answer's slipped letters put right, so the checks after it read the line as it will be. */
 export const writesOwnLetters = (generate, language) =>
   scriptFor(language)

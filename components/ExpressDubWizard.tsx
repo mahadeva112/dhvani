@@ -87,6 +87,9 @@ import type { FitToVoiceProps } from './FitToVoiceSwitch';
 import { TranslationModeSelect, translationModeOptions, type TranslationMode, type TranslationModeOptions } from './TranslationModeSelect';
 import { ThreeStepWindow, type ThreeStepTab } from './ThreeStepWindow';
 import { LearnedWindow } from './LearnedWindow';
+import { SampleScriptWindow } from './SampleScriptWindow';
+import { useSamples } from './useSamples';
+import { sampleInUse, wordCount } from '../services/sampleScripts';
 import { OPEN_LEARNED_EVENT, scriptToTeach } from '../services/learnedLines';
 import { scrollWithin } from './scrollWithin';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
@@ -1984,6 +1987,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setReviewWindow(null);
     setThreeStepWindow(tab);
   };
+
+  // The script translations are written like, for the dub language (the Translate card and Review's translation panel open its window).
+  const sampleScripts = useSamples(targetLanguage);
+  const sampleUsed = sampleInUse(sampleScripts.samples);
+  const [samplesOpen, setSamplesOpen] = useState(false);
 
   // What Dhvani learned from the user's corrections (Review's translation panel and Tools open it).
   const [learnedOpen, setLearnedOpen] = useState(false);
@@ -5243,6 +5251,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               setReviewWindow(null);
               setLearnedOpen(true);
             }}
+            sampleName={sampleUsed?.name ?? null}
+            onOpenSamples={() => {
+              setReviewWindow(null);
+              setSamplesOpen(true);
+            }}
             fit={fitToVoice}
           />
 
@@ -5544,6 +5557,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 if (onOpenPromptModal) onOpenPromptModal();
                 else setIsLocalPromptModalOpen(true);
               }}
+              sample={sampleScripts.samples ? sampleUsed && { name: sampleUsed.name, words: wordCount(sampleUsed.text) } : undefined}
+              sampleCount={sampleScripts.samples?.samples.length}
+              onOpenSamples={() => setSamplesOpen(true)}
               {...fitToVoice}
               onOpenThreeStepNotes={() => setThreeStepWindow('notes')}
               onTranslate={async (mode) => {
@@ -8564,6 +8580,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             handleUpdateLines(lines);
             onUpdateJobFields?.({ threeStepRun: run });
           }}
+        />
+      )}
+      {samplesOpen && (
+        <SampleScriptWindow
+          key={targetLanguage}
+          onClose={() => setSamplesOpen(false)}
+          language={targetLanguage}
+          samples={sampleScripts.samples}
+          readError={sampleScripts.error}
+          onChanged={sampleScripts.keep}
+          projects={projects}
         />
       )}
       {learnedOpen && (

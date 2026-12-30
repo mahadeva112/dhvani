@@ -23,6 +23,7 @@ import { lineSyllables } from '../../lib/syllables.js';
 import { lostNegation } from '../../lib/translationChecks.js';
 import { memoryWords, wishesBlock } from '../../lib/memory.js';
 import { inHouseWriting, writingRule } from '../../lib/hindiWriting.js';
+import { sampleBlock } from '../../lib/sampleScripts.js';
 import { ownLetters } from '../../lib/scriptLetters.js';
 import { generateText } from '../textModel.js';
 import { parseJsonResponse } from './client.js';
@@ -106,11 +107,11 @@ export const promptFor = (prompts, step, targetLanguage, notes) => {
   return withNotes(withLanguage(inLanguage, targetLanguage), notes);
 };
 
-/** What goes over the team's prompt: what this user told the app to always do (lib/memory.js: their wishes, and the words they say one way), and Hindi's rules of writing. */
+/** What goes over the team's prompt: what this user told the app to always do (lib/memory.js: their wishes, and the words they say one way), the sample script they want it written like, and Hindi's rules of writing. */
 const standing = (targetLanguage) => {
   const words = memoryWords(targetLanguage).map(({ word, say }) => `- ${word} → ${say}`);
   const rule = writingRule(targetLanguage);
-  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}${rule && `\n${rule}\n`}`;
+  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}${sampleBlock(targetLanguage)}${rule && `\n${rule}\n`}`;
   return block && `${block.trim()}\n\n`;
 };
 

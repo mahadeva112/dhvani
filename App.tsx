@@ -1877,7 +1877,7 @@ export default function App() {
         const rates = translationRates(targetLang, activeJob.cast, activeJob.segments);
         // The term list of the last translation into this language with this style: the same words again.
         const kept = activeJob.translationTerms;
-        const savedTerms = kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null;
+        const savedTerms = kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief, sample: kept.sample } : null;
         // Text-only retranslation against the existing ElevenLabs timestamps.
         const { segments: translatedPart, translatedSrt, untranslatedCueIds, terms, doubts, threeStep: threeStepSteps } =
           await retranslateCues(toTranslate, {
@@ -1975,7 +1975,7 @@ export default function App() {
         ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
         partial: true,
         speakerGenders: speakerGendersOf(activeJob.speakerProfiles),
-        savedTerms: kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief } : null,
+        savedTerms: kept && kept.targetLanguage === targetLang && kept.promptKey === promptKey ? { terms: kept.terms, brief: kept.brief, sample: kept.sample } : null,
         signal,
         onProgress: translationProgressOf(activeJob.id),
       });
