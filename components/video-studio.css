@@ -409,3 +409,8 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* A clip's effects or its person drawn over it hide its video (its opacity, 0): the canvas its frames are seen on goes with it. */
+.clip-video[style*='opacity: 0;'] + canvas {
+  opacity: 0;
+}

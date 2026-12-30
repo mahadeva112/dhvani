@@ -98,6 +98,7 @@ import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { useVideoWatch } from './useVideoWatch';
+import { useFrameCanvas } from './useFrameCanvas';
 
 export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -2485,6 +2486,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const url = useObjectUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  // The video plays hidden; what is seen is its frames on a canvas (components/useFrameCanvas.ts), each styled the same.
+  const picture = useFrameCanvas(video, clock.isPlaying, url);
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -2501,6 +2504,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const b = box.current;
     const v = video.current;
     if (!b || !v) return;
+    const styled = picture.current ? [v.style, picture.current.style] : [v.style];
     const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
@@ -2513,12 +2517,14 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     if (moving) {
       // Keyframed (or turned in depth, or with effects): its size, place and filter at this frame.
       const p = pictureAt(layer, t, b, svg.current, fxId);
-      v.style.transform = p.css;
-      if (v.style.filter !== p.filter) v.style.filter = p.filter;
+      for (const s of styled) {
+        s.transform = p.css;
+        if (s.filter !== p.filter) s.filter = p.filter;
+      }
     }
     if (cropKeyed) {
       const k = cropAt(layer.crop, layer.keys, t);
-      v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
+      for (const s of styled) s.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
     }
     const inside = t >= layer.start && t < layer.end;
     const duration = v.duration || 0;
@@ -2549,6 +2555,17 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   if (!url) return null;
   const { zoom, x, y, rotation } = layer.transform;
   const c = layer.crop;
+  const place: React.CSSProperties = {
+    width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
+    aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
+    objectFit: 'fill',
+    // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
+    ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
+    clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
+    // Keyframed, follow() sets it every frame.
+    transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+    gridArea: '1 / 1',
+  };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
       <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
@@ -2570,19 +2587,10 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
         onError={(e) => noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget)}
-        className="block max-w-none"
-        style={{
-          width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
-          aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
-          objectFit: 'fill',
-          // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
-          ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
-          clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
-          // Keyframed, follow() sets it every frame.
-          transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
-          ...((layer.person || spans) && { gridArea: '1 / 1' }),
-        }}
+        className="clip-video invisible block max-w-none"
+        style={place}
       />
+      <canvas ref={picture} data-clip-frame="" aria-hidden="true" className="block max-w-none" style={place} />
       {spans && <VideoEffects ref={drawn} spans={spans} clock={clock} video={() => video.current} follow />}
       {passes && <PersonGrade passes={passes} clock={clock} video={() => video.current} over={() => drawn.current?.picture() ?? null} follow aspect={size ? size.w / size.h : undefined} />}
     </div>

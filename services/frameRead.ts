@@ -66,11 +66,12 @@ export const readFramePixels = async (source: Blob | string, t: number, width = 
 /** The colour (0–1 each) of the picture under a point of the viewer, as its file has it; null with no picture there. */
 export const colourUnder = (stage: HTMLElement, x: number, y: number): [number, number, number] | null => {
   // The last one drawn is the one on top. A clip that is not up now is hidden, and V1's second player waits as `standby`.
-  const drawn = [...stage.querySelectorAll<HTMLVideoElement | HTMLImageElement>('video, img')].reverse();
+  // A clip's video plays hidden and is seen on its canvas (components/useFrameCanvas.ts).
+  const drawn = [...stage.querySelectorAll<HTMLVideoElement | HTMLImageElement | HTMLCanvasElement>('video, img, canvas[data-clip-frame]')].reverse();
   for (const el of drawn) {
     if (getComputedStyle(el).visibility === 'hidden' || 'standby' in el.dataset) continue;
     const box = el.getBoundingClientRect();
-    const [w, h] = el instanceof HTMLVideoElement ? [el.videoWidth, el.videoHeight] : [el.naturalWidth, el.naturalHeight];
+    const [w, h] = el instanceof HTMLVideoElement ? [el.videoWidth, el.videoHeight] : el instanceof HTMLCanvasElement ? [el.width, el.height] : [el.naturalWidth, el.naturalHeight];
     if (!w || !h || !box.width || !box.height) continue;
     // Shown whole inside its box (object-contain).
     const scale = Math.min(box.width / w, box.height / h);
