@@ -1,5 +1,6 @@
 import type { LookMath } from './videoLooks';
 import { isMoved, type ClipTransform } from './videoEdit.ts';
+import { gradeGl, type GradePass } from './gradeGl.ts';
 
 /*
  * Snapshot: the video's picture at the playhead saved as a PNG, through the
@@ -35,7 +36,9 @@ export const snapshotPng = async (
   video: HTMLVideoElement,
   crop: { left: number; top: number; width: number; height: number } | null,
   look: LookMath | null,
-  move: ClipTransform | null = null
+  move: ClipTransform | null = null,
+  /** Every look on it, windows and nodes with them, by the graphics card; `look` when there is none. */
+  passes: GradePass[] = []
 ): Promise<Blob> => {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
@@ -61,7 +64,12 @@ export const snapshotPng = async (
   } else {
     ctx.drawImage(video, box.left, box.top, box.width, box.height, 0, 0, canvas.width, canvas.height);
   }
-  if (look) {
+  const card = passes.length > 0 ? gradeGl() : null;
+  if (card?.draw(canvas, canvas.width, canvas.height, passes)) {
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(card.canvas, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
+  } else if (look) {
     const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
     applyLookToPixels(pixels.data, look);
     ctx.putImageData(pixels, 0, 0);

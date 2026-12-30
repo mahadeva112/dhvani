@@ -1,6 +1,6 @@
-import type { CubeLut } from './colourTools';
-import type { GradeStep, Part } from './colourGraph';
-import { windowAt, type GradeWindow } from './videoLooks';
+import type { CubeLut } from './colourTools.ts';
+import type { GradeStep, Part } from './colourGraph.ts';
+import { windowAt, type GradeWindow } from './videoLooks.ts';
 import { windowMask } from '../server/lib/clipFx.js';
 
 /*

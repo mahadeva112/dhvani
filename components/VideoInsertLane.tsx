@@ -102,9 +102,9 @@ import { clockStalled, createFollowState, followClock, seekLanded } from '../ser
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
-import { GradeContext } from './GradePicture';
+import { GradeContext, type GradeNow } from './GradePicture';
 import { gradeGl } from '../services/gradeGl';
-import { placeIn } from '../services/gradePreview';
+import { ownPassOf, placeIn } from '../services/gradePreview';
 
 export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -2486,6 +2486,31 @@ const useEffectSpan = ({ effects, effectsFrom = 0, masks, masksFrom, start, end,
   }, [effects, effectsFrom, masks, masksFrom, start, end, speed, freeze, ramp, join?.made, join?.p, join?.seconds, join?.held?.t, join?.held?.file, transform, keys]);
 };
 
+/** What the graphics card draws of a clip: its own look when only a table can say it (the page's filter then leaves it out), and the looks over it. */
+const useCard = (layer: InsertLayer, grade: GradeNow | null) => {
+  const { chroma, glitch, motionBlur, effects, masks, person, join, look } = layer;
+  const more = Boolean(chroma || glitch?.length || motionBlur || effects?.length || masks?.length || person || join);
+  const own = useMemo(() => (more || !gradeGl() ? null : ownPassOf(look, Boolean(grade))), [more, look, Boolean(grade)]);
+  const byCard = Boolean(grade) && !more && (!look || Boolean(own));
+  /** A frame (`w` by `h`, of a picture `natural`) coloured onto `ctx`; false leaves it to the page. */
+  const paint = (ctx: CanvasRenderingContext2D, frame: CanvasImageSource & TexImageSource, natural: [number, number], w: number, h: number, t: number): boolean => {
+    const card = own || byCard ? gradeGl() : null;
+    const over = byCard ? grade!.passes(t) : null;
+    if (!card || (!own && !over)) return false;
+    let from: TexImageSource = frame;
+    for (const [passes, how] of [[own, {}], [over, over && { place: placeIn(natural[0], natural[1], grade!.shape[0], grade!.shape[1], transformAt(layer.transform, layer.keys, t)), split: grade!.split }]] as const) {
+      if (!passes) continue;
+      if (!card.draw(from, w, h, passes, how ?? {})) return false;
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(card.canvas, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      from = ctx.canvas;
+    }
+    return true;
+  };
+  return { own, byCard, paint, fx: own ? { ...layer, look: undefined } : layer };
+};
+
 /** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
 const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
   const url = useObjectUrl(layer.file);
@@ -2493,31 +2518,69 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   const img = useRef<HTMLImageElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const grade = useContext(GradeContext);
+  const card = useCard(layer, grade);
+  const picture = useRef<HTMLCanvasElement>(null);
+  const drawnWith = useRef<unknown[]>([]);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
-  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(card.fx);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
+  const onCard = Boolean(card.own || card.byCard);
+  /** The picture through the card, on a canvas laid as the image is; drawn again only when what it does has changed. */
+  const colour = (t: number): boolean => {
+    const v = img.current;
+    const c = picture.current;
+    if (!onCard || !v?.complete || !v.naturalWidth || !c) return false;
+    const over = card.byCard ? grade!.passes(t) : null;
+    if (!card.own && !over) return false;
+    const follows = over?.some((p) => p.steps.some((s) => s.kind === 'merge' && s.window)) ? t : 0;
+    const now = [url, card.own, card.byCard && grade, over && grade!.filter(t), follows, layer.transform];
+    if (now.every((x, i) => x === drawnWith.current[i]) && c.width > 1) return true;
+    const w = Math.min(1920, v.naturalWidth);
+    const h = Math.max(1, Math.round((w * v.naturalHeight) / v.naturalWidth));
+    if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h });
+    const ctx = c.getContext('2d');
+    if (!ctx) return false;
+    // At the canvas's own size first: the card takes its source as large as it draws.
+    ctx.globalCompositeOperation = 'copy';
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(v, 0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    if (!card.paint(ctx, c, [v.naturalWidth, v.naturalHeight], w, h, t)) return false;
+    drawnWith.current = now;
+    return true;
+  };
   const follow = (t: number) => {
     const b = box.current;
     const v = img.current;
     if (!b || !v) return;
+    const coloured = colour(t);
+    const styled = picture.current ? [v.style, picture.current.style] : [v.style];
+    if (picture.current) {
+      const shown = coloured ? 'inherit' : 'hidden';
+      if (picture.current.style.visibility !== shown) picture.current.style.visibility = shown;
+    }
+    const bare = coloured ? 'hidden' : '';
+    if (v.style.visibility !== bare) v.style.visibility = bare;
     const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? '', grade?.passes(t) ? grade.filter(t) : ''].filter(Boolean).join(' ');
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? '', !(coloured && card.byCard) && grade?.passes(t) ? grade.filter(t) : ''].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
-      const p = pictureAt(layer, t, b, svg.current, fxId);
-      v.style.transform = p.css;
-      if (v.style.filter !== p.filter) v.style.filter = p.filter;
+      const p = pictureAt(card.fx, t, b, svg.current, fxId);
+      for (const s of styled) {
+        s.transform = p.css;
+        if (s.filter !== p.filter) s.filter = p.filter;
+      }
     }
     if (cropKeyed) {
       const k = cropAt(layer.crop, layer.keys, t);
-      v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
+      for (const s of styled) s.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
     }
   };
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, follow);
@@ -2525,9 +2588,19 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   if (!url) return null;
   const { zoom, x, y, rotation } = layer.transform;
   const c = layer.crop;
+  const place: React.CSSProperties = {
+    width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
+    aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
+    objectFit: 'fill',
+    // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
+    ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
+    clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
+    transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+    ...((spans || onCard) && { gridArea: '1 / 1' }),
+  };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
-      <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
+      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} />
       {spans && <VideoEffects spans={spans} clock={clock} video={() => img.current} follow />}
       <img
         ref={img}
@@ -2540,17 +2613,9 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
         className="block max-w-none"
-        style={{
-          width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
-          aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
-          objectFit: 'fill',
-          // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
-          ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
-          clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
-          transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
-          ...(spans && { gridArea: '1 / 1' }),
-        }}
+        style={place}
       />
+      {onCard && <canvas ref={picture} data-still-frame="" aria-hidden="true" className="block max-w-none" style={place} />}
     </div>
   );
 };
@@ -2564,21 +2629,14 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   // While the graphics card draws the looks, a clip's own frames go through it; one with effects of its own is coloured by the page's filter, which comes near.
   const grade = useContext(GradeContext);
   const live = useRef(clock.currentTime);
-  const byCard = Boolean(grade) && !hasFx(layer) && !layer.effects?.length && !layer.masks?.length && !layer.person && !layer.join;
-  const { canvas: picture, draw: drawFrame } = useFrameCanvas(video, clock.isPlaying, url, (ctx, frame, w, h) => {
-    const passes = byCard ? grade!.passes(live.current) : null;
-    const card = passes && gradeGl();
-    if (!card || !passes) return false;
-    const at = transformAt(layer.transform, layer.keys, live.current);
-    if (!card.draw(frame, w, h, passes, { place: placeIn(frame.videoWidth, frame.videoHeight, grade!.shape[0], grade!.shape[1], at), split: grade!.split })) return false;
-    ctx.drawImage(card.canvas, 0, 0);
-    return true;
-  });
+  const card = useCard(layer, grade);
+  const { own, byCard } = card;
+  const { canvas: picture, draw: drawFrame } = useFrameCanvas(video, clock.isPlaying, url, (ctx, frame, w, h) => card.paint(ctx, frame, [frame.videoWidth, frame.videoHeight], w, h, live.current));
   const drawnWith = useRef('');
   // The look itself was changed while it stands.
   useEffect(() => {
-    if (byCard && !clock.isPlaying) drawFrame();
-  }, [grade, byCard]);
+    if (!clock.isPlaying) drawFrame();
+  }, [grade, byCard, own]);
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -2586,7 +2644,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
   const drawn = useRef<VideoEffectsHandle>(null);
   const watch = useVideoWatch('a clip on a track', url, () => video.current);
-  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(card.fx);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   // A speed ramp: its file's time at each moment, in the same steps the MP4 takes.
   const passes = useMemo(() => (layer.person ? [{ ...layer.person, id: layer.id, start: layer.start, end: layer.end }] : null), [layer.person, layer.id, layer.start, layer.end]);
@@ -2614,7 +2672,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
       // Keyframed (or turned in depth, or with effects): its size, place and filter at this frame.
-      const p = pictureAt(layer, t, b, svg.current, fxId);
+      const p = pictureAt(card.fx, t, b, svg.current, fxId);
       for (const s of styled) {
         s.transform = p.css;
         if (s.filter !== p.filter) s.filter = p.filter;
@@ -2666,7 +2724,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
-      <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
+      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} />
       <video
         ref={video}
         src={url}

@@ -131,13 +131,15 @@ const hueOf = ([r, g, b]: [number, number, number]) => {
 };
 const FIRST_KEY: LookKey = { hue: 120, range: 25, shift: 0, sat: 0, light: 0 };
 
-type Look = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version' | 'only' | 'showOnly' | 'window'>;
+type Look = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'versions' | 'version' | 'only' | 'showOnly' | 'window' | 'graph'>;
 
 const SIDES = [[undefined, 'All'], ['person', 'Person'], ['background', 'Background']] as const;
 
 /** Which side of the person the look colours, and what is behind them blurred. */
 export function PersonCard<T extends Look>({ look, onChange }: { look: T; onChange: (look: T) => void }) {
   const blur = look.fx?.blur ?? 0;
+  // A window of the look's own, or of one of its nodes.
+  const windowed = Boolean(look.window || look.graph?.nodes.some((n) => n.kind === 'node' && n.window));
   return (
     <InspectorCard
       icon={PersonStanding}
@@ -156,8 +158,8 @@ export function PersonCard<T extends Look>({ look, onChange }: { look: T; onChan
               key={label}
               type="button"
               aria-pressed={look.only === side}
-              disabled={Boolean(side && look.window)}
-              title={side && look.window ? 'Take the Window off first: a look has one or the other' : side ? `The look's colours on ${side === 'person' ? 'the person' : 'what is behind the person'} only` : 'The whole picture'}
+              disabled={Boolean(side && windowed)}
+              title={side && windowed ? 'Take the Window off first: a look has one or the other' : side ? `The look's colours on ${side === 'person' ? 'the person' : 'what is behind the person'} only` : 'The whole picture'}
               onClick={() => onChange({ ...look, only: side, ...(!side && { showOnly: undefined }) })}
               className={`flex-1 h-6 rounded text-[11px] cursor-default disabled:opacity-40 ${look.only === side ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}
             >

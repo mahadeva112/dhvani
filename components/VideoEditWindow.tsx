@@ -114,7 +114,7 @@ import { NodeGraph } from './NodeGraph';
 import { GalleryPage, StillWipe } from './Gallery';
 import { dropStill, keepStill, nextName, readStills, stillLook, wearStill, type GradeStill } from '../services/gallery';
 import { gradeGl } from '../services/gradeGl';
-import { stepsOfLook } from '../services/gradePreview';
+import { allPassesAt, stepsOfLook } from '../services/gradePreview';
 import { runTable } from '../services/gradeBake';
 import { compileGraph, graphOf, hasGraph, IN, inputsOf, lookOfNode, withGraph, withNodeLook } from '../services/colourGraph';
 import { useKeptFlag } from './useKeptFlag';
@@ -4313,7 +4313,7 @@ export const VideoEditWindow: React.FC<{
       const win = size && frame.ratio !== 'source' ? cropSize(size, frame.ratio) : null;
       const crop = size && win ? { ...cropOrigin(size, win, centreAt(frame, t)), ...win } : null;
       const look = lookAt(looks.filter((l) => !l.only), t);
-      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, transformAt(v1, v1Keys, t));
+      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, transformAt(v1, v1Keys, t), allPassesAt(looks, t));
       const outcome = await saveFileAs(blob, snapshotName(projectName, t), { description: 'PNG picture', mime: 'image/png', extension: '.png' });
       if (outcome.status === 'saved') setSnapNote({ ok: true, text: `Saved ${outcome.name}` });
     } catch (err) {

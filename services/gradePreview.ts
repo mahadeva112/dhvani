@@ -2,7 +2,7 @@ import { lookPixel, type CubeLut } from './colourTools.ts';
 import { compileGraph, graphOf, graphSteps, hasGraph, type GradeStep, type Part } from './colourGraph.ts';
 import { gridOf, needsTable, runTable, TABLE } from './gradeBake.ts';
 import type { GradePass, Place } from './gradeGl.ts';
-import { lookMath, looksAt, type GradeWindow, type VideoLook } from './videoLooks.ts';
+import { lookMath, looksAt, type GradeWindow, type LookMath, type VideoLook } from './videoLooks.ts';
 import type { ClipTransform } from './videoEdit.ts';
 
 /*
@@ -32,6 +32,26 @@ export const stepsOfLook = (l: VideoLook): GradeStep[] => {
   }
   return steps;
 };
+
+const ownPasses = new WeakMap<LookMath, GradePass[]>();
+/** A clip's own look (its sums) as the card draws it; null while the page's filter is exact (unless `always`), or has more to do than colour. */
+export const ownPassOf = (math: LookMath | null | undefined, always = false): GradePass[] | null => {
+  if (!math || math.fx || (!math.lut && !always)) return null;
+  let passes = ownPasses.get(math);
+  if (!passes) {
+    const px = lookPixel(math);
+    const size = Math.max(TABLE, math.lut?.size ?? 0);
+    const data = gridOf(size);
+    for (let i = 0; i < data.length; i += 3) [data[i], data[i + 1], data[i + 2]] = px(data[i], data[i + 1], data[i + 2]);
+    passes = [{ steps: [{ kind: 'merge', a: { reg: 0 }, b: { reg: 0, lut: { name: 'Clip', size, data } } }], t: 0 }];
+    ownPasses.set(math, passes);
+  }
+  return passes;
+};
+
+/** Every look on at `t`, exact or not, as the card draws it: for a picture saved to a file. */
+export const allPassesAt = (looks: VideoLook[], t: number): GradePass[] =>
+  looksAt(looks, t).filter((l) => !l.only && l.strength > 0).map((l) => ({ steps: stepsOfLook(l), t: t - l.start }));
 
 /** The looks on at `t` as the card draws them, one over another; null while the SVG filter is exact. */
 export const passesAt = (looks: VideoLook[], t: number): GradePass[] | null => {

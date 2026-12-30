@@ -204,7 +204,7 @@ export const LutCard: React.FC<{ lut: PackedLut | undefined; onChange: (lut: Pac
       </button>
       {error && <p className="text-[11.5px] text-amber-200">{error}</p>}
       <p className="text-[11px] text-slate-500">
-        Runs first, then the rest of Colour. Strength mixes it too. The MP4 runs the table exactly; the preview shows a close stand-in. A DaVinci timeline leaves it out (add it there on the clip).
+        Runs first, then the rest of Colour. Strength mixes it too. The preview and the MP4 run the same table. A DaVinci timeline leaves it out (add it there on the clip).
       </p>
     </InspectorCard>
   );

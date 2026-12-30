@@ -7,6 +7,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 3: colour
+
+- **A look can be a graph of nodes**, over the Inspector on the Color page. Alt + S puts a node after the picked one, Alt + P beside it (what the two change adds up), Alt + L over it, Alt + O for what is outside its colour or window; D turns one off, and lines are drawn from a node's right side. The wheels, curves, a picked colour and a window all work on the node picked. A window on a node can be tracked.
+- **Log and HDR wheels** beside Primaries. Log: shadow, midtone, highlight and offset, with where the one becomes the other. HDR: black, dark, shadow, light, highlight and specular by stops of light, each with its own range and soft edge, and a Global wheel. On a clip's own look too.
+- **Gallery**: Keep this shot keeps the picture with its colours, for every project on this computer. Double-click a still to put its colours on the shot at the playhead; one click lays it beside the shot, with a line to drag.
+- **Scopes**: Parade, Waveform, Vectorscope and Histogram, two at a time.
+- **Camera**: footage filmed in S-Log3, V-Log, C-Log3 or LogC3 comes out in normal colours.
+- **What is seen is what the MP4 has.** Looks with a LUT, Log, HDR or nodes are drawn on the graphics card with the very tables the MP4 is made with; the preview only came near them before. All nodes together can be saved as a .cube LUT for DaVinci Resolve and others.
+- **A saved picture (PNG) has every look on it**, with windows, curves and LUTs. It had only the simplest part of one look.
+- AI apps can set Log, HDR, the camera and nodes (dhvani_app_looks).
+
 ### Video edit nearer to DaVinci Studio, step 2: the timeline
 
 - **Other files on V1.** Drop a video or a picture on V1, or drag a clip down from V2: it lies over the video there, or fills an empty stretch of it. The video is only covered: move the clip and its picture is back, and the dub, the captions and the original's sound are never touched. Clips on V1 trim, cut, fade and dissolve as on V2, and share one sound track.

@@ -589,6 +589,13 @@ export const LookInspector: React.FC<{
     const win = look.window;
     const set = (patch: Partial<NonNullable<VideoLook['window']>>) => win && onChange({ ...look, window: { ...win, ...patch } });
     const pct = (v: number) => `${Math.round(v * 100)} %`;
+    // The other way round from Applies to: a look has a window or one side of the person.
+    if (!win && whole?.only)
+      return (
+        <InspectorCard icon={Scan} title="Power Window" value="off" foldable={false}>
+          <p className="text-[11px] leading-snug text-slate-500">This look works on {whole.only === 'person' ? 'the person' : 'what is behind the person'} only. Set Look › Person › Applies to back to All for a window.</p>
+        </InspectorCard>
+      );
     return (
       <InspectorCard icon={Scan} title="Power Window" value={win ? (win.shape === 'oval' ? 'oval' : win.shape === 'draw' ? 'drawn' : 'rectangle') : 'off'} on={Boolean(win)} onToggle={(on) => onChange({ ...look, window: on ? { x: 0.5, y: 0.5, w: 0.45, h: 0.45 } : undefined })}>
         {win && (
@@ -709,7 +716,7 @@ export const LookInspector: React.FC<{
       <button type="button" onClick={onDelete} title="Remove this look (Delete)" className="h-8 rounded-md border border-edge text-[12px] text-rose-300 hover:bg-rose-500/10 flex items-center justify-center gap-1.5 cursor-default">
         <Trash2 className="w-3.5 h-3.5" /> Remove look
       </button>
-      <p className="text-[11px] text-slate-500 leading-snug">The look colours the video and its clips, under the captions and texts. The MP4 has it; DaVinci exports leave it out.</p>
+      <p className="text-[11px] text-slate-500 leading-snug">The look colours the video and its clips, under the captions and texts. The MP4 has it; DaVinci exports leave it out: save it as a .cube LUT (⋯ over the nodes on the Color page) and put that on the clips there.</p>
       </>
       )}
     </>
