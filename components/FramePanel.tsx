@@ -8,6 +8,9 @@ import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLo
 import { fadeLevel, type PlacedFade } from '../services/v1Fades';
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
+import { GradeContext, GradePicture, type GradeNow, type GradePictureHandle } from './GradePicture';
+import { gradeGl, type Place } from '../services/gradeGl';
+import { groundOf, passesAt, placeAfter, placeIn } from '../services/gradePreview';
 import { PersonGrade } from './PersonGrade';
 import { VideoEffects, type EffectSpan, type VideoEffectsHandle } from './VideoEffects';
 import { v1Joins } from '../services/joins';
@@ -21,6 +24,7 @@ import { hasKeys, isMoved, moveCss, transformAt, type ClipKeys, type ClipTransfo
 
 const NO_CUT_FX: CutFx[] = [];
 const NO_FADES: PlacedFade[] = [];
+const WHOLE_FRAME: Place = [1, 0, 0, 1, 0, 0];
 const NO_REMOVED: { start: number; end: number }[] = [];
 
 /*
@@ -84,6 +88,19 @@ export const FramedPicture: React.FC<{
   const whole = useRef<HTMLDivElement>(null);
   const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
   const defs = useMemo(() => looks.filter((l) => !l.only).map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix]);
+  // While the graphics card draws the looks (services/gradePreview.ts), only their sharpen, vignette and grain are left to the page.
+  const card = useRef<GradePictureHandle>(null);
+  const fxDefs = useMemo(
+    () => looks.flatMap((l) => {
+      const fx = l.only ? undefined : lookMath(l).fx;
+      return fx ? [{ id: `${prefix}-${l.id}-fx`, math: { ...lookMath({ look: 'grade', strength: 0 }), fx } }] : [];
+    }),
+    [looks, prefix]
+  );
+  const shape: [number, number] = videoSize ? (frame.ratio === 'source' ? [videoSize.width, videoSize.height] : [cropSize(videoSize, frame.ratio).width, cropSize(videoSize, frame.ratio).height]) : [16, 9];
+  const byCard = (t: number) => (videoSize ? passesAt(looks, t) : null);
+  const nearFilter = (t: number) => looksAt(looks, t).filter((l) => !l.only && l.strength > 0).map((l) => `url(#${prefix}-${l.id})`).join(' ');
+  const gradeNow = useMemo<GradeNow>(() => ({ passes: (t) => (gradeGl() ? byCard(t) : null), filter: nearFilter, shape, split: compare ? 0.5 : 0 }), [looks, prefix, shape[0], shape[1], compare]);
   // Looks on the person alone, or on what is behind them, go on the video itself, under the clips.
   const passes = useMemo(
     () => (pictureOff ? [] : (rendered?.spans ?? []).reduce((list, r) => list.flatMap((p) => (p.end <= r.start || p.start >= r.end ? [p] : [{ ...p, end: Math.min(p.end, r.start) }, { ...p, start: Math.max(p.start, r.end) }].filter((x) => x.end - x.start > 1e-3))), personPasses(looks))),
@@ -134,13 +151,25 @@ export const FramedPicture: React.FC<{
   const cropped = frame.ratio !== 'source' && videoSize;
   const crop = videoSize ? cropSize(videoSize, frame.ratio) : null;
   const lastTime = useRef(clock.currentTime);
+  /** Where V1's own picture lies in the frame: moved by its transform, and cut by the Frame's window. */
+  const v1Place = (t: number): Place => {
+    if (!videoSize) return WHOLE_FRAME;
+    const at = transformAt(move ?? { zoom: 1, x: 0, y: 0, rotation: 0 }, moveKeys, t);
+    const moves = placeIn(shape[0], shape[1], shape[0], shape[1], at);
+    if (!cropped || !crop) return moves;
+    const { left, top } = cropOrigin(videoSize, crop, centreAt(frame, t));
+    return placeAfter(moves, [videoSize.width / crop.width, 0, 0, videoSize.height / crop.height, -left / crop.width, -top / crop.height]);
+  };
   const place = (t: number) => {
     lastTime.current = t;
     smoothUp.current = smooth.current?.draw(t) ?? null;
     if (keyed && mover.current) mover.current.style.transform = moveAt(t);
+    const level = fades.length > 0 ? fadeLevel(fades, t) : 1;
+    const passes = pictureOff ? null : byCard(t);
+    // The card's picture is drawn dark by itself: a fade is under the looks, as in the MP4.
+    const exact = card.current?.draw(passes, passes ? v1Place(t) : WHOLE_FRAME, level, compare ? 0.5 : 0, clock.isPlaying) ?? false;
     if (mover.current) {
-      const level = fades.length > 0 ? fadeLevel(fades, t) : 1;
-      const dark = level < 0.999 ? `brightness(${level.toFixed(3)})` : '';
+      const dark = level < 0.999 && !exact ? `brightness(${level.toFixed(3)})` : '';
       if (mover.current.style.filter !== dark) mover.current.style.filter = dark;
     }
     if (graded.current && whole.current) {
@@ -157,7 +186,8 @@ export const FramedPicture: React.FC<{
         document.querySelector(`#${GLITCH_V1} [data-fx="red"]`)?.setAttribute('dx', fx.split.toFixed(1));
         document.querySelector(`#${GLITCH_V1} [data-fx="blue"]`)?.setAttribute('dx', (-fx.split).toFixed(1));
       }
-      const filter = on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`).join(' ');
+      const filter = exact || (passes && gradeGl()) ? on.filter((look) => fxDefs.some((d) => d.id === `${prefix}-${look.id}-fx`)).map((look) => `url(#${prefix}-${look.id}-fx)`).join(' ') : on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`).join(' ');
+      graded.current.style.setProperty('--ground', exact && passes ? groundOf(passes) : '#000');
       if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
       const over = fx?.filter ?? '';
       if (whole.current.style.filter !== over) whole.current.style.filter = over;
@@ -175,6 +205,7 @@ export const FramedPicture: React.FC<{
     return (
       <>
         {defs.length > 0 && <LookFilters defs={defs} split={compare} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />}
+        {fxDefs.length > 0 && <LookFilters defs={fxDefs} split={compare} aspect={videoSize ? videoSize.width / videoSize.height : undefined} />}
         {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
         {/* The picture in a box of its own shape (the MP4's frame): a share of it is a share of the MP4, for looks' windows, cut effects and V1's moves alike. */}
         <div className="absolute inset-0 grid place-items-center [container-type:size]">
@@ -184,16 +215,17 @@ export const FramedPicture: React.FC<{
             style={videoSize ? { width: `min(100cqw, ${(videoSize.width / videoSize.height) * 100}cqh)`, aspectRatio: `${videoSize.width} / ${videoSize.height}` } : undefined}
           >
             <div ref={graded} className="absolute inset-0">
-              <div className={`absolute inset-0 rounded-md ${moved ? 'overflow-hidden bg-black' : ''}`}>
+              <div className={`absolute inset-0 rounded-md ${moved ? 'overflow-hidden bg-[var(--ground,#000)]' : ''}`}>
                 <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
                   <ReviewPicture video={video} {...clock} fx={fx} onAspect={onAspect} className={`w-full h-full${moved ? '' : ' rounded-md'}${off}`} />
                   {smoothing}
                   {effects}
                   {person}
                   {!pictureOff && rendered?.node}
+                  <GradePicture ref={card} box={() => mover.current} />
                 </div>
               </div>
-              {videoSize && insert}
+              {videoSize && <GradeContext.Provider value={gradeNow}>{insert}</GradeContext.Provider>}
             </div>
             {videoSize && insertOver}
           </div>
@@ -206,9 +238,10 @@ export const FramedPicture: React.FC<{
     <div className="absolute inset-0 grid place-items-center [container-type:size]">
       <div className="relative overflow-hidden rounded-md bg-black shadow-[0_0_0_1px_rgba(167,139,250,.35)]" style={{ width: `min(100cqw, ${(crop.width / crop.height) * 100}cqh)`, aspectRatio: `${crop.width} / ${crop.height}` }}>
         {defs.length > 0 && <LookFilters defs={defs} split={compare} aspect={crop.width / crop.height} />}
+        {fxDefs.length > 0 && <LookFilters defs={fxDefs} split={compare} aspect={crop.width / crop.height} />}
         {cutFx.some((f) => f.kind === 'glitch') && <GlitchV1Filter />}
         <div ref={whole} className="absolute inset-0">
-        <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-black' : ''}`}>
+        <div ref={graded} className={`absolute inset-0 ${moved ? 'bg-[var(--ground,#000)]' : ''}`}>
           <div ref={mover} className="absolute inset-0" style={moved && !keyed ? { transform: moved } : undefined}>
             <div
               ref={inner}
@@ -220,9 +253,10 @@ export const FramedPicture: React.FC<{
               {effects}
               {person}
               {!pictureOff && rendered?.node}
+              <GradePicture ref={card} box={() => inner.current} />
             </div>
           </div>
-          {insert}
+          <GradeContext.Provider value={gradeNow}>{insert}</GradeContext.Provider>
         </div>
           {insertOver}
         </div>

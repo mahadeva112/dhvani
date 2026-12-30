@@ -7,7 +7,7 @@ import { FadeNote } from './V1Fades';
 import { KeyHint } from './KeysWindow';
 import { onV1, ownStretches, type Span, type V1Change } from '../services/v1Clips';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fillLabel, fillSpot, fitClip, fitSpeed, replaceClip } from '../services/clipFill';
 import { addTakes, dropTake, keepTake, playTake, takesOf, type ClipTake } from '../services/clipTakes';
@@ -102,6 +102,9 @@ import { clockStalled, createFollowState, followClock, seekLanded } from '../ser
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
+import { GradeContext } from './GradePicture';
+import { gradeGl } from '../services/gradeGl';
+import { placeIn } from '../services/gradePreview';
 
 export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -2489,6 +2492,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const grade = useContext(GradeContext);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
@@ -2502,7 +2506,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? ''].filter(Boolean).join(' ');
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? '', grade?.passes(t) ? grade.filter(t) : ''].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
@@ -2557,7 +2561,24 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   // The video plays hidden; what is seen is its frames on a canvas (components/useFrameCanvas.ts), each styled the same.
-  const picture = useFrameCanvas(video, clock.isPlaying, url);
+  // While the graphics card draws the looks, a clip's own frames go through it; one with effects of its own is coloured by the page's filter, which comes near.
+  const grade = useContext(GradeContext);
+  const live = useRef(clock.currentTime);
+  const byCard = Boolean(grade) && !hasFx(layer) && !layer.effects?.length && !layer.masks?.length && !layer.person && !layer.join;
+  const { canvas: picture, draw: drawFrame } = useFrameCanvas(video, clock.isPlaying, url, (ctx, frame, w, h) => {
+    const passes = byCard ? grade!.passes(live.current) : null;
+    const card = passes && gradeGl();
+    if (!card || !passes) return false;
+    const at = transformAt(layer.transform, layer.keys, live.current);
+    if (!card.draw(frame, w, h, passes, { place: placeIn(frame.videoWidth, frame.videoHeight, grade!.shape[0], grade!.shape[1], at), split: grade!.split })) return false;
+    ctx.drawImage(card.canvas, 0, 0);
+    return true;
+  });
+  const drawnWith = useRef('');
+  // The look itself was changed while it stands.
+  useEffect(() => {
+    if (byCard && !clock.isPlaying) drawFrame();
+  }, [grade, byCard]);
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -2574,12 +2595,19 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const b = box.current;
     const v = video.current;
     if (!b || !v) return;
+    live.current = t;
     const styled = picture.current ? [v.style, picture.current.style] : [v.style];
     const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? ''].filter(Boolean).join(' ');
+    const near = grade?.passes(t) ? grade.filter(t) : '';
+    // Another look on, or none any more: the frame that stands is drawn again.
+    if (byCard && near !== drawnWith.current) {
+      drawnWith.current = near;
+      if (!clock.isPlaying) drawFrame();
+    }
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? '', byCard ? '' : near].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
     // A wipe, slide or iris coming in: what of the frame it shows, and where it is.
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;

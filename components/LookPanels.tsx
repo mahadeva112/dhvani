@@ -1,9 +1,12 @@
 import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
-import { ArrowLeftToLine, ArrowRightToLine, Contrast, Minimize2, Plus, RotateCcw, Scan, Trash2 } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, Camera, Contrast, Minimize2, Pipette, RotateCcw, Scan, Trash2, Workflow } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
-import { GradeWheels, neutralWheels, wheelsChanged } from './GradeWheels';
+import { modeChanged, resetMode, WheelModes, WheelsOf, type WheelMode } from './GradeWheels';
+import { CAMERAS } from '../services/gradeBake';
+import { ANY_PICK, type ColourNode, type ColourPick } from '../services/colourGraph';
+import { useKeptChoice } from './useKeptFlag';
 import { Select } from './Select';
 import { startCardDrag } from './LibraryMarks';
 import { curveTables, lutApprox, unpackLut } from '../services/colourTools';
@@ -55,18 +58,71 @@ const AdjustCard: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => v
   );
 };
 
-const PrimariesReset: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void }> = ({ grade, onChange }) => (
+const WheelsReset: React.FC<{ mode: WheelMode; grade: LookGrade; onChange: (grade: LookGrade) => void }> = ({ mode, grade, onChange }) => (
   <button
     type="button"
-    onClick={() => onChange(neutralWheels(grade))}
-    disabled={!wheelsChanged(grade)}
-    title="All four back to none"
-    aria-label="Reset Primaries"
+    onClick={() => onChange(resetMode(grade, mode))}
+    disabled={!modeChanged(grade, mode)}
+    title="All of these back to none"
+    aria-label="Reset the wheels"
     className="w-6 h-6 rounded grid place-items-center text-slate-400 hover:text-white disabled:opacity-30 cursor-default"
   >
     <RotateCcw className="w-3.5 h-3.5" />
   </button>
 );
+
+/** The camera's log made normal, before anything else. */
+const CameraCard: React.FC<{ camera: string | undefined; onChange: (camera: string | undefined) => void }> = ({ camera, onChange }) => (
+  <InspectorCard icon={Camera} title="Camera" value={camera ? CAMERAS.find((c) => c.id === camera)?.label : 'normal'} open={Boolean(camera)} onReset={() => onChange(undefined)} resetDisabled={!camera} resetTip="The picture as it comes">
+    <Select
+      size="sm"
+      className="w-full"
+      ariaLabel="Filmed in"
+      value={camera ?? 'normal'}
+      onChange={(v) => onChange(v === 'normal' ? undefined : v)}
+      options={[{ value: 'normal', label: 'Normal colour' }, ...CAMERAS.map((c) => ({ value: c.id, label: c.label, hint: c.hint }))]}
+    />
+    <p className="text-[11px] text-slate-500">For video filmed in log, which looks grey and flat: made normal by the maker's own numbers, before the wheels.</p>
+  </InspectorCard>
+);
+
+/** The colours a node works on. */
+const PickCard: React.FC<{ pick: ColourPick | undefined; onChange: (pick: ColourPick | undefined) => void; pickColour?: PickColour; picking?: boolean }> = ({ pick, onChange, pickColour, picking }) => {
+  const p = pick ?? ANY_PICK;
+  const set = (patch: Partial<ColourPick>) => onChange({ ...p, ...patch });
+  const pct = (v: number) => `${Math.round(v * 100)} %`;
+  return (
+    <InspectorCard icon={Pipette} title="Works on a colour" value={pick ? undefined : 'all colours'} on={Boolean(pick)} onToggle={(on) => onChange(on ? { ...ANY_PICK, hue: 20, range: 30 } : undefined)}>
+      {pickColour && (
+        <button
+          type="button"
+          aria-pressed={picking}
+          onClick={() => pickColour(([r, g, b]) => {
+            const hi = Math.max(r, g, b);
+            const d = hi - Math.min(r, g, b);
+            const light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            // A grey has no hue: it is picked by how light it is.
+            if (d < 0.05) return onChange({ ...ANY_PICK, light: [Math.max(0, light - 0.12), Math.min(1, light + 0.12)] });
+            const hue = Math.round((360 + 60 * (hi === r ? (g - b) / d : hi === g ? 2 + (b - r) / d : 4 + (r - g) / d)) % 360);
+            onChange({ ...p, hue, range: p.range === 180 ? 25 : p.range, light: [0, 1] });
+          })}
+          className={`self-start h-7 px-2.5 rounded-md text-[11px] flex items-center gap-1.5 cursor-default ${picking ? 'bg-indigo-500 text-white' : 'bg-slate-800 text-slate-200 hover:bg-slate-700'}`}
+        >
+          <Pipette className="w-3.5 h-3.5" /> {picking ? 'Click it on the picture' : 'Pick it on the picture'}
+        </button>
+      )}
+      <InspectorRange label="Hue" value={p.hue} min={0} max={360} step={1} shown={`${p.hue}°`} onChange={(hue) => set({ hue })} />
+      <InspectorRange label="Width" value={p.range} min={2} max={180} step={1} shown={p.range >= 180 ? 'Any' : `${p.range}°`} onChange={(range) => set({ range })} def={30} />
+      <InspectorRange label="Strong from" value={p.sat[0]} min={0} max={1} step={0.01} shown={pct(p.sat[0])} onChange={(v) => set({ sat: [v, Math.max(v, p.sat[1])] })} def={0} />
+      <InspectorRange label="Dark from" value={p.light[0]} min={0} max={1} step={0.01} shown={pct(p.light[0])} onChange={(v) => set({ light: [v, Math.max(v, p.light[1])] })} def={0} />
+      <InspectorRange label="Light to" value={p.light[1]} min={0} max={1} step={0.01} shown={pct(p.light[1])} onChange={(v) => set({ light: [Math.min(v, p.light[0]), v] })} def={1} />
+      <InspectorRange label="Soft edge" value={p.soft} min={0} max={1} step={0.01} shown={pct(p.soft)} onChange={(soft) => set({ soft })} def={0.15} />
+      <InspectorRow label="All but it">
+        <InspectorToggle label="All but it" on={Boolean(p.invert)} onChange={(invert) => set({ invert: invert || undefined })} />
+      </InspectorRow>
+    </InspectorCard>
+  );
+};
 
 /**
  * Wide Color (2026-12-22, docs/video-edit-final-2-mocks.html): the look's four
@@ -76,17 +132,19 @@ const PrimariesReset: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) 
 export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: VideoLook) => void; onAddGrade: () => void; onClose: () => void; scopes: React.ReactNode; /** More room: the timeline is away. */ tall?: boolean; timeline: boolean; onTimeline: () => void }> = ({ look, onChange, onAddGrade, onClose, scopes, tall = false, timeline, onTimeline }) => {
   const grade = look?.look === 'grade' ? normalizeGrade(look.grade) : null;
   const set = (next: LookGrade) => look && onChange({ ...look, grade: next });
+  const [mode, setMode] = useKeptChoice<WheelMode>('dhvani.videoEdit.wheels', ['primaries', 'log', 'hdr']);
   const head = 'h-7 shrink-0 flex items-center gap-1 text-[12px] font-semibold text-slate-100';
   return (
     <section aria-label="Color" className={`thin-sliders shrink-0 ${tall ? 'h-[clamp(212px,28vh,300px)]' : 'h-[236px] [@media(max-height:760px)]:h-[212px]'} flex border-t border-black bg-slate-900 overflow-x-auto overflow-y-hidden custom-scrollbar`}>
       {grade ? (
         <>
-          <div className="flex-[2.3] min-w-[330px] flex flex-col px-3 border-r border-black">
+          <div className="flex-[3.4] min-w-[430px] flex flex-col px-3 border-r border-black">
             <div className={head}>
-              <span className="flex-1">Primaries</span>
-              <PrimariesReset grade={grade} onChange={set} />
+              <WheelModes mode={mode} onMode={setMode} grade={grade} />
+              <span className="flex-1" />
+              <WheelsReset mode={mode} grade={grade} onChange={set} />
             </div>
-            <GradeWheels grade={grade} onChange={set} wide tall={tall} />
+            <WheelsOf mode={mode} grade={grade} onChange={set} wide tall={tall} />
           </div>
           <div className="flex-1 min-w-[196px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
             <CurvesCard curves={grade.curves} onChange={(curves) => set({ ...grade, curves })} wide />
@@ -445,12 +503,16 @@ export const LookLaneBody: React.FC<{
   );
 };
 
-/** One correction laid over the look, or beside it (parallel). */
-type GradeNode = NonNullable<VideoLook['nodes']>[number];
-
 /** The Look inspector: which look and how strong, its curves, its grade nodes, or its window. */
 export const LookInspector: React.FC<{
   part: 'look' | 'tools' | 'curves' | 'nodes' | 'window';
+  /** The look this is one node of: its versions, who it is for, denoise and its place are the whole look's. */
+  whole?: VideoLook;
+  onWhole?: (look: VideoLook) => void;
+  /** The node itself (its name, on or off, the colours it works on), and the graph, for the Nodes page. */
+  node?: ColourNode;
+  onNode?: (patch: Partial<ColourNode>) => void;
+  graph?: React.ReactNode;
   /** The wide Color panel is open: the wheels are there, not here too. */
   wide?: boolean;
   /** A clip's own look (its Color tab): it goes where the clip goes, so it has no place, denoise or Remove of its own. */
@@ -465,8 +527,9 @@ export const LookInspector: React.FC<{
   colourNote?: string | null;
   /** The window's Track button and what it found. */
   tracking?: React.ReactNode;
-  /** A click on the picture gives the colour there (One colour's Pick). */
+  /** A click on the picture gives the colour there (One colour's Pick), and as the picked node gets it (the colours it works on). */
   pickColour?: PickColour;
+  pickInput?: PickColour;
   picking?: boolean;
   look: VideoLook;
   still: string | null;
@@ -474,8 +537,11 @@ export const LookInspector: React.FC<{
   length: number;
   onChange: (look: VideoLook) => void;
   onDelete: () => void;
-}> = ({ pickColour, picking, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
+}> = ({ whole: given, onWhole, node, onNode, graph, pickInput, pickColour, picking, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
+  const whole = given ?? look;
+  const setWhole = onWhole ?? onChange;
+  const [mode, setMode] = useKeptChoice<WheelMode>('dhvani.videoEdit.wheels', ['primaries', 'log', 'hdr']);
   const grade = look.look === 'grade' ? normalizeGrade(look.grade) : null;
   const setGrade = (next: LookGrade) => onChange({ ...look, grade: next });
   const canStart = playhead < look.end - MIN_LOOK_SECONDS;
@@ -503,59 +569,21 @@ export const LookInspector: React.FC<{
       </div>
     );
 
-  if (part === 'nodes') {
-    const nodes: GradeNode[] = look.nodes ?? [];
-    const save = (next: GradeNode[]) => onChange({ ...look, nodes: next });
+  if (part === 'nodes')
     return (
       <>
-        {nodes.map((n, i) => {
-          const update = (p: Partial<GradeNode>) => save(nodes.map((v, j) => (j === i ? { ...v, ...p } : v)));
-          return (
-            <InspectorCard key={i} icon={Contrast} title={`Node ${i + 1}`} value={lookDef(n.look).label} on={!n.bypass} onToggle={(on) => update({ bypass: !on })}>
-              <Select size="sm" value={n.look} onChange={(v) => update({ look: v as LookId })} options={LOOKS.slice(1).map((l) => ({ value: l.id, label: l.label }))} ariaLabel={`Look of node ${i + 1}`} className="w-full" />
-              <InspectorRange label="Strength" value={n.strength} min={0} max={1} step={0.01} shown={`${Math.round(n.strength * 100)} %`} onChange={(strength) => update({ strength })} def={1} />
-              <InspectorRange label="Hue" value={n.hue} min={0} max={360} step={1} shown={`${n.hue}°`} onChange={(hue) => update({ hue })} />
-              <InspectorRange label="Range" value={n.range} min={1} max={180} step={1} shown={n.range === 180 ? 'All' : `${n.range}°`} onChange={(range) => update({ range })} def={180} />
-              {i > 0 && (
-                <InspectorRow label="Parallel · corrects the base, added on top">
-                  <InspectorToggle label={`Node ${i + 1} parallel`} on={Boolean(n.parallel)} onChange={(parallel) => update({ parallel })} />
-                </InspectorRow>
-              )}
-              <div className="flex justify-end gap-1.5">
-                {i > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = nodes.slice();
-                      next.splice(i, 1);
-                      next.splice(i - 1, 0, n);
-                      save(next);
-                    }}
-                    className="h-7 px-2 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 cursor-default"
-                  >
-                    Move earlier
-                  </button>
-                )}
-                <button type="button" onClick={() => save(nodes.filter((_, j) => j !== i))} className="h-7 px-2 rounded-md text-[11px] text-rose-300 hover:bg-rose-500/10 cursor-default">
-                  Remove
-                </button>
-              </div>
+        {graph && <div className="-mx-3 -mt-3 rounded-none overflow-hidden">{graph}</div>}
+        {node && onNode && (
+          <>
+            <InspectorCard icon={Workflow} title={node.name || 'The picked node'} value={node.off ? 'off' : undefined} on={!node.off} onToggle={(on) => onNode({ off: on ? undefined : true })} foldable={false}>
+              <InspectorRange label="Strength" value={node.strength} min={0} max={1} step={0.01} shown={`${Math.round(node.strength * 100)} %`} onChange={(strength) => onNode({ strength })} def={1} />
             </InspectorCard>
-          );
-        })}
-        <button
-          type="button"
-          disabled={nodes.length >= 8}
-          onClick={() => save([...nodes, { look: 'warm', strength: 1, hue: 30, range: 180 }])}
-          className="h-8 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-white/5 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
-        >
-          <Plus className="w-3.5 h-3.5" /> Add a grade node
-          <span className="text-[11px] text-slate-500 tabular-nums">{nodes.length} / 8</span>
-        </button>
-        <p className="text-[11px] text-slate-500">Nodes run after the look, top to bottom. Hue and Range keep one to the colours near that hue.</p>
+            <PickCard pick={node.pick} onChange={(pick) => onNode({ pick })} pickColour={pickInput} picking={picking} />
+          </>
+        )}
+        <p className="text-[11px] text-slate-500">The wheels, Curves, Effects and Window work on the picked node. A window or a colour keeps it to a part of the picture.</p>
       </>
     );
-  }
 
   if (part === 'window') {
     const win = look.window;
@@ -606,8 +634,13 @@ export const LookInspector: React.FC<{
   return (
     <>
       <LookFilters defs={LOOKS.map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath({ look: l.id, strength: look.strength, grade: look.grade }) }))} />
-      <VersionsRow look={look} onChange={onChange} />
-      <InspectorCard icon={Contrast} title="Look" value={lookDef(look.look).label} foldable={false} onReset={() => onChange({ ...look, strength: 1 })} resetDisabled={look.strength >= 1} resetTip="Full strength again">
+      <VersionsRow look={whole} onChange={setWhole} />
+      {given && (
+        <InspectorCard icon={Contrast} title="Whole look" foldable={false} onReset={() => setWhole({ ...whole, strength: 1 })} resetDisabled={whole.strength >= 1} resetTip="Full strength">
+          <InspectorRange label="Strength" value={whole.strength} min={0} max={1} step={0.05} shown={`${Math.round(whole.strength * 100)} %`} onChange={(strength) => setWhole({ ...whole, strength })} def={1} />
+        </InspectorCard>
+      )}
+      <InspectorCard icon={Contrast} title={given ? 'This node' : 'Look'} value={lookDef(look.look).label} foldable={false} onReset={() => onChange({ ...look, strength: 1 })} resetDisabled={look.strength >= 1} resetTip="Full strength again">
         <Select
           size="sm"
           value={look.look}
@@ -631,22 +664,24 @@ export const LookInspector: React.FC<{
         />
         <InspectorRange label="Strength" value={look.strength} min={0} max={1} step={0.05} shown={`${Math.round(look.strength * 100)} %`} onChange={(strength) => onChange({ ...look, strength })} def={1} />
       </InspectorCard>
-      <PersonCard look={look} onChange={onChange} />
+      <PersonCard look={whole} onChange={setWhole} />
       {/* A clip has no Effects tab of its own for these: right under its look. */}
       {clip && <PictureToolCards look={look} onChange={onChange} pickColour={pickColour} picking={picking} />}
       {grade && !wide && (
-        <InspectorCard icon={Contrast} title="Primaries" foldable={false} onReset={() => setGrade(neutralWheels(grade))} resetDisabled={!wheelsChanged(grade)} resetTip="All four back to none">
-          <GradeWheels grade={grade} onChange={setGrade} />
+        <InspectorCard icon={Contrast} title="Wheels" foldable={false} onReset={() => setGrade(resetMode(grade, mode))} resetDisabled={!modeChanged(grade, mode)} resetTip="All of these back to none">
+          <WheelModes mode={mode} onMode={setMode} grade={grade} />
+          <WheelsOf mode={mode} grade={grade} onChange={setGrade} />
         </InspectorCard>
       )}
       {grade && <AdjustCard grade={grade} onChange={setGrade} onBalance={onBalance} />}
       {grade && onMatch && <MatchCard onMatch={onMatch} clip={clip} />}
       {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
+      {grade && <CameraCard camera={grade.camera} onChange={(camera) => setGrade({ ...grade, camera })} />}
       {grade && <LutCard lut={grade.lut} onChange={(lut) => setGrade({ ...grade, lut })} />}
       {!clip && (
       <>
-      <InspectorCard icon={Contrast} title="Denoise" value={look.denoise ? undefined : 'off'} open={Boolean(look.denoise)}>
-        <InspectorRange label="Denoise" value={look.denoise ?? 0} min={0} max={10} step={1} shown={look.denoise ? String(look.denoise) : 'Off'} onChange={(denoise) => onChange({ ...look, denoise })} def={0} />
+      <InspectorCard icon={Contrast} title="Denoise" value={whole.denoise ? undefined : 'off'} open={Boolean(whole.denoise)}>
+        <InspectorRange label="Denoise" value={whole.denoise ?? 0} min={0} max={10} step={1} shown={whole.denoise ? String(whole.denoise) : 'Off'} onChange={(denoise) => setWhole({ ...whole, denoise })} def={0} />
         <p className="text-[11px] text-slate-500">In the MP4 only: the preview shows the picture as it is.</p>
       </InspectorCard>
       <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>
@@ -654,7 +689,7 @@ export const LookInspector: React.FC<{
           <button
             type="button"
             disabled={!canStart}
-            onClick={() => onChange({ ...look, start: Math.max(0, playhead) })}
+            onClick={() => setWhole({ ...whole, start: Math.max(0, playhead) })}
             title="Start the look at the playhead"
             className="flex-1 h-7 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
           >
@@ -663,7 +698,7 @@ export const LookInspector: React.FC<{
           <button
             type="button"
             disabled={!canEnd}
-            onClick={() => onChange({ ...look, end: Math.min(length, playhead) })}
+            onClick={() => setWhole({ ...whole, end: Math.min(length, playhead) })}
             title="End the look at the playhead"
             className="flex-1 h-7 rounded-md border border-edge text-[12px] text-slate-200 hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center gap-1.5 cursor-default"
           >

@@ -110,6 +110,13 @@ import { CrashGuard } from './CrashGuard';
 import { MainMeter } from './MainMeter';
 import { SoundMixer, SoundPage, SoundPanel, type SoundChoice, type SoundProps } from './SoundPanel';
 import { ShotStrip } from './ShotStrip';
+import { NodeGraph } from './NodeGraph';
+import { GalleryPage, StillWipe } from './Gallery';
+import { dropStill, keepStill, nextName, readStills, stillLook, wearStill, type GradeStill } from '../services/gallery';
+import { gradeGl } from '../services/gradeGl';
+import { stepsOfLook } from '../services/gradePreview';
+import { runTable } from '../services/gradeBake';
+import { compileGraph, graphOf, hasGraph, IN, inputsOf, lookOfNode, withGraph, withNodeLook } from '../services/colourGraph';
 import { useKeptFlag } from './useKeptFlag';
 import { shotAt, shotsOf } from '../services/shots';
 import { loudnessLog, setMonitorClock, setMonitorSound } from '../services/soundMonitor';
@@ -1170,6 +1177,15 @@ export const VideoEditWindow: React.FC<{
   /** Pack 7: A|B (the look on the right half only) and the scopes, preview only. */
   const [compare, setCompare] = useState(false);
   const [scopesOpen, setScopesOpen] = useState(false);
+  /** The Gallery: stills with their colours, kept on this computer, and the one shown beside the shot. */
+  const [stills, setStills] = useState<GradeStill[]>([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [wipe, setWipe] = useState<string | null>(null);
+  const [grabbing, setGrabbing] = useState(false);
+  const [galleryNote, setGalleryNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (galleryOpen) void readStills().then(setStills, () => setGalleryNote('The stills kept here could not be read.'));
+  }, [galleryOpen]);
   /** What the scopes read: V1's video and the live time (stable, so they keep one timer). */
   const scopeVideo = useCallback(() => stageRef.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null, []);
   const scopeClock = useRef(clock);
@@ -4268,6 +4284,23 @@ export const VideoEditWindow: React.FC<{
   // What the inspector shows: the thing picked last while it is still there, else the project.
   const pickedText = textsNow.find((t) => t.id === selectedTextId) ?? null;
   const pickedLook = looks.find((l) => l.id === selectedLookId) ?? null;
+  /** The node of the picked look that the wheels, the curves and the Inspector work on. */
+  const [nodePick, setNodePick] = useState<{ look: string; node: string } | null>(null);
+  const graphed = (l: VideoLook) => hasGraph(l) || Boolean(l.nodes?.length);
+  const nodeIn = (l: VideoLook) => {
+    const own = graphOf(l).nodes.filter((n) => n.kind === 'node');
+    return own.find((n) => nodePick?.look === l.id && n.id === nodePick.node) ?? own[0];
+  };
+  /** That node as a look by itself; a look that is no graph is itself. */
+  const workOf = (l: VideoLook) => (graphed(l) ? lookOfNode(l, nodeIn(l)) : l);
+  /** Changes what the tools work on: the look, or the node of it that was picked when it was asked for. */
+  const changeWork = (id: string, change: (l: VideoLook) => VideoLook, node?: string) =>
+    changeLooks(looksRef.current.looks.map((l) => {
+      if (l.id !== id) return l;
+      if (!graphed(l)) return change(l);
+      const at = graphOf(l).nodes.find((n) => n.id === node) ?? nodeIn(l);
+      return withNodeLook(l, at.id, change(lookOfNode(l, at)));
+    }));
   /** Snapshot: the picture at the playhead through the Frame, with its look, saved as a PNG. */
   const takeSnapshot = async () => {
     const t = clock.getLiveTime?.() ?? clock.currentTime;
@@ -5397,7 +5430,9 @@ export const VideoEditWindow: React.FC<{
     });
   };
   /** A colour window kept on what is inside it at the playhead. */
-  const trackWindow = (look: VideoLook) => {
+  const trackWindow = (whole: VideoLook) => {
+    const look = workOf(whole);
+    const node = nodeIn(whole).id;
     if (!look.window) return;
     if (clock.isPlaying) onTogglePlay();
     const t = heldIn(look);
@@ -5406,7 +5441,7 @@ export const VideoEditWindow: React.FC<{
     void pictureUnder(onScreen(), box, t).then((picture) => {
       if (!picture) return follower.say(look.id, 'There is no video there to follow.');
       follower.run(look.id, { ...onClock(picture, look.start), start: 0, end: look.end - look.start, at: t - look.start, box }, (follow) =>
-        changeLooks(looksRef.current.looks.map((l) => (l.id === look.id && l.window ? { ...l, window: { ...l.window, points: windowPointsOn(follow, here) } } : l)))
+        changeWork(look.id, (l) => (l.window ? { ...l, window: { ...l.window, points: windowPointsOn(follow, here) } } : l), node)
       );
     });
   };
@@ -6854,7 +6889,38 @@ export const VideoEditWindow: React.FC<{
                         <Columns2 className="w-3.5 h-3.5" /> A|B
                       </button>
                     </div>
-                    {libraryPage(panel)}
+                    <div role="tablist" aria-label="Color" className="flex items-center gap-4 border-b border-edge">
+                      {([[false, 'Looks'], [true, 'Gallery']] as const).map(([v, label]) => (
+                        <button key={label} type="button" role="tab" aria-selected={galleryOpen === v} onClick={() => setGalleryOpen(v)} className={`h-7 -mb-px border-b-2 text-[11.5px] cursor-default ${galleryOpen === v ? 'border-indigo-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {galleryOpen ? (
+                      <GalleryPage
+                        stills={stills}
+                        project={projectId ?? ''}
+                        shown={wipe}
+                        onShow={setWipe}
+                        onGrab={() => void grabStill()}
+                        grabbing={grabbing}
+                        cannot={lookAt(looks, clock.currentTime) ? null : 'This shot has no colours yet: add a grade first'}
+                        onWear={(still) => wear(still)}
+                        onRename={(still, name) => {
+                          const next = { ...still, name };
+                          setStills((was) => was.map((x) => (x.id === still.id ? next : x)));
+                          void keepStill(next).catch(() => setGalleryNote('The new name could not be kept.'));
+                        }}
+                        onDelete={(still) => {
+                          if (wipe === still.id) setWipe(null);
+                          setStills((was) => was.filter((x) => x.id !== still.id));
+                          void dropStill(still.id).catch(() => setGalleryNote(`${still.name} could not be deleted.`));
+                        }}
+                        note={galleryNote}
+                      />
+                    ) : (
+                      libraryPage(panel)
+                    )}
                   </>
                 ) : (
                   libraryPage(panel)
@@ -6906,29 +6972,41 @@ export const VideoEditWindow: React.FC<{
     const found = autoBalance(px);
     return found && { temperature: found.temperature, tint: found.tint, contrast: found.contrast, offset: { ...grade.offset, master: found.offset } };
   };
-  const lookTools = pickedLook && {
-    pickColour: (then: (rgb: [number, number, number]) => void) => pickColour(pickedLook)(then),
+  const workNow = pickedLook && workOf(pickedLook);
+  const node = pickedLook ? nodeIn(pickedLook).id : undefined;
+  /** A colour of the picture as the picked node gets it. */
+  const intoNode = (rgb: [number, number, number]): [number, number, number] => {
+    if (!pickedLook || !node) return rgb;
+    const graph = graphOf(pickedLook);
+    const buf = Float32Array.from(rgb);
+    for (const s of compileGraph(graph, 1, { upTo: inputsOf(graph, node)[0] ?? IN, windows: false })) if (s.kind === 'merge' && s.b.lut) runTable(s.b.lut, buf);
+    return [buf[0], buf[1], buf[2]];
+  };
+  const lookTools = pickedLook && workNow && {
+    pickColour: (then: (rgb: [number, number, number]) => void) =>
+      graphed(pickedLook) ? pickColour(null, (rgb) => lookPixel(lookMath({ look: workNow.look, strength: 1, grade: workNow.grade }))(...intoNode(rgb)))(then) : pickColour(pickedLook)(then),
+    pickInput: (then: (rgb: [number, number, number]) => void) => pickColour(null, intoNode, true)(then),
     picking: Boolean(picking),
     onBalance: () => {
       const at = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
-      void readColours(async () => balanced(await v1Frame(at), normalizeGrade(pickedLook.grade)), (patch) => changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? { ...l, grade: { ...normalizeGrade(l.grade), ...patch } } : l))));
+      void readColours(async () => balanced(await v1Frame(at), normalizeGrade(workNow.grade)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
     },
     onMatch: (to: 'before' | 'playhead') => {
       if (to === 'before' && pickedLook.start < 0.1) return setColourNote('Nothing is before this look: use The playhead’s.');
       const ref = to === 'before' ? pickedLook.start - 0.08 : clock.currentTime;
-      void readColours(async () => matchFrames(await v1Frame((pickedLook.start + pickedLook.end) / 2), await v1Frame(ref)), (patch) => changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? { ...l, grade: { ...normalizeGrade(l.grade), ...patch } } : l))));
+      void readColours(async () => matchFrames(await v1Frame((pickedLook.start + pickedLook.end) / 2), await v1Frame(ref)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
     },
   };
   const colourClip = insertLane.picked;
   const insertsNow = useRef(inserts);
   insertsNow.current = inserts;
   /** The look's own colours come before its One colour, so the click's colour goes through them first. */
-  const pickColour = (look?: ClipLook | VideoLook | null) => (then: (rgb: [number, number, number]) => void) => {
+  const pickColour = (look?: ClipLook | VideoLook | null, through?: (rgb: [number, number, number]) => [number, number, number], greys = false) => (then: (rgb: [number, number, number]) => void) => {
     if (picking) return setPicking(null);
     setColourNote(null);
     setPicking(() => (rgb: [number, number, number]) => {
-      const before = look && look.strength > 0 ? lookPixel(lookMath({ look: look.look, strength: look.strength, grade: look.grade, ...('nodes' in look && { nodes: look.nodes }) }))(...rgb) : rgb;
-      if (Math.max(...before) - Math.min(...before) < 0.06) return setColourNote('That spot has hardly any colour: click a stronger one.');
+      const before = through ? through(rgb) : look && look.strength > 0 ? lookPixel(lookMath({ look: look.look, strength: look.strength, grade: look.grade, ...('nodes' in look && { nodes: look.nodes }) }))(...rgb) : rgb;
+      if (!greys && Math.max(...before) - Math.min(...before) < 0.06) return setColourNote('That spot has hardly any colour: click a stronger one.');
       then(before);
       setPicking(null);
     });
@@ -6950,6 +7028,62 @@ export const VideoEditWindow: React.FC<{
     if (now) insertLane.updateClip({ ...now, look: { look: 'grade', strength: now.look?.strength ?? 1, grade: { ...normalizeGrade(now.look?.grade), ...patch } } });
   };
   const deckLook = pickedLook ?? lookAt(looks, clock.currentTime) ?? null;
+  const deckWork = deckLook && workOf(deckLook);
+  const graphLook = colorPage ? deckLook : pickedLook;
+  const nodeGraph = graphLook && (
+    <NodeGraph
+      key={graphLook.id}
+      look={graphLook}
+      picked={nodeIn(graphLook).id}
+      onPick={(id) => {
+        setNodePick({ look: graphLook.id, node: id });
+        if (shown !== 'look' || pickedLook?.id !== graphLook.id) pickLook(graphLook.id);
+      }}
+      onChange={(next) => changeLooks(looksRef.current.looks.map((l) => (l.id === next.id ? next : l)))}
+      still={stillNow}
+      keys={colorPage}
+    />
+  );
+  /** Keeps the shot at the playhead in the Gallery: V1's frame as it is seen, with the look over it. */
+  const grabStill = async () => {
+    const look = lookAt(looks, clock.currentTime);
+    const v = scopeVideo();
+    if (!look || !v || !v.videoWidth) return;
+    setGrabbing(true);
+    try {
+      const w = Math.min(960, v.videoWidth);
+      const h = Math.max(1, Math.round((w * v.videoHeight) / v.videoWidth));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      const card = gradeGl();
+      if (card?.draw(v, w, h, [{ steps: stepsOfLook(look), t: clock.currentTime - look.start }])) ctx.drawImage(card.canvas, 0, 0);
+      else ctx.drawImage(v, 0, 0, w, h);
+      const picture = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.88));
+      if (!picture) throw new Error('This frame could not be kept.');
+      const still: GradeStill = { id: crypto.randomUUID(), name: nextName(stills), project: projectId ?? '', ...(projectName && { projectName }), at: Date.now(), picture, look: stillLook(look) };
+      await keepStill(still);
+      setStills((was) => [still, ...was]);
+      setGalleryNote(null);
+    } catch (err) {
+      setGalleryNote(err instanceof Error ? err.message : 'This shot could not be kept.');
+    } finally {
+      setGrabbing(false);
+    }
+  };
+  /** A still's colours on the shot at the playhead: on its look, or a new one over all of the shot. */
+  const wear = (still: GradeStill) => {
+    const here = pickedLook ?? lookAt(looks, clock.currentTime);
+    const shot = shots[shotAt(shots, clock.currentTime)];
+    const base = here ?? (shot ? { ...newLook('grade', shot.start, length), start: shot.start, end: Math.min(length, shot.end) } : newLook('grade', clock.currentTime, length));
+    const next = wearStill(base, still.look);
+    changeLooks(here ? looksRef.current.looks.map((l) => (l.id === here.id ? next : l)) : [...looksRef.current.looks, next]);
+    setNodePick(null);
+    pickLook(next.id);
+    setGalleryNote(`${still.name} is on ${shot ? `shot ${shots.indexOf(shot) + 1}` : 'the look here'}. Ctrl + Z takes it off.`);
+  };
+  const wipeStill = stills.find((x) => x.id === wipe) ?? null;
   const inspectorAside = (
             <aside
               aria-label="Inspector"
@@ -7022,6 +7156,8 @@ export const VideoEditWindow: React.FC<{
                   </button>
                 )}
               </div>
+              {/* On the Color page the nodes are always there, over whatever is picked */}
+              {colorPage && !chatDraft && nodeGraph}
               {chatDraft && <ChatDraftInspector d={chatDraft} host={chat} />}
               {!chatDraft && (
               <CrashGuard name="The Inspector" resetKey={shown ?? 'project'}>
@@ -7575,11 +7711,19 @@ export const VideoEditWindow: React.FC<{
                     part={tabNow === 'tools' || tabNow === 'curves' || tabNow === 'nodes' || tabNow === 'window' ? tabNow : 'look'}
                     wide={colorPage}
                     {...lookTools}
+                    {...(graphed(pickedLook) && { whole: pickedLook, onWhole: (next: VideoLook) => changeLooks(looksRef.current.looks.map((l) => (l.id === next.id ? next : l))) })}
+                    node={nodeIn(pickedLook)}
+                    onNode={(patch) => {
+                      const graph = graphOf(pickedLook);
+                      const id = nodeIn(pickedLook).id;
+                      changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? withGraph(l, { ...graph, nodes: graph.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }) : l)));
+                    }}
+                    graph={!colorPage && nodeGraph}
                     colourNote={colourNote}
                     onDraw={() => setDrawingWindow((v) => !v)}
                     drawing={drawingWindow}
                     tracking={
-                      pickedLook.window && (
+                      workNow?.window && (
                         <div className="flex flex-col items-start gap-1.5">
                           <button
                             type="button"
@@ -7587,18 +7731,18 @@ export const VideoEditWindow: React.FC<{
                             title="Finds what is inside the window at the playhead all through the look, and keeps the window on it"
                             className="h-7 px-2.5 rounded-md border border-edge text-[11px] text-slate-200 hover:bg-white/5 cursor-default"
                           >
-                            {follower.busy?.id === pickedLook.id ? `Stop tracking · ${Math.round(follower.busy.share * 100)} %` : pickedLook.window.points?.length ? 'Track again' : 'Track the window'}
+                            {follower.busy?.id === pickedLook.id ? `Stop tracking · ${Math.round(follower.busy.share * 100)} %` : workNow.window.points?.length ? 'Track again' : 'Track the window'}
                           </button>
-                          {pickedLook.window.points?.length ? <span className="text-[11px] text-slate-400">Follows through {pickedLook.window.points.length} points. Moving it by hand lets go.</span> : null}
+                          {workNow.window.points?.length ? <span className="text-[11px] text-slate-400">Follows through {workNow.window.points.length} points. Moving it by hand lets go.</span> : null}
                           {follower.note?.id === pickedLook.id && <span className="text-[11px] text-slate-400">{follower.note.text}</span>}
                         </div>
                       )
                     }
-                    look={pickedLook}
+                    look={workNow!}
                     still={stillNow}
                     playhead={clock.currentTime}
                     length={length}
-                    onChange={(next) => changeLooks(looks.map((l) => (l.id === next.id ? next : l)))}
+                    onChange={(next) => changeWork(next.id, () => next)}
                     onDelete={() => {
                       changeLooks(looks.filter((l) => l.id !== pickedLook.id));
                       setSelectedLookId(null);
@@ -7933,14 +8077,15 @@ export const VideoEditWindow: React.FC<{
                   pictureOff={v1Off}
                   compare={compare}
                 >
-                  {shown === 'look' && tabNow === 'window' && pickedLook?.window && (
+                  {colorPage && galleryOpen && wipeStill && <StillWipe still={wipeStill} aspect={pictureShape()} onClose={() => setWipe(null)} />}
+                  {shown === 'look' && tabNow === 'window' && pickedLook && workNow?.window && (
                     <WindowOverlay
-                      window={pickedLook.window}
+                      window={workNow.window}
                       aspect={pictureShape()}
                       clock={clock}
                       from={pickedLook.start}
                       drawing={drawingWindow}
-                      onChange={(patch) => changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id && l.window ? { ...l, window: { ...l.window, ...patch } } : l)))}
+                      onChange={(patch) => changeWork(pickedLook.id, (l) => (l.window ? { ...l, window: { ...l.window, ...patch } } : l))}
                       onDrawn={() => setDrawingWindow(false)}
                     />
                   )}
@@ -8445,11 +8590,11 @@ export const VideoEditWindow: React.FC<{
               tall={timelineAway}
               timeline={colorTimeline}
               onTimeline={() => setColorTimeline((v) => !v)}
-              look={deckLook}
-              onChange={(next) => changeLooks(looksRef.current.looks.map((l) => (l.id === next.id ? next : l)))}
+              look={deckWork}
+              onChange={(next) => changeWork(next.id, () => next)}
               onAddGrade={() => {
                 if (!deckLook) return addGrade();
-                changeLooks(looksRef.current.looks.map((l) => (l.id === deckLook.id ? { ...l, look: 'grade', grade: l.grade ?? NEUTRAL_GRADE } : l)));
+                changeWork(deckLook.id, (l) => ({ ...l, look: 'grade', grade: l.grade ?? NEUTRAL_GRADE }));
                 pickLook(deckLook.id);
               }}
               onClose={() => setWideColor(false)}

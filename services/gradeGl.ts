@@ -64,6 +64,8 @@ void main(){
   colour=vec4(mix(av,bv,w),a.a);
 }`;
 
+/** The unit nothing is read from: textures are made there. */
+const SPARE = 7;
 type Target = { tex: WebGLTexture; fbo: WebGLFramebuffer };
 
 export class GradeGl {
@@ -127,10 +129,11 @@ export class GradeGl {
     if (!this.at.has(name)) this.at.set(name, this.gl.getUniformLocation(this.program, name));
     return this.at.get(name)!;
   }
+  /** Made on a unit of its own, so that what a step reads stays where it was bound. */
   private flat() {
     const gl = this.gl;
     const tex = gl.createTexture()!;
-    gl.activeTexture(gl.TEXTURE0);
+    gl.activeTexture(gl.TEXTURE0 + SPARE);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     return tex;
@@ -149,7 +152,7 @@ export class GradeGl {
       return tex;
     }
     tex = gl.createTexture()!;
-    this.bind(4, tex, true);
+    this.bind(SPARE, tex, true);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB32F, lut.size, lut.size, lut.size, 0, gl.RGB, gl.FLOAT, lut.data);
