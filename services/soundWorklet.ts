@@ -1,10 +1,10 @@
 import { LoudnessMeter, SoundMixer } from '../server/lib/soundMix.js';
-import type { WorkletIn, WorkletOut } from './soundMonitor';
+import type { LevelsOut, WorkletIn, WorkletOut } from './soundMonitor';
 
 /*
  * Video edit's sound while it plays: the three buses (dub, original, music)
  * through the MP4's own sums (server/lib/soundMix.js), and its loudness every
- * 100 ms. Runs on the audio thread (an AudioWorklet).
+ * 100 ms, with the meters' levels in between. Runs on the audio thread (an AudioWorklet).
  */
 
 declare const sampleRate: number;
@@ -22,6 +22,10 @@ class DhvaniSound extends AudioWorkletProcessor {
   private clock = { t: 0, at: 0, rate: 0 };
   private buses = Object.fromEntries(BUSES.map((b) => [b, [new Float32Array(128), new Float32Array(128)]])) as Record<(typeof BUSES)[number], Float32Array[]>;
   private peaks = { dub: 0, original: 0, music: 0 };
+  /** The meters': left, right, and each track since the last time they were told. */
+  private levels: LevelsOut = { sides: [0, 0], tracks: { dub: 0, original: 0, music: 0 } };
+  private since = 0;
+  private told = false;
 
   constructor() {
     super();
@@ -50,8 +54,25 @@ class DhvaniSound extends AudioWorkletProcessor {
         for (let i = 0; i < n; i++) {
           const a = Math.abs(bus[i]);
           if (a > this.peaks[name]) this.peaks[name] = a;
+          if (a > this.levels.tracks[name]) this.levels.tracks[name] = a;
         }
       }
+    }
+    pair.forEach((side, ch) => {
+      for (let i = 0; i < n; i++) {
+        const a = Math.abs(side[i]);
+        if (a > this.levels.sides[ch]) this.levels.sides[ch] = a;
+      }
+    });
+    this.since += n;
+    if (this.since >= sampleRate / 30) {
+      this.since = 0;
+      const { sides, tracks } = this.levels;
+      const heard = sides[0] + sides[1] + tracks.dub + tracks.original + tracks.music > 1e-5;
+      // Silence is told once: a stopped player sends nothing on.
+      if (heard || this.told) this.port.postMessage(this.levels);
+      this.told = heard;
+      this.levels = { sides: [0, 0], tracks: { dub: 0, original: 0, music: 0 } };
     }
     this.meter.run(pair, n, (power: number, peak: number) => {
       const message: WorkletOut = { t, power, peak, playing: this.clock.rate > 0, buses: this.peaks };

@@ -1,5 +1,5 @@
 import workletUrl from '../services/soundWorklet.ts?worker&url';
-import { loudnessLog, monitorClock, monitorHush, monitorSound, onMonitorClock, onMonitorHush, onMonitorSound, type MonitorSound, type WorkletOut } from '../services/soundMonitor';
+import { liveLevels, loudnessLog, monitorClock, monitorHush, monitorSound, onMonitorClock, onMonitorHush, onMonitorSound, type LevelsOut, type MonitorSound, type WorkletOut } from '../services/soundMonitor';
 
 /**
  * Where the player's sound goes: the dub, the original and the music, each
@@ -42,7 +42,7 @@ export function studioOutput(ctx: BaseAudioContext) {
       .addModule(workletUrl)
       .then(() => {
         worklet = new AudioWorkletNode(ctx, 'dhvani-sound', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
-        worklet.port.onmessage = ({ data }: MessageEvent<WorkletOut>) => loudnessLog.add(data);
+        worklet.port.onmessage = ({ data }: MessageEvent<WorkletOut | LevelsOut>) => ('sides' in data ? liveLevels.add(data) : loudnessLog.add(data));
         // A fault in it must never leave the player silent.
         worklet.onprocessorerror = () => {
           console.warn('The sound settings stopped working while playing; the sound plays without them.');

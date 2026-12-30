@@ -5,6 +5,7 @@ import { LOUDNESS_OPTIONS, keepExportSettings, readExportSettings, type ExportLo
 import { loudnessLog } from '../services/soundMonitor';
 import { DEFAULT_VIDEO_MIX, flatMaster, type SoundSettings, type SoundTrack, type TrackSound, type VideoMix } from '../services/videoEdit';
 import { EqGraph } from './EqGraph';
+import { SideMeters, TrackMeter } from './MainMeter';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { Select } from './Select';
 import type { ReviewClock } from './ReviewVideoPanel';
@@ -514,9 +515,7 @@ export const SoundMixer: React.FC<
           return (
             <section key={id}>
               {name}
-              <span className="vs-meter" title="How loud it is now">
-                <i style={{ height: `${share(heard.now)}%` }} />
-              </span>
+              <SideMeters />
               <output title="Loudness of all that has played so far, LUFS">{lufs(heard.whole)}</output>
               <span className="text-[10px] leading-[21px] text-slate-500">LUFS</span>
             </section>
@@ -524,7 +523,6 @@ export const SoundMixer: React.FC<
         }
         const { muted, solo, mute, soloing } = listen(id);
         const left = id === 'original' ? !mix.original : id === 'music' && !mix.tracks;
-        const peak = heard.buses[id];
         return (
           <section key={id}>
             {name}
@@ -541,9 +539,7 @@ export const SoundMixer: React.FC<
                 onChange={(e) => setGain(id, Number(e.target.value))}
                 onDoubleClick={() => setGain(id, id === 'original' ? DEFAULT_VIDEO_MIX.originalDb : 0)}
               />
-              <span className="vs-meter">
-                <i style={{ height: `${share(peak > 0 ? 20 * Math.log10(peak) : -Infinity)}%` }} />
-              </span>
+              <TrackMeter track={id} className="vs-bar" />
             </span>
             <output>{left ? 'Off' : gainOf(id).toFixed(1).replace('-', '−')}</output>
             <div>

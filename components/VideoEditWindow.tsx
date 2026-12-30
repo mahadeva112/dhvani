@@ -103,6 +103,7 @@ import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, Vi
 import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
 import { Select } from './Select';
 import { CrashGuard } from './CrashGuard';
+import { MainMeter } from './MainMeter';
 import { SoundDeck, SoundMixer, SoundPanel, SoundPicker, type SoundChoice, type SoundProps } from './SoundPanel';
 import { loudnessLog, setMonitorClock, setMonitorSound } from '../services/soundMonitor';
 import { fpsLabel } from '../services/timecode';
@@ -8467,7 +8468,7 @@ export const VideoEditWindow: React.FC<{
               />
             )}
             </div>
-            {panels.mix && !soundDeckOpen && soundMixer}
+            {panels.mix && !soundDeckOpen ? soundMixer : <MainMeter onOpen={() => showPanel('mix', true)} />}
           </section>
         </div>
         {tall.inspector && detachedInspector.render(inspectorAside)}

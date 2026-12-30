@@ -29,6 +29,11 @@ export interface WorkletOut {
   playing: boolean;
   buses: Record<SoundTrack, number>;
 }
+/** The highest sample of the last thirtieth of a second, left and right of what is heard and of each track: for the meters, which move at every frame. */
+export interface LevelsOut {
+  sides: [number, number];
+  tracks: Record<SoundTrack, number>;
+}
 
 let sound: MonitorSound | null = null;
 const listeners = new Set<(sound: MonitorSound | null) => void>();
@@ -110,3 +115,35 @@ export class LoudnessLog {
 }
 
 export const loudnessLog = new LoudnessLog();
+
+const SILENT: LevelsOut = { sides: [0, 0], tracks: { dub: 0, original: 0, music: 0 } };
+/** What the meters read: the latest levels, silent again when nothing has come for a while (the player stopped or closed). */
+export class LiveLevels {
+  private last = SILENT;
+  private at = -Infinity;
+  add(levels: LevelsOut, now = performance.now()) {
+    this.last = levels;
+    this.at = now;
+  }
+  read(now = performance.now()): LevelsOut {
+    return now - this.at > 120 ? SILENT : this.last;
+  }
+}
+export const liveLevels = new LiveLevels();
+
+/** The lowest a meter shows, dB. */
+export const METER_FLOOR = -60;
+export const dbOf = (peak: number) => (peak > 0 ? Math.max(METER_FLOOR, 20 * Math.log10(peak)) : METER_FLOOR);
+/** A meter's bar `ms` later: up at once, down 26 dB a second, as a mixing desk's. */
+export const meterFall = (shown: number, now: number, ms: number) => Math.max(now, shown - (26 * ms) / 1000, METER_FLOOR);
+/** Where a level stands on a meter, 0 at the floor to 1 at 0 dB: the loud end is given more room, as Resolve's. */
+export const meterPlace = (db: number) => {
+  const marks: [number, number][] = [[METER_FLOOR, 0], [-40, 0.14], [-30, 0.27], [-20, 0.45], [-10, 0.7], [-5, 0.84], [0, 1]];
+  if (db <= METER_FLOOR) return 0;
+  for (let i = 1; i < marks.length; i++) {
+    const [a, x] = marks[i - 1];
+    const [b, y] = marks[i];
+    if (db <= b) return x + ((db - a) / (b - a)) * (y - x);
+  }
+  return 1;
+};
