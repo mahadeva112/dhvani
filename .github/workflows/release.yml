@@ -4,7 +4,7 @@ name: Release
 # pushed, then publishes them as a GitHub release. Publishing is what makes the
 # installed apps see the update, so a tag push is the whole release:
 #
-#   npm run release          # bumps the patch version, tags, pushes
+#   npm run release          # next version (after x.y.99, x.y+1.0), tags, pushes
 #
 # Windows and Linux publish as soon as they are built. GitHub's macOS machines
 # can take hours to come free (a job not picked up in 15 minutes is cancelled),

@@ -172,7 +172,7 @@ last word instead, set `ALLOW_KEY_SETUP=false`, which refuses UI writes outright
 
 Installed apps update from **published** GitHub Releases, not from pushes to `main`.
 
-1. Bump the version and tag it: `npm version patch` (or `minor` / `major`). The new version must be
+1. Bump the version and tag it: `npm version $(node scripts/release.mjs --next)` (after `.99` comes the next minor version). The new version must be
    higher than the one people have installed.
 2. Push the commit and the tag: `git push --follow-tags`.
 3. The **Release** workflow builds the installers and attaches them, with `latest.yml`, to a
