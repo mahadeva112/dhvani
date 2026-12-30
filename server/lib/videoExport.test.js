@@ -279,6 +279,16 @@ test('lookFilter mixes the channels, then draws each channel as a line, only whi
   );
 });
 
+test('a 10-bit file is graded in 12 bits, its white being the picture\u2019s own; an 8-bit one is graded as it always was', () => {
+  const look = { start: 0, end: 9, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1.05, 1, 0.9], intercept: [0.02, 0, -0.04], gamma: [1, 0.8, 1] };
+  const deep = lookFilter(look, 0, { deep: true });
+  assert.match(deep, /r='clip\(val\*1\.05\+0\.02\*maxval,0,maxval\)'/);
+  assert.match(deep, /g='clip\(maxval\*pow\(clip\(val\*1\+0\*maxval,0,maxval\)\/maxval,0\.8\),0,maxval\)'/);
+  const args = (encoder) => buildExportArgs({ video: 'v.mp4', dub: 'd.wav', looks: [look], duration: 10, width: 1280, height: 720, encoder, output: 'o.mp4' }).join(' ');
+  assert.match(args({ ...X264, name: 'hevc_nvenc', pix: 'p010le' }), /setsar=1,format=gbrp12le,colorchannelmixer=[^;]*maxval[^;]*format=p010le\[v\]/);
+  assert.doesNotMatch(args(X264), /gbrp12le|maxval/);
+});
+
 test('buildExportArgs grades the picture and its clips under the captions, and never copies a graded picture', () => {
   const look = { start: 4, end: 6, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] };
   const plain = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', looks: [look], duration: 10, width: 1280, height: 720, encoder: X264, output: 'o.mp4' }).join(' ');
@@ -480,6 +490,8 @@ test('hundreds of pieces cut away: joined in groups, the same picture and sound,
 
 test('export formats: codec, frame rate, bitrate and sound as asked', () => {
   assert.equal(exportCodec('h265'), 'h265');
+  assert.equal(exportCodec('h265x'), 'h265x');
+  assert.equal(EXPORT_CODECS.h265x.ext, 'mp4');
   assert.equal(exportCodec('gif'), 'h264');
   assert.equal(EXPORT_CODECS.prores.ext, 'mov');
   assert.equal(EXPORT_CODECS.vp9.ext, 'webm');

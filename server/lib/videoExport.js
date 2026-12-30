@@ -90,6 +90,7 @@ export const videoBitrate = (height, quality = 'standard') => {
 export const EXPORT_CODECS = {
   h264: { ext: 'mp4', label: 'H.264' },
   h265: { ext: 'mp4', label: 'H.265' },
+  h265x: { ext: 'mp4', label: 'H.265 10-bit' },
   prores: { ext: 'mov', label: 'ProRes 422' },
   vp9: { ext: 'webm', label: 'VP9' },
 };
@@ -1041,17 +1042,19 @@ const clearKept = (fx) => {
 };
 
 /** `fx: false`: without its sharpen, grain and vignette, which a clip gets with its see-through kept (clearKept). */
-export const lookFilter = (look, start = 0, { fx = true } = {}) => {
+export const lookFilter = (look, start = 0, { fx = true, deep = false } = {}) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
   const m = look.matrix;
   const names = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'];
   const mix = `colorchannelmixer=${names.map((n, i) => `${n}=${num(m[i], 4)}`).join(':')}:${on}`;
   const gamma = Array.isArray(look.gamma) ? look.gamma : [1, 1, 1];
   const line = (c) => {
-    const add = look.intercept[c] * 255;
-    const straight = `clip(val*${num(look.slope[c], 4)}${add < 0 ? '-' : '+'}${num(Math.abs(add), 2)},0,255)`;
+    // `deep`: the picture has more than 8 bits, and its white is `maxval`.
+    const add = look.intercept[c] * (deep ? 1 : 255);
+    const white = deep ? 'maxval' : '255';
+    const straight = `clip(val*${num(look.slope[c], 4)}${add < 0 ? '-' : '+'}${num(Math.abs(add), deep ? 5 : 2)}${deep ? '*maxval' : ''},0,${white})`;
     // Colour's Gamma: each channel raised to its power after the line, as the preview's feFuncX type gamma.
-    return Math.abs(gamma[c] - 1) > 0.0001 ? `clip(255*pow(${straight}/255,${num(gamma[c], 4)}),0,255)` : straight;
+    return Math.abs(gamma[c] - 1) > 0.0001 ? `clip(${white}*pow(${straight}/${white},${num(gamma[c], 4)}),0,${white})` : straight;
   };
   // Pack 7: a LUT first (written beside the job as a .cube), curves last (each channel, then the master: ffmpeg's own order).
   const lut = look.lutFile ? `lut3d=file=${filterPath(look.lutFile)}:interp=tetrahedral:${on},` : '';
@@ -1275,6 +1278,9 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     args.push('-i', entry.clip.person.file);
   }
   const pix = encoder?.pix || 'yuv420p';
+  // A 10-bit file: the looks work in 12, so a graded sky has no steps; clips, texts and captions are laid on as they are.
+  const deep = /10/.test(pix) && !clear;
+  const rgb = deep ? 'gbrp12le' : 'gbrp';
   const whole = (list) => (matrix && told ? graph709(list.join(';')) : list.join(';'));
   // Written once, by the matrix it leaves with: twice costs a shade of the colour. A picture made in RGB does not say one of its own.
   const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${pix}` : `format=${pix}`;
@@ -1376,11 +1382,11 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     };
     for (const [index, entry] of plans.entries()) if (!after(entry)) lay(entry, index);
     // Looks over the whole picture (clips included), under the captions.
-    const graded = looks.map((look) => lookFilter(look, start)).join(',');
+    const graded = looks.length ? `${deep ? `format=${rgb},` : ''}${looks.map((look) => lookFilter(look, start, { deep })).join(',')}` : '';
     if(regional){
       looks.forEach((l,i)=>{
         const on="enable='between(t,"+Math.max(0,l.start-start)+","+(l.end-start)+")'"
-        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+lookFilter(l,start)
+        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep})
         const next='[region'+i+']',w=l.window
         if(!w)filters.push(picture+grade+next)
         else{
@@ -1389,17 +1395,17 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
             // A shaped, soft or turned-about window: the look laid on through its mask, which moves with what it follows.
             const place=(k,size)=>w.points.length?'('+pathExpr(w.points.map(p=>({t:p.t-start,v:p[k]*10000})))+')/10000*'+size:num(w[k],5)+'*'+size
             const mw=Math.max(2,Math.round(w.w*width)),mh=Math.max(2,Math.round(w.h*height))
-            filters.push(picture+'format=gbrp,split=3[raw'+i+'][fx'+i+'][ground'+i+']',
-              '[fx'+i+']'+grade+',format=gbrp[processed'+i+']',
-              '[ground'+i+']drawbox=c=black:t=fill[black'+i+']',
+            filters.push(picture+'format='+rgb+',split=3[raw'+i+'][fx'+i+'][ground'+i+']',
+              '[fx'+i+']'+grade+',format='+rgb+'[processed'+i+']',
+              '[ground'+i+']format=gbrp,drawbox=c=black:t=fill[black'+i+']',
               'movie='+filterPath(l.maskFile)+',scale='+mw+':'+mh+':flags=bilinear,format=gbrp[shape'+i+']',
-              '[black'+i+'][shape'+i+"]overlay=x='"+place('x','main_w')+"-overlay_w/2':y='"+place('y','main_h')+"-overlay_h/2':eval=frame:eof_action=repeat:format=gbrp,format=gbrp"+(w.outside?',negate':'')+'[mask'+i+']',
+              '[black'+i+'][shape'+i+"]overlay=x='"+place('x','main_w')+"-overlay_w/2':y='"+place('y','main_h')+"-overlay_h/2':eval=frame:eof_action=repeat:format=gbrp,format="+rgb+(w.outside?',negate':'')+'[mask'+i+']',
               '[raw'+i+'][processed'+i+'][mask'+i+']maskedmerge'+next)
             picture=next
             return
           }
           const inside='lte(abs(X/W-('+center('x')+')),'+w.w/2+')*lte(abs(Y/H-('+center('y')+')),'+w.h/2+')'
-          filters.push(picture+'split[raw'+i+'][fx'+i+']','[fx'+i+']'+grade+'[processed'+i+']',"[raw"+i+"][processed"+i+"]blend=all_expr='if("+inside+",B,A)'"+next)
+          filters.push(picture+(deep?'format='+rgb+',':'')+'split[raw'+i+'][fx'+i+']','[fx'+i+']'+grade+(deep?',format='+rgb:'')+'[processed'+i+']',"[raw"+i+"][processed"+i+"]blend=all_expr='if("+inside+",B,A)'"+next)
         }
         picture=next
       })
@@ -2085,7 +2091,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const encoders = clear ? [codec === 'prores' ? { name: 'prores_ks', label: 'Processor', pix: 'yuva444p10le' } : { name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : await workingEncoders(codec);
   if (encoders.length === 0) throw new ApiError(codec === 'h264' ? 'No video encoder works here.' : `This computer's ffmpeg cannot make ${formatLabel}: pick H.264.`, { status: 503, code: 'no_encoder' });
   // H.265 and VP9 need about 60 % of H.264's bits for the same picture.
-  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'vp9' ? 0.6 : 1));
+  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'h265x' || codec === 'vp9' ? 0.6 : 1));
   let lastError = null;
   for (const encoder of encoders) {
     onEncoder?.(encoder.label);
