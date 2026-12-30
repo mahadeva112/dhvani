@@ -186,8 +186,10 @@ void main() {
       vec4 c = texture(u_src, v_uv + d * vec2(k < 2 ? -1.0 : 1.0, (k & 1) == 0 ? -1.0 : 1.0));
       vec3 light = linear_(unpm(c));
       float peak = max(light.r, max(light.g, light.b));
-      float real = peak > 0.76 ? 0.0576 / (1.0 - min(peak, 0.984)) + 0.52 : peak;
-      sum += light * (real / max(peak, 1e-4)) * smoothstep(u_from * 0.55, u_from * 1.35 + 0.02, peak) * c.a;
+      // What is nearly clear has only a few shades left of its colour: it is faint, however bright those few read.
+      float there = smoothstep(0.12, 0.7, c.a);
+      float real = mix(peak, peak > 0.76 ? 0.0576 / (1.0 - min(peak, 0.984)) + 0.52 : peak, there);
+      sum += light * (real / max(peak, 1e-4)) * smoothstep(u_from * 0.55, u_from * 1.35 + 0.02, peak * there) * c.a;
     }
     o = vec4(sum / 4.0, 1.0);
   }`,

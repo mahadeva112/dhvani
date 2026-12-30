@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.2',
+    changes: [
+      '3D titles have the light of a film: in Motion, under 3D, Main light, pick Surroundings (Studio, Stage, Fire, Moonlight, Day, Sunset or Night). Gold, steel, stone and glass show what is round them, and the sides and edges of letters are smooth.',
+      'Cinema Glow, a new effect: only what is bright glows, softly, and no colour burns out. Streak adds a long line of light. It works on titles and on the video.',
+      'Motion blur is smooth however fast a title flies in. 3D titles you made before keep their look until you pick Surroundings for them.',
+    ],
+  },
+  {
     version: '1.7.1',
     changes: [
       'In Video edit the main video (V1) fades in from black and out to it: drag the white handle in a top corner of the video, or of any piece of it, inwards. Or set Fade in and Fade out in the Inspector. Clips over it and the sound stay as they are.',
