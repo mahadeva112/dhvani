@@ -17,6 +17,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Fit to Fill puts a clip into a gap of V1 on V1 itself. In DaVinci Resolve the other files on V1 come in on V2, over V1, and the tracks above are one higher.
 - A fade of V1 keeps its 10 bits in a 10-bit H.265 or ProRes file (it was worked out in 8).
 
+### 3D titles with the light of a film
+
+- **Surroundings** for 3D letters and shapes, in Motion's 3D tab under Main light: Studio, Stage, Fire, Moonlight, Day, Sunset or Night. What is all round lights the letters as real metal, paint, stone or glass and shows in what shines; corners and the insides of letters take less light, and the floor's shadow and mirror are sharp at the foot and softer further off. 3D models get Stage, Fire and Moonlight too.
+- **Smooth sides and edges**: the pixel steps of a letter's outline no longer show as ribs on its sides, and thin strokes have no line down their middle.
+- **Cinema Glow**, a new effect: only what is bright glows, as through a lens, with a tight core and a wide, faint veil, and it never burns out. **Streak** draws a long line of light from the brightest spots. It also goes on a video.
+- **Motion blur is smooth however fast something moves**: it takes as many moments of the shutter as the movement needs (8 to 36), added up as light. Eight showed as separate copies in a title that flies in. A number of samples set by hand stays.
+- New 3D titles and finishes use the new light. **3D titles in projects made before look as they did**, until Surroundings is picked for them.
+- 3D letters that come in one by one, or change size, are measured once instead of at every frame.
+- Removed: Glow's **Threshold**, which did nothing.
+
 ### Video edit nearer to DaVinci Studio, step 1: smoother, and pages of its own for Color and Sound
 
 - **60 pictures a second with clips over V1.** Chrome slows the whole page to 30 when two videos play in sight, however small. A clip on V2 and up now plays hidden and is drawn on a canvas; the longest wait between two pictures went from 67 ms to 17.

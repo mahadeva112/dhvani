@@ -5,7 +5,7 @@
  * comp. 3D layers are seen through the comp's camera (or a default one) and
  * sorted by depth. Adjustment layers apply their effects to all below them.
  */
-import type { Comp, Heard, Layer, Mask, MatteMode, PathData } from './model.ts';
+import type { Comp, Effect, Heard, Layer, Mask, MatteMode, PathData } from './model.ts';
 import { SURFACES } from './model.ts';
 import { headingAt, numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
 import { heardAt, heardOf } from './heard.ts';
@@ -18,8 +18,9 @@ import { usesSandbox, loadSandbox } from './sandbox.ts';
 import { previewClip, prepareClips, hasClip } from './stream.ts';
 import { frameAt } from './media.ts';
 import { drawMesh, clearGeometry } from './mesh.ts';
+import { aroundOf, inSurroundings } from './light.ts';
 import { drawModel, loadModel, modelBox, modelLoaded, modelTrouble, type ModelLook } from './glbDraw.ts';
-import { runGpu, gpuComposite, gpuAvailable } from './gpu.ts';
+import { runGpu, gpuComposite, gpuAvailable, openShutter } from './gpu.ts';
 import { applyEffect, fxNum, fxStr } from './effects.ts';
 import { madeMoves, type MadeEffect } from './made.ts';
 import { CanvasPool, borrowCanvas, canvasBlend, makeCanvas, returnCanvas, sharedPool, type AnyCanvas, type Ctx2D } from './canvas.ts';
@@ -127,6 +128,8 @@ interface Scene {
   t: number;
   opts: RenderOpts;
   byId: Map<string, Layer>;
+  /** One of many pictures that are laid over each other: each may be plainer. */
+  quick?: boolean;
   batch?: {first:boolean;finish:boolean;failed:boolean;caster?:Parameters<typeof drawMesh>[6]['caster']};
 }
 
@@ -723,8 +726,10 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
       if(sc.batch) sc.batch.failed=true;
       return pic;
     }
-    const res = Math.min(4, 8192 / Math.max(box.w, box.h), Math.sqrt(15900000 / (box.w * box.h)),
-      Math.max(0.1, s * Math.max(0.2, sx)));
+    const most = Math.min(4, 8192 / Math.max(box.w, box.h), Math.sqrt(15900000 / (box.w * box.h)));
+    const asked = Math.max(0.1, s * Math.max(0.2, sx));
+    // Letters that grow or shrink keep one sheet for a stretch of sizes: their outline and depths are measured once, not at every frame.
+    const res = Math.min(most, inSurroundings(l) ? 2 ** (Math.ceil(Math.log2(asked) * 2 - 0.01) / 2) : asked);
     const flat = borrowCanvas(box.w * res, box.h * res);
     if (!flat) { if(sc.batch) sc.batch.failed=true; return pic; }
     const setLocal = (c: Ctx2D) => c.setTransform(res, 0, 0, res, -box.x * res, -box.y * res);
@@ -758,6 +763,7 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
       fill: lightOf(l.fillLight, l.fillColor, pc),
       fillAt: vecAt(l.fillPosition, [sc.comp.w * 1.1, sc.comp.h * 0.8, -sc.comp.w * 0.5], pc).slice(0, 3),
       rim: lightOf(l.rimLight, l.rimColor, pc),
+      ...(inSurroundings(l) ? { around: aroundOf(l.surroundings, true), fine: sc.quick || sc.batch ? 1 : 2 } : {}),
       blur: Math.min(80, Math.abs(distance - (cam.focus ?? distance)) / distance * (cam.aperture ?? 0) * s),
     };
     if (material.source.length < 3) material.source[2] = -sc.comp.w;
@@ -795,7 +801,7 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
           setLocal(flat.ctx);
         });
         batch.finish = true;
-        rendered = ok && drawMesh(onto, flat, box, place, cam, s, { ...look, depth: 0, cut: 0 }, batch);
+        rendered = ok && drawMesh(onto, flat, box, place, cam, s, { ...look, depth: 0, cut: 0, around: undefined }, batch);
       }
       if (!rendered) {
         drawContent(scene, l, pc, flat.ctx, res, flat.canvas.width, flat.canvas.height);
@@ -833,11 +839,20 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
           const sx2 = from[0] / down;
           const sz2 = from[2] / down;
           const lay: M4 = [1, 0, 0, 0, -sx2, 0.0001, -sz2, 0, 0, 0, 1, 0, sx2 * floor, floor * 0.9999, sz2 * floor, 1];
-          if (paint(under.ctx, mul(lay, M), { ...material, shadow: 0, blur: 0, flat: [0, 0, 0, 1] }, undefined)) {
+          if (paint(under.ctx, mul(lay, M), { ...material, shadow: 0, blur: 0, flat: [0, 0, 0, 1], fine: 1 }, undefined)) {
             ctx.save();
-            ctx.globalAlpha = onFloor[0];
-            ctx.filter = `blur(${Math.max(1, 9 * s)}px)`;
-            ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+            if (inSurroundings(l)) {
+              // A lamp with a size: dark and sharp where the letters touch, wide and faint further off.
+              for (const [soft, strong] of [[44, 0.55], [16, 0.5], [3.5, 0.45]]) {
+                ctx.globalAlpha = onFloor[0] * strong;
+                ctx.filter = `blur(${Math.max(0.5, soft * s)}px)`;
+                ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+              }
+            } else {
+              ctx.globalAlpha = onFloor[0];
+              ctx.filter = `blur(${Math.max(1, 9 * s)}px)`;
+              ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+            }
             ctx.restore();
           }
           returnCanvas(under);
@@ -848,12 +863,13 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
         const under = borrowCanvas(w, h);
         if (under) {
           const flip: M4 = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * floor, 0, 1];
-          if (paint(under.ctx, mul(flip, M), { ...material, shadow: 0, blur: 0, mirrorAt: floor }, undefined)) {
+          if (paint(under.ctx, mul(flip, M), { ...material, shadow: 0, blur: 0, mirrorAt: floor, fine: 1 }, undefined)) {
             // It fades away from the floor.
             const at = project(cam, sc.comp, [target[0], floor, target[2]])[1] * s;
             const high = Math.max(20, ...corners.map((p) => at - project(cam, sc.comp, p)[1] * s));
             const fade = under.ctx.createLinearGradient(0, at, 0, at + high * 0.85);
             fade.addColorStop(0, 'rgba(0,0,0,1)');
+            if (inSurroundings(l)) fade.addColorStop(0.35, 'rgba(0,0,0,0.42)');
             fade.addColorStop(1, 'rgba(0,0,0,0)');
             under.ctx.setTransform(1, 0, 0, 1, 0, 0);
             under.ctx.globalCompositeOperation = 'destination-in';
@@ -862,8 +878,41 @@ const layerSample = (sc: Scene, l: Layer, t: number, w: number, h: number, s: nu
             under.ctx.globalCompositeOperation = 'source-over';
             ctx.save();
             ctx.globalAlpha = onFloor[1];
-            ctx.filter = `blur(${Math.max(0.3, 1.2 * s)}px)`;
-            ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+            if (inSurroundings(l)) {
+              // A polished floor is never a mirror: sharp at the foot, softer the higher the thing it shows.
+              const steps = [1.2, 4, 10];
+              const turns = [0.08, 0.32, 0.62].map((k) => at + high * 0.85 * k);
+              const band = borrowCanvas(w, h);
+              const whole = borrowCanvas(w, h);
+              if (band && whole) {
+                whole.ctx.globalCompositeOperation = 'lighter';
+                steps.forEach((soft, k) => {
+                  // Each softness has its own strip; two strips next to each other always add up to one.
+                  const [from, to] = [turns[Math.max(0, k - 1)], turns[Math.min(2, k + 1)]];
+                  const part = band.ctx.createLinearGradient(0, from, 0, to);
+                  part.addColorStop(0, `rgba(0,0,0,${k ? 0 : 1})`);
+                  if (k === 1) part.addColorStop((turns[1] - from) / (to - from), 'rgba(0,0,0,1)');
+                  part.addColorStop(1, `rgba(0,0,0,${k === 2 ? 1 : 0})`);
+                  band.ctx.setTransform(1, 0, 0, 1, 0, 0);
+                  band.ctx.globalCompositeOperation = 'copy';
+                  band.ctx.filter = `blur(${Math.max(0.3, soft * s)}px)`;
+                  band.ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+                  band.ctx.filter = 'none';
+                  band.ctx.globalCompositeOperation = 'destination-in';
+                  band.ctx.fillStyle = part;
+                  band.ctx.fillRect(0, 0, w, h);
+                  band.ctx.globalCompositeOperation = 'source-over';
+                  whole.ctx.drawImage(band.canvas as CanvasImageSource, 0, 0);
+                });
+                whole.ctx.globalCompositeOperation = 'source-over';
+                ctx.drawImage(whole.canvas as CanvasImageSource, 0, 0);
+              }
+              if (band) returnCanvas(band);
+              if (whole) returnCanvas(whole);
+            } else {
+              ctx.filter = `blur(${Math.max(0.3, 1.2 * s)}px)`;
+              ctx.drawImage(under.canvas as CanvasImageSource, 0, 0);
+            }
             ctx.restore();
           }
           returnCanvas(under);
@@ -1087,6 +1136,56 @@ const layerPicture = (sc: Scene, l: Layer, w: number, h: number, s: number, pool
   return pic;
 };
 
+/**
+ * How many moments of the open shutter a layer needs: near enough together that
+ * two of them lie on each other. What stands still or drifts takes the 8 it
+ * always had; what flies past gets as many as its way across the picture asks for.
+ */
+const momentsOf = (sc: Scene, l: Layer, at: number, open: number, w: number, h: number, s: number, cam: Cam | null, ctx: Ctx2D): number => {
+  const moving = Boolean(l.text?.animators?.length) && timeBound(l.text?.animators);
+  // Letters that move by themselves inside the layer are not seen from its box.
+  let far = moving ? 34 : 0;
+  const spot = (t: number) => {
+    const scene = { ...sc, t };
+    const box = contentBox(scene, l, propCtx(scene, l, localTime(l, t)), ctx);
+    const M = worldMatrix(scene, l, t);
+    const eye = l.threeD && cam ? cameraAt(scene) : null;
+    const spots: number[][] = [];
+    for (let a = 0; a <= 8; a++)
+      for (let b = 0; b <= 8; b++) {
+        const p = applyM(M, box.x + (box.w * a) / 8, box.y + (box.h * b) / 8, 0);
+        const q = eye ? project(eye, sc.comp, p) : p;
+        spots.push([q[0] * s, q[1] * s]);
+      }
+    return spots;
+  };
+  const [a, b, c] = [spot(at - open / 2), spot(at), spot(at + open / 2)];
+  b.forEach((p, k) => {
+    // Only what is on the picture counts: a letter hundreds of times too big moves far, but off it.
+    if (p[0] < -w * 0.1 || p[1] < -h * 0.1 || p[0] > w * 1.1 || p[1] > h * 1.1) return;
+    far = Math.max(far, Math.hypot(p[0] - a[k][0], p[1] - a[k][1]) + Math.hypot(c[k][0] - p[0], c[k][1] - p[1]));
+  });
+  if (!Number.isFinite(far)) return 8;
+  return Math.max(8, Math.min(36, Math.ceil(far / 3)));
+};
+
+/**
+ * A layer without the cinema glow it ends in, and that glow: in a lens the light
+ * of the whole open shutter spreads at once, so it goes on the sum, not on each moment.
+ */
+const unglown = new WeakMap<Layer, { bare: Layer; last: Effect[] }>();
+const withoutGlow = (l: Layer) => {
+  let known = unglown.get(l);
+  if (!known) {
+    const all = l.effects ?? [];
+    let k = all.length;
+    while (k > 0 && (all[k - 1].type === 'cinemaGlow' || all[k - 1].enabled === false)) k--;
+    known = k < all.length ? { bare: { ...l, effects: all.slice(0, k) }, last: all.slice(k) } : { bare: l, last: [] };
+    unglown.set(l, known);
+  }
+  return known;
+};
+
 const layerPictureAt = (sc: Scene, l: Layer, w: number, h: number, s: number, pool: CanvasPool, cam: Cam | null): Pic | null => {
   let t = sc.t;
   const post = (l.effects ?? []).find((e) => e.type === 'posterizeTime' && e.enabled !== false);
@@ -1097,17 +1196,22 @@ const layerPictureAt = (sc: Scene, l: Layer, w: number, h: number, s: number, po
   const one = (at: number): Pic | null => {
     const blur = l.motionBlur && sc.comp.motionBlur !== false;
     if (!blur) return layerSample(sc, l, at, w, h, s, pool, cam);
-    const n = Math.max(1, Math.min(64, Math.round(sc.comp.blurSamples ?? 8)));
     const angle = (sc.comp.shutterAngle ?? 180) / 360;
     const phase = (sc.comp.shutterPhase ?? -90) / 360;
     const fd = 1 / sc.comp.fps;
     const acc = pool.take();
     if (!acc) return null;
+    const fine = gpuAvailable();
+    let n = Math.max(1, Math.min(64, Math.round(sc.comp.blurSamples ?? (fine ? momentsOf(sc, l, at + (phase + angle / 2) * fd, angle * fd, w, h, s, cam, acc.ctx) : 8))));
+    // Eight and fewer add up as they always did; more need finer numbers than a canvas has.
+    const sum = n > 8 ? openShutter(n, w, h) : null;
+    if (n > 8 && !sum && sc.comp.blurSamples === undefined) n = 8;
     acc.ctx.globalCompositeOperation = 'lighter';
     acc.ctx.globalAlpha = 1 / n;
     // Reuse identical poses during holds without changing per-sample alpha rounding.
     const content = { ...l, transform: undefined };
     const reusable = !l.threeD && !l.particles && !l.precomp && !l.image?.clip && !l.image?.frames?.length && !timeBound(content);
+    const { bare, last } = withoutGlow(l);
     let previous: M4 | undefined;
     let sample: Pic | null = null;
     for (let k = 0; k < n; k++) {
@@ -1115,15 +1219,21 @@ const layerPictureAt = (sc: Scene, l: Layer, w: number, h: number, s: number, po
       const pose = reusable ? worldMatrix({ ...sc, t: st }, l, st) : undefined;
       if (!sample || !pose || !previous || !pose.every((v, i) => v === previous![i])) {
         pool.give(sample);
-        sample = layerSample(sc, l, st, w, h, s, pool, cam ? cameraAt({ ...sc, t: st }) : null, pose);
+        sample = layerSample({ ...sc, quick: n > 4 }, bare, st, w, h, s, pool, cam ? cameraAt({ ...sc, t: st }) : null, pose);
         previous = pose;
+      }
+      if (sum) {
+        if (sample) sum.add(sample.canvas);
+        continue;
       }
       if (sample && sc.comp.gpuComposite && gpuComposite(acc,sample.canvas,'add',1/n)) continue;
       if (sample) acc.ctx.drawImage(sample.canvas as CanvasImageSource, 0, 0);
     }
+    if (sum && !sum.end(acc) && sample) acc.ctx.drawImage(sample.canvas as CanvasImageSource, 0, 0);
     pool.give(sample);
     acc.ctx.globalCompositeOperation = 'source-over';
     acc.ctx.globalAlpha = 1;
+    for (const e of last) applyEffect(acc, e, fxCtx({ ...sc, t: at }, propCtx({ ...sc, t: at }, l, localTime(l, at)), w, h, s));
     return acc;
   };
   const echo = (l.effects ?? []).find((e) => e.type === 'echo' && e.enabled !== false);
@@ -1320,7 +1430,7 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
       const under = pool.take();
       if (!under) continue;
       under.ctx.drawImage(main.canvas as CanvasImageSource, 0, 0);
-      for (const e of l.effects ?? []) applyEffect(under, e, fxCtx(sc, pc, W, H, s));
+      for (const e of l.effects ?? []) applyEffect(under, e, { ...fxCtx(sc, pc, W, H, s), whole: true });
       const M = worldMatrix(sc, l, t);
       const [a, b, c, d, e, f] = affine(M);
       const area = pool.take();

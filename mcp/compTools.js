@@ -47,15 +47,16 @@ export const COMP_PARTS = {
       bevel: 'width of the cut edge in px (0-64)', bevelStyle: 'soft | round | chamfer', sideColor: 'colour of the sides (the face\'s own when left out)',
       surface: 'plain | brushed | wood | marble | stone | glass | glitter; the face\'s colour is the text\'s fill', surfaceScale: 'size of its pattern in % (100)',
       metallic: '0-100', roughness: '0-100 (35)', reflection: '0-100', gloss: '0-100',
+      surroundings: 'studio | stage | fire | moonlight | day | sunset | night: what is all round the letters. It lights them as real metal, paint, stone or glass, shows in what shines and softens shadow and mirror. Always give one to a new 3D title: without it they have the simple light of older titles',
       lighting: 'main light, 0-100: 0 is flat, 70-85 shows the depth', lightType: 'directional | point | spot', lightPosition: '[x, y, z] in comp px, z minus is towards the viewer', spotAngle: 'degrees (45)', lightColor: '#rrggbb',
       fillLight: 'second light, 0-100', fillColor: '#rrggbb', fillPosition: '[x, y, z]', rimLight: 'light round the edges, 0-100', rimColor: '#rrggbb',
       castShadow: 'shadow on the 3D layers behind it, 0-100', floorShadow: 'its shadow on a floor under it, 0-100', floorReflection: 'its mirror picture there, 0-100',
     },
-    note: 'Turn it with transform.rotationX and rotationY, keyed. The 3D presets (gold-floor, marble-title, glass-title, steel-sweep…) are quicker to start from.',
+    note: 'Turn it with transform.rotationX and rotationY, keyed. The 3D presets (gold-floor, marble-title, glass-title, steel-sweep…) are quicker to start from. For the look of a film: surroundings, metallic 90, roughness 15-25, motionBlur true while it moves, and the effect cinemaGlow {amount 45, size 90, threshold 60 (only what is brighter glows), streak 0-100 (a long line of light), color} last.',
     example: {
       w: 1920, h: 1080, fps: 30, duration: 4,
       layers: [{
-        id: 'title', type: 'text', threeD: true, extrusion: 60, bevel: 5, bevelStyle: 'round', surface: 'marble', lighting: 80, gloss: 50, roughness: 20, rimLight: 40, floorShadow: 60, floorReflection: 20,
+        id: 'title', type: 'text', threeD: true, surroundings: 'studio', extrusion: 60, bevel: 5, bevelStyle: 'round', surface: 'marble', lighting: 80, gloss: 50, roughness: 20, rimLight: 40, floorShadow: 60, floorReflection: 20,
         text: { text: 'TITLE', size: 240, weight: 800, fill: '#f3f0ea', justify: 'center' },
         transform: { rotationY: { k: [{ t: 0, v: 50, e: 'outCubic' }, { t: 1.6, v: -15 }] }, opacity: { k: [{ t: 0, v: 0 }, { t: 0.4, v: 100 }] } },
       }],
@@ -78,7 +79,7 @@ export const COMP_PARTS = {
     what: 'A 3D model from a .glb file (glTF: from Blender, Sketchfab, a product scan), turned, lit and animated: a layer of type model with model {file: absolute path of the .glb, or of a .gltf with its pictures inside}. Its longest side is size px; transform places it as any 3D layer. Draco, Meshopt and KTX2 packing are not opened; big pictures in it are made smaller.',
     settings: {
       'model.size': 'px on its longest side (about half the picture\'s height when left out)',
-      'model.spin': 'turns by itself, degrees a second (0; 20-40 is a slow show)', 'model.surroundings': 'studio | day | sunset | night: lights it all round and shows in what shines',
+      'model.spin': 'turns by itself, degrees a second (0; 20-40 is a slow show)', 'model.surroundings': 'studio | stage | fire | moonlight | day | sunset | night: lights it all round and shows in what shines',
       'model.brightness': '% (100)', 'model.animation': 'one the file has, by name, or none (its first plays when left out; the outline lists them)', 'model.speed': '% of the animation\'s own pace (100)',
       lighting: 'main light, 0-100 (60)', lightPosition: '[x, y, z] in comp px, z minus is towards the viewer', lightColor: '#rrggbb', lightType: 'directional | point | spot',
       fillLight: 'second light, 0-100', fillColor: '#rrggbb', rimLight: 'light round the edges, 0-100', rimColor: '#rrggbb', floorShadow: 'its shadow on a floor under it, 0-100', floorReflection: 'its mirror picture there, 0-100',
@@ -216,7 +217,7 @@ export const EFFECT_HELP =
 
 /** Motion's effects on the video itself, as the tools for V1 and for clips say it. */
 export const VIDEO_EFFECT_HELP =
-  'effects [{type, p: {…}}] (8 at most, one drawn on the other): Motion\'s own effects (glow, chromaticAberration, turbulentDisplace, mosaic, gaussianBlur, primaryGrade…; dhvani_app_comp_presets lists them with their settings) ' +
+  'effects [{type, p: {…}}] (8 at most, one drawn on the other): Motion\'s own effects (cinemaGlow, glow, chromaticAberration, turbulentDisplace, mosaic, gaussianBlur, primaryGrade…; dhvani_app_comp_presets lists them with their settings) ' +
   'and made ones as {type: "custom", effect: its name, p} (dhvani_app_effects). Lengths are px of a picture 1080 on its short side; settings may be keyed {k: [{t, v, e}]}, t in seconds from the start. The list takes the place of the effects there were; null takes them off. ' +
   'Only the picture they are on is drawn on: for the whole frame with clips over V1, put them on those clips too. The MP4 takes longer with them.';
 

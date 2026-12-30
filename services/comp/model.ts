@@ -129,6 +129,7 @@ export type EffectType =
   | 'directionalBlur'
   | 'radialBlur'
   | 'glow'
+  | 'cinemaGlow'
   | 'dropShadow'
   | 'fill'
   | 'tint'
@@ -155,6 +156,7 @@ export const EFFECT_TYPES: EffectType[] = [
   'directionalBlur',
   'radialBlur',
   'glow',
+  'cinemaGlow',
   'dropShadow',
   'fill',
   'tint',
@@ -352,7 +354,8 @@ export type ShapeItem =
 export type LayerType = 'text' | 'shape' | 'solid' | 'image' | 'model' | 'null' | 'precomp' | 'camera' | 'adjustment';
 export const LAYER_TYPES: LayerType[] = ['text', 'shape', 'solid', 'image', 'model', 'null', 'precomp', 'camera', 'adjustment'];
 /** What a 3D model stands in: it lights it all round and shows in what shines. */
-export const SURROUNDINGS = ['studio', 'day', 'sunset', 'night'] as const;
+export const SURROUNDINGS = ['studio', 'day', 'sunset', 'night', 'stage', 'fire', 'moonlight'] as const;
+export type Surroundings = (typeof SURROUNDINGS)[number];
 /** The longest a model's file may be in a comp, as letters: about 12 MB of it. */
 export const MOST_MODEL = 16_000_000;
 
@@ -395,6 +398,8 @@ export interface Layer {
   /** Light round the edges, from behind. */
   rimLight?: Prop<number>;
   rimColor?: Prop<Color>;
+  /** What is all round 3D letters and shapes: it lights them as real metal, paint or stone and shows in what shines. Unset: the simple light of older titles. */
+  surroundings?: Surroundings;
   /** On an unseen floor under it: its shadow and its mirror picture, in per cent. */
   floorShadow?: Prop<number>;
   floorReflection?: Prop<number>;
@@ -564,7 +569,7 @@ export interface Comp {
   shutterAngle?: number;
   /** Degrees, -360..360 (-90 by default). */
   shutterPhase?: number;
-  /** Sub-frames per frame for motion blur (2-32, 8 by default). */
+  /** Sub-frames per frame for motion blur (2-64). Unset: as many as the movement needs, 8 at least. */
   blurSamples?: number;
   gpuComposite?: boolean;
   /** Where the user put the nodes of Motion's graph, by node; the rest stand where the graph puts them. */
@@ -695,6 +700,7 @@ const normalizeLayer = (raw: unknown, k: number): Layer | null => {
     layer.threeD = true;
     if (layer.model?.surroundings && !SURROUNDINGS.includes(layer.model.surroundings)) delete layer.model.surroundings;
   }
+  if (layer.surroundings && !SURROUNDINGS.includes(layer.surroundings)) delete layer.surroundings;
   if (layer.blend && !BLEND_MODES.includes(layer.blend)) delete layer.blend;
   if (layer.effects) layer.effects = layer.effects.flatMap((e) => readEffect(e) ?? []);
   if (layer.stretch !== undefined) layer.stretch = num(layer.stretch, -100, 100, 1) || 1;
@@ -765,7 +771,7 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
     ...(Object.keys(assets).length ? { assets } : {}),
     ...(raw.shutterAngle !== undefined ? { shutterAngle: num(raw.shutterAngle, 0, 720, 180) } : {}),
     ...(raw.shutterPhase !== undefined ? { shutterPhase: num(raw.shutterPhase, -360, 360, -90) } : {}),
-    ...(raw.blurSamples !== undefined ? { blurSamples: Math.round(num(raw.blurSamples, 2, 32, 8)) } : {}),
+    ...(raw.blurSamples !== undefined ? { blurSamples: Math.round(num(raw.blurSamples, 2, 64, 8)) } : {}),
     ...(raw.gpuComposite === true ? { gpuComposite:true } : {}),
     ...(isObj(raw.nodePlaces) ? { nodePlaces: Object.fromEntries(Object.entries(raw.nodePlaces).slice(0, 2000).filter(([, v]) => Array.isArray(v) && v.length === 2).map(([k, v]) => [k.slice(0, 120), [num((v as unknown[])[0], 0, 20000, 0), num((v as unknown[])[1], 0, 20000, 0)] as [number, number]])) } : {}),
     ...(raw.motionBlur === false ? { motionBlur: false } : {}),

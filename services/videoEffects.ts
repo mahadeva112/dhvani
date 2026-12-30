@@ -50,7 +50,7 @@ export const newEffect = (effect: Effect, width: number, height: number): Effect
 export const drawEffects = (pic: { canvas: AnyCanvas; ctx: Ctx2D }, effects: Effect[], t: number, errors?: Set<string>) => {
   const { width: w, height: h } = pic.canvas;
   const s = effectUnit(w, h);
-  for (const e of effects) applyEffect(pic, e, { w, h, s, pc: { t, fps: 30, seed: 1, errors } });
+  for (const e of effects) applyEffect(pic, e, { w, h, s, whole: true, pc: { t, fps: 30, seed: 1, errors } });
 };
 
 /** The kinds that can take part of the picture away; a made one may too. */

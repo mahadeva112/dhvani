@@ -6,7 +6,7 @@
 import type { Effect, EffectType } from './model.ts';
 import { cssColor, numAt, parseColor, propAt, vecAt, type PropCtx } from './value.ts';
 import { borrowCanvas, returnCanvas, type AnyCanvas, type Ctx2D } from './canvas.ts';
-import { madeFault, runGpu, type GpuJob, type GpuPass } from './gpu.ts';
+import { filmGlow, madeFault, runGpu, type GpuJob, type GpuPass } from './gpu.ts';
 import type { MadeEffect } from './made.ts';
 
 export interface FxTarget {
@@ -19,6 +19,8 @@ export interface FxCtx {
   /** Device pixels per comp pixel. */
   s: number;
   pc: PropCtx;
+  /** It goes on a whole picture (a video, all that is under an adjustment layer), not on letters or a shape. */
+  whole?: boolean;
 }
 
 /** Each effect's settings, with their defaults (also what the editor and the MCP tool list). */
@@ -26,7 +28,8 @@ export const EFFECT_PARAMS: Record<EffectType, Record<string, unknown>> = {
   gaussianBlur: { blurriness: 10, dimensions: 'both' },
   directionalBlur: { direction: 0, length: 20 },
   radialBlur: { amount: 10, center: [960, 540], type: 'zoom' },
-  glow: { radius: 20, intensity: 1, threshold: 50, color: '' },
+  glow: { radius: 20, intensity: 1, color: '' },
+  cinemaGlow: { amount: 45, size: 90, threshold: 60, streak: 0, color: '' },
   dropShadow: { color: '#000000', opacity: 50, direction: 135, distance: 5, softness: 10 },
   fill: { color: '#ff0000', opacity: 100 },
   tint: { black: '#000000', white: '#ffffff', amount: 100 },
@@ -384,9 +387,22 @@ const drawMade = (t: FxTarget, made: MadeEffect, e: Effect, fx: FxCtx) => {
   fx.pc.errors?.add(`${made.name}: ${madeFault(made) ?? 'made effects need a graphics card with WebGL 2, which is not there'}`);
 };
 
+const filmOf = (e: Effect, { s, pc, whole }: FxCtx) => {
+  const color = fxStr(e, 'color', pc);
+  return {
+    amount: Math.max(0, fxNum(e, 'amount', pc) / 100),
+    reach: Math.max(1, fxNum(e, 'size', pc) * s),
+    from: Math.min(1, Math.max(0, fxNum(e, 'threshold', pc) / 100)) ** 2.2,
+    streak: Math.max(0, fxNum(e, 'streak', pc) / 100),
+    over: whole ? 1 : 0.32,
+    ...(color ? { color: parseColor(color) } : {}),
+  };
+};
+
 export const applyEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
   if (e.enabled === false || NOOP.has(e.type)) return;
   if (e.type === 'custom') return e.made && drawMade(t, e.made, e, fx);
+  if (e.type === 'cinemaGlow' && filmGlow(t, filmOf(e, fx), fx.w, fx.h)) return;
   const job = GPU_FASTER.has(e.type) ? gpuJobFor(e, fx) : null;
   if (job && runGpu(t, job, fx.w, fx.h)) return;
   try {
@@ -500,6 +516,30 @@ const cpuEffect = (t: FxTarget, e: Effect, fx: FxCtx) => {
         ctx.globalAlpha = Math.min(1, left);
         ctx.drawImage(g.canvas as CanvasImageSource, 0, 0);
         left -= 1;
+      }
+      reset(ctx);
+      return;
+    }
+    case 'cinemaGlow': {
+      // Without a graphics card: three softnesses of the whole layer, laid on as light.
+      const { amount, reach, color } = filmOf(e, fx);
+      const src = copyOf(t, w, h);
+      const g = makeCanvas(w, h);
+      if (!src || !g) return;
+      for (const [far, strong] of [[0.12, 0.5], [0.35, 0.35], [0.9, 0.25]]) {
+        g.ctx.globalCompositeOperation = 'copy';
+        g.ctx.filter = `blur(${Math.max(0.3, reach * far).toFixed(2)}px)`;
+        g.ctx.drawImage(src.canvas as CanvasImageSource, 0, 0);
+        g.ctx.filter = 'none';
+        if (color) {
+          g.ctx.globalCompositeOperation = 'source-in';
+          g.ctx.fillStyle = cssColor(fxStr(e, 'color', pc));
+          g.ctx.fillRect(0, 0, w, h);
+        }
+        reset(ctx);
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = Math.min(1, amount * strong);
+        ctx.drawImage(g.canvas as CanvasImageSource, 0, 0);
       }
       reset(ctx);
       return;
