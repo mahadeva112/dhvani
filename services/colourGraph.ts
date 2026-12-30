@@ -355,13 +355,42 @@ export const tidyGraph = (g: ColourGraph): ColourGraph => {
 
 /** Colours in, colours out, in place. */
 type Run = (buf: Float32Array) => void;
-/** A value on the way: a function of one of the pictures made so far (0 is the one that comes in). */
+/** A value on the way: a function of one of the pictures made so far (0 is the one that comes in), as a table of any size. */
 interface Value {
   reg: number;
-  run: Run[];
   /** A picked colour is in it: its table is finer. */
   fine: boolean;
+  /** What it is made of, by its nodes; the same words are the same table. '' is the picture as it is. */
+  key: string;
+  make: (size: number) => Float32Array;
 }
+
+const words = new WeakMap<ColourNode, string>();
+/** What a node does, in words: the same for a node saved and read again, so what was not touched is not worked out again while a wheel is dragged. */
+const wordsOf = (n: ColourNode): string => {
+  let text = words.get(n);
+  if (text === undefined) {
+    // A LUT's table by its length and a sum of it.
+    text = JSON.stringify([n.look, n.strength, n.grade, n.key, n.pick], (k, v) => {
+      if (k !== 'data' || typeof v !== 'string') return v;
+      let sum = 7;
+      for (let i = 0; i < v.length; i++) sum = (sum * 31 + v.charCodeAt(i)) | 0;
+      return `${v.length}:${sum}`;
+    });
+    words.set(n, text);
+  }
+  return text;
+};
+const tables = new Map<string, CubeLut>();
+const tableOf = (v: Pick<Value, 'key' | 'make'>, size: number): CubeLut => {
+  const name = `${size}|${v.key}`;
+  let table = tables.get(name);
+  if (table) tables.delete(name);
+  else table = { name: 'Grade', size, data: v.key === '' ? gridOf(size) : v.make(size) };
+  tables.set(name, table);
+  if (tables.size > 64) tables.delete(tables.keys().next().value!);
+  return table;
+};
 export interface Part {
   reg: number;
   /** Read through this table; none: as it is. */
@@ -426,18 +455,22 @@ const weightRun = (p: ColourPick): Run => (buf) => {
 export const compileGraph = (graph: ColourGraph, strength = 1, { windows = true, upTo = OUT }: { windows?: boolean; upTo?: string } = {}): GradeStep[] => {
   const steps: GradeStep[] = [];
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
-  const known = new Map<string, Value>([[IN, { reg: 0, run: [], fine: false }]]);
-  const part = (v: Value, extra: Run[] = [], fine = false): Part => {
-    const runs = [...v.run, ...extra];
-    if (runs.length === 0) return { reg: v.reg };
-    const size = v.fine || fine ? FINE_TABLE : TABLE;
-    const data = gridOf(size);
-    runAll(runs, data);
-    return { reg: v.reg, lut: { name: 'Grade', size, data } };
-  };
+  const known = new Map<string, Value>([[IN, { reg: 0, fine: false, key: '', make: gridOf }]]);
+  /** `v` with more done to it. */
+  const then = (v: Value, runs: Run[], key: string, fine = false): Value => ({
+    reg: v.reg,
+    fine: v.fine || fine,
+    key: `${v.key}>${key}`,
+    make: (size) => {
+      const data = tableOf(v, size).data.slice();
+      runAll(runs, data);
+      return data;
+    },
+  });
+  const part = (v: Value): Part => (v.key === '' ? { reg: v.reg } : { reg: v.reg, lut: tableOf(v, v.fine ? FINE_TABLE : TABLE) });
   const step = (s: GradeStep): Value => {
     steps.push(s);
-    return { reg: steps.length, run: [], fine: false };
+    return { reg: steps.length, fine: false, key: '', make: gridOf };
   };
   /** Where the ways into a mixer part: the nearest picture all of them come from. */
   const forkOf = (ids: string[]): string => {
@@ -466,10 +499,11 @@ export const compileGraph = (graph: ColourGraph, strength = 1, { windows = true,
     if (node.kind === 'node') {
       const v = from.length > 0 ? valueOf(from[0], below) : known.get(IN)!;
       const runs = pickedRun(node);
-      const fine = Boolean(node.pick || node.key);
       if (runs.length === 0) out = v;
-      else if (!node.window || !windows) out = { reg: v.reg, run: [...v.run, ...runs], fine: v.fine || fine };
-      else out = step({ kind: 'merge', a: part(v), b: part(v, runs, fine), window: node.window });
+      else {
+        const done = then(v, runs, wordsOf(node), Boolean(node.pick || node.key));
+        out = !node.window || !windows ? done : step({ kind: 'merge', a: part(v), b: part(done), window: node.window });
+      }
     } else if (from.length === 0) out = known.get(IN)!;
     else if (node.off) out = valueOf(from[0], below);
     else if (node.kind === 'parallel') {
@@ -477,20 +511,23 @@ export const compileGraph = (graph: ColourGraph, strength = 1, { windows = true,
       if (values.length === 1) out = values[0];
       else {
         const base = valueOf(forkOf(from), below);
-        if (values.every((v) => v.reg === base.reg)) {
-          const sum: Run = (buf) => {
-            const start = buf.slice();
-            runAll(base.run, start);
-            const total = start.slice();
-            for (const v of values) {
-              const one = buf.slice();
-              runAll(v.run, one);
-              for (let i = 0; i < total.length; i++) total[i] += one[i] - start[i];
-            }
-            for (let i = 0; i < buf.length; i++) buf[i] = Math.min(1, Math.max(0, total[i]));
+        if (values.every((v) => v.reg === base.reg))
+          out = {
+            reg: base.reg,
+            fine: values.some((v) => v.fine),
+            key: `(${base.key}+${values.map((v) => v.key).join('+')})`,
+            make: (size) => {
+              const start = tableOf(base, size).data;
+              const total = start.slice();
+              for (const v of values) {
+                const one = tableOf(v, size).data;
+                for (let i = 0; i < total.length; i++) total[i] += one[i] - start[i];
+              }
+              for (let i = 0; i < total.length; i++) total[i] = Math.min(1, Math.max(0, total[i]));
+              return total;
+            },
           };
-          out = { reg: base.reg, run: [sum], fine: values.some((v) => v.fine) };
-        } else out = step({ kind: 'add', base: part(base), of: values.map((v) => part(v)) });
+        else out = step({ kind: 'add', base: part(base), of: values.map(part) });
       }
     } else {
       out = valueOf(from[0], below);
@@ -505,22 +542,25 @@ export const compileGraph = (graph: ColourGraph, strength = 1, { windows = true,
         }
         const v = valueOf(inputsOf(graph, id2)[0] ?? IN, below);
         const under = out;
-        const whole = wholeRun(top!);
-        if (!window && v.reg === under.reg) {
-          const over: Run = (buf) => {
-            const a = buf.slice();
-            const b = buf;
-            runAll(under.run, a);
-            runAll(v.run, b);
-            const w = b.slice();
-            runAll(whole, b);
-            for (let i = 0; i < b.length; i += 3) {
-              const k = pickWeight(pick!, w[i], w[i + 1], w[i + 2]);
-              for (let c = 0; c < 3; c++) b[i + c] = a[i + c] + k * (b[i + c] - a[i + c]);
-            }
+        const n = wordsOf(top!);
+        const whole = then(v, wholeRun(top!), `${n}w`);
+        if (!window && v.reg === under.reg)
+          out = {
+            reg: v.reg,
+            fine: true,
+            key: `[${under.key}/${whole.key}]`,
+            make: (size) => {
+              const out = tableOf(under, size).data.slice();
+              const over = tableOf(whole, size).data;
+              const w = tableOf(v, size).data;
+              for (let i = 0; i < out.length; i += 3) {
+                const k = pickWeight(pick!, w[i], w[i + 1], w[i + 2]);
+                for (let c = 0; c < 3; c++) out[i + c] += k * (over[i + c] - out[i + c]);
+              }
+              return out;
+            },
           };
-          out = { reg: v.reg, run: [over], fine: true };
-        } else out = step({ kind: 'merge', a: part(under), b: part(v, whole), ...(pick && { weight: part(v, [weightRun(pick)], true) }), ...(window && { window }) });
+        else out = step({ kind: 'merge', a: part(under), b: part(whole), ...(pick && { weight: part(then(v, [weightRun(pick)], `${n}p`, true)) }), ...(window && { window }) });
       }
     }
     known.set(id, out);
@@ -530,11 +570,20 @@ export const compileGraph = (graph: ColourGraph, strength = 1, { windows = true,
   const last = end === undefined ? known.get(IN)! : valueOf(end);
   const s = Math.min(1, Math.max(0, strength));
   if (s <= 0) return [];
-  if (last.reg === 0 && last.run.length === 0) return [];
+  if (last.reg === 0 && last.key === '') return [];
   if (s < 1 && last.reg !== 0) steps.push({ kind: 'merge', a: { reg: 0 }, b: part(last), amount: s });
-  else if (last.run.length > 0) {
-    const mix: Run[] = s < 1 ? [(buf) => { const was = buf.slice(); runAll(last.run, buf); for (let i = 0; i < buf.length; i++) buf[i] = was[i] + s * (buf[i] - was[i]); }] : last.run;
-    steps.push({ kind: 'merge', a: { reg: last.reg }, b: part({ ...last, run: mix }) });
+  else if (last.key !== '') {
+    const mixed: Value = s === 1 ? last : {
+      ...last,
+      key: `${last.key}*${s}`,
+      make: (size) => {
+        const data = gridOf(size);
+        const done = tableOf(last, size).data;
+        for (let i = 0; i < data.length; i++) data[i] += s * (done[i] - data[i]);
+        return data;
+      },
+    };
+    steps.push({ kind: 'merge', a: { reg: last.reg }, b: part(mixed) });
   } else if (last.reg !== steps.length) steps.push({ kind: 'merge', a: { reg: last.reg }, b: { reg: last.reg } });
   return steps;
 };

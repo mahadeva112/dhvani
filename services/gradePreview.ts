@@ -1,8 +1,8 @@
 import { lookPixel, type CubeLut } from './colourTools.ts';
-import { compileGraph, graphSteps, hasGraph, type GradeStep } from './colourGraph.ts';
-import { gridOf, runTable, TABLE } from './gradeBake.ts';
+import { compileGraph, graphOf, graphSteps, hasGraph, type GradeStep, type Part } from './colourGraph.ts';
+import { gridOf, needsTable, runTable, TABLE } from './gradeBake.ts';
 import type { GradePass, Place } from './gradeGl.ts';
-import { lookMath, looksAt, type VideoLook } from './videoLooks.ts';
+import { lookMath, looksAt, type GradeWindow, type VideoLook } from './videoLooks.ts';
 import type { ClipTransform } from './videoEdit.ts';
 
 /*
@@ -13,13 +13,15 @@ import type { ClipTransform } from './videoEdit.ts';
  */
 
 /** A look only a table can say. */
-export const needsCard = (l: VideoLook): boolean => hasGraph(l) || Boolean(lookMath(l).lut);
+export const needsCard = (l: VideoLook): boolean => hasGraph(l) || (l.look === 'grade' && needsTable(l.grade)) || Boolean(lookMath(l).lut);
 
 const plain = new WeakMap<VideoLook, GradeStep[]>();
 /** A look as steps: its graph's, or its own sums as one table, in its window. */
 export const stepsOfLook = (l: VideoLook): GradeStep[] => {
   if (l.graph && hasGraph(l)) return graphSteps(l.graph, l.strength);
   let steps = plain.get(l);
+  // Its wheels alone: the very table the MP4 gets, made at once (a wheel being dragged asks for it at every move).
+  if (!steps && l.look === 'grade' && needsTable(l.grade) && !l.key && !l.nodes?.length) plain.set(l, (steps = compileGraph(graphOf(l), l.strength)));
   if (!steps) {
     const px = lookPixel(lookMath(l));
     const data = gridOf(TABLE);
@@ -38,11 +40,33 @@ export const passesAt = (looks: VideoLook[], t: number): GradePass[] | null => {
   return on.map((l) => ({ steps: stepsOfLook(l), t: t - l.start }));
 };
 
+/** One colour through steps, as the card and the MP4 take each pixel; `inside`: how much of a window it is in. */
+export const runSteps = (steps: GradeStep[], rgb: readonly number[], inside: (w: GradeWindow) => number = () => 1): number[] => {
+  const pictures: (readonly number[])[] = [rgb];
+  const read = (p: Part) => {
+    const buf = Float32Array.from(pictures[p.reg]);
+    if (p.lut) runTable(p.lut, buf);
+    return [...buf];
+  };
+  for (const s of steps) {
+    if (s.kind === 'add') {
+      const base = read(s.base);
+      const of = s.of.map(read);
+      pictures.push(base.map((v, i) => Math.min(1, Math.max(0, v + of.reduce((sum, o) => sum + o[i] - v, 0)))));
+    } else {
+      const [a, b] = [read(s.a), read(s.b)];
+      const w = (s.weight ? read(s.weight)[0] : 1) * (s.window ? inside(s.window) : 1) * (s.amount ?? 1);
+      pictures.push(a.map((v, i) => v + w * (b[i] - v)));
+    }
+  }
+  return [...pictures[pictures.length - 1]];
+};
+
 /** What black becomes, where V1 leaves the frame empty: a colour for the page. */
 export const groundOf = (passes: GradePass[]): string => {
-  const c = Float32Array.of(0, 0, 0);
-  for (const p of passes) for (const s of p.steps) if (s.kind === 'merge' && !s.window && !s.weight && s.b.lut) runTable(s.b.lut, c);
-  return `rgb(${[...c].map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(' ')})`;
+  // Outside every window: the empty part is at the frame's edge.
+  const c = passes.reduce<number[]>((rgb, p) => runSteps(p.steps, rgb, (w) => (w.outside ? 1 : 0)), [0, 0, 0]);
+  return `rgb(${c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)).join(' ')})`;
 };
 
 /** Where a picture `w` by `h`, fitted in a frame `fw` by `fh` and then moved, lies in it: its shares to the frame's. */

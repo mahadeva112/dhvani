@@ -93,6 +93,12 @@ export const COMMANDS: Command[] = [
     ['markerOn', 'Next marker', 'Shift+Down'],
     ['captions', 'Captions panel', 'Shift+C'],
   ]),
+  ...list('Color page', [
+    ['nodeAfter', 'A node after the picked one', 'Alt+S'],
+    ['nodeBeside', 'A node beside it (parallel)', 'Alt+P'],
+    ['nodeOver', 'A node over it (layer)', 'Alt+L'],
+    ['nodeOutside', 'A node for what is outside it', 'Alt+O'],
+  ]),
 ];
 
 const byId = new Map(COMMANDS.map((c) => [c.id, c]));
@@ -197,7 +203,7 @@ export const KEY_SETS: { id: string; name: string; own: OwnKeys }[] = [
     own: {
       select: 'V', blade: 'C', cut: 'Ctrl+Shift+K', cutAll: 'Ctrl+Alt+K', trimMode: 'Shift+T', trimStart: 'Q', trimEnd: 'W', insert: ',', overwrite: '.', snap: 'S', split: 'Alt+S', viewer: 'Alt+Q',
       nudgeBack: 'Alt+,', nudgeOn: 'Alt+.', dissolve: 'Ctrl+D', duplicate: 'Ctrl+Shift+/', link: 'Ctrl+L', whole: '\\', normal: 'Alt+\\', marker: 'M', mute: 'Alt+M', markerBack: 'Ctrl+Shift+M', markerOn: 'Shift+M',
-      switch: 'Shift+E', clearRange: 'Ctrl+Shift+X', speed: 'Alt+R', start: 'Home', end: 'End',
+      switch: 'Shift+E', clearRange: 'Ctrl+Shift+X', speed: 'Alt+R', nodeAfter: 'Alt+N', start: 'Home', end: 'End',
     },
   },
   {

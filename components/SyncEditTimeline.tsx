@@ -1321,6 +1321,17 @@ const VIDEO_EDIT_MORE: { title: string; keys: [string, string][] } = {
     ['Ctrl + Shift + G', 'What is picked on a timeline of its own (double-click its clip to open it)'],
   ],
 };
+/** The node graph of the Color page. */
+const VIDEO_EDIT_COLOR: { title: string; keys: [string, string][] } = {
+  title: 'Color page',
+  keys: [
+    ['Alt + S   Alt + P', 'A node after the picked one, beside it (parallel)'],
+    ['Alt + L   Alt + O', 'Over it (layer), for what is outside its colour or window'],
+    ['D   Del', 'With the nodes in hand: the picked one off or on, deleted (or the picked line)'],
+    ['Drag from its right side', 'Join a node to another'],
+    ['Double-click a still', 'Its colours on the shot at the playhead'],
+  ],
+};
 const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
   {
     title: 'Playing',
@@ -8703,7 +8714,7 @@ export const SyncEditTimeline: React.FC<{
             middle copies it (the line stays where it is, the copy goes where you drop it); Alt + Shift + drag slips the audio inside. With several lines picked, dragging one moves, fades or sets the gain of them all. To use the original's own voice (a laugh, a breath), drag across the Original lane to pick a stretch and drag it down onto the dub: all of it goes in, and dragged straight down it lands at its own time in the original.
           </p>
           <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-            {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, ...SHORTCUTS] : SHORTCUTS).map((section) => (
+            {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, VIDEO_EDIT_COLOR, ...SHORTCUTS] : SHORTCUTS).map((section) => (
               <section key={section.title}>
                 <h5 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{section.title}</h5>
                 <dl className="flex flex-col">

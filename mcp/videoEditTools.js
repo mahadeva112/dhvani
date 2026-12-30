@@ -163,7 +163,10 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'Colour looks',
     'Colour grades over stretches of the video (shown in Video edit and the MP4). Without change: the looks and the ones on offer (warm, cool, tealOrange, golden, ' +
       'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?, only?, fx?} | {action: edit, id, look?, start?, end?, strength?, grade?, only?, fx?} ' +
-      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100. ' +
+      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100; camera (filmed in log: slog3, vlog, clog3, logc3), log {shadow, mid, high, offset: {master -1..1, color}, low, top} (each part by itself), ' +
+      'hdr {zones: {black, dark, shadow, light, highlight, specular: {exposure (stops), color, sat 0-2, range (stops from mid-grey), fall 0-1}}, global: {exposure, color, sat}}. ' +
+      'graph (add, or edit; null takes it off): nodes {nodes: [{id, kind: node|parallel|layer, look, grade, strength, name?, off?, pick? {hue, range 1-180, sat [from, to], light [from, to], soft, invert} (only that colour), window? {x, y, w, h (shares of the picture), shape: oval, soft 0-1, outside}}], ' +
+      'links: [{from, to}]} from "in" to "out"; a mixer (parallel adds up, layer lays over) takes several links. edit with node: an id changes that node\'s look and grade. ' +
       'only: person or background (the look touches only the person, or only what is behind them; null is all of it). fx: {sharpen, vignette, grain, blur} each 0-1. Free.',
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,

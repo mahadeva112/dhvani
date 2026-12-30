@@ -10,7 +10,7 @@ import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
 import { GradeContext, GradePicture, type GradeNow, type GradePictureHandle } from './GradePicture';
 import { gradeGl, type Place } from '../services/gradeGl';
-import { groundOf, passesAt, placeAfter, placeIn } from '../services/gradePreview';
+import { groundOf, needsCard, passesAt, placeAfter, placeIn } from '../services/gradePreview';
 import { PersonGrade } from './PersonGrade';
 import { VideoEffects, type EffectSpan, type VideoEffectsHandle } from './VideoEffects';
 import { v1Joins } from '../services/joins';
@@ -87,12 +87,14 @@ export const FramedPicture: React.FC<{
   /** Round the graded picture and what keeps its own colour: the cut effects are on both. */
   const whole = useRef<HTMLDivElement>(null);
   const prefix = useRef(`lk${Math.random().toString(36).slice(2, 8)}`).current;
-  const defs = useMemo(() => looks.filter((l) => !l.only).map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix]);
+  // One the graphics card draws needs no filter while no clip is there to be coloured by the page.
+  const laid = Boolean(insert);
+  const defs = useMemo(() => looks.filter((l) => !l.only && (laid || !gradeGl() || !needsCard(l))).map((l) => ({ id: `${prefix}-${l.id}`, math: lookMath(l),window:l.window })), [looks, prefix, laid]);
   // While the graphics card draws the looks (services/gradePreview.ts), only their sharpen, vignette and grain are left to the page.
   const card = useRef<GradePictureHandle>(null);
   const fxDefs = useMemo(
     () => looks.flatMap((l) => {
-      const fx = l.only ? undefined : lookMath(l).fx;
+      const fx = l.only || !l.fx ? undefined : lookMath({ look: 'grade', strength: l.strength, fx: l.fx }).fx;
       return fx ? [{ id: `${prefix}-${l.id}-fx`, math: { ...lookMath({ look: 'grade', strength: 0 }), fx } }] : [];
     }),
     [looks, prefix]
@@ -167,7 +169,9 @@ export const FramedPicture: React.FC<{
     const level = fades.length > 0 ? fadeLevel(fades, t) : 1;
     const passes = pictureOff ? null : byCard(t);
     // The card's picture is drawn dark by itself: a fade is under the looks, as in the MP4.
-    const exact = card.current?.draw(passes, passes ? v1Place(t) : WHOLE_FRAME, level, compare ? 0.5 : 0, clock.isPlaying) ?? false;
+    card.current?.draw(passes, passes ? v1Place(t) : WHOLE_FRAME, level, compare ? 0.5 : 0, clock.isPlaying);
+    // Its first frame may come a moment later (a seek): what is round it is as it will be.
+    const exact = Boolean(passes && gradeGl());
     if (mover.current) {
       const dark = level < 0.999 && !exact ? `brightness(${level.toFixed(3)})` : '';
       if (mover.current.style.filter !== dark) mover.current.style.filter = dark;
@@ -186,7 +190,7 @@ export const FramedPicture: React.FC<{
         document.querySelector(`#${GLITCH_V1} [data-fx="red"]`)?.setAttribute('dx', fx.split.toFixed(1));
         document.querySelector(`#${GLITCH_V1} [data-fx="blue"]`)?.setAttribute('dx', (-fx.split).toFixed(1));
       }
-      const filter = exact || (passes && gradeGl()) ? on.filter((look) => fxDefs.some((d) => d.id === `${prefix}-${look.id}-fx`)).map((look) => `url(#${prefix}-${look.id}-fx)`).join(' ') : on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`).join(' ');
+      const filter = exact ? on.filter((look) => fxDefs.some((d) => d.id === `${prefix}-${look.id}-fx`)).map((look) => `url(#${prefix}-${look.id}-fx)`).join(' ') : on.filter((look) => look.strength > 0).map((look) => `url(#${prefix}-${look.id})`).join(' ');
       graded.current.style.setProperty('--ground', exact && passes ? groundOf(passes) : '#000');
       if (graded.current.style.filter !== filter) graded.current.style.filter = filter;
       const over = fx?.filter ?? '';
