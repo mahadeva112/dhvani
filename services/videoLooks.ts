@@ -15,6 +15,8 @@
 import { cleanHues, hueCorners, type HueCurves } from './hueCurves.ts';
 import { cleanKey, cleanPictureFx, keyMath } from '../server/lib/pictureTools.js';
 import { lookPixel, packLut, cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
+import { cameraOf, cleanHdr, cleanLog, gridOf, needsTable, runGrade, TABLE, type HdrWheels, type LogWheels } from './gradeBake.ts';
+import { cleanGraph, graphSteps, graphTable, hasGraph, oneTable, type ColourGraph, type GradeStep } from './colourGraph.ts';
 
 /** One colour picked and changed, the rest left alone: its hue and how wide (degrees either side), and what becomes of it. */
 export interface LookKey {
@@ -43,7 +45,7 @@ export interface KeyMath {
   show?: boolean;
 }
 /** What a version of a look keeps: all that is its look, not where it is. */
-export type LookVersion = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'nodes' | 'only'>;
+export type LookVersion = Pick<VideoLook, 'look' | 'strength' | 'grade' | 'key' | 'fx' | 'nodes' | 'only' | 'graph'>;
 
 export type LookId = 'grade' | 'warm' | 'cool' | 'mono' | 'sepia' | 'vivid' | 'faded' | 'tealOrange' | 'golden' | 'night';
 
@@ -79,6 +81,12 @@ export interface LookGrade {
   lut?: PackedLut;
   /** One colour's saturation, hue or light (services/hueCurves.ts), last. */
   hues?: HueCurves;
+  /** The camera it was filmed with, in its log (services/gradeBake.ts CAMERAS): made normal before anything else. */
+  camera?: string;
+  /** Shadows, midtones and highlights each by themselves, after the wheels and Adjust. */
+  log?: LogWheels;
+  /** Zones by how light they are, in stops, after Log. */
+  hdr?: HdrWheels;
 }
 
 /** A LUT as a look keeps it: its name, steps a side, and its table packed (services/colourTools.ts packLut). */
@@ -140,6 +148,8 @@ export interface VideoLook {
   window?:GradeWindow
   denoise?:number
   nodes?:GradeNode[];
+  /** The look as a graph of nodes (services/colourGraph.ts); then `look` and `grade` are only its first node's. */
+  graph?: ColourGraph;
   id: string;
   start: number;
   end: number;
@@ -237,6 +247,9 @@ export const normalizeGrade = (raw: unknown): LookGrade => {
     ...(cleanCurves(g.curves) && { curves: cleanCurves(g.curves) }),
     ...(isPackedLut(g.lut) && { lut: g.lut as PackedLut }),
     ...(cleanHues(g.hues) && { hues: cleanHues(g.hues) }),
+    ...(cameraOf(g.camera) && { camera: g.camera as string }),
+    ...(cleanLog(g.log) && { log: cleanLog(g.log) }),
+    ...(cleanHdr(g.hdr) && { hdr: cleanHdr(g.hdr) }),
   };
 };
 
@@ -296,12 +309,25 @@ export const gradeMath = (raw: LookGrade): LookMath => {
   return { matrix, slope, intercept, gamma };
 };
 
+const tables = new WeakMap<LookGrade, { strength: number; lut: PackedLut & { strength: number } }>();
+/** A grade's table, made once for as long as it is the same. */
+const tableOf = (raw: LookGrade, g: LookGrade, math: LookMath, strength: number) => {
+  const kept = tables.get(raw);
+  if (kept?.strength === strength) return kept.lut;
+  const data = gridOf(TABLE);
+  runGrade(g, math, data);
+  const lut = { ...packLut({ name: 'Grade', size: TABLE, data }), strength: round(strength) };
+  tables.set(raw, { strength, lut });
+  return lut;
+};
 /** The look at its strength: its sums mixed with no change. */
 const baseMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'strength'> & { grade?: LookGrade }): LookMath => {
   const def = lookDef(look);
   const full: LookMath = look === 'grade' ? gradeMath(grade ?? NEUTRAL_GRADE) : { matrix: def.matrix, slope: def.slope, intercept: def.intercept, gamma: [1, 1, 1] };
   const s = Math.min(1, Math.max(0, strength));
   const g = look === 'grade' && grade ? normalizeGrade(grade) : null;
+  // Log, HDR and a camera's log: no matrix and line can say them, so all of it is one table.
+  if (g && s > 0 && needsTable(g)) return { matrix: IDENTITY, slope: [1, 1, 1], intercept: [0, 0, 0], gamma: [1, 1, 1], lut: tableOf(grade!, g, full, s) };
   return {
     matrix: full.matrix.map((v, n) => round(IDENTITY[n] + s * (v - IDENTITY[n]))),
     slope: full.slope.map((v) => round(1 + s * (v - 1))),
@@ -316,13 +342,18 @@ const baseMath = ({ look, strength, grade }: Pick<VideoLook, 'look' | 'strength'
 /** The look showing at `t`: the last one on the lane that covers it. */
 const bakedGrades=new WeakMap<VideoLook['nodes'] & object,{base:string;math:LookMath}>()
 /** The look's sums, its picked colour and picture effects with them. */
-export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'key'|'fx'>):LookMath{
+export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'key'|'fx'|'graph'>):LookMath{
  const math=colourMath(v)
- const key=v.strength>0?cleanKey(v.key):undefined
+ // Each node of a graph has its own.
+ const key=v.strength>0&&!hasGraph(v)?cleanKey(v.key):undefined
  const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).filter(([k])=>k!=='blur').map(([k,a])=>[k,(a??0)*Math.min(1,v.strength)]))):undefined
  return key||fx?{...math,...(key&&{key:keyMath(key,Math.min(1,v.strength))}),...(fx&&{fx})}:math
 }
-function colourMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'>):LookMath{
+function colourMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'graph'>):LookMath{
+ if(v.graph&&hasGraph(v)){
+  const lut=graphTable(v.graph,v.strength)
+  return {...baseMath({look:'grade',strength:0}),...(lut&&{lut:{...lut,strength:1}})}
+ }
  const {hues,...base}=baseMath(v)
  const whole=hues?{...base,hues}:base
  if(!v.nodes?.some(n=>!n.bypass&&n.strength)||!v.strength)return whole
@@ -371,7 +402,7 @@ const cleanVersions = (l: Partial<VideoLook>): Pick<VideoLook, 'versions' | 'ver
   return versions.some(Boolean) || version > 0 ? { versions, version } : null;
 };
 /** The look's own settings, as a version keeps them. */
-export const versionOf = ({ look, strength, grade, key, fx, nodes, only }: LookVersion): LookVersion => ({ look, strength, ...(only && { only }), ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(nodes?.length && { nodes }) });
+export const versionOf = ({ look, strength, grade, key, fx, nodes, only, graph }: LookVersion): LookVersion => ({ look, strength, ...(graph && { graph }), ...(only && { only }), ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(nodes?.length && { nodes }) });
 /** The look with version `n` shown; what it was is kept in the version it leaves. A version never set starts as a copy of that. */
 export const showVersion = <T extends LookVersion & Pick<VideoLook, 'versions' | 'version'>>(look: T, n: number): T => {
   const now = look.version ?? 0;
@@ -379,7 +410,7 @@ export const showVersion = <T extends LookVersion & Pick<VideoLook, 'versions' |
   const kept = versionOf(look);
   const versions = Array.from({ length: LOOK_VERSIONS }, (_, i) => (i === now ? kept : look.versions?.[i] ?? null));
   const next = versions[n] ?? kept;
-  const { look: _l, strength: _s, grade: _g, key: _k, fx: _f, nodes: _n, only: _o, ...rest } = look;
+  const { look: _l, strength: _s, grade: _g, key: _k, fx: _f, nodes: _n, only: _o, graph: _h, ...rest } = look;
   return { ...rest, ...versionOf(next), versions, version: n } as T;
 };
 
@@ -397,9 +428,10 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     const nodes=Array.isArray(l.nodes)?l.nodes.slice(0,8).filter(n=>n&&IDS.has(n.look)&&n.look!=='grade').map(n=>({
       look:n.look,strength:Math.min(1,Math.max(0,Number(n.strength)||0)),hue:Math.max(0,Math.min(360,Number(n.hue)||0)),range:Math.max(1,Math.min(180,Number(n.range)||180)),bypass:!!n.bypass,parallel:!!n.parallel
     })):[]
+    const graph=l.graph?cleanGraph(l.graph):undefined
     const w=l.window
     const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.h>0?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.filter(p=>p&&[p.t,p.x,p.y].every(Number.isFinite)).slice(0,32).sort((a,b)=>a.t-b.t):undefined}:null
-    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...((l.only === 'person' || l.only === 'background') && { only: l.only, ...(l.showOnly === true && { showOnly: true }) }), ...(cleanVersions(l) ?? {}) });
+    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),...(graph?{graph}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...((l.only === 'person' || l.only === 'background') && { only: l.only, ...(l.showOnly === true && { showOnly: true }) }), ...(cleanVersions(l) ?? {}) });
   }
   return out.sort((a, b) => a.start - b.start);
 };
