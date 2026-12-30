@@ -3,6 +3,7 @@ import { KEY_SNAP, easeAt, keyIndexAt, withEase, withKey, withoutKey, type ClipK
 import { differs } from './InspectorCard';
 import { NumBox } from './TextLookSections';
 import { RowTail, type KeyControl } from './RowTail';
+import { filled } from './rangeFill';
 
 export { EASES, KeyEaseMenu, type KeyControl } from './RowTail';
 
@@ -116,6 +117,7 @@ export const KeyedRange: React.FC<{
       max={max}
       step={step}
       value={value}
+      style={filled(value, min, max)}
       onChange={(e) => onChange(Number(e.target.value))}
       // Keyed and the playhead off the clip: there is no frame to key.
       disabled={Boolean(keyed.blocked) && keyed.state !== 'none'}

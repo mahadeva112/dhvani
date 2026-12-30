@@ -10,6 +10,7 @@ import { paramsOf } from '../services/comp/effects';
 import type { Effect, Key, Prop } from '../services/comp/model';
 import { isExpr, isKeyed, propAt, sortKeys } from '../services/comp/value';
 import { MOST_EFFECTS, VIDEO_EFFECTS, effectUnit, newEffect } from '../services/videoEffects';
+import { filled } from './rangeFill';
 
 /*
  * Motion's effects on the video itself, in the Inspector: a clip's, or a
@@ -59,7 +60,7 @@ const Slider: React.FC<{ label: string; value: number; range: [number, number, n
       <span className={`ve-small w-[84px] shrink min-w-[52px] text-right text-[11px] truncate ${changed ? 'text-white' : 'text-slate-400'}`} title={label}>
         {label}
       </span>
-      <input type="range" min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} onChange={(e) => onChange(Number(e.currentTarget.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-400'}`} />
+      <input type="range" style={filled(value, Math.min(min, value), Math.max(max, value))} min={Math.min(min, value)} max={Math.max(max, value)} step={step} value={value} onChange={(e) => onChange(Number(e.currentTarget.value))} aria-label={label} className={`flex-1 min-w-[24px] h-[14px] ${changed ? 'accent-indigo-400' : 'accent-slate-400'}`} />
       <span className="w-[58px] h-[22px] shrink-0 px-1.5 rounded-[2px] border border-black bg-[#0c0d0f] text-right font-mono text-[13px] leading-[20px] tabular-nums truncate text-slate-300">{Math.round(value * 100) / 100}</span>
     </label>
     {tail}

@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { wheelColor, wheelPlace } from '../services/colourTools';
 import { NEUTRAL_GRADE, type GradeWheel, type LookGrade } from '../services/videoLooks';
+import { filled } from './rangeFill';
 
 /*
  * Primaries as Resolve's colour wheels: Lift, Gamma, Gain and Offset. The
@@ -86,7 +87,7 @@ const Wheel: React.FC<{ def: (typeof WHEELS)[number]; value: GradeWheel; onChang
           const y = Math.sin(rad) * sat + step[1];
           onChange({ color: wheelColor(((Math.atan2(y, x) * 180) / Math.PI + 360) % 360, Math.hypot(x, y)) });
         }}
-        className="relative w-full max-w-[104px] aspect-square rounded-full touch-none cursor-crosshair focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+        className="relative w-full max-w-[var(--wheel,104px)] aspect-square rounded-full touch-none cursor-crosshair focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
         style={{ background: `radial-gradient(circle closest-side, #17181b 0 86%, transparent 87%), ${RING}` }}
       >
         <span aria-hidden="true" className="absolute left-[8%] right-[8%] top-1/2 h-px bg-white/10" />
@@ -103,11 +104,12 @@ const Wheel: React.FC<{ def: (typeof WHEELS)[number]; value: GradeWheel; onChang
         max={def.max}
         step={0.01}
         value={value.master}
+        style={filled(value.master, def.min, def.max)}
         onChange={(e) => onChange({ master: Number(e.target.value) })}
         onDoubleClick={() => onChange({ master: def.none })}
         aria-label={`${def.label} master`}
         title={`${def.label} master: lighter or darker · double-click for none`}
-        className="w-full max-w-[120px] h-[14px] accent-slate-300"
+        className="w-full max-w-[calc(var(--wheel,104px)+16px)] h-[14px] accent-slate-300"
       />
       <span className="font-mono text-[11px] leading-none tabular-nums text-slate-400">{value.master.toFixed(2)}</span>
     </div>
@@ -115,8 +117,8 @@ const Wheel: React.FC<{ def: (typeof WHEELS)[number]; value: GradeWheel; onChang
 };
 
 /** The four wheels: two by two in the Inspector, four across in the wide Colour panel. */
-export const GradeWheels: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void; wide?: boolean }> = ({ grade, onChange, wide = false }) => (
-  <div className={`grid ${wide ? 'grid-cols-4 gap-3' : 'grid-cols-2 gap-x-3 gap-y-3'}`}>
+export const GradeWheels: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) => void; wide?: boolean; /** The Color page's: the wheels as large as its height allows. */ tall?: boolean }> = ({ grade, onChange, wide = false, tall = false }) => (
+  <div className={`grid ${tall ? '[--wheel:clamp(104px,calc(28vh-128px),168px)]' : ''} ${wide ? 'grid-cols-4 gap-3' : 'grid-cols-2 gap-x-3 gap-y-3'}`}>
     {WHEELS.map((w) => (
       <Wheel key={w.key} def={w} value={grade[w.key]} onChange={(patch) => onChange({ ...grade, [w.key]: { ...grade[w.key], ...patch } })} />
     ))}

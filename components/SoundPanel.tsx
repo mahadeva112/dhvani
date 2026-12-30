@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Activity, AudioLines, AudioWaveform, Columns2, Ear, Film, Music, RotateCcw, SlidersHorizontal, X } from 'lucide-react';
+import { Activity, AudioLines, AudioWaveform, Columns2, Ear, Film, Music, Minimize2, RotateCcw, SlidersHorizontal } from 'lucide-react';
 import { COMP_START } from '../server/lib/soundMix.js';
 import { LOUDNESS_OPTIONS, keepExportSettings, readExportSettings, type ExportLoudness } from '../services/exportPresets';
 import { loudnessLog } from '../services/soundMonitor';
@@ -437,23 +437,40 @@ export const SoundPanel: React.FC<SoundProps> = (props) => (
   </div>
 );
 
-/** Wide: the mixer and the picked track's parts side by side under the picture. */
-export const SoundDeck: React.FC<SoundProps & { mixer: React.ReactNode; onClose: () => void }> = ({ mixer, onClose, ...props }) => (
-  <section aria-label="Mix" className="shrink-0 h-[236px] [@media(max-height:760px)]:h-[212px] flex border-t border-black bg-slate-900 overflow-x-auto overflow-y-hidden custom-scrollbar">
-    <div className="shrink-0 flex flex-col border-r border-black">
-      <div className="h-7 shrink-0 flex items-center gap-1 px-2 text-[12px] font-semibold text-slate-100">
-        <span className="flex-1">Mixer</span>
-        <button type="button" onClick={onClose} title="Close the wide Mix panel" aria-label="Close the wide Mix panel" className="w-6 h-6 rounded grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 cursor-default">
-          <X className="w-3.5 h-3.5" />
-        </button>
+/** Audio › Mix as a page of its own (2026-12-30): the picked track's parts side by side, over the sound's tracks and the mixer. */
+export const SoundPage: React.FC<SoundProps & { pages: { id: string; label: string }[]; page: string; onPage: (id: string) => void; onClose: () => void }> = ({ pages, page, onPage, onClose, ...props }) => (
+  <section aria-label="Sound" className="vs-sound flex-1 min-w-0 flex flex-col bg-slate-900 border-r border-black">
+    <div className="vphead h-7 shrink-0 flex items-center gap-3 pl-2.5 pr-1 bg-slate-950/60 border-b border-black min-w-0">
+      <div role="tablist" aria-label="Audio" className="flex gap-0.5">
+        {pages.map((p) => (
+          <button key={p.id} type="button" role="tab" aria-selected={p.id === page} onClick={() => onPage(p.id)} className={`px-2 rounded text-[11px] cursor-default ${p.id === page ? 'text-white font-semibold' : 'text-slate-400 hover:text-slate-100'}`}>
+            {p.label}
+          </button>
+        ))}
       </div>
-      <div className="flex-1 min-h-0 flex">{mixer}</div>
+      <span className="flex-1" />
+      <div role="tablist" aria-label="Track" className="flex gap-0.5">
+        {SOUND_CHOICES.map((c) => (
+          <button key={c.id} type="button" role="tab" aria-selected={props.track === c.id} title={c.hint} onClick={() => props.onTrack(c.id)} className={`px-2.5 rounded text-[11px] cursor-default ${props.track === c.id ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-100'}`}>
+            {c.label}
+            {props.mix.sound?.[c.id] && <span aria-label="has sound settings" className="inline-block w-1 h-1 ml-1 mb-0.5 rounded-full bg-indigo-400" />}
+          </button>
+        ))}
+      </div>
+      <div className="w-[168px] shrink-0">
+        <HearSwitch withEffects={props.withEffects} onWithEffects={props.onWithEffects} />
+      </div>
+      <button type="button" onClick={onClose} title="Back to the narrow panel beside the picture" aria-label="Back to the narrow panel" className="w-6 rounded grid place-items-center text-slate-400 hover:text-white cursor-default">
+        <Minimize2 className="w-3.5 h-3.5" />
+      </button>
     </div>
-    {partsOf(props, true).map(({ id, body }) => (
-      <div key={`${props.track}-${id}`} className="flex-1 min-w-[232px] p-1.5 flex flex-col gap-2 [&>*]:shrink-0 border-r border-black last:border-r-0 overflow-y-auto custom-scrollbar">
-        {body}
-      </div>
-    ))}
+    <div className="flex-1 min-h-0 flex overflow-x-auto overflow-y-hidden custom-scrollbar">
+      {[...partsOf(props, true), ...(props.track === 'master' ? [] : [{ id: 'loudness', body: <LoudnessCard wide /> }])].map(({ id, body }) => (
+        <div key={`${props.track}-${id}`} className={`${id === 'eq' ? 'flex-[1.4]' : 'flex-1'} min-w-[224px] p-1.5 flex flex-col gap-2 [&>*]:shrink-0 border-r border-black last:border-r-0 overflow-y-auto custom-scrollbar`}>
+          {body}
+        </div>
+      ))}
+    </div>
   </section>
 );
 

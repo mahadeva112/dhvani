@@ -1,6 +1,6 @@
 import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
-import { ArrowLeftToLine, ArrowRightToLine, Contrast, Plus, RotateCcw, Scan, Trash2, X } from 'lucide-react';
+import { ArrowLeftToLine, ArrowRightToLine, Contrast, Minimize2, Plus, RotateCcw, Scan, Trash2 } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
 import { GradeWheels, neutralWheels, wheelsChanged } from './GradeWheels';
@@ -73,25 +73,25 @@ const PrimariesReset: React.FC<{ grade: LookGrade; onChange: (grade: LookGrade) 
  * wheels, its curves and the scopes side by side under the picture. It opens
  * from the Color panel and closes again; the same settings as the Inspector's.
  */
-export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: VideoLook) => void; onAddGrade: () => void; onClose: () => void; scopes: React.ReactNode }> = ({ look, onChange, onAddGrade, onClose, scopes }) => {
+export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: VideoLook) => void; onAddGrade: () => void; onClose: () => void; scopes: React.ReactNode; /** More room: the timeline is away. */ tall?: boolean; timeline: boolean; onTimeline: () => void }> = ({ look, onChange, onAddGrade, onClose, scopes, tall = false, timeline, onTimeline }) => {
   const grade = look?.look === 'grade' ? normalizeGrade(look.grade) : null;
   const set = (next: LookGrade) => look && onChange({ ...look, grade: next });
   const head = 'h-7 shrink-0 flex items-center gap-1 text-[12px] font-semibold text-slate-100';
   return (
-    <section aria-label="Color" className="shrink-0 h-[236px] [@media(max-height:760px)]:h-[212px] flex border-t border-black bg-slate-900 overflow-x-auto overflow-y-hidden custom-scrollbar">
+    <section aria-label="Color" className={`thin-sliders shrink-0 ${tall ? 'h-[clamp(212px,28vh,300px)]' : 'h-[236px] [@media(max-height:760px)]:h-[212px]'} flex border-t border-black bg-slate-900 overflow-x-auto overflow-y-hidden custom-scrollbar`}>
       {grade ? (
         <>
-          <div className="flex-[2.3] min-w-[400px] flex flex-col px-3 border-r border-black">
+          <div className="flex-[2.3] min-w-[330px] flex flex-col px-3 border-r border-black">
             <div className={head}>
               <span className="flex-1">Primaries</span>
               <PrimariesReset grade={grade} onChange={set} />
             </div>
-            <GradeWheels grade={grade} onChange={set} wide />
+            <GradeWheels grade={grade} onChange={set} wide tall={tall} />
           </div>
-          <div className="flex-1 min-w-[236px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
+          <div className="flex-1 min-w-[196px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
             <CurvesCard curves={grade.curves} onChange={(curves) => set({ ...grade, curves })} wide />
           </div>
-          <div className="flex-1 min-w-[236px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
+          <div className="flex-1 min-w-[196px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
             <HueCurvesCard hues={grade.hues} onChange={(hues) => set({ ...grade, hues })} wide />
           </div>
         </>
@@ -103,11 +103,14 @@ export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: Vid
           </button>
         </div>
       )}
-      <div className="flex-1 min-w-[240px] flex flex-col pl-2 pr-1 pb-2">
+      <div className="flex-1 min-w-[200px] flex flex-col pl-2 pr-1 pb-2">
         <div className={head}>
           <span className="flex-1 pl-1">Scopes</span>
-          <button type="button" onClick={onClose} title="Close the wide Color panel" aria-label="Close the wide Color panel" className="w-6 h-6 rounded grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 cursor-default">
-            <X className="w-3.5 h-3.5" />
+          <button type="button" aria-pressed={timeline} onClick={onTimeline} title={timeline ? 'V1 shot by shot in the timeline’s place' : 'Show the timeline here too'} className={`h-6 px-2 rounded text-[11px] font-normal cursor-default ${timeline ? 'bg-white/10 text-white' : 'text-slate-400 hover:text-white'}`}>
+            Timeline
+          </button>
+          <button type="button" onClick={onClose} title="Back to the narrow panel beside the picture" aria-label="Back to the narrow panel" className="w-6 h-6 rounded grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 cursor-default">
+            <Minimize2 className="w-3.5 h-3.5" />
           </button>
         </div>
         <div className="flex-1 min-h-0">{scopes}</div>
