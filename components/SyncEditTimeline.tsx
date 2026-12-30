@@ -55,6 +55,7 @@ import {
   FoldVertical,
   UnfoldVertical,
   Spline,
+  Metronome,
 } from 'lucide-react';
 import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineGrid, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { timecodeFps } from '../services/timecode';
@@ -76,6 +77,9 @@ import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services
 import { scrubSoundOn, setScrubSound, useScrubSound } from '../services/scrubSound';
 import type { CacheSpan } from '../services/renderCache';
 import { CacheLine } from './CacheLine';
+import { BeatLine } from './BeatLine';
+import { useBeats } from './useBeats';
+import type { BeatMark } from '../services/musicBeats';
 import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, TRACK_TONES, clipColoursOf, hueOf, mixHex, type TrackTone, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -265,9 +269,11 @@ const SLIDER_MIN_SECONDS = 0.1;
 const ZOOM_OUT_PAST = 4;
 
 /** What an edge can snap to: an original line's start or end, another line's edge, or the playhead. */
-type SnapKind = 'start' | 'end' | 'edge' | 'playhead';
+type SnapKind = 'start' | 'end' | 'edge' | 'playhead' | 'beat';
 type SnapTarget = { t: number; kind: SnapKind; label: string };
 const ANY_SNAP: SnapKind[] = ['start', 'end', 'edge', 'playhead'];
+/** A sound of the user's own lands on the beats too; the dub's lines keep to the speech. */
+const snapsOf = (kinds: SnapKind[], clip: boolean): SnapKind[] => (clip ? [...kinds, 'beat'] : kinds);
 
 /** Keeps a drag following the pointer outside the lane; a pointer already gone still drags over the lane. */
 const capture = (e: React.PointerEvent<HTMLElement>) => {
@@ -1851,6 +1857,8 @@ export interface DubLineActions {
   allPicked: () => boolean;
   /** Where each part of the dub plays, for other tracks' clips to land on. */
   spans: () => { start: number; end: number }[];
+  /** The marks of the music's beats, for the magnet of the video's clips. */
+  beats: () => BeatMark[];
   /** Everything picked and dragged from `clientX`: the whole timeline moves, by the project's lead-in. */
   leadDrag: (clientX: number, onClick?: () => void) => void;
   /**
@@ -2953,6 +2961,9 @@ export const SyncEditTimeline: React.FC<{
     });
     return list;
   }, [baseReport]);
+  /** The music's beats, on the ruler and for the magnet: of the tracks whose menu turned them on. */
+  const beatClips = useMemo(() => chunks.flatMap((c) => (c.file && trackOfLane(c.lane) ? [{ track: trackOfLane(c.lane)!, file: c.file.id, part: c.part }] : [])), [chunks]);
+  const beats = useBeats(beatClips, tracks, audio?.buffers);
   const laneRef = useRef<HTMLDivElement>(null);
   /** The rows of tracks above the Original and above the dub; the dub's own row is laneRef. */
   const topRowRef = useRef<HTMLDivElement>(null);
@@ -3001,6 +3012,9 @@ export const SyncEditTimeline: React.FC<{
     const width = laneRef.current?.getBoundingClientRect().width || 1;
     const reach = (SNAP_PX / width) * windowSeconds;
     const targets: SnapTarget[] = [...snapTargets, { t: currentTime, kind: 'playhead', label: 'playhead' }];
+    // Not on the beats of the clip that is dragged: they go with it.
+    const goes = (id: string | undefined) => id !== undefined && (typeof skip === 'string' ? id === skip : skip.has(id));
+    for (const b of beats.marks) if (!goes(b.part)) targets.push({ t: b.t, kind: 'beat', label: b.bar ? 'bar' : 'beat' });
     for (const c of chunks) {
       if ((typeof skip === 'string' ? c.part.id === skip : skip.has(c.part.id)) || c.part.muted) continue;
       targets.push({ t: c.part.start, kind: 'edge', label: `line ${c.label} start` }, { t: partEnd(c.part), kind: 'edge', label: `line ${c.label} end` });
@@ -3643,8 +3657,8 @@ export const SyncEditTimeline: React.FC<{
       const hit = snapNear(
         [
           { t: part.start + dt + onset, kinds: ['start', 'playhead'] },
-          { t: part.start + dt, kinds: ['edge', 'playhead'] },
-          { t: partEnd(part) + dt, kinds: ['edge', 'end'] },
+          { t: part.start + dt, kinds: snapsOf(['edge', 'playhead'], Boolean(chunk.file)) },
+          { t: partEnd(part) + dt, kinds: snapsOf(['edge', 'end'], Boolean(chunk.file)) },
         ],
         new Set(d.group.map((c) => c.part.id))
       );
@@ -3697,7 +3711,7 @@ export const SyncEditTimeline: React.FC<{
         : undefined;
       if (near) snapped = near;
       else {
-        const hit = snapNear([{ t: cut, kinds: ANY_SNAP }], new Set([a.id, right.part.id]));
+        const hit = snapNear([{ t: cut, kinds: snapsOf(ANY_SNAP, Boolean(chunk.file)) }], new Set([a.id, right.part.id]));
         if (hit) snapped = hit;
       }
       const wanted = snapped ? snapped.at : cut;
@@ -3718,7 +3732,7 @@ export const SyncEditTimeline: React.FC<{
       const parts = partsOf(base, line, rate);
       const beside = partsBeside(parts, part);
       const own = new Set(d.alone ? [] : [...beside.before, ...beside.after].map((p) => p.id));
-      const hit = snapNear([{ t: edge0 + dt, kinds: ANY_SNAP }], part.id);
+      const hit = snapNear([{ t: edge0 + dt, kinds: snapsOf(ANY_SNAP, Boolean(chunk.file)) }], part.id);
       const pulled = pullEdge(parts, part.id, side, edge0 + dt + (hit?.delta ?? 0), { ...roomOf(part.id, d.among, own), seconds: lineSeconds(chunk) }, d.alone);
       if (!pulled) return;
       next = withParts(base, chunk.key, pulled.parts);
@@ -3738,7 +3752,7 @@ export const SyncEditTimeline: React.FC<{
       const span = part.to - part.from;
       const { lo, hi } = roomOf(part.id, d.among);
       const right = zone === 'stretchRight';
-      const hit = snapNear([{ t: (right ? partEnd(part) : part.start) + dt, kinds: ANY_SNAP }], part.id);
+      const hit = snapNear([{ t: (right ? partEnd(part) : part.start) + dt, kinds: snapsOf(ANY_SNAP, Boolean(chunk.file)) }], part.id);
       const moved = (right ? partEnd(part) : part.start) + dt + (hit?.delta ?? 0);
       const length = right ? Math.min(hi, moved) - part.start : partEnd(part) - Math.max(lo, moved);
       const speed = Math.round(clamp(span / Math.max(MIN_PART_SECONDS, length), MIN_EDIT_RATE, MAX_EDIT_RATE) * 1000) / 1000;
@@ -4830,6 +4844,16 @@ export const SyncEditTimeline: React.FC<{
     pickHead(made.copy.id);
     say(`${made.copy.name} is under it. Undo takes it away.`);
   };
+  /** The beats of a track's music on the ruler, on or off. */
+  const markBeats = (id: string) => {
+    const track = trackById.get(id);
+    if (!track) return;
+    const { beats: was, ...rest } = track;
+    commit(committed, was ? `Beat marks off: ${track.name}` : `Beat marks: ${track.name}`, tracks.map((t) => (t.id !== id ? t : was ? rest : { ...rest, beats: true })));
+    if (was) return say('Beat marks taken off.');
+    say(`Reading the beat of ${track.name}…`);
+    void beats.read(id).then((r) => say(r.bpm ? `${track.name}: ${r.bpm} beats a minute. The marks are on the ruler${snap ? ', and the magnet holds there' : ''}.` : r.clips ? `No steady beat was found in ${track.name}, so there are no marks.` : `${track.name} has no sound on it yet: its beats are marked when it does.`));
+  };
   const tintTracks = (ids: string[], tint: string | null) =>
     commit(
       committed,
@@ -4969,7 +4993,7 @@ export const SyncEditTimeline: React.FC<{
     const lane = inside && overLanes(clientY) ? laneNames[laneAt(clientY)] : undefined;
     const track = lane ? trackOfLane(lane) : null;
     const raw = inside ? Math.max(0, timeAt(clientX)) : currentTime;
-    const hit = inside ? snapNear([{ t: raw, kinds: ['playhead', 'edge', 'start'] }], new Set()) : null;
+    const hit = inside ? snapNear([{ t: raw, kinds: ['playhead', 'edge', 'start', 'beat'] }], new Set()) : null;
     return { track, at: Math.max(0, raw + (hit?.delta ?? 0)), snapped: inside ? hit?.label ?? null : 'playhead' };
   };
   const draggingFiles = (e: React.DragEvent) =>
@@ -5092,6 +5116,7 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Add track above', icon: <ArrowUp className={icon} />, run: () => addTrack(id, 'above') },
       { label: 'Duplicate track', icon: <CopyPlus className={icon} />, run: () => copyTrack(id) },
       { label: 'Rename', shortcut: 'F2', icon: <Pencil className={icon} />, run: () => setRenamingTrack(id) },
+      { label: trackById.get(id)?.beats ? 'Beat marks: take off' : 'Beat marks on the ruler', icon: <Metronome className={icon} />, run: () => markBeats(id) },
       'rule',
     ];
     const up = stepSlot(id, -1);
@@ -6030,6 +6055,7 @@ export const SyncEditTimeline: React.FC<{
       unpick: () => setSelected(null),
       selectAll: () => act.selectAll(),
       allPicked: allLinesPicked,
+      beats: () => beats.marks,
       spans: () => chunks.filter((c) => !c.file && !c.part.muted).map((c) => ({ start: c.part.start, end: partEnd(c.part) })),
       leadDrag: startLeadDrag,
       shiftUnder: (spans, by, before) => {
@@ -7555,6 +7581,7 @@ export const SyncEditTimeline: React.FC<{
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
             <TimelineRuler zoom={zoom} marks timecode onSeek={(t) => onSeek(clamp(t, zoom.start, zoom.extent))} />
+            {beats.marks.length > 0 && <BeatLine marks={beats.marks} zoom={zoom} ahead={ahead} behind={behind} low={Boolean(videoBridge?.cache?.length)} />}
             {videoBridge?.cache && videoBridge.cache.length > 0 && <CacheLine spans={videoBridge.cache} zoom={zoom} ahead={ahead} behind={behind} />}
             {onMarkersChange && (
               <div ref={zoom.strip} className="absolute inset-0 pointer-events-none">

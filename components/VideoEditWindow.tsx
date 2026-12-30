@@ -2933,6 +2933,7 @@ export const VideoEditWindow: React.FC<{
   };
   snapMarks.current = () => [
     ...(markers ?? []).map((m) => ({ t: m.time, name: 'marker' })),
+    ...(dubActions.current?.beats() ?? []).map((b) => ({ t: b.t, name: b.bar ? 'bar' : 'beat' })),
     ...v1CutTimes.map((t) => ({ t, name: 'V1 cut' })),
     ...gaps.flatMap((g) => [{ t: g.start, name: 'V1 gap' }, { t: g.end, name: 'V1 gap' }]),
     { t: v1End, name: 'V1 end' },

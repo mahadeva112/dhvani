@@ -215,6 +215,8 @@ export interface AudioTrack {
   /** Mutes a video insert's audio in playback and in the exported mix. */
   muted?: boolean;
   videoInsertId?: string;
+  /** Its music's beats are marked on the ruler, and the magnet holds there. */
+  beats?: boolean;
 }
 
 /** A file dropped on the timeline, kept with the project as it came. */
