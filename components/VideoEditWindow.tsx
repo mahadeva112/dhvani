@@ -8532,7 +8532,7 @@ export const VideoEditWindow: React.FC<{
               soundPage ? { value: soundTracks, onChange: setSoundTracks } : { value: trackView, onChange: setTrackView },
               { foot: aiLane, cache: cacheLine, openOn: storyOpen && trim ? { start: trim.start, end: trim.end } : null,
                 // On the Sound page the timeline has all the room under the page's top: the tracks go by that, as when it is dragged.
-                room: { body: bodyTall, stage: MIN_STAGE_HEIGHT, dragged: timelineDragged || soundPage, onFit: fitTimelineToTracks },
+                room: { body: bodyTall, stage: MIN_STAGE_HEIGHT, dragged: timelineDragged || soundPage, byPage: soundPage, onFit: fitTimelineToTracks },
                 blade, setBlade, bladeT, bladeMarks: () => v1EdgeMarks.current(),
                 cutAll: whole && ((t) => wholeOps.current.cutAll(t)),
                 trimLine: trimCut && roundPlay === null ? trimLine : null,

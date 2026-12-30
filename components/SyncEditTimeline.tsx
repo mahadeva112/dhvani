@@ -1896,7 +1896,7 @@ export interface VideoTimelineBridge {
   sourceOver?: (clock: LaneClock) => React.ReactNode;
   onPicked: (line: PickedDubLine | null) => void;
   /** The room Video edit has for the tracks: its height with the picture's (`body`), the least the picture keeps, and whether the border between them was dragged (then the tracks fit what that leaves). `onFit` lets it go again. */
-  room?: { body: number; stage: number; dragged: boolean; onFit: () => void };
+  room?: { body: number; stage: number; dragged: boolean; /** `dragged` is the page's doing (the Sound page gives the timeline all under its top), not the user's. */ byPage?: boolean; onFit: () => void };
   /** Filled in by the timeline on each draw. */
   actions: { current: DubLineActions | null };
   /** How the video's clips are drawn on their tracks (stills all along, the ends only, the name): picked in View options. */
@@ -2642,7 +2642,7 @@ export const SyncEditTimeline: React.FC<{
     watch.observe(root);
     return () => watch.disconnect();
   }, [compactVideo]);
-  const sizedByHand = Boolean(fitNow) && (Boolean(roomGiven?.dragged) || captionsPx !== null || heights[DIVIDER_KEY] !== undefined || fitting.some((t) => t.kept !== undefined));
+  const sizedByHand = Boolean(fitNow) && (Boolean(roomGiven?.dragged && !roomGiven.byPage) || captionsPx !== null || heights[DIVIDER_KEY] !== undefined || fitting.some((t) => t.kept !== undefined));
   /** Every track in sight again: what was sized by hand let go. */
   const fitAllTracks = () => {
     const next = { ...heightsRef.current };
