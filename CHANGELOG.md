@@ -7,6 +7,16 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 2: the timeline
+
+- **Other files on V1.** Drop a video or a picture on V1, or drag a clip down from V2: it lies over the video there, or fills an empty stretch of it. The video is only covered: move the clip and its picture is back, and the dub, the captions and the original's sound are never touched. Clips on V1 trim, cut, fade and dissolve as on V2, and share one sound track.
+- **Click a track's number, and new video goes there** (V1, V2…): Insert, Overwrite, and what is added from the Library or the bin. **Insert on V1** opens the video at the playhead and moves everything after it on, the dub and captions with it; **Shift + Delete** closes it up again. One step to undo.
+- **Your own shortcuts.** Shortcuts › Your keys: a keyboard that shows what every key does, any key for any of 66 commands, and the keys of Premiere Pro or Final Cut Pro at once. Tooltips and menus show your keys.
+- **Beat marks.** Right-click a music track › Beat marks on the ruler: its beats, the ones that open a bar longer, and the magnet holds clips there. Nothing is marked where there is no steady beat.
+- **Smart bins of your own.** Media › ⋯ › New smart bin: files that fit your rules (kind, name, length, size, shape, used or not, age…), kept for every project on this computer.
+- Fit to Fill puts a clip into a gap of V1 on V1 itself. In DaVinci Resolve the other files on V1 come in on V2, over V1, and the tracks above are one higher.
+- A fade of V1 keeps its 10 bits in a 10-bit H.265 or ProRes file (it was worked out in 8).
+
 ### Video edit nearer to DaVinci Studio, step 1: smoother, and pages of its own for Color and Sound
 
 - **60 pictures a second with clips over V1.** Chrome slows the whole page to 30 when two videos play in sight, however small. A clip on V2 and up now plays hidden and is drawn on a canvas; the longest wait between two pictures went from 67 ms to 17.

@@ -410,12 +410,23 @@ const mapLooks = (looks: NonNullable<BatchJob['videoLooks']>, map: TimeMap) => {
 };
 
 /** Clips over V1 after a map, none over another on its track (one with no room goes a track up). */
-/** `all` off (Link off): only the clips on V1 itself, which go where V1 goes; one whose stretch is taken off stays. */
+/**
+ * A clip of another file on V1 is a piece of V1 by itself: it goes whole, and
+ * stays when the video under it is taken off, there or where that closes up.
+ */
+const placeOnV1 = (map: TimeMap, start: number, end: number) => {
+  const { by, end: past } = mostlyIn(map, start, end);
+  const next = by === null ? map.find((r) => r.by !== null && r.start >= past - 1e-6) : undefined;
+  const closed = next && next.by! < 0 ? next.start + next.by! : null;
+  const to = by !== null ? start + by : closed ?? start;
+  return { start: ms(Math.max(0, to)), end: ms(Math.max(0, to) + end - start), cut: 0 };
+};
+/** `all` off (Link off): only the clips on V1 itself, which go where V1 goes. */
 const mapClips = (clips: VideoInsert[], map: TimeMap, limit: number, locked: number[], all: boolean): VideoInsert[] => {
   const moved = clips.flatMap((clip) => {
     if (locked.includes(insertTrack(clip)) || (!all && insertTrack(clip) !== 1)) return [clip];
-    const end = videoInsertEnd(clip, all ? limit : Infinity);
-    const to = placeOver(map, clip.start, end) ?? (all ? null : { start: clip.start, end, cut: 0 });
+    const end = videoInsertEnd(clip, insertTrack(clip) === 1 ? Infinity : limit);
+    const to = insertTrack(clip) === 1 ? placeOnV1(map, clip.start, end) : placeOver(map, clip.start, end);
     if (!to || to.end - to.start < 0.1) return [];
     const same = Math.abs(to.end - to.start - (end - clip.start)) < 1e-3;
     if (same) return [to.start === clip.start ? clip : { ...clip, start: to.start }];

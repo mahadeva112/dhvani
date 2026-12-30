@@ -680,6 +680,9 @@ test('V1 fades: on its own picture under the clips, and the video is not copied'
   const clip = { file: 'c.mp4', start: 1, end: 3, from: 0, width: 640, height: 360, ...insertSettings({}) };
   const graph = (more) => { const a = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', inserts: [clip], v1Fades: fades, duration: 12, width: 640, height: 360, encoder: { args: ['-c:v', 'libx264'] }, output: 'o.mp4', ...more }); return a[a.indexOf('-filter_complex') + 1]; };
   assert.ok(graph().indexOf('[v1faded]') < graph().indexOf('overlay'));
+  // A 10-bit file has its 10 bits before the picture darkens.
+  assert.match(graph({ encoder: { args: ['-c:v', 'libx265'], pix: 'yuv420p10le' } }), /\[base\]format=yuv420p10le\|[^,]*,fade=/);
+  assert.match(graph(), /\[base\]fade=/);
   // V1 off has no picture to fade.
   assert.ok(!graph({ blank: true }).includes('v1faded'));
   assert.throws(() => v1FadeSettings('all'), /fades on V1/);

@@ -85,6 +85,10 @@ test("V1 rearranged takes its clips along with Link off; a clip over a piece tak
   assert.deepEqual(at(arrangeV1(job, openMap(5, 2), off).videoInserts), [['on', 12, 6, 1], ['over', 2, 3, 1], ['up', 20, 2, 2]]);
   assert.deepEqual(at(arrangeV1(job, liftMap(0, 10), off).videoInserts), at(job.videoInserts));
   assert.deepEqual(at(arrangeV1(job, rippleMap(0, 1), off).videoInserts)[0], ['on', 9, 6, 1]);
+  // Link on: what is on V2 over the piece goes with it, a clip on V1 does not; closed up, it is where the piece was.
+  const under = { ...job, videoInserts: [clip('over', 2, 3), clip('up', 3, 2, 2)] } as typeof job;
+  assert.deepEqual(at(arrangeV1(under, liftMap(0, 10), { ...off, link: true }).videoInserts), [['over', 2, 3, 1]]);
+  assert.deepEqual(at(arrangeV1({ ...job, videoInserts: [clip('over', 18, 3)] } as typeof job, rippleMap(16, 26), { ...off, link: true }).videoInserts), [['over', 16, 3, 1]]);
 });
 
 test('a dragged piece goes round a clip on V1 as round another piece', () => {

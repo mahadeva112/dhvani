@@ -1375,7 +1375,8 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     // V1's own fades, under everything laid over it. Off or on a clear ground there is no picture to fade.
     const fading = blank || clear ? [] : v1FadeFilters(v1Fades, start);
     if (fading.length > 0) {
-      filters.push(`[base]${fading.join(',')}[v1faded]`);
+      // In 10 bits before it darkens: half-way down, 8 bits have half the shades left.
+      filters.push(`[base]${[...(deep ? ['format=yuv420p10le|yuv422p10le|yuv444p10le'] : []), ...fading].join(',')}[v1faded]`);
       picture = '[v1faded]';
     }
     // One that keeps its own colour goes on after the looks; with none on the video every clip keeps its place.
