@@ -83,6 +83,8 @@ import { copiedNow, fromElsewhere, setCopied, type CopiedPart, type CopiedStretc
 import { keepView, viewToRestore } from '../services/openProjects';
 import type { CopyDesk } from './copyDesk';
 import { alignTakeWords } from '../services/syncTakesService';
+import { KeyHint, KeysWindow } from './KeysWindow';
+import { hearOwnKeys } from '../services/ownKeys';
 import { dividerAt, fitTracks, roomForTracks, type FitTrack } from '../services/trackFit';
 import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
@@ -961,7 +963,7 @@ const ButtonTip: React.FC<{ label: string; shortcut?: string; hint?: string; up?
   >
     <span className="flex items-center gap-2 font-medium text-slate-100 whitespace-nowrap">
       {label}
-      {shortcut && <kbd className="ml-auto rounded border border-slate-600 bg-slate-800 px-1.5 font-mono text-[10.5px] text-slate-200">{shortcut}</kbd>}
+      <KeyHint keys={shortcut} className="ml-auto rounded border border-slate-600 bg-slate-800 px-1.5 font-mono text-[10.5px] text-slate-200" />
     </span>
     {hint && <span className="mt-0.5 block whitespace-normal text-slate-400">{hint}</span>}
   </span>
@@ -4847,6 +4849,8 @@ export const SyncEditTimeline: React.FC<{
     if (document.querySelector('.ms-root')) return false;
     return ![...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some((box) => !box.contains(rootRef.current));
   };
+  // The user's own keys, while a timeline is on screen.
+  useEffect(() => hearOwnKeys(), []);
   const headKeys = useRef<(e: KeyboardEvent) => void>(() => {});
   headKeys.current = (e) => {
     if (!takesHeadKey(e)) return;
@@ -8479,7 +8483,7 @@ export const SyncEditTimeline: React.FC<{
                 >
                   <span className={entry.danger ? 'text-rose-300' : 'text-slate-400'}>{entry.icon}</span>
                   {entry.label}
-                  {entry.shortcut && <kbd className="ml-auto font-mono text-[10.5px] text-slate-500">{entry.shortcut}</kbd>}
+                  <KeyHint keys={entry.shortcut} className="ml-auto font-mono text-[10.5px] text-slate-500" />
                 </button>
               )
             )}
@@ -8600,7 +8604,7 @@ export const SyncEditTimeline: React.FC<{
                             <button key={item.label} type="button" role="menuitem" onClick={() => runEntry(item)} className={`${row} text-slate-200`}>
                               <span className="text-slate-400">{item.icon}</span>
                               {item.label}
-                              {item.shortcut && <kbd className="ml-auto font-mono text-[10.5px] text-slate-500">{item.shortcut}</kbd>}
+                              <KeyHint keys={item.shortcut} className="ml-auto font-mono text-[10.5px] text-slate-500" />
                             </button>
                           )
                         )}
@@ -8613,7 +8617,7 @@ export const SyncEditTimeline: React.FC<{
                 <button key={entry.label} type="button" role="menuitem" onClick={() => runEntry(entry)} className={`${row} ${entry.danger ? 'text-rose-300' : 'text-slate-200'}`}>
                   <span className={entry.danger ? 'text-rose-400' : 'text-slate-400'}>{entry.icon}</span>
                   {entry.label}
-                  {entry.shortcut && <kbd className="ml-auto font-mono text-[10.5px] text-slate-500">{entry.shortcut}</kbd>}
+                  <KeyHint keys={entry.shortcut} className="ml-auto font-mono text-[10.5px] text-slate-500" />
                 </button>
               );
             })}
@@ -8660,65 +8664,34 @@ export const SyncEditTimeline: React.FC<{
         )}
 
       {/* Shortcuts, and how editing works */}
-      {showHelp &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4"
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) setShowHelp(false);
-            }}
-          >
-            <PageScrollLock />
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Shortcuts"
-              className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl shadow-black/60"
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Escape') {
-                  setShowHelp(false);
-                  rootRef.current?.focus({ preventScroll: true });
-                }
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <h4 className="text-[15px] font-semibold text-slate-100">Shortcuts</h4>
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => {
-                    setShowHelp(false);
-                    rootRef.current?.focus({ preventScroll: true });
-                  }}
-                  className="ml-auto h-8 px-3 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-white hover:bg-slate-800 cursor-default"
-                >
-                  Close
-                </button>
-              </div>
-              <p className="mt-2 text-[12.5px] leading-relaxed text-slate-400">
-                Click a line on the dub lane to pick it. Drag its middle to move it (past other lines, into any gap it fits), an edge to trim it (Alt: stretch), a top corner to fade it, its top edge up or down for gain; Alt + drag the
-                middle copies it (the line stays where it is, the copy goes where you drop it); Alt + Shift + drag slips the audio inside. With several lines picked, dragging one moves, fades or sets the gain of them all. To use the original's own voice (a laugh, a breath), drag across the Original lane to pick a stretch and drag it down onto the dub: all of it goes in, and dragged straight down it lands at its own time in the original.
-              </p>
-              <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-                {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, ...SHORTCUTS] : SHORTCUTS).map((section) => (
-                  <section key={section.title}>
-                    <h5 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{section.title}</h5>
-                    <dl className="flex flex-col">
-                      {section.keys.map(([keys, what]) => (
-                        <div key={what} className="flex items-baseline justify-between gap-4 border-b border-edge/80 py-1">
-                          <dt className="text-[12.5px] text-slate-300">{what}</dt>
-                          <dd className="shrink-0 font-mono text-[11.5px] text-indigo-200">{keys}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                ))}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      {showHelp && (
+        <KeysWindow
+          onClose={() => {
+            setShowHelp(false);
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <p className="mt-2 text-[12.5px] leading-relaxed text-slate-400">
+            Click a line on the dub lane to pick it. Drag its middle to move it (past other lines, into any gap it fits), an edge to trim it (Alt: stretch), a top corner to fade it, its top edge up or down for gain; Alt + drag the
+            middle copies it (the line stays where it is, the copy goes where you drop it); Alt + Shift + drag slips the audio inside. With several lines picked, dragging one moves, fades or sets the gain of them all. To use the original's own voice (a laugh, a breath), drag across the Original lane to pick a stretch and drag it down onto the dub: all of it goes in, and dragged straight down it lands at its own time in the original.
+          </p>
+          <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, ...SHORTCUTS] : SHORTCUTS).map((section) => (
+              <section key={section.title}>
+                <h5 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{section.title}</h5>
+                <dl className="flex flex-col">
+                  {section.keys.map(([keys, what]) => (
+                    <div key={what} className="flex items-baseline justify-between gap-4 border-b border-edge/80 py-1">
+                      <dt className="text-[12.5px] text-slate-300">{what}</dt>
+                      <dd className="shrink-0 font-mono text-[11.5px] text-indigo-200">{keys}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </KeysWindow>
+      )}
     </div>
   );
 };

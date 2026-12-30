@@ -4,6 +4,7 @@ import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
 import { timecodeFps } from '../services/timecode';
 import { FadeNote } from './V1Fades';
+import { KeyHint } from './KeysWindow';
 import { onV1, ownStretches, type Span, type V1Change } from '../services/v1Clips';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -2371,7 +2372,7 @@ export const PopupMenu: React.FC<{
                   {item.checked !== undefined ? item.checked && <span className="w-1.5 h-1.5 rounded-full bg-violet-300" /> : item.icon && <item.icon className="w-3.5 h-3.5" />}
                 </span>
                 <span className="flex-1">{item.label}</span>
-                {item.shortcut && <span className="text-[11px] text-slate-500">{item.shortcut}</span>}
+                <KeyHint keys={item.shortcut} className="font-sans text-[11px] text-slate-500" />
               </button>
             ))}
           </div>

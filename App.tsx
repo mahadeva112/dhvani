@@ -308,7 +308,7 @@ const captionsSettled = (job: BatchJob, updates: Partial<BatchJob>): BatchJob['s
 /** The user's own hand is on this change: it runs inside a click, a key or a drop (an answer of the backend is none of these). */
 const byHand = () => {
   const event = typeof window === 'undefined' ? undefined : window.event;
-  return Boolean(event?.isTrusted && /^(pointer|mouse|key|click|dblclick|input|change|drop|drag|paste|cut|contextmenu|submit)/.test(event.type));
+  return Boolean((event?.isTrusted || isOwnKey(event)) && /^(pointer|mouse|key|click|dblclick|input|change|drop|drag|paste|cut|contextmenu|submit)/.test(event.type));
 };
 
 /** Who makes a change to project `id` now: the AI app at work on it, the user while it works, or nobody to tell of (no AI app there). */
@@ -501,6 +501,7 @@ import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './s
 import { runsEnd, soundRuns, type TimeMap, piecesOf, runsOf } from './services/v1Runs';
 import { type ArrangeHow, arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
 import { changeOnV1, onV1, ownStretches } from './services/v1Clips';
+import { isOwnKey } from './services/ownKeys';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
