@@ -86,15 +86,19 @@ export const videoBitrate = (height, quality = 'standard') => {
 
 /**
  * What an export can be made as (pack 3, 2026-12-17): its file type and what it is called.
- * H.264 and H.265 in an MP4, ProRes in a MOV (a master for editing), VP9 in a WebM (the web).
+ * H.264, H.265 and AV1 in an MP4, ProRes and DNxHR in a MOV (masters for editing), VP9 in a WebM (the web).
  */
 export const EXPORT_CODECS = {
   h264: { ext: 'mp4', label: 'H.264' },
   h265: { ext: 'mp4', label: 'H.265' },
   h265x: { ext: 'mp4', label: 'H.265 10-bit' },
   prores: { ext: 'mov', label: 'ProRes 422' },
+  dnxhr: { ext: 'mov', label: 'DNxHR' },
+  av1: { ext: 'mp4', label: 'AV1' },
   vp9: { ext: 'webm', label: 'VP9' },
 };
+/** Masters for editing: their size is their own, and their sound is not squeezed. */
+const isMaster = (codec) => codec === 'prores' || codec === 'dnxhr';
 
 /** A codec asked for, or H.264 for anything else. */
 export const exportCodec = (raw) => (typeof raw === 'string' && Object.hasOwn(EXPORT_CODECS, raw) ? raw : 'h264');
@@ -114,7 +118,7 @@ export const exportFps = (raw) => {
 export const exportAudioArgs = (codec = 'h264', kbps = 256, sampleRate = 0) => {
   const bits = Math.min(320, Math.max(96, Math.round(Number(kbps) || 256)));
   const rate = [44100, 48000].includes(Number(sampleRate)) ? ['-ar', String(Number(sampleRate))] : [];
-  if (codec === 'prores') return ['-c:a', 'pcm_s24le', ...rate];
+  if (isMaster(codec)) return ['-c:a', 'pcm_s24le', ...rate];
   // Opus takes 48 kHz only.
   if (codec === 'vp9') return ['-c:a', 'libopus', '-b:a', `${bits}k`, '-ar', '48000'];
   return ['-c:a', 'aac', '-b:a', `${bits}k`, ...rate];
@@ -136,6 +140,11 @@ export const exportEncoderArgs = (encoder, rate, quality = 'standard', fixedRate
     return ['-preset', 'medium', ...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf)]), '-x265-params', 'log-level=error', '-tag:v', 'hvc1'];
   }
   if (encoder.name === 'prores_ks') return ['-profile:v', { high: '3', standard: '2', small: '1' }[quality] ?? '2', '-vendor', 'apl0'];
+  if (encoder.name === 'dnxhd') return ['-profile:v', { high: 'dnxhr_hqx', standard: 'dnxhr_hq', small: 'dnxhr_sq' }[quality] ?? 'dnxhr_hq'];
+  if (encoder.name === 'libaom-av1') {
+    const crf = { high: 26, standard: 31, small: 37 }[quality] ?? 31;
+    return [...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf), '-b:v', '0']), '-cpu-used', '7', '-row-mt', '1', '-tiles', '2x2', '-g', '250'];
+  }
   if (encoder.name === 'libvpx-vp9') {
     const crf = { high: 31, standard: 33, small: 36 }[quality] ?? 33;
     return [...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf), '-b:v', '0']), '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1'];
@@ -2033,7 +2042,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const clear = request.clear === true && blank && (codec === 'vp9' || codec === 'prores');
   const outFps = exportFps(request.fps);
   const mbps = Number(request.bitrateMbps);
-  const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
+  const fixedRate = !isMaster(codec) && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
@@ -2141,10 +2150,10 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
 
   // See-through: VP9 with its alpha, a keyframe a second so it scrubs in the preview.
-  const encoders = clear ? [codec === 'prores' ? { name: 'prores_ks', label: 'Processor', pix: 'yuva444p10le' } : { name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : await workingEncoders(codec);
+  const encoders = clear ? [codec === 'prores' ? { name: 'prores_ks', label: 'Processor', pix: 'yuva444p10le' } : { name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : (await workingEncoders(codec)).map((e) => (e.name === 'dnxhd' && quality !== 'high' ? { ...e, pix: 'yuv422p' } : e));
   if (encoders.length === 0) throw new ApiError(codec === 'h264' ? 'No video encoder works here.' : `This computer's ffmpeg cannot make ${formatLabel}: pick H.264.`, { status: 503, code: 'no_encoder' });
-  // H.265 and VP9 need about 60 % of H.264's bits for the same picture.
-  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'h265x' || codec === 'vp9' ? 0.6 : 1));
+  // H.265 and VP9 need about 60 % of H.264's bits for the same picture, AV1 half.
+  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'av1' ? 0.5 : codec === 'h265' || codec === 'h265x' || codec === 'vp9' ? 0.6 : 1));
   let lastError = null;
   for (const encoder of encoders) {
     onEncoder?.(encoder.label);

@@ -5,7 +5,7 @@ import { ExportPage, flipFile, pickFiles, useExportTicks, type ExportFile } from
 import { Choice, Group, More, Pick, Row, Switch, Tick } from './ExportParts';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, revealInArchive, useArchive } from '../services/archive';
 import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, splitVideoPath, type ExportQuality, type TrackStem, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
-import { AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, LOUDNESS_OPTIONS, cleanSettings, codecExt, describeSettings, keepExportSettings, readExportSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportLoudness, type ExportPreset, type ExportSettings } from '../services/exportPresets';
+import { isMasterCodec, AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, LOUDNESS_OPTIONS, cleanSettings, codecExt, describeSettings, keepExportSettings, readExportSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportLoudness, type ExportPreset, type ExportSettings } from '../services/exportPresets';
 import { TakenError, clearRun, startRun, stopRun, type Made } from '../services/exportRun';
 import { exportPlace, megabytes, type MakeAt } from '../services/exportPlace';
 import { addToQueue } from '../services/renderQueue';
@@ -475,7 +475,7 @@ export const VideoExportWindow: React.FC<{
     (dips.length > 0 ? `, ${dips.map((t) => (t === 'music' ? 'music' : 'original')).join(' and ')} dipping under speech` : '');
   const shape = framed ?? videoSize;
   const size = videoSize ? exportSize(framed ?? videoSize, heightOf(settings)) : null;
-  const proRes = settings.codec === 'prores';
+  const proRes = isMasterCodec(settings.codec);
   const one = several ? null : presets.find((p) => p.id === picked[0]) ?? null;
   const wantsReel = presets.some((p) => picked.includes(p.id) && p.shape === '9:16') && frame?.ratio !== '9:16';
   const described = `${describeSettings({ ...settings, burn })}`;

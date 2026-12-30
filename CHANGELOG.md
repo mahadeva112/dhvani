@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 5: AI
+
+- **Multicam follows who speaks.** Multicam › Follow who speaks finds whose camera is whose (by the cameras' own microphones, else by whose mouth moves), then makes the shots for the whole video from the script: a moment before the words, no cut for a "yes", no shot too short to see, everybody in sight when two talk at once, and away for a moment in a long speech. Change whose camera is whose, the shortest shot and the rest, and see the shots at once; Add cuts puts them on a track of their own. V1 itself is one of the cameras now.
+- **DNxHR and AV1** in Export: DNxHR in a MOV for Avid and television (High has 10 bits), AV1 in an MP4 for the smallest file.
+
 ### Video edit nearer to DaVinci Studio, step 4: sound
 
 - **Match the room.** A dub is recorded dry; the original was said in a hall, a room, a garden. Audio › Mix › Dub › Match the original hears both and makes the dub sound as if said there: its tone, how long the place rings, and its hush, each a slider of its own. Nothing is sent anywhere and nothing is on until asked for. For a voice on a sound track too, and by the lines round the playhead when the place changes.

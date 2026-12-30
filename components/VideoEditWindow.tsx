@@ -964,6 +964,8 @@ export const VideoEditWindow: React.FC<{
   /** Keys go to the Source viewer: the one picked of the two, or the one on screen with a single viewer. */
   const [dual,setDual]=useState(()=>localStorage.getItem('dhvani.edit.dual')==='on')
   const [angles,setAngles]=useState(false)
+  /** Who speaks when, for Multicam: the original's own times, which the picture shows. */
+  const angleLines=useMemo(()=>(script?.lines??[]).filter(l=>l.who).map(l=>({who:l.who,start:l.original[0]?.start??l.start,end:l.original[l.original.length-1]?.end??l.end})),[script])
   useEffect(()=>()=>{clearPreviewCache()},[])
   const [motionId,setMotionId]=useState<string|null>(null)
   /** Opens a title made of layers in Motion (editInMotion): for the timeline's bars, drawn before it. */
@@ -8034,8 +8036,8 @@ export const VideoEditWindow: React.FC<{
                 />
               </CrashGuard>
             )}
-             {angles&&!soundPage&&<Angles items={media} live={clock.getLiveTime} time={clock.currentTime} play={clock.isPlaying} limit={insertLimit} inserts={inserts} tracks={videoTracks} close={()=>setAngles(false)} mainFile={videoFile && (async()=>{const f=await videoFile().catch(()=>null);return f&&(f instanceof File?f:new File([f],video.name))})}
-              save={cuts=>{onInsertsChange([...inserts,...cuts],insertLimit,undefined,{linked:true});setEditNote(cuts.length+' camera cuts added on V'+insertTrack(cuts[0]))}}/>}
+             {angles&&!soundPage&&<Angles items={media} mainName={video.name} lines={angleLines} live={clock.getLiveTime} time={clock.currentTime} play={clock.isPlaying} limit={insertLimit} inserts={inserts} tracks={videoTracks} close={()=>setAngles(false)} mainFile={videoFile && (async()=>{const f=await videoFile().catch(()=>null);return f&&(f instanceof File?f:new File([f],video.name))})}
+              save={cuts=>{if(!cuts.length)return;onInsertsChange([...inserts,...cuts],insertLimit,undefined,{linked:true});setEditNote(cuts.length+' camera cuts added on V'+insertTrack(cuts[0]))}}/>}
             {dual&&!angles&&!soundPage&&<section aria-label="Source monitor"  className="vs-source" data-active={sourceShown} onPointerDownCapture={focusSource}>
               <div className="vs-source-title"><b>Source</b><span>{source?.file.name??video.name}</span>
               {source&&<button type="button" title="Return to original" onClick={()=>setSource(null)}><X/></button>}</div>

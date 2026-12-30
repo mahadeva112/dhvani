@@ -27,7 +27,7 @@ test("a track's line lies over its parts at the timeline's seconds, with the par
   const under = underTrackLine(part, line) as typeof part & { vol: { t: number; db: number }[] };
   assert.deepEqual(under.vol, [{ t: 100, db: 0 }, { t: 104, db: 0 }, { t: 108, db: -4 }]);
   assert.equal(underTrackLine(part, undefined), part);
-  assert.equal(underTrackLine({ ...part, start: 2 }, line).vol, undefined, 'where the line is at nought nothing changes');
+  assert.equal('vol' in underTrackLine({ ...part, start: 2 }, line), false, 'where the line is at nought nothing changes');
   const both = underTrackLine({ ...part, vol: [{ t: 102, db: -3 }] }, line);
   assert.deepEqual(both.vol, [{ t: 100, db: -3 }, { t: 102, db: -3 }, { t: 104, db: -3 }, { t: 108, db: -7 }]);
 });

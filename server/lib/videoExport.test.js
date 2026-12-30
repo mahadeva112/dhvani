@@ -495,6 +495,8 @@ test('export formats: codec, frame rate, bitrate and sound as asked', () => {
   assert.equal(exportCodec('gif'), 'h264');
   assert.equal(EXPORT_CODECS.prores.ext, 'mov');
   assert.equal(EXPORT_CODECS.vp9.ext, 'webm');
+  assert.equal(EXPORT_CODECS.dnxhr.ext, 'mov');
+  assert.equal(exportCodec('av1'), 'av1');
   assert.equal(exportFps(29.97), '30000/1001');
   assert.equal(exportFps('23.976'), '24000/1001');
   assert.equal(exportFps(25), '25');
@@ -503,6 +505,9 @@ test('export formats: codec, frame rate, bitrate and sound as asked', () => {
   assert.deepEqual(exportAudioArgs('h264', 320, 48000), ['-c:a', 'aac', '-b:a', '320k', '-ar', '48000']);
   assert.deepEqual(exportAudioArgs('h264', 9999, 0), ['-c:a', 'aac', '-b:a', '320k']);
   assert.deepEqual(exportAudioArgs('prores', 128, 0), ['-c:a', 'pcm_s24le']);
+  assert.deepEqual(exportAudioArgs('dnxhr', 128, 48000), ['-c:a', 'pcm_s24le', '-ar', '48000']);
+  assert.deepEqual(exportEncoderArgs({ name: 'dnxhd' }, 0, 'high'), ['-profile:v', 'dnxhr_hqx']);
+  assert.deepEqual(exportEncoderArgs({ name: 'libaom-av1' }, 4e6, 'high', true).slice(0, 2), ['-b:v', '4000000']);
   assert.deepEqual(exportAudioArgs('vp9', 192, 44100), ['-c:a', 'libopus', '-b:a', '192k', '-ar', '48000']);
   // x264 at a bitrate asked for, not by quality.
   assert.deepEqual(exportEncoderArgs(X264, 8_000_000, 'high', true).slice(0, 4), ['-preset', 'medium', '-b:v', '8000000']);

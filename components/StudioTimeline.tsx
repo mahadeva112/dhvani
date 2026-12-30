@@ -2,7 +2,9 @@ import { useLiveFrame } from './useLiveTime';
 import { useEffect, useRef, useState } from 'react';
 import { soundOutline } from '../services/videoAnalyse';
 import { alignSounds } from '../services/soundSync';
-import { AudioLines, ChevronRight, ChevronLeft, Check, X, Scissors, Undo2 } from 'lucide-react';
+import { AudioLines, ChevronRight, ChevronLeft, Check, X, Scissors, Undo2, UserRoundCheck } from 'lucide-react';
+import { FollowSpeaker, V1_CAMERA } from './FollowSpeaker';
+import type { Switch } from '../services/smartSwitch';
 import { angleSequence, nestedBounds, type AngleCut } from '../services/editWorkspace.ts';
 import {
   rollVideoInserts,
@@ -82,6 +84,8 @@ export function Angles({
   save,
   close,
   mainFile,
+  mainName = 'The video',
+  lines = [],
 }: {
   items: MediaItem[];
   time: number;
@@ -94,6 +98,9 @@ export function Angles({
   close: () => void;
   /** The project's own video, whose sound the cameras are lined up with. */
   mainFile?: () => Promise<File | null>;
+  mainName?: string;
+  /** Who says what, when, on the timeline: for Follow who speaks. */
+  lines?: { who: string; start: number; end: number }[];
 }) {
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -124,6 +131,13 @@ export function Angles({
   const [cuts, C] = useState<AngleCut[]>([]),
     [error, E] = useState('');
   const cameras = items.filter((x) => x.kind === 'video' && !x.sub);
+  const [following, setFollowing] = useState(false);
+  const people = new Set(lines.map((l) => l.who)).size;
+  /** The cuts Follow who speaks made, in place of those there were. */
+  const follow = (switches: Switch[]) => {
+    E('');
+    C(switches.map(({ at, camera }) => ({ at, angle: cameras.find((c) => c.id === camera) ?? null, offset: offsets[camera] ?? 0 })));
+  };
   const [syncing, setSyncing] = useState('');
   const [notes, setNotes] = useState<Record<string, string>>({});
   const task = useRef<AbortController | null>(null);
@@ -180,13 +194,39 @@ export function Angles({
               }}
             />
           ))}
+          {cameras.length > 0 && (
+            <div>
+              <button
+                type="button"
+                className="vs-v1"
+                title={`${mainName}: V1 itself, with no camera over it`}
+                onClick={() => {
+                  E('');
+                  const at = live?.() ?? time;
+                  C([...cuts.filter((c) => Math.abs(c.at - at) > 0.05), { angle: null, at, offset: 0 }]);
+                }}
+              >
+                V1 · {mainName}
+              </button>
+            </div>
+          )}
       </div>
+      {following && (
+        <FollowSpeaker
+          lines={lines}
+          limit={limit}
+          cameras={[{ id: V1_CAMERA, name: `V1 · ${mainName}`, file: mainFile ?? null, offset: 0 }, ...cameras.map((c) => ({ id: c.id, name: c.file.name, file: async () => c.file, offset: offsets[c.id] ?? 0 }))]}
+          onCuts={follow}
+          onClose={() => setFollowing(false)}
+        />
+      )}
+      {cuts.length > 1 && <ShotStrip cuts={cuts} cameras={cameras} limit={limit} />}
       <div className="vs-options">
         {syncing ||
           error ||
           (!cuts.length
             ? 'Import videos in Media. Sync by sound (or set the offsets), then click a camera at the playhead.'
-            : cuts.map((c) => c.at.toFixed(1)).join(' · '))}
+            : cuts.length > 12 ? `${cuts.length} shots. Add cuts puts them on a track of their own.` : cuts.map((c) => c.at.toFixed(1)).join(' · '))}
       </div>
       <div className="vs-angle-tools">
         {mainFile && (
@@ -195,6 +235,15 @@ export function Angles({
             Sync by sound
           </button>
         )}
+        <button
+          aria-pressed={following}
+          disabled={!cameras.length || !!syncing || people < 2}
+          title={people < 2 ? 'The script has one speaker here: set the speakers first (Review)' : 'Cuts to the camera of whoever speaks, all through the video, from the script'}
+          onClick={() => setFollowing((v) => !v)}
+        >
+          <UserRoundCheck />
+          Follow who speaks
+        </button>
         <button
           disabled={!cuts.length}
           onClick={() => {
@@ -221,6 +270,26 @@ export function Angles({
         </button>
       </div>
     </section>
+  );
+}
+/** The shots as they will follow, each camera in its colour. */
+function ShotStrip({ cuts, cameras, limit }: { cuts: AngleCut[]; cameras: MediaItem[]; limit: number }) {
+  const sorted = [...cuts].sort((a, b) => a.at - b.at);
+  const colours = ['#6d7bf5', '#2f9e8f', '#c2693f', '#a855a8', '#5b8c3a', '#b8862b', '#4a86c5', '#b34d6d'];
+  return (
+    <div className="vs-shots" role="img" aria-label={`${sorted.length} shots`}>
+      {sorted.map((c, n) => {
+        const end = sorted[n + 1]?.at ?? limit;
+        const camera = c.angle ? cameras.findIndex((x) => x.id === c.angle!.id) : -1;
+        return (
+          <span
+            key={c.at}
+            title={`${c.angle?.file.name ?? 'V1'} · ${c.at.toFixed(1)} to ${end.toFixed(1)} s`}
+            style={{ left: `${(c.at / limit) * 100}%`, width: `${((end - c.at) / limit) * 100}%`, background: camera < 0 ? '#3a3c43' : colours[camera % colours.length] }}
+          />
+        );
+      })}
+    </div>
   );
 }
 export function CompoundTimeline({
