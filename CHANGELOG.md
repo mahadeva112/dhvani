@@ -7,6 +7,18 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 1: smoother, and pages of its own for Color and Sound
+
+- **60 pictures a second with clips over V1.** Chrome slows the whole page to 30 when two videos play in sight, however small. A clip on V2 and up now plays hidden and is drawn on a canvas; the longest wait between two pictures went from 67 ms to 17.
+- **Heavy parts are made ready by themselves** while nothing is done: a person cut out, a steadied or smoothed clip, a look on the person. A line on the ruler says where: red still to be made, blue plays from its file. Nothing of it goes into the project, and the MP4 is always made from the originals. The viewer's ⋯ turns it off.
+- **The playhead is heard while it is dragged**, on the ruler, under the picture and a frame at a time: the dub, the original and the music as they are mixed there. Shift + S or the headphones turn it off. In Audio edit too.
+- **A meter always beside the timeline**: left, right, the loudness of the last three seconds, and a light when it goes over 0 dB. The mixer's bars move at every frame.
+- **Color is a page of its own**: the picture stays large, the wheels, curves and scopes under it, and V1 shot by shot in the timeline's place. A grade added there covers the shot. Timeline shows the timeline there too.
+- **Audio › Mix is a page of its own**: clean up, EQ, compressor and loudness side by side, the picture beside them, and under them the sound's tracks with the mixer. Esc goes back from both, and a button gives the narrow panel again.
+- **A lighter Inspector**: names and rows over a thin line, no boxes; sliders filled to where they stand.
+- **H.265 10-bit** in Export. Looks are worked out in 12 bits for it and for ProRes, so a graded sky has no steps.
+- **Light copies of the bin's big videos are kept** when Dhvani closes, and any project with the same file has them.
+
 ### The top bar's menus open in front
 
 - Fixed: in Audio edit the project list and the logo's **Restart now** opened behind the timeline. The top bar now lies over the page on every step, so what opens from it does too.
