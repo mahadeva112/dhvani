@@ -10,7 +10,9 @@ import { MotionTuneCards } from './MotionTuneCards';
 import { KeyedRange, type KeyControl } from './KeyedRange';
 import { FontSelect } from './FontSelect';
 import { CompControlsCard } from './CompControlsCard';
+import { TitleLinesCard, TitleShapesCard } from './TitleSizeCards';
 import { wordControls } from '../services/comp/controls';
+import { autoControls } from '../services/comp/settings';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { TitlePartsCard } from './TitlePartsCard';
 import { MyTextPresets } from './MyTextPresets';
@@ -229,8 +231,10 @@ export const TextPanel: React.FC<{
   const [family, setFamily] = useState('All');
   const titleDef = item && item.title !== 'none' ? TEXT_TITLES.find((d) => d.id === item.title) ?? null : null;
   const show = (tab: NonNullable<typeof section>) => !section || section === tab;
+  /** A motion title with no settings picked for it shows its words, fonts and colours all the same. */
+  const compShown = useMemo(() => item?.comp && (item.comp.controls?.length ? item.comp : { ...item.comp, controls: autoControls(item.comp) }), [item?.comp]);
   /** What ↺ puts a section back to: the title as it comes, else a new text. */
-  const fresh = item ? (titleDef ? newTitleItem(titleDef, item.start, total, item.id) : newTextItem(item.start, total, item.id)) : null;
+  const fresh = item ? (titleDef ? newTitleItem(titleDef, item.start, total, item.id) : { ...newTextItem(item.start, total, item.id), ...(item.comp ? { x: 0.5, y: 0.5 } : {}) }) : null;
   const resetOf = (keys: (keyof TextItem)[], tip: string) => ({
     onReset: () => fresh && update(Object.fromEntries(keys.map((k) => [k, fresh[k]])) as Partial<TextItem>),
     resetDisabled: !fresh || !item || keys.every((k) => item[k] === fresh[k]),
@@ -292,13 +296,17 @@ export const TextPanel: React.FC<{
   return (
     <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col gap-3 pr-0.5 [&>*]:shrink-0">
       {/* A title made in Motion: opened from Motion in the rail, its bar's double-click or right-click (user, 2026-12-22: not here too) */}
-      {item?.comp?.controls && show('text') && (
+      {item?.comp && show('text') && (
         <CompControlsCard
-          comp={item.comp}
-          onChange={(comp, control, value) => update({ comp, ...(control === wordControls(item.comp!)[0] ? { text: String(value), sub: String(value) } : {}) })}
-        />
+          comp={compShown!}
+          onChange={(comp, control, value) => update({ comp, ...(control.id === wordControls(compShown!)[0]?.id ? { text: String(value), sub: String(value) } : {}) })}
+        >
+          <TitleLinesCard key={item.id} comp={item.comp} onChange={(comp) => update({ comp })} />
+        </CompControlsCard>
       )}
-      {item && item.comp && (
+      {item?.comp && show('style') && <TitleShapesCard key={item.id} comp={item.comp} onChange={(comp) => update({ comp })} />}
+      {item?.comp && section === 'animation' && <p className="px-1 text-[11px] text-slate-400">How it comes in and goes is made in Motion: double-click it on the timeline.</p>}
+      {item && item.comp && show('text') && (
         <div className="flex flex-col gap-2 px-1">
           <span className="text-[11px] text-slate-400">
             {item.comp.layers.length} {item.comp.layers.length === 1 ? 'layer' : 'layers'} · {item.comp.duration.toFixed(1)} s · {item.comp.w}×{item.comp.h}
@@ -312,7 +320,7 @@ export const TextPanel: React.FC<{
         </div>
       )}
 
-      {item && !item.comp && (
+      {item && (!item.comp || section === 'position' || section === 'time') && (
         <>
           {show('text') && item.icon && !titleDef && <IconCard item={item} effects={TEXT_EFFECTS.filter((e) => ICON_EFFECTS.includes(e.id as IconEffect))} swatch={(e) => <EffectSwatch effect={e.id} color={e.color} accent={e.accent} font={item.font} />} onChange={update} />}
           {show('text') && !(item.icon && !titleDef) && (
@@ -774,8 +782,10 @@ export const TextPanel: React.FC<{
                 ...jump(times),
               };
             };
+            // A motion title is drawn whole at its place: it moves and zooms, and turns or fades in Motion.
+            const rows = item.comp ? PLACE.filter((r) => r.p === 'x' || r.p === 'y' || r.p === 'scale') : PLACE;
             const placed = resetOf(['x', 'y', 'rotation', 'frame', 'tilt'], titleDef ? 'Where the title comes, upright, its own size, with no keyframes' : 'Where a new text goes, upright, its own size, with no keyframes');
-            const moving = PLACE.some((r) => own(r.p));
+            const moving = rows.some((r) => own(r.p));
             const showing = SHOWS.some((r) => own(r.p));
             return (
               <>
@@ -797,12 +807,13 @@ export const TextPanel: React.FC<{
                 icon={MapPin}
                 title="Transform"
                 value={count ? `${count} keyframe${count === 1 ? '' : 's'}${item.tracked ? (item.tracked === 'thing' ? ' · following a thing' : ' · following the person') : ''}` : `${Math.round(item.x * 100)} % · ${Math.round(item.y * 100)} %`}
-                keyed={all(PLACE)}
-                onReset={() => fresh && update({ x: fresh.x, y: fresh.y, rotation: fresh.rotation, frame: fresh.frame, tilt: undefined, keys: without(PLACE.map((r) => r.p)), tracked: undefined })}
+                keyed={all(rows)}
+                onReset={() => fresh && update({ x: fresh.x, y: fresh.y, rotation: fresh.rotation, frame: fresh.frame, tilt: undefined, keys: without(rows.map((r) => r.p)), tracked: undefined })}
                 resetDisabled={placed.resetDisabled && !moving}
                 resetTip={placed.resetTip}
               >
-                {PLACE.map(row)}
+                {rows.map(row)}
+                {!item.comp && (
                 <LookRow label="Quick place">
               <div className="grid grid-cols-3 gap-1 p-1.5 rounded-lg bg-[#16171b] border border-edge shrink-0" role="group" aria-label="Quick place">
                 {[0.15, 0.5, 0.85].flatMap((y) =>
@@ -821,7 +832,8 @@ export const TextPanel: React.FC<{
                 )}
               </div>
                 </LookRow>
-                {tracker && videoUrl && (
+                )}
+                {!item.comp && tracker && videoUrl && (
                       <div className="flex items-center gap-2 h-7 text-[11px]">
                           <button
                             type="button"
@@ -841,7 +853,7 @@ export const TextPanel: React.FC<{
                         <span role="status" className={`flex-1 min-w-0 line-clamp-2 leading-[14px] ${tracker.note ? 'text-slate-300' : 'text-slate-500'}`} title={tracker.note ?? undefined}>{tracker.note ?? 'sets Position X and Y'}</span>
                       </div>
                     )}
-                {!titleDef && !item.icon && (
+                {!titleDef && !item.icon && !item.comp && (
                   <>
                     <LookChoice
                       label="Box"
@@ -933,9 +945,10 @@ export const TextPanel: React.FC<{
                   </>
                 )}
                 <p className="text-[11px] text-slate-500">
-                  {item.icon ? 'On the picture: drag to move, corners to size it, the knob above to turn.' : `On the picture: drag to move, corners to size the text (Shift: all of it), ${titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.`}
+                  {item.comp ? 'On the picture: drag to move, corners to size all of it. Its lines are sized under Text, its shapes under Style.' : item.icon ? 'On the picture: drag to move, corners to size it, the knob above to turn.' : `On the picture: drag to move, corners to size the text (Shift: all of it), ${titleDef ? '' : 'sides for the box, '}the knob above to turn, double-click to type.`}
                 </p>
               </InspectorCard>
+              {!item.comp && (
               <InspectorCard
                 icon={Eye}
                 title="Opacity and glow"
@@ -947,6 +960,7 @@ export const TextPanel: React.FC<{
               >
                 {SHOWS.map(row)}
               </InspectorCard>
+              )}
               </>
             );
           })()}

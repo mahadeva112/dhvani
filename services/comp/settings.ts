@@ -66,7 +66,11 @@ const coloursOf = (l: Layer): { path: string; value: string; of: string }[] => {
       if (item.ty === 'group') walk(item.items ?? [], `${at}.items`);
       else if (item.ty === 'fill') add(`${at}.color`, item.color, '');
       else if (item.ty === 'stroke') add(`${at}.color`, item.color, 'line');
-      else if ((item.ty === 'gfill' || item.ty === 'gstroke') && Array.isArray(item.stops)) item.stops.forEach((s, k) => add(`${at}.stops.${k}.1`, s[1], ''));
+      else if ((item.ty === 'gfill' || item.ty === 'gstroke') && Array.isArray(item.stops)) {
+        // Told apart by where in the run of colours each is.
+        const last = item.stops.length - 1;
+        item.stops.forEach((s, k) => add(`${at}.stops.${k}.1`, s[1], !last ? '' : k === 0 ? 'start' : k === last ? 'end' : last === 2 ? 'middle' : `middle ${k}`));
+      }
     });
   walk(l.shapes ?? [], 'shapes');
   if (l.threeD && l.sideColor) add('sideColor', l.sideColor, 'side');

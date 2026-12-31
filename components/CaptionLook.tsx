@@ -29,6 +29,7 @@ import { PLATE_LOADED, coversReady, drawTextCover, drawTextItem, textFrameKey, t
 import { cutPerson, drawBehindTexts, drawCutOut, frameAt, framePlace, loadPersonCutout, maskStoreFor, personCutoutNow, type PersonMask } from '../services/personCutout';
 import { transformAt, type ClipKeys, type ClipTransform } from '../services/videoEdit';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
+import { dragSize, footOf, wholeSize, withDragSize } from '../services/comp/parts';
 import { filled } from './rangeFill';
 
 /** What the overlay needs to cut the speaker out of the picture for texts on T2. */
@@ -552,8 +553,19 @@ export const CaptionOverlay: React.FC<{
             const first = local(e);
             const d0 = Math.max(4, Math.hypot(first.u, first.v));
             const r4 = (v: number) => Math.round(v * 10000) / 10000;
+            // A motion title is sized about where it stands, looked for once.
+            const comp0 = item.comp;
+            const grown0 = comp0 && dragSize(comp0);
+            const foot0 = comp0 && wholeSize(comp0) !== undefined ? footOf(comp0) : undefined;
             const patchAt = (ev: PointerEvent): Partial<TextItem> => {
               const { u, v, dx, dy } = local(ev);
+              if (comp0) {
+                const k = Math.hypot(u, v) / d0;
+                if (grown0 !== undefined) return { comp: withDragSize(comp0, grown0 * k, foot0) };
+                // In 3D, or seen by a camera: its zoom, on every keyframe it has.
+                const zoom = item.keys?.scale?.length ? item.keys.scale : [{ t: 0, v: 1 }];
+                return { keys: { ...item.keys, scale: zoom.map((z) => ({ ...z, v: Math.min(4, Math.max(0.1, z.v * k)) })) } };
+              }
               if (kind === 'rot') {
                 let deg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
                 if (deg > 180) deg -= 360;
@@ -590,11 +602,16 @@ export const CaptionOverlay: React.FC<{
             };
             const target = e.currentTarget;
             target.setPointerCapture(e.pointerId);
-            const move = (ev: PointerEvent) => onTextChange(item.id, patchAt(ev), false);
+            // A motion title only clicked at its corner stays as it was.
+            let pulled = !comp0;
+            const move = (ev: PointerEvent) => {
+              pulled ||= Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) >= 3;
+              if (pulled) onTextChange(item.id, patchAt(ev), false);
+            };
             const up = (ev: PointerEvent) => {
               target.removeEventListener('pointermove', move);
               target.removeEventListener('pointerup', up);
-              onTextChange(item.id, patchAt(ev), true);
+              if (pulled) onTextChange(item.id, patchAt(ev), true);
             };
             target.addEventListener('pointermove', move);
             target.addEventListener('pointerup', up);
@@ -717,7 +734,7 @@ export const CaptionOverlay: React.FC<{
               title={
                 isPicked
                   ? wordless
-                    ? `Drag to move · corners: size · knob: turn (Shift: 15°)${item.comp ? ' · double-click or Enter: open in Motion' : ''} · arrow keys nudge (Shift: more) · Alt: no snapping`
+                    ? `Drag to move · corners: size · ${item.comp ? 'double-click or Enter: open in Motion' : 'knob: turn (Shift: 15°)'} · arrow keys nudge (Shift: more) · Alt: no snapping`
                     : `Drag to move · corners: text size (Shift: all of it) · ${titled ? '' : 'sides: box width and height · '}knob: turn (Shift: 15°) · double-click or Enter: type · arrow keys nudge (Shift: more) · Alt: no snapping`
                   : wordless
                     ? `Click to pick it, drag to move it${item.comp ? ', double-click to open it in Motion' : ''}`
@@ -766,23 +783,29 @@ export const CaptionOverlay: React.FC<{
               {partsLayer}
               {isPicked && !isTyping && onTextChange && (
                 <>
-                  {(titled || item.icon ? CORNERS : HANDLES).map((h) => (
+                  {(titled || item.icon || item.comp ? CORNERS : HANDLES).map((h) => (
                     <span
                       key={h.kind}
                       aria-hidden="true"
                       title={h.tip}
                       className={`absolute w-2.5 h-2.5 rounded-[2px] bg-white border border-violet-500 touch-none ${h.cls}`}
-                      style={{ cursor: cursorFor(h.angle + turn) }}
+                      // A motion title is as big as the picture: its corners stand inside it, or the player's edge would hide them.
+                      style={{ cursor: cursorFor(h.angle + turn), ...(item.comp ? { margin: 11 } : {}) }}
                       onPointerDown={startHandle(h.kind)}
                     />
                   ))}
-                  <span aria-hidden="true" className="absolute left-1/2 -top-[26px] h-[17px] border-l border-violet-300/70 pointer-events-none" />
-                  <span
-                    aria-hidden="true"
-                    title="Drag to turn the text (Shift: 15° steps, Alt: no snapping)"
-                    className="absolute left-1/2 -top-[34px] -ml-[5px] w-2.5 h-2.5 rounded-full bg-violet-400 border border-white touch-none cursor-grab"
-                    onPointerDown={startHandle('rot')}
-                  />
+                  {/* A motion title turns in Motion, by its layers. */}
+                  {!item.comp && (
+                    <>
+                      <span aria-hidden="true" className="absolute left-1/2 -top-[26px] h-[17px] border-l border-violet-300/70 pointer-events-none" />
+                      <span
+                        aria-hidden="true"
+                        title="Drag to turn the text (Shift: 15° steps, Alt: no snapping)"
+                        className="absolute left-1/2 -top-[34px] -ml-[5px] w-2.5 h-2.5 rounded-full bg-violet-400 border border-white touch-none cursor-grab"
+                        onPointerDown={startHandle('rot')}
+                      />
+                    </>
+                  )}
                 </>
               )}
               {isPicked && !onTextChange && (
