@@ -119,6 +119,8 @@ import { NodeGraph } from './NodeGraph';
 import { GalleryPage, StillWipe } from './Gallery';
 import { dropStill, keepStill, nextName, readStills, stillLook, wearStill, type GradeStill } from '../services/gallery';
 import { gradeGl } from '../services/gradeGl';
+import { framePixels } from '../services/nearFrames';
+import { noiseLevel, noiseSetFor } from '../services/noiseMeasure';
 import { allPassesAt, stepsOfLook } from '../services/gradePreview';
 import { runTable } from '../services/gradeBake';
 import { compileGraph, graphOf, hasGraph, IN, inputsOf, lookOfNode, withGraph, withNodeLook } from '../services/colourGraph';
@@ -7115,6 +7117,18 @@ export const VideoEditWindow: React.FC<{
     onBalance: () => {
       const at = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
       void readColours(async () => balanced(await v1Frame(at), normalizeGrade(workNow.grade)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
+    },
+    onMeasure: () => {
+      const t = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
+      const at = v1SourceTime(v1.fx, t).t;
+      setColourNote('Reading the picture…');
+      void framePixels(proxy.url ?? video.url, v1SourceAt(runs, at) ?? at)
+        .then(({ px, w, h }) => {
+          const noise = noiseSetFor(noiseLevel(px, w, h));
+          setColourNote(noise ? null : 'This frame has next to no noise.');
+          if (noise) changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? { ...l, noise } : l)));
+        })
+        .catch(() => setColourNote('That frame could not be read.'));
     },
     onMatch: (to: 'before' | 'playhead') => {
       if (to === 'before' && pickedLook.start < 0.1) return setColourNote('Nothing is before this look: use The playhead’s.');

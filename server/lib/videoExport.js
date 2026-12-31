@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError, badRequest } from '../errors.js';
 import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
+import { noiseChain, noiseSettings } from './noiseClean.js';
 import { cleanPictureFx, keyCube, keySettings as pickedColour, pictureFilters } from './pictureTools.js';
 import { stepFilters, stepSettings, writeStepFiles } from './gradeSteps.js';
 import { personFilters } from './personFilters.js';
@@ -1277,7 +1278,7 @@ export const graphInFile = async (args, dir) => {
  * `still`: no video but one picture, a JPEG of what shows `still` seconds into the stretch.
  * `matrix`: what V1's colours are written by (colourMatrix.js): the whole graph is then kept in BT.709, and says so. Null leaves it to ffmpeg (an HDR video kept as it is). `told`: this ffmpeg has to be told so at every step (`tellsMatrix`).
  */
-export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, told = false, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], v1Fades = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
+export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, told = false, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], noise = [], cutFx = [], v1Fades = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   // ReviewPicture holds V1's last frame under later clips. A trim may begin entirely in that tail.
   const extend = sourceDuration > 0 && start + duration > sourceDuration;
@@ -1375,8 +1376,10 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     // V1 motion blur: neighbouring frames blended (server/lib/clipFx.js blurFrames), before it is moved.
     const v1Blur = blurFrames(mainBlur) > 1 ? `,tmix=frames=${blurFrames(mainBlur)}` : '';
     const hold = extend ? `,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},trim=duration=${duration.toFixed(3)}` : '';
+    // Noise off first, on V1's own picture at the MP4's size: what is laid over it, and its colours, come after.
+    const cleaned = noise.length > 0 && !blank && !clear ? `,${noiseChain(noise, start)}` : '';
     const last = tailOnly ? 'reverse,trim=end_frame=1,setpts=PTS-STARTPTS,' : '';
-    const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
+    const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${cleaned}${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
     const regional=looks.some(l=>l.window||l.denoise||l.steps)
@@ -1916,6 +1919,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     };
   }
   const looks = lookSettings(request.looks, start, end);
+  const noise = noiseSettings(request.noise, start, end);
   const cutFx = cutFxSettings(request.cutFx, start, end);
   const v1Fades = v1FadeSettings(request.v1Fades, start, end);
   // Looks on one side of the person, V1's and the clips' own, each with its cut-out.
@@ -2028,7 +2032,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     // A file that does not say its colours is read as players read it: a large picture is BT.709.
     const draw = async (at) => {
       await fs.promises.rm(file, { force: true });
-      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, told, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
+      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, told, sourceDuration: streams.duration, dub: originalDub, inserts, looks, noise, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
       return fs.promises.readFile(file).catch(() => null);
     };
     // A video with no frame of its own for a while (a screen recording) has none up to the moment: the next one then.
@@ -2046,7 +2050,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
-  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && v1Fades.length === 0 && mainFx.length === 0 && persons.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && noise.length === 0 && cutFx.length === 0 && v1Fades.length === 0 && mainFx.length === 0 && persons.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
@@ -2161,7 +2165,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        await graphInFile(buildExportArgs({ video, matrix, told, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
+        await graphInFile(buildExportArgs({ video, matrix, told, sourceDuration: streams.duration, ...sound, inserts, looks, noise, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
         { signal, onTime }
       );
       return await finish(encoder.label);

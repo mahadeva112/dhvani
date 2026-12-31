@@ -2,7 +2,7 @@ import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Camera, Contrast, Minimize2, Pipette, RotateCcw, Scan, Trash2, Workflow } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
-import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
+import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented } from './InspectorCard';
 import { modeChanged, resetMode, WheelModes, WHEEL_IDS, WheelsOf, type WarperNeeds, type WheelMode } from './GradeWheels';
 import { CAMERAS } from '../services/gradeBake';
 import { ANY_PICK, type ColourNode, type ColourPick } from '../services/colourGraph';
@@ -10,7 +10,7 @@ import { useKeptChoice } from './useKeptFlag';
 import { Select } from './Select';
 import { startCardDrag } from './LibraryMarks';
 import { curveTables, lutApprox, unpackLut } from '../services/colourTools';
-import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindow, type WindowShape, lookDef, lookMath, normalizeGrade, svgMatrixValues, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
+import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindow, type WindowShape, lookDef, lookMath, normalizeGrade, svgMatrixValues, type LookGrade, type LookId, type LookMath, type NoiseClean, type VideoLook } from '../services/videoLooks';
 import { LookSlider } from './TextLookSections';
 import { CurvesCard, LutCard } from './CurvesCard';
 import { HueCurvesCard } from './HueCurvesCard';
@@ -70,6 +70,36 @@ const WheelsReset: React.FC<{ mode: WheelMode; grade: LookGrade; onChange: (grad
     <RotateCcw className="w-3.5 h-3.5" />
   </button>
 );
+
+const NO_NOISE: NoiseClean = { time: 0, space: 0, colour: 0, frames: 9 };
+/** The grain of poor light taken off V1's picture, before any colour (server/lib/noiseClean.js). */
+const NoiseCard: React.FC<{ look: VideoLook; onChange: (look: VideoLook) => void; onMeasure?: () => void }> = ({ look, onChange, onMeasure }) => {
+  const n = look.noise ?? NO_NOISE;
+  const set = (patch: Partial<NoiseClean>) => {
+    const next = { ...n, ...patch };
+    onChange({ ...look, noise: next.time || next.space || next.colour ? next : undefined });
+  };
+  const pct = (v: number) => (v ? `${Math.round(v * 100)} %` : 'Off');
+  return (
+    <InspectorCard icon={Contrast} title="Noise" value={look.noise || look.denoise ? undefined : 'off'} open={Boolean(look.noise || look.denoise)} onReset={() => onChange({ ...look, noise: undefined, denoise: undefined })} resetDisabled={!look.noise && !look.denoise} resetTip="The picture as it was filmed">
+      {onMeasure && (
+        <button type="button" onClick={onMeasure} title="Reads this frame, and sets the sliders for as much noise as it has. Change any of them after." className="self-start h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-100 whitespace-nowrap cursor-default">
+          Set it from the picture
+        </button>
+      )}
+      <InspectorRange label="Over time" title="Each pixel averaged with itself in the frames before and after, while nothing moves there. Best for a camera on a stand" value={n.time} min={0} max={1} step={0.01} shown={pct(n.time)} onChange={(time) => set({ time })} def={0} />
+      {n.time > 0 && (
+        <InspectorRow label="Frames">
+          <Segmented<'5' | '9'> label="Frames" value={n.frames === 5 ? '5' : '9'} options={[['5', '5'], ['9', '9']]} onChange={(v) => set({ frames: v === '5' ? 5 : 9 })} />
+        </InspectorRow>
+      )}
+      <InspectorRange label="In the picture" title="Each pixel averaged with those round it, but not over an edge. The MP4 takes longer to make" value={n.space} min={0} max={1} step={0.01} shown={pct(n.space)} onChange={(space) => set({ space })} def={0} />
+      <InspectorRange label="Colour specks" title="The same for colour alone: red, green and blue specks in the dark" value={n.colour} min={0} max={1} step={0.01} shown={pct(n.colour)} onChange={(colour) => set({ colour })} def={0} />
+      {look.denoise ? <InspectorRange label="Denoise before" title="The one slider an earlier Dhvani had. It works in the MP4 only; at 0 it is gone from here" value={look.denoise} min={0} max={10} step={1} shown={String(look.denoise)} onChange={(denoise) => onChange({ ...look, denoise: denoise || undefined })} def={0} /> : null}
+      <p className="text-[11px] leading-snug text-slate-500">Off V1's own picture, before the colours. A|B shows it against the picture as filmed.</p>
+    </InspectorCard>
+  );
+};
 
 /** The camera's log made normal, before anything else. */
 const CameraCard: React.FC<{ camera: string | undefined; onChange: (camera: string | undefined) => void }> = ({ camera, onChange }) => (
@@ -523,6 +553,8 @@ export const LookInspector: React.FC<{
   /** Reads frames: sets Adjust so greys are grey, or the curves so the look's frame matches another. */
   onBalance?: () => void;
   onMatch?: (to: 'before' | 'playhead') => void;
+  /** Reads a frame and sets Noise for as much as it has. */
+  onMeasure?: () => void;
   /** What the last of those said. */
   colourNote?: string | null;
   /** The window's Track button and what it found. */
@@ -539,7 +571,7 @@ export const LookInspector: React.FC<{
   length: number;
   onChange: (look: VideoLook) => void;
   onDelete: () => void;
-}> = ({ whole: given, onWhole, node, onNode, graph, pickInput, pickColour, picking, colours, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
+}> = ({ whole: given, onWhole, node, onNode, graph, pickInput, pickColour, picking, colours, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, onMeasure, colourNote }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
   const whole = given ?? look;
   const setWhole = onWhole ?? onChange;
@@ -689,10 +721,7 @@ export const LookInspector: React.FC<{
       {grade && <LutCard lut={grade.lut} onChange={(lut) => setGrade({ ...grade, lut })} />}
       {!clip && (
       <>
-      <InspectorCard icon={Contrast} title="Denoise" value={whole.denoise ? undefined : 'off'} open={Boolean(whole.denoise)}>
-        <InspectorRange label="Denoise" value={whole.denoise ?? 0} min={0} max={10} step={1} shown={whole.denoise ? String(whole.denoise) : 'Off'} onChange={(denoise) => setWhole({ ...whole, denoise })} def={0} />
-        <p className="text-[11px] text-slate-500">In the MP4 only: the preview shows the picture as it is.</p>
-      </InspectorCard>
+      <NoiseCard look={whole} onChange={setWhole} onMeasure={onMeasure} />
       <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>
         <div className="flex gap-2">
           <button

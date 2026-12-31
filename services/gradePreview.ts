@@ -2,7 +2,7 @@ import { lookPixel, type CubeLut } from './colourTools.ts';
 import { compileGraph, graphOf, graphSteps, hasGraph, type GradeStep, type Part } from './colourGraph.ts';
 import { gridOf, needsTable, runTable, TABLE } from './gradeBake.ts';
 import type { GradePass, Place } from './gradeGl.ts';
-import { lookMath, looksAt, type GradeWindow, type LookMath, type VideoLook } from './videoLooks.ts';
+import { lookMath, looksAt, noiseAt, type GradeWindow, type LookMath, type VideoLook } from './videoLooks.ts';
 import type { ClipTransform } from './videoEdit.ts';
 
 /*
@@ -53,10 +53,10 @@ export const ownPassOf = (math: LookMath | null | undefined, always = false): Gr
 export const allPassesAt = (looks: VideoLook[], t: number): GradePass[] =>
   looksAt(looks, t).filter((l) => !l.only && l.strength > 0).map((l) => ({ steps: stepsOfLook(l), t: t - l.start }));
 
-/** The looks on at `t` as the card draws them, one over another; null while the SVG filter is exact. */
+/** The looks on at `t` as the card draws them, one over another; null while the SVG filter is exact. Where noise is taken off, the card draws it all: nothing else can. */
 export const passesAt = (looks: VideoLook[], t: number): GradePass[] | null => {
   const on = looksAt(looks, t).filter((l) => !l.only && l.strength > 0);
-  if (!on.some(needsCard)) return null;
+  if (!on.some(needsCard) && !noiseAt(looks, t)) return null;
   return on.map((l) => ({ steps: stepsOfLook(l), t: t - l.start }));
 };
 

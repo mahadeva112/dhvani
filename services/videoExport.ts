@@ -9,7 +9,7 @@ import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
 import { v1FxDrawn, v1FxForExport, v1SourceTime } from './v1Fx';
 import { layUnder, v1Joins } from './joins';
-import { looksForExport, type VideoLook } from './videoLooks';
+import { looksForExport, noiseForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
 import type { PlacedFade } from './v1Fades';
 import { personPasses, type PersonPass } from './personLook';
@@ -537,6 +537,7 @@ export const exportVideoMp4 = async ({
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
+      ...(looks.some((l) => l.noise) && { noise: noiseForExport(looks, trim.start, trim.end) }),
       ...(personOf().length > 0 && { persons: personOf() }),
       ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.kind !== 'made' && fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
       ...(v1Fades.some((f) => f.until > trim.start && f.start < trim.end) && {
