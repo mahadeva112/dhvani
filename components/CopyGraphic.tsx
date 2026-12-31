@@ -337,11 +337,11 @@ export const CopyGraphicPanel: React.FC<{ copy: CopyGraphicState; source: Screen
             <Select value={source.value} onChange={source.onChange} size="sm" ariaLabel="Which video to copy from" className="flex-1 min-w-0" options={source.options} />
           </InspectorRow>
           {source.options.length < 2 && <p className="text-[11px] text-slate-500">To copy from another video, bring it into Media first. It is only looked at: never on the timeline nor in the MP4.</p>}
-          {(list.length > 0 || looking) && (
+          {/* Always there: it came with the first find and went when the search was stopped, and the buttons under it with it */}
             <InspectorRow label="Animation">
               <Select
                 disabled={list.length === 0}
-                placeholder="…"
+                placeholder={looking ? '…' : 'None found yet'}
                 value={entry?.key ?? ''}
                 onChange={copy.open}
                 size="sm"
@@ -350,7 +350,6 @@ export const CopyGraphicPanel: React.FC<{ copy: CopyGraphicState; source: Screen
                 options={list.map((e, i) => ({ value: e.key, label: `${i + 1} of ${list.length} · ${e.name}`, description: e.spot?.finds.map((f) => f.text.replace(/\n/g, ' ')).join(' / ').slice(0, 60) }))}
               />
             </InspectorRow>
-          )}
           <div className="flex items-center gap-1 flex-wrap">
             {looking ? (
               <>

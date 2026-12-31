@@ -19,8 +19,32 @@ export interface ModelGateState {
   get: () => Promise<void>;
   stop: () => void;
 }
+/**
+ * How each part was when last asked, so a page opens as it will be: asked
+ * anew each time, what stands under it jumped once the answer came (2026-12-31).
+ */
+const SEEN_KEY = 'dhvani.aiParts.v1';
+const seenBefore = (set: ModelSet): ModelState | null => {
+  try {
+    const part = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}')[set] as ModelState | undefined;
+    return part ? { ...part, going: false } : null;
+  } catch {
+    return null;
+  }
+};
+const keepSeen = (set: ModelSet, part: ModelState) => {
+  try {
+    localStorage.setItem(SEEN_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(SEEN_KEY) ?? '{}'), [set]: part }));
+  } catch {
+    // Asked again next time.
+  }
+};
+
 export const useModel = (set: ModelSet): ModelGateState => {
-  const [part, setPart] = useState<ModelState | null>(null);
+  const [part, setPart] = useState<ModelState | null>(() => seenBefore(set));
+  useEffect(() => {
+    if (part && !part.going) keepSeen(set, part);
+  }, [set, part]);
   const [able, setAble] = useState(true);
   const [trouble, setTrouble] = useState<string | null>(null);
   const get = async () => {
@@ -55,15 +79,20 @@ export const useModel = (set: ModelSet): ModelGateState => {
 export const ModelGate: React.FC<{ model: ModelGateState; why: React.ReactNode }> = ({ model, why }) => {
   const { part, able, trouble, get, stop } = model;
   if (!able) return <p className="text-[11.5px] text-slate-500">{NO_GRAPHICS}</p>;
-  if (!part || part.ready) return null;
+  if (part?.ready) return null;
+  // The words and one row under them, whatever goes on: coming down, stopped, failed or not known yet.
   return (
-    <div className="flex flex-col gap-2">
-      {part.going ? (
-        <div className="flex items-center gap-2">
+    <div className={`flex flex-col gap-2 ${part ? '' : 'invisible'}`}>
+      <div className="grid text-[11.5px] [&>*]:[grid-area:1/1]">
+        <p className={trouble ? 'invisible' : 'text-slate-400'}>{why}</p>
+        {trouble && <p role="alert" className="text-amber-300">{trouble}</p>}
+      </div>
+      {part?.going ? (
+        <div className="h-7 flex items-center gap-2">
           <div role="progressbar" aria-label="Downloading" aria-valuenow={Math.round((100 * part.have) / part.bytes)} aria-valuemin={0} aria-valuemax={100} className="flex-1 h-1 rounded-full bg-[#2a2c32] overflow-hidden">
             <div className="h-full bg-indigo-400" style={{ width: `${(100 * part.have) / part.bytes}%` }} />
           </div>
-          <span className="text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
+          <span className="min-w-[6.5rem] text-right text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
             {mb(part.have)} of {mb(part.bytes)}
           </span>
           <button type="button" onClick={stop} aria-label="Stop the download" title="Stop the download" className="w-6 h-6 shrink-0 rounded grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 cursor-default">
@@ -71,14 +100,10 @@ export const ModelGate: React.FC<{ model: ModelGateState; why: React.ReactNode }
           </button>
         </div>
       ) : (
-        <>
-          <p className="text-[11.5px] text-slate-400">{why}</p>
-          <button type="button" onClick={() => void get()} className={`${gateButton} self-start`} title={`${part.name}, ${part.license}, from Hugging Face`}>
-            <Download className="w-3.5 h-3.5" /> Download · {mb(part.bytes)}
-          </button>
-        </>
+        <button type="button" onClick={() => void get()} disabled={!part} className={`${gateButton} self-start`} title={part ? `${part.name}, ${part.license}, from Hugging Face` : undefined}>
+          <Download className="w-3.5 h-3.5" /> Download{part ? ` · ${mb(part.bytes)}` : ''}
+        </button>
       )}
-      {trouble && <p role="alert" className="text-[11.5px] text-amber-300">{trouble}</p>}
     </div>
   );
 };

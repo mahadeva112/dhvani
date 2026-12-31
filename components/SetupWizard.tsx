@@ -1666,12 +1666,14 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               }`}
             >
               <HealthRing ready={readyCount} checking={isDetecting} className="w-4 h-4" />
-              {isDetecting ? (
-                <span className="font-semibold text-slate-300">Checking…</span>
-              ) : (
-                <span className={`font-semibold ${readyCount === 3 ? 'text-emerald-300' : 'text-amber-300'}`}>{readyCount}/3 steps ready</span>
-              )}
-              {detection && !isDetecting && <span className="hidden sm:inline text-slate-500">· checked {agoLabel(detection.checkedAt, now)}</span>}
+              {/* As wide while it checks and however long ago it did, so what stands beside it stays put */}
+              <StableLabel at={isDetecting ? 0 : 1} align="start" className="font-semibold">
+                {[
+                  <span key="checking" className="text-slate-300">Checking…</span>,
+                  <span key="ready" className={`tabular-nums ${readyCount === 3 ? 'text-emerald-300' : 'text-amber-300'}`}>{readyCount}/3 steps ready</span>,
+                ]}
+              </StableLabel>
+              <span className={`hidden sm:inline-block min-w-[8.25rem] text-slate-500 tabular-nums ${detection && !isDetecting ? '' : 'invisible'}`}>· checked {detection ? agoLabel(detection.checkedAt, now) : ''}</span>
             </span>
             <RecheckButton onCheck={runDetection} checking={isDetecting} label="Check every service again" />
           </>

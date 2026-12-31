@@ -122,6 +122,8 @@ export const useStory = ({
 
   /* ----- the footage ----- */
   const [own, setOwn] = useState<Footage | null>(null);
+  /** The project's own video is still being read: its row keeps its place meanwhile. */
+  const [reading, setReading] = useState(Boolean(videoFile));
   const [adding, setAdding] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const loadOwn = useRef(videoFile);
@@ -131,10 +133,13 @@ export const useStory = ({
     let gone = false;
     void (async () => {
       const blob = await loadOwn.current!().catch(() => null);
-      if (!blob || gone) return;
+      if (gone) return;
+      if (!blob) return setReading(false);
       const file = blob instanceof File ? blob : new File([blob], videoName, { type: blob.type || 'video/mp4', lastModified: 0 });
       const read = await readMedia(file, 'video').catch(() => null);
-      if (read && !gone) setOwn({ key: mediaKey(file), name: file.name, duration: read.duration, thumb: read.thumb, file });
+      if (gone) return;
+      setReading(false);
+      if (read) setOwn({ key: mediaKey(file), name: file.name, duration: read.duration, thumb: read.thumb, file });
     })();
     return () => {
       gone = true;
@@ -388,6 +393,7 @@ export const useStory = ({
     chosen,
     addFiles,
     adding,
+    reading: reading && !own,
     note,
     setNote,
     work,
@@ -526,6 +532,7 @@ const Raw: React.FC<{ s: StoryTool }> = ({ s }) => {
         <span className="text-[11px] font-semibold text-slate-300">
           Raw footage{length > 0 && ` · ${minutes(length)}`}
         </span>
+        {s.reading && <div aria-hidden="true" className={`${card} h-[45px]`} />}
         {s.footage.map((f) => {
           const on = !s.out.has(f.key);
           return (

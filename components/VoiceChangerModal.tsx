@@ -20,6 +20,7 @@ import {
 import { effectLabel, type VoiceEffect } from '../services/voiceEffects';
 import { CastWindow } from './CastWindow';
 import { Select, type SelectOption } from './Select';
+import { StableLabel } from './StableLabel';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { POPULAR_ELEVENLABS_VOICES, readRecentVoices, rememberVoice } from './VoiceSelectorCard';
 import { CloneWindow } from './voiceChanger/CloneWindow';
@@ -383,26 +384,28 @@ const VoiceChangerWindow: React.FC<VoiceChangerModalProps & { own: Recording | n
           'No lines picked'
         )}
       </span>
-      {currentLine && !running && (
+      {currentLine && (
         <button
           type="button"
           onClick={() => startRun([currentLine.key])}
-          disabled={!canChange(currentLine)}
+          disabled={running || !canChange(currentLine)}
           title={canChange(currentLine) ? 'Only this line, to hear it before the rest' : `Pick a voice for ${currentLine.speaker} first`}
           className={toolSecondaryButton}
         >
           {currentLine.after ? `Line ${currentLine.number} again` : `Try line ${currentLine.number}`}
         </button>
       )}
-      {running ? (
-        <button type="button" onClick={() => controller.current?.abort()} title="Lines already changed are kept" className={toolSecondaryButton}>
-          Stop
-        </button>
-      ) : (
-        <button type="button" onClick={() => startRun(toChange.map((line) => line.key))} disabled={toChange.length === 0} className={toolPrimaryButton}>
-          Change {toChange.length} line{toChange.length === 1 ? '' : 's'}
-        </button>
-      )}
+      {/* In one place, as wide: a run that ends by itself moves nothing under the pointer */}
+      <StableLabel at={running ? 1 : 0} align="end" className="shrink-0">
+        {[
+          <button key="change" type="button" onClick={() => startRun(toChange.map((line) => line.key))} disabled={toChange.length === 0} className={`${toolPrimaryButton} min-w-[8.5rem] justify-center`}>
+            Change {toChange.length} line{toChange.length === 1 ? '' : 's'}
+          </button>,
+          <button key="stop" type="button" onClick={() => controller.current?.abort()} title="Lines already changed are kept" className={`${toolSecondaryButton} min-w-[8.5rem] justify-center`}>
+            Stop
+          </button>,
+        ]}
+      </StableLabel>
     </>
   ) : (
     <>

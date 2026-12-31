@@ -213,7 +213,7 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
     <p className="text-[11.5px] text-slate-500">Put the playhead on the main video.</p>
   );
   return (
-    <div className="flex flex-col">
+    <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar flex flex-col [&>*]:shrink-0">
       <InspectorCard icon={Eraser} title="Remove a thing" value={busy && !enlarging ? `${Math.round(busy.share * 100)} %` : undefined} foldable={false}>
         {!model.ready ? (
           <ModelGate model={model} why="Takes a microphone, a cable, a logo or a passer-by out of the video. What is behind it comes from the other frames, and what no frame shows is made up. It needs one download, then works on this computer without the internet." />

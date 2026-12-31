@@ -562,9 +562,17 @@ export const PhoneticKeyboardModal: React.FC<PhoneticKeyboardModalProps> = ({
 
                 <div className="flex flex-col gap-2 pt-3 border-t border-edge">
                   <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Polish a line with AI</span>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    Fixes vowel signs, joined letters and word choice the way a native speaker would. Uses your translation engine.
-                  </p>
+                  {/* A failure is said in the hint's place, so the window stays as tall */}
+                  <div className="grid text-xs leading-relaxed [&>*]:[grid-area:1/1]">
+                    <p className={!polishOutput && polishNote ? 'invisible' : 'text-slate-400'}>
+                      Fixes vowel signs, joined letters and word choice the way a native speaker would. Uses your translation engine.
+                    </p>
+                    {!polishOutput && polishNote && (
+                      <p role="alert" className="flex items-start gap-1.5 text-rose-300">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-[3px]" /> <span className="line-clamp-2" title={polishNote}>{polishNote}</span>
+                      </p>
+                    )}
+                  </div>
                   <textarea
                     value={polishInput}
                     onChange={(e) => setPolishInput(e.target.value)}
@@ -587,11 +595,6 @@ export const PhoneticKeyboardModal: React.FC<PhoneticKeyboardModalProps> = ({
                         </button>
                       )}
                     </div>
-                  )}
-                  {!polishOutput && polishNote && (
-                    <p className="flex items-start gap-1.5 text-xs text-rose-300">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> {polishNote}
-                    </p>
                   )}
                 </div>
               </>
