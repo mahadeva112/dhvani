@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Crosshair, Loader2, Square, Unlink2 } from 'lucide-react';
+import { Box, Crosshair, Loader2, Square, Unlink2 } from 'lucide-react';
 import { followFrameAt, followFrames, followPoint, isFlat, setSheetCorner, sheetAt, type Follow } from '../services/follow';
 import { runFollow, type FollowJob } from '../services/followRun';
 import type { ReviewClock } from './ReviewVideoPanel';
@@ -58,6 +58,8 @@ export const useFollower = (): Follower => {
         onFound(made.follow);
         const lost = (made.follow.lost ?? []).reduce((n, [a, b]) => n + b - a + 1, 0);
         const all = followFrames(made.follow);
+        if (made.follow.scene)
+          return setNote({ id, text: `It stands in the scene now, in ${all - lost} of ${all} frames${made.short ? ', the most that is worked out at once' : ''}.${made.stood ? ' Nothing flat was found there to lie on, so it faces the camera: drag the four yellow corners onto the floor or the wall, or draw the box again on a part with more detail.' : ''}` });
         setNote({ id, text: `Found in ${all - lost} of ${all} frames${lost ? ': where it was out of sight, it goes straight on to where it came back' : ''}${made.short ? ', the most that is followed at once: past them it stays where it was last' : ''}. Ctrl + Z takes it back.` });
       })
       .catch((err) => {
@@ -84,7 +86,7 @@ const r4 = (v: number) => Math.round(v * 1e4) / 1e4;
  * Drawing the box round the thing, on a layer of the picture's own shape. A
  * click without a drag takes a box of a usual size round it. Esc leaves.
  */
-export const PickThing: React.FC<{ aspect: number; onPick: (box: PickedBox) => void; onLeave: () => void }> = ({ aspect, onPick, onLeave }) => {
+export const PickThing: React.FC<{ aspect: number; onPick: (box: PickedBox) => void; onLeave: () => void; /** What the box is drawn round, in words. */ hint?: string }> = ({ aspect, onPick, onLeave, hint = 'Drag a box round the thing' }) => {
   const from = useRef<{ x: number; y: number } | null>(null);
   const [draw, setDraw] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   useTakeKeys((e) => {
@@ -133,7 +135,7 @@ export const PickThing: React.FC<{ aspect: number; onPick: (box: PickedBox) => v
             style={{ left: `${draw.x * 100}%`, top: `${draw.y * 100}%`, width: `${draw.w * 100}%`, height: `${draw.h * 100}%` }}
           />
         ) : (
-          <span className="absolute left-1/2 top-3 -translate-x-1/2 px-2.5 h-6 leading-6 rounded bg-black/75 text-[12px] text-white whitespace-nowrap pointer-events-none">Drag a box round the thing · Esc to leave</span>
+          <span className="absolute left-1/2 top-3 -translate-x-1/2 px-2.5 h-6 leading-6 rounded bg-black/75 text-[12px] text-white whitespace-nowrap pointer-events-none">{hint} · Esc to leave</span>
         )}
       </div>
     </div>
@@ -237,13 +239,15 @@ export const FollowCard: React.FC<{
   /** The box is being drawn for this one now. */
   picking: boolean;
   onPick: () => void;
+  /** Put in the scene instead, by how the camera moves: facing the camera, or lying on what is in the box. Only a text can. */
+  onScene?: (way: 'stand' | 'lie') => void;
   onLeave: () => void;
   onChange: (follow: Follow | undefined) => void;
   /** Why it has to be found again, in words: the picture lies another way now, or it shows for longer. */
   stale?: string | null;
   /** Without a card of its own: inside another one. */
   bare?: boolean;
-}> = ({ id, what, follow, follower, picking, onPick, onLeave, onChange, stale, bare = false }) => {
+}> = ({ id, what, follow, follower, picking, onPick, onScene, onLeave, onChange, stale, bare = false }) => {
   const busy = follower.busy?.id === id ? follower.busy : null;
   const note = follower.note?.id === id ? follower.note.text : null;
   const button = 'h-7 px-2.5 rounded-[3px] border text-[11.5px] flex items-center gap-1.5 whitespace-nowrap cursor-default disabled:opacity-40';
@@ -265,8 +269,19 @@ export const FollowCard: React.FC<{
             className={`${button} ${picking ? 'border-amber-300 text-amber-100 bg-amber-400/15' : 'border-violet-400/60 text-violet-100 hover:bg-violet-500/15'}`}
           >
             <Crosshair className="w-3.5 h-3.5" />
-            {picking ? 'Draw the box…' : follow ? 'Pick again' : 'Pick a thing'}
+            {picking ? 'Draw the box…' : follow && !follow.scene ? 'Pick again' : 'Pick a thing'}
           </button>
+        )}
+        {onScene && !busy && !picking && (
+          <>
+            <button type="button" onClick={() => onScene('stand')} title="Works out how the camera moves, and stands the text at the place you draw a box on: it stays there as the camera goes by" className={`${button} border-violet-400/60 text-violet-100 hover:bg-violet-500/15`}>
+              <Box className="w-3.5 h-3.5" />
+              Stand in the scene
+            </button>
+            <button type="button" onClick={() => onScene('lie')} title="The same, but laid on what is in the box: a floor, a road, a wall" className={`${button} border-violet-400/60 text-violet-100 hover:bg-violet-500/15`}>
+              Lay on a floor or wall
+            </button>
+          </>
         )}
         {follow && !busy && (
           <button type="button" onClick={() => onChange(undefined)} title={`The ${what} no longer goes with it`} className={`${button} border-edge text-slate-200 hover:bg-white/5`}>
@@ -277,7 +292,7 @@ export const FollowCard: React.FC<{
       </div>
       {follow && (
         <>
-          {follow.quad && (
+          {follow.quad && !follow.scene && (
             <InspectorRow label="Lie flat on it">
               <InspectorToggle label="Lie flat on it" on={Boolean(follow.flat)} onChange={(flat) => onChange({ ...follow, flat: flat || undefined })} />
             </InspectorRow>
@@ -285,7 +300,9 @@ export const FollowCard: React.FC<{
           {isFlat(follow) ? (
             <>
               <p className="text-[11px] leading-snug text-slate-500">
-                For a sign, a screen, a wall or a page: the {what} leans as it does.{what === 'text' ? ' If it is at an angle already, drag the four yellow corners onto its own.' : ''}
+                {follow.scene
+                  ? 'It has its own place in the scene. Move, size and style it as any text; drag the four yellow corners to lean it another way.'
+                  : `For a sign, a screen, a wall or a page: the ${what} leans as it does.${what === 'text' ? ' If it is at an angle already, drag the four yellow corners onto its own.' : ''}`}
               </p>
               {follow.corners && (
                 <button type="button" onClick={() => onChange({ ...follow, corners: undefined })} title="The box as it was drawn, seen from the front" className={`${button} self-start border-edge text-slate-200 hover:bg-white/5`}>

@@ -86,6 +86,7 @@ import { pickTextPart } from '../services/textPartPick';
 import { iconDeco, type TextIcon } from '../services/iconItem';
 import { freeTextRow, motionIdsOf, newIconItem, newTextItem, setTextKey, stickText, TEXT_TITLES, textFrom, textPlacedAt, textPlaceFor, withMotion, type TextItem } from '../services/textOverlay';
 import { FollowTrail, PickThing, useFollower, type PickedBox } from './FollowThing';
+import type { SceneWay } from '../services/cameraTrack';
 import { followCovers } from '../services/follow';
 import { clipKeysOn, windowPointsOn } from '../services/followKeys';
 import { maskJob, v1MaskJob, onClock, pictureSize, pictureUnder, sameView, type OnScreen } from '../services/followPicture';
@@ -2602,7 +2603,7 @@ export const VideoEditWindow: React.FC<{
   const textTracker = useTextTracker(momentAt);
   /** Stick to a thing: a box drawn on the Program, and the thing in it found in every frame. */
   const follower = useFollower();
-  const [pickThing, setPickThing] = useState<{ id: string; done: (box: PickedBox) => void } | null>(null);
+  const [pickThing, setPickThing] = useState<{ id: string; done: (box: PickedBox) => void; hint?: string } | null>(null);
   /** The picked clip's mask being changed on the picture, and the pen. */
   const [maskAt, setMaskAt] = useState<{ clip: string; mask: string | null; pen: boolean } | null>(null);
   /** Pack 8: Auto reframe sets the Frame's keyframes so its window follows the speaker; V1's cuts are where it may jump. */
@@ -5495,22 +5496,27 @@ export const VideoEditWindow: React.FC<{
     onStickLeave: () => setPickThing(null),
   };
   /** Stick to a thing: the box is drawn on a still picture, inside the text's time. */
-  const stickPicked = (item: TextItem) => {
+  const stickPicked = (item: TextItem, way?: SceneWay) => {
     if (clock.isPlaying) onTogglePlay();
     const t = heldIn(item);
     if (Math.abs(t - clock.currentTime) > 0.002) onSeek(t);
     setPickThing({
       id: item.id,
+      ...(way && { hint: way === 'lie' ? 'Drag a box on the floor or the wall, where the text should lie' : 'Drag a box where the text should stand' }),
       done: (box) => {
         const now = textsRef.current.find((x) => x.id === item.id);
         if (!now) return;
         const at = heldIn(now);
         void pictureUnder(onScreen(), box, at).then((picture) => {
           if (!picture) return follower.say(item.id, 'There is no video there to follow.');
-          follower.run(item.id, { ...onClock(picture, now.start), start: 0, end: now.end - now.start, at: at - now.start, box }, (follow) => {
+          follower.run(item.id, { ...onClock(picture, now.start), start: 0, end: now.end - now.start, at: at - now.start, box, ...(way && { scene: way }) }, (follow) => {
             // Found seconds later: on the text as it is then.
             const after = textsRef.current.find((x) => x.id === item.id);
-            if (after) onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(x, { ...follow, ...(x.follow && { size: x.follow.size, turn: x.follow.turn, smooth: x.follow.smooth, hide: x.follow.hide, flat: x.follow.flat }), from: follow.from - (x.start - now.start) }, at) : x)));
+            if (after && way) {
+              // At the middle of the place drawn, unless keyframes of its own say where it goes.
+              const here = (x: TextItem) => (x.keys?.x || x.keys?.y ? x : { ...stickText(x, undefined, heldIn(x)), x: box.x, y: box.y });
+              onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(here(x), { ...follow, from: follow.from - (x.start - now.start) }, at) : x)));
+            } else if (after) onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(x, { ...follow, ...(x.follow && !x.follow.scene && { size: x.follow.size, turn: x.follow.turn, smooth: x.follow.smooth, hide: x.follow.hide, flat: x.follow.flat }), from: follow.from - (x.start - now.start) }, at) : x)));
           });
         });
       },
@@ -7424,7 +7430,8 @@ export const VideoEditWindow: React.FC<{
                     stick={{
                       follower,
                       picking: pickThing?.id === selectedTextId,
-                      onPick: stickPicked,
+                      onPick: (item) => stickPicked(item),
+                      onScene: stickPicked,
                       onLeave: () => setPickThing(null),
                       onChange: (item, follow) => onTextsChange(textsRef.current.map((t) => (t.id !== item.id ? t : follow ? { ...t, follow } : stickText(t, undefined, heldIn(t))))),
                       stale: (item) =>
@@ -8195,6 +8202,7 @@ export const VideoEditWindow: React.FC<{
                   {pickThing && (
                     <PickThing
                       aspect={pictureShape()}
+                      hint={pickThing.hint}
                       onLeave={() => setPickThing(null)}
                       onPick={(box) => {
                         setPickThing(null);

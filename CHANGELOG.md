@@ -9,6 +9,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Video edit nearer to DaVinci Studio, step 5: AI
 
+- **A text can stand in the scene** (camera tracker). Position › Stick to a thing › Stand in the scene, or Lay on a floor or wall: draw a box where it should be, and Dhvani works out how the camera moved, on this computer. The text stays at that place as the camera goes by, leaning as the floor or the wall does, in the preview and the MP4. For shots of up to 40 seconds, on a tripod too.
 - **Multicam follows who speaks.** Multicam › Follow who speaks finds whose camera is whose (by the cameras' own microphones, else by whose mouth moves), then makes the shots for the whole video from the script: a moment before the words, no cut for a "yes", no shot too short to see, everybody in sight when two talk at once, and away for a moment in a long speech. Change whose camera is whose, the shortest shot and the rest, and see the shots at once; Add cuts puts them on a track of their own. V1 itself is one of the cameras now.
 - **DNxHR and AV1** in Export: DNxHR in a MOV for Avid and television (High has 10 bits), AV1 in an MP4 for the smallest file.
 

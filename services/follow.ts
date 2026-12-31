@@ -36,6 +36,8 @@ export interface Follow {
   quad?: number[];
   /** Laid flat on the thing: a text on a sign leans and turns with it, as if it were printed there. */
   flat?: boolean;
+  /** It stands in the scene: worked out from how the camera moves (services/cameraTrack.ts), not from a thing's looks. */
+  scene?: boolean;
   /** The flat thing's own corners where it was picked, set by hand; without them the box is taken as seen from the front there. */
   corners?: number[];
   /** Stretches of frames it was not seen in, first and last. */
@@ -242,6 +244,7 @@ export const normalizeFollow = (raw: unknown): Follow | undefined => {
     turn: r.turn === true,
     smooth: within(r.smooth, 0, 1, 0),
     ...(r.hide === true && { hide: true }),
+    ...(r.scene === true && { scene: true }),
     ...(Array.isArray(r.quad) && r.quad.length === frames * 8 && r.quad.every(isNumber) && { quad: r.quad, ...(r.flat === true && { flat: true }) }),
     ...(Array.isArray(r.corners) && r.corners.length === 8 && r.corners.every(isNumber) && isSheet(r.corners) && { corners: r.corners }),
     ...(lost.length && { lost }),
