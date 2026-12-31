@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Eraser, Loader2, Maximize2, Square, SquareDashedMousePointer } from 'lucide-react';
-import { COST, saidTime } from '../services/enlarge';
+import { COST, largerSize, saidTime } from '../services/enlarge';
 import type { EraseJob, EraseStep } from '../services/eraseRun';
 import type { FollowJob } from '../services/followRun';
+import type { NoiseClean } from '../services/videoLooks';
 import { InspectorCard } from './InspectorCard';
 import { ModelGate, gateButton, useModel } from './ModelGate';
 import type { PickedBox } from './FollowThing';
@@ -43,8 +44,16 @@ export interface FixHost {
   leavePick: () => void;
   /** A box drawn on the frame, as one on the video's own picture (services/followPicture.ts v1MaskJob). */
   boxOn: (box: PickedBox, span: { start: number; end: number }, t: number) => FollowJob['box'] | null;
-  /** Puts what was made on V1 at a time of the timeline. */
-  onMade: (file: File, start: number, length: number) => void;
+  /** What V1 has of its own on a stretch (a mask, a speed change, a fade), which a new video over it would cover. */
+  own: (span: { start: number; end: number }) => string[];
+  /** Noise taken off V1 at a time, by a look. */
+  noise: (t: number) => NoiseClean | undefined;
+  /**
+   * Puts what was made on V1: in place of the stretch of its file from the
+   * moment `from`, wherever that plays by now. Where it went, or null when that
+   * stretch was taken off meanwhile (the file is in the Media bin then).
+   */
+  onMade: (file: File, from: number, length: number) => { start: number; end: number } | null;
   /** The main video's picture (or what was made of it), in pixels. */
   size: { width: number; height: number } | null;
   fps: number;
@@ -63,6 +72,8 @@ interface Fixing {
   stop: () => void;
 }
 const SAYS: Record<Step, string> = { enlarge: 'Drawing the detail', follow: 'Following it', look: 'Seeing how the camera moves', gather: 'Finding what is behind it', make: 'Making up what is never seen', draw: 'Drawing the frames' };
+
+const OFF = 'It is done, but that part of V1 was taken off meanwhile: the new video is in Media.';
 
 /** The run, kept by the editor so it goes on while other pages are open. */
 export const useFixing = (): Fixing => {
@@ -112,10 +123,10 @@ export const useFixing = (): Fixing => {
           follow = found.follow;
         }
         const { runErase } = await import('../services/eraseRun');
-        const made = await runErase({ file, name: host.name, from, to, box, at, way, follow }, { signal, onProgress: tell });
-        const start = span.start + made.from - from;
-        host.onMade(made.file, start, made.duration);
-        return `Gone from ${formatTimecode(start)} to ${formatTimecode(start + made.duration)}. It is a video on V1, over the old one: delete it to have the old back.${made.made > made.frames / 10 ? ` ${made.made} of ${made.frames} frames had to be made up by themselves, so look them over.` : ''}`;
+        const made = await runErase({ file, name: host.name, from, to, box, at, way, follow, noise: host.noise(t) }, { signal, onProgress: tell });
+        const place = host.onMade(made.file, made.from, made.duration);
+        if (!place) return OFF;
+        return `Gone from ${formatTimecode(place.start)} to ${formatTimecode(place.end)}. It is a video on V1, over the old one: delete it to have the old back.${made.made > made.frames / 10 ? ` ${made.made} of ${made.frames} frames had to be made up by themselves, so look them over.` : ''}`;
       }),
     [begin]
   );
@@ -132,9 +143,10 @@ export const useFixing = (): Fixing => {
         const from = host.moment(what.start);
         const file = await host.file();
         if (from === null || !file) throw new Error('There is no video of V1 there.');
-        const made = await runEnlarge({ file, name: host.name, from, to: from + (what.end - what.start) }, { signal, onProgress });
-        host.onMade(made.file, what.start, made.duration);
-        return `Twice as large from ${formatTimecode(what.start)} to ${formatTimecode(what.start + made.duration)}. It is a video on V1, over the old one. Export at the larger size to keep the detail.`;
+        const made = await runEnlarge({ file, name: host.name, from, to: from + (what.end - what.start), noise: host.noise(what.start) }, { signal, onProgress });
+        const place = host.onMade(made.file, from, made.duration);
+        if (!place) return OFF;
+        return `Larger from ${formatTimecode(place.start)} to ${formatTimecode(place.end)}. It is a video on V1, over the old one. Export at the larger size to keep the detail.`;
       }),
     [begin]
   );
@@ -179,7 +191,14 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
   const inside = Boolean(span && t >= span.start && t < span.end);
   const work = span && size ? (span.end - span.start) * host.fps * size.width * size.height * COST : 0;
   // Past 1440 lines there is nothing to win, and each frame takes most of a minute.
-  const big = Boolean(size && Math.min(size.width, size.height) > 1100);
+  const to = size && Math.min(size.width, size.height) <= 1100 ? largerSize(size.width, size.height) : null;
+  const big = Boolean(size && !to);
+  const own = span && !host.whole ? host.own(span) : [];
+  const covered = own.length > 0 && (
+    <p className="text-[11.5px] leading-snug text-slate-400">
+      V1 has {own.length > 1 ? `${own.slice(0, -1).join(', ')} and ${own[own.length - 1]}` : own[0]} here, which the new video would cover. Take it off V1, do this, then put it on the new video; or choose another stretch.
+    </p>
+  );
   const stretch = span ? (
     <div className="flex items-center gap-1.5 text-[11px]">
       <button type="button" disabled={Boolean(busy) || host.whole} onClick={() => setSet((was) => ({ ...was, start: t }))} title="Start at the playhead" className={`${gateButton} font-mono tabular-nums !px-2`}>
@@ -220,7 +239,7 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
             ) : (
               <button
                 type="button"
-                disabled={!span || !inside || Boolean(busy)}
+                disabled={!span || !inside || Boolean(busy) || own.length > 0}
                 title={inside ? 'Draw a box round it on the picture; a little too large is better than too small' : 'Put the playhead inside the stretch, where the thing is in sight'}
                 onClick={() => span && host.pick('Draw a box round what should go, its shadow too', (box) => fixing.erase(host, way, span, box, host.time()))}
                 className={`${gateButton} self-start`}
@@ -228,6 +247,7 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
                 <SquareDashedMousePointer className="w-3.5 h-3.5" /> Draw a box round it
               </button>
             )}
+            {!busy && covered}
             {note?.of === 'erase' && !busy && <p role="status" className="text-[11.5px] text-slate-400">{note.text}</p>}
           </div>
         )}
@@ -240,16 +260,17 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
             {picture ? <p className="text-[11.5px] text-slate-400 truncate" title={picture.file.name}>{picture.file.name}</p> : stretch}
             {!picture && size && span && (
               <p className="text-[11px] text-slate-500 tabular-nums">
-                {big ? `The video is ${size.width} × ${size.height}: large enough as it is.` : `${size.width} × ${size.height} to ${size.width * 2} × ${size.height * 2}, ${saidTime(work)}.`}
+                {big ? `The video is ${size.width} × ${size.height}: large enough as it is.` : `${size.width} × ${size.height} to ${to!.width} × ${to!.height}, ${saidTime(work)}.`}
               </p>
             )}
             {enlarging ? (
               <Busy busy={busy} stop={fixing.stop} />
             ) : (
-              <button type="button" disabled={Boolean(busy) || (!picture && (!span || big))} onClick={() => (picture ? fixing.enlarge(host, 'picture') : span && fixing.enlarge(host, span))} className={`${gateButton} self-start`}>
+              <button type="button" disabled={Boolean(busy) || (!picture && (!span || big || own.length > 0))} onClick={() => (picture ? fixing.enlarge(host, 'picture') : span && fixing.enlarge(host, span))} className={`${gateButton} self-start`}>
                 <Maximize2 className="w-3.5 h-3.5" /> {picture ? 'Enlarge the picture' : 'Enlarge this stretch'}
               </button>
             )}
+            {!busy && !picture && covered}
             {note?.of === 'enlarge' && !busy && <p role="status" className="text-[11.5px] text-slate-400">{note.text}</p>}
           </div>
         )}

@@ -731,10 +731,12 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const filters = clip.madeFile ? ['setpts=PTS-STARTPTS', clearFilter(`mk${(personMade += 1)}`), ...whole] : [...read];
   if (!clip.hdr) filters.push(...to709(clip.matrix));
   // One side of the person coloured, and what is behind them blurred, on the file's own frames; `CUT_AT` is the cut's input once it has a number.
+  // The picture as it is here: one the page drew on comes back at the size it was drawn at.
+  const here = clip.madeFile ? passSize(size) : size;
   if (clip.person && clip.width > 0 && clip.height > 0) {
     const p = clip.person;
     const name = `pc${(personMade += 1)}`;
-    const box = { width: clip.width, height: clip.height, start: 0, end: span + 0.1, at: p.at - from0, only: p.only, blur: p.blur };
+    const box = { ...here, start: 0, end: span + 0.1, at: p.at - from0, only: p.only, blur: p.blur };
     // In the chain's own middle: what comes in is named, and what goes out is what comes next.
     filters.push([`null[${name}in]`, ...personFilters({ ...box, input: `[${name}in]`, mask: CUT_AT, output: '', name, grade: p.grade ? lookFilter({ ...p.grade, start: 0, end: LOOK_ALL }, 0, box) : '' })].join(';'));
   }
@@ -743,7 +745,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   if (mask) filters.push('format=rgba', maskFilter(mask));
   // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
   if (clip.chroma) filters.push('format=rgba', chromaGeq(chromaMatrix(cleanChroma(clip.chroma))));
-  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx, size)] : []));
+  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx, here)] : []));
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.

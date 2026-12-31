@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanV1Fx, setV1Fx, v1FxDrawn, v1FxForExport, v1FxOn, v1SourceTime, withOldBlur } from './v1Fx.ts';
+import { cleanV1Fx, setV1Fx, v1FxDrawn, v1FxForExport, v1FxOn, v1SourceTime, withOldBlur, v1OwnOn } from './v1Fx.ts';
 import { RAMP_PRESETS } from '../server/lib/clipFx.js';
 import { insertLayers, mainTransform, type VideoInsert } from './videoEdit.ts';
 
@@ -99,4 +99,12 @@ test('masks on a stretch of V1: their clock goes on over a cut, effects put on l
   list = put(put(list, { start: 4, end: 6 }, { effects: undefined }), { start: 4, end: 6 }, { glitch: undefined });
   assert.deepEqual(list.map((e) => [e.start, e.end]), [[2, 10]]);
   assert.equal(put(list, { start: 2, end: 10 }, { masks: undefined, bg: undefined }).length, 0);
+});
+
+test('what V1 has of its own on a stretch is said, and only what is on it', () => {
+  const list = [{ start: 0, end: 5, stabilise: true }, { start: 5, end: 9, ramp: [{ t: 0, v: 1 }, { t: 1, v: 2 }], motionBlur: 0.4 }] as Parameters<typeof v1OwnOn>[0];
+  assert.deepEqual(v1OwnOn(list, { start: 1, end: 4 }), ['Stabilise']);
+  assert.deepEqual(v1OwnOn(list, { start: 4, end: 6 }), ['Stabilise', 'a speed change', 'an effect']);
+  assert.deepEqual(v1OwnOn(list, { start: 9, end: 12 }), []);
+  assert.deepEqual(v1OwnOn(undefined, { start: 0, end: 12 }), []);
 });

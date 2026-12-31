@@ -32,6 +32,8 @@ test('it is on V1 alone, before what is laid over it and before any colour', () 
   const line = args({ noise });
   assert.ok(line.indexOf('atadenoise') > line.indexOf('scale=640:360') && line.indexOf('atadenoise') < line.indexOf('colorchannelmixer'));
   assert.match(line, /guided=[^,]*enable='between\(t,1\.000,3\.000\)'/);
+  assert.doesNotMatch(line, /atadenoise=[^;]*enable/);
+  assert.match(line, /blend=all_mode=normal:all_opacity=0:enable='between\(t,1\.000,3\.000\)'/);
   assert.ok(!args({}).includes('guided') && !args({ noise, blank: true }).includes('guided'));
 });
 
@@ -70,4 +72,37 @@ test('real ffmpeg: a noisy video comes out of the export cleaner in its time, an
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('real ffmpeg: no frame is lost, wherever noise starts and ends, and each stretch is clean to its last frame', { timeout: 90_000 }, async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
+  const shots = {
+    'in the middle': [{ start: 1, end: 2, time: 0.8 }],
+    'at the start': [{ start: 0, end: 1.5, time: 0.8, space: 0.3 }],
+    'to the end': [{ start: 2, end: 4, time: 0.8 }],
+    'four shots, each its own': [0, 1, 2, 3].map((n) => ({ start: n, end: n + 1, time: 0.5 + n / 10, frames: n % 2 ? 5 : 9 })),
+    'two shots, the same': [{ start: 0.5, end: 1, time: 0.8 }, { start: 3, end: 3.5, time: 0.8 }],
+  };
+  const size = 64 * 36;
+  const make = async (filters) => {
+    const { stdout } = await exec(binary, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=gray:s=64x36:r=25:d=4', '-vf', `noise=c0s=12:c0f=t:all_seed=5,format=yuv420p${filters},format=gray`, '-f', 'rawvideo', '-'], { encoding: 'buffer', maxBuffer: 1e8 });
+    return Array.from({ length: stdout.length / size }, (_, n) => stdout.subarray(n * size, (n + 1) * size));
+  };
+  const spread = (px) => {
+    const mean = px.reduce((s, v) => s + v, 0) / size;
+    return Math.sqrt(px.reduce((s, v) => s + (v - mean) ** 2, 0) / size);
+  };
+  const was = await make('');
+  await Promise.all(
+    Object.entries(shots).map(async ([name, list]) => {
+      const now = await make(`,${noiseChain(noiseSettings(list, 0, 4), 0)}`);
+      assert.equal(now.length, 100, `${name}: frames`);
+      now.forEach((px, n) => {
+        // A stretch's own two ends are in it.
+        if (list.some((r) => n / 25 >= r.start - 1e-6 && n / 25 <= r.end + 1e-6)) assert.ok(spread(px) < spread(was[n]) * 0.8, `${name}: frame ${n} is not clean (${spread(px).toFixed(1)} of ${spread(was[n]).toFixed(1)})`);
+        else assert.ok(px.equals(was[n]), `${name}: frame ${n} was touched`);
+      });
+    })
+  );
 });

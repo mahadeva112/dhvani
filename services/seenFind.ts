@@ -309,10 +309,22 @@ export const findIn = async (seen: Seen, english: string): Promise<Moment[]> => 
 export const findSeen = async (files: { id: string; file: Blob }[], query: string, { onShare, signal }: { onShare?: (share: number) => void; signal?: AbortSignal } = {}): Promise<{ english: string; sure: boolean; found: Found[] }> => {
   const english = await inEnglish(query);
   const found: Found[] = [];
+  let failed: unknown = null;
+  let read = 0;
   for (const [n, { id, file }] of files.entries()) {
-    const seen = (await seenIn(file)) ?? (await lookThrough(file, { signal, onShare: (s) => onShare?.((n + s) / files.length) }));
+    let seen: Awaited<ReturnType<typeof lookThrough>>;
+    try {
+      seen = (await seenIn(file)) ?? (await lookThrough(file, { signal, onShare: (s) => onShare?.((n + s) / files.length) }));
+      read++;
+    } catch (err) {
+      // One that cannot be read here (a drawing, a broken file) is passed over; the others are still looked through.
+      if (signal?.aborted) throw err;
+      failed ??= err;
+      continue;
+    }
     found.push(...(await findIn(seen, english)).map((m) => ({ ...m, file: id })));
   }
+  if (failed && read === 0) throw failed;
   found.sort((a, b) => b.score - a.score);
   const sure = found.length > 0 && found[0].score >= SURE;
   return { english, sure, found: sure ? found.filter((f) => f.score >= Math.max(SURE, found[0].score - 0.03)) : found.slice(0, 3) };

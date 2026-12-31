@@ -692,3 +692,16 @@ test('V1 fades: on its own picture under the clips, and the video is not copied'
   assert.ok(!graph({ blank: true }).includes('v1faded'));
   assert.throws(() => v1FadeSettings('all'), /fades on V1/);
 });
+
+test('real ffmpeg: a film look on a clip the page drew on, whose picture came back at another size than its file', { timeout: 60_000 }, async (t) => {
+  const binary = await ffmpegBinary();
+  if (!binary) return t.skip('no ffmpeg');
+  // A phone's photo is 4032 by 3024; drawn on, it comes back 3840 by 2880, twice as tall with how solid it is below.
+  const clip = { id: 'a', file: 'photo.jpg', madeFile: 'made.mp4', width: 4032, height: 3024, start: 0, end: 1, grade: { start: 0, end: 1e6, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0], gamma: [1, 1, 1], fx: { halation: 0.4, bloom: 0.2, grain: 0.2, grainSize: 0.4 } } };
+  const plan = insertPlan(clip, { start: 0, end: 1, frame: { width: 1280, height: 720 } });
+  const chain = plan.filters.join(',');
+  assert.match(chain, /scale=3840:2880/);
+  assert.doesNotMatch(chain, /scale=4032:3024/);
+  const { stderr } = await promisify(execFile)(binary, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=gray:s=3840x5760:r=30:d=0.07', '-vf', chain, '-frames:v', '1', '-f', 'null', '-']);
+  assert.equal(stderr, '');
+});

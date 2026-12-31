@@ -20,6 +20,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A 10-bit video (many phones, better cameras) came out dark and grey in the MP4** as soon as a look was on it.
 - **H.265 10-bit came out green** when an NVIDIA or Intel card made it, and AV1 by a card in the same way.
 - The scopes stopped one step short of the last change of a look.
+- **A film look on a clip could stop the whole export** when the clip's picture had also been drawn on (a mask, an effect) and its file was larger than 3,840 pixels or of an odd size.
 
 ### Video edit nearer to DaVinci Studio, step 5: AI on this computer
 

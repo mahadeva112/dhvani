@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cleanRuns, dropPiece, edgeLimits, editEdge, piecesOf, playedOf, insertMap, liftMap, mapRuns, movedTime, rippleMap, runGaps, runsEnd, runsOf, savedRuns, shiftMap, sourceAt, timelineAt, type V1Runs } from './v1Runs.ts';
+import { cleanRuns, dropPiece, edgeLimits, editEdge, piecesOf, playedOf, insertMap, liftMap, mapRuns, movedTime, rippleMap, runGaps, runsEnd, runsOf, savedRuns, shiftMap, sourceAt, timelineAt, type V1Runs, placesOf } from './v1Runs.ts';
 
 const whole = runsOf(null, 30);
 const cuts = [0, 5.5, 11, 17.4, 23.6, 30];
@@ -135,4 +135,13 @@ test('what is left of a line once a piece of V1 is deleted: nothing of the part 
   assert.deepEqual(playedOf(runs, 7, 14), [{ start: 7, end: 7.5 }, { start: 13, end: 14 }]);
   // A cut the sound runs on through is no gap.
   assert.deepEqual(playedOf([{ at: 0, from: 0, to: 5 }, { at: 5, from: 5, to: 9 }], 4, 6), [{ start: 4, end: 6 }]);
+});
+
+test('where a stretch of the file plays by now: as it was, moved, cut in two, or gone', () => {
+  assert.deepEqual(placesOf(null, 10, 20), [{ start: 10, from: 0, length: 10 }]);
+  // Five seconds taken out before it, the gap closed.
+  assert.deepEqual(placesOf([{ at: 0, from: 0, to: 3 }, { at: 3, from: 8, to: 60 }], 10, 20), [{ start: 5, from: 0, length: 10 }]);
+  // Cut in the middle, and the second half put somewhere else.
+  assert.deepEqual(placesOf([{ at: 0, from: 0, to: 14 }, { at: 40, from: 14, to: 60 }], 10, 20), [{ start: 10, from: 0, length: 4 }, { start: 40, from: 4, length: 6 }]);
+  assert.deepEqual(placesOf([{ at: 0, from: 0, to: 9 }, { at: 9, from: 21, to: 60 }], 10, 20), []);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SHARED, addPiece, cutIn, keepColours, pieceOf, saidTime, say } from './enlarge.ts';
+import { SHARED, addPiece, cutIn, keepColours, pieceOf, saidTime, say, largerSize } from './enlarge.ts';
 
 test('a picture is cut in pieces of one size that cover it and share a little', () => {
   for (const size of [8, 100, 256, 257, 360, 640, 720, 1280, 1921]) {
@@ -58,4 +58,14 @@ test('a piece counts less where its neighbour does', () => {
   assert.ok(say(0, 100, false, false) < 0.05 && say(50, 100, false, false) === 1);
   assert.equal(saidTime(43), 'about 45 s');
   assert.equal(saidTime(380), 'about 6 min');
+});
+
+test('a stretch comes out twice as large, or as large as its frames can be drawn on', () => {
+  assert.deepEqual(largerSize(1280, 720), { width: 2560, height: 1440 });
+  assert.deepEqual(largerSize(1920, 1080), { width: 3840, height: 2160 });
+  // A phone's tall video, and a very wide one: to 3,840, in the same shape.
+  assert.deepEqual(largerSize(1080, 2340), { width: 1772, height: 3840 });
+  assert.deepEqual(largerSize(2560, 1080), { width: 3840, height: 1620 });
+  assert.equal(largerSize(3840, 1000), null);
+  assert.equal(largerSize(3400, 1080), null);
 });

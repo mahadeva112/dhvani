@@ -66,3 +66,14 @@ test('stopping leaves nothing half done', async () => {
   assert.deepEqual([now.ready, now.going, now.error, fs.readdirSync(dir).length], [false, false, undefined, 0]);
   await assert.rejects(modelState('constructor', dir), /no such AI part/);
 });
+
+test('the half of a download left by an app that was closed is cleared away; one still coming is not', async () => {
+  const dir = folder();
+  const gone = path.join(dir, 'lama.onnx.999999999.part');
+  const coming = path.join(dir, `lama.onnx.${process.ppid}.part`);
+  fs.writeFileSync(gone, 'x');
+  fs.writeFileSync(coming, 'x');
+  await fetchModels('tried', { dir, get: async () => body(bytes) });
+  assert.deepEqual([fs.existsSync(gone), fs.existsSync(coming)], [false, true]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -7,8 +7,10 @@ import { followPoint, type Follow } from './follow.ts';
 import { FrameReader } from './frameReader.ts';
 import { openHiddenVideo, readFps, seekVideo } from './personCutout.ts';
 import { frameAt, frameTime } from './personMasks.ts';
+import { passSize } from '../server/lib/passSize.js';
 import { makePainted } from './renderMake.ts';
 import type { Gray } from './spotTrack.ts';
+import type { NoiseClean } from './videoLooks.ts';
 
 /*
  * Remove a thing, on the video itself (the sums are in services/erase.ts):
@@ -35,6 +37,8 @@ export interface EraseJob {
   way: 'picture' | 'scene' | 'moves';
   /** Its path on the file's own clock (services/followRun.ts). */
   follow?: Follow;
+  /** Noise taken off V1 there: the new video lies over V1, so it has it taken off itself. */
+  noise?: NoiseClean;
 }
 export type EraseStep = 'look' | 'gather' | 'make' | 'draw';
 export interface Erased {
@@ -160,7 +164,9 @@ export const runErase = async (job: EraseJob, { signal, onProgress }: { signal: 
     videos.push(video);
     const fps = await readFps(video);
     await seekVideo(video, Math.max(0, job.at), signal);
-    const { w, h } = await storedSize(video);
+    // The size its frames come to be drawn on: a video over 3,840 pixels wide, or of an odd size, comes a little smaller or by one pixel more.
+    const stored = await storedSize(video);
+    const { width: w, height: h } = passSize({ width: stored.w, height: stored.h });
     const first = frameAt(job.from, fps);
     const asked = Math.max(1, Math.round((job.to - job.from) * fps));
     const ref = Math.min(asked - 1, Math.max(0, frameAt(job.at, fps) - first));
@@ -334,7 +340,7 @@ export const runErase = async (job: EraseJob, { signal, onProgress }: { signal: 
       };
     };
     const from = job.from + lo / fps;
-    const file = await makePainted(job.file, job.name, { from, to: from + count / fps, width: w, height: h }, paint, { signal, onProgress: () => undefined });
+    const file = await makePainted(job.file, job.name, { from, to: from + count / fps, width: w, height: h, noise: job.noise }, paint, { signal, onProgress: () => undefined });
     return { file, from, duration: count / fps, frames: count, made };
   } finally {
     for (const v of videos) {

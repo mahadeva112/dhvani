@@ -8,6 +8,7 @@ import { cleanRamp } from '../server/lib/clipFx.js';
 import { openHiddenVideo, readFps } from './personCutout';
 import { pictureSize } from './followPicture';
 import type { V1Runs } from './v1Runs';
+import type { NoiseClean } from './videoLooks';
 
 /*
  * Render in place, made: the MP4's own maker on the one clip (or the one
@@ -86,10 +87,11 @@ export const makeV1Render = async (video: Blob, name: string, start: number, end
 };
 
 /** A stretch of a video's file with each of its frames changed by `paint` (services/eraseRun.ts), as a video of its own with no sound. */
-export const makePainted = async (video: Blob, name: string, { from: start, to: end, width, height }: { from: number; to: number; width: number; height: number }, paint: NonNullable<Parameters<typeof exportVideoMp4>[0]['paint']>, { signal, onProgress }: Making, as = 'cleaned'): Promise<File> => {
+export const makePainted = async (video: Blob, name: string, { from: start, to: end, width, height, noise }: { from: number; to: number; width: number; height: number; noise?: NoiseClean }, paint: NonNullable<Parameters<typeof exportVideoMp4>[0]['paint']>, { signal, onProgress }: Making, as = 'cleaned'): Promise<File> => {
   // At the size the video's frames are stored at, 4K too: it takes the place of the video.
   const made = await exportVideoMp4({
     ...base, video, videoName: name, paint, dub: silence(end), trim: { start, end }, size: { width: even(width), height: even(height) }, signal, onProgress: shareOf(onProgress),
+    ...(noise && { looks: [{ id: 'noise', start, end, look: 'grade' as const, strength: 0, noise }] }),
   });
   return new File([made.file!], `${name.replace(/\.[^.]+$/, '')} (${as}).mp4`, { type: 'video/mp4' });
 };

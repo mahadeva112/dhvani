@@ -6,6 +6,11 @@ import { fetchModels, modelFile, modelState, removeModels, stopModels } from '..
 
 export const aiModelsRouter = Router();
 
+/** Only the app itself asks for these: a page of another site cannot send JSON here without being asked who it is first, which it does not pass. */
+const fromApp = (req) => {
+  if (!req.is('application/json')) throw badRequest('Send this as JSON.');
+};
+
 /** GET /api/ai-models/:set : what it needs, how much is here, whether it is coming. */
 aiModelsRouter.get('/ai-models/:set', asyncHandler(async (req, res) => res.json(await modelState(req.params.set))));
 
@@ -13,6 +18,7 @@ aiModelsRouter.get('/ai-models/:set', asyncHandler(async (req, res) => res.json(
 aiModelsRouter.post(
   '/ai-models/:set',
   asyncHandler(async (req, res) => {
+    fromApp(req);
     void fetchModels(req.params.set);
     res.json(await modelState(req.params.set));
   })
@@ -22,6 +28,7 @@ aiModelsRouter.post(
 aiModelsRouter.post(
   '/ai-models/:set/stop',
   asyncHandler(async (req, res) => {
+    fromApp(req);
     await stopModels(req.params.set);
     res.json(await modelState(req.params.set));
   })

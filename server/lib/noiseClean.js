@@ -32,16 +32,21 @@ export const NOISE_REACH = 2;
 export const noiseSums = (n) => ({ time: overTime(n), light: spread(n.space), colour: spread(n.colour) });
 
 const num = (v) => String(Number(v.toFixed(6)));
-/** The filters for one stretch; `enable` is a timeline condition. In 10 bits: an average has more shades than what it was made of. */
-export const noiseFilters = (n, enable) => {
-  const { time, light, colour } = noiseSums(n);
-  const on = enable ? `:${enable}` : '';
-  const out = [];
-  if (time) out.push(`atadenoise=${[0, 1, 2].map((p) => `${p}a=${num(time.near)}:${p}b=${num(time.all)}`).join(':')}:s=${n.frames}:a=s${on}`);
-  if (light) out.push(`guided=radius=${NOISE_REACH}:eps=${num(light)}:planes=1${on}`);
-  if (colour) out.push(`guided=radius=${NOISE_REACH}:eps=${num(colour)}:planes=6${on}`);
-  return out;
+const timeFilter = (n) => {
+  const { near, all } = noiseSums(n).time;
+  return `atadenoise=${[0, 1, 2].map((p) => `${p}a=${num(near)}:${p}b=${num(all)}`).join(':')}:s=${n.frames}:a=s`;
 };
+/** In the picture alone, for one stretch; `enable` is a timeline condition. */
+const roundFilters = (n, enable) => {
+  const { light, colour } = noiseSums(n);
+  const on = enable ? `:${enable}` : '';
+  return [
+    ...(light ? [`guided=radius=${NOISE_REACH}:eps=${num(light)}:planes=1${on}`] : []),
+    ...(colour ? [`guided=radius=${NOISE_REACH}:eps=${num(colour)}:planes=6${on}`] : []),
+  ];
+};
+/** The filters for all of a video with one setting, as the preview's own sums are checked against. */
+export const noiseFilters = (n, enable) => [...(n.time ? [timeFilter(n)] : []), ...roundFilters(n, enable)];
 
 /** Stretches of an export request made safe, inside [start, end). */
 export const noiseSettings = (raw, start, end) => {
@@ -52,8 +57,29 @@ export const noiseSettings = (raw, start, end) => {
     return n && Number.isFinite(s) && Number.isFinite(e) && e > start && s < end && e > s ? [{ ...n, start: Math.max(s, start), end: Math.min(e, end) }] : [];
   });
 };
-/** All of them on V1's picture, as one chain; '' with none. Back in 8 bits after it, which what follows counts in, unless `deep`. */
-export const noiseChain = (list, start, deep = false) =>
-  list.length === 0
-    ? ''
-    : `format=yuv420p10le|yuv422p10le|yuv444p10le,${list.flatMap((n) => noiseFilters(n, `enable='between(t,${Math.max(0, n.start - start).toFixed(3)},${(n.end - start).toFixed(3)})'`)).join(',')}${deep ? '' : ',format=yuv420p|yuv422p|yuv444p'}`;
+/**
+ * All of them on V1's picture, as one chain; '' with none. In 10 bits while it
+ * works (an average has more shades than what it was made of), and back in 8
+ * after it, which what follows counts in, unless `deep`.
+ *
+ * atadenoise has no timeline condition of its own here: turned off half way, it
+ * throws away the frames it holds, and the video comes out that much shorter.
+ * It runs over a copy of everything instead, once for each setting, and the
+ * copy is seen only in its stretches.
+ */
+export const noiseChain = (list, start, deep = false) => {
+  if (list.length === 0) return '';
+  const inside = (n) => `between(t,${Math.max(0, n.start - start).toFixed(3)},${(n.end - start).toFixed(3)})`;
+  const out = ['format=yuv420p10le|yuv422p10le|yuv444p10le'];
+  const times = new Map();
+  for (const n of list) if (n.time) times.set(timeFilter(n), [...(times.get(timeFilter(n)) ?? []), inside(n)]);
+  let k = 0;
+  for (const [filter, when] of times) {
+    k += 1;
+    // With all of its opacity on the second picture, `normal` shows that one; switched off, the first.
+    out.push(`split=2[nz${k}a][nz${k}b];[nz${k}b]${filter}[nz${k}c];[nz${k}a][nz${k}c]blend=all_mode=normal:all_opacity=0:enable='${when.join('+')}'`);
+  }
+  for (const n of list) out.push(...roundFilters(n, `enable='${inside(n)}'`));
+  if (!deep) out.push('format=yuv420p|yuv422p|yuv444p');
+  return out.join(',');
+};

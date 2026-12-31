@@ -69,6 +69,23 @@ export const modelState = async (id, dir = modelDir()) => {
   };
 };
 
+const running = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // It is there, but another user's.
+    return err?.code === 'EPERM';
+  }
+};
+/** Halves left by an app that was closed in the middle of a download: nobody goes on with them. */
+const sweepHalves = async (dir) => {
+  for (const name of await fs.promises.readdir(dir).catch(() => [])) {
+    const pid = Number(/\.(\d+)\.part$/.exec(name)?.[1]);
+    if (pid && pid !== process.pid && !running(pid)) await fs.promises.rm(path.join(dir, name), { force: true }).catch(() => undefined);
+  }
+};
+
 const fetchFile = async (file, dir, now, get) => {
   const target = path.join(dir, file.name);
   const part = `${target}.${process.pid}.part`;
@@ -108,6 +125,7 @@ export const fetchModels = (id, { dir = modelDir(), get = fetch } = {}) => {
   going.set(id, now);
   now.done = (async () => {
     await fs.promises.mkdir(dir, { recursive: true });
+    await sweepHalves(dir);
     for (const file of set.files) if (!(await whole(file, dir))) await fetchFile(file, dir, now, get);
     logger.info(`${set.name} is ready in ${dir}`);
     going.delete(id);

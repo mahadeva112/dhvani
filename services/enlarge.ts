@@ -3,6 +3,8 @@
  * piece at a time (services/enlargeRun.ts runs the model). Sums only.
  */
 
+import { passSize } from '../server/lib/passSize.js';
+
 /** The largest piece the model is given: past this its time grows faster than the picture. */
 export const PIECE = 256;
 /** How much neighbouring pieces share, so no seam is seen. */
@@ -94,3 +96,9 @@ export const keepColours = (data: Uint8ClampedArray, sum: Float32Array, W: numbe
 
 /** "About 6 min", "about 40 s". */
 export const saidTime = (seconds: number): string => (seconds < 50 ? `about ${Math.max(5, Math.round(seconds / 5) * 5)} s` : seconds < 5400 ? `about ${Math.max(1, Math.round(seconds / 60))} min` : `about ${Math.round(seconds / 3600)} hours`);
+
+/** What a stretch of a video comes to: twice as large, but no more than 3,840 pixels long, which is the most its frames can be drawn on at; null when that is hardly larger. */
+export const largerSize = (w: number, h: number): { width: number; height: number } | null => {
+  const to = passSize({ width: w * 2, height: h * 2 });
+  return to.width / w >= 1.2 ? to : null;
+};

@@ -1,9 +1,10 @@
 import { closeModel, openModel, runModel } from './aiModel';
-import { addPiece, cutIn, keepColours, pieceOf } from './enlarge';
+import { addPiece, cutIn, keepColours, largerSize, pieceOf } from './enlarge';
 import { storedSize } from './eraseRun';
 import { openHiddenVideo, readFps, seekVideo } from './personCutout';
 import { frameAt, frameTime } from './personMasks';
 import { makePainted, makePlain } from './renderMake';
+import type { NoiseClean } from './videoLooks';
 
 /*
  * Enlarge, on a stretch of a video or on a picture (the sums are in
@@ -42,6 +43,8 @@ export interface EnlargeJob {
   /** The stretch of the file, seconds. */
   from: number;
   to: number;
+  /** Noise taken off V1 there: the new video lies over V1, so it has it taken off itself. */
+  noise?: NoiseClean;
 }
 export const runEnlarge = async (job: EnlargeJob, { signal, onProgress }: { signal: AbortSignal; onProgress?: (share: number, left: number | null) => void }): Promise<{ file: File; duration: number }> => {
   const url = URL.createObjectURL(job.file);
@@ -50,22 +53,40 @@ export const runEnlarge = async (job: EnlargeJob, { signal, onProgress }: { sign
     video = await openHiddenVideo(url);
     const fps = await readFps(video);
     const { w, h } = await storedSize(video);
+    const to = largerSize(w, h);
+    if (!to) throw new Error(`The video is ${w} × ${h}: large enough as it is.`);
+    // Not quite twice: each frame is made twice as large all the same, then brought to that.
+    const twice = to.width === w * 2 && to.height === h * 2;
+    const large = twice ? null : canvasOf(w * 2, h * 2);
+    const out = twice ? null : canvasOf(to.width, to.height);
     const first = frameAt(job.from, fps);
     const count = Math.max(1, Math.round((job.to - job.from) * fps));
     const from = first / fps;
     // Made larger the plain way first: its frames and colours are the MP4 maker's own, and the detail is drawn into them.
-    const plain = await makePlain(job.file, job.name, { from, to: from + count / fps, width: w * 2, height: h * 2 }, { signal, onProgress: () => undefined });
+    const plain = await makePlain(job.file, job.name, { from, to: from + count / fps, ...to }, { signal, onProgress: () => undefined });
     const { ctx } = canvasOf(w, h);
     let began = 0;
     const file = await makePainted(
       plain,
       job.name,
-      { from: 0, to: count / fps, width: w * 2, height: h * 2 },
+      { from: 0, to: count / fps, ...to, noise: job.noise },
       async (image, n) => {
-        if (image.width !== w * 2 || image.height !== h * 2) throw new Error(`The video's frames are ${image.width} × ${image.height}, not ${w * 2} × ${h * 2}.`);
+        if (image.width !== to.width || image.height !== to.height) throw new Error(`The video's frames are ${image.width} × ${image.height}, not ${to.width} × ${to.height}.`);
         await seekVideo(video!, frameTime(first + Math.min(count - 1, n), fps), signal);
         ctx.drawImage(video!, 0, 0, w, h);
-        await enlargeInto(image.data, ctx.getImageData(0, 0, w, h).data, w, h, signal);
+        const small = ctx.getImageData(0, 0, w, h).data;
+        if (!large || !out) await enlargeInto(image.data, small, w, h, signal);
+        else {
+          out.ctx.putImageData(image, 0, 0);
+          large.ctx.imageSmoothingQuality = 'high';
+          large.ctx.drawImage(out.canvas, 0, 0, w * 2, h * 2);
+          const whole = large.ctx.getImageData(0, 0, w * 2, h * 2);
+          await enlargeInto(whole.data, small, w, h, signal);
+          large.ctx.putImageData(whole, 0, 0);
+          out.ctx.imageSmoothingQuality = 'high';
+          out.ctx.drawImage(large.canvas, 0, 0, to.width, to.height);
+          image.data.set(out.ctx.getImageData(0, 0, to.width, to.height).data);
+        }
         // The first frame is slower than the rest: the time left goes by those after it.
         const now = performance.now();
         if (n === 0) began = now;
