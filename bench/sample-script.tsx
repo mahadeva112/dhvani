@@ -49,7 +49,7 @@ const Bench = () => {
         onOpenSamples={() => setOpen(true)}
         onFitToVoiceChange={() => {}}
         onTranslate={async (mode) => {
-          const done = await retranslateCues(SEGMENTS, { targetLanguage: language, natural: mode === 'natural', fast: mode === 'fast', threeStep: mode === 'threeStep' } as never);
+          const done = await retranslateCues(SEGMENTS, { targetLanguage: language, natural: mode === 'natural' || mode === 'flow', pausesAfter: mode === 'flow', fast: mode === 'fast', threeStep: mode === 'threeStep' } as never);
           setSaid(`${done.segments.map((s) => s.textTarget).join(' / ')} | sample ${done.terms?.sample ?? 'none'}`);
         }}
         onUseOwnScript={() => {}}

@@ -42,6 +42,10 @@ export const needsPauseMarks = (seg: AudioSegment): boolean => {
   return !(paused && withoutPauseTags(paused) === line && [...paused.matchAll(PAUSE_TAG)].length > 0);
 };
 
+/** What the translation said of a cue it left the pauses out of (Flow), while its line still says that; null otherwise. */
+export const pausesLeftOutOf = (seg: AudioSegment) =>
+  seg.pausesLeftOut && seg.pausesLeftOut.text === dubText(seg) && needsPauseMarks(seg) ? seg.pausesLeftOut : null;
+
 /** A cue's line, and the same line with its marks. */
 export type PauseMark = { id: string; line: string; pausedTarget: string };
 type PauseCue = { id: string; text: string; line: string; words: NonNullable<AudioSegment['words']> };
@@ -75,11 +79,19 @@ const answerKey = (cue: PauseCue, language: string) =>
 
 const pauseCueOf = (seg: AudioSegment): PauseCue => ({ id: String(seg.id), text: sourceText(seg), line: dubText(seg), words: seg.words || [] });
 
-/** What is known of a line whose pauses have no marks: being asked about, or asked and found to have no place for them; null for any other line. */
-export const pauseAskOf = (seg: AudioSegment, language: string): 'asking' | 'no-place' | null => {
+/**
+ * What is known of a line whose pauses have no marks: being asked about, asked
+ * and found to have no place for them, or left out by its translation (no
+ * place there either, or the speaker was only `searching` for a word); null for
+ * any other line.
+ */
+export const pauseAskOf = (seg: AudioSegment, language: string): 'asking' | 'no-place' | 'searching' | null => {
   if (!needsPauseMarks(seg)) return null;
   const key = answerKey(pauseCueOf(seg), language);
-  return asking.has(key) ? 'asking' : answered.get(key) === null ? 'no-place' : null;
+  if (asking.has(key)) return 'asking';
+  if (answered.get(key) === null) return 'no-place';
+  const left = pausesLeftOutOf(seg);
+  return left ? (left.searching ? 'searching' : 'no-place') : null;
 };
 
 /** Waits for `promise`, or stops at once when `signal` is aborted. */
@@ -137,7 +149,8 @@ export const requestPauseMarks = async (
   { signal, retryMissed = false }: { signal?: AbortSignal; retryMissed?: boolean } = {}
 ): Promise<{ marked: PauseMark[]; missed: string[] }> => {
   const sent: PauseCue[] = cues
-    .filter(needsPauseMarks)
+    // Left out by the translation: only asked about when the user asks (retryMissed).
+    .filter((seg) => needsPauseMarks(seg) && (retryMissed || !pausesLeftOutOf(seg)))
     .map(pauseCueOf);
   if (!sent.length) return { marked: [], missed: [] };
   const keys = sent.map((cue) => answerKey(cue, language));
@@ -170,7 +183,7 @@ export const markPausesAhead = (segments: AudioSegment[], language: string): Pro
 /** Lines still to be asked about: none means Dub & sync needs no wait for marks. */
 export const pausesLeftToMark = (segments: AudioSegment[], language: string): number =>
   segments.filter((seg) => {
-    if (!dubText(seg) || !needsPauseMarks(seg)) return false;
+    if (!dubText(seg) || !needsPauseMarks(seg) || pausesLeftOutOf(seg)) return false;
     const key = answerKey(pauseCueOf(seg), language);
     return !answered.has(key) && !asking.has(key);
   }).length;

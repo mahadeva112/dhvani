@@ -430,7 +430,7 @@ import { balanceLines, dubLetterRate } from './services/lineBalance';
 import { autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixResult, type AutoFixState, type AutoFixTry } from './services/autoDirector';
 import { autoDirectOffPage, pointerFree } from './services/autoFixRun';
 import { autoRetakeLimitsOf, notSameRead, planRetakes, retakeEstimate, takeSamples, type AutoRetakeLimits } from './services/autoRetake';
-import { linesToPause, markPausesAhead, needsPauseMarks, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, unvoicedCues, withPauseMarks } from './services/pauseMarks';
+import { linesToPause, markPausesAhead, needsPauseMarks, pausesLeftOutOf, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, unvoicedCues, withPauseMarks } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
   dubAudioQualityLabel,
@@ -1900,7 +1900,7 @@ export default function App() {
 
   // Re-translate all existing dialogue segments with custom prompt
   const handleRetranslateWithPrompt = useCallback(
-    async (overridePrompt?: string, { fast = false, natural = false, threeStep = false }: TranslationModeOptions = {}) => {
+    async (overridePrompt?: string, { fast = false, natural = false, pausesAfter = false, threeStep = false }: TranslationModeOptions = {}) => {
       if (!activeJob || !activeJob.segments || activeJob.segments.length === 0) return;
       const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
       const signal = startTranslating(activeJob.id);
@@ -1911,7 +1911,7 @@ export default function App() {
         // A translation the page lost (reloaded or closed while it ran) with these same settings:
         // its result is asked for instead of paying for it again. Never one started by this page:
         // that one was replaced or stopped. The backend keeps a finished one for 30 minutes.
-        const mode = natural ? 'natural' : fast ? 'fast' : threeStep ? 'threeStep' : 'full';
+        const mode = natural ? (pausesAfter ? 'flow' : 'natural') : fast ? 'fast' : threeStep ? 'threeStep' : 'full';
         const promptKey = textKey(promptToUse);
         // Dub only part: only its cues are translated; the rest keep their words as they are.
         const toTranslate = cuesInPart(activeJob.segments, activeJob.dubPart);
@@ -1942,6 +1942,7 @@ export default function App() {
             savedTerms,
             fast,
             natural,
+            pausesAfter,
             threeStep,
             ...(threeStep && { languageNotes: notesToSend(targetLang), stepModels: stepModelsToSend(), threeStepPrompts: promptsToSend() }),
             ...(rejoin && lost && { jobId: lost.id, rejoin: true }),
@@ -1986,7 +1987,7 @@ export default function App() {
         reportError(err, {
           title: `Translation to ${activeJob.language || selectedLanguage} failed`,
           safe: 'Your transcription and timestamps are intact. You can also use your own script instead.',
-          retry: () => void handleRetranslateWithPrompt(overridePrompt, { fast, natural, threeStep }).catch(() => {}),
+          retry: () => void handleRetranslateWithPrompt(overridePrompt, { fast, natural, pausesAfter, threeStep }).catch(() => {}),
         });
         throw err;
       } finally {
@@ -2070,7 +2071,7 @@ export default function App() {
    * `fast` is Fast translate: whole sentences with transcript context; `natural` is
    * Natural: whole sentences first, cut back onto the cues.
    */
-  const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false, threeStep = false }: TranslationModeOptions = {}) => {
+  const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false, pausesAfter = false, threeStep = false }: TranslationModeOptions = {}) => {
     if (!activeJob || activeJob.segments.length === 0) return;
     const targetLang = activeJob.language || selectedLanguage;
     const spoken = activeJob.detectedLanguage || activeJob.sourceLanguage || '';
@@ -2089,7 +2090,7 @@ export default function App() {
       });
       return;
     }
-    await handleRetranslateWithPrompt(undefined, { fast, natural, threeStep });
+    await handleRetranslateWithPrompt(undefined, { fast, natural, pausesAfter, threeStep });
   }, [activeJob, selectedLanguage, updateJob, handleRetranslateWithPrompt]);
 
   /** ElevenLabs' lines become the script, as a fresh translation; cues it left empty are listed to translate with Dhvani. */
@@ -8058,8 +8059,10 @@ export default function App() {
         if (!hasTranscript(job.segments || [])) throw new Error('This project has no transcript yet. Run dhvani_app_transcribe first.');
         if (job.targetSource === 'pending' || !job.segments.some((seg) => (seg.textTarget ?? seg.targetText ?? '').trim()))
           throw new Error('This project has no dub script yet: translate it in the app or use dhvani_app_paste_script first.');
-        const asked = job.segments.filter(needsPauseMarks);
-        if (!asked.length) return { ...summaryOf(job), marked: 0, note: 'No line has a pause to mark.' };
+        // What a Flow translation left out was read twice and stays out; the user can still ask on a line.
+        const asked = job.segments.filter((seg) => needsPauseMarks(seg) && !pausesLeftOutOf(seg));
+        const leftOut = job.segments.filter((seg) => pausesLeftOutOf(seg)).length;
+        if (!asked.length) return { ...summaryOf(job), marked: 0, note: leftOut ? `No line has a pause to mark. The translation left the pauses of ${leftOut} line(s) out: no place in them keeps the thought whole.` : 'No line has a pause to mark.' };
         runAiTask(job.id, 'marking pauses', async () => {
           const { marked, missed } = await requestPauseMarks(asked, job.language || selectedLanguage, { retryMissed: true });
           updateJobWith(
@@ -9094,8 +9097,8 @@ export default function App() {
         if (hasWords && args.replace !== true) {
           throw new Error('This project already has dub words. Translating again replaces every line. Ask the user, then call again with replace: true.');
         }
-        const mode = (['full', 'fast', 'natural', 'threeStep'] as const).find((m) => m === args.mode) ?? 'full';
-        const options = { fast: mode === 'fast', natural: mode === 'natural', threeStep: mode === 'threeStep' };
+        const mode = (['full', 'fast', 'natural', 'flow', 'threeStep'] as const).find((m) => m === args.mode) ?? 'full';
+        const options = { fast: mode === 'fast', natural: mode === 'natural' || mode === 'flow', pausesAfter: mode === 'flow', threeStep: mode === 'threeStep' };
         const prompt = typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt.trim() : undefined;
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
