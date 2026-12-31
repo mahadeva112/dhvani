@@ -1,5 +1,6 @@
 import { curveTables, unpackLut, type CubeLut } from './colourTools.ts';
 import { hueCorners } from './hueCurves.ts';
+import { mixChanged, runMix, runWarp, warpChanged } from './colourWarp.ts';
 import type { GradeWheel, LookGrade, LookMath } from './videoLooks.ts';
 
 /*
@@ -315,7 +316,8 @@ const runHues = (corners: number[], buf: Float32Array) => {
 /**
  * A grade in full on a list of colours, in Resolve's order: the camera first,
  * the LUT, the four wheels and Adjust (`math`, services/videoLooks.ts
- * gradeMath), Log, HDR, the curves, and the hue curves last.
+ * gradeMath), Log, HDR, the RGB Mixer, the curves, the hue curves, and the
+ * Warper last (services/colourWarp.ts).
  */
 export const runGrade = (g: LookGrade, math: LookMath, buf: Float32Array) => {
   if (g.camera) runCamera(g.camera, buf);
@@ -326,12 +328,14 @@ export const runGrade = (g: LookGrade, math: LookMath, buf: Float32Array) => {
   runMath(math, buf);
   if (g.log) runLog(g.log, buf);
   if (g.hdr) runHdr(g.hdr, buf);
+  if (g.mix) runMix(g.mix, buf);
   if (g.curves) {
     const t = curveTables(g.curves, 1024);
     const lines = [Float32Array.from(t.r), Float32Array.from(t.g), Float32Array.from(t.b)];
     for (let i = 0; i < buf.length; i++) buf[i] = throughLine(lines[i % 3], buf[i]);
   }
   if (g.hues) runHues(hueCorners(g.hues, 1), buf);
+  if (g.warp) runWarp(g.warp, buf);
 };
 /** Whether a grade needs a table: something no matrix, line and curve can say. */
-export const needsTable = (g: Pick<LookGrade, 'camera' | 'log' | 'hdr'> | undefined | null) => Boolean(g && (g.camera || logChanged(g.log) || hdrChanged(g.hdr)));
+export const needsTable = (g: Pick<LookGrade, 'camera' | 'log' | 'hdr' | 'mix' | 'warp'> | undefined | null) => Boolean(g && (g.camera || logChanged(g.log) || hdrChanged(g.hdr) || mixChanged(g.mix) || warpChanged(g.warp)));

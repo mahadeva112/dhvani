@@ -2,7 +2,11 @@ import React, { useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { hdrChanged, isLow, LOG_WHEELS, logChanged, NEUTRAL_HDR, NEUTRAL_LOG, plainZone, ZONES, type HdrWheels, type HdrZone, type LogWheels, type ZoneId } from '../services/gradeBake';
 import { wheelColor, wheelPlace } from '../services/colourTools';
+import { mixChanged, warpChanged } from '../services/colourWarp';
+import type { PickColour } from './PictureTools';
+import { MixerPanel, WarperPanel, type ColoursUnder } from './WarpMix';
 import { NEUTRAL_GRADE, type GradeWheel, type LookGrade } from '../services/videoLooks';
+import { Knob } from './Knob';
 import { filled } from './rangeFill';
 
 /*
@@ -141,15 +145,34 @@ export const GradeWheels: React.FC<{ grade: LookGrade; onChange: (grade: LookGra
 
 /* ---------- Log and HDR ---------- */
 
-export type WheelMode = 'primaries' | 'log' | 'hdr';
+export const WHEEL_IDS = ['primaries', 'log', 'hdr', 'mixer', 'warper'] as const;
+export type WheelMode = (typeof WHEEL_IDS)[number];
 export const WHEEL_MODES: { id: WheelMode; label: string; hint: string }[] = [
   { id: 'primaries', label: 'Primaries', hint: 'Lift, Gamma, Gain and Offset: each reaches into the others' },
   { id: 'log', label: 'Log', hint: 'Shadows, midtones and highlights each by themselves' },
   { id: 'hdr', label: 'HDR', hint: 'Zones by how light they are, in stops, as light itself changes' },
+  { id: 'mixer', label: 'Mixer', hint: 'RGB Mixer: what red, green and blue are each made of, or a black and white picture' },
+  { id: 'warper', label: 'Warper', hint: 'Color Warper: a net over all the colours, to pull one and leave the rest' },
 ];
 /** Which modes of a grade do something. */
-export const modeChanged = (grade: LookGrade, mode: WheelMode) => (mode === 'log' ? logChanged(grade.log) : mode === 'hdr' ? hdrChanged(grade.hdr) : wheelsChanged(grade));
-export const resetMode = (grade: LookGrade, mode: WheelMode): LookGrade => (mode === 'log' ? { ...grade, log: undefined } : mode === 'hdr' ? { ...grade, hdr: undefined } : neutralWheels(grade));
+export const modeChanged = (grade: LookGrade, mode: WheelMode) => {
+  switch (mode) {
+    case 'log': return logChanged(grade.log);
+    case 'hdr': return hdrChanged(grade.hdr);
+    case 'mixer': return mixChanged(grade.mix);
+    case 'warper': return warpChanged(grade.warp);
+    default: return wheelsChanged(grade);
+  }
+};
+export const resetMode = (grade: LookGrade, mode: WheelMode): LookGrade => {
+  switch (mode) {
+    case 'log': return { ...grade, log: undefined };
+    case 'hdr': return { ...grade, hdr: undefined };
+    case 'mixer': return { ...grade, mix: undefined };
+    case 'warper': return { ...grade, warp: undefined };
+    default: return neutralWheels(grade);
+  }
+};
 
 const LOG_DEFS: Record<(typeof LOG_WHEELS)[number], WheelDef> = {
   shadow: { label: 'Shadow', min: -1, max: 1, none: 0, hint: 'Only what is under Low' },
@@ -163,17 +186,6 @@ const ZONE_NAMES: Record<ZoneId, [string, string]> = {
 };
 const stops = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(2)}`;
 const EXPOSURE = { min: -4, max: 4, none: 0, master: 'exposure', shown: stops };
-
-/** A number beside the wheels: its name, a slider, and what it is. */
-const Knob: React.FC<{ label: string; title: string; value: number; min: number; max: number; none: number; onChange: (v: number) => void }> = ({ label, title, value, min, max, none, onChange }) => (
-  <label title={title} className="flex flex-col gap-0.5 text-[11px]">
-    <span className="flex justify-between gap-2">
-      <span className="text-slate-400">{label}</span>
-      <span className={`font-mono tabular-nums ${value === none ? 'text-slate-400' : 'text-white'}`}>{value.toFixed(2)}</span>
-    </span>
-    <input type="range" min={min} max={max} step={0.01} value={value} style={filled(value, min, max)} onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={() => onChange(none)} aria-label={label} className="w-full h-[14px] accent-slate-300" />
-  </label>
-);
 
 const LogRow: React.FC<{ log: LogWheels; onChange: (log: LogWheels) => void; wide: boolean; tall: boolean }> = ({ log, onChange, wide, tall }) => (
   <div className={wide ? 'flex gap-4' : 'flex flex-col gap-3'}>
@@ -255,9 +267,19 @@ const HdrRow: React.FC<{ hdr: HdrWheels; onChange: (hdr: HdrWheels) => void; wid
   );
 };
 
-/** The wheels of a mode, on the same grade: the three work one after another. */
-export const WheelsOf: React.FC<{ mode: WheelMode; grade: LookGrade; onChange: (grade: LookGrade) => void; wide?: boolean; tall?: boolean }> = ({ mode, grade, onChange, wide = false, tall = false }) =>
-  mode === 'log' ? (
+/** What the Warper needs besides the grade: the picture's colours, and a click on it. */
+export interface WarperNeeds {
+  colours?: ColoursUnder;
+  pickInput?: PickColour;
+  picking?: boolean;
+}
+/** The wheels of a mode (or the Mixer, or the Warper), on the same grade: they work one after another. */
+export const WheelsOf: React.FC<{ mode: WheelMode; grade: LookGrade; onChange: (grade: LookGrade) => void; wide?: boolean; tall?: boolean } & WarperNeeds> = ({ mode, grade, onChange, wide = false, tall = false, ...needs }) =>
+  mode === 'mixer' ? (
+    <MixerPanel mix={grade.mix} onChange={(mix) => onChange({ ...grade, mix })} wide={wide} />
+  ) : mode === 'warper' ? (
+    <WarperPanel grade={grade} onChange={(warp) => onChange({ ...grade, warp })} wide={wide} {...needs} />
+  ) : mode === 'log' ? (
     <LogRow log={grade.log ?? NEUTRAL_LOG} onChange={(log) => onChange({ ...grade, log })} wide={wide} tall={tall} />
   ) : mode === 'hdr' ? (
     <HdrRow hdr={grade.hdr ?? NEUTRAL_HDR} onChange={(hdr) => onChange({ ...grade, hdr })} wide={wide} tall={tall} />
@@ -265,7 +287,7 @@ export const WheelsOf: React.FC<{ mode: WheelMode; grade: LookGrade; onChange: (
     <GradeWheels grade={grade} onChange={onChange} wide={wide} tall={tall} />
   );
 
-/** The three modes side by side; a dot on one that does something. */
+/** The modes side by side; a dot on one that does something. */
 export const WheelModes: React.FC<{ mode: WheelMode; onMode: (mode: WheelMode) => void; grade: LookGrade }> = ({ mode, onMode, grade }) => (
   <span role="tablist" aria-label="Wheels" className="flex items-center gap-3">
     {WHEEL_MODES.map((m) => (

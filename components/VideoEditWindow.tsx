@@ -571,7 +571,7 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main' | 
   clip: [
     { id: 'video', label: 'Video', icon: Move, hint: 'Transform, crop, opacity, blend, mask, speed, stabilise, split screen' },
     { id: 'effects', label: 'Effects', icon: EffectsIcon, hint: 'Green screen, glitch, motion blur, camera shake, follow a thing, and the looks over it' },
-    { id: 'color', label: 'Color', icon: ColorIcon, hint: 'A look on this clip alone, sharpen, vignette, film grain, and one colour changed' },
+    { id: 'color', label: 'Color', icon: ColorIcon, hint: 'A look on this clip alone, a film look, sharpen, and one colour changed' },
     { id: 'transition', label: 'Transition', icon: Blend, hint: 'Fades, and the transition from the clip before' },
     { id: 'file', label: 'File', icon: FileVideo, hint: 'The file this clip plays, and how much of it' },
   ],
@@ -589,8 +589,8 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main' | 
     { id: 'motion', label: 'Motion', icon: Orbit, hint: 'How it comes in and goes: length, letter gap, order, curves' },
   ],
   look: [
-    { id: 'look', label: 'Look', icon: Contrast, hint: 'Which look, how strong, its wheels, LUT, denoise, and where it is' },
-    { id: 'tools', label: 'Effects', icon: EffectsIcon, hint: 'Sharpen, vignette, film grain, and one colour changed' },
+    { id: 'look', label: 'Look', icon: Contrast, hint: 'Which look, how strong, its wheels, LUT, noise, and where it is' },
+    { id: 'tools', label: 'Effects', icon: EffectsIcon, hint: 'Film look (halation, bloom, grain, vignette), sharpen, and one colour changed' },
     { id: 'curves', label: 'Curves', icon: Spline, hint: 'Master, red, green and blue curves' },
     { id: 'nodes', label: 'Nodes', icon: Workflow, hint: 'More corrections after the look, in series or parallel' },
     { id: 'window', label: 'Window', icon: Scan, hint: 'Only inside a rectangle, which can follow a thing' },
@@ -7093,13 +7093,17 @@ export const VideoEditWindow: React.FC<{
     return found && { temperature: found.temperature, tint: found.tint, contrast: found.contrast, offset: { ...grade.offset, master: found.offset } };
   };
   const workNow = pickedLook && workOf(pickedLook);
+  /** Colours of the picture as that node of a look gets them, in place. */
+  const coloursInto = (look: VideoLook | null | undefined, id: string | undefined) => (buf: Float32Array) => {
+    if (!look || !id) return;
+    const graph = graphOf(look);
+    for (const s of compileGraph(graph, 1, { upTo: inputsOf(graph, id)[0] ?? IN, windows: false })) if (s.kind === 'merge' && s.b.lut) runTable(s.b.lut, buf);
+  };
   const node = pickedLook ? nodeIn(pickedLook).id : undefined;
   /** A colour of the picture as the picked node gets it. */
   const intoNode = (rgb: [number, number, number]): [number, number, number] => {
-    if (!pickedLook || !node) return rgb;
-    const graph = graphOf(pickedLook);
     const buf = Float32Array.from(rgb);
-    for (const s of compileGraph(graph, 1, { upTo: inputsOf(graph, node)[0] ?? IN, windows: false })) if (s.kind === 'merge' && s.b.lut) runTable(s.b.lut, buf);
+    coloursInto(pickedLook, node)(buf);
     return [buf[0], buf[1], buf[2]];
   };
   const lookTools = pickedLook && workNow && {
@@ -7107,6 +7111,7 @@ export const VideoEditWindow: React.FC<{
       graphed(pickedLook) ? pickColour(null, (rgb) => lookPixel(lookMath({ look: workNow.look, strength: 1, grade: workNow.grade }))(...intoNode(rgb)))(then) : pickColour(pickedLook)(then),
     pickInput: (then: (rgb: [number, number, number]) => void) => pickColour(null, intoNode, true)(then),
     picking: Boolean(picking),
+    colours: { still: stillNow, into: coloursInto(pickedLook, node) },
     onBalance: () => {
       const at = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
       void readColours(async () => balanced(await v1Frame(at), normalizeGrade(workNow.grade)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
@@ -7133,7 +7138,9 @@ export const VideoEditWindow: React.FC<{
   };
   const clipTools = colourClip && {
     pickColour: pickColour(colourClip.look),
+    pickInput: pickColour(null, undefined, true),
     picking: Boolean(picking),
+    colours: { read: { key: `${colourClip.id}:${clock.isPlaying ? 'on' : Math.round(clock.currentTime * 2)}`, pixels: () => clipFrame(colourClip) } },
     onBalance: () => void readColours(async () => balanced(await clipFrame(colourClip), normalizeGrade(colourClip.look?.grade)), (patch) => gradeClip(colourClip.id, patch)),
     onMatch: (to: 'before' | 'playhead') => void readColours(async () => matchFrames(await clipFrame(colourClip), await v1Frame(to === 'before' ? colourClip.start : clock.currentTime)), (patch) => gradeClip(colourClip.id, patch)),
   };
@@ -8713,6 +8720,9 @@ export const VideoEditWindow: React.FC<{
               timeline={colorTimeline}
               onTimeline={() => setColorTimeline((v) => !v)}
               look={deckWork}
+              colours={{ still: stillNow, into: deckLook ? coloursInto(deckLook, nodeIn(deckLook).id) : undefined }}
+              pickInput={(lookTools && pickedLook?.id === deckLook?.id && lookTools.pickInput) || undefined}
+              picking={Boolean(picking)}
               onChange={(next) => changeWork(next.id, () => next)}
               onAddGrade={() => {
                 if (!deckLook) return addGrade();

@@ -13,9 +13,10 @@
  */
 
 import { cleanHues, hueCorners, type HueCurves } from './hueCurves.ts';
-import { cleanKey, cleanPictureFx, keyMath } from '../server/lib/pictureTools.js';
+import { cleanKey, cleanPictureFx, FX_SHAPES, keyMath } from '../server/lib/pictureTools.js';
 import { lookPixel, packLut, cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
 import { cameraOf, cleanHdr, cleanLog, gridOf, needsTable, runGrade, TABLE, type HdrWheels, type LogWheels } from './gradeBake.ts';
+import { cleanMix, cleanWarp, type ColourMix, type ColourWarp } from './colourWarp.ts';
 import { cleanGraph, graphSteps, graphTable, hasGraph, oneTable, type ColourGraph, type GradeStep, type Part } from './colourGraph.ts';
 
 /** One colour picked and changed, the rest left alone: its hue and how wide (degrees either side), and what becomes of it. */
@@ -30,11 +31,19 @@ export interface LookKey {
   /** The preview shows what is picked, the rest grey. Never in the MP4. */
   show?: boolean;
 }
-/** Sharpen, vignette and film grain, 0–1 each. */
+/** Sharpen, vignette, and what film adds, 0–1 each (server/lib/pictureTools.js). */
 export interface PictureFx {
   sharpen?: number;
   vignette?: number;
   grain?: number;
+  /** How large its specks are; 0 is about a pixel. */
+  grainSize?: number;
+  /** A red glow round what is bright, and how far it goes. */
+  halation?: number;
+  halationSpread?: number;
+  /** A soft glow in its own colour, and how far it goes. */
+  bloom?: number;
+  bloomSpread?: number;
   /** What is behind the person blurred (services/personLook.ts). */
   blur?: number;
 }
@@ -87,6 +96,10 @@ export interface LookGrade {
   log?: LogWheels;
   /** Zones by how light they are, in stops, after Log. */
   hdr?: HdrWheels;
+  /** What red, green and blue are each made of (services/colourWarp.ts), after HDR. */
+  mix?: ColourMix;
+  /** The net over the wheel of colours, pulled: last of all. */
+  warp?: ColourWarp;
 }
 
 /** A LUT as a look keeps it: its name, steps a side, and its table packed (services/colourTools.ts packLut). */
@@ -250,6 +263,8 @@ export const normalizeGrade = (raw: unknown): LookGrade => {
     ...(cameraOf(g.camera) && { camera: g.camera as string }),
     ...(cleanLog(g.log) && { log: cleanLog(g.log) }),
     ...(cleanHdr(g.hdr) && { hdr: cleanHdr(g.hdr) }),
+    ...(cleanMix(g.mix) && { mix: cleanMix(g.mix) }),
+    ...(cleanWarp(g.warp) && { warp: cleanWarp(g.warp) }),
   };
 };
 
@@ -346,7 +361,7 @@ export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'key
  const math=colourMath(v)
  // Each node of a graph has its own.
  const key=v.strength>0&&!hasGraph(v)?cleanKey(v.key):undefined
- const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).filter(([k])=>k!=='blur').map(([k,a])=>[k,(a??0)*Math.min(1,v.strength)]))):undefined
+ const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).filter(([k])=>k!=='blur').map(([k,a])=>[k,FX_SHAPES.has(k)?a:(a??0)*Math.min(1,v.strength)]))):undefined
  return key||fx?{...math,...(key&&{key:keyMath(key,Math.min(1,v.strength))}),...(fx&&{fx})}:math
 }
 function colourMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'graph'>):LookMath{

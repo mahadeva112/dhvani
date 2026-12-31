@@ -735,14 +735,14 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
     const name = `pc${(personMade += 1)}`;
     const box = { width: clip.width, height: clip.height, start: 0, end: span + 0.1, at: p.at - from0, only: p.only, blur: p.blur };
     // In the chain's own middle: what comes in is named, and what goes out is what comes next.
-    filters.push([`null[${name}in]`, ...personFilters({ ...box, input: `[${name}in]`, mask: CUT_AT, output: '', name, grade: p.grade ? lookFilter({ ...p.grade, start: 0, end: LOOK_ALL }, 0) : '' })].join(';'));
+    filters.push([`null[${name}in]`, ...personFilters({ ...box, input: `[${name}in]`, mask: CUT_AT, output: '', name, grade: p.grade ? lookFilter({ ...p.grade, start: 0, end: LOOK_ALL }, 0, box) : '' })].join(';'));
   }
   // A mask on the file's own frames, before it is cut to what lands in the frame (its shares are of the whole picture).
   const mask = clip.mask ? maskSettings(clip.mask) : null;
   if (mask) filters.push('format=rgba', maskFilter(mask));
   // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
   if (clip.chroma) filters.push('format=rgba', chromaGeq(chromaMatrix(cleanChroma(clip.chroma))));
-  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx)] : []));
+  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx, size)] : []));
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
@@ -1069,14 +1069,14 @@ const CUT_AT = '[CUT_AT]';
 let personMade = 0;
 let clearMade = 0;
 /** Sharpen, grain and vignette on a clip: they have no see-through, so the clip's own is set aside and put back after. */
-const clearKept = (fx) => {
+const clearKept = (fx, size) => {
   clearMade += 1;
   const n = clearMade;
-  return `format=rgba,split=2[fxp${n}][fxa${n}];[fxa${n}]alphaextract[fxm${n}];[fxp${n}]${pictureFilters(fx)}[fxd${n}];[fxd${n}][fxm${n}]alphamerge,format=rgba`;
+  return `format=rgba,split=2[fxp${n}][fxa${n}];[fxa${n}]alphaextract[fxm${n}];[fxp${n}]${pictureFilters(fx, '', size)}[fxd${n}];[fxd${n}][fxm${n}]alphamerge,format=rgba`;
 };
 
 /** `fx: false`: without its sharpen, grain and vignette, which a clip gets with its see-through kept (clearKept). */
-export const lookFilter = (look, start = 0, { fx = true, deep = false } = {}) => {
+export const lookFilter = (look, start = 0, { fx = true, deep = false, width, height } = {}) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
   const m = look.matrix;
   const names = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'];
@@ -1098,7 +1098,7 @@ export const lookFilter = (look, start = 0, { fx = true, deep = false } = {}) =>
   const hues = look.hueFile ? `,lut3d=file=${filterPath(look.hueFile)}:interp=tetrahedral:${on}` : '';
   // One colour picked and changed, then sharpen, grain and vignette (server/lib/pictureTools.js).
   const key = look.keyFile ? `,lut3d=file=${filterPath(look.keyFile)}:interp=tetrahedral:${on}` : '';
-  const picture = fx ? pictureFilters(look.fx, on) : '';
+  const picture = fx ? pictureFilters(look.fx, on, { width, height, deep }) : '';
   return `${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}${key}${picture ? `,${picture}` : ''}`;
 };
 
@@ -1363,7 +1363,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
       args.push('-i', p.file);
       const output = `[v1p${n}]`;
       const size = pictureSize?.width ? pictureSize : { width, height };
-      filters.push(...personFilters({ input: mainIn, mask: `[${next++}:v]`, output, name: `vp${n}`, width: size.width, height: size.height, start: p.start - start, end: p.end - start, at: p.at - start, only: p.only, blur: p.blur, grade: p.grade ? lookFilter(p.grade, start) : '' }));
+      filters.push(...personFilters({ input: mainIn, mask: `[${next++}:v]`, output, name: `vp${n}`, width: size.width, height: size.height, start: p.start - start, end: p.end - start, at: p.at - start, only: p.only, blur: p.blur, grade: p.grade ? lookFilter(p.grade, start, size) : '' }));
       mainIn = output;
     }
   }
@@ -1425,11 +1425,11 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     };
     for (const [index, entry] of plans.entries()) if (!after(entry)) lay(entry, index);
     // Looks over the whole picture (clips included), under the captions.
-    const graded = looks.length ? `${deep ? `format=${rgb},` : ''}${looks.map((look) => lookFilter(look, start, { deep })).join(',')}` : '';
+    const graded = looks.length ? `${deep ? `format=${rgb},` : ''}${looks.map((look) => lookFilter(look, start, { deep, width, height })).join(',')}` : '';
     if(regional){
       looks.forEach((l,i)=>{
         const on="enable='between(t,"+Math.max(0,l.start-start)+","+(l.end-start)+")'"
-        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep})
+        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep,width,height})
         const next='[region'+i+']',w=l.window
         if(l.steps){
           // What is clear stays clear: the steps have no see-through of their own.
@@ -1437,7 +1437,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
           if(clear)filters.push(picture+'format=rgba,split=2[stepc'+i+'][stepa'+i+']','[stepa'+i+']alphaextract[stepm'+i+']')
           const before=l.denoise?'hqdn3d='+l.denoise+':'+on+',':''
           const place=(win,k,size)=>win.points?.length?'('+pathExpr(win.points.map(p=>({t:p.t-start,v:p[k]*10000})))+')/10000*'+size:num(win[k],5)+'*'+size
-          const after=pictureFilters(l.fx,on)
+          const after=pictureFilters(l.fx,on,{width,height,deep})
           filters.push(...stepFilters(l.steps,{input:from+before,output:(after?','+after:'')+to,tag:'st'+i+'_',width,height,on:on.slice(8,-1),place,filePath:filterPath,format:rgb}))
           if(clear)filters.push(to+'[stepm'+i+']alphamerge'+next)
           picture=next

@@ -73,3 +73,23 @@ test('ffmpeg draws them: the picked colour, a darker corner, specks, and the pic
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a film glow: kept with its spread, stronger where it is bright, and nothing where it is dark', async () => {
+  const { BLOOM_SPREAD, cleanPictureFx, glowsOf, pictureFilters } = await import('./pictureTools.js');
+  assert.deepEqual(cleanPictureFx({ halation: 0.4, halationSpread: 0.7, bloom: 0, bloomSpread: 0.9, grainSize: 1 }), { halation: 0.4, halationSpread: 0.7 });
+  assert.deepEqual(cleanPictureFx({ bloom: 0.5, bloomSpread: BLOOM_SPREAD, grain: 0.2, grainSize: 0.5 }), { bloom: 0.5, grain: 0.2, grainSize: 0.5 });
+  assert.equal(cleanPictureFx({ halationSpread: 1, grainSize: 1 }), undefined);
+  const [bloom, halation] = glowsOf({ halation: 1, bloom: 1 });
+  assert.deepEqual([bloom.name, halation.name], ['bloom', 'halation']);
+  assert.ok(bloom.sigma > halation.sigma);
+  const lit = (g, rgb) => g.rows.map((r) => Math.max(0, r.mix.reduce((s, v, i) => s + v * rgb[i], 0) - r.less));
+  const [r, g, b] = lit(halation, [1, 1, 1]);
+  assert.ok(Math.abs(r - 1) < 0.001 && g < 0.35 && b < 0.15, 'white comes back red');
+  assert.deepEqual(lit(halation, [0.5, 0.5, 0.5]), [0, 0, 0]);
+  assert.deepEqual(lit(bloom, [0.4, 0.4, 0.4]), [0, 0, 0]);
+  // Nothing of it in the filters of a look that has none, so an older project's MP4 is as it was.
+  assert.equal(pictureFilters({ grain: 0.3, vignette: 0.2 }, 'e'), 'format=yuv444p,noise=c0s=20:c0f=t+u:e,format=rgb24,vignette=a=0.2100:e,format=rgb24');
+  const names = (s) => [...s.matchAll(/\[(\w+)\]/g)].map((m) => m[1]);
+  const [one, two] = [pictureFilters({ bloom: 1 }), pictureFilters({ bloom: 1 })];
+  assert.ok(names(one).every((n) => !names(two).includes(n)), 'two looks never share a name');
+});
