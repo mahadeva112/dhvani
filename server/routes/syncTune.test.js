@@ -5,6 +5,7 @@ import { syncRouter } from './sync.js';
 import { clearClipCache } from '../lib/syncDub.js';
 import { syncJoinPreset } from '../lib/joinPresets.js';
 import { pcmToWav } from '../lib/wav.js';
+import { listenLocal } from '../../scripts/testPort.mjs';
 
 const RATE = 16000;
 const LETTER = 0.08;
@@ -54,8 +55,7 @@ const withServer = async (work) => {
   app.use(express.json({ limit: '20mb' }));
   app.use('/api', syncRouter);
   app.use((err, _req, res, _next) => res.status(err.status || 500).json({ error: { code: err.code, message: err.message } }));
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
+  const server = await listenLocal(app);
   const local = `http://127.0.0.1:${server.address().port}`;
   const fetchLocal = globalThis.fetch;
   const paid = { voiced: 0, aligned: 0 };

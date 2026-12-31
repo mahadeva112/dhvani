@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { syncRouter } from './sync.js';
 import { pcmToWav } from '../lib/wav.js';
+import { listenLocal } from '../../scripts/testPort.mjs';
 
 const RATE = 8000;
 
@@ -22,8 +23,7 @@ test('a take used in the dub is cut where it goes quiet and placed on the origin
   app.use(express.json());
   app.use('/api', syncRouter);
   app.use((err, req, res, next) => res.status(err.status || 500).json({ error: { code: err.code, message: err.message } }));
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
+  const server = await listenLocal(app);
   const local = `http://127.0.0.1:${server.address().port}`;
   const fetchLocal = globalThis.fetch;
   let calls = 0;

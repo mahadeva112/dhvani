@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { discoverGateway } from './client.js';
+import { listenLocal } from '../../../scripts/testPort.mjs';
 
 /**
  * Discovery against stub gateways shaped like the ones people actually run.
@@ -62,7 +63,7 @@ const startGateway = async ({ mountAtRoot = false, requireAuth = false, models =
     });
   });
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listenLocal(server);
   const { port } = server.address();
 
   return {

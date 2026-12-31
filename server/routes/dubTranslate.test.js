@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { elevenLabsRouter } from './elevenlabs.js';
+import { listenLocal } from '../../scripts/testPort.mjs';
 
 /** The ElevenLabs routes on a port of their own; any request to ElevenLabs fails the test. */
 const serve = async () => {
   const app = express();
   app.use('/api', elevenLabsRouter);
   app.use((err, req, res, next) => res.status(err.status || 500).json({ error: { code: err.code, message: err.message } }));
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
+  const server = await listenLocal(app);
   const local = `http://127.0.0.1:${server.address().port}`;
   const fetchLocal = globalThis.fetch;
   globalThis.fetch = async (url) => assert.fail(`nothing goes to ElevenLabs: ${url}`);
