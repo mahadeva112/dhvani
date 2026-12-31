@@ -81,6 +81,11 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     { projectId, action: z.enum(['read', 'cut', 'put_back', 'put_all_back', 'cut_pauses', 'cut_fillers']).optional(), voice: z.enum(['original', 'dub']).optional(), from: z.number().int().min(1).optional(), to: z.number().int().min(1).optional(),
       words: z.array(z.object({ line: z.number().int().min(1), from: z.number().int().min(1), to: z.number().int().min(1) })).optional(), min: z.number().min(0.2).max(10).optional(), keep: z.number().min(0).max(2).optional() });
 
+  plain('dhvani_app_find_moments', 'find_moments', 'Find a moment by what is seen',
+    'Finds where something is seen in the project\'s video and in the files of its Media bin: "a man at a blackboard", "a crowd from above". look: a few plain English words, whatever the user\'s language. ' +
+      'Each moment: fileTime (seconds in the file), the stretch from-to, and timelineTime for the main video. A video is looked through once, about a second for ten seconds of it; then every search is at once. All on this computer, free.',
+    { projectId, look: z.string().min(2).max(200) });
+
   /* ---------- Story, My style, Memory, Say it ---------- */
 
   plain('dhvani_app_story', 'story', 'A story from raw footage',

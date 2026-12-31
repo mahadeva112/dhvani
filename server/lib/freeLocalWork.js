@@ -28,5 +28,7 @@ export const freeLocalWork = (req) =>
   /^\/video-export\/[^/]+\/effects\/[^/]+$/.test(req.path) ||
   (req.method === 'GET' && /\/jobs\/[^/]+(\/result)?$/.test(req.path)) ||
   (req.method === 'GET' && /^\/sync\/audio\/[^/]+$/.test(req.path)) ||
+  // How far an AI part's download is, asked while it comes; its words in English go to a provider, and count.
+  (req.method === 'GET' && req.path.startsWith('/ai-models/')) ||
   // An open original is read a stretch at a time (hundreds of Ranges to draw a long one); never a provider.
   /^\/media\/originals(\/[^/]+(\/hold)?)?$/.test(req.path);

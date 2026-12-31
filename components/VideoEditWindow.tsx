@@ -62,6 +62,7 @@ import { useSmoothCuts } from './SmoothCuts';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
 import { saveFileAs } from '../services/saveFile';
+import { SeenFind } from './SeenFind';
 import { SourceViewer, type PlaceMode, type SourceMarks } from './SourceViewer';
 import { ViewerDrop } from './ViewerDrop';
 import { RenderCard } from './RenderCard';
@@ -6059,6 +6060,29 @@ export const VideoEditWindow: React.FC<{
           </button>
         )}
         {kinds.length === 0 && <p className="text-[12px] text-slate-500">Nothing in the Library is called “{libraryQuery.trim()}”.</p>}
+        {!searchKind && (
+          <SeenFind
+            query={libraryQuery}
+            main={videoFile}
+            mainName={video.name}
+            onTimeline={(t) => (runs ? timelineAt(runs, t) : t)}
+            media={media}
+            onMain={(t) => {
+              setSource(null);
+              setViewer('program');
+              onSeek(t);
+            }}
+            onMedia={(item, moment) => {
+              setAngles(false);
+              setSource(item);
+              // The stretch that shows it is marked, ready to be put on the timeline.
+              if (item.kind === 'video') setSourceMarks((all) => ({ ...all, [item.id]: { in: moment.start, out: Math.min(item.duration, moment.end) } }));
+              setSourceAt((was) => ({ t: moment.t, n: (was?.n ?? 0) + 1 }));
+              focusSource();
+              setFrameOpen(false);
+            }}
+          />
+        )}
         {/* Searching inside Titles or Effects: their kinds in one scroll, as browsing them, each with only what was found */}
         {searchKind === 'titles' || searchKind === 'motion' ? libraryPage(searchKind, { query: libraryQuery, sectioned: true }) : kinds.map((id) => (
           <section key={id} aria-label={labelOf(id)} className="flex flex-col gap-2">
