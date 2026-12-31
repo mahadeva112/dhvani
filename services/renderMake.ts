@@ -86,12 +86,17 @@ export const makeV1Render = async (video: Blob, name: string, start: number, end
 };
 
 /** A stretch of a video's file with each of its frames changed by `paint` (services/eraseRun.ts), as a video of its own with no sound. */
-export const makePainted = async (video: Blob, name: string, { from: start, to: end, width, height }: { from: number; to: number; width: number; height: number }, paint: NonNullable<Parameters<typeof exportVideoMp4>[0]['paint']>, { signal, onProgress }: Making): Promise<File> => {
+export const makePainted = async (video: Blob, name: string, { from: start, to: end, width, height }: { from: number; to: number; width: number; height: number }, paint: NonNullable<Parameters<typeof exportVideoMp4>[0]['paint']>, { signal, onProgress }: Making, as = 'cleaned'): Promise<File> => {
   // At the size the video's frames are stored at, 4K too: it takes the place of the video.
   const made = await exportVideoMp4({
     ...base, video, videoName: name, paint, dub: silence(end), trim: { start, end }, size: { width: even(width), height: even(height) }, signal, onProgress: shareOf(onProgress),
   });
-  return new File([made.file!], `${name.replace(/\.[^.]+$/, '')} (cleaned).mp4`, { type: 'video/mp4' });
+  return new File([made.file!], `${name.replace(/\.[^.]+$/, '')} (${as}).mp4`, { type: 'video/mp4' });
+};
+/** A stretch of a video's file at another size, with no sound. */
+export const makePlain = async (video: Blob, name: string, { from: start, to: end, width, height }: { from: number; to: number; width: number; height: number }, { signal, onProgress }: Making): Promise<File> => {
+  const made = await exportVideoMp4({ ...base, video, videoName: name, dub: silence(end), trim: { start, end }, size: { width: even(width), height: even(height) }, signal, onProgress: shareOf(onProgress) });
+  return new File([made.file!], name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' });
 };
 
 /** Seconds more of a masked clip at each end, for a dissolve or a small trim in the other editor. */

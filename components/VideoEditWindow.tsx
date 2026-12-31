@@ -5415,6 +5415,10 @@ export const VideoEditWindow: React.FC<{
     whole: Boolean(cleaned),
     time: () => clock.getLiveTime?.() ?? clock.currentTime,
     moment: (t) => (cleaned ? t - cleaned.start + insertFrom(cleaned) : v1SourceAt(runs, t)),
+    size: videoSize ?? null,
+    fps: timecodeFps(),
+    picture: insertLane.picked?.still === 'image' ? { id: insertLane.picked.id, file: insertLane.picked.file } : null,
+    onPicture: (id, file) => fixNow.current.change(fixNow.current.inserts.map((c) => (c.id === id ? { ...c, file, rendered: undefined } : c))),
     picking: pickThing?.id === 'fix',
     pick: (hint, done) => {
       if (clock.isPlaying) onTogglePlay();

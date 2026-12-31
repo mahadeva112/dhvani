@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Eraser, Loader2, Square, SquareDashedMousePointer } from 'lucide-react';
+import { Eraser, Loader2, Maximize2, Square, SquareDashedMousePointer } from 'lucide-react';
+import { COST, saidTime } from '../services/enlarge';
 import type { EraseJob, EraseStep } from '../services/eraseRun';
 import type { FollowJob } from '../services/followRun';
 import { InspectorCard } from './InspectorCard';
@@ -8,9 +9,10 @@ import type { PickedBox } from './FollowThing';
 import { formatTimecode } from './TimelineControls';
 
 /*
- * AI tools › Fix the picture: a thing taken out of the main video. What comes
- * back is a video of its own on V1, over the old one, which stays as it is
- * under it: taken off, the thing is there again.
+ * AI tools › Fix the picture: a thing taken out of the main video, and a small
+ * video or picture made twice as large. What comes back is a video of its own
+ * on V1, over the old one, which stays as it is under it: taken off, the old
+ * one is there again.
  */
 
 export type EraseWay = EraseJob['way'];
@@ -43,58 +45,47 @@ export interface FixHost {
   boxOn: (box: PickedBox, span: { start: number; end: number }, t: number) => FollowJob['box'] | null;
   /** Puts what was made on V1 at a time of the timeline. */
   onMade: (file: File, start: number, length: number) => void;
+  /** The main video's picture (or what was made of it), in pixels. */
+  size: { width: number; height: number } | null;
+  fps: number;
+  /** The picked clip, when it is a picture: it can be made larger by itself. */
+  picture: { id: string; file: File } | null;
+  onPicture: (id: string, file: File) => void;
 }
 
+type Step = EraseStep | 'follow' | 'enlarge';
 interface Fixing {
-  busy: { step: EraseStep | 'follow'; share: number } | null;
-  note: string | null;
+  busy: { step: Step; share: number; left?: number | null } | null;
+  /** What came of the last one, under its own card. */
+  note: { of: 'erase' | 'enlarge'; text: string } | null;
   erase: (host: FixHost, way: EraseWay, span: { start: number; end: number }, box: PickedBox, t: number) => void;
+  enlarge: (host: FixHost, what: { start: number; end: number } | 'picture') => void;
   stop: () => void;
 }
-const SAYS: Record<EraseStep | 'follow', string> = { follow: 'Following it', look: 'Seeing how the camera moves', gather: 'Finding what is behind it', make: 'Making up what is never seen', draw: 'Drawing the frames' };
+const SAYS: Record<Step, string> = { enlarge: 'Drawing the detail', follow: 'Following it', look: 'Seeing how the camera moves', gather: 'Finding what is behind it', make: 'Making up what is never seen', draw: 'Drawing the frames' };
 
 /** The run, kept by the editor so it goes on while other pages are open. */
 export const useFixing = (): Fixing => {
   const [busy, setBusy] = useState<Fixing['busy']>(null);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<Fixing['note']>(null);
   const run = useRef<AbortController | null>(null);
   useEffect(() => () => run.current?.abort(), []);
-  const erase = useCallback<Fixing['erase']>((host, way, span, drawn, t) => {
+  /** One at a time: a new one stops the one before. */
+  const begin = useCallback((of: 'erase' | 'enlarge', step: Step, failed: string, work: (signal: AbortSignal, tell: (step: Step, share: number, left?: number | null) => void) => Promise<string>) => {
     run.current?.abort();
     const mine = new AbortController();
     run.current = mine;
-    let last = 0;
-    const tell = (step: EraseStep | 'follow', share: number) => {
-      if (run.current !== mine || (Math.abs(share - last) < 0.01 && share < 1)) return;
-      last = share;
-      setBusy({ step, share });
-    };
+    let last = { step, share: 0 };
     setNote(null);
-    setBusy({ step: way === 'moves' ? 'follow' : 'look', share: 0 });
-    void (async () => {
-      const box = host.boxOn(drawn, span, t);
-      const from = host.moment(span.start);
-      const at = host.moment(t);
-      if (!box || from === null || at === null) throw new Error('There is no video of V1 there.');
-      if (box.x <= 0 || box.y <= 0 || box.x >= 1 || box.y >= 1) throw new Error('The box is off the video: draw it on the picture.');
-      const file = await host.file();
-      if (!file) throw new Error('The video could not be read.');
-      const to = from + (span.end - span.start);
-      let follow: EraseJob['follow'];
-      if (way === 'moves') {
-        const { runFollow } = await import('../services/followRun');
-        const found = await runFollow({ source: { file }, start: from, end: to, at, moment: (x) => x, box }, { signal: mine.signal, onProgress: (share) => tell('follow', share) });
-        if ('why' in found) throw new Error(found.why);
-        follow = found.follow;
-      }
-      const { runErase } = await import('../services/eraseRun');
-      const made = await runErase({ file, name: host.name, from, to, box, at, way, follow }, { signal: mine.signal, onProgress: tell });
-      if (mine.signal.aborted) return;
-      host.onMade(made.file, span.start + (made.from - from), made.duration);
-      setNote(`Gone from ${formatTimecode(span.start + made.from - from)} to ${formatTimecode(span.start + made.from - from + made.duration)}. It is a video on V1, over the old one: delete it to have the old back.${made.made > made.frames / 10 ? ` ${made.made} of ${made.frames} frames had to be made up by themselves, so look them over.` : ''}`);
-    })()
+    setBusy({ step, share: 0 });
+    void work(mine.signal, (now, share, left) => {
+      if (run.current !== mine || (now === last.step && Math.abs(share - last.share) < 0.01 && share < 1 && left === undefined)) return;
+      last = { step: now, share };
+      setBusy({ step: now, share, left });
+    })
+      .then((text) => run.current === mine && setNote({ of, text }))
       .catch((err) => {
-        if (!mine.signal.aborted) setNote(`It could not be taken out: ${err instanceof Error ? err.message : String(err)}`);
+        if (!mine.signal.aborted) setNote({ of, text: `${failed}: ${err instanceof Error ? err.message : String(err)}` });
       })
       .finally(() => {
         if (run.current !== mine) return;
@@ -102,12 +93,57 @@ export const useFixing = (): Fixing => {
         setBusy(null);
       });
   }, []);
+  const erase = useCallback<Fixing['erase']>(
+    (host, way, span, drawn, t) =>
+      begin('erase', way === 'moves' ? 'follow' : 'look', 'It could not be taken out', async (signal, tell) => {
+        const box = host.boxOn(drawn, span, t);
+        const from = host.moment(span.start);
+        const at = host.moment(t);
+        if (!box || from === null || at === null) throw new Error('There is no video of V1 there.');
+        if (box.x <= 0 || box.y <= 0 || box.x >= 1 || box.y >= 1) throw new Error('The box is off the video: draw it on the picture.');
+        const file = await host.file();
+        if (!file) throw new Error('The video could not be read.');
+        const to = from + (span.end - span.start);
+        let follow: EraseJob['follow'];
+        if (way === 'moves') {
+          const { runFollow } = await import('../services/followRun');
+          const found = await runFollow({ source: { file }, start: from, end: to, at, moment: (x) => x, box }, { signal, onProgress: (share) => tell('follow', share) });
+          if ('why' in found) throw new Error(found.why);
+          follow = found.follow;
+        }
+        const { runErase } = await import('../services/eraseRun');
+        const made = await runErase({ file, name: host.name, from, to, box, at, way, follow }, { signal, onProgress: tell });
+        const start = span.start + made.from - from;
+        host.onMade(made.file, start, made.duration);
+        return `Gone from ${formatTimecode(start)} to ${formatTimecode(start + made.duration)}. It is a video on V1, over the old one: delete it to have the old back.${made.made > made.frames / 10 ? ` ${made.made} of ${made.frames} frames had to be made up by themselves, so look them over.` : ''}`;
+      }),
+    [begin]
+  );
+  const enlarge = useCallback<Fixing['enlarge']>(
+    (host, what) =>
+      begin('enlarge', 'enlarge', 'It could not be enlarged', async (signal, tell) => {
+        const { enlargePicture, runEnlarge } = await import('../services/enlargeRun');
+        const onProgress = (share: number, left: number | null) => tell('enlarge', share, left);
+        if (what === 'picture') {
+          const { id, file } = host.picture!;
+          host.onPicture(id, await enlargePicture(file, file.name, { signal, onProgress }));
+          return 'The picture is twice as large now, in the same place.';
+        }
+        const from = host.moment(what.start);
+        const file = await host.file();
+        if (from === null || !file) throw new Error('There is no video of V1 there.');
+        const made = await runEnlarge({ file, name: host.name, from, to: from + (what.end - what.start) }, { signal, onProgress });
+        host.onMade(made.file, what.start, made.duration);
+        return `Twice as large from ${formatTimecode(what.start)} to ${formatTimecode(what.start + made.duration)}. It is a video on V1, over the old one. Export at the larger size to keep the detail.`;
+      }),
+    [begin]
+  );
   const stop = useCallback(() => {
     run.current?.abort();
     run.current = null;
     setBusy(null);
   }, []);
-  return { busy, note, erase, stop };
+  return { busy, note, erase, enlarge, stop };
 };
 
 /** The stretch worked on: the piece at the playhead, or ten seconds round it in a long one; its ends can be set at the playhead. */
@@ -118,18 +154,48 @@ const spanOf = (piece: { start: number; end: number }, t: number, set: { start?:
   return { start, end: Math.min(end, start + MOST) };
 };
 
+const Busy: React.FC<{ busy: NonNullable<Fixing['busy']>; stop: () => void }> = ({ busy, stop }) => (
+  <div className="flex items-center gap-2">
+    <Loader2 className="w-3.5 h-3.5 shrink-0 text-slate-400 animate-spin" aria-hidden="true" />
+    <span role="status" className="flex-1 min-w-0 truncate text-[11.5px] text-slate-300">
+      {SAYS[busy.step]}… <span className="tabular-nums">{Math.round(busy.share * 100)} %{busy.left ? `, ${saidTime(busy.left)} left` : ''}</span>
+    </span>
+    <button type="button" onClick={stop} className={gateButton}>
+      <Square className="w-3 h-3" /> Stop
+    </button>
+  </div>
+);
+
 export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ host, fixing }) => {
   const model = useModel('erase');
+  const large = useModel('enlarge');
   const [way, setWay] = useState<EraseWay>('scene');
   const [set, setSet] = useState<{ start?: number; end?: number }>({});
-  const { piece } = host;
+  const { piece, size, picture } = host;
   const t = host.time();
   const span = piece && (host.whole ? piece : spanOf(piece, t, set));
   const { busy, note } = fixing;
+  const enlarging = busy?.step === 'enlarge';
   const inside = Boolean(span && t >= span.start && t < span.end);
+  const work = span && size ? (span.end - span.start) * host.fps * size.width * size.height * COST : 0;
+  // Past 1440 lines there is nothing to win, and each frame takes most of a minute.
+  const big = Boolean(size && Math.min(size.width, size.height) > 1100);
+  const stretch = span ? (
+    <div className="flex items-center gap-1.5 text-[11px]">
+      <button type="button" disabled={Boolean(busy) || host.whole} onClick={() => setSet((was) => ({ ...was, start: t }))} title="Start at the playhead" className={`${gateButton} font-mono tabular-nums !px-2`}>
+        {formatTimecode(span.start)}
+      </button>
+      <span className="text-slate-500">to</span>
+      <button type="button" disabled={Boolean(busy) || host.whole} onClick={() => setSet((was) => ({ ...was, end: t }))} title="End at the playhead" className={`${gateButton} font-mono tabular-nums !px-2`}>
+        {formatTimecode(span.end)}
+      </button>
+    </div>
+  ) : (
+    <p className="text-[11.5px] text-slate-500">Put the playhead on the main video.</p>
+  );
   return (
     <div className="flex flex-col">
-      <InspectorCard icon={Eraser} title="Remove a thing" value={busy ? `${Math.round(busy.share * 100)} %` : undefined} foldable={false}>
+      <InspectorCard icon={Eraser} title="Remove a thing" value={busy && !enlarging ? `${Math.round(busy.share * 100)} %` : undefined} foldable={false}>
         {!model.ready ? (
           <ModelGate model={model} why="Takes a microphone, a cable, a logo or a passer-by out of the video. What is behind it comes from the other frames, and what no frame shows is made up. It needs one download, then works on this computer without the internet." />
         ) : (
@@ -144,29 +210,9 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
               </div>
               <p className="text-[11px] text-slate-500">{WAYS.find((w) => w.id === way)!.hint}.</p>
             </div>
-            {span ? (
-              <div className="flex items-center gap-1.5 text-[11px]">
-                <button type="button" disabled={Boolean(busy) || host.whole} onClick={() => setSet((was) => ({ ...was, start: t }))} title="Start at the playhead" className={`${gateButton} font-mono tabular-nums !px-2`}>
-                  {formatTimecode(span.start)}
-                </button>
-                <span className="text-slate-500">to</span>
-                <button type="button" disabled={Boolean(busy) || host.whole} onClick={() => setSet((was) => ({ ...was, end: t }))} title="End at the playhead" className={`${gateButton} font-mono tabular-nums !px-2`}>
-                  {formatTimecode(span.end)}
-                </button>
-              </div>
-            ) : (
-              <p className="text-[11.5px] text-slate-500">Put the playhead on the main video.</p>
-            )}
-            {busy ? (
-              <div className="flex items-center gap-2">
-                <Loader2 className="w-3.5 h-3.5 shrink-0 text-slate-400 animate-spin" aria-hidden="true" />
-                <span role="status" className="flex-1 min-w-0 truncate text-[11.5px] text-slate-300">
-                  {SAYS[busy.step]}… <span className="tabular-nums">{Math.round(busy.share * 100)} %</span>
-                </span>
-                <button type="button" onClick={fixing.stop} className={gateButton}>
-                  <Square className="w-3 h-3" /> Stop
-                </button>
-              </div>
+            {stretch}
+            {busy && !enlarging ? (
+              <Busy busy={busy} stop={fixing.stop} />
             ) : host.picking ? (
               <button type="button" onClick={host.leavePick} className={`${gateButton} self-start`}>
                 Leave it
@@ -174,7 +220,7 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
             ) : (
               <button
                 type="button"
-                disabled={!span || !inside}
+                disabled={!span || !inside || Boolean(busy)}
                 title={inside ? 'Draw a box round it on the picture; a little too large is better than too small' : 'Put the playhead inside the stretch, where the thing is in sight'}
                 onClick={() => span && host.pick('Draw a box round what should go, its shadow too', (box) => fixing.erase(host, way, span, box, host.time()))}
                 className={`${gateButton} self-start`}
@@ -182,7 +228,29 @@ export const FixPicturePanel: React.FC<{ host: FixHost; fixing: Fixing }> = ({ h
                 <SquareDashedMousePointer className="w-3.5 h-3.5" /> Draw a box round it
               </button>
             )}
-            {note && !busy && <p role="status" className="text-[11.5px] text-slate-400">{note}</p>}
+            {note?.of === 'erase' && !busy && <p role="status" className="text-[11.5px] text-slate-400">{note.text}</p>}
+          </div>
+        )}
+      </InspectorCard>
+      <InspectorCard icon={Maximize2} title="Enlarge" value={enlarging ? `${Math.round(busy.share * 100)} %` : undefined} foldable={false}>
+        {!large.ready ? (
+          <ModelGate model={large} why="Makes a small video or picture twice as large, with its fine detail drawn in. It needs one download, then works on this computer without the internet." />
+        ) : (
+          <div className="flex flex-col gap-3">
+            {picture ? <p className="text-[11.5px] text-slate-400 truncate" title={picture.file.name}>{picture.file.name}</p> : stretch}
+            {!picture && size && span && (
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {big ? `The video is ${size.width} × ${size.height}: large enough as it is.` : `${size.width} × ${size.height} to ${size.width * 2} × ${size.height * 2}, ${saidTime(work)}.`}
+              </p>
+            )}
+            {enlarging ? (
+              <Busy busy={busy} stop={fixing.stop} />
+            ) : (
+              <button type="button" disabled={Boolean(busy) || (!picture && (!span || big))} onClick={() => (picture ? fixing.enlarge(host, 'picture') : span && fixing.enlarge(host, span))} className={`${gateButton} self-start`}>
+                <Maximize2 className="w-3.5 h-3.5" /> {picture ? 'Enlarge the picture' : 'Enlarge this stretch'}
+              </button>
+            )}
+            {note?.of === 'enlarge' && !busy && <p role="status" className="text-[11.5px] text-slate-400">{note.text}</p>}
           </div>
         )}
       </InspectorCard>
