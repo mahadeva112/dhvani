@@ -82,13 +82,15 @@ export const readMarkedLine = (cue, split) => {
  * Pause marks for `cues` (`{ id, text, words, line }`: the original with its
  * word timings, and the dub line as the script has it now). Returns `marked`
  * (cue id → the line with pause marks), `missed` (ids of cues with pauses
- * that got none) and `modelUsed`.
+ * that got none), `failed` (those of them whose call failed, so nothing is
+ * known of them) and `modelUsed`.
  */
 export const markPauses = async (cues, { targetLanguage = '', apiKey, models, generate = generateText, onProgress } = {}) => {
   const todo = markableCues(cues);
   const marked = new Map();
   let modelUsed = null;
   let firstError = null;
+  const failed = [];
   const batches = [];
   for (let i = 0; i < todo.length; i += MARK_BATCH) batches.push(todo.slice(i, i + MARK_BATCH));
   let done = 0;
@@ -114,6 +116,7 @@ export const markPauses = async (cues, { targetLanguage = '', apiKey, models, ge
         }
       } catch (err) {
         firstError ??= err;
+        failed.push(...batch.map((cue) => cue.id));
         logger.error(`Mark pauses: a batch of ${batch.length} cue(s) failed: ${err?.message || err}`);
       }
       done += 1;
@@ -124,5 +127,5 @@ export const markPauses = async (cues, { targetLanguage = '', apiKey, models, ge
   if (!marked.size && firstError) throw firstError;
   const missed = todo.filter((cue) => !marked.has(cue.id)).map((cue) => cue.id);
   logger.info(`Mark pauses: ${marked.size} of ${todo.length} cue(s) marked${missed.length ? `, ${missed.length} left as they were` : ''}.`);
-  return { marked, missed, modelUsed, asked: todo.length };
+  return { marked, missed, failed, modelUsed, asked: todo.length };
 };

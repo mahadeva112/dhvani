@@ -387,6 +387,9 @@ const innerPauses = (samples, sampleRate, level = QUIET) => {
  * clip's seconds before its first word and of speech, `pauses` the
  * original's, and a pause the original doesn't have is cut to `keep`
  * seconds whatever `seconds` asks, a matched one to the original's length.
+ * `source.kept` (pausesKeptAt in sourceCuts.js) are the places the original's
+ * pauses are known to belong in the clip: a pause there is that one, wherever
+ * in the line it falls, and no other pause is matched to it.
  * What that takes counts towards `seconds`.
  *
  * Returns `{ samples, removed, cuts, matched }`, `cuts` being the sample
@@ -411,13 +414,17 @@ export const shortenPauses = (samples, sampleRate, seconds, { minPause = MIN_INN
       source.lead,
       source.lead + source.speech
     );
+    const known = between.map((pause) => (source.kept || []).find((place) => pause.start < place.to && pause.end > place.from) ?? null);
+    const claimed = known.filter((place) => place && Number.isFinite(place.resume)).map((place) => place.resume);
+    const others = between.flatMap((pause, n) => (known[n] ? [] : [n]));
     const allowed = pauseAllowances(
-      between.map((pause, n) => ({ at: at[n], length: (pause.end - pause.start) / sampleRate })),
-      source.pauses,
+      others.map((n) => ({ at: at[n], length: (between[n].end - between[n].start) / sampleRate })),
+      source.pauses.filter((pause) => !claimed.some((resume) => Math.abs(resume - pause.resume) < 0.01)),
       { keep: source.keep }
     );
     between.forEach((pause, n) => {
-      pause.take = Math.max(0, pause.end - pause.start - Math.round(allowed[n] * sampleRate));
+      const stays = known[n] ? Math.max(source.keep, known[n].seconds) : allowed[others.indexOf(n)];
+      pause.take = Math.max(0, pause.end - pause.start - Math.round(stays * sampleRate));
       matched += pause.take;
     });
   }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import { syncRouter } from './sync.js';
 import { clearClipCache } from '../lib/syncDub.js';
+import { syncJoinPreset } from '../lib/joinPresets.js';
 import { pcmToWav } from '../lib/wav.js';
 
 const RATE = 16000;
@@ -23,7 +24,7 @@ const read = (text) => {
   }
   return { pcm, times };
 };
-/** Forced alignment as the provider gives it: each stretch of sound is the next word. */
+/** Forced alignment as the provider gives it: each stretch of sound is the next word, and the silence between two is a word of its own, a space. */
 const alignWav = (wav, text) => {
   const pcm = wav.subarray(44);
   const hop = RATE / 100;
@@ -37,7 +38,10 @@ const alignWav = (wav, text) => {
       else regions.push({ start: i, end: i + hop });
     }
   }
-  return text.split(/\s+/).filter(Boolean).map((word, n) => ({ text: word, start: regions[n].start / RATE, end: regions[n].end / RATE }));
+  return text.split(/\s+/).filter(Boolean).flatMap((word, n) => [
+    ...(n > 0 ? [{ text: ' ', start: regions[n - 1].end / RATE, end: regions[n].start / RATE }] : []),
+    { text: word, start: regions[n].start / RATE, end: regions[n].end / RATE },
+  ]);
 };
 
 const cue = (id, startTime, endTime, textTarget) => ({ id, startTime, endTime, textTarget, textSource: `source ${id}`, words: [{ text: 'X', start: startTime, end: endTime }] });
@@ -109,6 +113,22 @@ test('Best sync finds closer settings for a finished dub and spends nothing on i
 
     const gone = await post('/sync/tune', { syncRun: 'another-server', join: report.join });
     assert.deepEqual([gone.status, gone.body.error.code], [409, 'sync_run_missing']);
+  });
+});
+
+test('Another setting that cuts the pauses differently needs no word times of its own', async () => {
+  clearClipCache();
+  await withServer(async ({ post, paid }) => {
+    // The voice stops 0.3 s after "bbbbbb," where the original doesn't: cut down to the setting's own length.
+    const one = { ...body, segments: [cue(1, 1, 4, 'aaaaaa bbbbbb, cccccc dddddd.')], join: { ...syncJoinPreset('natural'), unmatchedPause: 0.15 } };
+    const synced = await post('/sync', one);
+    assert.equal(synced.status, 200, JSON.stringify(synced.body));
+    assert.ok(synced.body.report.summary.pauseTrimmed > 0);
+    const spent = { ...paid };
+    const again = await post('/sync', { ...one, join: { ...one.join, unmatchedPause: 0.05 }, voiceNothing: true });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.report.summary.drift.untimed, 0);
+    assert.deepEqual(paid, spent, 'the times of the take as voiced are used');
   });
 });
 

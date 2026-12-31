@@ -35,13 +35,19 @@ export const wordsBeforeCuts = (words, cuts, sampleRate) => {
   });
 };
 
+/** Whether any of it is said: ElevenLabs lists the spaces between the words as words of their own, each as long as the silence there. */
+const isSaid = (word) => /[\p{L}\p{N}]/u.test(String(word.text ?? ''));
+
 /**
  * The words' times in the line cut by `cuts`, from their times in the take as
  * voiced; null when a cut goes into a word, which these times can't answer for.
+ * A space is the silence the cuts are made in: it gets shorter, and is left out
+ * when nothing of it is left.
  */
 export const wordsAfterCuts = (words, cuts, sampleRate, slack = 0.03) => {
   const out = [];
   for (const word of words) {
+    const said = isSaid(word);
     let start = word.start;
     let end = word.end;
     for (const cut of cuts) {
@@ -49,12 +55,12 @@ export const wordsAfterCuts = (words, cuts, sampleRate, slack = 0.03) => {
       const to = cut.end / sampleRate;
       const taken = Math.min(word.end, to) - Math.max(word.start, from);
       // Forced alignment's edges are coarse: a word may reach a little into the silence beside it.
-      if (taken > slack && taken > (word.end - word.start) * 0.25) return null;
+      if (said && taken > slack && taken > (word.end - word.start) * 0.25) return null;
       start -= Math.max(0, Math.min(word.start, to) - from);
       end -= Math.max(0, Math.min(word.end, to) - from);
     }
-    if (!(end > start)) return null;
-    out.push({ ...word, start, end });
+    if (end > start) out.push({ ...word, start, end });
+    else if (said) return null;
   }
   return out;
 };
