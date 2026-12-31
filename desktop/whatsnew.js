@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.9',
+    changes: [
+      'Motion titles, such as a name on coloured bands, can be sized without opening Motion. Under Text: all of it, and each line’s size, font, bold, colour and place. Under Style: the width and height of each band.',
+      'Fixed: dragging the corners of such a title on the picture did nothing. It now gets bigger or smaller, and stays where it stands.',
+      'Its Position and Time tabs were empty. They work now.',
+    ],
+  },
+  {
     version: '1.7.8',
     changes: [
       'Fixed, when Claude or another AI app works on your dub: the sync report still counted lines where they were before you, or Auto-fix, moved them, so a good dub could look badly out of sync. It counts them where they are now.',
