@@ -15,7 +15,10 @@ const round = (seconds) => Math.round(seconds * 1000) / 1000;
  * Each cue of a line: `[{ id, start, end }]`, how many seconds after the
  * original (+) or before it (-) the dub starts and ends it. `words` are the
  * line's words with the times they are heard at on the timeline. A cue whose
- * words can't be told apart in `words` is left out.
+ * words can't be told apart in `words` is left out. Words that also say where
+ * they are in the line's own samples (`from`, `to`) give each cue its place
+ * there too, so it can be found again once the line is moved, split or
+ * stretched (services/syncEditModel.ts).
  */
 export const cueOffsets = (words, cues) => {
   let cursor = 0;
@@ -23,7 +26,7 @@ export const cueOffsets = (words, cues) => {
   for (const word of words) {
     const from = cursor;
     cursor += clean(word.text).length;
-    if (cursor > from) spans.push({ start: word.start, end: word.end, from, to: cursor });
+    if (cursor > from) spans.push({ word, start: word.start, end: word.end, from, to: cursor });
   }
   const offsets = [];
   cursor = 0;
@@ -33,7 +36,14 @@ export const cueOffsets = (words, cues) => {
     if (cursor === from) continue;
     const first = spans.find((span) => span.to > from);
     const last = spans.findLast((span) => span.from < cursor);
-    if (first && last) offsets.push({ id: String(cue.id), start: round(first.start - cue.startTime), end: round(last.end - cue.endTime) });
+    if (!first || !last) continue;
+    const inLine = Number.isFinite(first.word.from) && Number.isFinite(last.word.to);
+    offsets.push({
+      id: String(cue.id),
+      start: round(first.start - cue.startTime),
+      end: round(last.end - cue.endTime),
+      ...(inLine && { from: round(first.word.from), to: round(last.word.to) }),
+    });
   }
   return offsets;
 };

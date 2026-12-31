@@ -6,6 +6,7 @@ import type { GlossaryTerm } from './glossaryService.ts';
 import { expressionLineKey, handTagsOf, heardOf, lineText, PERFORMANCE_TAGS, wordsOf, type ExpressionTags } from './expressionTags.ts';
 import { firstWordAt, takeFit, takesOf } from './syncTakes.ts';
 import { speakerChangedLines } from './speakerChange.ts';
+import { hasEdits, measureEdits } from './syncEditModel.ts';
 import type { AutoFixOutcome } from './autoDirector.ts';
 import { BASE_LABELS, startReviewHistory } from './reviewHistory.ts';
 
@@ -319,22 +320,20 @@ export type SyncProblem = 'silent' | 'cut_off' | 'too_long' | 'too_short' | 'lat
  * what to do about it. Worked from the dub as it is now (edits included).
  */
 export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'all', limit = 200 } = {}) => {
-  const report = job.syncReport ?? job.syncBaseReport;
-  if (!report || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+  const kept = job.syncReport ?? job.syncBaseReport;
+  if (!kept || !job.syncBank) throw new Error('This project has no dub yet. Run dhvani_app_dub_sync first.');
+  // Measured here with the edits: a report kept since before 2026-12-31 still counts the cues where Sync left them.
+  const report = job.syncBaseReport && hasEdits(job.syncEdits) ? measureEdits(job.syncBaseReport, job.syncBank, job.syncEdits) : kept;
   const lineOf = new Map((job.segments || []).map((seg, i) => [String(seg.id), i + 1]));
   const pending = new Set((job.syncPendingLines || []).map(String));
   const pendingWords = new Set((job.syncPendingWords || []).map(String));
   // Lines given to another speaker since they were voiced: the dub still plays them in the old voice.
   const speakerChanged = new Map(speakerChangedLines(job.segments || [], job.syncBank, job.syncBaseReport).map((c) => [String(c.key), c]));
-  const placedBySync = new Map((job.syncBaseReport?.units ?? []).map((u) => [u.key, u.placedStart]));
-  /** The cues inside a line more than half a second off, though its first word may be on time; moved with the line when it was moved since. */
-  const driftOf = (u: (typeof report.units)[number]) => {
-    const from = placedBySync.get(u.key);
-    const moved = u.placedStart !== null && from !== null && from !== undefined ? u.placedStart - from : 0;
-    return (u.cueOffsets ?? [])
-      .map((cue) => ({ line: lineOf.get(cue.id), off: round(cue.start + moved) }))
+  /** The cues inside a line more than half a second off, though its first word may be on time. */
+  const driftOf = (u: (typeof report.units)[number]) =>
+    (u.cutAway ? [] : u.cueOffsets ?? [])
+      .map((cue) => ({ line: lineOf.get(cue.id), off: round(cue.start) }))
       .filter((cue): cue is { line: number; off: number } => cue.line !== undefined && Math.abs(cue.off) > 0.5);
-  };
   const lines = report.units.map((u) => {
     const drifted = driftOf(u);
     const numbers = u.cueIds.map((id) => lineOf.get(String(id))).filter((n): n is number => n !== undefined);
@@ -409,7 +408,7 @@ export const syncForAi = (job: BatchJob, { only = 'problems' as 'problems' | 'al
     lines: shown.slice(0, limit),
     ...(shown.length > limit ? { more: shown.length - limit } : {}),
     note:
-      'inSync looks at each line\'s first word; cues looks at every cue inside the lines, as Sync placed them. ' +
+      'inSync looks at each line\'s first word; cues looks at every cue inside the lines, where they are now. ' +
       'Words are never changed by Sync: a suggestion is only offered. Show the user what you would change; dhvani_app_edit_lines changes the words, ' +
       'then dhvani_app_retake_lines voices those lines again (credits: ask first).',
   };

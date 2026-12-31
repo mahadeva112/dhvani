@@ -55,3 +55,9 @@ test('a cut in the space between two words leaves the words timed: ElevenLabs li
   assert.deepEqual(times(wordsAfterCuts(voiced, [{ start: 500, end: 1500 }], rate)), [['a,', 100, 500], ['b', 500, 1000]]);
   assert.equal(wordsAfterCuts(voiced, [{ start: 200, end: 900 }], rate), null, 'a cut that goes on into a word is not worked out');
 });
+
+test('a cue says where its words are in the line, when they do', () => {
+  const words = [{ text: 'एक', start: 10, end: 10.4, from: 0.1, to: 0.5 }, { text: 'दो', start: 12, end: 12.5, from: 0.9, to: 1.4 }];
+  const cues = [{ id: 1, startTime: 10, endTime: 11, textTarget: 'एक' }, { id: 2, startTime: 12, endTime: 13, textTarget: 'दो' }];
+  assert.deepEqual(cueOffsets(words, cues).map(({ from, to }) => [from, to]), [[0.1, 0.5], [0.9, 1.4]]);
+});

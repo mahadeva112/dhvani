@@ -825,7 +825,8 @@ const keepSyncRun = (entry) => {
  * to try, `locked` the lines the user holds in place now, as for a sync. Nothing is voiced, aligned or worded, so nothing is spent, and
  * nothing is changed: the app applies what comes back, or not. 409
  * `sync_run_missing` when this server no longer has the sync (it was
- * restarted): one more Sync, from the takes it has, brings it back.
+ * restarted), and `sync_run_old` when a line held in place plays another
+ * take than the sync had: one more Sync, from the takes it has, brings it back.
  */
 syncRouter.post(
   '/sync/tune',
@@ -871,6 +872,7 @@ syncRouter.post(
         throw new Error('The words of this line are not timed.');
       },
     };
+    let checkedLocks = false;
     try {
       const result = await tuneSync(
         { join, also: (Array.isArray(also) ? also : []).filter((one) => one && typeof one === 'object').slice(0, 10) },
@@ -878,6 +880,9 @@ syncRouter.post(
           // Room for the rest of the server between two tries.
           await new Promise((resolve) => setImmediate(resolve));
           const { report } = await runSync({ ...run, locked: locked === undefined ? run.locked : cleanLocked(locked), join: settings, refit: null, trial: true, verifyWords: false, debug: false }, deps, { signal });
+          // Measured with the old take, the settings would be for another dub than the one they are put in.
+          if (locked !== undefined && report.locksMissed > 0 && !checkedLocks) throw new ApiError('A locked line plays another take than this sync had. Sync once more, then try again.', { status: 409, code: 'sync_run_old' });
+          checkedLocks = true;
           return report;
         },
         {

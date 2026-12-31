@@ -154,6 +154,36 @@ export const tuneForAi = (result: TuneResult) => ({
   ...(result.stopped !== 'done' && { stoppedEarly: result.stopped === 'time' ? 'It ran out of time; these are the best so far.' : 'It ran out of tries; these are the best so far.' }),
 });
 
+/** The server can't measure this dub as it is now: restarted since, or a locked line plays another take. Placed once more from its own takes, it can. */
+export const needsPlacing = (err: unknown) => ['sync_run_missing', 'sync_run_old'].includes(String((err as { code?: string } | null)?.code));
+
+/** How often Best sync starts over because lines were held elsewhere while it was measuring. */
+export const MOST_TUNE_ROUNDS = 3;
+
+/**
+ * Measures until the lines held in place are the same after it as before.
+ * Trying settings takes from seconds to minutes, and the user can move a line
+ * meanwhile: what was found for the old places is not true of the new ones.
+ * `held` gives those lines now, `look` measures with them, and `stillFree`
+ * throws when something else changed that placing the dub again would drop.
+ */
+export const measureSettled = async <Held, Found>({ held, look, stillFree, done }: {
+  held: () => Held;
+  look: (held: Held) => Promise<Found>;
+  stillFree: () => void;
+  /** Nothing is going to be placed with it, so it needn't be true of the lines moved since. */
+  done: (found: Found) => boolean;
+}): Promise<Found> => {
+  for (let round = 1; ; round++) {
+    const at = held();
+    const found = await look(at);
+    if (done(found)) return found;
+    stillFree();
+    if (JSON.stringify(held()) === JSON.stringify(at)) return found;
+    if (round >= MOST_TUNE_ROUNDS) throw new Error('Lines were moved or locked each time while the settings were tried, so nothing was changed. Call again when the edits are done.');
+  }
+};
+
 /** True when the dub placed with the new settings came out clearly worse than it was. */
 export const cameOutWorse = (before: SyncDrift, after: SyncDrift | undefined) =>
   !after || after.cost > before.cost + 0.02 || after.overTwo > before.overTwo + Math.ceil(before.cues / 200) || after.untimed > before.untimed + Math.ceil(before.cues / 100);

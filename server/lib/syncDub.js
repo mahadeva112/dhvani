@@ -1752,7 +1752,7 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       const chunk = chunks.findLast((c) => c.from <= t * sampleRate + 1) ?? chunks[0];
       return chunkStart(chunk) / sampleRate + t - chunk.from / sampleRate;
     };
-    return cueOffsets(wordTimings.get(i).map((word) => ({ text: word.text, start: at(word.start), end: at(word.end) })), lineCues(i));
+    return cueOffsets(wordTimings.get(i).map((word) => ({ text: word.text, start: at(word.start), end: at(word.end), from: word.start, to: word.end })), lineCues(i));
   });
   const verifiedTiming = new Map();
   if (verifyWords) placedIndex.forEach((i, n) => {
@@ -1875,6 +1875,8 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
       language,
       tolerance,
       join,
+      // Best sync only: lines held in place that play another take than this run has (retaken or picked since the sync).
+      ...(trial && { locksMissed: units.filter((unit, i) => locked && typeof locked === 'object' && Object.hasOwn(locked, lineKey(unit)) && clips[i] && !lockOf[i]).length }),
       // Fit to this video after voicing: the band the voice really read in, and whether the settings were swapped.
       ...(refitted && { refit: { status: refitted.status, from: refitted.from, to: refitted.to, ratio: refitted.ratio, inSync: refitted.inSync } }),
       timingProtection: timingProtection === 'strict' ? 'strict' : 'warn',
