@@ -15,7 +15,7 @@
  * Without --run nothing is sent: it prints the clips, sentences and model
  * calls a run would make. A run costs real money on the LLM gateway.
  *
- *   node bench/translation-bench/run.mjs [--modes fast,natural,full] [--clips name1,name2]
+ *   node bench/translation-bench/run.mjs [--modes fast,natural,flow,full] [--clips name1,name2]
  *   node bench/translation-bench/run.mjs --run --label before
  *   node bench/translation-bench/run.mjs --run --label after --compare before
  *
@@ -42,7 +42,7 @@ const value = (name, fallback) => {
   return at >= 0 && args[at + 1] && !args[at + 1].startsWith('--') ? args[at + 1] : fallback;
 };
 
-const MODES = { fast: { quick: true }, natural: {}, full: { thorough: true } };
+const MODES = { fast: { quick: true }, natural: {}, flow: { pausesAfter: true }, full: { thorough: true } };
 const modes = value('modes', 'fast,natural,full').split(',').map((m) => m.trim()).filter((m) => MODES[m]);
 const pick = value('clips', '');
 const voiceRate = Number(value('voice-rate', '5.8'));

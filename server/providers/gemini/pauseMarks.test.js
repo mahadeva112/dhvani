@@ -81,3 +81,16 @@ test('markPauses asks the model, keeps good lines and lists the rest as missed',
   assert.deepEqual(out.missed, ['cue-13']);
   assert.equal(out.modelUsed, 'test-model');
 });
+
+test('the cues of a call that failed are named, so they are not taken for lines with no place for their pauses', async () => {
+  const many = Array.from({ length: 21 }, (_, i) => ({ ...shivaji, id: `m-${i}` }));
+  const generate = async ({ contents }) => {
+    // Twenty cues a call: the 21st is alone in the second, which fails.
+    if (contents.parts[0].text.includes('"m-20"')) throw new Error('busy');
+    return { modelUsed: 'test-model', response: { text: JSON.stringify({ lines: [{ id: 'm-0', split: 'लेकिन ये महान विभूतियाँ हैं और, ‖1 यहाँ आकर,' }] }) } };
+  };
+  const out = await markPauses(many, { targetLanguage: 'Hindi', generate });
+  assert.deepEqual([...out.marked.keys()], ['m-0']);
+  assert.equal(out.missed.length, 20);
+  assert.deepEqual(out.failed, ['m-20']);
+});

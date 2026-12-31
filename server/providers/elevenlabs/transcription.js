@@ -16,7 +16,7 @@ import {
   loudnessEnvelope,
   readWholeToSend,
 } from '../../lib/media.js';
-import { ENVELOPE_HOP, snapWordOnsets } from '../../lib/onsetSnap.js';
+import { ENVELOPE_HOP, snapWordOnsets, trimWordEnds } from '../../lib/onsetSnap.js';
 import { foldStraySpeakers } from '../../lib/straySpeakers.js';
 
 const MIME_BY_EXTENSION = {
@@ -149,11 +149,12 @@ export const transcribeFile = async (
 
     // Scribe marks a word where it gets loud, a few frames after the speaker
     // starts it. Read the waveform Scribe heard and move each word that starts
-    // out of silence back onto its real onset (see onsetSnap.js).
+    // out of silence back onto its real onset (see onsetSnap.js), and each end
+    // that runs on into a pause back to where the word stops being heard.
     const envelope = await loudnessEnvelope(uploadPath, { hopSeconds: ENVELOPE_HOP, signal });
     if (signal?.aborted) throw cancelledError(PROVIDER_LABEL);
     if (!envelope) logger.warn('Onset sync unavailable (no ffmpeg); using a fixed lead on word starts.');
-    const words = snapWordOnsets(scribeWords, envelope);
+    const words = trimWordEnds(snapWordOnsets(scribeWords, envelope), envelope);
 
     const detectedIso = data.language_code || isoCode;
     const cues = buildCuesFromWords(words, { ...cueOptions, language: toDisplayName(detectedIso, sourceLanguage || '') });

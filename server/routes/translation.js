@@ -196,7 +196,8 @@ translationRouter.post(
  * (pauseMarks.js), without changing a word. Takes `cues` (`{ id, text, words,
  * line }`: the original with its word timings, and the dub line as it is now)
  * and answers `marked` (`{ id, pausedTarget }` for each cue that took its
- * marks) and `missed` (ids that kept none).
+ * marks), `missed` (ids that kept none) and `failed` (those of them the model
+ * could not be asked about).
  */
 translationRouter.post(
   '/translation/pause-marks',
@@ -215,6 +216,7 @@ translationRouter.post(
     res.json({
       marked: [...outcome.marked].map(([id, pausedTarget]) => ({ id, pausedTarget })),
       missed: outcome.missed,
+      failed: outcome.failed,
       asked: outcome.asked,
       model: outcome.modelUsed,
     });

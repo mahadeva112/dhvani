@@ -49,6 +49,25 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Fit to Fill puts a clip into a gap of V1 on V1 itself. In DaVinci Resolve the other files on V1 come in on V2, over V1, and the tracks above are one higher.
 - A fade of V1 keeps its 10 bits in a 10-bit H.265 or ProRes file (it was worked out in 8).
 
+### Flow: the sentence first, the pauses after
+
+- **Flow, a new way to translate**, beside Natural, Fast, Full and 3-Step Script. Each sentence is written whole, as people say it, and checked for its meaning; the translator is not told where the speaker stopped. Only then are the pauses fitted into the finished words, and no word changes for them.
+- **A pause goes where a thought is whole**, as near as it can to its moment: after a finished idea, a clause, the one being spoken of, or a word or two said for weight ("जीवन ‖ बस यही है"). A second read then listens for silences that tear a thought, and those move or go.
+- **A stop to look for a word** ("uh", or a word said twice) gets no pause. The line shows ‖ on the Timeline with why, and a click puts the pause in.
+- **A line with no good place for its pause** shows ‖ in amber. Where the video itself stops between two lines in the middle of a thought, the line says Check pause.
+- The words said at a moment can differ from the original's more than in Natural: the sentence keeps the dub language's order. It makes two or three more short calls to the translation model for every ten sentences.
+
+### Pauses are right before the dub, not cut in after it
+
+- **The original's pauses go into the dub lines by themselves on Review**, a few seconds after the script is there or a line is changed: no button, no word changed. With Timeline on, each line is split where the dub will pause, and that can be corrected before anything is voiced. They were worked out then before too, but stayed out of sight until Dub & sync.
+- **A line whose word order has no place for a pause shows ‖ in amber** on the Timeline, with why. Click it to look again, or reword the line. A look that failed (no connection) no longer counts as "no place".
+- **Lines already dubbed are left as they are**, so no line waits for Sync or is voiced again for a mark nobody asked for. Mark pauses still marks one when pressed.
+- **Lines with delivery tags pause where the speaker did.** With Expression Natural, or tags placed by hand, the voice got the tags but none of the measured pauses. It gets both now, in Sync, Match pace and pauses and retakes. A line dubbed before keeps its read until its words or voice change, it is retaken, or Sync from scratch. One read is as it was.
+- **Sync keeps the pauses the voice makes at the right words.** Match source pauses went by how far through the line a pause falls, so one in the right place could be cut down to a word gap when the translation's order moved it, and the words after it came in early. Where a line has its pauses marked, it goes by the words now. Cut at the original's pauses also finds a pause after a word that dies away slowly, with no comma there.
+- **Lines stay on time when two people talk quickly.** Fit on Sync measured the least silence at a speaker change from the middle one of the original's, so in a quick exchange every line that ran long pushed the next speaker's off time. It goes by the quicker changes now, as it does between one speaker's lines; a slower change still keeps its share of the original's pause.
+- **Best sync no longer passes over good settings**, and Sync asks ElevenLabs for word times it already has far less often. ElevenLabs lists the spaces between words as words, so a pause cut out there looked like a cut through a word, and the line's times were thrown away.
+- **Short pauses are no longer lost in the transcript.** ElevenLabs often lets a word's end run on into the silence after it, so a pause of 0.4 s could read as 0.25 s and be passed over. Each word's end now comes back to where the word stops being heard. Over music or loud noise it stays where it was. Counts for videos transcribed from now on.
+
 ### 3D titles with the light of a film
 
 - **Surroundings** for 3D letters and shapes, in Motion's 3D tab under Main light: Studio, Stage, Fire, Moonlight, Day, Sunset or Night. What is all round lights the letters as real metal, paint, stone or glass and shows in what shines; corners and the insides of letters take less light, and the floor's shadow and mirror are sharp at the foot and softer further off. 3D models get Stage, Fire and Moonlight too.

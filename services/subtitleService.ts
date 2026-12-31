@@ -196,6 +196,8 @@ interface RetranslateResult {
   untranslatedCueIds: string[];
   terms?: SavedTranslationTerms;
   doubts?: TranslationDoubt[];
+  /** Flow only: cues none of whose pauses found a place in the finished sentence. */
+  leftOut?: { cueId: string; searching?: boolean }[];
   /** 3-Step Script only: each part's steps. */
   threeStep?: { steps: ThreeStepPart[]; talkRate: number | null };
 }
@@ -281,6 +283,7 @@ export const retranslateCues = async (
     speakerGenders,
     fast = false,
     natural = false,
+    pausesAfter = false,
     threeStep = false,
     languageNotes,
     stepModels,
@@ -307,6 +310,8 @@ export const retranslateCues = async (
     fast?: boolean;
     /** Natural: each sentence written whole in spoken language, then cut back onto its cues. */
     natural?: boolean;
+    /** With `natural`: Flow, where the pauses are placed only once each sentence is finished. */
+    pausesAfter?: boolean;
     /** 3-Step Script: the team's own three prompts in order, then placed on the lines. */
     threeStep?: boolean;
     /** 3-Step Script: the team's notes for this language, written into the prompts' LANGUAGE NOTES. */
@@ -358,7 +363,7 @@ export const retranslateCues = async (
         pausedText: segments[index].pausedTarget,
       }))
     : sourceCues;
-  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(threeStep && threeStepPrompts && { threeStepPrompts }), ...(savedTerms && { savedTerms }), ...(partial && { partial: true }), jobId };
+  const body = { cues, sourceLanguage, targetLanguage, customPrompt, ...(voiceRate && { voiceRate }), ...(speakerRates && Object.keys(speakerRates).length > 0 && { speakerRates }), ...(speakerGenders && { speakerGenders }), ...(fast && { fast }), ...(natural && { natural }), ...(natural && pausesAfter && { pausesAfter }), ...(threeStep && { threeStep }), ...(threeStep && languageNotes && { languageNotes }), ...(threeStep && stepModels && { stepModels }), ...(threeStep && threeStepPrompts && { threeStepPrompts }), ...(savedTerms && { savedTerms }), ...(partial && { partial: true }), jobId };
 
   // Cancel stops the backend too: it outlives the request on purpose, so it is told to send no more batches.
   const stopBackend = () => {
@@ -398,6 +403,7 @@ export const retranslateCues = async (
 
   // Merge by id so any UI-only field on the original segment survives.
   const byId = new Map(response.cues.map((cue) => [String(cue.id), cue]));
+  const leftOut = new Map((Array.isArray(response.leftOut) ? response.leftOut : []).map((cue) => [String(cue.cueId), cue]));
 
   return {
     segments: segments.map((segment) => {
@@ -411,6 +417,7 @@ export const retranslateCues = async (
         targetText: translated,
         // A new translation replaces the pauses of the one before.
         pausedTarget: cue.pausedText || undefined,
+        pausesLeftOut: leftOut.has(String(segment.id)) ? { text: translated, ...(leftOut.get(String(segment.id))?.searching && { searching: true }) } : undefined,
       } as AudioSegment;
     }),
     translatedSrt: response.translatedSrt,

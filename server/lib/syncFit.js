@@ -99,11 +99,14 @@ export const fitJoinSettings = ({ segments = [], join: current, charsPerSecond, 
     propose('minGap', clamp(quick * 0.6, 0.1, 0.3), `The speaker's quicker pauses between lines are about ${ms(quick)}.`);
   }
   if (handovers.length >= Math.min(3, MIN_SAMPLES)) {
-    const handover = quantile(handovers, 0.5);
+    // The least silence, so from the quicker changes, as for one speaker's lines above. The middle one asked for more
+    // than a quick exchange has, and each line that ran long pushed the next speaker's off time. A slower change still
+    // keeps its own share of the original's pause (gapShare).
+    const quick = quantile(handovers, 0.2);
     propose(
       'speakerGap',
-      clamp(handover * 0.6, Math.max(0.15, proposed.minGap), 0.5),
-      `At a speaker change the original leaves about ${ms(handover)}.`
+      clamp(quick * 0.6, Math.max(0.15, proposed.minGap), 0.5),
+      `At its quicker speaker changes the original leaves about ${ms(quick)}.`
     );
   }
   if (proposed.minGap !== from.minGap) {

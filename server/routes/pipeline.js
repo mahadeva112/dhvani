@@ -140,11 +140,13 @@ pipelineRouter.post(
  * brief }`, from the project's last translation into this language with this
  * style) keeps the same words and skips the glossary call; the result sends
  * the term list back, and `doubts`: lines a meaning check still doubts.
+ * `natural` with `pausesAfter` is Flow: the pauses are placed after the
+ * sentences are written, and `leftOut` names the cues that kept none.
  */
 pipelineRouter.post(
   '/pipeline/retranslate',
   asyncHandler(async (req, res) => {
-    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, threeStep = false, languageNotes = null, stepModels = null, threeStepPrompts = null, jobId, savedTerms = null, partial = false } = req.body || {};
+    const { cues, sourceLanguage = '', targetLanguage, customPrompt = '', voiceRate = null, speakerRates = null, speakerGenders = null, fast = false, natural = false, pausesAfter = false, threeStep = false, languageNotes = null, stepModels = null, threeStepPrompts = null, jobId, savedTerms = null, partial = false } = req.body || {};
 
     if (!Array.isArray(cues) || cues.length === 0) {
       throw new ApiError('No cues were supplied to translate.', { status: 400, code: 'no_cues' });
@@ -161,6 +163,8 @@ pipelineRouter.post(
     // 3-Step Script: the team's own three prompts (threeStepTranslation.js), apart from the other three modes.
     const scripted = threeStep === true && natural !== true && fast !== true;
     const full = natural !== true && !quick && !scripted;
+    // Flow: Natural with the pauses placed only once the sentence is finished (pausePlaces.js).
+    const flow = natural === true && pausesAfter === true;
     const { generateText } = await import('../providers/textModel.js');
     const { serializeSrt, retextCues, assertTimingsPreserved } = await import('../lib/srt.js');
 
@@ -203,7 +207,7 @@ pipelineRouter.post(
     // The script it is written like (sampleScripts.js): another one is another translation.
     const sample = sampleKey(targetLanguage);
     const fingerprint = job
-      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, ...(sample && { sample }), voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(full && { sentenceFirst: 2 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
+      ? translationFingerprint({ cues: sourceCues.map(({ id, text, startTime, endTime, speaker }) => ({ id, text, startTime, endTime, speaker })), sourceLanguage, targetLanguage, customPrompt, ...(sample && { sample }), voiceRate, speakerRates, ...(speakerGenders && { speakerGenders }), fast: fast === true, ...(natural === true && { natural: true }), ...(flow && { pausesAfter: true }), ...(full && { sentenceFirst: 2 }), priority: 'both', ...(partial === true && { partial: true }), ...(scripted && { threeStep: 1, ...(threeStepPrompts && { threeStepPrompts }), ...(languageNotes && { languageNotes }), ...(stepModels && { stepModels }) }) })
       : null;
     if (job) pruneCheckpoints();
     // All three write whole sentences first (naturalTranslation.js). Full
@@ -247,6 +251,7 @@ pipelineRouter.post(
         savedTerms,
         partial: partial === true,
         quick,
+        pausesAfter: flow,
         // Full translate: glossary, review and fix at full effort, bookish words outside the lists found too.
         thorough: full,
         apiKey: req.get('x-gemini-key') || undefined,
@@ -287,6 +292,7 @@ pipelineRouter.post(
         targetLanguage,
         ...((outcome.terms?.length || outcome.brief) && { terms: { terms: outcome.terms || [], brief: outcome.brief || null, ...(sample && { sample }) } }),
         doubts: outcome.doubts || [],
+        ...(outcome.leftOut?.length && { leftOut: outcome.leftOut }),
         // 3-Step Script: each part's Step 1, 2 and 3, for the Steps window.
         ...(scripted && { threeStep: { steps: outcome.steps || [], talkRate: outcome.talkRate ?? null } }),
       };

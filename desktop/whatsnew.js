@@ -5,6 +5,28 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.4',
+    changes: [
+      'Fixed: with any setting on in Audio, Mix, the dub came out quieter in the MP4 than you heard it, and stereo music lost its left and right. The MP4 now sounds as it plays.',
+      'Match the room (Audio, Mix, Dub): the dub sounds as if said where the original was, in a hall, a room or outdoors. Press Match the original, then set how much.',
+      'Every sound track has its own fader, EQ and volume line. Alt + V shows the lines: press one and drag it. Send tracks to a bus of your own to move them with one fader.',
+      'Fit music to a length: right-click a song, and it is made shorter or longer on its beats, with its own beginning and end.',
+      'Color has nodes, Log and HDR wheels, a Gallery to keep a shot’s colours and put them on another, and Parade and three more scopes.',
+      'A text can lie on a floor or a wall, or stand in the scene, and stay there while the camera moves: pick the text, then Position.',
+      'Multicam can follow who speaks and make the cuts for you. Export has DNxHR and AV1.',
+      'Drop other files on V1, choose the track new video goes on, set your own shortcuts, mark a song’s beats on the ruler, and make smart bins.',
+    ],
+  },
+  {
+    version: '1.7.3',
+    changes: [
+      'The original’s pauses go into the dub lines by themselves on Review, before anything is voiced: no button, no word changed. Turn on Timeline to see them. A line with no good place for a pause shows ‖ in amber.',
+      'Flow, a new way to translate: each sentence is written first, as it would naturally be said, and only then are the speaker’s pauses placed in it. Pick it beside Translate on Review, in place of Natural.',
+      'Sync keeps the pauses the voice makes in the right places, and two people talking quickly stay on time. For a dub you already have, press Sync again: the lines keep the voice they have.',
+      'Short pauses are no longer lost in the transcript. This counts for videos transcribed from now on.',
+    ],
+  },
+  {
     version: '1.7.2',
     changes: [
       '3D titles have the light of a film: in Motion, under 3D, Main light, pick Surroundings (Studio, Stage, Fire, Moonlight, Day, Sunset or Night). Gold, steel, stone and glass show what is round them, and the sides and edges of letters are smooth.',

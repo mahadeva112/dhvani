@@ -45,3 +45,13 @@ test('word times go through pause cuts and back', () => {
   assert.deepEqual(back.map((w) => [w.start, w.end].map((t) => Math.round(t * 1000))), [[0, 700], [1300, 2000]]);
   assert.equal(wordsAfterCuts([{ text: 'a', start: 0.5, end: 1.2 }], cuts, rate), null, 'a cut through a word is not worked out');
 });
+
+test('a cut in the space between two words leaves the words timed: ElevenLabs lists the space as a word', () => {
+  const rate = 1000;
+  const times = (words) => words.map((w) => [w.text, ...[w.start, w.end].map((t) => Math.round(t * 1000))]);
+  const voiced = [{ text: 'a,', start: 0.1, end: 0.5 }, { text: ' ', start: 0.5, end: 1.5 }, { text: 'b', start: 1.5, end: 2 }];
+  assert.deepEqual(times(wordsAfterCuts(voiced, [{ start: 700, end: 1300 }], rate)), [['a,', 100, 500], [' ', 500, 900], ['b', 900, 1400]]);
+  // All of the space cut out: it is left out, and the words stay.
+  assert.deepEqual(times(wordsAfterCuts(voiced, [{ start: 500, end: 1500 }], rate)), [['a,', 100, 500], ['b', 500, 1000]]);
+  assert.equal(wordsAfterCuts(voiced, [{ start: 200, end: 900 }], rate), null, 'a cut that goes on into a word is not worked out');
+});

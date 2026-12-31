@@ -7,7 +7,9 @@
  * original, and the lines after it start late. Here every pause between the
  * dub's words is matched to the original's pauses in the same line, by where
  * in the line it falls: a pause the original has too keeps up to the
- * original's length, and one it doesn't is shortened to a word gap.
+ * original's length, and one it doesn't is shortened to a word gap. Where the
+ * translation says which word a pause follows, that says it instead
+ * (pausesKeptAt in sourceCuts.js).
  *
  * The original's pauses come from its word timestamps (ElevenLabs). A line
  * with any cue missing them is left as it is: there is nothing to match to.
@@ -49,8 +51,8 @@ export const pausePositions = (gaps, first, last) => {
 
 /**
  * The original's pauses inside one line, from its cues' word timestamps:
- * `[{ at, length }]`, `at` where it falls (see pausePositions) and `length`
- * in seconds. An empty list is a line spoken in one go. Null when a cue has
+ * `[{ at, length, resume }]`, `at` where it falls (see pausePositions),
+ * `length` in seconds and `resume` when the speaker starts again. An empty list is a line spoken in one go. Null when a cue has
  * no word timestamps.
  */
 export const sourcePausesOf = (cues) => {
@@ -68,7 +70,7 @@ export const sourcePausesOf = (cues) => {
     lastEnd = Math.max(lastEnd, word.end);
   }
   const at = pausePositions(gaps, words[0].start, lastEnd);
-  return gaps.map((gap, n) => ({ at: at[n], length: gap.end - gap.start }));
+  return gaps.map((gap, n) => ({ at: at[n], length: gap.end - gap.start, resume: gap.end }));
 };
 
 /**

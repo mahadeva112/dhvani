@@ -150,6 +150,7 @@ import { readShare, spokenSeconds } from './services/readProgress';
 import { joinReads, speakerReadPlan } from './services/speakerReads';
 import { voicingWith } from './services/castService';
 import { expressionLineKey, expressionOf, fetchTagRules, tagsOffOf, handTaggedSegments, handTagsOf, hasHandTags, hearExpression, heardOf, keepCurrent, oldExpressionOf, planExpression, taggedSegments, type ExpressionTags } from './services/expressionPrep';
+import { pausedVoiceTexts, voicedWithoutPauses } from './services/voicePauses';
 import { voiceCommasOf, withVoiceCommas, unitCommas, type CommaPace, type CueCommas } from './services/voiceCommas';
 import { keepCurrentEdits, measureLines, pacedVoiceTexts, voiceTextsKey, withPaceEdit, type PaceEdit } from './services/linePace';
 import type { PaceView } from './components/review/PaceTags';
@@ -429,7 +430,7 @@ import { balanceLines, dubLetterRate } from './services/lineBalance';
 import { autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixResult, type AutoFixState, type AutoFixTry } from './services/autoDirector';
 import { autoDirectOffPage, pointerFree } from './services/autoFixRun';
 import { autoRetakeLimitsOf, notSameRead, planRetakes, retakeEstimate, takeSamples, type AutoRetakeLimits } from './services/autoRetake';
-import { markPausesAhead, needsPauseMarks, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, withPauseMarks } from './services/pauseMarks';
+import { linesToPause, markPausesAhead, needsPauseMarks, pausesLeftOutOf, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, unvoicedCues, withPauseMarks } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
   dubAudioQualityLabel,
@@ -1377,6 +1378,15 @@ export default function App() {
     },
     [translationRates, elVoiceId, elModelId, cartesiaVoice.modelId]
   );
+  /** The voice a speaker of a job is dubbed in now, and what sets its pace: whether a line would be read as it was last time. */
+  const voiceNowOf = (job: BatchJob, segments: AudioSegment[], language: string) => {
+    const several = isMultiSpeaker(segments);
+    const now = readAsOf(rateVoice, job.cast, language);
+    return (speaker?: string | null) => {
+      const voiceId = (several && job.cast?.[speaker || 'Speaker']?.voiceId) || elVoiceId;
+      return { voiceId, readAs: voiceId ? now[voiceId] : undefined };
+    };
+  };
   /** The commas the voice gets with each cue of a project now. `reuses`: the lines are cut from its last one read again. */
   const voiceCommasFor = (
     job: BatchJob,
@@ -1385,8 +1395,6 @@ export default function App() {
     language: string,
     { fresh = false, asVoiced = false, reuses = false }: { fresh?: boolean; asVoiced?: boolean; reuses?: boolean } = {}
   ): CueCommas => {
-    const several = isMultiSpeaker(segments);
-    const now = readAsOf(rateVoice, job.cast, language);
     return voiceCommasOf({
       segments,
       join: options.join,
@@ -1395,10 +1403,7 @@ export default function App() {
       paceOf: commaPacesFor(language, job.cast, segments),
       report: job.syncBaseReport ?? job.syncReport,
       dubCues: reuses ? job.dubLines?.cues : null,
-      voiceOf: (speaker) => {
-        const voiceId = (several && job.cast?.[speaker || 'Speaker']?.voiceId) || elVoiceId;
-        return { voiceId, readAs: voiceId ? now[voiceId] : undefined };
-      },
+      voiceOf: voiceNowOf(job, segments, language),
       fresh,
       asVoiced,
     });
@@ -1898,7 +1903,7 @@ export default function App() {
 
   // Re-translate all existing dialogue segments with custom prompt
   const handleRetranslateWithPrompt = useCallback(
-    async (overridePrompt?: string, { fast = false, natural = false, threeStep = false }: TranslationModeOptions = {}) => {
+    async (overridePrompt?: string, { fast = false, natural = false, pausesAfter = false, threeStep = false }: TranslationModeOptions = {}) => {
       if (!activeJob || !activeJob.segments || activeJob.segments.length === 0) return;
       const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
       const signal = startTranslating(activeJob.id);
@@ -1909,7 +1914,7 @@ export default function App() {
         // A translation the page lost (reloaded or closed while it ran) with these same settings:
         // its result is asked for instead of paying for it again. Never one started by this page:
         // that one was replaced or stopped. The backend keeps a finished one for 30 minutes.
-        const mode = natural ? 'natural' : fast ? 'fast' : threeStep ? 'threeStep' : 'full';
+        const mode = natural ? (pausesAfter ? 'flow' : 'natural') : fast ? 'fast' : threeStep ? 'threeStep' : 'full';
         const promptKey = textKey(promptToUse);
         // Dub only part: only its cues are translated; the rest keep their words as they are.
         const toTranslate = cuesInPart(activeJob.segments, activeJob.dubPart);
@@ -1940,6 +1945,7 @@ export default function App() {
             savedTerms,
             fast,
             natural,
+            pausesAfter,
             threeStep,
             ...(threeStep && { languageNotes: notesToSend(targetLang), stepModels: stepModelsToSend(), threeStepPrompts: promptsToSend() }),
             ...(rejoin && lost && { jobId: lost.id, rejoin: true }),
@@ -1984,7 +1990,7 @@ export default function App() {
         reportError(err, {
           title: `Translation to ${activeJob.language || selectedLanguage} failed`,
           safe: 'Your transcription and timestamps are intact. You can also use your own script instead.',
-          retry: () => void handleRetranslateWithPrompt(overridePrompt, { fast, natural, threeStep }).catch(() => {}),
+          retry: () => void handleRetranslateWithPrompt(overridePrompt, { fast, natural, pausesAfter, threeStep }).catch(() => {}),
         });
         throw err;
       } finally {
@@ -2068,7 +2074,7 @@ export default function App() {
    * `fast` is Fast translate: whole sentences with transcript context; `natural` is
    * Natural: whole sentences first, cut back onto the cues.
    */
-  const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false, threeStep = false }: TranslationModeOptions = {}) => {
+  const handleTranslateTranscript = useCallback(async ({ fast = false, natural = false, pausesAfter = false, threeStep = false }: TranslationModeOptions = {}) => {
     if (!activeJob || activeJob.segments.length === 0) return;
     const targetLang = activeJob.language || selectedLanguage;
     const spoken = activeJob.detectedLanguage || activeJob.sourceLanguage || '';
@@ -2087,7 +2093,7 @@ export default function App() {
       });
       return;
     }
-    await handleRetranslateWithPrompt(undefined, { fast, natural, threeStep });
+    await handleRetranslateWithPrompt(undefined, { fast, natural, pausesAfter, threeStep });
   }, [activeJob, selectedLanguage, updateJob, handleRetranslateWithPrompt]);
 
   /** ElevenLabs' lines become the script, as a fresh translation; cues it left empty are listed to translate with Dhvani. */
@@ -4857,10 +4863,13 @@ export default function App() {
   }, [expressionWanted, expressionRunning]);
 
   /*
-   * Pauses marked ahead: with Cut at the original's pauses on, the marks Sync
-   * would ask for first are asked for a few seconds after the script last
-   * changed, so Dub & sync starts voicing at once. Nothing in the project
-   * changes; Sync puts the marks in as before.
+   * Pauses marked by themselves: with Cut at the original's pauses on, the
+   * marks of lines that have none are asked for a few seconds after the script
+   * last changed and put in the lines, so Review shows where the dub will
+   * pause before anything is voiced, and Dub & sync starts at once. No step to
+   * undo of its own: they are part of the step the script is at. Lines the
+   * last Sync voiced are left as they are (unvoicedCues); their marks wait for
+   * the next Sync, as before.
    */
   const pauseJoin = activeJob?.syncOptions?.join;
   const pausesAheadWanted = Boolean(
@@ -4877,7 +4886,18 @@ export default function App() {
     const timer = window.setTimeout(() => {
       const job = queueRef.current.find((j) => j.id === jobId);
       const language = job ? job.language || selectedLanguage : '';
-      if (job && language && pausesLeftToMark(job.segments, language) > 0) void markPausesAhead(job.segments, language);
+      if (!job || !language || WORKING.has(job.status)) return;
+      if (pausesLeftToMark(job.segments, language) === 0 && !linesToPause(unvoicedCues(job.segments, job.syncBaseReport ?? job.syncReport), language)) return;
+      void markPausesAhead(job.segments, language).then((marked) => {
+        if (marked.length === 0) return;
+        updateJobWith(jobId, (now) => {
+          // A dub started, or another language picked, meanwhile: its own marks come with it.
+          if (WORKING.has(now.status) || (now.language || language) !== language) return {};
+          const open = new Set(unvoicedCues(now.segments, now.syncBaseReport ?? now.syncReport).map((seg) => String(seg.id)));
+          const segments = withPauseMarks(now.segments, marked.filter((mark) => open.has(mark.id)));
+          return segments ? { segments, projectHistory: withStepAmended(now, { segments }).projectHistory } : {};
+        });
+      });
     }, EXPRESSION_WAIT_MS);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5320,6 +5340,9 @@ export default function App() {
       }
       // Match the original's pace and pauses: each line's pace tag and the pause after it, over its Natural tags.
       const paced = pacedFor(activeJob, voice, several ? activeJob.cast : undefined);
+      // The original's measured pauses, in the tagged texts too. Lines already voiced without them keep that read.
+      const unpaused = voiceTexts && !fresh ? voicedWithoutPauses(activeJob.segments, activeJob.syncBaseReport ?? activeJob.syncReport, voiceNothing ? undefined : voiceNowOf(activeJob, activeJob.segments, language)) : new Set<string>();
+      if (voiceTexts) voiceTexts = pausedVoiceTexts(syncSegments, voiceTexts, { between: !paced, keep: unpaused });
       if (paced) voiceTexts = pacedVoiceTexts(activeJob.segments, activeJob.paceEdits, voiceTexts);
       /*
        * Picked takes are kept from the last bank, and nothing is resampled,
@@ -5486,7 +5509,7 @@ export default function App() {
       const onRuns = runsNow ? placeOnRuns({ bank: voicedOnto, base: voicedReport, edits: keptEdits, takes: takesNow }, runsNow) : null;
       const bank = onRuns?.bank ?? voicedOnto;
       // With what set each voice's pace, so Review knows these lines' real lengths while it stays the same.
-      const report = { ...(onRuns?.base ?? voicedReport), readAs: readAsOf(voice, activeJob.cast, language) };
+      const report = { ...(onRuns?.base ?? voicedReport), readAs: readAsOf(voice, activeJob.cast, language), measuredPauses: activeJob.segments.map((seg) => String(seg.id)).filter((id) => !unpaused.has(id)) };
       const keptTakes = onRuns ? onRuns.takes ?? null : takesNow;
       if (onRuns) keptEdits = onRuns.edits ?? {};
       const edited = hasEdits(keptEdits);
@@ -5733,25 +5756,26 @@ export default function App() {
       const language = job.language || selectedLanguage;
       const tags = expressionTakesTags(undefined, several ? job.cast : undefined);
       const expression: VoiceExpression = tags || voiceExpression === 'off' ? voiceExpression : 'neutral';
+      const paced = !phrase && !spoken && pacedFor(job, undefined, several ? job.cast : undefined);
+      // The tagged texts with the original's measured pauses, as Sync voices them.
+      const withPauses = (texts: Record<string, string>) => pausedVoiceTexts(job.segments, texts, { between: !paced });
+      const lineOf = (texts: Record<string, string>) => normalizePauses(unit.cueIds.map((id) => (texts[String(id)] || '').trim()).filter(Boolean).join(' '));
       let voiceText: string | undefined;
       let naturalTexts: Record<string, string> | undefined;
       if (expression === 'natural' && !tagsOffOf(job) && !phrase && !spoken) {
         const tagged = await sourceTaggedSegments(job, language, controller.signal);
-        naturalTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
-        voiceText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
+        naturalTexts = withPauses(Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || ''])));
+        voiceText = lineOf(naturalTexts);
       } else if (tags && !tagsOffOf(job) && !phrase && !spoken && hasHandTags(job.segments, language, expressionTagsOf(job))) {
         // Tags placed by hand on Review are voiced whatever the Expression.
         const tagged = handTaggedSegments(job.segments, language, expressionTagsOf(job));
-        naturalTexts = Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || '']));
-        const handText = unit.cueIds.map((id) => (naturalTexts?.[String(id)] || '').trim()).filter(Boolean).join(' ');
+        naturalTexts = withPauses(Object.fromEntries(tagged.map((segment) => [String(segment.id), segment.textTarget || segment.targetText || ''])));
+        const handText = lineOf(naturalTexts);
         // Only a line with tags of its own is read from them; the rest read as Sync read them.
         if (unit.cueIds.some((id) => job.segments.some((seg) => String(seg.id) === String(id) && handTagsOf(expressionTagsOf(job), language, seg)))) voiceText = handText;
       }
       // Match the original's pace and pauses, as Sync voiced it: the pace tag, and the pauses between the line's cues (none after its end).
-      if (!phrase && !spoken && pacedFor(job, undefined, several ? job.cast : undefined)) {
-        const texts = pacedVoiceTexts(job.segments, job.paceEdits, naturalTexts);
-        voiceText = normalizePauses(unit.cueIds.map((id) => (texts[String(id)] || '').trim()).filter(Boolean).join(' ')) || voiceText;
-      }
+      if (paced) voiceText = lineOf(pacedVoiceTexts(job.segments, job.paceEdits, naturalTexts)) || voiceText;
       // Commas only the voice gets, as Sync would read the line now: the user's own, those it was read with, or the app's.
       const commas = phrase || !scripted
         ? []
@@ -8047,8 +8071,10 @@ export default function App() {
         if (!hasTranscript(job.segments || [])) throw new Error('This project has no transcript yet. Run dhvani_app_transcribe first.');
         if (job.targetSource === 'pending' || !job.segments.some((seg) => (seg.textTarget ?? seg.targetText ?? '').trim()))
           throw new Error('This project has no dub script yet: translate it in the app or use dhvani_app_paste_script first.');
-        const asked = job.segments.filter(needsPauseMarks);
-        if (!asked.length) return { ...summaryOf(job), marked: 0, note: 'No line has a pause to mark.' };
+        // What a Flow translation left out was read twice and stays out; the user can still ask on a line.
+        const asked = job.segments.filter((seg) => needsPauseMarks(seg) && !pausesLeftOutOf(seg));
+        const leftOut = job.segments.filter((seg) => pausesLeftOutOf(seg)).length;
+        if (!asked.length) return { ...summaryOf(job), marked: 0, note: leftOut ? `No line has a pause to mark. The translation left the pauses of ${leftOut} line(s) out: no place in them keeps the thought whole.` : 'No line has a pause to mark.' };
         runAiTask(job.id, 'marking pauses', async () => {
           const { marked, missed } = await requestPauseMarks(asked, job.language || selectedLanguage, { retryMissed: true });
           updateJobWith(
@@ -9103,8 +9129,8 @@ export default function App() {
         if (hasWords && args.replace !== true) {
           throw new Error('This project already has dub words. Translating again replaces every line. Ask the user, then call again with replace: true.');
         }
-        const mode = (['full', 'fast', 'natural', 'threeStep'] as const).find((m) => m === args.mode) ?? 'full';
-        const options = { fast: mode === 'fast', natural: mode === 'natural', threeStep: mode === 'threeStep' };
+        const mode = (['full', 'fast', 'natural', 'flow', 'threeStep'] as const).find((m) => m === args.mode) ?? 'full';
+        const options = { fast: mode === 'fast', natural: mode === 'natural' || mode === 'flow', pausesAfter: mode === 'flow', threeStep: mode === 'threeStep' };
         const prompt = typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt.trim() : undefined;
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);

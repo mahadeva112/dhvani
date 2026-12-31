@@ -62,6 +62,25 @@ test('handovers set the gap at a speaker change, never below the minimum gap', (
   assert.equal(fit.measured.handovers, 7);
 });
 
+test('in a quick exchange the gap at a speaker change follows the quicker changes, not the middle one', () => {
+  // The speaker changes of a real 50 s conversation: some at once, some after a laugh.
+  const pauses = [0.21, 1.12, 0.92, 0.42, 0.5, 1.05, 1.22, 0.98, 0.16, 2.02, 0.05, 0.1];
+  let t = 0;
+  const segments = [0, ...pauses].map((pause, n) => {
+    const c = cue(n + 1, t + pause, 'x'.repeat(9), { speaker: n % 2 ? 'B' : 'A' });
+    t = c.endTime;
+    return c;
+  });
+  const fit = fitJoinSettings({ segments, charsPerSecond: 10 });
+  assert.equal(fit.measured.handovers, pauses.length);
+  // The quicker ones leave about 0.1 s: as little as between any two lines, where the middle one asked for 0.43 s.
+  assert.equal(fit.join.speakerGap, fit.join.minGap);
+  // With lines let closer together, as for a dub that runs long, never closer than 0.15 s.
+  const long = fitJoinSettings({ segments, charsPerSecond: 10, join: { ...DEFAULT_JOIN_SETTINGS, minGap: 0.09 } });
+  assert.equal(long.join.speakerGap, 0.15);
+  assert.match(long.changes.find((c) => c.key === 'speakerGap').reason, /quicker speaker changes/);
+});
+
 test('a dub that runs long may take more of a pause, and lends long pauses to the line before', () => {
   // 15 characters at 10 chars/s = 1.5 s against 0.9 s spoken.
   const fit = fitJoinSettings({ segments: run(10, 0.6, { text: 'x'.repeat(15) }), charsPerSecond: 10 });

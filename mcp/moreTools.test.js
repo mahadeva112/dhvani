@@ -32,7 +32,7 @@ const setup = ({ answer = () => ({}), api = async () => ({}), budget = createBud
   );
   return { tools, calls, spent };
 };
-const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+const read = (file) => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 
 test('Every tool calls a command the window knows, and every new command has a tool', async () => {
   const { tools, calls } = setup({ answer: () => ({ credits: 0, lines: [] }) });

@@ -84,6 +84,13 @@ export interface AudioSegment {
    * order, while `pausedTarget` is still `paused`. Shown in their own colour.
    */
   pauseGuess?: { paused: string; marks: number[] };
+  /**
+   * The original pauses in this cue, but its translation (Flow) has no pause
+   * while the line still says `text`: no place in it keeps the thought whole,
+   * or the speaker was only searching for a word (`searching`). Nothing asks
+   * for a place again by itself; Mark pauses on the line does.
+   */
+  pausesLeftOut?: { text: string; searching?: boolean };
   emotion?: string; // Specific tone or vocal style
   speedRate?: number; // Target speed pacing
   /**
@@ -623,7 +630,7 @@ export interface BatchJob {
    * away mid-translation; translating again with the same settings asks the
    * backend for that one instead of starting (and paying for) another.
    */
-  translationRun?: { id: string; mode: 'fast' | 'natural' | 'full' | 'threeStep'; targetLanguage: string; cueCount: number; promptKey: string; startedAt: number } | null;
+  translationRun?: { id: string; mode: 'fast' | 'natural' | 'flow' | 'full' | 'threeStep'; targetLanguage: string; cueCount: number; promptKey: string; startedAt: number } | null;
   /**
    * The key terms and talk brief of the last translation, for its language and
    * style (promptKey): the next translation says the same terms the same way
@@ -739,6 +746,8 @@ export interface TranslationDoubt {
   cueIds: string[];
   english: string;
   problem: string;
+  /** `pause`: the words are right, but the voice falls silent in the middle of a thought. */
+  kind?: 'pause';
 }
 
 /** What a script check finds: the meaning changed, the sentence follows the original's order, or the voice stops inside a phrase. */
