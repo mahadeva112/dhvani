@@ -321,7 +321,10 @@ const mapLimit = async (items, limit, fn) => {
  *   with the same settings as the rest of the read;
  * - `cue(texts)` → the same texts with delivery cues (voice expression Expressive), every word kept (optional);
  * - `dubTakes(units)` → for each unit, its take cut from the Final dub (mono Float32Array at
- *   `sampleRate`) or null to voice it (optional; see dubTakes.js);
+ *   `sampleRate`) or null to voice it, or `{ takes, unread }` with the indexes of the units the
+ *   dub does not say in full, which are voiced again (optional; see dubTakes.js);
+ * - `voicesNothing` → true for a run that may spend nothing: a line missing from the dub is then
+ *   voiced only from a take already kept, and otherwise left as the dub has it (optional);
  * - `pickedTakes(units)` → for each unit, the take the user picked in the takes panel, as the
  *   bank holds it (`{ samples, lead, speech, cutOff }`, already fitted), or null (optional);
  *   a picked take is used exactly as it is, unless the user asked to retake the line;
@@ -424,7 +427,9 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   };
   // Takes cut from the Final dub (see dubTakes.js), used as they are. A line
   // the user asked to retake is voiced again even when the dub has it.
-  const fromDub = deps.dubTakes ? await deps.dubTakes(units) : [];
+  const cutFromDub = deps.dubTakes ? await deps.dubTakes(units) : [];
+  const fromDub = Array.isArray(cutFromDub) ? cutFromDub : cutFromDub?.takes;
+  const unreadInDub = Array.isArray(cutFromDub) ? null : cutFromDub?.unread;
   checkCancelled();
   // A take the user picked from the takes panel is kept as it is, already fitted.
   const pickedTakes = deps.pickedTakes ? deps.pickedTakes(units) : [];
@@ -571,6 +576,31 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
   );
   for (let i = 0; i < units.length; i++) if (taken[i]) await fit(i);
 
+  /** Whether line `i` can be voiced with `seedFor(unit)`: always, but in a run that may spend nothing only from a take already kept. */
+  const canVoice = async (i, seedFor) =>
+    !deps.voicesNothing || Boolean(await recall(cacheKey({ ...baseVoiceOf(units[i]), ...readOf(units[i]), seed: seedFor(units[i]) }, textOf(i))));
+  const thoseItCanVoice = async (indexes, seedFor) => {
+    const can = [];
+    for (const i of indexes) if (await canVoice(i, seedFor)) can.push(i);
+    return can;
+  };
+
+  /** Whether the user locked line `i` in Edit timing with the very take it has now. */
+  const heldByLock = (i) => {
+    const lock = locked && typeof locked === 'object' ? locked[lineKey(units[i])] : null;
+    return Boolean(lock) && lock.hash === clipHash(clips[i].samples);
+  };
+
+  // A line the dub does not say: the read stopped before it (all of it or its
+  // last words), or its cut held only silence. It is voiced on its own, unless
+  // the user locked it as it is.
+  const notInDub = await thoseItCanVoice(
+    units.map((_, i) => i).filter((i) => taken[i] && !picked[i] && (!clips[i] || (unreadInDub?.has(i) && !heldByLock(i)))),
+    seedOf
+  );
+  for (const i of notInDub) taken[i] = null;
+  if (notInDub.length > 0) await voiceAndFit(notInDub, seedOf);
+
   // A line the user asked to retake is voiced as many times as asked, and the take
   // that best fits its slot is kept: one that finishes its last word, then
   // one that runs least past the slot, then one closest to how long the
@@ -609,20 +639,19 @@ export const runSync = async (params, deps, { signal, onProgress = () => {} } = 
     }
   }
 
-  // A take the voice cut off before its last word died away is voiced again
-  // with another seed, up to MAX_RETAKES times. A take the user locked in
+  // A take the voice cut off before its last word died away, or that came back
+  // with no sound at all, is voiced again with another seed, up to MAX_RETAKES times. A take the user locked in
   // Edit timing is theirs and is kept, and so is a take from the dub. Retake seeds follow from the line's own
   // seed, so a later sync finds the same takes in the cache.
   const retakes = units.map(() => 0);
-  const heldByLock = (i) => {
-    const lock = locked && typeof locked === 'object' ? locked[lineKey(units[i])] : null;
-    return Boolean(lock) && lock.hash === clipHash(clips[i].samples);
-  };
   for (let attempt = 1; attempt <= MAX_RETAKES; attempt++) {
     const cut = units.map((_, i) => i).filter((i) => clips[i]?.cutOff && !heldByLock(i) && !taken[i]);
-    if (cut.length === 0) break;
-    await voiceAndFit(cut, (unit) => retakeSeed(seedOf(unit), attempt));
-    for (const i of cut) retakes[i] = attempt;
+    const again = (unit) => retakeSeed(seedOf(unit), attempt);
+    const silent = await thoseItCanVoice(units.map((_, i) => i).filter((i) => !clips[i] && !taken[i]), again);
+    const retaken = [...cut, ...silent].sort((a, b) => a - b);
+    if (retaken.length === 0) break;
+    await voiceAndFit(retaken, again);
+    for (const i of retaken) retakes[i] = attempt;
   }
 
   // How long the original speaker took over each line.

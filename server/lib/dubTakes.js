@@ -69,6 +69,52 @@ export const cueSpans = (words, cues) => {
   return at === script.length ? spans : null;
 };
 
+/** A word aligned to no longer than this was not heard: the shortest spoken ones take several times it. */
+const UNHEARD_WORD_SECONDS = 0.03;
+/** This many such words in a row were not read; one alone happens in a good read (a "that" run into its neighbour). */
+const UNHEARD_RUN_WORDS = 2;
+/** Forced alignment's own doubt about a word: about 1 for one that was said, 5 and up for one that wasn't, whatever time it was given. */
+const UNHEARD_LOSS = 5;
+/** Words in a row that got no time count only when their doubt is at least this on average: two short ones may be run together. */
+const UNHEARD_RUN_LOSS = 3;
+
+/**
+ * The cues the dub does not say in full, as a Set of ids. A read can come back
+ * short: on 2026-12-31 a passage of 2,430 letters stopped 149 words before its
+ * end. Forced alignment still gives every word a time, so the words that are
+ * missing are squeezed into no time at all, one after another, where the read
+ * stopped (one among them may be given the silence there). A cue with any of them must be voiced again: cut from the dub it
+ * would be silence, or lack its last words. `words` and `cues` as for cueSpans,
+ * which has already found that they spell the same script. In 1,848 stored
+ * alignments (43,600 words) this found that read and nothing else.
+ */
+export const unreadCues = (words, cues) => {
+  const owner = [];
+  for (const cue of cues) for (let k = lettersOf(cue.text).length; k > 0; k--) owner.push(String(cue.id));
+  const unread = new Set();
+  let at = 0;
+  /** The words not heard so far, one after another. */
+  let run = [];
+  const close = () => {
+    const losses = run.map((word) => word.loss).filter(Number.isFinite);
+    const doubted = losses.length === 0 || losses.reduce((sum, loss) => sum + loss, 0) / losses.length >= UNHEARD_RUN_LOSS;
+    if (run.length >= UNHEARD_RUN_WORDS && doubted && run.some((word) => word.short)) for (const word of run) for (const id of word.ids) unread.add(id);
+    run = [];
+  };
+  for (const word of Array.isArray(words) ? words : []) {
+    const letters = lettersOf(word?.text);
+    if (!letters) continue;
+    const ids = new Set(owner.slice(at, at + letters.length));
+    at += letters.length;
+    const short = Number(word.end) - Number(word.start) <= UNHEARD_WORD_SECONDS;
+    const loss = Number(word.loss ?? NaN);
+    if (short || loss >= UNHEARD_LOSS) run.push({ ids, loss, short });
+    else close();
+  }
+  close();
+  return unread;
+};
+
 /** Length of the window the quietest cut point is looked for with. */
 const QUIET_WINDOW_SECONDS = 0.01;
 
