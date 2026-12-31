@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.6',
+    changes: [
+      'Fixed: now and then the voice stops before the end of a long script, and a line in the dub stayed silent or lost its last words. Dhvani now notices, and has just those lines voiced again by itself.',
+      'A line that comes back with no sound at all is voiced again, up to two more times. Lines you locked stay as they are, and Best sync still costs nothing.',
+    ],
+  },
+  {
     version: '1.7.5',
     changes: [
       'Dhvani opens properly when another program on the computer is using its usual connection. Now and then its window could stay without its engine then.',
