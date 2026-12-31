@@ -136,11 +136,11 @@ import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots
 import { useDetachedPanel,useOptimizedMedia } from './EditTools'
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
-import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { MOTION_LABEL, PLACEMENT_LABEL, TITLE_ANIM_LABEL } from '../services/visualDirector';
 import type { ClipLook } from '../services/videoEdit';
-import { cutsOf, editEdge, editSound, liftMap, meetSound, piecesOf, placesOf, resetSound, rippleMap, runAt, runGaps, runsEnd, runsOf, savedRuns, soundSpans, sourceAt as v1SourceAt, swapMap, timelineAt, type Drop, type EdgeEdit, type EdgeResult, type SoundEdit, type TimeMap, type V1Piece, type V1Runs } from '../services/v1Runs';
+import { cutsOf, editEdge, editSound, liftMap, meetSound, piecesOf, placesOf, MIN_RUN, resetSound, rippleMap, runAt, runGaps, runsEnd, runsOf, savedRuns, soundSpans, sourceAt as v1SourceAt, swapMap, timelineAt, type Drop, type EdgeEdit, type EdgeResult, type SoundEdit, type TimeMap, type V1Piece, type V1Runs } from '../services/v1Runs';
 import type { ArrangeHow } from '../services/v1Arrange';
 import { V1SoundEdges } from './V1SoundEdges';
 import { afterTime, cutEverything, moveAfter } from '../services/wholeTimeline';
@@ -5435,20 +5435,28 @@ export const VideoEditWindow: React.FC<{
       const lay = layClip(size, pictureShape(), transformAt(clipTransform(cleaned), cleaned.keys, t - keyBase(cleaned)));
       return { ...onPicture(lay, pictureShape(), box.x, box.y), w: (box.w * pictureShape()) / lay.w, h: box.h / lay.h };
     },
-    own: (span) => [...v1OwnOn(v1.fx, span), ...(v1Placed.some((f) => f.end > span.start && f.start < span.end) ? ['a fade'] : [])],
+    own: (span) => [
+      ...v1OwnOn(v1.fx, span),
+      ...(looks.some((l) => (l.only || l.fx?.blur) && l.end > span.start && l.start < span.end) ? ['a look on the person or on what is behind them'] : []),
+      ...(v1Placed.some((f) => f.end > span.start && f.start < span.end) ? ['a fade'] : []),
+    ],
     noise: (t) => (cleaned ? undefined : (noiseAt(looks, t) ?? undefined)),
     onMade: (file, from, length) => {
-      const { inserts: list, change, runs: now } = fixNow.current;
+      const { inserts: list, change, runs: now, lies } = fixNow.current;
       if (cleaned) {
         const was = list.find((c) => c.id === cleaned.id);
-        if (!was) {
+        // It may have been moved or trimmed meanwhile: what of its file it still shows, and has been made anew, stays where it plays.
+        const shown = was ? insertFrom(was) : 0;
+        const a = Math.max(from, shown);
+        const b = was ? Math.min(from + length, shown + insertLength(was)) : 0;
+        if (!was || b - a < MIN_RUN) {
           void keepInBin(file);
           return null;
         }
-        // Where its first moment plays by now: it may have been moved or trimmed, and the new one may start later than it did.
-        const start = Math.max(0, was.start + from - insertFrom(was));
-        change(list.map((c) => (c.id === was.id ? { ...c, file, duration: length, from: undefined, length: undefined, start, rendered: undefined } : c)));
-        return { start, end: start + length };
+        const start = was.start + a - shown;
+        const part = a - from > 0.001 || b - a < length - 0.02;
+        change(list.map((c) => (c.id === was.id ? { ...c, file, duration: length, from: part ? a - from : undefined, length: part ? b - a : undefined, start, rendered: undefined } : c)));
+        return { start, end: start + b - a };
       }
       // Minutes have gone by: V1 may have been cut or moved meanwhile.
       const places = videoSize ? placesOf(now, from, from + length) : [];
@@ -5459,12 +5467,13 @@ export const VideoEditWindow: React.FC<{
       change([
         ...list,
         ...places.map((at) => {
-          const lies = asV1Lies(videoSize, frame, pictureShape(), (t) => transformAt(v1, v1Keys, t), at.start, at.start + at.length);
-          const plain = !lies.keys && lies.transform.zoom === 1 && !lies.transform.x && !lies.transform.y && !lies.transform.rotation;
+          const { transform, keys } = lies(videoSize, at.start, at.start + at.length);
+          const plain = !keys && transform.zoom === 1 && !transform.x && !transform.y && !transform.rotation;
           return {
             id: crypto.randomUUID(), file, start: at.start, duration: length, track: V1_TRACK,
             ...((at.from > 0.001 || at.length < length - 0.02) && { from: at.from, length: at.length }),
-            ...(!plain && { transform: { ...DEFAULT_TRANSFORM, ...lies.transform } }), ...(lies.keys && { keys: lies.keys }),
+            // A clip's keyframes count from where its file would begin.
+            ...(!plain && { transform: { ...DEFAULT_TRANSFORM, ...transform } }), ...(keys && { keys: shiftKeys(keys, at.from) ?? undefined }),
           };
         }),
       ]);
@@ -5472,8 +5481,9 @@ export const VideoEditWindow: React.FC<{
     },
   };
   // What is made comes minutes later: it goes among the clips as they are then.
-  const fixNow = useRef({ inserts, runs, change: (_: VideoInsert[]) => {} });
-  fixNow.current = { inserts, runs, change: (clips) => onInsertsChange(clips, insertLimit, undefined, { linked: true }) };
+  const v1Lies = (size: { width: number; height: number }, start: number, end: number) => asV1Lies(size, frame, pictureShape(), (t) => transformAt(v1, v1Keys, t), start, end);
+  const fixNow = useRef({ inserts, runs, lies: v1Lies, change: (_: VideoInsert[]) => {} });
+  fixNow.current = { inserts, runs, lies: v1Lies, change: (clips) => onInsertsChange(clips, insertLimit, undefined, { linked: true }) };
   const keptChoices = (m: PathMask) => (m.follow ? { size: m.follow.size, turn: m.follow.turn, smooth: m.follow.smooth, flat: m.follow.flat } : {});
   const maskShape = maskClip && maskSize?.file === maskClip.file ? maskSize : null;
   /** A mask stuck to a thing in its own picture: the clip's, or V1's. */

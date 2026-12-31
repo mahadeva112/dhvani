@@ -82,6 +82,8 @@ test('real ffmpeg: no frame is lost, wherever noise starts and ends, and each st
     'at the start': [{ start: 0, end: 1.5, time: 0.8, space: 0.3 }],
     'to the end': [{ start: 2, end: 4, time: 0.8 }],
     'four shots, each its own': [0, 1, 2, 3].map((n) => ({ start: n, end: n + 1, time: 0.5 + n / 10, frames: n % 2 ? 5 : 9 })),
+    'a hundred and fifty, the same': Array.from({ length: 150 }, (_, n) => ({ start: 0.02 + n * 0.02, end: 0.03 + n * 0.02, time: 0.9 })),
+    'twenty, each its own': Array.from({ length: 20 }, (_, n) => ({ start: n * 0.16, end: n * 0.16 + 0.1, time: 0.62 + n / 100, frames: n % 2 ? 5 : 9 })),
     'two shots, the same': [{ start: 0.5, end: 1, time: 0.8 }, { start: 3, end: 3.5, time: 0.8 }],
   };
   const size = 64 * 36;
@@ -105,4 +107,15 @@ test('real ffmpeg: no frame is lost, wherever noise starts and ends, and each st
       });
     })
   );
+});
+
+test('many settings over time go together, and a condition of many stretches is not deep', () => {
+  const list = noiseSettings(Array.from({ length: 200 }, (_, n) => ({ start: n, end: n + 0.5, time: 0.3 + (n % 60) / 100 })), 0, 300);
+  const chain = noiseChain(list, 0);
+  assert.ok(chain.split('atadenoise=').length - 1 <= 5);
+  assert.equal(chain.split('between(').length - 1, 200);
+  let deep = 0;
+  let most = 0;
+  for (const c of chain) most = Math.max(most, (deep += c === '(' ? 1 : c === ')' ? -1 : 0));
+  assert.ok(most < 12);
 });

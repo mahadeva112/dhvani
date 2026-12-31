@@ -57,6 +57,10 @@ export const noiseSettings = (raw, start, end) => {
     return n && Number.isFinite(s) && Number.isFinite(e) && e > start && s < end && e > s ? [{ ...n, start: Math.max(s, start), end: Math.min(e, end) }] : [];
   });
 };
+/** Settings over time kept apart from each other in one MP4; past it they are brought to steps of a fifth. */
+const MOST_TIMES = 4;
+/** One condition or another, halved again and again: ffmpeg reads a sum of over a hundred in a row as too deep. */
+const anyOf = (list) => (list.length < 3 ? list.join('+') : `(${anyOf(list.slice(0, list.length >> 1))})+(${anyOf(list.slice(list.length >> 1))})`);
 /**
  * All of them on V1's picture, as one chain; '' with none. In 10 bits while it
  * works (an average has more shades than what it was made of), and back in 8
@@ -71,13 +75,19 @@ export const noiseChain = (list, start, deep = false) => {
   if (list.length === 0) return '';
   const inside = (n) => `between(t,${Math.max(0, n.start - start).toFixed(3)},${(n.end - start).toFixed(3)})`;
   const out = ['format=yuv420p10le|yuv422p10le|yuv444p10le'];
-  const times = new Map();
-  for (const n of list) if (n.time) times.set(timeFilter(n), [...(times.get(timeFilter(n)) ?? []), inside(n)]);
+  const sorted = (by) => {
+    const times = new Map();
+    for (const n of list) if (n.time) times.set(timeFilter(by(n)), [...(times.get(timeFilter(by(n))) ?? []), inside(n)]);
+    return times;
+  };
+  // Each setting holds a few frames of the whole video. With one for every shot, those nearly alike go together.
+  let times = sorted((n) => n);
+  if (times.size > MOST_TIMES) times = sorted((n) => ({ ...n, time: Math.max(0.2, Math.round(n.time * 5) / 5), frames: 9 }));
   let k = 0;
   for (const [filter, when] of times) {
     k += 1;
     // With all of its opacity on the second picture, `normal` shows that one; switched off, the first.
-    out.push(`split=2[nz${k}a][nz${k}b];[nz${k}b]${filter}[nz${k}c];[nz${k}a][nz${k}c]blend=all_mode=normal:all_opacity=0:enable='${when.join('+')}'`);
+    out.push(`split=2[nz${k}a][nz${k}b];[nz${k}b]${filter}[nz${k}c];[nz${k}a][nz${k}c]blend=all_mode=normal:all_opacity=0:enable='${anyOf(when)}'`);
   }
   for (const n of list) out.push(...roundFilters(n, `enable='${inside(n)}'`));
   if (!deep) out.push('format=yuv420p|yuv422p|yuv444p');

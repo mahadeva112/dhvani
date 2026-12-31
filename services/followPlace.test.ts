@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { asV1Lies, layClip, layV1 } from './followPlace.ts';
+import { clipTransform, keyBase, shiftKeys, transformAt, type VideoInsert } from './videoEdit.ts';
 import { DEFAULT_FRAME } from './videoFrame.ts';
 
 const wide = { width: 1920, height: 1080 };
@@ -33,4 +34,14 @@ test('it goes with V1 where the Frame or V1 moves, by keyframes on its own clock
     const at = { zoom: value(keys.zoom, t - 3), x: value(keys.x, t - 3), y: keys.y ? value(keys.y, t - 3) : transform.y, rotation: 0 };
     same(layClip(wide, 9 / 16, at), layV1(wide, tall, moveAt(t), t), 4e-3);
   }
+});
+
+test('a part of a made video, put later than it began, lies where V1 does there', () => {
+  // V1 goes slowly to the right for ten seconds.
+  const move = (t: number) => ({ zoom: 1.2, x: t / 50, y: 0, rotation: 0 });
+  // Made of ten seconds; only from its fourth second on is it still on V1, and plays at 20 s now.
+  const [start, from, length] = [20, 4, 6];
+  const { transform, keys } = asV1Lies(wide, DEFAULT_FRAME, 16 / 9, move, start, start + length);
+  const clip = { id: 'a', file: new File([], 'a.mp4'), duration: 10, start, from, length, track: 1, transform, keys: shiftKeys(keys, from) ?? undefined } as VideoInsert;
+  for (const t of [20, 22.5, 26]) assert.ok(Math.abs(transformAt(clipTransform(clip), clip.keys ?? null, t - keyBase(clip)).x - move(t).x) < 0.002, `at ${t}`);
 });
