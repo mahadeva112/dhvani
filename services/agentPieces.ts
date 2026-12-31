@@ -178,7 +178,7 @@ export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Recor
 /* ---------- sound ---------- */
 
 const TRACKS: (SoundTrack | 'master')[] = ['dub', 'original', 'music', 'master'];
-const TRACK_KEYS = ['gain', 'pan', 'noise', 'hum', 'humHz', 'echo', 'deEss', 'lowCut', 'gate', 'eq', 'comp', 'duck', 'duckDb', 'line', 'room'];
+const TRACK_KEYS = ['gain', 'pan', 'voiceClean', 'noise', 'hum', 'humHz', 'echo', 'deEss', 'lowCut', 'gate', 'eq', 'comp', 'duck', 'duckDb', 'line', 'room'];
 const MASTER_KEYS = ['eq', 'comp', 'ceilingDb', 'startDb', 'endDb', 'bands', 'automation', 'layout'];
 
 /** What a strip's settings must look like, said plainly when they do not. */

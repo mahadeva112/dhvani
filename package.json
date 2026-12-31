@@ -86,6 +86,7 @@
     "electron": "^44.4.2",
     "electron-builder": "^26.15.3",
     "lucide-react": "^1.45.0",
+    "onnxruntime-web": "^1.31.1",
     "quickjs-emscripten-core": "^0.32.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.1",

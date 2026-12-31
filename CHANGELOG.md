@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 5: AI on this computer
+
+- **Voice only**, in Audio, Mix, Clean up, for any track: a small network on this computer keeps the voice and takes out the rest, such as a crowd, traffic, a keyboard or music behind it. It guards against losing words: where the network is sure of a voice and still turns it down, the sound as it was is kept. The MP4 is what you hear. AI apps set it as `voiceClean`.
+
 ### Video edit nearer to DaVinci Studio, step 5: AI
 
 - **A text can stand in the scene** (camera tracker). Position › Stick to a thing › Stand in the scene, or Lay on a floor or wall: draw a box where it should be, and Dhvani works out how the camera moved, on this computer. The text stays at that place as the camera goes by, leaning as the floor or the wall does, in the preview and the MP4. For shots of up to 40 seconds, on a tripod too.

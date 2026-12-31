@@ -31,7 +31,7 @@ export interface MonitorSound {
 /** The sound tracks' ways into the worklet, after the three buses'. */
 export const STRIP_INPUTS = 29;
 /** `strips` with the input each comes in at. */
-export type WorkletIn = Partial<Omit<MonitorSound, 'strips'>> & { strips?: (MonitorStrip & { input: number })[] } & { clock?: { t: number; at: number; rate: number } };
+export type WorkletIn = Partial<Omit<MonitorSound, 'strips'>> & { strips?: (MonitorStrip & { input: number })[] } & { clock?: { t: number; at: number; rate: number }; /** The AI voice clean-up, compiled (server/lib/voiceClean.js). */ voiceProgram?: WebAssembly.Module };
 export interface WorkletOut {
   /** Timeline seconds. */
   t: number;

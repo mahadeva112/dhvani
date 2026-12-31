@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
-import { SOUND_TRACKS, SoundMixer } from './soundMix.js';
+import { SOUND_TRACKS, SoundMixer, voiceCleanNeeded } from './soundMix.js';
+import { setVoiceProgram, voiceProgramReady } from './voiceClean.js';
 
 /*
  * The MP4's sound when Video edit's sound settings are used: ffmpeg only
@@ -13,6 +15,11 @@ import { SOUND_TRACKS, SoundMixer } from './soundMix.js';
 export const MIX_RATE = 48000;
 /** Samples mixed at a time: a third of a second, so the server answers in between. */
 const BLOCK = 16384;
+
+/** The AI voice clean-up's program, read once. */
+export const loadVoiceClean = async () => {
+  if (!voiceProgramReady()) setVoiceProgram(await WebAssembly.compile(await fs.promises.readFile(new URL('./voiceClean.wasm', import.meta.url))));
+};
 
 /** A file's sound as 48 kHz floats, read a block at a time; silence after its end. */
 class Reader {
@@ -93,6 +100,7 @@ export const isMono = (report = '') => /Audio:[^\n]*?\b(?:mono|1 channels)\b/.te
  */
 export const renderSoundMix = async ({ binary, dub, original = null, tracks = [], mix, start = 0, duration, output, signal, onShare }) => {
   const layout = mix.master?.layout === '5.1' || mix.master?.layout === '7.1.4' ? mix.master.layout : null;
+  if (voiceCleanNeeded(mix)) await loadVoiceClean();
   const mixer = new SoundMixer(MIX_RATE, { layout, instant: true });
   const strips = tracks.map((_, n) => ({ id: `t${n}`, bus: mix.strips?.[n]?.bus, sound: mix.strips?.[n]?.sound }));
   mixer.set({ ...mix, original: Boolean(original), tracks: tracks.length > 0 }, { span: { start, end: start + duration }, strips });

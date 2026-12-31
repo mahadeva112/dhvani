@@ -1,5 +1,25 @@
+import voiceCleanUrl from '../server/lib/voiceClean.wasm?url';
+import { voiceCleanNeeded } from '../server/lib/soundMix.js';
 import workletUrl from '../services/soundWorklet.ts?worker&url';
 import { STRIP_INPUTS, liveLevels, loudnessLog, monitorClock, monitorHush, monitorSound, onMonitorClock, onMonitorHush, onMonitorSound, type LevelsOut, type MonitorSound, type WorkletOut } from '../services/soundMonitor';
+
+let voiceClean: Promise<WebAssembly.Module> | null = null;
+const given = new WeakSet<AudioWorkletNode>();
+/** Hands the AI voice clean-up's program to the player, the first time a sound asks for it; until then that sound plays as it is. */
+const giveVoiceClean = async (worklet: AudioWorkletNode) => {
+  if (given.has(worklet)) return;
+  given.add(worklet);
+  try {
+    voiceClean ??= fetch(voiceCleanUrl)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((bytes) => WebAssembly.compile(bytes));
+    worklet.port.postMessage({ voiceProgram: await voiceClean });
+  } catch (err) {
+    voiceClean = null;
+    given.delete(worklet);
+    console.warn('The AI voice clean-up could not be loaded; the sound plays without it:', err);
+  }
+};
 
 /**
  * Where the player's sound goes: the dub, the original and the music, each
@@ -74,6 +94,7 @@ export function studioOutput(ctx: BaseAudioContext) {
         strip.gain.disconnect();
         strips.delete(id);
       }
+      if (voiceCleanNeeded(sound.mix, own)) void giveVoiceClean(worklet);
       worklet.port.postMessage({ mix: sound.mix, span: sound.span, listen: sound.listen, strips: own.filter((s) => s.input < buses.length + STRIP_INPUTS) });
       return;
     }

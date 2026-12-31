@@ -1904,6 +1904,8 @@ export interface TrackSound {
   gain?: number;
   /** -100 left to 100 right. */
   pan?: number;
+  /** AI: only the voice is kept, 0–100 (server/lib/voiceClean.js). */
+  voiceClean?: number;
   /** Clean up, 0–100 each; the low cut in Hz, the gate's threshold in dB (below 0). */
   noise?: number;
   hum?: number;
