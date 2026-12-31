@@ -21,7 +21,7 @@ import { compsReady, madeTrouble } from './comp/item';
 import { drawPass, type Drawn, type EffectPass } from './videoEffectPass';
 import type { Effect } from './comp/model';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
-export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
+export { EXPORT_HEIGHTS, captionRun, exportSize, heightFor, heightsFor, largerBy, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
 /*
  * Video edit's MP4, from the page's side: the captions drawn as pictures the
