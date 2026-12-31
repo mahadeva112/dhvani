@@ -24,6 +24,7 @@ import { endingVoice } from '../server/lib/endingVoices.js';
 import { languageName, VOICE_LANGUAGES } from '../server/lib/voiceSearch.js';
 import { CenteredPanel } from './CenteredPanel';
 import { Select, type SelectOption } from './Select';
+import { StableLabel } from './StableLabel';
 import { POPULAR_ELEVENLABS_VOICES, readRecentVoices, rememberVoice, VOICE_ENGINE_LABELS, type VoiceEngine } from './VoiceSelectorCard';
 
 /** One speaker of the dub, as the window lists them. */
@@ -860,11 +861,14 @@ const CastWindowBody: React.FC<CastWindowProps> = ({
                 title={canKeep ? 'In use now. Kept, it is never changed by itself' : picked.library ? 'Adds it to your ElevenLabs account first' : undefined}
                 className="h-9 px-[18px] rounded-[9px] bg-indigo-500 hover:bg-indigo-600 text-[13px] font-semibold text-white disabled:bg-slate-800 disabled:text-slate-400 cursor-default"
               >
-                {adding
-                  ? 'Adding…'
-                  : alone
-                    ? canKeep ? 'Keep this voice' : inUse ? 'In use' : picked.library ? 'Add and use' : 'Use this voice'
-                    : `${canKeep ? 'Keep' : inUse ? 'In use' : picked.library ? 'Add and use' : 'Use'} for ${speaker.label}`}
+                <StableLabel at={adding ? 1 : 0}>
+                  {[
+                    alone
+                      ? canKeep ? 'Keep this voice' : inUse ? 'In use' : picked.library ? 'Add and use' : 'Use this voice'
+                      : `${canKeep ? 'Keep' : inUse ? 'In use' : picked.library ? 'Add and use' : 'Use'} for ${speaker.label}`,
+                    'Adding…',
+                  ]}
+                </StableLabel>
               </button>
             </span>
           </>

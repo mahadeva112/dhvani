@@ -1073,7 +1073,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
           className={`relative ${syncAction}`}
         >
           <Mic className="w-3.5 h-3.5" /> Voice
-          {voiceWarn && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
+          {voiceWarn && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />}
         </button>
       )}
       <button
@@ -1085,7 +1085,7 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
         className={`relative ${syncAction}`}
       >
         <Settings2 className="w-3.5 h-3.5" />
-        {changed > 0 && <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />}
+        {changed > 0 && <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-amber-400" />}
       </button>
       {isSyncing ? (
         <button type="button" onClick={onCancel} disabled={isCancelling} className={syncAction}>
@@ -1097,8 +1097,8 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
             type="button"
             onClick={onSync}
             disabled={Boolean(blockedReason)}
-            title={syncNote}
-            className={`h-8 px-3 flex items-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-40 cursor-default ${
+            title={synced && pendingCount > 0 && !interrupted ? `${pendingCount} changed · ${syncNote}` : syncNote}
+            className={`relative h-8 px-3 flex items-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors disabled:opacity-40 cursor-default ${
               showChangedOnly || showFromScratch ? 'rounded-l-lg' : 'rounded-lg'
             } ${
               hot
@@ -1108,7 +1108,13 @@ export const SyncSettingsPanel: React.FC<SyncSettingsPanelProps> = ({
           >
             <RefreshCw className="w-3.5 h-3.5" />
             {interrupted ? 'Resume dub' : 'Sync again'}
-            {synced && pendingCount > 0 && !interrupted && <span className="tabular-nums opacity-90">· {pendingCount} changed</span>}
+            {/* On the corner: in the button it pushed what is beside it at the first changed line */}
+            {synced && pendingCount > 0 && !interrupted && (
+              <span className="absolute -top-1.5 -left-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-amber-300 text-[#2a1f06] text-[10.5px] leading-[17px] font-semibold text-center tabular-nums">
+                {pendingCount}
+                <span className="sr-only"> changed</span>
+              </span>
+            )}
           </button>
           {(showChangedOnly || showFromScratch) && (
             <details
@@ -1438,6 +1444,23 @@ export const SyncResultsPanel: React.FC<SyncResultsPanelProps> = ({
             </p>
           )}
 
+          {offers.length > 0 && (
+            <div>
+              <h3 className="text-[13px] font-semibold text-slate-100">New takes from Sync</h3>
+              <ul className="divide-y divide-slate-800">
+                {offers.map((unit) => (
+                  <li key={unit.key} className="py-2.5">
+                    <p className="text-[13px] text-slate-100 leading-snug">
+                      <span className="font-mono text-[11.5px] text-slate-500 tabular-nums mr-2">{formatClock(unit.srcStart)}</span>
+                      {unit.text}
+                    </p>
+                    <TakeOffer unit={unit} pending={false} onListen={onListen} onUse={onUseTake} onKeep={onKeepTake} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {/* After the takes: it comes while they are being heard and chosen */}
             {pendingLines.length > 0 && (
               <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-500/40 bg-indigo-950/30 px-3.5 py-2.5">
                 <span className="flex-1 min-w-0 text-[12.5px] text-slate-200">
@@ -1465,22 +1488,6 @@ export const SyncResultsPanel: React.FC<SyncResultsPanelProps> = ({
                 )}
               </div>
             )}
-          {offers.length > 0 && (
-            <div>
-              <h3 className="text-[13px] font-semibold text-slate-100">New takes from Sync</h3>
-              <ul className="divide-y divide-slate-800">
-                {offers.map((unit) => (
-                  <li key={unit.key} className="py-2.5">
-                    <p className="text-[13px] text-slate-100 leading-snug">
-                      <span className="font-mono text-[11.5px] text-slate-500 tabular-nums mr-2">{formatClock(unit.srcStart)}</span>
-                      {unit.text}
-                    </p>
-                    <TakeOffer unit={unit} pending={false} onListen={onListen} onUse={onUseTake} onKeep={onKeepTake} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
         </>
       )}
     </section>

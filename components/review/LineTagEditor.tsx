@@ -5,6 +5,7 @@ import type { VoiceExpression } from '../../services/elevenLabsService';
 import type { ExpressionLine } from '../../services/expressionTags';
 import { PERFORMANCE_TAG_GROUPS } from '../../server/lib/sourceSections.js';
 import { AnchoredPopover } from '../AnchoredPopover';
+import { StableLabel } from '../StableLabel';
 import { heardTags, insertTagAt, linePieces, originalAt, pauseSeconds, pauseTag, removeTagAt, sourceLinePieces } from '../../services/lineTags';
 
 /**
@@ -309,16 +310,24 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
             title={heard ? 'Hear the original again for this line: what the speaker did is offered where they did it. Your tags stay.' : 'Hear how the original speaker says this line: what they did is offered where they did it. Your tags stay.'}
           >
             {hearing ? <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-400/30 border-t-indigo-300" /> : <Ear className="h-3 w-3" />}
-            {hearing ? 'Hearing…' : heard ? 'Hear again' : 'Hear the original'}
+            <StableLabel at={hearing ? 1 : heard ? 2 : 0} align="start">
+              {['Hear the original', 'Hearing…', 'Hear again']}
+            </StableLabel>
           </button>
         )}
       </div>
-      {heardList.length > 0 && (
-        <div className="mt-0.5 pl-[74px] text-[10.5px] text-slate-500">
-          Heard: <span className="font-mono text-indigo-300/80">{heardList.map((t) => `[${t}]`).join(' ')}</span>
+      {/* Its row is there before anything is heard: the answer must not move the words being clicked. */}
+      {(onHear || heardList.length > 0) && (
+        <div className="mt-0.5 h-4 truncate pl-[74px] text-[10.5px] text-slate-500" title={hearError || undefined}>
+          {hearError ? (
+            <span className="text-rose-300">Couldn't hear the original: {hearError}</span>
+          ) : heardList.length > 0 ? (
+            <>
+              Heard: <span className="font-mono text-indigo-300/80">{heardList.map((t) => `[${t}]`).join(' ')}</span>
+            </>
+          ) : null}
         </div>
       )}
-      {hearError && <div className="mt-1 text-[10.5px] text-rose-300">Couldn't hear the original: {hearError}</div>}
 
       {/* The dub line, word by word: click between two words to put a tag there. */}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-[3px] gap-y-1 text-[13.5px] leading-[22px] text-slate-100">{dub}</div>
@@ -340,11 +349,6 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
             ))}
           </span>
         )}
-        {canUseHeard && (
-          <button type="button" onClick={() => onChange(heard!)} className="h-[22px] rounded-md border border-edge px-2 text-slate-300 hover:border-indigo-400 hover:text-indigo-300" title="Put the tags heard from the original on this line, as yours">
-            Use heard tags
-          </button>
-        )}
         {mine && onReset && (
           <button
             type="button"
@@ -353,6 +357,11 @@ export const LineTagEditor: React.FC<LineTagEditorProps> = ({
             title={heard ? 'Drop your tags: back to the ones heard from the original' : 'Drop your tags'}
           >
             <RotateCcw className="h-3 w-3" /> Reset
+          </button>
+        )}
+        {canUseHeard && (
+          <button type="button" onClick={() => onChange(heard!)} className="h-[22px] rounded-md border border-edge px-2 text-slate-300 hover:border-indigo-400 hover:text-indigo-300" title="Put the tags heard from the original on this line, as yours">
+            Use heard tags
           </button>
         )}
         <span className="flex-1" />
@@ -381,6 +390,7 @@ export const LineTagsButton: React.FC<
 > = ({ open, onOpenChange, shown, ...editor }) => {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const tagged = Boolean(editor.entry && heardTags(editor.entry.text).length > 0);
+  const hearingNow = editor.listening && !editor.entry;
   const tone = editor.tagsOff || !tagged ? 'text-slate-500' : editor.entry?.mine ? 'text-emerald-400' : 'text-indigo-300';
   return (
     <>
@@ -390,12 +400,13 @@ export const LineTagsButton: React.FC<
         onClick={() => onOpenChange(!open)}
         aria-label="Tags of this line"
         aria-expanded={open}
-        title={editor.tagsOff ? 'Tags of this line (tags are off: not voiced)' : 'Tags of this line'}
+        title={hearingNow ? 'Hearing tags…' : editor.tagsOff ? 'Tags of this line (tags are off: not voiced)' : 'Tags of this line'}
         className={`flex h-[22px] w-[22px] items-center justify-center rounded-md cursor-default hover:bg-slate-800 hover:text-slate-100 ${
-          open ? 'bg-slate-800 text-slate-100' : `${tone} ${shown ? '' : 'invisible group-hover:visible group-focus-within:visible'}`
+          open ? 'bg-slate-800 text-slate-100' : `${tone} ${shown || hearingNow ? '' : 'invisible group-hover:visible group-focus-within:visible'}`
         }`}
       >
-        <Tag className="h-3.5 w-3.5" />
+        {/* Heard now: told here, in the button's own place, so a run of the whole script moves no line. */}
+        {hearingNow ? <span role="status" aria-label="Hearing tags" className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-400/30 border-t-indigo-300" /> : <Tag className="h-3.5 w-3.5" />}
       </button>
       {open && (
         <AnchoredPopover anchor={button} onClose={() => onOpenChange(false)} width={580} height={440} fitContent spill label="Tags of this line">

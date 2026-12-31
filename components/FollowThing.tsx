@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Crosshair, Loader2, Square, Unlink2 } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { followFrameAt, followFrames, followPoint, isFlat, setSheetCorner, sheetAt, type Follow } from '../services/follow';
 import { runFollow, type FollowJob } from '../services/followRun';
 import type { ReviewClock } from './ReviewVideoPanel';
@@ -254,37 +255,39 @@ export const FollowCard: React.FC<{
   const rows = (
     <>
       <div className="flex flex-wrap items-center gap-1.5">
-        {busy ? (
-          <button type="button" onClick={follower.stop} className={`${button} border-edge text-slate-200 hover:bg-white/5`}>
-            <Loader2 className="w-3 h-3 animate-spin" />
-            Finding it {Math.round(busy.share * 100)} %
-            <Square className="w-2.5 h-2.5 fill-current" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            aria-pressed={picking}
-            onClick={picking ? onLeave : onPick}
-            title={`Draw a box round a thing in the picture (a hand, a sign, a car, a face): the ${what} then goes with it, frame by frame`}
-            className={`${button} ${picking ? 'border-amber-300 text-amber-100 bg-amber-400/15' : 'border-violet-400/60 text-violet-100 hover:bg-violet-500/15'}`}
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-            {picking ? 'Draw the box…' : follow && !follow.scene ? 'Pick again' : 'Pick a thing'}
-          </button>
-        )}
-        {onScene && !busy && !picking && (
+        {/* One button in every state, as wide as its longest words, so what stands after it stays */}
+        <button
+          type="button"
+          aria-pressed={busy ? undefined : picking}
+          onClick={busy ? follower.stop : picking ? onLeave : onPick}
+          title={busy ? 'Stop' : `Draw a box round a thing in the picture (a hand, a sign, a car, a face): the ${what} then goes with it, frame by frame`}
+          className={`${button} ${busy ? 'border-edge text-slate-200 hover:bg-white/5' : picking ? 'border-amber-300 text-amber-100 bg-amber-400/15' : 'border-violet-400/60 text-violet-100 hover:bg-violet-500/15'}`}
+        >
+          <StableLabel at={busy ? 0 : picking ? 1 : 2} className="gap-1.5">
+            {[
+              <React.Fragment key="busy">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>Finding it <span className="inline-block min-w-[3ch] text-right tabular-nums">{Math.round((busy?.share ?? 0) * 100)}</span> %</span>
+                <Square className="w-2.5 h-2.5 fill-current" />
+              </React.Fragment>,
+              <React.Fragment key="draw"><Crosshair className="w-3.5 h-3.5" /> Draw the box…</React.Fragment>,
+              <React.Fragment key="pick"><Crosshair className="w-3.5 h-3.5" /> {follow && !follow.scene ? 'Pick again' : 'Pick a thing'}</React.Fragment>,
+            ]}
+          </StableLabel>
+        </button>
+        {onScene && (
           <>
-            <button type="button" onClick={() => onScene('stand')} title="Works out how the camera moves, and stands the text at the place you draw a box on: it stays there as the camera goes by" className={`${button} border-violet-400/60 text-violet-100 hover:bg-violet-500/15`}>
+            <button type="button" disabled={Boolean(busy) || picking} onClick={() => onScene('stand')} title="Works out how the camera moves, and stands the text at the place you draw a box on: it stays there as the camera goes by" className={`${button} border-violet-400/60 text-violet-100 hover:bg-violet-500/15`}>
               <Box className="w-3.5 h-3.5" />
               Stand in the scene
             </button>
-            <button type="button" onClick={() => onScene('lie')} title="The same, but laid on what is in the box: a floor, a road, a wall" className={`${button} border-violet-400/60 text-violet-100 hover:bg-violet-500/15`}>
+            <button type="button" disabled={Boolean(busy) || picking} onClick={() => onScene('lie')} title="The same, but laid on what is in the box: a floor, a road, a wall" className={`${button} border-violet-400/60 text-violet-100 hover:bg-violet-500/15`}>
               Lay on a floor or wall
             </button>
           </>
         )}
-        {follow && !busy && (
-          <button type="button" onClick={() => onChange(undefined)} title={`The ${what} no longer goes with it`} className={`${button} border-edge text-slate-200 hover:bg-white/5`}>
+        {follow && (
+          <button type="button" disabled={Boolean(busy)} onClick={() => onChange(undefined)} title={`The ${what} no longer goes with it`} className={`${button} border-edge text-slate-200 hover:bg-white/5`}>
             <Unlink2 className="w-3.5 h-3.5" />
             Let go
           </button>
@@ -330,7 +333,7 @@ export const FollowCard: React.FC<{
       )}
       {stale && !busy && <p className="text-[11px] leading-snug text-amber-200/90">{stale}</p>}
       {note && <p role="status" className="text-[11px] leading-snug text-slate-400">{note}</p>}
-      {!follow && !note && !busy && <p className="text-[11px] leading-snug text-slate-500">The {what} stays where it is on the thing as that moves; drag it to sit elsewhere on it.</p>}
+      {!follow && !note && <p className="text-[11px] leading-snug text-slate-500">The {what} stays where it is on the thing as that moves; drag it to sit elsewhere on it.</p>}
     </>
   );
   if (bare) return rows;

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { StableLabel } from './StableLabel';
 import { Loader2, Play, Square } from 'lucide-react';
 import { synthesizeSamplePreview, type ElevenLabsVoiceSettings } from '../services/elevenLabsService';
 import type { CartesiaVoicePrefs } from '../services/cartesiaService';
@@ -99,7 +100,9 @@ export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, mod
         aria-label={state === 'playing' ? 'Stop' : title}
       >
         {icon}
-        {state === 'reading' ? 'Reading…' : label}
+        <StableLabel at={state === 'reading' ? 1 : 0} align="start">
+          {[label, 'Reading…']}
+        </StableLabel>
       </button>
     );
   }

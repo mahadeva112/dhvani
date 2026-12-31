@@ -527,7 +527,8 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
     menu.style.top = `${anchor.bottom + 6}px`;
     menu.style.maxHeight = `${Math.max(160, window.innerHeight - anchor.bottom - 20)}px`;
   });
-  if (!outcome && problems === 0 && !working) return null;
+  // Always in its place, dimmed with nothing to do: coming in by itself it moved the tools beside it.
+  const idle = !outcome && problems === 0 && !working;
   const running = retake?.state === 'running';
   const changed = outcome?.changes.length ?? 0;
   const left = outcome?.left.length ?? 0;
@@ -552,7 +553,9 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
         ]
           .filter(Boolean)
           .join(' ');
-  const tip = working && !running
+  const tip = idle
+    ? 'Auto-fix: every line fits'
+    : working && !running
     ? 'Auto-fix is working. You can go on editing.'
     : !outcome
     ? `Auto-fix: ${headline}. Free, the words never change.`
@@ -573,17 +576,20 @@ export const AutoFixButton: React.FC<Omit<AutoDirectorPanelProps, 'onDismiss'> &
         aria-expanded={open}
         aria-haspopup="dialog"
         title={tip}
+        disabled={idle}
         onClick={() => setOpen((was) => !was)}
-        className={`h-8 ${framed ? 'px-3 border border-slate-700 font-medium' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : framed ? 'text-slate-200' : 'text-slate-300'}`}
+        className={`h-8 disabled:opacity-40 ${framed ? 'px-3 border border-slate-700 font-medium' : 'px-2'} rounded-lg flex items-center gap-1.5 text-xs whitespace-nowrap cursor-default hover:bg-slate-800 hover:text-white ${open ? 'bg-slate-800 text-white' : framed ? 'text-slate-200' : 'text-slate-300'}`}
       >
         {running || working ? <Loader2 className="w-4 h-4 animate-spin text-indigo-300" /> : <SyncFixIcon className="w-4 h-4 text-indigo-300" />}
         <span data-bar-label>Auto-fix</span>
+        <span className="min-w-[3.75rem] inline-flex items-center gap-1">
         {fixed ? (
           <span className="min-w-4 h-4 px-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-bold inline-flex items-center justify-center">✓ {changed}</span>
         ) : null}
         {count > 0 && (
           <span className="min-w-4 h-4 px-1 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold inline-flex items-center justify-center tabular-nums">{count}</span>
         )}
+        </span>
       </button>
       {open && (
         <div

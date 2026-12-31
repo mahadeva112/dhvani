@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Clapperboard, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { generateTimelineClip, getGenerationModels, getMediaGenerationSettings, modelsFor, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
 import { Select, type SelectOption } from './Select';
 import { boxAtPlayhead, boxInGap, cleanGenerations, dragBox, insertTrack, MIN_BOX_SECONDS, openStretchAt, videoInsertEnd, BOX_SECONDS, type HeldSpan, type SavedTakes, type VideoGenerations, type VideoInsert } from '../services/videoEdit';
@@ -1454,13 +1455,15 @@ const GenerateForm: React.FC<{
             />
           </div>
         )}
-        <p className="text-[11px] leading-snug text-slate-400">
+        <p className={`text-[11px] leading-snug ${gap && !asIs && !modelGapFilled ? 'text-amber-300' : 'text-slate-400'}`}>
+          {/* What is missing is said in the hint's own place, so Generate stays where it is */}
+          {gap && !asIs && !modelGapFilled ? gap : <>
           {box.kind === 'image'
             ? `A still, exactly ${length.toFixed(1)} s${pictureSize ? ', cropped to fill the picture' : ''}.`
             : `Trimmed to ${length.toFixed(1)} s if it comes back longer; the rest stays as handle to drag out.`}
           {box.retake ? ' The clip keeps its old takes.' : ' Keep editing while it is made.'}
+          </>}
         </p>
-        {gap && !asIs && !modelGapFilled && <p className="text-[11px] text-amber-300">{gap}</p>}
         {box.error && <ProblemNote raw={box.error} kind={box.kind} model={box.model} />}
         <div className="flex items-center gap-2 pt-0.5">
           {suggested ? (
@@ -1485,9 +1488,10 @@ const GenerateForm: React.FC<{
             disabled={!ready}
             className="h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-indigo-600 text-white font-semibold hover:bg-indigo-500 disabled:opacity-50 disabled:hover:bg-indigo-600"
           >
-            {gap === null && !asIs ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : null}
             {box.state === 'failed' ? 'Try again' : asIs ? 'Place it' : suggested ? 'Generate now' : 'Generate'}
-            <kbd className="font-mono text-[10px] opacity-75">Enter</kbd>
+            <StableLabel at={gap === null && !asIs ? 1 : 0}>
+              {[<kbd key="key" className="font-mono text-[10px] opacity-75">Enter</kbd>, <LoaderCircle key="wait" className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />]}
+            </StableLabel>
           </button>
         </div>
       </form>
@@ -1564,7 +1568,7 @@ const ReferenceBoardPanel: React.FC<{
                   <Trash2 className="w-3 h-3" />
                 </button>
               </div>
-              <p className="mt-1 text-[11px] leading-snug text-slate-400 line-clamp-3">{r.note ? `AI saw: ${r.note}` : <span className="text-slate-500">{r.file.name} · not read yet</span>}</p>
+              <p className="mt-1 min-h-[45px] text-[11px] leading-snug text-slate-400 line-clamp-3">{r.note ? `AI saw: ${r.note}` : <span className="text-slate-500">{r.file.name} · not read yet</span>}</p>
             </div>
           </div>
         ))}

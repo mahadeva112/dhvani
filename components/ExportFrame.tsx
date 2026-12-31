@@ -29,6 +29,7 @@ import { reportError } from '../services/errorPopup';
 import { queueLeft, useRenderQueue } from '../services/renderQueue';
 import { PageScrollLock } from './usePageScrollLock';
 import './ExportFrame.css';
+import { StableLabel } from './StableLabel';
 
 /*
  * The Export window itself (docs/export-one-page-mock.html, 2026-12-24): what
@@ -243,6 +244,8 @@ const ListFoot: React.FC<{ run: ExportRun | null }> = ({ run }) => {
   /** DaVinci's files keep a folder of their own, so that Resolve finds them again: the name and folder here are not theirs. */
   const ownFolder = kinds.length === 1 && kinds[0] === 'davinci';
   const why = stuck ? `${KINDS[stuck.kind].label}: ${stuck.why}` : !ownFolder && !place.name.trim() ? 'Give the files a name.' : null;
+  /** A sheet still reading its file ("Reading the video…") is over in a moment: the name and the folder stay in their place. */
+  const reading = Boolean(stuck?.why?.endsWith('…'));
   const videoQueue = kinds.includes('video') ? offers.video?.queue : undefined;
   const pick = async () => {
     setPicking(true);
@@ -267,20 +270,21 @@ const ListFoot: React.FC<{ run: ExportRun | null }> = ({ run }) => {
   };
   return (
     <>
-      {waiting > 0 && (
-        <button type="button" className="xw-b plain" title="Videos to make later, from every project" onClick={() => showExport('queue')}>
+      {/* There from the start where a video can be added to it: coming in with the first one, it pushed the name and the folder */}
+      {(waiting > 0 || videoQueue) && (
+        <button type="button" className="xw-b plain" disabled={waiting === 0} title="Videos to make later, from every project" onClick={() => showExport('queue')}>
           <ListVideo className="w-4 h-4" /> Queue · {waiting}
         </button>
       )}
-      {why || queued ? (
-        <span role="status" className={`min-w-0 flex-1 flex items-center gap-2 text-[12.5px] ${why ? 'text-amber-300' : 'text-emerald-300'}`} title={why ?? queued ?? undefined}>
-          {why ? <TriangleAlert className="w-4 h-4 shrink-0" /> : <Check className="w-4 h-4 shrink-0" />}
-          <span className="line-clamp-2 leading-snug">{why ?? queued}</span>
+      {why && !reading ? (
+        <span role="status" className="min-w-0 flex-1 flex items-center gap-2 text-[12.5px] text-amber-300" title={why}>
+          <TriangleAlert className="w-4 h-4 shrink-0" />
+          <span className="line-clamp-2 leading-snug">{why}</span>
         </span>
       ) : null}
-      {ownFolder && !why && !queued && <span className="xw-quiet flex-1">Its files go in the folder set under After export.</span>}
+      {ownFolder && (!why || reading) && <span className="xw-quiet flex-1">Its files go in the folder set under After export.</span>}
       {/* Without a name there is a box to type one in, beside the reason. */}
-      {!ownFolder && ((!why && !queued) || !place.name.trim()) ? (
+      {!ownFolder && (!why || reading || !place.name.trim()) ? (
         <span className="xw-where">
           <label htmlFor="export-name">Name</label>
           <input id="export-name" className="xw-field name" value={place.name} onChange={(e) => setExportName(e.target.value)} spellCheck={false} title="Every file starts with this name. One already in the folder gets a number, never replaced." />
@@ -292,13 +296,26 @@ const ListFoot: React.FC<{ run: ExportRun | null }> = ({ run }) => {
         </span>
       ) : null}
       {videoQueue && (
-        <button type="button" className="xw-b" onClick={() => setQueued(videoQueue())} title="Make the video later, with the queue's Render all, in these settings">
-          <ListPlus className="w-4 h-4" /> Add to queue
+        <button type="button" className="xw-b" onClick={() => setQueued(videoQueue())} title={queued ?? "Make the video later, with the queue's Render all, in these settings"}>
+          {/* Told on the button itself: over the name and the folder it took their place for a moment */}
+          <StableLabel at={queued ? 1 : 0} className="gap-2">
+            <>
+              <ListPlus className="w-4 h-4" /> Add to queue
+            </>
+            <span role="status" className="flex items-center gap-2 text-emerald-300">
+              <Check className="w-4 h-4" /> Added
+            </span>
+          </StableLabel>
         </button>
       )}
       <button type="button" className="xw-b main" disabled={Boolean(why) || opening || total === 0} title={why ?? undefined} onClick={() => void startExport()}>
-        {opening && <Loader2 className="w-4 h-4 animate-spin" />}
-        {kinds.length === 0 ? 'Nothing ticked' : opening ? 'Getting ready' : `Export ${count(total)}`}
+        <StableLabel at={kinds.length === 0 ? 0 : opening || reading ? 1 : 2} className="gap-2">
+          <>Nothing ticked</>
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" /> Getting ready
+          </>
+          <>{`Export ${count(total)}`}</>
+        </StableLabel>
       </button>
     </>
   );

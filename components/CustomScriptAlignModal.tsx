@@ -17,6 +17,7 @@ import {
 import { reportError } from '../services/errorPopup';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { PageScrollLock } from './usePageScrollLock';
+import { StableLabel } from './StableLabel';
 
 export type AlignmentStrategy = 'ai' | 'line' | 'proportional' | 'sentence';
 
@@ -795,11 +796,6 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                 {dhvani && ' · Dhvani script'}
               </span>
             )}
-            {errorMsg && !hasAligned && (
-              <p className="flex items-start gap-1.5 text-xs text-amber-300" role="alert">
-                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> {errorMsg}
-              </p>
-            )}
 
             {timed && !timedMismatch ? (
               <p className="flex items-start gap-2 p-2.5 rounded-[11px] border border-edge text-[11.5px] text-slate-300">
@@ -893,33 +889,6 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                 <p className="flex items-start gap-1.5 text-xs text-slate-300" role="status">
                   <Info className="w-3.5 h-3.5 shrink-0 mt-px text-slate-400" /> {notice}
                 </p>
-              )}
-              {stuck.length > 0 && !leaveStuck && !isAligning && (
-                <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-amber-700/70 bg-amber-950/60 px-3 py-2 text-xs text-amber-300" role="status">
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                  <span className="flex-1 min-w-[12rem]">
-                    {stuck.length === 1
-                      ? `A passage still sits in one cue (cue ${stuck[0].cue + 1}), with ${stuckEmpty} empty ${stuckEmpty === 1 ? 'cue' : 'cues'} next to it.`
-                      : `${stuck.length} passages still sit in one cue each (cues ${stuck.map((run) => run.cue + 1).join(', ')}), with ${stuckEmpty} empty cues next to them.`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void spreadStuckPassages()}
-                    title="Place each passage over the cues it says, by meaning, each cue the words of its English. No word changes; one that can only be guessed stays as it is."
-                    className="h-7 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[12px] font-semibold text-white cursor-default"
-                  >
-                    <Rows3 className="w-3.5 h-3.5" />
-                    Spread {stuck.length === 1 ? 'it' : 'them'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLeaveStuck(true)}
-                    title="Keep them as they are. Review still shows them, with Spread all."
-                    className="h-7 px-2.5 rounded-lg border border-slate-600 text-[12px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white cursor-default"
-                  >
-                    Leave
-                  </button>
-                </div>
               )}
               {coverage && !isAligning && (
                 <CoverageRange key={`${coverage.firstCue}-${coverage.lastCue}`} coverage={coverage} cueCount={segments.length} onApply={(range) => void fit(range)} />
@@ -1052,6 +1021,38 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
                 <div className="h-full bg-indigo-500 transition-[width] duration-500" style={{ width: `${Math.max(4, percent)}%` }} />
               </div>
             </div>
+          ) : errorMsg && !hasAligned ? (
+            // Here, beside the button that was pressed: over the choices it pushed them down.
+            <p className="w-full min-w-0 flex items-start gap-1.5 text-xs text-amber-300 sm:w-auto sm:flex-1" role="alert">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" /> {errorMsg}
+            </p>
+          ) : stuck.length > 0 && !leaveStuck ? (
+            // Here, not over the rows: it is worked out again at every word moved, and the arrows being pressed must stay put.
+            <div className="w-full min-w-0 flex items-center gap-2 text-xs text-amber-300 sm:w-auto sm:flex-1" role="status">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span className="min-w-0 truncate" title={`Cues ${stuck.map((run) => run.cue + 1).join(', ')}`}>
+                {stuck.length === 1
+                  ? `A passage still sits in one cue (cue ${stuck[0].cue + 1}), with ${stuckEmpty} empty ${stuckEmpty === 1 ? 'cue' : 'cues'} next to it.`
+                  : `${stuck.length} passages still sit in one cue each (cues ${stuck.map((run) => run.cue + 1).join(', ')}), with ${stuckEmpty} empty cues next to them.`}
+              </span>
+              <button
+                type="button"
+                onClick={() => void spreadStuckPassages()}
+                title="Place each passage over the cues it says, by meaning, each cue the words of its English. No word changes; one that can only be guessed stays as it is."
+                className="h-7 shrink-0 px-2.5 inline-flex items-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[12px] font-semibold text-white cursor-default"
+              >
+                <Rows3 className="w-3.5 h-3.5" />
+                Spread {stuck.length === 1 ? 'it' : 'them'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaveStuck(true)}
+                title="Keep them as they are. Review still shows them, with Spread all."
+                className="h-7 shrink-0 px-2.5 rounded-lg border border-slate-600 text-[12px] font-medium text-slate-300 hover:bg-slate-700 hover:text-white cursor-default"
+              >
+                Leave
+              </button>
+            </div>
           ) : (
             <span className="w-full min-w-0 text-[11.5px] text-slate-400 sm:w-auto sm:flex-1">
               Applying updates the {targetLanguage} script in all {segments.length} cues. You can undo it.
@@ -1071,7 +1072,9 @@ export const CustomScriptAlignModal: React.FC<CustomScriptAlignModalProps> = ({
             disabled={!isAligning && !cleaned.text}
             className="h-[38px] rounded-[10px] border border-indigo-500/40 bg-indigo-500/15 px-3.5 text-[13px] font-semibold text-indigo-100 hover:bg-indigo-500/25 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {isAligning ? 'Stop' : hasAligned ? 'Rematch script' : timed && !timedMismatch ? 'Place by time' : strategy === 'ai' ? 'Match script' : 'Split into cues'}
+            <StableLabel at={isAligning ? 1 : hasAligned ? 2 : 0}>
+              {[timed && !timedMismatch ? 'Place by time' : strategy === 'ai' ? 'Match script' : 'Split into cues', 'Stop', 'Rematch script']}
+            </StableLabel>
           </button>
           <button
             type="button"

@@ -337,7 +337,12 @@ export const TargetScriptChoice: React.FC<TargetScriptChoiceProps> = ({
                     <X className="w-4 h-4" /> Cancel translation
                   </button>
                 )}
-                <FastTranslationPreview text={translationProgress?.preview} />
+                {/* One height for every part that comes, so the cards under it move once at most */}
+                {translationProgress?.preview && (
+                  <div className="h-24 overflow-y-auto [scrollbar-width:thin]">
+                    <FastTranslationPreview text={translationProgress.preview} />
+                  </div>
+                )}
               </div>
             ) : (
               <>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AudioLines, AudioWaveform, Columns2, Ear, Film, GitMerge, Music, Minimize2, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { COMP_START, MAX_OWN_BUSES, isOwnBus } from '../server/lib/soundMix.js';
 import type { RoomHeard } from '../services/roomListen';
 import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, type SpeakerMonitor } from '../services/speakerLevels';
@@ -289,25 +290,24 @@ const CleanUpCard: React.FC<SoundProps> = (props) => {
     <InspectorCard icon={AudioWaveform} title="Clean up" onReset={() => set({ voiceClean: 0, noise: 0, hum: 0, humHz: undefined, echo: 0, deEss: 0, lowCut: 0, gate: 0 })} resetDisabled={!used} resetTip="All of Clean up off">
       <div className="flex items-center gap-1.5 pb-1">
         <button type="button" onClick={() => void listen()} disabled={listening} title="Hears this track and sets Clean up to suit it. Change anything after." className={`${smallButton} inline-flex items-center gap-1.5`}>
-          <Ear className="w-3.5 h-3.5" /> {listening ? 'Listening…' : 'Listen and set'}
+          <Ear className="w-3.5 h-3.5" /> <StableLabel at={listening ? 1 : 0}>{['Listen and set', 'Listening…']}</StableLabel>
         </button>
+        {note && <span role="status" title={note} className="flex-1 min-w-0 line-clamp-2 text-[11px] leading-[13px] text-slate-400">{note}</span>}
       </div>
-      {note && <p role="status" className="text-[11px] text-slate-400 pb-1">{note}</p>}
       {amount('voiceClean', 'Voice only', 'AI on this computer: keeps the voice and takes out the rest, such as a crowd, traffic, a keyboard or music')}
       {amount('noise', 'Noise', 'Steady noise: a fan, hiss, an air conditioner')}
       {amount('hum', 'Hum')}
-      {Boolean(sound.hum) && (
-        <div className="flex items-center gap-2 h-[26px]">
+      {/* Always there, so what is found moves no slider under it */}
+        <div className={`flex items-center gap-2 h-[26px] ${sound.hum ? '' : 'opacity-40'}`}>
           <span className="ve-small w-[84px] shrink-0 text-right text-[11px] text-slate-400">Mains</span>
           <div role="group" aria-label="Mains hum" className="flex rounded bg-[#0c0d0f] p-0.5">
             {([undefined, 60] as const).map((hz) => (
-              <button key={hz ?? 50} type="button" aria-pressed={sound.humHz === hz} onClick={() => set({ humHz: hz })} className={`h-5 px-2 rounded text-[11px] cursor-default ${sound.humHz === hz ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+              <button key={hz ?? 50} type="button" disabled={!sound.hum} aria-pressed={sound.humHz === hz} onClick={() => set({ humHz: hz })} className={`h-5 px-2 rounded text-[11px] cursor-default ${sound.humHz === hz ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
                 {hz ?? 50} Hz
               </button>
             ))}
           </div>
         </div>
-      )}
       {amount('echo', 'Echo')}
       {amount('deEss', 'De-ess')}
       <InspectorRange label="Low cut" value={sound.lowCut ?? 0} min={0} max={300} step={10} shown={off(sound.lowCut ?? 0, ' Hz')} onChange={(v) => set({ lowCut: v && Math.max(20, v) })} def={0} />

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ListFilter, SlidersHorizontal } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { ArrowDownUp, AudioLines, Check, Film, FolderInput, FolderPlus, Gauge, Image as ImageIcon, LayoutGrid, List, ListEnd, Loader2, MoreHorizontal, Plus, RefreshCw, Square, SquarePlay, Tag, Trash2, Upload, X } from 'lucide-react';
 import { Select } from './Select';
 import { PopupMenu, type MenuItem } from './VideoInsertLane';
@@ -467,7 +468,7 @@ export const MediaBin: React.FC<{
     li: React.LiHTMLAttributes<HTMLLIElement> & { 'data-media-id'?: string };
   }) =>
     list ? (
-      <li key={e.key} {...e.li} title={e.title} className={`group h-[34px] min-w-0 px-1.5 flex items-center gap-2 rounded-[3px] select-none cursor-default ${e.on ? 'bg-indigo-500/25' : 'hover:bg-white/[0.06]'}`}>
+      <li key={e.key} {...e.li} title={e.title} className={`group relative h-[34px] min-w-0 px-1.5 flex items-center gap-2 rounded-[3px] select-none cursor-default ${e.on ? 'bg-indigo-500/25' : 'hover:bg-white/[0.06]'}`}>
         <span className="relative shrink-0 w-[46px] h-[26px] rounded-[2px] border border-white/[0.08] bg-black overflow-hidden">{e.picture}</span>
         {e.keywords ?? (
           <>
@@ -477,7 +478,8 @@ export const MediaBin: React.FC<{
             {e.seconds !== null && <span className="ve-small shrink-0 min-w-[30px] text-right text-[10px] text-slate-400 tabular-nums">{length(e.seconds)}</span>}
           </>
         )}
-        {e.actions && <span className="hidden group-hover:flex group-focus-within:flex shrink-0 gap-0.5">{e.actions}</span>}
+        {/* Over the row's right end, taking no room: nothing in the row moves under the pointer */}
+        {e.actions && <span className="absolute right-1 inset-y-0 pl-2 flex items-center gap-0.5 rounded-r-[3px] bg-slate-800 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto">{e.actions}</span>}
       </li>
     ) : (
       <li key={e.key} {...e.li} title={e.title} className="group min-w-0 select-none cursor-default">
@@ -601,7 +603,7 @@ export const MediaBin: React.FC<{
             title={only === 'audio' ? 'Import: bring music or sounds into the bin. You can also drop files here.' : 'Import: bring videos, pictures (PNG, JPEG: a logo, a watermark) or sound into the bin. You can also drop files here.'}
             className="ml-1 h-[26px] px-1.5 @[300px]:px-2.5 shrink-0 rounded-[3px] bg-violet-500 hover:bg-violet-400 disabled:opacity-60 text-white text-[11px] font-medium flex items-center gap-1.5 cursor-default"
           >
-            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} <span className="hidden @[300px]:inline">{busy ? 'Reading…' : 'Import'}</span>
+            {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} <span className="hidden @[300px]:inline"><StableLabel at={busy ? 1 : 0}>{['Import', 'Reading…']}</StableLabel></span>
           </button>
           </span>
         </div>
@@ -650,23 +652,27 @@ export const MediaBin: React.FC<{
           </button>
         </div>
       )}
-      {!only && !q && optimize?.status && (
-        <p role="status" className="shrink-0 flex items-center gap-1.5 text-[11px] text-slate-300">
-          {optimize.running && <Loader2 className="w-3 h-3 shrink-0 animate-spin" />}
-          <span className="flex-1 min-w-0 truncate" title={optimize.status}>{optimize.status}</span>
-          {optimize.running && <button type="button" onClick={optimize.run} className="shrink-0 text-slate-400 hover:text-white cursor-default">Stop</button>}
-        </p>
+      {/* At the foot, over the files and clear of the last ones: a file being picked or dragged stays where it is */}
+      {((!only && !q && optimize?.status) || message) && (
+        <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-1.5 rounded-[3px] border border-edge bg-slate-900 px-2 py-1.5">
+          {!only && !q && optimize?.status && (
+            <p role="status" className="shrink-0 flex items-center gap-1.5 text-[11px] text-slate-300">
+              {optimize.running && <Loader2 className="w-3 h-3 shrink-0 animate-spin" />}
+              <span className="flex-1 min-w-0 truncate" title={optimize.status}>{optimize.status}</span>
+              {optimize.running && <button type="button" onClick={optimize.run} className="shrink-0 text-slate-400 hover:text-white cursor-default">Stop</button>}
+            </p>
+          )}
+          {message && (
+            <p role="status" className="shrink-0 flex items-start gap-1.5 text-[11px] text-amber-200">
+              <span className="flex-1 min-w-0 break-words">{message}</span>
+              <button type="button" onClick={() => setMessage(null)} title="Close" aria-label="Close this note" className="shrink-0 text-amber-200/70 hover:text-amber-100 cursor-default">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </p>
+          )}
+        </div>
       )}
-      {message && (
-        <p role="status" className="shrink-0 flex items-start gap-1.5 text-[11px] text-amber-200">
-          <span className="flex-1 min-w-0 break-words">{message}</span>
-          <button type="button" onClick={() => setMessage(null)} title="Close" aria-label="Close this note" className="shrink-0 text-amber-200/70 hover:text-amber-100 cursor-default">
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </p>
-      )}
-
-      <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-2 pr-2">
+      <div className={`flex-1 min-h-0 overflow-y-auto custom-scrollbar -mr-2 pr-2 ${message || (!only && !q && optimize?.status) ? 'pb-16' : ''}`}>
         <ul className={list ? 'flex flex-col -mx-1.5' : 'grid gap-x-2 gap-y-2.5'} style={list ? undefined : { gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))' }}>
           {/* The dub's own video: always on V1, so it can't be placed or removed. */}
           {showSource &&

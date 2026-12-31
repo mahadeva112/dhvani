@@ -808,7 +808,7 @@ export function SubtitleEditor({ cues, maxChars, maxLines, fillLines = true, max
       {/* Filters only when there is something to filter; Undo, Redo and phonetic typing are keys, so no buttons. */}
       {filtersIn === undefined ? filters : filtersIn && createPortal(filters, filtersIn)}
       {/* What a split, merge or removal did; the keys live behind the ? in the list header. */}
-      <p className={`text-[11px] text-slate-400 empty:hidden ${panel ? 'shrink-0 px-2.5 py-1 border-b border-black' : '-mt-1'}`} aria-live="polite">
+      <p title={notice ?? undefined} className={`min-h-[1lh] truncate text-[11px] text-slate-400 ${panel ? 'shrink-0 px-2.5 py-1 border-b border-black' : '-mt-1'}`} aria-live="polite">
         {notice}
       </p>
 

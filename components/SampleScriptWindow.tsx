@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FileText, FolderOpen, Loader2, Plus } from 'lucide-react';
 import type { BatchJob } from '../types';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
+import { StableLabel } from './StableLabel';
 import { projectName, projectWhen } from '../services/projects';
 import { addSample, chooseSample, projectScripts, removeSample, sampleState, scriptIn, wordCount, type Samples } from '../services/sampleScripts';
 
@@ -156,8 +157,9 @@ export const SampleScriptWindow: React.FC<{
               </button>
             )}
             <button key="keep" type="button" onClick={() => void keep()} disabled={!state.ok || busy || fromProject} className={toolPrimaryButton}>
-              {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              Keep and use
+              <StableLabel at={busy ? 1 : 0}>
+                {['Keep and use', <React.Fragment key="busy"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /><span className="sr-only">Keep and use</span></React.Fragment>]}
+              </StableLabel>
             </button>
           </>
         ) : (
@@ -285,7 +287,7 @@ export const SampleScriptWindow: React.FC<{
                     aria-label="Name of the sample"
                     className={`${field} h-9 shrink-0 rounded-[9px] px-3 text-[13px]`}
                   />
-                  <p role="status" className={`text-[12px] ${state.warn ? 'text-amber-300' : 'text-slate-400'}`}>{state.text}</p>
+                  <p role={error ? 'alert' : 'status'} className={`text-[12px] ${error ? 'text-rose-200' : state.warn ? 'text-amber-300' : 'text-slate-400'}`}>{error ?? state.text}</p>
                 </>
               )}
             </>
@@ -318,7 +320,7 @@ export const SampleScriptWindow: React.FC<{
               <p className="text-[12.5px] leading-normal text-slate-400">Dhvani writes {language} from the style alone. Pick or add a {language} script you like, and it writes that way.</p>
             </>
           )}
-          {error && <p role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-[12.5px] text-rose-200">{error}</p>}
+          {error && !(samples && adding && !fromProject) && <p role="alert" className="rounded-lg bg-rose-500/10 px-3 py-2 text-[12.5px] text-rose-200">{error}</p>}
         </div>
       </div>
     </ToolWindow>

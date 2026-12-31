@@ -362,13 +362,15 @@ export const SayItPanel: React.FC<{ sayIt: SayIt }> = ({ sayIt: s }) => {
               {made ? 'Change it' : 'Make it'}
             </button>
           )}
-          <span className="text-[11px] text-slate-500 truncate">Ctrl Enter · uses your AI key</span>
+          {/* What came of it, in the hint's own place */}
+          {s.message ? (
+            <span role="status" title={s.message.text} className={`flex-1 min-w-0 line-clamp-2 text-[11px] leading-[14px] ${s.message.ok ? 'text-emerald-300' : 'text-amber-300'}`}>
+              {s.message.text}
+            </span>
+          ) : (
+            <span className="text-[11px] text-slate-500 truncate">Ctrl Enter · uses your AI key</span>
+          )}
         </div>
-        {s.message && (
-          <p role="status" className={`text-[11.5px] leading-relaxed ${s.message.ok ? 'text-emerald-300' : 'text-amber-300'}`}>
-            {s.message.text}
-          </p>
-        )}
         {!made && s.target === 'new' && (
           <div className="flex flex-col gap-1">
             <span className="text-[11px] text-slate-500">For example</span>

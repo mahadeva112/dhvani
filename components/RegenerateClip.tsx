@@ -338,7 +338,7 @@ export const RegenPage: React.FC<{
           <button type="button" className={toolTextButton} onClick={onRead} disabled={Boolean(step) || group.state === 'made'} title="Read the clip again: new shots and words">
             <RotateCw className="w-3.5 h-3.5" /> Read again
           </button>
-          <span className="ml-auto text-[11.5px] text-slate-500">{toMake ? `Uses gateway credits for ${toMake} shot${toMake === 1 ? '' : 's'}` : ''}</span>
+          <span className="ml-auto min-w-0 truncate text-[11.5px] text-slate-500" role="status">{step ? <><LoaderCircle className="inline w-3.5 h-3.5 mr-1 animate-spin" aria-hidden="true" />{step}…</> : toMake ? `Uses gateway credits for ${toMake} shot${toMake === 1 ? '' : 's'}` : ''}</span>
           <button type="button" className={toolSecondaryButton} onClick={onClose}>Close</button>
           <button type="button" className={toolPrimaryButton} onClick={onMake} disabled={!toMake || Boolean(step) || gap !== ''}>
             {toMake ? `Regenerate ${toMake} shot${toMake === 1 ? '' : 's'}` : 'Nothing left to make'}
@@ -348,11 +348,6 @@ export const RegenPage: React.FC<{
     >
       <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_17rem]">
         <div className="min-h-0 overflow-y-auto p-4 grid content-start gap-3 border-r border-edge [scrollbar-width:thin]">
-          {step && (
-            <p role="status" className="flex items-center gap-2 text-[12px] text-slate-300">
-              <LoaderCircle className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> {step}…
-            </p>
-          )}
           {group.error && group.state === 'draft' && !step && <ReadFailed error={group.error} onRetry={onRead} />}
           {shot && (
             <div className="grid gap-2">
@@ -372,7 +367,7 @@ export const RegenPage: React.FC<{
                 <li
                   key={n}
                   onClick={() => setPicked(n)}
-                  className={`grid grid-cols-[72px_minmax(0,1fr)_auto] gap-2.5 items-start rounded-lg border p-2 cursor-default ${picked === n ? 'border-indigo-500/60 bg-indigo-500/[.06]' : 'border-slate-800 hover:border-slate-700'}`}
+                  className={`grid grid-cols-[72px_minmax(0,1fr)_7.5rem] gap-2.5 items-start rounded-lg border p-2 cursor-default ${picked === n ? 'border-indigo-500/60 bg-indigo-500/[.06]' : 'border-slate-800 hover:border-slate-700'}`}
                 >
                   {s.thumb ? <img src={s.thumb} alt="" className="w-[72px] aspect-video object-cover rounded" /> : <div className="w-[72px] aspect-video rounded bg-slate-800" />}
                   <div className="min-w-0 grid gap-1">
@@ -395,7 +390,7 @@ export const RegenPage: React.FC<{
                     {st.state === 'failed' && st.error && <ProblemNote raw={st.error} kind="video" model={videoModel ?? undefined} />}
                   </div>
                   <div className="grid justify-items-end gap-1">
-                    <span className={`text-[11px] whitespace-nowrap ${STATUS_TONE[st.state]}`}>{st.state === 'running' && st.progress ? st.progress : STATUS_TEXT[st.state]}</span>
+                    <span className={`max-w-full truncate text-[11px] ${STATUS_TONE[st.state]}`} title={st.state === 'running' ? st.progress : undefined}>{st.state === 'running' && st.progress ? st.progress : STATUS_TEXT[st.state]}</span>
                     {group.state === 'made' && st.state !== 'running' && !s.keep && (
                       <button type="button" onClick={(e) => (e.stopPropagation(), onRedo(n))} className="inline-flex items-center gap-1 text-[11px] text-indigo-300 hover:text-indigo-200" title={s.clipId ? 'Make this shot again: a new take, the old ones kept' : 'Make this shot'}>
                         <RotateCw className="w-3 h-3" /> {s.clipId ? 'Again' : 'Make'}

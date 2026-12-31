@@ -25,7 +25,8 @@ const measuredOn = (iso: string) => {
  */
 const VoiceRateChip: React.FC<{ voiceRate: VoiceRateState; language: string }> = ({ voiceRate, language }) => {
   const { rate, status, error, measureAgain } = voiceRate;
-  const chip = 'h-8 px-2 rounded-lg border flex items-center gap-1.5 text-[11.5px] shrink-0 cursor-default';
+  // As wide measuring as measured: the answer comes by itself and moves nothing beside it.
+  const chip = 'h-8 min-w-[8rem] px-2 rounded-lg border flex items-center justify-center gap-1.5 text-[11.5px] shrink-0 cursor-default';
   if (status === 'no-sample') {
     return (
       <span

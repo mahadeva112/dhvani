@@ -615,18 +615,6 @@ export const ScriptPanel: React.FC<{
           )}
         </div>
       )}
-      {guessed > 0 && (
-        <div role="status" className="shrink-0 px-3 py-1.5 border-b border-black text-[11px] leading-snug text-amber-300/90">
-          {voice === 'dub' && timing.status === 'timing'
-            ? `Finding where the dub says each word: ${guessed} line${guessed === 1 ? '' : 's'} left. Cuts there may be a little off until then.`
-            : `${guessed} line${guessed === 1 ? ' has' : 's have'} no measured word times: a cut there may be a little off.`}
-          {voice === 'dub' && timing.status === 'failed' && (
-            <button type="button" onClick={timing.retry} className="ml-1.5 underline underline-offset-2 hover:text-amber-200 cursor-default">
-              Try again
-            </button>
-          )}
-        </div>
-      )}
       <div
         ref={list}
         onPointerDown={down}
@@ -641,7 +629,7 @@ export const ScriptPanel: React.FC<{
         onScroll={() => {
           if (popAt && !dragging.current) placePop();
         }}
-        className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar py-1"
+        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden custom-scrollbar pt-1 ${guessed > 0 ? 'pb-14' : 'pb-1'}`}
       >
         {placedMarks.under.get(-1)?.map((mark) => <PauseRow key={mark.pause.start} mark={mark} onPause={cutPause} />)}
         {Array.from({ length: Math.ceil(lines.length / GROUP) }, (_, g) => {
@@ -670,6 +658,21 @@ export const ScriptPanel: React.FC<{
           );
         })}
       </div>
+      {/* Over the foot of the words, which scroll clear of it: it goes by itself when the timing is done, and no word moves */}
+      {guessed > 0 && (
+        <div className="relative h-0 shrink-0 z-10">
+        <div role="status" className="absolute inset-x-0 bottom-0 px-3 py-1.5 border-t border-black bg-slate-900 text-[11px] leading-snug text-amber-300/90">
+          {voice === 'dub' && timing.status === 'timing'
+            ? `Finding where the dub says each word: ${guessed} line${guessed === 1 ? '' : 's'} left. Cuts there may be a little off until then.`
+            : `${guessed} line${guessed === 1 ? ' has' : 's have'} no measured word times: a cut there may be a little off.`}
+          {voice === 'dub' && timing.status === 'failed' && (
+            <button type="button" onClick={timing.retry} className="ml-1.5 underline underline-offset-2 hover:text-amber-200 cursor-default">
+              Try again
+            </button>
+          )}
+        </div>
+        </div>
+      )}
       <div className="@container h-[34px] shrink-0 flex items-center gap-2 pl-3 pr-1.5 border-t border-black text-[11px] text-slate-400 whitespace-nowrap min-w-0">
         <span>
           Cut out <b className="font-mono font-medium text-slate-100 tabular-nums">{out < 60 ? secondsOf(out) : clockOf(out)}</b>

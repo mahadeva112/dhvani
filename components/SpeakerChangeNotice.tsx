@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mic, RefreshCw, X } from 'lucide-react';
+import { AnchoredPopover } from './AnchoredPopover';
 
 /** "4, 6, 7", or the first few and how many more. */
 const lineList = (numbers: number[], shown = 8) =>
@@ -85,6 +86,45 @@ export const SpeakerChangeNotice: React.FC<{
         </p>
       )}
     </div>
+  );
+};
+
+/**
+ * The same notice behind a small button, for a bar that is always there: it
+ * comes when a line changes speaker, turns while the retakes run and goes
+ * when they are done, and the list under it never moves.
+ */
+export const SpeakerChangeChip: React.FC<React.ComponentProps<typeof SpeakerChangeNotice>> = (props) => {
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const { retakeLines, syncLines, running } = props;
+  const n = retakeLines.length || syncLines.length;
+  const nothing = !n && !running;
+  // Gone with nothing to say, it is closed the next time it comes.
+  useEffect(() => {
+    if (nothing) setOpen(false);
+  }, [nothing]);
+  if (nothing) return null;
+  return (
+    <>
+      <button
+        ref={setButton}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title={running ? `Retaking in the new voice: ${Math.min(running.done + 1, running.of)} of ${running.of}` : `${n} ${n === 1 ? 'line has' : 'lines have'} another speaker since the dub`}
+        className="h-7 px-2.5 shrink-0 rounded-full border border-amber-500/40 text-amber-200 hover:bg-amber-500/10 text-[12px] flex items-center gap-1.5 whitespace-nowrap cursor-default"
+      >
+        {running ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Mic className="w-3.5 h-3.5" />}
+        <span className="tabular-nums">{running ? `${Math.min(running.done + 1, running.of)} of ${running.of}` : retakeLines.length ? `Retake ${n} ${n === 1 ? 'line' : 'lines'}` : `${n} changed`}</span>
+      </button>
+      {open && (
+        <AnchoredPopover anchor={button} onClose={() => setOpen(false)} width={520} height={220} fitContent label="Lines with another speaker">
+          <SpeakerChangeNotice {...props} onPickVoice={(speaker) => (setOpen(false), props.onPickVoice(speaker))} />
+        </AnchoredPopover>
+      )}
+    </>
   );
 };
 

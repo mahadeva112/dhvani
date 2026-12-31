@@ -2227,7 +2227,17 @@ export const CompEditor: React.FC<{
           value={comp.name ?? title ?? 'Motion'}
           onChange={(e) => setComp({ name: e.target.value })}
         />
-        <span className="flex-1" />
+        {/* What it has to say stands in the bar's free middle: a row of its own pushed the whole workspace down */}
+        <span role="status" className="flex-1 min-w-0 flex items-center justify-center gap-1 px-2 text-[11px] text-slate-200">
+          {note && (
+            <>
+              <span className="min-w-0 truncate" title={note}>{note}</span>
+              <button type="button" title="Close" aria-label="Close" onClick={() => setNote('')} className="shrink-0 w-6 h-6 rounded-[3px] grid place-items-center hover:bg-white/10">
+                <X />
+              </button>
+            </>
+          )}
+        </span>
         <button type="button" title="Undo (Ctrl + Z)" aria-label="Undo" disabled={!history.length} onClick={undo}>
           <Undo2 />
         </button>
@@ -2301,14 +2311,6 @@ export const CompEditor: React.FC<{
             Cancel
           </button>
         </form>
-      )}
-      {note && (
-        <div className="ms-strip" role="status">
-          <span>{note}</span>
-          <button type="button" title="Close" aria-label="Close" onClick={() => setNote('')}>
-            <X />
-          </button>
-        </div>
       )}
       <div
         className="ms-grid"
@@ -2473,7 +2475,7 @@ export const CompEditor: React.FC<{
               <button type="button" aria-pressed={warm} aria-label="Cache frames" title="Cache: gets the coming frames ready while paused, up to 64 MB" onClick={() => setWarm(!warm)} className={`${chip} w-6 gap-1 ${warm ? 'w-auto! px-1.5' : ''}`}>
                 <Database className="w-3.5 h-3.5" />
                 {warm && (
-                  <span ref={cacheStatus} className="text-[11px] whitespace-nowrap">
+                  <span ref={cacheStatus} className="text-[11px] whitespace-nowrap tabular-nums min-w-[10ch] text-left">
                     {ram.current.size} frames
                   </span>
                 )}

@@ -489,7 +489,6 @@ export function CueEditButtons({ editing, history, tiles = false }: { editing: C
       >
         <Undo2 className="w-3.5 h-3.5" />
         Undo
-        {history.undoLabel && <span className="hidden 2xl:inline max-w-[9rem] truncate text-slate-500">· {history.undoLabel}</span>}
       </button>
       <button
         type="button"
@@ -501,7 +500,12 @@ export function CueEditButtons({ editing, history, tiles = false }: { editing: C
       >
         <Redo2 className="w-3.5 h-3.5" />
       </button>
-      {history.history && history.history.entries.length > 1 && <HistoryMenu history={history.history} compact />}
+      {/* Its place is kept before the first edit, so the buttons beside it stay where they are. */}
+      {history.history && (
+        <span className={history.history.entries.length > 1 ? 'contents' : 'invisible'}>
+          <HistoryMenu history={history.history} compact />
+        </span>
+      )}
       {history.baseLabel && (
         <button
           type="button"
@@ -521,11 +525,7 @@ export function CueEditButtons({ editing, history, tiles = false }: { editing: C
   );
 }
 
-/**
- * Under the player, only while there is something to say: a notice from the
- * last edit, the word picked to split before, or the tools for a picked cut.
- * The standing hint (S, M, a word in Original) lives in the ? hints.
- */
+/** Over the list, only while a cut is picked: its tools. */
 export function CueEditNotice({
   editing,
   segments,
@@ -538,7 +538,31 @@ export function CueEditNotice({
   const i = editing.boundaryId === null ? -1 : segments.findIndex((seg) => String(seg.id) === String(editing.boundaryId));
   const a = i >= 0 ? segments[i] : null;
   const b = i >= 0 ? segments[i + 1] : null;
-  // A notice goes after a while (or on ×), so the bar takes no room for long; one still working stays.
+  if (!a || !b) return null;
+  return (
+    <div className="bg-slate-900/90 border border-edge rounded-2xl px-3 py-2 text-xs">
+      <CutTools editing={editing} a={a} b={b} n={cueNumber(a.id)} flush />
+    </div>
+  );
+}
+
+/**
+ * What the last edit did, or the word picked to split before: it comes and
+ * goes by itself, so it floats over the foot of the list (its nearest
+ * `relative` box) and moves nothing. The standing hint (S, M, a word in
+ * Original) lives in the ? hints.
+ */
+export function CueEditToast({
+  editing,
+  cueNumber,
+  className = 'bottom-3',
+}: {
+  editing: CueEditing;
+  cueNumber: (id: string | number) => number;
+  /** How far over the foot it floats. */
+  className?: string;
+}) {
+  // A notice goes after a while, or on ×; one still working stays.
   const [hidden, setHidden] = useState<string | null>(null);
   useEffect(() => {
     if (!editing.notice || editing.retranslating) return;
@@ -547,32 +571,29 @@ export function CueEditNotice({
   }, [editing.notice, editing.retranslating]);
   const notice = editing.notice && editing.notice !== hidden ? editing.notice : null;
   const message = notice ?? (editing.caret ? `Split before the picked word in #${cueNumber(editing.caret.id)} with S or Ctrl+Enter.` : null);
-  if (!message && !(a && b)) return null;
+  if (!message) return null;
   return (
-    <div className="bg-slate-900/90 border border-edge rounded-2xl px-3 py-2 text-xs">
-      {message && (
-        <div className="flex items-center gap-2">
-          <p className="flex-1 min-w-0 text-slate-300" aria-live="polite">
-            {message}
-          </p>
-          {notice && (
-            <button
-              type="button"
-              onClick={() => setHidden(notice)}
-              className="w-6 h-6 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default"
-              aria-label="Hide this note"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-      )}
-      {a && b && <CutTools editing={editing} a={a} b={b} n={cueNumber(a.id)} flush={!message} />}
+    <div className={`absolute inset-x-3 z-30 flex justify-center pointer-events-none ${className}`}>
+      <div className="max-w-[40rem] flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs shadow-xl shadow-black/50">
+        <p className="min-w-0 text-slate-200" aria-live="polite">
+          {message}
+        </p>
+        {notice && (
+          <button
+            type="button"
+            onClick={() => setHidden(notice)}
+            className="pointer-events-auto w-6 h-6 shrink-0 inline-flex items-center justify-center rounded-md text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default"
+            aria-label="Hide this note"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
-/** How long an edit's note stays under the player. */
+/** How long an edit's note stays. */
 const NOTICE_MS = 8000;
 
 function CutTools({ editing, a, b, n, flush = false }: { editing: CueEditing; a: AudioSegment; b: AudioSegment; n: number; flush?: boolean }) {

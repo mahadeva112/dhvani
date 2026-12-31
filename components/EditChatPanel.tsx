@@ -358,7 +358,7 @@ export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
         )}
         <div className="rounded-lg border border-[#2a2c31] bg-[#0b0c0e] focus-within:border-indigo-400">
           <div className="flex flex-wrap gap-1 px-1.5 pt-1.5">
-            <span className={`${chip} border-white/10 text-slate-300 tabular-nums`} title={host.here ? host.here.text : 'No line is spoken at the playhead'}>
+            <span className={`${chip} min-w-[6.75rem] border-white/10 text-slate-300 tabular-nums`} title={host.here ? host.here.text : 'No line is spoken at the playhead'}>
               {s.frame ? `Frame at ${secs(s.frame.t)}` : host.here ? `Line ${host.here.n} · ${secs(host.playhead)}` : secs(host.playhead)}
               {s.frame && <Off label="Take the frame away" onClick={() => chat.set({ frame: null })} />}
             </span>
@@ -412,17 +412,17 @@ export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
             </button>
           </div>
         </div>
-        {fit.length > 0 && (
+        {/* There from the start: coming in with the models it pushed the box up */}
           <Select
             size="sm"
             className="w-full"
+            disabled={fit.length === 0}
             ariaLabel="Picture model"
             title="The model that makes and changes pictures"
             value={fit.includes(host.model) ? host.model : ''}
             onChange={host.setModel}
             options={[{ value: '', label: models?.saved.image ? `Saved: ${short(models.saved.image)}` : 'The saved picture model' }, ...fit.map((m) => ({ value: m, label: short(m) }))]}
           />
-        )}
         <input
           ref={picker}
           type="file"

@@ -31,6 +31,7 @@ import { decodedBuffer } from '../services/waveform';
 import { generateSrtContent, DEFAULT_SRT_OPTIONS } from '../services/srtService';
 import { PageScrollLock } from './usePageScrollLock';
 import { formatBytes, isVideoFile } from '../services/smallerVideo';
+import { StableLabel } from './StableLabel';
 
 /** A project's video at least this big gets a Make video smaller button. */
 const SHRINK_BUTTON_BYTES = 200 * 1024 * 1024;
@@ -280,7 +281,7 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
         title={`Open a ${PROJECT_FILE_EXTENSION} project or a Dhvani JSON as a new project`}
       >
         {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileUp className="w-3.5 h-3.5" />}
-        {importing ? 'Opening…' : 'Import project'}
+        <StableLabel at={importing ? 1 : 0} align="start">{['Import project', 'Opening…']}</StableLabel>
       </button>
     );
 
@@ -561,6 +562,8 @@ export const BatchQueueModal: React.FC<BatchQueueModalProps> = ({
                           {job.smallerVideo?.state === 'running' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Minimize2 className="w-3.5 h-3.5" />}
                         </button>
                       )}
+                      {/* Made smaller, the button is not needed: its place stays, so the row's other buttons do */}
+                      {onMakeSmaller && job.file && isVideoFile(job.file) && job.file.size < SHRINK_BUTTON_BYTES && job.smallerVideo && job.smallerVideo.state !== 'running' && <span className="w-8 h-8" aria-hidden="true" />}
                       <button
                         type="button"
                         onClick={() => {

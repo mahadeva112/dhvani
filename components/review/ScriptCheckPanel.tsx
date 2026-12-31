@@ -224,7 +224,7 @@ export function ScriptCheckPanel({
       onClick={() => setKind(id)}
       className={`px-2 py-1 rounded-lg text-[11.5px] font-medium cursor-default ${kind === id ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}
     >
-      {label} <span className="tabular-nums text-slate-500">{count}</span>
+      {label} <span className="inline-block min-w-[2ch] tabular-nums text-slate-500">{count}</span>
     </button>
   );
   return (
@@ -259,23 +259,6 @@ export function ScriptCheckPanel({
       </div>
 
       <div ref={list} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-2.5">
-        {running && (
-          <div className="flex items-center gap-2 px-1 py-2 text-xs text-slate-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span className="flex-1">Your text model is reading the lines.</span>
-            <button type="button" onClick={onStop} className="underline hover:text-slate-200 cursor-default">
-              Stop
-            </button>
-          </div>
-        )}
-        {!running && unchecked > 0 && (
-          <div className="flex items-center gap-3 rounded-xl border border-edge px-3 py-2 text-xs text-slate-400">
-            <span className="flex-1">Reading them uses your text model, which costs a little.</span>
-            <button type="button" onClick={onCheck} className="px-3 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-medium cursor-default">
-              Check {unchecked} {unchecked === 1 ? 'line' : 'lines'}
-            </button>
-          </div>
-        )}
         {error && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</div>}
         {!running && shown.length === 0 && (
           <div className="px-1 py-2 text-xs text-slate-400">
@@ -352,6 +335,25 @@ export function ScriptCheckPanel({
           );
         })}
       </div>
+
+      {/* Under the cards, not over them: it comes and goes while they are being answered. */}
+      {running && (
+        <div className="flex items-center gap-2 px-4 py-2.5 border-t border-edge text-xs text-slate-400">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <span className="flex-1">Your text model is reading the lines.</span>
+          <button type="button" onClick={onStop} className="underline hover:text-slate-200 cursor-default">
+            Stop
+          </button>
+        </div>
+      )}
+      {!running && unchecked > 0 && (
+        <div className="flex items-center gap-3 border-t border-edge px-4 py-2 text-xs text-slate-400">
+          <span className="flex-1">Reading them uses your text model, which costs a little.</span>
+          <button type="button" onClick={onCheck} className="px-3 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-medium cursor-default">
+            Check {unchecked} {unchecked === 1 ? 'line' : 'lines'}
+          </button>
+        </div>
+      )}
 
       {fixable.length > 1 && (
         <div className="px-4 py-3 border-t border-edge">

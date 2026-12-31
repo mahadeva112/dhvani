@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Ban, CaseSensitive, Clock, Copy, Eye, Layers, LayoutTemplate, MapPin, Minus, Play, Plus, Trash2, Type, Waves, X } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented, Swatches } from './InspectorCard';
 import { WordMotionCard } from './WordMotionCard';
 import { Select } from './Select';
@@ -821,31 +822,25 @@ export const TextPanel: React.FC<{
               </div>
                 </LookRow>
                 {tracker && videoUrl && (
-                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                    {tracker.progress !== null ? (
-                          <button type="button" onClick={tracker.stop} className="h-7 px-2.5 rounded-lg border border-edge text-slate-200 hover:bg-white/5 cursor-default">
-                            Looking {Math.round(tracker.progress * 100)} % · Stop
-                          </button>
-                        ) : (
+                      <div className="flex items-center gap-2 h-7 text-[11px]">
                           <button
                             type="button"
                             onClick={() =>
-                              tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y }, (k) => {
+                              tracker.progress !== null ? tracker.stop() : tracker.run({ url: videoUrl, start: item.start, end: item.end, x: item.x, y: item.y }, (k) => {
                                 const { texts: all, onChange: save } = latest.current;
                                 if (!all.some((x) => x.id === item.id)) return;
                                 save(all.map((x) => (x.id === item.id ? { ...x, keys: normalizeTextKeys({ ...(x.keys ?? {}), x: k.x.map((p) => ({ ...p, e: 'inOut' })), y: k.y.map((p) => ({ ...p, e: 'inOut' })) }), tracked: 'person' } : x)));
                               })
                             }
-                            title="Find the person in each frame (on this computer) and keep the text where it sits from them, as they move"
-                            className="h-7 px-2.5 rounded-lg border border-violet-400/60 text-violet-100 hover:bg-violet-500/15 cursor-default"
+                            title={tracker.progress !== null ? 'Stop' : 'Find the person in each frame (on this computer) and keep the text where it sits from them, as they move'}
+                            className={`h-7 px-2.5 shrink-0 rounded-lg border cursor-default ${tracker.progress !== null ? 'border-edge text-slate-200 hover:bg-white/5' : 'border-violet-400/60 text-violet-100 hover:bg-violet-500/15'}`}
                           >
-                            Follow the person
+                            <StableLabel at={tracker.progress !== null ? 1 : 0} className="tabular-nums">{['Follow the person', `Looking ${String(Math.round((tracker.progress ?? 0) * 100)).padStart(3, '\u2007')} % · Stop`]}</StableLabel>
                           </button>
-                        )}
-                        <span className="text-slate-500 truncate">sets Position X and Y</span>
+                        {/* What came of it, in the hint's own place */}
+                        <span role="status" className={`flex-1 min-w-0 line-clamp-2 leading-[14px] ${tracker.note ? 'text-slate-300' : 'text-slate-500'}`} title={tracker.note ?? undefined}>{tracker.note ?? 'sets Position X and Y'}</span>
                       </div>
                     )}
-                {tracker?.note && <p className="text-[10.5px] leading-snug text-slate-400">{tracker.note}</p>}
                 {!titleDef && !item.icon && (
                   <>
                     <LookChoice

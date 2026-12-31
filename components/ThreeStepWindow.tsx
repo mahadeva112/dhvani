@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ListOrdered, Loader2, Pencil } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { Select, languageOptions } from './Select';
+import { StableLabel } from './StableLabel';
 import { diffWords } from '../services/wordDiff';
 import {
   NOTE_KINDS,
@@ -324,8 +325,12 @@ export const ThreeStepWindow: React.FC<{
               {isEditing && (
                 <footer className="flex items-center gap-2 border-t border-slate-700/60 px-3 py-2">
                   <button type="button" onClick={() => void runFrom(step)} disabled={running !== null || (!draftChanged && step !== 3)} className={toolPrimaryButton}>
-                    {running === step && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                    {running === step ? (step === 3 ? 'Placing…' : `Running Step ${step + 1}…`) : RUN_LABEL[step]}
+                    <StableLabel at={running === step ? 1 : 0} className="gap-1.5">
+                      {[
+                        RUN_LABEL[step],
+                        <React.Fragment key="running"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> {step === 3 ? 'Placing…' : `Running Step ${step + 1}…`}</React.Fragment>,
+                      ]}
+                    </StableLabel>
                   </button>
                   <button
                     type="button"
@@ -343,7 +348,6 @@ export const ThreeStepWindow: React.FC<{
           );
         })}
       </div>
-      {message && <p className={`text-[12.5px] ${message.kind === 'error' ? 'text-rose-300' : 'text-emerald-300'}`}>{message.text}</p>}
     </div>
   );
 
@@ -468,7 +472,9 @@ export const ThreeStepWindow: React.FC<{
                 <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title={`${flagged} thing${flagged === 1 ? '' : 's'} to look at`} />
               ) : stepChanged(key) ? (
                 <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" title="Changed from the team's" />
-              ) : null}
+              ) : (
+                <span aria-hidden="true" className="h-1.5 w-1.5" />
+              )}
             </button>
           );
         })}
@@ -530,8 +536,11 @@ export const ThreeStepWindow: React.FC<{
       }
       footer={
         <>
-          <span className="mr-auto text-[12px] text-slate-500">
-            {tab === 'steps'
+          {/* What a run came to is told here: under the columns it shrank them, with their buttons. */}
+          <span role="status" className={`mr-auto text-[12px] ${tab === 'steps' && message ? (message.kind === 'error' ? 'text-rose-300' : 'text-emerald-300') : 'text-slate-500'}`}>
+            {tab === 'steps' && message
+              ? message.text
+              : tab === 'steps'
               ? 'Running a step again uses translation credits for that part only.'
               : tab === 'models'
                 ? 'Saved as you pick. The next 3-Step translation, and any step run again, uses them.'

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Loader2, Play, Plus, Search, Square } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { SOUND_EFFECTS } from '../services/soundEffects';
 import { CREDITS_PER_SECOND, SOUND_SECONDS, makeSound, soundEffectFile } from '../services/soundFiles';
 import { InspectorCard, InspectorRange } from './InspectorCard';
@@ -95,11 +96,10 @@ export const SoundEffectsPage: React.FC<{
           <InspectorRange label="Length" value={seconds} min={SOUND_SECONDS.min} max={SOUND_SECONDS.max} step={0.5} shown={`${seconds} s`} onChange={setSeconds} def={3} />
           <div className="flex items-center gap-2">
             <button type="button" disabled={making || !text.trim()} onClick={() => void make()} className="h-7 px-2.5 rounded-md bg-indigo-600 text-white text-[12px] hover:bg-indigo-500 disabled:opacity-40 flex items-center gap-1.5 whitespace-nowrap cursor-default">
-              {making && <Loader2 className="w-3.5 h-3.5 animate-spin" />} {making ? 'Making…' : 'Make it'}
+              <StableLabel at={making ? 1 : 0} className="gap-1.5">{['Make it', <React.Fragment key="busy"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Making…</React.Fragment>]}</StableLabel>
             </button>
-            <span className="text-[11px] text-slate-500">{seconds} s · about {credits} ElevenLabs credits</span>
+            {error ? <span role="alert" title={error} className="flex-1 min-w-0 line-clamp-2 text-[11px] leading-[14px] text-rose-300">{error}</span> : <span className="text-[11px] text-slate-500">{seconds} s · about {credits} ElevenLabs credits</span>}
           </div>
-          {error && <p role="alert" className="text-[11px] text-rose-300">{error}</p>}
         </InspectorCard>
       )}
       {made.length > 0 && !query.trim() && (

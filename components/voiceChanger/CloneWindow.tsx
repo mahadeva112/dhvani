@@ -6,6 +6,7 @@ import { reportError } from '../../services/errorPopup';
 import { CenteredPanel } from '../CenteredPanel';
 import { Select } from '../Select';
 import { toolPrimaryButton, toolSecondaryButton } from '../ToolWindow';
+import { StableLabel } from '../StableLabel';
 
 const field = 'w-full h-9 bg-slate-950/60 border border-slate-700 focus:border-indigo-500 rounded-lg px-3 text-[13px] text-slate-100 placeholder-slate-500 focus:outline-none';
 
@@ -177,8 +178,12 @@ const CloneForm: React.FC<React.ComponentProps<typeof CloneWindow>> = ({ onClose
           Cancel
         </button>
         <button type="button" onClick={() => void make()} disabled={busy || !name.trim() || samples.length === 0} className={toolPrimaryButton}>
-          {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-          {busy ? 'Making it…' : 'Make voice'}
+          <StableLabel at={busy ? 1 : 0} className="gap-2">
+            <>Make voice</>
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" /> Making it…
+            </>
+          </StableLabel>
         </button>
       </footer>
     </>

@@ -241,8 +241,9 @@ export const GatewayFields: React.FC<GatewayFieldsProps> = ({
       </div>
 
       {/* Live connection status */}
-      {status.state === 'checking' && (
-        <p className="text-xs text-slate-400 flex items-center gap-1.5">
+      {/* Its row is there when there is nothing to say: it came and went while an address was being typed */}
+      {status.state !== 'error' && (
+        <p className={`text-xs text-slate-400 flex items-center gap-1.5 ${status.state === 'checking' ? '' : 'invisible'}`} aria-hidden={status.state !== 'checking'}>
           <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
           <span>Checking the gateway...</span>
         </p>

@@ -33,6 +33,8 @@ import type { AudioSegment, BatchJob, EditedSubtitle } from '../types';
 import { arrangeV1, type ArrangeHow } from '../services/v1Arrange';
 import type { TimeMap, V1Runs } from '../services/v1Runs';
 import { V1RunsContext } from '../components/ReviewVideoPanel';
+import { aiWork } from '../services/aiWork';
+import { moved } from './shifts';
 
 /** The dub and V1 as the app keeps them, so V1's pieces can be cut, moved and trimmed here too. */
 type BenchDub = { syncBank: typeof bank; syncBaseReport: typeof report; syncEdits: SyncEdits | null; videoRuns: V1Runs | null };
@@ -97,7 +99,7 @@ const SILENT_DUB = (() => {
   return new Blob([wav.buffer], { type: 'audio/wav' });
 })();
 
-const RealTimeline: React.FC<{ total: number; dub: BenchDub; onDub: (patch: Partial<BenchDub>) => void; lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ total, dub, onDub, lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
+const RealTimeline: React.FC<{ total: number; steps: number; dub: BenchDub; onDub: (patch: Partial<BenchDub>) => void; lanes: ExtraLane[]; onDropVideo: (files: File[], time: number, track?: number) => void; tools?: React.ReactNode; transport?: React.ReactNode; trackView?: { value: TrackView; onChange: (view: TrackView) => void }; videoBridge?: VideoTimelineBridge; t: number; onSeek: (t: number) => void; leadIn: number; onLeadInChange: (s: number) => void; playing?: boolean; getLiveTime?: () => number | null }> = ({ total, steps, dub, onDub, lanes, onDropVideo, tools, transport, trackView, videoBridge, t, onSeek, leadIn, onLeadInChange, playing = false, getLiveTime }) => {
   const edits = dub.syncEdits;
   const setEdits = (syncEdits: SyncEdits | null) => onDub({ syncEdits });
   const [snapOff, setSnapOff] = useState(false);
@@ -139,6 +141,7 @@ const RealTimeline: React.FC<{ total: number; dub: BenchDub; onDub: (patch: Part
       audio={{ tracks: audioTracks, files, buffers, monitor, onMonitor: (id, patch) => setMonitor((m) => ({ ...m, [id]: { ...m[id], ...patch } as SpeakerMonitor })), onImport }}
       status={{ state: 'ready' }}
       onRetry={() => {}}
+      projectHistory={{ entries: Array.from({ length: steps }, (_, i) => ({ label: `Step ${i}`, time: i, scriptOnly: false })), at: steps - 1, labels: { undo: 'A step', redo: null }, goTo: () => {} }}
       sourceBuffer={ORIGINAL}
       total={Math.max(TOTAL, total)}
       targetLanguage="Hindi"
@@ -237,6 +240,11 @@ const Bench = () => {
     return () => setExportNav(null);
   }, []);
   const [drops, setDrops] = useState<string[]>([]);
+  // What comes and goes by itself, set by hand: benchShift.save('saving' | 'error' | 'saved'), .notice('…'), .steps(120), .ai (services/aiWork.ts).
+  const [save, setSave] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [notice, setNotice] = useState('');
+  const [steps, setSteps] = useState(1);
+  (window as unknown as { benchShift: unknown }).benchShift = { save: setSave, notice: setNotice, steps: setSteps, ai: aiWork, moved };
   const [texts, setTexts] = useState<TextItem[]>([]);
   // The Screen page: its saved state, kept here as the app keeps it on the project.
   // ?keep: what the Screen page found is kept on this computer, so a reload does not read the video again.
@@ -327,6 +335,11 @@ const Bench = () => {
       script={benchScript}
       clock={{ currentTime: t, isPlaying: playing, playbackRate: 1, getLiveTime }}
       projectName="Bench"
+      saveState={save}
+      saveMessage="The edited dub could not be rendered."
+      onRetrySave={() => setSave('saving')}
+      saveNotice={notice}
+      aiProject={project as unknown as BatchJob}
       targetLanguage="Hindi"
       captions={captions}
       captionsEdited={false}
@@ -362,7 +375,7 @@ const Bench = () => {
         if (cut !== undefined) setTrim(cut);
       }}
       renderTimeline={(lanes, onDropVideo, tools, transport, trackView, videoBridge) => REAL ? (
-        <RealTimeline total={videoTimelineEnd(inserts, Math.max(0, ...texts.map((x) => x.end)))} dub={dub} onDub={onDub} lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={seek} leadIn={leadIn} onLeadInChange={setLeadIn} playing={playing} getLiveTime={getLiveTime} />
+        <RealTimeline steps={steps} total={videoTimelineEnd(inserts, Math.max(0, ...texts.map((x) => x.end)))} dub={dub} onDub={onDub} lanes={lanes} onDropVideo={onDropVideo} tools={tools} transport={transport} trackView={trackView} videoBridge={videoBridge} t={t} onSeek={seek} leadIn={leadIn} onLeadInChange={setLeadIn} playing={playing} getLiveTime={getLiveTime} />
       ) : (
         <StandIn lanes={lanes} onDropVideo={(files) => { setDrops((d) => [...d, ...files.map((f) => f.name)]); onDropVideo(files, t); }} tools={tools} transport={transport} t={t} onSeek={seek} />
       )}

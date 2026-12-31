@@ -123,7 +123,8 @@ button.bd-cell:not(:disabled):hover { background: rgb(255 255 255 / 0.075); }
 
 /* On the first page, under the drop area; and in the header while it works */
 .bd-strip { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 14px; border-radius: 16px; border: 1px solid var(--color-edge); background: var(--color-slate-900); }
-.bd-chip { height: 30px; padding: 0 11px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgb(255 255 255 / 0.06); font-size: 12.5px; white-space: nowrap; color: var(--color-slate-100); cursor: default; }
+.bd-chip { position: relative; flex-shrink: 0; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; background: rgb(255 255 255 / 0.06); color: var(--color-slate-100); cursor: default; }
+.bd-chip-count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--color-amber-300); color: #2a1f06; font-size: 10.5px; font-weight: 650; line-height: 16px; text-align: center; }
 .bd-chip:hover { background: rgb(255 255 255 / 0.12); }
 
 @media (max-width: 1100px) {
@@ -139,3 +140,5 @@ button.bd-cell:not(:disabled):hover { background: rgb(255 255 255 / 0.075); }
   .bd-head p { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .bd-veil, .bd-win { animation: none; } .bd-foot > .done > i { transition: none; } }
+.bd-warn.held { position: sticky; bottom: 0; z-index: 2; margin-bottom: 0; background-color: #3a1d22; }
+.bd-acts + .bd-warn { margin-top: 12px !important; }

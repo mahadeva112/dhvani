@@ -171,16 +171,27 @@ export const LearnedWindow: React.FC<{
           >
             <span className={`absolute top-[3px] w-3.5 h-3.5 rounded-full bg-white transition-all ${learned?.on ?? true ? 'left-[17px]' : 'left-[3px]'}`} />
           </button>
-          <span className="min-w-0 flex-1 text-[12.5px] text-slate-400">
-            <span className="text-slate-200">Use in {language} translations.</span> Kept on this computer. 3-Step Script uses the words only.
-          </span>
+          {/* The answer to what was just pressed takes this text's place, so the list under the pointer never moves. */}
+          {message && learned ? (
+            <span role="status" className={`min-w-0 flex-1 text-[12.5px] ${message.kind === 'error' ? 'text-rose-200' : 'text-emerald-200'}`}>{message.text}</span>
+          ) : removed ? (
+            <span role="status" className="min-w-0 flex-1 flex items-center gap-2 text-[12.5px] text-slate-300">
+              <span className="min-w-0 truncate">Taken out: {removed.line}</span>
+              <button type="button" disabled={busy} onClick={() => putBack(removed)} className="cursor-default whitespace-nowrap font-medium text-indigo-300 hover:text-indigo-200">Put back</button>
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 text-[12.5px] text-slate-400">
+              <span className="text-slate-200">Use in {language} translations.</span> Kept on this computer. 3-Step Script uses the words only.
+            </span>
+          )}
           <button type="button" onClick={onClose} className={toolPrimaryButton}>Done</button>
         </>
       }
       bodyClassName="px-5 py-4"
     >
       <div className="flex flex-col gap-5">
-        {message && (
+        {/* What was done is told in the foot; here only with nothing else to show. */}
+        {message && !learned && (
           <p role="status" className={`rounded-lg px-3 py-2 text-[12.5px] ${message.kind === 'error' ? 'bg-rose-500/10 text-rose-200' : 'bg-emerald-500/10 text-emerald-200'}`}>
             {message.text}
           </p>
@@ -284,12 +295,6 @@ export const LearnedWindow: React.FC<{
                 </label>
               )}
             </div>
-            {removed && (
-              <p role="status" className="flex items-center gap-2 rounded-lg bg-slate-800/60 px-3 py-1.5 text-[12.5px] text-slate-300">
-                <span className="min-w-0 flex-1 truncate">Taken out: {removed.line}</span>
-                <button type="button" disabled={busy} onClick={() => putBack(removed)} className="cursor-default whitespace-nowrap font-medium text-indigo-300 hover:text-indigo-200">Put back</button>
-              </p>
-            )}
             {pairs.length === 0 ? (
               <p className="text-[13px] text-slate-400">No {language} sentences yet.</p>
             ) : found.length === 0 ? (

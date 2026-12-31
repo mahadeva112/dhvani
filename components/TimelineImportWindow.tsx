@@ -139,11 +139,11 @@ export const TimelineImportWindow: React.FC<{
           {made.timeline.left.length > 0 && <p className="text-[12px] text-slate-400">Not brought in: {made.timeline.left.join(', ')}.</p>}
         </>
       )}
-      {error && <p role="alert" className="text-[12px] text-rose-300">{error}</p>}
+      {error && !made && <p role="alert" className="text-[12px] text-rose-300">{error}</p>}
       {made && (
         <div className="flex items-center gap-2 pt-1">
           {missing.length > 0 && <button type="button" disabled={working} onClick={() => fileInput.current?.click()} className={`${button} border border-[#2a2c32] hover:bg-white/5`}>Choose the missing files…</button>}
-          <span className="flex-1" />
+          <span className="flex-1 min-w-0">{error && <span role="alert" className="line-clamp-2 text-[12px] leading-[17px] text-rose-300" title={error}>{error}</span>}</span>
           <button type="button" disabled={working || missing.length === wanted.length} onClick={() => void make()} className={`${button} bg-indigo-600 text-white hover:bg-indigo-500 flex items-center gap-1.5`}>
             {working && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {missing.length ? 'Make it without them' : 'Make the timeline'}

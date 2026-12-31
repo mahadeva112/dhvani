@@ -21,6 +21,7 @@ import {
 } from '../services/indicTransliteration';
 import { polishIndicDialogueWithAI } from '../services/geminiService';
 import { PhoneticSpellings } from './review/PhoneticTextarea';
+import { StableLabel } from './StableLabel';
 import { usePhoneticTyping } from './review/usePhoneticTyping';
 
 export interface PhoneticSmartTextareaProps {
@@ -121,6 +122,11 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
     return () => watch.disconnect();
   }, [autoGrow, value, fontSize]);
 
+  // Convert all is for words left in English: not the one still being typed, whose letters turn at its end.
+  const [, look] = useState(0);
+  const typedAt = textareaRef.current && document.activeElement === textareaRef.current ? textareaRef.current.selectionStart : null;
+  const leftInEnglish = hasEnglishWords(typedAt === null ? value : value.slice(0, typedAt).replace(/[a-zA-Z]+$/, '') + value.slice(typedAt).replace(/^[a-zA-Z]+/, ''));
+
   const langConfig = getIndicLanguageConfig(language);
   const scriptPalette = SCRIPT_PALETTES[langConfig.script] || SCRIPT_PALETTES.Devanagari;
 
@@ -210,8 +216,9 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
 
   return (
     <div className="relative group/phonetic flex flex-col gap-1">
-      {bare && isPhoneticOn && hasEnglishWords(value) && (
-        <div className="flex justify-end text-[11px]">
+      {/* Over the line's foot, taking no room: it comes and goes while typing, and the lines stay where they are. */}
+      {bare && isPhoneticOn && leftInEnglish && (
+        <div className="hidden group-focus-within/phonetic:block absolute right-0 top-full z-20 mt-0.5 rounded-md bg-slate-900 text-[11px] shadow-md shadow-black/40">
           <button
             type="button"
             onClick={handleConvertEntireText}
@@ -269,22 +276,18 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
               disabled={isPolishingAI || !value}
               className="h-6 px-2 rounded-md flex items-center gap-1 font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50 transition-colors cursor-default"
             >
-              {isPolishingAI ? (
-                <>
-                  <Loader2 className="w-3 h-3 animate-spin" /> Polishing…
-                </>
-              ) : (
-                'Polish this line'
-              )}
+              <StableLabel at={isPolishingAI ? 1 : 0} className="gap-1">
+                {['Polish this line', <React.Fragment key="busy"><Loader2 className="w-3 h-3 animate-spin" /> Polishing…</React.Fragment>]}
+              </StableLabel>
             </button>
           )}
 
-          {isPhoneticOn && hasEnglishWords(value) && (
+          {isPhoneticOn && (
             <button
               type="button"
               onClick={handleConvertEntireText}
-              disabled={isConverting}
-              className="h-6 px-2 rounded-md border border-edge flex items-center gap-1 font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-default"
+              disabled={isConverting || !leftInEnglish}
+              className="disabled:opacity-40 h-6 px-2 rounded-md border border-edge flex items-center gap-1 font-medium text-slate-300 hover:text-slate-100 hover:bg-slate-800 transition-colors cursor-default"
               title="Turn every English-letter word in this cue into the script"
             >
               <Languages className="w-3 h-3" />
@@ -379,7 +382,10 @@ export const PhoneticSmartTextarea: React.FC<PhoneticSmartTextareaProps> = ({
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onKeyUp={(e) => phonetic.onKeyUp(e)}
-          onBlur={() => phonetic.leave()}
+          onBlur={() => {
+            phonetic.leave();
+            look((n) => n + 1);
+          }}
           rows={rows}
           style={fontSize ? { fontSize: `${fontSize}px` } : undefined}
           placeholder={

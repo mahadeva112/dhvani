@@ -15,6 +15,7 @@ import { takeIsIn } from '../services/voiceChangeService';
 import type { RetakeVoiceProgress } from '../services/changedVoices';
 import { readRetakePlacement, writeRetakePlacement } from '../services/retakePlacement';
 import { SpeakerPicker } from './SpeakerPanel';
+import { StableLabel } from './StableLabel';
 import type { SpeakerSummary } from '../services/speakers';
 import { takeDiff } from '../services/takeDiff';
 import { tokenTimes, wordsOfPart, type LinePart } from '../services/takeParts';
@@ -118,21 +119,22 @@ const SlotLine: React.FC<{ at: number; className?: string }> = ({ at, className 
 );
 
 /** What is wrong with the tags typed, under the words they are in. */
-const TagWarnings: React.FC<{ problems: ReturnType<typeof tagProblems>; tags: number; voiceTags: VoiceTags; example: string }> = ({ problems, tags, voiceTags, example }) => (
+const TagWarnings: React.FC<{ problems: ReturnType<typeof tagProblems>; tags: number; voiceTags: VoiceTags; example: string }> = ({ problems, tags, voiceTags, example }) => {
+  const foreign = problems.foreign.length > 0 ? `Tags work in English: [${problems.foreign[0]}] may be read aloud. Write it as an English tag, such as [${example}].` : '';
+  return (
   <>
-    {problems.unclosed && <p className="mt-1 text-rose-300">A tag is not closed: add ] so the voice does not read it aloud.</p>}
-    {problems.foreign.length > 0 && (
-      <p className="mt-1 text-amber-300">
-        Tags work in English: [{problems.foreign[0]}] may be read aloud. Write it as an English tag, such as [{example}].
-      </p>
-    )}
+    {/* Its line is always there: one shows at every [ typed and goes at its ], and must not move what is under it. */}
+    <p role="status" className={`mt-1 min-h-[1lh] truncate ${problems.unclosed ? 'text-rose-300' : 'text-amber-300'}`} title={foreign || undefined}>
+      {problems.unclosed ? 'A tag is not closed: add ] so the voice does not read it aloud.' : foreign}
+    </p>
     {tags > 0 && !voiceTags.on && (
       <p className="mt-1 flex items-start gap-1.5 text-amber-300">
         <AlertTriangle className="w-3.5 h-3.5 mt-px shrink-0" /> {voiceTags.note} The tags are left out of these takes.
       </p>
     )}
   </>
-);
+  );
+};
 
 /** How a take fits, short enough for its column; the whole of it is in the tooltip. */
 const fitWord = (fit: TakeFit, best: boolean) =>
@@ -950,6 +952,10 @@ export const TakesPanel: React.FC<{
                   </span>
                 )}
                 <span className="ml-auto -mr-2 flex items-center">
+                  {/* Its place is kept: it shows at the first letter typed. */}
+                  <button type="button" onClick={() => setDraft(unit.text)} className={`${ghost} ${reworded ? '' : 'invisible'}`}>
+                    <RotateCcw className="w-3.5 h-3.5" /> Undo edit
+                  </button>
                   {onSuggestWording && (
                     <button
                       type="button"
@@ -960,12 +966,13 @@ export const TakesPanel: React.FC<{
                       className={ghost}
                     >
                       {wordings.kind === 'working' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Pencil className="w-3.5 h-3.5" />}
-                      {wordings.kind === 'ready' ? 'Suggest others' : 'Suggest wording'} · {WORDING_LABEL[wordingDirection]}
-                    </button>
-                  )}
-                  {reworded && (
-                    <button type="button" onClick={() => setDraft(unit.text)} className={ghost}>
-                      <RotateCcw className="w-3.5 h-3.5" /> Undo edit
+                      <StableLabel at={wordings.kind === 'ready' ? 1 : 0} align="end">
+                        {['Suggest wording', 'Suggest others']}
+                      </StableLabel>
+                      ·
+                      <StableLabel at={wordingDirection === 'shorter' ? 0 : wordingDirection === 'longer' ? 1 : 2} align="start">
+                        {[WORDING_LABEL.shorter, WORDING_LABEL.longer, WORDING_LABEL.same]}
+                      </StableLabel>
                     </button>
                   )}
                 </span>

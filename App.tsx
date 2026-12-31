@@ -553,6 +553,7 @@ import { ClickupExpertWindow } from './components/ClickupExpertWindow';
 import { ArchiveWindow, OPEN_ARCHIVE_EVENT, type ArchiveActions } from './components/ArchiveWindow';
 import { saveScriptWord } from './components/review/ScriptTableView';
 import { ArchiveNotice } from './components/ArchiveNotice';
+import { PageNote, PageNotes } from './components/FloatingNotes';
 import { loadPassagePause } from './components/review/passages';
 import type { TranscriptExportResult, TranscriptFormat } from './components/TranscriptExportMenu';
 import { OpenProjectJsonPanel, type PendingProjectJson } from './components/OpenProjectJsonPanel';
@@ -1164,6 +1165,8 @@ export default function App() {
   const [isCancellingSync, setIsCancellingSync] = useState(false);
   // Why a project's last dub came out in another format than the one chosen in Audio quality.
   const [dubQualityNotices, setDubQualityNotices] = useState<Record<string, string | null>>({});
+  /** The setup problem whose note the user put away; another one shows again. */
+  const [hiddenIssue, setHiddenIssue] = useState<string | null>(null);
   /** The last save to this computer that failed, until one succeeds or the user closes the notice. */
   const [saveFailure, setSaveFailure] = useState<{ jobId: string; message: string } | null>(null);
   /** Projects on this computer that could not be read at start: left on disk untouched, the rest opened. */
@@ -9837,6 +9840,113 @@ export default function App() {
         onCancel={() => setPendingScriptUpdate(null)}
       />
 
+      {/* What the app has to say comes over the page's corner, never in a row of its own: that moved the whole page (2026-12-31).
+          Before the header, so what drops from the header lies over them. */}
+      <PageNotes>
+      {/*
+        Setup banner: a missing key or a stopped backend is a configuration
+        problem, so say so up front rather than failing on the first upload.
+      */}
+      {backendChecked && !needsSetup && backendIssue && hiddenIssue !== backendIssue.title && (
+        <PageNote tone="amber">
+          <AlertTriangle data-note-mark="" className="w-4 h-4 shrink-0 self-start mt-0.5" />
+          <p className="min-w-0 flex-[1_1_80%] text-slate-200 leading-snug">
+            <span className="font-semibold">{backendIssue.title}</span>{' '}
+            <span className="text-slate-400">{backendIssue.detail}</span>
+          </p>
+          {backendSettings?.canSaveKeys && backendHealth && (!backendHealth.elevenLabsConfigured || !backendHealth.geminiConfigured) && (
+            <button
+              type="button"
+              onClick={() => setIsApiSettingsOpen(true)}
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-semibold cursor-default"
+            >
+              Add keys
+            </button>
+          )}
+          <button type="button" onClick={() => setHiddenIssue(backendIssue.title)} className="shrink-0 px-2 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs cursor-default">
+            Dismiss
+          </button>
+        </PageNote>
+      )}
+
+      {/* Projects that could not be read at start: still on this computer, nothing deleted; the rest are open as usual. */}
+      {unreadableProjects.length > 0 && (
+        <PageNote tone="amber">
+          <AlertTriangle data-note-mark="" className="w-4 h-4 shrink-0 self-start mt-0.5" />
+          <p className="min-w-0 flex-[1_1_80%] text-slate-200 leading-snug">
+            <span className="font-semibold">
+              {unreadableProjects.length === 1 ? '1 project' : `${unreadableProjects.length} projects`} could not be opened.
+            </span>{' '}
+            <span className="text-slate-400">
+              {unreadableProjects.length === 1 ? 'It is' : 'They are'} still on this computer and nothing was deleted; your other projects are here as usual.
+            </span>
+          </p>
+          <button
+            type="button"
+            onClick={() => setUnreadableProjects([])}
+            className="shrink-0 px-2 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs cursor-default"
+          >
+            Dismiss
+          </button>
+        </PageNote>
+      )}
+
+      {/* A save to this computer failed: the work is only in this window until one succeeds. */}
+      {saveFailure && (
+        <PageNote tone="rose">
+          <AlertTriangle data-note-mark="" className="w-4 h-4 shrink-0 self-start mt-0.5" />
+          <p className="min-w-0 flex-[1_1_80%] text-slate-200 leading-snug">
+            <span className="font-semibold">
+              {queue.find((j) => j.id === saveFailure.jobId)?.file?.name || 'This project'} could not be saved.
+            </span>{' '}
+            <span className="text-slate-400">{saveFailure.message} Until it saves, closing Dhvani loses the latest changes.</span>
+          </p>
+          <button
+            type="button"
+            onClick={retrySave}
+            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-400 hover:bg-rose-300 text-rose-950 text-xs font-semibold cursor-default"
+          >
+            <RefreshCw className="w-3.5 h-3.5" /> Save again
+          </button>
+          <button
+            type="button"
+            onClick={() => setSaveFailure(null)}
+            className="shrink-0 px-2 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs cursor-default"
+          >
+            Dismiss
+          </button>
+        </PageNote>
+      )}
+
+      {/* Transcription/translation job warning that did not lose any work */}
+      {activeJob?.translationWarning && (
+        <PageNote tone="sky" role="status">
+          <AlertTriangle data-note-mark="" className="w-4 h-4 shrink-0 self-start mt-0.5" />
+          <p className="min-w-0 flex-[1_1_70%] text-slate-200 leading-snug">{activeJob.translationWarning}</p>
+          {(activeJob.untranslatedCueIds?.length ?? 0) > 0 && (
+            <button
+              type="button"
+              onClick={handleTranslateMissing}
+              disabled={isTranslatingLanguage}
+              className="shrink-0 -my-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium cursor-default inline-flex items-center gap-1.5"
+            >
+              <Languages className="w-3.5 h-3.5" />
+              {isTranslatingLanguage ? 'Translating…' : `Translate ${activeJob.untranslatedCueIds!.length} missed line(s)`}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => updateJob(activeJob.id, { translationWarning: null })}
+            className="shrink-0 -my-1 w-7 h-7 inline-flex items-center justify-center rounded-lg text-sky-300 hover:text-white hover:bg-sky-900/60 cursor-default"
+            aria-label="Hide this note"
+            title="Hide this note"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </PageNote>
+      )}
+      </PageNotes>
+
       {/* Streamlined Clean Header */}
       <ProHeader
         agentChip={
@@ -9958,118 +10068,6 @@ export default function App() {
             setPendingVoiceEngine(null);
           }}
         />
-      )}
-
-      {/*
-        Setup banner: a missing key or a stopped backend is a configuration
-        problem, so say so up front rather than failing on the first upload.
-      */}
-      {backendChecked && !needsSetup && backendIssue && (
-        <div
-          className="px-4 sm:px-6 lg:px-8 py-2.5 bg-amber-500/10 border-b border-amber-500/30 text-xs sm:text-[13px] flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2"
-          role="alert"
-        >
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-          <p className="min-w-0 flex-1 text-slate-200 leading-snug">
-            <span className="font-semibold">{backendIssue.title}</span>{' '}
-            <span className="text-slate-400">{backendIssue.detail}</span>
-          </p>
-          {backendSettings?.canSaveKeys && backendHealth && (!backendHealth.elevenLabsConfigured || !backendHealth.geminiConfigured) && (
-            <button
-              type="button"
-              onClick={() => setIsApiSettingsOpen(true)}
-              className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-amber-950 text-xs font-semibold cursor-default"
-            >
-              Add keys
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Projects that could not be read at start: still on this computer, nothing deleted; the rest are open as usual. */}
-      {unreadableProjects.length > 0 && (
-        <div
-          className="px-4 sm:px-6 lg:px-8 py-2.5 bg-amber-500/10 border-b border-amber-500/30 text-xs sm:text-[13px] flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2"
-          role="alert"
-        >
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-          <p className="min-w-0 flex-1 text-slate-200 leading-snug">
-            <span className="font-semibold">
-              {unreadableProjects.length === 1 ? '1 project' : `${unreadableProjects.length} projects`} could not be opened.
-            </span>{' '}
-            <span className="text-slate-400">
-              {unreadableProjects.length === 1 ? 'It is' : 'They are'} still on this computer and nothing was deleted; your other projects are here as usual.
-            </span>
-          </p>
-          <button
-            type="button"
-            onClick={() => setUnreadableProjects([])}
-            className="shrink-0 px-2 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs cursor-default"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* A save to this computer failed: the work is only in this window until one succeeds. */}
-      {saveFailure && (
-        <div
-          className="px-4 sm:px-6 lg:px-8 py-2.5 bg-rose-500/10 border-b border-rose-500/30 text-xs sm:text-[13px] flex flex-wrap sm:flex-nowrap items-center gap-x-3 gap-y-2"
-          role="alert"
-        >
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
-          <p className="min-w-0 flex-1 text-slate-200 leading-snug">
-            <span className="font-semibold">
-              {queue.find((j) => j.id === saveFailure.jobId)?.file?.name || 'This project'} could not be saved.
-            </span>{' '}
-            <span className="text-slate-400">{saveFailure.message} Until it saves, closing Dhvani loses the latest changes.</span>
-          </p>
-          <button
-            type="button"
-            onClick={retrySave}
-            className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-400 hover:bg-rose-300 text-rose-950 text-xs font-semibold cursor-default"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Save again
-          </button>
-          <button
-            type="button"
-            onClick={() => setSaveFailure(null)}
-            className="shrink-0 px-2 py-1.5 rounded-lg text-slate-400 hover:text-slate-200 text-xs cursor-default"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Transcription/translation job warning that did not lose any work */}
-      {activeJob?.translationWarning && (
-        <div
-          className="mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-3 rounded-2xl bg-sky-950/60 border border-sky-700/70 text-sky-100 text-xs sm:text-sm flex items-start gap-3"
-          role="status"
-        >
-          <AlertTriangle className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-          <p className="min-w-0 flex-1 leading-relaxed">{activeJob.translationWarning}</p>
-          {(activeJob.untranslatedCueIds?.length ?? 0) > 0 && (
-            <button
-              type="button"
-              onClick={handleTranslateMissing}
-              disabled={isTranslatingLanguage}
-              className="shrink-0 -my-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium cursor-default inline-flex items-center gap-1.5"
-            >
-              <Languages className="w-3.5 h-3.5" />
-              {isTranslatingLanguage ? 'Translating…' : `Translate ${activeJob.untranslatedCueIds!.length} missed line(s)`}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => updateJob(activeJob.id, { translationWarning: null })}
-            className="shrink-0 -my-1 w-7 h-7 inline-flex items-center justify-center rounded-lg text-sky-300 hover:text-white hover:bg-sky-900/60 cursor-default"
-            aria-label="Hide this note"
-            title="Hide this note"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
       )}
 
       {/* Main Express Dubbing Studio */}

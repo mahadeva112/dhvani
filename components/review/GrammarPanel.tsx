@@ -223,15 +223,6 @@ export function GrammarPanel({
       </div>
 
       <div ref={list} className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-3 space-y-2.5">
-        {running && (
-          <div className="flex items-center gap-2 px-1 py-2 text-xs text-slate-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span className="flex-1">Your text model is reading the lines.</span>
-            <button type="button" onClick={onStop} className="underline hover:text-slate-200 cursor-default">
-              Stop
-            </button>
-          </div>
-        )}
         {error && <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">{error}</div>}
         {!running && !error && unread > 0 && (
           <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-200">
@@ -301,6 +292,17 @@ export function GrammarPanel({
           );
         })}
       </div>
+
+      {/* Under the cards, not over them: they stay where they are when the reading ends. */}
+      {running && (
+        <div className="flex items-center gap-2 px-4 py-2.5 border-t border-edge text-xs text-slate-400">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          <span className="flex-1">Your text model is reading the lines.</span>
+          <button type="button" onClick={onStop} className="underline hover:text-slate-200 cursor-default">
+            Stop
+          </button>
+        </div>
+      )}
 
       {open.length > 0 && (
         <div className="px-4 py-3 border-t border-edge flex gap-2">

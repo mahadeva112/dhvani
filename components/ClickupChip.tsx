@@ -20,6 +20,7 @@ import {
   type ProjectClickup,
 } from '../services/clickup';
 import type { BatchJob } from '../types';
+import { StableLabel } from './StableLabel';
 
 /*
  * The ClickUp task panel (Mock C, 2026-12-13), opened from the header's
@@ -141,7 +142,8 @@ export const ClickupPanel: React.FC<{ job: BatchJob; anchor: HTMLElement | null;
 
           <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3.5">
             {task === null && !error && (
-              <p className="flex items-center gap-2 text-[12.5px] text-slate-400">
+              // As tall as what comes in its place, so the link buttons under it stay.
+              <p className="min-h-[164px] flex items-center justify-center gap-2 text-[12.5px] text-slate-400">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Reading the task…
               </p>
             )}
@@ -225,7 +227,15 @@ export const ClickupPanel: React.FC<{ job: BatchJob; anchor: HTMLElement | null;
           </div>
 
           <div className="px-4 py-3 border-t border-slate-800 bg-slate-950/40">
-            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Log to ClickUp</p>
+            <p className="flex items-center gap-2 mb-1">
+              <span className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Log to ClickUp</span>
+              {/* On the heading's row: under the button it lifted the whole foot */}
+              {error && (
+                <span role="alert" className="min-w-0 flex items-center gap-1 text-[12px] text-rose-300" title={error}>
+                  <TriangleAlert className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">{error}</span>
+                </span>
+              )}
+            </p>
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -246,15 +256,17 @@ export const ClickupPanel: React.FC<{ job: BatchJob; anchor: HTMLElement | null;
                 disabled={busy || (!text.trim() && moveTo === KEEP) || !task}
                 className="h-9 px-3.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-default shrink-0"
               >
-                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : logged ? <Check className="w-3.5 h-3.5" /> : null}
-                {logged ? 'Logged' : 'Log to ClickUp'}
+                <StableLabel at={busy ? 1 : logged ? 2 : 0} className="gap-1.5">
+                  <>Log to ClickUp</>
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> {logged ? 'Logged' : 'Log to ClickUp'}
+                  </>
+                  <>
+                    <Check className="w-3.5 h-3.5" /> Logged
+                  </>
+                </StableLabel>
               </button>
             </div>
-            {error && (
-              <p className="mt-2 flex items-start gap-1.5 text-[12px] text-rose-300">
-                <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" /> {error}
-              </p>
-            )}
           </div>
         </AnchoredPopover>
       )}

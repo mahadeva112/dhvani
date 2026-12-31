@@ -669,6 +669,8 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
   // A line the user may leave as it is: too long, ending early, or off its trim.
   const flagged = unit.status === 'long' || unit.status === 'short' || wantsChange(unit);
   const draftFit = state.kind === 'draft' ? fitOf(state.text, unit, cps) : null;
+  /** The suggested wording in the box, while it is as suggested. */
+  const pickedOption = state.kind === 'draft' && state.suggested ? state.options?.find((o) => o.text === state.text) : undefined;
   const changed = state.kind === 'draft' && state.text.trim() !== '' && state.text.trim() !== unit.text.trim();
   const want = unit.wantSeconds;
   const draftBadge = !draftFit
@@ -723,7 +725,8 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
       )}
 
       {state.kind === 'working' && (
-        <div role="status" className="mt-2 flex flex-wrap items-center gap-2 min-h-7 text-xs text-slate-300">
+        // About as tall as the answer will be, so what is under it moves once, at the click, and not again when it comes.
+        <div role="status" className={`mt-2 flex flex-wrap content-start items-center gap-2 rounded-lg border border-edge bg-slate-950/60 p-2.5 text-xs text-slate-300 ${state.count > 1 ? 'min-h-[18rem]' : 'min-h-[9.5rem]'}`}>
           <Loader2 className="w-3.5 h-3.5 text-cyan-300 animate-spin" /> Asking the text model for{' '}
           {state.count > 1 ? `${state.count} ${kind} wordings` : `a${kind === 'other' ? 'n' : ''} ${kind} wording`}…
           <button type="button" onClick={onStop} className="ml-1 h-6 px-2 rounded-md border border-edge hover:bg-slate-800 text-[11.5px] text-slate-400 cursor-default">
@@ -764,9 +767,13 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
                       </span>
                       <span className="flex-1 min-w-0">
                         <WordingDiff from={unit.text} to={option.text} />
-                        {option.backTranslation && (
-                          <span className="block mt-0.5 text-[11.5px] text-slate-500 leading-snug" title="This wording translated back into English, without the original line in view">
-                            Says: {option.backTranslation}
+                        {/* Its line is there while the meaning is checked, so the answer moves nothing. */}
+                        {(option.checking || option.backTranslation || option.issues) && (
+                          <span
+                            className="block mt-0.5 min-h-[1lh] truncate text-[11.5px] text-slate-500 leading-snug"
+                            title={option.backTranslation && `This wording translated back into English, without the original line in view: ${option.backTranslation}`}
+                          >
+                            {option.backTranslation && `Says: ${option.backTranslation}`}
                           </span>
                         )}
                       </span>
@@ -799,16 +806,16 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
               : state.suggested
                 ? `Suggested ${kind === 'other' ? '' : `${kind} `}line`
                 : 'Your wording'}
+            {/* Beside the label, on its line: the box and its buttons stay put while the meaning is checked. */}
+            {pickedOption?.checking && (
+              <span role="status" className="float-right flex items-center gap-1.5 normal-case tracking-normal font-normal text-[11.5px] leading-[1.35] text-slate-500">
+                <Loader2 className="w-3 h-3 animate-spin" /> Checking the meaning against the original…
+              </span>
+            )}
           </label>
-          {state.suggested && state.issues && <MeaningWarning issues={state.issues} />}
-          {state.suggested && state.options?.find((o) => o.text === state.text)?.checking && (
-            <p role="status" className="mb-1 flex items-center gap-1.5 text-[11.5px] text-slate-500 leading-snug">
-              <Loader2 className="w-3 h-3 animate-spin" /> Checking the meaning against the original…
-            </p>
-          )}
-          {state.suggested && (!state.options || state.options.length < 2) && state.options?.find((o) => o.text === state.text)?.backTranslation && (
-            <p className="mb-1 text-[11.5px] text-slate-500 leading-snug" title="This wording translated back into English, without the original line in view">
-              Says: {state.options.find((o) => o.text === state.text)?.backTranslation}
+          {pickedOption && (state.options?.length ?? 0) < 2 && (pickedOption.checking || pickedOption.backTranslation || pickedOption.issues) && (
+            <p className="mb-1 min-h-[1lh] truncate text-[11.5px] text-slate-500 leading-snug" title={pickedOption.backTranslation && `This wording translated back into English, without the original line in view: ${pickedOption.backTranslation}`}>
+              {pickedOption.backTranslation && `Says: ${pickedOption.backTranslation}`}
             </p>
           )}
           <PhoneticTextarea
@@ -853,6 +860,12 @@ export const LineFixControls: React.FC<LineFixControlsProps> = ({
               {draftBadge.text}
             </span>
           </div>
+          {/* Under the buttons: it comes with the check's answer, when the hand is on its way to Use this line. */}
+          {state.suggested && state.issues && (
+            <div className="mt-2 -mb-1.5">
+              <MeaningWarning issues={state.issues} />
+            </div>
+          )}
         </div>
       )}
 

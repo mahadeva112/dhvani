@@ -390,7 +390,8 @@ export const UpdateLogo: React.FC<{ busy?: boolean }> = ({ busy = false }) => {
   const version = state?.version ?? null;
   const ready = Boolean(api && version && state?.sideBySide && state.status === 'downloaded');
   const logo = <img src="./icon-192.png" alt="" aria-hidden="true" draggable={false} className="w-7 h-7 shrink-0" />;
-  if (!ready || !api || !version) return logo;
+  // In the button's box from the start: an update that is ready does not move the project's name beside it.
+  if (!ready || !api || !version) return <span className="block w-8 h-8 shrink-0">{logo}</span>;
 
   const showDot = later !== version;
   const notNow = () => {
@@ -1051,7 +1052,8 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                 )}
               </div>
 
-              {upToDate && (
+              {/* Both stay while it looks again, so the window keeps its height */}
+              {(upToDate || checking) && (
                 <p className="flex items-start gap-2.5 text-[12.5px] leading-relaxed text-slate-400">
                   <Clock className="w-3.5 h-3.5 mt-[3px] shrink-0 text-slate-500" aria-hidden="true" />
                   Dhvani looks for updates by itself when it opens and every {sideBySide ? 'half hour' : 'few hours'}, and tells you when one is ready.
@@ -1087,7 +1089,7 @@ export const UpdateControl: React.FC<{ busy?: boolean }> = ({ busy = false }) =>
                 </div>
               )}
 
-              {upToDate && goBackVersion && api.goBack && (
+              {(upToDate || checking) && goBackVersion && api.goBack && (
                 <p className="flex items-center gap-2 text-[12px] text-slate-400">
                   <Undo2 className="w-3.5 h-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                   Something wrong since the update?

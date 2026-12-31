@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, Ear, Lock, Plus, Tag, X } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { addTag, PERFORMANCE_TAGS, removeTag, tagsInLine, type ExpressionLine } from '../services/expressionPrep';
 
 /**
@@ -99,11 +100,18 @@ export const ExpressionPrepChip: React.FC<{ view: ExpressionPrepView }> = ({ vie
         }
       >
         <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-400/30 border-t-indigo-300 animate-spin" aria-hidden="true" />
-        <span>{updatingOnly ? 'Updating tags' : 'Hearing tags'}</span>
-        <span className="font-mono tabular-nums text-[11px] text-indigo-200/80">
-          {linesHeard}/{view.lines} lines
+        {/* Short of room, the ring and the count say it; the rest is in the tip */}
+        <span className="hidden @min-[17rem]:inline">
+          <StableLabel at={updatingOnly ? 1 : 0} align="start">
+            {['Hearing tags', 'Updating tags']}
+          </StableLabel>
         </span>
-        <span className="font-mono tabular-nums text-[11px] text-slate-400">{seconds}s</span>
+        {/* Room for the numbers at their longest, so × stays under the pointer as they grow. */}
+        <span className="font-mono tabular-nums text-[11px] text-right text-indigo-200/80" style={{ minWidth: `${2 * String(view.lines).length + 1}ch` }}>
+          {linesHeard}/{view.lines}
+        </span>
+        <span className="hidden @min-[17rem]:inline font-mono text-[11px] text-indigo-200/80">lines</span>
+        <span className="hidden @min-[17rem]:inline min-w-[4ch] text-right font-mono tabular-nums text-[11px] text-slate-400">{seconds}s</span>
         <button
           type="button"
           onClick={view.onCancel}
@@ -133,8 +141,8 @@ export const ExpressionPrepChip: React.FC<{ view: ExpressionPrepView }> = ({ vie
         aria-label={`${label}: start`}
       >
         <Ear className="w-3.5 h-3.5" />
-        <span>{label}</span>
-        <span className="font-mono tabular-nums text-[11px] text-indigo-200/80">{view.linesLeft} lines</span>
+        <span className="hidden @min-[17rem]:inline">{label}</span>
+        <span className="hidden @min-[17rem]:inline font-mono tabular-nums text-[11px] text-indigo-200/80">{view.linesLeft} lines</span>
         <span className="h-5 px-2 rounded-full bg-indigo-500 text-white text-[11px] font-semibold flex items-center">Start</span>
       </button>
     );

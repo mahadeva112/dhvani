@@ -154,6 +154,7 @@ import {
 import { MAX_SPEAKER_DB, MIN_SPEAKER_DB, silencedSpeakers, type SpeakerMonitor } from '../services/speakerLevels';
 import { drawTogether, sizeChanged } from './drawTogether';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
+import { SaveFault, SaveSlot, useToldSave } from './StableLabel';
 import { PageScrollLock } from './usePageScrollLock';
 import { CenteredPanel } from './CenteredPanel';
 import { clipCount, duplicateTrack, emptyTracks, pickTracks, withoutTracks } from '../services/trackActions';
@@ -1918,7 +1919,7 @@ export interface VideoTimelineBridge {
   /** Trim mode's cut, drawn over every track while it is on. */
   trimLine?: TrimLineStore | null;
   /** A track of its own under all the others, always in sight (an AI app's work): its height for the seconds on screen. */
-  foot?: { head: React.ReactNode; height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
+  foot?: { height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
   /** Where the MP4 ends on the timeline, for a song made to end with it. */
   endAt?: number;
   /** The volume lines of the dub and of the Original, which are the mix's; a sound track keeps its own. */
@@ -2676,6 +2677,21 @@ export const SyncEditTimeline: React.FC<{
     read();
     const watch = new ResizeObserver(read);
     watch.observe(box);
+    watch.observe(root);
+    return () => watch.disconnect();
+  }, [compactVideo]);
+  /**
+   * How tight the bar is, by the timeline's own width and not the window's: the mixer beside it takes some. 1: one row
+   * with a shorter slider; 2: too narrow for one row, so the zoom always has the second.
+   */
+  const [barTight, setBarTight] = useState<0 | 1 | 2>(0);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!compactVideo || !root) return;
+    const read = () => setBarTight(root.offsetWidth < 880 ? 2 : root.offsetWidth < 1130 ? 1 : 0);
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(read);
     watch.observe(root);
     return () => watch.disconnect();
   }, [compactVideo]);
@@ -7062,16 +7078,20 @@ export const SyncEditTimeline: React.FC<{
       {lineFields(dubLinePicked, false)}
     </span>
   );
+  const toldSave = useToldSave(status.state === 'ready' ? 'saved' : status.state === 'error' ? 'error' : 'saving');
   const statusFoot = (
-    <footer className="h-[24px] shrink-0 flex items-center gap-4 px-3 border-t border-black/50 bg-slate-900 text-[11px] text-slate-400 whitespace-nowrap">
+    <footer className={`h-[24px] shrink-0 flex items-center gap-4 px-3 border-t border-black/50 text-[11px] text-slate-400 whitespace-nowrap ${toldSave === 'error' ? 'bg-rose-900' : 'bg-slate-900'}`}>
       <span className={snap ? 'text-slate-300' : 'text-slate-500'}>Snap {snap ? 'on' : 'off'}</span>
-      {(current || group.length > 1) && <span className="text-slate-500">Right-click for more</span>}
-      <span className="flex-1" />
-      {status.state === 'pending' || status.state === 'rendering' ? (
-        <span className="flex items-center gap-1 text-slate-300"><Loader2 className="w-3 h-3 animate-spin" /> {live ? 'Playing live · saving…' : 'Saving…'}</span>
-      ) : status.state === 'error' ? null : (
-        <span className="flex items-center gap-1 text-emerald-300/90" title="Saved: the audio is up to date with your edits"><Check className="w-3 h-3" /> Saved</span>
+      {fullTools && dubOverlaps.length > 0 && (
+        <span className="font-semibold text-rose-300" title="Lines playing over each other, marked red on the lane. Both are heard there.">
+          {dubOverlaps.length} overlap{dubOverlaps.length === 1 ? '' : 's'}
+        </span>
       )}
+      {toldSave !== 'error' && (current || group.length > 1) && <span className="text-slate-500">Right-click for more</span>}
+      <span className="flex-1 min-w-0 flex">
+        {toldSave === 'error' ? <SaveFault message={status.message} onRetry={onRetry} /> : status.notice && !toast ? <span role="status" className="min-w-0 truncate text-amber-300" title={status.notice}>{status.notice}</span> : null}
+      </span>
+      <SaveSlot told={toldSave} message={status.message} onRetry={onRetry} />
     </footer>
   );
   const pickedLineBar = compactVideo ? (
@@ -7123,7 +7143,7 @@ export const SyncEditTimeline: React.FC<{
     >
       {/* One row: the title, the tools, and on the right whether the audio has caught up, Reset and Done. Names and shortcuts show on hover.
           Edit timing (Mock C, 2026-12-11): a DaVinci bar, the playhead's timecode large at its left, the tools in small strips. */}
-      <div className={`relative z-40 shrink-0 items-center ${compactVideo ? 've-bar grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2' : 'et-bar grid grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1fr)] gap-2 min-h-[38px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
+      <div data-tight={compactVideo && barTight ? barTight : undefined} className={`relative z-40 shrink-0 items-center ${compactVideo ? 've-bar grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2' : 'et-bar grid grid-cols-[minmax(max-content,1fr)_auto_minmax(0,1fr)] gap-2 min-h-[38px] px-2 py-1 bg-slate-900 border-b border-black/50'}`}>
         {/* Video edit (2026-12-18, docs/video-edit-davinci-replica-mock.html): three parts, as DaVinci's bar: the name and the view on the left, the tools in the middle, zoom and ⋯ on the right */}
         {/* Edit timing (2026-12-26, docs/audio-edit-davinci-mock.html): the edit tools at the left, play in the middle, zoom and ⋯ at the right. Play goes right when the tools need the room, never under them */}
         <div className={compactVideo ? 'contents' : 'flex min-w-0 items-center gap-1.5'}>
@@ -7134,11 +7154,6 @@ export const SyncEditTimeline: React.FC<{
         ) : (
           // Mock E (2026-12-18): as Video edit's bar, the panel's name small at the left; the timecode is large in the corner over the heads.
           !bareBar && <h3 className="pl-1 pr-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-300 whitespace-nowrap" title={title}>Audio edit</h3>
-        )}
-        {fullTools && dubOverlaps.length > 0 && (
-          <span className="order-last text-[11.5px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-500/15 text-rose-300 whitespace-nowrap" title="Lines playing over each other, marked red on the lane. Both are heard there.">
-            {dubOverlaps.length} overlap{dubOverlaps.length === 1 ? '' : 's'}
-          </span>
         )}
           {compactVideo && (
               // View: how the lanes look, never what they hold.
@@ -7360,16 +7375,17 @@ export const SyncEditTimeline: React.FC<{
         )}
         </div>
         {(transport || !compactVideo) && <span className="mx-auto flex items-center">{transport}</span>}
-        {/* Top right, where the hand goes for it: the zoom, then Shortcuts, then whether it is saved, Reset and Done. */}
-        <span className={`ml-auto flex items-center justify-end gap-2 ${compactVideo ? 'flex-wrap' : ''}`}>
+        {/* Top right, where the hand goes for it: the zoom, then Shortcuts, Reset and Done. */}
+        <span className="ml-auto flex items-center justify-end gap-2">
           {compactVideo && sizedByHand && (
             <button
               type="button"
               onClick={fitAllTracks}
               title="Every track in sight again: heights, dividers and the timeline's border go back to fitting by themselves"
-              className="shrink-0 h-[26px] px-2 rounded-[3px] text-[12px] whitespace-nowrap text-slate-200 hover:bg-white/10 cursor-default"
+              aria-label="Fit tracks"
+              className={`shrink-0 h-[26px] grid place-items-center rounded-[3px] text-[12px] whitespace-nowrap text-slate-200 hover:bg-white/10 cursor-default ${barTight ? '' : 'px-2'}`}
             >
-              Fit tracks
+              {barTight ? <UnfoldVertical className="w-4 h-4" /> : 'Fit tracks'}
             </button>
           )}
           {compactVideo && zoomGroup}
@@ -7451,33 +7467,12 @@ export const SyncEditTimeline: React.FC<{
               )}
             </TimelineDisclosure>
           )}
-          <span className="flex items-center gap-2.5">
-          <span aria-live="polite" className="flex items-center gap-1.5 text-[11.5px] text-slate-400 whitespace-nowrap">
-            {!compactVideo && status.state !== 'error' ? null : status.state === 'pending' || status.state === 'rendering' ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" /> {live ? 'Playing live · saving…' : 'Saving…'}
-              </>
-            ) : status.state === 'error' ? (
-              <span className="flex items-center gap-1.5 text-rose-300">
-                <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
-                <span className="max-w-[16rem] truncate" title={status.message}>{status.message}</span>
-                <button type="button" onClick={onRetry} className="underline underline-offset-2 hover:text-rose-200 cursor-default">
-                  Try again
-                </button>
-              </span>
-            ) : compactVideo ? null : (
-              <span className="flex items-center gap-1.5" title="Saved: the audio is up to date with your edits">
-                <Check className="w-3.5 h-3.5 text-emerald-400" />{compactVideo ? <span className="sr-only">Saved</span> : ' Saved'}
-              </span>
-            )}
-          </span>
+          {/* Whether it is saved is told in the status bar alone: here it pushed the zoom aside (user, 2026-12-31) */}
           {!compactVideo && !bareBar && <button type="button" onClick={onClose} title="Done" aria-label="Done" className={`h-8 ${compactVideo ? 'w-8 justify-center rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white' : 'px-3 rounded-md bg-indigo-500 hover:bg-indigo-400 text-white'} text-xs font-semibold cursor-default flex items-center gap-1.5`}>
             <Check className="w-3.5 h-3.5" />{compactVideo ? null : ' Done'}
           </button>}
-          </span>
         </span>
       </div>
-      {status.notice && <p className="text-[12px] text-amber-300">{status.notice}</p>}
 
       {/* A track's height being dragged: which track, and how tall against its own size */}
       {heightTip && (
@@ -8242,7 +8237,7 @@ export const SyncEditTimeline: React.FC<{
                 )}
               </div>
               <div data-track-pane="audio" className={pane}>
-                <div className={`${grid} min-h-full`}>
+                <div className={`${grid} min-h-full`} style={videoBridge?.foot ? { paddingBottom: videoBridge.foot.height(windowSeconds) } : undefined}>
                   <div className={heads} onWheel={wheelHeight}>{audioHeads}</div>
                   <div data-clock-wheel className="relative min-w-0 select-none overflow-clip" onWheel={pan}>
                     <TimelineGrid zoom={zoom} />
@@ -8253,15 +8248,13 @@ export const SyncEditTimeline: React.FC<{
                 </div>
               </div>
             </div>
+            {/* An AI app's track, over the foot of the tracks: it comes and goes and grows by itself, so it takes no room and moves none of them
+                (2026-12-31). Only its chips catch the pointer; the tracks scroll clear of it. */}
             {videoBridge?.foot && (
-              <div data-ai-ui="" data-ai-lane="" className={`${grid} shrink-0 overflow-hidden custom-scrollbar [scrollbar-gutter:stable] border-t border-black`}>
-                <div className={heads}>
-                  <div className="relative pl-5 pr-1.5 flex items-center gap-1.5 overflow-hidden text-[12px]" style={{ height: videoBridge.foot.height(windowSeconds) }}>{videoBridge.foot.head}</div>
-                </div>
-                <div data-clock-wheel className="relative min-w-0 select-none overflow-clip bg-[#e08a6a]/[0.06]" onWheel={pan}>
-                  <TimelineGrid zoom={zoom} />
-                  <div ref={zoom.strip} className="absolute inset-0">{videoBridge.foot.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}</div>
-                  <Playhead ref={playheadRef(6)} className="z-[25]" />
+              <div data-ai-ui="" data-ai-lane="" className={`grid ${headCols} absolute inset-x-0 bottom-0 z-[38] overflow-hidden custom-scrollbar [scrollbar-gutter:stable] pointer-events-none`} style={{ height: videoBridge.foot.height(windowSeconds) }}>
+                <span />
+                <div className="relative min-w-0 overflow-clip bg-[#e08a6a]/[0.06] border-t border-[#e08a6a]/40">
+                  <div ref={zoom.strip} className="absolute inset-0 [&_[data-ai-chip]]:pointer-events-auto">{videoBridge.foot.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}</div>
                 </div>
               </div>
             )}
@@ -8489,8 +8482,8 @@ export const SyncEditTimeline: React.FC<{
       {/* Edit timing (Mock B, 2026-12-19): the hint sits in the status bar's empty middle, left of Saved, as DaVinci's status line, and takes no row of its own */}
       <div className={compactVideo ? 'relative h-0 -mt-2 z-40 pointer-events-none' : 'relative h-0 z-40 pointer-events-none'}>
         {/* Short hints only, at a fixed height, so the row never wraps and the timeline stays put; the whole guide is under Shortcuts (?) */}
-        <span className={compactVideo ? 'absolute right-3 bottom-7 max-w-[70%] flex items-center justify-end [&>span]:rounded-md [&>span]:bg-slate-950/90 [&>span]:px-2' : `absolute ${status.state === 'pending' || status.state === 'rendering' ? 'right-[152px]' : 'right-24'} bottom-[3px] h-[18px] max-w-[55%] flex items-center justify-end`}>
-          {toast ? (
+        <span className={compactVideo ? 'absolute right-3 bottom-7 max-w-[70%] flex items-center justify-end [&>span]:rounded-md [&>span]:bg-slate-950/90 [&>span]:px-2' : `absolute right-24 bottom-[3px] h-[18px] max-w-[55%] flex items-center justify-end`}>
+          {!compactVideo && (toldSave === 'error' || (status.notice && !toast)) ? null /* the bar's middle says that */ : toast ? (
             <span aria-live="polite" className="truncate min-w-0 text-[12px] text-amber-300">{toast}</span>
           ) : (
             (() => {

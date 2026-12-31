@@ -182,7 +182,10 @@ export const RecordingView: React.FC<{
       ) : (
         <div className="w-full max-w-[46rem] flex flex-col gap-2.5">
           <Lane title="Before" name={recording.file.name} side={beforeSide} tone="before" heard={which === 'before'} player={player} onHear={() => setWhich('before')} />
-          {recording.result && <Lane title="After" name={recording.result.label} side={afterSide} tone="after" heard={which === 'after'} player={player} onHear={() => setWhich('after')} />}
+          {/* Its place is there before it is: coming in, it moved the first one up */}
+          <div className={recording.result ? undefined : 'invisible'} inert={!recording.result}>
+            <Lane title="After" name={recording.result?.label ?? ''} side={recording.result ? afterSide : null} tone="after" heard={which === 'after'} player={player} onHear={() => setWhich('after')} />
+          </div>
           <div className="h-9 flex items-center justify-center">
             {busy ? (
               <span role="status" className="flex items-center gap-2 text-[13px] text-slate-300">

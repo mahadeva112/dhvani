@@ -688,7 +688,8 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
             <div className="min-w-0 flex-1">
               {multiSpeaker && <span className="block mb-1 text-[10.5px] uppercase tracking-[.09em] font-semibold text-slate-500">Main voice</span>}
               <SelectedVoiceSummary voiceId={voiceId} availableVoices={availableVoices} />
-              {voiceRateNote && <span className="block mt-0.5 text-[11.5px] text-slate-500 tabular-nums">{voiceRateNote}</span>}
+              {/* Its line is kept while the voice is measured */}
+              {voiceRateNote !== undefined && <span className="block mt-0.5 text-[11.5px] text-slate-500 tabular-nums">{voiceRateNote || '\u00a0'}</span>}
             </div>
             {sampleUrl && (
               <button

@@ -565,7 +565,7 @@ export const ClickupTasks: React.FC<{
               {people.map((p) => personRow(p.name, p.name, p.count, <Avatar person={p} />))}
             </nav>
           )}
-          <div className="flex-1 min-w-0 flex flex-col">
+          <div className="relative flex-1 min-w-0 flex flex-col">
             {chips.length > 0 && (
               <div className="shrink-0 px-5 pt-4 pb-3 border-b border-edge">
                 <StatusBar parts={chips.map((s) => ({ status: s, count: counts.get(s) ?? 0, color: colourOf(s) }))} picked={picked} />
@@ -588,8 +588,9 @@ export const ClickupTasks: React.FC<{
                 </div>
               </div>
             )}
+            {/* With the kept list showing it lies over the list's foot: read again behind it, a failure pushed the tasks down */}
             {error && (
-              <div role="alert" className="shrink-0 mx-5 my-3 flex items-center gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.05] px-3 py-2.5">
+              <div role="alert" className={`${groups.length > 0 ? 'absolute z-[2] inset-x-5 bottom-3 bg-[#25211a] shadow-xl shadow-black/50' : 'shrink-0 mx-5 my-3 bg-amber-400/[0.05]'} flex items-center gap-3 rounded-xl border border-amber-400/20 px-3 py-2.5`}>
                 <span className="w-8 h-8 shrink-0 rounded-lg bg-amber-400/10 text-amber-300 flex items-center justify-center">
                   {offline ? <WifiOff className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
                 </span>
@@ -618,7 +619,7 @@ export const ClickupTasks: React.FC<{
             )}
             {groups.length > 0 && (
               // Another person or status starts from the top of its list.
-              <div key={`${person}|${picked ?? ''}`} className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] pb-3">
+              <div key={`${person}|${picked ?? ''}`} className={`flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-width:thin] ${error ? 'pb-20' : 'pb-3'}`}>
                 {groups.map((g) => (
                   <section key={g.status} aria-label={g.status}>
                     <h3 className="sticky top-0 z-[1] px-5 pt-3 pb-1.5 bg-slate-900 flex items-center gap-2 text-[12px] font-semibold text-slate-300">

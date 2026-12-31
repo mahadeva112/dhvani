@@ -393,7 +393,7 @@ export const SyncAlignmentView: React.FC<{
             </button>
           )}
           <span className="shrink-0 px-3 font-mono text-[14px] font-semibold text-slate-100 tabular-nums" title="Space play · Home start · End end · Shift+Z whole track · ← → 5 s">
-            {formatClock(currentTime)} <span className="text-[11px] font-normal text-slate-500">/ {formatClock(total)}</span>
+            <span className="inline-block text-right" style={{ minWidth: `${formatClock(total).length}ch` }}>{formatClock(currentTime)}</span> <span className="text-[11px] font-normal text-slate-500">/ {formatClock(total)}</span>
           </span>
           {/* Only the two lines, small (user, 2026-12-19): the original above, the dub under it; nothing else */}
           <span className="flex-1 min-w-0 self-stretch flex flex-col justify-center px-3 border-l border-edge text-[12px] leading-[21px] whitespace-nowrap" aria-live="polite">

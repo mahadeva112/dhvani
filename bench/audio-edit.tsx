@@ -7,6 +7,7 @@
 // Nothing here reaches the app's build.
 import React, { useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { moved } from './shifts';
 import '../index.css';
 import { SyncEditTimeline } from '../components/SyncEditTimeline';
 import { TimingLineCard } from '../components/TimingLineCard';
@@ -98,6 +99,10 @@ const Bench = () => {
   const [picked, setPicked] = useState<string | null>(null);
   const [ask, setAsk] = useState<{ key: string; n: number; play?: boolean } | null>(null);
   const [byLine, setByLine] = useState(false);
+  // As in bench/video-edit.tsx: what comes and goes by itself, for bench/no-shift.mjs.
+  const [save, setSave] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [notice, setNotice] = useState('');
+  (window as unknown as { benchShift: unknown }).benchShift = { save: setSave, notice: setNotice, moved };
   const [tracks, setTracks] = useState<number | undefined>(undefined);
   const [levels, setLevels] = useState({ source: { db: 0, muted: true }, synth: { db: 0, muted: false } });
   const [solo, setSolo] = useState<string | null>(null);
@@ -142,7 +147,7 @@ const Bench = () => {
           </>
         )}
         <SyncEditTimeline
-          bank={bank} bankBlob={bankWav} baseReport={report} edits={edits} onChange={(next, _label, tracks) => { setEdits(next); if (tracks) setAdded(tracks); }} status={{ state: 'ready' }} onRetry={() => {}}
+          bank={bank} bankBlob={bankWav} baseReport={report} edits={edits} onChange={(next, _label, tracks) => { setEdits(next); if (tracks) setAdded(tracks); }} status={{ state: save === 'saved' ? 'ready' : save === 'saving' ? 'rendering' : 'error', message: 'The edited dub could not be rendered.', notice }} onRetry={() => setSave('saving')}
           sourceBuffer={original} total={TOTAL} targetLanguage="Hindi" currentTime={t} isPlaying={playing} getLiveTime={live}
           played={{ subscribe: played.subscribe, get: played.get, go: goPlayed }}
           onSeek={seek} onPlayFrom={(at) => { seek(at); setPlaying(true); }} onClose={() => {}} onPickLine={setPicked}

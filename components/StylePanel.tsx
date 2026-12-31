@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Highlighter, Loader2, MapPin, Plus, RotateCcw, TriangleAlert, Waves, X } from 'lucide-react';
+import { FootNote } from './FootNote';
 import {
   CAPTION_PRESETS,
   DEFAULT_CAPTION_STYLE,
@@ -282,12 +283,12 @@ export const StylePanel: React.FC<{
   const timingNote =
     (style.highlight || style.animIn === 'words') &&
     (wordTiming.status === 'timing' ? (
-      <p className="text-[11px] text-slate-500 flex items-center gap-1.5">
+      <p className="flex items-center gap-1.5">
         <Loader2 className="w-3.5 h-3.5 animate-spin" /> Measuring when each word is said (ElevenLabs)…
       </p>
     ) : wordTiming.status === 'failed' ? (
-      <p className="text-[11px] text-slate-500 flex items-start gap-1.5">
-        <TriangleAlert className="w-3.5 h-3.5 mt-px text-amber-400" />
+      <p className="flex items-start gap-1.5">
+        <TriangleAlert className="w-3.5 h-3.5 mt-px shrink-0 text-amber-400" />
         <span>
           The words couldn't be measured, so they go by length for now.{' '}
           <button type="button" onClick={wordTiming.retry} className="underline underline-offset-2 text-slate-300 cursor-default">
@@ -486,7 +487,6 @@ export const StylePanel: React.FC<{
             </Row>
           </>
         )}
-        {timingNote}
       </Card>
 
       <Card icon={Waves} title="Motion" value={`${style.animIn === 'none' ? 'at once' : style.animIn === 'words' ? 'word by word' : `${style.animIn} in`} · ${style.animOut === 'fade' ? 'fade out' : 'goes at once'}`} {...resetOf(['animIn', 'animOut', 'animSeconds'])}>
@@ -526,9 +526,9 @@ export const StylePanel: React.FC<{
         {(style.animIn === 'fade' || style.animIn === 'pop' || style.animIn === 'slide' || style.animOut === 'fade') && (
           <Range label="Takes" value={style.animSeconds} min={0.1} max={1} step={0.05} shown={`${style.animSeconds.toFixed(2)} s`} onChange={(animSeconds) => set({ animSeconds })} />
         )}
-        {style.animIn === 'words' && !style.highlight && timingNote}
       </Card>
       <p className="text-[11px] text-slate-500 pb-2">The MP4 shows the captions exactly as this preview draws them.</p>
+      {timingNote && <FootNote>{timingNote}</FootNote>}
       </>
       )}
     </div>

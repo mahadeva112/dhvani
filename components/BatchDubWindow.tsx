@@ -50,6 +50,7 @@ import {
 import { makeProjectFiles } from '../services/batchProject';
 import './ExportFrame.css';
 import './BatchDub.css';
+import { StableLabel } from './StableLabel';
 
 /*
  * "Dub many" (Mock A of docs/batch-dub-mock.html): files down, languages
@@ -142,7 +143,7 @@ const LineToHear: React.FC<{ dub: BatchDub; flag: BatchFlag; player: Player }> =
         {flag.read && !dub.projectId && (
           <button type="button" className="xw-b small" disabled={Boolean(dub.busy)} onClick={() => void readLineAgain(dub.id, flag.key)} title={`The same words, about ${n(Math.max(1, flag.dub.length))} credits`}>
             {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
-            {reading ? 'Reading' : 'Read again'}
+            <StableLabel at={reading ? 1 : 0} align="start">{['Read again', 'Reading']}</StableLabel>
           </button>
         )}
         <button type="button" className="xw-b small" disabled={reading} onClick={() => void soundsRight(dub.id, flag.key)}>
@@ -234,9 +235,6 @@ const OneDub: React.FC<{ batch: Batch; dub: BatchDub; voices: Voice[]; player: P
           );
         })}
       </div>
-      {stopped && <p className="bd-warn" role="alert">{dub.error}</p>}
-      {dub.state === 'ask' && <p className="bd-warn soft">The translation is ready. Voicing starts when you say the words are right.</p>}
-      {dub.note && <p className="bd-warn soft">{dub.note}</p>}
       <div className="bd-acts">
         {stopped &&
           (dub.errorCode === 'batch_limit' ? (
@@ -253,16 +251,24 @@ const OneDub: React.FC<{ batch: Batch; dub: BatchDub; voices: Voice[]; player: P
         {dub.state === 'done' && (
           <>
             <button type="button" className="xw-b small" disabled={opening !== null || Boolean(dub.busy)} onClick={() => onOpen(dub)}>
-              {opening === dub.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {opening === dub.id ? 'Opening' : 'Open in Dhvani'}
+              <StableLabel at={opening === dub.id ? 1 : 0} className="gap-2">
+                <>Open in Dhvani</>
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Opening
+                </>
+              </StableLabel>
             </button>
             <button type="button" className="xw-b small" onClick={() => void revealDub(dub.id)}>Show files</button>
           </>
         )}
         {!['done', 'skip'].includes(dub.state) && (
-          <button type="button" className="xw-b plain small" onClick={() => void skipDub(dub.id)}>Leave this one out</button>
+          <button type="button" className="xw-b plain small" style={{ marginLeft: 'auto' }} onClick={() => void skipDub(dub.id)}>Leave this one out</button>
         )}
       </div>
+      {/* Under the buttons: these come by themselves, and must not put another button under the pointer */}
+      {stopped && <p className="bd-warn" role="alert">{dub.error}</p>}
+      {dub.state === 'ask' && <p className="bd-warn soft">The translation is ready. Voicing starts when you say the words are right.</p>}
+      {dub.note && <p className="bd-warn soft">{dub.note}</p>}
       {left.length > 0 && (
         <div style={{ marginTop: 14 }}>
           <Group title="Hear these">
@@ -610,9 +616,8 @@ const WordsPage: React.FC<{ batch: Batch; dub: BatchDub; onBack: () => void }> =
             </>
           }
         >
-          {problem && <p className="bd-warn" role="alert">{problem}</p>}
           {!words ? (
-            !problem && <p className="bd-note">Reading the words…</p>
+            problem ? <p className="bd-warn" role="alert">{problem}</p> : <p className="bd-note">Reading the words…</p>
           ) : (
             <div className="xw-box bd-words">
               {words.lines.map((l) => (
@@ -624,6 +629,8 @@ const WordsPage: React.FC<{ batch: Batch; dub: BatchDub; onBack: () => void }> =
               ))}
             </div>
           )}
+          {/* A save that failed, held at the foot of the page: over the words it pushed them down under the typing */}
+          {words && problem && <p className="bd-warn held" role="alert">{problem}</p>}
         </Group>
       </div>
     </div>
@@ -741,7 +748,7 @@ const Body: React.FC<BatchDubWindowProps & { store: BatchStore }> = ({ store, vo
               {(['dubs', 'hear'] as const).map((p) => (
                 <button key={p} type="button" aria-pressed={page === p} style={page === p ? { background: '#43464e' } : undefined} onClick={() => { setPage(p); setWordsFor(null); }}>
                   {p === 'dubs' ? 'Dubs' : 'To hear'}
-                  {p === 'hear' && summary.toHear > 0 && <span className="bd-count bd-num">{summary.toHear}</span>}
+                  {p === 'hear' && <span className="bd-count bd-num" style={summary.toHear > 0 ? undefined : { visibility: 'hidden' }}>{summary.toHear}</span>}
                 </button>
               ))}
             </div>
@@ -883,10 +890,12 @@ export const BatchDubChip: React.FC = () => {
   const { batch, open } = useBatchStore();
   if (!batch || open) return null;
   const { ready, total, share, asking, failed } = batchSummary(batch);
+  const said = batch.over ? `${many(ready, 'dub')} ready` : asking ? `Check ${many(asking, 'translation')}` : `${batch.paused ? 'Paused' : 'Dubbing'} · ${ready} of ${total}`;
+  // Always as wide, whatever it says: its words, on hover, moved the header's buttons and tabs with every step.
   return (
-    <button type="button" className="bd-chip bd-num" title="Open Dub many" onClick={openBatchWindow}>
+    <button type="button" className="bd-chip bd-num" title={`Dub many: ${said}. Click to open`} aria-label={`Dub many: ${said}`} onClick={openBatchWindow}>
       {batch.over ? failed ? <CircleAlert className="w-4 h-4 text-rose-300" /> : <Check className="w-4 h-4 text-emerald-400" /> : <Ring share={share} />}
-      {batch.over ? `${many(ready, 'dub')} ready` : asking ? `Check ${many(asking, 'translation')}` : `${batch.paused ? 'Paused' : 'Dubbing'} · ${ready} of ${total}`}
+      {!batch.over && asking > 0 && <span className="bd-chip-count" aria-hidden="true">{asking}</span>}
     </button>
   );
 };

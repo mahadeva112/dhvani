@@ -393,7 +393,7 @@ export const ArchiveWindow: React.FC<{ job: BatchJob | null; onClose: () => void
                     {plan.nas.path} · {plan.nas.label}
                   </p>
                 )}
-                {status?.before?.length ? (
+                {status?.before?.length && !plan.files.length ? (
                   <p className="mt-1.5 flex items-start gap-1.5 text-[11.5px] text-amber-300">
                     <TriangleAlert className="w-3.5 h-3.5 shrink-0 mt-px" />
                     Archived before from this computer: {status.before[status.before.length - 1].target} ({status.before[status.before.length - 1].at?.slice(0, 10)})
@@ -407,8 +407,19 @@ export const ArchiveWindow: React.FC<{ job: BatchJob | null; onClose: () => void
                 <div className="px-3.5 pt-3 pb-2.5">
                   <div className="flex items-center gap-2">
                     <p className={`${heading} !mb-0`}>In the folder</p>
-                    <span className="flex-1" />
-                    {status && <span className="text-[11.5px] text-slate-400 tabular-nums">{done} of {plan.files.length}</span>}
+                    {/* On the heading's row: known a moment later, a line of its own over the files pushed them down */}
+                    <span className="flex-1 min-w-0 flex">
+                      {status?.before?.length ? (
+                        <span
+                          className="min-w-0 flex items-center gap-1.5 text-[11.5px] text-amber-300"
+                          title={`Archived before from this computer: ${status.before[status.before.length - 1].target} (${status.before[status.before.length - 1].at?.slice(0, 10)})`}
+                        >
+                          <TriangleAlert className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Archived before from this computer: {status.before[status.before.length - 1].target} ({status.before[status.before.length - 1].at?.slice(0, 10)})</span>
+                        </span>
+                      ) : null}
+                    </span>
+                    {status && <span className="shrink-0 text-[11.5px] text-slate-400 tabular-nums">{done} of {plan.files.length}</span>}
                   </div>
                   <div className="mt-2 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                     <div className="h-full rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${Math.round(share * 100)}%` }} />
