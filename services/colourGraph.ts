@@ -204,7 +204,7 @@ export const graphOf = (look: Pick<VideoLook, 'look' | 'strength' | 'grade' | 'k
 
 /** One node as a look by itself, so that every card of a look works on it. */
 export const lookOfNode = (look: VideoLook, node: ColourNode): VideoLook => {
-  const { nodes: _n, graph: _g, grade: _a, key: _k, window: _w, denoise: _d, only: _o, showOnly: _s, versions: _v, version: _i, ...rest } = look;
+  const { nodes: _n, graph: _g, grade: _a, key: _k, window: _w, denoise: _d, noise: _z, only: _o, showOnly: _s, versions: _v, version: _i, ...rest } = look;
   return { ...rest, look: node.look, strength: node.strength, ...(node.grade && { grade: node.grade }), ...(node.key && { key: node.key }), ...(node.window && { window: node.window }) };
 };
 /** The look with that node's settings as `edited` has them. */

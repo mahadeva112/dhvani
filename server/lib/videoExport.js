@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiError, badRequest } from '../errors.js';
 import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
+import { noiseChain, noiseSettings } from './noiseClean.js';
 import { cleanPictureFx, keyCube, keySettings as pickedColour, pictureFilters } from './pictureTools.js';
 import { stepFilters, stepSettings, writeStepFiles } from './gradeSteps.js';
 import { personFilters } from './personFilters.js';
@@ -730,19 +731,21 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   const filters = clip.madeFile ? ['setpts=PTS-STARTPTS', clearFilter(`mk${(personMade += 1)}`), ...whole] : [...read];
   if (!clip.hdr) filters.push(...to709(clip.matrix));
   // One side of the person coloured, and what is behind them blurred, on the file's own frames; `CUT_AT` is the cut's input once it has a number.
+  // The picture as it is here: one the page drew on comes back at the size it was drawn at.
+  const here = clip.madeFile ? passSize(size) : size;
   if (clip.person && clip.width > 0 && clip.height > 0) {
     const p = clip.person;
     const name = `pc${(personMade += 1)}`;
-    const box = { width: clip.width, height: clip.height, start: 0, end: span + 0.1, at: p.at - from0, only: p.only, blur: p.blur };
+    const box = { ...here, start: 0, end: span + 0.1, at: p.at - from0, only: p.only, blur: p.blur };
     // In the chain's own middle: what comes in is named, and what goes out is what comes next.
-    filters.push([`null[${name}in]`, ...personFilters({ ...box, input: `[${name}in]`, mask: CUT_AT, output: '', name, grade: p.grade ? lookFilter({ ...p.grade, start: 0, end: LOOK_ALL }, 0) : '' })].join(';'));
+    filters.push([`null[${name}in]`, ...personFilters({ ...box, input: `[${name}in]`, mask: CUT_AT, output: '', name, grade: p.grade ? lookFilter({ ...p.grade, start: 0, end: LOOK_ALL }, 0, box) : '' })].join(';'));
   }
   // A mask on the file's own frames, before it is cut to what lands in the frame (its shares are of the whole picture).
   const mask = clip.mask ? maskSettings(clip.mask) : null;
   if (mask) filters.push('format=rgba', maskFilter(mask));
   // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
   if (clip.chroma) filters.push('format=rgba', chromaGeq(chromaMatrix(cleanChroma(clip.chroma))));
-  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx)] : []));
+  if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx, here)] : []));
 
   if (moving) {
     // Keyframed: the kept part stretched to the frame, then moved, zoomed and turned frame by frame.
@@ -1069,14 +1072,16 @@ const CUT_AT = '[CUT_AT]';
 let personMade = 0;
 let clearMade = 0;
 /** Sharpen, grain and vignette on a clip: they have no see-through, so the clip's own is set aside and put back after. */
-const clearKept = (fx) => {
+const clearKept = (fx, size) => {
   clearMade += 1;
   const n = clearMade;
-  return `format=rgba,split=2[fxp${n}][fxa${n}];[fxa${n}]alphaextract[fxm${n}];[fxp${n}]${pictureFilters(fx)}[fxd${n}];[fxd${n}][fxm${n}]alphamerge,format=rgba`;
+  return `format=rgba,split=2[fxp${n}][fxa${n}];[fxa${n}]alphaextract[fxm${n}];[fxp${n}]${pictureFilters(fx, '', size)}[fxd${n}];[fxd${n}][fxm${n}]alphamerge,format=rgba`;
 };
 
+/** Every kind of red, green and blue in 8 bits, so that one that is so already stays as it is. */
+const EIGHT_BITS = 'rgb24|bgr24|rgba|bgra|argb|abgr|0rgb|0bgr|rgb0|bgr0|gbrp|gbrap';
 /** `fx: false`: without its sharpen, grain and vignette, which a clip gets with its see-through kept (clearKept). */
-export const lookFilter = (look, start = 0, { fx = true, deep = false } = {}) => {
+export const lookFilter = (look, start = 0, { fx = true, deep = false, width, height } = {}) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
   const m = look.matrix;
   const names = ['rr', 'rg', 'rb', 'gr', 'gg', 'gb', 'br', 'bg', 'bb'];
@@ -1098,8 +1103,10 @@ export const lookFilter = (look, start = 0, { fx = true, deep = false } = {}) =>
   const hues = look.hueFile ? `,lut3d=file=${filterPath(look.hueFile)}:interp=tetrahedral:${on}` : '';
   // One colour picked and changed, then sharpen, grain and vignette (server/lib/pictureTools.js).
   const key = look.keyFile ? `,lut3d=file=${filterPath(look.keyFile)}:interp=tetrahedral:${on}` : '';
-  const picture = fx ? pictureFilters(look.fx, on) : '';
-  return `${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}${key}${picture ? `,${picture}` : ''}`;
+  const picture = fx ? pictureFilters(look.fx, on, { width, height, deep }) : '';
+  // Its line counts to 255: a 10-bit video (a phone's, a good camera's) is brought to 8 first, or all of it comes out four times too dark.
+  const flat = deep ? '' : `format=${EIGHT_BITS},`;
+  return `${flat}${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}${key}${picture ? `,${picture}` : ''}`;
 };
 
 /**
@@ -1277,7 +1284,7 @@ export const graphInFile = async (args, dir) => {
  * `still`: no video but one picture, a JPEG of what shows `still` seconds into the stretch.
  * `matrix`: what V1's colours are written by (colourMatrix.js): the whole graph is then kept in BT.709, and says so. Null leaves it to ffmpeg (an HDR video kept as it is). `told`: this ffmpeg has to be told so at every step (`tellsMatrix`).
  */
-export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, told = false, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], cutFx = [], v1Fades = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
+export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = null, told = false, sourceDuration = null, dub, dubReady = false, master, tracks = [], inserts = [], looks = [], noise = [], cutFx = [], v1Fades = [], mainFx = [], persons = [], pictureSize = null, hdr = false, mainBlur = 0, transform = null, blank = false, clear = false, transformKeys = null, fps = 30, duck = false, duckDb = -9, original = null, crop = null, concat = null, start = 0, duration, keep = null, lead = 0, width, height, copyVideo = false, encoder = null, encoderArgs = [], outFps = null, audioArgs = ['-c:a', 'aac', '-b:a', '256k'], loudness = null, measureOnly = false, noSound = false, output }) => {
   const seek = start > 0 ? ['-ss', start.toFixed(3)] : [];
   // ReviewPicture holds V1's last frame under later clips. A trim may begin entirely in that tail.
   const extend = sourceDuration > 0 && start + duration > sourceDuration;
@@ -1319,7 +1326,9 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
   const rgb = deep ? 'gbrp12le' : 'gbrp';
   const whole = (list) => (matrix && told ? graph709(list.join(';')) : list.join(';'));
   // Written once, by the matrix it leaves with: twice costs a shade of the colour. A picture made in RGB does not say one of its own.
-  const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${pix}` : `format=${pix}`;
+  // A card's own 10 bits (p010) only at the very end: ffmpeg turns a picture green that is in them already when it is made over once more.
+  const mid = matrix && pix === 'p010le' ? 'yuv420p10le' : pix;
+  const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${mid}` : `format=${mid}`;
   const filters = [];
   // V1's effects, on its own picture before everything else: its file read again for each stretch.
   let mainIn = '[0:v]';
@@ -1363,7 +1372,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
       args.push('-i', p.file);
       const output = `[v1p${n}]`;
       const size = pictureSize?.width ? pictureSize : { width, height };
-      filters.push(...personFilters({ input: mainIn, mask: `[${next++}:v]`, output, name: `vp${n}`, width: size.width, height: size.height, start: p.start - start, end: p.end - start, at: p.at - start, only: p.only, blur: p.blur, grade: p.grade ? lookFilter(p.grade, start) : '' }));
+      filters.push(...personFilters({ input: mainIn, mask: `[${next++}:v]`, output, name: `vp${n}`, width: size.width, height: size.height, start: p.start - start, end: p.end - start, at: p.at - start, only: p.only, blur: p.blur, grade: p.grade ? lookFilter(p.grade, start, size) : '' }));
       mainIn = output;
     }
   }
@@ -1375,8 +1384,10 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     // V1 motion blur: neighbouring frames blended (server/lib/clipFx.js blurFrames), before it is moved.
     const v1Blur = blurFrames(mainBlur) > 1 ? `,tmix=frames=${blurFrames(mainBlur)}` : '';
     const hold = extend ? `,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},trim=duration=${duration.toFixed(3)}` : '';
+    // Noise off first, on V1's own picture at the MP4's size: what is laid over it, and its colours, come after.
+    const cleaned = noise.length > 0 && !blank && !clear ? `,${noiseChain(noise, start, deep)}` : '';
     const last = tailOnly ? 'reverse,trim=end_frame=1,setpts=PTS-STARTPTS,' : '';
-    const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
+    const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${cleaned}${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
     const regional=looks.some(l=>l.window||l.denoise||l.steps)
@@ -1425,11 +1436,11 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     };
     for (const [index, entry] of plans.entries()) if (!after(entry)) lay(entry, index);
     // Looks over the whole picture (clips included), under the captions.
-    const graded = looks.length ? `${deep ? `format=${rgb},` : ''}${looks.map((look) => lookFilter(look, start, { deep })).join(',')}` : '';
+    const graded = looks.length ? `${deep ? `format=${rgb},` : ''}${looks.map((look) => lookFilter(look, start, { deep, width, height })).join(',')}` : '';
     if(regional){
       looks.forEach((l,i)=>{
         const on="enable='between(t,"+Math.max(0,l.start-start)+","+(l.end-start)+")'"
-        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep})
+        const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep,width,height})
         const next='[region'+i+']',w=l.window
         if(l.steps){
           // What is clear stays clear: the steps have no see-through of their own.
@@ -1437,7 +1448,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
           if(clear)filters.push(picture+'format=rgba,split=2[stepc'+i+'][stepa'+i+']','[stepa'+i+']alphaextract[stepm'+i+']')
           const before=l.denoise?'hqdn3d='+l.denoise+':'+on+',':''
           const place=(win,k,size)=>win.points?.length?'('+pathExpr(win.points.map(p=>({t:p.t-start,v:p[k]*10000})))+')/10000*'+size:num(win[k],5)+'*'+size
-          const after=pictureFilters(l.fx,on)
+          const after=pictureFilters(l.fx,on,{width,height,deep})
           filters.push(...stepFilters(l.steps,{input:from+before,output:(after?','+after:'')+to,tag:'st'+i+'_',width,height,on:on.slice(8,-1),place,filePath:filterPath,format:rgb}))
           if(clear)filters.push(to+'[stepm'+i+']alphamerge'+next)
           picture=next
@@ -1916,6 +1927,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     };
   }
   const looks = lookSettings(request.looks, start, end);
+  const noise = noiseSettings(request.noise, start, end);
   const cutFx = cutFxSettings(request.cutFx, start, end);
   const v1Fades = v1FadeSettings(request.v1Fades, start, end);
   // Looks on one side of the person, V1's and the clips' own, each with its cut-out.
@@ -2028,7 +2040,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     // A file that does not say its colours is read as players read it: a large picture is BT.709.
     const draw = async (at) => {
       await fs.promises.rm(file, { force: true });
-      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, told, sourceDuration: streams.duration, dub: originalDub, inserts, looks, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
+      await runWithProgress(binary, await graphInFile(buildExportArgs({ video, videoFrom, still: at, matrix, told, sourceDuration: streams.duration, dub: originalDub, inserts, looks, noise, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, transformKeys, fps, crop, concat, start, duration, width, height, encoder: { pix: 'yuv444p' }, output: file }), dir), { signal });
       return fs.promises.readFile(file).catch(() => null);
     };
     // A video with no frame of its own for a while (a screen recording) has none up to the moment: the next one then.
@@ -2046,7 +2058,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
-  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && cutFx.length === 0 && v1Fades.length === 0 && mainFx.length === 0 && persons.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
+  const copyVideo = !runs && !(streams.duration && end > streams.duration) && !LOUDNESS_TARGETS[request.loudness] && codec === 'h264' && !outFps && !fixedRate && !blank && !keep && !concat && !crop && inserts.length === 0 && looks.length === 0 && noise.length === 0 && cutFx.length === 0 && v1Fades.length === 0 && mainFx.length === 0 && persons.length === 0 && !hdr && !transform && !(mainBlur > 0) && start === 0 && lead === 0 && width === even(streams.width) && height === even(streams.height);
   const output = path.join(dir, `out.${ext}`);
   const onTime = (seconds) => onProgress?.(Math.min(0.999, seconds / (keptSeconds + lead)));
 
@@ -2161,7 +2173,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
     try {
       await runWithProgress(
         binary,
-        await graphInFile(buildExportArgs({ video, matrix, told, sourceDuration: streams.duration, ...sound, inserts, looks, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
+        await graphInFile(buildExportArgs({ video, matrix, told, sourceDuration: streams.duration, ...sound, inserts, looks, noise, cutFx, v1Fades, mainFx, persons, hdr, pictureSize: clipPictureSize(videoReport), mainBlur, transform, blank, clear, transformKeys, fps, crop, concat, start, duration, keep, lead, width, height, encoder, encoderArgs: clear && codec === 'prores' ? ['-profile:v', '4444', '-alpha_bits', '16', '-vendor', 'apl0'] : clear ? ['-auto-alt-ref', '0', '-b:v', '0', '-crf', '16', '-deadline', 'realtime', '-cpu-used', '5', '-row-mt', '1', '-g', String(Math.max(1, Math.round(fps)))] : exportEncoderArgs(encoder, rate, quality, fixedRate), outFps, audioArgs, noSound: clear && codec === 'prores', loudness, output }), dir),
         { signal, onTime }
       );
       return await finish(encoder.label);

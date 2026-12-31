@@ -113,6 +113,12 @@ export const timelineAt = (runs: V1Runs | null | undefined, s: number): number |
   const run = runs.find((r) => s >= r.from - 1e-6 && s < r.to - 1e-6) ?? runs.find((r) => Math.abs(s - r.to) < 1e-6);
   return run ? run.at + Math.max(0, s - run.from) : null;
 };
+/** Where the stretch `from` to `to` of the video's file plays on the timeline now: each part of it, and how far into the stretch it starts. Empty when all of it was taken off. */
+export const placesOf = (runs: V1Runs | null | undefined, from: number, to: number): { start: number; from: number; length: number }[] =>
+  (runs ?? [{ at: 0, from: 0, to: Infinity }]).flatMap((run) => {
+    const [a, b] = [Math.max(from, run.from), Math.min(to, run.to)];
+    return b - a >= MIN_RUN ? [{ start: ms(run.at + a - run.from), from: ms(a - from), length: ms(b - a) }] : [];
+  });
 /** The next run to start after `t`: what the picture gets ready. */
 export const nextRun = (runs: V1Runs, t: number): V1Run | null => runs.find((r) => r.at > t + 1e-6) ?? null;
 

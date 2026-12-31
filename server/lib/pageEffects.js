@@ -23,13 +23,7 @@ const keyOf = (id, name) => `${id}/${name}`;
 /** What a stretch is called between here and the page: V1's (m) or a clip's (c), by its number. */
 export const EFFECT_NAME = /^[mc]\d{1,5}$/;
 
-/** The most a frame measures on its long side: more is seldom seen and takes long. */
-const MOST = 3840;
-const even = (n) => Math.max(2, Math.round(n / 2) * 2);
-export const passSize = ({ width, height }) => {
-  const k = Math.min(1, MOST / Math.max(width, height));
-  return { width: even(width * k), height: even(height * k) };
-};
+export { passSize } from './passSize.js';
 
 /** The colours a file's picture is read by: as it says, else as players take it (a large one is BT.709). Written back the same way, so a picture nothing was drawn on is as it was. */
 export const passMatrix = (colour, height) => {

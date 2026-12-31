@@ -139,6 +139,8 @@ export const ColourScopes: React.FC<{
     const gctx = grab.getContext('2d', { willReadFrequently: true });
     let last = '';
     let lastLooks: VideoLook[] | undefined;
+    // The look is changed a moment before the graphics card's picture is: read once more after it.
+    let again = 0;
     const draw = () => {
       const v = video();
       if (!v || !gctx || v.readyState < 2) return;
@@ -150,7 +152,10 @@ export const ColourScopes: React.FC<{
       const sizes = shown.map((n) => canvases.current[n]).map((c) => (c ? `${c.clientWidth}x${c.clientHeight}` : ''));
       // Drawn again only when the frame, the look or the scope's size changed.
       const key = `${v.currentTime}|${Boolean(graded)}|${sizes.join()}`;
-      if (key === last && looksRef.current === lastLooks) return;
+      if (key === last && looksRef.current === lastLooks) {
+        if (again === 0) return;
+        again -= 1;
+      } else again = 2;
       last = key;
       lastLooks = looksRef.current;
       gctx.drawImage(graded ?? v, 0, 0, W, H);

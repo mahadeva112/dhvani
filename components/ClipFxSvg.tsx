@@ -16,11 +16,11 @@ export const hasFx = (layer: Omit<FxLayer, 'start'>) => Boolean(layer.chroma || 
 
 const channel = (keep: 0 | 1 | 2) => [0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => (r === keep && c === keep ? 1 : 0)).concat(0).join(' ')).join('  ') + '  0 0 0 1 0';
 
-export const ClipFxSvg: React.FC<{ id: string; layer: FxLayer; svgRef: React.RefObject<SVGSVGElement | null> }> = ({ id, layer, svgRef }) => {
+export const ClipFxSvg: React.FC<{ id: string; layer: FxLayer; svgRef: React.RefObject<SVGSVGElement | null>; /** The clip's own shape, wide over tall. */ aspect?: number }> = ({ id, layer, svgRef, aspect }) => {
   if (!hasFx(layer)) return null;
   return (
     <>
-    {layer.look && <LookFilters defs={[{ id: `${id}-look`, math: layer.look }]} />}
+    {layer.look && <LookFilters defs={[{ id: `${id}-look`, math: layer.look }]} aspect={aspect} />}
     <svg ref={svgRef} width="0" height="0" aria-hidden="true" style={{ position: 'absolute', width: 0, height: 0 }}>
       <defs>
         {layer.chroma && (

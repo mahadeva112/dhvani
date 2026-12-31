@@ -18,3 +18,14 @@ test('an AI app makes a graph, and changes one node of it', () => {
   assert.throws(() => changeLooks(made.looks, { action: 'edit', id, node: 'z', grade }, 10), /No node z/);
   assert.throws(() => changeLooks([], { action: 'add', look: 'grade', start: 0, end: 5, graph: { nodes: [{ id: 'a', look: 'grade' }] } }, 10), /graph is/);
 });
+
+test('an AI app sets the Warper by colours, the Mixer, a film look and noise, and takes them off', () => {
+  const made = changeLooks([], { action: 'add', look: 'grade', start: 0, end: 5, grade: { pull: [{ from: '#6b9ed9', to: '#59adb3' }], mix: { rows: [0.3, 0.6, 0.1], mono: true } }, fx: { halation: 0.4, halationSpread: 0.8 }, noise: { time: 0.5 } }, 10);
+  const [look] = made.looks;
+  assert.ok(Object.keys(look.grade!.warp!).length >= 2 && look.grade!.mix?.mono);
+  assert.deepEqual(look.fx, { halation: 0.4, halationSpread: 0.8 });
+  assert.deepEqual(look.noise, { time: 0.5, space: 0, colour: 0, frames: 9 });
+  const less = changeLooks(made.looks, { action: 'edit', id: made.id, grade: { warp: null }, noise: null }, 10).looks[0];
+  assert.ok(!less.grade!.warp && less.grade!.mix && !less.noise);
+  assert.throws(() => changeLooks([], { action: 'add', look: 'grade', start: 0, end: 5, grade: { pull: [{ from: 'blue', to: '#59adb3' }] } }, 10), /six digits/);
+});

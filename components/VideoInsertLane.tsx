@@ -2600,7 +2600,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
-      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} />
+      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} aspect={size ? size.w / size.h : undefined} />
       {spans && <VideoEffects spans={spans} clock={clock} video={() => img.current} follow />}
       <img
         ref={img}
@@ -2724,7 +2724,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
-      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} />
+      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} aspect={size ? size.w / size.h : undefined} />
       <video
         ref={video}
         src={url}

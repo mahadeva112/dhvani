@@ -49,7 +49,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     { projectId, start: secs, end: secs, set: z.record(z.string(), z.any()).optional(), clear: z.boolean().optional(), stickMask: z.object({ maskId: z.string(), stick: z.record(z.string(), z.any()) }).optional() }, CHANGE,
     async (a) => inApp('v1_effects', a.set ? { ...a, set: await withMade(a.set, inApp) } : a));
   plain('dhvani_app_sound', 'sound', 'EQ, compressor and master',
-    'The Audio panel of Video edit. Without set: what is on, the buses, and every sound track with where it goes. track: dub, original, music (the bus of all sound tracks not sent elsewhere), master, a bus\'s name, or a sound track\'s id or name (its own sound, before its bus). set, for a track: {gain (dB), pan -100..100, noise, hum, echo, deEss (0-100 each), ' +
+    'The Audio panel of Video edit. Without set: what is on, the buses, and every sound track with where it goes. track: dub, original, music (the bus of all sound tracks not sent elsewhere), master, a bus\'s name, or a sound track\'s id or name (its own sound, before its bus). set, for a track: {gain (dB), pan -100..100, voiceClean (0-100, AI on this computer: keeps the voice, takes out a crowd, traffic, a keyboard, music; for a noisy recording of speech, never on music or a clean dub), noise, hum, echo, deEss (0-100 each), ' +
       'lowCut (Hz), gate (dB, below 0), eq (five levels in dB: 120 Hz, 400 Hz, 1, 3 and 8 kHz), comp {threshold, ratio, attack, release, makeup}, duck and duckDb (not the dub: dips under it), line [{t, db}] (its volume line over the timeline), room {toneBy, roomBy, airBy (0-150 %), off}}; a sound track also takes bus ("music", "dub", or a bus\'s name, made when there is none). ' +
       'matchRoom true (track dub, or a track with a voice): hears the original and the voice and makes the voice sound as if said in the same place: its tone, its ring, its hush; near: only the lines round that second of the original. ' +
       'for master: {eq, comp, ceilingDb, startDb, endDb, …}; null takes one off. Nothing is ever on by itself: change it only when the user asks. Heard in Video edit and the MP4. Free.',
@@ -80,6 +80,11 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
       'voice: original (default) or dub, whose words are meant. In a dubbed project the dub at those moments is cut too: say so to the user first. Nothing is lost: put_back brings it back. Free.',
     { projectId, action: z.enum(['read', 'cut', 'put_back', 'put_all_back', 'cut_pauses', 'cut_fillers']).optional(), voice: z.enum(['original', 'dub']).optional(), from: z.number().int().min(1).optional(), to: z.number().int().min(1).optional(),
       words: z.array(z.object({ line: z.number().int().min(1), from: z.number().int().min(1), to: z.number().int().min(1) })).optional(), min: z.number().min(0.2).max(10).optional(), keep: z.number().min(0).max(2).optional() });
+
+  plain('dhvani_app_find_moments', 'find_moments', 'Find a moment by what is seen',
+    'Finds where something is seen in the project\'s video and in the files of its Media bin: "a man at a blackboard", "a crowd from above". look: a few plain English words, whatever the user\'s language. ' +
+      'Each moment: fileTime (seconds in the file), the stretch from-to, and timelineTime for the main video. A video is looked through once, about a second for ten seconds of it; then every search is at once. All on this computer, free.',
+    { projectId, look: z.string().min(2).max(200) });
 
   /* ---------- Story, My style, Memory, Say it ---------- */
 

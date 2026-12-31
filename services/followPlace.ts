@@ -1,5 +1,5 @@
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from './videoFrame.ts';
-import type { ClipTransform } from './videoEdit.ts';
+import type { ClipKeys, ClipTransform } from './videoEdit.ts';
 
 /*
  * Where a video's own picture lies in the frame at a moment, so a thing found
@@ -53,6 +53,30 @@ export const layClip = (clip: Size, aspect: number, move: Move): Lay => {
   const own = clip.width / clip.height;
   const h = Math.min(1, aspect / own) * move.zoom;
   return { x: 0.5 + move.x, y: 0.5 + move.y, w: h * own, h, r: move.rotation };
+};
+
+/**
+ * The move that lays a clip with V1's own picture exactly where V1 lies, from
+ * `start` to `end` of the timeline: one that stays, or keyframes (on the
+ * clip's clock, from its start) where the Frame's window or V1 itself moves.
+ */
+export const asV1Lies = (video: Size, frame: VideoFrame, aspect: number, moveAt: (t: number) => Move, start: number, end: number): { transform: Move; keys?: ClipKeys } => {
+  const at = (t: number): Move => {
+    const lay = layV1(video, frame, moveAt(t), t);
+    const r5 = (v: number) => Math.round(v * 1e5) / 1e5;
+    return { zoom: r5(lay.h / Math.min(1, aspect / (video.width / video.height))), x: r5(lay.x - 0.5), y: r5(lay.y - 0.5), rotation: r5(lay.r) };
+  };
+  const names = ['zoom', 'x', 'y', 'rotation'] as const;
+  const steps = Math.min(400, Math.max(1, Math.ceil((end - start) / 0.1)));
+  const seen = Array.from({ length: steps + 1 }, (_, n) => ({ t: ((end - start) * n) / steps, move: at(start + ((end - start) * n) / steps) }));
+  const keys: ClipKeys = {};
+  for (const name of names) {
+    if (seen.every((s) => Math.abs(s.move[name] - seen[0].move[name]) < 1e-4)) continue;
+    // Only where it bends: a straight stretch is its two ends.
+    const list = seen.filter((s, n) => n === 0 || n === steps || Math.abs(seen[n - 1].move[name] + seen[n + 1].move[name] - 2 * s.move[name]) > 1e-5);
+    keys[name] = list.map((s) => ({ t: Math.round(s.t * 1000) / 1000, v: s.move[name] }));
+  }
+  return { transform: seen[0].move, ...(Object.keys(keys).length && { keys }) };
 };
 
 /** A few letters that change when any of `parts` does: whether a path still fits how the picture lies. */

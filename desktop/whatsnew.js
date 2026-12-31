@@ -5,6 +5,19 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.7',
+    changes: [
+      'Fixed: a video from a newer phone or a good camera (10-bit) came out dark and grey in the MP4 when a look was on it, and H.265 10-bit made by a graphics card came out green. Both keep their colours now.',
+      'Voice only (Audio, Mix, Clean up): keeps the voice and takes out a crowd, traffic, a keyboard or music behind it.',
+      'Remove a thing (AI tools, Fix the picture): draw a box round a microphone, a cable, a logo or a passer-by, and it goes from the video.',
+      'Enlarge, beside it: makes a picture or a short stretch of a small video twice as large, with finer detail. It is slow, so keep the stretch short.',
+      'Find a moment by what is seen: type what you look for in the search of Video edit’s Media, such as a man at a blackboard.',
+      'Color has a Warper: a net of all the colours. Pull one and only that colour changes. Beside it, a Mixer for red, green and blue, or a black and white picture of your own.',
+      'Film look (Color, Effects): the red glow round lamps, a soft bloom, grain and darker corners. Start from 35 mm, 16 mm or Dreamy.',
+      'Noise (Color, Look) takes the grain of poor light off a video. Press Set it from the picture; you now see it before you export.',
+    ],
+  },
+  {
     version: '1.7.6',
     changes: [
       'Fixed: now and then the voice stops before the end of a long script, and a line in the dub stayed silent or lost its last words. Dhvani now notices, and has just those lines voiced again by itself.',

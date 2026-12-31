@@ -1,6 +1,7 @@
 import type { CubeLut } from './colourTools.ts';
 import type { GradeStep, Part } from './colourGraph.ts';
 import { windowAt, type GradeWindow } from './videoLooks.ts';
+import { NoiseGl, type NoiseNow } from './noiseGl.ts';
 import { windowMask } from '../server/lib/clipFx.js';
 
 /*
@@ -79,6 +80,7 @@ export class GradeGl {
   private tables = new Map<CubeLut, WebGLTexture>();
   private masks = new Map<string, WebGLTexture>();
   private half: boolean;
+  private cleaner: NoiseGl | null | undefined;
   lost = false;
 
   constructor() {
@@ -196,6 +198,18 @@ export class GradeGl {
     }
     return this.targets[n];
   }
+  /** What takes noise off, made when first needed; null where the card cannot. */
+  private noise(): NoiseGl | null {
+    if (this.cleaner === undefined) {
+      try {
+        this.cleaner = new NoiseGl(this.gl);
+      } catch (err) {
+        console.warn('Noise is taken off in the MP4 only:', err);
+        this.cleaner = null;
+      }
+    }
+    return this.cleaner;
+  }
   private paint(to: Target | null, job: number) {
     const gl = this.gl;
     gl.bindFramebuffer(gl.FRAMEBUFFER, to?.fbo ?? null);
@@ -206,8 +220,8 @@ export class GradeGl {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  /** `source` (`w` by `h`) through the passes, on this canvas; copy it before the next is drawn. False: the card gave up, and nothing was drawn. */
-  draw(source: TexImageSource, w: number, h: number, passes: GradePass[], { place = WHOLE, dim = 1, split = 0 }: { place?: Place; dim?: number; split?: number } = {}): boolean {
+  /** `source` (`w` by `h`) through the passes, on this canvas, its noise taken off first; copy it before the next is drawn. False: the card gave up, and nothing was drawn. */
+  draw(source: TexImageSource, w: number, h: number, passes: GradePass[], { place = WHOLE, dim = 1, split = 0, noise = null }: { place?: Place; dim?: number; split?: number; noise?: NoiseNow | null } = {}): boolean {
     const gl = this.gl;
     if (this.lost || w < 1 || h < 1) return false;
     if (this.size[0] !== w || this.size[1] !== h) {
@@ -220,8 +234,17 @@ export class GradeGl {
       this.canvas.width = w;
       this.canvas.height = h;
     }
-    this.bind(0, this.source);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    const clean = noise && this.noise();
+    let from = this.source;
+    if (clean) {
+      // A|B is of the frame, which this picture may be only a part of.
+      from = clean.run(source, w, h, noise, place[2] === 0 && place[0] > 0 ? (split - place[4]) / place[0] : 0);
+      gl.useProgram(this.program);
+      this.bind(0, from);
+    } else {
+      this.bind(0, from);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    }
     for (const unit of [1, 2, 3]) this.bind(unit, this.none2);
     for (const unit of [4, 5, 6]) this.bind(unit, this.none3, true);
     gl.uniform1f(this.set('dim'), dim);
@@ -234,7 +257,7 @@ export class GradeGl {
       return true;
     }
     // Pictures made so far, of the pass that is on: 0 is what came into it.
-    let made: WebGLTexture[] = [this.source];
+    let made: WebGLTexture[] = [from];
     let spare = 0;
     if (dim < 0.999) {
       const t = this.target(spare++);
