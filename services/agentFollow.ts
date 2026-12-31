@@ -1,3 +1,4 @@
+import { grownForGood } from './comp/grow.ts';
 import type { BatchJob } from '../types';
 import { cleanMasks, stickMask } from './clipMasks.ts';
 import { followFrames, type Follow } from './follow.ts';
@@ -60,7 +61,11 @@ export const followSaid = (f: Follow) => {
   return { frames: followFrames(f), foundIn: followFrames(f) - lost, size: f.size, turn: f.turn, smooth: f.smooth, ...(f.scene ? { inTheScene: true } : f.flat && { flat: true }), ...(f.hide && { hide: true }) };
 };
 /** A text as it is told to an AI app. */
-export const textSaid = (t: TextItem) => (t.follow ? { ...t, follow: followSaid(t.follow) } : t);
+export const textSaid = (t: TextItem) => {
+  // A motion title's layers by the numbers they are drawn with: its plates may have grown with their words.
+  const comp = t.comp && grownForGood(t.comp);
+  return { ...t, ...(comp ? { comp } : {}), ...(t.follow ? { follow: followSaid(t.follow) } : {}) };
+};
 
 /** A project's frame, for finding which picture a thing is in; `video` is V1's file. */
 const screenOf = async (job: BatchJob, video: File, limit: number): Promise<OnScreen> => {

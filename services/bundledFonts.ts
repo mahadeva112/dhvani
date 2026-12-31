@@ -8,6 +8,7 @@
  * text clips (all drawn in the page) have them.
  */
 
+import { setFontsComing } from './comp/fontsComing.ts';
 import { fontOnComputer } from './fontScript.ts';
 
 /** `spare`: used only where the computer has no such font of its own, which may have more weights. */
@@ -58,6 +59,7 @@ export const loadBundledFonts = (): Promise<void> => {
   const base = '/';
   // Asked before any is added: afterwards every one of them is there.
   const wanted = BUNDLED_FONTS.filter((f) => !f.spare || !fontOnComputer(f.family));
+  setFontsComing(wanted.map((f) => f.family));
   loading = Promise.all(
     wanted.map(async (f) => {
       try {
@@ -67,6 +69,6 @@ export const loadBundledFonts = (): Promise<void> => {
         /* A font that does not load leaves its words in the next face of its kind. */
       }
     })
-  ).then(() => undefined);
+  ).then(() => setFontsComing([]));
   return loading;
 };

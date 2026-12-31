@@ -5,6 +5,7 @@
  * comp. 3D layers are seen through the comp's camera (or a default one) and
  * sorted by depth. Adjustment layers apply their effects to all below them.
  */
+import { grown } from './grow.ts';
 import type { Comp, Effect, Heard, Layer, Mask, MatteMode, PathData } from './model.ts';
 import { SURFACES } from './model.ts';
 import { headingAt, numAt, propAt, vecAt, cssColor, isExpr, isKeyed, type PropCtx } from './value.ts';
@@ -85,6 +86,8 @@ const loadImage = (src: string): Promise<void> => {
 };
 
 const fontsOf = (c: Asset, out: Set<string>) => {
+  // What a plate is measured against, in the font it had then.
+  for (const { was } of c.grows?.lines ?? []) out.add(`${was.italic ? 'italic ' : ''}${was.weight ?? 700} 40px "${(was.font ?? 'Montserrat').replace(/"/g, '')}"`);
   for (const l of c.layers) if (l.text) out.add(`${l.text.italic ? 'italic ' : ''}${l.text.weight ?? 700} 40px "${(l.text.font ?? 'Montserrat').replace(/"/g, '')}"`);
 };
 
@@ -1291,7 +1294,9 @@ const visible = (l: Layer, c: Asset, t: number) => !l.hidden && t >= layerIn(l) 
  * the caller fits it to the picture).
  */
 import { flowOrder } from './model.ts'
-export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: number, h: number, opts: RenderOpts = {}) => {
+export const renderComp = (ctx: Ctx2D, asked: Comp | Asset, tIn: number, w: number, h: number, opts: RenderOpts = {}) => {
+  // Its plates as big as their words need them.
+  const comp = grown(asked);
   const W = Math.max(1, Math.round(w));
   const H = Math.max(1, Math.round(h));
   const assets = opts.assets ?? (comp as Comp).assets;
@@ -1503,7 +1508,8 @@ export const renderComp = (ctx: Ctx2D, comp: Comp | Asset, tIn: number, w: numbe
 };
 
 /** Where a layer's anchor is on the comp at t, and its box corners (for the editor's handles). */
-export const layerHandles = (comp: Comp, id: string, t: number) => {
+export const layerHandles = (asked: Comp, id: string, t: number) => {
+  const comp = grown(asked);
   const l = comp.layers.find((x) => x.id === id);
   if (!l) return null;
   const sc: Scene = { comp, t, opts: { assets: comp.assets, heard: heardOf(comp) }, byId: new Map(comp.layers.map((x) => [x.id, x])) };
