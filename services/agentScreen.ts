@@ -5,7 +5,8 @@
  * edit's Filters page and Screen page, so the project comes out the same.
  */
 
-import { LOOKS, NEUTRAL_GRADE, newLook, normalizeLooks, type LookId, type VideoLook } from './videoLooks.ts';
+import { LOOKS, NEUTRAL_GRADE, newLook, normalizeLooks, type LookGrade, type LookId, type VideoLook } from './videoLooks.ts';
+import { pullColour, type ColourWarp } from './colourWarp.ts';
 import { cleanGraph, lookOfNode, OUT, withGraph, withNodeLook } from './colourGraph.ts';
 import { boxOf, coverFor, findState, normalizeScreenText, replacementText, textInFor, type ScreenFind, type ScreenTextState } from './screenText.ts';
 import { graphemes, type TextItem } from './textOverlay.ts';
@@ -15,10 +16,24 @@ import { bestMatch, copiedText, exactMatch, matchMotion, type MotionMatch } from
 export const lookOptions = () => LOOKS.map((l) => ({ id: l.id, label: l.label }));
 
 export type LookChange =
-  | { action: 'add'; look: string; start: number; end?: number; strength?: number; grade?: Record<string, unknown>; only?: unknown; fx?: unknown; graph?: unknown }
+  | { action: 'add'; look: string; start: number; end?: number; strength?: number; grade?: Record<string, unknown>; only?: unknown; fx?: unknown; noise?: unknown; graph?: unknown }
   /** `node`: which node of a graph `look` and `grade` are for; its first when not said. */
-  | { action: 'edit'; id: string; look?: string; start?: number; end?: number; strength?: number; grade?: Record<string, unknown>; only?: unknown; fx?: unknown; graph?: unknown; node?: string }
+  | { action: 'edit'; id: string; look?: string; start?: number; end?: number; strength?: number; grade?: Record<string, unknown>; only?: unknown; fx?: unknown; noise?: unknown; graph?: unknown; node?: string }
   | { action: 'remove'; id: string };
+
+/** A grade as it was said. Besides its own settings it takes `pull`: [{from, to}], a colour brought to another by the Color Warper. */
+const gradeSaid = (was: Partial<LookGrade> | undefined, said: Record<string, unknown>): VideoLook['grade'] => {
+  const { pull, ...rest } = said;
+  const next = { ...(was ?? {}), ...rest } as LookGrade;
+  if (pull === undefined) return next;
+  const colour = (v: unknown): [number, number, number] => {
+    if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) throw new Error('pull is [{from: "#3a7bd5", to: "#2aa5a0"}]: each a colour as # and six digits.');
+    return [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16) / 255) as [number, number, number];
+  };
+  let warp: ColourWarp | undefined = next.warp;
+  for (const p of (Array.isArray(pull) ? pull : [pull]) as { from?: unknown; to?: unknown }[]) warp = pullColour(warp, colour(p?.from), colour(p?.to));
+  return { ...next, warp };
+};
 
 /** The looks after `change`, made safe by normalizeLooks (so an AI can never save one the MP4 could not draw). */
 export const changeLooks = (looks: VideoLook[], change: LookChange, total: number): { looks: VideoLook[]; id: string } => {
@@ -30,7 +45,7 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
     return hit.id as LookId;
   };
   /** Only the person or what is behind them, and the picture effects (sharpen, blur…); null takes either off. */
-  const more = (was: VideoLook, { only, fx, graph }: { only?: unknown; fx?: unknown; graph?: unknown }): VideoLook => {
+  const more = (was: VideoLook, { only, fx, noise, graph }: { only?: unknown; fx?: unknown; noise?: unknown; graph?: unknown }): VideoLook => {
     if (only !== undefined && only !== null && only !== 'person' && only !== 'background') throw new Error('only is person, background or null.');
     if (fx !== undefined && fx !== null && typeof fx !== 'object') throw new Error('fx is an object such as {blur: 0.5}, or null.');
     const next = { ...was };
@@ -38,6 +53,9 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
     else if (only) next.only = only as VideoLook['only'];
     if (fx === null) delete next.fx;
     else if (fx) next.fx = { ...(was.fx ?? {}), ...(fx as object) } as VideoLook['fx'];
+    if (noise !== undefined && noise !== null && typeof noise !== 'object') throw new Error('noise is {time, space, colour} each 0-1, or null.');
+    if (noise === null) delete next.noise;
+    else if (noise) next.noise = { ...(was.noise ?? {}), ...(noise as object) } as VideoLook['noise'];
     if (graph === null) delete next.graph;
     else if (graph !== undefined) {
       const safe = cleanGraph(graph);
@@ -57,7 +75,7 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
         ...made,
         ...(change.end !== undefined ? { end: change.end } : {}),
         ...(change.strength !== undefined ? { strength: change.strength } : {}),
-        ...(change.grade ? { grade: { ...made.grade, ...change.grade } as VideoLook['grade'] } : {}),
+        ...(change.grade ? { grade: gradeSaid(made.grade, change.grade) } : {}),
       }, change),
     ];
   } else {
@@ -78,7 +96,7 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
           : node && change.graph === undefined
           ? // A graph's colours are its nodes'.
             more({
-              ...(change.grade || change.look ? withNodeLook(l, node.id, { ...lookOfNode(l, node), look: lookId(change.look) ?? node.look, ...((change.grade || node.grade) && { grade: { ...NEUTRAL_GRADE, ...(node.grade ?? {}), ...change.grade } as VideoLook['grade'] }) }) : l),
+              ...(change.grade || change.look ? withNodeLook(l, node.id, { ...lookOfNode(l, node), look: lookId(change.look) ?? node.look, ...((change.grade || node.grade) && { grade: gradeSaid({ ...NEUTRAL_GRADE, ...(node.grade ?? {}) }, change.grade ?? {}) }) }) : l),
               start,
               end: change.end ?? (change.start !== undefined ? start + len : was.end),
               ...(change.strength !== undefined ? { strength: change.strength } : {}),
@@ -89,7 +107,7 @@ export const changeLooks = (looks: VideoLook[], change: LookChange, total: numbe
               start,
               end: change.end ?? (change.start !== undefined ? start + len : was.end),
               ...(change.strength !== undefined ? { strength: change.strength } : {}),
-              ...(change.grade ? { grade: { ...(l.grade ?? {}), ...change.grade } as VideoLook['grade'] } : {}),
+              ...(change.grade ? { grade: gradeSaid(l.grade, change.grade) } : {}),
             }, change)
       );
     }

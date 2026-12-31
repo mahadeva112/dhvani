@@ -19,6 +19,9 @@ test('settings are made safe, and nothing is asked of ffmpeg for none', () => {
   assert.equal(noiseFilters({ time: 1, space: 0, colour: 0, frames: 5 })[0], 'atadenoise=0a=0.15:0b=0.3:1a=0.15:1b=0.3:2a=0.15:2b=0.3:s=5:a=s');
   assert.equal(noiseSums({ time: 0.5, space: 0, colour: 0, frames: 9 }).time.side, 4);
   assert.equal(noiseChain([], 0), '');
+  const one = [{ start: 0, end: 1, time: 0, space: 0.5, colour: 0, frames: 9 }];
+  assert.match(noiseChain(one, 0), /,format=yuv420p\|yuv422p\|yuv444p$/);
+  assert.ok(noiseChain(one, 0, true).endsWith("'"));
   assert.deepEqual(noiseSettings([{ start: 2, end: 9, time: 0.5 }, { start: 20, end: 30, time: 1 }, { start: 3, end: 4 }, null], 4, 8), [{ time: 0.5, space: 0, colour: 0, frames: 9, start: 4, end: 8 }]);
 });
 
@@ -41,8 +44,11 @@ test('real ffmpeg: a noisy video comes out of the export cleaner in its time, an
   const spread = async (file, n) => {
     const { stdout } = await ff('-i', file, '-vf', `format=gray,trim=start_frame=${n}:end_frame=${n + 1}`, '-f', 'rawvideo', '-');
     const mean = stdout.reduce((s, v) => s + v, 0) / stdout.length;
+    assert.ok(Math.abs(mean - 126) < 3, `as light as it was: ${mean.toFixed(1)}`);
     return Math.sqrt(stdout.reduce((s, v) => s + (v - mean) ** 2, 0) / stdout.length);
   };
+  // A look that changes nothing is on too: it counts in 8 bits, and noise is taken off in 10.
+  const looks = [{ start: 0, end: 2, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] }];
   const make = async (noise) => {
     const id = await startJob(root);
     const dir = jobDir(id, root);
@@ -52,7 +58,7 @@ test('real ffmpeg: a noisy video comes out of the export cleaner in its time, an
     ]);
     const folder = path.join(root, id);
     fs.mkdirSync(folder, { recursive: true });
-    const out = await renderVideoExport(id, { name: 'n', start: 0, end: 2, width: 320, height: 180, quality: 'high', codec: 'prores', originalDb: null, duck: false, autoDialogue: false, inserts: [], ...(noise && { noise }) }, { root, folder });
+    const out = await renderVideoExport(id, { name: 'n', start: 0, end: 2, width: 320, height: 180, quality: 'high', codec: 'h264', bitrateMbps: 40, originalDb: null, duck: false, autoDialogue: false, inserts: [], looks, ...(noise && { noise }) }, { root, folder });
     return out.path;
   };
   try {
@@ -60,7 +66,7 @@ test('real ffmpeg: a noisy video comes out of the export cleaner in its time, an
     const [noisy, calm] = [await spread(was, 38), await spread(clean, 38)];
     assert.ok(noisy > 4 && calm < noisy * 0.35, `${calm.toFixed(2)} of ${noisy.toFixed(2)}`);
     const [before, same] = [await spread(was, 8), await spread(clean, 8)];
-    assert.ok(Math.abs(before - same) < 0.1, `${same.toFixed(2)} of ${before.toFixed(2)}`);
+    assert.ok(Math.abs(before - same) < 0.5, `${same.toFixed(2)} of ${before.toFixed(2)}`);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

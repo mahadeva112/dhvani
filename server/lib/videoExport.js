@@ -1076,6 +1076,8 @@ const clearKept = (fx, size) => {
   return `format=rgba,split=2[fxp${n}][fxa${n}];[fxa${n}]alphaextract[fxm${n}];[fxp${n}]${pictureFilters(fx, '', size)}[fxd${n}];[fxd${n}][fxm${n}]alphamerge,format=rgba`;
 };
 
+/** Every kind of red, green and blue in 8 bits, so that one that is so already stays as it is. */
+const EIGHT_BITS = 'rgb24|bgr24|rgba|bgra|argb|abgr|0rgb|0bgr|rgb0|bgr0|gbrp|gbrap';
 /** `fx: false`: without its sharpen, grain and vignette, which a clip gets with its see-through kept (clearKept). */
 export const lookFilter = (look, start = 0, { fx = true, deep = false, width, height } = {}) => {
   const on = `enable='between(t,${Math.max(0, look.start - start).toFixed(3)},${(look.end - start).toFixed(3)})'`;
@@ -1100,7 +1102,9 @@ export const lookFilter = (look, start = 0, { fx = true, deep = false, width, he
   // One colour picked and changed, then sharpen, grain and vignette (server/lib/pictureTools.js).
   const key = look.keyFile ? `,lut3d=file=${filterPath(look.keyFile)}:interp=tetrahedral:${on}` : '';
   const picture = fx ? pictureFilters(look.fx, on, { width, height, deep }) : '';
-  return `${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}${key}${picture ? `,${picture}` : ''}`;
+  // Its line counts to 255: a 10-bit video (a phone's, a good camera's) is brought to 8 first, or all of it comes out four times too dark.
+  const flat = deep ? '' : `format=${EIGHT_BITS},`;
+  return `${flat}${lut}${mix},lutrgb=r='${line(0)}':g='${line(1)}':b='${line(2)}':${on}${curves}${hues}${key}${picture ? `,${picture}` : ''}`;
 };
 
 /**
@@ -1320,7 +1324,9 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
   const rgb = deep ? 'gbrp12le' : 'gbrp';
   const whole = (list) => (matrix && told ? graph709(list.join(';')) : list.join(';'));
   // Written once, by the matrix it leaves with: twice costs a shade of the colour. A picture made in RGB does not say one of its own.
-  const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${pix}` : `format=${pix}`;
+  // A card's own 10 bits (p010) only at the very end: ffmpeg turns a picture green that is in them already when it is made over once more.
+  const mid = matrix && pix === 'p010le' ? 'yuv420p10le' : pix;
+  const laid = matrix && !told && !copyVideo ? `scale=out_color_matrix=bt709:out_range=tv,format=${mid}` : `format=${mid}`;
   const filters = [];
   // V1's effects, on its own picture before everything else: its file read again for each stretch.
   let mainIn = '[0:v]';
@@ -1377,7 +1383,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     const v1Blur = blurFrames(mainBlur) > 1 ? `,tmix=frames=${blurFrames(mainBlur)}` : '';
     const hold = extend ? `,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)},trim=duration=${duration.toFixed(3)}` : '';
     // Noise off first, on V1's own picture at the MP4's size: what is laid over it, and its colours, come after.
-    const cleaned = noise.length > 0 && !blank && !clear ? `,${noiseChain(noise, start)}` : '';
+    const cleaned = noise.length > 0 && !blank && !clear ? `,${noiseChain(noise, start, deep)}` : '';
     const last = tailOnly ? 'reverse,trim=end_frame=1,setpts=PTS-STARTPTS,' : '';
     const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${cleaned}${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.

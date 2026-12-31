@@ -7,6 +7,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 3: the rest of the colours
+
+- **Color Warper**, beside the wheels: a net over all the colours, with the picture's own lying in it. Pull a knot and the colours round it go along, the rest and the greys stay; Shift takes a whole colour, from weak to strong. Pick on the picture finds the knot of what you click, and one line of the net is where skin of every shade lies.
+- **RGB Mixer**, beside it: what red, green and blue are each made of, with the brightness kept if you like, or one black and white picture out of the three.
+- **Film look** (Effects, on a look or a clip): halation, the red glow film has round lamps and windows; bloom, a soft glow in its own colour; grain with a size; and the vignette. 35 mm, 16 mm and Dreamy are places to start from.
+- **Noise** in place of Denoise: over time (each pixel with itself in up to nine frames, where nothing moves), in the picture (not over an edge) and colour specks, each by its own slider. Set it from the picture measures the frame and sets them. The preview now shows it, by the same sums as the MP4; before, only the MP4 had it. A project with the old Denoise keeps it.
+- AI apps can use all four (dhvani_app_looks): a colour brought to another by its two names, the Mixer, the film look and noise.
+
+### Fixed
+
+- **A 10-bit video (many phones, better cameras) came out dark and grey in the MP4** as soon as a look was on it.
+- **H.265 10-bit came out green** when an NVIDIA or Intel card made it, and AV1 by a card in the same way.
+- The scopes stopped one step short of the last change of a look.
+
 ### Video edit nearer to DaVinci Studio, step 5: AI on this computer
 
 - **Voice only**, in Audio, Mix, Clean up, for any track: a small network on this computer keeps the voice and takes out the rest, such as a crowd, traffic, a keyboard or music behind it. It guards against losing words: where the network is sure of a voice and still turns it down, the sound as it was is kept. The MP4 is what you hear. AI apps set it as `voiceClean`.

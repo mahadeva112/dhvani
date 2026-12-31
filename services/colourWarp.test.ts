@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanMix, cleanWarp, fromNet, KNOTS, knotId, knotNear, MIDDLE, PLAIN_MIX, pullKnot, restOf, runMix, runWarp, toNet, warpChanged, type ColourWarp } from './colourWarp.ts';
+import { cleanMix, cleanWarp, fromNet, KNOTS, knotId, knotNear, MIDDLE, PLAIN_MIX, pullColour, pullKnot, restOf, runMix, runWarp, toNet, warpChanged, type ColourWarp } from './colourWarp.ts';
 import { gridOf, needsTable } from './gradeBake.ts';
 import { compileGraph, graphOf, oneTable } from './colourGraph.ts';
 import { looksForExport, NEUTRAL_GRADE, normalizeGrade, type VideoLook } from './videoLooks.ts';
@@ -91,4 +91,12 @@ test('both are kept in a grade, make it a table, and go in the MP4', () => {
   const look: VideoLook = { id: 'a', start: 0, end: 2, look: 'grade', strength: 1, grade };
   assert.ok(oneTable(compileGraph(graphOf(look))));
   assert.equal(looksForExport([look], 0, 2)[0].lut?.size, 33);
+});
+
+test('one colour is brought to another, and greys stay', () => {
+  const [sky, teal]: [number, number, number][] = [[0.42, 0.62, 0.85], [0.35, 0.68, 0.7]];
+  const warp = pullColour(undefined, sky, teal)!;
+  near(run(warp, ...sky), teal, 0.02);
+  near(run(warp, 0.5, 0.5, 0.5), [0.5, 0.5, 0.5], 1e-6);
+  near(run(warp, 0.8, 0.5, 0.3), [0.8, 0.5, 0.3], 1e-6);
 });

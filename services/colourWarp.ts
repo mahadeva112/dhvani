@@ -96,6 +96,24 @@ export const knotNear = (r: number, g: number, b: number): string => {
   return best;
 };
 
+/** One colour brought to another, for those who say colours and not knots: what lies round it goes as far. Greys stay. */
+export const pullColour = (warp: ColourWarp | undefined, from: [number, number, number], to: [number, number, number]): ColourWarp | undefined => {
+  const [y0, x, y] = toNet(...from);
+  const [y1, x1, z1] = toNet(...to);
+  const turn = ((((Math.atan2(y, x) * 180) / Math.PI - SKIN + 720) % 360) * SPOKES) / 360;
+  const far = Math.hypot(x, y);
+  const outer = Math.max(0, RINGS.findIndex((r) => far <= r));
+  const light = Math.max(-1, Math.min(1, Math.log2(Math.max(0.02, y1) / Math.max(0.02, y0)) / 1.2));
+  let next = warp;
+  for (const s of [Math.floor(turn), Math.floor(turn) + 1])
+    for (const n of outer > 0 ? [outer - 1, outer] : [0]) {
+      const id = knotId(s % SPOKES, n);
+      const [px, py] = placeOf(next, id);
+      next = pullKnot(next, id, { at: [px + x1 - x, py + z1 - y], light: Math.max(-1, Math.min(1, (next?.[id]?.light ?? 0) + light)) });
+    }
+  return next;
+};
+
 /** Gently from one knot to the next, so a pull has no crease in it. */
 const ease = (t: number) => t * t * (3 - 2 * t);
 export const runWarp = (warp: ColourWarp, buf: Float32Array) => {

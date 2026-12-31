@@ -52,8 +52,8 @@ export const noiseSettings = (raw, start, end) => {
     return n && Number.isFinite(s) && Number.isFinite(e) && e > start && s < end && e > s ? [{ ...n, start: Math.max(s, start), end: Math.min(e, end) }] : [];
   });
 };
-/** All of them on V1's picture, as one chain; '' with none. */
-export const noiseChain = (list, start) =>
+/** All of them on V1's picture, as one chain; '' with none. Back in 8 bits after it, which what follows counts in, unless `deep`. */
+export const noiseChain = (list, start, deep = false) =>
   list.length === 0
     ? ''
-    : `format=yuv420p10le|yuv422p10le|yuv444p10le,${list.flatMap((n) => noiseFilters(n, `enable='between(t,${Math.max(0, n.start - start).toFixed(3)},${(n.end - start).toFixed(3)})'`)).join(',')}`;
+    : `format=yuv420p10le|yuv422p10le|yuv444p10le,${list.flatMap((n) => noiseFilters(n, `enable='between(t,${Math.max(0, n.start - start).toFixed(3)},${(n.end - start).toFixed(3)})'`)).join(',')}${deep ? '' : ',format=yuv420p|yuv422p|yuv444p'}`;

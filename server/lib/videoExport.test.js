@@ -275,7 +275,7 @@ test('lookFilter mixes the channels, then draws each channel as a line, only whi
   const f = lookFilter({ start: 5, end: 9, matrix: [1, 0, 0, 0, 1, 0, 0.5, 0.25, 0.25], slope: [1.05, 1, 0.9], intercept: [0.02, 0, -0.04] }, 3);
   assert.equal(
     f,
-    "colorchannelmixer=rr=1:rg=0:rb=0:gr=0:gg=1:gb=0:br=0.5:bg=0.25:bb=0.25:enable='between(t,2.000,6.000)',lutrgb=r='clip(val*1.05+5.1,0,255)':g='clip(val*1+0,0,255)':b='clip(val*0.9-10.2,0,255)':enable='between(t,2.000,6.000)'"
+    "format=rgb24|bgr24|rgba|bgra|argb|abgr|0rgb|0bgr|rgb0|bgr0|gbrp|gbrap,colorchannelmixer=rr=1:rg=0:rb=0:gr=0:gg=1:gb=0:br=0.5:bg=0.25:bb=0.25:enable='between(t,2.000,6.000)',lutrgb=r='clip(val*1.05+5.1,0,255)':g='clip(val*1+0,0,255)':b='clip(val*0.9-10.2,0,255)':enable='between(t,2.000,6.000)'"
   );
 });
 
@@ -292,12 +292,12 @@ test('a 10-bit file is graded in 12 bits, its white being the picture\u2019s own
 test('buildExportArgs grades the picture and its clips under the captions, and never copies a graded picture', () => {
   const look = { start: 4, end: 6, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1], slope: [1, 1, 1], intercept: [0, 0, 0] };
   const plain = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', looks: [look], duration: 10, width: 1280, height: 720, encoder: X264, output: 'o.mp4' }).join(' ');
-  assert.match(plain, /\[0:v\]scale=1280:720:flags=lanczos,setsar=1,colorchannelmixer=[^;]*,lutrgb=[^;]*,format=yuv420p\[v\]/);
+  assert.match(plain, /\[0:v\]scale=1280:720:flags=lanczos,setsar=1,format=rgb24[^,]*,colorchannelmixer=[^;]*,lutrgb=[^;]*,format=yuv420p\[v\]/);
   const layered = buildExportArgs({
     video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', looks: [look], duration: 10, width: 1280, height: 720,
     inserts: [{ file: 'insert_00000.media', start: 1, end: 4 }], encoder: X264, output: 'o.mp4',
   }).join(' ');
-  assert.match(layered, /\[picture0\]colorchannelmixer=[^;]*\[graded\];/);
+  assert.match(layered, /\[picture0\]format=rgb24[^,]*,colorchannelmixer=[^;]*\[graded\];/);
   assert.match(layered, /\[graded\]\[cap\]overlay/);
 });
 
@@ -306,7 +306,7 @@ test('a clip that keeps its own colour is laid over the looks, the others under 
   const inserts = [{ file: 'logo.media', start: 1, end: 9, ownColor: true }, { file: 'b.media', start: 1, end: 4 }];
   const args = (looks) => buildExportArgs({ video: 'v.mp4', dub: 'd.wav', concat: 'c.txt', looks, duration: 10, width: 1280, height: 720, inserts, encoder: X264, output: 'o.mp4' }).join(' ');
   const coloured = args([look]);
-  assert.match(coloured, /\[picture1\]colorchannelmixer=[^;]*\[graded\];/);
+  assert.match(coloured, /\[picture1\]format=rgb24[^,]*,colorchannelmixer=[^;]*\[graded\];/);
   assert.match(coloured, /\[graded\]\[insert0\]overlay[^;]*\[picture0\]/);
   assert.match(coloured, /\[picture0\]\[cap\]overlay/);
   // With no look they keep their order.
@@ -609,7 +609,7 @@ test('looks (pack 7): a LUT is written as a .cube and runs first, curves run las
   assert.match(text, /^LUT_3D_SIZE 2\n0\.500000 0\.500000 0\.500000\n/, 'mixed half way with no change');
   look.lutFile = 'C:\\x\\look_0.cube';
   const vf = lookFilter(look, 0);
-  assert.match(vf, /^lut3d=file='C\\:\/x\/look_0\.cube':interp=tetrahedral:enable=/);
+  assert.match(vf, /^format=rgb24[^,]*,lut3d=file='C\\:\/x\/look_0\.cube':interp=tetrahedral:enable=/);
   assert.match(vf, /,curves=interp=pchip:m='0\/0 1\/0\.9':r='0\/0 1\/1'/);
   assert.throws(() => lookSettings([{ ...base, lut: { size: 2, data: 'AAAA', strength: 1 } }], 0, 2));
   assert.throws(() => lookSettings([{ ...base, curves: { master: [[0, 0]] } }], 0, 2));
