@@ -9,6 +9,7 @@ var dubMinutes = (seconds) => Math.max(0, seconds) / 60 * 0.9 + 2;
 var usualLimit = (credits) => Math.max(1e3, Math.ceil(credits * 1.25 / 1e3) * 1e3);
 
 // services/syncEditModel.ts
+import { driftSummary } from "./syncDrift.js";
 var autoMark = (parts) => {
   const text = parts.map((p) => [p.start, p.from, p.to, p.rate, p.gainDb, p.fadeIn, p.fadeOut].map((n) => Math.round((n ?? 0) * 1e3)).join(",") + (p.muted ? "m" : "") + (p.copy ? "c" : "") + (p.vol?.length ? "v" + p.vol.map((k) => `${k.t}/${k.db}`).join("/") : "")).join(";");
   let hash = 2166136261;
@@ -74,17 +75,46 @@ var spokenSpan = (line, parts) => {
   return Number.isFinite(start) ? { start, end } : null;
 };
 var percentile = (sorted, p) => sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+var heardAt = (line, parts, from, to) => {
+  let first = null;
+  let last = null;
+  for (const said of spokenParts(line, parts)) {
+    const part = parts[said.index];
+    if (part.audio) continue;
+    const start = Math.max(from, said.from);
+    const end = Math.min(to, said.to);
+    if (end <= start) continue;
+    if (!first || start < first.at) first = { at: start, t: partTime(part, start) };
+    if (!last || end > last.at) last = { at: end, t: partTime(part, end) };
+  }
+  return first && last ? { start: first.t, end: last.t } : null;
+};
+var ms = (seconds) => Math.round(seconds * 1e3) / 1e3;
+var movedCues = (unit, line, parts, sampleRate, moved) => {
+  const synced = syncedParts(line, sampleRate);
+  const from = spokenSpan(line, synced);
+  const apart = from && unit.offset !== null ? from.start - unit.srcStart - unit.offset : 0;
+  const by = Math.abs(apart) > 5e-3 ? apart : 0;
+  return (unit.cueOffsets ?? []).flatMap((cue) => {
+    if (cue.from === void 0 || cue.to === void 0) return [{ ...cue, start: ms(cue.start + moved), end: ms(cue.end + moved) }];
+    const was = heardAt(line, synced, cue.from, cue.to);
+    const now = heardAt(line, parts, cue.from, cue.to);
+    return was && now ? [{ ...cue, start: ms(cue.start + by + now.start - was.start), end: ms(cue.end + by + now.end - was.end) }] : [];
+  });
+};
 var measureUnit = (base, n, line, edits, sampleRate) => {
   const unit = base.units[n];
   if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
-  const span = spokenSpan(line, partsOf(edits, line, sampleRate));
+  const parts = partsOf(edits, line, sampleRate);
+  const span = spokenSpan(line, parts);
   const wordTiming = unit.wordTiming ? { status: "unavailable", reason: "Timing was edited or a take changed after verification. Sync again with word verification enabled." } : void 0;
-  if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
+  if (!span) return { ...unit, ...unit.cueOffsets && { cueOffsets: [] }, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
   const nextStart = base.units[n + 1]?.srcStart ?? null;
   const offset = span.start - unit.srcStart;
   const overrun = nextStart === null ? 0 : Math.max(0, span.end - nextStart);
   return {
     ...unit,
+    ...unit.cueOffsets && { cueOffsets: movedCues(unit, line, parts, sampleRate, unit.offset === null ? 0 : offset - unit.offset) },
     wordTiming,
     // Sync's timing conflict was about where it put the line; the user has placed it since.
     timingConflict: null,
@@ -134,6 +164,8 @@ var measureEdits = (base, bank, edits, remeasure = []) => {
       late: withJoins.filter((unit) => unit.late).length,
       tightJoins: withJoins.filter((unit) => unit.tightJoin).length,
       silent: withJoins.filter((unit) => unit.silent).length,
+      // Every cue where it is now, not where Sync left it; lines taken off with their piece of V1 are not said on purpose.
+      ...base.summary.drift && { drift: driftSummary(withJoins.filter((unit) => !unit.cutAway), base.tolerance) },
       ...base.summary.timingConflicts !== void 0 && { timingConflicts: withJoins.filter((unit) => unit.timingConflict).length },
       ...base.summary.wordTimingMeasured !== void 0 && {
         wordTimingMeasured: withJoins.filter((unit) => unit.wordTiming?.status === "measured").length,
@@ -404,7 +436,8 @@ var putTake = ({
 };
 var measureTake = (baseReport, bank, key, take) => {
   const n = baseReport.units.findIndex((unit2) => unit2.key === key);
-  const measured = measureEdits(baseReport, bank, null, [key]);
+  const from = baseReport.units[n]?.cueOffsets ? { ...baseReport, units: baseReport.units.map((u, i) => i === n ? { ...u, cueOffsets: void 0 } : u) } : baseReport;
+  const measured = measureEdits(from, bank, null, [key]);
   const unit = measured.units[n];
   const spoken = Math.max(0, unit.srcEnd - unit.srcStart);
   const short = !unit.silent && (unit.overrun ?? 0) <= baseReport.tolerance && isShort(take.speech, spoken);

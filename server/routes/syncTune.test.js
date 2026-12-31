@@ -193,3 +193,31 @@ test('lines missing from a read that stopped early are voiced on their own, once
     assert.equal(paid.voiced, spent.voiced, 'nothing is voiced twice');
   }, { align });
 });
+
+test('a line locked where the user moved it is measured there, and placed for real as it was measured', async () => {
+  clearClipCache();
+  await withServer(async ({ post, paid }) => {
+    const synced = await post('/sync', body);
+    const { report, bank } = synced.body;
+    const line = bank.lines[0];
+    const unit = report.units.find((one) => one.key === line.key);
+    assert.ok(unit.cueIds.length > 1);
+    const start = unit.placedStart + 0.2;
+    const locked = { [line.key]: { hash: line.hash, cuts: line.cuts, crossfade: line.crossfade, start, end: start + unit.placedEnd - unit.placedStart + 0.2 } };
+    const spent = { ...paid };
+    // Measured before the lock, placed after it: another dub than the one measured, which is what went wrong.
+    const early = await post('/sync/tune', { syncRun: report.syncRun, join: report.join, locked: {} });
+    const mixed = await post('/sync', { ...body, join: early.body.join, voiceNothing: true, locked });
+    assert.notDeepEqual(mixed.body.report.summary.drift, early.body.after.drift);
+    // Measured with it, they are the same.
+    const tuned = await post('/sync/tune', { syncRun: report.syncRun, join: report.join, locked });
+    assert.equal(tuned.status, 200, JSON.stringify(tuned.body));
+    const placed = await post('/sync', { ...body, join: tuned.body.join, voiceNothing: true, locked });
+    assert.deepEqual(placed.body.report.summary.drift, tuned.body.after.drift);
+    assert.equal(placed.body.report.locksMissed, undefined);
+    // The locked line plays another take since: the sync is not the dub any more, so nothing is measured on it.
+    const other = await post('/sync/tune', { syncRun: report.syncRun, join: report.join, locked: { [line.key]: { ...locked[line.key], hash: 'another-take' } } });
+    assert.deepEqual([other.status, other.body.error.code], [409, 'sync_run_old']);
+    assert.deepEqual(paid, spent);
+  });
+});

@@ -266,8 +266,11 @@ export const audioDebugEnabled = (): boolean => {
 
 /** One synced line: a group of cues spoken as one phrase. Times are in seconds. */
 export interface SyncUnitReport {
-  /** Chunk sync: each cue in the line, seconds the dub starts and ends it after the original (+) or before it (-), as Sync placed it. */
-  cueOffsets?: { id: string; start: number; end: number }[];
+  /**
+   * Chunk sync: each cue in the line, seconds the dub starts and ends it after the original (+) or before it (-), where the
+   * line is now. `from` and `to` are where its words are in the line's own samples; absent in dubs before 2026-12-31.
+   */
+  cueOffsets?: { id: string; start: number; end: number; from?: number; to?: number }[];
   voiceId?: string;
   /** Why the line could not meet its timing limits (Strict, a protected pause or a lock), or null; the dub is made either way. */
   timingConflict?: string | null;

@@ -1,4 +1,5 @@
-import type { SyncReport, SyncUnitReport } from './syncService';
+import type { SyncDrift, SyncReport, SyncUnitReport } from './syncService';
+import { driftSummary } from '../server/lib/syncDrift.js';
 
 /**
  * Edit timing: the synced dub's lines moved, trimmed, split, stretched,
@@ -435,19 +436,60 @@ export const spokenSpan = (line: SyncBankLine, parts: SyncEditPart[]): { start: 
 
 const percentile = (sorted: number[], p: number) => (sorted.length === 0 ? 0 : sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))]);
 
+/** Where a stretch of the line's own samples is heard: from its first moment still played to its last. Null when none of it is. */
+const heardAt = (line: SyncBankLine, parts: SyncEditPart[], from: number, to: number): { start: number; end: number } | null => {
+  let first: { at: number; t: number } | null = null;
+  let last: { at: number; t: number } | null = null;
+  for (const said of spokenParts(line, parts)) {
+    const part = parts[said.index];
+    // A copy's own samples say nothing of where the line's words are.
+    if (part.audio) continue;
+    const start = Math.max(from, said.from);
+    const end = Math.min(to, said.to);
+    if (end <= start) continue;
+    if (!first || start < first.at) first = { at: start, t: partTime(part, start) };
+    if (!last || end > last.at) last = { at: end, t: partTime(part, end) };
+  }
+  return first && last ? { start: first.t, end: last.t } : null;
+};
+
+const ms = (seconds: number) => Math.round(seconds * 1000) / 1000;
+
+/**
+ * Each cue's distance from the original with the line's edits: moved by as
+ * much as its own words were, whichever part they are in now. A cue no longer
+ * said is left out, so it is counted as not measured. Dubs that don't say
+ * where in the line a cue is go by how far the line was moved (`moved`).
+ */
+const movedCues = (unit: SyncUnitReport, line: SyncBankLine, parts: SyncEditPart[], sampleRate: number, moved: number) => {
+  const synced = syncedParts(line, sampleRate);
+  // The line itself against its original, where that was moved on its own since it was measured (a piece of V1 with Link off).
+  const from = spokenSpan(line, synced);
+  const apart = from && unit.offset !== null ? from.start - unit.srcStart - unit.offset : 0;
+  const by = Math.abs(apart) > 0.005 ? apart : 0;
+  return (unit.cueOffsets ?? []).flatMap((cue) => {
+    if (cue.from === undefined || cue.to === undefined) return [{ ...cue, start: ms(cue.start + moved), end: ms(cue.end + moved) }];
+    const was = heardAt(line, synced, cue.from, cue.to);
+    const now = heardAt(line, parts, cue.from, cue.to);
+    return was && now ? [{ ...cue, start: ms(cue.start + by + now.start - was.start), end: ms(cue.end + by + now.end - was.end) }] : [];
+  });
+};
+
 /** Unit `n` of Sync's report as its line's words now land. */
 const measureUnit = (base: SyncReport, n: number, line: SyncBankLine, edits: SyncEdits | null | undefined, sampleRate: number): SyncUnitReport => {
   const unit = base.units[n];
   // Taken off with its piece of V1: not said, on purpose.
   if (unit.cutAway) return { ...unit, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, joinAfter: null, tightJoin: false, inSync: true, silent: false, late: false };
-  const span = spokenSpan(line, partsOf(edits, line, sampleRate));
+  const parts = partsOf(edits, line, sampleRate);
+  const span = spokenSpan(line, parts);
   const wordTiming = unit.wordTiming ? { status: 'unavailable' as const, reason: 'Timing was edited or a take changed after verification. Sync again with word verification enabled.' } : undefined;
-  if (!span) return { ...unit, wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
+  if (!span) return { ...unit, ...(unit.cueOffsets && { cueOffsets: [] }), wordTiming, timingConflict: null, placedStart: null, placedEnd: null, offset: null, overrun: null, inSync: false, silent: true, late: false };
   const nextStart = base.units[n + 1]?.srcStart ?? null;
   const offset = span.start - unit.srcStart;
   const overrun = nextStart === null ? 0 : Math.max(0, span.end - nextStart);
   return {
     ...unit,
+    ...(unit.cueOffsets && { cueOffsets: movedCues(unit, line, parts, sampleRate, unit.offset === null ? 0 : offset - unit.offset) }),
     wordTiming,
     // Sync's timing conflict was about where it put the line; the user has placed it since.
     timingConflict: null,
@@ -521,6 +563,8 @@ export const measureEdits = (base: SyncReport, bank: SyncBank, edits: SyncEdits 
       late: withJoins.filter((unit) => unit.late).length,
       tightJoins: withJoins.filter((unit) => unit.tightJoin).length,
       silent: withJoins.filter((unit) => unit.silent).length,
+      // Every cue where it is now, not where Sync left it; lines taken off with their piece of V1 are not said on purpose.
+      ...(base.summary.drift && { drift: driftSummary(withJoins.filter((unit) => !unit.cutAway), base.tolerance) as SyncDrift }),
       ...(base.summary.timingConflicts !== undefined && { timingConflicts: withJoins.filter((unit) => unit.timingConflict).length }),
       ...(base.summary.wordTimingMeasured !== undefined && {
         wordTimingMeasured: withJoins.filter((unit) => unit.wordTiming?.status === 'measured').length,

@@ -612,7 +612,11 @@ export const putTake = ({
 /** The report as Sync made it, measured again for line `key` now playing `take` as it sits in `bank`. */
 const measureTake = (baseReport: SyncReport, bank: SyncBank, key: string, take: SyncTake): SyncReport => {
   const n = baseReport.units.findIndex((unit) => unit.key === key);
-  const measured = measureEdits(baseReport, bank, null, [key]);
+  // Another take says each cue somewhere else, and one placed anew plays it somewhere else: its cues are not measured until the next Sync.
+  const from = baseReport.units[n]?.cueOffsets
+    ? { ...baseReport, units: baseReport.units.map((u, i) => (i === n ? { ...u, cueOffsets: undefined } : u)) }
+    : baseReport;
+  const measured = measureEdits(from, bank, null, [key]);
   const unit = measured.units[n];
   const spoken = Math.max(0, unit.srcEnd - unit.srcStart);
   const short = !unit.silent && (unit.overrun ?? 0) <= baseReport.tolerance && isShort(take.speech, spoken);

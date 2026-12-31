@@ -425,7 +425,7 @@ import {
 } from './services/syncService';
 import { refittedOptions, withMeasured } from './services/syncAutoFit';
 import { joinForSpeaker } from './server/lib/joinPresets.js';
-import { cameOutWorse, changeSyncSettings, driftForAi, findBestSync, syncSettingsForAi, tuneForAi, voicesAnew } from './services/agentSync';
+import { cameOutWorse, changeSyncSettings, driftForAi, findBestSync, measureSettled, needsPlacing, syncSettingsForAi, tuneForAi, voicesAnew } from './services/agentSync';
 import { balanceLines, dubLetterRate } from './services/lineBalance';
 import { autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixResult, type AutoFixState, type AutoFixTry } from './services/autoDirector';
 import { autoDirectOffPage, pointerFree } from './services/autoFixRun';
@@ -8978,12 +8978,13 @@ export default function App() {
         if (working()) throw new Error('A dub or retake is running; wait until it is done.');
         const options = readOptions(job.syncOptions);
         const placing = args.apply === true || args.refresh === true;
-        if (placing) {
-          // Placing the dub again would drop these, or need new takes: the user decides, in the app.
+        /** Placing the dub again would drop these, or need new takes: the user decides, in the app. */
+        const refuseToDrop = (job: BatchJob) => {
           if (job.syncPendingLines?.length) throw new Error(`${job.syncPendingLines.length} line(s) changed since the dub, so they would have to be voiced. Dub & sync (or retake) them first; ask the user, it costs credits.`);
           const byHand = unlockedEdits(job.syncBank, job.syncEdits, [], job.syncTakes);
           if (byHand.length) throw new Error(`${byHand.length} line(s) were placed by hand or play a take the user picked, and placing the dub again would undo that. Ask the user to lock them in Edit timing first. Without apply, this only looks.`);
-        }
+        };
+        if (placing) refuseToDrop(job);
         const run = job.syncBaseReport.syncRun;
         if (!run && args.refresh !== true) {
           throw new Error('This dub was made before Best sync, so its lines are not measured inside. Call again with refresh: true: it places the dub again from the takes it has, voicing nothing, but times its words once more with ElevenLabs forced alignment (a small cost: ask the user).');
@@ -9008,28 +9009,51 @@ export default function App() {
         runAiTask(job.id, 'best sync', async () => {
           if (args.refresh === true) await place({ ...options, join: job.syncBaseReport!.join, preset: 'custom', fitted: undefined });
           if (!nowOf().syncBaseReport?.syncRun) throw new Error('Dhvani did not measure this dub. Sync once more, then try again.');
-          const jobId = `tune-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
           let base = nowOf().syncBaseReport!;
-          const look = () => findBestSync({ syncRun: base.syncRun!, join: base.join, also: [options.join], locked: heldOnSource(lockedLines(nowOf().syncBank ?? null, nowOf().syncEdits ?? null), base), jobId });
+          const same = () => !working() && nowOf().syncBaseReport === base;
+          /** Measured with the lines held where they are when it ends: one moved or locked meanwhile, it measures again. */
+          const look = () =>
+            measureSettled({
+              held: () => heldOnSource(lockedLines(nowOf().syncBank ?? null, nowOf().syncEdits ?? null), base),
+              look: (locked) => findBestSync({ syncRun: base.syncRun!, join: base.join, also: [options.join], locked, jobId: `tune-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }),
+              stillFree: () => {
+                if (!same()) throw new Error('The dub changed while the settings were tried, so nothing was changed. Call again.');
+                refuseToDrop(nowOf());
+              },
+              done: (found) => args.apply !== true || found.changes.length === 0,
+            });
+          // Placed again only to be measured: the settings are the project's own once more.
+          let refreshed = args.refresh === true;
+          const putBack = () => {
+            if (refreshed) updateJob(job.id, { syncOptions: options });
+          };
           let found: Awaited<ReturnType<typeof findBestSync>>;
           try {
             found = await look();
           } catch (err) {
-            if ((err as { code?: string })?.code !== 'sync_run_missing') throw err;
-            if (args.apply !== true) throw new Error('Dhvani was restarted since this dub was placed. Call again with refresh: true: it places the dub again from its own takes, whose words were timed before, so nothing is voiced; or with apply: true, which does so by itself.');
+            if (!needsPlacing(err) || refreshed) {
+              putBack();
+              throw err;
+            }
+            if (args.apply !== true) throw new Error('Dhvani was restarted since this dub was placed, or a locked line plays another take since. Call again with refresh: true: it places the dub again from its own takes, whose words were timed before, so nothing is voiced; or with apply: true, which does so by itself.');
             // Its takes and their word times are kept on disk: placed as it is, the server knows it again.
+            refuseToDrop(nowOf());
             await place({ ...options, join: base.join, preset: 'custom', fitted: undefined });
+            refreshed = true;
             base = nowOf().syncBaseReport!;
-            if (!base.syncRun) throw new Error('Dhvani did not measure this dub. Sync once more, then try again.');
-            found = await look();
+            try {
+              if (!base.syncRun) throw new Error('Dhvani did not measure this dub. Sync once more, then try again.');
+              found = await look();
+            } catch (again) {
+              putBack();
+              throw again;
+            }
           }
           const answer = tuneForAi(found);
           if (args.apply !== true || found.changes.length === 0) {
-            // Only refreshed: the settings are the project's own again.
-            if (args.refresh === true) updateJob(job.id, { syncOptions: options });
+            putBack();
             return { ...answer, applied: false, note: found.changes.length ? 'Measured on the real takes; nothing is changed. Call with apply: true to place the dub so; no line is voiced.' : 'No settings place this dub closer: what is left needs new takes, another division of the lines, or other words.' };
           }
-          if (working() || nowOf().syncBaseReport !== base) throw new Error('The dub changed while the settings were tried, so nothing was changed. Call again.');
           const epochBefore = nowOf().syncEpoch ?? null;
           await place(withMeasured(options, found.join));
           const drift = nowOf().syncBaseReport?.summary.drift;

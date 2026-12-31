@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cameOutWorse, changeSyncSettings, syncSettingsForAi, voicesAnew } from './agentSync.ts';
+import { cameOutWorse, changeSyncSettings, measureSettled, needsPlacing, syncSettingsForAi, voicesAnew } from './agentSync.ts';
 import { accessRefusal } from './appBridge.ts';
 import { syncJoinPreset } from './syncPresets.ts';
 import type { SyncDrift, SyncOptions } from './syncService';
@@ -58,4 +58,41 @@ test('a dub placed for real that is clearly worse than before is known as such',
 test('with Look only, an AI app may measure but not set, divide or place', () => {
   for (const [tool, args] of [['sync_settings', { set: {} }], ['tune_sync', { apply: true }], ['tune_sync', { refresh: true }], ['balance_lines', { apply: true }]] as const) assert.ok(accessRefusal('read', tool, args), tool);
   for (const tool of ['sync_settings', 'tune_sync', 'balance_lines']) assert.equal(accessRefusal('read', tool, {}), null);
+});
+
+test('Best sync measures again when a line is held elsewhere meanwhile, and gives up rather than place what it did not measure', async () => {
+  let held = { a: 1 };
+  const measured: number[] = [];
+  const run = (moves: number[], extra: { done?: () => boolean; stillFree?: () => void } = {}) => {
+    measured.length = 0;
+    held = { a: 1 };
+    return measureSettled({
+      held: () => ({ ...held }),
+      look: async (at: { a: number }) => {
+        measured.push(at.a);
+        // The user moves the line while it is measured.
+        const next = moves.shift();
+        if (next !== undefined) held = { a: next };
+        return at.a;
+      },
+      stillFree: extra.stillFree ?? (() => {}),
+      done: extra.done ?? (() => false),
+    });
+  };
+  assert.equal(await run([]), 1);
+  assert.deepEqual(measured, [1]);
+  assert.equal(await run([2]), 2, 'what comes back was measured with the line where it is now');
+  assert.deepEqual(measured, [1, 2]);
+  await assert.rejects(run([2, 3, 4, 5]), /moved or locked each time/);
+  assert.equal(measured.length, 3);
+  await assert.rejects(run([], { stillFree: () => { throw new Error('placed by hand'); } }), /placed by hand/);
+  // Only looking: nothing is placed, so once is enough.
+  assert.equal(await run([2], { done: () => true }), 1);
+});
+
+test('a dub the server can not measure as it is has to be placed again first', () => {
+  assert.equal(needsPlacing({ code: 'sync_run_missing' }), true);
+  assert.equal(needsPlacing({ code: 'sync_run_old' }), true);
+  assert.equal(needsPlacing(new Error('no')), false);
+  assert.equal(needsPlacing(null), false);
 });
