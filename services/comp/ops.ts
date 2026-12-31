@@ -6,6 +6,7 @@
 import type { Comp, CompControl, ControlTarget, Ease, Key, Layer, Vec } from './model.ts';
 import { CONTROL_KINDS, copyOf, layerId, normalizeComp } from './model.ts';
 import { controlValue, findControl, layerOf, withControl, type ControlValue } from './controls.ts';
+import { sizedByHand } from './grow.ts';
 import { autoControls, autoEnds, controlsAfter, kindOf } from './settings.ts';
 import { easeAt, easeOf, isExpr, isKeyed, keyedAt, sortKeys } from './value.ts';
 import { isPlace, smoothWay, splitWay, straightWay } from './motionPath.ts';
@@ -79,6 +80,7 @@ const handle = (v: unknown): Vec | undefined => (isPlace(v) && v.every(Number.is
 export const applyOps = (comp: Comp, ops: CompOp[], unread?: string[]): Comp => {
   let c: Comp = copyOf(comp);
   for (const o of ops) {
+    if (c.grows && (o.op === 'set' || o.op === 'key' || o.op === 'expr') && /^(solid(\.[wh])?|transform(\.scale)?|shapes(\.\d+(\.items(\.\d+)?)*)?(\.(size|position|path|transform)\b.*)?)$/.test(String(o.path))) c = sizedByHand(c, findLayer(c, o.layer).id);
     switch (o.op) {
       case 'set': {
         const l = findLayer(c, o.layer);
