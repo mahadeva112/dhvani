@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Nothing moves by itself
+
+- **What comes, goes or changes by itself no longer moves what is beside it**, in the whole app: saving, messages, counts, spinners in buttons, an AI app at work, notices in Review and over the page. `npm run no-shift` makes each of them happen on the bench pages and tells what moved; `bench/crawl-shifts.mjs` presses every button of a page and does the same.
+
 ### Video edit nearer to DaVinci Studio, step 3: the rest of the colours
 
 - **Color Warper**, beside the wheels: a net over all the colours, with the picture's own lying in it. Pull a knot and the colours round it go along, the rest and the greys stay; Shift takes a whole colour, from weak to strong. Pick on the picture finds the knot of what you click, and one line of the net is where skin of every shade lies.

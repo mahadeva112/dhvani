@@ -5,6 +5,16 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.11',
+    changes: [
+      'Nothing jumps aside any more. What comes and goes by itself, such as “Saving…”, a message or a count, no longer pushes the buttons, the timeline or the lines beside it, anywhere in the app.',
+      'Video edit and Audio edit: whether the dub is saved, and what an edit did, is told in the bar at the bottom. If a save fails, that bar turns red and stays so until it is saved, with Try again in it.',
+      'When Claude or another AI app works in Video edit, its line is in that same bar, so the picture stays as large. Its changes lie over the foot of the tracks.',
+      'Review: a running translation, what an edit did, and the bar for ticked cues lie over the end of the list. The list itself stays where it is.',
+      'Fixed: in a small window, Fix the picture ran over the timeline. It scrolls now.',
+    ],
+  },
+  {
     version: '1.7.10',
     changes: [
       'In a motion title with a name on coloured bands, the bands now go with the words: a longer name, bigger letters or another font makes the band wider and higher, and the lines over or under it make room.',
