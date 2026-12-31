@@ -6,14 +6,18 @@
  * it. A property that moves keeps its moves: every key goes along by as much.
  * One an expression makes is left to it, and has no row.
  */
-import type { Comp, Key, Layer, Prop, Vec } from './model.ts';
+import type { Comp, Layer, Prop, Vec } from './model.ts';
 import { copyOf } from './model.ts';
 import { makeCanvas } from './canvas.ts';
 import { EFFECT_PARAMS } from './effects.ts';
 import { controlValue, withControl } from './controls.ts';
+import { readyToGrow } from './grow.ts';
 import { autoControls } from './settings.ts';
 import { renderComp } from './render.ts';
-import { isExpr, isKeyed, valueOf } from './value.ts';
+import { copiedFrom, each, isGround, LEAST, neat, pair, saysOf, settled } from './settled.ts';
+import { isExpr, isKeyed } from './value.ts';
+
+export { LEAST };
 
 /** A layer of the comp, or of the comp `asset` nested in it. */
 export interface PartAt {
@@ -49,22 +53,8 @@ export interface TitleShape {
   shown?: boolean;
 }
 
-/** The least per cent a shape is made: from nothing there is no way back. */
-export const LEAST = 5;
-
 /** The layer every other hangs on once all of it was sized. */
 export const WHOLE = 'size-of-all';
-
-/** A property when nothing of it moves any more: at the comp's middle. Undefined when an expression makes it. */
-const settled = <T>(comp: Pick<Comp, 'duration'>, l: Layer, p: Prop<T> | undefined, none: T): T | undefined => {
-  if (p === undefined) return none;
-  if (isExpr(p)) return undefined;
-  return isKeyed(p) ? valueOf(p, (comp.duration / 2 - (l.start ?? 0)) / (l.stretch || 1)) : (p as T);
-};
-/** Without the dust multiplying leaves. */
-const neat = (n: number) => Math.round(n * 1000) / 1000;
-/** A property with every value it has changed the same way. */
-const each = <T>(p: Prop<T> | undefined, none: T, change: (v: T) => T): Prop<T> => (isKeyed(p) ? { ...p, k: p.k.map((k: Key<T>) => ({ ...k, v: change(k.v) })) } : change(p === undefined ? none : (p as T)));
 
 const layersIn = (comp: Comp, asset?: string): Layer[] => (asset ? comp.assets?.[asset]?.layers : comp.layers) ?? [];
 const boardOf = (comp: Comp, asset?: string): Pick<Comp, 'w' | 'h' | 'duration'> => (asset && comp.assets?.[asset]) || comp;
@@ -74,16 +64,6 @@ const middleOf = (comp: Comp, asset?: string): Vec => {
   return [b.w / 2, b.h / 2];
 };
 const placeOf = (comp: Comp, l: Layer, asset?: string): Vec | undefined => settled<Vec>(boardOf(comp, asset), l, l.transform?.position, middleOf(comp, asset));
-
-/** What a text layer says as it stands, also when an expression copies it from another line. */
-const saysOf = (l: Layer): string => {
-  const p = l.text?.text as unknown;
-  if (typeof p === 'string') return p;
-  if (isKeyed(p as Prop<string>)) return String((p as { k: Key<string>[] }).k[0]?.v ?? '');
-  return '';
-};
-/** The line a text layer's words are copied from by an expression. */
-const copiedFrom = (l: Layer): string | undefined => (isExpr(l.text?.text) ? /layer\(\s*["']([^"']+)["']\s*\)\.text\.sourceText/.exec((l.text!.text as { x: string }).x)?.[1] : undefined);
 
 /** Its lines, as its settings name them; then the words no setting has. */
 export const linesOf = (comp: Comp): TitleLine[] => {
@@ -133,7 +113,8 @@ export const linesOf = (comp: Comp): TitleLine[] => {
 export const shapesOf = (comp: Comp): TitleShape[] =>
   comp.layers.flatMap((l): TitleShape[] => {
     if (!(l.type === 'shape' || l.type === 'solid' || l.type === 'image') || l.threeD) return [];
-    const scale = settled<Vec>(comp, l, l.transform?.scale, [100, 100]);
+    const stands = settled<Vec>(comp, l, l.transform?.scale, [100, 100]);
+    const scale = stands && pair(stands);
     const place = placeOf(comp, l);
     return [
       {
@@ -158,7 +139,8 @@ const moved = (comp: Comp, l: Layer, asset: string | undefined, dx: number, dy: 
 
 export type LinePatch = Partial<Pick<TitleLine, 'size' | 'font' | 'bold' | 'italic' | 'tracking' | 'fill' | 'x' | 'y'>>;
 export const withLine = (comp: Comp, line: TitleLine, patch: LinePatch): Comp => {
-  const next = copyOf(comp);
+  // Its plates go with its words: how those were is kept before they change.
+  const next = copyOf(patch.size !== undefined || patch.font || patch.bold !== undefined || patch.italic !== undefined || patch.tracking !== undefined ? readyToGrow(comp) : comp);
   /** On another layer of the same line, which takes it along. */
   const taken = (l: Layer, asset?: string) => {
     const [layers, seen] = [layersIn(next, asset), new Set<string>()];
@@ -200,7 +182,7 @@ export const withShape = (comp: Comp, shape: TitleShape, patch: ShapePatch): Com
   if (!l) return comp;
   const kx = patch.wide !== undefined && shape.wide ? Math.max(LEAST, patch.wide) / shape.wide : 1;
   const ky = patch.high !== undefined && shape.high ? Math.max(LEAST, patch.high) / shape.high : 1;
-  if ((kx !== 1 || ky !== 1) && !isExpr(l.transform?.scale)) l.transform = { ...l.transform, scale: each<Vec>(l.transform?.scale, [100, 100], (v) => [neat(v[0] * kx), neat(v[1] * ky), ...v.slice(2)]) };
+  if ((kx !== 1 || ky !== 1) && !isExpr(l.transform?.scale)) l.transform = { ...l.transform, scale: each<Vec>(l.transform?.scale, [100, 100], (was) => ((v) => [neat(v[0] * kx), neat(v[1] * ky), ...v.slice(2)])(pair(was))) };
   if (patch.opacity !== undefined && shape.opacity && !isExpr(l.transform?.opacity)) {
     const by = Math.max(LEAST, patch.opacity) / shape.opacity;
     l.transform = { ...l.transform, opacity: each(l.transform?.opacity, 100, (v) => Math.min(100, neat(v * by))) };
@@ -213,12 +195,6 @@ export const withShape = (comp: Comp, shape: TitleShape, patch: ShapePatch): Com
   return next;
 };
 
-/** A plain ground as big as the picture is not of the title: sized with it, the video would show round it. */
-const isGround = (comp: Comp, l: Layer): boolean => {
-  const covers = (w: unknown, h: unknown) => Number(w) >= comp.w * 0.98 && Number(h) >= comp.h * 0.98;
-  if (l.solid) return covers(l.solid.w, l.solid.h);
-  return l.type === 'shape' && Boolean(l.shapes?.some((x) => x.ty === 'rect' && Array.isArray(x.size) && covers(x.size[0], x.size[1])));
-};
 const feet = new WeakMap<Comp, Vec>();
 /** Where all of it is sized about: the side or corner of the picture it stands at, so a name low on the left stays there. */
 export const footOf = (comp: Comp): Vec => {
@@ -306,7 +282,7 @@ export const withWholeSize = (comp: Comp, size: number, foot?: Vec): Comp => {
       l.transform = {
         ...l.transform,
         position: each<Vec>(l.transform?.position, middleOf(next), (v) => [neat(at[0] + (v[0] - at[0]) / was), neat(at[1] + (v[1] - at[1]) / was), ...v.slice(2)]),
-        scale: each<Vec>(l.transform?.scale, [100, 100], (v) => [neat(v[0] / was), neat(v[1] / was), ...v.slice(2)]),
+        scale: each<Vec>(l.transform?.scale, [100, 100], (old) => ((v) => [neat(v[0] / was), neat(v[1] / was), ...v.slice(2)])(pair(old))),
       };
     }
     l.parent = WHOLE;

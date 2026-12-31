@@ -7,6 +7,7 @@
 import { makeCanvas } from './comp/canvas.ts';
 import { normalizeComp, type Comp } from './comp/model.ts';
 import { settingsShown } from './comp/ops.ts';
+import { grownForGood } from './comp/grow.ts';
 import { renderComp } from './comp/render.ts';
 import { deleteMotion, findMotion, keepMotion, loadMotions, type KeptMotion } from './motionStore.ts';
 
@@ -72,7 +73,7 @@ export const motionsForAi = async (args: Record<string, unknown>): Promise<unkno
       };
     case 'read': {
       const m = one();
-      return { ...motionShown(m), comp: m.comp, ...(args.picture === false ? {} : await pictureOf(m.comp)) };
+      return { ...motionShown(m), comp: grownForGood(m.comp), ...(args.picture === false ? {} : await pictureOf(m.comp)) };
     }
     case 'keep': {
       if (!name) throw new Error('Give name: what the user will look for it by.');

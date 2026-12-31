@@ -6,6 +6,7 @@
  */
 import type { Comp, CompControl, ControlTarget, Layer, Prop } from './model.ts';
 import { copyOf } from './model.ts';
+import { readyToGrow } from './grow.ts';
 import { isExpr, isKeyed } from './value.ts';
 
 const read = (root: unknown, path: string) => path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' && Object.hasOwn(o, k) ? (o as Record<string, unknown>)[k] : undefined), root);
@@ -40,7 +41,8 @@ export const isTall = (words: string) => /[^\u0000-\u036f\u1e00-\u1eff\u2000-\u2
 export const withControl = (comp: Comp, id: string, value: ControlValue): Comp => {
   const c = comp.controls?.find((x) => x.id === id);
   if (!c) return comp;
-  const next: Comp = copyOf(comp);
+  // Its plates go with its words: how those were is kept before they change.
+  const next: Comp = copyOf(c.kind === 'text' || c.kind === 'font' || c.to.some((t) => /^text\.(size|weight|tracking|leading)$/.test(t.path)) ? readyToGrow(comp) : comp);
   /** Where a property sits: the layer itself, or what is in it. */
   const place = (to: ControlTarget, keys: string[]) => {
     const l = layerOf(next, to);

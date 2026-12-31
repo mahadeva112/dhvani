@@ -84,6 +84,7 @@ import { v1Gaps } from '../services/clipFill';
 import { onV1, openGaps, ownStretches } from '../services/v1Clips';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 import { clearPreviewCache } from '../services/comp/item'
+import { grownForGood } from '../services/comp/grow'
 import { IconMark, IconsPage, useIcons } from './IconsPage';
 import { TEXT_MINE, TextsPage, findTextCards, textCard, textKindCounts } from './TextsPage';
 import { findIcons, libraryIcon } from '../services/iconLibrary';
@@ -8073,7 +8074,7 @@ export const VideoEditWindow: React.FC<{
     >
       <PageScrollLock />
 
-      {motionItem?.comp&&createPortal(<CompEditor fresh={motionItem===draftMotion} backdrop={motionBackdrop(motionItem)} comp={motionItem.comp} words={motionItem.sub} title={motionItem.sub}
+      {motionItem?.comp&&createPortal(<CompEditor fresh={motionItem===draftMotion} backdrop={motionBackdrop(motionItem)} comp={grownForGood(motionItem.comp)} words={motionItem.sub} title={motionItem.sub}
         sound={compSound} from={motionItem.start} length={motionItem.end-motionItem.start} at={heldTime(motionItem.comp,(clock.currentTime-motionItem.start)*1000,(motionItem.end-motionItem.start)*1000)/1000}
         onChange={comp=>{
          if(draftMotion&&!textsRef.current.some(t=>t.id===motionItem.id)){

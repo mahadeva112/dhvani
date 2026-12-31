@@ -362,6 +362,8 @@ export const MOST_MODEL = 16_000_000;
 export interface Layer {
   locked?: boolean;
   skipTransform?: boolean;
+  /** A plate that keeps its size whatever its words do (services/comp/grow.ts). */
+  stays?: boolean;
   id: string;
   name?: string;
   type: LayerType;
@@ -546,7 +548,38 @@ export interface CompControl {
   /** Of a text: what else changes with it between Latin letters and the taller Indian ones (a size, a place), while it stands as it was made. */
   tall?: { layer: string; path: string; plain: number; tall: number }[];
 }
+/** A line as it was when its plate was made for it: what it is measured against. */
+export interface GrowLine {
+  layer: string;
+  /** Its outline or shadow, when they are layers of their own. */
+  copies?: string[];
+  was: Pick<TextDoc, 'font' | 'weight' | 'italic' | 'justify' | 'caps' | 'box'> & { text: string; size: number; tracking?: number; leading?: number; scale: [number, number] };
+  /** Which edge of the lines it stands with stays where it is. */
+  side: 'top' | 'middle' | 'bottom';
+  /** The lines right under it that it makes room with, and those beside it on one plate. */
+  under?: string[];
+  beside?: string[];
+}
+/** A shape behind lines, as big as they need it. */
+export interface GrowPlate {
+  layer: string;
+  lines: string[];
+  /** Much wider, or much higher, than its lines (or at the picture's edge): it grows that way only when they need it. */
+  roomy?: { x?: boolean; y?: boolean };
+  /** A disc, a star or a figure: bigger as a whole, only when its words need it. */
+  round?: boolean;
+  /** Its words stood out of it at one side already. */
+  out?: boolean;
+  /** Turned off: how much further out its left, top, right and bottom stay than it was made. */
+  held?: [number, number, number, number];
+}
+/** Plates that go with their words (services/comp/grow.ts). */
+export interface Grows {
+  lines: GrowLine[];
+  plates: GrowPlate[];
+}
 export interface Comp {
+  grows?: Grows;
   /** Settings the Inspector shows. */
   controls?: CompControl[];
   /** Seconds of its start and end that keep their pace and place however long its clip is. */
@@ -731,6 +764,52 @@ const normalizeControls = (raw: unknown): CompControl[] => {
   });
 };
 
+const readGrows = (raw: unknown): Grows | undefined => {
+  if (!isObj(raw) || !Array.isArray(raw.lines) || !Array.isArray(raw.plates)) return undefined;
+  const ids = (v: unknown) => (Array.isArray(v) ? v.slice(0, 40).flatMap((x) => str(x, 80) || []) : []);
+  const lines = raw.lines.slice(0, 40).flatMap((l): GrowLine[] => {
+    const layer = isObj(l) && str(l.layer, 80);
+    if (!isObj(l) || !layer || !isObj(l.was)) return [];
+    const w = l.was;
+    const copies = ids(l.copies);
+    const scale = Array.isArray(w.scale) ? w.scale : [];
+    return [{
+      layer,
+      ...(copies.length ? { copies } : {}),
+      side: l.side === 'top' || l.side === 'middle' ? l.side : 'bottom',
+      ...(ids(l.under).length ? { under: ids(l.under) } : {}),
+      ...(ids(l.beside).length ? { beside: ids(l.beside) } : {}),
+      was: {
+        text: str(w.text, 5000) ?? '',
+        size: num(w.size, 1, 10000, 100),
+        scale: [num(scale[0], 0.1, 10000, 100), num(scale[1], 0.1, 10000, 100)],
+        ...(str(w.font) ? { font: str(w.font) } : {}),
+        ...(w.weight !== undefined ? { weight: num(w.weight, 1, 1000, 700) } : {}),
+        ...(w.italic === true ? { italic: true } : {}),
+        ...(w.justify === 'left' || w.justify === 'right' || w.justify === 'center' ? { justify: w.justify } : {}),
+        ...(w.caps === 'all' || w.caps === 'small' ? { caps: w.caps } : {}),
+        ...(isObj(w.box) ? { box: { w: num(w.box.w, 0, 1e5, 0), h: num(w.box.h, 0, 1e5, 0) } } : {}),
+        ...(w.tracking !== undefined ? { tracking: num(w.tracking, -1e4, 1e4, 0) } : {}),
+        ...(w.leading !== undefined ? { leading: num(w.leading, 0, 1e5, 0) } : {}),
+      },
+    }];
+  });
+  const plates = raw.plates.slice(0, 40).flatMap((p): GrowPlate[] => {
+    const layer = isObj(p) && str(p.layer, 80);
+    if (!isObj(p) || !layer) return [];
+    const roomy = isObj(p.roomy) ? { ...(p.roomy.x === true ? { x: true } : {}), ...(p.roomy.y === true ? { y: true } : {}) } : {};
+    return [{
+      layer,
+      lines: ids(p.lines),
+      ...(Object.keys(roomy).length ? { roomy } : {}),
+      ...(p.round === true ? { round: true } : {}),
+      ...(p.out === true ? { out: true } : {}),
+      ...(Array.isArray(p.held) && p.held.length === 4 ? { held: p.held.map((x) => num(x, -1e5, 1e5, 0)) as [number, number, number, number] } : {}),
+    }];
+  });
+  return lines.length && plates.length ? { lines, plates } : undefined;
+};
+
 /** A comp from untrusted JSON, or undefined when it is not one. */
 export const normalizeComp = (raw: unknown): Comp | undefined => {
   if (!isObj(raw) || !Array.isArray(raw.layers)) return undefined;
@@ -752,7 +831,9 @@ export const normalizeComp = (raw: unknown): Comp | undefined => {
     }
   const controls = normalizeControls(raw.controls);
   const heard = readHeard(raw.heard);
+  const grows = readGrows(raw.grows);
   return {
+    ...(grows ? { grows } : {}),
     ...(heard ? { heard } : {}),
     ...(controls.length ? { controls } : {}),
     ...(isObj(raw.fixedEnds) ? { fixedEnds: { in: num(raw.fixedEnds.in, 0, 600, 0), out: num(raw.fixedEnds.out, 0, 600, 0) } } : {}),

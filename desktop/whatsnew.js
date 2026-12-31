@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.10',
+    changes: [
+      'In a motion title with a name on coloured bands, the bands now go with the words: a longer name, bigger letters or another font makes the band wider and higher, and the lines over or under it make room.',
+      'To keep a band as it is, turn off Grows with its words under Style.',
+    ],
+  },
+  {
     version: '1.7.9',
     changes: [
       'Motion titles, such as a name on coloured bands, can be sized without opening Motion. Under Text: all of it, and each line’s size, font, bold, colour and place. Under Style: the width and height of each band.',

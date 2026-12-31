@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { CaseSensitive, Maximize2, Shapes } from 'lucide-react';
 import type { Comp } from '../services/comp/model';
+import { goesWithWords, withWordsOn } from '../services/comp/grow';
 import { LEAST, linesOf, shapesOf, wholeSize, withLine, withShape, withWholeSize } from '../services/comp/parts';
 import { ColorPicker } from './ColorPicker';
 import { FontSelect } from './FontSelect';
@@ -102,10 +103,16 @@ export const TitleShapesCard: React.FC<Props> = ({ comp, onChange }) => {
             const from = shapesOf(c).find((x) => x.id === shape.id);
             return from ? withShape(c, from, patch) : c;
           });
+        const goes = goesWithWords(comp, shape.id);
         return (
           <InspectorCard key={shape.id} icon={Shapes} title={shape.label} {...(shape.shown === undefined ? {} : { on: shape.shown, onToggle: (shown: boolean) => set({ shown }) })}>
             {shape.wide !== undefined && <Slider label="Width" value={shape.wide} ends={[LEAST, 300]} step={1} unit=" %" onChange={(wide) => set({ wide })} />}
             {shape.high !== undefined && <Slider label="Height" value={shape.high} ends={[LEAST, 300]} step={1} unit=" %" onChange={(high) => set({ high })} />}
+            {goes !== undefined && (
+              <InspectorRow label={<span title="Longer or bigger words make it wider and higher, and what stands over or under it makes room">Grows with its words</span>}>
+                <InspectorToggle label={`${shape.label} grows with its words`} on={goes} onChange={(on) => onChange(withWordsOn(comp, shape.id, on))} />
+              </InspectorRow>
+            )}
             <Place comp={comp} of={shape} onPlace={set} />
             {shape.opacity !== undefined && <LookSlider label="Opacity" value={shape.opacity} min={LEAST} max={100} step={1} unit=" %" onChange={(opacity) => set({ opacity })} />}
           </InspectorCard>
