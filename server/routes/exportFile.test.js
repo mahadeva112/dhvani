@@ -5,14 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { videoExportRouter } from './videoExport.js';
+import { listenLocal } from '../../scripts/testPort.mjs';
 
 const listen = async () => {
   const app = express();
   app.use(express.json());
   app.use('/api', videoExportRouter);
   app.use((err, req, res, next) => res.status(err.status || 500).json({ error: { code: err.code, message: err.message } }));
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
+  const server = await listenLocal(app);
   const put = (query, body, headers = {}) => fetch(`http://127.0.0.1:${server.address().port}/api/export/file?${new URLSearchParams(query)}`, { method: 'PUT', body, headers });
   return { put, close: () => (server.closeAllConnections(), new Promise((resolve) => server.close(resolve))) };
 };

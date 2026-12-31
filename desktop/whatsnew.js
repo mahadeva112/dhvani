@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.5',
+    changes: [
+      'Dhvani opens properly when another program on the computer is using its usual connection. Now and then its window could stay without its engine then.',
+    ],
+  },
+  {
     version: '1.7.4',
     changes: [
       'Fixed: with any setting on in Audio, Mix, the dub came out quieter in the MP4 than you heard it, and stereo music lost its left and right. The MP4 now sounds as it plays.',

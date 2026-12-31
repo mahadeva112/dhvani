@@ -1,6 +1,5 @@
 const path = require('node:path');
 const fs = require('node:fs');
-const net = require('node:net');
 const os = require('node:os');
 const { fork, execFile, spawn } = require('node:child_process');
 const { app, BrowserWindow, shell, dialog, Menu, ipcMain, session, net: electronNet, contentTracing } = require('electron');
@@ -11,6 +10,7 @@ const { createNewest } = require('./newestUpdate.cjs');
 const { createClosing } = require('./closing.cjs');
 const aiApps = require('./aiApps.cjs');
 const { downloadResumable } = require('./updateDownload.cjs');
+const { portIsFree, anyFreePort } = require('./freePort.cjs');
 
 /**
  * Dhvani desktop shell.
@@ -1032,29 +1032,6 @@ const systemProxyEnv = async () => {
     return {};
   }
 };
-
-/**
- * Resolves true when the port can be listened on. False also covers a port
- * nobody holds but Windows has reserved (an "excluded port range").
- */
-const portIsFree = (port) =>
-  new Promise((resolve) => {
-    const probe = net.createServer();
-    probe.once('error', () => resolve(false));
-    probe.once('listening', () => probe.close(() => resolve(true)));
-    probe.listen(port, '127.0.0.1');
-  });
-
-/** A port the OS says is free right now. */
-const anyFreePort = () =>
-  new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address();
-      probe.close(() => resolve(port));
-    });
-  });
 
 /** Runs a command and resolves its stdout, or '' if it fails. */
 const run = (file, args) =>
