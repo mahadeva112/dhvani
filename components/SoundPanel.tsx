@@ -279,21 +279,22 @@ const CleanUpCard: React.FC<SoundProps> = (props) => {
     latest.current.set({ humHz: undefined, ...heard });
     if (!heard.noise && !heard.hum && !heard.echo && !heard.deEss && !heard.lowCut) setNote('It sounds clean: nothing was turned on.');
   };
-  const amount = (key: 'noise' | 'hum' | 'echo' | 'deEss', label: string) => (
-    <InspectorRange label={label} value={sound[key] ?? 0} min={0} max={100} step={1} shown={off(sound[key] ?? 0, ' %')} onChange={(v) => set({ [key]: v })} def={0} />
+  const amount = (key: 'voiceClean' | 'noise' | 'hum' | 'echo' | 'deEss', label: string, title?: string) => (
+    <InspectorRange label={label} title={title} value={sound[key] ?? 0} min={0} max={100} step={1} shown={off(sound[key] ?? 0, ' %')} onChange={(v) => set({ [key]: v })} def={0} />
   );
-  const used = Boolean(sound.noise || sound.hum || sound.echo || sound.deEss || sound.lowCut || sound.gate);
+  const used = Boolean(sound.voiceClean || sound.noise || sound.hum || sound.echo || sound.deEss || sound.lowCut || sound.gate);
   // The gate's slider: off at the left end, then louder and louder sounds are closed out.
   const gate = sound.gate ? sound.gate : -81;
   return (
-    <InspectorCard icon={AudioWaveform} title="Clean up" onReset={() => set({ noise: 0, hum: 0, humHz: undefined, echo: 0, deEss: 0, lowCut: 0, gate: 0 })} resetDisabled={!used} resetTip="All of Clean up off">
+    <InspectorCard icon={AudioWaveform} title="Clean up" onReset={() => set({ voiceClean: 0, noise: 0, hum: 0, humHz: undefined, echo: 0, deEss: 0, lowCut: 0, gate: 0 })} resetDisabled={!used} resetTip="All of Clean up off">
       <div className="flex items-center gap-1.5 pb-1">
         <button type="button" onClick={() => void listen()} disabled={listening} title="Hears this track and sets Clean up to suit it. Change anything after." className={`${smallButton} inline-flex items-center gap-1.5`}>
           <Ear className="w-3.5 h-3.5" /> {listening ? 'Listening…' : 'Listen and set'}
         </button>
       </div>
       {note && <p role="status" className="text-[11px] text-slate-400 pb-1">{note}</p>}
-      {amount('noise', 'Noise')}
+      {amount('voiceClean', 'Voice only', 'AI on this computer: keeps the voice and takes out the rest, such as a crowd, traffic, a keyboard or music')}
+      {amount('noise', 'Noise', 'Steady noise: a fan, hiss, an air conditioner')}
       {amount('hum', 'Hum')}
       {Boolean(sound.hum) && (
         <div className="flex items-center gap-2 h-[26px]">

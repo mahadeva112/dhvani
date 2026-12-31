@@ -6,7 +6,7 @@
  *
  * Three buses, the dub, the original and the music (and those the user made),
  * and each sound track before it joins its bus, go through a chain of their
- * own: low cut, hum, noise and echo, de-ess, gate, EQ, compressor, the match
+ * own: low cut, hum, the AI voice clean-up (voiceClean.js), noise and echo, de-ess, gate, EQ, compressor, the match
  * to a room (soundRoom.js), gain, left to right, the volume line. The original and the music then dip under the dub, all are
  * added up, and the master chain does the rest: gain automation, multiband
  * compression, EQ, compressor, a start-to-end ramp, a limiter.
@@ -17,6 +17,7 @@
 
 import { Delay, Fft, FilterBank, biquad } from './soundParts.js';
 import { Air, Ring, cleanRoom, ringKeep, toneFilters } from './soundRoom.js';
+import { VOICE_LATENCY, VoiceClean } from './voiceClean.js';
 
 export { biquad };
 
@@ -84,6 +85,7 @@ export const cleanTrackSound = (raw) => {
   };
   put('gain', -60, 12);
   put('pan', -100, 100);
+  put('voiceClean', 0, 100);
   put('noise', 0, 100);
   put('hum', 0, 100);
   put('echo', 0, 100);
@@ -119,6 +121,9 @@ export const cleanSound = (raw) => {
 };
 
 const anyBand = (bands) => Array.isArray(bands) && bands.some((v) => Number.isFinite(v) && v < 0);
+
+/** Whether any sound of the mix goes through the AI voice clean-up: its program is loaded only then. */
+export const voiceCleanNeeded = (mix, strips = mix?.strips) => Object.values(mix?.sound ?? {}).some((s) => s?.voiceClean > 0) || Boolean(strips?.some((s) => s?.sound?.voiceClean > 0));
 
 /** Whether the mix has a setting this file does (else the MP4's sound is mixed as it always was, by ffmpeg). */
 export const soundNeeded = (mix) => {
@@ -434,8 +439,9 @@ class Glide {
 
 /** A track's chain, over left and right. */
 class TrackChain {
-  constructor(sr, instant) {
+  constructor(sr, instant, turn = 0) {
     this.sr = sr;
+    this.turn = turn;
     this.s = {};
     this.lowCut = new FilterBank(2);
     this.hum = new FilterBank(2);
@@ -444,6 +450,7 @@ class TrackChain {
     this.gate = new Gate(sr);
     this.deEss = null;
     this.spectral = null;
+    this.voice = null;
     this.left = new Glide(sr, 1, instant);
     this.right = new Glide(sr, 1, instant);
     this.instant = instant;
@@ -457,6 +464,10 @@ class TrackChain {
   }
   get heavy() {
     return this.s.noise > 0 || this.s.echo > 0;
+  }
+  /** How many samples late the track comes out: what the clean-ups hold back. */
+  get late() {
+    return (this.heavy ? spectralSize(this.sr) : 0) + (this.s.voiceClean > 0 ? VOICE_LATENCY : 0);
   }
   /** `level`: the level around it (the original's own, the music and original together), as a gain. */
   set(sound, level = 1) {
@@ -472,6 +483,8 @@ class TrackChain {
     else this.comp.on = false;
     if (this.heavy) this.spectral ??= new Spectral(sr);
     else this.spectral = null;
+    if (s.voiceClean > 0) this.voice ??= new VoiceClean(this.turn);
+    else this.voice = null;
     if (s.deEss > 0) this.deEss ??= new DeEsser(sr, 2);
     else this.deEss = null;
     const gain = level * fromDb(s.gain ?? 0);
@@ -497,6 +510,7 @@ class TrackChain {
     const { s } = this;
     this.lowCut.run(bufs, n);
     this.hum.run(bufs, n);
+    this.voice?.run(bufs, n, s.voiceClean / 100);
     this.spectral?.run(bufs, n, (s.noise ?? 0) / 100, (s.echo ?? 0) / 100);
     this.deEss?.run(bufs, n, s.deEss / 100);
     if (s.gate) this.gate.run(bufs, n, s.gate);
@@ -525,7 +539,7 @@ class TrackChain {
         R[i] *= right.next();
       }
     }
-    if (this.line) levelAlong(bufs, n, t - (this.heavy ? this.spectral.size / this.sr : 0), this.sr, (time) => lineAt(this.line, time));
+    if (this.line) levelAlong(bufs, n, t - this.late / this.sr, this.sr, (time) => lineAt(this.line, time));
   }
 }
 
@@ -686,6 +700,7 @@ export class SoundMixer {
     this.layout = layout === '5.1' || layout === '7.1.4' ? layout : null;
     this.channels = layoutChannels(this.layout);
     this.instant = instant;
+    this.chains = 0;
     this.tracks = {};
     this.waits = {};
     this.ducks = {};
@@ -711,7 +726,7 @@ export class SoundMixer {
   bus(id) {
     this.waits[id] ??= null;
     this.ducks[id] ??= new Compressor(this.sr);
-    return (this.tracks[id] ??= new TrackChain(this.sr, this.instant));
+    return (this.tracks[id] ??= new TrackChain(this.sr, this.instant, this.chains++));
   }
 
   /**
@@ -749,25 +764,22 @@ export class SoundMixer {
     // The sound tracks, each with its own chain, kept by its id as tracks come and go.
     const was = new Map(this.strips.map((s) => [s.id, s]));
     this.strips = strips.map(({ id, bus, sound: own }) => {
-      const strip = was.get(id) ?? { id, chain: new TrackChain(this.sr, this.instant), wait: null };
+      const strip = was.get(id) ?? { id, chain: new TrackChain(this.sr, this.instant, this.chains++), wait: null };
       strip.bus = this.all.includes(bus) && bus !== 'original' ? bus : 'music';
       strip.chain.set(cleanTrackSound(own));
       return strip;
     });
-    // Noise and echo hold a track back 21 ms: the others wait for it, so all stay together. First among the tracks, then among the buses.
+    // Noise and echo hold a track back 21 ms, the voice clean-up 30: the others wait for it, so all stay together. First among the tracks, then among the buses.
     const holdBack = (chain, wait, by) => {
-      const length = by && !chain?.heavy ? by : 0;
+      const length = by - (chain?.late ?? 0);
       return (wait?.length ?? 0) === length ? wait : length ? new Delay(length, 2) : null;
     };
-    this.stripAlign = this.strips.some((s) => s.chain.heavy) ? spectralSize(this.sr) : 0;
+    this.stripAlign = Math.max(0, ...this.strips.map((s) => s.chain.late));
     for (const s of this.strips) s.wait = holdBack(s.chain, s.wait, this.stripAlign);
     this.direct ??= {};
     for (const t of SOUND_TRACKS) this.direct[t] = holdBack(null, this.direct[t], this.stripAlign);
-    const align = this.all.some((t) => this.tracks[t].heavy) ? spectralSize(this.sr) : 0;
-    for (const t of this.all) {
-      const wait = align && !this.tracks[t].heavy ? align : 0;
-      if ((this.waits[t]?.length ?? 0) !== wait) this.waits[t] = wait ? new Delay(wait, 2) : null;
-    }
+    const align = Math.max(...this.all.map((t) => this.tracks[t].late));
+    for (const t of this.all) this.waits[t] = holdBack(this.tracks[t], this.waits[t], align);
     this.align = align;
     if (anyBand(m.bands)) {
       this.multiband ??= new Multiband(this.sr, this.channels);

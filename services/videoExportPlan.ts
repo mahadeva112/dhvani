@@ -12,10 +12,32 @@ export type ExportQuality = 'high' | 'standard' | 'small';
 /** Heights offered for the MP4; null keeps the video's own. Never larger than the video. */
 export const EXPORT_HEIGHTS = [null, 2160, 1440, 1080, 720, 480] as const;
 
-/** The MP4's size: the video's own, or `height` lines with its shape kept; even numbers, never larger than the video. */
-export const exportSize = (video: { width: number; height: number }, height: number | null) => {
+type Picture = { width: number; height: number };
+/**
+ * How many times larger than V1's own video its picture is somewhere: a clip on
+ * V1 with the same shape and more lines (a stretch enlarged in Fix the picture).
+ * 1 when there is none.
+ */
+export const largerBy = (video: Picture | null, onV1: readonly (Picture | null)[]): number =>
+  video ? onV1.reduce((k, p) => (p && Math.abs((p.width / p.height) * (video.height / video.width) - 1) < 0.02 && p.height > video.height * Math.max(k, 1.05) ? p.height / video.height : k), 1) : 1;
+/** The heights to pick from under "Same as the video", the largest first. */
+export const heightsFor = (video: Picture | null, larger = 1): number[] => {
+  if (!video) return [];
+  const most = Math.round((video.height * larger) / 2) * 2;
+  const list = EXPORT_HEIGHTS.filter((h): h is NonNullable<typeof h> => h !== null && h < most && h !== video.height) as number[];
+  return larger > 1 ? [most, ...list] : list;
+};
+/** The height a setting comes to with this video: null is the video's own. */
+export const heightFor = (height: number | null, video: Picture | null, larger = 1): number | null => {
+  if (height === null || !video) return null;
+  const most = Math.round((video.height * larger) / 2) * 2;
+  return height < most ? (height === video.height ? null : height) : larger > 1 ? most : null;
+};
+
+/** The MP4's size: the video's own, or `height` lines with its shape kept; even numbers, never larger than the video, or than what was made larger of it (`larger` times). */
+export const exportSize = (video: Picture, height: number | null, larger = 1) => {
   const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
-  if (!height || height >= video.height) return { width: even(video.width), height: even(video.height) };
+  if (!height || height >= Math.ceil(video.height * larger) + 2 || height === video.height) return { width: even(video.width), height: even(video.height) };
   return { width: even((video.width * height) / video.height), height: even(height) };
 };
 

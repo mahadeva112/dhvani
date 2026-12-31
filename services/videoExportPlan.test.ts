@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionRun, exportSize, overlayRun } from './videoExportPlan.ts';
+import { captionRun, exportSize, heightFor, heightsFor, largerBy, overlayRun } from './videoExportPlan.ts';
 import { newTextItem } from './textOverlay.ts';
 import { normalizeComp } from './comp/model.ts';
 import { DEFAULT_CAPTION_STYLE } from './captionStyle.ts';
@@ -175,4 +175,19 @@ test('a motion comp gets a picture for each of its own frames, wherever it start
     return overlayRun([], [], DEFAULT_CAPTION_STYLE, [item], { start: 0, end: 5 }).frames.filter((f) => f.texts.length).length;
   };
   assert.deepEqual([at(30, 0), at(30, 1.37), at(24, 0.5), at(60, 0.5), at(120, 0.5)], [60, 60, 48, 120, 120]);
+});
+
+test('a stretch of V1 made larger lets the MP4 be as large, and only that', () => {
+  const small = { width: 640, height: 360 };
+  assert.equal(largerBy(small, []), 1);
+  assert.equal(largerBy(small, [{ width: 1280, height: 720 }, null, { width: 1920, height: 800 }]), 2);
+  assert.equal(largerBy(null, [{ width: 1280, height: 720 }]), 1);
+  assert.deepEqual(heightsFor(small, 2), [720, 480]);
+  assert.deepEqual(heightsFor({ width: 1920, height: 1080 }), [720, 480]);
+  // A preset that asks for more than there is gets what there is.
+  assert.deepEqual([heightFor(2160, small, 2), heightFor(2160, small), heightFor(480, small, 2), heightFor(null, small, 2), heightFor(360, small, 2)], [720, null, 480, null, null]);
+  assert.deepEqual(exportSize(small, heightFor(2160, small, 2), 2), { width: 1280, height: 720 });
+  assert.deepEqual(exportSize(small, 480, 2), { width: 854, height: 480 });
+  assert.deepEqual(exportSize({ width: 203, height: 360 }, 720, 2), { width: 406, height: 720 });
+  assert.deepEqual(exportSize(small, null, 2), { width: 640, height: 360 });
 });

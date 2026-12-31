@@ -1223,6 +1223,33 @@ const compSound = async (m: AiMore) => {
   return soundReport(soundOfJob(job, Object.fromEntries(files)), from, to);
 };
 
+/** Moments by what is seen in them (services/seenFind.ts), in the project's video and the files of its Media bin. */
+const findMoments = async (m: AiMore) => {
+  const job = m.projectFor(m.args.projectId);
+  const look = str(m.args.look);
+  if (!look) throw new Error('look says what to find, in a few plain English words: "a man at a blackboard".');
+  const [{ NO_GRAPHICS, hasGraphics, modelState }, { findSeen, isEnglish }] = await Promise.all([import('./aiModel'), import('./seenFind')]);
+  if (!isEnglish(look)) throw new Error('Give look in English: the model knows no other language.');
+  if (!(await hasGraphics())) throw new Error(NO_GRAPHICS);
+  const part = await modelState('find');
+  if (!part.ready) throw new Error(`It needs one download of ${Math.round(part.bytes / 1e6)} MB first. Ask the user to type something in the search of Video edit's Library and press Download there.`);
+  const video = await m.videoOf(job);
+  const media = (job.videoMedia ?? []).filter((x) => x.kind !== 'audio' && !x.sub);
+  const files = [...(video ? [{ id: '', file: video }] : []), ...media.map((x) => ({ id: x.id, file: x.file as Blob }))];
+  if (!files.length) throw new Error('This project has no video or picture to look through.');
+  const { sure, found } = await findSeen(files, look);
+  const { timelineAt } = await import('./v1Runs');
+  const runs = job.videoRuns;
+  return {
+    look,
+    found: found.map((f) => {
+      const at = f.file ? null : timelineAt(runs, f.t);
+      return { in: f.file ? 'media' : 'video', ...(f.file && { mediaId: f.file, name: media.find((x) => x.id === f.file)?.name }), fileTime: r2(f.t), from: r2(f.start), to: r2(f.end), ...(!f.file && { timelineTime: at === null ? 'cut out' : r2(at) }), score: r2(f.score) };
+    }),
+    note: sure ? 'The surest first. Look at them with dhvani_app_frames before saying what they show.' : 'Nothing clearly shows it; these are only the nearest.',
+  };
+};
+
 /** Every command here by the name the bridge calls it. */
 export const AI_MORE: Record<string, (m: AiMore) => Promise<unknown>> = {
   v1_pieces: v1Pieces,
@@ -1234,6 +1261,7 @@ export const AI_MORE: Record<string, (m: AiMore) => Promise<unknown>> = {
   render_in_place: renderInPlace,
   timelines,
   script_cuts: scriptCuts,
+  find_moments: findMoments,
   comp_sound: compSound,
   story,
   my_style: myStyle,

@@ -7,6 +7,28 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 3: the rest of the colours
+
+- **Color Warper**, beside the wheels: a net over all the colours, with the picture's own lying in it. Pull a knot and the colours round it go along, the rest and the greys stay; Shift takes a whole colour, from weak to strong. Pick on the picture finds the knot of what you click, and one line of the net is where skin of every shade lies.
+- **RGB Mixer**, beside it: what red, green and blue are each made of, with the brightness kept if you like, or one black and white picture out of the three.
+- **Film look** (Effects, on a look or a clip): halation, the red glow film has round lamps and windows; bloom, a soft glow in its own colour; grain with a size; and the vignette. 35 mm, 16 mm and Dreamy are places to start from.
+- **Noise** in place of Denoise: over time (each pixel with itself in up to nine frames, where nothing moves), in the picture (not over an edge) and colour specks, each by its own slider. Set it from the picture measures the frame and sets them. The preview now shows it, by the same sums as the MP4; before, only the MP4 had it. A project with the old Denoise keeps it.
+- AI apps can use all four (dhvani_app_looks): a colour brought to another by its two names, the Mixer, the film look and noise.
+
+### Fixed
+
+- **A 10-bit video (many phones, better cameras) came out dark and grey in the MP4** as soon as a look was on it.
+- **H.265 10-bit came out green** when an NVIDIA or Intel card made it, and AV1 by a card in the same way.
+- The scopes stopped one step short of the last change of a look.
+- **A film look on a clip could stop the whole export** when the clip's picture had also been drawn on (a mask, an effect) and its file was larger than 3,840 pixels or of an odd size.
+
+### Video edit nearer to DaVinci Studio, step 5: AI on this computer
+
+- **Voice only**, in Audio, Mix, Clean up, for any track: a small network on this computer keeps the voice and takes out the rest, such as a crowd, traffic, a keyboard or music behind it. It guards against losing words: where the network is sure of a voice and still turns it down, the sound as it was is kept. The MP4 is what you hear. AI apps set it as `voiceClean`.
+- **Find by what is seen**: type what you look for in the search of Video edit's Library ("a man at a blackboard") and the moments that show it come up, from the video and from the files in Media; press one to go there. It says so when nothing clearly shows it. One download of 120 MB the first time, at your press; then it works on this computer without the internet. Words in another language are put in English first by the text model of your settings, at a press. AI apps have it as `dhvani_app_find_moments`.
+- **Remove a thing**, in AI tools, Fix the picture: draw a box round a microphone, a cable, a logo or a passer-by and it goes from the video. What is behind it is put together from the frames that show it, in each frame's own light, and only what no frame shows is made up, once, so nothing flickers. It can stand in the scene, move about by itself, or sit on the picture. The new video lies on V1 over the old one: delete it, or undo, and the thing is there again. One download of 208 MB the first time, at your press; then it works on this computer.
+- **Enlarge**, beside it: a stretch of a small video, or a picked picture, twice as large with its fine detail drawn in, in the file's own colours. It says beforehand about how long it takes: a frame of 640 x 360 is some 3 seconds on an ordinary graphics card, so it is for pictures and short stretches. One download of 8 MB the first time.
+
 ### Video edit nearer to DaVinci Studio, step 5: AI
 
 - **A text can stand in the scene** (camera tracker). Position › Stick to a thing › Stand in the scene, or Lay on a floor or wall: draw a box where it should be, and Dhvani works out how the camera moved, on this computer. The text stays at that place as the camera goes by, leaning as the floor or the wall does, in the preview and the MP4. For shots of up to 40 seconds, on a tripod too.

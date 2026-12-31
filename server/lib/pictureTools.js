@@ -88,13 +88,41 @@ export const keySettings = (raw) => {
   return masks.every(Boolean) && matrix ? { masks, matrix } : null;
 };
 
-/** Sharpen, vignette, grain and background blur made safe, 0–1 each; undefined with none. */
+/** How far a glow spreads, and how large grain is, unless said (0–1). */
+export const HALATION_SPREAD = 0.35;
+export const BLOOM_SPREAD = 0.4;
+/** Sharpen, vignette, grain, background blur and a film's glow made safe, 0–1 each; undefined with none. A spread or size is kept only beside what it is of. */
 export const cleanPictureFx = (raw) => {
   if (!raw || typeof raw !== 'object') return undefined;
   const one = (v) => (fin(v) ? Math.round(within(v, 0, 1) * 100) / 100 : 0);
-  const out = { sharpen: one(raw.sharpen), vignette: one(raw.vignette), grain: one(raw.grain), blur: one(raw.blur) };
+  const out = { sharpen: one(raw.sharpen), vignette: one(raw.vignette), grain: one(raw.grain), blur: one(raw.blur), halation: one(raw.halation), bloom: one(raw.bloom) };
   const kept = Object.fromEntries(Object.entries(out).filter(([, v]) => v > 0));
+  if (kept.halation && fin(raw.halationSpread) && one(raw.halationSpread) !== HALATION_SPREAD) kept.halationSpread = one(raw.halationSpread);
+  if (kept.bloom && fin(raw.bloomSpread) && one(raw.bloomSpread) !== BLOOM_SPREAD) kept.bloomSpread = one(raw.bloomSpread);
+  if (kept.grain && one(raw.grainSize) > 0) kept.grainSize = one(raw.grainSize);
   return Object.keys(kept).length > 0 ? kept : undefined;
+};
+/** What is not an amount: it does not get weaker with the look's strength. */
+export const FX_SHAPES = new Set(['halationSpread', 'bloomSpread', 'grainSize']);
+
+/**
+ * A film's glow round what is bright (2026-12-31): bloom first, light spilled
+ * in the lens, in its own colour; then halation, light that went through the
+ * film and came back red. Each is the bright part of the picture (a sum of its
+ * red, green and blue less `from`, by row), blurred by `sigma` (a share of the
+ * picture's height) and laid on as light is (screen).
+ */
+export const glowsOf = (fx) => {
+  const out = [];
+  const light = [0.2126, 0.7152, 0.0722];
+  const lit = (from, tint, own) =>
+    tint.map((v, c) => {
+      const k = v / (1 - from);
+      return { mix: light.map((w, i) => r4(k * ((1 - own) * w + (i === c ? own : 0)))), less: r4(k * from) };
+    });
+  if (fx?.bloom) out.push({ name: 'bloom', sigma: r4(0.008 + 0.075 * (fx.bloomSpread ?? BLOOM_SPREAD)), rows: lit(0.45, [1, 1, 1].map((v) => v * fx.bloom * 0.75), 0.5) });
+  if (fx?.halation) out.push({ name: 'halation', sigma: r4(0.002 + 0.02 * (fx.halationSpread ?? HALATION_SPREAD)), rows: lit(0.6, [1, 0.3, 0.1].map((v) => v * fx.halation), 0) });
+  return out;
 };
 
 /** The preview's sharpen: a pixel against its four neighbours, by this much each. */
@@ -109,21 +137,58 @@ export const vignetteLight = (amount, d) => (d >= 1.0001 ? 0 : Math.cos(vignette
 /** Grain: how far, of full scale, a pixel goes between darkest and lightest speck. */
 export const grainSpan = (amount) => amount * 0.3;
 
+/** Grain's specks: about a pixel each, up to three. */
+export const grainScale = (size) => 1 + 2 * (size ?? 0);
+
+let chains = 0;
+/** Glow is worked out on a picture this many times smaller: what is blurred has nothing finer in it. */
+const smaller = (px) => (px >= 24 ? 8 : px >= 10 ? 4 : px >= 4 ? 2 : 1);
 /**
- * Sharpen, grain and vignette as a chain of ffmpeg filters; '' with none.
- * `enable` is a timeline condition, or '' for all of it. They have no
- * see-through of their own (videoExport.js keeps a clip's beside them).
+ * Sharpen, a film's glow, grain and vignette as a chain of ffmpeg filters; ''
+ * with none. `enable` is a timeline condition, or '' for all of it. `width`
+ * and `height` are the picture's; `deep` keeps more than 8 bits where the
+ * filters can. They have no see-through of their own (videoExport.js keeps a
+ * clip's beside them).
  */
-export const pictureFilters = (fx, enable = '') => {
+export const pictureFilters = (fx, enable = '', { width = 1920, height = 1080, deep = false } = {}) => {
   if (!fx) return '';
   const on = enable ? `:${enable}` : '';
   const out = [];
   // Brightness alone, as the preview's: 219 steps of it from black to white.
-  if (fx.sharpen || fx.grain) out.push('format=yuv444p');
-  if (fx.sharpen) out.push(`unsharp=5:5:${(fx.sharpen * 1.6).toFixed(2)}:5:5:0${on}`);
-  if (fx.grain) out.push(`noise=c0s=${Math.max(1, Math.round(grainSpan(fx.grain) * 219))}:c0f=t+u${on}`);
+  if (fx.sharpen) out.push('format=yuv444p', `unsharp=5:5:${(fx.sharpen * 1.6).toFixed(2)}:5:5:0${on}`);
+  const rgb = deep ? 'gbrp12le' : 'gbrp';
+  for (const { sigma, rows } of glowsOf(fx)) {
+    const n = (chains += 1);
+    const px = sigma * height;
+    const by = smaller(px);
+    const names = ['r', 'g', 'b'];
+    // Mixed so that white stays white, and made as bright as it is to be in the line after it: past white it would be cut.
+    const most = Math.max(1, ...rows.map((r) => r.mix[0] + r.mix[1] + r.mix[2]));
+    const mix = rows.flatMap((r, c) => r.mix.map((v, i) => `${names[c]}${names[i]}=${r4(v / most)}`)).join(':');
+    const line = rows.map((r, c) => `${names[c]}='clip((val/maxval*${r4(most)}-${r.less})*maxval,0,maxval)'`).join(':');
+    out.push(
+      `format=${rgb},split=2[gl${n}a][gl${n}b];[gl${n}b]colorchannelmixer=${mix},lutrgb=${line}` +
+        (by > 1 ? `,scale=${Math.ceil(width / by)}:${Math.ceil(height / by)}:flags=area` : '') +
+        `,gblur=sigma=${(px / by).toFixed(3)}:steps=4` +
+        (by > 1 ? `,scale=${width}:${height}:flags=bicubic` : '') +
+        `,format=${rgb},setsar=1[gl${n}c];[gl${n}a]setsar=1[gl${n}d];[gl${n}d][gl${n}c]blend=all_mode=screen${on}`
+    );
+  }
+  if (fx.grain) {
+    const span = Math.max(1, Math.round(grainSpan(fx.grain) * 219));
+    const size = grainScale(fx.grainSize);
+    if (size === 1) out.push('format=yuv444p', `noise=c0s=${span}:c0f=t+u${on}`);
+    else {
+      // Larger specks: made on a smaller grey picture, then laid over this one. Made larger they lose some of their depth.
+      const n = (chains += 1);
+      out.push(
+        `format=yuv444p,split=2[gr${n}a][gr${n}b];[gr${n}b]scale=${Math.ceil(width / size)}:${Math.ceil(height / size)}:flags=neighbor,lutyuv=y=128:u=128:v=128,noise=c0s=${Math.min(100, Math.round(span * 1.35))}:c0f=t+u` +
+          `,scale=${width}:${height}:flags=bicubic,format=yuv444p,setsar=1[gr${n}c];[gr${n}a]setsar=1[gr${n}d];[gr${n}d][gr${n}c]blend=c0_mode=grainmerge${on}`
+      );
+    }
+  }
   // Back to red, green and blue. The vignette must have them too: on a video's own brightness, where black is 16, it would sink the blacks.
-  if (out.length || fx.vignette) out.push('format=rgb24');
+  if (fx.sharpen || fx.grain || fx.vignette) out.push('format=rgb24');
   if (fx.vignette) out.push(`vignette=a=${vignetteAngle(fx.vignette).toFixed(4)}${on}`, 'format=rgb24');
   return out.join(',');
 };

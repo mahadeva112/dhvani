@@ -1,6 +1,9 @@
 import React, { createContext, useEffect, useImperativeHandle, useRef } from 'react';
 import { frameWidth } from './useFrameCanvas';
 import { gradeGl, type GradePass, type Place } from '../services/gradeGl';
+import { nearFrames } from '../services/nearFrames';
+import { timecodeFps } from '../services/timecode';
+import type { NoiseClean } from '../services/videoLooks';
 
 /**
  * What colours the clips over V1 while the graphics card draws the looks: the
@@ -19,7 +22,7 @@ export const GradeContext = createContext<GradeNow | null>(null);
 
 export interface GradePictureHandle {
   /** The picture under it at this moment, through the passes; null hides it. */
-  draw: (passes: GradePass[] | null, place: Place, dim: number, split: number, playing: boolean) => boolean;
+  draw: (passes: GradePass[] | null, place: Place, dim: number, split: number, playing: boolean, noise?: NoiseClean | null) => boolean;
   canvas: () => HTMLCanvasElement | null;
 }
 
@@ -29,8 +32,26 @@ export const GradePicture = React.forwardRef<GradePictureHandle, { box: () => HT
   const scratch = useRef<HTMLCanvasElement | null>(null);
   const last = useRef<Parameters<GradePictureHandle['draw']> | null>(null);
   const layered = useRef(false);
-  const draw: GradePictureHandle['draw'] = (passes, place, dim, split, playing) => {
-    last.current = [passes, place, dim, split, playing];
+  /** The frame each video shows, by its own time, while it plays: noise is taken off over frames, and a screen draws one more than once. */
+  const showing = useRef<{ video: HTMLVideoElement; moment: number; stop: () => void } | null>(null);
+  const momentOf = (video: HTMLVideoElement) => {
+    if (showing.current?.video !== video) {
+      showing.current?.stop();
+      let on = true;
+      const now = { video, moment: video.currentTime, stop: () => (on = false) };
+      const tick = (_t: number, meta: { mediaTime: number }) => {
+        if (!on) return;
+        now.moment = meta.mediaTime;
+        video.requestVideoFrameCallback(tick);
+      };
+      video.requestVideoFrameCallback?.(tick);
+      showing.current = now;
+    }
+    return showing.current!.moment;
+  };
+  useEffect(() => () => showing.current?.stop(), []);
+  const draw: GradePictureHandle['draw'] = (passes, place, dim, split, playing, noise = null) => {
+    last.current = [passes, place, dim, split, playing, noise];
     const out = ref.current;
     const card = passes ? gradeGl() : null;
     const hide = () => {
@@ -43,7 +64,8 @@ export const GradePicture = React.forwardRef<GradePictureHandle, { box: () => HT
     if (!video || !video.videoWidth) return hide();
     // Its frame is not there yet: what was drawn stays.
     if (video.readyState < 2) return out.style.visibility === 'visible';
-    const w = frameWidth(out.width, playing ? out.getBoundingClientRect().width * (window.devicePixelRatio || 1) : video.videoWidth, video.videoWidth);
+    // Noise is a pixel wide: a picture made small first has lost half of it, and would show less than the MP4 has.
+    const w = noise ? Math.min(1920, video.videoWidth) : frameWidth(out.width, playing ? out.getBoundingClientRect().width * (window.devicePixelRatio || 1) : video.videoWidth, video.videoWidth);
     const h = Math.max(1, Math.round((w * video.videoHeight) / video.videoWidth));
     let source: TexImageSource = video;
     layered.current = seen.length > 1;
@@ -69,7 +91,10 @@ export const GradePicture = React.forwardRef<GradePictureHandle, { box: () => HT
       out.height = h;
     }
     const ctx = out.getContext('2d');
-    if (!ctx || !card.draw(source, w, h, passes, { place, dim, split })) return hide();
+    const url = video.currentSrc;
+    const moment = noise ? (playing ? momentOf(video) : video.currentTime) : 0;
+    const near = noise?.time && !playing && !layered.current && !video.seeking && url ? nearFrames(url, moment, timecodeFps(), (noise.frames - 1) / 2, () => last.current?.[0] && draw(...last.current)) : null;
+    if (!ctx || !card.draw(source, w, h, passes, { place, dim, split, noise: noise && { clean: noise, of: url, moment, near } })) return hide();
     ctx.globalCompositeOperation = 'copy';
     ctx.drawImage(card.canvas, 0, 0);
     if (out.style.visibility !== 'visible') out.style.visibility = 'visible';

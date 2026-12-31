@@ -162,12 +162,14 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'dhvani_app_looks',
     'Colour looks',
     'Colour grades over stretches of the video (shown in Video edit and the MP4). Without change: the looks and the ones on offer (warm, cool, tealOrange, golden, ' +
-      'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?, only?, fx?} | {action: edit, id, look?, start?, end?, strength?, grade?, only?, fx?} ' +
+      'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?, only?, fx?, noise?} | {action: edit, id, look?, start?, end?, strength?, grade?, only?, fx?, noise?} ' +
       '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100; camera (filmed in log: slog3, vlog, clog3, logc3), log {shadow, mid, high, offset: {master -1..1, color}, low, top} (each part by itself), ' +
-      'hdr {zones: {black, dark, shadow, light, highlight, specular: {exposure (stops), color, sat 0-2, range (stops from mid-grey), fall 0-1}}, global: {exposure, color, sat}}. ' +
+      'hdr {zones: {black, dark, shadow, light, highlight, specular: {exposure (stops), color, sat 0-2, range (stops from mid-grey), fall 0-1}}, global: {exposure, color, sat}}, ' +
+      'mix (RGB Mixer) {rows: [red out of r, g, b, then green\'s three, then blue\'s; -2..2], mono (a grey picture of the first row), keepLight}, pull [{from: "#rrggbb", to: "#rrggbb"}] (Color Warper: that colour of the picture brought to another, the rest left alone; warp: null takes all of it off). ' +
       'graph (add, or edit; null takes it off): nodes {nodes: [{id, kind: node|parallel|layer, look, grade, strength, name?, off?, pick? {hue, range 1-180, sat [from, to], light [from, to], soft, invert} (only that colour), window? {x, y, w, h (shares of the picture), shape: oval, soft 0-1, outside}}], ' +
       'links: [{from, to}]} from "in" to "out"; a mixer (parallel adds up, layer lays over) takes several links. edit with node: an id changes that node\'s look and grade. ' +
-      'only: person or background (the look touches only the person, or only what is behind them; null is all of it). fx: {sharpen, vignette, grain, blur} each 0-1. Free.',
+      'only: person or background (the look touches only the person, or only what is behind them; null is all of it). fx, each 0-1: {sharpen, vignette, grain, grainSize, halation, halationSpread, bloom, bloomSpread, blur (behind the person)}: halation is a red glow round lamps as on film, bloom a soft one. ' +
+      'noise: {time, space, colour (each 0-1), frames: 5|9} takes a camera\'s noise off V1: time over the frames beside (best where the camera stands still, start at 0.5), space in the picture (makes the MP4 slower), colour its specks; null takes it off. Free.',
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,
     (a) => inApp('looks', a)

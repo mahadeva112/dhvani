@@ -4,7 +4,8 @@ import { Loader2, Save, TriangleAlert, X } from 'lucide-react';
 import { ExportPage, flipFile, pickFiles, useExportTicks, type ExportFile } from './ExportNav';
 import { Choice, Group, More, Pick, Row, Switch, Tick } from './ExportParts';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, revealInArchive, useArchive } from '../services/archive';
-import { EXPORT_HEIGHTS, exportSize, exportVideoMp4, revealExportedVideo, splitVideoPath, type ExportQuality, type TrackStem, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
+import { exportSize, exportVideoMp4, heightFor, heightsFor, largerBy, revealExportedVideo, splitVideoPath, type ExportQuality, type TrackStem, type VideoExportProgress, type VideoExportResult } from '../services/videoExport';
+import { pictureSize } from '../services/followPicture';
 import { isMasterCodec, AUDIO_KBPS, BITRATES, BUILT_IN_PRESETS, CODECS, DEFAULT_SETTINGS, FRAME_RATES, LOUDNESS_OPTIONS, cleanSettings, codecExt, describeSettings, keepExportSettings, readExportSettings, readOwnPresets, sameSettings, writeOwnPresets, type ExportLoudness, type ExportPreset, type ExportSettings } from '../services/exportPresets';
 import { TakenError, clearRun, startRun, stopRun, type Made } from '../services/exportRun';
 import { exportPlace, megabytes, type MakeAt } from '../services/exportPlace';
@@ -284,12 +285,22 @@ export const VideoExportWindow: React.FC<{
   const kept = trim ?? { start: 0, end: length };
   // With a Frame, the MP4 is the window's shape: sized from the window, not the whole picture.
   const framed = frame && frame.ratio !== 'source' && videoSize ? cropSize(videoSize, frame.ratio) : null;
+  /** A stretch of V1 made larger (Fix the picture): the MP4 may be as large. */
+  const [larger, setLarger] = useState(1);
+  useEffect(() => {
+    let gone = false;
+    const own = (inserts ?? []).filter((c) => c.track === 1 && !c.still && !c.off);
+    void Promise.all(own.map((c) => pictureSize(c.file))).then((sizes) => !gone && setLarger(largerBy(videoSize, sizes)));
+    return () => {
+      gone = true;
+    };
+  }, [inserts, videoSize]);
   const heights = useMemo(
-    () => EXPORT_HEIGHTS.filter((h): h is NonNullable<typeof h> => h !== null && Boolean(videoSize) && h < (videoSize?.height ?? 0)),
-    [videoSize]
+    () => heightsFor(videoSize, larger),
+    [videoSize, larger]
   );
   /** Lines tall, or null for the video's own (never larger than it). */
-  const heightOf = (s: ExportSettings) => (s.height === null || !(videoSize && s.height < videoSize.height) ? null : s.height);
+  const heightOf = (s: ExportSettings) => heightFor(s.height, videoSize, larger);
   const surround = mix.master?.layout === '7.1.4';
   const layoutError = surround && (auto ? [{ settings }] : videos).some((v) => v.settings.codec !== 'prores') ? 'Choose ProRes MOV for 7.1.4 PCM, or change the layout in Mix.' : null;
   const blocked = layoutError ?? (!dub ? 'The synced dub is not here yet: Sync first.' : !audioReady ? 'Audio edit is still saving your last edit into the dub.' : !videoSize ? 'Reading the video…' : null);
@@ -352,7 +363,7 @@ export const VideoExportWindow: React.FC<{
       trim: kept,
       runs,
       leadIn,
-      size: exportSize(framed ?? videoSize, heightOf(as)),
+      size: exportSize(framed ?? videoSize, heightOf(as), larger),
       quality: as.quality,
       format: as,
       name: (into?.name ?? name).replace(/\.(mp4|mov|webm)$/i, ''),
@@ -474,7 +485,7 @@ export const VideoExportWindow: React.FC<{
     (mix.original && !editOnly ? ` + the video's own at ${mix.originalDb} dB` : '') +
     (dips.length > 0 ? `, ${dips.map((t) => (t === 'music' ? 'music' : 'original')).join(' and ')} dipping under speech` : '');
   const shape = framed ?? videoSize;
-  const size = videoSize ? exportSize(framed ?? videoSize, heightOf(settings)) : null;
+  const size = videoSize ? exportSize(framed ?? videoSize, heightOf(settings), larger) : null;
   const proRes = isMasterCodec(settings.codec);
   const one = several ? null : presets.find((p) => p.id === picked[0]) ?? null;
   const wantsReel = presets.some((p) => picked.includes(p.id) && p.shape === '9:16') && frame?.ratio !== '9:16';
@@ -647,7 +658,7 @@ export const VideoExportWindow: React.FC<{
               <Row name="Size">
                 <Pick
                   label="Size"
-                  value={heightOf(settings) === null ? 'same' : String(settings.height)}
+                  value={heightOf(settings) === null ? 'same' : String(heightOf(settings))}
                   onChange={(v) => change({ height: v === 'same' ? null : Number(v) })}
                   options={[{ value: 'same', label: shape ? `Same as the video · ${shape.width}×${shape.height}` : 'Same as the video' }, ...heights.map((h) => ({ value: String(h), label: `${h}p` }))]}
                 />

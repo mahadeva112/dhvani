@@ -4,7 +4,7 @@ import { ReviewPicture, V1RunsContext, type ReviewClock, type ReviewVideo } from
 import { ReframeRow, type Reframer } from './AutoTools';
 import { useLiveFrame } from './useLiveTime';
 import { FRAME_RATIOS, centreAt, cropOrigin, cropSize, setKeyAt, type FrameRatio, type VideoFrame } from '../services/videoFrame';
-import { windowAt, looksAt, lookMath, type VideoLook } from '../services/videoLooks';
+import { windowAt, looksAt, lookMath, noiseAt, type VideoLook } from '../services/videoLooks';
 import { fadeLevel, type PlacedFade } from '../services/v1Fades';
 import { cutFxCss, GLITCH_V1, type CutFx } from '../services/cutFx';
 import { LookFilters } from './LookPanels';
@@ -169,7 +169,7 @@ export const FramedPicture: React.FC<{
     const level = fades.length > 0 ? fadeLevel(fades, t) : 1;
     const passes = pictureOff ? null : byCard(t);
     // The card's picture is drawn dark by itself: a fade is under the looks, as in the MP4.
-    card.current?.draw(passes, passes ? v1Place(t) : WHOLE_FRAME, level, compare ? 0.5 : 0, clock.isPlaying);
+    card.current?.draw(passes, passes ? v1Place(t) : WHOLE_FRAME, level, compare ? 0.5 : 0, clock.isPlaying, passes && noiseAt(looks, t));
     // Its first frame may come a moment later (a seek): what is round it is as it will be.
     const exact = Boolean(passes && gradeGl());
     if (mover.current) {

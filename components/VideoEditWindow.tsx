@@ -11,7 +11,7 @@ import { colourUnder, readFramePixels } from '../services/frameRead';
 import { WindowOverlay } from './WindowOverlay';
 import { RAMP_PRESETS } from '../server/lib/clipFx.js';
 import { V1FxPanel, type V1Scope } from './V1FxPanel';
-import { cleanV1Fx, maskStretch, setV1Fx, v1FxOn, v1SourceTime, type V1FxSettings } from '../services/v1Fx';
+import { cleanV1Fx, maskStretch, setV1Fx, v1FxOn, v1OwnOn, v1SourceTime, type V1FxSettings } from '../services/v1Fx';
 import type { CardFocus } from './ClipFxCards';
 import { CompEditor, type Backdrop } from './CompEditor';
 import {buildPreset} from '../services/comp/presets'
@@ -53,7 +53,7 @@ import { MainTransformPanel } from './MainTransformPanel';
 import { EASES, KeyEaseMenu } from './KeyedRange';
 import { ColourScopes } from './ColourScopes';
 import { markerHue, markerName, newMarker, sortMarkers } from './TimelineMarkers';
-import { lookAt, lookDef, lookMath, NEUTRAL_GRADE, newLook, normalizeGrade, windowAt, type LookGrade, type LookId, type VideoLook } from '../services/videoLooks';
+import { lookAt, lookDef, lookMath, NEUTRAL_GRADE, newLook, noiseAt, normalizeGrade, windowAt, type LookGrade, type LookId, type VideoLook } from '../services/videoLooks';
 import { CUT_FX, cutFxName, setCutFx, setCutJoin, type CutFx, type CutFxKind } from '../services/cutFx';
 import { deleteEffect, loadEffects, transitionsNow, useTransitions } from '../services/effectStore';
 import type { Join } from '../services/joins';
@@ -62,6 +62,10 @@ import { useSmoothCuts } from './SmoothCuts';
 import { TextMotionCanvas } from './TextMotionCanvas';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
 import { saveFileAs } from '../services/saveFile';
+import { SeenFind } from './SeenFind';
+import { FixPicturePanel, useFixing, type FixHost } from './FixPicture';
+import { asV1Lies, onPicture } from '../services/followPlace';
+import { V1_TRACK } from '../services/v1Clips';
 import { SourceViewer, type PlaceMode, type SourceMarks } from './SourceViewer';
 import { ViewerDrop } from './ViewerDrop';
 import { RenderCard } from './RenderCard';
@@ -115,6 +119,8 @@ import { NodeGraph } from './NodeGraph';
 import { GalleryPage, StillWipe } from './Gallery';
 import { dropStill, keepStill, nextName, readStills, stillLook, wearStill, type GradeStill } from '../services/gallery';
 import { gradeGl } from '../services/gradeGl';
+import { framePixels } from '../services/nearFrames';
+import { noiseLevel, noiseSetFor } from '../services/noiseMeasure';
 import { allPassesAt, stepsOfLook } from '../services/gradePreview';
 import { runTable } from '../services/gradeBake';
 import { compileGraph, graphOf, hasGraph, IN, inputsOf, lookOfNode, withGraph, withNodeLook } from '../services/colourGraph';
@@ -125,16 +131,16 @@ import { fpsLabel } from '../services/timecode';
 import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode';
 import { scrub as heardSeek, scrubSoundOn, setScrubSound } from '../services/scrubSound';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
-import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, keyBase } from '../services/videoEdit';
+import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, DEFAULT_TRANSFORM, keyBase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
 import { useDetachedPanel,useOptimizedMedia } from './EditTools'
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
-import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { MOTION_LABEL, PLACEMENT_LABEL, TITLE_ANIM_LABEL } from '../services/visualDirector';
 import type { ClipLook } from '../services/videoEdit';
-import { cutsOf, editEdge, editSound, liftMap, meetSound, piecesOf, resetSound, rippleMap, runAt, runGaps, runsEnd, runsOf, savedRuns, soundSpans, sourceAt as v1SourceAt, swapMap, timelineAt, type Drop, type EdgeEdit, type EdgeResult, type SoundEdit, type TimeMap, type V1Piece, type V1Runs } from '../services/v1Runs';
+import { cutsOf, editEdge, editSound, liftMap, meetSound, piecesOf, placesOf, MIN_RUN, resetSound, rippleMap, runAt, runGaps, runsEnd, runsOf, savedRuns, soundSpans, sourceAt as v1SourceAt, swapMap, timelineAt, type Drop, type EdgeEdit, type EdgeResult, type SoundEdit, type TimeMap, type V1Piece, type V1Runs } from '../services/v1Runs';
 import type { ArrangeHow } from '../services/v1Arrange';
 import { V1SoundEdges } from './V1SoundEdges';
 import { afterTime, cutEverything, moveAfter } from '../services/wholeTimeline';
@@ -466,7 +472,7 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
  * looks. Script, Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
  */
 type SectionId = 'chat' | 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
-type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format';
+type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format' | 'fix';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
   { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line, or one of your formats', pages: [{ id: 'chat', label: 'Chat' }] },
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
@@ -520,7 +526,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     id: 'ai',
     label: 'AI tools',
     icon: AiToolsIcon,
-    hint: 'A film made from raw footage, a saved format put on this video, an animation said in words, suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
+    hint: 'A film made from raw footage, a saved format put on this video, an animation said in words, suggested visuals, a thing taken out of the picture, words on the picture, new pictures and videos, and a reference’s animation',
     pages: [
       { id: 'story', label: 'Story' },
       { id: 'suggest', label: 'Suggestions' },
@@ -529,6 +535,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
       { id: 'copy', label: 'Copy animation' },
       { id: 'say', label: 'Say it' },
       { id: 'format', label: 'Format' },
+      { id: 'fix', label: 'Fix the picture' },
     ],
   },
 ];
@@ -566,7 +573,7 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main' | 
   clip: [
     { id: 'video', label: 'Video', icon: Move, hint: 'Transform, crop, opacity, blend, mask, speed, stabilise, split screen' },
     { id: 'effects', label: 'Effects', icon: EffectsIcon, hint: 'Green screen, glitch, motion blur, camera shake, follow a thing, and the looks over it' },
-    { id: 'color', label: 'Color', icon: ColorIcon, hint: 'A look on this clip alone, sharpen, vignette, film grain, and one colour changed' },
+    { id: 'color', label: 'Color', icon: ColorIcon, hint: 'A look on this clip alone, a film look, sharpen, and one colour changed' },
     { id: 'transition', label: 'Transition', icon: Blend, hint: 'Fades, and the transition from the clip before' },
     { id: 'file', label: 'File', icon: FileVideo, hint: 'The file this clip plays, and how much of it' },
   ],
@@ -584,8 +591,8 @@ const INSPECTOR_TABS: Record<'clip' | 'text' | 'caption' | 'project' | 'main' | 
     { id: 'motion', label: 'Motion', icon: Orbit, hint: 'How it comes in and goes: length, letter gap, order, curves' },
   ],
   look: [
-    { id: 'look', label: 'Look', icon: Contrast, hint: 'Which look, how strong, its wheels, LUT, denoise, and where it is' },
-    { id: 'tools', label: 'Effects', icon: EffectsIcon, hint: 'Sharpen, vignette, film grain, and one colour changed' },
+    { id: 'look', label: 'Look', icon: Contrast, hint: 'Which look, how strong, its wheels, LUT, noise, and where it is' },
+    { id: 'tools', label: 'Effects', icon: EffectsIcon, hint: 'Film look (halation, bloom, grain, vignette), sharpen, and one colour changed' },
     { id: 'curves', label: 'Curves', icon: Spline, hint: 'Master, red, green and blue curves' },
     { id: 'nodes', label: 'Nodes', icon: Workflow, hint: 'More corrections after the look, in series or parallel' },
     { id: 'window', label: 'Window', icon: Scan, hint: 'Only inside a rectangle, which can follow a thing' },
@@ -660,10 +667,10 @@ const readInspectorWidth = (): number | null => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; format: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; format: boolean; fix: boolean; inspector: boolean; mix: boolean };
 const NO_DRAFTS: ChatDraft[] = [];
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, format: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, format: false, fix: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -2242,7 +2249,7 @@ export const VideoEditWindow: React.FC<{
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
       // The Library, the Chat, the Script, the Captions panel, Screen text, Suggestions, Say it, Story and Format share the left: one at a time.
-      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story' || name === 'format')) {
+      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story' || name === 'format' || name === 'fix')) {
         next.library = name === 'library';
         next.chat = name === 'chat';
         next.script = name === 'script';
@@ -2252,6 +2259,7 @@ export const VideoEditWindow: React.FC<{
         next.say = name === 'say';
         next.story = name === 'story';
         next.format = name === 'format';
+        next.fix = name === 'fix';
       }
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
@@ -2500,7 +2508,7 @@ export const VideoEditWindow: React.FC<{
   const soundPage = wideSound && pageOpen && panel === 'mix';
   const inspectorOpen = soundPage ? soundInspector : panels.inspector;
   const rightShown = inspectorOpen && !detachedInspector.detached ? inspectorShown : 0;
-  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story || panels.format;
+  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story || panels.format || panels.fix;
   /** The panel beside the rail; the Sound page has its own place, so only the rail stays. */
   const leftPanel = leftOpen && !soundPage;
   const libraryShown = Math.round(Math.min(leftPanel ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
@@ -5204,7 +5212,7 @@ export const VideoEditWindow: React.FC<{
       }
     : {};
   /** The page open at the left, and the rail button it is under. */
-  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.format ? 'format' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
+  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.format ? 'format' : panels.fix ? 'fix' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
   const section = sectionOf(pageNow);
   /** Color is the page now, and whether its strip of shots stands in the timeline's place. */
   const colorPage = wideColor && leftOpen && section.id === 'color';
@@ -5221,7 +5229,7 @@ export const VideoEditWindow: React.FC<{
     if (page === 'chat') showPanel('chat', true);
     else if (page === 'script') showPanel('script', true);
     else if (page === 'captions') showPanel('captions', true);
-    else if (page === 'suggest' || page === 'say' || page === 'story' || page === 'format') showPanel(page, true);
+    else if (page === 'suggest' || page === 'say' || page === 'story' || page === 'format' || page === 'fix') showPanel(page, true);
     else if (page === 'screen' || page === 'copy') {
       setCopyPage(page === 'copy');
       showPanel('screen', true);
@@ -5266,6 +5274,7 @@ export const VideoEditWindow: React.FC<{
       else if (panels.say) showPanel('say', false);
       else if (panels.story) showPanel('story', false);
       else if (panels.format) showPanel('format', false);
+      else if (panels.fix) showPanel('fix', false);
       else if (panels.screen) showPanel('screen', false);
       else showPanel('library', false);
       return;
@@ -5398,6 +5407,83 @@ export const VideoEditWindow: React.FC<{
   const maskOn = maskOwner && maskAt?.clip === maskOwner ? maskAt : null;
   const setV1Masks = (at: { start: number; end: number; from: number }, masks: PathMask[] | undefined) =>
     onMainTransformChange?.({ ...v1Now.current.v1, fx: setV1Fx(cleanV1Fx(v1Now.current.v1.fx), at, { masks, masksFrom: masks && at.from }) }, v1Now.current.keys);
+  /** Fix the picture: V1's video at the playhead, or what was already made of it there, and the new video put in its place. */
+  const fixing = useFixing();
+  const cleaned = inserts.find((c) => insertTrack(c) === V1_TRACK && !c.still && !c.freeze && !c.ramp && insertSpeed(c) === 1 && clock.currentTime >= c.start && clock.currentTime < videoInsertEnd(c, insertLimit)) ?? null;
+  const fixHost: FixHost = {
+    name: cleaned?.file.name ?? video.name,
+    file: async () => cleaned?.file ?? (await videoFile?.()) ?? null,
+    piece: cleaned ? { start: cleaned.start, end: videoInsertEnd(cleaned, insertLimit) } : v1PieceNow ? { start: v1PieceNow.start, end: v1PieceNow.end } : null,
+    whole: Boolean(cleaned),
+    time: () => clock.getLiveTime?.() ?? clock.currentTime,
+    moment: (t) => (cleaned ? t - cleaned.start + insertFrom(cleaned) : v1SourceAt(runs, t)),
+    size: videoSize ?? null,
+    fps: timecodeFps(),
+    picture: insertLane.picked?.still === 'image' ? { id: insertLane.picked.id, file: insertLane.picked.file } : null,
+    onPicture: (id, file) => fixNow.current.change(fixNow.current.inserts.map((c) => (c.id === id ? { ...c, file, rendered: undefined } : c))),
+    picking: pickThing?.id === 'fix',
+    pick: (hint, done) => {
+      if (clock.isPlaying) onTogglePlay();
+      showProgram();
+      setPickThing({ id: 'fix', hint, done });
+    },
+    leavePick: () => setPickThing(null),
+    boxOn: (box, span, t) => {
+      if (!cleaned) return v1MaskJob(onScreen(), { ...span, from: span.start }, box, t)?.box ?? null;
+      const size = videoSize;
+      if (!size) return null;
+      const lay = layClip(size, pictureShape(), transformAt(clipTransform(cleaned), cleaned.keys, t - keyBase(cleaned)));
+      return { ...onPicture(lay, pictureShape(), box.x, box.y), w: (box.w * pictureShape()) / lay.w, h: box.h / lay.h };
+    },
+    own: (span) => [
+      ...v1OwnOn(v1.fx, span),
+      ...(looks.some((l) => (l.only || l.fx?.blur) && l.end > span.start && l.start < span.end) ? ['a look on the person or on what is behind them'] : []),
+      ...(v1Placed.some((f) => f.end > span.start && f.start < span.end) ? ['a fade'] : []),
+    ],
+    noise: (t) => (cleaned ? undefined : (noiseAt(looks, t) ?? undefined)),
+    onMade: (file, from, length) => {
+      const { inserts: list, change, runs: now, lies } = fixNow.current;
+      if (cleaned) {
+        const was = list.find((c) => c.id === cleaned.id);
+        // It may have been moved or trimmed meanwhile: what of its file it still shows, and has been made anew, stays where it plays.
+        const shown = was ? insertFrom(was) : 0;
+        const a = Math.max(from, shown);
+        const b = was ? Math.min(from + length, shown + insertLength(was)) : 0;
+        if (!was || b - a < MIN_RUN) {
+          void keepInBin(file);
+          return null;
+        }
+        const start = was.start + a - shown;
+        const part = a - from > 0.001 || b - a < length - 0.02;
+        change(list.map((c) => (c.id === was.id ? { ...c, file, duration: length, from: part ? a - from : undefined, length: part ? b - a : undefined, start, rendered: undefined } : c)));
+        return { start, end: start + b - a };
+      }
+      // Minutes have gone by: V1 may have been cut or moved meanwhile.
+      const places = videoSize ? placesOf(now, from, from + length) : [];
+      if (!places.length || !videoSize) {
+        void keepInBin(file);
+        return null;
+      }
+      change([
+        ...list,
+        ...places.map((at) => {
+          const { transform, keys } = lies(videoSize, at.start, at.start + at.length);
+          const plain = !keys && transform.zoom === 1 && !transform.x && !transform.y && !transform.rotation;
+          return {
+            id: crypto.randomUUID(), file, start: at.start, duration: length, track: V1_TRACK,
+            ...((at.from > 0.001 || at.length < length - 0.02) && { from: at.from, length: at.length }),
+            // A clip's keyframes count from where its file would begin.
+            ...(!plain && { transform: { ...DEFAULT_TRANSFORM, ...transform } }), ...(keys && { keys: shiftKeys(keys, at.from) ?? undefined }),
+          };
+        }),
+      ]);
+      return { start: places[0].start, end: places[places.length - 1].start + places[places.length - 1].length };
+    },
+  };
+  // What is made comes minutes later: it goes among the clips as they are then.
+  const v1Lies = (size: { width: number; height: number }, start: number, end: number) => asV1Lies(size, frame, pictureShape(), (t) => transformAt(v1, v1Keys, t), start, end);
+  const fixNow = useRef({ inserts, runs, lies: v1Lies, change: (_: VideoInsert[]) => {} });
+  fixNow.current = { inserts, runs, lies: v1Lies, change: (clips) => onInsertsChange(clips, insertLimit, undefined, { linked: true }) };
   const keptChoices = (m: PathMask) => (m.follow ? { size: m.follow.size, turn: m.follow.turn, smooth: m.follow.smooth, flat: m.follow.flat } : {});
   const maskShape = maskClip && maskSize?.file === maskClip.file ? maskSize : null;
   /** A mask stuck to a thing in its own picture: the clip's, or V1's. */
@@ -6059,6 +6145,29 @@ export const VideoEditWindow: React.FC<{
           </button>
         )}
         {kinds.length === 0 && <p className="text-[12px] text-slate-500">Nothing in the Library is called “{libraryQuery.trim()}”.</p>}
+        {!searchKind && (
+          <SeenFind
+            query={libraryQuery}
+            main={videoFile}
+            mainName={video.name}
+            onTimeline={(t) => (runs ? timelineAt(runs, t) : t)}
+            media={media}
+            onMain={(t) => {
+              setSource(null);
+              setViewer('program');
+              onSeek(t);
+            }}
+            onMedia={(item, moment) => {
+              setAngles(false);
+              setSource(item);
+              // The stretch that shows it is marked, ready to be put on the timeline.
+              if (item.kind === 'video') setSourceMarks((all) => ({ ...all, [item.id]: { in: moment.start, out: Math.min(item.duration, moment.end) } }));
+              setSourceAt((was) => ({ t: moment.t, n: (was?.n ?? 0) + 1 }));
+              focusSource();
+              setFrameOpen(false);
+            }}
+          />
+        )}
         {/* Searching inside Titles or Effects: their kinds in one scroll, as browsing them, each with only what was found */}
         {searchKind === 'titles' || searchKind === 'motion' ? libraryPage(searchKind, { query: libraryQuery, sectioned: true }) : kinds.map((id) => (
           <section key={id} aria-label={labelOf(id)} className="flex flex-col gap-2">
@@ -6844,7 +6953,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} aspect={pictureShape()} apply={(change, label) => whole?.apply(change, label)} /> : (
+              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} aspect={pictureShape()} apply={(change, label) => whole?.apply(change, label)} /> : panels.fix ? <FixPicturePanel host={fixHost} fixing={fixing} /> : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (
@@ -7020,13 +7129,17 @@ export const VideoEditWindow: React.FC<{
     return found && { temperature: found.temperature, tint: found.tint, contrast: found.contrast, offset: { ...grade.offset, master: found.offset } };
   };
   const workNow = pickedLook && workOf(pickedLook);
+  /** Colours of the picture as that node of a look gets them, in place. */
+  const coloursInto = (look: VideoLook | null | undefined, id: string | undefined) => (buf: Float32Array) => {
+    if (!look || !id) return;
+    const graph = graphOf(look);
+    for (const s of compileGraph(graph, 1, { upTo: inputsOf(graph, id)[0] ?? IN, windows: false })) if (s.kind === 'merge' && s.b.lut) runTable(s.b.lut, buf);
+  };
   const node = pickedLook ? nodeIn(pickedLook).id : undefined;
   /** A colour of the picture as the picked node gets it. */
   const intoNode = (rgb: [number, number, number]): [number, number, number] => {
-    if (!pickedLook || !node) return rgb;
-    const graph = graphOf(pickedLook);
     const buf = Float32Array.from(rgb);
-    for (const s of compileGraph(graph, 1, { upTo: inputsOf(graph, node)[0] ?? IN, windows: false })) if (s.kind === 'merge' && s.b.lut) runTable(s.b.lut, buf);
+    coloursInto(pickedLook, node)(buf);
     return [buf[0], buf[1], buf[2]];
   };
   const lookTools = pickedLook && workNow && {
@@ -7034,9 +7147,22 @@ export const VideoEditWindow: React.FC<{
       graphed(pickedLook) ? pickColour(null, (rgb) => lookPixel(lookMath({ look: workNow.look, strength: 1, grade: workNow.grade }))(...intoNode(rgb)))(then) : pickColour(pickedLook)(then),
     pickInput: (then: (rgb: [number, number, number]) => void) => pickColour(null, intoNode, true)(then),
     picking: Boolean(picking),
+    colours: { still: stillNow, into: coloursInto(pickedLook, node) },
     onBalance: () => {
       const at = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
       void readColours(async () => balanced(await v1Frame(at), normalizeGrade(workNow.grade)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
+    },
+    onMeasure: () => {
+      const t = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
+      const at = v1SourceTime(v1.fx, t).t;
+      setColourNote('Reading the picture…');
+      void framePixels(proxy.url ?? video.url, v1SourceAt(runs, at) ?? at)
+        .then(({ px, w, h }) => {
+          const noise = noiseSetFor(noiseLevel(px, w, h));
+          setColourNote(noise ? null : 'This frame has next to no noise.');
+          if (noise) changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? { ...l, noise } : l)));
+        })
+        .catch(() => setColourNote('That frame could not be read.'));
     },
     onMatch: (to: 'before' | 'playhead') => {
       if (to === 'before' && pickedLook.start < 0.1) return setColourNote('Nothing is before this look: use The playhead’s.');
@@ -7060,7 +7186,9 @@ export const VideoEditWindow: React.FC<{
   };
   const clipTools = colourClip && {
     pickColour: pickColour(colourClip.look),
+    pickInput: pickColour(null, undefined, true),
     picking: Boolean(picking),
+    colours: { read: { key: `${colourClip.id}:${clock.isPlaying ? 'on' : Math.round(clock.currentTime * 2)}`, pixels: () => clipFrame(colourClip) } },
     onBalance: () => void readColours(async () => balanced(await clipFrame(colourClip), normalizeGrade(colourClip.look?.grade)), (patch) => gradeClip(colourClip.id, patch)),
     onMatch: (to: 'before' | 'playhead') => void readColours(async () => matchFrames(await clipFrame(colourClip), await v1Frame(to === 'before' ? colourClip.start : clock.currentTime)), (patch) => gradeClip(colourClip.id, patch)),
   };
@@ -8640,6 +8768,9 @@ export const VideoEditWindow: React.FC<{
               timeline={colorTimeline}
               onTimeline={() => setColorTimeline((v) => !v)}
               look={deckWork}
+              colours={{ still: stillNow, into: deckLook ? coloursInto(deckLook, nodeIn(deckLook).id) : undefined }}
+              pickInput={(lookTools && pickedLook?.id === deckLook?.id && lookTools.pickInput) || undefined}
+              picking={Boolean(picking)}
               onChange={(next) => changeWork(next.id, () => next)}
               onAddGrade={() => {
                 if (!deckLook) return addGrade();

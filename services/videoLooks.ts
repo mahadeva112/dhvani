@@ -13,9 +13,11 @@
  */
 
 import { cleanHues, hueCorners, type HueCurves } from './hueCurves.ts';
-import { cleanKey, cleanPictureFx, keyMath } from '../server/lib/pictureTools.js';
+import { cleanKey, cleanPictureFx, FX_SHAPES, keyMath } from '../server/lib/pictureTools.js';
+import { cleanNoise } from '../server/lib/noiseClean.js';
 import { lookPixel, packLut, cleanCurves, curvesAt, type GradeCurves } from './colourTools.ts';
 import { cameraOf, cleanHdr, cleanLog, gridOf, needsTable, runGrade, TABLE, type HdrWheels, type LogWheels } from './gradeBake.ts';
+import { cleanMix, cleanWarp, type ColourMix, type ColourWarp } from './colourWarp.ts';
 import { cleanGraph, graphSteps, graphTable, hasGraph, oneTable, type ColourGraph, type GradeStep, type Part } from './colourGraph.ts';
 
 /** One colour picked and changed, the rest left alone: its hue and how wide (degrees either side), and what becomes of it. */
@@ -30,13 +32,28 @@ export interface LookKey {
   /** The preview shows what is picked, the rest grey. Never in the MP4. */
   show?: boolean;
 }
-/** Sharpen, vignette and film grain, 0–1 each. */
+/** Sharpen, vignette, and what film adds, 0–1 each (server/lib/pictureTools.js). */
 export interface PictureFx {
   sharpen?: number;
   vignette?: number;
   grain?: number;
+  /** How large its specks are; 0 is about a pixel. */
+  grainSize?: number;
+  /** A red glow round what is bright, and how far it goes. */
+  halation?: number;
+  halationSpread?: number;
+  /** A soft glow in its own colour, and how far it goes. */
+  bloom?: number;
+  bloomSpread?: number;
   /** What is behind the person blurred (services/personLook.ts). */
   blur?: number;
+}
+/** Noise taken off V1's picture (server/lib/noiseClean.js): over time, in the picture, and in its colour, 0–1 each; and how many frames are put together. */
+export interface NoiseClean {
+  time: number;
+  space: number;
+  colour: number;
+  frames: 5 | 9;
 }
 /** The picked colour's sums (server/lib/pictureTools.js keyMath). */
 export interface KeyMath {
@@ -87,6 +104,10 @@ export interface LookGrade {
   log?: LogWheels;
   /** Zones by how light they are, in stops, after Log. */
   hdr?: HdrWheels;
+  /** What red, green and blue are each made of (services/colourWarp.ts), after HDR. */
+  mix?: ColourMix;
+  /** The net over the wheel of colours, pulled: last of all. */
+  warp?: ColourWarp;
 }
 
 /** A LUT as a look keeps it: its name, steps a side, and its table packed (services/colourTools.ts packLut). */
@@ -146,7 +167,9 @@ export function windowAt(win:GradeWindow,t:number){
 }
 export interface VideoLook {
   window?:GradeWindow
+  /** How it was done until 2026-12-31: one slider, on everything under the look, and only in the MP4. */
   denoise?:number
+  noise?:NoiseClean
   nodes?:GradeNode[];
   /** The look as a graph of nodes (services/colourGraph.ts); then `look` and `grade` are only its first node's. */
   graph?: ColourGraph;
@@ -250,6 +273,8 @@ export const normalizeGrade = (raw: unknown): LookGrade => {
     ...(cameraOf(g.camera) && { camera: g.camera as string }),
     ...(cleanLog(g.log) && { log: cleanLog(g.log) }),
     ...(cleanHdr(g.hdr) && { hdr: cleanHdr(g.hdr) }),
+    ...(cleanMix(g.mix) && { mix: cleanMix(g.mix) }),
+    ...(cleanWarp(g.warp) && { warp: cleanWarp(g.warp) }),
   };
 };
 
@@ -346,7 +371,7 @@ export function lookMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'key
  const math=colourMath(v)
  // Each node of a graph has its own.
  const key=v.strength>0&&!hasGraph(v)?cleanKey(v.key):undefined
- const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).filter(([k])=>k!=='blur').map(([k,a])=>[k,(a??0)*Math.min(1,v.strength)]))):undefined
+ const fx=v.strength>0?cleanPictureFx(v.fx&&Object.fromEntries(Object.entries(v.fx).filter(([k])=>k!=='blur').map(([k,a])=>[k,FX_SHAPES.has(k)?a:(a??0)*Math.min(1,v.strength)]))):undefined
  return key||fx?{...math,...(key&&{key:keyMath(key,Math.min(1,v.strength))}),...(fx&&{fx})}:math
 }
 function colourMath(v:Pick<VideoLook,'look'|'strength'|'nodes'|'grade'|'graph'>):LookMath{
@@ -431,7 +456,7 @@ export const normalizeLooks = (raw: unknown): VideoLook[] => {
     const graph=l.graph?cleanGraph(l.graph):undefined
     const w=l.window
     const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.h>0?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.filter(p=>p&&[p.t,p.x,p.y].every(Number.isFinite)).slice(0,32).sort((a,b)=>a.t-b.t):undefined}:null
-    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}), ...(nodes.length?{nodes}:{}),...(graph?{graph}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...((l.only === 'person' || l.only === 'background') && { only: l.only, ...(l.showOnly === true && { showOnly: true }) }), ...(cleanVersions(l) ?? {}) });
+    out.push({ ...(window?{window}:{}),...(l.denoise?{denoise:Math.max(0,Math.min(10,Number(l.denoise)||0))}:{}),...(cleanNoise(l.noise)&&{noise:cleanNoise(l.noise) as NoiseClean}), ...(nodes.length?{nodes}:{}),...(graph?{graph}:{}),id: l.id, start, end, look: l.look as LookId, strength, ...(l.look === 'grade' && { grade: normalizeGrade(l.grade) }), ...(cleanKey(l.key) && { key: cleanKey(l.key) }), ...(cleanPictureFx(l.fx) && { fx: cleanPictureFx(l.fx) }), ...((l.only === 'person' || l.only === 'background') && { only: l.only, ...(l.showOnly === true && { showOnly: true }) }), ...(cleanVersions(l) ?? {}) });
   }
   return out.sort((a, b) => a.start - b.start);
 };
@@ -463,6 +488,22 @@ const stepsForExport = (l: VideoLook): { steps?: unknown[]; lut?: undefined } =>
   }
   // Whole, the look's table is only for what shows it small.
   return { lut: undefined, steps: list.map((s) => { const w = (s as { window?: GradeWindow }).window; return w?.points ? { ...(s as object), window: { ...w, points: w.points.map((p) => ({ ...p, t: p.t + l.start })) } } : s; }) };
+};
+
+/** What takes the noise off V1 at `t`: the last look's that has it. It does not get weaker with the look, and a look on the person alone has it on all of the picture. */
+export const noiseAt = (looks: VideoLook[], t: number): NoiseClean | null => looksAt(looks, t).reduce<NoiseClean | null>((now, l) => l.noise ?? now, null);
+/** The same for the MP4, inside [from, to): where two looks have it, only the last one's. */
+export const noiseForExport = (looks: VideoLook[], from: number, to: number): (NoiseClean & { start: number; end: number })[] => {
+  const cuts = [...new Set([from, to, ...looks.filter((l) => l.noise).flatMap((l) => [l.start, l.end])])].filter((t) => t >= from && t <= to).sort((a, b) => a - b);
+  const out: (NoiseClean & { start: number; end: number })[] = [];
+  for (let i = 1; i < cuts.length; i++) {
+    const noise = noiseAt(looks, (cuts[i - 1] + cuts[i]) / 2);
+    const last = out[out.length - 1];
+    if (!noise) continue;
+    if (last && last.end === cuts[i - 1] && JSON.stringify({ ...last, start: 0, end: 0 }) === JSON.stringify({ ...noise, start: 0, end: 0 })) last.end = cuts[i];
+    else out.push({ ...noise, start: cuts[i - 1], end: cuts[i] });
+  }
+  return out;
 };
 
 /** The looks the MP4 needs, inside the kept stretch [from, to): times as on the dub's clock, with their sums. */

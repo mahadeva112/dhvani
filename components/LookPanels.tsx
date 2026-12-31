@@ -2,15 +2,15 @@ import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Camera, Contrast, Minimize2, Pipette, RotateCcw, Scan, Trash2, Workflow } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
-import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
-import { modeChanged, resetMode, WheelModes, WheelsOf, type WheelMode } from './GradeWheels';
+import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented } from './InspectorCard';
+import { modeChanged, resetMode, WheelModes, WHEEL_IDS, WheelsOf, type WarperNeeds, type WheelMode } from './GradeWheels';
 import { CAMERAS } from '../services/gradeBake';
 import { ANY_PICK, type ColourNode, type ColourPick } from '../services/colourGraph';
 import { useKeptChoice } from './useKeptFlag';
 import { Select } from './Select';
 import { startCardDrag } from './LibraryMarks';
 import { curveTables, lutApprox, unpackLut } from '../services/colourTools';
-import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindow, type WindowShape, lookDef, lookMath, normalizeGrade, svgMatrixValues, type LookGrade, type LookId, type LookMath, type VideoLook } from '../services/videoLooks';
+import { LOOKS, MIN_LOOK_SECONDS, NEUTRAL_GRADE, isMaskedWindow, type GradeWindow, type WindowShape, lookDef, lookMath, normalizeGrade, svgMatrixValues, type LookGrade, type LookId, type LookMath, type NoiseClean, type VideoLook } from '../services/videoLooks';
 import { LookSlider } from './TextLookSections';
 import { CurvesCard, LutCard } from './CurvesCard';
 import { HueCurvesCard } from './HueCurvesCard';
@@ -71,6 +71,36 @@ const WheelsReset: React.FC<{ mode: WheelMode; grade: LookGrade; onChange: (grad
   </button>
 );
 
+const NO_NOISE: NoiseClean = { time: 0, space: 0, colour: 0, frames: 9 };
+/** The grain of poor light taken off V1's picture, before any colour (server/lib/noiseClean.js). */
+const NoiseCard: React.FC<{ look: VideoLook; onChange: (look: VideoLook) => void; onMeasure?: () => void }> = ({ look, onChange, onMeasure }) => {
+  const n = look.noise ?? NO_NOISE;
+  const set = (patch: Partial<NoiseClean>) => {
+    const next = { ...n, ...patch };
+    onChange({ ...look, noise: next.time || next.space || next.colour ? next : undefined });
+  };
+  const pct = (v: number) => (v ? `${Math.round(v * 100)} %` : 'Off');
+  return (
+    <InspectorCard icon={Contrast} title="Noise" value={look.noise || look.denoise ? undefined : 'off'} open={Boolean(look.noise || look.denoise)} onReset={() => onChange({ ...look, noise: undefined, denoise: undefined })} resetDisabled={!look.noise && !look.denoise} resetTip="The picture as it was filmed">
+      {onMeasure && (
+        <button type="button" onClick={onMeasure} title="Reads this frame, and sets the sliders for as much noise as it has. Change any of them after." className="self-start h-7 px-2.5 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-100 whitespace-nowrap cursor-default">
+          Set it from the picture
+        </button>
+      )}
+      <InspectorRange label="Over time" title="Each pixel averaged with itself in the frames before and after, while nothing moves there. Best for a camera on a stand" value={n.time} min={0} max={1} step={0.01} shown={pct(n.time)} onChange={(time) => set({ time })} def={0} />
+      {n.time > 0 && (
+        <InspectorRow label="Frames">
+          <Segmented<'5' | '9'> label="Frames" value={n.frames === 5 ? '5' : '9'} options={[['5', '5'], ['9', '9']]} onChange={(v) => set({ frames: v === '5' ? 5 : 9 })} />
+        </InspectorRow>
+      )}
+      <InspectorRange label="In the picture" title="Each pixel averaged with those round it, but not over an edge. The MP4 takes longer to make" value={n.space} min={0} max={1} step={0.01} shown={pct(n.space)} onChange={(space) => set({ space })} def={0} />
+      <InspectorRange label="Colour specks" title="The same for colour alone: red, green and blue specks in the dark" value={n.colour} min={0} max={1} step={0.01} shown={pct(n.colour)} onChange={(colour) => set({ colour })} def={0} />
+      {look.denoise ? <InspectorRange label="Denoise before" title="The one slider an earlier Dhvani had. It works in the MP4 only; at 0 it is gone from here" value={look.denoise} min={0} max={10} step={1} shown={String(look.denoise)} onChange={(denoise) => onChange({ ...look, denoise: denoise || undefined })} def={0} /> : null}
+      <p className="text-[11px] leading-snug text-slate-500">Off V1's own picture, before the colours. A|B shows it against the picture as filmed.</p>
+    </InspectorCard>
+  );
+};
+
 /** The camera's log made normal, before anything else. */
 const CameraCard: React.FC<{ camera: string | undefined; onChange: (camera: string | undefined) => void }> = ({ camera, onChange }) => (
   <InspectorCard icon={Camera} title="Camera" value={camera ? CAMERAS.find((c) => c.id === camera)?.label : 'normal'} open={Boolean(camera)} onReset={() => onChange(undefined)} resetDisabled={!camera} resetTip="The picture as it comes">
@@ -129,10 +159,10 @@ const PickCard: React.FC<{ pick: ColourPick | undefined; onChange: (pick: Colour
  * wheels, its curves and the scopes side by side under the picture. It opens
  * from the Color panel and closes again; the same settings as the Inspector's.
  */
-export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: VideoLook) => void; onAddGrade: () => void; onClose: () => void; scopes: React.ReactNode; /** More room: the timeline is away. */ tall?: boolean; timeline: boolean; onTimeline: () => void }> = ({ look, onChange, onAddGrade, onClose, scopes, tall = false, timeline, onTimeline }) => {
+export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: VideoLook) => void; onAddGrade: () => void; onClose: () => void; scopes: React.ReactNode; /** More room: the timeline is away. */ tall?: boolean; timeline: boolean; onTimeline: () => void } & WarperNeeds> = ({ look, onChange, onAddGrade, onClose, scopes, tall = false, timeline, onTimeline, ...needs }) => {
   const grade = look?.look === 'grade' ? normalizeGrade(look.grade) : null;
   const set = (next: LookGrade) => look && onChange({ ...look, grade: next });
-  const [mode, setMode] = useKeptChoice<WheelMode>('dhvani.videoEdit.wheels', ['primaries', 'log', 'hdr']);
+  const [mode, setMode] = useKeptChoice<WheelMode>('dhvani.videoEdit.wheels', WHEEL_IDS);
   const head = 'h-7 shrink-0 flex items-center gap-1 text-[12px] font-semibold text-slate-100';
   return (
     <section aria-label="Color" className={`thin-sliders shrink-0 ${tall ? 'h-[clamp(212px,28vh,300px)]' : 'h-[236px] [@media(max-height:760px)]:h-[212px]'} flex border-t border-black bg-slate-900 overflow-x-auto overflow-y-hidden custom-scrollbar`}>
@@ -144,7 +174,7 @@ export const ColourDeck: React.FC<{ look: VideoLook | null; onChange: (look: Vid
               <span className="flex-1" />
               <WheelsReset mode={mode} grade={grade} onChange={set} />
             </div>
-            <WheelsOf mode={mode} grade={grade} onChange={set} wide tall={tall} />
+            <WheelsOf mode={mode} grade={grade} onChange={set} wide tall={tall} {...needs} />
           </div>
           <div className="flex-1 min-w-[196px] p-2 border-r border-black overflow-y-auto custom-scrollbar">
             <CurvesCard curves={grade.curves} onChange={(curves) => set({ ...grade, curves })} wide />
@@ -523,6 +553,8 @@ export const LookInspector: React.FC<{
   /** Reads frames: sets Adjust so greys are grey, or the curves so the look's frame matches another. */
   onBalance?: () => void;
   onMatch?: (to: 'before' | 'playhead') => void;
+  /** Reads a frame and sets Noise for as much as it has. */
+  onMeasure?: () => void;
   /** What the last of those said. */
   colourNote?: string | null;
   /** The window's Track button and what it found. */
@@ -531,17 +563,19 @@ export const LookInspector: React.FC<{
   pickColour?: PickColour;
   pickInput?: PickColour;
   picking?: boolean;
+  /** The picture's colours, as the grade gets them. */
+  colours?: WarperNeeds['colours'];
   look: VideoLook;
   still: string | null;
   playhead: number;
   length: number;
   onChange: (look: VideoLook) => void;
   onDelete: () => void;
-}> = ({ whole: given, onWhole, node, onNode, graph, pickInput, pickColour, picking, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, colourNote }) => {
+}> = ({ whole: given, onWhole, node, onNode, graph, pickInput, pickColour, picking, colours, part, wide = false, clip = false, look, still, playhead, length, onChange, onDelete, tracking, onDraw, drawing = false, onBalance, onMatch, onMeasure, colourNote }) => {
   const prefix = useRef(`li${Math.random().toString(36).slice(2, 8)}`).current;
   const whole = given ?? look;
   const setWhole = onWhole ?? onChange;
-  const [mode, setMode] = useKeptChoice<WheelMode>('dhvani.videoEdit.wheels', ['primaries', 'log', 'hdr']);
+  const [mode, setMode] = useKeptChoice<WheelMode>('dhvani.videoEdit.wheels', WHEEL_IDS);
   const grade = look.look === 'grade' ? normalizeGrade(look.grade) : null;
   const setGrade = (next: LookGrade) => onChange({ ...look, grade: next });
   const canStart = playhead < look.end - MIN_LOOK_SECONDS;
@@ -677,7 +711,7 @@ export const LookInspector: React.FC<{
       {grade && !wide && (
         <InspectorCard icon={Contrast} title="Wheels" foldable={false} onReset={() => setGrade(resetMode(grade, mode))} resetDisabled={!modeChanged(grade, mode)} resetTip="All of these back to none">
           <WheelModes mode={mode} onMode={setMode} grade={grade} />
-          <WheelsOf mode={mode} grade={grade} onChange={setGrade} />
+          <WheelsOf mode={mode} grade={grade} onChange={setGrade} colours={colours} pickInput={pickInput} picking={picking} />
         </InspectorCard>
       )}
       {grade && <AdjustCard grade={grade} onChange={setGrade} onBalance={onBalance} />}
@@ -687,10 +721,7 @@ export const LookInspector: React.FC<{
       {grade && <LutCard lut={grade.lut} onChange={(lut) => setGrade({ ...grade, lut })} />}
       {!clip && (
       <>
-      <InspectorCard icon={Contrast} title="Denoise" value={whole.denoise ? undefined : 'off'} open={Boolean(whole.denoise)}>
-        <InspectorRange label="Denoise" value={whole.denoise ?? 0} min={0} max={10} step={1} shown={whole.denoise ? String(whole.denoise) : 'Off'} onChange={(denoise) => setWhole({ ...whole, denoise })} def={0} />
-        <p className="text-[11px] text-slate-500">In the MP4 only: the preview shows the picture as it is.</p>
-      </InspectorCard>
+      <NoiseCard look={whole} onChange={setWhole} onMeasure={onMeasure} />
       <InspectorCard icon={ArrowLeftToLine} title="Where" value={`${fmt(look.start)} – ${fmt(look.end)}`} foldable={false}>
         <div className="flex gap-2">
           <button
@@ -728,7 +759,7 @@ export const LookInspector: React.FC<{
  * clip alone, that moves, is cut and copied with it. The same looks, wheels
  * and curves as the Look lane's, drawn by the same sums.
  */
-export const ClipColour: React.FC<{ pickColour?: PickColour; picking?: boolean; look?: ClipLook | null; still: string | null; onChange: (look: ClipLook | undefined) => void; onBalance?: () => void; onMatch?: (to: 'before' | 'playhead') => void; colourNote?: string | null }> = ({ pickColour, picking, look, still, onChange, onBalance, onMatch, colourNote }) => {
+export const ClipColour: React.FC<{ pickColour?: PickColour; pickInput?: PickColour; picking?: boolean; colours?: WarperNeeds['colours']; look?: ClipLook | null; still: string | null; onChange: (look: ClipLook | undefined) => void; onBalance?: () => void; onMatch?: (to: 'before' | 'playhead') => void; colourNote?: string | null }> = ({ pickColour, pickInput, picking, colours, look, still, onChange, onBalance, onMatch, colourNote }) => {
   if (!look) {
     return (
       <>
@@ -755,7 +786,7 @@ export const ClipColour: React.FC<{ pickColour?: PickColour; picking?: boolean; 
   const save = ({ look: id, strength, grade, key, fx, versions, version, only, showOnly }: VideoLook) => onChange({ look: id, strength, ...(only && { only, ...(showOnly && { showOnly }) }), ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(versions && { versions, version }) });
   return (
     <>
-      <LookInspector part="look" clip pickColour={pickColour} picking={picking} look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />
+      <LookInspector part="look" clip pickColour={pickColour} pickInput={pickInput} picking={picking} colours={colours} look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />
       {look.look === 'grade' && <LookInspector part="curves" clip look={whole} still={still} playhead={0} length={1} onChange={save} onDelete={() => onChange(undefined)} />}
       <button type="button" onClick={() => onChange(undefined)} className="self-start h-7 px-2.5 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1.5 cursor-default">
         <Trash2 className="w-3.5 h-3.5" /> No look on this clip

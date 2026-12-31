@@ -1,4 +1,5 @@
 import { LoudnessMeter, SoundMixer } from '../server/lib/soundMix.js';
+import { setVoiceProgram } from '../server/lib/voiceClean.js';
 import type { LevelsOut, MonitorStrip, WorkletIn, WorkletOut } from './soundMonitor';
 
 /*
@@ -33,6 +34,7 @@ class DhvaniSound extends AudioWorkletProcessor {
     super();
     this.port.onmessage = ({ data }: MessageEvent<WorkletIn>) => {
       if (data.clock) this.clock = data.clock;
+      if (data.voiceProgram) setVoiceProgram(data.voiceProgram);
       // The preview is stereo: a surround layout is only in the file.
       if (data.mix) {
         const strips = data.strips ?? [];

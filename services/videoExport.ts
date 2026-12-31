@@ -9,7 +9,7 @@ import { codecExt, type ExportFormat } from './exportPresets';
 import { drawTextCover, drawTextItem, loadCovers, type TextItem } from './textOverlay';
 import { v1FxDrawn, v1FxForExport, v1SourceTime } from './v1Fx';
 import { layUnder, v1Joins } from './joins';
-import { looksForExport, type VideoLook } from './videoLooks';
+import { looksForExport, noiseForExport, type VideoLook } from './videoLooks';
 import type { CutFx } from './cutFx';
 import type { PlacedFade } from './v1Fades';
 import { personPasses, type PersonPass } from './personLook';
@@ -21,7 +21,7 @@ import { compsReady, madeTrouble } from './comp/item';
 import { drawPass, type Drawn, type EffectPass } from './videoEffectPass';
 import type { Effect } from './comp/model';
 import { MaskStore, cutFrameInto, drawBehindTexts, frameAt, framePlace, loadPersonCutout, openHiddenVideo, readFps, type PersonMask } from './personCutout';
-export { EXPORT_HEIGHTS, captionRun, exportSize, type CaptionFrame, type ExportQuality } from './videoExportPlan';
+export { EXPORT_HEIGHTS, captionRun, exportSize, heightFor, heightsFor, largerBy, type CaptionFrame, type ExportQuality } from './videoExportPlan';
 
 /*
  * Video edit's MP4, from the page's side: the captions drawn as pictures the
@@ -163,6 +163,7 @@ export const exportVideoMp4 = async ({
   v1Fades = [],
   transform = null,
   transformKeys = null,
+  paint,
   leadIn = 0,
   keepHere = false,
   nothingUnder = null,
@@ -206,6 +207,8 @@ export const exportVideoMp4 = async ({
   v1Fades?: PlacedFade[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
+  /** V1's own frames, each changed by the caller before anything else is drawn (services/eraseRun.ts). */
+  paint?: Drawn['paint'];
   /** Rendered in place: the MP4 comes back as a file, and none is left in the Videos folder. */
   keepHere?: boolean;
   /** No video under the clips: what they leave is clear, in a see-through WebM (`video` is not used). */
@@ -258,12 +261,12 @@ export const exportVideoMp4 = async ({
     const layers = joinsApart(insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks)).filter((layer) => layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end);
     // Motion's effects on V1's stretches and on the clips, by the name the server asks for them with.
     const effectsOn = new Map<string, Drawn>();
-    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg']; join?: Drawn['join'] }) => {
-      if (!on.effects && !on.masks && !on.join) return undefined;
-      effectsOn.set(name, { effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg, join: on.join });
+    const named = (name: string, on: { paint?: Drawn['paint']; effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg']; join?: Drawn['join'] }) => {
+      if (!on.effects && !on.masks && !on.join && !on.paint) return undefined;
+      effectsOn.set(name, { ...(on.paint && { paint: on.paint }), effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg, join: on.join });
       return name;
     };
-    const mainFx = videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx), masks: undefined, masksFrom: undefined }));
+    const mainFx = paint ? [{ start: trim.start, end: trim.end, effects: named('m0', { paint }), masks: undefined, masksFrom: undefined }] : videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx), masks: undefined, masksFrom: undefined }));
     // Transitions of both pictures on V1's cuts: each side is a stretch of its own, over whatever effects are there.
     const joined = videoTracks?.v1Off
       ? []
@@ -534,6 +537,7 @@ export const exportVideoMp4 = async ({
       originalDb,
       crop,
       looks: looksForExport(looks, trim.start, trim.end),
+      ...(looks.some((l) => l.noise) && { noise: noiseForExport(looks, trim.start, trim.end) }),
       ...(personOf().length > 0 && { persons: personOf() }),
       ...(cutFx.length > 0 && { cutFx: cutFx.filter((fx) => fx.kind !== 'made' && fx.at + fx.seconds / 2 > trim.start && fx.at - fx.seconds / 2 < trim.end) }),
       ...(v1Fades.some((f) => f.until > trim.start && f.start < trim.end) && {

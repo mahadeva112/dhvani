@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Contrast, Pipette, Layers2, PersonStanding } from 'lucide-react';
+import { Contrast, Film, Pipette, Layers2, PersonStanding } from 'lucide-react';
 import { InspectorCard, InspectorRange } from './InspectorCard';
 import { LOOK_VERSIONS, showVersion, type KeyMath, type LookKey, type PictureFx, type VideoLook } from '../services/videoLooks';
-import { cleanPictureFx, grainSpan, sharpenKernel, vignetteLight } from '../server/lib/pictureTools.js';
+import { BLOOM_SPREAD, cleanPictureFx, glowsOf, grainScale, grainSpan, HALATION_SPREAD, sharpenKernel, vignetteLight } from '../server/lib/pictureTools.js';
 
 /*
  * Picture tools of a look (Mock A, 2026-12-24): one colour changed, sharpen,
@@ -76,15 +76,31 @@ const speckleUrl = () => {
   return speckle;
 };
 
-/** Sharpen, grain and vignette, in the MP4's order. */
+/** One glow of a film: the bright part blurred, laid on as light is. Off the picture's edge it is what is at the edge, not black. */
+const GlowFilter: React.FC<{ glow: ReturnType<typeof glowsOf>[number]; aspect: number }> = ({ glow: { name, sigma, rows }, aspect }) => (
+  <>
+    <feOffset dx="0" dy="0" result={`${name}0`} />
+    <feColorMatrix type="matrix" values={`${rows.map((r) => `${r.mix.join(' ')} 0 ${-r.less}`).join('  ')}  0 0 0 0 1`} />
+    <feGaussianBlur stdDeviation={`${(sigma / aspect).toFixed(5)} ${sigma.toFixed(5)}`} />
+    <feComponentTransfer result={`${name}1`}>
+      <feFuncA type="linear" slope="0" intercept="1" />
+    </feComponentTransfer>
+    <feBlend in={`${name}1`} in2={`${name}0`} mode="screen" result={`${name}2`} />
+    <feComposite in={`${name}2`} in2={`${name}0`} operator="in" />
+  </>
+);
+
+/** Sharpen, a film's glow, grain and vignette, in the MP4's order. */
 export const PictureFxFilter: React.FC<{ fx: PictureFx; aspect?: number }> = ({ fx, aspect = 16 / 9 }) => {
   const vignette = useMemo(() => (fx.vignette ? vignetteUrl(fx.vignette, aspect) : null), [fx.vignette, aspect]);
   const grain = fx.grain ? grainSpan(fx.grain) : 0;
   // The specks' tile, as shares of the picture: about a pixel a speck in a 1280-wide one.
-  const tile = { w: 0.2, h: 0.2 * aspect };
+  const wide = 0.2 * grainScale(fx.grainSize);
+  const tile = { w: wide, h: wide * aspect };
   return (
     <>
       {fx.sharpen && <feConvolveMatrix order="3" kernelMatrix={sharpenKernel(fx.sharpen).join(' ')} edgeMode="duplicate" preserveAlpha="true" />}
+      {glowsOf(fx).map((g) => <GlowFilter key={g.name} glow={g} aspect={aspect} />)}
       {grain > 0 && (
         <>
           <feOffset dx="0" dy="0" result="pg" />
@@ -179,7 +195,15 @@ export function PersonCard<T extends Look>({ look, onChange }: { look: T; onChan
   );
 }
 
-/** One colour, and Sharpen, vignette and grain, for a look on the lane or on a clip. */
+const FILM = ['halation', 'bloom', 'grain', 'vignette'] as const;
+/** Places to start from; every slider can be moved after. */
+const FILMS: { label: string; hint: string; fx: PictureFx }[] = [
+  { label: '35 mm', hint: 'Fine grain, a little halation and bloom', fx: { halation: 0.3, bloom: 0.12, grain: 0.14, vignette: 0.2 } },
+  { label: '16 mm', hint: 'Coarser grain, more halation, darker corners', fx: { halation: 0.45, halationSpread: 0.5, bloom: 0.15, grain: 0.26, grainSize: 0.35, vignette: 0.35 } },
+  { label: 'Dreamy', hint: 'A wide soft glow and hardly any grain', fx: { halation: 0.15, bloom: 0.55, bloomSpread: 0.6, grain: 0.06 } },
+];
+
+/** One colour, a film look and Sharpen, for a look on the lane or on a clip. */
 export function PictureToolCards<T extends Look>({ look, onChange, pickColour, picking = false }: { look: T; onChange: (look: T) => void; pickColour?: PickColour; picking?: boolean }) {
   const key = look.key;
   const latest = useRef({ look, onChange });
@@ -191,10 +215,24 @@ export function PictureToolCards<T extends Look>({ look, onChange, pickColour, p
   const signed = (v: number, unit: string) => (v === 0 ? '0' : `${v > 0 ? '+' : ''}${v}${unit}`);
   return (
     <>
-      <InspectorCard icon={Contrast} title="Sharpen, vignette, grain" foldable={false} onReset={() => onChange({ ...look, fx: undefined })} resetDisabled={!look.fx} resetTip="None of them">
-        <InspectorRange label="Sharpen" value={fx.sharpen ?? 0} min={0} max={1} step={0.01} shown={pct(fx.sharpen ?? 0)} onChange={(sharpen) => setFx({ sharpen })} def={0} />
-        <InspectorRange label="Vignette" value={fx.vignette ?? 0} min={0} max={1} step={0.01} shown={pct(fx.vignette ?? 0)} onChange={(vignette) => setFx({ vignette })} def={0} />
+      <InspectorCard icon={Film} title="Film look" foldable={false} onReset={() => onChange({ ...look, fx: cleanPictureFx({ sharpen: fx.sharpen, blur: fx.blur }) as PictureFx | undefined })} resetDisabled={!FILM.some((k) => fx[k])} resetTip="None of them">
+        <div role="group" aria-label="Start from" className="flex gap-1.5 pb-1">
+          {FILMS.map((f) => (
+            <button key={f.label} type="button" title={f.hint} onClick={() => onChange({ ...look, fx: cleanPictureFx({ sharpen: fx.sharpen, blur: fx.blur, ...f.fx }) as PictureFx | undefined })} className="flex-1 h-7 rounded-md bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-100 whitespace-nowrap cursor-default">
+              {f.label}
+            </button>
+          ))}
+        </div>
+        <InspectorRange label="Halation" title="Halation: a red glow round lamps, windows and bright edges, as light leaves in film" value={fx.halation ?? 0} min={0} max={1} step={0.01} shown={pct(fx.halation ?? 0)} onChange={(halation) => setFx({ halation })} def={0} />
+        {fx.halation && <InspectorRange label="Its spread" title="How far the red glow goes" value={fx.halationSpread ?? HALATION_SPREAD} min={0} max={1} step={0.01} shown={pct(fx.halationSpread ?? HALATION_SPREAD)} onChange={(halationSpread) => setFx({ halationSpread })} def={HALATION_SPREAD} />}
+        <InspectorRange label="Bloom" title="Bloom: bright parts glow softly in their own colour" value={fx.bloom ?? 0} min={0} max={1} step={0.01} shown={pct(fx.bloom ?? 0)} onChange={(bloom) => setFx({ bloom })} def={0} />
+        {fx.bloom && <InspectorRange label="Its spread" title="How far the soft glow goes" value={fx.bloomSpread ?? BLOOM_SPREAD} min={0} max={1} step={0.01} shown={pct(fx.bloomSpread ?? BLOOM_SPREAD)} onChange={(bloomSpread) => setFx({ bloomSpread })} def={BLOOM_SPREAD} />}
         <InspectorRange label="Film grain" value={fx.grain ?? 0} min={0} max={1} step={0.01} shown={pct(fx.grain ?? 0)} onChange={(grain) => setFx({ grain })} def={0} />
+        {fx.grain && <InspectorRange label="Grain size" value={fx.grainSize ?? 0} min={0} max={1} step={0.01} shown={`${grainScale(fx.grainSize).toFixed(1)} px`} onChange={(grainSize) => setFx({ grainSize })} def={0} />}
+        <InspectorRange label="Vignette" value={fx.vignette ?? 0} min={0} max={1} step={0.01} shown={pct(fx.vignette ?? 0)} onChange={(vignette) => setFx({ vignette })} def={0} />
+      </InspectorCard>
+      <InspectorCard icon={Contrast} title="Sharpen" foldable={false} onReset={() => setFx({ sharpen: 0 })} resetDisabled={!fx.sharpen} resetTip="Not sharpened">
+        <InspectorRange label="Sharpen" value={fx.sharpen ?? 0} min={0} max={1} step={0.01} shown={pct(fx.sharpen ?? 0)} onChange={(sharpen) => setFx({ sharpen })} def={0} />
       </InspectorCard>
       <InspectorCard icon={Pipette} title="One colour" value={key ? undefined : 'off'} on={Boolean(key)} onToggle={(on) => onChange({ ...look, key: on ? FIRST_KEY : undefined })} foldable={false}>
         <div className="flex items-center gap-1.5">

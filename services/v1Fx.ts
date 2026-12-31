@@ -212,3 +212,17 @@ export const v1FxDrawn = (e: V1Fx) => ({
 });
 /** The effects the stretch `from`–`to` of an export reaches, as sent to the server. */
 export const v1FxForExport = (list: V1Fx[] | undefined, from: number, to: number) => (list ?? []).filter((e) => e.end > from && e.start < to).map(v1FxDrawn);
+
+/** What V1 has of its own on a stretch, in words: a new video laid over it there would cover all of that. */
+export const v1OwnOn = (list: V1Fx[] | undefined, span: { start: number; end: number }): string[] => {
+  const found = new Set<string>();
+  for (const e of list ?? []) {
+    if (e.end <= span.start + 1e-3 || e.start >= span.end - 1e-3) continue;
+    if (rampOf(e)) found.add('a speed change');
+    if (masksOn(e.masks)) found.add('a mask');
+    if (e.chroma) found.add('a green screen');
+    if (e.stabilise) found.add('Stabilise');
+    if (e.glitch || e.motionBlur || e.effects?.some((x) => x.enabled !== false)) found.add('an effect');
+  }
+  return [...found];
+};
