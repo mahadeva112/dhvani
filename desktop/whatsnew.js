@@ -5,6 +5,13 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.8',
+    changes: [
+      'Fixed, when Claude or another AI app works on your dub: the sync report still counted lines where they were before you, or Auto-fix, moved them, so a good dub could look badly out of sync. It counts them where they are now.',
+      'Fixed there too: Best sync could find better settings and then put them back, when a line was moved while it was measuring. It now measures again.',
+    ],
+  },
+  {
     version: '1.7.7',
     changes: [
       'Fixed: a video from a newer phone or a good camera (10-bit) came out dark and grey in the MP4 when a look was on it, and H.265 10-bit made by a graphics card came out green. Both keep their colours now.',
