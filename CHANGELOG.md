@@ -11,6 +11,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Voice only**, in Audio, Mix, Clean up, for any track: a small network on this computer keeps the voice and takes out the rest, such as a crowd, traffic, a keyboard or music behind it. It guards against losing words: where the network is sure of a voice and still turns it down, the sound as it was is kept. The MP4 is what you hear. AI apps set it as `voiceClean`.
 - **Find by what is seen**: type what you look for in the search of Video edit's Library ("a man at a blackboard") and the moments that show it come up, from the video and from the files in Media; press one to go there. It says so when nothing clearly shows it. One download of 120 MB the first time, at your press; then it works on this computer without the internet. Words in another language are put in English first by the text model of your settings, at a press. AI apps have it as `dhvani_app_find_moments`.
+- **Remove a thing**, in AI tools, Fix the picture: draw a box round a microphone, a cable, a logo or a passer-by and it goes from the video. What is behind it is put together from the frames that show it, in each frame's own light, and only what no frame shows is made up, once, so nothing flickers. It can stand in the scene, move about by itself, or sit on the picture. The new video lies on V1 over the old one: delete it, or undo, and the thing is there again. One download of 208 MB the first time, at your press; then it works on this computer.
 
 ### Video edit nearer to DaVinci Studio, step 5: AI
 

@@ -163,6 +163,7 @@ export const exportVideoMp4 = async ({
   v1Fades = [],
   transform = null,
   transformKeys = null,
+  paint,
   leadIn = 0,
   keepHere = false,
   nothingUnder = null,
@@ -206,6 +207,8 @@ export const exportVideoMp4 = async ({
   v1Fades?: PlacedFade[];
   /** V1 Transform: the main video zoomed, moved and turned in the frame. */
   transform?: ClipTransform | null;
+  /** V1's own frames, each changed by the caller before anything else is drawn (services/eraseRun.ts). */
+  paint?: Drawn['paint'];
   /** Rendered in place: the MP4 comes back as a file, and none is left in the Videos folder. */
   keepHere?: boolean;
   /** No video under the clips: what they leave is clear, in a see-through WebM (`video` is not used). */
@@ -258,12 +261,12 @@ export const exportVideoMp4 = async ({
     const layers = joinsApart(insertLayers(inserts ?? [], insertLimit ?? trim.end, videoTracks)).filter((layer) => layer.end > Math.max(layer.start, trim.start) && layer.start < trim.end);
     // Motion's effects on V1's stretches and on the clips, by the name the server asks for them with.
     const effectsOn = new Map<string, Drawn>();
-    const named = (name: string, on: { effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg']; join?: Drawn['join'] }) => {
-      if (!on.effects && !on.masks && !on.join) return undefined;
-      effectsOn.set(name, { effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg, join: on.join });
+    const named = (name: string, on: { paint?: Drawn['paint']; effects?: Effect[]; effectsFrom?: number; masks?: Drawn['masks']; masksFrom?: number; bg?: Drawn['bg']; join?: Drawn['join'] }) => {
+      if (!on.effects && !on.masks && !on.join && !on.paint) return undefined;
+      effectsOn.set(name, { ...(on.paint && { paint: on.paint }), effects: on.effects ?? [], from: on.effectsFrom ?? 0, masks: on.masks, masksFrom: on.masksFrom, bg: on.bg, join: on.join });
       return name;
     };
-    const mainFx = videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx), masks: undefined, masksFrom: undefined }));
+    const mainFx = paint ? [{ start: trim.start, end: trim.end, effects: named('m0', { paint }), masks: undefined, masksFrom: undefined }] : videoTracks?.v1Off || !transform?.fx?.length ? [] : v1FxForExport(transform.fx, trim.start, trim.end).map((fx, n) => ({ ...fx, effects: named(`m${n}`, fx), masks: undefined, masksFrom: undefined }));
     // Transitions of both pictures on V1's cuts: each side is a stretch of its own, over whatever effects are there.
     const joined = videoTracks?.v1Off
       ? []

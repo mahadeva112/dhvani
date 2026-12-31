@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, Eye, X } from 'lucide-react';
-import { NO_GRAPHICS, fetchModel, hasGraphics, modelState, stopModel, type ModelState } from '../services/aiModel';
+import { Eye } from 'lucide-react';
+import { ModelGate, gateButton as button, useModel } from './ModelGate';
 import { findSeen, isEnglish, type Found } from '../services/seenFind';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
 import type { MediaItem } from '../services/videoEdit';
@@ -14,8 +14,6 @@ import { formatTimecode } from './TimelineControls';
  */
 
 const MAIN = 'main';
-const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
-const button = 'h-7 px-2.5 shrink-0 rounded-md border border-[#2a2c32] bg-[#1b1d21] hover:bg-[#24262b] text-[11.5px] text-slate-200 inline-flex items-center gap-1.5 whitespace-nowrap cursor-default';
 
 /** Small stills of a file at the moments found, made as they are needed. */
 const stillsOf = async (file: Blob, times: number[], onStill: (t: number, src: string) => void, signal: AbortSignal) => {
@@ -56,8 +54,7 @@ export const SeenFind: React.FC<{
   onMain: (t: number) => void;
   onMedia: (item: MediaItem, moment: { t: number; start: number; end: number }) => void;
 }> = ({ query, main, mainName, onTimeline, media, onMain, onMedia }) => {
-  const [part, setPart] = useState<ModelState | null>(null);
-  const [able, setAble] = useState(true);
+  const model = useModel('find');
   const [busy, setBusy] = useState<number | null>(null);
   const [answer, setAnswer] = useState<{ query: string; english: string; sure: boolean; found: Found[] } | null>(null);
   const [trouble, setTrouble] = useState<string | null>(null);
@@ -68,30 +65,7 @@ export const SeenFind: React.FC<{
   const files = media.filter((m) => m.kind !== 'audio' && !m.sub);
   const words = query.trim();
 
-  useEffect(() => {
-    let gone = false;
-    void hasGraphics().then((yes) => !gone && setAble(yes));
-    void modelState('find').then((s) => {
-      if (gone) return;
-      setPart(s);
-      // It was coming already, from another window or before this was closed.
-      if (s.going) void get();
-    }, () => undefined);
-    return () => {
-      gone = true;
-      run.current?.abort();
-    };
-  }, []);
-
-  const get = async () => {
-    setTrouble(null);
-    try {
-      await fetchModel('find', setPart);
-    } catch (err) {
-      setPart(await modelState('find').catch(() => null));
-      if ((err as Error).name !== 'AbortError') setTrouble((err as Error).message);
-    }
-  };
+  useEffect(() => () => run.current?.abort(), []);
 
   const look = async () => {
     run.current?.abort();
@@ -119,7 +93,7 @@ export const SeenFind: React.FC<{
   };
 
   // By itself a moment after the typing stops; words in another language wait for the button, as they go to the text model.
-  const ready = Boolean(part?.ready) && able;
+  const { ready } = model;
   const alone = ready && words.length > 2 && isEnglish(words);
   useEffect(() => {
     if (!alone || answer?.query === words) return;
@@ -145,30 +119,11 @@ export const SeenFind: React.FC<{
         {now?.sure && <span className="tabular-nums">{shown!.length}</span>}
         <span className="flex-1 h-px bg-edge" />
       </div>
-      {!able ? (
-        <p className="text-[11.5px] text-slate-500">{NO_GRAPHICS}</p>
-      ) : part && !part.ready ? (
-        part.going ? (
-          <div className="flex items-center gap-2">
-            <div role="progressbar" aria-label="Downloading" aria-valuenow={Math.round((100 * part.have) / part.bytes)} aria-valuemin={0} aria-valuemax={100} className="flex-1 h-1 rounded-full bg-[#2a2c32] overflow-hidden">
-              <div className="h-full bg-indigo-400" style={{ width: `${(100 * part.have) / part.bytes}%` }} />
-            </div>
-            <span className="text-[11px] text-slate-400 tabular-nums whitespace-nowrap">{mb(part.have)} of {mb(part.bytes)}</span>
-            <button type="button" onClick={() => void stopModel('find').then(setPart)} aria-label="Stop the download" title="Stop the download" className="w-6 h-6 shrink-0 rounded grid place-items-center text-slate-400 hover:text-white hover:bg-white/10 cursor-default">
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className="text-[11.5px] text-slate-400">Finds the moments that show “{words}”. It needs one download, then works on this computer without the internet.</p>
-            <button type="button" onClick={() => void get()} className={`${button} self-start`} title={`${part.name}, ${part.license}, from Hugging Face`}>
-              <Download className="w-3.5 h-3.5" /> Download · {mb(part.bytes)}
-            </button>
-          </div>
-        )
+      {!ready ? (
+        <ModelGate model={model} why={<>Finds the moments that show “{words}”. It needs one download, then works on this computer without the internet.</>} />
       ) : busy !== null ? (
         <p role="status" className="text-[11.5px] text-slate-400 tabular-nums">Looking through the {files.length ? 'videos' : 'video'}… {Math.round(busy * 100)} %</p>
-      ) : ready && !now ? (
+      ) : !now ? (
         !alone && words.length > 1 && (
           <button type="button" onClick={() => void look()} className={`${button} self-start`} title="These words are put in English first, by the text model of your settings">
             <Eye className="w-3.5 h-3.5" /> Look for “{words.length > 18 ? `${words.slice(0, 17)}…` : words}”

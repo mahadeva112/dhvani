@@ -69,6 +69,8 @@ const breathe = () =>
 
 /** What is drawn on a stretch: a clip's masks, then effects, each with its clock at the stretch's start. */
 export interface Drawn {
+  /** The frame changed by the caller's own sums before all else (services/eraseRun.ts): the nth of the pass. */
+  paint?: (image: ImageData, n: number, pass: EffectPass) => void | Promise<void>;
   effects: Effect[];
   from: number;
   masks?: PathMask[];
@@ -95,7 +97,7 @@ const backdropReady = (src: string) =>
   });
 
 /** Takes the frames of `pass`, draws on each and sends them back. */
-export const drawPass = async (job: string, pass: EffectPass, { effects, from, masks, masksFrom = 0, bg, join }: Drawn, { signal, onFrame }: { signal: AbortSignal; onFrame?: (share: number) => void }) => {
+export const drawPass = async (job: string, pass: EffectPass, { paint, effects, from, masks, masksFrom = 0, bg, join }: Drawn, { signal, onFrame }: { signal: AbortSignal; onFrame?: (share: number) => void }) => {
   const url = `${API_BASE}/video-export/${encodeURIComponent(job)}/effects/${encodeURIComponent(pass.name)}`;
   const pic = makeCanvas(pass.width, pass.height);
   if (!pic) throw new Error('The effects could not be drawn here.');
@@ -137,6 +139,7 @@ export const drawPass = async (job: string, pass: EffectPass, { effects, from, m
     if (!answer.ok) throw new Error('The frames with their effects could not be put in the MP4.');
   };
   const drawn = async () => {
+    if (paint) await paint(image, done, pass);
     pic.ctx.putImageData(image, 0, 0);
     // The frame ffmpeg gives is the nearest to its moment: half a frame on, a mask that steps with the frames is on that one's.
     if (masks) drawMasks(pic, masks, masksFrom + pass.at + (done + 0.48) / pass.fps);

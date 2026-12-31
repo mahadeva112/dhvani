@@ -63,6 +63,9 @@ import { TextMotionCanvas } from './TextMotionCanvas';
 import { snapshotName, snapshotPng } from '../services/videoSnapshot';
 import { saveFileAs } from '../services/saveFile';
 import { SeenFind } from './SeenFind';
+import { FixPicturePanel, useFixing, type FixHost } from './FixPicture';
+import { asV1Lies, onPicture } from '../services/followPlace';
+import { V1_TRACK } from '../services/v1Clips';
 import { SourceViewer, type PlaceMode, type SourceMarks } from './SourceViewer';
 import { ViewerDrop } from './ViewerDrop';
 import { RenderCard } from './RenderCard';
@@ -126,7 +129,7 @@ import { fpsLabel } from '../services/timecode';
 import { nextShuttleSpeed, stepFrames, timecodeFps } from '../services/timecode';
 import { scrub as heardSeek, scrubSoundOn, setScrubSound } from '../services/scrubSound';
 import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
-import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, keyBase } from '../services/videoEdit';
+import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, DEFAULT_TRANSFORM, keyBase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
 import { useDetachedPanel,useOptimizedMedia } from './EditTools'
 import { ProxyChip, ShotsCard, useReframer, useShotFinder, useTextTracker, useVideoProxy } from './AutoTools';
@@ -467,7 +470,7 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
  * looks. Script, Captions, Screen text and Suggestions are panels of their own (PanelsShown); the rest are pages.
  */
 type SectionId = 'chat' | 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
-type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format';
+type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format' | 'fix';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
   { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line, or one of your formats', pages: [{ id: 'chat', label: 'Chat' }] },
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
@@ -521,7 +524,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
     id: 'ai',
     label: 'AI tools',
     icon: AiToolsIcon,
-    hint: 'A film made from raw footage, a saved format put on this video, an animation said in words, suggested visuals, words on the picture, new pictures and videos, and a reference’s animation',
+    hint: 'A film made from raw footage, a saved format put on this video, an animation said in words, suggested visuals, a thing taken out of the picture, words on the picture, new pictures and videos, and a reference’s animation',
     pages: [
       { id: 'story', label: 'Story' },
       { id: 'suggest', label: 'Suggestions' },
@@ -530,6 +533,7 @@ const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ clas
       { id: 'copy', label: 'Copy animation' },
       { id: 'say', label: 'Say it' },
       { id: 'format', label: 'Format' },
+      { id: 'fix', label: 'Fix the picture' },
     ],
   },
 ];
@@ -661,10 +665,10 @@ const readInspectorWidth = (): number | null => {
  */
 /** The Captions panel (2026-12-19, docs/captions-panel-mocks.html) takes the Library's place on the left, as Resolve's Index does: one or the other. */
 /** Screen text (2026-12-19, docs/library-inspector-fix-mock.html) shares the left too: a job of its own, not a thing to add. */
-type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; format: boolean; inspector: boolean; mix: boolean };
+type PanelsShown = { library: boolean; chat: boolean; script: boolean; captions: boolean; screen: boolean; suggest: boolean; say: boolean; story: boolean; format: boolean; fix: boolean; inspector: boolean; mix: boolean };
 const NO_DRAFTS: ChatDraft[] = [];
 const PANELS_KEY = 'dhvani.videoEdit.panels';
-const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, format: false, inspector: true, mix: false };
+const PANELS_START: PanelsShown = { library: true, chat: false, script: false, captions: false, screen: false, suggest: false, say: false, story: false, format: false, fix: false, inspector: true, mix: false };
 const readPanels = (): PanelsShown => {
   try {
     const kept = JSON.parse(localStorage.getItem(PANELS_KEY) ?? 'null') as Partial<PanelsShown> | null;
@@ -2243,7 +2247,7 @@ export const VideoEditWindow: React.FC<{
       if (was[name] === on) return was;
       const next = { ...was, [name]: on };
       // The Library, the Chat, the Script, the Captions panel, Screen text, Suggestions, Say it, Story and Format share the left: one at a time.
-      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story' || name === 'format')) {
+      if (on && (name === 'library' || name === 'chat' || name === 'script' || name === 'captions' || name === 'screen' || name === 'suggest' || name === 'say' || name === 'story' || name === 'format' || name === 'fix')) {
         next.library = name === 'library';
         next.chat = name === 'chat';
         next.script = name === 'script';
@@ -2253,6 +2257,7 @@ export const VideoEditWindow: React.FC<{
         next.say = name === 'say';
         next.story = name === 'story';
         next.format = name === 'format';
+        next.fix = name === 'fix';
       }
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
@@ -2501,7 +2506,7 @@ export const VideoEditWindow: React.FC<{
   const soundPage = wideSound && pageOpen && panel === 'mix';
   const inspectorOpen = soundPage ? soundInspector : panels.inspector;
   const rightShown = inspectorOpen && !detachedInspector.detached ? inspectorShown : 0;
-  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story || panels.format;
+  const leftOpen = pageOpen || panels.chat || panels.script || panels.captions || panels.screen || panels.suggest || panels.say || panels.story || panels.format || panels.fix;
   /** The panel beside the rail; the Sound page has its own place, so only the rail stays. */
   const leftPanel = leftOpen && !soundPage;
   const libraryShown = Math.round(Math.min(leftPanel ? pageWidth : railWidth, Math.max(railWidth, room - rightShown)));
@@ -5205,7 +5210,7 @@ export const VideoEditWindow: React.FC<{
       }
     : {};
   /** The page open at the left, and the rail button it is under. */
-  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.format ? 'format' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
+  const pageNow: PageId = panels.chat ? 'chat' : panels.script ? 'script' : panels.captions ? 'captions' : panels.suggest ? 'suggest' : panels.say ? 'say' : panels.story ? 'story' : panels.format ? 'format' : panels.fix ? 'fix' : panels.screen ? (copyPage ? 'copy' : 'screen') : panel;
   const section = sectionOf(pageNow);
   /** Color is the page now, and whether its strip of shots stands in the timeline's place. */
   const colorPage = wideColor && leftOpen && section.id === 'color';
@@ -5222,7 +5227,7 @@ export const VideoEditWindow: React.FC<{
     if (page === 'chat') showPanel('chat', true);
     else if (page === 'script') showPanel('script', true);
     else if (page === 'captions') showPanel('captions', true);
-    else if (page === 'suggest' || page === 'say' || page === 'story' || page === 'format') showPanel(page, true);
+    else if (page === 'suggest' || page === 'say' || page === 'story' || page === 'format' || page === 'fix') showPanel(page, true);
     else if (page === 'screen' || page === 'copy') {
       setCopyPage(page === 'copy');
       showPanel('screen', true);
@@ -5267,6 +5272,7 @@ export const VideoEditWindow: React.FC<{
       else if (panels.say) showPanel('say', false);
       else if (panels.story) showPanel('story', false);
       else if (panels.format) showPanel('format', false);
+      else if (panels.fix) showPanel('fix', false);
       else if (panels.screen) showPanel('screen', false);
       else showPanel('library', false);
       return;
@@ -5399,6 +5405,45 @@ export const VideoEditWindow: React.FC<{
   const maskOn = maskOwner && maskAt?.clip === maskOwner ? maskAt : null;
   const setV1Masks = (at: { start: number; end: number; from: number }, masks: PathMask[] | undefined) =>
     onMainTransformChange?.({ ...v1Now.current.v1, fx: setV1Fx(cleanV1Fx(v1Now.current.v1.fx), at, { masks, masksFrom: masks && at.from }) }, v1Now.current.keys);
+  /** Fix the picture: V1's video at the playhead, or what was already made of it there, and the new video put in its place. */
+  const fixing = useFixing();
+  const cleaned = inserts.find((c) => insertTrack(c) === V1_TRACK && !c.still && !c.freeze && !c.ramp && insertSpeed(c) === 1 && clock.currentTime >= c.start && clock.currentTime < videoInsertEnd(c, insertLimit)) ?? null;
+  const fixHost: FixHost = {
+    name: cleaned?.file.name ?? video.name,
+    file: async () => cleaned?.file ?? (await videoFile?.()) ?? null,
+    piece: cleaned ? { start: cleaned.start, end: videoInsertEnd(cleaned, insertLimit) } : v1PieceNow ? { start: v1PieceNow.start, end: v1PieceNow.end } : null,
+    whole: Boolean(cleaned),
+    time: () => clock.getLiveTime?.() ?? clock.currentTime,
+    moment: (t) => (cleaned ? t - cleaned.start + insertFrom(cleaned) : v1SourceAt(runs, t)),
+    picking: pickThing?.id === 'fix',
+    pick: (hint, done) => {
+      if (clock.isPlaying) onTogglePlay();
+      showProgram();
+      setPickThing({ id: 'fix', hint, done });
+    },
+    leavePick: () => setPickThing(null),
+    boxOn: (box, span, t) => {
+      if (!cleaned) return v1MaskJob(onScreen(), { ...span, from: span.start }, box, t)?.box ?? null;
+      const size = videoSize;
+      if (!size) return null;
+      const lay = layClip(size, pictureShape(), transformAt(clipTransform(cleaned), cleaned.keys, t - keyBase(cleaned)));
+      return { ...onPicture(lay, pictureShape(), box.x, box.y), w: (box.w * pictureShape()) / lay.w, h: box.h / lay.h };
+    },
+    onMade: (file, start, length) => {
+      if (cleaned) {
+        const now = fixNow.current.inserts.find((c) => c.id === cleaned.id);
+        if (!now) return;
+        return fixNow.current.change(fixNow.current.inserts.map((c) => (c.id === now.id ? { ...c, file, duration: length, from: undefined, length: undefined, start, rendered: undefined } : c)));
+      }
+      if (!videoSize) return;
+      const lies = asV1Lies(videoSize, frame, pictureShape(), (t) => transformAt(v1, v1Keys, t), start, start + length);
+      const plain = !lies.keys && lies.transform.zoom === 1 && !lies.transform.x && !lies.transform.y && !lies.transform.rotation;
+      fixNow.current.change([...fixNow.current.inserts, { id: crypto.randomUUID(), file, start, duration: length, track: V1_TRACK, ...(!plain && { transform: { ...DEFAULT_TRANSFORM, ...lies.transform } }), ...(lies.keys && { keys: lies.keys }) }]);
+    },
+  };
+  // What is made comes minutes later: it goes among the clips as they are then.
+  const fixNow = useRef({ inserts, change: (_: VideoInsert[]) => {} });
+  fixNow.current = { inserts, change: (clips) => onInsertsChange(clips, insertLimit, undefined, { linked: true }) };
   const keptChoices = (m: PathMask) => (m.follow ? { size: m.follow.size, turn: m.follow.turn, smooth: m.follow.smooth, flat: m.follow.flat } : {});
   const maskShape = maskClip && maskSize?.file === maskClip.file ? maskSize : null;
   /** A mask stuck to a thing in its own picture: the clip's, or V1's. */
@@ -6868,7 +6913,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} aspect={pictureShape()} apply={(change, label) => whole?.apply(change, label)} /> : (
+              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} aspect={pictureShape()} apply={(change, label) => whole?.apply(change, label)} /> : panels.fix ? <FixPicturePanel host={fixHost} fixing={fixing} /> : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (
