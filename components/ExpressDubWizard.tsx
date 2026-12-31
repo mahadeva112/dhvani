@@ -196,7 +196,7 @@ import { describeChange, joinPresetLabel, pickLengthByHand, presetName } from '.
 import { presetSuggestion, type SyncJoinPreset } from '../services/syncPresets';
 import { lineTextNow } from '../services/syncPending';
 import { canVoiceAs, lineSpeakerNow, speakerChangedLines, type SpeakerChange } from '../services/speakerChange';
-import { SpeakerChangeNotice, OldVoiceMark } from './SpeakerChangeNotice';
+import { SpeakerChangeChip, OldVoiceMark } from './SpeakerChangeNotice';
 import {
   distributeLineText,
   expertPreview,
@@ -233,7 +233,7 @@ import { learnedPace, learnPaceFromSync, voicePaceKey, type LearnedPace } from '
 import { withRealLengths } from '../services/realLengths';
 import { useSyncPreview, useLineFixes, LineFixControls, WordingButtons, isShort, EstimateSwitch, estimateBasis, directionFor, RATE_BASIS_NOTE, LINE_OPTIONS, DubEstimateLane, LineFitRow, LineFitWordings, type PlaceDrag, type StretchDraft } from './SyncPreviewPanel';
 import { SyncFitPills, SyncFitStrip, hasSyncFitPills } from './SyncFitStrip';
-import { ExpressionLineHearing, ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
+import { ExpressionPrepChip, ExpressionPrepNote, type ExpressionPrepView } from './ExpressionPrep';
 import { LineTagsButton } from './review/LineTagEditor';
 import { BulkTagBar } from './review/BulkTagBar';
 import { tagsInLine, type ExpressionLine } from '../services/expressionPrep';
@@ -273,9 +273,11 @@ import { ScriptTableView } from './review/ScriptTableView';
 import { FIT_DOT, lineFitOf, type LineFit } from './review/lineFit';
 import { openScriptLine } from './review/scriptDoc';
 import { findIndicLanguageConfig } from '../services/indicTransliteration';
-import { CueEditButtons, CueEditNotice, PickableWords, useCueEditing, useReviewUndoKeys, type ReviewUndo } from './review/CueEditBar';
+import { CueEditButtons, CueEditNotice, CueEditToast, PickableWords, useCueEditing, useReviewUndoKeys, type ReviewUndo } from './review/CueEditBar';
 import { reviewHistoryLabels } from '../services/reviewHistory';
 import type { ProjectHistoryView } from './HistoryMenu';
+import { LIST_END_ROOM, ListNotes } from './FloatingNotes';
+import { StableLabel } from './StableLabel';
 import { SyncEditTimeline, type AudioTrackLanes, type ExtraLane, type SyncEditStatus, type TrackView, type VideoTimelineBridge } from './SyncEditTimeline';
 import { VideoEditWindow } from './VideoEditWindow';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
@@ -4660,7 +4662,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }
             voiceId={elVoiceId}
             availableVoices={availableVoices}
-            voiceRateNote={!multiSpeaker && rateBasis === 'sample' && sampleRate ? `Reads ${sampleRate.syllablesPerSecond.toFixed(1)} syllables/s` : null}
+            voiceRateNote={multiSpeaker ? undefined : rateBasis === 'sample' && sampleRate ? `Reads ${sampleRate.syllablesPerSecond.toFixed(1)} syllables/s` : null}
             onChangeVoice={() => {
               setCastPickFor(null);
               setIsVoicePickerOpen(true);
@@ -4869,18 +4871,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             <section aria-label="Cast" className="bg-slate-900/90 border border-edge rounded-2xl overflow-hidden">
               <div className="px-4 py-2.5 flex flex-wrap items-center gap-2 border-b border-edge">
                 <span className="text-[13px] font-semibold text-slate-100">Cast</span>
-                <span className="text-[11.5px] text-slate-500">
-                  {multiSpeaker
+                {/* One line for all it has to say: who it listens to and what Auto cast did come here, not in rows of their own */}
+                <span role="status" className="min-w-0 flex-[1_1_12rem] truncate text-[11.5px] text-slate-500" title={listening > 0 ? undefined : autoCastNote ?? undefined}>
+                  {onApplySavedCast && listening > 0 ? (
+                    <span className="text-slate-300"><Ear className="inline w-3 h-3 -mt-0.5 animate-pulse" /> Listening to {listening} speaker{listening === 1 ? '' : 's'}…</span>
+                  ) : autoCastNote ? (
+                    <>
+                      <span className="text-slate-300">{autoCastNote}</span>
+                      {voicesWaiting.length > 0 && ` · Dub & sync waits for a voice for ${voicesWaiting.join(', ')}`}
+                    </>
+                  ) : multiSpeaker
                     ? `${setupSpeakers.length} speakers${voicesWaiting.length ? ` · Dub & sync waits for a voice for ${voicesWaiting.join(', ')}` : ''}`
                     : // Transcribe always listens closer; a voice it still missed is given by hand.
                       '1 speaker heard · someone else speaks too? Give their lines to Speaker 2 in the transcript’s Edit'}
                 </span>
                 <span className="ml-auto flex items-center gap-1.5">
-                  {onApplySavedCast && listening > 0 ? (
-                    <span className="text-[11px] text-slate-400 flex items-center gap-1" role="status">
-                      <Ear className="w-3 h-3 animate-pulse" /> Listening to {listening} speaker{listening === 1 ? '' : 's'}…
-                    </span>
-                  ) : onApplySavedCast && heardToUse.length > 0 && genderMatters ? (
+                  {onApplySavedCast && listening === 0 && heardToUse.length > 0 && genderMatters ? (
                     <button
                       type="button"
                       onClick={useAllHeard}
@@ -4898,23 +4904,24 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   >
                     All voices
                   </button>
-                  {onApplySavedCast && listening === 0 && activeJob.audioBuffer && (
+                  {onApplySavedCast && activeJob.audioBuffer && (
                     <button
                       type="button"
                       onClick={() => void runAutoCast(setupSpeakers.map((s) => s.name))}
-                      disabled={autoCasting}
+                      disabled={autoCasting || listening > 0}
                       title="Listen to each speaker and give them a voice of who they are: Sadhguru the Sadhguru voice, a man a man's, a woman a woman's, a child a child's, a crowd a crowd's. Voices you picked stay."
                       className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default disabled:opacity-50"
                     >
                       <Users className="w-3 h-3" /> Auto cast
                     </button>
                   )}
-                  {onApplySavedCast && unheard.length > 0 && listening === 0 && activeJob.audioBuffer && (
+                  {onApplySavedCast && activeJob.audioBuffer && (
                     <button
                       type="button"
                       onClick={() => listenToSpeakers(unheard)}
+                      disabled={listening > 0 || unheard.length === 0}
                       title="Listen to each speaker in the original and suggest man or woman, and voices to match. Nothing changes until you accept."
-                      className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default"
+                      className="h-7 px-2.5 rounded-lg border border-edge text-[11.5px] text-slate-300 hover:bg-slate-800 flex items-center gap-1 cursor-default disabled:opacity-50"
                     >
                       <Ear className="w-3 h-3" /> Man or woman?
                     </button>
@@ -4930,12 +4937,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                 </span>
               </div>
 
-              {autoCastNote && (
-                <div role="status" className="px-4 py-1.5 border-b border-edge text-[11px] text-slate-400 flex items-center gap-1.5">
-                  <Users className="w-3 h-3 shrink-0" />
-                  <span className="truncate" title={autoCastNote}>{autoCastNote}</span>
-                </div>
-              )}
               <div role="list">
                 {setupSpeakers.map((s, i) => {
                   // The lead's row is the main voice itself (unless an older project gave them their own).
@@ -5411,6 +5412,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             onSensitivityChange={onSensitivityChange}
             onDragCut={!hearingDub && !awaitingScript ? cueEditing.dragCut : undefined}
             selectedCutId={hearingDub ? null : cueEditing.boundaryId}
+            // Their room from the start, while the fit is worked out: they came a moment later and took it from the list.
+            lanesComing={fitPending && !hearingDub && !awaitingScript && segments.some((seg) => getTargetText(seg).trim())}
             // Each line as Sync will place it, on the original's clock: picked here, it opens in the list below.
             belowWave={
               linePreview && !hearingDub && !awaitingScript
@@ -5493,7 +5496,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }
             // Under the play row, once asked for: the picked line's wordings.
             footer={
-              linePreview && !hearingDub && !awaitingScript ? (
+              // Beside the cues it opens under the line itself, not here as well.
+              linePreview && !hearingDub && !awaitingScript && !(reviewMode === 'table' && selectedLine && paginatedSegments.some((seg) => String(seg.id) === String(selectedLine.cueIds[selectedLine.cueIds.length - 1]))) ? (
                 <LineFitWordings unit={selectedLine} cps={linePreview.charsPerSecond} fix={selectedLine ? lineFixes.controlsFor(selectedLine) : null} />
               ) : undefined
             }
@@ -5511,31 +5515,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
 
           {!awaitingScript && (
             <CueEditNotice editing={cueEditing} segments={segments} cueNumber={(id) => (cueIndexById.get(String(id)) ?? 0) + 1} />
-          )}
-
-          {/* A translation running from Review: how far it is, and Cancel. The lines change only once it finishes. */}
-          {!awaitingScript && isTranslatingLanguage && (
-            <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-slate-900/90 border border-indigo-500/40 rounded-2xl px-3 py-2 text-[13px]">
-              <RefreshCw className="w-4 h-4 text-indigo-300 animate-spin shrink-0" />
-              <span className="text-slate-100 flex-1" title="Your lines stay as they are until it finishes.">
-                {translationProgress?.step === 'check' ? 'Checking' : 'Translating'}
-                {(() => {
-                  const fraction = translationFraction(translationProgress);
-                  return fraction ? <span className="text-slate-400 tabular-nums"> {Math.round(fraction * 100)}%</span> : '…';
-                })()}
-              </span>
-              {onCancelTranslation && (
-                <button
-                  type="button"
-                  onClick={onCancelTranslation}
-                  className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-600 hover:bg-slate-800 text-[12.5px] font-medium text-slate-100 cursor-default"
-                  title="Stop the translation. Nothing it did is applied."
-                >
-                  <X className="w-3.5 h-3.5" /> Cancel
-                </button>
-              )}
-              <FastTranslationPreview text={translationProgress?.preview} />
-            </div>
           )}
 
           {/* Speakers: who speaks, their filter, names and merges, in a window from the list's Speakers button */}
@@ -5577,53 +5556,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               }}
             />
             </CenteredPanel>
-          )}
-
-          {speakersEditable && selectedCues.size > 0 && (
-            <CueSelectionBar
-              count={selectedCues.size}
-              speakers={speakers}
-              shownCount={filteredSegments.length}
-              onAssign={(speaker) => {
-                assignSpeaker(selectedCues, speaker);
-                setSelectedCues(new Set());
-              }}
-              onSelectShown={() => setSelectedCues(new Set(filteredSegments.map((seg) => String(seg.id))))}
-              onClear={() => setSelectedCues(new Set())}
-              newSpeaker={nextSpeakerName}
-            >
-              {/* The same ticked cues' tags, at once: only while tags are on and can be changed. */}
-              {expressionOfLine && onExpressionLineChange && !tagsOff && !isSyncing && (
-                <BulkTagBar
-                  lines={segments
-                    .filter((seg) => selectedCues.has(String(seg.id)) && getTargetText(seg).trim())
-                    .map((seg) => {
-                      const entry = expressionOfLine(seg);
-                      return { segment: seg, text: entry?.text ?? getTargetText(seg).trim(), mine: Boolean(entry?.mine) };
-                    })}
-                  onSet={onExpressionLineChange}
-                  onReset={onExpressionLineReset}
-                />
-              )}
-            </CueSelectionBar>
-          )}
-
-          {/* Lines given to another speaker since the dub: retake just them in the new voice. */}
-          {onRetakeSpeakerLines && (
-            <SpeakerChangeNotice
-              retakeLines={speakerRetakePlan.retakeLines}
-              noVoice={speakerRetakePlan.noVoice}
-              syncLines={speakerRetakePlan.syncLines}
-              credits={speakerRetakePlan.credits}
-              running={speakerRetake}
-              busy={Boolean(isSyncing || syncTakesBusy)}
-              onRetake={() => onRetakeSpeakerLines(speakerRetakePlan.keys)}
-              onStop={() => onStopSpeakerRetake?.()}
-              onPickVoice={(speaker) => {
-                setCastPickFor(speaker);
-                setIsVoicePickerOpen(true);
-              }}
-            />
           )}
 
           {/*
@@ -5756,13 +5688,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   ))}
                 </div>
 
+                {/* In what the row has left, shorter where that is little: coming and going, they never wrap it */}
+                <div className="@container flex-[1_1_0] min-w-0 h-8 flex items-center gap-2 overflow-hidden">
                 {/* Cues holding other cues' words: the count goes to the first, Spread all spreads every one. */}
                 {reviewMode !== 'qa' && spreadAllProgress && (
                   <div className="flex items-center">
                     <div className="h-8 pl-2.5 pr-3 flex items-center gap-2 rounded-l-xl border border-amber-700/70 bg-amber-950/60 text-xs font-medium text-amber-300 whitespace-nowrap">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Spreading {Math.min(spreadAllProgress.done + 1, spreadAllProgress.total)} of {spreadAllProgress.total}
-                      <span className="w-20 h-1 rounded-full bg-amber-950 overflow-hidden">
+                      <span className="tabular-nums"><span className="hidden @min-[21rem]:inline">Spreading </span>{Math.min(spreadAllProgress.done + 1, spreadAllProgress.total)} of {spreadAllProgress.total}</span>
+                      <span className="hidden @min-[21rem]:block w-20 h-1 rounded-full bg-amber-950 overflow-hidden">
                         <span className="block h-full bg-amber-500 transition-all" style={{ width: `${(spreadAllProgress.done / spreadAllProgress.total) * 100}%` }} />
                       </span>
                     </div>
@@ -5790,7 +5724,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       className="h-8 px-2.5 flex items-center gap-1.5 rounded-l-xl border border-amber-700/70 bg-amber-950/60 text-xs font-medium text-amber-300 hover:bg-amber-900/70 transition-colors cursor-default whitespace-nowrap"
                     >
                       <AlertTriangle className="w-3.5 h-3.5" />
-                      {stuckRuns.size} {stuckRuns.size === 1 ? "cue holds" : "cues hold"} other cues' words
+                      {stuckRuns.size} <span className="hidden @min-[22rem]:inline">{stuckRuns.size === 1 ? "cue holds" : "cues hold"} other cues' words</span>
                     </button>
                     <button
                       type="button"
@@ -5813,9 +5747,10 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     className="h-8 px-2.5 flex items-center gap-1.5 rounded-xl border border-indigo-600 bg-indigo-950 text-xs font-medium text-indigo-300 hover:bg-indigo-600 hover:text-white transition-colors cursor-default whitespace-nowrap"
                   >
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Marking {pauseMarking.size} · Stop
+                    <span className="tabular-nums"><span className="hidden @min-[11rem]:inline">Marking </span>{pauseMarking.size} · Stop</span>
                   </button>
                 )}
+                </div>
 
                 {/* Icons only (Mock B, 2026-11-27): Find, Show, Speakers, Grammar, More, each named in its hover tip */}
                 <div className="ml-auto flex items-center gap-0.5 rounded-xl border border-edge p-0.5">
@@ -6559,12 +6494,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           </div>
                         );
                       })()}
-                      {/* A line still being heard says so while its tags come. */}
-                      {expressionPrep?.state === 'listening' && expressionOfLine && tgtText.trim() && !expressionOfLine(seg) && (
-                        <div className="mt-1">
-                          <ExpressionLineHearing updating={Boolean(oldExpressionOfLine?.(seg))} />
-                        </div>
-                      )}
+                      {/* A line still being heard says so in its tags button, in the room that has: a row of its own moved every line below. */}
                       {(() => {
                         if (linePreview)
                           return lineFit ? <SyncFitStrip {...lineFit} pillsBeside /> : null;
@@ -6586,29 +6516,88 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               })}
 
               {renderPaginationControls('px-3')}
+              <div aria-hidden="true" className={LIST_END_ROOM} />
             </div>
           )}
 
                 </div>
               </div>
 
+              {/* What comes and goes by itself lies over the list's last rows, so no row moves under the pointer (2026-12-31) */}
+              <ListNotes>
+                {/* A translation running from Review: how far it is, and Cancel. The lines change only once it finishes. */}
+                {isTranslatingLanguage && (
+                  <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-slate-900 border border-indigo-500/40 rounded-2xl px-3 py-2 text-[13px]">
+                    <RefreshCw className="w-4 h-4 text-indigo-300 animate-spin shrink-0" />
+                    <span className="text-slate-100 flex-1" title="Your lines stay as they are until it finishes.">
+                      {translationProgress?.step === 'check' ? 'Checking' : 'Translating'}
+                      {(() => {
+                        const fraction = translationFraction(translationProgress);
+                        return fraction ? <span className="text-slate-400 tabular-nums"> {Math.round(fraction * 100)}%</span> : '…';
+                      })()}
+                    </span>
+                    {onCancelTranslation && (
+                      <button
+                        type="button"
+                        onClick={onCancelTranslation}
+                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-600 hover:bg-slate-800 text-[12.5px] font-medium text-slate-100 cursor-default"
+                        title="Stop the translation. Nothing it did is applied."
+                      >
+                        <X className="w-3.5 h-3.5" /> Cancel
+                      </button>
+                    )}
+                    {/* As tall from the first batch to the last, whatever is in it */}
+                    {translationProgress?.preview && <div className="basis-full [&_p]:h-24"><FastTranslationPreview text={translationProgress.preview} /></div>}
+                  </div>
+                )}
+                {speakersEditable && selectedCues.size > 0 && (
+                  <CueSelectionBar
+                    count={selectedCues.size}
+                    speakers={speakers}
+                    shownCount={filteredSegments.length}
+                    onAssign={(speaker) => {
+                      assignSpeaker(selectedCues, speaker);
+                      setSelectedCues(new Set());
+                    }}
+                    onSelectShown={() => setSelectedCues(new Set(filteredSegments.map((seg) => String(seg.id))))}
+                    onClear={() => setSelectedCues(new Set())}
+                    newSpeaker={nextSpeakerName}
+                  >
+                    {/* The same ticked cues' tags, at once: only while tags are on and can be changed. */}
+                    {expressionOfLine && onExpressionLineChange && !tagsOff && !isSyncing && (
+                      <BulkTagBar
+                        lines={segments
+                          .filter((seg) => selectedCues.has(String(seg.id)) && getTargetText(seg).trim())
+                          .map((seg) => {
+                            const entry = expressionOfLine(seg);
+                            return { segment: seg, text: entry?.text ?? getTargetText(seg).trim(), mine: Boolean(entry?.mine) };
+                          })}
+                        onSet={onExpressionLineChange}
+                        onReset={onExpressionLineReset}
+                      />
+                    )}
+                  </CueSelectionBar>
+                )}
+
+                <CueEditToast editing={cueEditing} cueNumber={(id) => (cueIndexById.get(String(id)) ?? 0) + 1} className="static!" />
+              </ListNotes>
               {/*
                 The list's end: what it shows, Top and Bottom, and Continue. Continuing only
                 moves on to the Dub step. Dubbing spends ElevenLabs credits, so it starts
                 there once the voice is set. A dub can still be run with QA issues
                 outstanding, but not without being told.
               */}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 border-t border-edge text-[12.5px] text-slate-400">
-                <span className="tabular-nums">
-                  {reviewMode === 'qa'
+              <div className="flex items-center gap-x-3 px-4 py-2.5 border-t border-edge text-[12.5px] text-slate-400 whitespace-nowrap">
+                <span className="tabular-nums min-w-0 truncate">
+                  {reviewMode === 'qa' || filteredSegments.length === segments.length
                     ? `${segments.length} cues`
                     : `Showing ${filteredSegments.length} of ${segments.length} cues${
-                        linePreview && filteredSegments.length < segments.length
+                        linePreview
                           ? ` (${new Set(filteredSegments.map((seg) => unitOfCue.get(String(seg.id))?.key ?? String(seg.id))).size} lines)`
                           : ''
                       }`}
                 </span>
-                <span className="hidden sm:flex items-center gap-3">
+                <span className="hidden sm:flex shrink-0 items-center gap-3">
                   <button type="button" onClick={scrollToTop} className="flex items-center gap-1 hover:text-slate-200 cursor-default">
                     <ChevronsUp className="w-3.5 h-3.5" /> Top
                   </button>
@@ -6617,13 +6606,33 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                   </button>
                 </span>
                 {/* Expression's tags being heard, or just ready: here, not in the app bar, which has no room on a laptop. */}
+                {/* What the row has left, and never less than the chip at its shortest: it comes and goes in there */}
+                <span className={`@container flex-[1_1_0] ${tagsOff ? 'min-w-0' : 'min-w-[8rem]'} flex items-center gap-2`}>
                 {expressionPrep && <ExpressionPrepChip view={expressionPrep} />}
-                <span className="ml-auto flex items-center gap-3">
-                  {qaBlockingCount > 0 && (
-                    <span className="text-right leading-tight text-rose-300">
-                      {`${qaBlockingCount} blocking ${qaBlockingCount === 1 ? 'issue' : 'issues'} open. You can still dub.`}
-                    </span>
-                  )}
+                {/* Lines given to another speaker since the dub: retake just them in the new voice. */}
+                {onRetakeSpeakerLines && (
+                  <SpeakerChangeChip
+                    retakeLines={speakerRetakePlan.retakeLines}
+                    noVoice={speakerRetakePlan.noVoice}
+                    syncLines={speakerRetakePlan.syncLines}
+                    credits={speakerRetakePlan.credits}
+                    running={speakerRetake}
+                    busy={Boolean(isSyncing || syncTakesBusy)}
+                    onRetake={() => onRetakeSpeakerLines(speakerRetakePlan.keys)}
+                    onStop={() => onStopSpeakerRetake?.()}
+                    onPickVoice={(speaker) => {
+                      setCastPickFor(speaker);
+                      setIsVoicePickerOpen(true);
+                    }}
+                  />
+                )}
+                </span>
+                {qaBlockingCount > 0 && (
+                  <span className="min-w-0 truncate text-rose-300" title={`${qaBlockingCount} blocking ${qaBlockingCount === 1 ? 'issue' : 'issues'} open. You can still dub.`}>
+                    {`${qaBlockingCount} blocking ${qaBlockingCount === 1 ? 'issue' : 'issues'} open. You can still dub.`}
+                  </span>
+                )}
+                <span className="shrink-0 flex items-center gap-3">
                   {/* Before the first dub: who has no voice yet, opening the Cast window; or speakers sharing one, opening the Dub settings, where the cast is. */}
                   {!isSyncing && !hasSyncReport && voiceWarn && (
                     <button
@@ -6674,8 +6683,14 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       </>
                     ) : (
                       <>
-                        {autoFitting || pickingVoices ? <RefreshCw className="w-4 h-4 animate-spin" /> : activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                        {activeJob.syncInterrupted ? 'Resume dub' : pickingVoices ? 'Checking the voices' : autoFitting ? 'Checking the lines' : 'Dub & sync'}
+                        {/* As wide while it checks as before: the settings beside it stay under the pointer */}
+                        <StableLabel at={pickingVoices ? 1 : autoFitting ? 2 : 0} className="gap-2">
+                          {[
+                            <React.Fragment key="go">{activeJob.syncInterrupted ? <RefreshCw className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />} {activeJob.syncInterrupted ? 'Resume dub' : 'Dub & sync'}</React.Fragment>,
+                            <React.Fragment key="voices"><RefreshCw className="w-4 h-4 animate-spin" /> Checking voices</React.Fragment>,
+                            <React.Fragment key="lines"><RefreshCw className="w-4 h-4 animate-spin" /> Checking lines</React.Fragment>,
+                          ]}
+                        </StableLabel>
                       </>
                     )}
                   </button>
@@ -6771,6 +6786,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           'grammar',
                           <>
                             Grammar
+                            {/* The count's room, whatever is in it: the tab beside it stays put */}
+                            <span className="min-w-[18px] h-[18px] flex items-center justify-center">
                             {grammar.running ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
@@ -6778,6 +6795,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500/20 text-amber-200 text-[10.5px] font-semibold tabular-nums flex items-center justify-center">{grammarOpenIds.size}</span>
                               )
                             )}
+                            </span>
                           </>,
                           'Grammar fixes, with the video small above'
                         )}
@@ -6786,6 +6804,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           'script',
                           <>
                             Meaning
+                            {/* The count's room, whatever is in it: the tab beside it stays put */}
+                            <span className="min-w-[18px] h-[18px] flex items-center justify-center">
                             {scriptPanel.running ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
                             ) : (
@@ -6793,6 +6813,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                                 <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-amber-500/20 text-amber-200 text-[10.5px] font-semibold tabular-nums flex items-center justify-center">{scriptFindings.length}</span>
                               )
                             )}
+                            </span>
                           </>,
                           'Meaning, flow and pauses, with the video small above'
                         )}
@@ -7903,6 +7924,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               media={activeJob.videoMedia ?? []}
               onMediaChange={(items) => onUpdateJobFields?.({ videoMedia: items.length > 0 ? items : null })}
               saveState={!syncEditStatus || syncEditStatus.state === 'ready' ? 'saved' : syncEditStatus.state === 'error' ? 'error' : 'saving'}
+              saveMessage={syncEditStatus?.message}
+              onRetrySave={onRetrySyncEditRender}
+              saveNotice={syncEditStatus?.notice}
               trim={activeJob.videoTrim ?? null}
               onTrimChange={(videoTrim) => onUpdateJobFields?.({ videoTrim })}
               renderExport={(info) => {

@@ -62,6 +62,7 @@ import { synthesizeSamplePreview } from '../services/elevenLabsService';
 import { PageScrollLock } from './usePageScrollLock';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { setElevenTranslationEnabled, useElevenTranslationEnabled } from '../services/elevenTranslationPref';
+import { StableLabel } from './StableLabel';
 
 interface SetupWizardProps {
   /** Where each credential currently comes from. */
@@ -1430,7 +1431,7 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
           </span>
         </div>
         {/* The result takes the sample's place, so the panel keeps its height. */}
-        <div className="mt-2.5 min-h-[3.75rem] rounded-lg bg-slate-950/70 border border-edge px-3 py-2 flex flex-col justify-center min-w-0">
+        <div className="mt-2.5 h-[4.75rem] overflow-y-auto [scrollbar-width:thin] rounded-lg bg-slate-950/70 border border-edge px-3 py-2 flex flex-col [&>*]:my-auto min-w-0">
           {result.state === 'done' ? (
             <div className="tools-hub-preview-in min-w-0">
               <p className={`text-slate-50 leading-snug break-words ${isTranslate ? 'text-[14px]' : 'text-[12.5px]'}`}>
@@ -1707,17 +1708,16 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
                 disabled={!canSubmitRef.current}
                 className={toolPrimaryButton}
               >
-                {anySaving ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>{isSaving ? 'Checking…' : 'Saving…'}</span>
-                  </>
-                ) : (
+                <StableLabel at={anySaving ? 1 : 0} className="gap-2">
                   <>
                     <span>{dirtySections.length > 1 ? 'Save all changes' : 'Save changes'}</span>
                     <kbd className="hidden sm:inline text-[10.5px] px-1 rounded bg-indigo-500/60 font-sans">Ctrl S</kbd>
                   </>
-                )}
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>{isSaving ? 'Checking…' : 'Saving…'}</span>
+                  </>
+                </StableLabel>
               </button>
               </>}
             </div>
@@ -1890,17 +1890,16 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({
               disabled={!canSubmit}
               className="h-10 px-5 flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[13px] font-semibold shadow-lg shadow-indigo-950/40 transition-colors disabled:bg-slate-800 disabled:text-slate-500 disabled:shadow-none disabled:cursor-not-allowed cursor-default"
             >
-              {isSaving ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin" />
-                  <span>Checking…</span>
-                </>
-              ) : (
+              <StableLabel at={isSaving ? 1 : 0} className="gap-2">
                 <>
                   <span>Save and start</span>
                   <kbd className="hidden @lg:inline text-[10.5px] px-1 rounded bg-indigo-500/60 font-sans">Ctrl S</kbd>
                 </>
-              )}
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Checking…</span>
+                </>
+              </StableLabel>
             </button>
           </div>
         </div>

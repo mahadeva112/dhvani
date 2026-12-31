@@ -12,6 +12,7 @@ import { Select } from './Select';
 import { agoLabel, FlowEnd, FlowLink, formatLatency, hostOf, ModelPicker, RecheckButton, StepCard } from './ApiSettingsParts';
 import { toolSecondaryButton, toolTextButton } from './ToolWindow';
 import { mediaErrorMessage, type MediaGatewaySettings } from './useMediaGatewaySettings';
+import { StableLabel } from './StableLabel';
 
 const fieldClass = 'w-full min-w-0 rounded-lg border bg-slate-950/50 px-3 py-2 text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400 disabled:opacity-60';
 const neutralField = `${fieldClass} border-edge`;
@@ -30,7 +31,8 @@ export const MediaGatewayHeader = ({ gateway, now }: { gateway: MediaGatewaySett
   const { check, saved, url, saving } = gateway;
   const connected = check?.state === 'connected';
   const checking = check?.state === 'checking';
-  const label = connected ? 'Gateway connected' : checking ? 'Checking…' : check?.state === 'error' ? 'Check failed' : url ? 'Unverified' : 'Gateway not set';
+  const labels = ['Gateway connected', 'Checking…', 'Check failed', 'Unverified', 'Gateway not set'];
+  const label = connected ? 0 : checking ? 1 : check?.state === 'error' ? 2 : url ? 3 : 4;
   return (
     <>
       <span
@@ -40,7 +42,7 @@ export const MediaGatewayHeader = ({ gateway, now }: { gateway: MediaGatewaySett
           : check?.state === 'error' ? 'border-amber-500/30 bg-amber-500/[.07] text-amber-300' : 'border-slate-700 bg-slate-800/40 text-slate-300'}`}
       >
         {connected ? <CheckCircle2 className="w-3.5 h-3.5" /> : checking ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Server className="w-3.5 h-3.5" />}
-        <span className="font-semibold">{label}</span>
+        <StableLabel at={label} align="start" className="font-semibold">{labels}</StableLabel>
         {check && check.state !== 'checking' && <span className="hidden sm:inline text-slate-500">· checked {agoLabel(check.checkedAt, now)}</span>}
       </span>
       <RecheckButton onCheck={gateway.checkAgain} checking={checking} disabled={!saved || !url || saving} label={`Check the ${gateway.profile} gateway again`} />

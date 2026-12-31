@@ -62,6 +62,8 @@ export interface ReviewWaveformPlayerProps {
    * lane): given the window on screen and the time, in seconds.
    */
   belowWave?: (view: { start: number; span: number; time: number; layers: LaneLayers }) => React.ReactNode;
+  /** belowWave and sourceRow are on their way: their rows' room is kept until they come. */
+  lanesComing?: boolean;
   /** Under the transport, inside the player: the picked line's wordings, once asked for. */
   footer?: React.ReactNode;
   /**
@@ -298,6 +300,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   onDragCut,
   selectedCutId = null,
   belowWave,
+  lanesComing = false,
   belowWaveLabel,
   footer,
   caption,
@@ -379,6 +382,8 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
   const layered = Boolean(lineSpans?.length && belowWave);
   /** The lanes as columns, a line each: their rows' heights. Null without the lines, when the wave is all there is. */
   const rows = layered ? LANE_ROWS : null;
+  /** The lines are still being worked out: their rows' room is kept, so the list over the player does not shrink when they come. */
+  const waiting = lanesComing && !layered && !belowWave;
 
   const [zoom, setZoom] = useState(1);
   const [viewStart, setViewStartState] = useState(0);
@@ -1451,7 +1456,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               aria-valuenow={Math.round(currentTime)}
               aria-valuetext={formatTime(currentTime)}
               className={`relative ${belowWave ? 'h-14' : 'h-[72px]'} cursor-default touch-none`}
-              style={rows ? { height: rows.wave } : undefined}
+              style={rows || waiting ? { height: LANE_ROWS.wave } : undefined}
               onPointerDown={(e) => onWavePointer(e, 'down')}
               onPointerMove={(e) => onWavePointer(e, 'move')}
               onPointerUp={(e) => onWavePointer(e, 'up')}
@@ -1502,6 +1507,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
                 </div>
               </div>
             )}
+            {waiting && <div aria-hidden="true" style={{ height: LANE_ROWS.words + LANE_ROWS.dub }} />}
             {!follow && playheadOffView && (
               <button
                 type="button"
@@ -1598,7 +1604,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               {caption}
             </div>
           ) : (
-          <div className="order-last md:order-none basis-full md:basis-0 flex-1 min-w-0 h-[58px] overflow-hidden flex items-center gap-3 md:pl-1" aria-live="polite">
+          <div className="order-last min-[1500px]:order-none basis-full min-[1500px]:basis-0 flex-1 min-w-0 h-[58px] overflow-hidden flex items-center gap-3 min-[1500px]:pl-1" aria-live="polite">
             {activeCue ? (
               <>
                 <span className="min-w-0 flex-1">
@@ -1656,7 +1662,7 @@ export const ReviewWaveformPlayer: React.FC<ReviewWaveformPlayerProps> = ({
               <SkipForward className="w-3 h-3 fill-current" />
             </button>
             <span className="shrink-0 font-mono text-[11.5px] text-slate-100 tabular-nums whitespace-nowrap">
-              {activeCue ? `Cue ${String(activeIndex + 1).padStart(2, '0')}` : 'Playback'}
+              <span className="inline-block min-w-[8ch]">{activeCue ? `Cue ${String(activeIndex + 1).padStart(2, '0')}` : 'Playback'}</span>
               <span className="text-slate-500"> · <LiveTimeText {...liveClock} tenths={false} /> / {formatTime(total, false)}</span>
             </span>
             <div

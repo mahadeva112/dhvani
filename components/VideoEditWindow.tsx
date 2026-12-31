@@ -28,7 +28,8 @@ import { TextPanel } from './TextPanel';
 import { TitlesPanel, TITLE_BEHIND, TITLE_MINE, findTitles, keptOfTitle, titleKindCounts, titleMaker, type MakeText, type TitleKind } from './TitlesPanel';
 import { deleteMotion, loadMotions, useMotions } from '../services/motionStore';
 import { heldTime } from '../services/comp/controls';
-import { AiBar, useAiFollow, useAiLane } from './AiWorkParts';
+import { AiBar, useAiBarOn, useAiFollow, useAiLane } from './AiWorkParts';
+import { SaveFault, SaveSlot, useToldSave, type SaveState } from './StableLabel';
 import { AiToolsIcon, AudioIcon, ChatIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
 import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
@@ -808,7 +809,11 @@ export const VideoEditWindow: React.FC<{
   /** Match the room: hears the original (round `near`, in its own seconds, or all of it) and this strip. */
   onHearRoom?: (track: SoundChoice, near: number | null) => Promise<RoomHeard | null>;
   /** Whether Edit timing has saved every edit into the dub. */
-  saveState?: 'saved' | 'saving' | 'error';
+  saveState?: SaveState;
+  /** Why it could not, the way to try again, and what the last sync had to drop. */
+  saveMessage?: string;
+  onRetrySave?: () => void;
+  saveNotice?: string;
   /** Text over the picture (the Text tab), in time order. */
   texts: TextItem[];
   onTextsChange: (texts: TextItem[]) => void;
@@ -939,6 +944,9 @@ export const VideoEditWindow: React.FC<{
   onListenTrack,
   onHearRoom,
   saveState = 'saved',
+  saveMessage,
+  onRetrySave,
+  saveNotice,
   texts,
   onTextsChange: sendTexts,
   frame,
@@ -1298,14 +1306,12 @@ export const VideoEditWindow: React.FC<{
     return () => watch.disconnect();
   }, []);
   const timelineBoxRef = useRef<HTMLElement>(null);
-  /** What an AI app's track takes of it, not kept with the height. */
-  const aiRoomRef = useRef(0);
   const startSplitDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const y0 = e.clientY;
     // From the height it is drawn at: fewer tracks than the room kept draw it shorter.
-    const h0 = (timelineBoxRef.current?.getBoundingClientRect().height ?? timelineHeight) - aiRoomRef.current;
+    const h0 = timelineBoxRef.current?.getBoundingClientRect().height ?? timelineHeight;
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     let moved = false;
@@ -1342,18 +1348,6 @@ export const VideoEditWindow: React.FC<{
   /** An AI app at work on this project: its track under the dub, and the picture going where it works. */
   const aiFollow = useAiFollow(aiProject?.id, onSeek, clock.isPlaying);
   const aiLane = useAiLane(aiProject, aiFollow.hand, onSeek);
-  // The timeline is taller by that track while it is there, so it hides none of the others.
-  const [aiRoom, setAiRoom] = useState(0);
-  const aiTrack = aiLane !== null;
-  useEffect(() => {
-    const lane = aiTrack ? timelineBoxRef.current?.querySelector<HTMLElement>('[data-ai-lane]') : null;
-    if (!lane) return setAiRoom(0);
-    const watch = new ResizeObserver(() => setAiRoom(lane.offsetHeight));
-    watch.observe(lane);
-    return () => watch.disconnect();
-  }, [aiTrack]);
-  aiRoomRef.current = aiRoom;
-  const timelineTall = aiRoom ? fitTimeline(timelineHeight + aiRoom) : timelineHeight;
   const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
   /** Pack 8: the proxy the Program plays in place of a big video (exports read the original). */
   const poolTools=useOptimizedMedia(media)
@@ -1626,7 +1620,7 @@ export const VideoEditWindow: React.FC<{
   const [blade, setBlade] = useState(false);
   /** The time the Blade's line is on (a frame, or what it snapped to): every track cuts there. */
   const bladeT = useRef<number | null>(null);
-  /** What a cut, join or blade click could not do, said under the toolbar for a moment. */
+  /** What a cut, join or blade click could not do, said in the status bar for a moment. */
   const [editNote, setEditNote] = useState('');
   useEffect(() => {
     if (!editNote) return;
@@ -8786,7 +8780,6 @@ export const VideoEditWindow: React.FC<{
             {!tall.inspector && detachedInspector.render(inspectorAside)}
           </div>
 
-          {aiProject && <AiBar job={aiProject} onSeek={onSeek} />}
           {/* On the Color page the strip of shots stands here: the timeline is out of sight at its own size, not taken away, so the sound it plays and its edits go on */}
           <div className={timelineAway ? 'absolute inset-x-0 bottom-0 flex flex-col invisible pointer-events-none' : 'contents'}>
           {/* The border between the top and the timeline: drag it to give either more room */}
@@ -8810,10 +8803,9 @@ export const VideoEditWindow: React.FC<{
             ref={timelineBoxRef}
             aria-label="Timeline"
             className={`${PANEL} flex shrink-0 min-h-0`}
-            style={soundPage ? { flex: '1 1 0' } : timelineDragged ? { height: timelineTall } : { maxHeight: Math.max(MIN_TIMELINE_HEIGHT, (bodyTall || window.innerHeight) - MIN_STAGE_HEIGHT) }}
+            style={soundPage ? { flex: '1 1 0' } : timelineDragged ? { height: timelineHeight } : { maxHeight: Math.max(MIN_TIMELINE_HEIGHT, (bodyTall || window.innerHeight) - MIN_STAGE_HEIGHT) }}
           >
             <div className="flex-1 min-w-0 flex flex-col overflow-y-auto overflow-x-hidden custom-scrollbar">
-            <div role="status" className={editNote || insertLane.status ? 'shrink-0 pb-2 text-xs text-violet-200' : 'sr-only'}>{editNote || insertLane.status}</div>
             {nestedClips.length>0&&<CompoundTimeline key={openCompound} clips={nestedClips} all={inserts} time={clock.currentTime} limit={insertLimit} tracks={videoTracks} selected={insertLane.picked}
               pick={id=>{setMulti([]);insertLane.pick(id)}} seek={onSeek} close={()=>{setOpenCompound(null);setMulti(nestedClips.map(x=>'c:'+x.id))}}
               split={()=>insertLane.splitPicked()} change={next=>onInsertsChange(next,insertLimit,undefined,{linked:true})}/>}
@@ -9021,6 +9013,12 @@ export const VideoEditWindow: React.FC<{
         onKeepWhole={() => onTrimChange(null)}
         snap={snap}
         saveState={saveState}
+        saveMessage={saveMessage}
+        onRetrySave={onRetrySave}
+        note={editNote || insertLane.status}
+        notice={saveNotice}
+        ai={aiProject}
+        onSeek={onSeek}
         fast={fast}
         maxCps={maxCps}
         onFast={() => {
@@ -9084,23 +9082,43 @@ const StatusBar: React.FC<{
   kept: { trim: VideoTrim; whole: number; seconds: number; out: number; cut: number } | null;
   onKeepWhole: () => void;
   snap: boolean;
-  saveState?: 'saved' | 'saving' | 'error';
+  saveState?: SaveState;
   /** Captions read faster than the limit (Mock C: here, not over the caption list); a click opens Captions. */
   fast: number;
   maxCps: number;
   onFast: () => void;
-}> = ({ name, language, size, kept, onKeepWhole, snap, saveState, fast, maxCps, onFast }) => {
+  /** What an edit did or could not do, for a moment. */
+  note: string;
+  /** What the last sync had to drop: there until the next edit, so not over an AI app's line. */
+  notice?: string;
+  /** Why the dub is not saved, and the way to try again. */
+  saveMessage?: string;
+  onRetrySave?: () => void;
+  /** The project an AI app may be at work on: its line takes the file's place here while it is. */
+  ai?: BatchJob;
+  onSeek: (t: number) => void;
+}> = ({ name, language, size, kept, onKeepWhole, snap, saveState = 'saved', fast, maxCps, onFast, note, notice, saveMessage, onRetrySave, ai, onSeek }) => {
   const fps = useTimecodeFps();
+  const told = useToldSave(saveState);
+  const aiOn = useAiBarOn(ai?.id);
+  /** What is said here in the bar's middle: a fault until it is over, then what the last edit did. */
+  const said = told === 'error' ? <SaveFault message={saveMessage} onRetry={onRetrySave} /> : note || (notice && !aiOn) ? <span className="min-w-0 truncate text-slate-50" title={note || notice}>{note || notice}</span> : null;
   return (
-    <footer className="h-[24px] shrink-0 flex items-center gap-4 px-3 bg-slate-950 border-t border-black text-[10.5px] text-slate-500 whitespace-nowrap overflow-hidden">
-      <span className="truncate min-w-0 text-slate-400">
-        {name} <span className="text-slate-600">·</span> {language} dub
-      </span>
-      <span className="font-mono tabular-nums">
-        {size ? `${size.width}×${size.height}` : '—'} · {fpsLabel(fps)} fps
-      </span>
-      {kept && (
+    <footer data-status-bar="" className={`relative z-50 h-[28px] shrink-0 flex items-center gap-4 px-3 border-t border-black text-[10.5px] text-slate-500 whitespace-nowrap ${told === 'error' ? 'bg-rose-900' : aiOn ? 'bg-[#2b211f]' : 'bg-slate-950'}`}>
+      {ai && <AiBar job={ai} onSeek={onSeek} note={said} />}
+      {!aiOn && (
         <>
+          <span className="truncate min-w-0 max-w-[24ch] text-slate-400" title={name}>
+            {name} <span className="text-slate-600">·</span> {language} dub
+          </span>
+          <span className="font-mono tabular-nums">
+            {size ? `${size.width}×${size.height}` : '—'} · {fpsLabel(fps)} fps
+          </span>
+        </>
+      )}
+      {kept && (
+        // Beside an AI app's line where the window has the room for both
+        <span className={aiOn ? 'hidden min-[1500px]:flex shrink-0 items-center gap-4' : 'contents'}>
           <span className="font-mono tabular-nums" title="How long the MP4 is, with In/Out and V1's cut-out pieces left out">
             MP4 {formatTimecode(kept.seconds)}
           </span>
@@ -9128,9 +9146,10 @@ const StatusBar: React.FC<{
               {kept.cut > 0 && `${kept.cut} ${kept.out > 0 ? '' : `caption${kept.cut === 1 ? '' : 's'} `}cut at the edge`}
             </span>
           )}
-        </>
+        </span>
       )}
-      <span className="flex-1" />
+      {/* Always here, empty or not: what comes and goes in it moves nothing on either side */}
+      {!aiOn && <span role="status" className="flex-1 min-w-0 flex text-[12px]">{said}</span>}
       {fast > 0 && (
         <button type="button" onClick={onFast} title={`Captions with more than ${maxCps} characters a second are hard to read · click to see them`} className="text-amber-300 hover:text-amber-200 cursor-default">
           {fast} too fast
@@ -9139,10 +9158,7 @@ const StatusBar: React.FC<{
       <span className={snap ? 'text-slate-400' : 'text-slate-600'} title="Snap (N)">
         Snap {snap ? 'on' : 'off'}
       </span>
-      <span aria-live="polite" className={`flex items-center gap-1 ${saveState === 'error' ? 'text-rose-300' : saveState === 'saving' ? 'text-slate-400' : 'text-emerald-300/90'}`}>
-        {saveState === 'saving' ? <Loader2 className="w-3 h-3 animate-spin" /> : saveState === 'error' ? <TriangleAlert className="w-3 h-3" /> : <Check className="w-3 h-3" />}
-        {saveState === 'saving' ? 'Saving the dub…' : saveState === 'error' ? 'The dub did not save' : 'Saved'}
-      </span>
+      <SaveSlot told={told} message={saveMessage} onRetry={onRetrySave} />
     </footer>
   );
 };

@@ -1,7 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { ClipboardPaste, FileText, GraduationCap, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { CenteredPanel } from '../CenteredPanel';
 import { Select, languageOptions } from '../Select';
+import { StableLabel } from '../StableLabel';
 import { toolPrimaryButton, toolSecondaryButton } from '../ToolWindow';
 import { fetchLearned, type Learned } from '../../services/learnedLines';
 import { TranslationModeSelect, type TranslationMode } from '../TranslationModeSelect';
@@ -175,15 +176,20 @@ export function ReviewTranslationPanel({
 
       {onRetranslate && fit && <FitToVoiceSwitch {...fit} targetLanguage={targetLanguage} disabled={isTranslating} />}
 
-      {isTranslating && onCancelTranslation && (
-        <button type="button" onClick={onCancelTranslation} className={toolSecondaryButton}>
-          <X className="h-3.5 w-3.5" aria-hidden="true" /> Cancel translation
-        </button>
-      )}
       <div className={`grid gap-2 ${onRetranslate ? 'min-[380px]:grid-cols-[auto_minmax(0,1fr)]' : ''}`}>
-        <button type="button" onClick={onPasteScript} disabled={!hasSegments || isTranslating} className={toolSecondaryButton}>
-          <ClipboardPaste className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Paste script
+        {/* One place for both: a paste waits for the translation anyway, and a row that came with it moved these buttons. */}
+        <button
+          type="button"
+          onClick={isTranslating && onCancelTranslation ? onCancelTranslation : onPasteScript}
+          disabled={isTranslating ? !onCancelTranslation : !hasSegments}
+          className={toolSecondaryButton}
+        >
+          <StableLabel at={isTranslating && onCancelTranslation ? 1 : 0} className="gap-1.5">
+            {[
+              <React.Fragment key="paste"><ClipboardPaste className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Paste script</React.Fragment>,
+              <React.Fragment key="cancel"><X className="h-3.5 w-3.5" aria-hidden="true" /> Cancel translation</React.Fragment>,
+            ]}
+          </StableLabel>
         </button>
         {onRetranslate && (
           <button

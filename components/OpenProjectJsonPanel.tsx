@@ -4,6 +4,7 @@ import { CenteredPanel } from './CenteredPanel';
 import type { ProjectJsonData, SourceMedia } from '../services/projectArchive';
 import type { BatchJob } from '../types';
 import { hasTranscript } from '../services/steps';
+import { StableLabel } from './StableLabel';
 
 /** The audio's length may differ by this much from the one transcribed and still be the same file. */
 const SAME_LENGTH_SECONDS = 0.5;
@@ -191,19 +192,20 @@ export const OpenProjectJsonPanel: React.FC<OpenProjectJsonPanelProps> = ({ pend
           }`}
         >
           <FolderOpen className="w-4 h-4" aria-hidden="true" />
-          {media ? 'Choose another' : 'Choose audio'}
+          <StableLabel at={media ? 1 : 0}>{['Choose audio', 'Choose another']}</StableLabel>
         </button>
-        {media && (
+        {
+          // There from the start: coming in with the media, it pushed the button before it
           <button
             type="button"
             onClick={() => void open()}
-            disabled={working !== null}
+            disabled={working !== null || !media}
             className="h-9 px-3.5 flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-[12.5px] font-semibold text-white cursor-default disabled:opacity-60"
           >
             {working === 'opening' && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
             {lengthOff ? 'Open anyway' : 'Open project'}
           </button>
-        )}
+        }
       </div>
     </CenteredPanel>
   );

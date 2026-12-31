@@ -69,14 +69,16 @@ export const AgentJobsChip: React.FC<{
             type="button"
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}
-            title={`${running.client} is dubbing ${running.name} into ${running.targetLanguage}. Click for the steps.`}
-            className="flex items-center gap-2 h-[34px] px-3 rounded-full border border-edge hover:bg-slate-800/60 text-xs text-slate-300 whitespace-nowrap transition-colors cursor-default max-w-[22rem]"
+            aria-label={`${running.client} is dubbing ${running.name} into ${running.targetLanguage}, ${running.percent}%`}
+            title={`${running.client} is dubbing ${running.name} into ${running.targetLanguage} · ${running.percent}%. Click for the steps.`}
+            className={`w-[30px] h-[30px] shrink-0 grid place-items-center rounded-lg transition-colors cursor-default ${open ? 'bg-white/[0.12]' : 'bg-white/[0.06] hover:bg-white/[0.12]'}`}
           >
-            <span className="w-3 h-3 rounded-full border-2 border-slate-600 border-t-indigo-300 animate-spin shrink-0" />
-            <span className="truncate">
-              {running.client} · {running.name} · {running.targetLanguage}
-            </span>
-            <span className="font-mono tabular-nums text-slate-400">{running.percent}%</span>
+            {/* A ring that fills, always as wide: the names and the per cent, on hover and in the card, moved the header with every step */}
+            <span
+              aria-hidden="true"
+              className="block w-[17px] h-[17px] rounded-full [mask:radial-gradient(circle,transparent_5px,#000_5.6px)]"
+              style={{ background: `conic-gradient(var(--color-indigo-300) ${running.percent}%, #43464f 0)` }}
+            />
           </button>
           {open && (
             <div className="absolute right-0 top-[40px] z-50 w-[22rem] rounded-xl border border-edge bg-[#111318] shadow-2xl p-3 grid gap-2.5">

@@ -444,6 +444,8 @@ export const DavinciExportWindow: React.FC<{
   // ── After export: files only, open Resolve, or a new project in Resolve (one click).
   const oneClickAvailable = prefs.timeline && (freeBridgeOffered || studioOffered);
   const afterMode: 'files' | 'open' | 'project' = !prefs.openResolve || !canOpenResolve ? 'files' : prefs.oneClick && oneClickAvailable ? 'project' : 'open';
+  /** Until Resolve is looked for, the rows are those of the choice kept from last time: they do not come in a second later. */
+  const shownAfter = !resolveChecked ? (!prefs.openResolve ? 'files' : prefs.oneClick ? 'project' : 'open') : afterMode;
   const edition = resolve?.studio === true ? ' · Studio' : resolve?.studio === false ? ' · Free' : '';
 
   // ── Numbers for the cards: the length, timecodes in Resolve, the tracks it gets.
@@ -863,11 +865,11 @@ export const DavinciExportWindow: React.FC<{
   );
 
   const afterNote =
-    afterMode === 'project'
+    shownAfter === 'project'
       ? freeBridgeOffered
         ? 'Free Resolve: Dhvani runs its script from Workspace › Scripts. Your open project is saved first. Beta.'
         : 'Resolve Studio: needs Preferences › System › General › External scripting using: Local. Beta.'
-      : afterMode === 'open'
+      : shownAfter === 'open'
         ? 'Then File › Import › Timeline in Resolve.'
         : 'The files only; import them yourself.';
   const after3 = [
@@ -888,7 +890,7 @@ export const DavinciExportWindow: React.FC<{
     : !prefs.resolveFolder
       ? 'Open the folder you want in Resolve first'
       : pmFolders?.folders.includes(prefs.resolveFolder)
-        ? undefined
+        ? '\u00a0' // its line stays
         : "New: made in Resolve's Project Manager";
   const afterView = (
     <Group title="After export">
@@ -896,12 +898,12 @@ export const DavinciExportWindow: React.FC<{
         <Row name="Then">
           <Pick
             label="After export"
-            value={afterMode}
+            value={shownAfter}
             onChange={(v) => set(v === 'files' ? { openResolve: false } : v === 'open' ? { openResolve: true, oneClick: false } : { openResolve: true, oneClick: true })}
             options={after3}
           />
         </Row>
-        {afterMode === 'project' && (
+        {shownAfter === 'project' && (
           <>
             <Row name="Open page" hint={page === 'fairlight' ? 'Use separate tracks for mixing. Dolby Atmos mastering requires Resolve Studio.' : undefined}>
               <Pick label="Page to open in Resolve" value={page} onChange={(v) => setPage(v as ResolvePage)} menuWidth={160} options={RESOLVE_PAGES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} />
@@ -965,7 +967,7 @@ export const DavinciExportWindow: React.FC<{
         <Row name="Write over the same files" title={prefs.sameFiles ? 'Export again writes over the same files. Same names, so Resolve keeps its links.' : 'Each export gets a new folder beside this one.'}>
           <Switch label="Export again writes over the same files" on={prefs.sameFiles} onChange={(sameFiles) => set({ sameFiles })} />
         </Row>
-        {prefs.timeline && afterMode !== 'project' && (
+        {prefs.timeline && shownAfter !== 'project' && (
           <Row name="Copy the timeline's path">
             <Switch label="Copy the timeline's path" on={prefs.copyPath} onChange={(copyPath) => set({ copyPath })} />
           </Row>

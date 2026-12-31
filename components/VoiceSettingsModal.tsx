@@ -688,7 +688,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
 
             {usingVoiceOwnSettings ? (
               <div className="flex flex-col gap-3">
-              <p className="text-[12.5px] text-slate-400 px-3 py-2.5 rounded-[11px] border border-edge">
+              <p className="min-h-[60px] text-[12.5px] text-slate-400 px-3 py-2.5 rounded-[11px] border border-edge">
                 {voiceOwnSettings
                   ? `Using the saved settings: stability ${(voiceOwnSettings.stability ?? 0.5).toFixed(2)}, similarity ${(
                       voiceOwnSettings.similarity_boost ?? 0.75

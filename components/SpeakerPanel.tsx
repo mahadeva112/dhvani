@@ -8,6 +8,7 @@ import { endingVoice } from '../server/lib/endingVoices.js';
 import type { VoiceRateState } from '../services/voiceRate';
 import { PLAYHEAD_RED } from './TimelineControls';
 import { Select } from './Select';
+import { AnchoredPopover } from './AnchoredPopover';
 import { SpeakerName, speakerShortName } from './SpeakerName';
 
 /**
@@ -433,6 +434,65 @@ export const SpeakerPicker: React.FC<{
   );
 };
 
+/**
+ * A cue whose voice fits another speaker better: a small mark after its words
+ * that opens the note. The voices are compared behind the page, so the mark
+ * comes by itself and takes no room.
+ */
+const VoiceMark: React.FC<{
+  voice: { match: number; suggested: string };
+  current: string;
+  onHear?: () => void;
+  onAccept?: (speaker: string) => void;
+  onKeep?: () => void;
+}> = ({ voice, current, onHear, onAccept, onKeep }) => {
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const says = `This sounds more like ${voice.suggested} than ${current} (${voice.match}% match to ${current}).`;
+  return (
+    <span className="relative inline-block w-0 h-[1em] align-middle">
+      <button
+        ref={setButton}
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        aria-expanded={open}
+        aria-label={says}
+        title={says}
+        className="absolute left-1 top-1/2 -translate-y-1/2 z-10 w-5 h-5 grid place-items-center rounded-md bg-slate-900 text-amber-300 hover:bg-slate-800 cursor-default"
+      >
+        <AlertTriangle className="w-3.5 h-3.5" />
+      </button>
+      {open && (
+        <AnchoredPopover anchor={button} onClose={() => setOpen(false)} width={340} height={160} fitContent label="Who says this line">
+          <div className="p-3 text-[12px] text-amber-200">
+            <p>{says}</p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {onHear && (
+                <button type="button" onClick={onHear} className="flex items-center gap-1 h-6 px-2 rounded-md border border-amber-900/70 hover:bg-amber-900/30 cursor-default">
+                  <Play className="w-3 h-3 fill-current" /> Hear
+                </button>
+              )}
+              {onAccept && (
+                <button type="button" onClick={() => (setOpen(false), onAccept(voice.suggested))} className="flex items-center gap-1 h-6 px-2 rounded-md border border-slate-700 text-slate-100 hover:bg-slate-800 cursor-default">
+                  <Check className="w-3 h-3" /> Make it {voice.suggested}
+                </button>
+              )}
+              {onKeep && (
+                <button type="button" onClick={() => (setOpen(false), onKeep())} className="h-6 px-2 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 cursor-default">
+                  Keep {current}
+                </button>
+              )}
+            </div>
+          </div>
+        </AnchoredPopover>
+      )}
+    </span>
+  );
+};
+
 /** Under a cue: a probable labelling slip to fix or keep, and an overlap the dub will keep. */
 export const SpeakerCueNotes: React.FC<{
   slip?: SpeakerSlip;
@@ -451,31 +511,7 @@ export const SpeakerCueNotes: React.FC<{
         Starts {overlap.seconds.toFixed(1)} s before {overlap.speaker} finishes. A synced dub keeps this overlap.
       </p>
     )}
-    {voice && !slip && (
-      <div className="mt-2 rounded-lg border border-amber-900/70 bg-amber-950/30 px-2.5 py-2 text-[11.5px] text-amber-200">
-        <p className="flex items-start gap-1.5">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-px" />
-          This sounds more like {voice.suggested} than {current} ({voice.match}% match to {current}).
-        </p>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {onHear && (
-            <button type="button" onClick={onHear} className="flex items-center gap-1 h-6 px-2 rounded-md border border-amber-900/70 hover:bg-amber-900/30 cursor-default">
-              <Play className="w-3 h-3 fill-current" /> Hear
-            </button>
-          )}
-          {onAccept && (
-            <button type="button" onClick={() => onAccept(voice.suggested)} className="flex items-center gap-1 h-6 px-2 rounded-md border border-slate-700 text-slate-100 hover:bg-slate-800 cursor-default">
-              <Check className="w-3 h-3" /> Make it {voice.suggested}
-            </button>
-          )}
-          {onKeep && (
-            <button type="button" onClick={onKeep} className="h-6 px-2 rounded-md border border-slate-700 text-slate-300 hover:bg-slate-800 cursor-default">
-              Keep {current}
-            </button>
-          )}
-        </div>
-      </div>
-    )}
+    {voice && !slip && <VoiceMark voice={voice} current={current} onHear={onHear} onAccept={onAccept} onKeep={onKeep} />}
     {slip && (
       <div className="mt-2 rounded-lg border border-amber-900/70 bg-amber-950/30 px-2.5 py-2 text-[11.5px] text-amber-200">
         <p className="flex items-start gap-1.5">

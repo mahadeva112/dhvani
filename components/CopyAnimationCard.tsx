@@ -311,6 +311,8 @@ export const CopyAnimationCard: React.FC<{
               </button>
             )}
           </div>
+          {/* The room of the five it finds, kept while it watches: the words under it stay */}
+          <div className={watching ? 'min-h-[156px]' : undefined}>
           {matches.length ? (
             <div role="listbox" aria-label="Animations that move like it" className="flex flex-col gap-1">
               {matches.map((m) => {
@@ -343,6 +345,7 @@ export const CopyAnimationCard: React.FC<{
           ) : (
             !watching && <p className="text-[11px] text-slate-500">It shows at once (no animation was seen). A cut is copied as a cut.</p>
           )}
+          </div>
           {picked && picked.score > 0 && picked.score < 60 && <p className="text-[11px] text-amber-300">Close, not the same: none of Video edit's animations moves quite like it.</p>}
           {find.look && (
             <p className="text-[11px] text-slate-500 flex items-center gap-1.5">

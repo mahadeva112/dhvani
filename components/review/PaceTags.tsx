@@ -556,12 +556,24 @@ const ScriptText: React.FC<{ text: string }> = ({ text }) => (
  * failure, why and Start again. Hidden once every line is heard.
  */
 const HearBar: React.FC<{ prep: ExpressionPrepView }> = ({ prep }) => {
-  if (prep.state === 'ready' || prep.state === 'no-audio') return null;
+  // Shown once, it keeps its place to the end: the lines under it stay where they are when the last is heard.
+  const [shown, setShown] = useState(false);
+  const quiet = prep.state === 'ready' || prep.state === 'no-audio';
+  useEffect(() => {
+    if (!quiet) setShown(true);
+  }, [quiet]);
+  if (prep.state === 'no-audio' || (quiet && !shown)) return null;
+  if (quiet)
+    return (
+      <div className="mx-3 mt-2.5 min-h-[54px] flex items-center gap-2 rounded-lg border border-edge bg-slate-950/60 px-3 py-2 text-[12px] text-slate-300" role="status">
+        <Check className="w-3.5 h-3.5 shrink-0 text-emerald-300" /> Tags ready
+      </div>
+    );
   const heard = prep.lines - prep.linesLeft;
   const pct = prep.lines ? Math.round((heard / prep.lines) * 100) : 0;
   if (prep.state === 'listening') {
     return (
-      <div className="mx-3 mt-2.5 grid gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/[0.07] px-3 py-2 text-[12px] text-indigo-100" role="status">
+      <div className="mx-3 mt-2.5 min-h-[54px] grid content-center gap-1.5 rounded-lg border border-indigo-500/30 bg-indigo-500/[0.07] px-3 py-2 text-[12px] text-indigo-100" role="status">
         <div className="flex items-center gap-2">
           <span className="w-3.5 h-3.5 rounded-full border-2 border-indigo-400/30 border-t-indigo-300 animate-spin" aria-hidden="true" />
           <span className="flex-1">Hearing the original · <span className="font-mono tabular-nums">{heard}/{prep.lines}</span> lines</span>
@@ -585,7 +597,7 @@ const HearBar: React.FC<{ prep: ExpressionPrepView }> = ({ prep }) => {
           ? `Tag rules updated · ${prep.linesLeft} ${prep.linesLeft === 1 ? 'line' : 'lines'} to hear again`
           : `${prep.linesLeft} ${prep.linesLeft === 1 ? 'line' : 'lines'} not heard yet${prep.someHeard ? ' (changed since)' : ''}`;
   return (
-    <div className={`mx-3 mt-2.5 flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px] ${prep.state === 'failed' ? 'border-rose-500/30 bg-rose-500/[0.06] text-rose-200' : 'border-edge bg-slate-950/60 text-slate-300'}`}>
+    <div className={`mx-3 mt-2.5 min-h-[54px] flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px] ${prep.state === 'failed' ? 'border-rose-500/30 bg-rose-500/[0.06] text-rose-200' : 'border-edge bg-slate-950/60 text-slate-300'}`}>
       <Ear className="w-3.5 h-3.5 shrink-0 text-indigo-300" />
       <span className="flex-1 min-w-0">
         {note}

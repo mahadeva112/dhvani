@@ -117,7 +117,8 @@ export function HistoryMenu({
           <>
             <History className="w-3.5 h-3.5" />
             {iconOnly ? null : ' History'}
-            {count > 0 && <span className="font-mono text-[10.5px] text-slate-500 tabular-nums">{count}</span>}
+            {/* Room for four figures (the history keeps 1000 steps) from the start: a longer count moves no button beside it */}
+            <span className="font-mono text-[10.5px] text-slate-500 tabular-nums min-w-[4ch] text-center">{count}</span>
             <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
           </>
         )}

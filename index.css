@@ -519,10 +519,15 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 @media (max-width: 1180px) {
   .ve-pro > header.grid { display: flex; }
   .ve-pro > header.grid > div:nth-child(2) { flex: 1 1 0; min-width: 0; }
-  .ve-pro .ve-bar.grid { display: flex; flex-wrap: wrap; gap: 4px; }
-  .ve-pro .ve-bar .ve-slider { width: 56px; } /* so the zoom stays on the tools' row down to the smallest window */
-  .ve-pro .ve-bar.grid > :last-child { margin-left: auto; }
 }
+/* The timeline's bar by its own width (SyncEditTimeline, barTight): one row as long as it can be, the slider giving way first (2026-12-31). */
+.ve-pro .ve-bar.grid[data-tight] { display: flex; gap: 2px; }
+.ve-pro .ve-bar.grid[data-tight] > * { min-width: 0; }
+.ve-pro .ve-bar.grid[data-tight] > .contents > * { flex: none; }
+.ve-pro .ve-bar.grid[data-tight] > :last-child { margin-left: auto; }
+.ve-pro .ve-bar[data-tight] .ve-slider { width: 56px; min-width: 20px; flex: 0 1 56px; }
+.ve-pro .ve-bar.grid[data-tight="2"] { flex-wrap: wrap; }
+.ve-pro .ve-bar.grid[data-tight="2"] > .contents > :nth-child(2) { order: 1; flex-basis: 100%; }
 
 /* Resolve's layout in the app's own colours (2026-12-10, user: "colour app er sathe thik kore dao"): heads on the app's
    panel colour split by its edge lines. Since Mock E (2026-12-18) badges are grey and the timecode large, as Video edit's. */
@@ -576,7 +581,9 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 .ai-smooth { overflow: hidden; border-radius: 16.5px; box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 22px rgba(224,138,106,.18); }
 
 /* An AI app's line over Video edit's timeline (AiWorkParts, Mock A): in a narrow window its lesser buttons go first */
-.ai-bar { container-type: inline-size; z-index: 50; background: #2b211f; border-top: 1px solid #000; }
+.ai-bar { container-type: inline-size; }
+/* In the status bar's height; what opens from it keeps its own */
+.ai-bar > button, .ai-bar > div > button { height: 22px; padding-inline: 8px; }
 @container (max-width: 860px) { .ai-wide { display: none; } }
 /* The picture goes where the AI app works until the user takes it */
 [data-ai-follow]::after { content: ''; position: absolute; inset: 0; z-index: 35; border: 1.5px solid #e08a6a; pointer-events: none; }

@@ -1220,8 +1220,8 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                         </p>
 
                         {prog && (
-                          <div className="flex flex-col gap-1.5" role="status" aria-live="polite">
-                            <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                          <div className="h-[30px] flex flex-col justify-center gap-1.5" role="status" aria-live="polite">
+                            <div className="shrink-0 h-1.5 rounded-full bg-slate-800 overflow-hidden">
                               {prog.fraction === null ? (
                                 <div className="h-full w-1/3 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 animate-[dubsweep_1.4s_ease-in-out_infinite]" />
                               ) : (
@@ -1231,7 +1231,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                                 />
                               )}
                             </div>
-                            <span className="text-[11px] text-slate-400">{prog.label}</span>
+                            <span className="text-[11px] leading-[14px] text-slate-400 truncate">{prog.label}</span>
                           </div>
                         )}
 
@@ -1248,8 +1248,9 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                         )}
                         {take.status === 'cancelled' && <p className="text-[11.5px] text-slate-500">Cancelled.</p>}
 
-                        {take.status === 'done' && (
-                          <div className="flex flex-wrap gap-1.5">
+                        {/* There while it is read too, not yet to press: coming in at the end, they pushed the takes below */}
+                        {(take.status === 'done' || take.status === 'running') && (
+                          <div className={`flex flex-wrap gap-1.5 ${take.status === 'running' ? 'opacity-40 pointer-events-none' : ''}`} inert={take.status === 'running'}>
                             <button type="button" onClick={() => downloadTake(take)} className={smallButton}>
                               <Download className="w-3.5 h-3.5" /> .{take.blob ? audioFileExtension(take.blob) : 'mp3'}
                             </button>
@@ -1264,7 +1265,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                                 <Film className="w-3.5 h-3.5" /> Use as the dub
                               </button>
                             )}
-                            {take.seed !== undefined && (
+                            {(take.seed !== undefined || (take.status === 'running' && take.engine !== 'cartesia')) && (
                               <button
                                 type="button"
                                 onClick={() => setEl({ seed: take.seed!, seedLocked: true })}

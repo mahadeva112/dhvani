@@ -23,6 +23,7 @@ import { Select } from './Select';
 import { MyStyleWindow } from './StoryWindows';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { exportCatalog, type AppMemory } from './useAppMemory';
+import { StableLabel } from './StableLabel';
 
 /*
  * Tools and settings › Memory (Mock A, 2026-12-25, docs/app-memory-mock.html):
@@ -346,8 +347,14 @@ export const MemoryWindow: React.FC<{ memory: AppMemory; voices: Voice[]; onClos
         footer={
           <>
             <Switch on={memory.on} onChange={(on) => save((now) => ({ ...now, on }))} label="Use the memory" />
-            <span className="flex-1 min-w-0 text-[12.5px] text-slate-400">
-              <span className="text-slate-200">{memory.on ? 'Used in new work.' : 'Off: nothing is used, noted or asked.'}</span> Kept on this computer.
+            <span role="status" className="flex-1 min-w-0 text-[12.5px] text-slate-400">
+              {note && !told ? (
+                <span className="text-emerald-300">{note}</span>
+              ) : (
+                <>
+                  <span className="text-slate-200">{memory.on ? 'Used in new work.' : 'Off: nothing is used, noted or asked.'}</span> Kept on this computer.
+                </>
+              )}
             </span>
             <input ref={file} type="file" accept=".json,application/json" hidden onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ''; }} />
             <button type="button" onClick={() => file.current?.click()} title="Add a colleague’s memory beside yours" className={toolSecondaryButton}>
@@ -381,8 +388,12 @@ export const MemoryWindow: React.FC<{ memory: AppMemory; voices: Voice[]; onClos
               className="flex-1 min-w-0 h-9 rounded-lg border border-slate-700 bg-slate-950/70 px-3 text-[13px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
             />
             <button type="submit" disabled={!say.trim() || busy} title="Uses your AI key; nothing is kept before you say yes" className={toolPrimaryButton}>
-              {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-              {busy ? 'Reading…' : 'Remember'}
+              <StableLabel at={busy ? 1 : 0} className="gap-2">
+                <>Remember</>
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> Reading…
+                </>
+              </StableLabel>
             </button>
           </form>
           {told ? (
@@ -452,11 +463,6 @@ export const MemoryWindow: React.FC<{ memory: AppMemory; voices: Voice[]; onClos
                 ))}
               </div>
             )
-          )}
-          {note && !told && (
-            <p role="status" className="text-[12px] text-emerald-300">
-              {note}
-            </p>
           )}
         </div>
         <div className={`flex-1 min-h-0 grid grid-cols-[13rem_minmax(0,1fr)] ${memory.on ? '' : 'opacity-60'}`}>

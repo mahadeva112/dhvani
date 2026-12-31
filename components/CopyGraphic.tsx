@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Columns2, Download, Eye, EyeOff, Loader2, Pause, Play, Repeat, RotateCcw, ScanSearch, Spline, SquareDashedMousePointer, StepBack, StepForward, X } from 'lucide-react';
+import { StableLabel } from './StableLabel';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented } from './InspectorCard';
 import { ColorPicker } from './ColorPicker';
 import { PopupMenu } from './VideoInsertLane';
@@ -336,9 +337,11 @@ export const CopyGraphicPanel: React.FC<{ copy: CopyGraphicState; source: Screen
             <Select value={source.value} onChange={source.onChange} size="sm" ariaLabel="Which video to copy from" className="flex-1 min-w-0" options={source.options} />
           </InspectorRow>
           {source.options.length < 2 && <p className="text-[11px] text-slate-500">To copy from another video, bring it into Media first. It is only looked at: never on the timeline nor in the MP4.</p>}
-          {list.length > 0 && (
+          {(list.length > 0 || looking) && (
             <InspectorRow label="Animation">
               <Select
+                disabled={list.length === 0}
+                placeholder="…"
                 value={entry?.key ?? ''}
                 onChange={copy.open}
                 size="sm"
@@ -606,7 +609,7 @@ export const CopyGraphicInspector: React.FC<{ copy: CopyGraphicState }> = ({ cop
               />
               <div className="flex items-center gap-1 flex-wrap">
                 <button type="button" className={smallButton} disabled={Boolean(copy.translating)} onClick={() => void copy.automatic(l)} title="Translates every text of this animation, only now that you ask. Typing makes them yours">
-                  {copy.translating === l && <Loader2 className="w-3 h-3 animate-spin" />} Automatic, all texts
+                  <StableLabel at={copy.translating === l ? 1 : 0} className="gap-1.5">{['Automatic, all texts', <React.Fragment key="busy"><Loader2 className="w-3 h-3 animate-spin" /> Automatic…</React.Fragment>]}</StableLabel>
                 </button>
                 <button type="button" className={smallButton} onClick={() => copy.change((g) => ({ ...g, words: { ...g.words, [l]: Object.fromEntries(g.parts.filter((p) => p.kind === 'text').map((p) => [p.id, g.words[l]?.[p.id]?.trim() ? g.words[l][p.id] : (p.text ?? '')])) } }))} title="Fills the empty ones with the reference's own words">
                   As the reference

@@ -309,7 +309,8 @@ export const SavedCastMenu: React.FC<{
 
   return (
     <div ref={box} className="relative flex items-center gap-2 min-w-0">
-      {note && <span className="text-[10.5px] text-slate-400 truncate">{note}</span>}
+      {/* Under the button, over what is there: it goes by itself after a moment. */}
+      {note && !open && <span role="status" className="absolute right-0 top-7 z-30 max-w-[20rem] w-max rounded-md border border-edge bg-slate-950 px-2 py-1 text-[11px] text-slate-300 shadow-xl shadow-black/50 pointer-events-none">{note}</span>}
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}

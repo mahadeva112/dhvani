@@ -188,7 +188,7 @@ export const LinesView: React.FC<{
               className={`h-[26px] px-2.5 rounded-md text-[12px] cursor-default ${filter === id ? 'bg-slate-800 text-slate-100 font-semibold' : 'text-slate-400 hover:text-slate-100'}`}
             >
               {label}
-              <span className={`ml-1.5 font-normal tabular-nums ${id === 'check' && counts.check > 0 ? 'text-amber-300' : 'text-slate-500'}`}>{counts[id]}</span>
+              <span className={`ml-1.5 inline-block min-w-[3ch] text-left font-normal tabular-nums ${id === 'check' && counts.check > 0 ? 'text-amber-300' : 'text-slate-500'}`}>{counts[id]}</span>
             </button>
           ))}
         </div>
@@ -210,7 +210,7 @@ export const LinesView: React.FC<{
               role="listitem"
               aria-current={isCurrent || undefined}
               onClick={() => onCurrent(l.key)}
-              className={`group h-11 px-2.5 grid items-center gap-3 rounded-[9px] grid-cols-[17px_2rem_2.75rem_4.5rem_minmax(0,1fr)_3rem_minmax(6.5rem,max-content)] xl:grid-cols-[17px_2rem_3rem_7rem_minmax(0,1fr)_3rem_minmax(11rem,max-content)] ${isCurrent ? 'bg-indigo-950' : 'hover:bg-white/[0.03]'}`}
+              className={`group h-11 px-2.5 grid items-center gap-3 rounded-[9px] grid-cols-[17px_2rem_2.75rem_4.5rem_minmax(0,1fr)_3rem_12rem] xl:grid-cols-[17px_2rem_3rem_7rem_minmax(0,1fr)_3rem_12rem] ${isCurrent ? 'bg-indigo-950' : 'hover:bg-white/[0.03]'}`}
             >
               <Tick state={can && picked.has(l.key)} label={`Line ${l.number}`} disabled={!can || running} title={can ? undefined : `Pick a voice for ${l.speaker} first`} onClick={(e) => tick(l.key, e.shiftKey)} />
               <span className="text-[12px] text-slate-500 tabular-nums">{l.number}</span>

@@ -103,6 +103,15 @@ export const smallerVideoParts = ({
       ),
       below: (
         <p className="-mt-2 px-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-500" role="status">
+          <span className="inline-flex items-center gap-1">
+            <Lock className="w-3.5 h-3.5" />
+            Sound copied as it is
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <HardDrive className="w-3.5 h-3.5" />
+            {copy.mode === 'adding' ? 'Only the small copy will be saved in Dhvani' : 'The video stays as it is until the copy is ready'}
+          </span>
+          {/* Last, as they come in part-way */}
           {job.audioBuffer && (
             <span className="inline-flex items-center gap-1 text-emerald-300/90">
               <Check className="w-3.5 h-3.5" />
@@ -115,14 +124,6 @@ export const smallerVideoParts = ({
               {run.encoder === 'Processor' ? 'Made on the processor' : `${run.encoder} encoder`}
             </span>
           )}
-          <span className="inline-flex items-center gap-1">
-            <Lock className="w-3.5 h-3.5" />
-            Sound copied as it is
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <HardDrive className="w-3.5 h-3.5" />
-            {copy.mode === 'adding' ? 'Only the small copy will be saved in Dhvani' : 'The video stays as it is until the copy is ready'}
-          </span>
         </p>
       ),
     };

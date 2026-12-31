@@ -702,23 +702,21 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
   // About a second of looking per 15 s of video at one frame a second, as measured on a laptop.
   const minutes = Math.max(1, Math.round((screen.duration / state.step / 15 / 60) * 1.2));
 
+  /** What it is doing or did, said in the place of the line on how far it has looked: a line of its own pushed the list. */
+  const said = busy ? (
+    <span role="status" className="min-w-0 flex items-center gap-1 text-slate-300">
+      <Loader2 className="w-3 h-3 shrink-0 animate-spin" /> <span className="min-w-0 truncate" title={busy}>{busy}</span>
+    </span>
+  ) : note ? (
+    <span role="status" className={`min-w-0 truncate ${note.ok ? 'text-emerald-300' : 'text-rose-300'}`} title={note.text}>{note.text}</span>
+  ) : null;
+
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2.5">
       <div className="flex items-center gap-2">
         {/* The panel's head says Screen text (2026-12-19): not again here */}
         {state.finds.length > 0 && <span className="h-5 px-2 rounded-full bg-indigo-500/15 text-indigo-200 text-[11px] leading-5 tabular-nums">{perGroup.motion + perGroup.srt} found</span>}
         <span className="flex-1" />
-        {state.finds.length > 0 && (
-          <button
-            type="button"
-            onClick={() => screen.setBoxes(!screen.boxes)}
-            aria-pressed={screen.boxes}
-            title={screen.boxes ? 'Boxes on the picture show where each text is: click to hide them' : 'Show where each text is as a box on the picture'}
-            className={`h-6 px-2 rounded-md text-[11.5px] flex items-center gap-1.5 cursor-default ${screen.boxes ? 'text-slate-200 bg-white/[0.06]' : 'text-slate-500 hover:text-white hover:bg-white/5'}`}
-          >
-            <SquareDashed className="w-3.5 h-3.5" /> Boxes
-          </button>
-        )}
         {counts.applied > 0 && (
           <button
             type="button"
@@ -728,6 +726,17 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
           >
             {screen.before ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             {screen.before ? 'Before' : 'After'}
+          </button>
+        )}
+        {state.finds.length > 0 && (
+          <button
+            type="button"
+            onClick={() => screen.setBoxes(!screen.boxes)}
+            aria-pressed={screen.boxes}
+            title={screen.boxes ? 'Boxes on the picture show where each text is: click to hide them' : 'Show where each text is as a box on the picture'}
+            className={`h-6 px-2 rounded-md text-[11.5px] flex items-center gap-1.5 cursor-default ${screen.boxes ? 'text-slate-200 bg-white/[0.06]' : 'text-slate-500 hover:text-white hover:bg-white/5'}`}
+          >
+            <SquareDashed className="w-3.5 h-3.5" /> Boxes
           </button>
         )}
       </div>
@@ -772,10 +781,10 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
           <div className="flex items-center gap-2">
             {running ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-300" />
-                <span>
+                <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-violet-300" />
+                {said ?? <span>
                   Looking… <span className="font-mono tabular-nums">{clockText(state.scannedTo)} / {clockText(screen.duration)}</span>
-                </span>
+                </span>}
                 <span className="flex-1" />
                 <button type="button" onClick={screen.stopFinding} className="h-6 px-2 rounded-md text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default">
                   <Square className="w-3 h-3" /> Stop
@@ -783,8 +792,8 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
               </>
             ) : (
               <>
-                <span>{state.done ? 'Looked at the whole video.' : state.scannedTo > 0 ? `Looked up to ${clockText(state.scannedTo)}.` : 'Only boxes you drew.'}</span>
-                {measuring > 0 && <span className="text-slate-500">Measuring {measuring}…</span>}
+                {said ?? <span>{state.done ? 'Looked at the whole video.' : state.scannedTo > 0 ? `Looked up to ${clockText(state.scannedTo)}.` : 'Only boxes you drew.'}</span>}
+                {!said && measuring > 0 && <span className="text-slate-500">Measuring {measuring}…</span>}
                 <span className="flex-1" />
                 <button
                   type="button"
@@ -798,15 +807,14 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
               </>
             )}
           </div>
-          {(running || !state.done) && (
-            <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
-              <div className="h-full bg-violet-500 transition-[width]" style={{ width: `${share * 100}%` }} />
-            </div>
-          )}
+          {/* Its place is kept once it is done, so the list does not jump up */}
+          <div className={`h-1 rounded-full bg-slate-800 overflow-hidden ${running || !state.done ? '' : 'invisible'}`}>
+            <div className="h-full bg-violet-500 transition-[width]" style={{ width: `${share * 100}%` }} />
+          </div>
         </div>
       )}
 
-      {note && <p className={`text-[11.5px] ${note.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{note.text}</p>}
+      {neverLooked && note && <p className={`text-[11.5px] ${note.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{note.text}</p>}
       {screen.dropped && (
         <div className="flex items-center gap-2 text-[11.5px] text-slate-400">
           <span className="truncate">{screen.dropped.length > 1 ? `Deleted ${screen.dropped.length} texts.` : `Deleted "${screen.dropped[0].text.replace(/\n/g, ' / ')}".`}</span>
@@ -864,17 +872,15 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
             >
               <ReplaceAll className="w-3.5 h-3.5" /> Apply all ready ({ready.length})
             </button>
-            {empty.length > 0 && (
-              <button
+            <button
                 type="button"
-                disabled={Boolean(busy)}
+                disabled={Boolean(busy) || !empty.length}
                 onClick={() => void screen.translate(empty)}
                 title="Translate the texts your script does not have (only these, only now)"
                 className="h-7 px-2.5 rounded-lg border border-edge text-[12px] text-slate-200 hover:text-white hover:bg-white/5 disabled:opacity-40 flex items-center gap-1.5 cursor-default"
               >
                 <Languages className="w-3.5 h-3.5" /> Translate empty ({empty.length})
               </button>
-            )}
             <button
               type="button"
               disabled={!brollList.length || Boolean(screen.broll)}
@@ -885,11 +891,6 @@ export const ScreenTextPanel: React.FC<{ screen: ScreenText; source?: ScreenSour
             >
               <Clapperboard className="w-3.5 h-3.5" /> B-roll ({brollList.length})
             </button>
-            {busy && (
-              <span className="text-[11.5px] text-slate-400 flex items-center gap-1">
-                <Loader2 className="w-3 h-3 animate-spin" /> {busy}
-              </span>
-            )}
           </div>}
           {!reference && (brollOpen || screen.broll) && (
             <div className="rounded-xl border border-edge p-3 flex flex-col gap-2.5 text-[12px]">
@@ -1216,22 +1217,23 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
             {s === 'applied' && find.motionSet && <p className="text-[11px] text-slate-500">Press Apply again to use it.</p>}
           </>
         ) : (
-          <p className="text-[11.5px] text-slate-500 flex items-center gap-1.5">
-            <Loader2 className="w-3 h-3 animate-spin" /> Measuring how it comes in and goes…
-          </p>
+          // Both rows from the start, so Hide old text and Apply stay when the measuring ends.
+          (['In', 'Out'] as const).map((side) => (
+            <InspectorRow key={side} label={side}>
+              <Select size="sm" disabled value="" onChange={() => {}} options={[]} placeholder={side === 'In' ? 'Measuring how it comes in and goes…' : '…'} ariaLabel={side} className="min-w-0 flex-1" />
+            </InspectorRow>
+          ))
         )}
       </InspectorCard>
 
-      {look && (
-        <InspectorCard icon={Palette} title="Look (matched)">
+      <InspectorCard icon={Palette} title="Look (matched)">
           <InspectorRow label="Text">
-            <ColorPicker value={look.textColor} onChange={(c) => setColor('textColor', c)} label="Text colour" />
+            <span className={look ? '' : 'invisible'}><ColorPicker value={look?.textColor ?? '#ffffff'} onChange={(c) => setColor('textColor', c)} label="Text colour" /></span>
           </InspectorRow>
           <InspectorRow label="Band">
-            <ColorPicker value={look.bandColor} onChange={(c) => setColor('bandColor', c)} label="Band colour" />
+            <span className={look ? '' : 'invisible'}><ColorPicker value={look?.bandColor ?? '#000000'} onChange={(c) => setColor('bandColor', c)} label="Band colour" /></span>
           </InspectorRow>
-        </InspectorCard>
-      )}
+      </InspectorCard>
 
       <InspectorCard icon={Eraser} title="Hide old text">
         <Segmented<CoverKind> value={cover} options={[['band', 'Band'], ['plate', 'Clean plate']]} onChange={(v) => screen.patchFind(find.id, { cover: v })} label="How old text is hidden" />
@@ -1243,6 +1245,14 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
       </InspectorCard>
 
       <div className="flex items-center gap-1.5 flex-wrap">
+        <button
+          type="button"
+          disabled={!find.replace.trim() || Boolean(screen.busy)}
+          onClick={() => void screen.apply([find])}
+          className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:hover:bg-violet-600 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
+        >
+          <Check className="w-3.5 h-3.5" /> {s === 'applied' ? 'Apply again' : 'Apply'}
+        </button>
         {same.length > 1 && (
           <button
             type="button"
@@ -1253,16 +1263,16 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
             <ReplaceAll className="w-3.5 h-3.5" /> Apply to all {same.length} same
           </button>
         )}
-        <button
-          type="button"
-          disabled={!find.replace.trim() || Boolean(screen.busy)}
-          onClick={() => void screen.apply([find])}
-          className="h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:hover:bg-violet-600 text-[12.5px] font-semibold text-white flex items-center gap-1.5 cursor-default"
-        >
-          <Check className="w-3.5 h-3.5" /> {s === 'applied' ? 'Apply again' : 'Apply'}
-        </button>
       </div>
       <div className="flex items-center gap-1.5 flex-wrap text-[11.5px]">
+        <button
+          type="button"
+          onClick={() => screen.patchFind(find.id, { skipped: !find.skipped })}
+          title={find.skipped ? 'List it again' : 'Leave it as it is and hide it from the list'}
+          className="h-7 px-2 rounded-md text-slate-400 hover:text-white hover:bg-white/5 cursor-default"
+        >
+          {find.skipped ? 'List it again' : 'Leave it'}
+        </button>
         {s === 'applied' && find.textId && (
           <>
             <button type="button" onClick={() => onEditText(find.textId!)} className="h-7 px-2 rounded-md text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1 cursor-default">
@@ -1273,14 +1283,6 @@ export const ScreenTextInspector: React.FC<{ screen: ScreenText; find: ScreenFin
             </button>
           </>
         )}
-        <button
-          type="button"
-          onClick={() => screen.patchFind(find.id, { skipped: !find.skipped })}
-          title={find.skipped ? 'List it again' : 'Leave it as it is and hide it from the list'}
-          className="h-7 px-2 rounded-md text-slate-400 hover:text-white hover:bg-white/5 cursor-default"
-        >
-          {find.skipped ? 'List it again' : 'Leave it'}
-        </button>
       </div>
       {screen.note && <p className={`text-[11.5px] ${screen.note.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{screen.note.text}</p>}
     </div>

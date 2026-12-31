@@ -256,9 +256,10 @@ export const ClickupImportWindow: React.FC<{
               </span>
               {fetch.state === 'running' && !own && <Loader2 className="w-4 h-4 text-violet-300 animate-spin" />}
             </div>
-            {fetch.state === 'running' && !own && (
-              <div className="mt-2.5 h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                <div className="h-full bg-violet-500 transition-[width] duration-500" style={{ width: `${Math.max(3, Math.round(fetch.share * 100))}%` }} />
+            {/* Its place stays when the video is here: the script card under it does not move up */}
+            {!own && (fetch.state === 'running' || fetch.state === 'checking' || video) && (
+              <div className={`mt-2.5 h-1.5 rounded-full bg-slate-800 overflow-hidden ${video ? 'invisible' : ''}`}>
+                <div className="h-full bg-violet-500 transition-[width] duration-500" style={{ width: fetch.state === 'running' ? `${Math.max(3, Math.round(fetch.share * 100))}%` : 0 }} />
               </div>
             )}
             {!own && fetch.state === 'no-tool' && (

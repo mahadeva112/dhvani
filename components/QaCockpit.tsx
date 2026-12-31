@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { FlowArrow } from './FlowArrow';
 import {
   AlertTriangle,
@@ -149,10 +149,15 @@ export const QaCockpit: React.FC<QaCockpitProps> = ({
     return map;
   }, [segments]);
 
-  const visibleFindings = useMemo(
-    () => report.findings.filter((f) => (filter === 'all' ? true : f.severity === filter)),
-    [report.findings, filter]
-  );
+  /** The order the findings were first shown in, for this filter: ones a running check adds come after them, not in between the cards being worked through. */
+  const shownOrder = useRef<{ filter: typeof filter; ids: Map<string, number> }>({ filter, ids: new Map() });
+  const visibleFindings = useMemo(() => {
+    const found = report.findings.filter((f) => (filter === 'all' ? true : f.severity === filter));
+    if (shownOrder.current.filter !== filter || shownOrder.current.ids.size === 0) shownOrder.current = { filter, ids: new Map() };
+    const { ids } = shownOrder.current;
+    for (const f of found) if (!ids.has(f.id)) ids.set(f.id, ids.size);
+    return [...found].sort((a, b) => ids.get(a.id)! - ids.get(b.id)!);
+  }, [report.findings, filter]);
 
   const applyFix = (finding: QaFinding) => {
     if (!finding.fix) return;

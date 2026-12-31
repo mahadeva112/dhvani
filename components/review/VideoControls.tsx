@@ -75,8 +75,8 @@ export function VideoControls(p: Props) {
     el.value = String(t);
     el.style.setProperty('--elapsed', Math.min(100, (100 * t) / p.duration) + '%');
   });
-  /** The picture's width over its height, once the file says. */
-  const [aspect, setAspect] = useState<number | null>(null);
+  /** The picture's width over its height: 16:9, as most are, until the file says, so the column need not change when it does. */
+  const [aspect, setAspect] = useState<number | null>(16 / 9);
   const linesOff = cc === 0;
   // Beside the script, the column is as wide as the picture is at its full height.
   useLayoutEffect(() => {

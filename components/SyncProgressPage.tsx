@@ -369,8 +369,6 @@ export const SyncProgressPage: React.FC<SyncProgressPageProps> = ({
           {leftToVoice !== null && <span>~{clock(leftToVoice)} left</span>}
         </p>
 
-        {fitNote}
-
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
@@ -403,6 +401,9 @@ export const SyncProgressPage: React.FC<SyncProgressPageProps> = ({
             </button>
           )}
         </div>
+
+        {/* Under the buttons: it comes and changes while they are there */}
+        {fitNote}
 
         {showDetails && (
           <div className="rounded-xl border border-edge bg-slate-900/60 px-3.5 py-3 flex flex-col gap-3 text-[12px]">

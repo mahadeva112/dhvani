@@ -15,6 +15,7 @@ import { ColorPicker } from './ColorPicker';
 import { FontSelect } from './FontSelect';
 import { Select } from './Select';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton, toolTextButton } from './ToolWindow';
+import { StableLabel } from './StableLabel';
 
 /*
  * Tools and settings › Formats (2026-12-26, docs/formats-mock.html): a whole
@@ -454,8 +455,12 @@ export const FormatsWindow: React.FC<{
         className={`${field} flex-1 min-w-0 !h-auto py-2 leading-relaxed resize-none`}
       />
       <button type="submit" disabled={!say.trim() || busy} title="Uses your AI key; nothing is kept before you save" className={`${toolPrimaryButton} self-end`}>
-        {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-        {busy ? 'Reading…' : draft ? 'Change' : 'Read it'}
+        <StableLabel at={busy ? 1 : 0} className="gap-2">
+          <>{draft ? 'Change' : 'Read it'}</>
+          <>
+            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> Reading…
+          </>
+        </StableLabel>
       </button>
     </form>
   );
@@ -533,11 +538,6 @@ export const FormatsWindow: React.FC<{
               <input value={draft.uses} maxLength={300} placeholder="প্রশ্নোত্তরের রিল, যেখানে কেউ সদগুরুকে প্রশ্ন করেন" onChange={(e) => setDraft({ ...draft, uses: e.target.value })} className={`${field} h-9 text-[13px]`} />
               <span className="text-[11.5px] text-slate-500">When you give no name, Chat and AI apps pick the format by this. When they are not sure, they ask you.</span>
             </label>
-            {draft.ask && (
-              <p role="status" className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12.5px] leading-relaxed text-amber-200">
-                {draft.ask}
-              </p>
-            )}
             <div className="flex flex-col divide-y divide-slate-800 rounded-xl border border-slate-800">
               {FORMAT_ROWS.map(({ id, label }) => {
                 const on = hasRow(shown, id);
@@ -573,6 +573,12 @@ export const FormatsWindow: React.FC<{
               <FormatPicture parts={shown} tall={tall} language={shown.fonts || shown.fit ? language : undefined} className={tall ? 'h-full max-h-[24rem]' : 'w-full'} />
             </div>
             <Select size="sm" searchable={false} ariaLabel="The preview’s shape" value={tall ? 'tall' : 'wide'} onChange={(v) => setTall(v === 'tall')} options={[{ value: 'wide', label: 'On a wide video' }, { value: 'tall', label: 'On a reel (9:16)' }]} />
+            {/* Its question, over the box it is answered in: at the head of the rows it pushed them all down */}
+            {draft.ask && (
+              <p role="status" className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12.5px] leading-relaxed text-amber-200">
+                {draft.ask}
+              </p>
+            )}
             {sayBox}
           </div>
         </div>

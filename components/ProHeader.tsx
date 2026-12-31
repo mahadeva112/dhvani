@@ -884,7 +884,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               {statusPill && (
                 <>
                   <span className={`hidden ${editing ? '@min-[18rem]:block' : '@min-[30rem]:block'} w-px h-[18px] bg-slate-800 mx-1.5 shrink-0`} />
-                  <span className={`hidden ${editing ? '@min-[18rem]:inline-flex' : '@min-[30rem]:inline-flex'} shrink-0`}>{statusPill}</span>
+                  <span className={`hidden ${editing ? '@min-[18rem]:inline-flex' : '@min-[30rem]:inline-flex'} shrink-0 min-w-[6.25rem]`}>{statusPill}</span>
                 </>
               )}
             </>
@@ -915,14 +915,16 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
               >
                 {s.label}
                 {s.n === 2 && hasCues && s.enabled && !editing && (
-                  <span className="hidden lg:inline font-mono text-[11px] text-slate-500 tabular-nums">{activeJob!.segments.length}</span>
+                  <span className="hidden lg:inline font-mono text-[11px] text-slate-500 tabular-nums min-w-[3ch]">{activeJob!.segments.length}</span>
                 )}
                 {s.n === 3 && hasSync && syncPendingCount > 0 && (
+                  // On the tab's corner, taking no width: it comes and goes with every edit, and the tabs stay put.
                   <span
-                    className="hidden lg:inline font-mono text-[11px] text-amber-300 tabular-nums"
-                    title="Lines changed since the last sync. Sync again to hear them."
+                    className="absolute top-[5px] right-0 min-w-[14px] px-[3px] rounded-full bg-amber-400/15 font-mono text-[10px] leading-[14px] text-center text-amber-300 tabular-nums"
+                    title={`${syncPendingCount} line${syncPendingCount === 1 ? '' : 's'} changed since the last sync. Sync again to hear ${syncPendingCount === 1 ? 'it' : 'them'}.`}
+                    aria-label={`${syncPendingCount} changed`}
                   >
-                    {syncPendingCount} changed
+                    {syncPendingCount > 99 ? '99+' : syncPendingCount}
                   </span>
                 )}
                 {on && <span className="absolute left-2.5 right-2.5 lg:left-3.5 lg:right-3.5 -bottom-px h-[2px] rounded-full bg-indigo-400" aria-hidden="true" />}
@@ -933,10 +935,11 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
 
         {/* Right: update, services, queue, tools, new dub */}
         <div className="flex items-center justify-end gap-1">
+          {/* First, so nothing beside it moves when a job comes or goes */}
+          <span className="flex items-center justify-end gap-1 max-[1180px]:min-w-[30px]">{agentChip}</span>
           {/* The step on screen puts its own buttons here (Review: Back, Translation, Tools), so they take no row of their own */}
           <div id={STEP_HEADER_SLOT_ID} className="contents" />
           {editing && <span className="w-px h-[18px] bg-slate-800 mx-1 shrink-0" aria-hidden="true" />}
-          {agentChip}
           {/* The update window and notices; on Windows also a small chip while an update gets ready, then "Restart for X" (Tools → Check for updates otherwise). Desktop app only; a running dub or sync holds back the restart. */}
           <UpdateControl busy={Boolean(activity)} />
           <AppSizeWindow />
@@ -967,13 +970,14 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
             >
               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${balanceDot}`} />
               {!balanceAsDot && (
-                <span className={`hidden md:inline tabular-nums ${balanceText.endsWith(' left') ? 'font-mono' : ''} ${!servicesOk ? 'text-amber-300' : balanceShare !== null ? shareTone(balanceShare).text : 'text-slate-300'}`}>
+                <span className={`hidden md:inline-block min-w-[4.75rem] text-left tabular-nums ${balanceText.endsWith(' left') ? 'font-mono' : ''} ${!servicesOk ? 'text-amber-300' : balanceShare !== null ? shareTone(balanceShare).text : 'text-slate-300'}`}>
                   {balanceText}
                 </span>
               )}
-              {balanceShare !== null && !editing && (
+              {!editing && (
+                // Its track is there before the balance is known, so nothing moves when it is.
                 <span className="hidden xl:block w-11 h-1 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
-                  <span className={`block h-full rounded-full ${shareTone(balanceShare).bar}`} style={{ width: `${Math.max(4, Math.min(1, balanceShare) * 100)}%` }} />
+                  {balanceShare !== null && <span className={`block h-full rounded-full ${shareTone(balanceShare).bar}`} style={{ width: `${Math.max(4, Math.min(1, balanceShare) * 100)}%` }} />}
                 </span>
               )}
             </button>

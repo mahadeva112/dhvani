@@ -98,7 +98,7 @@ export const BulkTagBar: React.FC<{
           + Tag to all <ChevronDown className="w-3 h-3" />
         </button>
         {add.open && (
-          <div className="absolute z-40 left-0 top-8 w-64 rounded-xl border border-slate-700 bg-slate-950 shadow-2xl p-1.5">
+          <div className="absolute z-40 left-0 bottom-8 w-64 rounded-xl border border-slate-700 bg-slate-950 shadow-2xl p-1.5">
             <input
               autoFocus
               value={query}
@@ -151,7 +151,7 @@ export const BulkTagBar: React.FC<{
           Remove <ChevronDown className="w-3 h-3" />
         </button>
         {remove.open && (
-          <div className="absolute z-40 left-0 top-8 w-60 max-h-72 overflow-y-auto custom-scrollbar rounded-xl border border-slate-700 bg-slate-950 shadow-2xl p-1.5">
+          <div className="absolute z-40 left-0 bottom-8 w-60 max-h-72 overflow-y-auto custom-scrollbar rounded-xl border border-slate-700 bg-slate-950 shadow-2xl p-1.5">
             {tally.map(({ tag, lines: count }) => (
               <button
                 key={tag}

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { exportChannelWavs, makeRenderedTimeline, openInResolveFree, openInResolveStudio, resolveStatus, RESOLVE_PAGES, type ResolvePage } from '../services/davinciExport';
-import { Loader2, Save, TriangleAlert, X } from 'lucide-react';
+import { Check, Loader2, Save, TriangleAlert, X } from 'lucide-react';
 import { ExportPage, flipFile, pickFiles, useExportTicks, type ExportFile } from './ExportNav';
 import { Choice, Group, More, Pick, Row, Switch, Tick } from './ExportParts';
 import { joinPath as archiveJoin, loggedToArchive, prepareArchive, readArchiveStatus, revealInArchive, useArchive } from '../services/archive';
@@ -274,6 +274,9 @@ export const VideoExportWindow: React.FC<{
   // Edit only has no dub to time to the speaker: lip sync never runs.
   const autoDialogue = autoDialogueOn && !editOnly;
   const { status: tools, install: installTools } = useVideoTools();
+  /** Its row, once shown, stays while the window is open: gone when the download is done, it moved what is under it. */
+  const toolsAsked = useRef(false);
+  if (tools && tools.state !== 'ready' && tools.state !== 'unmanaged') toolsAsked.current = true;
   // While the project's archive is on, the video's name and folder are the archive's: it has a place for one.
   const { plan: archivePlan } = useArchive();
   const archiveOutput = archivePlan.active && archivePlan.target ? archivePlan.files.find((f) => f.role === 'output') : undefined;
@@ -594,10 +597,12 @@ export const VideoExportWindow: React.FC<{
               <Switch label="Lip sync" on={autoDialogue} onChange={setAutoDialogue} />
             </Row>
           )}
-          {autoDialogue && tools && tools.state !== 'ready' && tools.state !== 'unmanaged' && (
+          {autoDialogue && tools && tools.state !== 'unmanaged' && (tools.state !== 'ready' || toolsAsked.current) && (
             <Row
               name={
-                tools.state === 'installing'
+                tools.state === 'ready'
+                  ? 'The lip sync tools are ready'
+                  : tools.state === 'installing'
                   ? 'Setting up the lip sync tools…'
                   : tools.state === 'downloading'
                     ? `Downloading the lip sync tools · ${Math.round((tools.progress ?? 0) * 100)}% of ${videoToolsMb(tools)} MB`
@@ -608,6 +613,8 @@ export const VideoExportWindow: React.FC<{
             >
               {tools.state === 'downloading' || tools.state === 'installing' ? (
                 <Loader2 className="w-4 h-4 mr-1.5 animate-spin shrink-0" aria-hidden="true" />
+              ) : tools.state === 'ready' ? (
+                <Check className="w-4 h-4 mr-1.5 text-emerald-300 shrink-0" aria-hidden="true" />
               ) : (
                 <button type="button" onClick={() => void installTools()} className="xw-b small">
                   {tools.state === 'failed' ? 'Retry' : 'Download'}

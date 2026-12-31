@@ -442,9 +442,6 @@ export const DubCheckWindow: React.FC<
                 <span className="flex-1" />
                 {showFit && <FitPill unit={pickedUnit} />}
               </div>
-              {showFit && lineNote(pickedUnit) && (
-                <p className="text-[12px] text-slate-400">{lineNote(pickedUnit)!.replace(/^Line \d+:\s*/, '').replace(/^./, (c) => c.toUpperCase())}.</p>
-              )}
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => onPlayLine(pickedUnit.srcStart, pickedUnit.srcEnd)} className={smallBtn}>
                   <Play className="w-3.5 h-3.5 fill-current" /> Play line
@@ -455,6 +452,12 @@ export const DubCheckWindow: React.FC<
                   </button>
                 )}
               </div>
+              {/* Under the buttons, with a row always kept: following the video, the picked line changes by itself */}
+              {showFit && (
+                <p className="min-h-[18px] text-[12px] text-slate-400">
+                  {lineNote(pickedUnit) && `${lineNote(pickedUnit)!.replace(/^Line \d+:\s*/, '').replace(/^./, (c) => c.toUpperCase())}.`}
+                </p>
+              )}
             </div>
           )}
         </div>

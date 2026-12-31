@@ -1,6 +1,7 @@
 import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Camera, Contrast, Minimize2, Pipette, RotateCcw, Scan, Trash2, Workflow } from 'lucide-react';
+import { FootNote } from './FootNote';
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented } from './InspectorCard';
 import { modeChanged, resetMode, WheelModes, WHEEL_IDS, WheelsOf, type WarperNeeds, type WheelMode } from './GradeWheels';
@@ -585,7 +586,7 @@ export const LookInspector: React.FC<{
     return (
       <>
         <PictureToolCards look={look} onChange={onChange} pickColour={pickColour} picking={picking} />
-        {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
+        {colourNote && <FootNote>{colourNote}</FootNote>}
       </>
     );
   if (part === 'curves')
@@ -716,7 +717,6 @@ export const LookInspector: React.FC<{
       )}
       {grade && <AdjustCard grade={grade} onChange={setGrade} onBalance={onBalance} />}
       {grade && onMatch && <MatchCard onMatch={onMatch} clip={clip} />}
-      {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
       {grade && <CameraCard camera={grade.camera} onChange={(camera) => setGrade({ ...grade, camera })} />}
       {grade && <LutCard lut={grade.lut} onChange={(lut) => setGrade({ ...grade, lut })} />}
       {!clip && (
@@ -750,6 +750,7 @@ export const LookInspector: React.FC<{
       <p className="text-[11px] text-slate-500 leading-snug">The look colours the video and its clips, under the captions and texts. The MP4 has it; DaVinci exports leave it out: save it as a .cube LUT (⋯ over the nodes on the Color page) and put that on the clips there.</p>
       </>
       )}
+      {colourNote && <FootNote>{colourNote}</FootNote>}
     </>
   );
 };
@@ -778,7 +779,7 @@ export const ClipColour: React.FC<{ pickColour?: PickColour; pickInput?: PickCol
       {/* A clip with no look has them too: the first one set makes a grade that changes nothing else. */}
       <PersonCard<ClipLook> look={{ look: 'grade', strength: 1, grade: NEUTRAL_GRADE }} onChange={onChange} />
       <PictureToolCards<ClipLook> look={{ look: 'grade', strength: 1, grade: NEUTRAL_GRADE }} onChange={(look) => (look.fx || look.key) && onChange(look)} pickColour={pickColour} picking={picking} />
-      {colourNote && <p role="status" className="text-[11px] text-slate-400">{colourNote}</p>}
+      {colourNote && <FootNote>{colourNote}</FootNote>}
       </>
     );
   }
@@ -786,8 +787,9 @@ export const ClipColour: React.FC<{ pickColour?: PickColour; pickInput?: PickCol
   const save = ({ look: id, strength, grade, key, fx, versions, version, only, showOnly }: VideoLook) => onChange({ look: id, strength, ...(only && { only, ...(showOnly && { showOnly }) }), ...(grade && { grade }), ...(key && { key }), ...(fx && { fx }), ...(versions && { versions, version }) });
   return (
     <>
-      <LookInspector part="look" clip pickColour={pickColour} pickInput={pickInput} picking={picking} colours={colours} look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} colourNote={colourNote} onChange={save} onDelete={() => onChange(undefined)} />
+      <LookInspector part="look" clip pickColour={pickColour} pickInput={pickInput} picking={picking} colours={colours} look={whole} still={still} playhead={0} length={1} onBalance={onBalance} onMatch={onMatch} onChange={save} onDelete={() => onChange(undefined)} />
       {look.look === 'grade' && <LookInspector part="curves" clip look={whole} still={still} playhead={0} length={1} onChange={save} onDelete={() => onChange(undefined)} />}
+      {colourNote && <FootNote>{colourNote}</FootNote>}
       <button type="button" onClick={() => onChange(undefined)} className="self-start h-7 px-2.5 rounded-md text-[11px] text-slate-300 hover:text-white hover:bg-white/5 flex items-center gap-1.5 cursor-default">
         <Trash2 className="w-3.5 h-3.5" /> No look on this clip
       </button>

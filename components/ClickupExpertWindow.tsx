@@ -467,7 +467,7 @@ export const ClickupExpertWindow: React.FC<{
                   view === v.id ? 'bg-slate-800 text-white font-medium' : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
                 }`}
               >
-                {v.label} <span className="text-[11.5px] text-slate-500 tabular-nums">{tasks ? viewCounts.get(v.id) : ''}</span>
+                {v.label} <span className="min-w-[3ch] text-left text-[11.5px] text-slate-500 tabular-nums">{tasks ? viewCounts.get(v.id) : ''}</span>
               </button>
             ))}
             <span className="flex-1" />
@@ -495,23 +495,24 @@ export const ClickupExpertWindow: React.FC<{
         <div className="flex-1 min-h-0 flex">
           {/* Table */}
           <div className="relative flex-1 min-w-0 flex flex-col">
-            <div ref={tableRef} className="flex-1 min-h-0 overflow-auto [scrollbar-width:thin] flex flex-col">
-              {error && (
-                <div role="alert" className="shrink-0 mx-5 my-3 flex items-center gap-3 rounded-xl border border-amber-400/20 bg-amber-400/[0.05] px-3 py-2.5">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
-                  <span className="min-w-0 flex-1 text-[12.5px] text-slate-300 truncate" title={error}>
-                    {error}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void load(true)}
-                    disabled={loading}
-                    className="shrink-0 h-8 px-3 rounded-lg border border-edge bg-white/[0.03] hover:bg-white/[0.07] text-[12px] font-medium text-slate-200 disabled:opacity-50 cursor-default"
-                  >
-                    {loading ? 'Trying…' : 'Try again'}
-                  </button>
-                </div>
-              )}
+            {/* Over the tasks' foot while there are some: read again behind them, a failure pushed them down */}
+            {error && (
+              <div role="alert" className={`${tasks ? 'absolute z-20 inset-x-5 bottom-3 bg-[#25211a] shadow-xl shadow-black/50' : 'absolute inset-x-5 top-3 bg-amber-400/[0.05]'} flex items-center gap-3 rounded-xl border border-amber-400/20 px-3 py-2.5`}>
+                <AlertTriangle className="w-4 h-4 shrink-0 text-amber-300" />
+                <span className="min-w-0 flex-1 text-[12.5px] text-slate-300 truncate" title={error}>
+                  {error}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void load(true)}
+                  disabled={loading}
+                  className="shrink-0 h-8 px-3 rounded-lg border border-edge bg-white/[0.03] hover:bg-white/[0.07] text-[12px] font-medium text-slate-200 disabled:opacity-50 cursor-default"
+                >
+                  {loading ? 'Trying…' : 'Try again'}
+                </button>
+              </div>
+            )}
+            <div ref={tableRef} className={`flex-1 min-h-0 overflow-auto [scrollbar-width:thin] flex flex-col ${error && tasks ? 'pb-20' : ''}`}>
               {!tasks && !error && <TasksLoading />}
               {tasks && flat.length === 0 && (
                 <TasksEmpty searching={Boolean(query.trim())}>{query.trim() ? `No task matches "${query.trim()}".` : 'Nothing in this view.'}</TasksEmpty>
@@ -1040,12 +1041,6 @@ const FieldsTab: React.FC<{ task: ClickupTask; editKey: number; onChanged: (t: C
           </div>
         );
       })}
-      {saving && (
-        <p className="mt-2 text-[12px] text-slate-400 flex items-center gap-2">
-          <Loader2 className="w-3 h-3 animate-spin" /> Saving to ClickUp…
-        </p>
-      )}
-      {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
       {hidden.length > 0 && (
         <button type="button" onClick={() => setShowEmpty((s) => !s)} className="mt-2 text-[12px] text-slate-400 hover:text-slate-200 cursor-default">
           {showEmpty ? 'Hide' : 'Show'} {hidden.length} empty {hidden.length === 1 ? 'field' : 'fields'}
@@ -1054,6 +1049,13 @@ const FieldsTab: React.FC<{ task: ClickupTask; editKey: number; onChanged: (t: C
       <p className="mt-3 text-[11.5px] text-slate-500 flex items-center gap-1 flex-wrap">
         <Kbd>E</Kbd> edit · <Kbd>Enter</Kbd> saves to ClickUp · <Kbd>Shift</Kbd>+<Kbd>Enter</Kbd> new line · <Kbd>Esc</Kbd> leave
       </p>
+      {/* Last, so that they move nothing */}
+      {saving && (
+        <p className="mt-2 text-[12px] text-slate-400 flex items-center gap-2">
+          <Loader2 className="w-3 h-3 animate-spin" /> Saving to ClickUp…
+        </p>
+      )}
+      {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
     </div>
   );
 };
@@ -1191,8 +1193,10 @@ const LogsTab: React.FC<{ task: ClickupTask; statuses: SelectOption[]; onChanged
         <span className="text-[12px] text-slate-500 shrink-0">And move to</span>
         <Select value={moveTo} onChange={setMoveTo} options={[{ value: KEEP, label: 'Keep the status' }, ...statuses]} size="sm" ariaLabel="And move to" className="flex-1 min-w-0" menuWidth={240} />
       </div>
-      {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
-      <p className="mt-3 mb-1 text-[12px] text-slate-300 font-semibold">Logs · newest first</p>
+      <p className="mt-3 mb-1 flex items-baseline gap-2 text-[12px] text-slate-300">
+        <span className="shrink-0 font-semibold">Logs · newest first</span>
+        {error && <span role="alert" className="min-w-0 truncate text-rose-300" title={error}>{error}</span>}
+      </p>
       {lines.length === 0 && <p className="text-[12.5px] text-slate-500">Nothing logged yet.</p>}
       {lines.map((l, i) => (
         <p key={i} className="py-1 border-b border-edge/60 last:border-0 text-[12.5px] text-slate-200 break-words">
@@ -1251,11 +1255,10 @@ const TimeTab: React.FC<{ task: ClickupTask; time: ClickupTime | null; onTime: (
             </button>
           )}
         </div>
-        <p className="mt-1 text-[11.5px] text-slate-500">
-          {runningHere ? 'Your ClickUp timer runs on this task.' : runningElsewhere ? 'Your timer runs on another task; Start moves it here.' : 'Your own ClickUp timer, on this task.'}
+        <p className={`mt-1 text-[11.5px] ${error ? 'truncate text-rose-300' : 'text-slate-500'}`} role={error ? 'alert' : undefined} title={error ?? undefined}>
+          {error ? error : runningHere ? 'Your ClickUp timer runs on this task.' : runningElsewhere ? 'Your timer runs on another task; Start moves it here.' : 'Your own ClickUp timer, on this task.'}
         </p>
       </div>
-      {error && <p className="mt-2 text-[12px] text-rose-300">{error}</p>}
       <div className="mt-3 flex justify-between text-[12.5px] text-slate-300 py-1 border-b border-edge">
         <span>Everyone, in all</span>
         <span className="font-mono tabular-nums">{hm(time.total)}</span>

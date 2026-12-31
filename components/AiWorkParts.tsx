@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Check, ChevronDown, Crosshair, Eye, FolderOpen, Pause, Play, Redo2, Square, Undo2, X } from 'lucide-react';
 import { AiToolsIcon } from './icons/railIcons';
+import { StableLabel } from './StableLabel';
 import type { LaneClock } from './SyncEditTimeline';
 import type { BatchJob } from '../types';
 import { stopRun } from '../services/exportRun';
@@ -150,8 +151,8 @@ export const AiShare: React.FC<{ work: AiWork; now: number }> = ({ work, now }) 
       <span aria-hidden="true" className="w-24 h-1 rounded-full bg-white/15 overflow-hidden">
         <span className={`block h-full rounded-full bg-[#e08a6a] ${task.share === null ? 'ai-work w-1/3' : ''}`} style={task.share === null ? undefined : { width: `${task.share * 100}%` }} />
       </span>
-      {task.share !== null && `${Math.floor(task.share * 100)}%`}
-      {left !== null && <span className="text-slate-400">about {inWords(left)} left</span>}
+      {task.share !== null && <span className="min-w-[4ch] text-right">{Math.floor(task.share * 100)}%</span>}
+      {left !== null && <span className="text-slate-400 min-w-[7.5rem]">about {inWords(left)} left</span>}
     </span>
   );
 };
@@ -171,9 +172,9 @@ export const PauseStop: React.FC<{ client: string; phase: AiPhase; small?: boole
   const making = Object.values(works).some((w) => w.task?.state === 'running' && w.task.kind === 'making the MP4');
   return (
     <>
-      <button type="button" onClick={() => aiWork.pause(!paused)} aria-label={paused ? 'Go on' : 'Pause'} title={paused ? `Let ${client} go on` : `${client} finishes what it is on and waits; an MP4 being made goes on`} className={paused ? strong : quiet}>
+      <button type="button" onClick={() => aiWork.pause(!paused)} aria-label={paused ? 'Go on' : 'Pause'} title={paused ? `Let ${client} go on` : `${client} finishes what it is on and waits; an MP4 being made goes on`} className={paused ? `${strong} font-normal!` : quiet}>
         {paused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
-        {!small && (paused ? 'Go on' : 'Pause')}
+        {!small && <StableLabel at={paused ? 1 : 0}>{['Pause', 'Go on']}</StableLabel>}
       </button>
       {phase !== 'done' && (
         <button type="button" onClick={() => (making && stopRun(), aiWork.stop())} aria-label="Stop" title={`${client} can change nothing more here until you allow it again${making ? ', and the MP4 is not made' : ''}. What it did stays, to keep or put back.`} className={`${button} text-slate-200 bg-white/[0.07] hover:bg-red-500/40 hover:text-white`}>
@@ -235,8 +236,19 @@ export const useAiFollow = (projectId: string | null | undefined, onSeek: (t: nu
   return { following: active && state.follow, hand: active ? spot?.at ?? null : null };
 };
 
-/** The one line over the timeline: what it does and why, or its question, and the few buttons that go with it. */
-export const AiBar: React.FC<{ job: BatchJob; onSeek: (t: number) => void }> = ({ job, onSeek }) => {
+/** Whether the bar below has anything to show on this project. */
+export const useAiBarOn = (projectId: string | null | undefined) => {
+  const shown = useAiWork(projectId);
+  const { stopped } = useAiState();
+  return Boolean(projectId && (stopped || shown));
+};
+
+/**
+ * What it does and why, or its question, and the few buttons that go with it. It takes the place of the file's name in
+ * Video edit's status bar (2026-12-31): a row of its own over the timeline made the picture smaller whenever it came.
+ * `note`: something the app has to say, shown in place of what the AI app does.
+ */
+export const AiBar: React.FC<{ job: BatchJob; onSeek: (t: number) => void; note?: React.ReactNode }> = ({ job, onSeek, note: told }) => {
   const shown = useAiWork(job.id);
   const { stopped, picked, follow, undoneAt } = useAiState();
   const actions = useContext(AiWorkContext);
@@ -301,9 +313,9 @@ export const AiBar: React.FC<{ job: BatchJob; onSeek: (t: number) => void }> = (
 
   if (stopped)
     return (
-      <div data-ai-ui="" className="ai-bar shrink-0 h-10 px-3 flex items-center gap-2.5 text-[12.5px] text-slate-200">
+      <div data-ai-ui="" className="ai-bar min-w-0 flex-1 h-full flex items-center gap-2 text-[12px] text-slate-200">
         <Square className="w-3.5 h-3.5 shrink-0 text-amber-300" />
-        <span className="min-w-0 flex-1 truncate">You stopped the AI app: it can change nothing here.</span>
+        <span className="min-w-0 flex-1 truncate">{told ?? 'You stopped the AI app: it can change nothing here.'}</span>
         {shown && shown.work.changes.length > 0 && <button type="button" onClick={() => aiWork.keep(job.id)} className={quiet}>Keep what it did</button>}
         <button type="button" onClick={() => aiWork.allow()} className={strong}>Allow again</button>
       </div>
@@ -318,10 +330,13 @@ export const AiBar: React.FC<{ job: BatchJob; onSeek: (t: number) => void }> = (
   const note = taskNote(work, undoneAt);
   const over = phase === 'done' || phase === 'resting';
   return (
-    <div data-ai-ui="" data-ai-phase={phase} role="region" aria-label={`${work.client} at work`} className="ai-bar relative shrink-0 h-11 px-3 flex items-center gap-2.5 text-[12.5px]">
+    <div data-ai-ui="" data-ai-phase={phase} role="region" aria-label={`${work.client} at work`} className="ai-bar relative min-w-0 flex-1 h-full flex items-center gap-2 text-[12px]">
       <AiMark phase={phase} />
       <span className="shrink-0 font-semibold text-white">{work.client}</span>
-      {pick && !walking && phase !== 'asking' ? (
+      {/* Never over its question or a change being looked at: their buttons say nothing without the words */}
+      {told && phase !== 'asking' && (!pick || walking) ? (
+        <span className="min-w-0 flex-1 flex">{told}</span>
+      ) : pick && !walking && phase !== 'asking' ? (
         // A chip picked on the track: what it is, and to put it back.
         <>
           <span className="min-w-0 flex-1 truncate">
@@ -351,15 +366,16 @@ export const AiBar: React.FC<{ job: BatchJob; onSeek: (t: number) => void }> = (
                 <ChevronDown className="w-3 h-3 text-slate-400" />
               </button>
               {open && (
-                <div className="absolute right-0 top-full mt-1.5 z-50 w-[380px] rounded-lg border border-slate-700 bg-[#1b1b1f] shadow-xl shadow-black/60">
+                <div className="absolute right-0 bottom-full mb-1.5 z-50 w-[380px] rounded-lg border border-slate-700 bg-[#1b1b1f] shadow-xl shadow-black/60">
                   {work.goal && <p className="px-3 pt-2.5 pb-1 text-[12.5px] text-slate-300">{work.goal}</p>}
                   <AiList work={work} job={job} onGo={(c) => (go(c), setOpen(false))} />
                 </div>
               )}
             </div>
           )}
-          {!over && !follow && (
-            <button type="button" onClick={() => aiWork.follow(true)} title={`The picture goes where ${work.client} works again, until you touch something`} className={`${quiet} ai-wide`}>
+          {!over && (
+            // Always there, lit while the picture follows: coming and going by itself it pushed the buttons beside it.
+            <button type="button" aria-pressed={follow} onClick={() => aiWork.follow(!follow)} title={follow ? `The picture goes where ${work.client} works, until you touch something` : `The picture goes where ${work.client} works again, until you touch something`} className={`${follow ? `${button} bg-[#e08a6a]/25 text-[#ffd9ca]` : quiet} ai-wide`}>
               <Crosshair className="w-3 h-3" /> Follow
             </button>
           )}
@@ -419,7 +435,7 @@ const chipsOf = (work: AiWork): Chip[] => [
   ...(work.question && work.question.answer === null && work.question.at !== null ? [{ key: 'ask', start: work.question.at, end: work.question.at, asks: true }] : []),
 ];
 
-/** Its track under the dub: what it will do (dashed), what it did (filled), what it asks. */
+/** Its track over the foot of the timeline: what it will do (dashed), what it did (filled), what it asks. */
 export const useAiLane = (job: BatchJob | null | undefined, hand: number | null, onSeek: (t: number) => void) => {
   const shown = useAiWork(job?.id);
   const { picked } = useAiState();
@@ -429,13 +445,6 @@ export const useAiLane = (job: BatchJob | null | undefined, hand: number | null,
   if (!shown || !work || items.length === 0) return null;
   const pickedChange = work.changes.find((c) => c.id === picked);
   return {
-    head: (
-      <>
-        <span aria-hidden="true" className="absolute left-0 inset-y-0 w-1 bg-[#e08a6a]" />
-        <AiMark phase={shown.phase} className="w-3.5 h-3.5" />
-        <span className="truncate text-slate-200">{work.client}</span>
-      </>
-    ),
     height: (seconds: number) => {
       const rows = Math.max(1, ...chipRows(items, seconds).map((c) => c.row + 1));
       return rows * (CHIP_PX + GAP_PX) + GAP_PX * 2;
@@ -465,7 +474,7 @@ export const useAiLane = (job: BatchJob | null | undefined, hand: number | null,
               if (at !== null) onSeek(at);
             }}
             className={`absolute flex items-center gap-1 pl-1.5 pr-0.5 rounded-[3px] text-[12px] leading-none whitespace-nowrap cursor-default ${look} ${picked === key ? 'ring-1 ring-white' : ''}`}
-            style={{ left: `${clock.pct(start)}%`, width: `${Math.max(CHIP_LEAST * 100 - 0.4, clock.pct(end) - clock.pct(start))}%`, top: GAP_PX + row * (CHIP_PX + GAP_PX), height: CHIP_PX }}
+            style={{ left: `${clock.pct(start)}%`, width: `${Math.max(CHIP_LEAST * 100 - 0.4, clock.pct(end) - clock.pct(start))}%`, bottom: GAP_PX + row * (CHIP_PX + GAP_PX), height: CHIP_PX }}
           >
             <span className={`min-w-0 flex-1 truncate leading-[16px] ${back ? 'line-through' : ''}`}>{name}{change && <span className="opacity-75"> · {change.what}</span>}</span>
             {change && state !== 'touched' && !change.historyOnly && <BackButton projectId={work.projectId} change={change} state={state!} />}

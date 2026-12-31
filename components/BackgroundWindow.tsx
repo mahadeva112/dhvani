@@ -152,7 +152,6 @@ export const BackgroundWindow: React.FC<{
               </li>
             </ul>
             {estimate !== null && left !== null && estimate > left && <p className="text-[12px] text-amber-300">That is more than the credits left.</p>}
-            {error && <p className="text-[12px] text-rose-300">{error}</p>}
             <div className="flex items-center justify-end gap-2">
               {running ? (
                 <>
@@ -165,10 +164,12 @@ export const BackgroundWindow: React.FC<{
                 </>
               ) : (
                 <>
-                  <button type="button" onClick={onClose} className="h-9 px-3.5 rounded-lg text-[12.5px] text-slate-300 hover:bg-slate-800 cursor-default">
+                  {/* Beside the buttons, not over them: they stay where they are */}
+                  {error && <span role="alert" className="mr-auto min-w-0 line-clamp-2 text-[12px] leading-[17px] text-rose-300" title={error}>{error}</span>}
+                  <button type="button" onClick={onClose} className="shrink-0 h-9 px-3.5 rounded-lg text-[12.5px] text-slate-300 hover:bg-slate-800 cursor-default">
                     Leave it out
                   </button>
-                  <button type="button" onClick={() => void keep()} className="h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12.5px] font-semibold cursor-default">
+                  <button type="button" onClick={() => void keep()} className="shrink-0 h-9 px-4 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[12.5px] font-semibold cursor-default">
                     Keep background · uses credits
                   </button>
                 </>
