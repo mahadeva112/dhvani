@@ -12,12 +12,12 @@ import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './
  * numbers and what of it shows, changed here without opening Motion. One whose
  * layer was taken away in Motion is left out.
  */
-export const CompControlsCard: React.FC<{ comp: Comp; onChange: (comp: Comp, control: CompControl, value: ControlValue) => void }> = ({ comp, onChange }) => {
+export const CompControlsCard: React.FC<{ comp: Comp; onChange: (comp: Comp, control: CompControl, value: ControlValue) => void; /** Under the words and before the colours: the sizes of its lines. */ children?: React.ReactNode }> = ({ comp, onChange, children }) => {
   const shown = (comp.controls ?? []).flatMap((c) => {
     const value = controlValue(comp, c);
     return value === undefined ? [] : [{ c, value }];
   });
-  if (!shown.length) return null;
+  if (!shown.length) return <>{children}</>;
   const set = (c: CompControl, value: ControlValue) => onChange(withControl(comp, c.id, value), c, value);
   const words = shown.filter(({ c }) => c.kind === 'text');
   const looks = shown.filter(({ c }) => c.kind === 'font' || c.kind === 'size');
@@ -60,6 +60,7 @@ export const CompControlsCard: React.FC<{ comp: Comp; onChange: (comp: Comp, con
           )}
         </InspectorCard>
       )}
+      {children}
       {colors.length > 0 && (
         <InspectorCard icon={Palette} title="Colours" foldable={false}>
           {colors.map(({ c, value }) => (
