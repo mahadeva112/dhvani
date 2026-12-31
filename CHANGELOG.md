@@ -31,9 +31,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A line could stay silent, or lose its last words, when one continuous read came back cut short.** Sync finds the lines the read does not say in full and voices them on their own; a line with no sound at all is voiced again too.
 - **A dub came out 3 dB too quiet in the MP4** as soon as any setting of Audio › Mix was used (an EQ, a clean-up, a limiter): it played at its right level in the app only.
 - **Stereo music was folded to one channel** in the MP4 and in Dub + tracks. It stays stereo.
 - A clip's volume line is kept when its timeline is nested into another.
+- **The app could open without reaching its engine** when another program held its usual port: the port it took instead could be one the window refuses to call. It now takes only ports that work.
 
 ### Video edit nearer to DaVinci Studio, step 3: colour
 

@@ -42,7 +42,7 @@ const serve = async (plan) => {
     };
     tick();
   });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await (await import('../scripts/testPort.mjs')).listenLocal(server);
   const url = `http://127.0.0.1:${server.address().port}/file.zip`;
   const close = () =>
     new Promise((resolve) => {
@@ -127,7 +127,7 @@ test('silence on every connection ends in a plain error and no .part file', asyn
 
 test('a missing file is an error at once, not a retry', async () => {
   const server = http.createServer((_req, res) => res.writeHead(404).end());
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await (await import('../scripts/testPort.mjs')).listenLocal(server);
   let calls = 0;
   server.on('request', () => (calls += 1));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-dl-'));

@@ -36,7 +36,7 @@ import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob, 
 import { logger } from '../logger.js';
 import { config } from '../env.js';
 import { addDeliveryCuesToPassages } from '../lib/deliveryCues.js';
-import { alignmentText, cueSpans, cutDubTakes, lettersOf } from '../lib/dubTakes.js';
+import { alignmentText, cueSpans, cutDubTakes, lettersOf, unreadCues } from '../lib/dubTakes.js';
 import { forceAlign } from '../providers/elevenlabs/alignment.js';
 import { buildSyncUnits } from '../lib/syncUnits.js';
 import { cleanCommas, stillAsRead } from '../lib/voiceCommas.js';
@@ -363,7 +363,9 @@ const cleanDub = (value) => {
 /**
  * `dubTakes` for runSync: each unit cut from dub `dub`, where every cue in it
  * still reads as the dub said it. Any failure (another sample rate, words the
- * alignment can't place) leaves every line to be voiced, as before.
+ * alignment can't place) leaves every line to be voiced, as before. Returns
+ * `{ takes, unread }`: `unread` are the indexes of the units the dub does not
+ * say in full (unreadCues), for runSync to voice again.
  */
 const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal, offline = false, onTakes }) => async (units) => {
   const entry = dubFor(dub.dubId);
@@ -413,10 +415,15 @@ const dubTakesWith = ({ dub, segments, sampleRate, apiKey, signal, offline = fal
     onCut: (i, from) => (cutFrom[i] = from),
   });
   onTakes?.(takes, entry.words?.get(key) ?? null, cutFrom, units);
-  if (unpaused > 0) {
+  const missing = unreadCues(entry.words?.get(key), dub.cues);
+  const unread = new Set(units.map((_, i) => i).filter((i) => units[i].cueIds.some((id) => missing.has(String(id)))));
+  if (unread.size > 0 && !offline) {
+    logger.warn(`The read stopped before the end of its script: ${unread.size} line${unread.size === 1 ? ' is' : 's are'} missing from it, whole or in part, and voiced on their own.`);
+  }
+  if (unpaused > 0 && !offline) {
     logger.info(`${unpaused} line${unpaused === 1 ? '' : 's'} of the read ran into a neighbour with no silence to cut in; voiced again on their own.`);
   }
-  return takes;
+  return { takes, unread };
 };
 
 /**
@@ -711,7 +718,7 @@ syncRouter.post(
             ? dubTakesWith({ dub: fromDub, segments, sampleRate, apiKey, signal: controller.signal, onTakes: voiceNothing === true ? readWords.keep : undefined })
             : undefined,
           // Placed again by Best sync: timed by the read's own times, as it was measured, not by a new alignment.
-          ...(voiceNothing === true && { wordsOf: readWords.of }),
+          ...(voiceNothing === true && { wordsOf: readWords.of, voicesNothing: true }),
           pickedTakes: pickedBank ? pickedTakesWith(pickedTakes, pickedBank) : undefined,
           decode: (buffer) => decodeAudio(buffer, format),
           // A line the user stretched on Review's dub lane, read at that speed with its pitch kept.
@@ -847,6 +854,7 @@ syncRouter.post(
     const deps = {
       fitted,
       voiceLines: refuseToVoice,
+      voicesNothing: true,
       // The cues the lines were voiced with (Expressive); a line made anew by other settings has none, and no take either.
       cue: cued.size > 0 ? async (texts) => texts.map((text) => cued.get(text) ?? text) : undefined,
       wordsOf: readWords.of,

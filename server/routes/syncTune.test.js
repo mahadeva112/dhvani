@@ -5,6 +5,7 @@ import { syncRouter } from './sync.js';
 import { clearClipCache } from '../lib/syncDub.js';
 import { syncJoinPreset } from '../lib/joinPresets.js';
 import { pcmToWav } from '../lib/wav.js';
+import { listenLocal } from '../../scripts/testPort.mjs';
 
 const RATE = 16000;
 const LETTER = 0.08;
@@ -49,13 +50,13 @@ const cue = (id, startTime, endTime, textTarget) => ({ id, startTime, endTime, t
 const segments = [cue(1, 1, 3, 'aaaaaa bbbbbb,'), cue(2, 3.7, 6, 'cccccc dddddd,'), cue(3, 6.8, 9, 'eeeeee ffffff.'), cue(4, 11, 12, 'gggggg.')];
 const body = { segments, sourceDuration: 14, voiceId: 'voice', modelId: 'eleven_multilingual_v2', outputFormat: 'pcm_16000', language: 'Hindi', seed: 7 };
 
-const withServer = async (work) => {
+/** `align(wav, text)` stands in for forced alignment. */
+const withServer = async (work, { align = alignWav } = {}) => {
   const app = express();
   app.use(express.json({ limit: '20mb' }));
   app.use('/api', syncRouter);
   app.use((err, _req, res, _next) => res.status(err.status || 500).json({ error: { code: err.code, message: err.message } }));
-  const server = app.listen(0, '127.0.0.1');
-  await new Promise((resolve) => server.once('listening', resolve));
+  const server = await listenLocal(app);
   const local = `http://127.0.0.1:${server.address().port}`;
   const fetchLocal = globalThis.fetch;
   const paid = { voiced: 0, aligned: 0 };
@@ -64,7 +65,7 @@ const withServer = async (work) => {
     if (to.includes('/forced-alignment')) {
       paid.aligned++;
       const file = init.body.get('file');
-      return Response.json({ words: alignWav(Buffer.from(await file.arrayBuffer()), String(init.body.get('text'))) });
+      return Response.json({ words: align(Buffer.from(await file.arrayBuffer()), String(init.body.get('text'))) });
     }
     if (to.includes('/text-to-speech/')) {
       paid.voiced++;
@@ -153,4 +154,42 @@ test('A dub read in one take can also have its long pauses kept: its lines are c
     assert.deepEqual(paid, spent, 'its lines are other lines now, timed by the read itself');
     assert.deepEqual(applied.body.report.summary.drift, tuned.body.after.drift);
   });
+});
+
+test('lines missing from a read that stopped early are voiced on their own, once, and Best sync still spends nothing', async () => {
+  clearClipCache();
+  const lines = [cue(1, 1, 2.2, 'aaaaaa bbbbbb.'), cue(2, 3.7, 5, 'cccccc dddddd eeeeee.'), cue(3, 6.8, 8, 'ffffff gggggg.'), cue(4, 9.5, 10.5, 'hhhhhh iiiiii.'), cue(5, 12, 13, 'jjjjjj kkkkkk.')];
+  const script = lines.map((line) => line.textTarget).join(' ');
+  // The first passage stops after "cccccc": two words of line 2 and all of lines 3 and 4 are not in it; the next begins at line 5.
+  const lost = ['dddddd', 'eeeeee.', 'ffffff', 'gggggg.', 'hhhhhh', 'iiiiii.'];
+  const heard = read(script.split(' ').filter((word) => !lost.includes(word)).join(' ').replace('cccccc', 'cccccc,'));
+  // As measured: every word gets a time, those not said none, one after another in the silence, with a high loss.
+  const align = (wav, text) => {
+    if (!text.includes('dddddd eeeeee. ffffff')) return alignWav(wav, text).map((word) => ({ ...word, loss: 1 }));
+    const said = alignWav(wav, text.split(' ').filter((word) => !lost.includes(word)).join(' ')).filter((word) => word.text.trim());
+    const stopped = said.find((word) => word.text === 'cccccc').end + 0.1;
+    return text.split(' ').map((word) => (lost.includes(word) ? { text: word, start: stopped, end: stopped + 0.001, loss: 9 } : { ...said.find((one) => one.text === word), loss: 1 }));
+  };
+  await withServer(async ({ post, put, paid }) => {
+    const dubId = 'read-that-stopped-early';
+    assert.equal((await put(`/sync/dubs/${dubId}`, pcmToWav(heard.pcm, { sampleRate: RATE }))).status, 200);
+    const request = { ...body, segments: lines, dub: { dubId, cues: lines.map(({ id, textTarget }) => ({ id, text: textTarget })) } };
+    const synced = await post('/sync', request);
+    assert.equal(synced.status, 200, JSON.stringify(synced.body));
+    const { report } = synced.body;
+    assert.deepEqual(report.units.map((unit) => unit.cueIds), [[1], [2], [3], [4], [5]]);
+    assert.deepEqual(report.units.map((unit) => unit.fromDub), [true, false, false, false, true]);
+    assert.equal(report.summary.silent, 0);
+    // Line 2 is whole again: three words, not the one the read had.
+    assert.ok(report.units[1].speech > 3 * 6 * LETTER, `line 2 is ${report.units[1].speech} s`);
+    assert.equal(paid.voiced, 3);
+
+    const spent = { ...paid };
+    const tuned = await post('/sync/tune', { syncRun: report.syncRun, join: report.join });
+    assert.equal(tuned.status, 200, JSON.stringify(tuned.body));
+    const again = await post('/sync', { ...request, voiceNothing: true });
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.report.summary.silent, 0);
+    assert.equal(paid.voiced, spent.voiced, 'nothing is voiced twice');
+  }, { align });
 });

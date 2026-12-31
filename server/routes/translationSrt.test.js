@@ -4,9 +4,10 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { listenLocal } from '../../scripts/testPort.mjs';
 
 const listen = async (server) => {
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listenLocal(server);
   return `http://127.0.0.1:${server.address().port}`;
 };
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { generateContent, testGateway, listGatewayModels } from './client.js';
+import { listenLocal } from '../../../scripts/testPort.mjs';
 
 /**
  * Exercises the gateway client against a stub server that speaks both wire
@@ -30,7 +31,7 @@ const startStub = async (handler) => {
     });
   });
 
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listenLocal(server);
   const { port } = server.address();
 
   return {
