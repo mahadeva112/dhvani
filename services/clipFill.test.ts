@@ -16,11 +16,13 @@ test('the spot is the picked clip, else the gap at the playhead', () => {
   assert.equal(fillSpot(row, null, 5, 30, { locked: [2] }), null);
 });
 
-test("V1's own gap is filled on the first track with room", () => {
+test("V1's own gap is filled on V1, and higher up when a clip is there", () => {
   const gaps = v1Gaps([{ at: 0, from: 0, to: 6 }, { at: 9, from: 12, to: 20 }]);
   assert.deepEqual(gaps, [{ start: 6, end: 9 }]);
-  assert.deepEqual(fillSpot([], null, 7, 30, { gaps }), { track: 2, start: 6, end: 9, clip: null });
-  assert.equal(fillSpot(row, null, 7.5, 30, { gaps })!.track, 3);
+  assert.deepEqual(fillSpot([], null, 7, 30, { gaps }), { track: 1, start: 6, end: 9, clip: null });
+  // The clips on V2 and up have nothing to do with it; one on V1 there does.
+  assert.equal(fillSpot(row, null, 7.5, 30, { gaps })!.track, 1);
+  assert.equal(fillSpot(row.map((c) => ({ ...c, track: 1 })), null, 7.5, 30, { gaps })?.track ?? null, null);
   assert.deepEqual(v1Gaps(null), []);
 });
 

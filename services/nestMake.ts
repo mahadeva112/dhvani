@@ -4,6 +4,7 @@ import { exportVideoMp4 } from './videoExport';
 import { contentSpan, nestKey, shiftFields, soundsOf, type NestMade } from './nested';
 import type { AudioFileInfo } from './syncEditModel';
 import type { TimelineFields } from './timelines';
+import { volumeGainAt } from './volumeLine';
 import type { VideoInsertAudio } from './videoInsertAudio';
 
 /*
@@ -33,7 +34,17 @@ const mixed = async (fields: TimelineFields, files: Record<string, AudioFileInfo
       level.gain.setValueAtTime(s.gain, Math.max(a, b - s.fadeOut));
       level.gain.linearRampToValueAtTime(0, b);
     }
-    node.connect(level).connect(ctx.destination);
+    let last: AudioNode = level;
+    if (s.vol) {
+      // Its volume line, and its track's, at the file's own seconds.
+      const line = ctx.createGain();
+      const steps = Math.max(2, Math.ceil((b - a) * 200));
+      const curve = Float32Array.from({ length: steps }, (_, n) => volumeGainAt(s.vol, s.from + (a - s.at + ((b - a) * n) / (steps - 1)) * s.rate));
+      line.gain.setValueCurveAtTime(curve, a, Math.max(0.001, b - a));
+      last = level.connect(line);
+    }
+    node.connect(level);
+    last.connect(ctx.destination);
     // One that starts before the timeline's own start is joined part way in.
     const skip = Math.max(0, -s.at);
     node.start(a, s.from + skip * s.rate, (s.seconds - skip) * s.rate);

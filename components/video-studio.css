@@ -156,7 +156,9 @@
 }
 .vs-mixer section > div {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  align-self: stretch;
+  padding: 0 4px;
 }
 .vs-mixer section button {
   display: grid;
@@ -167,6 +169,31 @@
   background: #36373c;
   border-radius: 3px;
   padding: 0 4px;
+}
+.vs-mixer section > div button {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+}
+.vs-mixer section > div button[data-write][aria-pressed='true'] {
+  color: #fff;
+  background: #be123c;
+}
+/* Where sounds come together: a shade apart, with a gap before the first. */
+.vs-mixer section[data-bus] {
+  background: #1d1e22;
+}
+.vs-mixer section[data-first-bus] {
+  margin-left: 3px;
+}
+.vs-mixer[data-strips]:not([data-strips='4']) section {
+  border-top: 2px solid var(--strip);
+}
+.vs-mixer section button.vs-name span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vs-mixer section button.vs-name {
   height: 28px;
@@ -350,6 +377,10 @@
 .vs-angle-tools button:hover:not(:disabled) { background: rgb(255 255 255 / 0.05); }
 .vs-angle-tools button:disabled { opacity: 0.4; }
 .vs-angle-tools svg { width: 14px; height: 14px; }
+.vs-grid button.vs-v1 { aspect-ratio: 16/9; background: #15161b; color: #94a3b8; font-size: 11px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-angle-tools button[aria-pressed='true'] { background: rgb(255 255 255 / 0.09); color: #fff; }
+.vs-shots { position: relative; flex: none; height: 14px; margin: 6px 8px 0; border-radius: 3px; overflow: hidden; background: #0c0d0f; }
+.vs-shots span { position: absolute; inset-block: 0; border-right: 1px solid #0c0d0f; }
 .vs-grid label em { font-style: normal; font-size: 11px; color: #94a3b8; }
 
 /* The Sound page's columns are narrow: their names take less, the sliders more. */

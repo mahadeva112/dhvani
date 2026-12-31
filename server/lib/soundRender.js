@@ -78,20 +78,27 @@ class Reader {
   }
 }
 
-/** Whether a file's sound is one channel, from its `-i` report. */
-export const isMono = (report = '') => /Audio:[^\n]*?\bmono\b/.test(report);
+/**
+ * Whether a file's sound is one channel, from its `-i` report. The ffmpeg that
+ * comes with Dhvani says "1 channels" of a WAV that names no speaker, as every
+ * dub is: read as two, the voice came out 3 dB too quiet (found 2026-12-30).
+ */
+export const isMono = (report = '') => /Audio:[^\n]*?\b(?:mono|1 channels)\b/.test(report);
 
 /**
  * Mixes the sound of [start, start + duration] into `output` (a 32-bit WAV).
  * `dub`, `original` (the video, or null) and `tracks` are { file, mono }.
- * `mix` is Video edit's mix. `onShare` hears how much is done, 0..1.
+ * `mix` is Video edit's mix; its `strips` say each track's bus and own sound,
+ * in the tracks' order. `onShare` hears how much is done, 0..1.
  */
 export const renderSoundMix = async ({ binary, dub, original = null, tracks = [], mix, start = 0, duration, output, signal, onShare }) => {
   const layout = mix.master?.layout === '5.1' || mix.master?.layout === '7.1.4' ? mix.master.layout : null;
   const mixer = new SoundMixer(MIX_RATE, { layout, instant: true });
-  mixer.set({ ...mix, original: Boolean(original), tracks: tracks.length > 0 }, { span: { start, end: start + duration } });
+  const strips = tracks.map((_, n) => ({ id: `t${n}`, bus: mix.strips?.[n]?.bus, sound: mix.strips?.[n]?.sound }));
+  mixer.set({ ...mix, original: Boolean(original), tracks: tracks.length > 0 }, { span: { start, end: start + duration }, strips });
   const open = (input) => new Reader(binary, input.file, start, duration + mixer.latency / MIX_RATE, input.mono);
-  const readers = { dub: [open(dub)], original: original ? [open(original)] : [], music: tracks.map(open) };
+  const readers = { dub: [open(dub)], original: original ? [open(original)] : [], music: [] };
+  const stripReaders = tracks.map(open);
   const out = Array.from({ length: mixer.channels }, () => new Float32Array(BLOCK));
   const writer = spawn(
     binary,
@@ -109,10 +116,10 @@ export const renderSoundMix = async ({ binary, dub, original = null, tracks = []
     });
     writer.on('close', resolve);
   });
-  const all = Object.values(readers).flat();
+  const all = [...Object.values(readers).flat(), ...stripReaders];
   try {
     const pair = () => [new Float32Array(BLOCK), new Float32Array(BLOCK)];
-    const buses = { dub: pair(), original: pair(), music: pair() };
+    const buses = { dub: pair(), original: pair(), music: pair(), strips: stripReaders.map(pair) };
     const one = pair();
     const total = Math.round(duration * MIX_RATE);
     // The mixer's sound comes out a little late (noise, echo and the limiter look ahead): that much is cut from the start and read past the end.
@@ -129,6 +136,7 @@ export const renderSoundMix = async ({ binary, dub, original = null, tracks = []
           for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) bus[ch][i] += one[ch][i];
         }
       }
+      for (const [k, reader] of stripReaders.entries()) await reader.read(buses.strips[k], BLOCK);
       mixer.run(buses, out, BLOCK, start + at / MIX_RATE);
       const from = Math.min(skip, BLOCK);
       skip -= from;

@@ -49,10 +49,11 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     { projectId, start: secs, end: secs, set: z.record(z.string(), z.any()).optional(), clear: z.boolean().optional(), stickMask: z.object({ maskId: z.string(), stick: z.record(z.string(), z.any()) }).optional() }, CHANGE,
     async (a) => inApp('v1_effects', a.set ? { ...a, set: await withMade(a.set, inApp) } : a));
   plain('dhvani_app_sound', 'sound', 'EQ, compressor and master',
-    'The Audio panel of Video edit. Without set: what is on. track: dub, original, music or master. set, for a track: {gain (dB), pan -100..100, noise, hum, echo, deEss (0-100 each), ' +
-      'lowCut (Hz), gate (dB, below 0), eq (five levels in dB: 120 Hz, 400 Hz, 1, 3 and 8 kHz), comp {threshold, ratio, attack, release, makeup}, duck and duckDb (original and music only: dips under the dub)}; ' +
+    'The Audio panel of Video edit. Without set: what is on, the buses, and every sound track with where it goes. track: dub, original, music (the bus of all sound tracks not sent elsewhere), master, a bus\'s name, or a sound track\'s id or name (its own sound, before its bus). set, for a track: {gain (dB), pan -100..100, noise, hum, echo, deEss (0-100 each), ' +
+      'lowCut (Hz), gate (dB, below 0), eq (five levels in dB: 120 Hz, 400 Hz, 1, 3 and 8 kHz), comp {threshold, ratio, attack, release, makeup}, duck and duckDb (not the dub: dips under it), line [{t, db}] (its volume line over the timeline), room {toneBy, roomBy, airBy (0-150 %), off}}; a sound track also takes bus ("music", "dub", or a bus\'s name, made when there is none). ' +
+      'matchRoom true (track dub, or a track with a voice): hears the original and the voice and makes the voice sound as if said in the same place: its tone, its ring, its hush; near: only the lines round that second of the original. ' +
       'for master: {eq, comp, ceilingDb, startDb, endDb, …}; null takes one off. Nothing is ever on by itself: change it only when the user asks. Heard in Video edit and the MP4. Free.',
-    { projectId, track: z.enum(['dub', 'original', 'music', 'master']).optional(), set: z.record(z.string(), z.any()).optional() });
+    { projectId, track: z.string().max(80).optional(), set: z.record(z.string(), z.any()).optional(), matchRoom: z.boolean().optional(), near: secs });
   plain('dhvani_app_fill_clip', 'fill_clip', 'Fit to Fill and Replace',
     'Puts a video exactly where a clip is, or in a gap. mode fit (default): its stretch from..to is sped up or slowed to fill the place (25-400 %). mode replace: ' +
       'takes the clip\'s place at its own speed, with the clip\'s settings. The place: clipId, or at (a moment inside a gap). The video: filePath, or mediaId from the Media bin. Free.',

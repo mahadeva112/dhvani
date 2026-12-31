@@ -1,7 +1,7 @@
 import type { CaptionCue } from './captionStyle.ts';
 import type { Layer } from './comp/model.ts';
 import type { TextItem } from './textOverlay.ts';
-import { captionIndexAt, videoInsertEnd, visibleInserts, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit.ts';
+import { captionIndexAt, videoInsertEnd, insertTrack, visibleInserts, type VideoInsert, type VideoTracks, type VideoTrim } from './videoEdit.ts';
 
 /* What a frame for an AI app is made of, worked out before it is drawn (services/videoStills.ts): its size, its stretch, and what is on screen. */
 
@@ -70,7 +70,7 @@ export const onScreenAt = (
         ...(t.comp && { comp: t.comp.name || t.comp.layers.map(layerWords).slice(0, 4).join(', ') }),
       })),
     }),
-    ...(clips.length > 0 && { clips: clips.map((c) => ({ id: c.id, file: c.file.name, track: Math.max(2, Math.round(c.track ?? 2)) })) }),
+    ...(clips.length > 0 && { clips: clips.map((c) => ({ id: c.id, file: c.file.name, track: insertTrack(c) })) }),
     ...((outside || pieceAt(trim, at)) && { note: outside ? 'Outside the trim: not in the MP4.' : 'In a piece cut out of V1: not in the MP4.' }),
   };
 };

@@ -13,6 +13,7 @@ export interface V1Gap {
   start: number;
   end: number;
 }
+const NONE: V1Gap[] = [];
 
 /**
  * V1's pieces under the hand, as DaVinci Resolve's Edit page has them: a
@@ -24,6 +25,8 @@ export interface V1Gap {
 export const V1Pieces: React.FC<{
   clock: LaneClock;
   pieces: V1Piece[];
+  /** Where clips of other files stand on V1: a dragged piece goes round them too. */
+  others?: V1Gap[];
   gaps: V1Gap[];
   picked: V1Gap | null;
   pickedGap: V1Gap | null;
@@ -35,13 +38,13 @@ export const V1Pieces: React.FC<{
   onMenu: (e: React.MouseEvent, at: { piece?: V1Piece; gap?: V1Gap }) => void;
   /** Every piece is picked along with the rest: a drag moves the whole timeline (its lead-in). */
   onDragAll?: (clientX: number) => boolean;
-}> = ({ clock, pieces, gaps, picked, pickedGap, marks, onPick, onPickGap, onMove, onMenu, onDragAll }) => {
+}> = ({ clock, pieces, others = NONE, gaps, picked, pickedGap, marks, onPick, onPickGap, onMove, onMenu, onDragAll }) => {
   const { pct, onScreen, timeAt } = clock;
   const [drag, setDrag] = useState<{ piece: V1Piece; x: number; drop: Drop } | null>(null);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
-  const live = useRef({ timeAt, pieces, marks, onMove });
-  live.current = { timeAt, pieces, marks, onMove };
+  const live = useRef({ timeAt, pieces, others, marks, onMove });
+  live.current = { timeAt, pieces, others, marks, onMove };
   const same = (a: V1Gap | null, b: V1Gap) => Boolean(a) && Math.abs(a!.start - b.start) < 1e-3 && Math.abs(a!.end - b.end) < 1e-3;
 
   const press = (piece: V1Piece) => (e: React.PointerEvent<HTMLDivElement>) => {
@@ -75,7 +78,7 @@ export const V1Pieces: React.FC<{
         x += by;
         if (by === 0) x = Math.round(x * timecodeFps()) / timecodeFps();
       } else x = Math.round(x * timecodeFps()) / timecodeFps();
-      now = { piece, x: Math.max(0, x), drop: dropPiece(live.current.pieces, piece.start, piece.end, x) };
+      now = { piece, x: Math.max(0, x), drop: dropPiece([...live.current.pieces, ...live.current.others], piece.start, piece.end, x) };
       setDrag(now);
     };
     const end = (keep: boolean) => {

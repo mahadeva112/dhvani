@@ -296,6 +296,7 @@ import {
 } from '../services/backgroundStems';
 import { CrashGuard } from './CrashGuard';
 import { listenToTrack } from '../services/soundListen';
+import { roomOf, stripAudio } from '../services/roomListen';
 import { audioParts } from '../services/syncEditModel';
 import { captionsFromSrt, clampTrim, dragCaption, fitCaptionsToVoice, insertTrack, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
@@ -734,7 +735,7 @@ interface ExpressDubWizardProps {
   /** What the Export window's files are made by. */
   fileMakers: ExportMakers;
   /** Each track of outside audio alone, at its level, for Video edit's MP4 (none without tracks). */
-  renderTrackStems?: () => Promise<Blob[]>;
+  renderTrackStems?: () => Promise<import('../services/videoExport').TrackStem[]>;
   /** Puts back the synced dub from before a whole-file voice change, so its timing can be edited again. */
   onUndoVoiceChange?: () => void;
   /** Whether the synced dub has caught up with the edits. */
@@ -847,7 +848,7 @@ interface ExpressDubWizardProps {
   /** Saves the script; `lines` replaces the cues when the script follows the synced dub. */
   onDownloadScript?: (format?: TargetScriptFormat, lines?: AudioSegment[]) => void;
   /** Saves the project's subtitle edits and Edit timing markers. */
-  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'captionCues' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'scriptCheck' | 'threeStepRun'>>) => void;
+  onUpdateJobFields?: (patch: Partial<Pick<BatchJob, 'subtitleEdits' | 'syncMarkers' | 'syncTakeChoices' | 'syncTrackHeights' | 'syncSnapOff' | 'syncAudioTracks' | 'syncLockedLanes' | 'captionLinkOff' | 'voiceWords' | 'leadIn' | 'captionStyle' | 'captionCues' | 'videoTrim' | 'videoMix' | 'videoTexts' | 'screenText' | 'videoGenerations' | 'videoStory' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'videoTracks' | 'videoMedia' | 'cast' | 'dubPart' | 'translationDoubts' | 'scriptCheck' | 'threeStepRun'>>) => void;
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
@@ -7869,15 +7870,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               onPlaybackRateChange={onPlaybackRateChange}
               renderTimeline={renderTimingEditor}
               onChangeVoiceOf={onChangeVoiceOf}
-              audioTracks={(activeJob.syncAudioTracks ?? []).map((track) => ({ name: track.name, gainDb: track.gainDb, color: track.color }))}
+              audioTracks={activeJob.syncAudioTracks ?? undefined}
+              onAudioTracksChange={(tracks, mix) => onUpdateJobFields?.({ syncAudioTracks: tracks.length > 0 ? tracks : null, ...(mix && { videoMix: mix }) })}
+              trackMonitor={syncAudio?.monitor}
+              onTrackMonitor={syncAudio?.onMonitor}
               mix={videoMix}
               onMixChange={(mix) => onUpdateJobFields?.({ videoMix: mix })}
               onListenTrack={async (track) => {
-                const used = new Set(audioParts(activeJob.syncEdits, activeJob.syncAudioTracks, syncAudio?.files ?? {}).map(({ file }) => file));
-                const music = Object.entries(syncAudio?.buffers ?? {}).find(([id]) => used.has(id))?.[1];
-                const audio = track === 'dub' ? activeJob.syncedAudioBuffer : track === 'original' ? activeJob.audioBuffer : music;
+                const audio = track === 'dub' ? activeJob.syncedAudioBuffer : track === 'original' ? activeJob.audioBuffer : stripAudio(activeJob, track, (id) => syncAudio?.buffers[id])?.audio;
                 return audio ? listenToTrack(audio) : null;
               }}
+              onHearRoom={(track, near) => roomOf(activeJob, track, near, (id) => syncAudio?.buffers[id])}
               texts={videoTexts}
               onTextsChange={(texts) => onUpdateJobFields?.({ videoTexts: texts.length > 0 ? texts : null })}
               screenText={activeJob.screenText}

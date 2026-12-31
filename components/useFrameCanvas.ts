@@ -16,7 +16,10 @@ export const frameWidth = (now: number, seen: number, natural: number) => {
   return Math.min(natural, Math.ceil(want * 1.15));
 };
 
-export const useFrameCanvas = (video: React.RefObject<HTMLVideoElement | null>, isPlaying: boolean, url: string | null) => {
+/** `paint`: draws a frame (`w` by `h`) itself, coloured; false leaves it to the page. */
+export const useFrameCanvas = (video: React.RefObject<HTMLVideoElement | null>, isPlaying: boolean, url: string | null, paint?: (ctx: CanvasRenderingContext2D, frame: HTMLVideoElement, w: number, h: number) => boolean) => {
+  const painter = useRef(paint);
+  painter.current = paint;
   const canvas = useRef<HTMLCanvasElement>(null);
   const playing = useRef(isPlaying);
   playing.current = isPlaying;
@@ -37,7 +40,7 @@ export const useFrameCanvas = (video: React.RefObject<HTMLVideoElement | null>, 
     // A file with clear parts (a nested timeline) must not keep the frame before under it.
     ctx.clearRect(0, 0, w, h);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(v, 0, 0, w, h);
+    if (!painter.current?.(ctx, v, w, h)) ctx.drawImage(v, 0, 0, w, h);
   }, [video]);
   useEffect(() => {
     const v = video.current;
@@ -61,5 +64,5 @@ export const useFrameCanvas = (video: React.RefObject<HTMLVideoElement | null>, 
   useEffect(() => {
     if (!isPlaying) draw();
   }, [isPlaying, draw]);
-  return canvas;
+  return { canvas, draw };
 };

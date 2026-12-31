@@ -80,7 +80,7 @@ const HALF = 7;
 const SIDE = 2 * HALF + 1;
 
 /** One corner found again from frame `a` to frame `b` (both as pyramids), starting from a guess of where it went; null when it can't be. */
-const flow = (a: Gray[], b: Gray[], x: number, y: number, gx: number, gy: number): [number, number] | null => {
+export const flow = (a: Gray[], b: Gray[], x: number, y: number, gx: number, gy: number): [number, number] | null => {
   const levels = Math.min(a.length, b.length);
   let dx = (gx - x) / 2 ** (levels - 1);
   let dy = (gy - y) / 2 ** (levels - 1);

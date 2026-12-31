@@ -1,11 +1,12 @@
 import { apiJson, DhvaniApiError } from './apiClient';
-import { volumeFrom } from './volumeLine.ts';
+import { underTrackLine, volumeFrom } from './volumeLine.ts';
 import { sendBankAgain } from './bankUpload';
 import { fetchMixed } from './castService';
 import { DubMixReport, DubStem } from '../types';
 import type { SyncReport } from './syncService';
 import { isStreamedAudio, type WaveAudio } from './waveform.ts';
 import { readRange } from './audioService.ts';
+import { sideBySide } from './stereoWav.ts';
 import { audioParts, ORIGINAL_SPEAKER, originalParts, renderPayload, trackLane, type AudioFileInfo, type AudioTrack, type SyncBank, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
 
 /** The bank, the edits and what they do to the report (syncEditModel.ts); here, rendering them on the server. */
@@ -14,24 +15,25 @@ export * from './syncEditModel.ts';
 /** Seconds read either side of a clip of an original held as its peaks, so the resampler sees what it would in the whole file. */
 const CLIP_MARGIN = 0.05;
 
-/** `from` to `to` seconds of `source` as one channel at `sampleRate`: the dub's own rate and channels. */
-const originalSamples = async (source: WaveAudio, from: number, to: number, sampleRate: number) => {
+/** `from` to `to` seconds of `source` as one channel at `sampleRate`: the dub's own rate; `side` (0 left, 1 right) of a stereo one, else its channels folded into one. */
+const originalSamples = async (source: WaveAudio, from: number, to: number, sampleRate: number, side?: 0 | 1) => {
   const length = Math.max(1, Math.round((to - from) * sampleRate));
-  if (!isStreamedAudio(source) && source.sampleRate === sampleRate && source.numberOfChannels === 1) {
+  const own = side !== undefined && source.numberOfChannels === 2 ? side : null;
+  if (!isStreamedAudio(source) && source.sampleRate === sampleRate && (source.numberOfChannels === 1 || own !== null)) {
     const at = Math.round(from * sampleRate);
-    return source.getChannelData(0).slice(at, at + length);
+    return source.getChannelData(own ?? 0).slice(at, at + length);
   }
   // Held as its peaks: only this stretch is read from its file.
   const lead = isStreamedAudio(source) ? Math.min(from, CLIP_MARGIN) : 0;
   const buffer = isStreamedAudio(source) ? await readRange(source, from - lead, to + CLIP_MARGIN) : source;
   const at = isStreamedAudio(source) ? Math.round((from - lead) * source.sampleRate) / source.sampleRate : 0;
-  // Another rate or more channels: the browser resamples it and folds it to one channel, as the dub is.
-  const ctx = new OfflineAudioContext(1, length, sampleRate);
+  // Another rate or more channels: the browser resamples it, and folds it to one channel, as the dub is, unless one side is asked for.
+  const ctx = new OfflineAudioContext(own === null ? 1 : 2, length, sampleRate);
   const node = ctx.createBufferSource();
   node.buffer = buffer;
   node.connect(ctx.destination);
   node.start(0, from - at, to - from);
-  return (await ctx.startRendering()).getChannelData(0);
+  return (await ctx.startRendering()).getChannelData(own ?? 0);
 };
 
 /** One channel of 32-bit float samples as a WAV, as the server reads a bank. */
@@ -87,7 +89,9 @@ const clipsRender = async (
   source: WaveAudio | null | undefined,
   audio?: TrackAudio | null,
   /** How many lines the dub renders (the bank's, and copies' own samples): the clips are numbered after them. */
-  dubLines = bank.lines.length
+  dubLines = bank.lines.length,
+  /** The side of stereo files on tracks to take; the original's clips stay one channel, as the dub is. */
+  side?: 0 | 1
 ) => {
   const rate = bank.sampleRate;
   type Clip = { part: SyncEditPart; buffer: WaveAudio | null | undefined; speaker: string; gainDb: number };
@@ -98,7 +102,7 @@ const clipsRender = async (
     for (const { part, file, track } of audioParts(edits, audio.tracks, audio.files)) {
       const buffer = audio.buffers[file];
       if (!buffer) throw new DhvaniApiError(`${audio.files[file]?.name || 'A file on a track'} is still loading. Try again in a moment.`, { code: 'track_not_loaded' });
-      clips.push({ part, buffer, speaker: trackLane(track), gainDb: tracks.get(track)?.gainDb ?? 0 });
+      clips.push({ part: underTrackLine(part, tracks.get(track)?.line), buffer, speaker: trackLane(track), gainDb: tracks.get(track)?.gainDb ?? 0 });
     }
   }
   if (clips.length === 0) return null;
@@ -106,7 +110,7 @@ const clipsRender = async (
   const pieces: Float32Array[] = [];
   let at = 0;
   for (const { part, buffer, speaker } of clips) {
-    const piece = await originalSamples(buffer as WaveAudio, part.from, part.to, rate);
+    const piece = await originalSamples(buffer as WaveAudio, part.from, part.to, rate, speaker === ORIGINAL_SPEAKER ? undefined : side);
     pieces.push(piece);
     lines.push({ bankStart: at, length: piece.length, speaker });
     at += piece.length;
@@ -138,12 +142,48 @@ export interface SyncEditRender {
   mix: DubMixReport | null;
 }
 
+interface RenderInput {
+  bank: SyncBank;
+  bankBlob: Blob | null | undefined;
+  edits: SyncEdits | null | undefined;
+  report: SyncReport;
+  sourceDuration: number;
+  /** The original, for the clips of it on the dub. */
+  source?: WaveAudio | null;
+  /**
+   * The tracks of outside audio, for the "Dub + tracks" file: mixed in, each
+   * as a stem of its own, at full precision. Without it, the dub alone.
+   */
+  tracks?: TrackAudio | null;
+}
+
+/**
+ * The dub, and the tracks with it when given. The server renders one channel,
+ * as the voice is; with a stereo file on a track it is asked for each side, so
+ * music stays as wide as it came (2026-12-30; it was folded to one channel).
+ */
+export const renderSyncEdits = async (input: RenderInput, options: { signal?: AbortSignal } = {}): Promise<SyncEditRender> => {
+  const { tracks, edits } = input;
+  const stereo = new Set(tracks ? audioParts(edits, tracks.tracks, tracks.files).filter(({ file }) => tracks.buffers[file]?.numberOfChannels === 2).map(({ track }) => trackLane(track)) : []);
+  if (stereo.size === 0) return renderOnce(input, options);
+  const left = await renderOnce(input, options, 0);
+  const right = await renderOnce(input, options, 1);
+  return {
+    blob: await sideBySide(left.blob, right.blob),
+    stems: await Promise.all(left.stems.map(async (stem) => {
+      const other = stereo.has(stem.speaker) ? right.stems.find((r) => r.speaker === stem.speaker) : null;
+      return other ? { ...stem, blob: await sideBySide(stem.blob, other.blob) } : stem;
+    })),
+    mix: left.mix,
+  };
+};
+
 /**
  * Renders the edited dub on the server. When the server no longer has the
  * bank (it keeps banks a few hours, and not across a restart) the copy saved
  * with the project is sent again first.
  */
-export const renderSyncEdits = async (
+const renderOnce = async (
   {
     bank,
     bankBlob,
@@ -152,24 +192,12 @@ export const renderSyncEdits = async (
     sourceDuration,
     source,
     tracks,
-  }: {
-    bank: SyncBank;
-    bankBlob: Blob | null | undefined;
-    edits: SyncEdits | null | undefined;
-    report: SyncReport;
-    sourceDuration: number;
-    /** The original, for the clips of it on the dub. */
-    source?: WaveAudio | null;
-    /**
-     * The tracks of outside audio, for the "Dub + tracks" file: mixed in, each
-     * as a stem of its own, at full precision. Without it, the dub alone.
-     */
-    tracks?: TrackAudio | null;
-  },
-  { signal }: { signal?: AbortSignal } = {}
+  }: RenderInput,
+  { signal }: { signal?: AbortSignal } = {},
+  side?: 0 | 1
 ): Promise<SyncEditRender> => {
   const dub = renderPayload(bank, edits);
-  const original = await clipsRender(bank, edits, source, tracks, dub.lines.length);
+  const original = await clipsRender(bank, edits, source, tracks, dub.lines.length, side);
   // With tracks the file is a mix of several sources: one stem each, kept at full precision so nothing clips.
   const several = Boolean(report.mix) || Boolean(tracks);
   const body = {

@@ -1,9 +1,9 @@
 import { LoudnessMeter, SoundMixer } from '../server/lib/soundMix.js';
-import type { LevelsOut, WorkletIn, WorkletOut } from './soundMonitor';
+import type { LevelsOut, MonitorStrip, WorkletIn, WorkletOut } from './soundMonitor';
 
 /*
  * Video edit's sound while it plays: the three buses (dub, original, music)
- * through the MP4's own sums (server/lib/soundMix.js), and its loudness every
+ * and the sound tracks, each at an input of its own, through the MP4's own sums (server/lib/soundMix.js), and its loudness every
  * 100 ms, with the meters' levels in between. Runs on the audio thread (an AudioWorklet).
  */
 
@@ -26,13 +26,20 @@ class DhvaniSound extends AudioWorkletProcessor {
   private levels: LevelsOut = { sides: [0, 0], tracks: { dub: 0, original: 0, music: 0 } };
   private since = 0;
   private told = false;
+  private all: Record<(typeof BUSES)[number], Float32Array[]> & { strips: Float32Array[][] } = { ...this.buses, strips: [] };
+  private strips: { id: string; input: number; bufs: Float32Array[] }[] = [];
 
   constructor() {
     super();
     this.port.onmessage = ({ data }: MessageEvent<WorkletIn>) => {
       if (data.clock) this.clock = data.clock;
       // The preview is stereo: a surround layout is only in the file.
-      if (data.mix) this.mixer.set(data.mix, { span: data.span, listen: data.listen });
+      if (data.mix) {
+        const strips = data.strips ?? [];
+        this.strips = strips.map(({ id, input }) => this.strips.find((s) => s.id === id && s.input === input) ?? { id, input, bufs: [new Float32Array(128), new Float32Array(128)] });
+        this.all.strips = this.strips.map((s) => s.bufs);
+        this.mixer.set(data.mix, { span: data.span, listen: data.listen, strips: strips as MonitorStrip[] });
+      }
     };
   }
 
@@ -46,9 +53,17 @@ class DhvaniSound extends AudioWorkletProcessor {
         else bus.fill(0);
       });
     });
+    for (const strip of this.strips) {
+      const input = inputs[strip.input];
+      strip.bufs.forEach((buf, ch) => {
+        const from = input?.[ch] ?? input?.[0];
+        if (from) buf.set(from);
+        else buf.fill(0);
+      });
+    }
     const t = this.clock.t + (currentTime - this.clock.at) * this.clock.rate;
     const pair = out.length > 1 ? out : [out[0], new Float32Array(n)];
-    this.mixer.run(this.buses, pair, n, t);
+    this.mixer.run(this.all, pair, n, t, !(this.clock.rate > 0));
     for (const name of BUSES) {
       for (const bus of this.buses[name]) {
         for (let i = 0; i < n; i++) {
@@ -58,6 +73,15 @@ class DhvaniSound extends AudioWorkletProcessor {
         }
       }
     }
+    const own = this.mixer.own as Record<string, Float32Array[]>;
+    const { tracks: heardNow } = this.levels;
+    const loudest = (id: string, bufs: Float32Array[]) => {
+      let peak = heardNow[id] ?? 0;
+      for (const buf of bufs) for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(buf[i]));
+      heardNow[id] = peak;
+    };
+    for (const strip of this.strips) loudest(strip.id, strip.bufs);
+    for (const id in own) loudest(id, own[id]);
     pair.forEach((side, ch) => {
       for (let i = 0; i < n; i++) {
         const a = Math.abs(side[i]);
@@ -68,7 +92,7 @@ class DhvaniSound extends AudioWorkletProcessor {
     if (this.since >= sampleRate / 30) {
       this.since = 0;
       const { sides, tracks } = this.levels;
-      const heard = sides[0] + sides[1] + tracks.dub + tracks.original + tracks.music > 1e-5;
+      const heard = Object.values(tracks).reduce((s, v) => s + v, sides[0] + sides[1]) > 1e-5;
       // Silence is told once: a stopped player sends nothing on.
       if (heard || this.told) this.port.postMessage(this.levels);
       this.told = heard;

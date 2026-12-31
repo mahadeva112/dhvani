@@ -78,9 +78,18 @@ const HEVC10_ENCODERS = [
 ];
 /** ProRes for a master (.mov), on the processor. */
 const PRORES_ENCODERS = [{ name: 'prores_ks', label: 'Processor', platforms: null, pix: 'yuv422p10le', args: () => ['-profile:v', '2', '-vendor', 'apl0'] }];
+/** DNxHR for editing and television (.mov), on the processor: the profile, and with it the depth, is picked by quality (videoExport.js). */
+const DNXHR_ENCODERS = [{ name: 'dnxhd', label: 'Processor', platforms: null, pix: 'yuv422p10le', args: () => ['-profile:v', 'dnxhr_hqx'] }];
+/** AV1 (.mp4), 10 bits as its main profile has: the newest cards make it themselves, the processor slowly. */
+const AV1_ENCODERS = [
+  { name: 'av1_nvenc', label: 'NVIDIA', platforms: ['win32', 'linux'], pix: 'p010le', args: (rate) => ['-preset', 'p4', '-rc', 'vbr', '-b:v', rate, '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
+  { name: 'av1_qsv', label: 'Intel', platforms: ['win32', 'linux'], pix: 'p010le', args: (rate) => ['-preset', 'faster', '-b:v', rate, '-maxrate', rate * 1.5, '-bufsize', rate * 2] },
+  { name: 'av1_amf', label: 'AMD', platforms: ['win32'], pix: 'p010le', args: (rate) => ['-quality', 'balanced', '-rc', 'vbr_peak', '-b:v', rate, '-maxrate', rate * 1.5] },
+  { name: 'libaom-av1', label: 'Processor', platforms: null, pix: 'yuv420p10le', args: (rate) => ['-b:v', rate, '-cpu-used', '8', '-row-mt', '1'] },
+];
 /** VP9 for the web (.webm), on the processor. */
 const VP9_ENCODERS = [{ name: 'libvpx-vp9', label: 'Processor', platforms: null, pix: 'yuv420p', args: (rate) => ['-b:v', rate, '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1'] }];
-const ENCODER_LISTS = { h264: ENCODERS, h265: HEVC_ENCODERS, h265x: HEVC10_ENCODERS, prores: PRORES_ENCODERS, vp9: VP9_ENCODERS };
+const ENCODER_LISTS = { h264: ENCODERS, h265: HEVC_ENCODERS, h265x: HEVC10_ENCODERS, prores: PRORES_ENCODERS, vp9: VP9_ENCODERS, dnxhr: DNXHR_ENCODERS, av1: AV1_ENCODERS };
 
 const encodersByKind = new Map();
 

@@ -218,7 +218,7 @@ export const TextPanel: React.FC<{
   tracker?: TextTracker;
   videoUrl?: string | null;
   /** Stick to a thing: the text goes with what a box is drawn round on the picture. */
-  stick?: { follower: Follower; picking: boolean; onPick: (item: TextItem) => void; onLeave: () => void; onChange: (item: TextItem, follow: Follow | undefined) => void; stale: (item: TextItem) => string | null };
+  stick?: { follower: Follower; picking: boolean; onPick: (item: TextItem) => void; /** Puts it in the scene, by how the camera moves. */ onScene?: (item: TextItem, way: 'stand' | 'lie') => void; onLeave: () => void; onChange: (item: TextItem, follow: Follow | undefined) => void; stale: (item: TextItem) => string | null };
 }> = ({ texts, selectedId, onSelect, onChange, playhead, total, onSeek, onPlayFrom, part, section, tracker, videoUrl, stick }) => {
   const item = texts.find((t) => t.id === selectedId) ?? null;
   // Track lands its keys seconds later: on the texts as they are then, not as they were when it started.
@@ -786,6 +786,7 @@ export const TextPanel: React.FC<{
                   follower={stick.follower}
                   picking={stick.picking}
                   onPick={() => stick.onPick(item)}
+                  onScene={stick.onScene && ((way) => stick.onScene!(item, way))}
                   onLeave={stick.onLeave}
                   onChange={(follow) => stick.onChange(item, follow)}
                   stale={stick.stale(item)}

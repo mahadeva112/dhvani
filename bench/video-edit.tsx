@@ -267,7 +267,7 @@ const Bench = () => {
     originalText: ['Hello, I am Priya', 'Today we will talk', 'about the voice'][i] ?? '',
     targetText: c.text,
   })) as unknown as AudioSegment[];
-  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, mainKeys, screenText, texts, tracks, captions, captionStyle, dub };
+  (window as unknown as { benchState: unknown }).benchState = { frame, setFrame, setPlaying, setTrim, trim, setMedia, setMainMove, setTexts, rate, media, inserts, drops, setT, setInserts, looks, setLooks, setCaptions, mainKeys, screenText, texts, tracks, captions, captionStyle, dub };
   /** App.tsx handleArrangeV1, on the bench's own state. */
   const project = { id: 'bench', language: 'Bengali', videoFormat, captionStyle, ...dub, videoTrim: trim, videoInserts: inserts, videoTracks: tracks, videoTexts: texts, videoLooks: looks, videoTransform: { ...mainMove, keys: mainKeys }, subtitleEdits: { 'target:synced': { cues: captions, basis: '', ...(away.current && { away: away.current }) } } } as unknown as BatchJob;
   const onArrangeV1 = (map: TimeMap, how: ArrangeHow) => {

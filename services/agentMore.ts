@@ -15,7 +15,7 @@ import { readMedia } from '../components/MediaBin';
 import { exportCatalog } from '../components/useAppMemory';
 import { changeSettings, soundFrom } from '../components/voiceChanger/settings';
 import { RUN_KEY } from './projectHistory';
-import { fadePiece, openFillers, openPauses, pieceEdit, scriptCut, scriptCutState, v1EffectsState, v1State, withSound, withV1Effects, type CutCtx, type PieceOp } from './agentPieces';
+import { changeStrip, fadePiece, openFillers, openPauses, pieceEdit, scriptCut, scriptCutState, v1EffectsState, v1State, withV1Effects, type CutCtx, type PieceOp } from './agentPieces';
 import { apiGet, apiGetAudio, apiPutBlob } from './apiClient';
 import { CATEGORIES } from '../server/lib/archiveNamer.js';
 import { archiveState, newArchive, readArchiveStatus, saveToArchive, withCategory } from './archive';
@@ -45,6 +45,7 @@ import { scriptLinesOf } from './scriptCuts';
 import { STORY_START, addStory, applyPlaces, aspectOf, discardStory, dropPart, keepStory, lastTextChoice, openStory, partNow, partRoom, placeTexts, resizePart, settleOffer, startSeconds, superText, versionsOf, type StoryOptions, type VideoStory } from './story';
 import { measureText } from './storyApi';
 import { readUnder } from './pictureRead';
+import { roomOf } from './roomListen';
 import { runStory, storyCost, withSeen, type Footage } from './storyRun';
 import { SUPER_LOOKS } from './superLooks';
 import { speakerOf } from './speakers';
@@ -233,14 +234,36 @@ const v1Effects = async (m: AiMore) => {
 
 const sound = async (m: AiMore) => {
   const job = m.projectFor(m.args.projectId);
-  const shown = (raw: BatchJob['videoMix']) => {
-    const { sound: tracks, master, original, originalDb } = normalizeVideoMix(raw);
-    return { tracks: tracks ?? {}, master: master ?? {}, original: { heard: original, db: originalDb }, note: 'Only what is listed is on; everything else is off and touches no sample.' };
+  const shown = (raw: BatchJob['videoMix'], list = job.syncAudioTracks) => {
+    const { sound: tracks, master, original, originalDb, buses } = normalizeVideoMix(raw);
+    return {
+      tracks: tracks ?? {},
+      ...(buses && { buses }),
+      ...(list?.length && { soundTracks: list.map(({ id, name, gainDb, bus, sound: own, line }) => ({ id, name, gainDb, goesTo: bus === 'dub' ? 'dub' : (buses?.find((b) => b.id === bus)?.name ?? 'music'), ...(own && { sound: own }), ...(line && { line }) })) }),
+      master: master ?? {}, original: { heard: original, db: originalDb }, note: 'Only what is listed is on; everything else is off and touches no sample.' };
   };
+  const strip = str(m.args.track);
+  if (m.args.matchRoom) {
+    const open = await m.open(job);
+    const own = open.syncAudioTracks?.find((t) => t.id === strip || t.name === strip);
+    const bus = normalizeVideoMix(open.videoMix).buses?.find((b) => b.id === strip || b.name === strip);
+    const of = own ? `track:${own.id}` : (bus?.id ?? (strip || 'dub'));
+    if (of === 'original' || of === 'music' || of === 'master') throw new Error('Match the room is for a voice: the dub, a sound track with a voice on it, or a bus of them.');
+    const heard = await roomOf(open, of, num(m.args.near) ?? null, m.bufferOf);
+    if (!heard) throw new Error('There is too little speech to go by, in the original or in this strip.');
+    if (!heard.room) return { matched: false, note: 'They sound alike already: nothing was set.' };
+    const quiet = normalizeVideoMix(open.videoMix).original || heard.sure < 0.4;
+    const room = { ...heard.room, heard: num(m.args.near) === undefined ? 'The whole video' : 'Round a moment', ...(quiet && heard.room.air && { airBy: 0 }) };
+    const now = m.now(job.id) ?? open;
+    const mix = normalizeVideoMix(now.videoMix);
+    if (own) m.update(job.id, (j) => ({ syncAudioTracks: (j.syncAudioTracks ?? []).map((t) => (t.id === own.id ? { ...t, sound: { ...t.sound, room } } : t)) }), step(m, 'match the room'));
+    else m.update(job.id, () => ({ videoMix: { ...mix, sound: { ...mix.sound, [of]: { ...mix.sound?.[of as 'dub'], room } } } }), step(m, 'match the room'));
+    return { matched: true, room, ringsSeconds: heard.ring, ...(heard.sure < 0.4 && { note: 'There is music or noise under the original voice, so the room is a guess: ask the user to listen.' }) };
+  }
   if (!m.args.set) return shown(job.videoMix);
-  const videoMix = withSound(job.videoMix, str(m.args.track), m.args.set as Record<string, unknown>);
-  m.update(job.id, () => ({ videoMix }), step(m, 'sound'));
-  return shown(videoMix);
+  const changed = changeStrip(job.videoMix, job.syncAudioTracks, strip, m.args.set as Record<string, unknown>);
+  m.update(job.id, () => changed, step(m, 'sound'));
+  return shown(changed.videoMix, changed.syncAudioTracks);
 };
 
 const fillClip = async (m: AiMore) => {

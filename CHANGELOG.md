@@ -7,6 +7,48 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Video edit nearer to DaVinci Studio, step 5: AI
+
+- **A text can stand in the scene** (camera tracker). Position › Stick to a thing › Stand in the scene, or Lay on a floor or wall: draw a box where it should be, and Dhvani works out how the camera moved, on this computer. The text stays at that place as the camera goes by, leaning as the floor or the wall does, in the preview and the MP4. For shots of up to 40 seconds, on a tripod too.
+- **Multicam follows who speaks.** Multicam › Follow who speaks finds whose camera is whose (by the cameras' own microphones, else by whose mouth moves), then makes the shots for the whole video from the script: a moment before the words, no cut for a "yes", no shot too short to see, everybody in sight when two talk at once, and away for a moment in a long speech. Change whose camera is whose, the shortest shot and the rest, and see the shots at once; Add cuts puts them on a track of their own. V1 itself is one of the cameras now.
+- **DNxHR and AV1** in Export: DNxHR in a MOV for Avid and television (High has 10 bits), AV1 in an MP4 for the smallest file.
+
+### Video edit nearer to DaVinci Studio, step 4: sound
+
+- **Match the room.** A dub is recorded dry; the original was said in a hall, a room, a garden. Audio › Mix › Dub › Match the original hears both and makes the dub sound as if said there: its tone, how long the place rings, and its hush, each a slider of its own. Nothing is sent anywhere and nothing is on until asked for. For a voice on a sound track too, and by the lines round the playhead when the place changes.
+- **A strip for every sound track** in the Mixer and on the Sound page, with its own pan, clean-up, EQ and compressor.
+- **Buses.** A track goes to Music, to the Dub, or to a bus of your own (its menu, or Goes to in its Level): one fader, EQ and dip for all that is sent there.
+- **Volume lines on tracks** (Alt + V; on the Sound page from the start): press the line over a track to put a point there and drag it. For the dub and the original too. **W** in the Mixer draws it by hand: move the fader while it plays. A sound track's line is in every file its clips go into, DaVinci Resolve too.
+- **Fit music to a length.** Right-click a song › Fit music to a length: shorter or longer, joined on its beats where the music is most alike, with its own beginning and end. Hear the join, or take another version. Nothing is stretched.
+- AI apps can match the room, use buses and volume lines (dhvani_app_sound) and fit music (dhvani_app_track_clips).
+
+### Fixed
+
+- **A dub came out 3 dB too quiet in the MP4** as soon as any setting of Audio › Mix was used (an EQ, a clean-up, a limiter): it played at its right level in the app only.
+- **Stereo music was folded to one channel** in the MP4 and in Dub + tracks. It stays stereo.
+- A clip's volume line is kept when its timeline is nested into another.
+
+### Video edit nearer to DaVinci Studio, step 3: colour
+
+- **A look can be a graph of nodes**, over the Inspector on the Color page. Alt + S puts a node after the picked one, Alt + P beside it (what the two change adds up), Alt + L over it, Alt + O for what is outside its colour or window; D turns one off, and lines are drawn from a node's right side. The wheels, curves, a picked colour and a window all work on the node picked. A window on a node can be tracked.
+- **Log and HDR wheels** beside Primaries. Log: shadow, midtone, highlight and offset, with where the one becomes the other. HDR: black, dark, shadow, light, highlight and specular by stops of light, each with its own range and soft edge, and a Global wheel. On a clip's own look too.
+- **Gallery**: Keep this shot keeps the picture with its colours, for every project on this computer. Double-click a still to put its colours on the shot at the playhead; one click lays it beside the shot, with a line to drag.
+- **Scopes**: Parade, Waveform, Vectorscope and Histogram, two at a time.
+- **Camera**: footage filmed in S-Log3, V-Log, C-Log3 or LogC3 comes out in normal colours.
+- **What is seen is what the MP4 has.** Looks with a LUT, Log, HDR or nodes are drawn on the graphics card with the very tables the MP4 is made with; the preview only came near them before. All nodes together can be saved as a .cube LUT for DaVinci Resolve and others.
+- **A saved picture (PNG) has every look on it**, with windows, curves and LUTs. It had only the simplest part of one look.
+- AI apps can set Log, HDR, the camera and nodes (dhvani_app_looks).
+
+### Video edit nearer to DaVinci Studio, step 2: the timeline
+
+- **Other files on V1.** Drop a video or a picture on V1, or drag a clip down from V2: it lies over the video there, or fills an empty stretch of it. The video is only covered: move the clip and its picture is back, and the dub, the captions and the original's sound are never touched. Clips on V1 trim, cut, fade and dissolve as on V2, and share one sound track.
+- **Click a track's number, and new video goes there** (V1, V2…): Insert, Overwrite, and what is added from the Library or the bin. **Insert on V1** opens the video at the playhead and moves everything after it on, the dub and captions with it; **Shift + Delete** closes it up again. One step to undo.
+- **Your own shortcuts.** Shortcuts › Your keys: a keyboard that shows what every key does, any key for any of 66 commands, and the keys of Premiere Pro or Final Cut Pro at once. Tooltips and menus show your keys.
+- **Beat marks.** Right-click a music track › Beat marks on the ruler: its beats, the ones that open a bar longer, and the magnet holds clips there. Nothing is marked where there is no steady beat.
+- **Smart bins of your own.** Media › ⋯ › New smart bin: files that fit your rules (kind, name, length, size, shape, used or not, age…), kept for every project on this computer.
+- Fit to Fill puts a clip into a gap of V1 on V1 itself. In DaVinci Resolve the other files on V1 come in on V2, over V1, and the tracks above are one higher.
+- A fade of V1 keeps its 10 bits in a 10-bit H.265 or ProRes file (it was worked out in 8).
+
 ### Flow: the sentence first, the pauses after
 
 - **Flow, a new way to translate**, beside Natural, Fast, Full and 3-Step Script. Each sentence is written whole, as people say it, and checked for its meaning; the translator is not told where the speaker stopped. Only then are the pauses fitted into the finished words, and no word changes for them.

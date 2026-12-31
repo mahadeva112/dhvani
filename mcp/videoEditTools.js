@@ -17,7 +17,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
   reg(
     'dhvani_app_clips',
     'Video clips on the timeline',
-    'Reads or changes the clips on V2, V3… in Video edit, as its own buttons do (their own sound follows them). Without change: the clips (id, file, track, ' +
+    'Reads or changes the clips on V2, V3… and other files on V1 (track 1: over the video there, whose sound and dub play on, or in an empty stretch of it) in Video edit, as its own buttons do (their own sound follows them). Without change: the clips (id, file, track, ' +
       'start, end, from, speed…), the Media bin, V1\'s pieces and cuts, and the video tracks. change.op is one of: move {clipId, start?, track?}, ' +
       'trim {clipId, edge: start|end, at}, split {clipId, at}, join {clipId} (with the touching piece after it), speed {clipId, speed 0.25-4}, ' +
       'freeze {clipId, at} (a 2 s freeze frame there), delete {clipId, ripple?}, set {clipId, fadeIn?, fadeOut?, blend?: normal|screen|multiply|overlay|add, ' +
@@ -67,7 +67,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'dhvani_app_add_clip',
     'Put a clip on the timeline',
     'Audio files go on a new track in a synced project; several sounds, or pickup lines, go side by side on one track with dhvani_app_track_clips. Puts a video, a picture (logo, still) or a made clip on a video track over the main video, from start seconds on the dub\'s clock: filePath (a file), ' +
-      'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 2 is V2 (the first free one above it is used when ' +
+      'mediaId (from the Media bin), or still "solid" (a colour, color #rrggbb) / "blur" (a blur box). track 1 is V1 (it covers the video there, or fills an empty stretch), 2 is V2 (the first free one above it is used when ' +
       'it is taken). from and length select part of a video or audio file; seconds sets how long a picture shows (5 by default). A video\'s own sound goes on a track of its own. Free.',
     {
       projectId,
@@ -76,7 +76,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
       mediaId: z.string().optional(),
       still: z.enum(['solid', 'blur']).optional(),
       color: z.string().optional(),
-      track: z.number().int().min(2).optional(),
+      track: z.number().int().min(1).optional(),
       from: z.number().min(0).optional(),
       length: z.number().positive().optional(),
       seconds: z.number().positive().optional(),
@@ -163,7 +163,10 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'Colour looks',
     'Colour grades over stretches of the video (shown in Video edit and the MP4). Without change: the looks and the ones on offer (warm, cool, tealOrange, golden, ' +
       'vivid, faded, mono, sepia, night, grade). change: {action: add, look, start, end?, strength 0-1?, grade?, only?, fx?} | {action: edit, id, look?, start?, end?, strength?, grade?, only?, fx?} ' +
-      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100. ' +
+      '| {action: remove, id}. grade (look "grade" only): lift/gamma/gain/offset {master, color}, contrast 0-2, saturation 0-2, hue -180..180, temperature and tint -100..100; camera (filmed in log: slog3, vlog, clog3, logc3), log {shadow, mid, high, offset: {master -1..1, color}, low, top} (each part by itself), ' +
+      'hdr {zones: {black, dark, shadow, light, highlight, specular: {exposure (stops), color, sat 0-2, range (stops from mid-grey), fall 0-1}}, global: {exposure, color, sat}}. ' +
+      'graph (add, or edit; null takes it off): nodes {nodes: [{id, kind: node|parallel|layer, look, grade, strength, name?, off?, pick? {hue, range 1-180, sat [from, to], light [from, to], soft, invert} (only that colour), window? {x, y, w, h (shares of the picture), shape: oval, soft 0-1, outside}}], ' +
+      'links: [{from, to}]} from "in" to "out"; a mixer (parallel adds up, layer lays over) takes several links. edit with node: an id changes that node\'s look and grade. ' +
       'only: person or background (the look touches only the person, or only what is behind them; null is all of it). fx: {sharpen, vignette, grain, blur} each 0-1. Free.',
     { projectId, change: z.record(z.string(), z.any()).optional() },
     CHANGE,
@@ -243,6 +246,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
       'Lay pickup lines this way, one file a line at its own start; never join them into one long file with silence between, which nobody can edit line by line. ' +
       'changes [{op, …}], up to 200 done in order as one step to undo, none of them if one cannot be done: move {clipId, to | by, trackId?}, trim {clipId, edge: start|end, at}, split {clipId, at}, ' +
       'splitAtPauses {clipId, minPause? (seconds, 0.6), keepSilence?} (a long file becomes a clip for each stretch of sound, each where it was; the silence goes unless kept), ' +
+      'fitMusic {clipId, seconds | until (where it should end), version? (2, 3… join it elsewhere)} (a song made that long on its beats, with its own beginning and end; nothing is stretched), ' +
       'set {clipId, gainDb -24..12?, fadeIn?, fadeOut?, rate 0.7-1.3?, muted?}, remove {clipId}, renameTrack {trackId, name}, removeTrack {trackId} (with its clips). ' +
       'Times are seconds of the timeline. It says where clips play over each other. A clip here has no line of the script: a line itself is voiced again with dhvani_app_retake_lines. Free.',
     {

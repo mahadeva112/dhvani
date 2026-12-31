@@ -243,3 +243,11 @@ test('a playhead being dragged is heard: a moment of what is under it, the one b
   assert.equal(started.length, playing);
   engine.dispose();
 });
+
+test('a clip on a track plays into its own track, the dub into the dub', () => {
+  const part = { id: 'c', start: 1, from: 0, to: 2, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
+  const clips = liveClips(bank, null, false, [], new Set(), [{ part, file: 'f', gain: 1, track: 'song' }]);
+  assert.equal(clips.find((c) => c.file)?.track, 'song');
+  // The same clip moved to another track is another one: it stops there and plays here.
+  assert.notEqual(clips.find((c) => c.file)?.id, liveClips(bank, null, false, [], new Set(), [{ part, file: 'f', gain: 1, track: 'bell' }]).find((c) => c.file)?.id);
+});

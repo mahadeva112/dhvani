@@ -5,9 +5,13 @@ import { CrashGuard } from './components/CrashGuard';
 import { IconScaleProvider } from './components/icons/createAppIcon';
 import { applyAppSpacing } from './services/appSpacing';
 import { loadBundledFonts } from './services/bundledFonts';
+import { firstOnKeys } from './services/ownKeys';
 
 // The gaps the app was left at (Compact to start), on before the first paint.
 applyAppSpacing();
+
+// The user's own shortcuts come before every reader of keys.
+firstOnKeys();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

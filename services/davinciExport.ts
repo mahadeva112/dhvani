@@ -6,6 +6,7 @@ import type { PlacedFade } from './v1Fades.ts';
 import { clipBefore, clipCrop, cleanKeys, hasKeys, keyBase, shiftKeys, transitionKind, clipOpacity, clipTransform, insertFrom, insertSpeed, insertTrack, isImageFile, videoInsertEnd, type ClipCrop, type ClipKeys, type ClipTransform, type VideoInsert, type VideoTracks } from './videoEdit.ts';
 import { cleanMasks, masksOn } from './clipMasks.ts';
 import { asPng } from './stillFiles.ts';
+import { underTrackLine } from './volumeLine.ts';
 import { cropSize, type VideoFrame } from './videoFrame.ts';
 import { videoInsertClipKey } from './videoInsertAudio.ts';
 import { renderScreenStill, stillTracks, type ScreenStill } from './screenTextStills.ts';
@@ -470,7 +471,10 @@ export const davinciInserts = ({
   const at = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
   let maskedCount = 0;
   // V1's masked stretches lie right over V1, so every clip goes up a track.
-  const over = v1?.masked.length ? 1 : 0;
+  // Other files on V1 go on a track of their own over it, as V1 there is the one video.
+  const lifted = clips.some((c) => insertTrack(c) === 1) ? 1 : 0;
+  const over = (v1?.masked.length ? 1 : 0) + lifted;
+  if (lifted) leftOut.push(`The other files on V1 come in on V${1 + over}, right over V1; ${clips.some((c) => insertTrack(c) > 1) ? 'the tracks above it are higher by one' : 'they cover the video there, as in Dhvani'}`);
   for (const [n, span] of (v1?.masked ?? []).entries()) {
     const length = Math.min(limit, span.end) - span.start;
     if (!(length > 0.04)) continue;
@@ -507,7 +511,7 @@ export const davinciInserts = ({
         start: clip.start,
         from: masked ? 0 : insertFrom(clip),
         length: end - clip.start,
-        enabled: !clip.off && !hidden.has(insertTrack(clip)),
+        enabled: !clip.off && !hidden.has(insertTrack(clip)) && !(videoTracks?.v1Off && insertTrack(clip) === 1),
         speed: masked ? 1 : insertSpeed(clip),
         freeze: !masked && Boolean(clip.freeze),
         opacity: clipOpacity(clip),
@@ -537,8 +541,9 @@ export const davinciInserts = ({
     if (!laneOf.has(track.id)) laneOf.set(track.id, laneOf.size);
     const name = nameOf(file, 'video.mp4');
     if (!name) continue;
-    for (const part of edit.parts) {
-      if (!(part.to > part.from)) continue;
+    for (const own of edit.parts) {
+      if (!(own.to > own.from)) continue;
+      const part = underTrackLine(own, track.line);
       out.sounds.push({
         file: name,
         lane: laneOf.get(track.id)!,
@@ -566,7 +571,8 @@ export const davinciInserts = ({
     const length = record.duration > 0 ? record.duration : Infinity;
     const name = nameOf(record.blob, record.name || 'audio.wav', 'track');
     if (!name) continue;
-    for (const part of edit.parts) {
+    for (const own of edit.parts) {
+      const part = underTrackLine(own, track.line);
       const from = Math.max(0, Math.min(part.from, length));
       const to = Math.max(from, Math.min(part.to, length));
       if (!(to > from)) continue;

@@ -19,6 +19,7 @@ import {
   type SyncEditPart,
   type SyncEdits,
 } from './syncEditModel.ts';
+import { fittedParts, type MusicFit } from './musicFit.ts';
 import { TRACK_SPLIT, tightenPart } from './tightenEdit.ts';
 
 const MIN_GAIN_DB = -24;
@@ -45,6 +46,7 @@ export type TrackOp =
   | { op: 'splitAtPauses'; clipId: string; minPause?: number; keepSilence?: boolean }
   | { op: 'set'; clipId: string; gainDb?: number; fadeIn?: number; fadeOut?: number; rate?: number; muted?: boolean }
   | { op: 'remove'; clipId: string }
+  | { op: 'fitMusic'; clipId: string; seconds?: number; until?: number; version?: number; /** Worked out before (fitOf): how the song is put together. */ fit?: MusicFit }
   | { op: 'renameTrack'; trackId: string; name: string }
   | { op: 'removeTrack'; trackId: string };
 
@@ -120,6 +122,19 @@ export const overlapsOn = (ctx: Pick<TracksCtx, 'edits' | 'files'>, trackIds: It
     });
   }
   return out;
+};
+
+/** What a fitMusic asks for: the clip's file, the song from where it starts, and the seconds of it to fill. */
+export const fitAsked = (ctx: Pick<TracksCtx, 'edits' | 'files'>, op: Extract<TrackOp, { op: 'fitMusic' }>) => {
+  for (const [key, edit] of Object.entries(ctx.edits)) {
+    if (!isAudioClip(key) || !edit.audio || !edit.parts.some((p) => p.id === op.clipId)) continue;
+    const first = [...edit.parts].sort((a, b) => a.start - b.start)[0];
+    const file = ctx.files[edit.audio.file];
+    const seconds = op.seconds !== undefined ? number(op.seconds, 'seconds') : op.until !== undefined ? number(op.until, 'until') - first.start : NaN;
+    if (!(seconds > 0)) throw new Error('Give seconds (how long the song should be) or until (where on the timeline it should end).');
+    return { file: edit.audio.file, range: { from: first.from, to: file?.duration ?? first.to }, seconds: seconds * first.rate, take: Math.max(0, Math.round((op.version ?? 1) - 1)) };
+  }
+  throw new Error(`No clip ${op.clipId} on a sound track; dhvani_app_track_clips without changes lists them.`);
 };
 
 /** The edits and tracks after `ops`, one after another; nothing is changed when any of them cannot be done. */
@@ -203,6 +218,14 @@ export const changeTracks = (ctx: TracksCtx, ops: TrackOp[]): { edits: SyncEdits
         next.fadeOut = Math.min(op.fadeOut === undefined ? next.fadeOut : Math.max(0, number(op.fadeOut, 'fadeOut')), most);
         return swap(key, part.id, [next]);
       }
+      case 'fitMusic': {
+        const { key, edit, part } = find(op.clipId);
+        if (!op.fit) throw new Error('The song could not be made that long: it is that long already, or the length is too short for its beginning and its end.');
+        const last = [...edit.parts].sort((a, b) => a.start - b.start)[edit.parts.length - 1];
+        // The whole clip is put together anew: a song fitted before is fitted again from its beginning.
+        const first = [...edit.parts].sort((a, b) => a.start - b.start)[0] ?? part;
+        return put(key, fittedParts(first, last, op.fit, () => `${key}#${stamp()}`));
+      }
       case 'remove': {
         const { key, part } = find(op.clipId);
         return swap(key, part.id, []);
@@ -223,7 +246,7 @@ export const changeTracks = (ctx: TracksCtx, ops: TrackOp[]): { edits: SyncEdits
         return;
       }
       default:
-        throw new Error('op is move, trim, split, splitAtPauses, set, remove, renameTrack or removeTrack.');
+        throw new Error('op is move, trim, split, splitAtPauses, fitMusic, set, remove, renameTrack or removeTrack.');
     }
   };
   ops.forEach((op, n) => {

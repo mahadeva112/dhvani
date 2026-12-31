@@ -1,9 +1,10 @@
 import workletUrl from '../services/soundWorklet.ts?worker&url';
-import { liveLevels, loudnessLog, monitorClock, monitorHush, monitorSound, onMonitorClock, onMonitorHush, onMonitorSound, type LevelsOut, type MonitorSound, type WorkletOut } from '../services/soundMonitor';
+import { STRIP_INPUTS, liveLevels, loudnessLog, monitorClock, monitorHush, monitorSound, onMonitorClock, onMonitorHush, onMonitorSound, type LevelsOut, type MonitorSound, type WorkletOut } from '../services/soundMonitor';
 
 /**
  * Where the player's sound goes: the dub, the original and the music, each
- * its own bus. While Video edit is open they go through the MP4's own sums
+ * its own bus, and each sound track its own way into the music's. While Video
+ * edit is open they go through the MP4's own sums
  * (services/soundWorklet.ts); otherwise straight to the speakers, untouched.
  */
 export function studioOutput(ctx: BaseAudioContext) {
@@ -12,6 +13,33 @@ export function studioOutput(ctx: BaseAudioContext) {
   let worklet: AudioWorkletNode | null = null;
   let loading: Promise<void> | null = null;
   let through = false;
+  /** Each sound track's own way in, by its id. While Video edit is open it goes in at an input of its own; else with the music. */
+  const strips = new Map<string, { gain: GainNode; input: number }>();
+  /** Where the tracks go outside Video edit: with the music, through its fader and meter. */
+  let home: AudioNode = music;
+  const plug = ({ gain, input }: { gain: GainNode; input: number }) => {
+    gain.disconnect();
+    if (through && input < buses.length + STRIP_INPUTS) gain.connect(worklet!, 0, input);
+    else gain.connect(home);
+  };
+  const tracksInto = (node: AudioNode) => {
+    home = node;
+    strips.forEach(plug);
+  };
+  const track = (id?: string): AudioNode => {
+    if (!id) return home;
+    let strip = strips.get(id);
+    if (!strip) {
+      const taken = new Set([...strips.values()].map((s) => s.input));
+      let input = buses.length;
+      while (taken.has(input)) input++;
+      strip = { gain: ctx.createGain(), input };
+      strips.set(id, strip);
+      plug(strip);
+      if (through) apply(monitorSound());
+    }
+    return strip.gain;
+  };
   const tellClock = () => worklet?.port.postMessage({ clock: { ...monitorClock(), at: ctx.currentTime } });
   const offClock = onMonitorClock(tellClock);
   const quieten = (on: boolean) => buses.forEach((bus) => bus.gain.setTargetAtTime(on ? 0 : 1, ctx.currentTime, 0.01));
@@ -25,6 +53,7 @@ export function studioOutput(ctx: BaseAudioContext) {
       if (on) bus.connect(worklet!, 0, i);
       else bus.connect(ctx.destination);
     });
+    strips.forEach(plug);
   };
   buses.forEach((bus) => bus.connect(ctx.destination));
   const apply = (sound: MonitorSound | null) => {
@@ -33,15 +62,25 @@ export function studioOutput(ctx: BaseAudioContext) {
       return;
     }
     if (worklet) {
-      worklet.port.postMessage({ mix: sound.mix, span: sound.span, listen: sound.listen });
       tellClock();
       route(true);
+      // A track that has played has its way in already; one that has not gets it now, so its settings wait for it.
+      const own = (sound.strips ?? []).map((s) => {
+        track(s.id);
+        return { ...s, input: strips.get(s.id)!.input };
+      });
+      for (const [id, strip] of strips) {
+        if (own.some((s) => s.id === id)) continue;
+        strip.gain.disconnect();
+        strips.delete(id);
+      }
+      worklet.port.postMessage({ mix: sound.mix, span: sound.span, listen: sound.listen, strips: own.filter((s) => s.input < buses.length + STRIP_INPUTS) });
       return;
     }
     loading ??= ctx.audioWorklet
       .addModule(workletUrl)
       .then(() => {
-        worklet = new AudioWorkletNode(ctx, 'dhvani-sound', { numberOfInputs: 3, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+        worklet = new AudioWorkletNode(ctx, 'dhvani-sound', { numberOfInputs: buses.length + STRIP_INPUTS, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
         worklet.port.onmessage = ({ data }: MessageEvent<WorkletOut | LevelsOut>) => ('sides' in data ? liveLevels.add(data) : loudnessLog.add(data));
         // A fault in it must never leave the player silent.
         worklet.onprocessorerror = () => {
@@ -59,7 +98,7 @@ export function studioOutput(ctx: BaseAudioContext) {
     offClock();
     offHush();
   };
-  return { input, voice, music, apply, dispose };
+  return { input, voice, music, track, tracksInto, apply, dispose };
 }
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { logToBackend } from '../services/apiClient';
@@ -286,8 +325,8 @@ export const useTrackMixer = (
     [apply]
   );
 
-  /** Where the live dub plays into, and the music on its tracks (a bus of its own), through the dub's fader and meters; null without Web Audio. */
-  const liveOutput = useCallback((): { ctx: AudioContext; input: AudioNode; music: AudioNode; bed: AudioNode } | null => {
+  /** Where the live dub plays into, and each sound track (with the music, or by itself in Video edit), through the dub's fader and meters; null without Web Audio. */
+  const liveOutput = useCallback((): { ctx: AudioContext; input: AudioNode; track: (id?: string) => AudioNode; bed: AudioNode } | null => {
     try {
       const ctx = contextOf();
       if (!live.current.route) {
@@ -301,10 +340,11 @@ export const useTrackMixer = (
         };
         live.current.route = routeTo(output.current!.voice);
         live.current.music = routeTo(output.current!.music);
+        output.current!.tracksInto(live.current.music.gain);
         live.current.bed = routeTo(output.current!.input);
         apply();
       }
-      return { ctx, input: live.current.route.gain, music: live.current.music!.gain, bed: live.current.bed!.gain };
+      return { ctx, input: live.current.route.gain, track: (id) => output.current!.track(id), bed: live.current.bed!.gain };
     } catch (e) {
       console.warn('Live dub unavailable:', e);
       return null;

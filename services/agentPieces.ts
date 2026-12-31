@@ -14,6 +14,8 @@ import { effectSaid, effectsRefused } from './videoEffects.ts';
 import { cleanV1Fx, maskStretch, setV1Fx, type V1Fx, type V1FxSettings } from './v1Fx.ts';
 import { givenMasks, maskSaid } from './clipMasks.ts';
 import { cleanFades, fadesOf, setFade } from './v1Fades.ts';
+import { cleanVolume } from './volumeLine.ts';
+import type { AudioTrack } from './syncEditModel.ts';
 import { clampTrim, isMoved, isTrimmed, mainKeys, mainTransform, normalizeVideoMix, type SoundTrack, type TrackSound, type VideoMix, type VideoSpan, type VideoTrim } from './videoEdit.ts';
 import { cutSpans, cutTest, fillersIn, pauseSpan, pausesOf, putAllBack, putBackSpans, removedSeconds, spansOfWords, wordsInOrder, type PlacedWord, type ScriptLine, type ScriptVoice } from './scriptCuts.ts';
 
@@ -176,12 +178,59 @@ export const withV1Effects = (raw: SavedTransform, span: VideoSpan, patch: Recor
 /* ---------- sound ---------- */
 
 const TRACKS: (SoundTrack | 'master')[] = ['dub', 'original', 'music', 'master'];
-const TRACK_KEYS = ['gain', 'pan', 'noise', 'hum', 'humHz', 'echo', 'deEss', 'lowCut', 'gate', 'eq', 'comp', 'duck', 'duckDb'];
+const TRACK_KEYS = ['gain', 'pan', 'noise', 'hum', 'humHz', 'echo', 'deEss', 'lowCut', 'gate', 'eq', 'comp', 'duck', 'duckDb', 'line', 'room'];
 const MASTER_KEYS = ['eq', 'comp', 'ceilingDb', 'startDb', 'endDb', 'bands', 'automation', 'layout'];
+
+/** What a strip's settings must look like, said plainly when they do not. */
+const soundGiven = (set: Record<string, unknown>) => {
+  if (set.line != null && !(Array.isArray(set.line) && set.line.length && set.line.every((p) => p && Number.isFinite(p.t) && p.t >= 0 && Number.isFinite(p.db)))) throw new Error('line is the volume line: [{t: seconds on the timeline, db: -60 to 12}, …], or null for none.');
+  if (set.room != null && (typeof set.room !== 'object' || Object.keys(set.room as object).some((k) => !['toneBy', 'roomBy', 'airBy', 'off'].includes(k)))) throw new Error('room is changed with {toneBy, roomBy, airBy (0-150 %), off}; ask with matchRoom to make the match first; null takes it off.');
+};
+
+/**
+ * One strip of the mix changed for an AI app: the dub, the original, the music
+ * or the master, a bus the user made (by its name), or a sound track by itself
+ * (by its id or name), which can also be sent to a bus with `bus`: "music",
+ * "dub" or a bus's name, made when there is none.
+ */
+export const changeStrip = (mix: Partial<VideoMix> | null | undefined, tracks: AudioTrack[] | null | undefined, strip: string, set: Record<string, unknown>): { videoMix: VideoMix; syncAudioTracks?: AudioTrack[] } => {
+  const now = normalizeVideoMix(mix);
+  if (TRACKS.includes(strip as SoundTrack)) return { videoMix: withSound(now, strip, set) };
+  const wanted = strip.trim().toLowerCase();
+  const bus = now.buses?.find((b) => b.id === strip || b.name.toLowerCase() === wanted);
+  if (bus) return { videoMix: withSound(now, bus.id, set) };
+  const track = (tracks ?? []).find((t) => t.id === strip || t.name.trim().toLowerCase() === wanted);
+  if (!track) throw new Error(`track is ${[...TRACKS, ...(now.buses ?? []).map((b) => b.name), ...(tracks ?? []).map((t) => `${t.id} (${t.name})`)].join(', ')}.`);
+  const { bus: to, line, ...own } = set;
+  const known = TRACK_KEYS.filter((k) => k !== 'duck' && k !== 'duckDb' && k !== 'gain');
+  const wrong = Object.keys(own).filter((k) => !known.includes(k));
+  if (wrong.length) throw new Error(`A sound track has no ${wrong.join(', ')}. It has bus, ${known.join(', ')}; its level is dhvani_app_audio_levels.`);
+  soundGiven(set);
+  let videoMix = now;
+  let goes = track.bus;
+  if (to !== undefined) {
+    const name = String(to ?? 'music').trim();
+    const found = now.buses?.find((b) => b.id === name || b.name.toLowerCase() === name.toLowerCase());
+    if (/^music$/i.test(name)) goes = undefined;
+    else if (/^dub$/i.test(name)) goes = 'dub';
+    else if (found) goes = found.id;
+    else {
+      if ((now.buses?.length ?? 0) >= 6) throw new Error('There are six buses already, the most there can be.');
+      const id = `bus:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}` as const;
+      videoMix = normalizeVideoMix({ ...now, buses: [...(now.buses ?? []), { id, name }] });
+      goes = id;
+    }
+  }
+  // Its own sound goes through the same rules as a bus's.
+  const sound = Object.keys(own).length ? withSound({ ...now, sound: { music: track.sound } }, 'music', own).sound?.music : track.sound;
+  const next: AudioTrack = { ...track, bus: goes, sound, line: line === undefined ? track.line : cleanVolume(line) };
+  return { videoMix, syncAudioTracks: tracks!.map((t) => (t === track ? (JSON.parse(JSON.stringify(next)) as AudioTrack) : t)) };
+};
 
 /** The project's mix with one track's (or the master's) settings changed; null takes a setting off. Nothing not asked for changes. */
 export const withSound = (raw: Partial<VideoMix> | null | undefined, track: string, set: Record<string, unknown>): VideoMix => {
-  if (!TRACKS.includes(track as SoundTrack)) throw new Error(`track is ${TRACKS.join(', ')}.`);
+  if (!TRACKS.includes(track as SoundTrack) && !raw?.buses?.some((b) => b.id === track)) throw new Error(`track is ${TRACKS.join(', ')}.`);
+  soundGiven(set);
   const known = track === 'master' ? MASTER_KEYS : TRACK_KEYS;
   const wrong = Object.keys(set).filter((k) => !known.includes(k));
   if (wrong.length) throw new Error(`${track} has no ${wrong.join(', ')}. It has ${known.join(', ')}.`);
@@ -193,6 +242,8 @@ export const withSound = (raw: Partial<VideoMix> | null | undefined, track: stri
     const next: Record<string, unknown> = { ...was };
     for (const [k, v] of Object.entries(patch)) {
       if (v === null) delete next[k];
+      // A match that is there: how much of it, or off.
+      else if (k === 'room') next[k] = { ...(next.room as object), ...(v as object) };
       else next[k] = k === 'comp' && typeof v === 'object' ? { threshold: -20, ratio: 3, attack: 10, release: 150, makeup: 0, ...(next.comp as object), ...(v as object) } : v;
     }
     return next;

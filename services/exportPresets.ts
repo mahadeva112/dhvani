@@ -5,7 +5,9 @@
  * own presets kept on this computer.
  */
 
-export type ExportCodec = 'h264' | 'h265' | 'h265x' | 'prores' | 'vp9';
+export type ExportCodec = 'h264' | 'h265' | 'h265x' | 'av1' | 'prores' | 'dnxhr' | 'vp9';
+/** A master for editing: it has no bitrate to set, and its sound is PCM. */
+export const isMasterCodec = (codec: ExportCodec) => codec === 'prores' || codec === 'dnxhr';
 export type ExportQuality = 'small' | 'standard' | 'high';
 
 export interface ExportFormat {
@@ -57,7 +59,9 @@ export const CODECS: { value: ExportCodec; label: string; ext: 'mp4' | 'mov' | '
   { value: 'h264', label: 'H.264 · MP4', ext: 'mp4', note: 'Plays everywhere' },
   { value: 'h265', label: 'H.265 · MP4', ext: 'mp4', note: 'Same picture, about 40 % smaller' },
   { value: 'h265x', label: 'H.265 10-bit · MP4', ext: 'mp4', note: 'Smooth skies and walls after a grade; for newer phones, TVs and YouTube' },
+  { value: 'av1', label: 'AV1 · MP4', ext: 'mp4', note: 'The smallest for the picture; quick with a new graphics card, slow without' },
   { value: 'prores', label: 'ProRes 422 · MOV', ext: 'mov', note: 'A master for editing: large' },
+  { value: 'dnxhr', label: 'DNxHR · MOV', ext: 'mov', note: 'A master for Avid and television: large; High has 10 bits' },
   { value: 'vp9', label: 'VP9 · WebM', ext: 'webm', note: 'For web pages; slow to make' },
 ];
 
@@ -127,7 +131,7 @@ export const cleanSettings = (raw: Partial<ExportSettings> | null | undefined): 
   const s = raw ?? {};
   const codec: ExportCodec = CODECS.some((c) => c.value === s.codec) ? (s.codec as ExportCodec) : 'h264';
   const fps = typeof s.fps === 'number' && FRAME_RATES.some((r) => Math.abs(r - s.fps!) < 0.01) ? s.fps : null;
-  const bitrateMbps = codec !== 'prores' && typeof s.bitrateMbps === 'number' && s.bitrateMbps >= 0.5 && s.bitrateMbps <= 400 ? s.bitrateMbps : null;
+  const bitrateMbps = !isMasterCodec(codec) && typeof s.bitrateMbps === 'number' && s.bitrateMbps >= 0.5 && s.bitrateMbps <= 400 ? s.bitrateMbps : null;
   const audioKbps = typeof s.audioKbps === 'number' && s.audioKbps >= 96 && s.audioKbps <= 320 ? Math.round(s.audioKbps) : 256;
   const sampleRate = s.sampleRate === 44100 || s.sampleRate === 48000 ? s.sampleRate : 0;
   const height = typeof s.height === 'number' && s.height >= 144 && s.height <= 4320 ? Math.round(s.height) : null;
@@ -186,12 +190,12 @@ export const writeOwnPresets = (presets: ExportPreset[]) => {
 /** "H.265 · 1080p · 30 fps · 8 Mbps · AAC 256k 48 kHz · captions" */
 export const describeSettings = (s: ExportSettings) => {
   const codec = CODECS.find((c) => c.value === s.codec)?.label.split(' · ')[0] ?? 'H.264';
-  const sound = s.codec === 'prores' ? 'PCM 24-bit' : `${s.codec === 'vp9' ? 'Opus' : 'AAC'} ${s.audioKbps}k`;
+  const sound = isMasterCodec(s.codec) ? 'PCM 24-bit' : `${s.codec === 'vp9' ? 'Opus' : 'AAC'} ${s.audioKbps}k`;
   return [
     codec,
     s.height ? `${s.height}p` : 'video size',
     s.fps ? `${s.fps} fps` : null,
-    s.codec === 'prores' ? null : s.bitrateMbps ? `${s.bitrateMbps} Mbps` : `${s.quality} quality`,
+    isMasterCodec(s.codec) ? null : s.bitrateMbps ? `${s.bitrateMbps} Mbps` : `${s.quality} quality`,
     `${sound}${s.sampleRate ? ` ${s.sampleRate / 1000} kHz` : ''}`,
     s.loudness === 'youtube' ? '−14 LUFS' : s.loudness === 'broadcast' ? '−23 LUFS' : null,
     s.burn ? 'captions' : 'no captions',

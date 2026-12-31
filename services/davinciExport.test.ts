@@ -217,3 +217,14 @@ test('a clip with masks goes in made with them, the rest of it still to change; 
   assert.deepEqual(out.files.map((f) => f.fileName), ['P - insert 1 - talk.mp4'], 'what is made comes later');
   assert.equal(out.notes.length, 2, 'its look is in it already: no note to grade it again');
 });
+
+test('other files on V1 are laid right over V1, and every track above goes up one', () => {
+  const file = new File(['x'], 'river.mp4', { type: 'video/mp4', lastModified: 1 });
+  const clip = (id: string, track: number, start: number) => ({ id, file, start, duration: 20, from: 0, length: 2, track });
+  const tracks = (more: object = {}) => davinciInserts({ fileStem: 'P', inserts: [clip('on', 1, 0), clip('up', 2, 0)], limit: 60, ...more })!;
+  assert.deepEqual(tracks().clips.map((c) => [c.track, c.enabled]), [[2, true], [3, true]]);
+  assert.ok(tracks().notes.some((n) => /other files on V1 come in on V2/i.test(n)), 'and it is said');
+  // V1 off: what is on it is there, turned off.
+  assert.deepEqual(tracks({ videoTracks: { v1Off: true } }).clips.map((c) => c.enabled), [false, true]);
+  assert.deepEqual(davinciInserts({ fileStem: 'P', inserts: [clip('up', 2, 0)], limit: 60 })!.clips.map((c) => c.track), [2]);
+});

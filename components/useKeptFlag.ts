@@ -25,3 +25,27 @@ export const useKeptFlag = (key: string, start: boolean) => {
   );
   return [on, change] as const;
 };
+
+/** One of a few choices kept on this computer; the first until it is changed. */
+export const useKeptChoice = <T extends string>(key: string, choices: readonly T[]) => {
+  const [now, setNow] = useState<T>(() => {
+    try {
+      const kept = localStorage.getItem(key) as T | null;
+      return kept !== null && choices.includes(kept) ? kept : choices[0];
+    } catch {
+      return choices[0];
+    }
+  });
+  const change = useCallback(
+    (next: T) => {
+      setNow(next);
+      try {
+        localStorage.setItem(key, next);
+      } catch {
+        // Kept for this window only.
+      }
+    },
+    [key]
+  );
+  return [now, change] as const;
+};

@@ -1,5 +1,5 @@
 import { integratedLufs, lufsOf } from '../server/lib/soundMix.js';
-import type { SoundTrack, VideoMix } from './videoEdit';
+import type { BusId, SoundTrack, TrackSound, VideoMix } from './videoEdit';
 
 /*
  * What Video edit asks the player to sound like, and the loudness that comes
@@ -8,7 +8,14 @@ import type { SoundTrack, VideoMix } from './videoEdit';
  * music through the MP4's own sums, in services/soundWorklet.ts.
  */
 
-export type Listen = Partial<Record<SoundTrack, boolean>>;
+export type Listen = Partial<Record<BusId, boolean>>;
+
+/** A sound track by itself: the bus it joins and what is done to it before. */
+export interface MonitorStrip {
+  id: string;
+  bus?: string;
+  sound?: TrackSound;
+}
 
 export interface MonitorSound {
   /** The MP4's mix as it is to be heard now. */
@@ -17,9 +24,14 @@ export interface MonitorSound {
   span: { start: number; end: number };
   /** What a mute or solo leaves out while listening; never in the MP4. */
   listen: Listen;
+  /** The sound tracks, each with a way of its own into its bus. */
+  strips?: MonitorStrip[];
 }
 
-export type WorkletIn = Partial<MonitorSound> & { clock?: { t: number; at: number; rate: number } };
+/** The sound tracks' ways into the worklet, after the three buses'. */
+export const STRIP_INPUTS = 29;
+/** `strips` with the input each comes in at. */
+export type WorkletIn = Partial<Omit<MonitorSound, 'strips'>> & { strips?: (MonitorStrip & { input: number })[] } & { clock?: { t: number; at: number; rate: number } };
 export interface WorkletOut {
   /** Timeline seconds. */
   t: number;
@@ -32,7 +44,8 @@ export interface WorkletOut {
 /** The highest sample of the last thirtieth of a second, left and right of what is heard and of each track: for the meters, which move at every frame. */
 export interface LevelsOut {
   sides: [number, number];
-  tracks: Record<SoundTrack, number>;
+  /** By bus, and by a sound track's id. */
+  tracks: Record<SoundTrack, number> & Record<string, number>;
 }
 
 let sound: MonitorSound | null = null;

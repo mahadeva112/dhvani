@@ -4,8 +4,10 @@ import { droppedSpan } from '../services/timelineMedia';
 import { maskCss } from '../services/clipMask';
 import { timecodeFps } from '../services/timecode';
 import { FadeNote } from './V1Fades';
+import { KeyHint } from './KeysWindow';
+import { onV1, ownStretches, type Span, type V1Change } from '../services/v1Clips';
 import { VIDEO_ACCEPT } from '../services/timelineMedia';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fillLabel, fillSpot, fitClip, fitSpeed, replaceClip } from '../services/clipFill';
 import { addTakes, dropTake, keepTake, playTake, takesOf, type ClipTake } from '../services/clipTakes';
@@ -100,6 +102,9 @@ import { clockStalled, createFollowState, followClock, seekLanded } from '../ser
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
+import { GradeContext, type GradeNow } from './GradePicture';
+import { gradeGl } from '../services/gradeGl';
+import { ownPassOf, placeIn } from '../services/gradePreview';
 
 export const readDuration = (file: File, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
@@ -201,6 +206,8 @@ export interface ClipBin {
   onTrimCut?: (clip: VideoInsert) => void;
   /** The stretches where V1 shows nothing, for Fit to Fill. */
   gaps?: () => { start: number; end: number }[];
+  /** V1's own video, for clips put on it; none inside a nested timeline. */
+  v1?: { pieces: Span[]; how: Omit<V1Change, 'open' | 'close'>; swap: (span: Span, way: 1 | -1) => boolean };
   /** Edits of every track, in a clip's menu. */
   whole?: () => MenuItem[];
   /** Nested timelines: a clip that plays one, by its file, and what its menu does. */
@@ -212,6 +219,24 @@ export interface ClipBin {
   /** The Chat's pictures that are not kept yet, drawn dashed over the tracks. */
   drafts?: { id: string; track: number; start: number; end: number; label: string; picked: boolean; onPick: () => void }[];
 }
+
+/** A track's number; a click makes new video go there (Resolve's destination control), another lets go. */
+const DestBadge: React.FC<{ track: number; on: boolean; pick?: () => void }> = ({ track, on, pick }) =>
+  pick ? (
+    <button
+      type="button"
+      data-dest={on || undefined}
+      aria-pressed={on}
+      aria-label={on ? `New video goes on V${track}` : `Put new video on V${track}`}
+      title={on ? `New video goes on V${track}: Insert, Overwrite and what you add. Click to let go` : `Click: new video goes on V${track} (Insert, Overwrite and what you add)`}
+      onClick={pick}
+      className="font-mono text-[10.5px] font-semibold text-violet-300 cursor-default"
+    >
+      V{track}
+    </button>
+  ) : (
+    <span className="font-mono text-[10.5px] font-semibold text-slate-200">V{track}</span>
+  );
 
 export const useVideoInsertLanes = (
   clips: VideoInsert[],
@@ -308,13 +333,27 @@ export const useVideoInsertLanes = (
 
   const top = topVideoTrack(clips, tracks);
   /** Nothing on V2 and no track added (count unset): no V2 lane until a video or a track is added. */
-  const v2Hidden = clips.length === 0 && top <= 2 && tracks?.count == null && !tracks?.names?.[2] && !tracks?.hidden?.length && !tracks?.locked?.length;
+  const above = clips.filter((c) => !onV1(c));
+  const v2Hidden = above.length === 0 && top <= 2 && tracks?.count == null && !tracks?.names?.[2] && !tracks?.hidden?.length && !tracks?.locked?.length;
   const hidden = new Set(tracks?.hidden ?? []);
   const locked = new Set(tracks?.locked ?? []);
   const isLocked = (clip: VideoInsert) => locked.has(insertTrack(clip));
+  /** Where new video goes: the track whose number is lit, while it is there. */
+  const dest = tracks?.dest !== undefined && tracks.dest <= top && (tracks.dest > 1 || bin?.v1) ? tracks.dest : undefined;
+  const setDest = (track: number) => {
+    setTracks({ dest: dest === track ? undefined : track });
+    setMessage(
+      dest === track
+        ? "New video goes on the picked clip's track, else V2."
+        : `New video goes on V${track}.${track === 1 ? ' Overwrite covers the video there; Insert moves what comes after it.' : ''}`
+    );
+  };
+  // V1's head is drawn with the video's lane, not with these: its press takes the tracks as they are now.
+  const destNow = useRef(setDest);
+  destNow.current = setDest;
   const trackName = (track: number) => tracks?.names?.[track]?.trim() || `Video ${track}`;
   const now = () => clock.getLiveTime?.() ?? clock.currentTime;
-  const change = (next: VideoInsert[], extra?: { splitFrom?: Record<string, string>; sounds?: VideoInsertChange['sounds'] }, audio?: VideoInsertAudio[]) =>
+  const change = (next: VideoInsert[], extra?: Pick<VideoInsertChange, 'splitFrom' | 'sounds' | 'v1'>, audio?: VideoInsertAudio[]) =>
     onChange(next, videoTimelineEnd(next, limit), audio, { linked, ...extra });
   const pick = (id: string) => {
     setPicked(id);
@@ -336,6 +375,7 @@ export const useVideoInsertLanes = (
     }
     const task = new AbortController();
     importTask.current = task;
+    track ??= dest;
     setImporting(true);
     setMessage('');
     const ready: { clip: VideoInsert; audio: VideoInsertAudio | null }[] = [];
@@ -425,7 +465,7 @@ export const useVideoInsertLanes = (
     const { clips: current } = latest.current;
     const chosen = current.find((c) => c.id === picked);
     const at = ms(now());
-    const fresh = stillClip(crypto.randomUUID(), file, at, chosen ? insertTrack(chosen) : 2, kind, STILL_SECONDS, kind === 'solid' ? { color: '#101014' } : {});
+    const fresh = stillClip(crypto.randomUUID(), file, at, Math.max(2, dest ?? (chosen ? insertTrack(chosen) : 2)), kind, STILL_SECONDS, kind === 'solid' ? { color: '#101014' } : {});
     const end = videoTimelineEnd([fresh], latest.current.limit);
     if (!(videoInsertEnd(fresh, end) > fresh.start)) {
       setMessage('No room: the playhead is at the end of the video.');
@@ -483,7 +523,7 @@ export const useVideoInsertLanes = (
    * From the Source viewer: the part `from`–`to` of a file at the playhead.
    * Insert pushes later clips on the track along, Overwrite covers what is
    * there, Place on top goes on the first track with room. The track is the
-   * picked clip's, else V2. Replace puts it where the picked clip is, Fit to
+   * one whose number is lit, else the picked clip's, else V2. Replace puts it where the picked clip is, Fit to
    * Fill there or in the gap at the playhead, at the speed that fills it.
    */
   const placeFromSource = async (file: File, from: number, to: number, mode: PlaceMode) => {
@@ -512,7 +552,7 @@ export const useVideoInsertLanes = (
       const { clips: current } = latest.current;
       const end = Math.max(latest.current.limit, ms(at + length));
       const chosen = current.find((c) => c.id === picked);
-      let track = chosen ? insertTrack(chosen) : 2;
+      let track = dest ?? (chosen ? insertTrack(chosen) : 2);
       if (locked.has(track) && mode !== 'top') {
         setMessage(`V${track} is locked: unlock it, or use Place on top.`);
         return;
@@ -525,6 +565,7 @@ export const useVideoInsertLanes = (
       }
       let list: VideoInsert[];
       let splitFrom: Record<string, string> = {};
+      let v1: V1Change | undefined;
       if (mode === 'fit') {
         const spot = spotNow();
         if (!spot) return setMessage('Fit to Fill needs a picked clip, or the playhead in a gap between two clips.');
@@ -536,6 +577,10 @@ export const useVideoInsertLanes = (
       } else if (mode === 'top') {
         track = freeVideoTrack(fresh, current, end, 2, latest.current.tracks?.locked);
         list = [...current, { ...fresh, track }];
+      } else if (mode === 'insert' && track === 1 && bin?.v1) {
+        // Into V1 itself: the video opens there, and everything after it goes along.
+        list = [...current, fresh];
+        v1 = { ...bin.v1.how, open: { at, by: ms(videoInsertEnd(fresh, Infinity) - at) } };
       } else {
         const made = (mode === 'insert' ? insertVideoInsertRipple : overwriteVideoInsert)(fresh, current, end, () => crypto.randomUUID());
         list = made.list;
@@ -554,8 +599,9 @@ export const useVideoInsertLanes = (
         setMessage('The timeline changed while reading the clip. Place it again.');
         return;
       }
-      latest.current.onChange(list, videoTimelineEnd(list, end), audio, { linked: true, splitFrom });
+      latest.current.onChange(list, videoTimelineEnd(list, end) + (v1?.open?.by ?? 0), audio, { linked: true, splitFrom, ...(v1 && { v1 }) });
       pick(fresh.id);
+      if (track === 1 && mode !== 'fit') setMessage(v1 ? `${file.name} is in V1; everything after it is ${v1.open!.by.toFixed(1)} s later.` : `${file.name} is on V1. It covers the video there: its sound and the dub play on, and the picture is back when you move it.`);
     } finally {
       importTask.current = null;
       if (!task.signal.aborted) setImporting(false);
@@ -642,6 +688,10 @@ export const useVideoInsertLanes = (
     if (isLocked(clip)) {
       setMessage(`V${insertTrack(clip)} is locked: unlock it to move its clips.`);
       return true;
+    }
+    if (onV1(clip) && bin?.v1) {
+      const [own] = ownStretches([clip], bin.v1.pieces);
+      if (own) return bin.v1.swap(own, way);
     }
     const next = swapClips(clips, clip.id, way);
     if (!next) {
@@ -790,12 +840,20 @@ export const useVideoInsertLanes = (
     transitionAtPlayhead(chosen && transitionKind(chosen) === 'dissolve' ? null : 'dissolve');
   };
 
+  /** Clips gone, and with `ripple` their places closed: on V1 the whole of it moves up, as for a piece of its own. */
+  const takeOff = (gone: VideoInsert[], ripple: boolean) => {
+    const out = new Set(gone.map((c) => c.id));
+    const close = ripple && bin?.v1 ? ownStretches(gone, bin.v1.pieces) : [];
+    setMessage('');
+    const rest = ripple ? rippleDeleteClips(clips, new Set(gone.filter((c) => !(bin?.v1 && onV1(c))).map((c) => c.id)), limit) : clips;
+    change(rest.filter((c) => !out.has(c.id)), close.length > 0 ? { v1: { ...bin!.v1!.how, close } } : undefined);
+  };
   /** The clips `ids` (those on unlocked tracks) taken away together. */
   /** `ripple`: what comes after them on their tracks moves up (Shift + Delete). */
   const removeClips = (ids: ReadonlySet<string>, ripple = false) => {
     const gone = clips.filter((c) => ids.has(c.id) && !isLocked(c));
     if (gone.length === 0) return false;
-    change(ripple ? rippleDeleteClips(clips, new Set(gone.map((c) => c.id)), limit) : clips.filter((c) => !gone.includes(c)));
+    takeOff(gone, ripple);
     if (picked && gone.some((c) => c.id === picked)) setPicked(null);
     return true;
   };
@@ -840,7 +898,7 @@ export const useVideoInsertLanes = (
   const deletePicked = (ripple: boolean) => {
     const clip = clips.find((c) => c.id === picked);
     if (!clip || isLocked(clip)) return false;
-    change(ripple ? rippleDeleteVideoInsert(clip, clips, limit) : clips.filter((c) => c.id !== clip.id));
+    takeOff([clip], ripple);
     setPicked(null);
     return true;
   };
@@ -1155,7 +1213,7 @@ export const useVideoInsertLanes = (
       if (t === drop) continue;
       names[t >= 2 ? map(t) : t] = name;
     }
-    return { hidden: list('hidden'), locked: list('locked'), names: Object.keys(names).length > 0 ? names : undefined };
+    return { hidden: list('hidden'), locked: list('locked'), names: Object.keys(names).length > 0 ? names : undefined, dest: tracks?.dest === undefined || tracks.dest === drop ? undefined : tracks.dest < 2 ? tracks.dest : map(tracks.dest) };
   };
   const moveClips = (map: (track: number) => number) => {
     if (clips.some((clip) => map(insertTrack(clip)) !== insertTrack(clip))) {
@@ -1177,7 +1235,7 @@ export const useVideoInsertLanes = (
   const trackEmpty = (track: number) => clips.every((clip) => insertTrack(clip) !== track);
   /** An empty track taken out; the ones above it move down. A lone empty V2 goes too: the lane is gone until a video or track is added. */
   const deleteTrack = (track: number) => {
-    if (top <= 2 && clips.length === 0) {
+    if (top <= 2 && above.length === 0) {
       const names = { ...tracks?.names };
       delete names[2];
       onTracksChange(Object.keys(names).length > 0 ? { names } : null);
@@ -1193,7 +1251,7 @@ export const useVideoInsertLanes = (
     if (keep.length === 0) keep.push(2);
     if (keep.length === top - 1) return;
     const dropped = Array.from({ length: top - 1 }, (_, i) => i + 2).filter((t) => !keep.includes(t));
-    const map = (t: number) => 2 + Math.max(0, keep.indexOf(t));
+    const map = (t: number) => (t < 2 ? t : 2 + Math.max(0, keep.indexOf(t)));
     moveClips(map);
     const kept = (key: 'hidden' | 'locked') => {
       const next = (tracks?.[key] ?? []).filter((t) => keep.includes(t)).map(map).sort((a, b) => a - b);
@@ -1205,7 +1263,7 @@ export const useVideoInsertLanes = (
       if (t < 2) names[t] = name;
       else if (!dropped.includes(t)) names[map(t)] = name;
     }
-    setTracks({ count: keep.length, hidden: kept('hidden'), locked: kept('locked'), names: Object.keys(names).length > 0 ? names : undefined });
+    setTracks({ count: keep.length, hidden: kept('hidden'), locked: kept('locked'), dest: tracks?.dest === undefined || dropped.includes(tracks.dest) ? undefined : map(tracks.dest), names: Object.keys(names).length > 0 ? names : undefined });
   };
   /** A track swapped with the one above (+1) or below (−1), clips, name, lock and all. */
   const moveTrack = (track: number, dir: 1 | -1) => {
@@ -1290,16 +1348,17 @@ export const useVideoInsertLanes = (
     picker.current?.click();
   };
 
-  /** The track under the pointer: above the top lane is a new track, below V2 is V2. */
-  const trackAtY = (y: number): number => {
+  /** The track under the pointer: above the top lane is a new track; under them all is V2, or V1 for a clip that was on it. */
+  const trackAtY = (y: number, was: number): number => {
     const lanes = [...document.querySelectorAll<HTMLElement>('[data-insert-lane]')];
-    if (lanes.length === 0) return 2;
     for (const lane of lanes) {
       const box = lane.getBoundingClientRect();
       if (y >= box.top && y < box.bottom) return Number(lane.dataset.insertLane);
     }
+    const upper = lanes.filter((lane) => lane.dataset.insertLane !== '1');
     const highest = Math.min(...lanes.map((lane) => lane.getBoundingClientRect().top));
-    return y < highest ? top + 1 : 2;
+    if (upper.length > 0 && y < highest) return top + 1;
+    return was === 1 && !(y < highest) ? 1 : 2;
   };
 
   /** How far to move so the nearest of `edges` lands on something; 0 when nothing is near. `snapHit` says what it is on. */
@@ -1329,7 +1388,7 @@ export const useVideoInsertLanes = (
         if (from.alt && !from.copy) return of(slideVideoInsert(clip, dt, clips, Infinity));
         let start = Math.max(0, from.start + dt);
         start = Math.max(0, start + snapBy([start, start + length], lane, from.copy ? '' : clip.id, e.clientX));
-        const track = trackAtY(e.clientY);
+        const track = trackAtY(e.clientY, insertTrack(clip));
         if (from.copy) {
           // The copy, not the clip: its transitions belong to the cut it was made from.
           const copy: VideoInsert = { ...clip, id: from.copy, dissolve: undefined, dip: undefined, wipe: undefined };
@@ -1741,7 +1800,7 @@ export const useVideoInsertLanes = (
       onHeadMenu: (e) => openTrackMenu(e, track),
       head: (
         <>
-          <span className="font-mono text-[10.5px] font-semibold text-violet-300">V{track}</span>
+          <DestBadge track={track} on={dest === track} pick={() => setDest(track)} />
           {renaming === track ? (
             <input
               autoFocus
@@ -1805,9 +1864,9 @@ export const useVideoInsertLanes = (
           className={`absolute inset-0 pointer-events-none ${isHidden ? 'opacity-35' : ''}`}
           style={isLockedTrack ? { background: 'repeating-linear-gradient(135deg, rgba(251,191,36,.06) 0 6px, transparent 6px 12px)' } : undefined}
         >
-          {onTrack.length === 0 && !ghostHere && !ghostAbove && !gen.hasBoxes(track) && (
+          {track > 1 && onTrack.length === 0 && !ghostHere && !ghostAbove && !gen.hasBoxes(track) && (
             <span className="absolute inset-y-0 left-2 flex items-center text-[11px] text-slate-500">
-              {track === 2 && clips.length === 0 ? 'Drop videos here, as many as you like · double-click to generate one' : 'Drop a video here · double-click to generate one'}
+              {track === 2 && above.length === 0 ? 'Drop videos here, as many as you like · double-click to generate one' : 'Drop a video here · double-click to generate one'}
             </span>
           )}
           {onTrack.map((clip) =>
@@ -2030,7 +2089,8 @@ export const useVideoInsertLanes = (
               { label: 'Add track above', icon: ArrowUp, on: () => addTrackAt(menuTrack + 1) },
               ...(menuTrack >= 2 ? [{ label: 'Add track below', icon: ArrowDown, on: () => addTrackAt(menuTrack) }] : []),
               { label: 'Add track on top', icon: ArrowUpToLine, on: () => addTrackAt(top + 1), disabled: menuTrack === top },
-              ...(menuTrack >= 2 ? [{ label: 'Add video here…', icon: Plus, on: () => choose(menuTrack), disabled: importing || limit <= 0 || locked.has(menuTrack) }] : []),
+              ...(menuTrack >= 2 || bin?.v1 ? [{ label: 'Add video here…', icon: Plus, on: () => choose(menuTrack), disabled: importing || limit <= 0 || locked.has(menuTrack) }] : []),
+              ...(menuTrack >= 2 || bin?.v1 ? [{ label: dest === menuTrack ? 'New video goes here: turn off' : 'New video goes here', icon: ArrowRightToLine, on: () => setDest(menuTrack) }] : []),
               ...(menuTrack >= 2 ? [{ label: 'Generate at the playhead…', icon: ImagePlus, shortcut: 'Shift G', on: () => gen.addAtPlayhead(menuTrack), disabled: locked.has(menuTrack) }] : []),
               ...(menuTrack === 1 && gen.regen.language
                 ? [{ label: `Regenerate in ${gen.regen.language} at the playhead…`, icon: Languages, on: () => gen.regen.start('v1'), disabled: !regenHost?.videoUrl }]
@@ -2043,7 +2103,7 @@ export const useVideoInsertLanes = (
                     { label: 'Move track down', icon: ChevronDown, on: () => moveTrack(menuTrack, -1), disabled: menuTrack <= 2 },
                   ],
                   [
-                    { label: 'Delete track', icon: Trash2, on: () => deleteTrack(menuTrack), disabled: (top <= 2 && clips.length > 0) || !trackEmpty(menuTrack), danger: true },
+                    { label: 'Delete track', icon: Trash2, on: () => deleteTrack(menuTrack), disabled: (top <= 2 && above.length > 0) || !trackEmpty(menuTrack), danger: true },
                     { label: 'Delete empty tracks', on: deleteEmptyTracks, disabled: top <= 2 || Array.from({ length: top - 1 }, (_, i) => i + 2).every((t) => !trackEmpty(t)), danger: true },
                   ],
                 ]
@@ -2057,6 +2117,10 @@ export const useVideoInsertLanes = (
 
   return {
     lanes,
+    /** V1's own clips of other files, over its video on its lane; and its number, lit while new video goes there. */
+    onV1: bin?.v1 ? trackLane(1).render : null,
+    v1Badge: <DestBadge track={1} on={dest === 1} pick={bin?.v1 ? () => destNow.current(1) : undefined} />,
+    dest,
     tools,
     /** The clips' and tracks' right-click menus (in a portal): render them anywhere. */
     contextMenu: (
@@ -2311,7 +2375,7 @@ export const PopupMenu: React.FC<{
                   {item.checked !== undefined ? item.checked && <span className="w-1.5 h-1.5 rounded-full bg-violet-300" /> : item.icon && <item.icon className="w-3.5 h-3.5" />}
                 </span>
                 <span className="flex-1">{item.label}</span>
-                {item.shortcut && <span className="text-[11px] text-slate-500">{item.shortcut}</span>}
+                <KeyHint keys={item.shortcut} className="font-sans text-[11px] text-slate-500" />
               </button>
             ))}
           </div>
@@ -2422,37 +2486,101 @@ const useEffectSpan = ({ effects, effectsFrom = 0, masks, masksFrom, start, end,
   }, [effects, effectsFrom, masks, masksFrom, start, end, speed, freeze, ramp, join?.made, join?.p, join?.seconds, join?.held?.t, join?.held?.file, transform, keys]);
 };
 
+/** What the graphics card draws of a clip: its own look when only a table can say it (the page's filter then leaves it out), and the looks over it. */
+const useCard = (layer: InsertLayer, grade: GradeNow | null) => {
+  const { chroma, glitch, motionBlur, effects, masks, person, join, look } = layer;
+  const more = Boolean(chroma || glitch?.length || motionBlur || effects?.length || masks?.length || person || join);
+  const own = useMemo(() => (more || !gradeGl() ? null : ownPassOf(look, Boolean(grade))), [more, look, Boolean(grade)]);
+  const byCard = Boolean(grade) && !more && (!look || Boolean(own));
+  /** A frame (`w` by `h`, of a picture `natural`) coloured onto `ctx`; false leaves it to the page. */
+  const paint = (ctx: CanvasRenderingContext2D, frame: CanvasImageSource & TexImageSource, natural: [number, number], w: number, h: number, t: number): boolean => {
+    const card = own || byCard ? gradeGl() : null;
+    const over = byCard ? grade!.passes(t) : null;
+    if (!card || (!own && !over)) return false;
+    let from: TexImageSource = frame;
+    for (const [passes, how] of [[own, {}], [over, over && { place: placeIn(natural[0], natural[1], grade!.shape[0], grade!.shape[1], transformAt(layer.transform, layer.keys, t)), split: grade!.split }]] as const) {
+      if (!passes) continue;
+      if (!card.draw(from, w, h, passes, how ?? {})) return false;
+      ctx.globalCompositeOperation = 'copy';
+      ctx.drawImage(card.canvas, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+      from = ctx.canvas;
+    }
+    return true;
+  };
+  return { own, byCard, paint, fx: own ? { ...layer, look: undefined } : layer };
+};
+
 /** An image or solid colour clip: one picture, placed, cropped, keyed and faded like a video clip's. */
 const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
   const url = useObjectUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const svg = useRef<SVGSVGElement>(null);
+  const grade = useContext(GradeContext);
+  const card = useCard(layer, grade);
+  const picture = useRef<HTMLCanvasElement>(null);
+  const drawnWith = useRef<unknown[]>([]);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
-  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(card.fx);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
+  const onCard = Boolean(card.own || card.byCard);
+  /** The picture through the card, on a canvas laid as the image is; drawn again only when what it does has changed. */
+  const colour = (t: number): boolean => {
+    const v = img.current;
+    const c = picture.current;
+    if (!onCard || !v?.complete || !v.naturalWidth || !c) return false;
+    const over = card.byCard ? grade!.passes(t) : null;
+    if (!card.own && !over) return false;
+    const follows = over?.some((p) => p.steps.some((s) => s.kind === 'merge' && s.window)) ? t : 0;
+    const now = [url, card.own, card.byCard && grade, over && grade!.filter(t), follows, layer.transform];
+    if (now.every((x, i) => x === drawnWith.current[i]) && c.width > 1) return true;
+    const w = Math.min(1920, v.naturalWidth);
+    const h = Math.max(1, Math.round((w * v.naturalHeight) / v.naturalWidth));
+    if (c.width !== w || c.height !== h) Object.assign(c, { width: w, height: h });
+    const ctx = c.getContext('2d');
+    if (!ctx) return false;
+    // At the canvas's own size first: the card takes its source as large as it draws.
+    ctx.globalCompositeOperation = 'copy';
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(v, 0, 0, w, h);
+    ctx.globalCompositeOperation = 'source-over';
+    if (!card.paint(ctx, c, [v.naturalWidth, v.naturalHeight], w, h, t)) return false;
+    drawnWith.current = now;
+    return true;
+  };
   const follow = (t: number) => {
     const b = box.current;
     const v = img.current;
     if (!b || !v) return;
+    const coloured = colour(t);
+    const styled = picture.current ? [v.style, picture.current.style] : [v.style];
+    if (picture.current) {
+      const shown = coloured ? 'inherit' : 'hidden';
+      if (picture.current.style.visibility !== shown) picture.current.style.visibility = shown;
+    }
+    const bare = coloured ? 'hidden' : '';
+    if (v.style.visibility !== bare) v.style.visibility = bare;
     const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? ''].filter(Boolean).join(' ');
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? '', !(coloured && card.byCard) && grade?.passes(t) ? grade.filter(t) : ''].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
-      const p = pictureAt(layer, t, b, svg.current, fxId);
-      v.style.transform = p.css;
-      if (v.style.filter !== p.filter) v.style.filter = p.filter;
+      const p = pictureAt(card.fx, t, b, svg.current, fxId);
+      for (const s of styled) {
+        s.transform = p.css;
+        if (s.filter !== p.filter) s.filter = p.filter;
+      }
     }
     if (cropKeyed) {
       const k = cropAt(layer.crop, layer.keys, t);
-      v.style.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
+      for (const s of styled) s.clipPath = `inset(${k.top * 100}% ${k.right * 100}% ${k.bottom * 100}% ${k.left * 100}%)`;
     }
   };
   useLiveFrame(clock.currentTime, clock.isPlaying, clock.getLiveTime, follow);
@@ -2460,9 +2588,19 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
   if (!url) return null;
   const { zoom, x, y, rotation } = layer.transform;
   const c = layer.crop;
+  const place: React.CSSProperties = {
+    width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
+    aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
+    objectFit: 'fill',
+    // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
+    ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
+    clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
+    transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
+    ...((spans || onCard) && { gridArea: '1 / 1' }),
+  };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
-      <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
+      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} />
       {spans && <VideoEffects spans={spans} clock={clock} video={() => img.current} follow />}
       <img
         ref={img}
@@ -2475,17 +2613,9 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
         className="block max-w-none"
-        style={{
-          width: size ? `min(100cqw, ${(size.w / size.h) * 100}cqh)` : '100cqw',
-          aspectRatio: size ? `${size.w} / ${size.h}` : undefined,
-          objectFit: 'fill',
-          // A mask: the same shape the MP4 cuts (a small picture of it, stretched over the clip's picture).
-          ...(layer.mask && { WebkitMaskImage: maskCss(layer.mask).maskImage, maskImage: maskCss(layer.mask).maskImage, WebkitMaskSize: '100% 100%', maskSize: '100% 100%' }),
-          clipPath: cropKeyed ? undefined : c.left || c.right || c.top || c.bottom ? `inset(${c.top * 100}% ${c.right * 100}% ${c.bottom * 100}% ${c.left * 100}%)` : undefined,
-          transform: moving ? undefined : zoom !== 1 || x || y || rotation ? `translate(${x * 100}cqw, ${y * 100}cqh) rotate(${rotation}deg) scale(${zoom})` : undefined,
-          ...(spans && { gridArea: '1 / 1' }),
-        }}
+        style={place}
       />
+      {onCard && <canvas ref={picture} data-still-frame="" aria-hidden="true" className="block max-w-none" style={place} />}
     </div>
   );
 };
@@ -2496,7 +2626,17 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   // The video plays hidden; what is seen is its frames on a canvas (components/useFrameCanvas.ts), each styled the same.
-  const picture = useFrameCanvas(video, clock.isPlaying, url);
+  // While the graphics card draws the looks, a clip's own frames go through it; one with effects of its own is coloured by the page's filter, which comes near.
+  const grade = useContext(GradeContext);
+  const live = useRef(clock.currentTime);
+  const card = useCard(layer, grade);
+  const { own, byCard } = card;
+  const { canvas: picture, draw: drawFrame } = useFrameCanvas(video, clock.isPlaying, url, (ctx, frame, w, h) => card.paint(ctx, frame, [frame.videoWidth, frame.videoHeight], w, h, live.current));
+  const drawnWith = useRef('');
+  // The look itself was changed while it stands.
+  useEffect(() => {
+    if (!clock.isPlaying) drawFrame();
+  }, [grade, byCard, own]);
   const svg = useRef<SVGSVGElement>(null);
   const fxId = `fx-${layer.id}`;
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
@@ -2504,7 +2644,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const spans = useEffectSpan(layer, () => ({ size: size && { width: size.w, height: size.h }, frame: { width: box.current?.offsetWidth || 1600, height: box.current?.offsetHeight || 900 } }));
   const drawn = useRef<VideoEffectsHandle>(null);
   const watch = useVideoWatch('a clip on a track', url, () => video.current);
-  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(layer);
+  const moving = hasKeys(layer.keys, TRANSFORM_KEYS) || isTilted(layer.transform) || hasFx(card.fx);
   const cropKeyed = hasKeys(layer.keys, CROP_KEYS);
   // A speed ramp: its file's time at each moment, in the same steps the MP4 takes.
   const passes = useMemo(() => (layer.person ? [{ ...layer.person, id: layer.id, start: layer.start, end: layer.end }] : null), [layer.person, layer.id, layer.start, layer.end]);
@@ -2513,19 +2653,26 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
     const b = box.current;
     const v = video.current;
     if (!b || !v) return;
+    live.current = t;
     const styled = picture.current ? [v.style, picture.current.style] : [v.style];
     const shownPart = revealCss(layer, t, b.offsetWidth || undefined);
     const alpha = layerAlpha(layer, t) * (shownPart.opacity ?? 1);
     b.style.opacity = String(alpha);
     b.style.visibility = alpha > 0 ? 'visible' : 'hidden';
-    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? ''].filter(Boolean).join(' ');
+    const near = grade?.passes(t) ? grade.filter(t) : '';
+    // Another look on, or none any more: the frame that stands is drawn again.
+    if (byCard && near !== drawnWith.current) {
+      drawnWith.current = near;
+      if (!clock.isPlaying) drawFrame();
+    }
+    const dip = [dipCss(layerDip(layer, t)), shownPart.filter ?? '', byCard ? '' : near].filter(Boolean).join(' ');
     if (b.style.filter !== dip) b.style.filter = dip;
     // A wipe, slide or iris coming in: what of the frame it shows, and where it is.
     if (b.style.clipPath !== shownPart.clipPath) b.style.clipPath = shownPart.clipPath;
     if (b.style.transform !== shownPart.transform) b.style.transform = shownPart.transform;
     if (moving) {
       // Keyframed (or turned in depth, or with effects): its size, place and filter at this frame.
-      const p = pictureAt(layer, t, b, svg.current, fxId);
+      const p = pictureAt(card.fx, t, b, svg.current, fxId);
       for (const s of styled) {
         s.transform = p.css;
         if (s.filter !== p.filter) s.filter = p.filter;
@@ -2577,7 +2724,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   };
   return (
     <div ref={box} className="absolute inset-0 grid place-items-center pointer-events-none" style={{ visibility: 'hidden', mixBlendMode: layer.blend ? (BLEND_CSS[layer.blend] as React.CSSProperties['mixBlendMode']) : undefined }}>
-      <ClipFxSvg id={fxId} layer={layer} svgRef={svg} />
+      <ClipFxSvg id={fxId} layer={card.fx} svgRef={svg} />
       <video
         ref={video}
         src={url}

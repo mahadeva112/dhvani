@@ -10,6 +10,7 @@ import { ApiError, badRequest } from '../errors.js';
 import { logger } from '../logger.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { cleanPictureFx, keyCube, keySettings as pickedColour, pictureFilters } from './pictureTools.js';
+import { stepFilters, stepSettings, writeStepFiles } from './gradeSteps.js';
 import { personFilters } from './personFilters.js';
 import { smoothCount, smoothFrames, smoothSides } from './smoothCut.js';
 import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrangeVideo.js';
@@ -85,15 +86,19 @@ export const videoBitrate = (height, quality = 'standard') => {
 
 /**
  * What an export can be made as (pack 3, 2026-12-17): its file type and what it is called.
- * H.264 and H.265 in an MP4, ProRes in a MOV (a master for editing), VP9 in a WebM (the web).
+ * H.264, H.265 and AV1 in an MP4, ProRes and DNxHR in a MOV (masters for editing), VP9 in a WebM (the web).
  */
 export const EXPORT_CODECS = {
   h264: { ext: 'mp4', label: 'H.264' },
   h265: { ext: 'mp4', label: 'H.265' },
   h265x: { ext: 'mp4', label: 'H.265 10-bit' },
   prores: { ext: 'mov', label: 'ProRes 422' },
+  dnxhr: { ext: 'mov', label: 'DNxHR' },
+  av1: { ext: 'mp4', label: 'AV1' },
   vp9: { ext: 'webm', label: 'VP9' },
 };
+/** Masters for editing: their size is their own, and their sound is not squeezed. */
+const isMaster = (codec) => codec === 'prores' || codec === 'dnxhr';
 
 /** A codec asked for, or H.264 for anything else. */
 export const exportCodec = (raw) => (typeof raw === 'string' && Object.hasOwn(EXPORT_CODECS, raw) ? raw : 'h264');
@@ -113,7 +118,7 @@ export const exportFps = (raw) => {
 export const exportAudioArgs = (codec = 'h264', kbps = 256, sampleRate = 0) => {
   const bits = Math.min(320, Math.max(96, Math.round(Number(kbps) || 256)));
   const rate = [44100, 48000].includes(Number(sampleRate)) ? ['-ar', String(Number(sampleRate))] : [];
-  if (codec === 'prores') return ['-c:a', 'pcm_s24le', ...rate];
+  if (isMaster(codec)) return ['-c:a', 'pcm_s24le', ...rate];
   // Opus takes 48 kHz only.
   if (codec === 'vp9') return ['-c:a', 'libopus', '-b:a', `${bits}k`, '-ar', '48000'];
   return ['-c:a', 'aac', '-b:a', `${bits}k`, ...rate];
@@ -135,6 +140,11 @@ export const exportEncoderArgs = (encoder, rate, quality = 'standard', fixedRate
     return ['-preset', 'medium', ...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf)]), '-x265-params', 'log-level=error', '-tag:v', 'hvc1'];
   }
   if (encoder.name === 'prores_ks') return ['-profile:v', { high: '3', standard: '2', small: '1' }[quality] ?? '2', '-vendor', 'apl0'];
+  if (encoder.name === 'dnxhd') return ['-profile:v', { high: 'dnxhr_hqx', standard: 'dnxhr_hq', small: 'dnxhr_sq' }[quality] ?? 'dnxhr_hq'];
+  if (encoder.name === 'libaom-av1') {
+    const crf = { high: 26, standard: 31, small: 37 }[quality] ?? 31;
+    return [...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf), '-b:v', '0']), '-cpu-used', '7', '-row-mt', '1', '-tiles', '2x2', '-g', '250'];
+  }
   if (encoder.name === 'libvpx-vp9') {
     const crf = { high: 31, standard: 33, small: 36 }[quality] ?? 33;
     return [...(fixedRate ? ['-b:v', String(rate)] : ['-crf', String(crf), '-b:v', '0']), '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1'];
@@ -1168,10 +1178,12 @@ export const lookSettings = (raw, start, end) => {
     }
     let hues = null;
     if (look.hues !== undefined && look.hues !== null) hues = list(look.hues, 18, -4, 4);
-    const w=look.window
-    const window=w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.w<=1&&w.h>0&&w.h<=1?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.slice(0,32).filter(p=>p&&[p.t,p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)):[]}:null
+    const windowOf=(w)=>w&&[w.x,w.y,w.w,w.h].every(Number.isFinite)&&w.w>0&&w.w<=1&&w.h>0&&w.h<=1?{...windowKind(w),x:w.x,y:w.y,w:w.w,h:w.h,points:Array.isArray(w.points)?w.points.slice(0,32).filter(p=>p&&[p.t,p.x,p.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e6)):[]}:null
+    const window=windowOf(look.window)
+    // A graph of nodes with windows of their own (server/lib/gradeSteps.js), in place of the sums.
+    const steps = stepSettings(look.steps, windowOf, bad);
     const denoise=Number.isFinite(look.denoise)?Math.max(0,Math.min(10,look.denoise)):0
-    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }), ...(hues && { hues }), ...(pickedColour(look.key) && { key: pickedColour(look.key) }), ...(cleanPictureFx(look.fx) && { fx: cleanPictureFx(look.fx) }) });
+    if (e > start && s < end) out.push({ ...(window?{window}:{}),...(steps && { steps }),...(denoise?{denoise}:{}),start: Math.max(s, start), end: Math.min(e, end), matrix, slope, intercept, gamma, ...(curves && { curves }), ...(lut && { lut }), ...(hues && { hues }), ...(pickedColour(look.key) && { key: pickedColour(look.key) }), ...(cleanPictureFx(look.fx) && { fx: cleanPictureFx(look.fx) }) });
   }
   return out;
 };
@@ -1367,7 +1379,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     const scaled = `${mainIn}${last}${cut}scale=${width}:${height}:flags=lanczos,setsar=1${hold}${v1Blur}${clear ? ',format=rgba,colorchannelmixer=rr=0:gg=0:bb=0:aa=0' : blank ? ',drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill' : ''}`;
     // V1 Transform: the main picture moved on black, before the clips go over it.
     const moved = mainMoveFilters(transform, width, height, '[main]', '[base]', transformKeys, fps);
-    const regional=looks.some(l=>l.window||l.denoise)
+    const regional=looks.some(l=>l.window||l.denoise||l.steps)
     const labelled = regional || Boolean(moved) || Boolean(concat) || plans.length > 0 || cutFx.length > 0 || v1Fades.length > 0 || Boolean(v1Blur);
     if (moved) filters.push(`${scaled}[main]`, ...moved);
     else if (labelled) filters.push(`${scaled}[base]`);
@@ -1375,7 +1387,8 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
     // V1's own fades, under everything laid over it. Off or on a clear ground there is no picture to fade.
     const fading = blank || clear ? [] : v1FadeFilters(v1Fades, start);
     if (fading.length > 0) {
-      filters.push(`[base]${fading.join(',')}[v1faded]`);
+      // In 10 bits before it darkens: half-way down, 8 bits have half the shades left.
+      filters.push(`[base]${[...(deep ? ['format=yuv420p10le|yuv422p10le|yuv444p10le'] : []), ...fading].join(',')}[v1faded]`);
       picture = '[v1faded]';
     }
     // One that keeps its own colour goes on after the looks; with none on the video every clip keeps its place.
@@ -1418,6 +1431,18 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
         const on="enable='between(t,"+Math.max(0,l.start-start)+","+(l.end-start)+")'"
         const grade=(l.denoise?'hqdn3d='+l.denoise+':'+on+',':'')+(deep?'format='+rgb+',':'')+lookFilter(l,start,{deep})
         const next='[region'+i+']',w=l.window
+        if(l.steps){
+          // What is clear stays clear: the steps have no see-through of their own.
+          const from=clear?'[stepc'+i+']':picture,to=clear?'[stepd'+i+']':next
+          if(clear)filters.push(picture+'format=rgba,split=2[stepc'+i+'][stepa'+i+']','[stepa'+i+']alphaextract[stepm'+i+']')
+          const before=l.denoise?'hqdn3d='+l.denoise+':'+on+',':''
+          const place=(win,k,size)=>win.points?.length?'('+pathExpr(win.points.map(p=>({t:p.t-start,v:p[k]*10000})))+')/10000*'+size:num(win[k],5)+'*'+size
+          const after=pictureFilters(l.fx,on)
+          filters.push(...stepFilters(l.steps,{input:from+before,output:(after?','+after:'')+to,tag:'st'+i+'_',width,height,on:on.slice(8,-1),place,filePath:filterPath,format:rgb}))
+          if(clear)filters.push(to+'[stepm'+i+']alphamerge'+next)
+          picture=next
+          return
+        }
         if(!w)filters.push(picture+grade+next)
         else{
           const center=k=>w.points.length?'('+pathExpr(w.points.map(p=>({t:p.t-start,v:p[k]*10000}))).replace(/\bt\b/g,'T')+')/10000':String(w[k])
@@ -1661,6 +1686,7 @@ const writeLookFiles = async (look, dir, name) => {
     look.keyFile = path.join(dir, `${name}_colour.cube`);
     await fs.promises.writeFile(look.keyFile, keyCube(look.key));
   }
+  if (look.steps) await writeStepFiles(look.steps, dir, name);
   const w = look.window;
   if (w && (w.shape || w.soft || w.outside)) {
     look.maskFile = path.join(dir, `${name}_window.pgm`);
@@ -2016,7 +2042,7 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   const clear = request.clear === true && blank && (codec === 'vp9' || codec === 'prores');
   const outFps = exportFps(request.fps);
   const mbps = Number(request.bitrateMbps);
-  const fixedRate = codec !== 'prores' && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
+  const fixedRate = !isMaster(codec) && Number.isFinite(mbps) && mbps >= 0.5 && mbps <= 400;
   const immersive = request.master?.layout === '7.1.4';
   if (immersive && codec !== 'prores') throw badRequest('Choose ProRes MOV for 12-channel PCM.');
   const audioArgs = exportAudioArgs(codec, request.audioKbps, immersive ? 48000 : request.sampleRate);
@@ -2047,17 +2073,22 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
 
   // Video edit's sound settings: the sound mixed first by the preview's own sums (soundRender.js), then put in as it is.
   let sound = { dub, master: request.master, tracks, duck, duckDb, original: originalDb };
-  const soundMix = { sound: request.sound, master: request.master, original: originalDb !== null, originalDb: originalDb ?? 0, tracks: tracks.length > 0, duck: Boolean(request.duck), duckDb };
-  if (soundNeeded(soundMix)) {
+  const strips = Array.isArray(request.strips) ? request.strips.slice(0, tracks.length).map((s) => ({ bus: typeof s?.bus === 'string' ? s.bus : undefined, sound: s?.sound })) : [];
+  const soundMix = { sound: request.sound, strips, master: request.master, original: originalDb !== null, originalDb: originalDb ?? 0, tracks: tracks.length > 0, duck: Boolean(request.duck), duckDb };
+  const past = streams.duration > 0 && start >= streams.duration;
+  const withMono = async (file) => ({ file, mono: isMono((await mediaReport(file)) || '') });
+  const trackFiles = await Promise.all(tracks.map(withMono));
+  const voice = trackFiles.length || originalDb !== null ? await withMono(dub) : null;
+  // A voice in one channel under stereo music: ffmpeg's own mix would fold the music to one channel with it.
+  const wide = Boolean(voice?.mono) && (trackFiles.some((t) => !t.mono) || (originalDb !== null && !past && !isMono(videoReport)));
+  if (soundNeeded(soundMix) || wide) {
     onEncoder?.('Mixing the sound');
-    const withMono = async (file) => ({ file, mono: isMono((await mediaReport(file)) || '') });
-    const past = streams.duration > 0 && start >= streams.duration;
     const mixed = path.join(dir, 'mixed_sound.wav');
     await renderSoundMix({
       binary,
-      dub: await withMono(dub),
+      dub: voice ?? (await withMono(dub)),
       original: originalDb !== null && !past ? { file: video, mono: isMono(videoReport) } : null,
-      tracks: await Promise.all(tracks.map(withMono)),
+      tracks: trackFiles,
       mix: soundMix,
       start,
       duration,
@@ -2119,10 +2150,10 @@ export const renderVideoExport = async (id, request, { signal, onProgress, onEnc
   }
 
   // See-through: VP9 with its alpha, a keyframe a second so it scrubs in the preview.
-  const encoders = clear ? [codec === 'prores' ? { name: 'prores_ks', label: 'Processor', pix: 'yuva444p10le' } : { name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : await workingEncoders(codec);
+  const encoders = clear ? [codec === 'prores' ? { name: 'prores_ks', label: 'Processor', pix: 'yuva444p10le' } : { name: 'libvpx-vp9', label: 'Processor', pix: 'yuva420p' }] : (await workingEncoders(codec)).map((e) => (e.name === 'dnxhd' && quality !== 'high' ? { ...e, pix: 'yuv422p' } : e));
   if (encoders.length === 0) throw new ApiError(codec === 'h264' ? 'No video encoder works here.' : `This computer's ffmpeg cannot make ${formatLabel}: pick H.264.`, { status: 503, code: 'no_encoder' });
-  // H.265 and VP9 need about 60 % of H.264's bits for the same picture.
-  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'h265' || codec === 'h265x' || codec === 'vp9' ? 0.6 : 1));
+  // H.265 and VP9 need about 60 % of H.264's bits for the same picture, AV1 half.
+  const rate = fixedRate ? Math.round(mbps * 1e6) : Math.round(videoBitrate(height, quality) * (codec === 'av1' ? 0.5 : codec === 'h265' || codec === 'h265x' || codec === 'vp9' ? 0.6 : 1));
   let lastError = null;
   for (const encoder of encoders) {
     onEncoder?.(encoder.label);

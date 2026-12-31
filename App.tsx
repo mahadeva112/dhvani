@@ -32,7 +32,7 @@ import { laidItem } from './services/motionStore';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
-import { changeTracks as changeSoundTracks, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
+import { changeTracks as changeSoundTracks, fitAsked, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
 import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
@@ -309,7 +309,7 @@ const captionsSettled = (job: BatchJob, updates: Partial<BatchJob>): BatchJob['s
 /** The user's own hand is on this change: it runs inside a click, a key or a drop (an answer of the backend is none of these). */
 const byHand = () => {
   const event = typeof window === 'undefined' ? undefined : window.event;
-  return Boolean(event?.isTrusted && /^(pointer|mouse|key|click|dblclick|input|change|drop|drag|paste|cut|contextmenu|submit)/.test(event.type));
+  return Boolean((event?.isTrusted || isOwnKey(event)) && /^(pointer|mouse|key|click|dblclick|input|change|drop|drag|paste|cut|contextmenu|submit)/.test(event.type));
 };
 
 /** Who makes a change to project `id` now: the AI app at work on it, the user while it works, or nobody to tell of (no AI app there). */
@@ -499,8 +499,11 @@ import {
 } from './services/voiceChangeService';
 import type { VoiceEffect } from './services/voiceEffects';
 import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
-import { runsEnd, soundRuns, type TimeMap } from './services/v1Runs';
+import { underTrackLine } from './services/volumeLine';
+import { runsEnd, soundRuns, type TimeMap, piecesOf, runsOf } from './services/v1Runs';
 import { type ArrangeHow, arrangeV1, heldOnSource, movedBy, placeOnRuns } from './services/v1Arrange';
+import { changeOnV1, onV1, ownStretches } from './services/v1Clips';
+import { isOwnKey } from './services/ownKeys';
 import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels, type SpeakerMonitor } from './services/speakerLevels';
 import type { SyncEditStatus } from './components/SyncEditTimeline';
 import {
@@ -2419,7 +2422,10 @@ export default function App() {
   const liveTrackParts = (edits: SyncEdits | null | undefined, tracks: AudioTrack[] | null | undefined, silenced: Set<string>) =>
     audioParts(edits, tracks, trackFiles)
       .filter(({ track }) => !silenced.has(track))
-      .map(({ part, file, track }) => ({ part, file, gain: 10 ** ((tracks?.find((t) => t.id === track)?.gainDb ?? 0) / 20) }));
+      .map(({ part, file, track }) => {
+        const own = tracks?.find((t) => t.id === track);
+        return { part: underTrackLine(part, own?.line), file, track, gain: 10 ** ((own?.gainDb ?? 0) / 20) };
+      });
   const liveDubClips = useMemo(
     () =>
       liveDub && liveBank
@@ -3247,7 +3253,7 @@ export default function App() {
       if (engine) return engine;
       const out = mixer.liveOutput();
       if (!out) return null;
-      engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.music, out.bed);
+      engine = new LiveDubEngine(out.ctx, out.input, editTimingAudio, out.track, out.bed);
       engine.setOriginal(liveOriginalRef.current);
       engine.setFiles(trackBuffersRef.current);
       engine.setClips(liveDubClipsRef.current);
@@ -4738,7 +4744,10 @@ export default function App() {
       const buffers = Object.fromEntries(audio.map(({ record, buffer }) => [record.id, buffer]));
       setTrackBuffers((all) => ({ ...all, ...buffers }));
     }
-    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, audio.map(({ record }) => record), change), { label: 'Edit video clips' });
+    const records = audio.map(({ record }) => record);
+    // Put into V1, or closed up on it: the dub goes along, so it is made again when it changed.
+    if (change?.v1) return handleWholeEdit((job) => ({ updates: changeOnV1(job, clips, limit, records, change, change.v1!), render: change.v1!.link }), change.v1.open ? 'Insert on V1' : 'Ripple delete on V1');
+    updateJobWith(activeJob.id, (job) => updateVideoInserts(job, clips, limit, records, change), { label: 'Edit video clips' });
   };
 
   /** A video insert's audio mute is saved and follows the track into exports. */
@@ -6835,10 +6844,10 @@ export default function App() {
 
   /**
    * Each track of outside audio alone (music, sounds), as long as the dub and
-   * at the level set on its lane, for Video edit's MP4 to mix with the dub.
-   * None without tracks.
+   * at the level set on its lane, for Video edit's MP4 to mix with the dub,
+   * and the track it is of. None without tracks.
    */
-  const renderTrackStems = useCallback(async (): Promise<Blob[]> => {
+  const renderTrackStems = useCallback(async (): Promise<import('./services/videoExport').TrackStem[]> => {
     const job = activeJob;
     if (!job?.syncBank || !job.syncBaseReport || !job.syncAudioTracks?.length) return [];
     const { stems } = await renderSyncEdits({
@@ -6850,7 +6859,10 @@ export default function App() {
       source: job.audioBuffer,
       tracks: { tracks: job.syncAudioTracks, files: trackFiles, buffers: trackBuffersRef.current },
     });
-    return stems.filter((stem) => isTrackLane(stem.speaker)).map((stem) => stem.blob);
+    return stems.filter((stem) => isTrackLane(stem.speaker)).map((stem) => {
+      const { id, bus, sound } = job.syncAudioTracks!.find((t) => t.id === trackOfLane(stem.speaker)) ?? { id: '' };
+      return { blob: stem.blob, id, bus, sound };
+    });
   }, [activeJob, trackFiles]);
 
   /** The dub as MP3. The dub stays WAV; only the saved copy is encoded. */
@@ -8390,6 +8402,15 @@ export default function App() {
           return { clips: clipsState({ ...now, videoInserts: next }, limit).clips };
         }
         const { clips, change, note } = changeClip(now.videoInserts ?? [], args.change as ClipOp, limit, now.videoTracks, () => crypto.randomUUID());
+        const op = args.change as ClipOp;
+        const gone = op.op === 'delete' && op.ripple ? (now.videoInserts ?? []).find((c) => c.id === op.clipId && onV1(c)) : undefined;
+        if (gone) {
+          // Off V1 itself: all of V1 closes up, as its own button does.
+          const source = sourceDurationOf(now);
+          const close = ownStretches([gone], piecesOf(runsOf(now.videoRuns, source), null));
+          aiLiveRef.current.handleVideoInsertsChange((now.videoInserts ?? []).filter((c) => c !== gone), limit, [], { linked: true, v1: { source, length: limit, link: true, close } });
+          return { clips: clipsState({ ...now, ...(queueRef.current.find((j) => j.id === job.id) ?? {}) }, limit).clips };
+        }
         aiLiveRef.current.handleVideoInsertsChange(clips, limit, [], change);
         return { ...(note ? { note } : {}), clips: clipsState({ ...now, videoInserts: clips }, limit).clips };
       }
@@ -8692,6 +8713,17 @@ export default function App() {
         const filesReady = () => (latest().syncAudioFiles ?? []).every((file) => trackBuffersRef.current[file.id]);
         if (ops.some((op) => op?.op === 'splitAtPauses')) await waitFor(filesReady, 60_000);
         const now = ctxOf(latest());
+        // A song fitted to a length is heard first; what comes before it in the same call is taken into account.
+        if (ops.some((op) => op?.op === 'fitMusic')) {
+          await waitFor(filesReady, 60_000);
+          const { fitBuffer } = await import('./services/musicFit');
+          for (const [n, op] of ops.entries()) {
+            if (op?.op !== 'fitMusic') continue;
+            const ask = fitAsked({ ...now, ...changeSoundTracks(now, ops.slice(0, n)) }, op);
+            const buffer = trackBuffersRef.current[ask.file];
+            ops[n] = { ...op, fit: (buffer && (await fitBuffer(buffer, ask.range, ask.seconds, ask.take))) || undefined };
+          }
+        }
         const done = changeSoundTracks(
           {
             ...now,

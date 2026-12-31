@@ -86,6 +86,67 @@ export const volumeOnWords = (keys: VolumeKey[] | undefined, was: { start: numbe
   return cleanVolume(keys.map((k) => ({ t: at(k.t), db: k.db })));
 };
 
+/** What a line needs to know of a part to lie over it: where it plays, and which of its file. */
+interface PlayedPart {
+  start: number;
+  from: number;
+  to: number;
+  rate: number;
+  vol?: VolumeKey[];
+}
+
+/**
+ * A part with its track's volume line over its own: the track's line is drawn
+ * on the timeline's seconds, the part's on its file's, and what plays is the
+ * two together. A part the line does not touch comes back as it is.
+ */
+export const underTrackLine = <T extends PlayedPart>(part: T, line: VolumeKey[] | undefined): T => {
+  if (!line?.length) return part;
+  const played = (t: number) => part.start + (t - part.from) / part.rate;
+  const inFile = (t: number) => part.from + (t - part.start) * part.rate;
+  const end = played(part.to);
+  const inside = line.filter((k) => k.t > part.start && k.t < end);
+  if (inside.length === 0 && volumeDbAt(line, part.start) === 0 && volumeDbAt(line, end) === 0) return part;
+  const times = [part.from, ...inside.map((k) => inFile(k.t)), ...(part.vol ?? []).map((k) => k.t).filter((t) => t > part.from && t < part.to), part.to].sort((a, b) => a - b);
+  const vol: VolumeKey[] = [];
+  for (const t of times) if (vol.length === 0 || t - vol[vol.length - 1].t > 1e-4) vol.push({ t, db: volumeDbAt(part.vol, t) + volumeDbAt(line, played(t)) });
+  return { ...part, vol };
+};
+
+/** A line drawn by moving a fader while it played, with only the points it needs: none is off by more than `by` dB. */
+export const thinLine = (keys: VolumeKey[], by = 0.4): VolumeKey[] => {
+  if (keys.length < 3) return keys;
+  const keep = new Set([0, keys.length - 1]);
+  const spans: [number, number][] = [[0, keys.length - 1]];
+  while (spans.length) {
+    const [a, b] = spans.pop()!;
+    let worst = by;
+    let at = -1;
+    for (let n = a + 1; n < b; n++) {
+      const straight = keys[a].db + ((keys[b].db - keys[a].db) * (keys[n].t - keys[a].t)) / Math.max(1e-6, keys[b].t - keys[a].t);
+      const off = Math.abs(keys[n].db - straight);
+      if (off > worst) {
+        worst = off;
+        at = n;
+      }
+    }
+    if (at < 0) continue;
+    keep.add(at);
+    spans.push([a, at], [at, b]);
+  }
+  return keys.filter((_, n) => keep.has(n));
+};
+
+/** A line with the stretch `keys` covers taken anew: the points there before go, and the line comes back to what it was at both ends. */
+export const lineWritten = (was: VolumeKey[] | undefined, keys: VolumeKey[]): VolumeKey[] | undefined => {
+  if (keys.length === 0) return was;
+  const from = keys[0].t;
+  const to = keys[keys.length - 1].t;
+  const outside = (was ?? []).filter((k) => k.t < from - 0.05 || k.t > to + 0.05);
+  const ends = [{ t: from - 0.03, db: volumeDbAt(was, from - 0.03) }, { t: to + 0.15, db: volumeDbAt(was, to + 0.15) }].filter((k) => k.t > 0 && !outside.some((o) => Math.abs(o.t - k.t) < 0.02));
+  return cleanVolume([...outside, ...ends, ...thinLine(keys)]);
+};
+
 /** The points as seconds from `from` (what the server's render counts in a part's own samples). */
 export const volumeFrom = (keys: VolumeKey[] | undefined, from: number): VolumeKey[] | undefined =>
   keys && keys.length > 0 ? keys.map((k) => ({ t: Math.round((k.t - from) * 10000) / 10000, db: k.db })) : undefined;

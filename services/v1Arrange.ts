@@ -410,11 +410,23 @@ const mapLooks = (looks: NonNullable<BatchJob['videoLooks']>, map: TimeMap) => {
 };
 
 /** Clips over V1 after a map, none over another on its track (one with no room goes a track up). */
-const mapClips = (clips: VideoInsert[], map: TimeMap, limit: number, locked: number[]): VideoInsert[] => {
+/**
+ * A clip of another file on V1 is a piece of V1 by itself: it goes whole, and
+ * stays when the video under it is taken off, there or where that closes up.
+ */
+const placeOnV1 = (map: TimeMap, start: number, end: number) => {
+  const { by, end: past } = mostlyIn(map, start, end);
+  const next = by === null ? map.find((r) => r.by !== null && r.start >= past - 1e-6) : undefined;
+  const closed = next && next.by! < 0 ? next.start + next.by! : null;
+  const to = by !== null ? start + by : closed ?? start;
+  return { start: ms(Math.max(0, to)), end: ms(Math.max(0, to) + end - start), cut: 0 };
+};
+/** `all` off (Link off): only the clips on V1 itself, which go where V1 goes. */
+const mapClips = (clips: VideoInsert[], map: TimeMap, limit: number, locked: number[], all: boolean): VideoInsert[] => {
   const moved = clips.flatMap((clip) => {
-    if (locked.includes(insertTrack(clip))) return [clip];
-    const end = videoInsertEnd(clip, limit);
-    const to = placeOver(map, clip.start, end);
+    if (locked.includes(insertTrack(clip)) || (!all && insertTrack(clip) !== 1)) return [clip];
+    const end = videoInsertEnd(clip, insertTrack(clip) === 1 ? Infinity : limit);
+    const to = insertTrack(clip) === 1 ? placeOnV1(map, clip.start, end) : placeOver(map, clip.start, end);
     if (!to || to.end - to.start < 0.1) return [];
     const same = Math.abs(to.end - to.start - (end - clip.start)) < 1e-3;
     if (same) return [to.start === clip.start ? clip : { ...clip, start: to.start }];
@@ -436,7 +448,7 @@ const mapClips = (clips: VideoInsert[], map: TimeMap, limit: number, locked: num
 };
 
 /** One timeline's own fields after a map: the open one's, or one that waits (services/timelines.ts). */
-const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: number, files: BatchJob['syncAudioFiles'], lockedLanes: string[], grew: Grown | null = null, v1?: { before: V1Runs; after: V1Runs; edge?: EdgeResult }): TimelineFields => {
+const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: number, files: BatchJob['syncAudioFiles'], lockedLanes: string[], grew: Grown | null = null, v1?: { before: V1Runs; after: V1Runs; edge?: EdgeResult; follow?: boolean }): TimelineFields => {
   const out: TimelineFields = { ...fields };
   if (fields.videoTrim) out.videoTrim = mapTrim(fields.videoTrim, map, length);
   if (fields.videoTransform) out.videoTransform = { ...fields.videoTransform, ...(fields.videoTransform.keys && { keys: mapClipKeys(fields.videoTransform.keys, map) }), ...(fields.videoTransform.fx && { fx: mapFx(fields.videoTransform.fx, map) }) };
@@ -458,15 +470,16 @@ const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: 
       return at === null ? [] : [{ ...fx, at }];
     });
   if (grew && out.videoTransform?.fx) out.videoTransform = { ...out.videoTransform, fx: growFx(out.videoTransform.fx, grew) };
-  if (!link) return out;
-  if (fields.videoTexts?.length)
+  // A clip on V1 is V1: it goes along with Link off too.
+  const goes = link || (v1?.follow && (fields.videoInserts ?? []).some((c) => insertTrack(c) === 1));
+  if (link && fields.videoTexts?.length)
     out.videoTexts = fields.videoTexts.flatMap((text) => {
       const to = placeOver(map, text.start, text.end);
       return to && to.end - to.start > 0.05 ? [to.start === text.start && to.end === text.end ? text : { ...text, start: to.start, end: to.end }] : [];
     });
-  if (fields.videoLooks?.length) out.videoLooks = mapLooks(fields.videoLooks, map);
-  if (fields.videoInserts?.length) {
-    const clips = mapClips(fields.videoInserts, map, length, fields.videoTracks?.locked ?? []);
+  if (link && fields.videoLooks?.length) out.videoLooks = mapLooks(fields.videoLooks, map);
+  if (goes && fields.videoInserts?.length) {
+    const clips = mapClips(fields.videoInserts, map, length, fields.videoTracks?.locked ?? [], link);
     const change = updateVideoInserts({ videoInserts: fields.videoInserts, syncEdits: fields.sounds, syncAudioTracks: fields.tracks, syncAudioFiles: files, syncLockedLanes: lockedLanes }, clips, Math.max(length, ...clips.map((c) => c.start + (c.length ?? c.duration))), [], { linked: true });
     out.videoInserts = clips;
     if ('syncEdits' in change) out.sounds = change.syncEdits;
@@ -556,7 +569,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
       videoTrim: job.videoTrim, videoInserts: job.videoInserts, videoTracks: job.videoTracks, videoTexts: job.videoTexts, videoFrame: job.videoFrame,
       videoLooks: job.videoLooks, videoCutFx: job.videoCutFx, videoTransform: job.videoTransform, sounds, tracks: job.syncAudioTracks,
     },
-    map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs, edge }
+    map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs, edge, follow: !edge || ripple }
   );
   if (edge) {
     const { splits: _splits, ...trim } = (fields.videoTrim as VideoTrim | null | undefined) ?? { start: 0, end: OPEN_END };
@@ -602,7 +615,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
       }),
     };
   if (job.videoTimelines)
-    out.videoTimelines = { ...job.videoTimelines, list: job.videoTimelines.list.map((t) => (t.held && !t.nest ? { ...t, held: mapFields(t.held, map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs }) } : t)) };
+    out.videoTimelines = { ...job.videoTimelines, list: job.videoTimelines.list.map((t) => (t.held && !t.nest ? { ...t, held: mapFields(t.held, map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs, follow: !edge || ripple }) } : t)) };
   return out;
 };
 

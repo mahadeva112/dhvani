@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ListFilter, SlidersHorizontal } from 'lucide-react';
 import { ArrowDownUp, AudioLines, Check, Film, FolderInput, FolderPlus, Gauge, Image as ImageIcon, LayoutGrid, List, ListEnd, Loader2, MoreHorizontal, Plus, RefreshCw, Square, SquarePlay, Tag, Trash2, Upload, X } from 'lucide-react';
 import { Select } from './Select';
 import { PopupMenu, type MenuItem } from './VideoInsertLane';
 import type { PoolOptimize } from './EditTools';
+import { SmartBinWindow } from './SmartBinWindow';
+import { inSmartBin, isUsed, newRule, readSmartBins, saveSmartBins, sayRules, type SmartBin } from '../services/smartBins';
 import { STILL_SECONDS, mediaKey, mediaLength, mediaName, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
 import { AUDIO_ACCEPT, VIDEO_ACCEPT, MEDIA_DRAG_TYPE, draggedMedia, droppedFiles, kindOf } from '../services/timelineMedia';
@@ -318,11 +321,23 @@ export const MediaBin: React.FC<{
     draggedMedia.current = item;
   };
 
+  /** Smart bins: rules kept on this computer, for every project. */
+  const [smart, setSmart] = useState(readSmartBins);
+  const [editing, setEditing] = useState<SmartBin | null>(null);
+  const keepSmart = (bins: SmartBin[]) => {
+    setSmart(bins);
+    saveSmartBins(bins);
+  };
+  const smartHolds = (x: MediaItem, kind: string) => {
+    const rules = smart.find((b) => `smart:${b.id}` === kind);
+    return Boolean(rules) && inSmartBin(rules!, x, isUsed(used, x));
+  };
+  const smartNow = smart.find((b) => `smart:${b.id}` === bin);
   const q = (query ?? '').trim().toLowerCase();
   const all = [...items, ...loose].filter((item) => (!only || item.kind === only) && (!q || mediaWords(item).includes(q)));
   // The dub's own video: in the whole bin only.
   const showSource = !only && !q && (bin==='All'||bin==='video'||bin==='Used');
-  const inKind = (x: MediaItem, kind: string) => kind === 'All' || x.kind === kind || (kind === 'Used' && used.has(mediaKey(x.file))) || (kind === 'Unused' && !used.has(mediaKey(x.file))) || (kind === '4K' && (x.width ?? 0) >= 3840) || kind === `bin:${x.bin}`;
+  const inKind = (x: MediaItem, kind: string) => kind.startsWith('smart:') ? smartHolds(x, kind) : kind === 'All' || x.kind === kind || (kind === 'Used' && used.has(mediaKey(x.file))) || (kind === 'Unused' && !used.has(mediaKey(x.file))) || (kind === '4K' && (x.width ?? 0) >= 3840) || kind === `bin:${x.bin}`;
   const filtered = all.filter((x) => inKind(x, bin));
   // The dub's own video counts where it shows
   const countOf = (kind: string) => all.filter((x) => inKind(x, kind)).length + (!only && !q && (kind === 'All' || kind === 'video' || kind === 'Used') ? 1 : 0);
@@ -414,6 +429,8 @@ export const MediaBin: React.FC<{
   const binMenu: MenuItem[][] = [
     [
       { label: 'New bin…', icon: FolderPlus, on: () => { move(null); folder(''); } },
+      { label: 'New smart bin…', icon: ListFilter, on: () => setEditing({ id: crypto.randomUUID(), name: '', match: 'all', rules: [newRule()] }) },
+      ...(smartNow ? [{ label: `Rules of ${smartNow.name}…`, icon: SlidersHorizontal, on: () => setEditing(smartNow) }] : []),
       ...(onAddMade ? [{ label: 'Solid colour at the playhead', icon: Square, on: () => onAddMade('solid') }] : []),
     ],
     [
@@ -549,6 +566,7 @@ export const MediaBin: React.FC<{
               options={[
                 ...KINDS.map(([value, label]) => ({ value, label, hint: String(countOf(value)) })),
                 ...binNames.map((name) => ({ value: `bin:${name}`, label: name, hint: String(countOf(`bin:${name}`)), group: 'Bins' })),
+                ...smart.map((b) => ({ value: `smart:${b.id}`, label: b.name, hint: String(countOf(`smart:${b.id}`)), group: 'Smart bins' })),
               ]}
               ariaLabel="Media bin"
               title="What shows: a kind of file, or a bin"
@@ -559,6 +577,11 @@ export const MediaBin: React.FC<{
             />
           )}
           <span className="flex-[0_1_auto] ml-auto flex items-center gap-1">
+          {smartNow && !only && (
+            <button type="button" onClick={() => setEditing(smartNow)} title={`${sayRules(smartNow)}: change the rules`} aria-label={`Rules of ${smartNow.name}`} className={tool}>
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button type="button" onClick={(e) => openMenu(e, 'sort')} aria-haspopup="menu" title={`Sorted: ${SORTS.find(([id]) => id === sort)?.[1]}`} aria-label="Sort" className={tool}>
             <ArrowDownUp className="w-3.5 h-3.5" />
           </button>
@@ -583,6 +606,25 @@ export const MediaBin: React.FC<{
           </span>
         </div>
         </div>
+      )}
+      {editing && (
+        <SmartBinWindow
+          bin={editing}
+          fresh={!smart.some((b) => b.id === editing.id)}
+          bins={files}
+          find={(rules) => [...items, ...loose].filter((x) => inSmartBin(rules, x, isUsed(used, x))).map(mediaName)}
+          onSave={(next) => {
+            keepSmart(smart.some((b) => b.id === next.id) ? smart.map((b) => (b.id === next.id ? next : b)) : [...smart, next]);
+            pickBin(`smart:${next.id}`);
+            setEditing(null);
+          }}
+          onDelete={() => {
+            keepSmart(smart.filter((b) => b.id !== editing.id));
+            if (bin === `smart:${editing.id}`) pickBin('All');
+            setEditing(null);
+          }}
+          onClose={() => setEditing(null)}
+        />
       )}
       {newFolder !== null && (
         <div className="shrink-0 flex items-center gap-1">

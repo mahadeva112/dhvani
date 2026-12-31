@@ -15,6 +15,7 @@ import type { SyncReport, SyncUnitReport } from './syncService';
 
 /** One placed line in the bank. Sample counts are at the bank's own rate. */
 import type { VolumeKey } from './volumeLine';
+import type { TrackSound } from './videoEdit';
 
 export interface SyncBankLine {
   /** The line's key, as in the sync report. */
@@ -215,6 +216,14 @@ export interface AudioTrack {
   /** Mutes a video insert's audio in playback and in the exported mix. */
   muted?: boolean;
   videoInsertId?: string;
+  /** Its music's beats are marked on the ruler, and the magnet holds there. */
+  beats?: boolean;
+  /** Its volume line, at the timeline's own seconds: heard, and in every file its clips go into. */
+  line?: VolumeKey[];
+  /** The bus it goes to in Video edit's mix: the dub's, or one of the user's own (`bus:…`). Unset: Music. */
+  bus?: string;
+  /** Its own pan, clean-up, EQ and compressor in Video edit's mix, before its bus. */
+  sound?: TrackSound;
 }
 
 /** A file dropped on the timeline, kept with the project as it came. */

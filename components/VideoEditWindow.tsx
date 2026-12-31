@@ -76,6 +76,7 @@ import { contentSpan, nestKey } from '../services/nested';
 import { Layers2 } from 'lucide-react';
 import { TakesCard } from './ClipTakes';
 import { v1Gaps } from '../services/clipFill';
+import { onV1, openGaps, ownStretches } from '../services/v1Clips';
 import { centreAt, cropOrigin, cropSize, type VideoFrame } from '../services/videoFrame';
 import { clearPreviewCache } from '../services/comp/item'
 import { IconMark, IconsPage, useIcons } from './IconsPage';
@@ -85,6 +86,7 @@ import { pickTextPart } from '../services/textPartPick';
 import { iconDeco, type TextIcon } from '../services/iconItem';
 import { freeTextRow, motionIdsOf, newIconItem, newTextItem, setTextKey, stickText, TEXT_TITLES, textFrom, textPlacedAt, textPlaceFor, withMotion, type TextItem } from '../services/textOverlay';
 import { FollowTrail, PickThing, useFollower, type PickedBox } from './FollowThing';
+import type { SceneWay } from '../services/cameraTrack';
 import { followCovers } from '../services/follow';
 import { clipKeysOn, windowPointsOn } from '../services/followKeys';
 import { maskJob, v1MaskJob, onClock, pictureSize, pictureUnder, sameView, type OnScreen } from '../services/followPicture';
@@ -107,8 +109,15 @@ import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './T
 import { Select } from './Select';
 import { CrashGuard } from './CrashGuard';
 import { MainMeter } from './MainMeter';
-import { SoundMixer, SoundPage, SoundPanel, type SoundChoice, type SoundProps } from './SoundPanel';
+import { SoundMixer, SoundPage, SoundPanel, stripsOf, withNewBus, type BusListen, type SoundChoice, type SoundProps } from './SoundPanel';
 import { ShotStrip } from './ShotStrip';
+import { NodeGraph } from './NodeGraph';
+import { GalleryPage, StillWipe } from './Gallery';
+import { dropStill, keepStill, nextName, readStills, stillLook, wearStill, type GradeStill } from '../services/gallery';
+import { gradeGl } from '../services/gradeGl';
+import { allPassesAt, stepsOfLook } from '../services/gradePreview';
+import { runTable } from '../services/gradeBake';
+import { compileGraph, graphOf, hasGraph, IN, inputsOf, lookOfNode, withGraph, withNodeLook } from '../services/colourGraph';
 import { useKeptFlag } from './useKeptFlag';
 import { shotAt, shotsOf } from '../services/shots';
 import { loudnessLog, setMonitorClock, setMonitorSound } from '../services/soundMonitor';
@@ -173,7 +182,10 @@ import { StylePanel, findCaptionLooks } from './StylePanel';
 import { ChangedNote, InspectorCard, InspectorIdentity, InspectorRange, InspectorTabs, Segmented, useChangedCount } from './InspectorCard';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { CAPTION_PRESETS, captionPresets, lookOnCaptions, lookPatch, motionOnCaptions, motionOnEvery, OWN_MOTION, styleForCue, withCaptionMotion, type CaptionStyle } from '../services/captionStyle';
-import type { SaidWord, SoundTrack, TrackSound, VideoGenerations } from '../services/videoEdit';
+import type { SaidWord, TrackSound, VideoGenerations } from '../services/videoEdit';
+import type { AudioTrack } from '../services/syncEditModel';
+import type { SpeakerMonitor } from '../services/speakerLevels';
+import type { RoomHeard } from '../services/roomListen';
 import { KineticFromSpeech } from './KineticFromSpeech';
 import type { ProjectSound } from '../services/comp/heard';
 import { spacingRem, type AppSpacing } from '../services/appSpacing';
@@ -685,6 +697,9 @@ const DRAG_PX = 3;
 /** How near (px) an edge must come to the playhead to land on it. */
 const SNAP_PX = 8;
 
+/** No sound tracks: the same empty list every time, so nothing is told anew. */
+const NO_TRACKS: AudioTrack[] = [];
+
 export const VideoEditWindow: React.FC<{
   video: ReviewVideo;
   clock: ReviewClock;
@@ -772,12 +787,19 @@ export const VideoEditWindow: React.FC<{
   trim: VideoTrim | null;
   onTrimChange: (trim: VideoTrim | null) => void;
   /** Tracks of outside audio Edit timing has, for the Mix tab. */
-  audioTracks?: { name: string; gainDb: number; color: string }[];
+  audioTracks?: AudioTrack[];
+  /** The sound tracks changed in the mixer (level, bus, own sound, volume line); `mix` in the same step when it changed too. */
+  onAudioTracksChange?: (tracks: AudioTrack[], mix?: VideoMix) => void;
+  /** Each sound track's mute and solo, the timeline's own. */
+  trackMonitor?: Record<string, SpeakerMonitor>;
+  onTrackMonitor?: (id: string, patch: Partial<SpeakerMonitor>) => void;
   /** How the MP4 mixes its sound, set in the Mix tab. */
   mix: VideoMix;
   onMixChange: (mix: VideoMix) => void;
   /** Hears a track and says which clean-up suits it (Audio, Listen and set). */
-  onListenTrack?: (track: SoundTrack) => Promise<Partial<TrackSound> | null>;
+  onListenTrack?: (track: SoundChoice) => Promise<Partial<TrackSound> | null>;
+  /** Match the room: hears the original (round `near`, in its own seconds, or all of it) and this strip. */
+  onHearRoom?: (track: SoundChoice, near: number | null) => Promise<RoomHeard | null>;
   /** Whether Edit timing has saved every edit into the dub. */
   saveState?: 'saved' | 'saving' | 'error';
   /** Text over the picture (the Text tab), in time order. */
@@ -901,10 +923,14 @@ export const VideoEditWindow: React.FC<{
   trim,
   onTrimChange,
   renderExport,
-  audioTracks = [],
+  audioTracks = NO_TRACKS,
+  onAudioTracksChange,
+  trackMonitor,
+  onTrackMonitor,
   mix,
   onMixChange,
   onListenTrack,
+  onHearRoom,
   saveState = 'saved',
   texts,
   onTextsChange: sendTexts,
@@ -939,6 +965,8 @@ export const VideoEditWindow: React.FC<{
   /** Keys go to the Source viewer: the one picked of the two, or the one on screen with a single viewer. */
   const [dual,setDual]=useState(()=>localStorage.getItem('dhvani.edit.dual')==='on')
   const [angles,setAngles]=useState(false)
+  /** Who speaks when, for Multicam: the original's own times, which the picture shows. */
+  const angleLines=useMemo(()=>(script?.lines??[]).filter(l=>l.who).map(l=>({who:l.who,start:l.original[0]?.start??l.start,end:l.original[l.original.length-1]?.end??l.end})),[script])
   useEffect(()=>()=>{clearPreviewCache()},[])
   const [motionId,setMotionId]=useState<string|null>(null)
   /** Opens a title made of layers in Motion (editInMotion): for the timeline's bars, drawn before it. */
@@ -1169,6 +1197,15 @@ export const VideoEditWindow: React.FC<{
   /** Pack 7: A|B (the look on the right half only) and the scopes, preview only. */
   const [compare, setCompare] = useState(false);
   const [scopesOpen, setScopesOpen] = useState(false);
+  /** The Gallery: stills with their colours, kept on this computer, and the one shown beside the shot. */
+  const [stills, setStills] = useState<GradeStill[]>([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [wipe, setWipe] = useState<string | null>(null);
+  const [grabbing, setGrabbing] = useState(false);
+  const [galleryNote, setGalleryNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (galleryOpen) void readStills().then(setStills, () => setGalleryNote('The stills kept here could not be read.'));
+  }, [galleryOpen]);
   /** What the scopes read: V1's video and the live time (stable, so they keep one timer). */
   const scopeVideo = useCallback(() => stageRef.current?.querySelector<HTMLVideoElement>('video:not([data-standby])') ?? null, []);
   const scopeClock = useRef(clock);
@@ -1736,6 +1773,8 @@ export const VideoEditWindow: React.FC<{
   const chatPicked = useSyncExternalStore(chatStore.subscribe, () => chatStore.get().picked);
   const chatShown = panels.chat ? chatDrafts : NO_DRAFTS;
   const pickChatDraft = useRef((_id: string) => {});
+  /** A piece or a clip on V1 in its neighbour's place; `pick`: the piece stays picked. */
+  const swapOnV1 = useRef((_span: VideoSpan, _way: 1 | -1, _pick?: boolean): boolean => false);
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation, {
     fileByKey: (key) => media.find((m) => mediaKey(m.file) === key)?.file,
     keepFile: (file) => void keepInBin(file),
@@ -1744,6 +1783,8 @@ export const VideoEditWindow: React.FC<{
     onAdjust: (clip) => adjustment.current(clip.start, videoInsertEnd(clip, insertLimit)),
     whole: () => wholeMenu.current(clock.getLiveTime?.() ?? clock.currentTime, 'at the playhead'),
     gaps: () => v1Gaps(runs),
+    // On V1 itself: its own pieces, and what goes along when it opens or closes. Not inside a nested timeline, whose V1 is the one outside.
+    v1: onArrangeV1 && { pieces: piecesOf(runsOf(runs, duration), null), how: { source: duration, length, link: captionsLinked }, swap: (span, way) => swapOnV1.current(span, way) },
     nest: timelines?.nests && {
       of: (file) => insertsAll.current.find((c) => c.nest && mediaKey(c.file) === mediaKey(file))?.nest,
       canOpen: (clip) => Boolean(clip.nest && timelines.nests!.has(clip)),
@@ -1768,7 +1809,7 @@ export const VideoEditWindow: React.FC<{
     appending.current = true;
     const pending = item.kind === 'audio'
       ? dubActions.current?.addAudio(item.file, length)
-      : insertLane.importFiles([item.file], length, undefined, [item.sub ?? null]);
+      : insertLane.importFiles([item.file], length, insertLane.dest ?? (onArrangeV1 ? 1 : undefined), [item.sub ?? null]);
     Promise.resolve(pending).catch((error) => setEditNote(String(error))).finally(() => {
       appending.current = false;
       setAppendQueue(queue => queue.slice(1));
@@ -2311,12 +2352,22 @@ export const VideoEditWindow: React.FC<{
   const [soundTracks, setSoundTracks] = useState<TrackView>('audio');
   const [soundInspector, setSoundInspector] = useState(false);
   const [withEffects, setWithEffects] = useState(true);
-  const [musicListen, setMusicListen] = useState<'muted' | 'solo' | null>(null);
+  const [busListen, setBusListen] = useState<BusListen>({});
+  // A track or a bus that went: its strip's page gives way to the music's.
+  const soundShown = stripsOf(mix, audioTracks).some((s) => s.id === soundTrack) ? soundTrack : 'music';
   const soundSpanEnd = trim?.end ?? total;
   const soundSpanStart = trim?.start ?? 0;
   const hearOriginalAlone = monitor?.solo === 'source';
+  // Only what the mix is told of them: a track renamed or coloured is the same sound.
+  const stripsKey = JSON.stringify(audioTracks.map(({ id, bus, sound }) => [id, bus, sound]));
   useEffect(() => {
-    const listen = { dub: musicListen !== 'solo', original: musicListen !== 'solo', music: musicListen !== 'muted' };
+    const beds = ['music', ...(mix.buses ?? []).map((b) => b.id)] as const;
+    const soloed = beds.find((b) => busListen[b as 'music'] === 'solo');
+    const listen = {
+      dub: !soloed,
+      original: !soloed,
+      ...Object.fromEntries(beds.map((b) => [b, soloed ? b === soloed : busListen[b as 'music'] !== 'muted'])),
+    };
     const span = { start: soundSpanStart, end: soundSpanEnd };
     // What plays is the MP4's own mix. The original soloed is heard even when it is not in the MP4; Without plays every track as it came.
     const played = !withEffects
@@ -2324,8 +2375,9 @@ export const VideoEditWindow: React.FC<{
       : hearOriginalAlone && !mix.original
         ? { ...mix, original: true, originalDb: 0 }
         : mix;
-    setMonitorSound({ mix: played, span, listen });
-  }, [mix, withEffects, musicListen, hearOriginalAlone, soundSpanStart, soundSpanEnd]);
+    const strips = audioTracks.map(({ id, bus, sound }) => ({ id, ...(withEffects && { bus, sound }) }));
+    setMonitorSound({ mix: played, span, listen, strips });
+  }, [mix, withEffects, busListen, stripsKey, hearOriginalAlone, soundSpanStart, soundSpanEnd]);
   // Another setting is another sound: its loudness is measured from here.
   useEffect(() => loudnessLog.reset(), [mix, withEffects]);
   useEffect(() => () => {
@@ -2349,11 +2401,17 @@ export const VideoEditWindow: React.FC<{
     onChange: onMixChange,
     clock,
     tracks: audioTracks,
-    track: soundTrack,
+    onTracks: (tracks, next) => onAudioTracksChange?.(tracks, next),
+    track: soundShown,
     onTrack: setSoundTrack,
     withEffects,
     onWithEffects: setWithEffects,
     onListen: async (track) => (onListenTrack ? onListenTrack(track) : null),
+    onHearRoom: async (track, place) => {
+      if (!onHearRoom) return null;
+      const t = clock.getLiveTime?.() ?? clock.currentTime;
+      return onHearRoom(track, place === 'here' ? (v1SourceAt(runs, t) ?? t) : null);
+    },
   };
   /** An effect clicked in the Library opens its card in the Clip inspector. */
   const [clipFocus, setClipFocus] = useState<CardFocus>(null);
@@ -2514,13 +2572,15 @@ export const VideoEditWindow: React.FC<{
   const [v1Pick, setV1Pick] = useState<VideoSpan | null>(null);
   const pieces = useMemo(() => piecesOf(v1Runs, trimNow), [v1Runs, JSON.stringify([trimNow.splits, trimNow.removed])]);
   const shots = useMemo(() => shotsOf(pieces, looks), [pieces, looks]);
-  const gaps = useMemo(() => runGaps(v1Runs), [v1Runs]);
+  const gaps = useMemo(() => openGaps(runGaps(v1Runs), inserts), [v1Runs, inserts]);
+  /** V1's clips of other files where they stand by themselves: a piece goes round them, and is swapped with them. */
+  const ownOnV1 = useMemo(() => ownStretches(inserts, v1Runs.map((r) => ({ start: r.at, end: r.at + r.to - r.from }))), [v1Runs, inserts]);
   /** V1's fades, as they play on its pieces between In and Out. */
   const v1Placed = useMemo(() => placeFades(v1.fades, pieces, trimmed ? trimNow : {}), [JSON.stringify(v1.fades), pieces, trimmed, trimNow.start, trimNow.end]);
   /** Every cut on V1: the Blade's, and where pieces from different places in the video meet. */
   const v1CutTimes = useMemo(() => cutsOf(v1Runs, trimNow.splits), [v1Runs, JSON.stringify(trimNow.splits)]);
   /** V1 is in pieces that can be moved: cut by the Blade, or moved before. */
-  const inPieces = Boolean(onArrangeV1) && (pieces.length > 1 || gaps.length > 0);
+  const inPieces = Boolean(onArrangeV1) && (pieces.length > 1 || runGaps(v1Runs).length > 0);
   const v1PickNow = focus === 'main' && v1Pick && pieces.some((p) => Math.abs(p.start - v1Pick.start) < 1e-6 && Math.abs(p.end - v1Pick.end) < 1e-6) ? v1Pick : null;
   /** The cut pieces as a key, so the lanes draw again only when they change. */
   /** An empty stretch of V1 picked: Delete closes it. */
@@ -2543,7 +2603,7 @@ export const VideoEditWindow: React.FC<{
   const textTracker = useTextTracker(momentAt);
   /** Stick to a thing: a box drawn on the Program, and the thing in it found in every frame. */
   const follower = useFollower();
-  const [pickThing, setPickThing] = useState<{ id: string; done: (box: PickedBox) => void } | null>(null);
+  const [pickThing, setPickThing] = useState<{ id: string; done: (box: PickedBox) => void; hint?: string } | null>(null);
   /** The picked clip's mask being changed on the picture, and the pen. */
   const [maskAt, setMaskAt] = useState<{ clip: string; mask: string | null; pen: boolean } | null>(null);
   /** Pack 8: Auto reframe sets the Frame's keyframes so its window follows the speaker; V1's cuts are where it may jump. */
@@ -2620,17 +2680,41 @@ export const VideoEditWindow: React.FC<{
     },
   };
   /** Ctrl + Shift + , and . : the picked piece of V1 in its neighbour's place. */
-  const swapV1 = (way: 1 | -1) => {
-    const n = pieces.findIndex((p) => v1PickNow && Math.abs(p.start - v1PickNow.start) < 1e-3);
-    const [a, b] = way === 1 ? [pieces[n], pieces[n + 1]] : [pieces[n - 1], pieces[n]];
+  /** V1's lane with the clips of other files on it: drawn apart from the video, so a drag of one redraws only them. */
+  const withV1Clips = (lane: ExtraLane): ExtraLane => {
+    const over = lane.key === 'video' ? insertLane.onV1 : null;
+    if (!over) return lane;
+    const own = inserts.filter(onV1).map((c) => ({ start: c.start, end: videoInsertEnd(c, insertLimit), id: c.id }));
+    return {
+      ...lane,
+      // A video dropped on V1 stands there.
+      fileDrop: 'video',
+      videoTrack: 1,
+      pick: 'c',
+      bars: [...(lane.bars ?? []), ...own],
+      render: (at) => (
+        <>
+          {lane.render(at)}
+          {over(at)}
+        </>
+      ),
+    };
+  };
+  const swapV1 = (way: 1 | -1) => Boolean(v1PickNow) && swapOnV1.current(v1PickNow!, way, true);
+  swapOnV1.current = (span, way, pick = false) => {
+    const row = [...pieces, ...ownOnV1].sort((p, q) => p.start - q.start);
+    const n = row.findIndex((p) => Math.abs(p.start - span.start) < 1e-3);
+    const [a, b] = way === 1 ? [row[n], row[n + 1]] : [row[n - 1], row[n]];
     if (n < 0 || !onArrangeV1) return false;
     if (!a || !b) {
       setEditNote(`There is no piece of V1 ${way === 1 ? 'after' : 'before'} it.`);
       return true;
     }
-    const len = pieces[n].end - pieces[n].start;
+    const len = row[n].end - row[n].start;
     const start = way === 1 ? b.end - len : a.start;
-    arrange(swapMap(a, b), 'Swap two pieces of V1', { start: Math.round(start * 1000) / 1000, end: Math.round((start + len) * 1000) / 1000 });
+    const to = { start: Math.round(start * 1000) / 1000, end: Math.round((start + len) * 1000) / 1000 };
+    if (pick) arrange(swapMap(a, b), 'Swap two pieces of V1', to);
+    else onArrangeV1(swapMap(a, b), { source: duration, length, link: captionsLinked }, 'Swap two pieces of V1');
     setEditNote(`Swapped with the piece ${way === 1 ? 'after' : 'before'} it.${along}`);
     return true;
   };
@@ -2832,7 +2916,9 @@ export const VideoEditWindow: React.FC<{
       setEditNote(
         close
           ? `Piece deleted: what came after it is ${seconds} s earlier.${along}`
-          : `Piece deleted, ${seconds} s left empty (black in the MP4). Delete again closes it.${along}`
+          : inserts.some((c) => onV1(c) && c.start < piece.end && videoInsertEnd(c, Infinity) > piece.start)
+            ? `Piece deleted; the other files on V1 there stay, and the rest of it is empty (black in the MP4). Click a gap and press Delete to close it.${along}`
+            : `Piece deleted, ${seconds} s left empty (black in the MP4). Delete again closes it.${along}`
       );
       return true;
     },
@@ -2902,6 +2988,7 @@ export const VideoEditWindow: React.FC<{
   };
   snapMarks.current = () => [
     ...(markers ?? []).map((m) => ({ t: m.time, name: 'marker' })),
+    ...(dubActions.current?.beats() ?? []).map((b) => ({ t: b.t, name: b.bar ? 'bar' : 'beat' })),
     ...v1CutTimes.map((t) => ({ t, name: 'V1 cut' })),
     ...gaps.flatMap((g) => [{ t: g.start, name: 'V1 gap' }, { t: g.end, name: 'V1 gap' }]),
     { t: v1End, name: 'V1 end' },
@@ -3235,6 +3322,7 @@ export const VideoEditWindow: React.FC<{
           <V1Pieces
             clock={laneClock}
             pieces={pieces}
+            others={ownOnV1}
             gaps={gaps}
             picked={v1PickNow}
             pickedGap={gapPickNow}
@@ -3831,9 +3919,10 @@ export const VideoEditWindow: React.FC<{
         color: '#8b5cf6',
         // Right-click: add a track above V1 (the menu only sets state, so an older copy of it is as good).
         onHeadMenu: (e) => insertLane.openTrackMenu(e, 1),
+
         head: (
           <>
-            <span className="font-mono text-[10.5px] font-semibold text-slate-200">V1</span>
+            {insertLane.v1Badge}
             <span className={`truncate flex-1 ${v1Off ? 'text-slate-500' : ''}`} title={video.name}>Video</span>
             <button
               type="button"
@@ -4217,7 +4306,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, gaps, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked]);
+  }, [pieces, gaps, ownOnV1, insertLane.dest, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -4232,6 +4321,23 @@ export const VideoEditWindow: React.FC<{
   // What the inspector shows: the thing picked last while it is still there, else the project.
   const pickedText = textsNow.find((t) => t.id === selectedTextId) ?? null;
   const pickedLook = looks.find((l) => l.id === selectedLookId) ?? null;
+  /** The node of the picked look that the wheels, the curves and the Inspector work on. */
+  const [nodePick, setNodePick] = useState<{ look: string; node: string } | null>(null);
+  const graphed = (l: VideoLook) => hasGraph(l) || Boolean(l.nodes?.length);
+  const nodeIn = (l: VideoLook) => {
+    const own = graphOf(l).nodes.filter((n) => n.kind === 'node');
+    return own.find((n) => nodePick?.look === l.id && n.id === nodePick.node) ?? own[0];
+  };
+  /** That node as a look by itself; a look that is no graph is itself. */
+  const workOf = (l: VideoLook) => (graphed(l) ? lookOfNode(l, nodeIn(l)) : l);
+  /** Changes what the tools work on: the look, or the node of it that was picked when it was asked for. */
+  const changeWork = (id: string, change: (l: VideoLook) => VideoLook, node?: string) =>
+    changeLooks(looksRef.current.looks.map((l) => {
+      if (l.id !== id) return l;
+      if (!graphed(l)) return change(l);
+      const at = graphOf(l).nodes.find((n) => n.id === node) ?? nodeIn(l);
+      return withNodeLook(l, at.id, change(lookOfNode(l, at)));
+    }));
   /** Snapshot: the picture at the playhead through the Frame, with its look, saved as a PNG. */
   const takeSnapshot = async () => {
     const t = clock.getLiveTime?.() ?? clock.currentTime;
@@ -4244,7 +4350,7 @@ export const VideoEditWindow: React.FC<{
       const win = size && frame.ratio !== 'source' ? cropSize(size, frame.ratio) : null;
       const crop = size && win ? { ...cropOrigin(size, win, centreAt(frame, t)), ...win } : null;
       const look = lookAt(looks.filter((l) => !l.only), t);
-      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, transformAt(v1, v1Keys, t));
+      const blob = await snapshotPng(el, crop, look && look.strength > 0 ? lookMath(look) : null, transformAt(v1, v1Keys, t), allPassesAt(looks, t));
       const outcome = await saveFileAs(blob, snapshotName(projectName, t), { description: 'PNG picture', mime: 'image/png', extension: '.png' });
       if (outcome.status === 'saved') setSnapNote({ ok: true, text: `Saved ${outcome.name}` });
     } catch (err) {
@@ -5361,7 +5467,9 @@ export const VideoEditWindow: React.FC<{
     });
   };
   /** A colour window kept on what is inside it at the playhead. */
-  const trackWindow = (look: VideoLook) => {
+  const trackWindow = (whole: VideoLook) => {
+    const look = workOf(whole);
+    const node = nodeIn(whole).id;
     if (!look.window) return;
     if (clock.isPlaying) onTogglePlay();
     const t = heldIn(look);
@@ -5370,7 +5478,7 @@ export const VideoEditWindow: React.FC<{
     void pictureUnder(onScreen(), box, t).then((picture) => {
       if (!picture) return follower.say(look.id, 'There is no video there to follow.');
       follower.run(look.id, { ...onClock(picture, look.start), start: 0, end: look.end - look.start, at: t - look.start, box }, (follow) =>
-        changeLooks(looksRef.current.looks.map((l) => (l.id === look.id && l.window ? { ...l, window: { ...l.window, points: windowPointsOn(follow, here) } } : l)))
+        changeWork(look.id, (l) => (l.window ? { ...l, window: { ...l.window, points: windowPointsOn(follow, here) } } : l), node)
       );
     });
   };
@@ -5388,22 +5496,27 @@ export const VideoEditWindow: React.FC<{
     onStickLeave: () => setPickThing(null),
   };
   /** Stick to a thing: the box is drawn on a still picture, inside the text's time. */
-  const stickPicked = (item: TextItem) => {
+  const stickPicked = (item: TextItem, way?: SceneWay) => {
     if (clock.isPlaying) onTogglePlay();
     const t = heldIn(item);
     if (Math.abs(t - clock.currentTime) > 0.002) onSeek(t);
     setPickThing({
       id: item.id,
+      ...(way && { hint: way === 'lie' ? 'Drag a box on the floor or the wall, where the text should lie' : 'Drag a box where the text should stand' }),
       done: (box) => {
         const now = textsRef.current.find((x) => x.id === item.id);
         if (!now) return;
         const at = heldIn(now);
         void pictureUnder(onScreen(), box, at).then((picture) => {
           if (!picture) return follower.say(item.id, 'There is no video there to follow.');
-          follower.run(item.id, { ...onClock(picture, now.start), start: 0, end: now.end - now.start, at: at - now.start, box }, (follow) => {
+          follower.run(item.id, { ...onClock(picture, now.start), start: 0, end: now.end - now.start, at: at - now.start, box, ...(way && { scene: way }) }, (follow) => {
             // Found seconds later: on the text as it is then.
             const after = textsRef.current.find((x) => x.id === item.id);
-            if (after) onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(x, { ...follow, ...(x.follow && { size: x.follow.size, turn: x.follow.turn, smooth: x.follow.smooth, hide: x.follow.hide, flat: x.follow.flat }), from: follow.from - (x.start - now.start) }, at) : x)));
+            if (after && way) {
+              // At the middle of the place drawn, unless keyframes of its own say where it goes.
+              const here = (x: TextItem) => (x.keys?.x || x.keys?.y ? x : { ...stickText(x, undefined, heldIn(x)), x: box.x, y: box.y });
+              onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(here(x), { ...follow, from: follow.from - (x.start - now.start) }, at) : x)));
+            } else if (after) onTextsChange(textsRef.current.map((x) => (x.id === item.id ? stickText(x, { ...follow, ...(x.follow && !x.follow.scene && { size: x.follow.size, turn: x.follow.turn, smooth: x.follow.smooth, hide: x.follow.hide, flat: x.follow.flat }), from: follow.from - (x.start - now.start) }, at) : x)));
           });
         });
       },
@@ -6818,7 +6931,38 @@ export const VideoEditWindow: React.FC<{
                         <Columns2 className="w-3.5 h-3.5" /> A|B
                       </button>
                     </div>
-                    {libraryPage(panel)}
+                    <div role="tablist" aria-label="Color" className="flex items-center gap-4 border-b border-edge">
+                      {([[false, 'Looks'], [true, 'Gallery']] as const).map(([v, label]) => (
+                        <button key={label} type="button" role="tab" aria-selected={galleryOpen === v} onClick={() => setGalleryOpen(v)} className={`h-7 -mb-px border-b-2 text-[11.5px] cursor-default ${galleryOpen === v ? 'border-indigo-400 text-white' : 'border-transparent text-slate-400 hover:text-slate-200'}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    {galleryOpen ? (
+                      <GalleryPage
+                        stills={stills}
+                        project={projectId ?? ''}
+                        shown={wipe}
+                        onShow={setWipe}
+                        onGrab={() => void grabStill()}
+                        grabbing={grabbing}
+                        cannot={lookAt(looks, clock.currentTime) ? null : 'This shot has no colours yet: add a grade first'}
+                        onWear={(still) => wear(still)}
+                        onRename={(still, name) => {
+                          const next = { ...still, name };
+                          setStills((was) => was.map((x) => (x.id === still.id ? next : x)));
+                          void keepStill(next).catch(() => setGalleryNote('The new name could not be kept.'));
+                        }}
+                        onDelete={(still) => {
+                          if (wipe === still.id) setWipe(null);
+                          setStills((was) => was.filter((x) => x.id !== still.id));
+                          void dropStill(still.id).catch(() => setGalleryNote(`${still.name} could not be deleted.`));
+                        }}
+                        note={galleryNote}
+                      />
+                    ) : (
+                      libraryPage(panel)
+                    )}
                   </>
                 ) : (
                   libraryPage(panel)
@@ -6839,14 +6983,19 @@ export const VideoEditWindow: React.FC<{
     <SoundMixer
       mix={mix}
       onChange={onMixChange}
-      track={soundTrack}
+      track={soundShown}
+      tracks={audioTracks}
+      onTracks={(tracks, next) => onAudioTracksChange?.(tracks, next)}
+      clock={clock}
+      trackMonitor={trackMonitor}
+      onTrackMonitor={onTrackMonitor}
       onTrack={(track) => {
         setSoundTrack(track);
         if (panel !== 'mix' || !leftOpen) openPage('mix');
       }}
       monitor={monitor}
-      musicListen={musicListen}
-      onMusicListen={setMusicListen}
+      busListen={busListen}
+      onBusListen={setBusListen}
     />
   );
   /** V1's frame at `t`, small. */
@@ -6870,29 +7019,41 @@ export const VideoEditWindow: React.FC<{
     const found = autoBalance(px);
     return found && { temperature: found.temperature, tint: found.tint, contrast: found.contrast, offset: { ...grade.offset, master: found.offset } };
   };
-  const lookTools = pickedLook && {
-    pickColour: (then: (rgb: [number, number, number]) => void) => pickColour(pickedLook)(then),
+  const workNow = pickedLook && workOf(pickedLook);
+  const node = pickedLook ? nodeIn(pickedLook).id : undefined;
+  /** A colour of the picture as the picked node gets it. */
+  const intoNode = (rgb: [number, number, number]): [number, number, number] => {
+    if (!pickedLook || !node) return rgb;
+    const graph = graphOf(pickedLook);
+    const buf = Float32Array.from(rgb);
+    for (const s of compileGraph(graph, 1, { upTo: inputsOf(graph, node)[0] ?? IN, windows: false })) if (s.kind === 'merge' && s.b.lut) runTable(s.b.lut, buf);
+    return [buf[0], buf[1], buf[2]];
+  };
+  const lookTools = pickedLook && workNow && {
+    pickColour: (then: (rgb: [number, number, number]) => void) =>
+      graphed(pickedLook) ? pickColour(null, (rgb) => lookPixel(lookMath({ look: workNow.look, strength: 1, grade: workNow.grade }))(...intoNode(rgb)))(then) : pickColour(pickedLook)(then),
+    pickInput: (then: (rgb: [number, number, number]) => void) => pickColour(null, intoNode, true)(then),
     picking: Boolean(picking),
     onBalance: () => {
       const at = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
-      void readColours(async () => balanced(await v1Frame(at), normalizeGrade(pickedLook.grade)), (patch) => changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? { ...l, grade: { ...normalizeGrade(l.grade), ...patch } } : l))));
+      void readColours(async () => balanced(await v1Frame(at), normalizeGrade(workNow.grade)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
     },
     onMatch: (to: 'before' | 'playhead') => {
       if (to === 'before' && pickedLook.start < 0.1) return setColourNote('Nothing is before this look: use The playhead’s.');
       const ref = to === 'before' ? pickedLook.start - 0.08 : clock.currentTime;
-      void readColours(async () => matchFrames(await v1Frame((pickedLook.start + pickedLook.end) / 2), await v1Frame(ref)), (patch) => changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? { ...l, grade: { ...normalizeGrade(l.grade), ...patch } } : l))));
+      void readColours(async () => matchFrames(await v1Frame((pickedLook.start + pickedLook.end) / 2), await v1Frame(ref)), (patch) => changeWork(pickedLook.id, (l) => ({ ...l, grade: { ...normalizeGrade(l.grade), ...patch } }), node));
     },
   };
   const colourClip = insertLane.picked;
   const insertsNow = useRef(inserts);
   insertsNow.current = inserts;
   /** The look's own colours come before its One colour, so the click's colour goes through them first. */
-  const pickColour = (look?: ClipLook | VideoLook | null) => (then: (rgb: [number, number, number]) => void) => {
+  const pickColour = (look?: ClipLook | VideoLook | null, through?: (rgb: [number, number, number]) => [number, number, number], greys = false) => (then: (rgb: [number, number, number]) => void) => {
     if (picking) return setPicking(null);
     setColourNote(null);
     setPicking(() => (rgb: [number, number, number]) => {
-      const before = look && look.strength > 0 ? lookPixel(lookMath({ look: look.look, strength: look.strength, grade: look.grade, ...('nodes' in look && { nodes: look.nodes }) }))(...rgb) : rgb;
-      if (Math.max(...before) - Math.min(...before) < 0.06) return setColourNote('That spot has hardly any colour: click a stronger one.');
+      const before = through ? through(rgb) : look && look.strength > 0 ? lookPixel(lookMath({ look: look.look, strength: look.strength, grade: look.grade, ...('nodes' in look && { nodes: look.nodes }) }))(...rgb) : rgb;
+      if (!greys && Math.max(...before) - Math.min(...before) < 0.06) return setColourNote('That spot has hardly any colour: click a stronger one.');
       then(before);
       setPicking(null);
     });
@@ -6914,6 +7075,62 @@ export const VideoEditWindow: React.FC<{
     if (now) insertLane.updateClip({ ...now, look: { look: 'grade', strength: now.look?.strength ?? 1, grade: { ...normalizeGrade(now.look?.grade), ...patch } } });
   };
   const deckLook = pickedLook ?? lookAt(looks, clock.currentTime) ?? null;
+  const deckWork = deckLook && workOf(deckLook);
+  const graphLook = colorPage ? deckLook : pickedLook;
+  const nodeGraph = graphLook && (
+    <NodeGraph
+      key={graphLook.id}
+      look={graphLook}
+      picked={nodeIn(graphLook).id}
+      onPick={(id) => {
+        setNodePick({ look: graphLook.id, node: id });
+        if (shown !== 'look' || pickedLook?.id !== graphLook.id) pickLook(graphLook.id);
+      }}
+      onChange={(next) => changeLooks(looksRef.current.looks.map((l) => (l.id === next.id ? next : l)))}
+      still={stillNow}
+      keys={colorPage}
+    />
+  );
+  /** Keeps the shot at the playhead in the Gallery: V1's frame as it is seen, with the look over it. */
+  const grabStill = async () => {
+    const look = lookAt(looks, clock.currentTime);
+    const v = scopeVideo();
+    if (!look || !v || !v.videoWidth) return;
+    setGrabbing(true);
+    try {
+      const w = Math.min(960, v.videoWidth);
+      const h = Math.max(1, Math.round((w * v.videoHeight) / v.videoWidth));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d')!;
+      const card = gradeGl();
+      if (card?.draw(v, w, h, [{ steps: stepsOfLook(look), t: clock.currentTime - look.start }])) ctx.drawImage(card.canvas, 0, 0);
+      else ctx.drawImage(v, 0, 0, w, h);
+      const picture = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.88));
+      if (!picture) throw new Error('This frame could not be kept.');
+      const still: GradeStill = { id: crypto.randomUUID(), name: nextName(stills), project: projectId ?? '', ...(projectName && { projectName }), at: Date.now(), picture, look: stillLook(look) };
+      await keepStill(still);
+      setStills((was) => [still, ...was]);
+      setGalleryNote(null);
+    } catch (err) {
+      setGalleryNote(err instanceof Error ? err.message : 'This shot could not be kept.');
+    } finally {
+      setGrabbing(false);
+    }
+  };
+  /** A still's colours on the shot at the playhead: on its look, or a new one over all of the shot. */
+  const wear = (still: GradeStill) => {
+    const here = pickedLook ?? lookAt(looks, clock.currentTime);
+    const shot = shots[shotAt(shots, clock.currentTime)];
+    const base = here ?? (shot ? { ...newLook('grade', shot.start, length), start: shot.start, end: Math.min(length, shot.end) } : newLook('grade', clock.currentTime, length));
+    const next = wearStill(base, still.look);
+    changeLooks(here ? looksRef.current.looks.map((l) => (l.id === here.id ? next : l)) : [...looksRef.current.looks, next]);
+    setNodePick(null);
+    pickLook(next.id);
+    setGalleryNote(`${still.name} is on ${shot ? `shot ${shots.indexOf(shot) + 1}` : 'the look here'}. Ctrl + Z takes it off.`);
+  };
+  const wipeStill = stills.find((x) => x.id === wipe) ?? null;
   const inspectorAside = (
             <aside
               aria-label="Inspector"
@@ -6986,6 +7203,8 @@ export const VideoEditWindow: React.FC<{
                   </button>
                 )}
               </div>
+              {/* On the Color page the nodes are always there, over whatever is picked */}
+              {colorPage && !chatDraft && nodeGraph}
               {chatDraft && <ChatDraftInspector d={chatDraft} host={chat} />}
               {!chatDraft && (
               <CrashGuard name="The Inspector" resetKey={shown ?? 'project'}>
@@ -7211,7 +7430,8 @@ export const VideoEditWindow: React.FC<{
                     stick={{
                       follower,
                       picking: pickThing?.id === selectedTextId,
-                      onPick: stickPicked,
+                      onPick: (item) => stickPicked(item),
+                      onScene: stickPicked,
                       onLeave: () => setPickThing(null),
                       onChange: (item, follow) => onTextsChange(textsRef.current.map((t) => (t.id !== item.id ? t : follow ? { ...t, follow } : stickText(t, undefined, heldIn(t))))),
                       stale: (item) =>
@@ -7539,11 +7759,19 @@ export const VideoEditWindow: React.FC<{
                     part={tabNow === 'tools' || tabNow === 'curves' || tabNow === 'nodes' || tabNow === 'window' ? tabNow : 'look'}
                     wide={colorPage}
                     {...lookTools}
+                    {...(graphed(pickedLook) && { whole: pickedLook, onWhole: (next: VideoLook) => changeLooks(looksRef.current.looks.map((l) => (l.id === next.id ? next : l))) })}
+                    node={nodeIn(pickedLook)}
+                    onNode={(patch) => {
+                      const graph = graphOf(pickedLook);
+                      const id = nodeIn(pickedLook).id;
+                      changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id ? withGraph(l, { ...graph, nodes: graph.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)) }) : l)));
+                    }}
+                    graph={!colorPage && nodeGraph}
                     colourNote={colourNote}
                     onDraw={() => setDrawingWindow((v) => !v)}
                     drawing={drawingWindow}
                     tracking={
-                      pickedLook.window && (
+                      workNow?.window && (
                         <div className="flex flex-col items-start gap-1.5">
                           <button
                             type="button"
@@ -7551,18 +7779,18 @@ export const VideoEditWindow: React.FC<{
                             title="Finds what is inside the window at the playhead all through the look, and keeps the window on it"
                             className="h-7 px-2.5 rounded-md border border-edge text-[11px] text-slate-200 hover:bg-white/5 cursor-default"
                           >
-                            {follower.busy?.id === pickedLook.id ? `Stop tracking · ${Math.round(follower.busy.share * 100)} %` : pickedLook.window.points?.length ? 'Track again' : 'Track the window'}
+                            {follower.busy?.id === pickedLook.id ? `Stop tracking · ${Math.round(follower.busy.share * 100)} %` : workNow.window.points?.length ? 'Track again' : 'Track the window'}
                           </button>
-                          {pickedLook.window.points?.length ? <span className="text-[11px] text-slate-400">Follows through {pickedLook.window.points.length} points. Moving it by hand lets go.</span> : null}
+                          {workNow.window.points?.length ? <span className="text-[11px] text-slate-400">Follows through {workNow.window.points.length} points. Moving it by hand lets go.</span> : null}
                           {follower.note?.id === pickedLook.id && <span className="text-[11px] text-slate-400">{follower.note.text}</span>}
                         </div>
                       )
                     }
-                    look={pickedLook}
+                    look={workNow!}
                     still={stillNow}
                     playhead={clock.currentTime}
                     length={length}
-                    onChange={(next) => changeLooks(looks.map((l) => (l.id === next.id ? next : l)))}
+                    onChange={(next) => changeWork(next.id, () => next)}
                     onDelete={() => {
                       changeLooks(looks.filter((l) => l.id !== pickedLook.id));
                       setSelectedLookId(null);
@@ -7815,14 +8043,14 @@ export const VideoEditWindow: React.FC<{
                 />
               </CrashGuard>
             )}
-             {angles&&!soundPage&&<Angles items={media} live={clock.getLiveTime} time={clock.currentTime} play={clock.isPlaying} limit={insertLimit} inserts={inserts} tracks={videoTracks} close={()=>setAngles(false)} mainFile={videoFile && (async()=>{const f=await videoFile().catch(()=>null);return f&&(f instanceof File?f:new File([f],video.name))})}
-              save={cuts=>{onInsertsChange([...inserts,...cuts],insertLimit,undefined,{linked:true});setEditNote(cuts.length+' camera cuts added on V'+insertTrack(cuts[0]))}}/>}
+             {angles&&!soundPage&&<Angles items={media} mainName={video.name} lines={angleLines} live={clock.getLiveTime} time={clock.currentTime} play={clock.isPlaying} limit={insertLimit} inserts={inserts} tracks={videoTracks} close={()=>setAngles(false)} mainFile={videoFile && (async()=>{const f=await videoFile().catch(()=>null);return f&&(f instanceof File?f:new File([f],video.name))})}
+              save={cuts=>{if(!cuts.length)return;onInsertsChange([...inserts,...cuts],insertLimit,undefined,{linked:true});setEditNote(cuts.length+' camera cuts added on V'+insertTrack(cuts[0]))}}/>}
             {dual&&!angles&&!soundPage&&<section aria-label="Source monitor"  className="vs-source" data-active={sourceShown} onPointerDownCapture={focusSource}>
               <div className="vs-source-title"><b>Source</b><span>{source?.file.name??video.name}</span>
               {source&&<button type="button" title="Return to original" onClick={()=>setSource(null)}><X/></button>}</div>
               <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!motionItem} named file={source?.file} sourceUrl={programVideo.url}
                 marks={sourceMarks[sourceId]??{in:0,out:null}} onMarks={value=>setSourceMarks(m=>({...m,[sourceId]:value}))}
-                track={insertLane.picked?insertTrack(insertLane.picked):2} busy={insertLane.status==='Reading video and audio…'}
+                track={insertLane.dest??(insertLane.picked?insertTrack(insertLane.picked):2)} busy={insertLane.status==='Reading video and audio…'}
                 onPlace={placeSource} onPreview={insertLane.previewFill} at={sourceAt} onSubclip={(from,to)=>void makeSubclip(from,to)}/></div>
             </section>}
             {/* Program: the picture as the MP4 will show it; its controls sit in a bar over it, never on the picture */}
@@ -7897,14 +8125,15 @@ export const VideoEditWindow: React.FC<{
                   pictureOff={v1Off}
                   compare={compare}
                 >
-                  {shown === 'look' && tabNow === 'window' && pickedLook?.window && (
+                  {colorPage && galleryOpen && wipeStill && <StillWipe still={wipeStill} aspect={pictureShape()} onClose={() => setWipe(null)} />}
+                  {shown === 'look' && tabNow === 'window' && pickedLook && workNow?.window && (
                     <WindowOverlay
-                      window={pickedLook.window}
+                      window={workNow.window}
                       aspect={pictureShape()}
                       clock={clock}
                       from={pickedLook.start}
                       drawing={drawingWindow}
-                      onChange={(patch) => changeLooks(looksRef.current.looks.map((l) => (l.id === pickedLook.id && l.window ? { ...l, window: { ...l.window, ...patch } } : l)))}
+                      onChange={(patch) => changeWork(pickedLook.id, (l) => (l.window ? { ...l, window: { ...l.window, ...patch } } : l))}
                       onDrawn={() => setDrawingWindow(false)}
                     />
                   )}
@@ -7973,6 +8202,7 @@ export const VideoEditWindow: React.FC<{
                   {pickThing && (
                     <PickThing
                       aspect={pictureShape()}
+                      hint={pickThing.hint}
                       onLeave={() => setPickThing(null)}
                       onPick={(box) => {
                         setPickThing(null);
@@ -8346,7 +8576,7 @@ export const VideoEditWindow: React.FC<{
                     file={source.file}
                     marks={sourceMarks[source.id] ?? { in: 0, out: null }}
                     onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
-                    track={insertLane.picked ? insertTrack(insertLane.picked) : 2}
+                    track={insertLane.dest ?? (insertLane.picked ? insertTrack(insertLane.picked) : 2)}
                     busy={insertLane.status === 'Reading video and audio…'}
                     onPlace={(mode, from, to) => void insertLane.placeFromSource(source.file, from, to, mode).then(() => (mode === 'fit' || mode === 'replace') && showProgram())}
                     onPreview={insertLane.previewFill}
@@ -8409,11 +8639,11 @@ export const VideoEditWindow: React.FC<{
               tall={timelineAway}
               timeline={colorTimeline}
               onTimeline={() => setColorTimeline((v) => !v)}
-              look={deckLook}
-              onChange={(next) => changeLooks(looksRef.current.looks.map((l) => (l.id === next.id ? next : l)))}
+              look={deckWork}
+              onChange={(next) => changeWork(next.id, () => next)}
               onAddGrade={() => {
                 if (!deckLook) return addGrade();
-                changeLooks(looksRef.current.looks.map((l) => (l.id === deckLook.id ? { ...l, look: 'grade', grade: l.grade ?? NEUTRAL_GRADE } : l)));
+                changeWork(deckLook.id, (l) => ({ ...l, look: 'grade', grade: l.grade ?? NEUTRAL_GRADE }));
                 pickLook(deckLook.id);
               }}
               onClose={() => setWideColor(false)}
@@ -8458,7 +8688,7 @@ export const VideoEditWindow: React.FC<{
               split={()=>insertLane.splitPicked()} change={next=>onInsertsChange(next,insertLimit,undefined,{linked:true})}/>}
             <CrashGuard name="The timeline">
             {renderTimeline(
-              [...insertLane.lanes, ...lanes]
+              [...insertLane.lanes, ...lanes.map(withV1Clips)]
                 .map((lane, n) => ({ lane, n }))
                 .sort((a, b) => laneRank(a.lane) - laneRank(b.lane) || a.n - b.n)
                 .map(({ lane }) => lane),
@@ -8537,6 +8767,17 @@ export const VideoEditWindow: React.FC<{
                 cutAll: whole && ((t) => wholeOps.current.cutAll(t)),
                 trimLine: trimCut && roundPlay === null ? trimLine : null,
                 held: held && { from: held.from, lo: held.lo, count: held.count, marks: () => v1EdgeMarks.current(), onMove: moveHeld, onClear: () => setHoldAt(null) },
+                busLines: { dub: mix.sound?.dub?.line, original: mix.original ? mix.sound?.original?.line : undefined, onChange: (bus, line) => onMixChange({ ...mix, sound: { ...mix.sound, [bus]: { ...mix.sound?.[bus], line } } }) },
+                endAt: trimmed ? trimNow.end : undefined,
+                buses: onAudioTracksChange
+                  ? {
+                      list: [{ id: 'music', name: 'Music' }, { id: 'dub', name: 'the Dub bus' }, ...(mix.buses ?? [])],
+                      onNew: (id) => {
+                        const made = withNewBus(mix);
+                        if (made) onAudioTracksChange(audioTracks.map((t) => (t.id === id ? { ...t, bus: made.id } : t)), made.mix);
+                      },
+                    }
+                  : null,
                 sourceOver: whole && onArrangeV1 && duration > 0 && !blade
                   ? (laneClock) => <V1SoundEdges clock={laneClock} pieces={pieces} source={duration} marks={() => v1EdgeMarks.current()} onEdit={(next, by, asked) => v1Sound.current.edit(next, by, asked)} onReset={(n) => v1Sound.current.reset(n)} />
                   : undefined,

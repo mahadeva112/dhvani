@@ -30,6 +30,8 @@ export interface StickAsk {
   hide?: boolean;
   /** Lies on it as if printed there (a sign, a screen, a page). */
   flat?: boolean;
+  /** Not on a thing but at a place in the scene, worked out from how the camera moves: stand (facing the camera), lie (on the floor or the wall in the box). */
+  scene?: 'stand' | 'lie';
   /** With `flat`: the thing's own four corners at `at`, from the top left round by the right, when it is seen at an angle there. */
   corners?: [number, number][];
 }
@@ -41,6 +43,7 @@ export const readStick = (raw: unknown): StickAsk => {
     throw new Error('stick takes the box round the thing as shares of the picture: x, y (its middle), w, h (0-1), and at (the second it is there). Look at dhvani_app_frames first.');
   if (r.corners !== undefined && !(Array.isArray(r.corners) && r.corners.length === 4 && r.corners.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) && isSheet(r.corners.flat())))
     throw new Error('corners is the four corners of the flat thing, [[x, y] top left, top right, bottom right, bottom left], shares of the picture.');
+  if (r.scene !== undefined && r.scene !== 'stand' && r.scene !== 'lie') throw new Error('scene is stand (the text faces the camera at that place) or lie (it lies on the floor or the wall in the box).');
   return r;
 };
 const asked = (follow: Follow, r: StickAsk): Follow => ({
@@ -54,7 +57,7 @@ const asked = (follow: Follow, r: StickAsk): Follow => ({
 /** What was found, in short: the path itself is thousands of numbers. */
 export const followSaid = (f: Follow) => {
   const lost = (f.lost ?? []).reduce((n, [a, b]) => n + b - a + 1, 0);
-  return { frames: followFrames(f), foundIn: followFrames(f) - lost, size: f.size, turn: f.turn, smooth: f.smooth, ...(f.flat && { flat: true }), ...(f.hide && { hide: true }) };
+  return { frames: followFrames(f), foundIn: followFrames(f) - lost, size: f.size, turn: f.turn, smooth: f.smooth, ...(f.scene ? { inTheScene: true } : f.flat && { flat: true }), ...(f.hide && { hide: true }) };
 };
 /** A text as it is told to an AI app. */
 export const textSaid = (t: TextItem) => (t.follow ? { ...t, follow: followSaid(t.follow) } : t);
@@ -81,9 +84,11 @@ export const stickTextTo = async (job: BatchJob, video: File, limit: number, ite
   const t = within(item.start, item.end, ask.at);
   const picture = await pictureUnder(on, ask, t);
   if (!picture) throw new Error(`There is no video there at ${t.toFixed(2)} s to follow.`);
-  const made = await runFollow({ ...onClock(picture, item.start), start: 0, end: item.end - item.start, at: t - item.start, box: { x: ask.x, y: ask.y, w: ask.w, h: ask.h } }, { signal: AbortSignal.timeout(100_000) });
+  const made = await runFollow({ ...onClock(picture, item.start), start: 0, end: item.end - item.start, at: t - item.start, box: { x: ask.x, y: ask.y, w: ask.w, h: ask.h }, ...(ask.scene && { scene: ask.scene }) }, { signal: AbortSignal.timeout(100_000) });
   if ('why' in made) throw new Error(made.why);
-  return stickText(item, asked(made.follow, ask), t);
+  // In the scene the box is where the text goes; keyframes of its own have the last word.
+  const at = ask.scene && !item.keys?.x && !item.keys?.y ? { ...stickText(item, undefined, t), x: ask.x, y: ask.y } : item;
+  return stickText(at, asked(made.follow, ask), t);
 };
 
 /** A clip with one of its masks stuck to what is in the box, in the clip's own picture. */

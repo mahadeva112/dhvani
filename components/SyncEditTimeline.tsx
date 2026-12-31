@@ -54,7 +54,9 @@ import {
   Minus,
   FoldVertical,
   UnfoldVertical,
+  SlidersVertical,
   Spline,
+  Metronome,
 } from 'lucide-react';
 import { PLAYHEAD_RED, Playhead, TimecodeField, TimelineGrid, TimelineRuler, formatTimecode, useEdgeAutoScroll, useTimelineZoom, useWindowPlayheads, wheelScroll } from './TimelineControls';
 import { timecodeFps } from '../services/timecode';
@@ -69,6 +71,10 @@ import { MarkerFlags, MarkerLines, markerBeside, newMarker, sortMarkers } from '
 import type { TimelineNote } from '../types';
 import { WindowWaveform, usePeaks, type PeakData } from './WindowWaveform';
 import { PassageLane, useFarView, type FarView, type PassagePart } from './PassageLane';
+import { TrackVolumeLine } from './TrackVolumeLine';
+import { MusicFitWindow } from './MusicFitWindow';
+import { fittedParts, type MusicFit } from '../services/musicFit';
+import { partClock } from '../services/dubPart';
 import { computePeaks, coversRange, decodedBuffer, drawCentreLine, drawPeaks, isStreamedAudio, oneWaveOf, wantsDetail, type WaveAudio } from '../services/waveform';
 import { AudioMixer, type MixStrip } from './AudioEditPanels';
 import { PlacesList, usePlayedState, type PlayedControl } from './PlayedBack';
@@ -76,6 +82,9 @@ import { landingOf, lineSaidAt, placeClock, type PlayedPlace } from '../services
 import { scrubSoundOn, setScrubSound, useScrubSound } from '../services/scrubSound';
 import type { CacheSpan } from '../services/renderCache';
 import { CacheLine } from './CacheLine';
+import { BeatLine } from './BeatLine';
+import { useBeats } from './useBeats';
+import type { BeatMark } from '../services/musicBeats';
 import { DAVINCI_AUDIO, LINE_HUES, ORIGINAL_HUE, TRACK_TONES, clipColoursOf, hueOf, mixHex, type TrackTone, shadeOf, timelineClipOf, tintOf, withAlpha } from './lineColors';
 import { readRange, readWaveAudio } from '../services/audioService';
 import { floatWav } from '../services/backgroundStems';
@@ -83,6 +92,8 @@ import { copiedNow, fromElsewhere, setCopied, type CopiedPart, type CopiedStretc
 import { keepView, viewToRestore } from '../services/openProjects';
 import type { CopyDesk } from './copyDesk';
 import { alignTakeWords } from '../services/syncTakesService';
+import { KeyHint, KeysWindow } from './KeysWindow';
+import { hearOwnKeys } from '../services/ownKeys';
 import { dividerAt, fitTracks, roomForTracks, type FitTrack } from '../services/trackFit';
 import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
@@ -263,9 +274,11 @@ const SLIDER_MIN_SECONDS = 0.1;
 const ZOOM_OUT_PAST = 4;
 
 /** What an edge can snap to: an original line's start or end, another line's edge, or the playhead. */
-type SnapKind = 'start' | 'end' | 'edge' | 'playhead';
+type SnapKind = 'start' | 'end' | 'edge' | 'playhead' | 'beat';
 type SnapTarget = { t: number; kind: SnapKind; label: string };
 const ANY_SNAP: SnapKind[] = ['start', 'end', 'edge', 'playhead'];
+/** A sound of the user's own lands on the beats too; the dub's lines keep to the speech. */
+const snapsOf = (kinds: SnapKind[], clip: boolean): SnapKind[] => (clip ? [...kinds, 'beat'] : kinds);
 
 /** Keeps a drag following the pointer outside the lane; a pointer already gone still drags over the lane. */
 const capture = (e: React.PointerEvent<HTMLElement>) => {
@@ -961,7 +974,7 @@ const ButtonTip: React.FC<{ label: string; shortcut?: string; hint?: string; up?
   >
     <span className="flex items-center gap-2 font-medium text-slate-100 whitespace-nowrap">
       {label}
-      {shortcut && <kbd className="ml-auto rounded border border-slate-600 bg-slate-800 px-1.5 font-mono text-[10.5px] text-slate-200">{shortcut}</kbd>}
+      <KeyHint keys={shortcut} className="ml-auto rounded border border-slate-600 bg-slate-800 px-1.5 font-mono text-[10.5px] text-slate-200" />
     </span>
     {hint && <span className="mt-0.5 block whitespace-normal text-slate-400">{hint}</span>}
   </span>
@@ -1313,6 +1326,17 @@ const VIDEO_EDIT_MORE: { title: string; keys: [string, string][] } = {
     ['Ctrl + Shift + G', 'What is picked on a timeline of its own (double-click its clip to open it)'],
   ],
 };
+/** The node graph of the Color page. */
+const VIDEO_EDIT_COLOR: { title: string; keys: [string, string][] } = {
+  title: 'Color page',
+  keys: [
+    ['Alt + S   Alt + P', 'A node after the picked one, beside it (parallel)'],
+    ['Alt + L   Alt + O', 'Over it (layer), for what is outside its colour or window'],
+    ['D   Del', 'With the nodes in hand: the picked one off or on, deleted (or the picked line)'],
+    ['Drag from its right side', 'Join a node to another'],
+    ['Double-click a still', 'Its colours on the shot at the playhead'],
+  ],
+};
 const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
   {
     title: 'Playing',
@@ -1347,6 +1371,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
       ['L', 'Lock'],
       [',  .', 'Nudge 10 ms (Shift: 100 ms)'],
       ['T', 'Takes'],
+      ['Alt + V', 'Volume lines of the tracks'],
       ['D', 'Split at pauses'],
       ['Q', 'Tighten silences'],
       ['Shift + [   Shift + ]', 'Start or end it at the playhead'],
@@ -1849,6 +1874,8 @@ export interface DubLineActions {
   allPicked: () => boolean;
   /** Where each part of the dub plays, for other tracks' clips to land on. */
   spans: () => { start: number; end: number }[];
+  /** The marks of the music's beats, for the magnet of the video's clips. */
+  beats: () => BeatMark[];
   /** Everything picked and dragged from `clientX`: the whole timeline moves, by the project's lead-in. */
   leadDrag: (clientX: number, onClick?: () => void) => void;
   /**
@@ -1892,6 +1919,12 @@ export interface VideoTimelineBridge {
   trimLine?: TrimLineStore | null;
   /** A track of its own under all the others, always in sight (an AI app's work): its height for the seconds on screen. */
   foot?: { head: React.ReactNode; height: (seconds: number) => number; render: (clock: LaneClock) => React.ReactNode; over: (clock: LaneClock) => React.ReactNode } | null;
+  /** Where the MP4 ends on the timeline, for a song made to end with it. */
+  endAt?: number;
+  /** The volume lines of the dub and of the Original, which are the mix's; a sound track keeps its own. */
+  busLines?: { dub?: VolumeKey[]; original?: VolumeKey[]; onChange: (bus: 'dub' | 'original', line: VolumeKey[] | undefined) => void } | null;
+  /** The buses a sound track can go to: Music first, then the dub's and the user's own. */
+  buses?: { list: { id: string; name: string }[]; /** A new bus, with this track sent to it. */ onNew: (trackId: string) => void } | null;
   /** Drawn over the Original lane: V1's sound edges. */
   sourceOver?: (clock: LaneClock) => React.ReactNode;
   onPicked: (line: PickedDubLine | null) => void;
@@ -2144,6 +2177,10 @@ export const SyncEditTimeline: React.FC<{
   // Clip colours: DaVinci's green for every sound clip (the start), or a colour per line, picked in ⋯.
   // Video edit since Mock C (2026-12-18); Edit timing too since its Mock B (2026-12-19, docs/edit-timing-video-edit-timeline-mocks.html).
   const clipsByLine = isShown('clipLines', true);
+  /** The tracks' volume lines to be worked on (Alt + V): from the start on the Sound page, elsewhere when asked for. Points already there are always seen. */
+  const linesKey = videoBridge?.room?.byPage ? 'trackLines:sound' : 'trackLines';
+  const linesOn = isShown(linesKey, Boolean(videoBridge?.room?.byPage));
+  const toggleLines = () => setTimelineView((previous) => ({ ...previous, [linesKey]: !linesOn }));
   useEffect(() => {
     onClipsByLine?.(clipsByLine);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2951,6 +2988,9 @@ export const SyncEditTimeline: React.FC<{
     });
     return list;
   }, [baseReport]);
+  /** The music's beats, on the ruler and for the magnet: of the tracks whose menu turned them on. */
+  const beatClips = useMemo(() => chunks.flatMap((c) => (c.file && trackOfLane(c.lane) ? [{ track: trackOfLane(c.lane)!, file: c.file.id, part: c.part }] : [])), [chunks]);
+  const beats = useBeats(beatClips, tracks, audio?.buffers);
   const laneRef = useRef<HTMLDivElement>(null);
   /** The rows of tracks above the Original and above the dub; the dub's own row is laneRef. */
   const topRowRef = useRef<HTMLDivElement>(null);
@@ -2999,6 +3039,9 @@ export const SyncEditTimeline: React.FC<{
     const width = laneRef.current?.getBoundingClientRect().width || 1;
     const reach = (SNAP_PX / width) * windowSeconds;
     const targets: SnapTarget[] = [...snapTargets, { t: currentTime, kind: 'playhead', label: 'playhead' }];
+    // Not on the beats of the clip that is dragged: they go with it.
+    const goes = (id: string | undefined) => id !== undefined && (typeof skip === 'string' ? id === skip : skip.has(id));
+    for (const b of beats.marks) if (!goes(b.part)) targets.push({ t: b.t, kind: 'beat', label: b.bar ? 'bar' : 'beat' });
     for (const c of chunks) {
       if ((typeof skip === 'string' ? c.part.id === skip : skip.has(c.part.id)) || c.part.muted) continue;
       targets.push({ t: c.part.start, kind: 'edge', label: `line ${c.label} start` }, { t: partEnd(c.part), kind: 'edge', label: `line ${c.label} end` });
@@ -3641,8 +3684,8 @@ export const SyncEditTimeline: React.FC<{
       const hit = snapNear(
         [
           { t: part.start + dt + onset, kinds: ['start', 'playhead'] },
-          { t: part.start + dt, kinds: ['edge', 'playhead'] },
-          { t: partEnd(part) + dt, kinds: ['edge', 'end'] },
+          { t: part.start + dt, kinds: snapsOf(['edge', 'playhead'], Boolean(chunk.file)) },
+          { t: partEnd(part) + dt, kinds: snapsOf(['edge', 'end'], Boolean(chunk.file)) },
         ],
         new Set(d.group.map((c) => c.part.id))
       );
@@ -3695,7 +3738,7 @@ export const SyncEditTimeline: React.FC<{
         : undefined;
       if (near) snapped = near;
       else {
-        const hit = snapNear([{ t: cut, kinds: ANY_SNAP }], new Set([a.id, right.part.id]));
+        const hit = snapNear([{ t: cut, kinds: snapsOf(ANY_SNAP, Boolean(chunk.file)) }], new Set([a.id, right.part.id]));
         if (hit) snapped = hit;
       }
       const wanted = snapped ? snapped.at : cut;
@@ -3716,7 +3759,7 @@ export const SyncEditTimeline: React.FC<{
       const parts = partsOf(base, line, rate);
       const beside = partsBeside(parts, part);
       const own = new Set(d.alone ? [] : [...beside.before, ...beside.after].map((p) => p.id));
-      const hit = snapNear([{ t: edge0 + dt, kinds: ANY_SNAP }], part.id);
+      const hit = snapNear([{ t: edge0 + dt, kinds: snapsOf(ANY_SNAP, Boolean(chunk.file)) }], part.id);
       const pulled = pullEdge(parts, part.id, side, edge0 + dt + (hit?.delta ?? 0), { ...roomOf(part.id, d.among, own), seconds: lineSeconds(chunk) }, d.alone);
       if (!pulled) return;
       next = withParts(base, chunk.key, pulled.parts);
@@ -3736,7 +3779,7 @@ export const SyncEditTimeline: React.FC<{
       const span = part.to - part.from;
       const { lo, hi } = roomOf(part.id, d.among);
       const right = zone === 'stretchRight';
-      const hit = snapNear([{ t: (right ? partEnd(part) : part.start) + dt, kinds: ANY_SNAP }], part.id);
+      const hit = snapNear([{ t: (right ? partEnd(part) : part.start) + dt, kinds: snapsOf(ANY_SNAP, Boolean(chunk.file)) }], part.id);
       const moved = (right ? partEnd(part) : part.start) + dt + (hit?.delta ?? 0);
       const length = right ? Math.min(hi, moved) - part.start : partEnd(part) - Math.max(lo, moved);
       const speed = Math.round(clamp(span / Math.max(MIN_PART_SECONDS, length), MIN_EDIT_RATE, MAX_EDIT_RATE) * 1000) / 1000;
@@ -4538,6 +4581,7 @@ export const SyncEditTimeline: React.FC<{
           { label: 'Nudge 10 ms later', shortcut: '.', icon: <ArrowRight className={icon} />, run: () => act.nudge(0.01) },
         ]),
       },
+      !several && current.file && audio?.buffers[current.file.id] && { label: 'Fit music to a length…', icon: <Music className={icon} />, run: () => setSongFitting(current.key) },
       !several && { label: dub ? 'Line settings…' : 'Clip settings…', shortcut: 'F2', icon: <SlidersHorizontal className={icon} />, run: () => openProps(current.part.id) },
       'rule',
       { label: 'Cut', shortcut: 'Ctrl + X', icon: <Scissors className={icon} />, run: () => cutParts() },
@@ -4551,6 +4595,38 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Ripple delete', shortcut: 'Shift + Del', icon: <FoldHorizontal className={icon} />, run: () => act.remove(true), danger: true },
     ]);
     return { quick, list };
+  };
+
+  // ---- Music as long as it should be ----
+  /** The clip whose music is being fitted, by its key. */
+  const [songFitting, setSongFitting] = useState<string | null>(null);
+  const fitted = (() => {
+    const edit = songFitting ? committed[songFitting] : undefined;
+    const file = edit?.audio && trackFiles[edit.audio.file];
+    const buffer = file && audio?.buffers[file.id];
+    if (!edit || !file || !buffer || edit.parts.length === 0) return null;
+    const parts = [...edit.parts].sort((a, b) => a.start - b.start);
+    const [first, last] = [parts[0], parts[parts.length - 1]];
+    const end = videoBridge?.endAt ?? sourceTotal;
+    const here = getLiveTime?.() ?? currentTime;
+    return {
+      file,
+      buffer,
+      first,
+      last,
+      lengths: [
+        ...(end - first.start > 3 ? [{ id: 'end', label: 'To the end of the video', seconds: end - first.start }] : []),
+        ...(here - first.start > 3 && Math.abs(here - end) > 0.5 ? [{ id: 'here', label: 'To the playhead', seconds: here - first.start }] : []),
+      ],
+    };
+  })();
+  const useFit = (fit: MusicFit) => {
+    if (!songFitting || !fitted) return;
+    const parts = fittedParts(fitted.first, fitted.last, fit, () => newPartId(songFitting));
+    commit(withParts(committed, songFitting, parts), `Fit ${fitted.file.name} to ${partClock(fit.seconds / (fitted.first.rate || 1))}`);
+    setSongFitting(null);
+    setSelected(parts[0].id);
+    say(`${fitted.file.name} is ${partClock(fit.seconds / (fitted.first.rate || 1))} now, joined ${parts.length === 2 ? 'once' : `${parts.length - 1} times`} on its beat. Undo brings the clip back.`);
   };
 
   // ---- Tracks of outside audio ----
@@ -4828,6 +4904,16 @@ export const SyncEditTimeline: React.FC<{
     pickHead(made.copy.id);
     say(`${made.copy.name} is under it. Undo takes it away.`);
   };
+  /** The beats of a track's music on the ruler, on or off. */
+  const markBeats = (id: string) => {
+    const track = trackById.get(id);
+    if (!track) return;
+    const { beats: was, ...rest } = track;
+    commit(committed, was ? `Beat marks off: ${track.name}` : `Beat marks: ${track.name}`, tracks.map((t) => (t.id !== id ? t : was ? rest : { ...rest, beats: true })));
+    if (was) return say('Beat marks taken off.');
+    say(`Reading the beat of ${track.name}…`);
+    void beats.read(id).then((r) => say(r.bpm ? `${track.name}: ${r.bpm} beats a minute. The marks are on the ruler${snap ? ', and the magnet holds there' : ''}.` : r.clips ? `No steady beat was found in ${track.name}, so there are no marks.` : `${track.name} has no sound on it yet: its beats are marked when it does.`));
+  };
   const tintTracks = (ids: string[], tint: string | null) =>
     commit(
       committed,
@@ -4847,6 +4933,8 @@ export const SyncEditTimeline: React.FC<{
     if (document.querySelector('.ms-root')) return false;
     return ![...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some((box) => !box.contains(rootRef.current));
   };
+  // The user's own keys, while a timeline is on screen.
+  useEffect(() => hearOwnKeys(), []);
   const headKeys = useRef<(e: KeyboardEvent) => void>(() => {});
   headKeys.current = (e) => {
     if (!takesHeadKey(e)) return;
@@ -4862,6 +4950,20 @@ export const SyncEditTimeline: React.FC<{
     window.addEventListener('keydown', listener, true);
     return () => window.removeEventListener('keydown', listener, true);
   }, []);
+  const setTrackLine = (id: string, line: VolumeKey[] | undefined) => {
+    const track = trackById.get(id);
+    if (!track) return;
+    const { line: _was, ...rest } = track;
+    commit(committed, `${line ? 'Volume line' : 'Clear the volume line'} of ${track.name}`, tracks.map((t) => (t.id !== id ? t : line ? { ...rest, line } : rest)));
+  };
+  /** The bus a track goes to in the mix; Music is the start. */
+  const sendTrack = (id: string, bus: string, name: string) => {
+    const track = trackById.get(id);
+    if (!track) return;
+    const { bus: _was, ...rest } = track;
+    commit(committed, `${track.name} to ${name}`, tracks.map((t) => (t.id !== id ? t : bus === 'music' ? rest : { ...rest, bus })));
+    say(`${track.name} goes to ${name} now.`);
+  };
   const setTrackLevel = (id: string, db: number) => {
     const track = trackById.get(id);
     if (!track) return;
@@ -4965,14 +5067,14 @@ export const SyncEditTimeline: React.FC<{
     const lane = inside && overLanes(clientY) ? laneNames[laneAt(clientY)] : undefined;
     const track = lane ? trackOfLane(lane) : null;
     const raw = inside ? Math.max(0, timeAt(clientX)) : currentTime;
-    const hit = inside ? snapNear([{ t: raw, kinds: ['playhead', 'edge', 'start'] }], new Set()) : null;
+    const hit = inside ? snapNear([{ t: raw, kinds: ['playhead', 'edge', 'start', 'beat'] }], new Set()) : null;
     return { track, at: Math.max(0, raw + (hit?.delta ?? 0)), snapped: inside ? hit?.label ?? null : 'playhead' };
   };
   const draggingFiles = (e: React.DragEvent) =>
     e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(MEDIA_DRAG_TYPE);
   const droppedVideoTrack = (e: React.DragEvent) => {
     const track = Number((e.target as HTMLElement).closest('[data-video-track]')?.getAttribute('data-video-track'));
-    return Number.isFinite(track) && track >= 2 ? track : undefined;
+    return Number.isFinite(track) && track >= 1 ? track : undefined;
   };
   const onFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
@@ -5088,7 +5190,20 @@ export const SyncEditTimeline: React.FC<{
       { label: 'Add track above', icon: <ArrowUp className={icon} />, run: () => addTrack(id, 'above') },
       { label: 'Duplicate track', icon: <CopyPlus className={icon} />, run: () => copyTrack(id) },
       { label: 'Rename', shortcut: 'F2', icon: <Pencil className={icon} />, run: () => setRenamingTrack(id) },
+      { label: trackById.get(id)?.beats ? 'Beat marks: take off' : 'Beat marks on the ruler', icon: <Metronome className={icon} />, run: () => markBeats(id) },
+      { label: linesOn ? 'Volume lines: put away' : 'Volume line', shortcut: 'Alt V', icon: <Spline className={icon} />, run: toggleLines },
+      ...(trackById.get(id)?.line ? [{ label: 'Clear the volume line', icon: <RotateCcw className={icon} />, run: () => setTrackLine(id, undefined) }] : []),
       'rule',
+      ...(videoBridge?.buses
+        ? [
+            ...videoBridge.buses.list.map((b): TrackMenuEntry => {
+              const on = (trackById.get(id)?.bus ?? 'music') === b.id;
+              return { label: `To ${b.name}${on ? ' ✓' : ''}`, icon: <SlidersVertical className={icon} />, run: () => sendTrack(id, b.id, b.name), off: on };
+            }),
+            { label: 'To a new bus…', icon: <Plus className={icon} />, run: () => videoBridge.buses!.onNew(id) },
+            'rule' as const,
+          ]
+        : []),
     ];
     const up = stepSlot(id, -1);
     const down = stepSlot(id, 1);
@@ -5610,9 +5725,11 @@ export const SyncEditTimeline: React.FC<{
     if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
     // Alt + ← and →, as a browser's Back and Forward (which they must not be here): where the user was listening.
     const travel = played && e.altKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
-    if (e.altKey && !travel) return;
+    const lines = e.altKey && !e.shiftKey && e.code === 'KeyV';
+    if (e.altKey && !travel && !lines) return;
     const target = e.target as HTMLElement | null;
-    if (target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    // A fader just moved still has the focus: a slider has no use for Alt + V.
+    if (target?.closest?.(lines ? 'input:not([type="range"]), textarea, select, [contenteditable="true"]' : 'input, textarea, select, [contenteditable="true"]')) return;
     // A window over the timeline takes the keys, unless the timeline is inside it (Video edit).
     if (document.querySelector('.ms-root')) return; // Motion, over Video edit: its keys are its own.
     const modal = document.querySelector('[role="dialog"][aria-modal="true"]');
@@ -5622,6 +5739,7 @@ export const SyncEditTimeline: React.FC<{
       onSeek(time);
     };
     if (travel) goPlayed(e.key === 'ArrowLeft' ? 'back' : 'forward');
+    else if (lines) toggleLines();
     else if (e.key === 'Home') jumpTo(zoom.start);
     else if (e.key === 'End') jumpTo(mediaEnd);
     else if (e.shiftKey && e.key.toLowerCase() === 'z') zoom.toggleFit();
@@ -5805,6 +5923,11 @@ export const SyncEditTimeline: React.FC<{
   /** ⋯'s Clip colours: DaVinci green or By line, in Video edit and Edit timing alike. */
   const clipColourItems = (close: () => void) => (
     <>
+      <button type="button" role="menuitemcheckbox" aria-checked={linesOn} onClick={() => { close(); toggleLines(); }} title="A line over each sound track: press it to put a point there, and drag it up or down" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
+        <Spline className="w-3.5 h-3.5 text-slate-400" /> <span className="flex-1">Track volume lines</span>
+        {linesOn ? <Check className="w-3.5 h-3.5 text-indigo-300" /> : <kbd className="text-[10px] text-slate-400">Alt V</kbd>}
+      </button>
+      <div aria-hidden="true" className="my-1 border-t border-edge" />
       <div className="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">Clip colours</div>
       {([[true, 'By line', 'A colour per line, the same in the Original and the dub'], [false, 'DaVinci green', 'Every sound clip green, as in DaVinci']] as const).map(([byLine, label, hint]) => (
         <button key={label} type="button" role="menuitemradio" aria-checked={clipsByLine === byLine} title={hint} onClick={() => { close(); setTimelineView((previous) => ({ ...previous, clipLines: byLine })); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-default">
@@ -5936,7 +6059,7 @@ export const SyncEditTimeline: React.FC<{
             onDb: (next) => setTrackLevel(track.id, next),
             onMute: () => audio?.onMonitor(track.id, { muted: !own.muted }),
             onSolo: () => audio?.onMonitor(track.id, { solo: !own.solo }),
-            getPeak: () => laneLevel.current(trackLane(track.id), 10 ** (track.gainDb / 20)),
+            getPeak: () => laneLevel.current(trackLane(track.id), 10 ** ((track.gainDb + volumeDbAt(track.line, getLiveTime?.() ?? currentTime)) / 20)),
           };
         }),
       ]
@@ -6026,6 +6149,7 @@ export const SyncEditTimeline: React.FC<{
       unpick: () => setSelected(null),
       selectAll: () => act.selectAll(),
       allPicked: allLinesPicked,
+      beats: () => beats.marks,
       spans: () => chunks.filter((c) => !c.file && !c.part.muted).map((c) => ({ start: c.part.start, end: partEnd(c.part) })),
       leadDrag: startLeadDrag,
       shiftUnder: (spans, by, before) => {
@@ -6421,6 +6545,28 @@ export const SyncEditTimeline: React.FC<{
           {main && currentUnit && onScreen(currentUnit.srcStart, currentUnit.srcStart) && (
             <span aria-hidden="true" className="absolute top-0 bottom-0 border-l border-dashed border-amber-300/80 pointer-events-none" style={{ left: `${pct(currentUnit.srcStart)}%` }} />
           )}
+          {/* The volume line of each sound track, and of the dub where it is on one track */}
+          {lanes.map((n) => {
+            const track = trackById.get(trackOfLane(laneNames[n]) ?? '');
+            const bus = !track && main && laneNames[n] === '' ? videoBridge?.busLines : null;
+            if ((!track && !bus) || !(laneHeights[n] > 0)) return null;
+            const locked = lockSet.has(lockKeyOf(laneNames[n]));
+            return (
+              <TrackVolumeLine
+                key={`line:${laneNames[n]}`}
+                name={track?.name ?? 'Dub'}
+                line={track ? track.line : bus!.dub}
+                editing={linesOn && !locked && !blade && !rangeTool}
+                onChange={(line) => (track ? setTrackLine(track.id, line) : bus!.onChange('dub', line))}
+                pct={pct}
+                timeAt={timeAt}
+                from={windowStart - behind}
+                to={windowStart + windowSeconds + ahead}
+                style={{ top: geometry ? laneTops[n] : 0 }}
+                height={laneHeights[n]}
+              />
+            );
+          })}
           {fileDrop && !fileDrop.video && onScreen(fileDrop.at, fileDrop.at) && (
             <span aria-hidden="true" className="absolute top-0 bottom-0 z-30 border-l-2 border-indigo-300 pointer-events-none" style={{ left: `${pct(fileDrop.at)}%` }} />
           )}
@@ -7551,6 +7697,7 @@ export const SyncEditTimeline: React.FC<{
             title={onMarkersChange ? 'Click to move the playhead · right-click to put a marker here' : undefined}
           >
             <TimelineRuler zoom={zoom} marks timecode onSeek={(t) => onSeek(clamp(t, zoom.start, zoom.extent))} />
+            {beats.marks.length > 0 && <BeatLine marks={beats.marks} zoom={zoom} ahead={ahead} behind={behind} low={Boolean(videoBridge?.cache?.length)} />}
             {videoBridge?.cache && videoBridge.cache.length > 0 && <CacheLine spans={videoBridge.cache} zoom={zoom} ahead={ahead} behind={behind} />}
             {onMarkersChange && (
               <div ref={zoom.strip} className="absolute inset-0 pointer-events-none">
@@ -7620,7 +7767,7 @@ export const SyncEditTimeline: React.FC<{
             >
               <div ref={zoom.strip} className="absolute inset-0">
                 {lane.render({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt, far: laneFar })}
-                {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined || fileDrop.videoTrack === lane.videoTrack) && (
+                {lane.fileDrop === 'video' && fileDrop?.video && (fileDrop.videoTrack === undefined ? lane.videoTrack !== 1 : fileDrop.videoTrack === lane.videoTrack) && (
                   <>
                     <span aria-hidden="true" className="absolute inset-0 z-20 pointer-events-none border border-violet-400 bg-violet-400/15" />
                     {onScreen(fileDrop.at, fileDrop.at) && (
@@ -7661,6 +7808,20 @@ export const SyncEditTimeline: React.FC<{
               )}
             </div>
             {videoBridge?.sourceOver?.({ pct, windowStart, windowSeconds, ahead, behind, onScreen, timeAt, dubHueAt })}
+            {videoBridge?.busLines && (
+              <TrackVolumeLine
+                name="Original"
+                line={videoBridge.busLines.original}
+                editing={linesOn && !blade && !rangeTool}
+                onChange={(line) => videoBridge.busLines!.onChange('original', line)}
+                pct={pct}
+                timeAt={timeAt}
+                from={windowStart - behind}
+                to={windowStart + windowSeconds + ahead}
+                style={{ top: 0 }}
+                height={sourceHeight}
+              />
+            )}
             {/* The picked piece of V1 has its sound with it (Mock A, 2026-12-24). */}
             {videoBridge?.pickedV1 && onScreen(videoBridge.pickedV1.start, videoBridge.pickedV1.end) && (
               <span
@@ -7825,7 +7986,7 @@ export const SyncEditTimeline: React.FC<{
                 ) : fileDrop ? (
                   <>
                     <FileAudio className="w-3.5 h-3.5 text-indigo-300" />
-                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
+                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}${fileDrop.videoTrack === 1 ? ', over the video' : ''}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
                     <span className="text-slate-400">
                       · at {formatTime(fileDrop.at)}
                       {fileDrop.snapped ? ` (${fileDrop.snapped})` : ''}
@@ -8382,6 +8543,19 @@ export const SyncEditTimeline: React.FC<{
       )}
 
       {/* A track's menu, or Add on the dub's lanes */}
+      {fitted && createPortal(
+        <MusicFitWindow
+          key={songFitting}
+          name={fitted.file.name}
+          buffer={fitted.buffer}
+          range={{ from: fitted.first.from, to: fitted.file.duration }}
+          rate={fitted.first.rate || 1}
+          lengths={fitted.lengths}
+          onUse={useFit}
+          onClose={() => setSongFitting(null)}
+        />,
+        document.body
+      )}
       {trackMenu &&
         createPortal(
           <div
@@ -8479,7 +8653,7 @@ export const SyncEditTimeline: React.FC<{
                 >
                   <span className={entry.danger ? 'text-rose-300' : 'text-slate-400'}>{entry.icon}</span>
                   {entry.label}
-                  {entry.shortcut && <kbd className="ml-auto font-mono text-[10.5px] text-slate-500">{entry.shortcut}</kbd>}
+                  <KeyHint keys={entry.shortcut} className="ml-auto font-mono text-[10.5px] text-slate-500" />
                 </button>
               )
             )}
@@ -8600,7 +8774,7 @@ export const SyncEditTimeline: React.FC<{
                             <button key={item.label} type="button" role="menuitem" onClick={() => runEntry(item)} className={`${row} text-slate-200`}>
                               <span className="text-slate-400">{item.icon}</span>
                               {item.label}
-                              {item.shortcut && <kbd className="ml-auto font-mono text-[10.5px] text-slate-500">{item.shortcut}</kbd>}
+                              <KeyHint keys={item.shortcut} className="ml-auto font-mono text-[10.5px] text-slate-500" />
                             </button>
                           )
                         )}
@@ -8613,7 +8787,7 @@ export const SyncEditTimeline: React.FC<{
                 <button key={entry.label} type="button" role="menuitem" onClick={() => runEntry(entry)} className={`${row} ${entry.danger ? 'text-rose-300' : 'text-slate-200'}`}>
                   <span className={entry.danger ? 'text-rose-400' : 'text-slate-400'}>{entry.icon}</span>
                   {entry.label}
-                  {entry.shortcut && <kbd className="ml-auto font-mono text-[10.5px] text-slate-500">{entry.shortcut}</kbd>}
+                  <KeyHint keys={entry.shortcut} className="ml-auto font-mono text-[10.5px] text-slate-500" />
                 </button>
               );
             })}
@@ -8660,65 +8834,34 @@ export const SyncEditTimeline: React.FC<{
         )}
 
       {/* Shortcuts, and how editing works */}
-      {showHelp &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4"
-            onPointerDown={(e) => {
-              if (e.target === e.currentTarget) setShowHelp(false);
-            }}
-          >
-            <PageScrollLock />
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Shortcuts"
-              className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl shadow-black/60"
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Escape') {
-                  setShowHelp(false);
-                  rootRef.current?.focus({ preventScroll: true });
-                }
-              }}
-            >
-              <div className="flex items-center gap-2">
-                <h4 className="text-[15px] font-semibold text-slate-100">Shortcuts</h4>
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => {
-                    setShowHelp(false);
-                    rootRef.current?.focus({ preventScroll: true });
-                  }}
-                  className="ml-auto h-8 px-3 rounded-lg border border-slate-700 text-xs text-slate-300 hover:text-white hover:bg-slate-800 cursor-default"
-                >
-                  Close
-                </button>
-              </div>
-              <p className="mt-2 text-[12.5px] leading-relaxed text-slate-400">
-                Click a line on the dub lane to pick it. Drag its middle to move it (past other lines, into any gap it fits), an edge to trim it (Alt: stretch), a top corner to fade it, its top edge up or down for gain; Alt + drag the
-                middle copies it (the line stays where it is, the copy goes where you drop it); Alt + Shift + drag slips the audio inside. With several lines picked, dragging one moves, fades or sets the gain of them all. To use the original's own voice (a laugh, a breath), drag across the Original lane to pick a stretch and drag it down onto the dub: all of it goes in, and dragged straight down it lands at its own time in the original.
-              </p>
-              <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
-                {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, ...SHORTCUTS] : SHORTCUTS).map((section) => (
-                  <section key={section.title}>
-                    <h5 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{section.title}</h5>
-                    <dl className="flex flex-col">
-                      {section.keys.map(([keys, what]) => (
-                        <div key={what} className="flex items-baseline justify-between gap-4 border-b border-edge/80 py-1">
-                          <dt className="text-[12.5px] text-slate-300">{what}</dt>
-                          <dd className="shrink-0 font-mono text-[11.5px] text-indigo-200">{keys}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                ))}
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      {showHelp && (
+        <KeysWindow
+          onClose={() => {
+            setShowHelp(false);
+            rootRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <p className="mt-2 text-[12.5px] leading-relaxed text-slate-400">
+            Click a line on the dub lane to pick it. Drag its middle to move it (past other lines, into any gap it fits), an edge to trim it (Alt: stretch), a top corner to fade it, its top edge up or down for gain; Alt + drag the
+            middle copies it (the line stays where it is, the copy goes where you drop it); Alt + Shift + drag slips the audio inside. With several lines picked, dragging one moves, fades or sets the gain of them all. To use the original's own voice (a laugh, a breath), drag across the Original lane to pick a stretch and drag it down onto the dub: all of it goes in, and dragged straight down it lands at its own time in the original.
+          </p>
+          <div className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {(compactVideo ? [VIDEO_EDIT_PLAYING, VIDEO_EDIT_WHOLE, VIDEO_EDIT_MORE, VIDEO_EDIT_COLOR, ...SHORTCUTS] : SHORTCUTS).map((section) => (
+              <section key={section.title}>
+                <h5 className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">{section.title}</h5>
+                <dl className="flex flex-col">
+                  {section.keys.map(([keys, what]) => (
+                    <div key={what} className="flex items-baseline justify-between gap-4 border-b border-edge/80 py-1">
+                      <dt className="text-[12.5px] text-slate-300">{what}</dt>
+                      <dd className="shrink-0 font-mono text-[11.5px] text-indigo-200">{keys}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </KeysWindow>
+      )}
     </div>
   );
 };

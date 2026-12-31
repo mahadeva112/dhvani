@@ -173,6 +173,8 @@ app.use(
 );
 
 // Cue lists for a long recording can be sizeable, hence the generous JSON limit.
+// A film's looks: each shot's table is about 300 KB.
+app.use('/api/video-export', express.json({ limit: '256mb' }));
 app.use(express.json({ limit: '32mb' }));
 // Which project a request is about, so what it asks an AI follows the memory for that one.
 app.use('/api', memoryContext);

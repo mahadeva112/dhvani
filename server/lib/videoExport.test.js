@@ -495,6 +495,8 @@ test('export formats: codec, frame rate, bitrate and sound as asked', () => {
   assert.equal(exportCodec('gif'), 'h264');
   assert.equal(EXPORT_CODECS.prores.ext, 'mov');
   assert.equal(EXPORT_CODECS.vp9.ext, 'webm');
+  assert.equal(EXPORT_CODECS.dnxhr.ext, 'mov');
+  assert.equal(exportCodec('av1'), 'av1');
   assert.equal(exportFps(29.97), '30000/1001');
   assert.equal(exportFps('23.976'), '24000/1001');
   assert.equal(exportFps(25), '25');
@@ -503,6 +505,9 @@ test('export formats: codec, frame rate, bitrate and sound as asked', () => {
   assert.deepEqual(exportAudioArgs('h264', 320, 48000), ['-c:a', 'aac', '-b:a', '320k', '-ar', '48000']);
   assert.deepEqual(exportAudioArgs('h264', 9999, 0), ['-c:a', 'aac', '-b:a', '320k']);
   assert.deepEqual(exportAudioArgs('prores', 128, 0), ['-c:a', 'pcm_s24le']);
+  assert.deepEqual(exportAudioArgs('dnxhr', 128, 48000), ['-c:a', 'pcm_s24le', '-ar', '48000']);
+  assert.deepEqual(exportEncoderArgs({ name: 'dnxhd' }, 0, 'high'), ['-profile:v', 'dnxhr_hqx']);
+  assert.deepEqual(exportEncoderArgs({ name: 'libaom-av1' }, 4e6, 'high', true).slice(0, 2), ['-b:v', '4000000']);
   assert.deepEqual(exportAudioArgs('vp9', 192, 44100), ['-c:a', 'libopus', '-b:a', '192k', '-ar', '48000']);
   // x264 at a bitrate asked for, not by quality.
   assert.deepEqual(exportEncoderArgs(X264, 8_000_000, 'high', true).slice(0, 4), ['-preset', 'medium', '-b:v', '8000000']);
@@ -680,6 +685,9 @@ test('V1 fades: on its own picture under the clips, and the video is not copied'
   const clip = { file: 'c.mp4', start: 1, end: 3, from: 0, width: 640, height: 360, ...insertSettings({}) };
   const graph = (more) => { const a = buildExportArgs({ video: 'v.mp4', dub: 'd.wav', inserts: [clip], v1Fades: fades, duration: 12, width: 640, height: 360, encoder: { args: ['-c:v', 'libx264'] }, output: 'o.mp4', ...more }); return a[a.indexOf('-filter_complex') + 1]; };
   assert.ok(graph().indexOf('[v1faded]') < graph().indexOf('overlay'));
+  // A 10-bit file has its 10 bits before the picture darkens.
+  assert.match(graph({ encoder: { args: ['-c:v', 'libx265'], pix: 'yuv420p10le' } }), /\[base\]format=yuv420p10le\|[^,]*,fade=/);
+  assert.match(graph(), /\[base\]fade=/);
   // V1 off has no picture to fade.
   assert.ok(!graph({ blank: true }).includes('v1faded'));
   assert.throws(() => v1FadeSettings('all'), /fades on V1/);

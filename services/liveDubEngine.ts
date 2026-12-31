@@ -37,6 +37,8 @@ export interface LiveClip {
   original?: boolean;
   /** An audio clip on a track: `bankFrom` and `bankTo` are seconds of this file (its id), not of the bank. */
   file?: string;
+  /** That track. */
+  track?: string;
   /** Its volume line (pack 6), points at seconds of the same clock as `bankFrom`. */
   vol?: VolumeKey[];
   /** The original itself, on V1: it plays into the original's own output, not the dub's. */
@@ -49,6 +51,8 @@ export interface LiveTrackPart {
   file: string;
   /** The track's level as a gain. */
   gain: number;
+  /** The track it is on, whose own way into the mix it plays through. */
+  track?: string;
 }
 
 const EDGE_FADE = 0.003;
@@ -123,10 +127,10 @@ export const liveClips = (
 ): LiveClip[] => {
   const rate = bank.sampleRate;
   const out: LiveClip[] = [];
-  for (const { part, file, gain: trackGain } of trackParts) {
+  for (const { part, file, gain: trackGain, track } of trackParts) {
     const gain = trackGain * 10 ** (part.gainDb / 20);
     out.push({
-      id: ['file', file, part.id, part.start, part.from, part.to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut, volumeId(part.vol)].join(':'),
+      id: ['file', track ?? '', file, part.id, part.start, part.from, part.to, part.rate, gain.toFixed(5), part.fadeIn, part.fadeOut, volumeId(part.vol)].join(':'),
       stretchKey: `file:${file}:${part.from.toFixed(5)}:${part.to.toFixed(5)}:${part.rate}`,
       bankFrom: part.from,
       bankTo: part.to,
@@ -138,6 +142,7 @@ export const liveClips = (
       cutIn: true,
       cutOut: true,
       file,
+      ...(track && { track }),
       ...(part.vol?.length && { vol: part.vol }),
     });
   }
@@ -268,7 +273,7 @@ export class LiveDubEngine {
 
   private ctx: AudioContext;
   private output: AudioNode;
-  private trackOutput: AudioNode;
+  private trackOutput: (track?: string) => AudioNode;
   private bedOutput: AudioNode;
   /** The bank decoded whole, or null when its parts are read from its file (`bankFile`). */
   private bank: AudioBuffer | null;
@@ -280,8 +285,8 @@ export class LiveDubEngine {
   private original: AudioBuffer | null = null;
   private originalFile: SampleSource | null = null;
 
-  /** `tracks`: where the audio clips on tracks play into, when not with the dub. */
-  constructor(ctx: AudioContext, output: AudioNode, bank: WaveAudio, tracks: AudioNode = output, bed: AudioNode = output) {
+  /** `tracks`: where the audio clips on a track play into, when not with the dub. */
+  constructor(ctx: AudioContext, output: AudioNode, bank: WaveAudio, tracks: (track?: string) => AudioNode = () => output, bed: AudioNode = output) {
     this.bedOutput = bed;
     this.ctx = ctx;
     this.output = output;
@@ -427,7 +432,7 @@ export class LiveDubEngine {
       const fade = this.ctx.createGain();
       source.connect(gain);
       gain.connect(fade);
-      fade.connect(clip.file ? this.trackOutput : clip.bed ? this.bedOutput : this.output);
+      fade.connect(clip.file ? this.trackOutput(clip.track) : clip.bed ? this.bedOutput : this.output);
       const when = at + from - t;
       gain.gain.setValueAtTime(0, when);
       gain.gain.linearRampToValueAtTime(level, when + Math.min(GRAIN_IN, left / 2));
@@ -570,7 +575,7 @@ export class LiveDubEngine {
     const fade = this.ctx.createGain();
     source.connect(gain);
     gain.connect(fade);
-    fade.connect(clip.file ? this.trackOutput : clip.bed ? this.bedOutput : this.output);
+    fade.connect(clip.file ? this.trackOutput(clip.track) : clip.bed ? this.bedOutput : this.output);
 
     /*
      * The envelope as one curve over what is left of the part: the user's
