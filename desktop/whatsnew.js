@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.17',
+    changes: [
+      'See only the tracks you need in Video edit. Click track names (Ctrl + click for more) and press Shift + H: only those stay, with more room. Shift + H again brings back what you had.',
+      'Right-click a track\'s name for “Show only this track” or “Hide this track”. Hidden tracks still play and are in the MP4.',
+      'The tracks menu is one short list now. When tracks are hidden it turns blue and says “Tracks 2 of 11”; its ✕ shows every track.',
+      'Captions, Text and Video in that menu now hide the sound tracks too, so you see only what you picked. Ctrl + A picks only what you can see.',
+    ],
+  },
+  {
     version: '1.7.16',
     changes: [
       'The dub track is calm with several speakers: one line says "280 Clips · 5 speakers". Click it for the list, with each speaker\'s full name, number of lines, solo and mute.',
