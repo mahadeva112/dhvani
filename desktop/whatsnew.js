@@ -5,6 +5,12 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.17',
+    changes: [
+      'Space plays again every time: after the playhead was dragged quickly, the player could say it was playing while nothing moved, until the app was loaded again. Now it picks itself up and plays on from the same place.',
+    ],
+  },
+  {
     version: '1.7.16',
     changes: [
       'The dub track is calm with several speakers: one line says "280 Clips · 5 speakers". Click it for the list, with each speaker\'s full name, number of lines, solo and mute.',

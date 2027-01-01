@@ -527,6 +527,8 @@ import { byNewest, projectFileStem, projectName } from './services/projects';
 import { forgetPlace, goingBackTo, leftInAudioEdit, withOpen, type Place } from './services/openProjects';
 import { KEEP_MS, forgetLastPlace, keepLastPlace, lastPlaceOf } from './services/lastPlace';
 import { isScrubbing, paced, scrubSoundOn } from './services/scrubSound';
+import { revive } from './services/mediaRevive';
+import { logToBackend } from './services/apiClient';
 import { createPlayedPlaces, isQuiet, localPlaces, quietly, type PlayedPlace, type PlayerNow } from './services/playedPlaces';
 import type { ProjectState } from './components/ProHeader';
 import { cuesInPart, partSpan, shiftToPart } from './services/dubPart';
@@ -2832,6 +2834,8 @@ export default function App() {
     if (heard) setCurrentTime(heard.currentTime);
   }, [heardElement, setPlaying, overrunTime]);
 
+  /** Where the elements were last sent: a jump that fails leaves no trace of it in them. */
+  const lastSeekRef = useRef(0);
   /** Puts every element on the same position, so whichever track plays next starts where the playhead is. */
   const seekAll = useCallback((time: number) => {
     if (!isFinite(time)) return;
@@ -2845,6 +2849,7 @@ export default function App() {
     [sourceAudioRef.current, synthAudioRef.current].forEach((el) => {
       if (el) el.currentTime = Math.max(0, t);
     });
+    lastSeekRef.current = t;
     setCurrentTime(t);
   }, []);
 
@@ -3108,12 +3113,36 @@ export default function App() {
       // Started from outside (media keys): bring the other track in at the same position.
       startPlayback(playModeRef.current, el.currentTime);
     };
+    // A jump in the file failed: the element is dead, and with it the clock, until it is loaded again (services/mediaRevive.ts).
+    const onError = (e: Event) => {
+      const el = e.currentTarget as HTMLAudioElement;
+      // Not the element's own time: a failed jump may leave it at 0.
+      const at = Math.max(0, el.seeking ? lastSeekRef.current : currentTimeRef.current);
+      const why = el.error?.message || `error ${el.error?.code ?? 'unknown'}`;
+      const playing = isPlayingRef.current && inMode(el);
+      if (!revive(el)) {
+        if (el.readyState >= 1) logToBackend(`Player: the sound failed again and again and was stopped (${why}).`);
+        // The button must not say it plays when nothing can.
+        if (playing) pauseAll();
+        return;
+      }
+      logToBackend(`Player: the sound failed at a jump and was opened again (${why}).`);
+      el.currentTime = at;
+      el.playbackRate = playbackRateRef.current;
+      if (!playing || overrunRef.current) return;
+      el.play().catch((err) => {
+        if (err?.name === 'AbortError') return;
+        console.warn(err);
+        if (isPlayingRef.current) pauseAll();
+      });
+    };
 
     els.forEach((el) => {
       el.addEventListener('timeupdate', onTimeUpdate);
       el.addEventListener('pause', onPause);
       el.addEventListener('ended', onEnded);
       el.addEventListener('play', onPlay);
+      el.addEventListener('error', onError);
     });
     return () => {
       els.forEach((el) => {
@@ -3123,6 +3152,7 @@ export default function App() {
         el.removeEventListener('pause', onPause);
         el.removeEventListener('ended', onEnded);
         el.removeEventListener('play', onPlay);
+        el.removeEventListener('error', onError);
       });
     };
     // The URLs too: each <audio> is keyed by its URL (and the sound's generation), so a new file is a new element.

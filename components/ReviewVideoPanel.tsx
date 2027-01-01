@@ -9,6 +9,7 @@ import { deleteReviewVideo, getReviewVideo, saveReviewVideo } from '../services/
 import { reportError } from '../services/errorPopup';
 import { isVideoFile } from '../services/davinciExport';
 import { noteVideo, noteVideoNotRead, videoErrorText } from '../services/videoWatch';
+import { revive } from '../services/mediaRevive';
 import { useVideoWatch } from './useVideoWatch';
 
 /**
@@ -357,6 +358,12 @@ export const ReviewPicture: React.FC<
         onError={(e) => {
           const v = e.currentTarget;
           noteVideo("the project's video", video.url, videoErrorText(v.error), v);
+          // It had opened, and a jump in it failed: opened again, it comes back to the clock by itself.
+          if (revive(v)) {
+            followState.current = createFollowState();
+            if (v !== ref.current) ready.current = null;
+            return;
+          }
           if (v === ref.current) setError(ERROR_TEXT[v.error?.code ?? 0] || "This video can't be opened.");
         }}
       />

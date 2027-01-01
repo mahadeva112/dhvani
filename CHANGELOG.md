@@ -7,6 +7,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### The player never stays stuck after a drag
+
+- **A jump that fails no longer stops the player for good.** Dragging the playhead quickly could make a jump in the original's sound fail ("demuxer seek failed"). That sound is the player's clock, so Space then did nothing until the page was loaded again. The sound is now opened again and plays on from the same place (`services/mediaRevive.ts`); the videos on V1 and the tracks do the same. Each time is written in the log, and a file that keeps failing stops the player rather than showing it as playing.
+
 ### Audio edit: full screen, and the lines put away
 
 - **Ctrl + F in Audio edit** shows the video in full screen, with the dub's line on it, and Ctrl + F or Esc goes back, as in Video edit. It works with the video put away or in a window of its own too; with no video, Audio edit itself fills the screen.
