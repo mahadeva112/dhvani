@@ -6744,7 +6744,13 @@ export const SyncEditTimeline: React.FC<{
   const dubClipCount = chunks.filter((c) => !c.file && !c.original).length;
   /** Lines of each speaker that are heard, for the list on the one Dub track. */
   const speakerLines = new Map<string, number>();
-  for (const c of chunks) if (!c.file && !c.original && !c.part.muted) speakerLines.set(c.lane, (speakerLines.get(c.lane) ?? 0) + 1);
+  const counted = new Set<string>();
+  for (const c of chunks) {
+    // A line cut in pieces is one line still.
+    if (c.file || c.original || c.part.muted || counted.has(c.key)) continue;
+    counted.add(c.key);
+    speakerLines.set(c.lane, (speakerLines.get(c.lane) ?? 0) + 1);
+  }
   /** The padlock on a track's name, as on the picture's tracks. */
   const lockButton = (key: string) => {
     if (!onLockedLanesChange) return undefined;

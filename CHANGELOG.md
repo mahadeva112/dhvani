@@ -10,7 +10,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Audio edit: full screen, and the lines put away
 
 - **Ctrl + F in Audio edit** shows the video in full screen, with the dub's line on it, and Ctrl + F or Esc goes back, as in Video edit. It works with the video put away or in a window of its own too; with no video, Audio edit itself fills the screen.
-- **The list of lines and the Mixer start put away**, so the tracks have their room. Both are put away once for everyone with this update; Lines and Mixer at the top bring them back, and then they stay. The meters and the video are as they were.
+- **The list of lines and the Mixer start put away**, so the tracks have their room. Both are put away once for everyone with this update; Lines and Mixer at the top bring them back, and then they stay. The video and the meters are kept as they were set; the meters stand beside the lines or the video, so with neither shown they wait for one.
 
 ### Who speaks on the dub track
 
