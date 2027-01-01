@@ -5,6 +5,16 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.15',
+    changes: [
+      'Trim right at a cut, as in DaVinci Resolve. After a split, drag just left of the cut to trim the part before it, just right of it to trim the part after, and the cut itself to move it. On the dub, sounds and video clips.',
+      'Click an edge and it stays picked, in green. Comma and full stop move it a frame, with Shift five. Click the cut itself and both sides are picked: Delete then takes the cut out.',
+      'While you drag, the frames it moved and the new length are beside the pointer, and white lines show how far it can go.',
+      'Fixed: a video dragged from a folder or from Media onto an empty V2 did not come. It does now, and dropped above the top video track it makes a new track.',
+      'New pointers for trimming and the Blade, and new icons for Blade and Trim mode.',
+    ],
+  },
+  {
     version: '1.7.14',
     changes: [
       'Fixed: retaking many lines one after another could stop with “Your edits could not be rendered: Failed to allocate memory”. The dub’s file is now made once, when the retakes are done, instead of up to three times a line.',
