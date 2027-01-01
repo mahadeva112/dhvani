@@ -1,6 +1,9 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { LaneClock } from './SyncEditTimeline';
 import { formatTimecode } from './TimelineControls';
+import { EdgeLight, TrimReach, TrimTip, useEdgePick } from './TrimMarks';
+import { pickEdge } from '../services/edgePick';
+import { ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
 import { timecodeFps } from '../services/timecode';
 import { nearestMark, type SnapMark } from '../services/clipEdit';
 import { edgeLimits, editEdge, type EdgeEdit, type EdgeResult, type V1Piece } from '../services/v1Runs';
@@ -81,7 +84,6 @@ export const V1Edges: React.FC<{
   pieces: V1Piece[];
   /** The video's own length. */
   source: number;
-  picked: { start: number; end: number } | null;
   /** What an edge lands on; null with Snap off. */
   marks: () => SnapMark[] | null;
   view: TrimViewStore;
@@ -90,9 +92,9 @@ export const V1Edges: React.FC<{
   onJoin: (cut: number) => void;
   /** A right-click on the cut between two pieces. */
   onCutMenu?: (cut: number, x: number, y: number) => void;
-}> = ({ clock, pieces, source, picked, marks, view, onPick, onEdit, onJoin, onCutMenu }) => {
+}> = ({ clock, pieces, source, marks, view, onPick, onEdit, onJoin, onCutMenu }) => {
   const { pct, onScreen, timeAt } = clock;
-  const [drag, setDrag] = useState<{ edit: EdgeEdit; piece: V1Piece; result: EdgeResult | null; limits: [number, number]; on: string | null; stuck: string | null } | null>(null);
+  const [drag, setDrag] = useState<{ edit: EdgeEdit; piece: V1Piece; result: EdgeResult | null; limits: [number, number]; on: string | null; stuck: string | null; x: number; y: number } | null>(null);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
   const live = useRef({ timeAt, marks, onEdit });
@@ -106,10 +108,43 @@ export const V1Edges: React.FC<{
     return 'no more video for this cut';
   };
 
+  const keyOf = (start: number) => start.toFixed(2);
+  /** The edge or cut as it is picked: a piece goes by where it starts, which an edit of `by` seconds may move. */
+  const edgeOf = (kind: EdgeEdit['kind'], piece: V1Piece, by = 0, ripple = false) => {
+    const next = pieces[pieces.indexOf(piece) + 1];
+    return {
+      owner: 'v1' as const,
+      left: kind === 'start' ? null : keyOf(piece.start),
+      right: kind === 'start' ? keyOf(piece.start + (ripple ? 0 : by)) : kind === 'roll' && next ? keyOf(next.start + by) : null,
+    };
+  };
+  const pieceAt = (key: string | null) => (key ? pieces.find((p) => keyOf(p.start) === key && !p.removed) : undefined);
+  const edgeNow = useEdgePick('v1', {
+    step: ({ left, right }, frames) => {
+      const piece = pieceAt(left ?? right);
+      if (!piece || drag) return false;
+      const kind = left && right ? 'roll' : left ? 'end' : 'start';
+      const edit: EdgeEdit = { kind, at: piece.start };
+      const result = editEdge(pieces, source, edit, frames / timecodeFps());
+      if (!result) return true;
+      onEdit(edit, result);
+      pickEdge(edgeOf(kind, piece, result.by));
+      return true;
+    },
+    join: ({ left }) => {
+      const piece = pieceAt(left);
+      if (!piece || drag) return false;
+      pickEdge(null);
+      onJoin(piece.end);
+      return true;
+    },
+  });
+
   const press = (kind: EdgeEdit['kind'], piece: V1Piece) => (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
     onPick(piece);
+    pickEdge(edgeOf(kind, piece));
     const edit: EdgeEdit = { kind, at: piece.start, ...(kind !== 'roll' && e.shiftKey && { ripple: true }) };
     const x0 = e.clientX;
     const t0 = timeAt(e.clientX);
@@ -142,7 +177,7 @@ export const V1Edges: React.FC<{
       // Held by a limit, it is not on what it was near.
       const over = d - (result?.by ?? 0);
       const stuck = Math.abs(over) < 0.5 / rate ? null : stuckOn(edit, piece, over > 0);
-      setDrag({ edit, piece, result, limits, on: near && Math.abs((result?.by ?? 0) - d) < 2e-3 ? near.mark.name : null, stuck });
+      setDrag({ edit, piece, result, limits, on: near && Math.abs((result?.by ?? 0) - d) < 2e-3 ? near.mark.name : null, stuck, x: ev.clientX, y: ev.clientY });
       show();
     };
     const end = (keep: boolean) => {
@@ -153,7 +188,10 @@ export const V1Edges: React.FC<{
       window.removeEventListener('keydown', key, true);
       setDrag(null);
       view.set(null);
-      if (keep && result) live.current.onEdit(edit, result);
+      if (keep && result) {
+        live.current.onEdit(edit, result);
+        pickEdge(edgeOf(kind, piece, result.by, edit.ripple));
+      }
     };
     const up = () => end(true);
     const cancel = () => end(false);
@@ -172,14 +210,24 @@ export const V1Edges: React.FC<{
 
   const box = (start: number, end: number) => ({ left: `${pct(start)}%`, width: `${pct(end) - pct(start)}%` });
   const meets = (n: number) => n >= 0 && n + 1 < pieces.length && Math.abs(pieces[n + 1].start - pieces[n].end) < 1e-3;
-  const handle = 'absolute top-0 bottom-0 z-[8] touch-none group/edge';
-  const bar = (on: boolean) => `absolute top-0 bottom-0 w-[4px] pointer-events-none ${on ? 'bg-amber-300' : 'bg-amber-300/0 group-hover/edge:bg-amber-200/80'}`;
+  const handle = 'absolute top-0 bottom-0 z-[8] touch-none';
   const tip = 'Drag to trim: it leaves a gap, and dragging back out brings the video, its dub and captions back\nShift + drag: what comes after moves along · Alt: no snap';
-  const isPicked = (p: V1Piece) => Boolean(picked) && Math.abs(picked!.start - p.start) < 1e-3 && Math.abs(picked!.end - p.end) < 1e-3;
   const by = drag?.result?.by ?? 0;
   const edge = drag && (drag.edit.kind === 'start' ? drag.piece.start : drag.piece.end);
   /** With ripple a start stays where it is and what comes after moves; the edge under the hand is still drawn there. */
   const now = edge !== null ? edge + by : 0;
+  /** The picked or held edge, lit where it is now. */
+  const lights: { t: number; side: 'start' | 'end' }[] = [];
+  if (drag && edge !== null) {
+    if (drag.edit.kind !== 'start') lights.push({ t: now, side: 'end' });
+    if (drag.edit.kind !== 'end') lights.push({ t: now, side: 'start' });
+  } else if (edgeNow) {
+    const [a, b] = [pieceAt(edgeNow.left), pieceAt(edgeNow.right)];
+    if (a) lights.push({ t: a.end, side: 'end' });
+    if (b) lights.push({ t: b.start, side: 'start' });
+  }
+  /** Out from a held edge, as far as it goes; a cut both ways. */
+  const reach = drag && edge !== null ? (drag.edit.kind === 'roll' ? [edge + drag.limits[0], edge + drag.limits[1]] : drag.edit.kind === 'start' ? [edge + drag.limits[0], now] : [now, edge + drag.limits[1]]) : null;
   const out = drag && (drag.edit.kind === 'start' ? by < 0 : by > 0);
   return (
     <div data-v1-edges="" className="absolute inset-0 pointer-events-none [&>*]:pointer-events-auto">
@@ -188,7 +236,6 @@ export const V1Edges: React.FC<{
         const rollsIn = meets(n - 1);
         const rollsOut = meets(n);
         const third = `calc(${(pct(piece.end) - pct(piece.start)) / 4}%)`;
-        const on = isPicked(piece);
         return (
           <React.Fragment key={`edges${piece.start}`}>
             <span
@@ -196,31 +243,27 @@ export const V1Edges: React.FC<{
               aria-label={`Start of the V1 piece at ${formatTimecode(piece.start)}`}
               aria-valuenow={piece.start}
               title={tip}
-              className={`${handle} cursor-w-resize`}
-              style={{ left: `calc(${pct(piece.start)}% + ${rollsIn ? 4 : 0}px)`, width: `min(9px, ${third})` }}
+              className={handle}
+              style={{ cursor: TRIM_START_CURSOR, left: `calc(${pct(piece.start)}% + ${rollsIn ? 4 : 0}px)`, width: `min(9px, ${third})` }}
               onPointerDown={press('start', piece)}
-            >
-              <span className={`${bar(on)} left-0`} />
-            </span>
+            />
             <span
               role="slider"
               aria-label={`End of the V1 piece at ${formatTimecode(piece.end)}`}
               aria-valuenow={piece.end}
               title={tip}
-              className={`${handle} cursor-e-resize -translate-x-full`}
-              style={{ left: `calc(${pct(piece.end)}% - ${rollsOut ? 4 : 0}px)`, width: `min(9px, ${third})` }}
+              className={`${handle} -translate-x-full`}
+              style={{ cursor: TRIM_END_CURSOR, left: `calc(${pct(piece.end)}% - ${rollsOut ? 4 : 0}px)`, width: `min(9px, ${third})` }}
               onPointerDown={press('end', piece)}
-            >
-              <span className={`${bar(on)} right-0`} />
-            </span>
+            />
             {rollsOut && !pieces[n + 1].removed && (
               <span
                 role="slider"
                 aria-label={`V1 cut at ${formatTimecode(piece.end)}`}
                 aria-valuenow={piece.end}
                 title={`V1 cut at ${formatTimecode(piece.end)}. Drag to roll it: one piece grows as the other shrinks, and nothing else moves.\nDouble-click joins two pieces that follow each other in the video.`}
-                className={`${handle} z-[9] w-2 -ml-1 cursor-col-resize`}
-                style={{ left: `${pct(piece.end)}%` }}
+                className={`${handle} z-[9] w-2 -ml-1`}
+                style={{ cursor: ROLL_CURSOR, left: `${pct(piece.end)}%` }}
                 onPointerDown={press('roll', piece)}
                 onContextMenu={onCutMenu && ((e) => {
                   e.preventDefault();
@@ -236,21 +279,27 @@ export const V1Edges: React.FC<{
           </React.Fragment>
         );
       })}
+      {lights.map(({ t, side }) => (
+        <span key={side} className="absolute inset-y-0 w-[10px] z-[12] !pointer-events-none" style={{ left: side === 'start' ? `${pct(t)}%` : `calc(${pct(t)}% - 10px)` }}>
+          <EdgeLight side={side} />
+        </span>
+      ))}
       {drag && edge !== null && (
         <>
           {/* As far as the edge can go. */}
-          <span className="absolute top-0.5 bottom-0.5 z-[9] !pointer-events-none rounded-[3px] border border-dashed border-white/50" style={box(Math.max(0, edge + drag.limits[0]), edge + drag.limits[1])} />
+          {reach && reach[1] - reach[0] > 1e-3 && <TrimReach className="inset-y-0 !pointer-events-none" style={box(Math.max(0, reach[0]), reach[1])} />}
           {/* What goes, dark; what comes back, blue. */}
           <span className={`absolute top-0 bottom-0 z-[10] !pointer-events-none ${out ? 'bg-[#2f62b3]/75' : 'bg-slate-950/75'}`} style={box(Math.min(edge, now), Math.max(edge, now))} />
-          <span className={`absolute top-0 bottom-0 z-[11] w-[2px] -ml-px !pointer-events-none ${drag.stuck ? 'bg-rose-500' : drag.on ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ left: `${pct(now)}%` }} />
-          <span
-            data-v1-edge-by=""
-            className={`absolute bottom-0.5 z-[12] !pointer-events-none rounded bg-slate-950/90 px-1.5 text-[11px] font-mono tabular-nums whitespace-nowrap ${drag.stuck ? 'text-rose-200' : 'text-amber-100'} ${by < 0 ? 'translate-x-1' : '-translate-x-full -ml-1'}`}
-            style={{ left: `${pct(now)}%` }}
-          >
-            {by >= 0 ? '+' : '−'}
-            {Math.abs(by).toFixed(2)} s{drag.stuck ? ` · ${drag.stuck}` : drag.on ? ` · ${drag.on}` : ''}
-          </span>
+          {(drag.stuck || drag.on) && <span className={`absolute top-0 bottom-0 z-[11] w-px !pointer-events-none ${drag.stuck ? 'bg-rose-500' : 'bg-cyan-300'}`} style={{ left: `${pct(now)}%` }} />}
+          <TrimTip
+            x={drag.x}
+            y={drag.y}
+            side={drag.edit.kind === 'roll' ? 'cut' : drag.edit.kind}
+            by={by}
+            length={drag.edit.kind === 'roll' ? undefined : drag.piece.end - drag.piece.start + (drag.edit.kind === 'end' ? by : -by)}
+            note={drag.stuck ?? drag.on}
+            stuck={Boolean(drag.stuck)}
+          />
         </>
       )}
     </div>

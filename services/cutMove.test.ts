@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cutRun, meetAtCut, moveCut, partsBeside, pullEdge } from './cutMove.ts';
+import { cutGrip, cutRun, meetAtCut, moveCut, partsBeside, pullEdge } from './cutMove.ts';
 import { partEnd, type SyncEditPart } from './syncEditModel.ts';
 
 const part = (id: string, start: number, from: number, to: number, over: Partial<SyncEditPart> = {}): SyncEditPart => ({ id, start, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false, ...over });
@@ -9,6 +9,14 @@ const three = () => [part('a', 10, 0, 2, { fadeIn: 0.2 }), part('b', 12, 2, 4), 
 const round = (n: number) => Math.round(n * 1000) / 1000;
 const seen = (parts: SyncEditPart[]) => parts.map((p) => `${p.id} ${round(p.start)} ${round(p.from)}-${round(p.to)}`);
 const room = { lo: 0, hi: 100, seconds: 6 };
+
+test('the middle of a cut moves it, its sides trim, and the rest of the part is free', () => {
+  const at = (width: number) => [0, 3, 5, 6, 10, 14, 15, 30].map((from) => cutGrip(from, width));
+  assert.deepEqual(at(200), ['cut', 'cut', 'cut', 'trim', 'trim', 'trim', null, null]);
+  // A narrow part keeps all three, and room in its middle to be moved.
+  assert.deepEqual([0, 2, 3, 7, 9].map((from) => cutGrip(from, 24)), ['cut', 'cut', 'cut', 'trim', null]);
+  assert.deepEqual([0, 2, 3, 5].map((from) => cutGrip(from, 12)), ['cut', 'cut', 'trim', null]);
+});
 
 test('a cut moves with both sides, either way, and nothing is lost or heard twice', () => {
   assert.deepEqual(seen(moveCut(three(), 'a', 13)!.parts), ['a 10 0-3', 'b 13 3-4', 'c 14 4-6']);

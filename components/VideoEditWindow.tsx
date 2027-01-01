@@ -18,7 +18,7 @@ import {buildPreset} from '../services/comp/presets'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTextPart } from '../services/textPartPick';
 import { createPortal } from 'react-dom';
-import { ArrowLeftRight, FileText, Repeat, Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, Slice, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
+import { ArrowLeftRight, FileText, Repeat, Activity, Layers, ArrowDownToLine, ArrowRightToLine, Eye, EyeOff, Captions, CaptionsOff, AudioLines, Check, Ellipsis, ZoomIn, Merge, Trash2, Music, Columns2, Film, Tag, Loader2, Maximize, Minimize, Minus, Palette, SquareDashed, Plus, RotateCcw, Scissors, Shapes, SlidersHorizontal, Subtitles, TriangleAlert, Type, X, Crop, LayoutTemplate, PersonStanding, ChevronDown, Contrast, Camera, Blend, Move, Grid3x3, Copy, Link2, Unlink2, FileVideo, Orbit, Smartphone, MousePointer2, MapPin, Clock, WholeWord, Search, ArrowLeft, PanelLeft, PanelRight, SlidersVertical, SkipBack, SkipForward, Play, Pause, ArrowUp, ArrowDown, ClipboardPaste, CopyPlus, ListChecks, Pencil } from 'lucide-react';
 import type { SrtOptions } from '../services/srtService';
 import { ScrollText, SquareDashedMousePointer } from 'lucide-react';
 import { CaptionPresetBar } from './CaptionPresetBar';
@@ -30,7 +30,7 @@ import { deleteMotion, loadMotions, useMotions } from '../services/motionStore';
 import { heldTime } from '../services/comp/controls';
 import { AiBar, useAiBarOn, useAiFollow, useAiLane } from './AiWorkParts';
 import { SaveFault, SaveSlot, useToldSave, type SaveState } from './StableLabel';
-import { AiToolsIcon, AudioIcon, ChatIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon } from './icons/railIcons';
+import { AiToolsIcon, AudioIcon, BladeIcon, ChatIcon, CaptionsIcon, CaptionVoiceIcon, CaptionVoiceOffIcon, ColorIcon, EffectsIcon, MediaIcon, MotionIcon, TitlesIcon, TrimIcon } from './icons/railIcons';
 import { EFFECTS_TREE_WIDTH, EffectsBar, EffectsTree, LibrarySubBar, LibrarySubList, SUB_LIST_WIDTH, type LibrarySub } from './LibrarySubList';
 import { AddsTo, LibraryViewProvider, keepLibraryView, readLibraryView, type LibraryView } from './LibraryTile';
 import { MotionInspector, MotionLibrary, MOTION_KINDS, findMotions, motionKindCounts, type MotionTarget } from './MotionPanel';
@@ -149,9 +149,11 @@ import { afterTime, cutEverything, moveAfter } from '../services/wholeTimeline';
 import { edgeLabel, trimViewStore, V1Edges, V1TrimView } from './V1Edges';
 import { V1Fades } from './V1Fades';
 import { cleanFades, fadesOf, placeFades, setFade, type PlacedFade, type V1Fade } from '../services/v1Fades';
-import { SquareSplitHorizontal, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import { videoTimelineEnd } from '../services/videoEdit';
 import { TrimMode, trimLineStore, type TrimTarget } from './TrimMode';
+import { TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
+import { edgeKey } from '../services/edgePick';
 import { clipCuts, clipFrames, nearestCut, trimClips, trimV1, v1Cuts, type TrimCut, type TrimSide } from '../services/trimMode';
 import { V1Pieces } from './V1Pieces';
 import { cuesFromSrtText, cuesFromWords, lookOfText, secondSubtitles, type PlainCue } from '../services/secondSubtitles';
@@ -1987,7 +1989,8 @@ export const VideoEditWindow: React.FC<{
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
       // A sound track picked by its name was picked last: Delete, F2 and Esc are the timeline's, not a clip's picked before it.
       if (dubActions.current?.headKey(e)) return;
-      if (scriptKeys.current?.(e) || trimKeys.current?.(e)) {
+      // The edge picked on the timeline was pressed last: , . and, for a cut, Delete are its.
+      if (scriptKeys.current?.(e) || trimKeys.current?.(e) || (!clipKeys.current.sourceShown && edgeKey(e))) {
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -3452,7 +3455,6 @@ export const VideoEditWindow: React.FC<{
             clock={laneClock}
             pieces={pieces}
             source={duration}
-            picked={v1PickNow}
             marks={() => v1EdgeMarks.current()}
             view={trimView}
             onPick={(piece) => {
@@ -3713,11 +3715,11 @@ export const VideoEditWindow: React.FC<{
                 }}
               >
                 {!joined && <>
-                <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
+                <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" style={{ cursor: TRIM_START_CURSOR }} />
                 {/* Mock C: grey boxes as DaVinci's subtitles; the words only where a box has room for them (the tip always has them) */}
                 <span className="@max-[72px]:invisible">{cue.text.replace(/\n/g, ' ')}</span>
                 {moving && <span className="block truncate text-[9.5px] leading-[12px] text-violet-200/90">{names.get(cue) === OWN_MOTION ? 'Own animation' : (presetById(names.get(cue) ?? '')?.name ?? '')}</span>}
-                <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
+                <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" style={{ cursor: TRIM_END_CURSOR }} />
                 {off !== null && (
                   <span
                     role="button"
@@ -3871,12 +3873,12 @@ export const VideoEditWindow: React.FC<{
               }`}
               style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%`, transform: lift ? `translateY(${lift.dy}px)` : undefined }}
             >
-              <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
+              <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" style={{ cursor: TRIM_START_CURSOR }} />
               {lift && lift.behind !== item.behind && <span className="mr-1 font-semibold">{lift.behind ? '→ T2 · behind the person ·' : '→ T1 · in front ·'}</span>}
               {item.title !== 'none' && <span className="mr-1 opacity-70">{TEXT_TITLES.find((d) => d.id === item.title)?.label} ·</span>}
               {item.icon && <IconMark icon={item.icon} className="inline-block w-3 h-3 mr-1 align-[-2px]" />}
               {item.text.replace(/\n/g, ' ') || 'Empty'}
-              <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-fuchsia-200/40" />
+              <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" style={{ cursor: TRIM_END_CURSOR }} />
             </div>
           );
         })}
@@ -8838,7 +8840,7 @@ export const VideoEditWindow: React.FC<{
                     aria-label="Blade"
                     className={`w-8 h-8 rounded-md flex items-center justify-center cursor-default ${blade ? 'text-rose-300' : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'}`}
                   >
-                    <Slice className="w-3.5 h-3.5" />
+                    <BladeIcon className="w-4 h-4" />
                   </button>
                 </span>
                 {onCaptionsLinkedChange && (
@@ -8985,7 +8987,7 @@ export const VideoEditWindow: React.FC<{
               const put = (kind: CutFxKind | null) => onCutFxChange?.(setCutFx(cutFx, cutMenu.at, kind));
               const groups: MenuItem[][] = [
                 ...(onCutFxChange ? [[{ label: 'Cut', on: () => put(null), checked: now === null }, ...CUT_FX.map((k) => ({ label: k.label, on: () => put(k.kind), checked: now === k.kind })), ...(here?.join ? [{ label: cutFxName(here), on: () => undefined, checked: true }] : [])]] : []),
-                ...(onArrangeV1 ? [[{ label: 'Trim this cut', icon: SquareSplitHorizontal, shortcut: 'T', on: () => void openTrim.current({ track: 1, at: cutMenu.at }) }]] : []),
+                ...(onArrangeV1 ? [[{ label: 'Trim this cut', icon: TrimIcon, shortcut: 'T', on: () => void openTrim.current({ track: 1, at: cutMenu.at }) }]] : []),
                 [{ label: 'Join the two pieces', icon: Link2, on: () => v1Ops.current.join(cutMenu.at) }],
               ];
               return <PopupMenu x={cutMenu.x} y={cutMenu.y} title={`V1 cut · ${formatTimecode(cutMenu.at)}`} label="V1 cut: menu" groups={groups} onClose={() => setCutMenu(null)} />;

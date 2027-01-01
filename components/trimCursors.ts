@@ -1,34 +1,56 @@
-// The trim, roll and fade cursors of Edit timing and Video edit.
+// The Blade, trim, roll and fade cursors of Edit timing and Video edit. Their buttons' marks are BladeIcon and
+// TrimIcon in components/icons/railIcons.ts.
+
+/** Every cursor is drawn 1:1 on 32 px, its bars on whole pixels, so nothing in it is soft at the edge. */
+const PX = 32;
+const DARK = '#0b0d12';
+const svgCursor = (drawing: string, x: number, y: number, fallback: string) =>
+  `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${PX}' height='${PX}' viewBox='0 0 ${PX} ${PX}'>${drawing}</svg>`)}") ${x} ${y}, ${fallback}`;
 
 /**
- * DaVinci Resolve's trim cursors, 28 px: ◂] trims a part's end, [▸ its start,
- * ◂][▸ rolls a cut. A rounded white bracket and a small white triangle
- * pointing into the part that changes, outlined dark to read on any wave.
- * Drawn on a 32-unit grid; `x` is the bracket's bar, where the edge is.
+ * DaVinci Resolve's trim cursors, pixel for pixel (user's recording, 2027-01-01): a part's end is a piece of film
+ * and its bracket, ▯]▸, its start ◂[▯, and a cut the two brackets with the cut's line free between them, ◂] [▸. A
+ * dark pixel goes round all of it, so it reads on any wave; `round` is the brackets a pixel longer, for that.
  */
-export const TRIM_CURSOR_PX = 28;
-export const trimCursor = (bracket: string, triangle: string, x: number, flip: boolean, fallback: string) => {
-  const svg =
-    `<svg xmlns='http://www.w3.org/2000/svg' width='${TRIM_CURSOR_PX}' height='${TRIM_CURSOR_PX}' viewBox='-1 -1 34 34'>` +
-    `<defs><filter id='s' x='-20%' y='-20%' width='140%' height='140%'><feDropShadow dx='0' dy='0.8' stdDeviation='0.7' flood-color='#000' flood-opacity='.5'/></filter></defs>` +
-    `<g filter='url(#s)' stroke-linecap='round' stroke-linejoin='round'${flip ? " transform='matrix(-1 0 0 1 32 0)'" : ''}>` +
-    `<path d='${bracket}' fill='none' stroke='#111827' stroke-width='5.6'/>` +
-    `<path d='${bracket}' fill='none' stroke='#ffffff' stroke-width='2.8'/>` +
-    `<path d='${triangle}' fill='#ffffff' stroke='#111827' stroke-width='1.5' paint-order='stroke fill'/>` +
-    `</g></svg>`;
-  const at = (u: number) => Math.round(((u + 1) / 34) * TRIM_CURSOR_PX);
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${at(flip ? 32 - x : x)} ${at(16)}, ${fallback}`;
-};
-const END_BRACKET = 'M13.5 5.5H16.5Q19.5 5.5 19.5 8.5V23.5Q19.5 26.5 16.5 26.5H13.5';
-export const TRIM_END_CURSOR = trimCursor(END_BRACKET, 'M5.5 16L11.5 11V21Z', 19.5, false, 'e-resize');
-export const TRIM_START_CURSOR = trimCursor(END_BRACKET, 'M5.5 16L11.5 11V21Z', 19.5, true, 'w-resize');
-export const ROLL_CURSOR = trimCursor(
-  'M9 5.5H11Q14 5.5 14 8.5V23.5Q14 26.5 11 26.5H9 M23 5.5H21Q18 5.5 18 8.5V23.5Q18 26.5 21 26.5H23',
-  'M1.5 16L7.5 11V21Z M30.5 16L24.5 11V21Z',
+const marks = (ends: string, round: string, arrows: string, film = '', holes = '') =>
+  `<g fill='${DARK}' stroke='${DARK}' stroke-width='2' stroke-linejoin='round'><path d='${film}${arrows}'/><path d='${round}' fill='none' stroke-width='4'/></g>` +
+  `<path d='${film}${arrows}' fill='#fff'/><path d='${holes}' fill='${DARK}'/><path d='${ends}' fill='none' stroke='#fff' stroke-width='2'/>`;
+export const TRIM_END_CURSOR = svgCursor(
+  marks('M12 6H13.5A1.5 1.5 0 0 1 15 7.5V23.5A1.5 1.5 0 0 1 13.5 25H12', 'M11 6H13.5A1.5 1.5 0 0 1 15 7.5V23.5A1.5 1.5 0 0 1 13.5 25H11', 'M18 13L22 15.5L18 18Z', 'M8 9H12V22H8Z', 'M9 10H11V12H9ZM9 19H11V21H9Z'),
   16,
-  false,
+  15,
+  'e-resize'
+);
+export const TRIM_START_CURSOR = svgCursor(
+  marks('M20 6H18.5A1.5 1.5 0 0 0 17 7.5V23.5A1.5 1.5 0 0 0 18.5 25H20', 'M21 6H18.5A1.5 1.5 0 0 0 17 7.5V23.5A1.5 1.5 0 0 0 18.5 25H21', 'M14 13L10 15.5L14 18Z', 'M20 9H24V22H20Z', 'M21 10H23V12H21ZM21 19H23V21H21Z'),
+  16,
+  15,
+  'w-resize'
+);
+export const ROLL_CURSOR = svgCursor(
+  marks('M8 6H10.5A1.5 1.5 0 0 1 12 7.5V23.5A1.5 1.5 0 0 1 10.5 25H8M23 6H20.5A1.5 1.5 0 0 0 19 7.5V23.5A1.5 1.5 0 0 0 20.5 25H23',
+    'M7 6H10.5A1.5 1.5 0 0 1 12 7.5V23.5A1.5 1.5 0 0 1 10.5 25H7M24 6H20.5A1.5 1.5 0 0 0 19 7.5V23.5A1.5 1.5 0 0 0 20.5 25H24',
+    'M8 13L4 15.5L8 18ZM23 13L27 15.5L23 18Z'),
+  16,
+  15,
   'col-resize'
 );
+
+/** The Blade: a knife's blade held upright, its ground edge on the line that shows the cut, its back shaded like steel. */
+const BLADE = 'M5 4L18 9V23L5 28Z';
+export const BLADE_CURSOR = svgCursor(
+  `<defs><filter id='s' x='-20%' y='-20%' width='140%' height='140%'><feDropShadow dx='0' dy='1' stdDeviation='0.8' flood-color='#000' flood-opacity='.45'/></filter>` +
+    `<linearGradient id='b' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#fff'/><stop offset='.5' stop-color='#dfe4ec'/><stop offset='1' stop-color='#9aa4b5'/></linearGradient></defs>` +
+    `<g filter='url(#s)' stroke-linecap='round' stroke-linejoin='round'><path d='${BLADE}' fill='none' stroke='${DARK}' stroke-width='3'/>` +
+    `<path d='${BLADE}' fill='url(#b)'/>` +
+    `<path d='M5 4L9 5.5V26.5L5 28Z' fill='#fff'/>` +
+    `<path d='M9.5 5.9V26.1' stroke='#7c8698' stroke-width='1' stroke-linecap='butt'/>` +
+    `<path d='M14 13V19' stroke='${DARK}' stroke-width='2'/></g>`,
+  5,
+  16,
+  'crosshair'
+);
+
 /**
  * On a clip's top corner, where a fade is dragged: REAPER's plain fade cursor,
  * ↔ alone (user, 2026-12-10: just the arrow), for a sideways drag; outlined dark, 20 px.

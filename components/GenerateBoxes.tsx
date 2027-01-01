@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Clapperboard, Film, Image as ImageIcon, LoaderCircle, RotateCw, ScanEye, Trash2, X } from 'lucide-react';
+import { TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
 import { StableLabel } from './StableLabel';
 import { generateTimelineClip, getGenerationModels, getMediaGenerationSettings, modelsFor, type ClipProgress, type GenerationProfile } from '../services/mediaGeneration';
 import { Select, type SelectOption } from './Select';
@@ -891,7 +892,7 @@ export const useGenerateBoxes = ({
             {...handlers(box, null, lane)}
           >
             {!running && !box.retake && (
-              <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize bg-indigo-400/70 hover:bg-indigo-300" {...handlers(box, 'start', lane)} />
+              <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5 bg-indigo-400/70 hover:bg-indigo-300" style={{ cursor: TRIM_START_CURSOR }} {...handlers(box, 'start', lane)} />
             )}
             <span className="flex-1 min-w-0 flex items-center gap-1.5 px-2.5 truncate">
               {running ? <LoaderCircle className="shrink-0 w-3 h-3 animate-spin" aria-hidden="true" /> : suggested ? <Clapperboard className="shrink-0 w-3 h-3" aria-hidden="true" /> : box.accepted ? <Check className="shrink-0 w-3 h-3" aria-hidden="true" /> : box.kind === 'video' ? <Film className="shrink-0 w-3 h-3" aria-hidden="true" /> : <ImageIcon className="shrink-0 w-3 h-3" aria-hidden="true" />}
@@ -910,7 +911,7 @@ export const useGenerateBoxes = ({
               </button>
             )}
             {!running && !box.retake && (
-              <span aria-hidden="true" className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize bg-indigo-400/70 hover:bg-indigo-300" {...handlers(box, 'end', lane)} />
+              <span aria-hidden="true" className="absolute inset-y-0 right-0 w-1.5 bg-indigo-400/70 hover:bg-indigo-300" style={{ cursor: TRIM_END_CURSOR }} {...handlers(box, 'end', lane)} />
             )}
             {running && percent != null && <span aria-hidden="true" className="absolute left-0 bottom-0 h-[3px] bg-indigo-300" style={{ width: `${percent}%` }} />}
           </div>

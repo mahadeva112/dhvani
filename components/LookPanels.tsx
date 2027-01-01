@@ -1,6 +1,7 @@
 import type { ClipLook } from '../services/videoEdit';
 import React, { useRef, useState } from 'react';
 import { ArrowLeftToLine, ArrowRightToLine, Camera, Contrast, Minimize2, Pipette, RotateCcw, Scan, Trash2, Workflow } from 'lucide-react';
+import { TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
 import { FootNote } from './FootNote';
 import type { LaneClock } from './SyncEditTimeline';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle, Segmented } from './InspectorCard';
@@ -523,10 +524,10 @@ export const LookLaneBody: React.FC<{
             }`}
             style={{ left: `${pct(l.start)}%`, width: `${((l.end - l.start) / windowSeconds) * 100}%` }}
           >
-            <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
+            <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" style={{ cursor: TRIM_START_CURSOR }} />
             {def.label}
             {l.strength < 1 && <span className="ml-1 opacity-70">{Math.round(l.strength * 100)} %</span>}
-            <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize group-hover:bg-white/25" />
+            <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" style={{ cursor: TRIM_END_CURSOR }} />
           </div>
         );
       })}

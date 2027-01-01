@@ -50,6 +50,17 @@ export const formatTimecodeAt = (seconds: number, rate: number) => {
   return `${pad(Math.floor(secs / 3600))}:${pad(Math.floor(secs / 60) % 60)}:${pad(secs % 60)}:${pad(frame % base)}`;
 };
 
+/** A length or a change, as Resolve tells a trim: 0.24 → "00:06", 137.28 → "02:17:07" at 25 fps; `signed`: "+00:06", "-00:05". */
+export const formatFrames = (seconds: number, rate: number, signed = false) => {
+  const base = timecodeBase(rate);
+  const all = Math.round(Math.abs(seconds || 0) * rate);
+  const secs = Math.floor(all / base);
+  const parts = [secs % 60, all % base];
+  if (secs >= 60) parts.unshift(Math.floor(secs / 60) % 60);
+  if (secs >= 3600) parts.unshift(Math.floor(secs / 3600));
+  return `${signed && all > 0 ? (seconds < 0 ? '-' : '+') : ''}${parts.map((n) => String(n).padStart(2, '0')).join(':')}`;
+};
+
 /** The time `frames` frames from `t` (on a frame's start, as the picture shows it), never below 0. */
 export const stepFrames = (t: number, frames: number, rate: number) => {
   const now = Math.floor(Math.max(0, t) * rate + 1e-6);

@@ -19,6 +19,8 @@ export type AppIconData = {
   node: IconNode;
   /** Each closed part's soft inside on its own, so where two meet it is deeper. */
   layered?: boolean;
+  /** Its line in pixels, for a mark drawn finer than the rest. */
+  weight?: number;
 };
 
 export type AppIconProps = Omit<React.SVGProps<SVGSVGElement>, 'ref'> & { size?: number | string; absoluteStrokeWidth?: boolean };
@@ -107,7 +109,7 @@ export const createAppIcon = (icon: AppIconData) => {
 
     const px = (look ? styled : null) ?? asked ?? 24;
     const grid = Math.max(6, Math.round(px * dpr));
-    const base = lineWidth(px, (slanted ??= isSlanted(icon.node)));
+    const base = icon.weight ?? lineWidth(px, (slanted ??= isSlanted(icon.node)));
     const asLine = numberOf(strokeWidth);
     // `strokeWidth` is on Lucide's 24 px grid, where 2 is the usual line.
     const line = asLine === null ? base : absoluteStrokeWidth ? asLine : Math.max(1, Math.round(base * asLine * 2) / 4);

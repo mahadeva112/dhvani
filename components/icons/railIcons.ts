@@ -117,3 +117,29 @@ export const CaptionVoiceOffIcon = createAppIcon({
     ['rect', { x: 2.75, y: 13.25, width: 14.5, height: 4, rx: 1.5 }],
   ],
 });
+
+/** The Blade: a razor, its corners notched and the slot along its middle. */
+export const BladeIcon = createAppIcon({
+  name: 'blade',
+  size: 20,
+  node: [
+    ['path', { d: 'M12.75 1.75l5.5 5.5-1.5 1.5.5 1-7.5 7.5-1-.5-1.5 1.5-5.5-5.5 1.5-1.5-.5-1 7.5-7.5 1 .5z' }],
+    ['path', { d: 'M7.75 12.25l4.5-4.5' }],
+  ],
+});
+
+/**
+ * Trim: the two ends that meet at a cut, tall and thin, with a full arrow either side for the way each goes
+ * (user's picture, 2027-01-01). On its 20 px every line is one whole pixel, and two are free between the ends.
+ */
+export const TrimIcon = createAppIcon({
+  name: 'trim',
+  size: 20,
+  weight: 1,
+  node: [
+    ['path', { d: 'M5.5 .5h1a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-1' }],
+    ['path', { d: 'M14.5 .5h-1a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h1' }],
+    ['path', { solid: true, d: 'M4 5.5v9l-4-4.5z' }],
+    ['path', { solid: true, d: 'M16 5.5v9l4-4.5z' }],
+  ],
+});

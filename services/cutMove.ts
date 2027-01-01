@@ -10,6 +10,18 @@ const EPS = 1e-6;
 /** Two parts closer than this (s), on the timeline and in the line, meet at a cut. */
 export const SEAM_SECONDS = 0.001;
 
+/** At a cut, this many px either side are the cut's, never more than a third of a narrow part. */
+const CUT_EDGE_PX = 14;
+/** How far from the cut (px, either side) its middle goes. */
+const CUT_MIDDLE_PX = 5;
+/**
+ * What a drag does that starts `from` px from a cut, on a part `width` px wide. Its middle moves the cut; its left
+ * side trims the end of the part before it, and its right side the start of the one after, as DaVinci Resolve's
+ * (user, 2027-01-01: right after a split nothing could be trimmed until a part was moved away). null: too far from it.
+ */
+export const cutGrip = (from: number, width: number): 'cut' | 'trim' | null =>
+  from > Math.min(CUT_EDGE_PX, width / 3) ? null : from <= Math.max(2, Math.min(CUT_MIDDLE_PX, width / 8)) ? 'cut' : 'trim';
+
 /** Parts that play the same samples, as audible as each other: a copy is never taken for the line it came from. */
 const alike = (a: SyncEditPart, b: SyncEditPart) => Boolean(a.muted) === Boolean(b.muted) && Boolean(a.copy) === Boolean(b.copy) && a.audio?.bankStart === b.audio?.bankStart;
 

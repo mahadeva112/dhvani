@@ -95,6 +95,10 @@ import type { ChangeVideoInserts, VideoInsertAudio, VideoInsertChange } from '..
 import type { ReviewClock } from './ReviewVideoPanel';
 import { VideoInsertFilmStrip } from './VideoInsertFilmStrip';
 import { ToolButton, type ExtraLane, type LaneClock } from './SyncEditTimeline';
+import { ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
+import { TrimIcon } from './icons/railIcons';
+import { EdgeLight, TrimReach, TrimTip, useEdgePick, type TrimTold } from './TrimMarks';
+import { litSide, pickEdge, type EdgePick } from '../services/edgePick';
 import { useLiveFrame } from './useLiveTime';
 import { KeyEaseMenu } from './KeyedRange';
 import { blurBoxFile, solidFile } from '../services/stillFiles';
@@ -140,14 +144,18 @@ const LANE_HEIGHT = 26;
 /** How near, in pixels, an edge comes before it snaps to the playhead or another clip's edge. */
 const SNAP_PX = 8;
 const ms = (t: number) => Math.round(t * 1000) / 1000;
+/** An edge's grip beside a cut: 10 px, and never more than a quarter of a short clip. */
+const BESIDE_CUT = 'min(10px, 25%)';
+const ROLL_TIP = 'Drag to move the cut: one clip grows as the other shrinks · a little to the side trims that clip alone';
 
 /**
  * What a press on a clip does, from where it lands (no modal tools, as in a
  * DAW): the top half moves it (with Alt a copy goes, as in Resolve; with
- * Shift + Alt it slides between its neighbours), the bottom half slips what it plays, an edge trims (at a cut it rolls; with
- * Shift it ripples), and the white corner handles set its fades.
+ * Shift + Alt it slides between its neighbours), the bottom half slips what it plays, an edge trims (with Shift it ripples;
+ * pulled over the clip it meets, that one gives way), the middle of a cut moves the cut, and the white corner handles set
+ * its fades.
  */
-type DragMode = 'move' | 'start' | 'end' | 'slip' | 'fadeIn' | 'fadeOut';
+type DragMode = 'move' | 'start' | 'end' | 'rollStart' | 'rollEnd' | 'slip' | 'fadeIn' | 'fadeOut';
 interface Drag {
   id: string;
   mode: DragMode;
@@ -166,8 +174,8 @@ interface Draft {
   clip: VideoInsert;
   ok: boolean;
   plain: boolean;
-  /** An edge being trimmed: where it is now, how much longer the clip got, and what holds it there. */
-  trim?: { edge: 'start' | 'end'; at: number; by: number; length: number; stuck: string | null };
+  /** An edge or a cut being dragged: where it is now, how far it can go, and what is told beside the pointer. */
+  trim?: { at: number; reach: { from: number; to: number } | null; told: TrimTold };
 }
 
 /** Clips picked together with texts and looks (Video edit's one selection): how this lane takes part. */
@@ -1411,38 +1419,102 @@ export const useVideoInsertLanes = (
         return swap({ ...clip, fadeOut: v > 0.02 ? ms(v) : undefined });
       }
       default: {
-        const edge = from.mode === 'start' ? 'start' : 'end';
+        const edge = from.mode === 'start' || from.mode === 'rollStart' ? 'start' : 'end';
         const edgeAt = edge === 'start' ? clip.start : clip.start + insertLength(clip);
         const by = snapBy([edgeAt + dt], lane, clip.id, e.clientX, edgeAt);
         const rate = timecodeFps();
         const to = snapHit.current ? edgeAt + dt + by : Math.round((edgeAt + dt) * rate) / rate;
         const d = to - edgeAt;
         const neighbour = edge === 'end' ? clipAfter(clip, clips, limit) : clipBefore(clip, clips, limit);
+        // At a cut: its middle moves it, and so does a side pulled over the other clip. A side pulled in trims, and leaves a gap.
+        const roll = from.mode === 'rollStart' || from.mode === 'rollEnd' || (edge === 'end' ? d > 0 : d < 0);
         // The timeline's end holds no edge: past it the timeline grows, as Resolve's does.
-        const done = from.shift
-          ? of(rippleTrimVideoInsert(clip, edge, d, clips))
-          : neighbour
-            ? of(edge === 'end' ? rollVideoInserts(clip, neighbour, d, clips) : rollVideoInserts(neighbour, clip, d, clips))
-            : swap(trimVideoInsert(clip, edge, to, clips, Infinity));
+        const attempt = (by: number, rolls: boolean) =>
+          from.shift
+            ? of(rippleTrimVideoInsert(clip, edge, by, clips))
+            : neighbour && rolls
+              ? of(edge === 'end' ? rollVideoInserts(clip, neighbour, by, clips) : rollVideoInserts(neighbour, clip, by, clips))
+              : swap(trimVideoInsert(clip, edge, edgeAt + by, clips, Infinity));
+        const done = attempt(d, roll);
         const now = done.clip;
         const grew = insertLength(now) - insertLength(clip);
         const short = (edge === 'end' ? d : -d) - grew > 0.5 / rate;
         // Its file has no more to give, or another clip is in the way.
         const out = clip.freeze ? false : edge === 'end' ? insertFrom(now) + insertLength(now) * insertSpeed(now) > now.duration - 0.01 : insertFrom(now) < 0.01;
         if (short) snapHit.current = null;
+        const whole = from.mode === 'rollStart' || from.mode === 'rollEnd';
+        const placeOf = (c: VideoInsert) => (edge === 'start' ? c.start : c.start + insertLength(c));
+        const at = placeOf(now);
+        // As far as it can go: a cut both ways, an edge out. A picture has no end of its own: as far as is seen.
+        const most = lane.windowSeconds * 2;
+        const ways = whole && !from.shift ? [-most, most] : [edge === 'end' ? most : -most];
+        const ends = [...ways.map((by) => placeOf(attempt(by, true).clip)), ...(ways.length === 1 ? [at] : [])];
+        const stuck = !short ? null : out ? `its file ${edge === 'end' ? 'ends' : 'starts'} here` : edge === 'start' && now.start < 0.001 ? 'the timeline starts here' : 'the next clip is here';
         return {
           ...done,
           trim: {
-            edge,
-            at: edge === 'start' ? now.start : now.start + insertLength(now),
-            by: grew,
-            length: insertLength(now),
-            stuck: !short ? null : out ? `its file ${edge === 'end' ? 'ends' : 'starts'} here` : edge === 'start' && now.start < 0.001 ? 'the timeline starts here' : 'the next clip is here',
+            at,
+            reach: Math.max(...ends) - Math.min(...ends) > 1e-3 ? { from: Math.min(...ends), to: Math.max(...ends) } : null,
+            told: {
+              x: e.clientX,
+              y: e.clientY,
+              side: whole ? 'cut' : edge,
+              by: edge === 'end' ? grew : -grew,
+              ...(!whole && { length: insertLength(now) }),
+              note: stuck ?? snapHit.current?.name ?? null,
+              stuck: Boolean(stuck),
+            },
           },
         };
       }
     }
   };
+
+  /** The edge or cut picked on the clips, moved by frames or taken out. */
+  const edgeNow = useEdgePick('clip', {
+    step: ({ left, right }, frames) => {
+      const clip = clips.find((c) => c.id === (left ?? right));
+      if (!clip || drag.current || isLocked(clip)) return false;
+      const d = frames / timecodeFps();
+      const other = right && left ? clips.find((c) => c.id === right) : left ? clipAfter(clip, clips, limit) : clipBefore(clip, clips, limit);
+      if (left && right && (!other || clipAfter(clip, clips, limit)?.id !== other.id)) return false;
+      const out = left ? d > 0 : d < 0;
+      const was = left ? clip.start + insertLength(clip) : clip.start;
+      const next =
+        other && (right && left ? true : out)
+          ? left ? rollVideoInserts(clip, other, d, clips) : rollVideoInserts(other, clip, d, clips)
+          : clips.map((c) => (c.id === clip.id ? trimVideoInsert(clip, left ? 'end' : 'start', was + d, clips, Infinity) : c));
+      const now = next.find((c) => c.id === clip.id)!;
+      if (Math.abs((left ? now.start + insertLength(now) : now.start) - was) < 1e-3) setMessage(`${left && right ? 'The cut' : left ? 'The end' : 'The start'} cannot go further that way.`);
+      else {
+        setMessage('');
+        change(next);
+      }
+      return true;
+    },
+    join: ({ left }) => {
+      const clip = clips.find((c) => c.id === left);
+      const after = clip && clipAfter(clip, clips, limit);
+      if (!clip || !after || drag.current || isLocked(clip)) return false;
+      const joined = joinVideoInserts(clip, after, limit);
+      if (!joined) {
+        setMessage('Only two halves of one cut join: these two clips do not go on from each other.');
+        return true;
+      }
+      setMessage('');
+      change(clips.filter((c) => c.id !== after.id).map((c) => (c.id === clip.id ? joined : c)));
+      pick(joined.id);
+      pickEdge(null);
+      return true;
+    },
+  });
+  /** What a press on an edge picks: that side, or both at the middle of a cut. */
+  const edgeOf = (clip: VideoInsert, mode: DragMode): EdgePick | null =>
+    mode === 'start' ? { owner: 'clip', left: null, right: clip.id }
+      : mode === 'end' ? { owner: 'clip', left: clip.id, right: null }
+        : mode === 'rollStart' ? { owner: 'clip', left: clipBefore(clip, clips, limit)?.id ?? null, right: clip.id }
+          : mode === 'rollEnd' ? { owner: 'clip', left: clip.id, right: clipAfter(clip, clips, limit)?.id ?? null }
+            : null;
 
   const pointerHandlers = (clip: VideoInsert, mode: DragMode, lane: LaneClock) => ({
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
@@ -1464,6 +1536,7 @@ export const useVideoInsertLanes = (
         return;
       }
       e.currentTarget.setPointerCapture(e.pointerId);
+      pickEdge(edgeOf(clip, mode));
       snapHit.current = null;
       const body = mode === 'move' || mode === 'slip';
       drag.current = { id: clip.id, mode, x: e.clientX, y: e.clientY, start: clip.start, moved: false, alt: e.altKey, shift: e.shiftKey, ...(body && e.altKey && !e.shiftKey && { copy: crypto.randomUUID() }) };
@@ -1515,13 +1588,18 @@ export const useVideoInsertLanes = (
     const clip = !ghost && inGroup && group?.shift ? { ...shown, start: shown.start + group.shift } : shown;
     const end = videoInsertEnd(clip, Infinity);
     if (end <= clip.start || !lane.onScreen(clip.start, end)) return null;
-    const isPicked = (picked === clip.id || inGroup) && !ghost;
+    const light = ghost ? null : litSide(edgeNow, 'clip', clip.id);
+    // A cut picked, or an edge held, is that alone: no frame round the whole clip.
+    const isPicked = (picked === clip.id || inGroup) && !ghost && !(edgeNow && !inGroup && ((edgeNow.left && edgeNow.right) || draft?.trim));
     const from = insertFrom(clip);
     const speed = insertSpeed(clip);
     const length = end - clip.start;
     const lock = isLocked(clip);
     const fadeIn = Math.min(length, clip.fadeIn ?? 0);
     const fadeOut = Math.min(length, clip.fadeOut ?? 0);
+    // Where it meets another clip, 4 px either side of the cut move the cut and the edges are beside that.
+    const cutIn = !ghost && Boolean(clipBefore(clip, drawn, Infinity));
+    const cutOut = !ghost && Boolean(clipAfter(clip, drawn, Infinity));
     const share = (s: number) => `${Math.min(100, Math.max(0, (s / length) * 100))}%`;
     return (
       <div
@@ -1563,14 +1641,14 @@ export const useVideoInsertLanes = (
             {!lock && (
               <span
                 aria-hidden="true"
-                title="Drag to trim the start · at a cut it rolls the cut · Shift + drag ripples the clips after it"
-                // A little outside the clip too, so the edge of a short one is as easy to hold.
-                className="group/edge absolute inset-y-0 -left-1 z-10 w-[10px] cursor-w-resize touch-none"
+                title="Drag to trim the start · Shift + drag ripples the clips after it"
+                // A little outside the clip too, so the edge of a short one is as easy to hold; at a cut, beside the cut's middle.
+                className={`absolute inset-y-0 z-10 touch-none ${cutIn ? 'left-1' : '-left-1 w-[10px]'}`}
+                style={{ cursor: TRIM_START_CURSOR, ...(cutIn && { width: BESIDE_CUT }) }}
                 {...pointerHandlers(clip, 'start', lane)}
-              >
-                <span className="absolute inset-y-0 left-1 w-[3px] rounded-l-[3px] group-hover/edge:bg-amber-300" />
-              </span>
+              />
             )}
+            {!lock && cutIn && <span aria-hidden="true" data-clip-roll="" title={ROLL_TIP} className="absolute inset-y-0 -left-px z-10 w-[5px] touch-none" style={{ cursor: ROLL_CURSOR }} {...pointerHandlers(clip, 'rollStart', lane)} />}
             <button
               type="button"
               title={`${clip.file.name}${from > 0 ? ` · from ${from.toFixed(2)} s` : ''}${speed !== 1 ? ` · ${Math.round(speed * 100)} %` : ''}${lock ? ' · on a locked track' : ' · Drag to move (Alt: a copy; Shift + Alt: slide between its neighbours), up or down to change track; the lower half slips; edges trim'}`}
@@ -1623,7 +1701,8 @@ export const useVideoInsertLanes = (
               )}
             </button>
             {/* A cut: where this clip meets the one before it, the white line V1's cuts have. */}
-            {clipBefore(clip, drawn, Infinity) && <span aria-hidden="true" data-clip-cut="" className="absolute inset-y-0 -left-px z-[9] w-[2px] -ml-px bg-white/85 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] pointer-events-none" />}
+            {light && <EdgeLight side={light} />}
+            {cutIn && <span aria-hidden="true" data-clip-cut="" className="absolute inset-y-0 -left-px z-[9] w-[2px] -ml-px bg-white/85 shadow-[0_0_0_1px_rgba(0,0,0,0.6)] pointer-events-none" />}
             {/* Heavy to play: an amber line along its top, green once a render plays in its stead. */}
             {(clip.rendered || isHeavy(clip)) && (
               <span
@@ -1651,7 +1730,7 @@ export const useVideoInsertLanes = (
               <span
                 aria-hidden="true"
                 title="Drag to slip: the clip stays put and plays an earlier or later part of its file"
-                className="absolute left-1.5 right-6 bottom-0 h-[42%] z-[5] cursor-col-resize touch-none hover:bg-violet-300/10"
+                className="absolute left-1.5 right-[34px] bottom-0 h-[42%] z-[5] cursor-col-resize touch-none hover:bg-violet-300/10"
                 {...pointerHandlers(clip, 'slip', lane)}
               />
             )}
@@ -1662,7 +1741,8 @@ export const useVideoInsertLanes = (
                 aria-label={`Remove ${clip.file.name}`}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={() => change(clips.filter((item) => item.id !== clip.id))}
-                className="relative w-5 shrink-0 grid @max-[84px]:hidden place-items-center bg-black/40 text-violet-100/80 hover:bg-violet-800/80 hover:text-white rounded-r"
+                // Clear of the edge's grip, which goes 14 px in at a cut.
+                className="relative mr-2.5 w-5 shrink-0 grid @max-[94px]:hidden place-items-center bg-black/40 text-violet-100/80 hover:bg-violet-800/80 hover:text-white rounded-[2px]"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -1670,13 +1750,13 @@ export const useVideoInsertLanes = (
             {!lock && (
               <span
                 aria-hidden="true"
-                title="Drag to trim the end · at a cut it rolls the cut · Shift + drag ripples the clips after it"
-                className="group/edge absolute inset-y-0 -right-1 z-10 w-[10px] cursor-e-resize touch-none"
+                title="Drag to trim the end · Shift + drag ripples the clips after it"
+                className={`absolute inset-y-0 z-10 touch-none ${cutOut ? 'right-1' : '-right-1 w-[10px]'}`}
+                style={{ cursor: TRIM_END_CURSOR, ...(cutOut && { width: BESIDE_CUT }) }}
                 {...pointerHandlers(clip, 'end', lane)}
-              >
-                <span className="absolute inset-y-0 right-1 w-[3px] rounded-r-[3px] group-hover/edge:bg-amber-300" />
-              </span>
+              />
             )}
+            {!lock && cutOut && <span aria-hidden="true" data-clip-roll="" title={ROLL_TIP} className="absolute inset-y-0 -right-px z-10 w-[5px] touch-none" style={{ cursor: ROLL_CURSOR }} {...pointerHandlers(clip, 'rollEnd', lane)} />}
             {(() => {
               // Keyframes: a diamond under the clip at each time any setting has one; drag along to move them all, right-click to ease.
               const keys = cleanKeys(clip.keys);
@@ -1894,16 +1974,11 @@ export const useVideoInsertLanes = (
           ))}
           {/* What the dragged edge is on, named: a dub line, a caption, a marker, V1's cut… */}
           {draft?.trim && insertTrack(draft.clip) === track && (
-            <span className={`absolute inset-y-0 z-20 w-[2px] -ml-px pointer-events-none ${draft.trim.stuck ? 'bg-rose-500' : snapHit.current ? 'bg-cyan-300' : 'bg-amber-300'}`} style={{ left: `${lane.pct(draft.trim.at)}%` }}>
-              <span
-                data-clip-trim=""
-                className={`absolute bottom-0.5 rounded bg-slate-950/95 px-1.5 text-[11px] leading-[16px] font-mono tabular-nums whitespace-nowrap ${draft.trim.edge === 'end' ? 'left-1.5' : 'right-1.5'} ${draft.trim.stuck ? 'text-rose-200' : 'text-amber-100'}`}
-              >
-                {draft.trim.by >= 0 ? '+' : '−'}
-                {Math.abs(draft.trim.by).toFixed(2)} s · {draft.trim.length.toFixed(2)} s long
-                {draft.trim.stuck ? ` · ${draft.trim.stuck}` : snapHit.current ? ` · ${snapHit.current.name}` : ''}
-              </span>
-            </span>
+            <>
+              {draft.trim.reach && <TrimReach className="top-1 bottom-1" style={{ left: `${lane.pct(draft.trim.reach.from)}%`, width: `${lane.pct(draft.trim.reach.to) - lane.pct(draft.trim.reach.from)}%` }} />}
+              {(draft.trim.told.stuck || snapHit.current) && <span className={`absolute inset-y-0 z-20 w-px pointer-events-none ${draft.trim.told.stuck ? 'bg-rose-500' : 'bg-cyan-300'}`} style={{ left: `${lane.pct(draft.trim.at)}%` }} />}
+              <TrimTip {...draft.trim.told} />
+            </>
           )}
           {draft && !draft.trim && snapHit.current && insertTrack(draft.clip) === track && (
             <span className="absolute inset-y-0 z-20 w-px bg-cyan-300 pointer-events-none" style={{ left: `${lane.pct(snapHit.current.t)}%` }}>
@@ -1996,7 +2071,7 @@ export const useVideoInsertLanes = (
       />
       {bin?.trim && (
         <ToolButton label="Trim mode" shortcut="T" hint="The cut nearest the playhead, both its frames in the Viewer: J K L run it, comma and full stop move it a frame, U picks the side." pressed={bin.trim.on} onClick={bin.trim.flip}>
-          <SquareSplitHorizontal className="w-4 h-4" />
+          <TrimIcon className="w-[20px] h-[20px]" />
         </ToolButton>
       )}
       {/* Linked sits with Snap and Ripple; then the blade. Cross dissolve (Ctrl T) is on Transitions and the clip's menu, Freeze (Shift R) on the clip's menu. */}
@@ -2282,7 +2357,7 @@ const ClipMenu: React.FC<{
     ...(atCut
       ? [
           [
-            ...(onTrimCut ? [{ label: 'Trim this cut', icon: SquareSplitHorizontal, shortcut: 'T', on: onTrimCut, disabled: locked }] : []),
+            ...(onTrimCut ? [{ label: 'Trim this cut', icon: TrimIcon, shortcut: 'T', on: onTrimCut, disabled: locked }] : []),
             { label: 'Cut', on: () => onTransition(null), checked: kind === null, disabled: locked },
             { label: 'Cross dissolve', on: () => onTransition('dissolve'), checked: kind === 'dissolve', disabled: locked },
             { label: 'Dip to black', on: () => onTransition('black'), checked: kind === 'black', disabled: locked },
