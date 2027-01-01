@@ -25,6 +25,8 @@ export interface LearnedWord {
 
 export interface Learned {
   language: string;
+  /** Whose sentences these are: the language's, or one of the user's own styles (its id). */
+  book: string;
   /** Whether translations into the language use it. */
   on: boolean;
   pairs: LearnedPair[];
@@ -32,10 +34,6 @@ export interface Learned {
   /** Words the user keeps changing the same way, waiting for a yes or a no. */
   proposals: (LearnedWord & { times: number })[];
 }
-
-/** Opens the Learned window (it lives with the open project, in ExpressDubWizard). */
-export const OPEN_LEARNED_EVENT = 'dhvani:open-learned';
-export const openLearned = () => window.dispatchEvent(new CustomEvent(OPEN_LEARNED_EVENT));
 
 type Script = Pick<BatchJob, 'targetSource' | 'reviewHistory'>;
 
@@ -52,33 +50,39 @@ const cuesOf = (segments: AudioSegment[]) =>
 /**
  * What a script is sent as to be learned from: its lines, and the same script
  * as the app first wrote it (where Review's undo stops). The user's own pasted
- * script is theirs from the first line, so all of it teaches.
+ * script is theirs from the first line, so all of it teaches; what they
+ * changed in it since goes with its first wording.
  */
 export const scriptToTeach = (segments: AudioSegment[], { targetSource, reviewHistory }: Script) => {
   const all = targetSource === 'custom';
-  const first = all ? null : reviewHistory?.steps[0]?.cues.map((i) => reviewHistory.pool[i]).filter(Boolean);
+  const first = reviewHistory?.steps[0]?.cues.map((i) => reviewHistory.pool[i]).filter(Boolean);
   // With no history nothing was changed yet: the script beside itself teaches nothing.
-  return { cues: cuesOf(segments), written: all ? [] : cuesOf(first ?? segments), all };
+  return { cues: cuesOf(segments), written: first ? cuesOf(first) : all ? [] : cuesOf(segments), all };
 };
 
-export const fetchLearned = (language: string, options: RequestOptions = {}) =>
-  apiGet<Learned>(`/translation/learned?language=${encodeURIComponent(language)}`, options);
+/** Every call is about the language's sentences, or with `book` about those of an own style (services/ownStyles.ts). */
+const body = (language: string, book: string | undefined, rest: object) => ({ body: { language, ...(book && book !== language && { book }), ...rest } });
 
-/** How many sentences the script could teach (`ready`), and how many of those are not known yet (`fresh`). */
-export const checkScript = (language: string, script: ReturnType<typeof scriptToTeach>, options: RequestOptions = {}) =>
-  apiJson<{ ready: number; fresh: number }>('/translation/learned', { ...options, body: { language, ...script, check: true } });
+export const fetchLearned = (language: string, { book, ...options }: RequestOptions & { book?: string } = {}) =>
+  apiGet<Learned>(`/translation/learned?language=${encodeURIComponent(language)}${book && book !== language ? `&book=${encodeURIComponent(book)}` : ''}`, options);
 
-export const learnScript = (language: string, script: ReturnType<typeof scriptToTeach>, project: string) =>
-  apiJson<Learned & { added: number }>('/translation/learned', { body: { language, ...script, project } });
+/** How many sentences the script could teach (`ready`), how many of those are not known yet (`fresh`), and how many of them the user changed (`corrected`). */
+export const checkScript = (language: string, script: ReturnType<typeof scriptToTeach>, { book, ...options }: RequestOptions & { book?: string } = {}) =>
+  apiJson<{ ready: number; fresh: number; corrected: number }>('/translation/learned', { ...options, ...body(language, book, { ...script, check: true }) });
 
-export const forgetLine = (language: string, id: string) =>
-  apiJson<Learned & { removed: LearnedPair | null }>('/translation/learned/forget', { body: { language, id } });
+/** `undo` takes it back (unlearnScript), until something else changes. */
+export const learnScript = (language: string, script: ReturnType<typeof scriptToTeach>, project: string, book?: string) =>
+  apiJson<Learned & { added: number; undo?: string }>('/translation/learned', body(language, book, { ...script, project }));
+export const unlearnScript = (language: string, token: string) => apiJson<Learned>('/translation/learned/undo', { body: { language, token } });
 
-export const restoreLine = (language: string, pair: LearnedPair) =>
-  apiJson<Learned>('/translation/learned/restore', { body: { language, pair } });
+export const forgetLine = (language: string, id: string, book?: string) =>
+  apiJson<Learned & { removed: LearnedPair | null }>('/translation/learned/forget', body(language, book, { id }));
 
-export const settleWord = (language: string, { word, say }: LearnedWord, accept: boolean) =>
-  apiJson<Learned>('/translation/learned/words', { body: { language, word, say, accept } });
+export const restoreLine = (language: string, pair: LearnedPair, book?: string) =>
+  apiJson<Learned>('/translation/learned/restore', body(language, book, { pair }));
 
-export const setLearnedUse = (language: string, on: boolean) =>
-  apiJson<Learned>('/translation/learned/use', { body: { language, on } });
+export const settleWord = (language: string, { word, say }: LearnedWord, accept: boolean, book?: string) =>
+  apiJson<Learned>('/translation/learned/words', body(language, book, { word, say, accept }));
+
+export const setLearnedUse = (language: string, on: boolean, book?: string) =>
+  apiJson<Learned>('/translation/learned/use', body(language, book, { on }));

@@ -8,6 +8,7 @@ import { examplesBlock } from '../../lib/translationExamples.js';
 import { listHints, shareListOwner } from '../../lib/naturalLists.js';
 import { learnedBlock } from '../../lib/learnedLines.js';
 import { sampleBlock, sampleKey, sampleSays } from '../../lib/sampleScripts.js';
+import { styleFor } from '../../lib/ownStyles.js';
 import { wishesBlock } from '../../lib/memory.js';
 import { inHouseWriting, writesInHouse, writingRule } from '../../lib/hindiWriting.js';
 import { ownLetters, strayWords, writesOwnLetters } from '../../lib/scriptLetters.js';
@@ -1257,7 +1258,8 @@ export const translateNatural = async (
   { sourceLanguage = '', targetLanguage, customPrompt = '', apiKey, models, onProgress, voiceRate, speakerRates, speakerGenders, generate = generateText, quick = false, batchSize = quick ? FAST_BATCH : NATURAL_BATCH, thorough = false, resumeFrom = null, onBatchDone, savedTerms = null, partial = false, secondDraft = false, pausesAfter = false } = {}
 ) => {
   if (!targetLanguage) throw new ApiError('No target language was selected for translation.', { status: 400, code: 'missing_target_language' });
-  customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
+  // The user's own style, when the project is written in one (ownStyles.js), in place of the instructions sent.
+  customPrompt = `${withoutThreeStepNotes(styleFor(targetLanguage, customPrompt))}${wishesBlock('tr', targetLanguage)}`;
   // Hindi: every answer in the house writing (hindiWriting.js), before any check compares it.
   // Any language: a letter slipped in from another script is put right there too (scriptLetters.js).
   generate = writesInHouse(writesOwnLetters(generate, targetLanguage), targetLanguage);

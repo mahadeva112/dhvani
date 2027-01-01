@@ -37,6 +37,7 @@ import { videoAnalyseRouter } from './routes/videoAnalyse.js';
 import { threeStepRouter } from './routes/threeStep.js';
 import { learnedRouter } from './routes/learned.js';
 import { samplesRouter } from './routes/samples.js';
+import { stylesRouter } from './routes/styles.js';
 import { memoryContext, memoryRouter } from './routes/memory.js';
 import { openMemory } from './lib/memory.js';
 import { aiModelsRouter } from './routes/aiModels.js';
@@ -48,6 +49,7 @@ import { openEffects } from './lib/madeEffects.js';
 import { openMotions } from './lib/myMotions.js';
 import { openLearnedLines } from './lib/learnedLines.js';
 import { openSampleScripts } from './lib/sampleScripts.js';
+import { openOwnStyles } from './lib/ownStyles.js';
 import { sweepSmaller } from './lib/smallerVideo.js';
 import { davinciRouter } from './routes/davinci.js';
 import { videoExportRouter } from './routes/videoExport.js';
@@ -236,6 +238,7 @@ app.use('/api', videoAnalyseRouter);
 app.use('/api', threeStepRouter);
 app.use('/api', learnedRouter);
 app.use('/api', samplesRouter);
+app.use('/api', stylesRouter);
 app.use('/api', memoryRouter);
 app.use('/api', aiModelsRouter);
 app.use('/api', formatsRouter);
@@ -298,6 +301,8 @@ openClipStore(path.join(CONFIG_DIR, 'voiced-clips'));
 openLearnedLines(path.join(CONFIG_DIR, 'learned-lines.json'));
 // Scripts the user wants translations written like (lib/sampleScripts.js).
 openSampleScripts(path.join(CONFIG_DIR, 'sample-scripts.json'));
+// Their own translation styles, each with a sample and sentences of its own (lib/ownStyles.js).
+openOwnStyles(path.join(CONFIG_DIR, 'own-styles.json'));
 // How the user works, told or seen (lib/memory.js).
 openMemory(path.join(CONFIG_DIR, 'memory.json'));
 // How whole videos are edited, by name (lib/formats.js).

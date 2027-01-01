@@ -183,7 +183,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     'Saves the original as it was transcribed, as text in paragraphs (txt) or as subtitles (srt), in folder (absolute) or Documents\\DHVANI. Never replaces a file. The dub\'s subtitles are dhvani_app_export_srt. Free.',
     { projectId, format: z.enum(['txt', 'srt']).optional(), folder: z.string().optional() });
   plain('dhvani_app_learned', 'learned', 'Learned from your scripts',
-    'What the translation learned from the user\'s corrected scripts, by dub language. action read {language?}; check {projectId?} (what a project\'s script would teach); learn {projectId?} (only a script the user has finished); ' +
+    'What the translation learned from the user\'s corrected scripts, by dub language (with projectId: in the translation style that project is written in). action read {language?}; check {projectId?} (what a project\'s script would teach); learn {projectId?} (only a script the user has finished); ' +
       'use {on}; forget {lineId}; word {word, say, accept} (settles a word waiting for a yes: the user decides). Free.',
     { projectId, action: z.enum(['read', 'check', 'learn', 'use', 'forget', 'word']).optional(), language: z.string().optional(), on: z.boolean().optional(), lineId: z.string().optional(), word: z.string().optional(), say: z.string().optional(), accept: z.boolean().optional() });
 

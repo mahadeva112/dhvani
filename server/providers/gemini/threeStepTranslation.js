@@ -24,6 +24,7 @@ import { lostNegation } from '../../lib/translationChecks.js';
 import { memoryWords, wishesBlock } from '../../lib/memory.js';
 import { inHouseWriting, writingRule } from '../../lib/hindiWriting.js';
 import { sampleBlock } from '../../lib/sampleScripts.js';
+import { styleBlock } from '../../lib/ownStyles.js';
 import { ownLetters } from '../../lib/scriptLetters.js';
 import { generateText } from '../textModel.js';
 import { parseJsonResponse } from './client.js';
@@ -111,7 +112,7 @@ export const promptFor = (prompts, step, targetLanguage, notes) => {
 const standing = (targetLanguage) => {
   const words = memoryWords(targetLanguage).map(({ word, say }) => `- ${word} → ${say}`);
   const rule = writingRule(targetLanguage);
-  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}${sampleBlock(targetLanguage)}${rule && `\n${rule}\n`}`;
+  const block = `${wishesBlock('tr', targetLanguage)}${words.length ? `\nWORDS THIS USER ALWAYS SAYS THE SECOND WAY:\n${words.join('\n')}\n` : ''}${styleBlock(targetLanguage)}${sampleBlock(targetLanguage)}${rule && `\n${rule}\n`}`;
   return block && `${block.trim()}\n\n`;
 };
 

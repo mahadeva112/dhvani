@@ -7,6 +7,7 @@ import { alignScript } from '../../lib/scriptAlign.js';
 import { scriptOf } from '../../lib/languages.js';
 import { examplesBlock } from '../../lib/translationExamples.js';
 import { wishesBlock } from '../../lib/memory.js';
+import { styleFor } from '../../lib/ownStyles.js';
 import { inHouseWriting, writesInHouse } from '../../lib/hindiWriting.js';
 import { ownLetters, writesOwnLetters } from '../../lib/scriptLetters.js';
 import {
@@ -1003,7 +1004,7 @@ export const translateCueTexts = async (
   const ownRates = cleanSpeakerRates(speakerRates);
   const genders = cleanSpeakerGenders(speakerGenders);
 
-  customPrompt = `${withoutThreeStepNotes(customPrompt)}${wishesBlock('tr', targetLanguage)}`;
+  customPrompt = `${withoutThreeStepNotes(styleFor(targetLanguage, customPrompt))}${wishesBlock('tr', targetLanguage)}`;
   // Hindi: every answer in the house writing (hindiWriting.js), before any check compares it.
   // Any language: a letter slipped in from another script is put right there too (scriptLetters.js).
   generate = writesInHouse(writesOwnLetters(generate, targetLanguage), targetLanguage);

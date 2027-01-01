@@ -87,11 +87,9 @@ import { TargetScriptChoice } from './TargetScriptChoice';
 import type { FitToVoiceProps } from './FitToVoiceSwitch';
 import { TranslationModeSelect, translationModeOptions, type TranslationMode, type TranslationModeOptions } from './TranslationModeSelect';
 import { ThreeStepWindow, type ThreeStepTab } from './ThreeStepWindow';
-import { LearnedWindow } from './LearnedWindow';
-import { SampleScriptWindow } from './SampleScriptWindow';
-import { useSamples } from './useSamples';
-import { sampleInUse, wordCount } from '../services/sampleScripts';
-import { OPEN_LEARNED_EVENT, scriptToTeach } from '../services/learnedLines';
+import { useStyles } from './style/parts';
+import { openStyleWindow, styleLine } from '../services/ownStyles';
+import { wordsToSend } from '../services/styleChoice';
 import { scrollWithin } from './scrollWithin';
 import type { TranscriptExportResult, TranscriptFormat } from './TranscriptExportMenu';
 import {
@@ -182,7 +180,6 @@ import { PhoneticSmartTextarea } from './PhoneticSmartTextarea';
 import { SrtExportModal } from './SrtExportModal';
 import { CustomScriptAlignModal, type ScriptHandOff } from './CustomScriptAlignModal';
 import { PASTE_SCRIPT_EVENT } from '../services/clickup';
-import { TranslationPromptModal } from './TranslationPromptModal';
 import { FastTranslationPreview } from './FastTranslationPreview';
 import { QaCockpit } from './QaCockpit';
 import { SyncResultsPanel, SyncSettingsDialog, SyncSettingsPanel, SyncStatusBar, useSyncOptions } from './SyncPanel';
@@ -859,9 +856,7 @@ interface ExpressDubWizardProps {
   isCompact?: boolean;
   customPrompt?: string;
   promptPresetId?: string;
-  onUpdateTranslationPrompt?: (prompt: string, presetId: string) => void;
   onRetranslateSegments?: (prompt: string, options?: TranslationModeOptions) => Promise<void>;
-  onRetranscribeAudio?: (prompt: string) => Promise<void>;
   /** The transcript's explicit "Translate" choice; the only path that translates a waiting transcript. */
   onTranslateTranscript?: (options?: TranslationModeOptions) => Promise<void>;
   /** ElevenLabs' translation card for the script choice (Pro). */
@@ -895,7 +890,6 @@ interface ExpressDubWizardProps {
   isTranslatingLanguage?: boolean;
   /** Stops the running translation; nothing it did is applied. */
   onCancelTranslation?: () => void;
-  onOpenPromptModal?: () => void;
   onOpenVoiceChanger?: () => void;
   onChangeVoiceOf?: (file: File, onDone: (file: File) => void) => void;
   /** Switches, adds or removes Video edit's timelines: one step of Undo. */
@@ -1076,9 +1070,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   isCompact = true,
   customPrompt,
   promptPresetId,
-  onUpdateTranslationPrompt,
   onRetranslateSegments,
-  onRetranscribeAudio,
   onTranslateTranscript,
   elevenTranslationCard,
   voiceRate,
@@ -1097,7 +1089,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   translationProgress = null,
   isTranslatingLanguage,
   onCancelTranslation,
-  onOpenPromptModal,
   onOpenVoiceChanger,
   onChangeVoiceOf,
   onChangeTimelines,
@@ -1120,7 +1111,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const aiMarks = useContext(AiMarksContext);
   const [playingSegmentId, setPlayingSegmentId] = useState<string | number | null>(null);
   const [showApiKeyInput, setShowApiKeyInput] = useState(false);
-  const [isLocalPromptModalOpen, setIsLocalPromptModalOpen] = useState(false);
 
   // Pro Review Suite Mode & Controls
   const [reviewMode, setReviewMode] = useState<ReviewMode>('table');
@@ -2006,21 +1996,17 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     setThreeStepWindow(tab);
   };
 
-  // The script translations are written like, for the dub language (the Translate card and Review's translation panel open its window).
-  const sampleScripts = useSamples(targetLanguage);
-  const sampleUsed = sampleInUse(sampleScripts.samples);
-  const [samplesOpen, setSamplesOpen] = useState(false);
-
-  // What Dhvani learned from the user's corrections (Review's translation panel and Tools open it).
-  const [learnedOpen, setLearnedOpen] = useState(false);
-  useEffect(() => {
-    const open = () => {
-      setReviewWindow(null);
-      setLearnedOpen(true);
-    };
-    window.addEventListener(OPEN_LEARNED_EVENT, open);
-    return () => window.removeEventListener(OPEN_LEARNED_EVENT, open);
-  }, []);
+  // What is in the style the project is written in: rules, a sample, sentences (the Translate card and Review's translation panel).
+  const { styles: ownStyles } = useStyles(targetLanguage);
+  const styleNote = useMemo(() => {
+    if (!ownStyles) return '';
+    const own = ownStyles.styles.find((style) => style.id === promptPresetId);
+    return styleLine(own ?? ownStyles.common);
+  }, [ownStyles, promptPresetId]);
+  const openStyle = () => {
+    setReviewWindow(null);
+    openStyleWindow();
+  };
 
   const retranslateFromReview = (mode: TranslationMode) => {
     if (!onRetranslateSegments || isTranslatingLanguage || segments.length === 0) return;
@@ -2818,7 +2804,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       retranslateCues(cues, {
         sourceLanguage: activeJob?.detectedLanguage || activeJob?.sourceLanguage || '',
         targetLanguage,
-        customPrompt: activeJob?.customPrompt || customPrompt || '',
+        customPrompt: wordsToSend(promptPresetId || '', targetLanguage, customPrompt || ''),
       }),
   });
   const heardBuffer = hearingDub ? dubBuffer : activeJob?.audioBuffer ?? null;
@@ -5338,7 +5324,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     type="button"
                     onClick={() => setReviewWindow('translation')}
                     className={button}
-                    title={`Translation: ${languageLabel} · ${scriptIsCustom ? 'Your script' : promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}. Style, the dub language, Re-translate, Paste script`}
+                    title={`Translation: ${languageLabel} · ${scriptIsCustom ? 'Your script' : promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID, targetLanguage)}. Style, the dub language, Re-translate, Paste script`}
                   >
                     <Languages className="w-4 h-4 text-slate-400 shrink-0" />
                     {inBar ? (
@@ -5348,7 +5334,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                       <>
                         Translation
                         <span className="text-slate-400 truncate max-w-[14rem]">
-                          · {languageLabel} · {scriptIsCustom ? 'Your script' : promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}
+                          · {languageLabel} · {scriptIsCustom ? 'Your script' : promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID, targetLanguage)}
                         </span>
                       </>
                     )}
@@ -5364,12 +5350,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             open={reviewWindow === 'translation'}
             onClose={() => setReviewWindow(null)}
             scriptIsCustom={scriptIsCustom}
-            translationStyleName={promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}
-            onChangeStyle={() => {
-              setReviewWindow(null);
-              if (onOpenPromptModal) onOpenPromptModal();
-              else setIsLocalPromptModalOpen(true);
-            }}
+            translationStyleName={promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID, targetLanguage)}
+            styleNote={styleNote}
+            onOpenStyle={openStyle}
             targetLanguage={targetLanguage}
             languages={languages}
             onTargetLanguageChange={onTargetLanguageChange}
@@ -5383,15 +5366,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             }}
             onOpenThreeStep={openThreeStep}
             hasThreeStepRun={Boolean(activeJob?.threeStepRun?.parts.length)}
-            onOpenLearned={() => {
-              setReviewWindow(null);
-              setLearnedOpen(true);
-            }}
-            sampleName={sampleUsed?.name ?? null}
-            onOpenSamples={() => {
-              setReviewWindow(null);
-              setSamplesOpen(true);
-            }}
             fit={fitToVoice}
           />
 
@@ -5619,16 +5593,11 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               isTranslating={Boolean(isTranslatingLanguage)}
               translationProgress={translationProgress}
               onCancelTranslation={onCancelTranslation}
-              translationStyleName={promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID)}
+              translationStyleName={promptStyleName(promptPresetId || DEFAULT_PROMPT_PRESET_ID, targetLanguage)}
               translationSummary={translationSummary}
               translationReady={translationReady}
-              onOpenPromptModal={() => {
-                if (onOpenPromptModal) onOpenPromptModal();
-                else setIsLocalPromptModalOpen(true);
-              }}
-              sample={sampleScripts.samples ? sampleUsed && { name: sampleUsed.name, words: wordCount(sampleUsed.text) } : undefined}
-              sampleCount={sampleScripts.samples?.samples.length}
-              onOpenSamples={() => setSamplesOpen(true)}
+              styleNote={styleNote}
+              onOpenStyle={openStyle}
               {...fitToVoice}
               onOpenThreeStepNotes={() => setThreeStepWindow('notes')}
               onTranslate={async (mode) => {
@@ -8732,25 +8701,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
         onApplyAlignedScript={handleApplyAlignedSegments}
       />
 
-      {/* Translation Custom Prompt Modal (Local Fallback) */}
-      <TranslationPromptModal
-        isOpen={isLocalPromptModalOpen}
-        onClose={() => setIsLocalPromptModalOpen(false)}
-        currentPrompt={customPrompt || ''}
-        currentPresetId={promptPresetId || DEFAULT_PROMPT_PRESET_ID}
-        targetLanguage={targetLanguage}
-        hasActiveSegments={segments.length > 0}
-        hasAudioFile={!!activeJob?.file}
-        onSavePrompt={(p, id) => {
-          if (onUpdateTranslationPrompt) onUpdateTranslationPrompt(p, id);
-        }}
-        onRetranslateSegments={onRetranslateSegments}
-        onRetranscribeAudio={onRetranscribeAudio}
-        isTranslating={isTranslatingLanguage}
-        translationPreview={translationProgress?.preview}
-        segmentCount={segments.length}
-        audioDuration={activeJob?.audioBuffer?.duration || 0}
-      />
       {/* 3-Step Script: the team's three prompts' steps and language notes (Review and the Translate card open it). */}
       {threeStepWindow && (
         <ThreeStepWindow
@@ -8764,26 +8714,6 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             handleUpdateLines(lines);
             onUpdateJobFields?.({ threeStepRun: run });
           }}
-        />
-      )}
-      {samplesOpen && (
-        <SampleScriptWindow
-          key={targetLanguage}
-          onClose={() => setSamplesOpen(false)}
-          language={targetLanguage}
-          samples={sampleScripts.samples}
-          readError={sampleScripts.error}
-          onChanged={sampleScripts.keep}
-          projects={projects}
-        />
-      )}
-      {learnedOpen && (
-        <LearnedWindow
-          onClose={() => setLearnedOpen(false)}
-          targetLanguage={targetLanguage}
-          languages={languages}
-          script={activeJob && segments.length > 0 && !awaitingScript && !isTranslatingLanguage ? scriptToTeach(segments, activeJob) : null}
-          projectName={activeJob ? projectName(activeJob) : ''}
         />
       )}
       {backgroundWindow}

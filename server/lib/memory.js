@@ -121,17 +121,24 @@ export const writeMemory = (next, rev) => {
 
 const project = new AsyncLocalStorage();
 
-/** Which project a request is about, from its `x-dhvani-memory` header: who speaks, whether it is a tall film, and the items turned off in it. */
+/**
+ * Which project a request is about, from its `x-dhvani-memory` header: who
+ * speaks, whether it is a tall film, the items turned off in it, and the own
+ * translation style it is written in (ownStyles.js; '' for none of them).
+ */
 export const projectOf = (header) => {
   try {
     const raw = JSON.parse(decodeURIComponent(String(header || '')));
-    return { people: list(raw?.people).map((p) => text(p, 80)).filter(Boolean).slice(0, 60), reels: raw?.reels === true, off: list(raw?.off).map((id) => text(id, 80)).filter(Boolean).slice(0, MAX_ITEMS) };
+    return { people: list(raw?.people).map((p) => text(p, 80)).filter(Boolean).slice(0, 60), reels: raw?.reels === true, off: list(raw?.off).map((id) => text(id, 80)).filter(Boolean).slice(0, MAX_ITEMS), ...(typeof raw?.style === 'string' && { style: text(raw.style, 80) }) };
   } catch {
     return { people: [], reels: false, off: [] };
   }
 };
 /** Runs `fn` for a project: everything it starts, however late, reads the memory for that one. */
 export const withProject = (about, fn) => project.run(about, fn);
+
+/** The own translation style of the project this request is about: its id, '' for none of the user's own, undefined when no project says. */
+export const styleAsked = () => project.getStore()?.style;
 
 /** More of who speaks in the project this request is about: a dub made with no app open has only its cues to say so. */
 export const alsoPeople = (names) => {

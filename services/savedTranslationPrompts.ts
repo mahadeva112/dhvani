@@ -1,3 +1,4 @@
+import { ownStyleName } from './ownStyles.ts';
 import { getPresetById, SAVED_PROMPT_ID_PREFIX } from './translationPromptPresets.ts';
 
 /**
@@ -98,11 +99,14 @@ export const deleteSavedPrompt = (id: string) => {
 };
 
 /**
- * The name to show for a style choice: a saved prompt's own name, or the
+ * The name to show for a style choice: an own style's (services/ownStyles.ts)
+ * in a project of its language, a saved prompt's own name, or the
  * built-in style's. A project made on another computer may name a saved
  * prompt this one does not have; its text still came with the project.
  */
-export const promptStyleName = (presetId: string | null | undefined) => {
+export const promptStyleName = (presetId: string | null | undefined, language?: string) => {
+  const own = ownStyleName(presetId, language);
+  if (own) return own;
   if (presetId?.startsWith(SAVED_PROMPT_ID_PREFIX)) {
     return loadSavedPrompts().find((item) => item.id === presetId)?.name || 'Your saved prompt';
   }

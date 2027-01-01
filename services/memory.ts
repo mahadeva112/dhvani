@@ -382,9 +382,13 @@ export const understand = async (
   return { entries, replaces: entries.length ? told.replaces : [], ask: told.ask || (lost ? 'Dhvani could not turn that into a setting it has. Say it another way.' : '') };
 };
 
-/** Every request from here on is about this project (server/routes/memory.js reads it). */
-export const setMemoryProject = (about: Omit<MemoryAbout, 'language'> | null) =>
-  setMemoryHeader(about && (about.people.length || about.reels || about.off.length) ? encodeURIComponent(JSON.stringify({ people: about.people.slice(0, 12).map((p) => p.slice(0, 40)), reels: about.reels, off: about.off.slice(0, 60) })) : '');
+/**
+ * Every request from here on is about this project (server/routes/memory.js
+ * reads it), written in `style`: the id of an own style, or '' for one that
+ * comes with the app.
+ */
+export const setMemoryProject = (about: Omit<MemoryAbout, 'language'> | null, style = '') =>
+  setMemoryHeader(about ? encodeURIComponent(JSON.stringify({ people: about.people.slice(0, 12).map((p) => p.slice(0, 40)), reels: about.reels, off: about.off.slice(0, 60), style })) : '');
 
 /* ---------- as a file, for the team ---------- */
 

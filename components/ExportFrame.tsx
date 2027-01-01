@@ -338,7 +338,7 @@ const SheetBox: React.FC<{ sheet: Sheet; place: 'on' | 'before' | 'after'; heigh
   );
 };
 
-const Frame: React.FC = () => {
+const Frame: React.FC<{ after?: React.ReactNode }> = ({ after }) => {
   const view = useExportView();
   const nav = useExportNav();
   const withDub = useExportWithDub();
@@ -471,6 +471,8 @@ const Frame: React.FC = () => {
                 {run && (
                   <div className="xw-pane">
                     <RunView run={run} />
+                    {/* The files are made: what the project has to ask now. */}
+                    {!run.going && run.items.some((item) => item.state === 'saved') && after}
                   </div>
                 )}
               </div>
@@ -497,9 +499,9 @@ const Frame: React.FC = () => {
 };
 
 /** Drawn once, by App. */
-export const ExportFrame: React.FC = () => {
+export const ExportFrame: React.FC<{ after?: React.ReactNode }> = ({ after }) => {
   const { kind } = useExportView();
   if (kind === null) return null;
   // Over the editor, and under the Archive window it can open.
-  return createPortal(<Frame />, document.getElementById('root') ?? document.body);
+  return createPortal(<Frame after={after} />, document.getElementById('root') ?? document.body);
 };

@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Translation styles of the user's own
+
+- **Translation style** holds the user's own styles, one dub language each: rules, a sample script, sentences and words. Rules are read from the scripts they corrected (`POST /api/translation/styles/rules`, the one call that uses the translation engine), each with a line of theirs as the example; one they write, change or switch off is never replaced. They are kept in `own-styles.json`; a style's sample, sentences and words are in `sample-scripts.json` and `learned-lines.json` under its id, and the language's own stay as they were for the styles that come with the app.
+- **One window for what were three.** The sample script and Learned from your scripts are tabs of it, and Script & translation has one card.
+- **A project says which style it is written in** (`x-dhvani-memory`), for every translation mode, the words it says and the rewordings in Review. Work with no project open, such as Dub many, takes the one last put in use for the language.
+- **After an export** Dhvani asks once whether the corrected lines go into the style. A style is shared as a `.dhvanipreset` file.
+- A script of the user's own now teaches what they changed in it since, with its first wording.
+
 ### ElevenLabs' Audio effects
 
 - **Audio effects** in Text to speech: Distance (Near, Medium, Far), Filter, Space and Noise, one of each at most, from ElevenLabs' own list (`GET /api/elevenlabs/audio-effects`). They cost no extra credits. A read in a Space is stereo and keeps its ring; one with a Noise is kept as it was made.

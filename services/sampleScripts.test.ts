@@ -33,6 +33,6 @@ test('what is said of a new sample', () => {
   assert.deepEqual(sampleState('बस इतनी बात', 'Hindi'), { ok: true, warn: true, text: '3 words. It works, but a page or more shows the style better.' });
   assert.deepEqual(sampleState('बात '.repeat(1200), 'Hindi'), { ok: true, warn: false, text: '1,200 words' });
   assert.equal(wordCount('एक'), '1 word');
-  assert.equal(sampleInUse({ language: 'Hindi', chosen: 'b', samples: [{ id: 'b', name: 'B', text: 'x' }] })?.name, 'B');
+  assert.equal(sampleInUse({ language: 'Hindi', book: 'Hindi', chosen: 'b', samples: [{ id: 'b', name: 'B', text: 'x' }] })?.name, 'B');
   assert.equal(sampleInUse(null), null);
 });

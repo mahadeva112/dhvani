@@ -25,7 +25,7 @@ import { AppSizeWindow, appSizeSummary, openAppSize, useAppSize, useAppSpacing }
 import { BigFilesWindow, bigFilesSummary, openBigFiles, useReadByPath } from './BigFilesWindow';
 import { ALargeSmall, ClipboardList, Columns2, Copy, GraduationCap, HardDrive, NotebookPen, Package, Plug } from 'lucide-react';
 import { openBatchWindow } from '../services/batchDub';
-import { openLearned } from '../services/learnedLines';
+import { openStyleWindow } from '../services/ownStyles';
 import { useMemory } from '../services/memory';
 import { openMemory } from './MemoryWindow';
 import { openFormatsWindow } from '../services/formatStore';
@@ -498,7 +498,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       id: 'style',
       group: 'Settings',
       label: 'Translation style',
-      hint: 'The prompt and persona translation follows',
+      hint: 'How translations are written: your own styles with their rules, a sample script, sentences and words',
       summary: translationStyleName,
       icon: AlignLeft,
       tone: 'emerald',
@@ -532,7 +532,7 @@ export const ProHeader: React.FC<ProHeaderProps> = ({
       summary: null,
       icon: GraduationCap,
       tone: 'emerald',
-      onOpen: openLearned,
+      onOpen: () => openStyleWindow('lines'),
     },
     {
       id: 'app-size',

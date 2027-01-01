@@ -8,6 +8,7 @@ import { BUILT_IN_PRESETS, readOwnPresets } from '../services/exportPresets';
 import { LIST_KINDS } from '../services/exportView';
 import { keepTicks, readTicks, type Ticks } from '../services/exportTicks';
 import { fetchLearned } from '../services/learnedLines';
+import { bookOf, isOwnStyle } from '../services/ownStyles';
 import {
   addItems,
   changeMemory,
@@ -89,6 +90,7 @@ export type AppMemory = ReturnType<typeof useAppMemory>;
 
 export const useAppMemory = ({
   job,
+  style,
   language: selectedLanguage,
   voices,
   mainVoice,
@@ -98,6 +100,8 @@ export const useAppMemory = ({
   updateJobWith,
 }: {
   job: BatchJob | null;
+  /** The translation style the project is written in (its `promptPresetId`, or the app's choice). */
+  style: string;
   language: string;
   voices: Voice[];
   /** The voice the lead speaker reads in. */
@@ -133,7 +137,8 @@ export const useAppMemory = ({
   const off = job?.memory?.off;
   const about = useMemo<MemoryAbout>(() => ({ language, people, reels, off: off ?? [] }), [language, people, reels, off]);
   // Before anything on the page can ask the server for something.
-  useLayoutEffect(() => setMemoryProject(job ? about : null), [job?.id, about]);
+  const ownStyle = isOwnStyle(style) ? style : '';
+  useLayoutEffect(() => setMemoryProject(job ? about : null, ownStyle), [job?.id, about, ownStyle]);
 
   /* ----- settings put on as a project starts ----- */
   const live = useRef({ job, expression, onExpression, updateJob, updateJobWith, about, language, selectedLanguage, voiceOf, mainVoice, worded: false });
@@ -208,16 +213,17 @@ export const useAppMemory = ({
     askedOf.current = live.current.job?.id;
     setAsked((now) => now ?? what);
   };
-  /** Words the learned lines settle already, by language. */
+  /** Words the learned lines settle already, by language or own style. */
   const taught = useRef<{ language: string; words: Set<string> } | null>(null);
+  const book = bookOf(style, language);
   useEffect(() => {
     if (!job || !memory.on || !memoryLoaded() || asked) return;
     const timer = window.setTimeout(async () => {
       const found = wordHabits(job.segments ?? [], job);
       if (!found.length) return;
-      if (taught.current?.language !== language) {
-        const kept = await fetchLearned(language).catch(() => null);
-        taught.current = { language, words: new Set(kept?.words.map((w) => w.word) ?? []) };
+      if (taught.current?.language !== book) {
+        const kept = await fetchLearned(language, { book }).catch(() => null);
+        taught.current = { language: book, words: new Set(kept?.words.map((w) => w.word) ?? []) };
       }
       if (live.current.job?.id !== job.id) return;
       for (const word of found) {
@@ -227,7 +233,7 @@ export const useAppMemory = ({
     }, 1500);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [job?.segments, job?.id, language, memory.on, memory.rev, asked]);
+  }, [job?.segments, job?.id, language, book, memory.on, memory.rev, asked]);
 
   const note = (found: Noted[]) => {
     const now = live.current;

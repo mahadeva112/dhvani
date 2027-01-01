@@ -9,7 +9,10 @@
  * user agrees does it join the spoken-word list (spokenWords.js).
  *
  * All of it is one file in the config folder, shared by every translation
- * this backend makes (Review, Dub many, AI apps). Until `openLearnedLines`
+ * this backend makes (Review, Dub many, AI apps). An own translation style
+ * (ownStyles.js) keeps its sentences and words here too, under its id in place
+ * of the language's name: wherever a function takes a `book`, it is either.
+ * Until `openLearnedLines`
  * names the file (server/index.js does), nothing is learned or used, so tests
  * and benches never see the user's lines.
  */
@@ -18,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { logger } from '../logger.js';
+import { bookFor } from './ownStyles.js';
 import { bare, lineWords, plain, swaps } from './wordSwaps.js';
 
 /** Sentences kept per language; the oldest go first. */
@@ -131,26 +135,32 @@ const sideBySide = (sentences, written) => {
  * What a script has to teach. `sentences` are its sentences in order
  * (`{ text, line, end }`), `written` the same script as the app first wrote
  * it: a sentence teaches when the user changed its words. `all` (the user's
- * own pasted script) takes every sentence. A line still in the original's
- * words was never translated.
+ * own pasted script) takes every sentence, with its first wording where
+ * `written` has one they changed. A line still in the original's words was
+ * never translated.
  */
 export const teachingPairs = (sentences, written = [], { all = false } = {}) => {
   const pairs = new Map();
-  for (const row of all ? sentences : sideBySide(sentences, written)) {
+  const beside = sideBySide(sentences, written);
+  const first = new Map(beside.map((row) => [bare(row.text), row.was]));
+  for (const row of all ? sentences.map((s) => ({ ...s, was: first.get(bare(s.text)) })) : beside) {
     const [english, line, was] = [plain(row.text), plain(row.line), plain(row.was)];
     const key = bare(english);
     if (!key || !bare(line) || bare(line) === key || english.length > MAX_SENTENCE_CHARS) continue;
-    if (!all && (!bare(was) || bare(was) === key || bare(was) === bare(line))) continue;
-    pairs.set(key, { id: pairId(english), english, line, ...(!all && { was }) });
+    // In their own script a full stop put in place of a "!" is a choice too; in the app's it may only be tidying.
+    const changed = bare(was) && bare(was) !== key && (all ? was !== line : bare(was) !== bare(line));
+    if (!all && !changed) continue;
+    pairs.set(key, { id: pairId(english), english, line, ...(changed && { was }) });
   }
   return [...pairs.values()];
 };
 
-/** How many of `pairs` are not kept yet, or are kept in other words. */
-export const countNew = (language, pairs) => {
+/** Those of `pairs` that are not kept yet, or are kept in other words, and how many they are. */
+export const newPairs = (language, pairs) => {
   const kept = new Map(ofLanguage(language).pairs.map((p) => [p.id, p.line]));
-  return pairs.filter((p) => kept.get(p.id) !== p.line).length;
+  return pairs.filter((p) => kept.get(p.id) !== p.line);
 };
+export const countNew = (language, pairs) => newPairs(language, pairs).length;
 
 /** Keeps `pairs` for `language`: a sentence kept before takes its newest wording. Returns how many were new or changed. */
 export const learnPairs = (language, pairs, { project = '', now = Date.now() } = {}) => {
@@ -189,9 +199,9 @@ export const settleWord = (language, { word, say = '', accept }) =>
     refused: [...entry.refused.filter((w) => w !== word), ...(accept ? [] : [word])],
   }));
 
-/** The words the user agreed to, for spokenWords.js; none while learning is off for the language. */
+/** The words the user agreed to, for spokenWords.js; none while learning is off for the language or the style in use. */
 export const learnedWords = (language) => {
-  const { words, off } = ofLanguage(language);
+  const { words, off } = ofLanguage(bookFor(language));
   return off ? [] : words.map(({ word, say }) => ({ word, say }));
 };
 
@@ -227,6 +237,52 @@ export const wordProposals = (language, { known = [] } = {}) => {
     .sort((x, y) => y.times - x.times);
 };
 
+/** How much a book holds: `{ on, sentences, words }`. */
+export const learnedCount = (book) => {
+  const { pairs, words, off } = ofLanguage(book);
+  return { on: !off, sentences: pairs.length, words: words.length };
+};
+
+/** The projects a book learned from, the newest first: `{ project, sentences }`. */
+export const learnedProjects = (book) => {
+  const found = new Map();
+  for (const { project = '' } of [...ofLanguage(book).pairs].reverse()) found.set(project, (found.get(project) ?? 0) + 1);
+  return [...found].filter(([project]) => project).map(([project, sentences]) => ({ project, sentences }));
+};
+
+/** What a book learned from some projects, or all of it: copied into a style, shared as a file. */
+export const learnedFrom = (book, projects = null) => ofLanguage(book).pairs.filter((p) => !projects || projects.includes(p.project));
+
+/** A book whole, and a book put back as it was (a style taken out, or come from a colleague). */
+export const readBook = (book) => ofLanguage(book);
+export const writeBook = (book, entry) =>
+  change(book, () => {
+    const { pairs, words, refused, off } = clean(entry ?? {});
+    const seen = new Set();
+    return {
+      pairs: pairs
+        .map(({ english, line, was, at, project }) => ({
+          id: pairId(english),
+          english,
+          line,
+          ...(typeof was === 'string' && was && { was }),
+          at: Number(at) || Date.now(),
+          ...(typeof project === 'string' && project && { project: project.slice(0, 200) }),
+        }))
+        .filter((p) => bare(p.line) && [p.english, p.line, p.was ?? ''].every((text) => text.length <= 2000) && !seen.has(p.id) && seen.add(p.id))
+        .slice(-MAX_PAIRS),
+      words: words.filter(({ word, say }) => word.length <= 60 && say.length <= 120).map(({ word, say, at }) => ({ word, say, at: Number(at) || Date.now() })),
+      refused,
+      off,
+    };
+  });
+export const removeBook = (book) => {
+  const data = read();
+  if (!(book in data.languages)) return;
+  const { [book]: _out, ...languages } = data.languages;
+  write({ ...data, languages });
+};
+
 /** Everything kept for `language`, newest first, for the window. */
 export const learnedFor = (language, options) => {
   const { pairs, words, off } = ofLanguage(language);
@@ -260,7 +316,7 @@ const topicWords = (text) =>
  * newest corrections for their manner.
  */
 export const pickLearned = (language, texts) => {
-  const { pairs, off } = ofLanguage(language);
+  const { pairs, off } = ofLanguage(bookFor(language));
   if (off || !pairs.length) return [];
   const topics = pairs.map((p) => topicWords(p.english));
   const inPairs = new Map();

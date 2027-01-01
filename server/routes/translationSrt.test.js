@@ -92,7 +92,7 @@ test('a sentence written past a false full stop teaches whole, never as two halv
     cue('5', 'It is a fact.', 'এটা সত্যি।', 8),
     cue('6', 'You can see it.', 'তুমি দেখতে পাবে।', 10),
   ];
-  assert.deepEqual(await post('/translation/learned', { language: 'Bengali', cues, all: true, check: true }), { ready: 4, fresh: 4 });
+  assert.deepEqual(await post('/translation/learned', { language: 'Bengali', cues, all: true, check: true }), { ready: 4, fresh: 4, corrected: 0 });
   // A script that never ends its lines says nothing about where the original's stops are wrong.
   const bare = cues.map((c) => ({ ...c, line: c.line.replace('।', '') }));
   assert.equal((await post('/translation/learned', { language: 'Bengali', cues: bare, all: true, check: true })).ready, 6);

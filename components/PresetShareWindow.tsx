@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowDownToLine, ArrowUpFromLine, Check, Package } from 'lucide-react';
 import { ToolWindow, toolPrimaryButton, toolSecondaryButton } from './ToolWindow';
 import { saveFileAs } from '../services/saveFile';
+import { addWholeStyle, stylesInFile } from '../services/ownStyles';
 import {
   PRESET_FILE_EXTENSION,
   PRESET_KINDS,
@@ -208,7 +209,19 @@ export const PresetShareWindow: React.FC = () => {
     try {
       const text = await file.text();
       if (request !== fileRead.current) return;
-      const lists = withinScope(parsePresetFile(text), scope);
+      // Translation styles are kept by the backend, not with these lists (services/ownStyles.ts).
+      const styles = scope ? [] : stylesInFile(text);
+      for (const style of styles) await addWholeStyle(style);
+      if (request !== fileRead.current) return;
+      let all: PresetLists = {};
+      try {
+        all = parsePresetFile(text);
+      } catch (e) {
+        if (!styles.length) throw e;
+      }
+      if (styles.length) setMessage({ tone: 'ok', text: `Added ${styles.map((s) => `the ${s.language} translation style “${s.name}”`).join(', ')}. Pick it in Translation style.` });
+      if (styles.length && !count(all)) return;
+      const lists = withinScope(all, scope);
       if (!count(lists)) throw new Error(`This file has no ${scopedLabel} to import.`);
       const here = loadPresetLists();
       setMine(withinScope(here, scope));

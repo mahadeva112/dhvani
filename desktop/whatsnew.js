@@ -5,6 +5,16 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.13',
+    changes: [
+      'New: translation styles of your own. Press Make from my scripts in Translation style and pick scripts you corrected: Dhvani reads your habits out of them as rules, each with a line of yours before and after. Switch a rule off, change it, or write one.',
+      'Each style keeps its own sample script, sentences and words, so a talk and a narration never mix. Translations, Dub many and the shorter wordings in Review all follow the style you use.',
+      'Script & translation has one card in place of three. The sample script and what Dhvani learned from your scripts are in the same window now, on their own tabs, as you left them.',
+      'When an export is done, Dhvani asks once if the lines you corrected should go into your style. Nothing is learned unless you press Add.',
+      'Share with my team saves a style as one file. A colleague opens it in Translation style.',
+    ],
+  },
+  {
     version: '1.7.12',
     changes: [
       'New: ElevenLabs’ Audio effects, at no extra credits. Add effect puts the voice Near, Medium or Far from the microphone, on a phone or an old radio, in a room, or with a café or a city behind it.',

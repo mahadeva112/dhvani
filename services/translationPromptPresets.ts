@@ -159,6 +159,8 @@ export const EARLIER_TEXTS: Record<string, string[]> = {
  */
 export const currentPromptChoice = (presetId: string | null | undefined, prompt: string | null | undefined) => {
   if (presetId?.startsWith(SAVED_PROMPT_ID_PREFIX) && prompt) return { presetId, prompt };
+  // The user's own style is kept by the backend (services/ownStyles.ts); the text beside its id is only for when it is gone.
+  if (presetId?.startsWith('own_')) return { presetId, prompt: getPresetById(DEFAULT_PROMPT_PRESET_ID).prompt };
   const known = TRANSLATION_PRESETS.some((p) => p.id === presetId);
   if (presetId && known) {
     const outdated = Boolean(prompt) && (EARLIER_TEXTS[presetId] || []).includes(promptFingerprint(prompt!));

@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Captions, Check, Film, FolderOpen, Languages, Loader2, MessageSquare, Mic, NotebookPen, Pencil, Search, Trash2, Upload, X } from 'lucide-react';
 import type { Voice } from '../services/elevenLabsService';
 import { reportError } from '../services/errorPopup';
-import { fetchLearned, openLearned, settleWord, type LearnedWord } from '../services/learnedLines';
+import { fetchLearned, settleWord, type LearnedWord } from '../services/learnedLines';
+import { openStyleWindow } from '../services/ownStyles';
 import {
   MEMORY_AREAS,
   addItems,
@@ -305,9 +306,9 @@ export const MemoryWindow: React.FC<{ memory: AppMemory; voices: Voice[]; onClos
     q
       ? null
       : area === 'tr'
-        ? link(`Corrected lines, for ${about.language}`, 'Learned from your scripts', () => {
+        ? link(`Your styles, sample scripts and corrected lines, for ${about.language}`, 'Translation style', () => {
             onClose();
-            openLearned();
+            openStyleWindow('lines');
           })
         : area === 'edit'
           ? link('What Story learned from your edits', 'My style', () => setStyleOpen(true))

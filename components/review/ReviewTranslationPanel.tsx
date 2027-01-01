@@ -1,10 +1,9 @@
-import React, { useEffect, useId, useState } from 'react';
-import { ClipboardPaste, FileText, GraduationCap, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { ClipboardPaste, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { CenteredPanel } from '../CenteredPanel';
 import { Select, languageOptions } from '../Select';
 import { StableLabel } from '../StableLabel';
 import { toolPrimaryButton, toolSecondaryButton } from '../ToolWindow';
-import { fetchLearned, type Learned } from '../../services/learnedLines';
 import { TranslationModeSelect, type TranslationMode } from '../TranslationModeSelect';
 import { FitToVoiceSwitch, type FitToVoiceProps } from '../FitToVoiceSwitch';
 
@@ -13,7 +12,10 @@ interface ReviewTranslationPanelProps {
   onClose: () => void;
   scriptIsCustom: boolean;
   translationStyleName: string;
-  onChangeStyle: () => void;
+  /** What is in the style, in a line: "6 rules, a sample, 49 sentences". */
+  styleNote: string;
+  /** Opens the Translation style window: rules, sample, sentences and words. */
+  onOpenStyle: () => void;
   targetLanguage: string;
   languages: Parameters<typeof languageOptions>[0];
   onTargetLanguageChange: (language: string) => void;
@@ -26,12 +28,6 @@ interface ReviewTranslationPanelProps {
   onOpenThreeStep?: (tab: 'steps' | 'notes' | 'models' | 'prompts') => void;
   /** The project's last translation was 3-Step Script: its steps can be seen. */
   hasThreeStepRun?: boolean;
-  /** Opens what Dhvani learned from the user's corrections, and teaches it this script. */
-  onOpenLearned: () => void;
-  /** The script translations into this language are written like, by name; null for none. */
-  sampleName?: string | null;
-  /** Opens the Sample script window; omitted hides its row. */
-  onOpenSamples?: () => void;
   /** The Translate card's "Fit to the voice's speed", the same setting here. */
   fit?: FitToVoiceProps;
 }
@@ -41,7 +37,8 @@ export function ReviewTranslationPanel({
   onClose,
   scriptIsCustom,
   translationStyleName,
-  onChangeStyle,
+  styleNote,
+  onOpenStyle,
   targetLanguage,
   languages,
   onTargetLanguageChange,
@@ -52,32 +49,11 @@ export function ReviewTranslationPanel({
   onPasteScript,
   onOpenThreeStep,
   hasThreeStepRun = false,
-  onOpenLearned,
-  sampleName = null,
-  onOpenSamples,
   fit,
 }: ReviewTranslationPanelProps) {
   const languageId = useId();
   const modeId = useId();
   const [mode, setMode] = useState<TranslationMode>('natural');
-  // What was learned in this language, read each time the panel opens.
-  const [learned, setLearned] = useState<Learned | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    setLearned(null);
-    fetchLearned(targetLanguage, { signal: controller.signal })
-      .then((answer) => !controller.signal.aborted && setLearned(answer))
-      .catch(() => {});
-    return () => controller.abort();
-  }, [open, targetLanguage]);
-  const learnedLine = !learned
-    ? 'Your corrections, used in the next translation'
-    : learned.proposals.length
-      ? `${learned.proposals.length} ${learned.proposals.length === 1 ? 'word' : 'words'} to answer · ${learned.pairs.length} sentences`
-      : learned.pairs.length
-        ? `${learned.pairs.length} ${targetLanguage} ${learned.pairs.length === 1 ? 'sentence' : 'sentences'}${learned.on ? '' : ' · off'}`
-        : 'Teach it the lines you corrected here';
 
   return (
     <CenteredPanel open={open} onClose={onClose} label="Script and translation" className="max-w-[28rem] gap-3.5 p-4 sm:p-5">
@@ -100,37 +76,9 @@ export function ReviewTranslationPanel({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-semibold text-slate-100">{translationStyleName}</span>
-          <span className="block text-[12.5px] text-slate-400">Translation style</span>
+          <span className="block truncate text-[12.5px] text-slate-400">{styleNote || 'Translation style'}</span>
         </span>
-        <button type="button" onClick={onChangeStyle} disabled={isTranslating} className={`${toolSecondaryButton} h-7! px-2.5! text-[12px]!`}>
-          Change
-        </button>
-      </div>
-
-      {onOpenSamples && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-edge bg-slate-950/60 p-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
-            <FileText className="h-4 w-4" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-semibold text-slate-100">Sample script</span>
-            <span className="block truncate text-[12.5px] text-slate-400">{sampleName ? `Written like ${sampleName}` : `None · a ${targetLanguage} script to write like`}</span>
-          </span>
-          <button type="button" onClick={onOpenSamples} disabled={isTranslating} className={`${toolSecondaryButton} h-7! px-2.5! text-[12px]!`} aria-label="Open the sample script window">
-            Open
-          </button>
-        </div>
-      )}
-
-      <div className="flex items-center gap-2.5 rounded-xl border border-edge bg-slate-950/60 p-2.5">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-300">
-          <GraduationCap className="h-4 w-4" aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[14px] font-semibold text-slate-100">Learned from your scripts</span>
-          <span className="block truncate text-[12.5px] text-slate-400">{learnedLine}</span>
-        </span>
-        <button type="button" onClick={onOpenLearned} className={`${toolSecondaryButton} h-7! px-2.5! text-[12px]!`}>
+        <button type="button" onClick={onOpenStyle} disabled={isTranslating} aria-label="Open the translation style" className={`${toolSecondaryButton} h-7! px-2.5! text-[12px]!`}>
           Open
         </button>
       </div>

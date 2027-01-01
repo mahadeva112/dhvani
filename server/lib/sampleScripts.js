@@ -6,7 +6,10 @@
  *
  * Several are kept for each language and one of them is in use, or none. All
  * of it is one file in the config folder, beside learned-lines.json, so
- * Review, Dub many and AI apps write alike. Until `openSampleScripts` names
+ * Review, Dub many and AI apps write alike. An own translation style
+ * (ownStyles.js) keeps its sample here too, under its id in place of the
+ * language's name: wherever a function takes a `book`, it is either. Until
+ * `openSampleScripts` names
  * the file, nothing is kept or used, so tests and benches never see the
  * user's.
  */
@@ -15,6 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { ApiError } from '../errors.js';
 import { logger } from '../logger.js';
+import { bookFor, styleKey, styleSays } from './ownStyles.js';
 import { ownScriptShare } from './scriptLetters.js';
 
 /** Samples kept per language. */
@@ -75,9 +79,13 @@ const change = (language, edit) => {
   const data = structuredClone(read());
   const key = languageKey(language);
   data.languages[key] = edit(clean(data.languages[key]));
+  put(data);
+};
+
+/** Written aside and renamed, so a stop halfway never leaves half a file. */
+const put = (data) => {
   if (!file) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  // Written aside and renamed, so a stop halfway never leaves half a file.
   const temporary = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temporary, JSON.stringify(data));
   fs.renameSync(temporary, file);
@@ -102,7 +110,7 @@ const tidy = (text) =>
     .trim();
 
 /** Keeps a script as a sample and puts it in use. The same script again is only put in use. */
-export const addSample = (language, { name = '', text = '', now = Date.now() } = {}) => {
+export const addSample = (language, { name = '', text = '', now = Date.now(), book = language } = {}) => {
   const script = tidy(text);
   const refuse = (message, code) => {
     throw new ApiError(message, { status: 400, code });
@@ -110,12 +118,12 @@ export const addSample = (language, { name = '', text = '', now = Date.now() } =
   if (!/\p{L}/u.test(script)) refuse('There is no text in this sample.', 'empty_sample');
   if (script.length > MAX_SAMPLE_CHARS) refuse('This script is too long for a sample. A few pages of it are enough.', 'sample_too_long');
   if (ownScriptShare(script, language) < 0.5) refuse(`This is not written in ${languageKey(language)}. A sample has to be in the language you dub into.`, 'sample_wrong_language');
-  const { samples } = clean(read().languages[languageKey(language)]);
+  const { samples } = clean(read().languages[languageKey(book)]);
   const same = samples.find((s) => s.text === script);
   if (!same && samples.length >= MAX_SAMPLES) refuse(`${MAX_SAMPLES} samples are kept already. Delete one first.`, 'too_many_samples');
   const id = same?.id ?? crypto.randomUUID();
   const called = String(name).replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || script.split(/\s+/).slice(0, 4).join(' ').slice(0, MAX_NAME);
-  change(language, (entry) => ({ samples: same ? entry.samples : [...entry.samples, { id, name: called, text: script, at: now }], chosen: id }));
+  change(book, (entry) => ({ samples: same ? entry.samples : [...entry.samples, { id, name: called, text: script, at: now }], chosen: id }));
   return id;
 };
 
@@ -130,17 +138,35 @@ export const chooseSample = (language, id) => {
 export const removeSample = (language, id) =>
   change(language, (entry) => ({ samples: entry.samples.filter((s) => s.id !== id), chosen: entry.chosen === id ? null : entry.chosen }));
 
-const inUse = (language) => {
-  const { samples, chosen } = clean(read().languages[languageKey(language)]);
+/** The sample a book has in use, or null. */
+export const sampleOf = (book) => {
+  const { samples, chosen } = clean(read().languages[languageKey(book)]);
   return samples.find((s) => s.id === chosen) ?? null;
 };
+const inUse = (language) => sampleOf(bookFor(language));
 
-/** The sample in use, by id, or null: a translation made with another one is not carried on from. */
-export const sampleKey = (language) => inUse(language)?.id ?? null;
+/** Every sample of a book and the one in use, and a book put back as it was. */
+export const readSamples = (book) => clean(read().languages[languageKey(book)]);
+export const writeSamples = (book, entry) =>
+  change(book, () => {
+    const { samples, chosen } = clean(entry ?? {});
+    return { samples: samples.slice(-MAX_SAMPLES).map(({ id, name, text, at }) => ({ id, name: name.slice(0, MAX_NAME), text: text.slice(0, MAX_SAMPLE_CHARS), at: Number(at) || Date.now() })), chosen };
+  });
 
-/** Whether the sample in use says `word`: the user's own script does, so it is no word to avoid. */
+/** Takes a book out whole, with every sample in it. */
+export const removeSamples = (book) => {
+  const data = read();
+  if (!(languageKey(book) in data.languages)) return;
+  const { [languageKey(book)]: _out, ...languages } = data.languages;
+  put({ ...data, languages });
+};
+
+/** The own style and the sample in use, by id, or null: a translation made with others is not carried on from. */
+export const sampleKey = (language) => [styleKey(language), inUse(language)?.id].filter(Boolean).join(' ') || null;
+
+/** Whether the sample in use, or a rule of the own style, says `word`: the user writes it themselves, so it is no word to avoid. */
 export const sampleSays = (language) => {
-  const text = inUse(language)?.text;
+  const text = [inUse(language)?.text, styleSays(language)].filter(Boolean).join('\n');
   if (!text) return () => false;
   const words = new Set(text.split(/[^\p{L}\p{M}\p{N}\u200C\u200D]+/u));
   return (word) => words.has(String(word).normalize('NFC'));

@@ -68,7 +68,7 @@ import {
   type SmallerHeight,
 } from './services/smallerVideo';
 import { PhoneticKeyboardModal } from './components/PhoneticKeyboardModal';
-import { TranslationPromptModal } from './components/TranslationPromptModal';
+import { TranslationStyleWindow } from './components/TranslationStyleWindow';
 import { VoiceChangerModal } from './components/VoiceChangerModal';
 import { TextToSpeechModal } from './components/TextToSpeechModal';
 import { PauseSensitivityModal } from './components/PauseSensitivityModal';
@@ -84,6 +84,9 @@ import {
   TranslationPromptPreset,
 } from './services/translationPromptPresets';
 import { promptStyleName } from './services/savedTranslationPrompts';
+import { StyleAsk } from './components/style/StyleAsk';
+import { STYLES_CHANGED_EVENT, bookOf, fetchStyles, isOwnStyle, onOpenStyleWindow, ownStyleName, type StyleTab } from './services/ownStyles';
+import { keepStyleChoice, styleChoiceFor, wordsToSend } from './services/styleChoice';
 
 import {
   analyzeAudio,
@@ -1056,7 +1059,9 @@ export default function App() {
       // ignore storage errors
     }
   }, []);
-  const [isPromptModalOpen, setIsPromptModalOpen] = useState<boolean>(false);
+  /** The Translation style window, on the tab it was opened on. */
+  const [styleWindow, setStyleWindow] = useState<StyleTab | null>(null);
+  useEffect(() => onOpenStyleWindow(setStyleWindow), []);
   const [isVoiceChangerOpen, setIsVoiceChangerOpen] = useState<boolean>(false);
   /** A voice-over recorded in Video edit, sent to the Voice changer: who takes it back. */
   const [voiceChangeTake, setVoiceChangeTake] = useState<{ file: File; onDone: (file: File) => void } | null>(null);
@@ -1078,6 +1083,16 @@ export default function App() {
   });
   const [promptPresetId, setPromptPresetId] = useState<string>(savedPromptChoice.presetId);
   const [customPrompt, setCustomPrompt] = useState<string>(savedPromptChoice.prompt);
+
+  /** The style a new project in `language` starts with: the user's own one last used for it, else the app-wide choice. */
+  const newStyle = (language: string) => {
+    const choice = styleChoiceFor(language, { presetId: promptPresetId, prompt: customPrompt });
+    return { promptPresetId: choice.presetId, customPrompt: choice.prompt };
+  };
+  /** The style a project is written in. One made by Dub many or an AI app has none set: it takes its language's. */
+  const styleOf = (job: BatchJob | null): { promptPresetId: string; customPrompt: string } =>
+    job?.promptPresetId ? { promptPresetId: job.promptPresetId, customPrompt: job.customPrompt || customPrompt } : newStyle(job?.language || selectedLanguage);
+  const [, setStylePicked] = useState(0);
 
   // Speech synthesis runs on ElevenLabs; it is the only engine.
   const [elApiKey, setElApiKey] = useState<string>(() => {
@@ -1788,8 +1803,24 @@ export default function App() {
   );
 
   /** What the app knows of how the user works, at work in the open project (Tools and settings › Memory). */
+  // The names of the user's own styles in the project's language: every place that names its style is drawn again when they come.
+  const projectStyle = styleOf(activeJob);
+  const [, setStyleShown] = useState<string | null>(null);
+  useEffect(() => {
+    // The name alone: the same one again draws nothing.
+    const changed = () => setStyleShown(ownStyleName(projectStyle.promptPresetId, activeJob?.language || selectedLanguage));
+    changed();
+    window.addEventListener(STYLES_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(STYLES_CHANGED_EVENT, changed);
+  }, [projectStyle.promptPresetId, activeJob?.language, selectedLanguage]);
+  useEffect(() => {
+    // An older backend has no own styles: the app works without.
+    void fetchStyles(activeJob?.language || selectedLanguage).catch(() => {});
+  }, [activeJob?.language, selectedLanguage]);
+
   const appMemory = useAppMemory({
     job: activeJob,
+    style: projectStyle.promptPresetId,
     language: selectedLanguage,
     voices: availableVoices,
     mainVoice: elVoiceId,
@@ -1889,7 +1920,10 @@ export default function App() {
       }
       if (!activeJob) return;
       const previous = activeJob.language || selectedLanguage;
-      updateJob(activeJob.id, { language: newLang });
+      // An own style is of one language: the project takes the style last used for the new one.
+      const wasOwn = isOwnStyle(styleOf(activeJob).promptPresetId);
+      const then = newStyle(newLang);
+      updateJob(activeJob.id, { language: newLang, ...(previous !== newLang && (wasOwn || isOwnStyle(then.promptPresetId)) && then) });
       // A transcript still waiting for a choice is only retargeted: the user picks translate or their own script after this.
       if (activeJob.targetSource === 'pending' || previous === newLang) return;
       const hasLines = activeJob.segments?.some((seg) => (seg.textTarget || (seg as any).targetText || '').trim());
@@ -1901,18 +1935,23 @@ export default function App() {
             : `The lines are in ${previous}, and the dub language is now ${newLang}. Re-translate from the Translation panel to translate them; nothing has changed yet.`,
       });
     },
-    [activeJob, selectedLanguage, updateJob]
+    [activeJob, selectedLanguage, updateJob, promptPresetId, customPrompt]
   );
 
   // Custom Translation Prompt Handlers
   const handleUpdateTranslationPrompt = useCallback(
     (newPrompt: string, newPresetId: string) => {
-      setCustomPrompt(newPrompt);
-      setPromptPresetId(newPresetId);
-      try {
-        localStorage.setItem('dhvani_custom_prompt', newPrompt);
-        localStorage.setItem('dhvani_prompt_preset_id', newPresetId);
-      } catch {}
+      keepStyleChoice(activeJob?.language || selectedLanguage, newPresetId);
+      setStylePicked((n) => n + 1);
+      // An own style is for its language alone: what the other languages use stays.
+      if (!isOwnStyle(newPresetId)) {
+        setCustomPrompt(newPrompt);
+        setPromptPresetId(newPresetId);
+        try {
+          localStorage.setItem('dhvani_custom_prompt', newPrompt);
+          localStorage.setItem('dhvani_prompt_preset_id', newPresetId);
+        } catch {}
+      }
       if (activeJob) {
         updateJob(activeJob.id, {
           customPrompt: newPrompt,
@@ -1920,14 +1959,17 @@ export default function App() {
         });
       }
     },
-    [activeJob, updateJob]
+    [activeJob, updateJob, selectedLanguage]
   );
 
   // Re-translate all existing dialogue segments with custom prompt
   const handleRetranslateWithPrompt = useCallback(
     async (overridePrompt?: string, { fast = false, natural = false, pausesAfter = false, threeStep = false }: TranslationModeOptions = {}) => {
       if (!activeJob || !activeJob.segments || activeJob.segments.length === 0) return;
-      const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
+      const style = styleOf(activeJob);
+      const own = ownStyleName(style.promptPresetId, activeJob.language || selectedLanguage) !== null;
+      // Beside an own style only what is asked for on top of it is sent, and the project keeps its own words.
+      const promptToUse = wordsToSend(style.promptPresetId, activeJob.language || selectedLanguage, style.customPrompt, overridePrompt);
       const signal = startTranslating(activeJob.id);
       const jobId = activeJob.id;
       let runId: string | null = null;
@@ -1937,7 +1979,7 @@ export default function App() {
         // its result is asked for instead of paying for it again. Never one started by this page:
         // that one was replaced or stopped. The backend keeps a finished one for 30 minutes.
         const mode = natural ? (pausesAfter ? 'flow' : 'natural') : fast ? 'fast' : threeStep ? 'threeStep' : 'full';
-        const promptKey = textKey(promptToUse);
+        const promptKey = textKey(own ? `${style.promptPresetId}\n${promptToUse}` : promptToUse);
         // Dub only part: only its cues are translated; the rest keep their words as they are.
         const toTranslate = cuesInPart(activeJob.segments, activeJob.dubPart);
         const lost = activeJob.translationRun;
@@ -1993,7 +2035,7 @@ export default function App() {
           segments: translatedSegments,
           reviewHistory: startReviewHistory(translatedSegments, BASE_LABELS.translation),
           script: newScript,
-          customPrompt: promptToUse,
+          ...(own ? style : { customPrompt: promptToUse }),
           targetSource: 'translated',
           translatedSrt,
           translationWarning: untranslatedWarning(untranslatedCueIds.length),
@@ -2022,7 +2064,7 @@ export default function App() {
         stopTranslating(activeJob.id, signal);
       }
     },
-    [activeJob, customPrompt, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationRates]
+    [activeJob, customPrompt, promptPresetId, selectedLanguage, updateJob, updateJobWith, fitTranslationToVoice, translationRates]
   );
 
   /**
@@ -2042,13 +2084,16 @@ export default function App() {
     const signal = startTranslating(activeJob.id);
     try {
       const targetLang = activeJob.language || selectedLanguage;
-      const promptKey = textKey(activeJob.customPrompt || customPrompt);
+      const style = styleOf(activeJob);
+      const own = ownStyleName(style.promptPresetId, targetLang) !== null;
+      const promptToUse = wordsToSend(style.promptPresetId, targetLang, style.customPrompt);
+      const promptKey = textKey(own ? `${style.promptPresetId}\n${promptToUse}` : promptToUse);
       const rates = translationRates(targetLang, activeJob.cast, activeJob.segments);
       const kept = activeJob.translationTerms;
       const { segments: done, untranslatedCueIds, doubts } = await retranslateCues(missing, {
         sourceLanguage: activeJob.detectedLanguage || activeJob.sourceLanguage,
         targetLanguage: targetLang,
-        customPrompt: activeJob.customPrompt || customPrompt,
+        customPrompt: promptToUse,
         ...(fitTranslationToVoice && rates.main && { voiceRate: rates.main }),
         ...(fitTranslationToVoice && { speakerRates: rates.speakers }),
         partial: true,
@@ -2086,7 +2131,7 @@ export default function App() {
     } finally {
       stopTranslating(activeJob.id, signal);
     }
-  }, [activeJob, customPrompt, selectedLanguage, updateJob, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]);
+  }, [activeJob, customPrompt, promptPresetId, selectedLanguage, updateJob, fitTranslationToVoice, voiceRate.rate, voiceRates.speakers]);
 
   /**
    * The transcript's "Translate" choice. The only place a waiting transcript
@@ -2259,7 +2304,7 @@ export default function App() {
   const handleRetranscribeAudio = useCallback(
     async (overridePrompt?: string) => {
       if (!activeJob || !activeJob.file) return;
-      const promptToUse = overridePrompt !== undefined ? overridePrompt : (activeJob.customPrompt || customPrompt);
+      const promptToUse = overridePrompt !== undefined ? overridePrompt : styleOf(activeJob).customPrompt;
       try {
         const targetLang = activeJob.language || selectedLanguage;
         const result = await runTranscription(activeJob.id, activeJob.file);
@@ -3716,8 +3761,7 @@ export default function App() {
         manualDuration: '',
         expression: 'Warm, conversational studio tone',
         pronunciations: [],
-        customPrompt,
-        promptPresetId,
+        ...newStyle(extra?.language || selectedLanguage),
         history: { past: [], future: [] },
         audioMetadata: null,
         audioBuffer: null,
@@ -8027,7 +8071,7 @@ export default function App() {
         const [job] = (await handleAddFilesToQueue([file])) || [];
         if (!job) throw new Error('Dhvani could not open that file.');
         const language = typeof args.dubLanguage === 'string' ? args.dubLanguage.trim() : '';
-        updateJob(job.id, { agent: { client, jobId: 'import' }, ...(language ? { language } : {}) });
+        updateJob(job.id, { agent: { client, jobId: 'import' }, ...(language ? { language, ...newStyle(language) } : {}) });
         if (video) {
           await saveReviewVideo(job.id, video);
           aiHasVideoRef.current.add(job.id);
@@ -9346,8 +9390,7 @@ export default function App() {
         manualDuration: '',
         expression: 'Warm, conversational studio tone',
         pronunciations: [],
-        customPrompt,
-        promptPresetId,
+        ...newStyle(selectedLanguage),
         history: { past: [], future: [] },
         audioMetadata: null,
         audioBuffer: newAudioBuffer,
@@ -9809,7 +9852,21 @@ export default function App() {
           }}
         />
       )}
-      <ExportFrame />
+      <ExportFrame
+        after={
+          activeJob?.segments?.length && activeJob.targetSource !== 'pending' ? (
+            <StyleAsk
+              key={activeJob.id}
+              projectId={activeJob.id}
+              projectName={projectName(activeJob)}
+              language={activeJob.language || selectedLanguage}
+              book={bookOf(projectStyle.promptPresetId, activeJob.language || selectedLanguage)}
+              styleName={ownStyleName(projectStyle.promptPresetId, activeJob.language || selectedLanguage)}
+              job={activeJob}
+            />
+          ) : null
+        }
+      />
       <BatchDubWindow
         voices={availableVoices}
         voicesLoading={!voicesSettled}
@@ -10014,7 +10071,7 @@ export default function App() {
             ? `Cartesia ${cartesiaModelName}`
             : elModels.find((m) => m.model_id === elModelId)?.name || elModelId
         }
-        translationStyleName={promptStyleName(activeJob?.promptPresetId || promptPresetId)}
+        translationStyleName={promptStyleName(projectStyle.promptPresetId, activeJob?.language || selectedLanguage)}
         voiceName={
           availableVoices.find((voice) => voice.voice_id === elVoiceId)?.name ??
           POPULAR_ELEVENLABS_VOICES.find((voice) => voice.id === elVoiceId)?.name ??
@@ -10029,7 +10086,7 @@ export default function App() {
         onOpenApiSettings={
           backendSettings?.canSaveKeys ? () => setIsApiSettingsOpen(true) : undefined
         }
-        onOpenCustomPrompt={() => setIsPromptModalOpen(true)}
+        onOpenCustomPrompt={() => setStyleWindow('rules')}
         onOpenCompareTranslations={activeJob?.elevenTranslation?.lines ? () => setCompareOpen(true) : undefined}
         onOpenPhoneticKeyboard={() => {
           setKeyboardActiveSegment(activeJob?.segments?.[0] || null);
@@ -10305,11 +10362,9 @@ export default function App() {
           onDownloadSrt={handleDownloadMasterSrt}
           onDownloadScript={handleDownloadMasterScript}
           onUpdateJobFields={(patch) => activeJob && updateJob(activeJob.id, patch)}
-          customPrompt={activeJob?.customPrompt || customPrompt}
-          promptPresetId={activeJob?.promptPresetId || promptPresetId}
-          onUpdateTranslationPrompt={handleUpdateTranslationPrompt}
+          customPrompt={projectStyle.customPrompt}
+          promptPresetId={projectStyle.promptPresetId}
           onRetranslateSegments={handleRetranslateWithPrompt}
-          onRetranscribeAudio={handleRetranscribeAudio}
           onTranslateTranscript={handleTranslateTranscript}
           elevenTranslationCard={
             // Off in API settings → the card stays hidden, unless a run on this job already started.
@@ -10344,7 +10399,6 @@ export default function App() {
           translationProgress={translationProgress}
           isTranslatingLanguage={isTranslatingLanguage}
           onCancelTranslation={activeJob ? () => cancelTranslation(activeJob.id) : undefined}
-          onOpenPromptModal={() => setIsPromptModalOpen(true)}
           onOpenVoiceChanger={() => setIsVoiceChangerOpen(true)}
           onChangeTimelines={(change, label, buffers) => {
             if (!activeJob) return;
@@ -10449,23 +10503,29 @@ export default function App() {
         onGenerated={refreshQuota}
       />
 
-      {/* Custom Translation Prompt Modal */}
-      <TranslationPromptModal
-        isOpen={isPromptModalOpen}
-        onClose={() => setIsPromptModalOpen(false)}
-        currentPrompt={activeJob?.customPrompt || customPrompt}
-        currentPresetId={activeJob?.promptPresetId || promptPresetId}
-        targetLanguage={activeJob?.language || selectedLanguage}
-        hasActiveSegments={!!(activeJob?.segments && activeJob.segments.length > 0)}
-        hasAudioFile={!!activeJob?.file}
-        onSavePrompt={handleUpdateTranslationPrompt}
-        onRetranslateSegments={handleRetranslateWithPrompt}
-        onRetranscribeAudio={handleRetranscribeAudio}
-        isTranslating={isTranslatingLanguage}
-        translationPreview={translationProgress?.preview}
-        segmentCount={activeJob?.segments?.length || 0}
-        audioDuration={activeJob?.audioBuffer?.duration || 0}
-      />
+      {/* How translations are written: styles, samples, and what was learned from the user's scripts */}
+      {styleWindow && (
+        <TranslationStyleWindow
+          key={styleWindow}
+          tab={styleWindow}
+          onClose={() => setStyleWindow(null)}
+          currentPrompt={projectStyle.customPrompt}
+          currentPresetId={projectStyle.promptPresetId}
+          targetLanguage={activeJob?.language || selectedLanguage}
+          languages={DEFAULT_LANGUAGES}
+          projects={queue}
+          openId={activeJob?.id}
+          teaches={activeJob?.segments?.length && activeJob.targetSource !== 'pending' && !isTranslatingLanguage ? activeJob : null}
+          projectName={activeJob ? projectName(activeJob) : ''}
+          onSavePrompt={handleUpdateTranslationPrompt}
+          onRetranslateSegments={handleRetranslateWithPrompt}
+          onRetranscribeAudio={activeJob?.file ? handleRetranscribeAudio : undefined}
+          isTranslating={isTranslatingLanguage}
+          translationPreview={translationProgress?.preview}
+          segmentCount={activeJob?.segments?.length || 0}
+          audioDuration={activeJob?.audioBuffer?.duration || 0}
+        />
+      )}
 
       {/* Indic Phonetic Keyboard Modal */}
       <PhoneticKeyboardModal

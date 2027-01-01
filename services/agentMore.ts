@@ -27,6 +27,7 @@ import { normalizeCutFx } from './cutFx';
 import { isEditOnly } from './editOnly';
 import type { ExportMakers } from './exportPlace';
 import { checkGrammar } from './grammarCheck';
+import { bookOf, ownStyleName } from './ownStyles';
 import { checkScript, fetchLearned, forgetLine, learnScript, scriptToTeach, setLearnedUse, settleWord } from './learnedLines';
 import { withTakeWords } from './lineVoice';
 import { changeMemory, loadMemory, memoryNow, understand, type MemoryItem } from './memory';
@@ -1049,24 +1050,26 @@ const learned = async (m: AiMore) => {
   const action = str(m.args.action) || 'read';
   const job = m.args.projectId || !str(m.args.language) ? m.projectFor(m.args.projectId) : null;
   const language = str(m.args.language) || m.languageOf(job!);
-  const state = (l: Awaited<ReturnType<typeof fetchLearned>>) => ({ language: l.language, on: l.on, words: l.words, waitingForAYes: l.proposals, lines: l.pairs.length, last: l.pairs.slice(-50).map(({ id, english, line, was }) => ({ id, english, line, ...(was && { was }) })) });
-  if (action === 'read') return state(await fetchLearned(language));
+  // A project written in one of the user's own styles teaches that style.
+  const book = job ? bookOf(job.promptPresetId, language) : language;
+  const state = (l: Awaited<ReturnType<typeof fetchLearned>>) => ({ language: l.language, ...(book !== language && { style: ownStyleName(book) }), on: l.on, words: l.words, waitingForAYes: l.proposals, lines: l.pairs.length, last: l.pairs.slice(-50).map(({ id, english, line, was }) => ({ id, english, line, ...(was && { was }) })) });
+  if (action === 'read') return state(await fetchLearned(language, { book }));
   if (action === 'check' || action === 'learn') {
     if (!job) throw new Error('Give projectId: the project whose script teaches.');
     const script = scriptToTeach(job.segments ?? [], job);
-    if (action === 'check') return checkScript(language, script);
-    const done = await learnScript(language, script, projectName(job));
+    if (action === 'check') return checkScript(language, script, { book });
+    const done = await learnScript(language, script, projectName(job), book);
     return { added: done.added, ...state(done) };
   }
   if (action === 'use') {
     if (typeof m.args.on !== 'boolean') throw new Error('Give on: true or false.');
-    return state(await setLearnedUse(language, m.args.on));
+    return state(await setLearnedUse(language, m.args.on, book));
   }
-  if (action === 'forget') return state(await forgetLine(language, String(m.args.lineId ?? '')));
+  if (action === 'forget') return state(await forgetLine(language, String(m.args.lineId ?? ''), book));
   if (action === 'word') {
     const [word, say] = [str(m.args.word), str(m.args.say)];
     if (!word || !say || typeof m.args.accept !== 'boolean') throw new Error('Give word, say (as listed in waitingForAYes) and accept.');
-    return state(await settleWord(language, { word, say }, m.args.accept));
+    return state(await settleWord(language, { word, say }, m.args.accept, book));
   }
   throw new Error('action is read, check, learn, use, forget or word.');
 };

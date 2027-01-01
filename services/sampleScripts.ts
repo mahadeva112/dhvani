@@ -19,23 +19,28 @@ export interface SampleScript {
 
 export interface Samples {
   language: string;
+  /** Whose samples these are: the language's, or one of the user's own styles (its id). */
+  book: string;
   /** The one translations are written like, or null for none. */
   chosen: string | null;
   samples: SampleScript[];
 }
 
-export const fetchSamples = (language: string, options: RequestOptions = {}) =>
-  apiGet<Samples>(`/translation/samples?language=${encodeURIComponent(language)}`, options);
+/** Every call is about the language's samples, or with `book` about those of an own style (services/ownStyles.ts). */
+const body = (language: string, book: string, rest: object) => ({ body: { language, ...(book !== language && { book }), ...rest } });
+
+export const fetchSamples = (language: string, { book = language, ...options }: RequestOptions & { book?: string } = {}) =>
+  apiGet<Samples>(`/translation/samples?language=${encodeURIComponent(language)}${book !== language ? `&book=${encodeURIComponent(book)}` : ''}`, options);
 
 /** Keeps a script and puts it in use. */
-export const addSample = (language: string, sample: { name: string; text: string }) =>
-  apiJson<Samples>('/translation/samples', { body: { language, ...sample } });
+export const addSample = (language: string, sample: { name: string; text: string }, book = language) =>
+  apiJson<Samples>('/translation/samples', body(language, book, sample));
 
-export const chooseSample = (language: string, id: string | null) =>
-  apiJson<Samples>('/translation/samples/use', { body: { language, id } });
+export const chooseSample = (language: string, id: string | null, book = language) =>
+  apiJson<Samples>('/translation/samples/use', body(language, book, { id }));
 
-export const removeSample = (language: string, id: string) =>
-  apiJson<Samples>('/translation/samples/remove', { body: { language, id } });
+export const removeSample = (language: string, id: string, book = language) =>
+  apiJson<Samples>('/translation/samples/remove', body(language, book, { id }));
 
 export const sampleInUse = (samples: Samples | null) => samples?.samples.find((s) => s.id === samples.chosen) ?? null;
 
