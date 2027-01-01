@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.16',
+    changes: [
+      'The dub track is calm with several speakers: one line says "280 Clips · 5 speakers". Click it for the list, with each speaker\'s full name, number of lines, solo and mute.',
+      'Mute or solo a speaker and that line says so, so you can see why a voice is not heard.',
+      'Ctrl + F in Audio edit shows the video in full screen, with the dub\'s line on it. Ctrl + F or Esc goes back.',
+      'In Audio edit the list of lines and the Mixer now start closed, so the tracks have more room. This update closes them once; open them with Lines and Mixer at the top and they stay open.',
+    ],
+  },
+  {
     version: '1.7.15',
     changes: [
       'Trim right at a cut, as in DaVinci Resolve. After a split, drag just left of the cut to trim the part before it, just right of it to trim the part after, and the cut itself to move it. On the dub, sounds and video clips.',
