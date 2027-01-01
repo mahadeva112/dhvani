@@ -1,9 +1,10 @@
+import { flushSync } from 'react-dom';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, Captions, Check, ExternalLink, ListVideo, RefreshCw, SlidersVertical, Video } from 'lucide-react';
+import { AudioLines, Captions, Check, ExternalLink, ListVideo, Maximize, Minimize, RefreshCw, SlidersVertical, Video } from 'lucide-react';
 import { ReviewPicture, type ReviewClock, type ReviewVideo } from './ReviewVideoPanel';
 import { useLiveFrame } from './useLiveTime';
 import { useWindowRows } from './useWindowRows';
-import { FLOOR_DB, START_PANELS, lineBegun, lineSaid, meterFill, readPanels, topHeight, type AudioEditLine, type AudioEditPanelsState } from '../services/audioEditPanels';
+import { FLOOR_DB, START_PANELS, lineBegun, lineSaid, meterFill, openingPanels, topHeight, type AudioEditLine, type AudioEditPanelsState } from '../services/audioEditPanels';
 
 /**
  * Audio edit's panels (Mock 1 + Mixer, 2026-12-26, docs/audio-edit-davinci-mock.html): over the timeline the
@@ -11,11 +12,13 @@ import { FLOOR_DB, START_PANELS, lineBegun, lineSaid, meterFill, readPanels, top
  * Each is shown or put away from the row at the top, as DaVinci's; what is open, and how the height is shared,
  * is kept on this computer.
  */
-const PANELS_KEY = 'dhvani.audioEdit.panels.v1';
+const PANELS_KEY = 'dhvani.audioEdit.panels.v2';
+/** Kept until the list of lines started put away. */
+const PANELS_BEFORE_KEY = 'dhvani.audioEdit.panels.v1';
 export const useAudioEditPanels = () => {
   const [panels, setPanels] = useState<AudioEditPanelsState>(() => {
     try {
-      return readPanels(localStorage.getItem(PANELS_KEY));
+      return openingPanels(localStorage.getItem(PANELS_KEY), localStorage.getItem(PANELS_BEFORE_KEY));
     } catch {
       return { ...START_PANELS };
     }
@@ -29,6 +32,48 @@ export const useAudioEditPanels = () => {
   }, [panels]);
   const change = useCallback((patch: Partial<AudioEditPanelsState>) => setPanels((was) => ({ ...was, ...patch })), []);
   return { panels, change };
+};
+
+/**
+ * Ctrl + F in Audio edit, as in Video edit: the video in full screen, and back. Put away, or out in a window of
+ * its own, it shows for as long as it is full (`asked`); with no video, Audio edit itself fills the screen.
+ */
+export const useAudioEditFullscreen = (on: boolean, hasVideo: boolean) => {
+  const stageRef = useRef<HTMLElement>(null);
+  const [asked, setAsked] = useState(false);
+  const [full, setFull] = useState(false);
+  const toggle = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) return await document.exitFullscreen();
+      if (hasVideo) flushSync(() => setAsked(true));
+      await (hasVideo ? stageRef.current : document.documentElement)?.requestFullscreen();
+    } catch {
+      setAsked(false);
+    }
+  }, [hasVideo]);
+  useEffect(() => {
+    const changed = () => {
+      setFull(Boolean(stageRef.current) && document.fullscreenElement === stageRef.current);
+      if (!document.fullscreenElement) setAsked(false);
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (e: KeyboardEvent) => {
+      const escape = e.key === 'Escape' && Boolean(document.fullscreenElement) && document.fullscreenElement === stageRef.current;
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f';
+      // A window over the page keeps its own keys: Sync settings finds with Ctrl + F.
+      if ((!escape && !shortcut) || (shortcut && document.querySelector('[aria-modal="true"]'))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) void toggle();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [on, toggle]);
+  return { stageRef, asked, full, toggle };
 };
 
 /** The least the page takes, however short the window. */
@@ -346,7 +391,11 @@ export const AudioEditVideo: React.FC<{
   onOut: () => void;
   onReplace: () => void;
   onTogglePlay: () => void;
-}> = ({ video, picture, time, lines, height, alone, words, onWords, onOut, onReplace, onTogglePlay }) => {
+  /** Full screen (useAudioEditFullscreen): the picture's own element, and whether it fills the screen. */
+  stageRef: React.RefObject<HTMLElement | null>;
+  full: boolean;
+  onFull: () => void;
+}> = ({ video, picture, time, lines, height, alone, words, onWords, onOut, onReplace, onTogglePlay, stageRef, full, onFull }) => {
   const [aspect, setAspect] = useState(16 / 9);
   const [said, setSaid] = useState(-1);
   useLiveFrame(time.currentTime, time.isPlaying, time.getLiveTime, (t) => {
@@ -357,6 +406,7 @@ export const AudioEditVideo: React.FC<{
   const text = words && said >= 0 ? lines[said]?.dub ?? '' : '';
   return (
     <section
+      ref={stageRef}
       aria-label="Video"
       className={`group relative min-h-0 bg-black overflow-hidden ${alone ? 'flex-1 min-w-0' : 'shrink-0 max-w-[46%] border-l border-black/60'}`}
       style={alone ? undefined : { width: Math.max(150, Math.round(height * aspect)) }}
@@ -366,19 +416,34 @@ export const AudioEditVideo: React.FC<{
         <ReviewPicture video={video} {...picture} onAspect={setAspect} className="w-full h-full object-contain" />
       </div>
       {text && (
-        <p className="absolute inset-x-3 bottom-2 text-center pointer-events-none">
-          <span className="inline-block max-w-full rounded bg-black/65 px-2 py-0.5 text-[14px] leading-[21px] text-white line-clamp-3">{text}</span>
+        <p className={`absolute inset-x-3 text-center pointer-events-none ${full ? 'bottom-[6vh]' : 'bottom-2'}`}>
+          <span className={`inline-block rounded bg-black/65 text-white line-clamp-3 ${full ? 'max-w-[80%] px-4 py-1 text-[clamp(20px,3.2vh,40px)] leading-[1.5]' : 'max-w-full px-2 py-0.5 text-[14px] leading-[21px]'}`}>{text}</span>
         </p>
       )}
       <div className="absolute right-1.5 top-1.5 flex gap-0.5 rounded-md bg-black/60 p-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
         <button type="button" aria-pressed={words} onClick={() => onWords(!words)} title={words ? "Take the dub's line off the picture" : "Show the dub's line on the picture"} aria-label="Line on the picture" className={`${button} ${words ? 'bg-white/15' : ''}`}>
           <Captions className="w-4 h-4" />
         </button>
-        <button type="button" onClick={onReplace} title="Another video in its place" aria-label="Replace the video" className={button}>
-          <RefreshCw className="w-3.5 h-3.5" />
-        </button>
-        <button type="button" onClick={onOut} title="The video in a window of its own" aria-label="Video in its own window" className={button}>
-          <ExternalLink className="w-3.5 h-3.5" />
+        {/* Choosing a file and a window of its own both open outside the full screen. */}
+        {!full && (
+          <>
+            <button type="button" onClick={onReplace} title="Another video in its place" aria-label="Replace the video" className={button}>
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+            <button type="button" onClick={onOut} title="The video in a window of its own" aria-label="Video in its own window" className={button}>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          onClick={onFull}
+          title={full ? 'Exit full screen (Ctrl + F or Esc)' : 'Full screen (Ctrl + F)'}
+          aria-label={full ? 'Exit full screen' : 'Full screen'}
+          aria-keyshortcuts="Control+F Meta+F"
+          className={button}
+        >
+          {full ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
         </button>
       </div>
     </section>

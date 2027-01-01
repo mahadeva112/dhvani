@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Select } from './Select';
 import { SpeakerName } from './SpeakerName';
+import { DubSpeakers } from './DubSpeakers';
 import { createPortal } from 'react-dom';
 import {
   AlignStartVertical,
@@ -1346,6 +1347,7 @@ const SHORTCUTS: { title: string; keys: [string, string][] }[] = [
     keys: [
       ['Space', 'Play or pause'],
       ['/', 'Play from the picked line'],
+      ['Ctrl + F', 'The video in full screen, and back'],
       ['Home  End', 'To the start, to the end'],
       ['Alt + ←   Alt + →', 'Back to where you were listening, and forward again'],
     ],
@@ -6735,6 +6737,9 @@ export const SyncEditTimeline: React.FC<{
   // Edit timing counts the Original's lines, drawn there as clips one by one; Video edit keeps its own count (the whole source is one clip there).
   const sourceClipCount = compactVideo ? Math.max(1, chunks.filter((c) => c.original && !c.file).length) : baseReport.units.length;
   const dubClipCount = chunks.filter((c) => !c.file && !c.original).length;
+  /** Lines of each speaker that are heard, for the list on the one Dub track. */
+  const speakerLines = new Map<string, number>();
+  for (const c of chunks) if (!c.file && !c.original && !c.part.muted) speakerLines.set(c.lane, (speakerLines.get(c.lane) ?? 0) + 1);
   /** The padlock on a track's name, as on the picture's tracks. */
   const lockButton = (key: string) => {
     if (!onLockedLanesChange) return undefined;
@@ -7712,36 +7717,21 @@ export const SyncEditTimeline: React.FC<{
                     {lockButton(DUB_LOCK)}
                   </span>
                 )}
-                {/* Video edit (Mock C) shows who speaks only while the pointer is over the head */}
-                <span data-speakers className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  {speakerNames.map((name) => {
-                    const muted = speakerLanes.monitor[name]?.muted ?? false;
-                    const count = chunks.filter((c) => c.lane === name && !c.part.muted).length;
-                    return (
-                      <button
-                        key={name}
-                        type="button"
-                        onClick={() => speakerLanes.onMonitor(name, { muted: !muted })}
-                        title={`${name}: ${count} line${count === 1 ? '' : 's'}. ${muted ? 'Muted: click to hear them' : 'Click to mute their lines'}`}
-                        className={`flex items-center gap-1 rounded px-1 text-[10.5px] hover:bg-slate-800 cursor-default ${muted ? 'text-slate-600 line-through' : 'text-slate-400'}`}
-                      >
-                        <span className="w-2 h-2 rounded-sm shrink-0" style={{ background: speakerLanes.colors[name] ?? '#818cf8', opacity: muted ? 0.35 : 1 }} />
-                        <span className="truncate max-w-[80px]">{name}</span>
-                        <span className="font-mono text-slate-500">{count}</span>
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => pickSpeakerTracks('by')}
-                    title="A track for each speaker, each with its own level, mute and solo"
-                    className="ml-auto rounded px-1 text-[10.5px] text-slate-500 hover:text-slate-200 hover:bg-slate-800 cursor-default"
-                  >
-                    By speaker
-                  </button>
-                </span>
-                {clipsByLine && dubColourSwitch}
-                {clipCountTag(dubClipCount)}
+                {speakerNames.length > 1 ? (
+                  <DubSpeakers
+                    names={speakerNames}
+                    colors={speakerLanes.colors}
+                    monitor={speakerLanes.monitor}
+                    silenced={silencedLanes}
+                    lines={speakerLines}
+                    clips={dubClipCount}
+                    onMonitor={speakerLanes.onMonitor}
+                    onTrackEach={() => pickSpeakerTracks('by')}
+                    foot={clipsByLine ? dubColourSwitch : undefined}
+                  />
+                ) : (
+                  clipCountTag(dubClipCount)
+                )}
               </div>
               <SpeakerLaneHead
                 badge="A2"

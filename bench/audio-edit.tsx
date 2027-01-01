@@ -12,7 +12,7 @@ import '../index.css';
 import { SyncEditTimeline } from '../components/SyncEditTimeline';
 import { TimingLineCard } from '../components/TimingLineCard';
 import { TrackStrip } from '../components/TrackStrip';
-import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditPanels, useFillWindow } from '../components/AudioEditPanels';
+import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditFullscreen, useAudioEditPanels, useFillWindow } from '../components/AudioEditPanels';
 import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { hueOf } from '../components/lineColors';
 import { ProHeader } from '../components/ProHeader';
@@ -44,6 +44,7 @@ const Bench = () => {
   const { panels, change } = useAudioEditPanels();
   const ref = useRef<HTMLElement>(null);
   const height = useFillWindow(ref, true) ?? 700;
+  const videoFull = useAudioEditFullscreen(true, Boolean(video));
   const clip = (id: string, start: number, to: number) => ({ id, start, from: 0, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false });
   const [edits, setEdits] = useState<SyncEdits | null>(
     TRACKS ? { 'audio:a': { audio: { file: 'f', track: 'p' }, parts: [clip('a1', 1, 3), clip('a2', 6, 2)], locked: true }, 'audio:b': { audio: { file: 'f', track: 'p' }, parts: [clip('b1', 10, 3)], locked: true } } : null
@@ -127,7 +128,7 @@ const Bench = () => {
     onSolo: () => setSolo(solo === track ? null : track),
     getPeak: peak(track),
   });
-  const shown = video && panels.video ? { url: `/${video}`, name: 'v.mp4' } : null;
+  const shown = video && (panels.video || videoFull.asked) ? { url: `/${video}`, name: 'v.mp4' } : null;
   const top = topHeight(height, panels.share, tracks);
   const monitorOf = (name: string, patch: object) => setMonitor((m) => ({ ...m, [name]: { ...(m[name] ?? { muted: false, solo: false }), ...patch } }));
   return (
@@ -140,7 +141,7 @@ const Bench = () => {
           <>
             <div className="flex min-h-[100px]" style={{ height: top }}>
               {panels.lines && <AudioEditLines lines={lines} language="Hindi" pickedKey={picked} time={clock} onGo={(key) => setAsk({ key, n: (ask?.n ?? 0) + 1 })} onPlay={(key) => setAsk({ key, n: (ask?.n ?? 0) + 1, play: true })} />}
-              {shown && <AudioEditVideo video={shown} picture={clock} time={clock} lines={lines} height={top} alone={!panels.lines} words={panels.words} onWords={(words) => change({ words })} onOut={() => {}} onReplace={() => {}} onTogglePlay={toggle} />}
+              {shown && <AudioEditVideo video={shown} picture={clock} time={clock} lines={lines} height={top} alone={!panels.lines} words={panels.words} onWords={(words) => change({ words })} onOut={() => {}} onReplace={() => {}} onTogglePlay={toggle} stageRef={videoFull.stageRef} full={videoFull.full} onFull={() => void videoFull.toggle()} />}
               {panels.meters && <AudioEditMeters meters={(['source', 'synth'] as const).map((k) => ({ label: k === 'source' ? 'SRC' : 'Dub', name: k, on: playing && strip(k, '').heard, getPeak: peak(k) }))} />}
             </div>
             <AudioEditSplit page={height} top={top} onShare={(share) => change({ share })} />

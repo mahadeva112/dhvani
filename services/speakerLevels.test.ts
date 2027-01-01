@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSpeakerLevels, silencedSpeakers, withSpeakerLevels } from './speakerLevels.ts';
+import { cleanSpeakerLevels, silencedSpeakers, speakersSaid, withSpeakerLevels } from './speakerLevels.ts';
 import { liveClips } from './liveDubEngine.ts';
 import type { SyncBank } from './syncEditService';
 
@@ -38,4 +38,15 @@ test('the live dub leaves out silenced speakers and plays a new level at once', 
   assert.notEqual(all[1].id, louder[1].id);
   assert.equal(all[0].id, louder[0].id);
   assert.deepEqual(liveClips(bank, null, true, [], new Set(['Ravi'])).map((clip) => clip.start), [0]);
+});
+
+test("the one Dub track says how many speak, and who is muted or soloed instead", () => {
+  const names = ['Asha', 'Ravi', 'Mohan'];
+  assert.deepEqual(speakersSaid(names, {}), { text: '3 speakers', changed: false });
+  assert.deepEqual(speakersSaid(names, { Ravi: { muted: true, solo: false } }), { text: '1 speaker muted', changed: true });
+  assert.deepEqual(speakersSaid(names, { Asha: { muted: true, solo: false }, Ravi: { muted: true, solo: false } }), { text: '2 speakers muted', changed: true });
+  // A solo is what decides who is heard, so it is told before a mute.
+  assert.deepEqual(speakersSaid(names, { Asha: { muted: false, solo: true }, Ravi: { muted: true, solo: false } }), { text: '1 speaker soloed', changed: true });
+  // Somebody no longer in the dub is not counted.
+  assert.deepEqual(speakersSaid(names, { Gone: { muted: true, solo: false } }), { text: '3 speakers', changed: false });
 });

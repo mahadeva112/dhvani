@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Audio edit: full screen, and the lines put away
+
+- **Ctrl + F in Audio edit** shows the video in full screen, with the dub's line on it, and Ctrl + F or Esc goes back, as in Video edit. It works with the video put away or in a window of its own too; with no video, Audio edit itself fills the screen.
+- **The list of lines and the Mixer start put away**, so the tracks have their room. Both are put away once for everyone with this update; Lines and Mixer at the top bring them back, and then they stay. The meters and the video are as they were.
+
+### Who speaks on the dub track
+
+- **The dub track's head is one quiet line again**, "280 Clips · 5 speakers", in Edit timing and Video edit. The speakers came out over "280 Clips" under the pointer; they are in a list now that opens from that line, with their full names, lines, solo and mute, the clips' colours and a track for each speaker. A muted or soloed speaker is told on the line.
+
 ### Translation styles of the user's own
 
 - **Translation style** holds the user's own styles, one dub language each: rules, a sample script, sentences and words. Rules are read from the scripts they corrected (`POST /api/translation/styles/rules`, the one call that uses the translation engine), each with a line of theirs as the example; one they write, change or switch off is never replaced. They are kept in `own-styles.json`; a style's sample, sentences and words are in `sample-scripts.json` and `learned-lines.json` under its id, and the language's own stay as they were for the styles that come with the app.

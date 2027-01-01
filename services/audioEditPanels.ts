@@ -12,7 +12,8 @@ export interface AudioEditPanelsState {
   /** The top's share of the page's height, 0 to 1, once dragged; null: as tall as leaves the tracks their own heights. */
   share: number | null;
 }
-export const START_PANELS: AudioEditPanelsState = { lines: true, meters: true, video: true, mixer: false, words: true, share: null };
+/** The lines' list starts put away (user, 2027-01-01): the tracks get its room, and the line at the playhead is under them. */
+export const START_PANELS: AudioEditPanelsState = { lines: false, meters: true, video: true, mixer: false, words: true, share: null };
 
 /** What was kept, with anything missing or broken at its start value. */
 export const readPanels = (text: string | null): AudioEditPanelsState => {
@@ -31,6 +32,14 @@ export const readPanels = (text: string | null): AudioEditPanelsState => {
     return { ...START_PANELS };
   }
 };
+
+/**
+ * The panels as this computer has them: `now` is what is kept since the list of lines starts put away, `before`
+ * what was kept until then. The first time after the update that list and the Mixer are put away once (user,
+ * 2027-01-01); the rest stays as it was, and what the user picks from then on stays.
+ */
+export const openingPanels = (now: string | null, before: string | null): AudioEditPanelsState =>
+  now !== null ? readPanels(now) : { ...readPanels(before), lines: START_PANELS.lines, mixer: START_PANELS.mixer };
 
 /** What is on the page besides the top part and the tracks: the two bars, the scroll bar, the line row, the foot and the dock. */
 const REST_PX = 226;

@@ -300,8 +300,13 @@ export const ReviewVideoFloat: React.FC<
   /** Keys pressed over its own window that are the player's own; the rest go on to the app (Space plays). */
   const ownKeys = useRef<(e: KeyboardEvent) => boolean>(() => false);
   ownKeys.current = (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return false;
     const k = e.key.toLowerCase();
+    // Ctrl + F is full screen too, as in Video edit and Audio edit.
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k === 'f') {
+      if (!e.repeat) toggleFull();
+      return true;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (k === 'f') toggleFull();
     else if (k === 'c') update({ cc: !ccOn });
     else if (k === 'v') update({ compact: !saved.compact });

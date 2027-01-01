@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SyncEditTimeline, type ExtraLane, type LaneClock, type TrackView, type VideoTimelineBridge } from '../components/SyncEditTimeline';
 import type { AudioFileInfo, AudioTrack, SyncEdits } from '../services/syncEditModel';
 import type { SpeakerMonitor } from '../components/SyncEditTimeline';
-import { LINES, bank, bankWav, makeOriginal, report, speakerLanes, TOTAL } from './fake-dub';
+import { LINES, bank, bankWav, makeOriginal, report, useSpeakerLanes, TOTAL } from './fake-dub';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
 import { useStepHeaderSlot } from '../components/stepHeaderSlot';
@@ -110,6 +110,7 @@ const RealTimeline: React.FC<{ total: number; steps: number; dub: BenchDub; onDu
   const [files, setFiles] = useState<Record<string, AudioFileInfo>>({});
   const [buffers, setBuffers] = useState<Record<string, AudioBuffer>>({});
   const [monitor, setMonitor] = useState<Record<string, SpeakerMonitor>>({});
+  const speakers = useSpeakerLanes();
   (window as unknown as { benchAudio: unknown }).benchAudio = { edits, audioTracks };
   const onImport = async (dropped: File[]) => {
     const ctx = new AudioContext();
@@ -152,7 +153,7 @@ const RealTimeline: React.FC<{ total: number; steps: number; dub: BenchDub; onDu
       onPlayFrom={onSeek}
       onClose={() => {}}
       renderTrackHead={(track, label, dot, badge) => <TrackStrip label={label} dot={dot} badge={badge} level={{ db: track === 'source' ? -24.5 : 1, muted: false }} soloed={false} heard onLevelChange={() => {}} onSolo={() => {}} isPlaying={false} />}
-      speakerLanes={speakerLanes}
+      speakerLanes={speakers}
       extraLanes={lanes}
       onDropVideo={onDropVideo}
       extraTools={tools}

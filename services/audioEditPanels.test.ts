@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { START_PANELS, lineBegun, lineSaid, meterFill, readPanels, topHeight } from './audioEditPanels.ts';
+import { START_PANELS, lineBegun, lineSaid, meterFill, openingPanels, readPanels, topHeight } from './audioEditPanels.ts';
 
 test('what was kept of the panels comes back, and anything missing or broken starts afresh', () => {
   assert.deepEqual(readPanels(null), START_PANELS);
@@ -42,4 +42,13 @@ test('a meter: empty at silence and −48 dBFS, full at 0, never over', () => {
   assert.equal(meterFill(1), 1);
   assert.equal(meterFill(3), 1);
   assert.ok(Math.abs(meterFill(0.5) - (48 - 6.0206) / 48) < 1e-3);
+});
+
+test('the list of lines and the Mixer are put away once with the update, and stay as the user has them after', () => {
+  assert.equal(openingPanels(null, null).lines, false);
+  // Kept before the update: the list and the Mixer go, everything else stays.
+  assert.deepEqual(openingPanels(null, '{"lines":true,"meters":false,"mixer":true,"share":0.5}'), { ...START_PANELS, lines: false, meters: false, mixer: false, share: 0.5 });
+  // Opened again by the user since: it stays open, whatever was kept before.
+  assert.equal(openingPanels('{"lines":true}', '{"lines":false}').lines, true);
+  assert.equal(openingPanels('{"mixer":true}', null).mixer, true);
 });

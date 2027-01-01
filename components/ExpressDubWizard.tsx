@@ -189,7 +189,7 @@ import { SyncAlignmentView } from './SyncAlignmentView';
 import { LinePair } from './LinePair';
 import { TimingLineCard } from './TimingLineCard';
 import type { PlayedControl } from './PlayedBack';
-import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditPanels, useFillWindow } from './AudioEditPanels';
+import { AudioEditHeader, AudioEditLines, AudioEditMeters, AudioEditSplit, AudioEditVideo, useAudioEditFullscreen, useAudioEditPanels, useFillWindow } from './AudioEditPanels';
 import { topHeight, type AudioEditLine } from '../services/audioEditPanels';
 import { describeChange, joinPresetLabel, pickLengthByHand, presetName } from './SyncJoinSettings';
 import { presetSuggestion, type SyncJoinPreset } from '../services/syncPresets';
@@ -3198,6 +3198,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   const { panels: editPanels, change: changeEditPanels } = useAudioEditPanels();
   const audioEditRef = useRef<HTMLElement>(null);
   const audioEditHeight = useFillWindow(audioEditRef, activeStep === 3 && editingTiming && !videoEditOpen && hasDubAudio);
+  const videoFull = useAudioEditFullscreen(activeStep === 3 && editingTiming && !videoEditOpen && hasDubAudio, Boolean(reviewVideo.video));
   /** A line clicked in the list, for the timeline to pick and go to. */
   const [linePick, setLinePick] = useState<{ key: string; n: number; play?: boolean } | null>(null);
   const askLine = (key: string, play = false) => setLinePick((was) => ({ key, play, n: (was?.n ?? 0) + 1 }));
@@ -7579,7 +7580,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
           const dubClock = { currentTime, isPlaying, getLiveTime, playbackRate };
           const page = audioEditHeight ?? 700;
           const height = topHeight(page, editPanels.share, tracksHeight);
-          const video = editPanels.video && !reviewVideoShown ? reviewVideo.video : null;
+          const video = (editPanels.video && !reviewVideoShown) || videoFull.asked ? reviewVideo.video : null;
           return (
             <>
               <AudioEditHeader
@@ -7622,6 +7623,9 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                           }}
                           onReplace={() => reviewVideo.pick()}
                           onTogglePlay={onTogglePlay}
+                          stageRef={videoFull.stageRef}
+                          full={videoFull.full}
+                          onFull={() => void videoFull.toggle()}
                         />
                       </V1RunsContext.Provider>
                     )}

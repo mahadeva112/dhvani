@@ -1,6 +1,8 @@
 // A made-up synced dub for benches: six lines by two speakers, a sync report
 // and an original with sound where they speak. Shared by the benches that draw
 // the real Edit timing. Nothing here reaches the app's build.
+import { useState } from 'react';
+import type { SpeakerMonitor } from '../services/speakerLevels';
 import type { SyncBank } from '../services/syncEditModel';
 import type { SyncReport } from '../services/syncService';
 
@@ -33,8 +35,10 @@ const talk = (() => {
 })();
 /** The line ?talk leaves without a voice. */
 const UNVOICED = talk ? Math.floor(talk.length * 0.8) : -1;
+/** ?cast: five speakers with long names in place of two, for the speakers' list on the one Dub track. */
+const CAST = new URLSearchParams(location.search).has('cast') ? ['Speaker 1', 'Benjamin Fok', 'The host of a food festival in Delaware', 'Matt Meyer', 'Speaker 1', 'Asha'] : null;
 export const LINES: (readonly [number, number, string, string])[] = talk ?? Array.from({ length: REPEATS }, (_, r) =>
-  SIX.map(([s, e, who, text]) => [s + r * 25, e + r * 25, who, text] as const)
+  SIX.map(([s, e, who, text], i) => [s + r * 25, e + r * 25, CAST?.[i] ?? who, text] as const)
 ).flat();
 
 export const TOTAL = talk ? Math.ceil(LINES[LINES.length - 1][1]) + 2 : REPEATS > 1 ? REPEATS * 25 : 30;
@@ -118,10 +122,20 @@ export const makeOriginal = () => {
 };
 
 export const speakerLanes = {
-  colors: { Priya: '#14b8a6', Arjun: '#c084fc' },
+  colors: { Priya: '#14b8a6', Arjun: '#c084fc', 'Speaker 1': '#a78bfa', 'Benjamin Fok': '#2dd4bf', 'The host of a food festival in Delaware': '#fb923c', 'Matt Meyer': '#f472b6', Asha: '#38bdf8' },
   captions: { Priya: 'Priya', Arjun: 'Arjun' },
   levels: { Priya: 0, Arjun: 0 },
   monitor: {},
   onLevel: () => {},
   onMonitor: () => {},
+};
+
+/** The same with a mute and a solo that work. */
+export const useSpeakerLanes = () => {
+  const [monitor, setMonitor] = useState<Record<string, SpeakerMonitor>>({});
+  return {
+    ...speakerLanes,
+    monitor,
+    onMonitor: (who: string, patch: Partial<SpeakerMonitor>) => setMonitor((was) => ({ ...was, [who]: { ...(was[who] ?? { muted: false, solo: false }), ...patch } })),
+  };
 };

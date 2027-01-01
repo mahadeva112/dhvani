@@ -54,3 +54,16 @@ export const silencedSpeakers = (
   const soloing = soloElsewhere || names.some((name) => monitor?.[name]?.solo);
   return new Set(names.filter((name) => monitor?.[name]?.muted || (soloing && !monitor?.[name]?.solo)));
 };
+
+/**
+ * The speakers in a few words, for the one Dub track's head: how many there
+ * are, or, when some are muted or soloed, that (`changed`), as it is why a
+ * voice is not heard.
+ */
+export const speakersSaid = (names: string[], monitor: Record<string, SpeakerMonitor> | null | undefined): { text: string; changed: boolean } => {
+  const people = (n: number) => `${n} ${n === 1 ? 'speaker' : 'speakers'}`;
+  const soloed = names.filter((name) => monitor?.[name]?.solo).length;
+  if (soloed > 0) return { text: `${people(soloed)} soloed`, changed: true };
+  const muted = names.filter((name) => monitor?.[name]?.muted).length;
+  return muted > 0 ? { text: `${people(muted)} muted`, changed: true } : { text: people(names.length), changed: false };
+};
