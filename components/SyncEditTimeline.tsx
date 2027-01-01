@@ -97,7 +97,7 @@ import { alignTakeWords } from '../services/syncTakesService';
 import { KeyHint, KeysWindow } from './KeysWindow';
 import { hearOwnKeys } from '../services/ownKeys';
 import { dividerAt, fitTracks, roomForTracks, type FitTrack } from '../services/trackFit';
-import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf } from '../services/timelineMedia';
+import { AUDIO_ACCEPT, MEDIA_DRAG_TYPE, droppedFiles, kindOf, trackOver } from '../services/timelineMedia';
 import { moveVolumePoint, volumeDbAt, volumeDbAtY, volumeY, withVolumePoint, withoutVolumePoint, type VolumeKey } from '../services/volumeLine';
 import { wordsInTakeRange, type TakeWord } from '../services/takeRange';
 import { tightenPart, tightenLevelDb, quietSpans, closeUpParts, markExtraCuts, DEFAULT_TIGHTEN, DEFAULT_SPLIT, TRACK_SPLIT, type MorePauses, type TightenSettings } from '../services/tightenEdit';
@@ -4694,7 +4694,7 @@ export const SyncEditTimeline: React.FC<{
   const fileInput = useRef<HTMLInputElement>(null);
   /** Where the file picker's files go: a track (null for a new one at `index`) at a time. */
   const fileTarget = useRef<{ track: string | null; at: number; index: number }>({ track: null, at: 0, index: 0 });
-  const [fileDrop, setFileDrop] = useState<{ track: string | null; at: number; snapped: string | null; video: boolean; videoTrack?: number } | null>(null);
+  const [fileDrop, setFileDrop] = useState<{ track: string | null; at: number; snapped: string | null; video: boolean; videoTrack?: number; over?: { track: number; top: number; left: number; on: boolean; x: number | null } } | null>(null);
   const [importing, setImporting] = useState<string | null>(null);
 
   const trackName = () => {
@@ -5121,16 +5121,35 @@ export const SyncEditTimeline: React.FC<{
     const track = Number((e.target as HTMLElement).closest('[data-video-track]')?.getAttribute('data-video-track'));
     return Number.isFinite(track) && track >= 1 ? track : undefined;
   };
+  /** The track a file held over the top video track would make, and whether it is held there. */
+  const trackAbove = (e: React.DragEvent) => {
+    const rows = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-lane-row][data-video-track]') ?? [])];
+    if (!onDropVideo || rows.length === 0) return null;
+    const pane = rows[0].closest('[data-track-pane]')?.getBoundingClientRect();
+    const seen = rows.map((row) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      const track = Number(row.dataset.videoTrack);
+      return { track, top, bottom, empty: !extraLanes?.some((lane) => lane.videoTrack === track && (lane.bars?.length ?? 0) > 0) };
+    });
+    const over = trackOver(seen, pane?.top ?? -Infinity);
+    const { left, width } = rows[0].getBoundingClientRect();
+    return over && { ...over, left, width, on: e.clientY < over.edge };
+  };
   const onFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
-    const overVideoLane = (e.target as HTMLElement).closest('[data-video-drop]') !== null;
-    const videoTrack = droppedVideoTrack(e);
+    const above = trackAbove(e);
+    const overVideoLane = (e.target as HTMLElement).closest('[data-video-drop]') !== null || Boolean(above?.on);
+    const videoTrack = droppedVideoTrack(e) ?? (above?.on ? above.track : undefined);
     const items = [...e.dataTransfer.items].filter((item) => item.kind === 'file');
-    const video = Boolean(onDropVideo) && (items.some((item) => /^video\//i.test(item.type)) || (overVideoLane && (items.length === 0 || items.some((item) => !item.type || item.type === 'application/octet-stream'))));
+    const video = Boolean(onDropVideo) && (items.some((item) => /^(video|image)\//i.test(item.type)) || (overVideoLane && (items.length === 0 || items.some((item) => !item.type || item.type === 'application/octet-stream'))));
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    const next = { ...dropTarget(e.clientX, e.clientY), video, videoTrack };
-    setFileDrop((was) => (was && was.video === next.video && was.videoTrack === next.videoTrack && was.track === next.track && Math.abs(was.at - next.at) < 1e-4 && was.snapped === next.snapped ? was : next));
+    const split = splitBoxRef.current?.getBoundingClientRect();
+    const target = dropTarget(e.clientX, e.clientY);
+    const x = (pct(target.at) / 100) * (above?.width ?? 0);
+    const over = video && above?.fresh && split ? { track: above.track, top: above.edge - split.top, left: above.left - split.left, on: above.on, x: above.on && x >= 0 && x <= above.width ? x : null } : undefined;
+    const next = { ...target, video, videoTrack, over };
+    setFileDrop((was) => (was && was.video === next.video && was.videoTrack === next.videoTrack && was.over?.on === next.over?.on && was.over?.top === next.over?.top && was.track === next.track && Math.abs(was.at - next.at) < 1e-4 && was.snapped === next.snapped ? was : next));
   };
   const onFileDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
@@ -5141,11 +5160,12 @@ export const SyncEditTimeline: React.FC<{
     if (!draggingFiles(e)) return;
     e.preventDefault();
     const target = dropTarget(e.clientX, e.clientY);
+    const above = trackAbove(e);
     setFileDrop(null);
     const files = droppedFiles(e.dataTransfer, videoBridge?.mediaFile);
     if (!files.length) return say('Could not read the dropped file. Try Import or the + button in the media bin.');
     const videos = onDropVideo ? files.filter((file) => ['image', 'video'].includes(kindOf(file) ?? '')) : [];
-    if (videos.length > 0) onDropVideo?.(videos, target.at, droppedVideoTrack(e));
+    if (videos.length > 0) onDropVideo?.(videos, target.at, droppedVideoTrack(e) ?? (above?.on ? above.track : undefined));
     const other = videos.length > 0 ? files.filter((file) => kindOf(file) === 'audio') : files;
     if (audio && other.length > 0) void addAudio(other, target.at, target.track);
   };
@@ -8074,7 +8094,7 @@ export const SyncEditTimeline: React.FC<{
                 ) : fileDrop ? (
                   <>
                     <FileAudio className="w-3.5 h-3.5 text-indigo-300" />
-                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}${fileDrop.videoTrack === 1 ? ', over the video' : ''}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
+                    {fileDrop.video ? (fileDrop.videoTrack ? `On V${fileDrop.videoTrack}${fileDrop.videoTrack === 1 ? ', over the video' : fileDrop.over?.on ? ', a new track' : ''}` : 'On the first free video track') : fileDrop.track ? `On ${trackById.get(fileDrop.track)?.name ?? 'the track'}` : 'On a new track'}
                     <span className="text-slate-400">
                       · at {formatTime(fileDrop.at)}
                       {fileDrop.snapped ? ` (${fileDrop.snapped})` : ''}
@@ -8160,6 +8180,18 @@ export const SyncEditTimeline: React.FC<{
             onPointerLeave={() => setBladeAt(null)}
           >
             {bladeLine()}
+            {/* A video or picture dragged over the tracks: above the top one it makes a new one, as DaVinci's. */}
+            {fileDrop?.over && (
+              <div
+                data-new-track={fileDrop.over.on ? 'on' : 'off'}
+                aria-hidden="true"
+                className={`absolute right-0 z-[46] h-[26px] -mt-[26px] flex items-center px-2.5 rounded-[3px] border border-dashed text-[11.5px] font-medium whitespace-nowrap pointer-events-none ${fileDrop.over.on ? 'border-violet-200 bg-violet-600 text-white' : 'border-violet-400/60 bg-[#1a1526]/90 text-violet-200'}`}
+                style={{ top: fileDrop.over.top, left: fileDrop.over.left }}
+              >
+                New track · V{fileDrop.over.track}
+                {fileDrop.over.x !== null && <span className="absolute inset-y-0 w-[2px] bg-white" style={{ left: fileDrop.over.x }} />}
+              </div>
+            )}
             {videoBand && (
               <span
                 aria-hidden="true"

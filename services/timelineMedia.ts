@@ -15,6 +15,25 @@ export function kindOf(file: Pick<File, 'name' | 'type'>): MediaItem['kind'] | n
   return ext && video.includes(ext) ? 'video' : null;
 }
 
+/** A video track as it is on screen: where it is, and whether nothing is on it. */
+export interface TrackOnScreen {
+  track: number;
+  top: number;
+  bottom: number;
+  empty: boolean;
+}
+/**
+ * The track over the top one, for a file held above them all, as DaVinci Resolve makes one there: a new one, or the top
+ * one itself while nothing is on it. `edge` is where "above" ends. Tracks scrolled out over `paneTop` still count.
+ */
+export const trackOver = (tracks: TrackOnScreen[], paneTop: number): { track: number; fresh: boolean; edge: number } | null => {
+  const seen = tracks.filter((t) => t.bottom > Math.max(t.top, paneTop));
+  if (seen.length === 0) return null;
+  const top = tracks.reduce((a, b) => (b.track > a.track ? b : a));
+  const fresh = top.track < 2 || !top.empty;
+  return { track: fresh ? top.track + 1 : top.track, fresh, edge: Math.min(...seen.map((t) => Math.max(t.top, paneTop))) };
+};
+
 /** The bin's item being dragged: a file dropped on the timeline says which it is, not that only a subclip of it was meant. */
 export const draggedMedia: { current: MediaItem | null } = { current: null };
 /** The stretch meant when `file` lands: the dragged subclip's, or none. */

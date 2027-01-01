@@ -6,7 +6,7 @@ import { timecodeFps } from '../services/timecode';
 import { FadeNote } from './V1Fades';
 import { KeyHint } from './KeysWindow';
 import { onV1, ownStretches, type Span, type V1Change } from '../services/v1Clips';
-import { VIDEO_ACCEPT } from '../services/timelineMedia';
+import { MEDIA_DRAG_TYPE, VIDEO_ACCEPT, draggedMedia } from '../services/timelineMedia';
 import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { fillLabel, fillSpot, fitClip, fitSpeed, replaceClip } from '../services/clipFill';
@@ -1287,7 +1287,11 @@ export const useVideoInsertLanes = (
   const [draggingFile, setDraggingFile] = useState(false);
   useEffect(() => {
     let depth = 0;
-    const files = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes('Files');
+    // From the Media bin some browsers tell only the bin's own type, and no file.
+    const files = (e: DragEvent) => {
+      const types = [...(e.dataTransfer?.types ?? [])];
+      return types.includes(MEDIA_DRAG_TYPE) ? draggedMedia.current?.kind !== 'audio' : types.includes('Files');
+    };
     const enter = (e: DragEvent) => {
       if (!files(e)) return;
       depth++;
@@ -1302,14 +1306,17 @@ export const useVideoInsertLanes = (
       depth = 0;
       setDraggingFile(false);
     };
+    // The V2 a file is dropped on may be there for the drag alone. Taken away at once, as this hears the drop first, the
+    // drop found nothing under it and the file never came (2027-01-01): it goes when the drop is over.
+    const dropped = () => void window.setTimeout(end);
     window.addEventListener('dragenter', enter, true);
     window.addEventListener('dragleave', leave, true);
-    window.addEventListener('drop', end, true);
+    window.addEventListener('drop', dropped, true);
     window.addEventListener('dragend', end, true);
     return () => {
       window.removeEventListener('dragenter', enter, true);
       window.removeEventListener('dragleave', leave, true);
-      window.removeEventListener('drop', end, true);
+      window.removeEventListener('drop', dropped, true);
       window.removeEventListener('dragend', end, true);
     };
   }, []);
