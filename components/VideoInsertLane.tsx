@@ -104,6 +104,7 @@ import { KeyEaseMenu } from './KeyedRange';
 import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 import { noteVideo, videoErrorText } from '../services/videoWatch';
+import { revive } from '../services/mediaRevive';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
 import { GradeContext, type GradeNow } from './GradePicture';
@@ -2837,7 +2838,11 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           seekLanded(followState.current);
           follow(clock.getLiveTime?.() ?? clock.currentTime);
         }}
-        onError={(e) => noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget)}
+        onError={(e) => {
+          noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget);
+          // It had opened, and a jump in it failed: opened again, it comes back to the clock by itself.
+          if (revive(e.currentTarget)) followState.current = createFollowState();
+        }}
         className="clip-video invisible block max-w-none"
         style={place}
       />
