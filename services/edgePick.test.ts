@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { edgeDoer, edgeKey, edgePick, litSide, pickEdge, subscribeEdgePick, type EdgePick } from './edgePick.ts';
+import { edgeDoer, edgeKey, edgeLetsGo, edgePick, litSide, pickEdge, subscribeEdgePick, type EdgePick } from './edgePick.ts';
 import { formatFrames } from './timecode.ts';
 
 const key = (name: string, more = {}) => ({ key: name, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
@@ -30,6 +30,7 @@ test(', and . move the picked edge, Shift by five, and Delete takes out a whole 
   assert.equal(edgeKey(key('>', { shiftKey: true })), true);
   assert.equal(edgeKey(key('.', { ctrlKey: true })), false);
   assert.equal(edgeKey(key('Delete')), false, 'one side alone: Delete is the clip’s');
+  assert.equal(edgePick(), null, 'and the edge goes with it');
   pickEdge({ owner: 'dub', left: 'a', right: 'b' });
   assert.equal(edgeKey(key('Delete')), true);
   assert.deepEqual(did, ['a|null -1', 'a|null 5', 'join']);
@@ -38,6 +39,15 @@ test(', and . move the picked edge, Shift by five, and Delete takes out a whole 
   pickEdge({ owner: 'dub', left: 'a', right: null });
   off();
   assert.equal(edgePick(), null, 'its lane gone, nothing is picked');
+});
+
+test('keys that may pick or change something else let the edge go; its own, playing and undo do not', () => {
+  for (const name of [',', '>', 'Delete', 'Shift', ' ', 'j', '=', 'Home']) assert.equal(edgeLetsGo(key(name)), false, name);
+  for (const name of ['ArrowRight', 'ArrowUp', 's', 'b', 'm', 'Tab', 'F2']) assert.equal(edgeLetsGo(key(name)), true, name);
+  assert.equal(edgeLetsGo(key('a', { ctrlKey: true })), true);
+  assert.equal(edgeLetsGo(key(',', { ctrlKey: true, shiftKey: true })), true, 'Ctrl + Shift + , swaps clips');
+  assert.equal(edgeLetsGo(key('z', { ctrlKey: true })), false);
+  assert.equal(edgeLetsGo(key('Control', { ctrlKey: true })), false);
 });
 
 test('an edge that is gone is let go, and the key goes on to the rest', () => {

@@ -1481,7 +1481,7 @@ export const useVideoInsertLanes = (
   const edgeNow = useEdgePick('clip', {
     step: ({ left, right }, frames) => {
       const clip = clips.find((c) => c.id === (left ?? right));
-      if (!clip || drag.current || isLocked(clip)) return false;
+      if (!clip || (picked !== left && picked !== right) || drag.current || isLocked(clip)) return false;
       const d = frames / timecodeFps();
       const other = right && left ? clips.find((c) => c.id === right) : left ? clipAfter(clip, clips, limit) : clipBefore(clip, clips, limit);
       if (left && right && (!other || clipAfter(clip, clips, limit)?.id !== other.id)) return false;
@@ -1499,10 +1499,10 @@ export const useVideoInsertLanes = (
       }
       return true;
     },
-    join: ({ left }) => {
+    join: ({ left, right }) => {
       const clip = clips.find((c) => c.id === left);
       const after = clip && clipAfter(clip, clips, limit);
-      if (!clip || !after || drag.current || isLocked(clip)) return false;
+      if (!clip || !after || (picked !== left && picked !== right) || drag.current || isLocked(clip)) return false;
       const joined = joinVideoInserts(clip, after, limit);
       if (!joined) {
         setMessage('Only two halves of one cut join: these two clips do not go on from each other.');
@@ -1510,7 +1510,8 @@ export const useVideoInsertLanes = (
       }
       setMessage('');
       change(clips.filter((c) => c.id !== after.id).map((c) => (c.id === clip.id ? joined : c)));
-      pick(joined.id);
+      // Nothing stays picked: a second Delete would take the whole clip.
+      setPicked(null);
       pickEdge(null);
       return true;
     },
@@ -1597,7 +1598,7 @@ export const useVideoInsertLanes = (
     if (end <= clip.start || !lane.onScreen(clip.start, end)) return null;
     const light = ghost ? null : litSide(edgeNow, 'clip', clip.id);
     // A cut picked, or an edge held, is that alone: no frame round the whole clip.
-    const isPicked = (picked === clip.id || inGroup) && !ghost && !(edgeNow && !inGroup && ((edgeNow.left && edgeNow.right) || draft?.trim));
+    const isPicked = (picked === clip.id || inGroup) && !ghost && !(light && !inGroup && ((edgeNow?.left && edgeNow.right) || draft?.trim));
     const from = insertFrom(clip);
     const speed = insertSpeed(clip);
     const length = end - clip.start;

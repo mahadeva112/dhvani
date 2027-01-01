@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { edgeDoer, edgePick, subscribeEdgePick, type EdgeDoer, type EdgeOwner } from '../services/edgePick';
+import { edgeDoer, edgeLetsGo, edgePick, pickEdge, subscribeEdgePick, type EdgeDoer, type EdgeOwner } from '../services/edgePick';
 import { formatFrames, timecodeFps } from '../services/timecode';
 
 /*
@@ -68,6 +68,17 @@ export const useEdgePick = (owner: EdgeOwner, doer: EdgeDoer) => {
   const live = useRef(doer);
   live.current = doer;
   useEffect(() => edgeDoer(owner, { step: (pick, frames) => live.current.step(pick, frames), join: (pick) => live.current.join(pick) }), [owner]);
+  // A press anywhere lets it go, before anything else hears it: one on an edge then picks that. Keys that go elsewhere too.
+  useEffect(() => {
+    const press = () => pickEdge(null);
+    const key = (e: KeyboardEvent) => edgeLetsGo(e) && pickEdge(null);
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, []);
   const pick = useSyncExternalStore(subscribeEdgePick, edgePick);
   return pick?.owner === owner ? pick : null;
 };

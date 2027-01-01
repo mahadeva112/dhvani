@@ -108,17 +108,22 @@ export const V1Edges: React.FC<{
     return 'no more video for this cut';
   };
 
-  const keyOf = (start: number) => start.toFixed(2);
-  /** The edge or cut as it is picked: a piece goes by where it starts, which an edit of `by` seconds may move. */
+  /** A piece as it is picked: where it starts and ends, of how many. Any other change of V1 and it is no longer that one. */
+  const keyOf = (start: number, end: number) => `${pieces.length}|${start}|${end}`;
+  /** The edge or cut as it is picked, after an edit that moved it `by` seconds. */
   const edgeOf = (kind: EdgeEdit['kind'], piece: V1Piece, by = 0, ripple = false) => {
     const next = pieces[pieces.indexOf(piece) + 1];
     return {
       owner: 'v1' as const,
-      left: kind === 'start' ? null : keyOf(piece.start),
-      right: kind === 'start' ? keyOf(piece.start + (ripple ? 0 : by)) : kind === 'roll' && next ? keyOf(next.start + by) : null,
+      left: kind === 'start' ? null : keyOf(piece.start, piece.end + by),
+      right: kind === 'start' ? (ripple ? keyOf(piece.start, piece.end - by) : keyOf(piece.start + by, piece.end)) : kind === 'roll' && next ? keyOf(next.start + by, next.end) : null,
     };
   };
-  const pieceAt = (key: string | null) => (key ? pieces.find((p) => keyOf(p.start) === key && !p.removed) : undefined);
+  const pieceAt = (key: string | null) => {
+    if (!key) return undefined;
+    const [count, start, end] = key.split('|').map(Number);
+    return count !== pieces.length ? undefined : pieces.find((p) => !p.removed && Math.abs(p.start - start) < 0.01 && Math.abs(p.end - end) < 0.01);
+  };
   const edgeNow = useEdgePick('v1', {
     step: ({ left, right }, frames) => {
       const piece = pieceAt(left ?? right);

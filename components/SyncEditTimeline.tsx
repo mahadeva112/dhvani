@@ -5133,7 +5133,9 @@ export const SyncEditTimeline: React.FC<{
     });
     const over = trackOver(seen, pane?.top ?? -Infinity);
     const { left, width } = rows[0].getBoundingClientRect();
-    return over && { ...over, left, width, on: e.clientY < over.edge };
+    // Over the tracks and the ruler, not the bar of tools above them: there it goes where it always did.
+    const from = splitBoxRef.current?.getBoundingClientRect().top ?? -Infinity;
+    return over && { ...over, left, width, on: e.clientY < over.edge && e.clientY >= from };
   };
   const onFileDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (!draggingFiles(e)) return;
@@ -5841,11 +5843,13 @@ export const SyncEditTimeline: React.FC<{
     }
     commit(next, `Trim the ${edge} of ${groupName(inside)} to the playhead`);
   };
+  /** The line or sound the edge is on is still the one picked, and alone. */
+  const edgeIsPicked = (left: string | null, right: string | null) => selectedIds.length === 1 && selected !== null && (selected === left || selected === right);
   /** The edge or cut picked on the lines and sounds, where its parts are still as it was picked. */
   const edgeNow = useEdgePick('dub', {
     step: ({ left, right }, frames) => {
       const chunk = chunkOf(left ?? right);
-      if (!chunk || drag.current || lockedParts.has(chunk.part.id)) return false;
+      if (!chunk || !edgeIsPicked(left, right) || drag.current || lockedParts.has(chunk.part.id)) return false;
       const by = frames / timecodeFps();
       const parts = partsOf(committed, lineOf(chunk), rate);
       const how = `a frame ${frames < 0 ? 'earlier' : 'later'}`.replace('a frame', Math.abs(frames) === 1 ? 'a frame' : `${Math.abs(frames)} frames`);
@@ -5854,8 +5858,8 @@ export const SyncEditTimeline: React.FC<{
         if (!moved) return false;
         commit(withParts(committed, chunk.key, moved.parts), moved.gone ? `Take the cut out of line ${chunk.label}` : `Move the cut of line ${chunk.label} ${how}`);
         setSelected(moved.left ?? moved.right);
-        if (moved.gone) return false;
-        pickEdge({ owner: 'dub', left: moved.left, right: moved.right });
+        // At an end of the line no cut is left to pick; the key was still the cut's, and nobody else's.
+        pickEdge(moved.gone ? null : { owner: 'dub', left: moved.left, right: moved.right });
         return true;
       }
       const side = left ? 'end' : 'start';
@@ -5874,18 +5878,19 @@ export const SyncEditTimeline: React.FC<{
     },
     join: ({ left, right }) => {
       const [a, b] = [chunkOf(left), chunkOf(right)];
-      if (!a || !b || drag.current || !meetAtCut(a.part, b.part)) return false;
+      if (!a || !b || !edgeIsPicked(left, right) || drag.current || lockedParts.has(a.part.id) || lockedParts.has(b.part.id) || !meetAtCut(a.part, b.part)) return false;
       const moved = moveCut(partsOf(committed, lineOf(a), rate), a.part.id, partEnd(b.part));
       if (!moved) return false;
       commit(withParts(committed, a.key, moved.parts), `Take the cut out of line ${a.label}`);
-      setSelected(moved.left ?? moved.right);
+      // Nothing stays picked: a second Delete would take the whole line.
+      setSelected(null);
       pickEdge(null);
       say('The cut is gone: one part again. Undo brings it back.');
       return true;
     },
   });
   const edge = (() => {
-    if (!edgeNow) return null;
+    if (!edgeNow || !edgeIsPicked(edgeNow.left, edgeNow.right)) return null;
     const [a, b] = [chunkOf(edgeNow.left), chunkOf(edgeNow.right)];
     if (edgeNow.left && edgeNow.right) return a && b && meetAtCut(a.part, b.part) ? edgeNow : null;
     return a || b ? edgeNow : null;
@@ -6606,7 +6611,7 @@ export const SyncEditTimeline: React.FC<{
                   cuts={tightenPreview?.cutsByPart.get(part.id)}
                   zone={zone}
                   light={lightOf(part.id)}
-                  edgeOnly={Boolean(edgeLit && (drag.current || (edgeLit.left && edgeLit.right)))}
+                  edgeOnly={Boolean(lightOf(part.id) && (drag.current || (edgeLit!.left && edgeLit!.right)))}
                   tool={(blade && zone === null) || rangeTool}
                   shown={shownOf(part)}
                   pro
@@ -8164,8 +8169,6 @@ export const SyncEditTimeline: React.FC<{
             style={blade ? ({ '--blade-cursor': overCut ? ROLL_CURSOR : BLADE_CURSOR } as React.CSSProperties) : undefined}
             onPointerDown={unpickOnBlank(true)}
             onPointerDownCapture={(e) => {
-              // A press anywhere on the timeline lets the picked edge go; one on an edge picks that.
-              if (e.button === 0) pickEdge(null);
               if (videoBridge?.held && e.button === 0 && !(e.target as Element).closest('[data-held-after]')) videoBridge.held.onClear();
               if (blade) pointBlade(e);
               if (blade && e.button === 0 && e.shiftKey && videoBridge?.cutAll && videoBridge.bladeT?.current != null && !(e.target as Element).closest('[role="separator"], button')) {
