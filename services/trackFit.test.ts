@@ -21,6 +21,19 @@ test('never under the least: then the timeline scrolls', () => {
   assert.deepEqual([...fitTracks(six, 100).values()], [22, 20, 34, 30, 42, 30]);
 });
 
+test('with only some in sight they grow into the room, each up to its most', () => {
+  const two: FitTrack[] = [{ key: 'a1', own: 84, least: 42, most: 170 }, { key: 'm1', own: 66, least: 30, most: 150 }];
+  const some = fitTracks(two, 260);
+  assert.ok(sum(some) <= 260 && sum(some) >= 258);
+  assert.ok(some.get('a1')! > 84 && some.get('m1')! > 66);
+  assert.deepEqual([...fitTracks(two, 900).values()], [170, 150]);
+  // One at its most gives its share to the other.
+  assert.deepEqual([...fitTracks([{ ...two[0], most: 90 }, two[1]], 220).values()], [90, 130]);
+  // One sized by hand keeps its size; too little room shrinks them as ever.
+  assert.deepEqual([...fitTracks([{ ...two[0], kept: 60 }, two[1]], 180).values()], [60, 120]);
+  assert.equal(sum(fitTracks(two, 100)), 100);
+});
+
 test('a track sized by hand keeps its size, the others make the room', () => {
   const fit = fitTracks(six.map((t) => (t.key === 'a1' ? { ...t, kept: 120 } : t)), 340);
   assert.equal(fit.get('a1'), 120);

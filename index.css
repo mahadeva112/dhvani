@@ -380,6 +380,9 @@ svg.lucide:is(.h-7, .size-7) { height: var(--icon-7); }
 .ve-pro .ve-bar button[aria-haspopup="listbox"]:hover,
 .ve-pro .ve-bar button[aria-controls][aria-expanded]:hover { background: rgba(255, 255, 255, 0.05); }
 .ve-pro .ve-bar :is(button[aria-haspopup="listbox"], button[aria-controls])[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07); color: #fff; }
+/* Tracks shown with some out of sight: the button itself says so */
+.ve-pro .ve-bar button[aria-haspopup="listbox"][data-lit] { background: color-mix(in srgb, var(--color-indigo-500) 30%, transparent); color: #fff; }
+.ve-pro .ve-bar button[aria-haspopup="listbox"][data-lit]:hover { background: color-mix(in srgb, var(--color-indigo-500) 40%, transparent); }
 :is(.ve-pro, .et-panel) .ve-slider { appearance: none; height: 16px; background: none; }
 :is(.ve-pro, .et-panel) .ve-slider::-webkit-slider-runnable-track { height: 2px; border-radius: 1px; background: #45474f; }
 :is(.ve-pro, .et-panel) .ve-slider::-webkit-slider-thumb { appearance: none; width: 10px; height: 10px; margin-top: -4px; border-radius: 50%; background: #b9bbc3; box-shadow: 0 0 0 2px var(--color-slate-950); }

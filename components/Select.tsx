@@ -45,9 +45,13 @@ interface SelectProps {
   size?: 'sm' | 'md';
   /** A small chip in the picked option's colour, its short name, the arrow on hover: for one-line rows (Review's speaker). */
   chip?: boolean;
-  /** Words with a small arrow and no box, for a bar of plain icons. `says`: what they are, when not the picked option's label. */
+  /** Words with a small arrow and no box, for a bar of plain icons. */
   quiet?: boolean;
+  /** What the button says, when not the picked option's label; `saysHint` is the dimmer part after it. */
   says?: string;
+  saysHint?: string;
+  /** Lit in the accent colour, with room at the right for the caller's own ✕ in the arrow's place. */
+  lit?: boolean;
   /** Classes for the button (or the segmented row): width, margins. */
   className?: string;
   /** The list's width when it should be wider than the button, in px. */
@@ -121,6 +125,8 @@ export const Select: React.FC<SelectProps> = ({
   chip = false,
   quiet = false,
   says,
+  saysHint,
+  lit = false,
   className = '',
   menuWidth,
   title,
@@ -408,6 +414,7 @@ export const Select: React.FC<SelectProps> = ({
         title={title}
         aria-label={ariaLabel ? `${ariaLabel}: ${says ?? current?.label ?? placeholder}` : undefined}
         aria-haspopup="listbox"
+        data-lit={lit || undefined}
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         onClick={() => (open ? close() : openMenu())}
@@ -432,9 +439,9 @@ export const Select: React.FC<SelectProps> = ({
             ? `inline-flex items-center justify-center gap-1 h-7 px-1.5 rounded-[7px] text-[12px] tabular-nums whitespace-nowrap transition-colors disabled:opacity-50 cursor-default ${
                 open ? 'bg-white/[0.08] text-white' : 'text-slate-200 hover:bg-white/[0.06] hover:text-white'
               } ${className}`
-            : `min-w-0 flex items-center gap-2 text-left border rounded-lg bg-slate-950 transition-colors disabled:opacity-50 disabled:hover:border-edge cursor-default ${
+            : `min-w-0 flex items-center gap-2 text-left border rounded-lg ${lit ? 'bg-indigo-500/25' : 'bg-slate-950'} transition-colors disabled:opacity-50 disabled:hover:border-edge cursor-default ${
                 size === 'sm' ? 'h-7 pl-2 pr-1.5 text-[12px]' : 'h-9 pl-3 pr-2 text-[13px]'
-              } ${open ? 'border-indigo-500 ring-2 ring-indigo-500/20' : 'border-edge hover:border-slate-600'} ${className}`
+              } ${open ? 'border-indigo-500 ring-2 ring-indigo-500/20' : lit ? 'border-indigo-500/60 hover:border-indigo-400' : 'border-edge hover:border-slate-600'} ${className}`
         }
         style={
           chip
@@ -460,8 +467,10 @@ export const Select: React.FC<SelectProps> = ({
           <>
             {dot(current)}
             {current?.preview && <span className="shrink-0 flex items-center">{current.preview}</span>}
-            <span className={`flex-1 min-w-0 truncate ${current ? 'text-slate-100 font-medium' : 'text-slate-500'}`}>
-              {current?.short && current.short !== current.label ? (
+            <span className={`flex-1 min-w-0 truncate ${current || says ? 'text-slate-100 font-medium' : 'text-slate-500'}`}>
+              {says !== undefined ? (
+                says
+              ) : current?.short && current.short !== current.label ? (
                 <>
                   <span className="xl:hidden">{current.short}</span>
                   <span className="hidden xl:inline">{current.label}</span>
@@ -471,14 +480,20 @@ export const Select: React.FC<SelectProps> = ({
               ) : (
                 placeholder
               )}
-              {current?.hint && (
+              {says !== undefined ? (
+                saysHint && <span className={`ml-1.5 font-normal tabular-nums ${lit ? 'text-indigo-200' : 'text-slate-500'}`}>{saysHint}</span>
+              ) : current?.hint && (
                 <span className={`ml-1.5 font-normal text-slate-500 ${current.short && current.short !== current.label ? 'hidden xl:inline' : ''}`}>{current.hint}</span>
               )}
             </span>
-            <ChevronDown
-              className={`shrink-0 ${size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} transition-transform ${open ? 'rotate-180 text-indigo-300' : 'text-slate-500'}`}
-              aria-hidden="true"
-            />
+            {lit ? (
+              <span className="shrink-0 w-4" aria-hidden="true" />
+            ) : (
+              <ChevronDown
+                className={`shrink-0 ${size === 'sm' ? 'w-3.5 h-3.5' : 'w-4 h-4'} transition-transform ${open ? 'rotate-180 text-indigo-300' : 'text-slate-500'}`}
+                aria-hidden="true"
+              />
+            )}
           </>
         )}
       </button>

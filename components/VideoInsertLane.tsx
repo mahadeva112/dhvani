@@ -1282,7 +1282,7 @@ export const useVideoInsertLanes = (
     setTracks(renumbered(map));
   };
   /** The right-click menu on a track's name. */
-  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: number } | null>(null);
+  const [trackMenu, setTrackMenu] = useState<{ x: number; y: number; track: number; sight?: MenuItem[] } | null>(null);
   /** A file is being dragged over the window (from the desktop or the Media bin). */
   const [draggingFile, setDraggingFile] = useState(false);
   useEffect(() => {
@@ -1338,10 +1338,11 @@ export const useVideoInsertLanes = (
       window.removeEventListener('resize', close);
     };
   }, [trackMenu]);
-  const openTrackMenu = (e: React.MouseEvent, track: number) => {
+  /** `sight`: what the timeline says of seeing this track alone or not at all. */
+  const openTrackMenu = (e: React.MouseEvent, track: number, sight?: MenuItem[]) => {
     e.preventDefault();
     setMenu(null);
-    setTrackMenu({ x: e.clientX, y: e.clientY, track });
+    setTrackMenu({ x: e.clientX, y: e.clientY, track, sight });
   };
   const toggleIn = (key: 'hidden' | 'locked', track: number) => {
     const set = new Set(tracks?.[key] ?? []);
@@ -1885,7 +1886,7 @@ export const useVideoInsertLanes = (
       fileDrop: 'video',
       videoTrack: track,
       onEmptyDoubleClick: (at) => gen.addInGap(track, at),
-      onHeadMenu: (e) => openTrackMenu(e, track),
+      onHeadMenu: (e, sight) => openTrackMenu(e, track, sight),
       head: (
         <>
           <DestBadge track={track} on={dest === track} pick={() => setDest(track)} />
@@ -2168,6 +2169,7 @@ export const useVideoInsertLanes = (
           title={menuTrack === 1 ? 'V1 · Video' : `V${menuTrack} · ${trackName(menuTrack)}`}
           label={`V${menuTrack}: track menu`}
           groups={[
+            ...(trackMenu.sight?.length ? [trackMenu.sight] : []),
             [
               { label: 'Add track above', icon: ArrowUp, on: () => addTrackAt(menuTrack + 1) },
               ...(menuTrack >= 2 ? [{ label: 'Add track below', icon: ArrowDown, on: () => addTrackAt(menuTrack) }] : []),

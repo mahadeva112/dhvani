@@ -92,6 +92,7 @@ export const COMMANDS: Command[] = [
     ['markerBack', 'Previous marker', 'Shift+Up'],
     ['markerOn', 'Next marker', 'Shift+Down'],
     ['captions', 'Captions panel', 'Shift+C'],
+    ['onlyPicked', 'Only the picked tracks in sight, and back', 'Shift+H'],
     ['lines', 'Track volume lines', 'Alt+V'],
   ]),
   ...list('Color page', [

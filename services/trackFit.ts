@@ -14,6 +14,8 @@ export interface FitTrack {
   least: number;
   /** Sized by hand: this, whatever the room. */
   kept?: number;
+  /** With only some tracks in sight: how far it may grow into the room the others left. None: never past its own. */
+  most?: number;
 }
 
 const total = (tracks: FitTrack[], of: 'own' | 'least') => tracks.reduce((sum, t) => sum + (t.kept ?? t[of]), 0);
@@ -37,7 +39,23 @@ export const fitTracks = (tracks: FitTrack[], room: number): Map<string, number>
   // 1: their own size; 0: the least.
   const share = own <= left ? 1 : own - least < 1 ? 0 : Math.max(0, (left - least) / (own - least));
   const out = new Map(tracks.map((t) => [t.key, t.kept ?? t.own]));
-  if (share >= 1) return out;
+  if (share >= 1) {
+    // Room to spare: each that may grow by the same share of its own size, until the room or its most ends it.
+    let open = free.filter((t) => t.most !== undefined && t.most > t.own);
+    let room = left - total(free.filter((t) => !open.includes(t)), 'own');
+    while (open.length > 0) {
+      const by = Math.max(1, room / total(open, 'own'));
+      const full = open.filter((t) => t.own * by >= t.most!);
+      for (const t of full.length > 0 ? full : open) {
+        const px = full.length > 0 ? t.most! : Math.floor(t.own * by);
+        out.set(t.key, px);
+        room -= px;
+      }
+      if (full.length === 0) break;
+      open = open.filter((t) => !full.includes(t));
+    }
+    return out;
+  }
   let exact = 0;
   let given = 0;
   for (const t of free) {

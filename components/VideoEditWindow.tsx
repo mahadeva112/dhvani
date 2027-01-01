@@ -110,7 +110,7 @@ import { useDubDrag, type DubDragFeed } from './useDubDrag';
 import type { SyncEdits } from '../services/syncEditModel';
 import { clipColoursOf, mixHex } from './lineColors';
 import { passageRuns } from '../services/farView';
-import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
+import type { DubLineActions, ExtraLane, LaneClock, PickedDubLine, SightEntry, TrackView, VideoTimelineBridge } from './SyncEditTimeline';
 import { formatTimecode, PLAYHEAD_RED, TimecodeField, useTimecodeFps } from './TimelineControls';
 import { Select } from './Select';
 import { CrashGuard } from './CrashGuard';
@@ -184,6 +184,7 @@ import { StoryPanel, useStory, type StoryDesk } from './StoryPanel';
 import { SuperTextCard } from './SuperTextCard';
 import { ReferenceViewer } from './ReferenceViewer';
 import { copyLaneOf, copyLanes } from '../services/motionCopy';
+import { isTrackShown, type LaneKind } from '../services/trackView';
 import { CopyCompareViewer, CopyGraphicInspector, CopyGraphicPanel, CopyLayerBar, LayerEye, useCopyGraphic } from './CopyGraphic';
 import { compSize, coveredBox, refitCopies, type Graphic } from '../services/graphicCopy';
 import { CAPTIONS_UNDER, shownCaptions, type CaptionsUnder, type OverPicture } from '../services/captionUnder';
@@ -203,7 +204,7 @@ import { useAppSpacing } from './AppSize';
 import { frameFromVideo } from './GenerateBoxes';
 
 /** Where a right-click on the caption or text tracks was, and on what: a caption, a text, or a track (its name or an empty spot). */
-type LaneMenuAt = { x: number; y: number; t: number; head?: boolean } & (
+type LaneMenuAt = { x: number; y: number; t: number; head?: boolean; /** On a track's name: seeing it alone or not at all. */ sight?: SightEntry[] } & (
   | { kind: 'caption'; index: number }
   | { kind: 'text'; id: string }
   | { kind: 'captions' }
@@ -3924,7 +3925,7 @@ export const VideoEditWindow: React.FC<{
         bars: [{ start: 0, end: length }],
         color: '#8b5cf6',
         // Right-click: add a track above V1 (the menu only sets state, so an older copy of it is as good).
-        onHeadMenu: (e) => insertLane.openTrackMenu(e, 1),
+        onHeadMenu: (e, sight) => insertLane.openTrackMenu(e, 1, sight),
 
         head: (
           <>
@@ -4033,9 +4034,9 @@ export const VideoEditWindow: React.FC<{
                 </>
               ),
               render: textLane('screen'),
-              onHeadMenu: (e: React.MouseEvent) => {
+              onHeadMenu: (e: React.MouseEvent, sight?: SightEntry[]) => {
                 e.preventDefault();
-                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'screen' });
+                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, sight, kind: 'texts', lane: 'screen' });
               },
             },
           ]
@@ -4088,9 +4089,9 @@ export const VideoEditWindow: React.FC<{
               </>
             ),
             render: textLane('front', lane),
-            onHeadMenu: (e: React.MouseEvent) => {
+            onHeadMenu: (e: React.MouseEvent, sight?: SightEntry[]) => {
               e.preventDefault();
-              openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front', copy: lane });
+              openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, sight, kind: 'texts', lane: 'front', copy: lane });
             },
           },
           ...(open
@@ -4159,9 +4160,9 @@ export const VideoEditWindow: React.FC<{
           </>
         ),
         render: textLane('front'),
-        onHeadMenu: (e: React.MouseEvent) => {
+        onHeadMenu: (e: React.MouseEvent, sight?: SightEntry[]) => {
           e.preventDefault();
-          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'front' });
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, sight, kind: 'texts', lane: 'front' });
         },
       },
       // Behind the person: only while some text is there (a text dragged down from T1 lands on T2).
@@ -4197,9 +4198,9 @@ export const VideoEditWindow: React.FC<{
                 </>
               ),
               render: textLane('behind'),
-              onHeadMenu: (e: React.MouseEvent) => {
+              onHeadMenu: (e: React.MouseEvent, sight?: SightEntry[]) => {
                 e.preventDefault();
-                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'behind' });
+                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, sight, kind: 'texts', lane: 'behind' });
               },
             },
           ]
@@ -4276,9 +4277,9 @@ export const VideoEditWindow: React.FC<{
           </>
         ),
         render: (lane: LaneClock) => <div className={`absolute inset-0 ${captionsOff ? 'opacity-35' : ''}`}>{captionLane(lane)}</div>,
-        onHeadMenu: (e: React.MouseEvent) => {
+        onHeadMenu: (e: React.MouseEvent, sight?: SightEntry[]) => {
           e.preventDefault();
-          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'captions' });
+          openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, sight, kind: 'captions' });
         },
       },
       // ST2: a second subtitle track, only while there is one (right-click ST1 makes it).
@@ -4302,9 +4303,9 @@ export const VideoEditWindow: React.FC<{
                 </>
               ),
               render: textLane('sub2'),
-              onHeadMenu: (e: React.MouseEvent) => {
+              onHeadMenu: (e: React.MouseEvent, sight?: SightEntry[]) => {
                 e.preventDefault();
-                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, kind: 'texts', lane: 'sub2' });
+                openLaneMenu.current({ x: e.clientX, y: e.clientY, t: playheadRef.current, head: true, sight, kind: 'texts', lane: 'sub2' });
               },
             },
           ]
@@ -4772,8 +4773,31 @@ export const VideoEditWindow: React.FC<{
     // Once, as the window opens on a project or a timeline.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** Every clip, text, look and caption on a track in sight, as keys. */
+  const keysInSight = (): string[] => {
+    const seen = (kind: LaneKind, key: string) => isTrackShown(soundPage ? soundTracks : trackView, { key: `x:${key}`, kind });
+    const textLaneKey = (t: TextItem) => (t.screen ? 'screenText' : t.sub2 ? 'sub2' : t.copy ? `copy:${copyLaneOf(t.copy)}` : t.kinetic ? `kinetic:${t.kinetic.row}` : t.behind ? 'textsBehind' : 'texts');
+    return [
+      ...inserts.filter((c) => seen('video', insertTrack(c) === 1 ? 'video' : `video-track-${insertTrack(c)}`)).map((c) => `c:${c.id}`),
+      ...texts.filter((t) => seen('text', textLaneKey(t))).map((t) => `t:${t.id}`),
+      ...(seen('video', 'looks') ? looks.map((l) => `l:${l.id}`) : []),
+      ...(seen('captions', 'captions') ? captionsRef.current.map((_, n) => `s:${n}`) : []),
+    ];
+  };
+  // What goes out of sight is not picked any more.
+  useEffect(() => {
+    const now = pickedKeys();
+    const seen = new Set(keysInSight());
+    const kept = now.filter((key) => seen.has(key));
+    if (kept.length === now.length) return;
+    if (kept.length > 0) return setPickedKeys(kept);
+    setMulti([]);
+    unpick();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trackView, soundTracks]);
   groupKeys.current = {
-    selectAll: () => setPickedKeys([...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`), ...looks.map((l) => `l:${l.id}`), ...captionsRef.current.map((_, n) => `s:${n}`)]),
+    // Only what is in sight: Delete after it must not take what nobody sees.
+    selectAll: () => setPickedKeys(keysInSight()),
     copy: () => copyKeys(pickedKeys()),
     cut: () => cutKeys(pickedKeys()),
     paste: pasteCopied,
@@ -8980,7 +9004,7 @@ export const VideoEditWindow: React.FC<{
             })()}
             {laneMenu && (() => {
               const built = laneMenuOf(laneMenu);
-              return built ? <PopupMenu x={laneMenu.x} y={laneMenu.y} title={built.title} label={`${built.title}: menu`} groups={built.groups} onClose={() => setLaneMenu(null)} /> : null;
+              return built ? <PopupMenu x={laneMenu.x} y={laneMenu.y} title={built.title} label={`${built.title}: menu`} groups={laneMenu.sight?.length ? [laneMenu.sight, ...built.groups] : built.groups} onClose={() => setLaneMenu(null)} /> : null;
             })()}
             {cutMenu && (() => {
               const here = cutFx.find((fx) => Math.abs(fx.at - cutMenu.at) <= 0.02);
