@@ -56,6 +56,15 @@
   .rows{border:1px solid var(--edge);border-radius:9px;background:var(--s900)}
   .r{display:flex;gap:10px;align-items:center;padding:9px 11px}.r+.r{border-top:1px solid var(--edge)}.r .k{width:50px;font-size:11.5px;color:var(--s500);flex:none}.r .v{flex:1;min-width:0}.r b{display:block;font-size:12.5px;font-weight:600}.r small{display:block;font-size:11.5px;color:var(--s400)}
   .r.warn small{color:var(--am)}
+  .pan{width:440px;padding:18px;display:flex;flex-direction:column;gap:12px}
+  .ph{display:flex;align-items:center;gap:10px;font-size:16px}.ph b{flex:1;font-weight:600}.ph svg{color:var(--s400)}
+  .line{display:flex;align-items:center;gap:10px;border:1px solid var(--edge);border-radius:12px;background:#11121499;padding:10px}.line .v{flex:1;min-width:0}.line b{display:block;font-size:14px;font-weight:600}.line small{display:block;font-size:12.5px;color:var(--s400)}.line small.a{color:var(--am)}
+  .tile.sm{width:32px;height:32px;border-radius:8px}.tile.sm svg{width:16px;height:16px}
+  .set{border:1px solid #5866e0;box-shadow:0 0 0 4px #5866e01a;border-radius:15px;padding:9px;display:flex;flex-direction:column;gap:8px}.set.ok{border-color:#10b98166;box-shadow:none}.set.wn{border-color:#f59e0b66;box-shadow:none}
+  .seth{display:flex;align-items:center;justify-content:space-between;padding:0 3px;font-size:12.5px;font-weight:500;color:var(--s300);min-height:25px}
+  .btn.m.p{gap:5px}.btn.m svg{width:12px;height:12px}
+  .sel2{display:grid;grid-template-columns:7fr 5fr;gap:10px}.bt{display:flex;gap:8px}.bt .p{flex:1;justify-content:center}
+  .note{font-size:12.5px;color:var(--am);background:#f59e0b17;border-radius:9px;padding:8px 11px}
   ul{margin:18px 0 0;padding-left:18px;color:var(--s300);max-width:82ch}li{margin:4px 0}li b{color:var(--s100)}
   @media(max-width:640px){body{padding:20px 14px}.two,.gl{grid-template-columns:1fr}.gh em{display:none}.foot{flex-wrap:wrap}}
 </style>
@@ -65,11 +74,12 @@
   <g id="pk"><path d="m21 8-9-5-9 5v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/></g>
   <g id="up"><path d="M5 3h14M12 21V7M6 13l6-6 6 6"/></g><g id="dn"><path d="M5 21h14M12 3v14M6 11l6 6 6-6"/></g>
   <g id="fl"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></g>
+  <g id="sl"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></g><g id="cap"><path d="M22 9 12 5 2 9l10 4 10-4v6M6 11v5c3 2.5 9 2.5 12 0v-5"/></g>
   <g id="x"><path d="M18 6 6 18M6 6l12 12"/></g><g id="tr"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2v3M22 22l-5-10-5 10M14 18h6"/></g>
 </defs></svg>
 
 <h1>Share how your scripts are written</h1>
-<p class="lead">Today the sample script does not go into a preset file, so it is sent by hand. Two ways to fix that. Names and numbers on this page are examples.</p>
+<p class="lead">Today the sample script does not go into a preset file, so it is sent by hand, and the learned sentences cannot be sent at all. Three ways to fix that. Names and numbers on this page are examples.</p>
 
 <section class="mock" id="a">
   <h2>Mock A: samples join the Presets window</h2>
@@ -105,7 +115,7 @@
 </section>
 
 <section class="mock" id="b">
-  <h2>Mock B: one house style for each language <span class="tag" style="vertical-align:2px">Recommended</span></h2>
+  <h2>Mock B: one house style for each language</h2>
   <p class="lead">Prompt, sample, mode and locked terms are kept together under one name and version. One file, one click, and the Translate card shows whether it is still the same.</p>
   <div class="row">
     <figure><figcaption>1. You save and share it</figcaption>
@@ -151,5 +161,61 @@
   </div>
   <ul><li><b>Good:</b> everyone writes from the same four parts, and a difference shows before translating.</li><li><b>New behaviour:</b> locked terms are also told to the translator. Today they are only checked after.</li><li><b>Cost:</b> more to build than A. The wording still differs a little each time, because an AI writes it.</li></ul>
 </section>
+<section class="mock" id="c">
+  <h2>Mock C: share from where the sample and the learned sentences already are <span class="tag" style="vertical-align:2px">Recommended</span></h2>
+  <p class="lead">Nothing new to set up. The Script &amp; translation panel gets one Share button, and everything that makes the script sound like yours goes into one file.</p>
+  <div class="row">
+    <figure><figcaption>1. Your panel: one new button</figcaption>
+      <div class="win pan"><div class="ph"><b>Script &amp; translation</b><span class="tag ok">Custom script</span><svg viewBox="0 0 24 24"><use href="#x"/></svg></div>
+        <div class="line"><span class="tile sm"><svg viewBox="0 0 24 24"><use href="#sl"/></svg></span><span class="v"><b>Sadhguru</b><small>Translation style</small></span><span class="btn m">Change</span></div>
+        <div class="set"><div class="seth"><span>How you write Hindi</span><span class="btn m p"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Share</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><span class="v"><b>Sample script</b><small>Written like Ep 8 final</small></span><span class="btn m">Open</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#cap"/></svg></span><span class="v"><b>Learned from your scripts</b><small>380 Hindi sentences</small></span><span class="btn m">Open</span></div></div>
+        <div class="sel2"><div><label class="f">Dub into</label><div class="in">Hindi हिन्दी</div></div><div><label class="f">Mode</label><div class="in">Natural</div></div></div>
+        <div class="bt"><span class="btn">Paste script</span><span class="btn p">Re-translate to Hindi</span></div>
+      </div>
+    </figure>
+    <figure><figcaption>2. Share: all ticked already, one click</figcaption>
+      <div class="win"><div class="head"><span class="tile g"><svg viewBox="0 0 24 24"><use href="#up"/></svg></span><div><div class="t">Share how you write Hindi</div><div class="s">One file. Whoever opens it gets Hindi written like yours.</div></div><svg class="x" viewBox="0 0 24 24"><use href="#x"/></svg></div>
+      <div class="body">
+        <div><label class="f">Name</label><div class="in">Hindi house style</div></div>
+        <div class="parts">
+          <div class="pt"><span class="bx on"></span><span class="k">Sample</span><span><b>Ep 8 final</b><small>The script to write like</small></span><span class="btn m">View</span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Learned</span><span><b>380 sentences, 6 words</b><small>Project names are left out</small></span><span class="btn m">Look through</span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Style, mode</span><span><b>Sadhguru, Natural</b></span><span></span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Locked terms</span><span><b>4 terms</b><small>Adiyogi, Isha Kriya, sadhana, prana</small></span><span class="btn m">View</span></div>
+        </div>
+        <p class="note">The file holds real lines from your scripts. Send it only to people who may read them.</p>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Cancel</span><span class="btn p"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Save file to share</span></div></div>
+    </figure>
+  </div>
+  <div class="row">
+    <figure><figcaption>3. They open the file: Tools and settings, Presets, Import</figcaption>
+      <div class="win"><div class="head"><span class="tile g"><svg viewBox="0 0 24 24"><use href="#dn"/></svg></span><div><div class="t">Hindi house style</div><div class="s">Shared on 1 Jan 2027</div></div><svg class="x" viewBox="0 0 24 24"><use href="#x"/></svg></div>
+      <div class="body">
+        <div class="parts">
+          <div class="pt nb"><span class="k">Sample</span><span><b>Ep 8 final</b><small>Used in place of My first sample, which stays in the list</small></span><span class="tag">New</span></div>
+          <div class="pt nb"><span class="k">Learned</span><span><b>380 sentences, 6 words</b><small>12 are worded differently in yours: the shared wording is used</small></span><span class="tag">368 new</span></div>
+          <div class="pt nb"><span class="k">Style, mode</span><span><b>Sadhguru, Natural</b><small>Now: Natural Spoken, Fast</small></span><span class="tag">Changes</span></div>
+          <div class="pt nb"><span class="k">Locked terms</span><span><b>4 terms</b></span><span class="tag ok">Same</span></div>
+        </div>
+        <p class="dim">Scripts already translated do not change. You can go back to what you had.</p>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Cancel</span><span class="btn p">Use for Hindi</span></div></div>
+    </figure>
+    <figure><figcaption>4. Their panel after: same, or what is different</figcaption>
+      <div class="win pan"><div class="set ok"><div class="seth"><span>Hindi house style</span><span class="tag ok">Same as shared</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><span class="v"><b>Sample script</b><small>Written like Ep 8 final</small></span><span class="btn m">Open</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#cap"/></svg></span><span class="v"><b>Learned from your scripts</b><small>380 shared, 25 of your own</small></span><span class="btn m">Open</span></div></div>
+        <div class="set wn"><div class="seth"><span>Hindi house style</span><span class="btn m">Put back</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><span class="v"><b>Sample script</b><small class="a">Changed: Old talk, not Ep 8 final</small></span><span class="btn m">Open</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#cap"/></svg></span><span class="v"><b>Learned from your scripts</b><small>380 shared, 25 of your own</small></span><span class="btn m">Open</span></div></div>
+      </div>
+    </figure>
+  </div>
+  <ul><li><b>Good:</b> the learned sentences go too. They hold how you really say things, so they matter as much as the sample.</li><li><b>Updating:</b> save and send the file again. Opening it adds what is new.</li><li><b>Limit:</b> an AI writes it, so two runs still differ a little. A person should read it before the dub.</li></ul>
+</section>
+
 </body>
 </html>
