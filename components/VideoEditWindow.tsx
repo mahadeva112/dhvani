@@ -184,7 +184,8 @@ import { StoryPanel, useStory, type StoryDesk } from './StoryPanel';
 import { SuperTextCard } from './SuperTextCard';
 import { ReferenceViewer } from './ReferenceViewer';
 import { copyLaneOf, copyLanes } from '../services/motionCopy';
-import { isTrackShown, type LaneKind } from '../services/trackView';
+import { isTrackShown, renumberedView, type LaneKind } from '../services/trackView';
+import { useFresh } from './useFresh';
 import { CopyCompareViewer, CopyGraphicInspector, CopyGraphicPanel, CopyLayerBar, LayerEye, useCopyGraphic } from './CopyGraphic';
 import { compSize, coveredBox, refitCopies, type Graphic } from '../services/graphicCopy';
 import { CAPTIONS_UNDER, shownCaptions, type CaptionsUnder, type OverPicture } from '../services/captionUnder';
@@ -1635,6 +1636,15 @@ export const VideoEditWindow: React.FC<{
   const [dubLine, setDubLine] = useState<PickedDubLine | null>(null);
   const dubActions = useRef<DubLineActions | null>(null);
   const lastDubId = useRef<string | null>(null);
+  /** Ctrl + A was the last thing done: with tracks out of sight it picks every line seen, not every line. */
+  const askedAll = useRef(false);
+  useEffect(() => {
+    const other = () => { askedAll.current = false; };
+    window.addEventListener('pointerdown', other, true);
+    return () => window.removeEventListener('pointerdown', other, true);
+  }, []);
+  /** All of the dub is picked along with the clips, texts and captions, so those stay picked. */
+  const keepsGroup = useRef(() => Boolean(dubActions.current?.allPicked() || (askedAll.current && dubActions.current?.seenPicked())));
   const onDubPicked = useCallback((line: PickedDubLine | null) => {
     const was = lastDubId.current;
     lastDubId.current = line?.id ?? null;
@@ -1643,7 +1653,7 @@ export const VideoEditWindow: React.FC<{
     if (line && line.id !== was) {
       setFocus('audio');
       // Some of the dub picked lets a group of clips, texts and captions go; all of it (Ctrl + A) keeps it.
-      if (multiRef.current.length > 0 && !dubActions.current?.allPicked()) setMulti([]);
+      if (multiRef.current.length > 0 && !keepsGroup.current()) setMulti([]);
     }
   }, []);
   /** Cut on a clip's menu: it, or everything picked with it; filled in further down. */
@@ -1779,6 +1789,8 @@ export const VideoEditWindow: React.FC<{
   const chatShown = panels.chat ? chatDrafts : NO_DRAFTS;
   const pickChatDraft = useRef((_id: string) => {});
   /** A piece or a clip on V1 in its neighbour's place; `pick`: the piece stays picked. */
+  /** Whether a lane is in sight on the timeline (Tracks shown); filled in further down. */
+  const laneSeen = useRef((_kind: LaneKind, _key: string): boolean => true);
   const swapOnV1 = useRef((_span: VideoSpan, _way: 1 | -1, _pick?: boolean): boolean => false);
   const insertLane = useVideoInsertLanes(inserts, onInsertsChange, insertLimit, clock, onSeek, videoTracks, onVideoTracksChange, laneView, () => setFocus('clip'), blade, snap, clipGroup, generation, {
     fileByKey: (key) => media.find((m) => mediaKey(m.file) === key)?.file,
@@ -1788,6 +1800,11 @@ export const VideoEditWindow: React.FC<{
     onAdjust: (clip) => adjustment.current(clip.start, videoInsertEnd(clip, insertLimit)),
     whole: () => wholeMenu.current(clock.getLiveTime?.() ?? clock.currentTime, 'at the playhead'),
     gaps: () => v1Gaps(runs),
+    seen: (track) => laneSeen.current('video', track === 1 ? 'video' : `video-track-${track}`),
+    onRenumber: (to) => {
+      setTrackView((view) => renumberedView(view, to));
+      setSoundTracks((view) => renumberedView(view, to));
+    },
     // On V1 itself: its own pieces, and what goes along when it opens or closes. Not inside a nested timeline, whose V1 is the one outside.
     v1: onArrangeV1 && { pieces: piecesOf(runsOf(runs, duration), null), how: { source: duration, length, link: captionsLinked }, swap: (span, way) => swapOnV1.current(span, way) },
     nest: timelines?.nests && {
@@ -2013,6 +2030,7 @@ export const VideoEditWindow: React.FC<{
       // Ctrl + A, as in Resolve: everything on the timeline, whatever was picked before.
       else if (mod && !e.shiftKey && !e.altKey && k === 'a') {
         // The dub's lines first: picking them puts the Inspector on Audio, which would let a group picked before it go.
+        askedAll.current = true;
         dubActions.current?.selectAll();
         group.selectAll();
       }
@@ -2892,7 +2910,7 @@ export const VideoEditWindow: React.FC<{
     gap: gapPickNow,
     // Shift + [ or ]: the piece under the playhead starts or ends there; what is cut off leaves a gap, as Resolve's trim does.
     trim: (edge) => {
-      if (!onArrangeV1) return false;
+      if (!onArrangeV1 || !laneSeen.current('video', 'video')) return false;
       const rate = timecodeFps();
       const at = Math.round((clock.getLiveTime?.() ?? clock.currentTime) * rate) / rate;
       const piece = pieces.find((p) => at > p.start + 0.1 && at < p.end - 0.1);
@@ -4478,7 +4496,7 @@ export const VideoEditWindow: React.FC<{
   // One thing picked some other way (a click, the picture, a list) lets the group go;
   // every dub line picked with it (Ctrl + A) keeps it, though the Inspector goes to Audio.
   useEffect(() => {
-    if (focus === 'audio' && dubActions.current?.allPicked()) return;
+    if (focus === 'audio' && keepsGroup.current()) return;
     if (multiRef.current.length > 0 && (!primaryKey || !multiRef.current.includes(primaryKey))) setMulti([]);
   }, [primaryKey]);
   /** Pack 8: a compound clip's one clip opened on its own (from the compound bar), so a click picks just it. */
@@ -4773,12 +4791,14 @@ export const VideoEditWindow: React.FC<{
     // Once, as the window opens on a project or a timeline.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  const seen = (kind: LaneKind, key: string) => isTrackShown(soundPage ? soundTracks : trackView, { key: `x:${key}`, kind });
+  laneSeen.current = seen;
+  const clipLaneKey = (c: VideoInsert) => (insertTrack(c) === 1 ? 'video' : `video-track-${insertTrack(c)}`);
+  const textLaneKey = (t: TextItem) => (t.screen ? 'screenText' : t.sub2 ? 'sub2' : t.copy ? `copy:${copyLaneOf(t.copy)}` : t.kinetic ? `kinetic:${t.kinetic.row}` : t.behind ? 'textsBehind' : 'texts');
   /** Every clip, text, look and caption on a track in sight, as keys. */
   const keysInSight = (): string[] => {
-    const seen = (kind: LaneKind, key: string) => isTrackShown(soundPage ? soundTracks : trackView, { key: `x:${key}`, kind });
-    const textLaneKey = (t: TextItem) => (t.screen ? 'screenText' : t.sub2 ? 'sub2' : t.copy ? `copy:${copyLaneOf(t.copy)}` : t.kinetic ? `kinetic:${t.kinetic.row}` : t.behind ? 'textsBehind' : 'texts');
     return [
-      ...inserts.filter((c) => seen('video', insertTrack(c) === 1 ? 'video' : `video-track-${insertTrack(c)}`)).map((c) => `c:${c.id}`),
+      ...inserts.filter((c) => seen('video', clipLaneKey(c))).map((c) => `c:${c.id}`),
       ...texts.filter((t) => seen('text', textLaneKey(t))).map((t) => `t:${t.id}`),
       ...(seen('video', 'looks') ? looks.map((l) => `l:${l.id}`) : []),
       ...(seen('captions', 'captions') ? captionsRef.current.map((_, n) => `s:${n}`) : []),
@@ -4786,15 +4806,28 @@ export const VideoEditWindow: React.FC<{
   };
   // What goes out of sight is not picked any more.
   useEffect(() => {
+    // A piece of V1, or an empty stretch of it.
+    if (focus === 'main' && !seen('video', 'video')) return unpick();
     const now = pickedKeys();
-    const seen = new Set(keysInSight());
-    const kept = now.filter((key) => seen.has(key));
+    const there = new Set(keysInSight());
+    const kept = now.filter((key) => there.has(key));
     if (kept.length === now.length) return;
     if (kept.length > 0) return setPickedKeys(kept);
     setMulti([]);
     unpick();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackView, soundTracks]);
+  }, [trackView, soundTracks, soundPage]);
+  // A clip or a text just put on a track out of sight, and picked: its track comes into sight with it.
+  const freshKey = useFresh(useMemo(() => [...inserts.map((c) => `c:${c.id}`), ...texts.map((t) => `t:${t.id}`)], [inserts, texts]));
+  useEffect(() => {
+    if (!primaryKey || !freshKey(primaryKey) || keysInSight().includes(primaryKey)) return;
+    const id = primaryKey.slice(2);
+    const clip = primaryKey.startsWith('c:') ? inserts.find((c) => c.id === id) : undefined;
+    const text = primaryKey.startsWith('t:') ? texts.find((t) => t.id === id) : undefined;
+    const lane = clip ? clipLaneKey(clip) : text ? textLaneKey(text) : null;
+    if (lane) dubActions.current?.showTracks([`x:${lane}`]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [primaryKey, inserts, texts]);
   groupKeys.current = {
     // Only what is in sight: Delete after it must not take what nobody sees.
     selectAll: () => setPickedKeys(keysInSight()),

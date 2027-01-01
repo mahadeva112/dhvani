@@ -161,8 +161,9 @@ import { drawTogether, sizeChanged } from './drawTogether';
 import { HistoryMenu, type ProjectHistoryView } from './HistoryMenu';
 import { SaveFault, SaveSlot, useToldSave } from './StableLabel';
 import { PageScrollLock } from './usePageScrollLock';
+import { useFresh } from './useFresh';
 import { CenteredPanel } from './CenteredPanel';
-import { flipView, isTrackShown, onlyTracks, shownTracks, withoutSight, type LaneKind, type TrackView, type ViewTrack } from '../services/trackView';
+import { flipView, isTrackShown, onlyTracks, shownTracks, withoutSight, withSight, type LaneKind, type TrackView, type ViewTrack } from '../services/trackView';
 import { clipCount, duplicateTrack, emptyTracks, pickTracks, withoutTracks } from '../services/trackActions';
 import { arrangePeaks } from '../services/waveform';
 import { nextRun, playedOf, runAt, runEnd, runsEnd, soundRuns, type V1Runs } from '../services/v1Runs';
@@ -1881,6 +1882,10 @@ export interface DubLineActions {
   selectAll: () => void;
   /** Every line of the dub picked (after Ctrl + A). */
   allPicked: () => boolean;
+  /** Every line in sight picked: what Ctrl + A picks while some tracks are out of sight. */
+  seenPicked: () => boolean;
+  /** Tracks brought into sight (by the key each keeps its height under): something was just put on them. */
+  showTracks: (keys: string[]) => void;
   /** Where each part of the dub plays, for other tracks' clips to land on. */
   spans: () => { start: number; end: number }[];
   /** The marks of the music's beats, for the magnet of the video's clips. */
@@ -2174,10 +2179,10 @@ export const SyncEditTimeline: React.FC<{
   const tv = compactVideo ? trackView : undefined;
   const foldKey = tv ? 'vfold' : 'fold';
   const isFolded = (id: string) => compactVideo && isShown(`${foldKey}:${id}`, !tv);
-  /** Picks a view; the groups a hand folded open again with it. */
+  /** Picks a view; one kind's groups, folded by hand, open again with it. */
   const pickView = (next: TrackView | null) => {
     if (!tv || next === null) return;
-    setTimelineView((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('vfold:'))));
+    if (typeof next === 'string' && next !== 'all') setTimelineView((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.startsWith('vfold:'))));
     tv.onChange(next);
   };
   const setFolded = (ids: string[], folded: boolean) =>
@@ -2494,9 +2499,17 @@ export const SyncEditTimeline: React.FC<{
   const leastHeight = (key: string) =>
     Math.min(ownHeight(key), key === extraHeightKey('video') ? 34 : key === extraHeightKey('captions') ? 24 : key.startsWith('x:') ? MIN_EXTRA_PX : key === '' ? 42 : baseLanes.includes(key) && key !== ORIGINAL_SPEAKER ? 36 : MIN_TRACK_PX);
   const fitOf = (key: string): FitTrack => ({ key, own: ownHeight(key), least: leastHeight(key), ...(heights[key] !== undefined && { kept: clampHeight(key, heights[key]) }) });
+  const [captionsPx, setCaptionsPx] = useState<number | null>(() => {
+    try {
+      const px = Number(localStorage.getItem(CAPTIONS_PART_KEY));
+      return px > 0 ? px : null;
+    } catch {
+      return null;
+    }
+  });
   /** With some tracks out of sight, how tall the others may grow. The Sound page's own start, all of its sound, stays as it is. */
   const mostHeight = (key: string) =>
-    Math.max(ownHeight(key), key === extraHeightKey('video') ? 120 : key === extraHeightKey('captions') ? 64 : key.startsWith('x:video-track-') ? 84 : key.startsWith('x:') ? 48 : key === '' ? 170 : 150);
+    Math.max(ownHeight(key), key === extraHeightKey('video') ? 120 : key === extraHeightKey('captions') ? (captionsPx === null ? 64 : 0) : key.startsWith('x:video-track-') ? 84 : key.startsWith('x:') ? 48 : key === '' ? 170 : 150);
   const growing = someHidden && !(videoBridge?.room?.byPage && tv!.value === 'audio');
   const fitting = [...captionPart.keys, ...videoPart.keys, ...soundKeys].map((key): FitTrack => (growing ? { ...fitOf(key), most: mostHeight(key) } : fitOf(key)));
   /** What is between the tracks: the strips over each part, open and folded groups' rows, the dividers. */
@@ -2664,14 +2677,6 @@ export const SyncEditTimeline: React.FC<{
   // The divider under the subtitle tracks moves too, as DaVinci's (user, 2026-12-24): their part's height, kept per machine.
   const captionsPartRef = useRef<HTMLDivElement>(null);
   const captionsDrag = useRef<{ y: number; from: number } | null>(null);
-  const [captionsPx, setCaptionsPx] = useState<number | null>(() => {
-    try {
-      const px = Number(localStorage.getItem(CAPTIONS_PART_KEY));
-      return px > 0 ? px : null;
-    } catch {
-      return null;
-    }
-  });
   const resizeCaptions = (px: number | null) => {
     const room = captionsPartRef.current?.parentElement?.clientHeight ?? 0;
     const next = px === null ? null : Math.round(clamp(px, MIN_CAPTIONS_PART_PX, Math.max(MIN_CAPTIONS_PART_PX, room - 5 - MIN_PICTURE_PART_PX)));
@@ -3472,6 +3477,8 @@ export const SyncEditTimeline: React.FC<{
     return el && chunk ? { el, chunk } : null;
   };
 
+  /** The dub's lines and the clips on the tracks in sight: keys go from one to the next of these, and pick or cut no other. */
+  const chunksInSight = () => (someHidden ? chunks.filter((c) => soundShown(laneNames[laneOfChunk(c)])) : chunks);
   const allLinesPicked = () => chunks.length > 0 && chunks.every((c) => selectedSet.has(c.part.id));
   /**
    * Everything dragged together (Video edit, Ctrl + A): no time on the
@@ -4293,7 +4300,7 @@ export const SyncEditTimeline: React.FC<{
       const target =
         pointed ??
         (current && currentTime > current.part.start && currentTime < partEnd(current.part) ? current : null) ??
-        chunks.find((c) => !c.part.muted && !lockedParts.has(c.part.id) && currentTime > c.part.start && currentTime < partEnd(c.part));
+        chunksInSight().find((c) => !c.part.muted && !lockedParts.has(c.part.id) && currentTime > c.part.start && currentTime < partEnd(c.part));
       if (!target) return say('Point at a line, or put the playhead inside one, to split it there.');
       const next = splitAt(committed, target, at);
       if (!next) return say('Too close to the edge of the line to cut there.');
@@ -4397,7 +4404,8 @@ export const SyncEditTimeline: React.FC<{
     },
     selectAll: () => {
       // Only what is in sight: Delete after it must not take what nobody sees.
-      const seen = chunks.filter((c) => soundShown(laneNames[laneOfChunk(c)]));
+      const seen = chunksInSight();
+      setPickedHeads([]);
       const free = seen.filter((c) => !lockedParts.has(c.part.id)).length;
       setSelectedIds(seen.map((c) => c.part.id));
       if (seen.length === 0) return;
@@ -4838,9 +4846,11 @@ export const SyncEditTimeline: React.FC<{
   const dubLanesHeight = baseLanes.reduce((sum, name) => sum + laneHeights[laneIndex.get(name) ?? 0], 0);
   const trackDropAt = (clientY: number, id: string): Slot => {
     const original = originalRowRef.current?.getBoundingClientRect();
+    // The Original out of sight: above it ends where the tracks there do.
+    const above = original ? original.top + original.height / 2 : topRowRef.current?.getBoundingClientRect().bottom;
     const main = laneRef.current?.getBoundingClientRect();
     const place: TrackPlace =
-      original && clientY < original.top + original.height / 2 ? 'top' : main && clientY < main.top + dubLanesHeight / 2 ? 'aboveDub' : 'bottom';
+      above !== undefined && clientY < above ? 'top' : main && clientY < main.top + dubLanesHeight / 2 ? 'aboveDub' : 'bottom';
     const index = tracks.filter((t) => {
       if (t.id === id || placeOf(t) !== place) return false;
       const { top, bottom } = laneSpan(laneIndex.get(trackLane(t.id)) ?? 0);
@@ -4940,9 +4950,17 @@ export const SyncEditTimeline: React.FC<{
     if (!tv) return;
     pickView(onlyTracks(tv.value, viewTracks, keys));
   };
+  // A sound just put on a track out of sight, and picked: its track comes into sight with it.
+  const freshPart = useFresh(useMemo(() => chunks.map((c) => c.part.id), [chunks]));
+  useLayoutEffect(() => {
+    if (!tv || !someHidden) return;
+    const keys = [...new Set(chunks.filter((c) => selectedSet.has(c.part.id) && freshPart(c.part.id)).map((c) => laneNames[laneOfChunk(c)]))].filter((key) => !soundShown(key));
+    if (keys.length > 0) pickView(withSight(tv.value, viewTracks, keys));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chunks, selectedSet]);
   /** Shift + H, as the button's own line. */
   const flipSight = () => {
-    if (!tv) return;
+    if (!tv || heightDrag.current) return;
     const next = flipView(tv.value, viewTracks, keysOfHeads(pickedHeads));
     if (next === null) return say('Click a track’s name first, Ctrl + click for more. Then Shift + H shows only those.');
     pickView(next);
@@ -4950,7 +4968,8 @@ export const SyncEditTimeline: React.FC<{
   /** What a track's menu says of seeing it: alone, not at all, or every one again. `count`: how many names it was opened on. */
   const sightOf = (keys: string[], count: number): SightEntry[] => {
     if (!tv) return [];
-    const less = withoutSight(tv.value, viewTracks, keys);
+    // With the dub its empty lane for clips of the original goes too.
+    const less = withoutSight(tv.value, viewTracks, multi && baseLanes.every((name) => name === ORIGINAL_SPEAKER || keys.includes(name)) ? [...keys, ORIGINAL_SPEAKER] : keys);
     return [
       { label: count > 1 ? `Show only these ${count} tracks` : 'Show only this track', shortcut: 'Shift H', icon: Eye, on: () => showOnly(keys), disabled: !inSight.some((t) => !keys.includes(t.key)) },
       { label: count > 1 ? 'Hide these tracks' : 'Hide this track', icon: EyeOff, on: () => { setPickedHeads([]); pickView(less); }, disabled: less === null },
@@ -5065,7 +5084,7 @@ export const SyncEditTimeline: React.FC<{
     if (e.ctrlKey || e.metaKey || e.altKey || trackMenu) return false;
     if (!isFlipKey(e) && (pickedHeads.length === 0 || !['Delete', 'Backspace', 'F2', 'Escape'].includes(e.key))) return false;
     if ((e.target as HTMLElement | null)?.closest?.('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return false;
-    if (document.querySelector('.ms-root')) return false;
+    if (document.querySelector('.ms-root, [role="menu"]')) return false;
     return ![...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].some((box) => !box.contains(rootRef.current));
   };
   // The user's own keys, while a timeline is on screen.
@@ -5224,7 +5243,9 @@ export const SyncEditTimeline: React.FC<{
       const track = Number(row.dataset.videoTrack);
       return { track, top, bottom, empty: !extraLanes?.some((lane) => lane.videoTrack === track && (lane.bars?.length ?? 0) > 0) };
     });
-    const over = trackOver(seen, pane?.top ?? -Infinity);
+    // A track out of sight counts too, so a new one goes over the real top one.
+    const unseen = (extraLanes ?? []).filter((lane) => lane.videoTrack !== undefined && !seen.some((s) => s.track === lane.videoTrack)).map((lane) => ({ track: lane.videoTrack!, top: 0, bottom: 0, empty: !lane.bars?.length }));
+    const over = trackOver([...seen, ...unseen], pane?.top ?? -Infinity);
     const { left, width } = rows[0].getBoundingClientRect();
     // Over the tracks and the ruler, not the bar of tools above them: there it goes where it always did.
     const from = splitBoxRef.current?.getBoundingClientRect().top ?? -Infinity;
@@ -6029,8 +6050,9 @@ export const SyncEditTimeline: React.FC<{
     else if (key === ',' || key === '<') act.nudge(e.shiftKey ? -0.1 : -0.01);
     else if (key === '.' || key === '>') act.nudge(e.shiftKey ? 0.1 : 0.01);
     else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-      const index = current ? chunks.indexOf(current) : -1;
-      const next = chunks[clamp(index + (key === 'ArrowRight' ? 1 : -1), 0, chunks.length - 1)] ?? chunks[0];
+      const list = chunksInSight();
+      const index = current ? list.indexOf(current) : -1;
+      const next = list[clamp(index + (key === 'ArrowRight' ? 1 : -1), 0, Math.max(0, list.length - 1))];
       if (next) {
         setSelected(next.part.id);
         zoom.setFollow(true);
@@ -6373,6 +6395,11 @@ export const SyncEditTimeline: React.FC<{
       unpick: () => setSelected(null),
       selectAll: () => act.selectAll(),
       allPicked: allLinesPicked,
+      seenPicked: () => {
+        const seen = chunksInSight();
+        return seen.length > 0 && seen.every((c) => selectedSet.has(c.part.id));
+      },
+      showTracks: (keys) => tv && pickView(withSight(tv.value, viewTracks, keys)),
       beats: () => beats.marks,
       spans: () => chunks.filter((c) => !c.file && !c.part.muted).map((c) => ({ start: c.part.start, end: partEnd(c.part) })),
       leadDrag: startLeadDrag,

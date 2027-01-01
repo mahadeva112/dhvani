@@ -214,6 +214,10 @@ export interface ClipBin {
   onTrimCut?: (clip: VideoInsert) => void;
   /** The stretches where V1 shows nothing, for Fit to Fill. */
   gaps?: () => { start: number; end: number }[];
+  /** Whether a video track (1: V1) is in sight on the timeline: keys and drags leave the others alone. */
+  seen?: (track: number) => boolean;
+  /** The video tracks get new numbers (null: gone), before they have them. */
+  onRenumber?: (to: (track: number) => number | null) => void;
   /** V1's own video, for clips put on it; none inside a nested timeline. */
   v1?: { pieces: Span[]; how: Omit<V1Change, 'open' | 'close'>; swap: (span: Span, way: 1 | -1) => boolean };
   /** Edits of every track, in a clip's menu. */
@@ -715,7 +719,7 @@ export const useVideoInsertLanes = (
   /** The picked clip when the playhead is on it, else the top clip under the playhead (unlocked, shown). */
   const clipUnderPlayhead = (): VideoInsert | undefined => {
     const at = now();
-    const on = (c: VideoInsert) => at >= c.start && at < videoInsertEnd(c, limit) && !isLocked(c) && !hidden.has(insertTrack(c));
+    const on = (c: VideoInsert) => at >= c.start && at < videoInsertEnd(c, limit) && !isLocked(c) && !hidden.has(insertTrack(c)) && (bin?.seen?.(insertTrack(c)) ?? true);
     const chosen = clips.find((c) => c.id === picked);
     if (chosen && on(chosen)) return chosen;
     return [...clips].filter(on).sort((a, b) => insertTrack(b) - insertTrack(a))[0];
@@ -1237,6 +1241,7 @@ export const useVideoInsertLanes = (
     }
     const n = Math.max(2, Math.min(top + 1, at));
     const map = (t: number) => (t >= n ? t + 1 : t);
+    bin?.onRenumber?.(map);
     moveClips(map);
     setTracks({ count: top, ...renumbered(map) });
   };
@@ -1251,6 +1256,7 @@ export const useVideoInsertLanes = (
     }
     if (top <= 2 || !trackEmpty(track)) return;
     const map = (t: number) => (t > track ? t - 1 : t);
+    bin?.onRenumber?.((t) => (t === track ? null : map(t)));
     moveClips(map);
     setTracks({ count: top - 2, ...renumbered(map, track) });
   };
@@ -1260,6 +1266,7 @@ export const useVideoInsertLanes = (
     if (keep.length === top - 1) return;
     const dropped = Array.from({ length: top - 1 }, (_, i) => i + 2).filter((t) => !keep.includes(t));
     const map = (t: number) => (t < 2 ? t : 2 + Math.max(0, keep.indexOf(t)));
+    bin?.onRenumber?.((t) => (dropped.includes(t) ? null : map(t)));
     moveClips(map);
     const kept = (key: 'hidden' | 'locked') => {
       const next = (tracks?.[key] ?? []).filter((t) => keep.includes(t)).map(map).sort((a, b) => a - b);
@@ -1278,6 +1285,7 @@ export const useVideoInsertLanes = (
     const other = track + dir;
     if (other < 2 || other > top) return;
     const map = (t: number) => (t === track ? other : t === other ? track : t);
+    bin?.onRenumber?.(map);
     moveClips(map);
     setTracks(renumbered(map));
   };
@@ -1374,7 +1382,9 @@ export const useVideoInsertLanes = (
     const upper = lanes.filter((lane) => lane.dataset.insertLane !== '1');
     const highest = Math.min(...lanes.map((lane) => lane.getBoundingClientRect().top));
     if (upper.length > 0 && y < highest) return top + 1;
-    return was === 1 && !(y < highest) ? 1 : 2;
+    const to = was === 1 && !(y < highest) ? 1 : 2;
+    // Never onto a track nobody sees.
+    return bin?.seen && !bin.seen(to) ? was : to;
   };
 
   /** How far to move so the nearest of `edges` lands on something; 0 when nothing is near. `snapHit` says what it is on. */
