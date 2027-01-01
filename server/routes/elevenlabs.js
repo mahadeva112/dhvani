@@ -10,6 +10,7 @@ import {
   countLibrary,
   addLibraryVoice,
   getModels,
+  getAudioEffects,
   synthesizeScript,
   getVoiceSettings,
   speechToSpeech,
@@ -23,6 +24,7 @@ import { assertSupportedMedia, cleanupFiles, decodeAudio, decodeFile, encodeAudi
 import { changeInParts, PART_SECONDS, STS_PCM_RATES } from '../lib/voiceChange.js';
 import { pcmToWav } from '../lib/wav.js';
 import { borrowOriginal } from '../lib/originals.js';
+import { audioEffectsBody } from '../lib/audioEffects.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob } from '../lib/dubJobs.js';
 
 export const elevenLabsRouter = Router();
@@ -147,6 +149,14 @@ elevenLabsRouter.get(
   })
 );
 
+/** GET /api/elevenlabs/audio-effects — the filters, spaces and noises a read can have (ElevenLabs' own list). */
+elevenLabsRouter.get(
+  '/elevenlabs/audio-effects',
+  asyncHandler(async (req, res) => {
+    res.json(await getAudioEffects({ apiKey: apiKey(req) }));
+  })
+);
+
 /** GET /api/elevenlabs/voices/:voiceId/settings — the settings a voice was saved with on ElevenLabs. */
 elevenLabsRouter.get(
   '/elevenlabs/voices/:voiceId/settings',
@@ -165,7 +175,7 @@ elevenLabsRouter.get(
 elevenLabsRouter.post(
   '/elevenlabs/tts',
   asyncHandler(async (req, res) => {
-    const { voiceId, text, modelId, outputFormat, voiceSettings, expressive, audioTags, performanceTags, steady, language, seed, matchLoudness, tuneStability, jobId } =
+    const { voiceId, text, modelId, outputFormat, voiceSettings, expressive, audioTags, performanceTags, steady, language, seed, matchLoudness, tuneStability, audioEffects, jobId } =
       req.body || {};
     const job = startDubJob(jobId);
     const controller = job?.controller || new AbortController();
@@ -190,6 +200,7 @@ elevenLabsRouter.post(
           matchLoudness: matchLoudness === true,
           steady: steady === true,
           tuneStability: tuneStability !== false,
+          audioEffects: audioEffectsBody(audioEffects),
         },
         {
           apiKey: apiKey(req),

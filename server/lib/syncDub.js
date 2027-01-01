@@ -223,6 +223,8 @@ const cacheKey = (voice, text) =>
         text,
         // A line read faster to fit (speedScale) is a take of its own; one read as voiced keeps its old key.
         ...(Number.isFinite(voice.speedScale) && voice.speedScale !== 1 ? [voice.speedScale] : []),
+        // So is one with audio effects on it; a plain one keeps its old key.
+        ...(voice.audioEffects ? [{ audioEffects: voice.audioEffects }] : []),
       ])
     )
     .digest('hex');

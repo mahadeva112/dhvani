@@ -196,6 +196,14 @@ export const decodeAudio = async (buffer, outputFormat) => {
   return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
 };
 
+/** Any audio file in memory (MP3, WAV) as float samples with its `channels` interleaved, at `sampleRate`. */
+export const decodeInterleaved = async (buffer, { sampleRate, channels }) => {
+  const binary = await resolveFfmpeg();
+  if (!binary) throw new Error('ffmpeg is not available.');
+  const raw = await pipe(binary, ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-ac', String(channels), '-ar', String(sampleRate), '-f', 'f32le', 'pipe:1'], buffer);
+  return new Float32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+};
+
 /** The sound of any audio or video file as mono float samples at `sampleRate`. The file is only read. */
 export const decodeFile = async (inputPath, sampleRate) => {
   const binary = await resolveFfmpeg();

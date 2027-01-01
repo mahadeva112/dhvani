@@ -10,7 +10,8 @@ import { performanceTag } from '../../lib/sourceCues.js';
 import { PAUSE_MARK, spokenPause } from '../../lib/linePauses.js';
 import { isTagName } from '../../lib/lineTags.js';
 import { endingVoice } from '../../lib/endingVoices.js';
-import { decodeAudio, encodeAudio, parseOutputFormat, readWholeToSend } from '../../lib/media.js';
+import { decodeAudio, decodeInterleaved, encodeAudio, parseOutputFormat, readWholeToSend } from '../../lib/media.js';
+import { formatWithEffects, soundsPastTheWords } from '../../lib/audioEffects.js';
 import { pcmToWav } from '../../lib/wav.js';
 import { cancelledError } from '../../lib/http.js';
 import { elevenLabsJson, elevenLabsBinary, elevenLabsMultipart, PROVIDER_LABEL } from './client.js';
@@ -101,6 +102,9 @@ const normalizeSettings = (settings = {}, { withSpeed = true } = {}) => {
 
   return normalized;
 };
+
+/** The audio effects ElevenLabs offers: `{ filter_presets, environments, background_noises }`, each `{ ..._id, name, description }`. */
+export const getAudioEffects = ({ apiKey } = {}) => elevenLabsJson('/audio-effects/catalog', { apiKey, timeoutMs: 20000 });
 
 /** The settings a voice was saved with on ElevenLabs. */
 export const getVoiceSettings = ({ voiceId, apiKey } = {}) =>
@@ -265,7 +269,7 @@ const sayEndedVoice = (voiceId) => (err) => {
 
 /** The endpoint and body of one text-to-speech request. */
 const speechRequest = async (
-  { voiceId, text, modelId, outputFormat = 'mp3_44100_128', voiceSettings, previousText, nextText, previousRequestIds, seed, performanceTags = false, ownTags = false },
+  { voiceId, text, modelId, outputFormat = 'mp3_44100_128', voiceSettings, audioEffects, previousText, nextText, previousRequestIds, seed, performanceTags = false, ownTags = false },
   { apiKey, endpoint = '' }
 ) => {
   const cleanVoiceId = requireVoiceId(voiceId);
@@ -289,6 +293,7 @@ const speechRequest = async (
       text: cleanText,
       model_id: resolvedModel,
       voice_settings: normalizeSettings(settings, { withSpeed: supportsSpeed(resolvedModel) }),
+      ...(audioEffects ? { audio_effects: audioEffects } : {}),
       ...(supportsContext(resolvedModel) && previousText ? { previous_text: previousText } : {}),
       ...(supportsContext(resolvedModel) && nextText ? { next_text: nextText } : {}),
       ...(supportsStitching(resolvedModel) && previousRequestIds?.length
@@ -403,6 +408,24 @@ const joinAudio = async (parts, passages, outputFormat, { matchLoudness = false 
 };
 
 /**
+ * The passages one after the other exactly as they were made, for a read whose
+ * effects sound past its words: trimming or spacing them would cut a room's
+ * ring or leave holes in a noise. Stereo where the room is.
+ */
+const joinAsMade = async (parts, outputFormat, { stereo }) => {
+  const { codec, sampleRate } = parseOutputFormat(outputFormat);
+  const channels = stereo ? 2 : 1;
+  const decoded = await Promise.all(parts.map((part) => (codec === 'pcm' && !stereo ? decodeAudio(part, outputFormat) : decodeInterleaved(part, { sampleRate, channels }))));
+  const joined = new Float32Array(decoded.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of decoded) {
+    joined.set(part, at);
+    at += part.length;
+  }
+  return { buffer: pcmToWav(await encodeAudio(joined, `pcm_${sampleRate}`), { sampleRate, channels }), contentType: 'audio/wav' };
+};
+
+/**
  * Text-to-speech for a whole dub script.
  *
  * A long script is generated passage by passage and joined into one lossless
@@ -418,7 +441,8 @@ const joinAudio = async (parts, passages, outputFormat, { matchLoudness = false 
  * audio (see sourceCues.js); they are kept and no further cues are added.
  * With `steady` (voice expression Neutral) the read is held calm and even
  * (see NEUTRAL_VOICE). A `seed` makes a take
- * reproducible; without one each dub is sampled afresh.
+ * reproducible; without one each dub is sampled afresh. `audioEffects` is the
+ * request's `audio_effects` (see lib/audioEffects.js).
  * Returns `{ contentType, buffer }`.
  */
 export const synthesizeScript = async (
@@ -436,6 +460,7 @@ export const synthesizeScript = async (
     matchLoudness = false,
     steady = false,
     tuneStability = true,
+    audioEffects,
   },
   { apiKey, textModelKey, signal, onProgress = () => {} } = {}
 ) => {
@@ -480,7 +505,9 @@ export const synthesizeScript = async (
   const requestIds = [];
   const bytesPerPassage = new Array(chunks.length).fill(0);
   const finished = new Array(chunks.length).fill(false);
-  const streamState = { enabled: true };
+  // A room is asked for as WAV, which is not streamed.
+  const askedFormat = formatWithEffects(outputFormat, audioEffects);
+  const streamState = { enabled: askedFormat === outputFormat };
   // Turned off if ElevenLabs refuses the neighbouring text, so the dub still completes.
   const contextState = { enabled: supportsContext(resolvedModel) };
 
@@ -501,8 +528,9 @@ export const synthesizeScript = async (
       voiceId: cleanVoiceId,
       text: chunks[index],
       modelId: resolvedModel,
-      outputFormat,
+      outputFormat: askedFormat,
       voiceSettings: settings,
+      audioEffects,
       seed: takeSeed,
     };
     const withContext = () =>
@@ -556,6 +584,10 @@ export const synthesizeScript = async (
   onProgress({ phase: 'joining', passageCount: chunks.length, passagesDone: chunks.length, totalChars, charsDone: totalChars });
   // Even a one-passage dub goes through the join for its lead-in and run-out.
   if (!isJoinable(outputFormat)) return { contentType, buffer: parts[0], stabilityAdjustment };
+  if (soundsPastTheWords(audioEffects)) {
+    const made = parts.length > 1 ? await joinAsMade(parts, outputFormat, { stereo: Boolean(audioEffects.environment_id) }) : { buffer: parts[0], contentType };
+    return { ...made, stabilityAdjustment };
+  }
   const joined = await joinAudio(parts, passages, outputFormat, { matchLoudness });
   return { contentType: joined.contentType || contentType, buffer: joined.buffer, stabilityAdjustment };
 };
@@ -578,6 +610,7 @@ export const synthesizeScript = async (
  * each finished line, and `onStabilityAdjustment` what readSettings changed
  * (once, before any line is voiced). With `timestamps`, each line comes with
  * when its characters are said (`alignment`, see synthesizeSpeechTimed).
+ * `audioEffects` is the requests' `audio_effects` (see lib/audioEffects.js).
  * Returns `[{ buffer, requestId, alignment }]` in the same order.
  */
 export const synthesizeLines = async (
@@ -595,6 +628,7 @@ export const synthesizeLines = async (
     readCount,
     speedScale = 1,
     timestamps = false,
+    audioEffects,
   },
   { apiKey, signal, onLine = () => {}, onStabilityAdjustment = () => {} } = {}
 ) => {
@@ -628,6 +662,7 @@ export const synthesizeLines = async (
       modelId: resolvedModel,
       outputFormat,
       voiceSettings: voiced,
+      audioEffects,
       seed: Number.isInteger(line.seed) && line.seed >= 0 && line.seed < 2 ** 32 ? line.seed : takeSeed,
       performanceTags,
       ownTags,

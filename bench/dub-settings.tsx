@@ -4,7 +4,9 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import '../index.css';
+import { AudioEffects } from '../components/AudioEffects';
 import { DubSettingsCard } from '../components/DubSettingsCard';
+import { DUB_EFFECT_KINDS, effectsLabel, type AudioEffects as AudioEffectsOn } from '../services/audioEffects';
 import { defaultSyncOptions } from '../components/SyncPanel';
 import type { ElevenLabsModel, Voice } from '../services/elevenLabsService';
 
@@ -19,6 +21,7 @@ const Bench = () => {
   const [options, setOptions] = useState(defaultSyncOptions);
   const [modelId, setModelId] = useState('eleven_v4');
   const [expression, setExpression] = useState<'off' | 'neutral' | 'natural'>('off');
+  const [effects, setEffects] = useState<AudioEffectsOn | null>({ distance: 'medium' });
   return (
     <div className="h-screen p-6 flex">
       <DubSettingsCard
@@ -29,6 +32,7 @@ const Bench = () => {
         models={MODELS}
         onModelChange={setModelId}
         expression={{ value: expression, onChange: setExpression, takesCues: true, cartesia: false, notTagged: 'Natural needs Eleven v3 or v4.' }}
+        effects={{ on: Boolean(effects), label: effectsLabel(effects), onReset: () => setEffects(null), controls: <AudioEffects value={effects} onChange={setEffects} kinds={DUB_EFFECT_KINDS} /> }}
         modelName={MODELS.find((m) => m.model_id === modelId)?.name ?? modelId}
         options={options}
         onOptionsChange={setOptions}

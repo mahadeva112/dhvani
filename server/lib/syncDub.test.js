@@ -552,6 +552,22 @@ test('a dub whose lines fit is placed exactly on the source phrases', async () =
   assert.ok(Math.abs(report.duration - 10) < 0.01, 'the dub is as long as the source');
 });
 
+test('a line with audio effects is a clip of its own; taken off again, the plain one is still there', async () => {
+  clearClipCache();
+  const segments = [cue(1, 1, 2, 'aaaaaaaaaa'), cue(2, 4, 5, 'bbbbbbbbbb')];
+  const { deps, voiced } = fakeDeps();
+  const sync = (effects) => runSync({ segments, sourceDuration: 8, sampleRate: RATE, voice: { ...voice, ...(effects && { audioEffects: effects }) } }, deps);
+  await sync();
+  assert.equal(voiced.length, 2);
+  await sync({ distance: 0.6 });
+  assert.equal(voiced.length, 4, 'voiced again with the effect on');
+  await sync({ distance: 1 });
+  assert.equal(voiced.length, 6, 'and again at another distance');
+  await sync({ distance: 0.6 });
+  await sync();
+  assert.equal(voiced.length, 6, 'both kept');
+});
+
 test('lines are voiced from their tagged text, while the report keeps the words as written', async () => {
   clearClipCache();
   const segments = [

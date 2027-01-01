@@ -30,6 +30,7 @@ import { MIX_PEAK_MODES } from '../lib/speakerMix.js';
 import { checkGrammar } from '../lib/grammarCheck.js';
 import { shortenLine, lengthenLine, suggestLine, suggestLines, quickLine, checkWording, rewordLimit, MAX_OPTIONS } from '../lib/syncRewrite.js';
 import { stripPauses } from '../lib/linePauses.js';
+import { audioEffectsBody } from '../lib/audioEffects.js';
 import { previewSync } from '../lib/syncPreview.js';
 import { fitJoinSettings } from '../lib/syncFit.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob, detachDubJob, dubJobOutcome } from '../lib/dubJobs.js';
@@ -140,7 +141,7 @@ export const cartesiaSettings = (settings) => {
  * returns. An ElevenLabs model name on a Cartesia voice (or the other way
  * round) means no model was picked for that engine, so its default is used.
  */
-const makeVoice = ({ voiceId, modelId, voiceSettings }, { requested, seed, steady = false, tuneStability = true }) => {
+const makeVoice = ({ voiceId, modelId, voiceSettings, audioEffects }, { requested, seed, steady = false, tuneStability = true }) => {
   const cleanSeed = Number.isInteger(seed) ? seed : undefined;
   if (isCartesiaVoice(voiceId)) {
     return {
@@ -160,6 +161,8 @@ const makeVoice = ({ voiceId, modelId, voiceSettings }, { requested, seed, stead
     modelId: modelId && /^eleven_/.test(modelId) ? modelId : undefined,
     outputFormat: requested,
     voiceSettings: voiceSettings && typeof voiceSettings === 'object' ? voiceSettings : undefined,
+    // Distance and filter only: a dub's lines are cut and moved (see lib/audioEffects.js).
+    audioEffects: audioEffectsBody(audioEffects, { dub: true }),
     seed: cleanSeed,
     // Voice expression Neutral: a calm, even read (see NEUTRAL_VOICE in speech.js).
     ...(steady && { steady: true }),
@@ -173,7 +176,7 @@ const MAX_CAST = 32;
 
 /**
  * The voice for each speaker: `cast` maps a speaker's name to
- * `{ voiceId, modelId, voiceSettings }`; a speaker not in it, or with no
+ * `{ voiceId, modelId, voiceSettings, audioEffects }`; a speaker not in it, or with no
  * voice, is voiced by `main`. Every voice must decode at one sample rate,
  * since nothing is resampled.
  */
@@ -529,7 +532,7 @@ const logAudioDebug = ({ sampleRate, channels, resampled, matchLoudness, output,
  * fading it.
  *
  * Body: `{ segments, sourceDuration, voiceId, modelId, outputFormat,
- * voiceSettings, language, seed, lineSeeds, lineTakes, precision, join, suggest,
+ * voiceSettings, audioEffects, language, seed, lineSeeds, lineTakes, precision, join, suggest,
  * suggestLonger, keep, matchLoudness, expressive, performanceTags, steady, debug, jobId }`.
  * As in a dub, `performanceTags` voices each cue's `voiceText` (its text
  * tagged for voice expression Natural) and `expressive` (Expressive) adds
@@ -560,6 +563,7 @@ syncRouter.post(
       modelId,
       outputFormat,
       voiceSettings,
+      audioEffects,
       language,
       seed,
       lineSeeds,
@@ -646,7 +650,7 @@ syncRouter.post(
     const voiceOptions = { requested, seed, steady: steady === true, tuneStability: tuneStability !== false };
     const voice = cartesia
       ? { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), outputFormat: format }
-      : { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), modelId, outputFormat: format };
+      : { ...makeVoice({ voiceId, modelId, voiceSettings, audioEffects }, voiceOptions), modelId, outputFormat: format };
     const several = multiSpeaker === true;
     const voiceFor = several ? castVoices(cast, voice, voiceOptions) : undefined;
     // Emotion follows the dub: every voice on a model that performs tags (ElevenLabs) or takes an emotion (Cartesia sonic-3).
@@ -1064,7 +1068,7 @@ syncRouter.post('/sync/takes/place', asyncHandler(async (req, res) => {
  * under a new id, and Edit timing renders the dub with whichever one is
  * picked. Body: `{ bankId, line, phrase?, seeds, direction, matchLoudness,
  * join }` and the voice as for /sync (`voiceId, modelId, outputFormat,
- * voiceSettings, language, steady, tuneStability, performanceTags,
+ * voiceSettings, audioEffects, language, steady, tuneStability, performanceTags,
  * expressive, multiSpeaker, cast`). `ownTags` keeps the tags the user typed
  * in `line.text` (lineTags.js) and adds none; `stability` (0, 0.5 or 1) sets
  * the voice's stability for these takes alone. `line` is `{ bankStart, length, gain,
@@ -1099,6 +1103,7 @@ syncRouter.post(
       modelId,
       outputFormat,
       voiceSettings,
+      audioEffects,
       language,
       steady,
       tuneStability,
@@ -1158,7 +1163,7 @@ syncRouter.post(
     const voiceOptions = { requested, steady: steady === true, tuneStability: tuneStability !== false };
     const main = cartesia
       ? { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), outputFormat: format }
-      : { ...makeVoice({ voiceId, modelId, voiceSettings }, voiceOptions), modelId, outputFormat: format };
+      : { ...makeVoice({ voiceId, modelId, voiceSettings, audioEffects }, voiceOptions), modelId, outputFormat: format };
     const several = multiSpeaker === true;
     let voice = several ? castVoices(cast, main, voiceOptions)(textOf(line?.speaker, 128)) : main;
     const readCount = Number.isInteger(line?.readCount) && line.readCount > 0 ? Math.min(line.readCount, 20000) : 1;
@@ -1485,7 +1490,7 @@ syncRouter.post(
  * POST /api/dub/conversation — a dub with one voice per speaker, not synced:
  * the script read turn by turn, the pause between turns following the
  * original. Body: `{ turns, cast, voiceId, modelId, outputFormat,
- * voiceSettings, language, seed, matchSpeakers, peak, steady, jobId }`, `turns` being
+ * voiceSettings, audioEffects, language, seed, matchSpeakers, peak, steady, jobId }`, `turns` being
  * `[{ speaker, text, gapAfter }]` in spoken order and `cast` as for /sync.
  * Replies `{ audioId, contentType, stems, report }` as /sync does; progress is
  * polled like a one-voice dub, at /api/elevenlabs/tts/jobs/:jobId.
@@ -1493,13 +1498,13 @@ syncRouter.post(
 syncRouter.post(
   '/dub/conversation',
   asyncHandler(async (req, res) => {
-    const { turns, cast, voiceId, modelId, outputFormat, voiceSettings, language, seed, matchSpeakers, peak, steady, jobId } = req.body || {};
+    const { turns, cast, voiceId, modelId, outputFormat, voiceSettings, audioEffects, language, seed, matchSpeakers, peak, steady, jobId } = req.body || {};
     if (!Array.isArray(turns) || turns.length === 0) {
       throw new ApiError('There is no dialogue to dub.', { status: 400, code: 'no_turns' });
     }
 
     const requested = parseOutputFormat(outputFormat) ? outputFormat : FALLBACK_FORMAT;
-    const main = makeVoice({ voiceId, modelId, voiceSettings }, { requested, seed, steady: steady === true });
+    const main = makeVoice({ voiceId, modelId, voiceSettings, audioEffects }, { requested, seed, steady: steady === true });
     const voiceFor = castVoices(cast, main, { requested, seed, steady: steady === true });
     const { codec, sampleRate } = parseOutputFormat(main.outputFormat);
     if (codec !== 'pcm' && !(await ffmpegAvailable())) {

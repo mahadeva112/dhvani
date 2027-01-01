@@ -60,6 +60,9 @@ import { reportError } from '../services/errorPopup';
 import { PhoneticTextarea } from './review/PhoneticTextarea';
 import { ToolWindow, toolPrimaryButton } from './ToolWindow';
 import { Select, SelectOption } from './Select';
+import { AudioEffects } from './AudioEffects';
+import { VoiceTryLine } from './VoiceTryLine';
+import { ALL_EFFECT_KINDS, cleanEffects, effectsLabel, type AudioEffects as AudioEffectsOn } from '../services/audioEffects';
 
 /**
  * Text to speech studio.
@@ -103,6 +106,8 @@ interface StudioPrefs {
     useOwnSettings: boolean;
     settings: ElevenLabsVoiceSettings;
     expressive: boolean;
+    /** ElevenLabs' audio effects on the takes made here; the dub has its own. */
+    effects: AudioEffectsOn | null;
     seedLocked: boolean;
     seed: number;
   };
@@ -117,6 +122,8 @@ interface Take {
   modelLabel: string;
   text: string;
   format: string;
+  /** The audio effects it was made with, in words. */
+  effects?: string;
   seed?: number;
   status: TakeStatus;
   progress?: DubProgress | null;
@@ -157,6 +164,7 @@ const readPrefs = (fallbackModel: string): StudioPrefs => {
       useOwnSettings: true,
       settings: { ...DEFAULT_VOICE_SETTINGS },
       expressive: false,
+      effects: null,
       seedLocked: false,
       seed: randomSeed(),
     },
@@ -169,7 +177,7 @@ const readPrefs = (fallbackModel: string): StudioPrefs => {
     return {
       ...base,
       ...saved,
-      el: { ...base.el, ...saved.el, settings: { ...base.el.settings, ...saved.el?.settings } },
+      el: { ...base.el, ...saved.el, effects: cleanEffects(saved.el?.effects), settings: { ...base.el.settings, ...saved.el?.settings } },
       voices: { ...saved.voices },
     };
   } catch {
@@ -454,6 +462,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
           modelLabel,
           text: script,
           format,
+          effects: e === 'elevenlabs' ? effectsLabel(el.effects) : undefined,
           seed,
           status: 'running',
           progress: null,
@@ -492,6 +501,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
           expressive: el.expressive && takesTags,
           tuneStability,
           audioTags: takesTags,
+          audioEffects: el.effects,
           language: prefs.language,
           seed,
           jobId,
@@ -705,6 +715,9 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
       </button>
     </div>
   );
+
+  /** What Preview reads: the first sentence of the text, or a stock line before there is any. */
+  const previewLine = (/^.{1,140}?[.!?।…](?=\s|$)/su.exec(text.trim())?.[0] || text.trim().slice(0, 100) || 'Hello, this is how your voice will sound.').replace(/\s+/g, ' ');
 
   const progressOf = (take: Take) => {
     const p = take.progress;
@@ -925,6 +938,32 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                       el.useOwnSettings,
                       (v) => setEl(v ? { useOwnSettings: true } : { useOwnSettings: false, settings: { ...DEFAULT_VOICE_SETTINGS, ...(ownSettings || {}) } })
                     )}
+
+                    <div className="flex flex-col gap-2 pt-3 border-t border-edge">
+                      <span className="text-[13px] font-semibold text-slate-100">Audio effects</span>
+                      <p className="text-[11.5px] text-slate-400 -mt-1.5">On the takes made here, at no extra credits. The dub has its own, in Voice settings.</p>
+                      <AudioEffects
+                        value={el.effects}
+                        onChange={(effects) => setEl({ effects })}
+                        kinds={ALL_EFFECT_KINDS}
+                        apiKey={elApiKey}
+                        preview={
+                          voiceId ? (
+                            <VoiceTryLine
+                              compact
+                              apiKey={elApiKey}
+                              voiceId={voiceId}
+                              modelId={el.modelId}
+                              voiceSettings={el.useOwnSettings ? null : el.settings}
+                              audioEffects={el.effects}
+                              text={previewLine}
+                              title={`Hear ${voice.name} with these effects`}
+                              label="Preview"
+                            />
+                          ) : undefined
+                        }
+                      />
+                    </div>
 
                     <button
                       type="button"
@@ -1198,6 +1237,7 @@ export const TextToSpeechModal: React.FC<TextToSpeechModalProps> = ({
                               {[
                                 take.modelLabel,
                                 take.buffer ? formatLength(take.buffer.duration) : null,
+                                take.effects || null,
                                 take.seed !== undefined ? `seed ${take.seed}` : null,
                               ]
                                 .filter(Boolean)

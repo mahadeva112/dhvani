@@ -1,3 +1,4 @@
+import type { AudioEffects } from './audioEffects';
 import { apiGet, apiGetAudio, apiJson, apiPutBlob, DhvaniApiError } from './apiClient';
 import { sendBankAgain } from './bankUpload';
 import { withJobRecovery } from './syncResult.ts';
@@ -544,6 +545,8 @@ export interface SyncRequest {
   modelId: string;
   outputFormat: string;
   voiceSettings: ElevenLabsVoiceSettings | null;
+  /** The dub's audio effects (distance, filter), on every ElevenLabs voice. */
+  audioEffects?: AudioEffects | null;
   language?: string;
   seed?: number;
   precision: SyncPrecision;
@@ -660,7 +663,7 @@ export const syncDub = async (
         ...(withDub && dub && { dub: { dubId: dub.lines.dubId, cues: dub.lines.cues } }),
         ...(multiSpeaker && {
           multiSpeaker: true,
-          cast: castPayload(cast, { modelId: request.modelId, voiceSettings: request.voiceSettings, cartesia }),
+          cast: castPayload(cast, { modelId: request.modelId, voiceSettings: request.voiceSettings, cartesia, audioEffects: request.audioEffects }),
         }),
         jobId,
       },

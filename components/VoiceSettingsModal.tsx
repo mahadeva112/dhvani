@@ -34,6 +34,8 @@ import { CastWindow } from './CastWindow';
 import { withAddedVoices } from '../services/voiceFinder';
 import { reportError } from '../services/errorPopup';
 import { ToolWindow, toolPrimaryButton, toolTextButton } from './ToolWindow';
+import { AudioEffects } from './AudioEffects';
+import { DUB_EFFECT_KINDS, type AudioEffects as AudioEffectsOn } from '../services/audioEffects';
 
 interface VoiceSettingsModalProps {
   isOpen: boolean;
@@ -47,6 +49,9 @@ interface VoiceSettingsModalProps {
   /** Null means the selected voice's own ElevenLabs settings are used. */
   elVoiceSettings?: ElevenLabsVoiceSettings | null;
   onElVoiceSettingsChange?: (settings: ElevenLabsVoiceSettings | null) => void;
+  /** ElevenLabs' audio effects on the dub (distance, filter); null with none. */
+  dubEffects?: AudioEffectsOn | null;
+  onDubEffectsChange?: (effects: AudioEffectsOn | null) => void;
   /** Whether a long dub's stability may be steadied on the voice's own settings. */
   tuneStability?: boolean;
   onTuneStabilityChange?: (enabled: boolean) => void;
@@ -114,6 +119,8 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   onElModelIdChange,
   elVoiceSettings = null,
   onElVoiceSettingsChange,
+  dubEffects = null,
+  onDubEffectsChange,
   tuneStability = true,
   onTuneStabilityChange,
   lastStabilityAdjustment = null,
@@ -285,7 +292,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     setIsSynthesizing(true);
     try {
       // Spoken with the settings shown, so moving a slider and listening again compares them.
-      const blob = await synthesizeSamplePreview(elApiKey, elVoiceId, tryText.trim(), elModelId, elVoiceSettings, cartesia);
+      const blob = await synthesizeSamplePreview(elApiKey, elVoiceId, tryText.trim(), elModelId, elVoiceSettings, cartesia, dubEffects);
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       audioRef.current = audio;
@@ -815,6 +822,13 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
                     />
                   </button>
                 </div>
+              </div>
+            )}
+            {onDubEffectsChange && (
+              <div className="flex flex-col gap-2">
+                <span className="text-[10.5px] uppercase tracking-wider font-semibold text-slate-500">Audio effects</span>
+                <p className="text-[11.5px] text-slate-400">On the dub and its retakes, at no extra credits. Hear them below.</p>
+                <AudioEffects value={dubEffects} onChange={onDubEffectsChange} kinds={DUB_EFFECT_KINDS} apiKey={elApiKey} />
               </div>
             )}
             </>

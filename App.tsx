@@ -498,6 +498,7 @@ import {
   type VoiceChangeSettings,
 } from './services/voiceChangeService';
 import type { VoiceEffect } from './services/voiceEffects';
+import { cleanEffects, DUB_EFFECT_KINDS, type AudioEffects } from './services/audioEffects';
 import { LiveDubEngine, bedClips, clipsEnd, liveClips, type LiveClip } from './services/liveDubEngine';
 import { underTrackLine } from './services/volumeLine';
 import { runsEnd, soundRuns, type TimeMap, piecesOf, runsOf } from './services/v1Runs';
@@ -686,6 +687,8 @@ interface DubVoice {
   voiceId: string;
   modelId: string;
   voiceSettings: ElevenLabsVoiceSettings | null;
+  /** ElevenLabs' audio effects on the dub (distance, filter); null with none. */
+  audioEffects: AudioEffects | null;
   cartesia: CartesiaVoicePrefs;
   expression: VoiceExpression;
   tuneStability: boolean;
@@ -950,6 +953,22 @@ export default function App() {
     setTuneStability(enabled);
     try {
       localStorage.setItem('dhvani_tune_stability', String(enabled));
+    } catch {}
+  }, []);
+  // ElevenLabs' audio effects on the dub, its retakes included: distance and filter, none unless added.
+  const [dubEffects, setDubEffects] = useState<AudioEffects | null>(() => {
+    try {
+      return cleanEffects(JSON.parse(localStorage.getItem('dhvani_dub_audio_effects') || 'null'), DUB_EFFECT_KINDS);
+    } catch {
+      return null;
+    }
+  });
+  const handleDubEffectsChange = useCallback((effects: AudioEffects | null) => {
+    const next = cleanEffects(effects, DUB_EFFECT_KINDS);
+    setDubEffects(next);
+    try {
+      if (next) localStorage.setItem('dhvani_dub_audio_effects', JSON.stringify(next));
+      else localStorage.removeItem('dhvani_dub_audio_effects');
     } catch {}
   }, []);
   /** What the last dub or sync changed about the stability, shown in Voice Settings. */
@@ -4822,6 +4841,7 @@ export default function App() {
     voiceId: elVoiceId,
     modelId: elModelId,
     voiceSettings: elVoiceSettings,
+    audioEffects: dubEffects,
     cartesia: cartesiaVoice,
     expression: voiceExpression,
     tuneStability,
@@ -5123,6 +5143,7 @@ export default function App() {
             // What the backend changed about the main voice's stability, as Sync reports it.
             ...(voiceId === voice.voiceId && !own?.own && { onStabilityAdjustment: setLastStabilityAdjustment }),
             cartesia: cartesiaForExpression(voicing.cartesia || voice.cartesia, expression),
+            audioEffects: voice.audioEffects,
             language,
             jobId: readJobId,
             signal,
@@ -5378,6 +5399,8 @@ export default function App() {
             cartesiaDub,
             outputFormat,
             ...(several ? [{ speakers: readCast ?? null }] : []),
+            // Other effects on the voice are another read.
+            ...(voice.audioEffects ? [{ audioEffects: voice.audioEffects }] : []),
             // Read at the original's pace: another pace on a line is another read.
             ...(paced ? [{ pace: voiceTextsKey(pacedVoiceTexts(activeJob.segments, activeJob.paceEdits, undefined, { pauses: false })) }] : []),
           ]);
@@ -5405,6 +5428,7 @@ export default function App() {
             modelId: voice.modelId,
             outputFormat,
             voiceSettings: voice.voiceSettings,
+            audioEffects: voice.audioEffects,
             language,
             seed,
             precision,
@@ -5825,6 +5849,7 @@ export default function App() {
           // Takes come back in the format the bank was voiced in; nothing is resampled.
           outputFormat: bank.outputFormat || 'mp3_44100_128',
           voiceSettings: elVoiceSettings,
+          audioEffects: dubEffects,
           cartesia: cartesiaForExpression(cartesiaVoice, expression),
           language,
           tuneStability,
@@ -10143,6 +10168,8 @@ export default function App() {
           elApiKey={elApiKey}
           elVoiceSettings={elVoiceSettings}
           onElVoiceSettingsChange={handleElVoiceSettingsChange}
+          dubEffects={dubEffects}
+          onDubEffectsChange={handleDubEffectsChange}
           onSyncDub={handleSyncDub}
           onCastBeforeDub={castBeforeDub}
           usedVoices={() => voicesUsedIn(queue, activeJob?.language || selectedLanguage, activeJob?.id)}
@@ -10465,6 +10492,8 @@ export default function App() {
         onElModelIdChange={handleElModelIdChange}
         elVoiceSettings={elVoiceSettings}
         onElVoiceSettingsChange={handleElVoiceSettingsChange}
+        dubEffects={dubEffects}
+        onDubEffectsChange={handleDubEffectsChange}
         tuneStability={tuneStability}
         onTuneStabilityChange={handleTuneStabilityChange}
         lastStabilityAdjustment={lastStabilityAdjustment}

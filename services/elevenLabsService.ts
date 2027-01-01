@@ -1,5 +1,6 @@
 import { apiAudio, apiAudioUpload, apiGet, apiJson, apiUpload, DhvaniApiError } from './apiClient';
 import { isCartesiaVoice, synthesizeWithCartesia, cartesiaDelivery, type CartesiaVoicePrefs } from './cartesiaService';
+import type { AudioEffects } from './audioEffects';
 
 /**
  * ElevenLabs client.
@@ -167,6 +168,7 @@ export const synthesizeSpeech = async (
     tuneStability = true,
     onStabilityAdjustment,
     cartesia,
+    audioEffects,
     jobId,
     signal,
   }: {
@@ -197,6 +199,8 @@ export const synthesizeSpeech = async (
     onStabilityAdjustment?: (adjustment: StabilityAdjustment | null) => void;
     /** How a Cartesia voice is voiced; the ElevenLabs settings don't apply to one. */
     cartesia?: CartesiaVoicePrefs;
+    /** ElevenLabs' audio effects on the voice; a Cartesia voice has none. */
+    audioEffects?: AudioEffects | null;
     /** Names the dub so its progress can be polled and it can be cancelled. */
     jobId?: string;
     signal?: AbortSignal;
@@ -241,6 +245,7 @@ export const synthesizeSpeech = async (
       matchLoudness,
       ...(steady && { steady: true }),
       tuneStability,
+      ...(audioEffects && { audioEffects }),
       jobId,
     },
     { ...keys(apiKey), signal, onHeaders: (headers) => onStabilityAdjustment?.(readStabilityAdjustment(headers)) }
@@ -480,8 +485,9 @@ export const synthesizeSamplePreview = async (
   /** Null or omitted uses the voice's own settings, as a dub would. */
   voiceSettings: ElevenLabsVoiceSettings | null = null,
   /** How a Cartesia voice is voiced, as a dub would. */
-  cartesia?: CartesiaVoicePrefs
-): Promise<Blob> => synthesizeSpeech(apiKey, voiceId, sampleText, modelId, 'mp3_44100_128', voiceSettings, { cartesia });
+  cartesia?: CartesiaVoicePrefs,
+  audioEffects?: AudioEffects | null
+): Promise<Blob> => synthesizeSpeech(apiKey, voiceId, sampleText, modelId, 'mp3_44100_128', voiceSettings, { cartesia, audioEffects });
 
 /** Speech-to-speech voice conversion. */
 export const speechToSpeech = async (

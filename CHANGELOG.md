@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### ElevenLabs' Audio effects
+
+- **Audio effects** in Text to speech: Distance (Near, Medium, Far), Filter, Space and Noise, one of each at most, from ElevenLabs' own list (`GET /api/elevenlabs/audio-effects`). They cost no extra credits. A read in a Space is stereo and keeps its ring; one with a Noise is kept as it was made.
+- **Distance and Filter on the dub**, set in Dub settings, Voice and delivery or Voice settings, and used for its lines, its one read and its retakes. Space and Noise sound past the words, so cutting and moving lines would break them: a dub does not take those. ElevenLabs does not say what its three distances are as numbers; 0.25, 0.6 and 1 are used.
+
 ### Nothing moves by itself
 
 - **What comes, goes or changes by itself no longer moves what is beside it**, in the whole app: saving, messages, counts, spinners in buttons, an AI app at work, notices in Review and over the page. `npm run no-shift` makes each of them happen on the bench pages and tells what moved; `bench/crawl-shifts.mjs` presses every button of a page and does the same.

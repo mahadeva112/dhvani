@@ -3,6 +3,7 @@ import { DubMixReport, DubStem, MixPeakMode, SpeakerOwnSettings, SpeakerVoice } 
 import { DEFAULT_VOICE_SETTINGS, ElevenLabsVoiceSettings } from './elevenLabsService';
 import { isCartesiaVoice, cartesiaDelivery, DEFAULT_CARTESIA_PREFS, type CartesiaVoicePrefs } from './cartesiaService';
 import { ConversationTurn } from './speakers';
+import type { AudioEffects } from './audioEffects';
 
 /**
  * Dubbing with one voice per speaker. The cast maps a speaker's name to a
@@ -15,13 +16,15 @@ export interface CastVoicing {
   modelId: string;
   voiceSettings: ElevenLabsVoiceSettings | null;
   cartesia?: CartesiaVoicePrefs;
+  /** The dub's audio effects, on every ElevenLabs voice. */
+  audioEffects?: AudioEffects | null;
 }
 
 /** What the server needs for one voice: its engine's model and delivery. */
-const voicePayload = (voiceId: string, { modelId, voiceSettings, cartesia }: CastVoicing) =>
+const voicePayload = (voiceId: string, { modelId, voiceSettings, cartesia, audioEffects }: CastVoicing) =>
   isCartesiaVoice(voiceId)
     ? { voiceId, modelId: cartesia?.modelId || undefined, voiceSettings: cartesia ? cartesiaDelivery(cartesia) : undefined }
-    : { voiceId, modelId, voiceSettings: voiceSettings || undefined };
+    : { voiceId, modelId, voiceSettings: voiceSettings || undefined, ...(audioEffects && { audioEffects }) };
 
 /**
  * The main voicing with one speaker's own settings over it. With no saved

@@ -3,6 +3,7 @@ import { StableLabel } from './StableLabel';
 import { Loader2, Play, Square } from 'lucide-react';
 import { synthesizeSamplePreview, type ElevenLabsVoiceSettings } from '../services/elevenLabsService';
 import type { CartesiaVoicePrefs } from '../services/cartesiaService';
+import type { AudioEffects } from '../services/audioEffects';
 import { reportError } from '../services/errorPopup';
 
 /**
@@ -18,6 +19,7 @@ export interface VoiceTryLineProps {
   modelId?: string;
   voiceSettings?: ElevenLabsVoiceSettings | null;
   cartesia?: CartesiaVoicePrefs;
+  audioEffects?: AudioEffects | null;
   /** What the voice reads. */
   text: string;
   /** The card's title, e.g. "Hear Rachel on your script". */
@@ -33,10 +35,10 @@ export interface VoiceTryLineProps {
  * user's own words before anything is dubbed. One short read on a click;
  * nothing is read on its own.
  */
-export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, modelId, voiceSettings, cartesia, text, title, label, compact = false }) => {
+export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, modelId, voiceSettings, cartesia, audioEffects, text, title, label, compact = false }) => {
   const [state, setState] = useState<'idle' | 'reading' | 'playing'>('idle');
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const key = JSON.stringify([voiceId, modelId || '', voiceSettings || null, cartesia || null, text]);
+  const key = JSON.stringify([voiceId, modelId || '', voiceSettings || null, cartesia || null, text, ...(audioEffects ? [audioEffects] : [])]);
   const readBefore = reads.has(key);
 
   const stop = () => {
@@ -55,7 +57,7 @@ export const VoiceTryLine: React.FC<VoiceTryLineProps> = ({ apiKey, voiceId, mod
       let url = reads.get(key);
       if (!url) {
         setState('reading');
-        const blob = await synthesizeSamplePreview(apiKey, voiceId, text, modelId, voiceSettings ?? null, cartesia);
+        const blob = await synthesizeSamplePreview(apiKey, voiceId, text, modelId, voiceSettings ?? null, cartesia, audioEffects);
         url = URL.createObjectURL(blob);
         reads.set(key, url);
         for (const old of [...reads.keys()].slice(0, Math.max(0, reads.size - READS_KEPT))) {

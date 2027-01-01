@@ -113,6 +113,8 @@ import { SpeakerCastCard, SavedCastMenu, genderShort, type OwnSettingControl, ty
 import { autoCastPlan, hearSpeakerVoice, isSadhguruVoice, needVoices, speakerIsSadhguru, suggestSpeakerVoices, type AutoCastSpeaker } from '../services/speakerVoice';
 import { samplePassage } from '../services/samplePassages';
 import { VoiceTryLine } from './VoiceTryLine';
+import { AudioEffects } from './AudioEffects';
+import { DUB_EFFECT_KINDS, effectsLabel, type AudioEffects as AudioEffectsOn } from '../services/audioEffects';
 import { ResetDefaultsButton } from './ResetDefaultsButton';
 import { audioBufferToWav, decodeAudioBlobUrl } from '../services/audioService';
 import {
@@ -708,6 +710,9 @@ interface ExpressDubWizardProps {
   /** Null means the voice's own ElevenLabs settings are used. */
   elVoiceSettings?: ElevenLabsVoiceSettings | null;
   onElVoiceSettingsChange?: (settings: ElevenLabsVoiceSettings | null) => void;
+  /** ElevenLabs' audio effects on the dub (distance, filter); null with none. */
+  dubEffects?: AudioEffectsOn | null;
+  onDubEffectsChange?: (effects: AudioEffectsOn | null) => void;
   /** Dub & sync: the dub, voiced line by line and placed on the original's phrases. */
   onSyncDub?: (options: SyncOptions) => void;
   /** Gives each speaker without a voice one before the dub starts; what it did in words, or null. */
@@ -981,6 +986,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   elApiKey = '',
   elVoiceSettings = null,
   onElVoiceSettingsChange,
+  dubEffects = null,
+  onDubEffectsChange,
   onSyncDub,
   onCastBeforeDub,
   usedVoices,
@@ -4492,6 +4499,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
             // The main voice's settings are the dub's; a speaker's own voice is read with its saved ones.
             voiceSettings={t.voiceId === elVoiceId ? elVoiceSettings : null}
             cartesia={voiceEngine === 'cartesia' ? cartesiaVoice : undefined}
+            audioEffects={dubEffects}
             text={t.text}
             title={t.cueIndex >= 0 ? `Hear ${t.name} on your script` : `Hear ${t.name} in ${targetLanguage}`}
             label={t.cueIndex >= 0 ? `Line ${t.cueIndex + 1}` : targetLanguage}
@@ -4501,6 +4509,29 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       </>
     );
   };
+  // Under the dub's audio effects: a line of the dub read with them, by the first speaker's voice or the main one.
+  const effectsPreview = () => {
+    const t = tryFor(multiSpeaker ? speakers.find((s) => activeJob?.cast?.[s.name]?.voiceId)?.name ?? null : null);
+    if (!t.voiceId || !t.text) return null;
+    return (
+      <VoiceTryLine
+        compact
+        apiKey={elApiKey}
+        voiceId={t.voiceId}
+        modelId={elModelId}
+        voiceSettings={t.voiceId === elVoiceId ? elVoiceSettings : null}
+        audioEffects={dubEffects}
+        text={t.text}
+        title={`Hear ${t.name} with these effects`}
+        label="Preview"
+      />
+    );
+  };
+  /** The dub's audio effects, in Dub settings and in Voice and delivery: an ElevenLabs voice only. */
+  const dubEffectsControls = () =>
+    voiceEngine === 'elevenlabs' && onDubEffectsChange ? (
+      <AudioEffects value={dubEffects} onChange={onDubEffectsChange} kinds={DUB_EFFECT_KINDS} apiKey={elApiKey} disabled={isSyncing} preview={effectsPreview()} />
+    ) : null;
   // A voice as a button: the main voice's or a speaker's. It opens the Cast window on them.
   const voiceButton = (speaker: string | null) => {
     const voiceId = speaker ? activeJob?.cast?.[speaker]?.voiceId : elVoiceId;
@@ -4608,6 +4639,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     modelName: ttsModelName ?? '',
     expression: onVoiceExpressionChange ? (takesCues || voiceExpression === 'off' ? voiceExpression : 'neutral') : null,
     quality: onDubAudioQualityChange ? dubAudioQuality : null,
+    effects: voiceEngine === 'elevenlabs' ? effectsLabel(dubEffects) : '',
   });
   /** How many Dub settings differ from their defaults: an amber dot on the Dub step's settings button. */
   const dubChanged = dubSettingsChanges({
@@ -4615,6 +4647,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     expression: onVoiceExpressionChange ? (takesCues || voiceExpression === 'off' ? voiceExpression : 'neutral') : null,
     voiceSettings: showVoiceSliders && onElVoiceSettingsChange ? { custom: Boolean(elVoiceSettings), shown: shownVoiceSettings } : null,
     loudnessOn: onDubMatchLoudnessChange ? dubMatchLoudness : null,
+    effectsOn: voiceEngine === 'elevenlabs' && Boolean(dubEffects),
   }).total;
   const closeDubSettings = () => setDubSettingsOpen(false);
   /** Beside Dub & sync, on Review and on the Dub step before the first sync: the Dub settings window. */
@@ -4701,6 +4734,16 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     stabilityEnds: elModelId && performsAudioTags(elModelId) ? ['Creative', 'Robust'] : ['More variable', 'More stable'],
                     onChange: onElVoiceSettingsChange,
                     onDefaults: () => onElVoiceSettingsChange({ ...DEFAULT_VOICE_SETTINGS }),
+                  }
+                : undefined
+            }
+            effects={
+              voiceEngine === 'elevenlabs' && onDubEffectsChange
+                ? {
+                    on: Boolean(dubEffects),
+                    label: effectsLabel(dubEffects),
+                    onReset: () => onDubEffectsChange(null),
+                    controls: dubEffectsControls(),
                   }
                 : undefined
             }
@@ -8400,6 +8443,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
                     </div>
                   </div>
                 )}
+                {voiceEngine === 'elevenlabs' && onDubEffectsChange && (
+                  <div className="px-4 sm:px-5 py-3.5 border-t border-edge flex flex-col gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={voiceSection}>Audio effects</span>
+                      <span className="flex-1 min-w-0 text-[11px] text-slate-500 truncate">On the dub and its retakes, at no extra credits</span>
+                    </div>
+                    {dubEffectsControls()}
+                  </div>
+                )}
                 {onOpenVoiceChanger && (
                   <div className="px-4 sm:px-5 py-3.5 border-t border-edge">
                     <button
@@ -8465,6 +8517,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
               modelId={elModelId}
               voiceSettings={voice.voice_id === elVoiceId ? elVoiceSettings : null}
               cartesia={voiceEngine === 'cartesia' ? cartesiaVoice : undefined}
+              audioEffects={dubEffects}
               text={t.text}
               title={t.cueIndex >= 0 ? 'Hear this voice on your script' : `Hear this voice in ${targetLanguage}`}
               label={`${t.cueIndex >= 0 ? `Hear line ${t.cueIndex + 1}` : 'Hear a sample line'}${credits}`}

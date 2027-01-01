@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.12',
+    changes: [
+      'New: ElevenLabs’ Audio effects, at no extra credits. Add effect puts the voice Near, Medium or Far from the microphone, on a phone or an old radio, in a room, or with a café or a city behind it.',
+      'Text to speech has all four: Distance, Filter, Space and Noise. Preview reads one sentence with them.',
+      'The dub has Distance and Filter, in Dub settings, Voice and delivery, and Voice settings. Its retakes get them too. Changed on a finished dub, its lines are voiced again at the next sync.',
+    ],
+  },
+  {
     version: '1.7.11',
     changes: [
       'Nothing jumps aside any more. What comes and goes by itself, such as “Saving…”, a message or a count, no longer pushes the buttons, the timeline or the lines beside it, anywhere in the app.',

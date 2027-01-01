@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { synthesizeScript, synthesizeLines, secondsOfAudio, speechToSpeech, readSettings } from './speech.js';
+import { ffmpegAvailable } from '../../lib/media.js';
+import { pcmToWav } from '../../lib/wav.js';
 import { startDubJob, updateDubJob, finishDubJob, getDubProgress, cancelDubJob } from '../../lib/dubJobs.js';
 
 const SETTINGS = { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1 };
@@ -274,4 +276,54 @@ test('a retake of one synced line is voiced with the settings the rest of the du
   const lines = [{ text: 'Only this line is voiced again.' }];
   await synthesizeLines({ voiceId: 'v1', lines, modelId: 'eleven_v4', outputFormat: FORMAT, readCount: 12 }, { apiKey: 'test-key' });
   assert.equal(bodies[0].voice_settings.stability, 0.6, 'held steady like the other eleven lines');
+});
+
+test('audio effects go with every passage and line, and a read without them asks for none', async () => {
+  const bodies = [];
+  mockFetch({ onRequest: (url, init) => url.includes('/text-to-speech/') && bodies.push(JSON.parse(init.body)) });
+  const medium = { distance: 0.6 };
+  await synthesizeScript({ voiceId: 'v1', text: LONG_TEXT, modelId: 'eleven_v4', outputFormat: FORMAT, voiceSettings: SETTINGS, audioEffects: medium }, { apiKey: 'test-key' });
+  await synthesizeLines({ voiceId: 'v1', lines: [{ text: 'One.' }, { text: 'Two.' }], modelId: 'eleven_v4', outputFormat: FORMAT, voiceSettings: SETTINGS, audioEffects: medium }, { apiKey: 'test-key' });
+  assert.ok(bodies.length > 3);
+  for (const body of bodies) assert.deepEqual(body.audio_effects, medium);
+
+  bodies.length = 0;
+  await synthesizeScript({ voiceId: 'v1', text: 'One.', modelId: 'eleven_v4', outputFormat: FORMAT, voiceSettings: SETTINGS }, { apiKey: 'test-key' });
+  assert.ok(!('audio_effects' in bodies[0]));
+});
+
+test('a read with a noise behind it is kept as it was made: nothing trimmed, nothing put between', async () => {
+  const audioEffects = { background_noise_id: 'cafe' };
+  const calls = mockFetch({ bytes: 32000 });
+  const one = await synthesizeScript({ voiceId: 'v1', text: 'One.', modelId: 'eleven_v4', outputFormat: FORMAT, voiceSettings: SETTINGS, audioEffects }, { apiKey: 'test-key' });
+  assert.equal(one.buffer.length, 32000);
+  assert.ok(one.buffer.every((byte) => byte === 64));
+
+  calls.length = 0;
+  const long = await synthesizeScript({ voiceId: 'v1', text: LONG_TEXT, modelId: 'eleven_v4', outputFormat: FORMAT, voiceSettings: SETTINGS, audioEffects }, { apiKey: 'test-key' });
+  assert.ok(calls.length > 1);
+  assert.equal(long.contentType, 'audio/wav');
+  assert.equal(long.buffer.length, 44 + 32000 * calls.length);
+});
+
+test('a read in a room is asked for as WAV and stays stereo when its passages are joined', async (t) => {
+  if (!(await ffmpegAvailable())) return t.skip('needs ffmpeg');
+  // Left and right differ, so a mix down to one channel would show.
+  const pcm = Buffer.alloc(16000 * 4);
+  for (let i = 0; i < 16000; i++) {
+    pcm.writeInt16LE(8000, i * 4);
+    pcm.writeInt16LE(-4000, i * 4 + 2);
+  }
+  const wav = pcmToWav(pcm, { sampleRate: 16000, channels: 2 });
+  const urls = [];
+  globalThis.fetch = async (url) => {
+    urls.push(url);
+    return new Response(wav, { status: 200, headers: { 'content-type': 'audio/wav', 'request-id': `r${urls.length}` } });
+  };
+  const { buffer } = await synthesizeScript({ voiceId: 'v1', text: LONG_TEXT, modelId: 'eleven_v4', outputFormat: FORMAT, voiceSettings: SETTINGS, audioEffects: { environment_id: 'hall' } }, { apiKey: 'test-key' });
+  assert.ok(urls.length > 1);
+  assert.ok(urls.every((url) => url.includes('output_format=wav_16000') && !url.includes('/stream')));
+  assert.equal(buffer.readUInt16LE(22), 2, 'two channels');
+  assert.equal(buffer.length, 44 + pcm.length * urls.length);
+  assert.deepEqual(buffer.subarray(44, 44 + pcm.length), pcm);
 });

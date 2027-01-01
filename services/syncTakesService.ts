@@ -1,3 +1,4 @@
+import type { AudioEffects } from './audioEffects';
 import { apiGetAudio, apiJson, DhvaniApiError } from './apiClient';
 import { sendBankAgain } from './bankUpload';
 import { isCartesiaVoice, cartesiaDelivery, type CartesiaVoicePrefs } from './cartesiaService';
@@ -119,6 +120,8 @@ export interface TakesRequest {
   modelId: string;
   outputFormat: string;
   voiceSettings: ElevenLabsVoiceSettings | null;
+  /** The dub's audio effects, so a take sounds as the lines beside it. */
+  audioEffects?: AudioEffects | null;
   cartesia?: CartesiaVoicePrefs;
   language?: string;
   tuneStability?: boolean;
@@ -185,6 +188,7 @@ export const voiceTakes = async (
         voiceId: request.voiceId,
         outputFormat: request.outputFormat,
         ...voice,
+        ...(request.audioEffects && { audioEffects: request.audioEffects }),
         language: request.language,
         tuneStability: request.tuneStability,
         ...(request.steady && { steady: true }),
@@ -194,7 +198,7 @@ export const voiceTakes = async (
         ...(request.voiceText && request.voiceText !== unit.text && { performanceTags: true }),
         ...(request.multiSpeaker && {
           multiSpeaker: true,
-          cast: castPayload(request.cast, { modelId: request.modelId, voiceSettings: request.voiceSettings, cartesia }),
+          cast: castPayload(request.cast, { modelId: request.modelId, voiceSettings: request.voiceSettings, cartesia, audioEffects: request.audioEffects }),
         }),
       },
       keys: { elevenLabsKey: apiKey },

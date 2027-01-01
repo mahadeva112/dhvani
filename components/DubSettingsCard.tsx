@@ -323,6 +323,7 @@ export const dubSettingsChanges = ({
   expression,
   voiceSettings,
   loudnessOn = null,
+  effectsOn = false,
 }: {
   options: SyncOptions;
   /** The expression as it will be read, or null when there is none to pick. */
@@ -330,6 +331,8 @@ export const dubSettingsChanges = ({
   voiceSettings?: { custom: boolean; shown: ElevenLabsVoiceSettings } | null;
   /** Even out speakers, when it can be switched; null when it can't. */
   loudnessOn?: boolean | null;
+  /** ElevenLabs' audio effects are on the voice. */
+  effectsOn?: boolean;
 }) => {
   const screen = options.screen ?? 'any';
   const fittedFrom = options.preset === 'custom' && !isOwnCustom(options) ? lengthPresetOf(options) : null;
@@ -341,6 +344,7 @@ export const dubSettingsChanges = ({
     expression !== null && expression !== 'off',
     ...SLIDERS.map((sl) => custom && !same(voiceSettings!.shown[sl.key] ?? 0, DEFAULT_VOICE_SETTINGS[sl.key] ?? 0)),
     custom && (voiceSettings!.shown.use_speaker_boost !== false) !== (DEFAULT_VOICE_SETTINGS.use_speaker_boost !== false),
+    effectsOn,
   ].filter(Boolean).length;
   const place = [options.voicing !== 'lines', options.precision !== 'phrase', ...PLACE_KEYS.map(joinChanged)].filter(Boolean).length;
   const pause = PAUSE_KEYS.filter(joinChanged).length;
@@ -363,6 +367,7 @@ export const dubSettingsChips = ({
   modelName,
   expression,
   quality,
+  effects = '',
 }: {
   options: SyncOptions;
   voiceName: string | null;
@@ -370,6 +375,8 @@ export const dubSettingsChips = ({
   /** The expression as it will be read (Neutral when the voice can't take tags), or null when there is none to pick. */
   expression: VoiceExpression | null;
   quality?: DubAudioQuality | null;
+  /** The audio effects on the voice, in words; empty with none. */
+  effects?: string;
 }): [string, string][] => {
   const screen = options.screen ?? 'any';
   const fittedFrom = options.preset === 'custom' && !isOwnCustom(options) ? lengthPresetOf(options) : null;
@@ -378,6 +385,7 @@ export const dubSettingsChips = ({
   const lengthName = presetName(lengthNow).replace(' dub', '');
   return [
     ['Voice', [voiceName, modelName, expression && expression !== 'off' ? EXPRESSION_LABEL[expression] : null].filter(Boolean).join(' · ')],
+    ...(effects ? ([['Effects', effects]] as [string, string][]) : []),
     ['Length', isAutoLength(options) ? 'Auto' : fittedFrom ? `${lengthName}, fitted` : ownCustom ? `${lengthName}, changed` : lengthName],
     ...(screen !== 'any' ? ([['On screen', SYNC_SCREEN_OPTIONS.find((s) => s.id === screen)?.label ?? screen]] as [string, string][]) : []),
     ['Timing', `±${PRECISION_MS[options.precision]} ms`],
@@ -430,6 +438,8 @@ export interface DubSettingsCardProps {
     onChange: (settings: ElevenLabsVoiceSettings | null) => void;
     onDefaults: () => void;
   };
+  /** ElevenLabs' audio effects on the voice (AudioEffects.tsx); absent for a voice of another engine. */
+  effects?: { on: boolean; label: string; onReset: () => void; controls: React.ReactNode };
   loudness?: { value: boolean; onChange: (on: boolean) => void };
   quality?: { value: DubAudioQuality; onChange: (q: DubAudioQuality) => void; notice?: string | null };
   /** With several speakers: how loud the mix peaks. */
@@ -484,6 +494,7 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
   expression,
   paceMatch,
   voiceSettings,
+  effects,
   loudness,
   quality,
   mixPeak,
@@ -572,11 +583,12 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
     Boolean(voiceSettings?.custom) && !same(voiceSettings!.shown[key] ?? 0, DEFAULT_VOICE_SETTINGS[key] ?? 0);
   const boostChanged = Boolean(voiceSettings?.custom) && (voiceSettings!.shown.use_speaker_boost !== false) !== (DEFAULT_VOICE_SETTINGS.use_speaker_boost !== false);
   const expressionNow: VoiceExpression | null = expression ? (expression.takesCues || expression.value === 'off' ? expression.value : 'neutral') : null;
-  const changes = dubSettingsChanges({ options, expression: expressionNow, voiceSettings, loudnessOn: loudness ? loudness.value : null });
+  const changes = dubSettingsChanges({ options, expression: expressionNow, voiceSettings, loudnessOn: loudness ? loudness.value : null, effectsOn: effects?.on });
   const voiceChanged = changes.voice;
   const resetVoice = () => {
     if (expression && expression.value !== 'off') expression.onChange('off');
     if (voiceSettings?.custom) voiceSettings.onChange(null);
+    if (effects?.on) effects.onReset();
   };
 
   const voicingChanged = options.voicing !== 'lines';
@@ -621,7 +633,7 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
   );
   const fineChanged = (...keys: FineKey[]) => keys.some(joinChanged);
 
-  const chips = dubSettingsChips({ options, voiceName: shortVoiceName(voiceId, availableVoices), modelName, expression: expressionNow, quality: quality?.value });
+  const chips = dubSettingsChips({ options, voiceName: shortVoiceName(voiceId, availableVoices), modelName, expression: expressionNow, quality: quality?.value, effects: effects?.label });
 
   const fitNote = paceDirection
     ? `A calm, quicker pace direction, up to ${join.maxVoiceSpeed.toFixed(2)}×`
@@ -834,6 +846,16 @@ export const DubSettingsCard: React.FC<DubSettingsCardProps> = ({
                 />
               </Row>
             </>
+          )}
+          {effects && (
+            <Row
+              name="Audio effects"
+              changed={effects.on}
+              note="Put on the voice by ElevenLabs, at no extra credits. Changed on a finished dub, its lines are voiced again at the next sync."
+              below={<div className="mt-2">{effects.controls}</div>}
+            >
+              {null}
+            </Row>
           )}
         </div>
 
