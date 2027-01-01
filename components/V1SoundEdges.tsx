@@ -36,12 +36,17 @@ export const V1SoundEdges: React.FC<{
   live.current = { timeAt: clock.timeAt, marks, onEdit };
   const spans = soundSpans(pieces);
 
-  /** The edge or cut as it is picked: a piece's sound goes by the piece's place in V1. */
-  const edgeOf = (kind: SoundEdit['kind'], piece: number) => ({ owner: 'v1Sound' as const, left: kind === 'start' ? null : `${piece}`, right: kind === 'start' ? `${piece}` : kind === 'roll' ? `${piece + 1}` : null });
+  /** A piece's sound as it is picked: which piece, of how many, and where its picture is. Any other change of V1 and it is no longer that one. */
+  const keyOf = (piece: number) => `${piece}|${pieces.length}|${pieces[piece]?.start}|${pieces[piece]?.end}`;
+  const placeOf = (key: string | null) => {
+    const piece = key ? Number(key.split('|')[0]) : -1;
+    return key && pieces[piece] && keyOf(piece) === key ? piece : -1;
+  };
+  const edgeOf = (kind: SoundEdit['kind'], piece: number) => ({ owner: 'v1Sound' as const, left: kind === 'start' ? null : keyOf(piece), right: kind === 'start' ? keyOf(piece) : kind === 'roll' ? keyOf(piece + 1) : null });
   const edgeNow = useEdgePick('v1Sound', {
     step: ({ left, right }, frames) => {
-      const piece = Number(left ?? right);
-      if (!pieces[piece] || drag) return false;
+      const piece = placeOf(left ?? right);
+      if (piece < 0 || drag) return false;
       const edit: SoundEdit = { kind: left && right ? 'roll' : left ? 'end' : 'start', piece };
       const [lo, hi] = soundLimits(pieces, source, edit);
       const by = Math.max(lo, Math.min(hi, frames / timecodeFps()));
@@ -51,8 +56,8 @@ export const V1SoundEdges: React.FC<{
     },
     // Its cut is the picture's: back on that, as a double-click there.
     join: ({ left }) => {
-      const piece = Number(left);
-      if (!pieces[piece] || drag) return false;
+      const piece = placeOf(left);
+      if (piece < 0 || drag) return false;
       onReset(piece);
       return true;
     },
@@ -115,7 +120,7 @@ export const V1SoundEdges: React.FC<{
   /** The picked or held edge, lit where it is now. */
   const lights: { t: number; side: 'start' | 'end' }[] = [];
   const held = drag ? edgeOf(drag.edit.kind, drag.edit.piece) : edgeNow;
-  const [endOf, startOf] = [held?.left ? spans[Number(held.left)] : undefined, held?.right ? spans[Number(held.right)] : undefined];
+  const [endOf, startOf] = [spans[placeOf(held?.left ?? null)], spans[placeOf(held?.right ?? null)]];
   if (endOf) lights.push({ t: drag ? to : endOf.end, side: 'end' });
   if (startOf) lights.push({ t: drag ? to : startOf.start, side: 'start' });
   return (

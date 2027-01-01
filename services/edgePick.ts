@@ -49,6 +49,16 @@ export const litSide = (pick: EdgePick | null, owner: EdgeOwner, id: string): 's
   pick?.owner !== owner ? null : pick.right === id ? 'start' : pick.left === id ? 'end' : null;
 
 type Key = Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>;
+/** Keys that neither pick something else nor change it: playing, zooming, and the edge's own. */
+const STAYS = new Set([',', '<', '.', '>', 'Delete', 'Backspace', 'Escape', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', ' ', 'j', 'k', 'l', 'J', 'K', 'L', '=', '+', '-', '_', 'Home', 'End']);
+/**
+ * Any other key lets the edge go, before it does what it does: it may pick another line or move the pieces, and , . or
+ * Delete must then be for that. Undo and redo leave it, as the edge is looked up again each time.
+ */
+export const edgeLetsGo = (e: Key): boolean => {
+  const undo = (e.ctrlKey || e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key);
+  return !undo && (!STAYS.has(e.key) || ((e.ctrlKey || e.metaKey || e.altKey) && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)));
+};
 /** A key for the picked edge: true when it was one. Esc lets the edge go and is still everyone else's. */
 export const edgeKey = (e: Key): boolean => {
   const pick = now;
@@ -61,8 +71,8 @@ export const edgeKey = (e: Key): boolean => {
     return false;
   }
   // One side alone is a clip's: Delete is that clip's, as it is when the clip is picked.
-  if ((e.key === 'Delete' || e.key === 'Backspace') && !e.shiftKey && pick.left && pick.right) {
-    if (doer.join(pick)) return true;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (!e.shiftKey && pick.left && pick.right && doer.join(pick)) return true;
     pickEdge(null);
     return false;
   }

@@ -2067,7 +2067,8 @@ export const VideoEditWindow: React.FC<{
           seek(Math.max(0, now + (back ? -1 : 1)));
         } else shuttleApi.current.step(back ? -1 : 1);
       }
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip' && lane.picked) done = lane.deletePicked(e.shiftKey);
+      // Its clip just gone, a second Delete is for nothing: a dub line picked before the clip is not what the user sees picked.
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip') done = lane.picked ? lane.deletePicked(e.shiftKey) : true;
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'look') done = dropLook();
       // V1, as Resolve's: Delete leaves the gap, Shift + Delete closes it, Delete on a gap closes that. A piece left out of the MP4 comes back.
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'main' && (v1Ops.current.picked || v1Ops.current.gap)) done = v1Ops.current.remove(e.shiftKey) || v1Ops.current.toggle();
