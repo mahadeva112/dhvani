@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share how your scripts are written: mocks</title>
+<style>
+  :root{--bg:#0c0d0f;--s950:#111214;--s900:#18191c;--s800:#232529;--s700:#34363c;--s600:#5a5d66;--s500:#8b8e98;--s400:#abadb5;--s300:#c6c8ce;--s200:#dcdde1;--s100:#ececef;--edge:#27292d;--ind:#5866e0;--ind6:#4c59d0;--ind3:#a5b0ff;--em:#6ee7b7;--am:#fcd34d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--s100);font:13px/1.45 Inter,"Segoe UI","Noto Sans Bengali",system-ui,sans-serif;padding:36px 40px 56px}
+  h1{font-size:21px;margin:0 0 6px;letter-spacing:-.01em}
+  h2{font-size:17px;margin:0 0 4px}
+  p{margin:0}
+  .lead{color:var(--s400);max-width:78ch}
+  section.mock{margin-top:40px;padding-top:26px;border-top:1px solid var(--edge)}
+  .row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start;margin-top:20px}
+  figure{margin:0;max-width:100%} figcaption{color:var(--s300);font-size:12.5px;margin-bottom:9px;font-weight:500}
+  .win{width:560px;max-width:100%;background:var(--s900);border:1px solid var(--s700);border-radius:20px;overflow:hidden;box-shadow:0 24px 50px #0009}
+  .head{display:flex;gap:12px;align-items:center;padding:16px 20px 12px;border-bottom:1px solid var(--edge)}
+  .tile{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:#5866e026;color:var(--ind3);flex:none}
+  .tile.g{background:#10b98126;color:var(--em)}
+  svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .btn svg,.tabs svg{width:15px;height:15px}
+  .t{font-size:15px;font-weight:600;line-height:1.25}.s{font-size:12px;color:var(--s400);margin-top:2px}
+  .x{margin-left:auto;color:var(--s400)}
+  .body{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+  .foot{display:flex;gap:10px;align-items:center;padding:12px 20px;border-top:1px solid var(--edge)}
+  .foot .say{flex:1;font-size:12.5px;color:var(--s400)}
+  .btn{height:36px;padding:0 15px;border-radius:8px;border:1px solid var(--s700);background:var(--s950);color:var(--s200);font:500 13px Inter,sans-serif;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+  .btn.p{background:var(--ind6);border-color:var(--ind6);color:#fff;font-weight:600}
+  .btn.m{height:25px;padding:0 9px;font-size:11.5px;border-radius:6px}
+  .tabs{display:flex;gap:4px;padding:4px;border:1px solid var(--s700);border-radius:12px;background:var(--s950);align-self:flex-start}
+  .tabs span{height:32px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;color:var(--s400)}
+  .tabs .on{background:#5866e040;color:#eef0ff;box-shadow:inset 0 0 0 1px #8390ff66}
+  .dim{color:var(--s400);font-size:12.5px}.dim b{color:var(--s200);font-weight:500}
+  .grp{border:1px solid var(--s700);border-radius:12px;background:#11121488}
+  .grp.new{border-color:#5866e0;box-shadow:0 0 0 4px #5866e01a}
+  .gh{display:flex;gap:10px;align-items:center;padding:8px 12px}.gh b{font-weight:600;color:var(--s200)}.gh i{font-style:normal;font-size:12px;color:var(--s500)}.gh em{margin-left:auto;font-style:normal;font-size:11.5px;color:var(--s500)}
+  .gl{border-top:1px solid var(--s800);padding:5px 6px;display:grid;grid-template-columns:1fr 1fr;gap:0 4px}
+  .gl.one{grid-template-columns:1fr}
+  .it{display:flex;gap:8px;align-items:center;padding:4px 6px;font-size:12.5px;color:var(--s300);min-width:0}.it u{text-decoration:none;margin-left:auto;font-size:11px;color:var(--s500);white-space:nowrap}
+  .bx{width:16px;height:16px;border-radius:4px;border:1px solid var(--s600);background:var(--s950);display:grid;place-items:center;flex:none}
+  .bx.on{background:var(--ind);border-color:#8390ff}.bx.on::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 2px 2px;transform:rotate(-45deg) translate(1px,-1px)}
+  .bx.mix{background:var(--ind);border-color:#8390ff}.bx.mix::after{content:"";width:8px;height:2px;border-radius:2px;background:#fff}
+  .use{display:flex;gap:9px;align-items:flex-start;border-top:1px solid var(--s800);padding:9px 12px;font-size:12.5px;color:var(--s200)}.use span.w{color:var(--s400);display:block;font-size:11.5px}
+  .tag{font-size:10.5px;font-weight:600;border-radius:99px;padding:2px 8px;background:#5866e02e;color:#c3caff;white-space:nowrap}
+  .tag.ok{background:#10b98126;color:var(--em)}.tag.w{background:#f59e0b24;color:var(--am)}
+  label.f{font-size:12px;color:var(--s400);display:block;margin-bottom:5px}
+  .in{height:36px;border:1px solid var(--s700);border-radius:9px;background:var(--s950);display:flex;align-items:center;padding:0 12px;color:var(--s100)}
+  .two{display:grid;grid-template-columns:1fr 150px;gap:10px}
+  .parts{border:1px solid var(--edge);border-radius:12px;background:var(--s950)}
+  .pt{display:grid;grid-template-columns:16px 92px minmax(0,1fr) auto;gap:11px;align-items:center;padding:10px 12px}.pt+.pt{border-top:1px solid var(--edge)}
+  .pt.nb{grid-template-columns:92px minmax(0,1fr) auto}
+  .pt .k{color:var(--s400);font-size:12px}.pt b{display:block;font-weight:600;color:var(--s100)}.pt small{display:block;font-size:11.5px;color:var(--s400)}
+  .card{width:400px;max-width:100%;border:2px solid #5866e059;border-radius:14px;background:#16182a;padding:14px;display:flex;flex-direction:column;gap:12px}
+  .rows{border:1px solid var(--edge);border-radius:9px;background:var(--s900)}
+  .r{display:flex;gap:10px;align-items:center;padding:9px 11px}.r+.r{border-top:1px solid var(--edge)}.r .k{width:50px;font-size:11.5px;color:var(--s500);flex:none}.r .v{flex:1;min-width:0}.r b{display:block;font-size:12.5px;font-weight:600}.r small{display:block;font-size:11.5px;color:var(--s400)}
+  .r.warn small{color:var(--am)}
+  .pan{width:440px;padding:18px;display:flex;flex-direction:column;gap:12px}
+  .ph{display:flex;align-items:center;gap:10px;font-size:16px}.ph b{flex:1;font-weight:600}.ph svg{color:var(--s400)}
+  .line{display:flex;align-items:center;gap:10px;border:1px solid var(--edge);border-radius:12px;background:#11121499;padding:10px}.line .v{flex:1;min-width:0}.line b{display:block;font-size:14px;font-weight:600}.line small{display:block;font-size:12.5px;color:var(--s400)}.line small.a{color:var(--am)}
+  .tile.sm{width:32px;height:32px;border-radius:8px}.tile.sm svg{width:16px;height:16px}
+  .set{border:1px solid #5866e0;box-shadow:0 0 0 4px #5866e01a;border-radius:15px;padding:9px;display:flex;flex-direction:column;gap:8px}.set.ok{border-color:#10b98166;box-shadow:none}.set.wn{border-color:#f59e0b66;box-shadow:none}
+  .seth{display:flex;align-items:center;justify-content:space-between;padding:0 3px;font-size:12.5px;font-weight:500;color:var(--s300);min-height:25px}
+  .btn.m.p{gap:5px}.btn.m svg{width:12px;height:12px}
+  .sel2{display:grid;grid-template-columns:7fr 5fr;gap:10px}.bt{display:flex;gap:8px}.bt .p{flex:1;justify-content:center}
+  .note{font-size:12.5px;color:var(--am);background:#f59e0b17;border-radius:9px;padding:8px 11px}
+  ul{margin:18px 0 0;padding-left:18px;color:var(--s300);max-width:82ch}li{margin:4px 0}li b{color:var(--s100)}
+  @media(max-width:640px){body{padding:20px 14px}.two,.gl{grid-template-columns:1fr}.gh em{display:none}.foot{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <g id="pk"><path d="m21 8-9-5-9 5v8l9 5 9-5Z"/><path d="m3 8 9 5 9-5M12 13v8"/></g>
+  <g id="up"><path d="M5 3h14M12 21V7M6 13l6-6 6 6"/></g><g id="dn"><path d="M5 21h14M12 3v14M6 11l6 6 6-6"/></g>
+  <g id="fl"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></g>
+  <g id="sl"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></g><g id="cap"><path d="M22 9 12 5 2 9l10 4 10-4v6M6 11v5c3 2.5 9 2.5 12 0v-5"/></g>
+  <g id="x"><path d="M18 6 6 18M6 6l12 12"/></g><g id="tr"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2v3M22 22l-5-10-5 10M14 18h6"/></g>
+</defs></svg>
+
+<h1>Share how your scripts are written</h1>
+<p class="lead">Today the sample script does not go into a preset file, so it is sent by hand, and the learned sentences cannot be sent at all. Three ways to fix that. Names and numbers on this page are examples.</p>
+
+<section class="mock" id="a">
+  <h2>Mock A: samples join the Presets window</h2>
+  <p class="lead">The window stays as it is and gets one more group, Sample scripts.</p>
+  <div class="row">
+    <figure><figcaption>1. You export</figcaption>
+      <div class="win"><div class="head"><span class="tile"><svg><use href="#pk" transform="scale(.75)"/></svg></span><div><div class="t">Presets</div><div class="s">Share your looks, scripts and settings with other Dhvani users</div></div><svg class="x"><use href="#x" transform="scale(.75)"/></svg></div>
+      <div class="body">
+        <div class="tabs"><span class="on"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Export</span><span><svg viewBox="0 0 24 24"><use href="#dn"/></svg>Import</span></div>
+        <p class="dim">Tick what to share. It all goes into one .dhvanipreset file.</p>
+        <div class="grp new"><div class="gh"><span class="bx mix"></span><b>Sample scripts</b><i>1/3</i><em>Scripts translations are written like</em></div>
+          <div class="gl one"><div class="it"><span class="bx on"></span>Bengali · Ep 8 final<u>in use · 480 words</u></div><div class="it"><span class="bx"></span>Bengali · Old talk<u>1,200 words</u></div><div class="it"><span class="bx"></span>Hindi · Short reel<u>in use · 310 words</u></div></div></div>
+        <div class="grp"><div class="gh"><span class="bx on"></span><b>Translation prompts</b><i>1/1</i><em>Your own prompts</em></div><div class="gl"><div class="it"><span class="bx on"></span>My Bengali prompt</div></div></div>
+        <div class="grp"><div class="gh"><span class="bx on"></span><b>Glossary terms</b><i>4/4</i><em>Names and words kept the same</em></div><div class="gl"><div class="it"><span class="bx on"></span>Adiyogi</div><div class="it"><span class="bx on"></span>Isha Kriya</div><div class="it"><span class="bx on"></span>sadhana</div><div class="it"><span class="bx on"></span>prana</div></div></div>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Close</span><span class="btn p"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Export 6 presets</span></div></div>
+    </figure>
+    <figure><figcaption>2. They import</figcaption>
+      <div class="win"><div class="head"><span class="tile"><svg><use href="#pk" transform="scale(.75)"/></svg></span><div><div class="t">Presets</div><div class="s">Share your looks, scripts and settings with other Dhvani users</div></div><svg class="x"><use href="#x" transform="scale(.75)"/></svg></div>
+      <div class="body">
+        <div class="tabs"><span><svg viewBox="0 0 24 24"><use href="#up"/></svg>Export</span><span class="on"><svg viewBox="0 0 24 24"><use href="#dn"/></svg>Import</span></div>
+        <p class="dim">From <b>dhvani-presets-2027-01-01.dhvanipreset</b>. Import only adds: nothing you have now is removed.</p>
+        <div class="grp new"><div class="gh"><span class="bx on"></span><b>Sample scripts</b><i>1/1</i><em>Scripts translations are written like</em></div>
+          <div class="gl one"><div class="it"><span class="bx on"></span>Bengali · Ep 8 final<u>new</u></div></div>
+          <div class="use"><span class="bx on"></span><span>Use it for Bengali from now on<span class="w">In use now: My first sample. It stays in your list.</span></span></div></div>
+        <div class="grp"><div class="gh"><span class="bx on"></span><b>Translation prompts</b><i>1/1</i><em>Your own prompts</em></div><div class="gl"><div class="it"><span class="bx on"></span>My Bengali prompt<u>new</u></div></div></div>
+        <div class="grp"><div class="gh"><span class="bx on"></span><b>Glossary terms</b><i>3/4</i><em>Names and words kept the same</em></div><div class="gl"><div class="it"><span class="bx"></span>Adiyogi<u>already here</u></div><div class="it"><span class="bx on"></span>Isha Kriya<u>new</u></div><div class="it"><span class="bx on"></span>sadhana<u>new</u></div><div class="it"><span class="bx on"></span>prana<u>new</u></div></div></div>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Close</span><span class="btn p"><svg viewBox="0 0 24 24"><use href="#dn"/></svg>Import 5 presets</span></div></div>
+    </figure>
+  </div>
+  <ul><li><b>Good:</b> a small change, in a window people already know.</li><li><b>Not solved:</b> they still pick the prompt and the mode by hand, and nothing shows when their setup differs from yours.</li></ul>
+</section>
+
+<section class="mock" id="b">
+  <h2>Mock B: one house style for each language</h2>
+  <p class="lead">Prompt, sample, mode and locked terms are kept together under one name and version. One file, one click, and the Translate card shows whether it is still the same.</p>
+  <div class="row">
+    <figure><figcaption>1. You save and share it</figcaption>
+      <div class="win"><div class="head"><span class="tile g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><div><div class="t">Share house style</div><div class="s">How your Bengali scripts are written, in one file</div></div><svg class="x"><use href="#x" transform="scale(.75)"/></svg></div>
+      <div class="body">
+        <div class="two"><div><label class="f">Name</label><div class="in">Bengali house style</div></div><div><label class="f">Version</label><div class="in">2 <span style="margin-left:auto;color:var(--s500);font-size:11.5px">was 1</span></div></div></div>
+        <div class="parts">
+          <div class="pt"><span class="bx on"></span><span class="k">Prompt</span><span><b>My Bengali prompt</b></span><span class="btn m">View</span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Sample</span><span><b>Ep 8 final</b><small>480 words, all of it is shown to the translator</small></span><span class="btn m">Change</span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Mode</span><span><b>Natural</b></span><span></span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Locked terms</span><span><b>4 terms</b><small>Adiyogi, Isha Kriya, sadhana, prana</small></span><span class="btn m">Edit</span></div>
+        </div>
+        <p class="dim">The file also notes which AI model you use. Lines Dhvani learned from your corrections stay on this computer.</p>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Cancel</span><span class="btn p"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Save file to share</span></div></div>
+    </figure>
+    <figure><figcaption>2. They open the file</figcaption>
+      <div class="win"><div class="head"><span class="tile g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><div><div class="t">Bengali house style, version 2</div><div class="s">You have version 1</div></div><svg class="x"><use href="#x" transform="scale(.75)"/></svg></div>
+      <div class="body">
+        <div class="parts">
+          <div class="pt nb"><span class="k">Prompt</span><span><b>My Bengali prompt</b></span><span class="tag ok">Same</span></div>
+          <div class="pt nb"><span class="k">Sample</span><span><b>Ep 8 final</b><small>In place of Ep 3 final</small></span><span class="tag">New</span></div>
+          <div class="pt nb"><span class="k">Mode</span><span><b>Natural</b></span><span class="tag ok">Same</span></div>
+          <div class="pt nb"><span class="k">Locked terms</span><span><b>4 terms</b><small>prana is added</small></span><span class="tag">1 new</span></div>
+          <div class="pt nb"><span class="k">AI model</span><span><b>Yours is a different one</b><small>Wording can differ a little. Set it in API settings.</small></span><span class="tag w">Check</span></div>
+        </div>
+        <p class="dim">Your own prompts and samples stay in your lists. Scripts already translated do not change.</p>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Cancel</span><span class="btn p">Use for Bengali</span></div></div>
+    </figure>
+  </div>
+  <div class="row">
+    <figure><figcaption>3. Translate card: same as shared</figcaption>
+      <div class="card"><div style="display:flex;gap:10px"><span class="tile" style="width:32px;height:32px"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><use href="#tr"/></svg></span><div><b style="font-weight:600">Translate automatically</b><div class="s">Each line written in Bengali, on the transcript's timestamps.</div></div></div>
+      <div class="rows"><div class="r"><span class="k">House</span><span class="v"><b>Bengali house style</b><small>Version 2 · prompt, sample, mode, 4 terms</small></span><span class="tag ok">As shared</span></div></div>
+      <div style="display:flex;gap:8px"><span class="btn">Share</span><span class="btn p" style="flex:1;justify-content:center">Translate to Bengali</span></div></div>
+    </figure>
+    <figure><figcaption>4. Translate card: someone changed a part</figcaption>
+      <div class="card"><div style="display:flex;gap:10px"><span class="tile" style="width:32px;height:32px"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><use href="#tr"/></svg></span><div><b style="font-weight:600">Translate automatically</b><div class="s">Each line written in Bengali, on the transcript's timestamps.</div></div></div>
+      <div class="rows"><div class="r warn"><span class="k">House</span><span class="v"><b>Bengali house style</b><small>Sample changed: Old talk, not Ep 8 final</small></span><span class="btn m">Put back</span></div></div>
+      <div style="display:flex;gap:8px"><span class="btn">Share</span><span class="btn p" style="flex:1;justify-content:center">Translate to Bengali</span></div></div>
+    </figure>
+  </div>
+  <ul><li><b>Good:</b> everyone writes from the same four parts, and a difference shows before translating.</li><li><b>New behaviour:</b> locked terms are also told to the translator. Today they are only checked after.</li><li><b>Cost:</b> more to build than A. The wording still differs a little each time, because an AI writes it.</li></ul>
+</section>
+<section class="mock" id="c">
+  <h2>Mock C: share from where the sample and the learned sentences already are <span class="tag" style="vertical-align:2px">Recommended</span></h2>
+  <p class="lead">Nothing new to set up. The Script &amp; translation panel gets one Share button, and everything that makes the script sound like yours goes into one file.</p>
+  <div class="row">
+    <figure><figcaption>1. Your panel: one new button</figcaption>
+      <div class="win pan"><div class="ph"><b>Script &amp; translation</b><span class="tag ok">Custom script</span><svg viewBox="0 0 24 24"><use href="#x"/></svg></div>
+        <div class="line"><span class="tile sm"><svg viewBox="0 0 24 24"><use href="#sl"/></svg></span><span class="v"><b>Sadhguru</b><small>Translation style</small></span><span class="btn m">Change</span></div>
+        <div class="set"><div class="seth"><span>How you write Hindi</span><span class="btn m p"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Share</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><span class="v"><b>Sample script</b><small>Written like Ep 8 final</small></span><span class="btn m">Open</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#cap"/></svg></span><span class="v"><b>Learned from your scripts</b><small>380 Hindi sentences</small></span><span class="btn m">Open</span></div></div>
+        <div class="sel2"><div><label class="f">Dub into</label><div class="in">Hindi हिन्दी</div></div><div><label class="f">Mode</label><div class="in">Natural</div></div></div>
+        <div class="bt"><span class="btn">Paste script</span><span class="btn p">Re-translate to Hindi</span></div>
+      </div>
+    </figure>
+    <figure><figcaption>2. Share: all ticked already, one click</figcaption>
+      <div class="win"><div class="head"><span class="tile g"><svg viewBox="0 0 24 24"><use href="#up"/></svg></span><div><div class="t">Share how you write Hindi</div><div class="s">One file. Whoever opens it gets Hindi written like yours.</div></div><svg class="x" viewBox="0 0 24 24"><use href="#x"/></svg></div>
+      <div class="body">
+        <div><label class="f">Name</label><div class="in">Hindi house style</div></div>
+        <div class="parts">
+          <div class="pt"><span class="bx on"></span><span class="k">Sample</span><span><b>Ep 8 final</b><small>The script to write like</small></span><span class="btn m">View</span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Learned</span><span><b>380 sentences, 6 words</b><small>Project names are left out</small></span><span class="btn m">Look through</span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Style, mode</span><span><b>Sadhguru, Natural</b></span><span></span></div>
+          <div class="pt"><span class="bx on"></span><span class="k">Locked terms</span><span><b>4 terms</b><small>Adiyogi, Isha Kriya, sadhana, prana</small></span><span class="btn m">View</span></div>
+        </div>
+        <p class="note">The file holds real lines from your scripts. Send it only to people who may read them.</p>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Cancel</span><span class="btn p"><svg viewBox="0 0 24 24"><use href="#up"/></svg>Save file to share</span></div></div>
+    </figure>
+  </div>
+  <div class="row">
+    <figure><figcaption>3. They open the file: Tools and settings, Presets, Import</figcaption>
+      <div class="win"><div class="head"><span class="tile g"><svg viewBox="0 0 24 24"><use href="#dn"/></svg></span><div><div class="t">Hindi house style</div><div class="s">Shared on 1 Jan 2027</div></div><svg class="x" viewBox="0 0 24 24"><use href="#x"/></svg></div>
+      <div class="body">
+        <div class="parts">
+          <div class="pt nb"><span class="k">Sample</span><span><b>Ep 8 final</b><small>Used in place of My first sample, which stays in the list</small></span><span class="tag">New</span></div>
+          <div class="pt nb"><span class="k">Learned</span><span><b>380 sentences, 6 words</b><small>12 are worded differently in yours: the shared wording is used</small></span><span class="tag">368 new</span></div>
+          <div class="pt nb"><span class="k">Style, mode</span><span><b>Sadhguru, Natural</b><small>Now: Natural Spoken, Fast</small></span><span class="tag">Changes</span></div>
+          <div class="pt nb"><span class="k">Locked terms</span><span><b>4 terms</b></span><span class="tag ok">Same</span></div>
+        </div>
+        <p class="dim">Scripts already translated do not change. You can go back to what you had.</p>
+      </div>
+      <div class="foot"><span class="say"></span><span class="btn">Cancel</span><span class="btn p">Use for Hindi</span></div></div>
+    </figure>
+    <figure><figcaption>4. Their panel after: same, or what is different</figcaption>
+      <div class="win pan"><div class="set ok"><div class="seth"><span>Hindi house style</span><span class="tag ok">Same as shared</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><span class="v"><b>Sample script</b><small>Written like Ep 8 final</small></span><span class="btn m">Open</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#cap"/></svg></span><span class="v"><b>Learned from your scripts</b><small>380 shared, 25 of your own</small></span><span class="btn m">Open</span></div></div>
+        <div class="set wn"><div class="seth"><span>Hindi house style</span><span class="btn m">Put back</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#fl"/></svg></span><span class="v"><b>Sample script</b><small class="a">Changed: Old talk, not Ep 8 final</small></span><span class="btn m">Open</span></div>
+          <div class="line"><span class="tile sm g"><svg viewBox="0 0 24 24"><use href="#cap"/></svg></span><span class="v"><b>Learned from your scripts</b><small>380 shared, 25 of your own</small></span><span class="btn m">Open</span></div></div>
+      </div>
+    </figure>
+  </div>
+  <ul><li><b>Good:</b> the learned sentences go too. They hold how you really say things, so they matter as much as the sample.</li><li><b>Updating:</b> save and send the file again. Opening it adds what is new.</li><li><b>Limit:</b> an AI writes it, so two runs still differ a little. A person should read it before the dub.</li></ul>
+</section>
+
+</body>
+</html>
