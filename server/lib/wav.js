@@ -5,25 +5,29 @@
  * decode or play the result.
  */
 export const pcmToWav = (pcmBuffer, { sampleRate = 24000, channels = 1, bitsPerSample = 16 } = {}) => {
-  const blockAlign = (channels * bitsPerSample) / 8;
-  const byteRate = sampleRate * blockAlign;
-  const header = Buffer.alloc(44);
-
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + pcmBuffer.length, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(pcmBuffer.length, 40);
-
+  const header = Buffer.alloc(HEADER_BYTES);
+  writeHeader(header, { code: 1, channels, bitsPerSample, sampleRate, dataBytes: pcmBuffer.length });
   return Buffer.concat([header, pcmBuffer]);
+};
+
+const HEADER_BYTES = 44;
+
+/** The header of a WAV file, `code` 1 for whole numbers and 3 for float, in the first 44 bytes of `file`. */
+const writeHeader = (file, { code, channels, bitsPerSample, sampleRate, dataBytes }) => {
+  const blockAlign = (channels * bitsPerSample) / 8;
+  file.write('RIFF', 0);
+  file.writeUInt32LE(36 + dataBytes, 4);
+  file.write('WAVE', 8);
+  file.write('fmt ', 12);
+  file.writeUInt32LE(16, 16);
+  file.writeUInt16LE(code, 20);
+  file.writeUInt16LE(channels, 22);
+  file.writeUInt32LE(sampleRate, 24);
+  file.writeUInt32LE(sampleRate * blockAlign, 28);
+  file.writeUInt16LE(blockAlign, 32);
+  file.writeUInt16LE(bitsPerSample, 34);
+  file.write('data', 36);
+  file.writeUInt32LE(dataBytes, 40);
 };
 
 /**
@@ -68,27 +72,31 @@ export const parseWav = (buffer) => {
   throw new Error('The WAV file has no audio.');
 };
 
+/** Samples from wavSamples: the bytes before them are theirs alone, for the header of their file. */
+const headed = new WeakSet();
+
+/**
+ * `length` silent samples with room for a WAV header in front of them, so
+ * floatToWav makes the file of them where they are. A long dub is hundreds of
+ * MB, and every copy of it made on the way to its file is one the engine can
+ * run out of memory on (2027-01-01).
+ */
+export const wavSamples = (length) => {
+  const samples = new Float32Array(new ArrayBuffer(HEADER_BYTES + length * 4), HEADER_BYTES, length);
+  headed.add(samples);
+  return samples;
+};
+
 /**
  * Mono 32-bit float WAV, written straight from the samples: nothing is
  * rounded, scaled or clipped, so a mix that peaks above full scale is kept
- * exactly as summed.
+ * exactly as summed. Samples from wavSamples are not copied: the file is
+ * their own memory, so they must not be changed afterwards.
  */
 export const floatToWav = (samples, { sampleRate }) => {
-  const data = Buffer.alloc(samples.length * 4);
-  for (let i = 0; i < samples.length; i++) data.writeFloatLE(samples[i], i * 4);
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + data.length, 4);
-  header.write('WAVE', 8);
-  header.write('fmt ', 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(3, 20); // IEEE float
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(sampleRate * 4, 28);
-  header.writeUInt16LE(4, 32);
-  header.writeUInt16LE(32, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(data.length, 40);
-  return Buffer.concat([header, data]);
+  const own = headed.has(samples) ? samples : wavSamples(samples.length);
+  if (own !== samples) own.set(samples);
+  const file = Buffer.from(own.buffer);
+  writeHeader(file, { code: 3, channels: 1, bitsPerSample: 32, sampleRate, dataBytes: own.byteLength });
+  return file;
 };

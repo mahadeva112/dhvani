@@ -102,11 +102,12 @@ export const withVolume = (samples, keys, from, rate, sampleRate) => {
 };
 
 /**
- * Each bank line as its own array, made once per bank: two parts of one line
- * are views of the same array, which is what lets the render join a split
- * played straight through; parts of different lines never join.
+ * Each bank line's samples, where they are in the bank: nothing is copied.
+ * Two parts of one line are views of the same memory, which is what lets the
+ * render join a split played straight through; parts of different lines never
+ * join (renderEdits names each part's line).
  */
-export const lineArrays = (bank) => bank.lines.map((line) => bank.samples.slice(line.bankStart, line.bankStart + line.length));
+export const lineArrays = (bank) => bank.lines.map((line) => bank.samples.subarray(line.bankStart, line.bankStart + line.length));
 
 /**
  * Renders the edited dub. `params`: `{ bank, arrays, parts, sourceDuration,
@@ -119,9 +120,11 @@ export const lineArrays = (bank) => bank.lines.map((line) => bank.samples.slice(
  * renders them: `stems` and the mix report with `multiSpeaker`. `float` says
  * the file must be 32-bit float. One voice peaking over full scale is never
  * turned down: one loud syllable took the whole dub down with it, up to the
- * gain the user had just given the lines (2026-12-24).
+ * gain the user had just given the lines (2026-12-24). `ownLines` is how many
+ * lines, from the first, are lines of their own; the clips of the original
+ * after them are cut from one recording, and two that follow on in it join.
  */
-export const renderEdits = async ({ bank, arrays, parts, sourceDuration = 0, edgeFade = 0, multiSpeaker = false, peak = 'float' }, deps = {}) => {
+export const renderEdits = async ({ bank, arrays, parts, ownLines = arrays.length, sourceDuration = 0, edgeFade = 0, multiSpeaker = false, peak = 'float' }, deps = {}) => {
   const { sampleRate } = bank;
   const stopped = () => Boolean(deps.stopped?.());
   const played = parts.map((part) => arrays[part.line].subarray(part.from, part.to));
@@ -153,6 +156,7 @@ export const renderEdits = async ({ bank, arrays, parts, sourceDuration = 0, edg
     if (part.vol?.length) samples = withVolume(samples, part.vol, part.from, part.rate, sampleRate);
     clips.push({
       samples,
+      ...(part.line < ownLines && { line: part.line }),
       startSample: part.startSample,
       // The line's own start keeps the edge limit the sync gave it (none for a line cut at 0:00).
       ...(part.from === 0 && line.maxStartShift !== undefined && { maxStartShift: line.maxStartShift }),

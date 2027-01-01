@@ -23,6 +23,19 @@ test('with room for all, only a changed line is stretched again', () => {
   assert.equal(render(cache, 'a', [...names(999), 'new']), 1);
 });
 
+test('a bank that goes on under a new id after a retake keeps its stretched lines', () => {
+  const cache = createStretchCache(400 * 1000);
+  render(cache, 'before', names(100));
+  const { bytes } = cache;
+  cache.move('before', 'after');
+  assert.equal(cache.bytes, bytes);
+  assert.equal(render(cache, 'after', [...names(100), 'take']), 1, 'only the new take is stretched');
+  cache.drop('before');
+  assert.equal(render(cache, 'after', names(100)), 0);
+  cache.drop('after');
+  assert.equal(cache.bytes, 0);
+});
+
 test('with room for half, that half stays useful instead of every line pushing out the next', () => {
   const cache = createStretchCache(400 * 500);
   render(cache, 'a', names(1000));

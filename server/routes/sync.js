@@ -293,9 +293,9 @@ const dropBank = (bankId) => {
 
 const BANK_ID = /^[A-Za-z0-9-]{8,64}$/;
 
-export const keepBank = (bankId, { sampleRate, float, samples }, now = Date.now()) => {
+export const keepBank = (bankId, { sampleRate, float, samples, room = null }, now = Date.now()) => {
   dropBank(bankId);
-  banks.set(bankId, { sampleRate, float, samples, usedAt: now, arrays: null, arraysKey: '' });
+  banks.set(bankId, { sampleRate, float, samples, room, usedAt: now });
   let bytes = 0;
   for (const entry of banks.values()) bytes += entry.samples.byteLength;
   for (const [id, entry] of [...banks]) {
@@ -304,6 +304,29 @@ export const keepBank = (bankId, { sampleRate, float, samples }, now = Date.now(
     bytes -= entry.samples.byteLength;
     dropBank(id);
   }
+};
+
+/** Room kept after a bank's last sample for its next takes: two minutes of sound, some twenty lines. */
+const BANK_ROOM_SECONDS = 120;
+
+/**
+ * Bank `entry`'s samples with `more` on the end, as keepBank takes them. They
+ * go into the room kept after the bank's own, so a run of retakes doesn't
+ * copy a long dub's whole bank once a line. Without room, or with it used by
+ * another retake of the same bank, all of it moves to memory with new room.
+ * What was there never changes: the older bank plays on from the same memory.
+ */
+export const grownBank = (entry, more) => {
+  const from = entry.samples.length;
+  const length = from + more.length;
+  let { room } = entry;
+  if (!room || room.used !== from || length > room.samples.length) {
+    room = { samples: new Float32Array(length + BANK_ROOM_SECONDS * entry.sampleRate), used: from };
+    room.samples.set(entry.samples);
+  }
+  room.samples.set(more, from);
+  room.used = length;
+  return { sampleRate: entry.sampleRate, float: entry.float, samples: room.samples.subarray(0, length), room };
 };
 
 /** The bank kept under `bankId`, or null (exported for tests). */
@@ -1357,13 +1380,11 @@ syncRouter.post(
     const file = await encodeWav(sampleRate)(all, { float: entry.float });
     const written = parseWav(file.buffer).samples;
     const baseLength = entry.samples.length;
-    const samples = new Float32Array(baseLength + written.length);
-    samples.set(entry.samples, 0);
-    samples.set(written, baseLength);
     const nextBankId = randomUUID();
-    keepBank(nextBankId, { sampleRate, float: entry.float, samples });
+    keepBank(nextBankId, grownBank(entry, written));
+    stretches.move(bankId, nextBankId);
     // The app moves to the new bank; it sends the old one again if a render still asks for it.
-    banks.delete(bankId);
+    dropBank(bankId);
     at = 0;
     res.json({
       bankId: nextBankId,
@@ -1967,17 +1988,9 @@ syncRouter.post(
         Object.entries(speakerGains && typeof speakerGains === 'object' ? speakerGains : {}).filter(([, gain]) => Number.isFinite(gain) && gain > 0)
       ),
     };
-    const linesKey = bankLines.map((line) => `${line.bankStart}:${line.length}`).join(',');
-    if (!entry.arrays || entry.arraysKey !== linesKey) {
-      entry.arrays = lineArrays(bank);
-      entry.arraysKey = linesKey;
-    }
-
     // The clips of the original are lines after the bank's, cut from their own samples.
     const renderBank = originalLines.length ? { ...bank, lines: [...bankLines, ...originalLines] } : bank;
-    const arrays = originalLines.length
-      ? [...entry.arrays, ...originalLines.map((line) => originalEntry.samples.subarray(line.bankStart, line.bankStart + line.length))]
-      : entry.arrays;
+    const arrays = [...lineArrays(bank), ...originalLines.map((line) => originalEntry.samples.subarray(line.bankStart, line.bankStart + line.length))];
 
     let checked;
     try {
@@ -2010,6 +2023,7 @@ syncRouter.post(
       {
         bank: renderBank,
         arrays,
+        ownLines: bankLines.length,
         parts: checked,
         sourceDuration: Number(sourceDuration) || 0,
         edgeFade: Math.max(0, Number(edgeFade) || 0),

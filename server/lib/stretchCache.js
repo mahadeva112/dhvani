@@ -52,6 +52,14 @@ export const createStretchCache = (limit = STRETCH_CACHE_BYTES) => {
       kept.get(owner).set(key, samples);
       bytes += samples.byteLength;
     },
+    /** Bank `from` goes on as `to`, its samples where they were and new ones after them (a retake): its lines are not stretched again. */
+    move: (from, to) => {
+      const own = kept.get(from);
+      if (!own || from === to) return;
+      for (const key of [...(kept.get(to)?.keys() ?? [])]) remove(to, key);
+      kept.delete(from);
+      kept.set(to, own);
+    },
     /** A bank went, or came again with other samples. */
     drop: (owner) => {
       for (const key of [...(kept.get(owner)?.keys() ?? [])]) remove(owner, key);

@@ -433,6 +433,7 @@ import { balanceLines, dubLetterRate } from './services/lineBalance';
 import { autoFixLimitsOf, fasterOf, type AutoFixChange, type AutoFixLimits, type AutoFixOutcome, type AutoFixResult, type AutoFixState, type AutoFixTry } from './services/autoDirector';
 import { autoDirectOffPage, pointerFree } from './services/autoFixRun';
 import { autoRetakeLimitsOf, notSameRead, planRetakes, retakeEstimate, takeSamples, type AutoRetakeLimits } from './services/autoRetake';
+import { createRenderHold } from './services/renderHold';
 import { linesToPause, markPausesAhead, needsPauseMarks, pausesLeftOutOf, pausesLeftToMark, prepareSyncPauseCuts, requestPauseMarks, unvoicedCues, withPauseMarks } from './services/pauseMarks';
 import {
   DEFAULT_DUB_AUDIO_QUALITY,
@@ -628,6 +629,16 @@ const SYNC_EDIT_RENDER_DELAY_MS = 600;
  * the time. What needs the file asks for it (dubReady).
  */
 const LIVE_EDIT_RENDER_DELAY_MS = 4000;
+
+/** What an edit render makes the dub from. */
+type SyncEditRenderInput = {
+  bank: NonNullable<BatchJob['syncBank']>;
+  bankBlob: Blob | null | undefined;
+  baseReport: NonNullable<BatchJob['syncReport']>;
+  edits: SyncEdits | null;
+  sourceDuration: number;
+  source: WaveAudio | null | undefined;
+};
 
 /** The doubts kept from before plus a translation's new ones; null when there are none. */
 const keepDoubts = (kept: TranslationDoubt[], fresh: TranslationDoubt[]) => {
@@ -1241,7 +1252,17 @@ export default function App() {
     []
   );
   /** Each project's edit render, waiting or running; one project's never stops another's. */
-  const syncEditRunsRef = useRef<Record<string, { timer: number | null; controller: AbortController | null; begin: () => Promise<void> }>>({});
+  const syncEditRunsRef = useRef<Record<string, { timer: number | null; controller: AbortController | null; begin: () => Promise<void>; input: SyncEditRenderInput }>>({});
+  // A take put in the dub, and a run of retakes, render once at their end (services/renderHold.ts).
+  const [renderHoldsEnded, setRenderHoldsEnded] = useState(0);
+  const scheduleRenderRef = useRef<(jobId: string, input: SyncEditRenderInput) => void>(() => {});
+  const [renderHold] = useState(() =>
+    createRenderHold<SyncEditRenderInput>((jobId, input) => {
+      if (input) scheduleRenderRef.current(jobId, input);
+      // Nothing was kept: a dub left due meanwhile (a Sync stopped halfway) is looked at again.
+      else setRenderHoldsEnded((n) => n + 1);
+    })
+  );
   /** The transcriptions in flight, by project: what cancelling each needs, and its stage message. */
   const transcribeRunsRef = useRef<Record<string, AbortController>>({});
   const [transcriptions, setTranscriptions] = useState<Record<string, string>>({});
@@ -2399,9 +2420,9 @@ export default function App() {
     setTimelineAudio((now) => (audio && activeJob?.syncBank ? { audio, jobId: activeJob.id, bankId: activeJob.syncBank.bankId, open: true } : now && { ...now, open: false }));
   const timelinePlaying = playsSynced && Boolean(editTimingAudio && activeJob?.syncBank);
   const liveDub = timelinePlaying;
-  /** The timeline is open and the dub plays live: the file can wait for a pause in the work. */
+  /** The timeline is open and the dub plays live, or will once a retake's new bank is read: the file can wait for a pause in the work. */
   const timelineOpenRef = useRef(false);
-  timelineOpenRef.current = liveDub && Boolean(timelineAudio?.open);
+  timelineOpenRef.current = playsSynced && Boolean(timelineAudio?.open && timelineAudio.jobId === activeJobId && activeJob?.syncBank);
   /*
    * V1 in pieces (services/v1Runs.ts): the original plays from them, by the
    * live dub's own engine, and its element runs on unheard as the clock.
@@ -4241,6 +4262,7 @@ export default function App() {
    */
   /** Stops an edit render that is waiting or running; its edits stay, unrendered. */
   const cancelSyncEditRender = (jobId: string) => {
+    renderHold.take(jobId);
     const run = syncEditRunsRef.current[jobId];
     if (!run) return;
     if (run.timer !== null) window.clearTimeout(run.timer);
@@ -4251,12 +4273,14 @@ export default function App() {
   /**
    * Renders the synced dub again with its edits, `delay` ms from now unless
    * another edit comes first, and puts it where the synced dub is: the player,
-   * the download and the waveform all follow it.
+   * the download and the waveform all follow it. While the project is held
+   * (holdingRender) it waits for the end of that, unless `evenHeld`.
    */
   const scheduleSyncEditRender = (
     jobId: string,
-    input: { bank: NonNullable<BatchJob['syncBank']>; bankBlob: Blob | null | undefined; baseReport: NonNullable<BatchJob['syncReport']>; edits: SyncEdits | null; sourceDuration: number; source: WaveAudio | null | undefined },
-    delay = timelineOpenRef.current && jobId === activeJobIdRef.current ? LIVE_EDIT_RENDER_DELAY_MS : SYNC_EDIT_RENDER_DELAY_MS
+    input: SyncEditRenderInput,
+    delay = timelineOpenRef.current && jobId === activeJobIdRef.current ? LIVE_EDIT_RENDER_DELAY_MS : SYNC_EDIT_RENDER_DELAY_MS,
+    { evenHeld = false } = {}
   ) => {
     cancelSyncEditRender(jobId);
     // No line and no dub edit (Edit only's silent dub): its file is already right, and its empty bank is nothing to render.
@@ -4268,9 +4292,10 @@ export default function App() {
     // Saved with the project: closed before the render, it is made when the project is next open.
     updateJobWith(jobId, (job) => (job.syncRenderDue ? {} : { syncRenderDue: true }));
     setSyncEditStatus(jobId, { state: 'pending' });
+    if (!evenHeld && renderHold.keep(jobId, input)) return;
     const begin = async () => {
       const controller = new AbortController();
-      syncEditRunsRef.current[jobId] = { timer: null, controller, begin };
+      syncEditRunsRef.current[jobId] = { timer: null, controller, begin, input };
       setSyncEditStatus(jobId, { state: 'rendering' });
       try {
         // Each speaker's level from their lane, as the project has it when the render starts.
@@ -4312,7 +4337,35 @@ export default function App() {
         if (syncEditRunsRef.current[jobId]?.controller === controller) delete syncEditRunsRef.current[jobId];
       }
     };
-    syncEditRunsRef.current[jobId] = { timer: window.setTimeout(begin, delay), controller: null, begin };
+    syncEditRunsRef.current[jobId] = { timer: window.setTimeout(begin, delay), controller: null, begin, input };
+  };
+  scheduleRenderRef.current = scheduleSyncEditRender;
+
+  /**
+   * Holds the dub's renders until the function it returns is called: changes
+   * are in the project and heard live at once, and the file is rendered once,
+   * when the last hold ends. A render still waiting for a pause waits for that
+   * too; one that has started goes on.
+   */
+  const holdRenders = (jobId: string) => {
+    const free = renderHold.hold(jobId);
+    const run = syncEditRunsRef.current[jobId];
+    if (run && run.timer !== null) {
+      window.clearTimeout(run.timer);
+      delete syncEditRunsRef.current[jobId];
+      renderHold.keep(jobId, run.input);
+    }
+    return free;
+  };
+
+  /** Does `work` with the dub's renders held (holdRenders). */
+  const holdingRender = async <T,>(jobId: string, work: () => Promise<T>): Promise<T> => {
+    const free = holdRenders(jobId);
+    try {
+      return await work();
+    } finally {
+      free();
+    }
   };
 
   /** Starts a render that is still waiting for a pause in the edits. */
@@ -4334,12 +4387,19 @@ export default function App() {
     const jobNow = () => queueRef.current.find((j) => j.id === jobId);
     // Without its lines the dub is a file, with nothing to render into it.
     const due = () => Boolean(jobNow()?.syncRenderDue && jobNow()?.syncBank);
-    if (due() && !syncEditRunsRef.current[jobId]) renderDubOf(jobId);
+    // Wanted in the middle of a run of retakes: what it has done so far is rendered now.
+    const renderHeld = () => {
+      const held = syncEditRunsRef.current[jobId] ? undefined : renderHold.take(jobId);
+      if (held) scheduleSyncEditRender(jobId, held, 0, { evenHeld: true });
+    };
+    renderHeld();
+    if (due() && !syncEditRunsRef.current[jobId]) renderDubOf(jobId, 0, { evenHeld: true });
     const until = Date.now() + 10 * 60_000;
     while (syncEditRunsRef.current[jobId] && Date.now() < until) {
       // Another edit meanwhile waits again: it is not waited for a second time.
       startWaitingRender(jobId);
       await new Promise((resolve) => setTimeout(resolve, 50));
+      renderHeld();
     }
     // The project as the finished render left it reaches queueRef with the next drawing of the page.
     await waitFor(() => !due());
@@ -4358,12 +4418,12 @@ export default function App() {
 
   // Edits the dub's file never got (Dhvani closed first, or a Sync that was then stopped): it is rendered now.
   useEffect(() => {
-    if (!activeJob?.syncRenderDue || syncEditRunsRef.current[activeJob.id] || syncEditStatus.state === 'error') return;
+    if (!activeJob?.syncRenderDue || syncEditRunsRef.current[activeJob.id] || renderHold.isHeld(activeJob.id) || syncEditStatus.state === 'error') return;
     if (WORKING.has(activeJob.status) || syncRunRef.current?.projectId === activeJob.id) return;
     // Clips of the original on the dub are cut from the original: once it is here.
     if (!activeJob.audioBuffer && originalParts(activeJob.syncEdits, sourceDurationOf(activeJob)).length > 0) return;
     renderDubOf(activeJob.id);
-  }, [activeJob?.id, activeJob?.syncRenderDue, activeJob?.audioBuffer, activeJob?.status, syncEditStatus.state]);
+  }, [activeJob?.id, activeJob?.syncRenderDue, activeJob?.audioBuffer, activeJob?.status, syncEditStatus.state, renderHoldsEnded]);
 
   /**
    * Edit timing changed a line, or a track (with `tracks`, the tracks as they
@@ -5821,6 +5881,8 @@ export default function App() {
     showStage('dubbing');
     setSyncTakesBusy({ jobId: job.id, key: unit.key });
     const controller = new AbortController();
+    // Retakes done by hand one after another are a run too; where the dub plays from its file, that is not kept waiting.
+    const free = timelineOpenRef.current && job.id === activeJobIdRef.current ? holdRenders(job.id) : null;
     try {
       // The voice the dub was synced with, as Sync voices it.
       const several = isMultiSpeaker(job.segments);
@@ -5949,9 +6011,12 @@ export default function App() {
         showStage(allChanged ? 'ready' : 'changeIncomplete', voicedTakes.bankId);
       }
       if (put) {
-        scheduleSyncEditRender(job.id, put.render, 0);
-        if (!put.placed) void placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
-        else void makeRoomForTake(job.id, unit.key, added[0].id, (j) => j.syncEdits === put.updates.syncEdits);
+        void holdingRender(job.id, () => {
+          scheduleSyncEditRender(job.id, put.render, 0);
+          return put.placed
+            ? makeRoomForTake(job.id, unit.key, added[0].id, (j) => j.syncEdits === put.updates.syncEdits)
+            : placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
+        });
       }
       refreshQuota();
       if (voiceError && changedVoice) {
@@ -5969,6 +6034,7 @@ export default function App() {
       showStage('dubFailed');
       reportError(err, { title: 'The takes could not be voiced', safe: 'The takes this line already had are kept.' });
     } finally {
+      free?.();
       setSyncTakesBusy((busy) => (busy?.jobId === job.id ? null : busy));
     }
   };
@@ -5992,6 +6058,7 @@ export default function App() {
     };
     speakerRetakeStopRef.current = false;
     setSpeakerRetake({ jobId, done: 0, of: keys.length });
+    const free = holdRenders(jobId);
     try {
       for (const [i, key] of keys.entries()) {
         if (speakerRetakeStopRef.current) break;
@@ -6008,6 +6075,7 @@ export default function App() {
       }
     } finally {
       setSpeakerRetake(null);
+      free();
     }
   };
 
@@ -6027,9 +6095,12 @@ export default function App() {
     const put = takeInDub(job, key, takeId);
     if (!put) return;
     updateJob(job.id, put.updates);
-    scheduleSyncEditRender(job.id, put.render, 0);
-    if (!put.placed) void placeUsedTake({ ...job, ...put.updates }, key, takeId, job);
-    else void makeRoomForTake(job.id, key, takeId, (j) => j.syncEdits === put.updates.syncEdits);
+    void holdingRender(job.id, () => {
+      scheduleSyncEditRender(job.id, put.render, 0);
+      return put.placed
+        ? makeRoomForTake(job.id, key, takeId, (j) => j.syncEdits === put.updates.syncEdits)
+        : placeUsedTake({ ...job, ...put.updates }, key, takeId, job);
+    });
   };
 
   /**
@@ -8266,7 +8337,7 @@ export default function App() {
         const direction = (['same', 'faster', 'slower', 'calmer', 'energy'] as const).find((d) => d === args.direction) ?? 'same';
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
-        runAiTask(job.id, 'retaking lines', async () => {
+        runAiTask(job.id, 'retaking lines', () => holdingRender(job.id, async () => {
           // As Auto retake waits between takes: no take in flight, and the handlers see the project as the queue
           // has it. Without this the second line met the first one's busy flag and was skipped, and the count
           // was read before the new take reached the queue.
@@ -8302,7 +8373,7 @@ export default function App() {
               ? 'Some lines were not retaken (nothing was voiced for them): a line whose cues changed since the dub, or that is now said by more than one speaker, waits for Dub & sync. The app shows why.'
               : 'Each new take is in the dub.',
           };
-        });
+        }));
         return { ...summaryOf(job), next: `Retaking ${units.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
       }
       case 'add_video': {
@@ -9518,13 +9589,14 @@ export default function App() {
     Object.fromEntries(Object.entries(voices).map(([speaker, v]) => [speaker, { voiceId: v.voiceId, name: v.name, settings: v.settings }]));
 
   /** The dub rendered again as the project has it now. */
-  const renderDubOf = (jobId: string, delay = 0) => {
+  const renderDubOf = (jobId: string, delay = 0, how?: { evenHeld?: boolean }) => {
     const now = queueRef.current.find((j) => j.id === jobId);
     if (!now?.syncBank || !now.syncBankBlob || !now.syncBaseReport) return;
     scheduleSyncEditRender(
       jobId,
       { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: now.syncBaseReport, edits: now.syncEdits || null, sourceDuration: sourceDurationOf(now), source: now.audioBuffer },
-      delay
+      delay,
+      how
     );
   };
 
@@ -9727,8 +9799,10 @@ export default function App() {
       const put = !inPlace && kept.active === takeId ? takeInDub(voiced, key, next.id) : null;
       updateJob(job.id, { syncBank: voiced.syncBank, syncBankBlob: voiced.syncBankBlob, syncTakes: voiced.syncTakes, ...(copiesMoved && { syncEdits: copyEdits }), ...put?.updates });
       if (put) {
-        scheduleSyncEditRender(job.id, put.render, 0);
-        void makeRoomForTake(job.id, key, next.id);
+        void holdingRender(job.id, () => {
+          scheduleSyncEditRender(job.id, put.render, 0);
+          return makeRoomForTake(job.id, key, next.id);
+        });
       } else if (inPlace || copiesMoved) {
         scheduleSyncEditRender(
           job.id,

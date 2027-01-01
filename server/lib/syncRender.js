@@ -27,6 +27,7 @@
  */
 import { matchingGains } from './loudness.js';
 import { pauseAllowances, pausePositions } from './sourcePauses.js';
+import { wavSamples } from './wav.js';
 
 /** Raised-cosine weight for sample `i` of a fade `length` samples long, rising from 0 to 1. */
 const fadeWeight = (i, length) => 0.5 - 0.5 * Math.cos((Math.PI * (i + 0.5)) / length);
@@ -715,7 +716,9 @@ export const overFullScale = (samples) => {
  * drops samples at that edge; every other sample stays exactly where it was.
  * Two clips that are neighbouring views of one source (the second's samples
  * start where the first's end, in memory and on the timeline) are joined: the
- * join is left alone and plays straight through, sample N then N + 1.
+ * join is left alone and plays straight through, sample N then N + 1. Clips
+ * with a `line` are joined only to others of that same line: lines lie side by
+ * side in their bank without one being the other's next sample.
  * Clips are mixed rather than overwritten, so even a mistaken overlap would
  * be heard rather than silently cut.
  *
@@ -737,6 +740,7 @@ export const renderTimeline = (
 
   const starts = clips.map((clip) => Math.max(0, Number.isInteger(clip.startSample) ? clip.startSample : Math.round(clip.position * sampleRate)));
   const continues = (a, b) =>
+    clips[a].line === clips[b].line &&
     clips[a].samples.buffer === clips[b].samples.buffer &&
     clips[a].samples.byteOffset + clips[a].samples.byteLength === clips[b].samples.byteOffset &&
     starts[a] + clips[a].samples.length === starts[b];
@@ -754,7 +758,8 @@ export const renderTimeline = (
   const lastEnd = placements.reduce((max, p) => Math.max(max, p.start + p.to - p.from), 0);
   const total = Math.max(Math.round(length * sampleRate), lastEnd + Math.round(runOut * sampleRate));
 
-  const output = new Float32Array(total);
+  // With room for its file's header, so writing that file copies nothing (wav.js).
+  const output = wavSamples(total);
   clips.forEach((clip, n) => {
     const { samples } = clip;
     const { from, to, fadeIn, fadeOut, start } = placements[n];

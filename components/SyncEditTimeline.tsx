@@ -2312,8 +2312,9 @@ export const SyncEditTimeline: React.FC<{
   const onBankAudioRef = useRef(onBankAudio);
   onBankAudioRef.current = onBankAudio;
   useEffect(() => {
-    onBankAudioRef.current?.(bankBuffer);
-  }, [bankBuffer]);
+    // Another bank being read (each retake makes one) is not the timeline closing: its sound comes in a moment.
+    if (bankBuffer || !bankBlob) onBankAudioRef.current?.(bankBuffer);
+  }, [bankBuffer, !bankBlob]);
   useEffect(() => () => onBankAudioRef.current?.(null), []);
   useEffect(() => {
     setBankBuffer(null);

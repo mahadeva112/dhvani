@@ -4,7 +4,7 @@ import { runSync, clearClipCache } from './syncDub.js';
 import { checkParts, lineArrays, renderEdits } from './syncEdit.js';
 import { applyCuts, shortenPauses } from './syncRender.js';
 import { encodeAudio } from './media.js';
-import { pcmToWav, floatToWav, parseWav } from './wav.js';
+import { pcmToWav, floatToWav, parseWav, wavSamples } from './wav.js';
 
 const RATE = 8000;
 
@@ -266,4 +266,38 @@ test('parts are stretched several at a time, each at its own place, and a render
   );
   assert.equal(stopped, null);
   assert.equal(calls, 1, 'no more lines are stretched for it');
+});
+
+test('a track rendered with room for its header becomes its file without a copy, the same bytes as a copied one', async () => {
+  const samples = Float32Array.from({ length: 4000 }, (_, i) => 1.4 * Math.sin(i / 7));
+  const own = wavSamples(samples.length);
+  own.set(samples);
+  const file = floatToWav(own, { sampleRate: RATE });
+  assert.equal(file.buffer, own.buffer, 'the file is the samples where they are');
+  const copied = floatToWav(samples, { sampleRate: RATE });
+  assert.notEqual(copied.buffer, samples.buffer);
+  assert.deepEqual(file, copied);
+  assert.deepEqual(parseWav(file).samples, samples);
+  // Samples that only happen to lie 44 bytes into other memory are not written over.
+  const other = new Float32Array(100);
+  const view = other.subarray(11);
+  floatToWav(view, { sampleRate: RATE });
+  assert.ok(other.every((v) => v === 0));
+});
+
+test('lines side by side in the bank are not joined, as when each had memory of its own; two parts of one line are', async () => {
+  // One tone running through both lines: joined, it would play straight through with no edge at all.
+  const samples = Float32Array.from({ length: 2 * RATE }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 220 * i) / RATE + 1));
+  const bank = { sampleRate: RATE, samples, lines: [{ bankStart: 0, length: RATE }, { bankStart: RATE, length: RATE }], speakerGains: {} };
+  const parts = checkParts([{ line: 0, from: 0, to: RATE, startSample: 0 }, { line: 1, from: 0, to: RATE, startSample: RATE }], bank);
+  const apart = bank.lines.map((line) => samples.slice(line.bankStart, line.bankStart + line.length));
+  const { track } = await renderEdits({ bank, arrays: lineArrays(bank), parts });
+  assert.deepEqual(track, (await renderEdits({ bank, arrays: apart, parts })).track);
+  assert.ok(Math.abs(track[RATE]) < Math.abs(samples[RATE]) / 2, 'the second line starts with an edge of its own');
+  // Clips of the original, after the lines, are one recording: two that follow on in it play straight through.
+  const original = await renderEdits({ bank, arrays: lineArrays(bank), parts, ownLines: 0 });
+  assert.equal(original.track[RATE], samples[RATE]);
+  const split = checkParts([{ line: 0, from: 0, to: 3000, startSample: 0 }, { line: 0, from: 3000, to: RATE, startSample: 3000 }], bank);
+  const joined = await renderEdits({ bank, arrays: lineArrays(bank), parts: split });
+  assert.equal(joined.track[3000], samples[3000]);
 });

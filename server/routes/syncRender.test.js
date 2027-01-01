@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
-import { syncRouter, keepResult, keptResultCount, keepBank, bankFor } from './sync.js';
+import { syncRouter, keepResult, keptResultCount, keepBank, bankFor, grownBank } from './sync.js';
 import { pcmToWav } from '../lib/wav.js';
 import { listenLocal } from '../../scripts/testPort.mjs';
 
@@ -178,4 +178,26 @@ test('a render replaced halfway makes way for the newest at once', async () => {
   } finally {
     await close();
   }
+});
+
+test('a bank grows where it is for its next takes, and two retakes of one bank never write over each other', () => {
+  const samples = Float32Array.from({ length: 50 }, (_, i) => i);
+  const entry = { sampleRate: 100, float: true, samples, room: null };
+  const first = grownBank(entry, Float32Array.of(1, 2, 3));
+  assert.deepEqual([...first.samples], [...samples, 1, 2, 3]);
+  assert.deepEqual([first.sampleRate, first.float], [100, true]);
+  const second = grownBank(first, Float32Array.of(4, 5));
+  assert.equal(second.samples.buffer, first.samples.buffer, 'the bank itself is not copied again');
+  assert.deepEqual([...second.samples], [...samples, 1, 2, 3, 4, 5]);
+  assert.equal(first.samples.length, 53, 'the bank before it is as it was');
+  // The same bank retaken twice at once: the later one goes to memory of its own.
+  const other = grownBank(first, Float32Array.of(8, 9));
+  assert.notEqual(other.samples.buffer, second.samples.buffer);
+  assert.deepEqual([...other.samples.slice(53)], [8, 9]);
+  assert.deepEqual([...second.samples.slice(53)], [4, 5]);
+  // Out of room: everything moves, and there is room again.
+  const big = grownBank(second, new Float32Array(120 * 100).fill(7));
+  assert.equal(big.samples.length, 55 + 12000);
+  assert.deepEqual([...big.samples.slice(0, 56)], [...second.samples, 7]);
+  assert.equal(grownBank(big, Float32Array.of(1)).samples.buffer, big.samples.buffer);
 });
