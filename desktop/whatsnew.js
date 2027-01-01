@@ -5,6 +5,14 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.14',
+    changes: [
+      'Fixed: retaking many lines one after another could stop with “Your edits could not be rendered: Failed to allocate memory”. The dub’s file is now made once, when the retakes are done, instead of up to three times a line.',
+      'Every edit of a long dub with several speakers needs less memory and is ready sooner. The sound is exactly the same.',
+      'Export opened in the middle of a run of retakes still has every take made so far.',
+    ],
+  },
+  {
     version: '1.7.13',
     changes: [
       'New: translation styles of your own. Press Make from my scripts in Translation style and pick scripts you corrected: Dhvani reads your habits out of them as rules, each with a line of yours before and after. Switch a rule off, change it, or write one.',
