@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUp, Check, ClipboardList, Frame, Image as ImageIcon, ImagePlus, Loader2, Plus, Square, SquareDashedMousePointer, Type, X } from 'lucide-react';
+import { ArrowUp, Check, ClipboardList, Frame, Image as ImageIcon, ImagePlus, Loader2, Plus, Sparkles, Square, SquareDashedMousePointer, Type, X } from 'lucide-react';
+import { standsAt, withComp } from '../services/chatAnimation';
 import { beforeOf, CHAT_ZOOMS, clipOf, movePicture, type ChatDraft, type ChatPlace, type ChatZoom, type PictureDraft, type TextDraft } from '../services/editChat';
 import { chatFor, rowOf, type ChatDesk, type ChatFormats, type ChatMessage, type ChatRow, type EditChat, type FrameShot } from '../services/editChatStore';
 import { takeOffFormat } from '../services/formats';
@@ -10,6 +11,7 @@ import type { TextItem } from '../services/textOverlay';
 import type { BatchJob } from '../types';
 import { isImageFile, videoInsertEnd, type VideoInsert } from '../services/videoEdit';
 import { ColorPicker } from './ColorPicker';
+import { CompControlsCard } from './CompControlsCard';
 import { InspectorCard } from './InspectorCard';
 import { Select } from './Select';
 
@@ -18,7 +20,9 @@ import { Select } from './Select';
  * what should be on the video, see it there as a draft, change it by saying
  * more or in the Inspector beside it, then Keep. Pictures are changed here
  * too, with a place marked on them if need be. A saved format goes on by its
- * name, or by the kind of video it is for (services/formats.ts).
+ * name, or by the kind of video it is for (services/formats.ts). An animation
+ * is drawn by the AI, looked over by it, and then changed like any other
+ * (services/chatAnimation.ts).
  */
 
 const MODEL_KEY = 'dhvani.chat.pictureModel';
@@ -104,7 +108,16 @@ export const useEditChat = ({
     playhead: place.playhead,
     picked: chat.draft(state.picked),
     pick,
-    send: (words: string) => chat.send(words, () => desk.current),
+    send: async (words: string) => {
+      const from = desk.current.place.playhead;
+      const ok = await chat.send(words, () => desk.current);
+      // An animation begins empty: the playhead goes to where it stands, unless it was moved meanwhile.
+      const last = chat.get().messages.at(-1);
+      const d = chat.draft(chat.get().picked);
+      const made = d?.kind === 'text' && d.item.comp && last?.who === 'app' && last.rows.some((r) => r.draft === d.id);
+      if (made && Math.abs(desk.current.place.playhead - from) < 0.05) onSeek(standsAt(d.item));
+      return ok;
+    },
     frame: async () => {
       if (state.frame) return chat.set({ frame: null });
       try {
@@ -193,7 +206,7 @@ const Row: React.FC<{ row: ChatRow; host: EditChatHost; live: boolean }> = ({ ro
           <Thumb file={row.picture} className="shrink-0 w-11 h-7 rounded-[4px]" />
         ) : (
           <span className="shrink-0 w-11 h-7 rounded-[4px] bg-fuchsia-500/20 text-fuchsia-200 grid place-items-center">
-            <Type className="w-3.5 h-3.5" />
+            {row.kind === 'animation' ? <Sparkles className="w-3.5 h-3.5" /> : <Type className="w-3.5 h-3.5" />}
           </span>
         )}
         <span className="min-w-0">
@@ -268,9 +281,9 @@ const Said: React.FC<{ m: ChatMessage; host: EditChatHost; last: boolean }> = ({
   );
 };
 
-const EXAMPLES = ['এই রিলটা “Quote” ফরম্যাটে করো', 'এই লাইনে নদীর ছবি দাও, ধীরে জুম করো, ওপরে হলুদ লেখা দাও', 'इस लाइन पर सूर्योदय की तस्वीर लगाओ', 'Remove the pole from this frame'];
+const EXAMPLES = ['এই রিলটা “Quote” ফরম্যাটে করো', 'এই লাইনে নদীর ছবি দাও, ধীরে জুম করো, ওপরে হলুদ লেখা দাও', 'একটা প্রদীপ জ্বলে উঠুক, সোনালি আলো উড়ুক, লেখা “শুভ দীপাবলি”', 'इस लाइन पर सूर्योदय की तस्वीर लगाओ', 'Remove the pole from this frame'];
 
-export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
+export const EditChatPanel: React.FC<{ host: EditChatHost; /** Opens the animations the user kept. */ onMine?: () => void; /** Whether any was kept; if not, the ready titles are offered. */ hasMine?: () => boolean }> = ({ host, onMine, hasMine }) => {
   const { chat, state: s } = host;
   const [say, setSayNow] = useState(chat.typed);
   const setSay = (words: string) => {
@@ -355,6 +368,12 @@ export const EditChatPanel: React.FC<{ host: EditChatHost }> = ({ host }) => {
           <p role="status" className="text-[11px] leading-4 text-slate-300 [overflow-wrap:anywhere]">
             {s.note}
           </p>
+        )}
+        {s.offline && onMine && (
+          <button type="button" onClick={onMine} className="self-start h-7 px-2.5 rounded-md border border-[#2a2c31] inline-flex items-center gap-1.5 text-[12px] text-slate-200 hover:bg-slate-800 cursor-default">
+            <Sparkles className="w-3.5 h-3.5" />
+            {hasMine?.() === false ? 'Titles' : 'My animations'}
+          </button>
         )}
         <div className="rounded-lg border border-[#2a2c31] bg-[#0b0c0e] focus-within:border-indigo-400">
           <div className="flex flex-wrap gap-1 px-1.5 pt-1.5">
@@ -528,10 +547,30 @@ const TextCard: React.FC<{ d: TextDraft; host: EditChatHost }> = ({ d, host }) =
     </InspectorCard>
   );
 };
+/** An animation: its words, fonts and colours, and when it shows. How it moves is changed by saying so, or in Motion once it is kept. */
+const AnimationCard: React.FC<{ d: TextDraft; host: EditChatHost }> = ({ d, host }) => {
+  const t = d.item;
+  const set = (patch: Partial<TextItem>) => host.chat.put({ ...d, item: { ...t, ...patch } });
+  return (
+    <>
+      <CompControlsCard comp={t.comp!} onChange={(comp) => host.chat.put({ ...d, item: withComp(t, comp) })} />
+      <InspectorCard icon={Sparkles} title="Animation">
+        <div className="flex flex-col gap-2">
+          <Line label="Starts">
+            <Num label="Starts at, seconds" value={t.start} min={0} max={Math.max(0, host.length - 1)} step={0.1} unit="s" onChange={(start) => set({ start, end: Math.max(start + 1, Math.min(host.length, start + t.end - t.start)) })} />
+          </Line>
+          <Line label="Shows for">
+            <Num label="Shows for, seconds" value={t.end - t.start} min={1} max={Math.max(1, host.length - t.start)} step={0.1} unit="s" onChange={(long) => set({ end: t.start + long })} />
+          </Line>
+        </div>
+      </InspectorCard>
+    </>
+  );
+};
 export const ChatDraftInspector: React.FC<{ d: ChatDraft; host: EditChatHost }> = ({ d, host }) => (
   <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2 flex flex-col gap-2 [&>*]:shrink-0">
     <p className="px-1 text-[11px] text-slate-400">Draft, not in the project yet.{host.state.busy ? ' Something is being made: it can still be changed here.' : ''}</p>
-    {d.kind === 'picture' ? <PictureCard key={d.id} d={d} host={host} /> : <TextCard key={d.id} d={d} host={host} />}
+    {d.kind === 'picture' ? <PictureCard key={d.id} d={d} host={host} /> : d.item.comp ? <AnimationCard key={d.id} d={d} host={host} /> : <TextCard key={d.id} d={d} host={host} />}
   </div>
 );
 /** Whether the picked draft has something to compare with. */

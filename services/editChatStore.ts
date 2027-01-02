@@ -10,6 +10,9 @@
 
 import {
   addVersion,
+  animationDraft,
+  animationMoved,
+  animationSpan,
   askChat,
   askPicture,
   clipOf,
@@ -33,6 +36,7 @@ import {
   type Mark,
   type PictureDraft,
 } from './editChat.ts';
+import { animationName, compSize, isOffline, makeAnimation, OFFLINE, openUnder } from './chatAnimation.ts';
 import { changedPicture, cutToShape, shapeOf, toSend } from './editChatPictures.ts';
 import type { EditFormat, PutResult } from './formats.ts';
 import { explainGenerationError } from './generationErrors.ts';
@@ -51,7 +55,7 @@ export interface FrameShot {
 export interface ChatRow {
   /** The draft's id. */
   draft: string;
-  kind: 'picture' | 'text';
+  kind: 'picture' | 'text' | 'animation';
   name: string;
   detail: string;
   /** The picture as this reply left it. */
@@ -73,6 +77,8 @@ export interface ChatState {
   reference: File | null;
   /** Under the box: what could not be done, or what Keep did. */
   note: string;
+  /** The AI could not be reached: the user's own animations are offered instead. */
+  offline: boolean;
 }
 /** What the editor lends a request; read anew at every step, as the project may change meanwhile. */
 export interface ChatDesk {
@@ -97,13 +103,14 @@ export interface ChatFormats {
   off: () => void;
 }
 
-const EMPTY: ChatState = { messages: [], drafts: [], picked: null, busy: null, mark: null, marking: false, frame: null, reference: null, note: '' };
+const EMPTY: ChatState = { messages: [], drafts: [], picked: null, busy: null, mark: null, marking: false, frame: null, reference: null, note: '', offline: false };
 const newId = () => crypto.randomUUID();
 const secs = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const span = (start: number, end: number) => `${secs(start)} to ${secs(end)}`;
 const ZOOM_WORDS = { in: 'slowly closer', out: 'slowly away', left: 'gliding left', right: 'gliding right', none: '' } as const;
 
 export const rowOf = (d: ChatDraft, length: number): ChatRow => {
+  if (d.kind === 'text' && d.item.comp) return { draft: d.id, kind: 'animation', name: animationName(d.item), detail: span(d.item.start, d.item.end) };
   if (d.kind === 'text') return { draft: d.id, kind: 'text', name: d.item.text.replace(/\s+/g, ' '), detail: span(d.item.start, d.item.end) };
   const clip = clipOf(d, length);
   const now = d.versions[d.at];
@@ -211,7 +218,7 @@ export class EditChat {
     const line = place().lines.find((l) => playhead >= l.start && playhead < l.end);
     const tags = [frame ? `Frame at ${secs(frame.t)}` : line ? `Line ${line.n} · ${secs(playhead)}` : secs(playhead), mark ? 'Marked place' : '', reference ? reference.name : ''].filter(Boolean);
     const mine: ChatMessage = { id: newId(), who: 'user', text: say, tags };
-    this.set({ messages: [...messages, mine], busy: 'Reading what you said', note: '', marking: false });
+    this.set({ messages: [...messages, mine], busy: 'Reading what you said', note: '', offline: false, marking: false });
 
     const rows = new Map<string, ChatRow>();
     const warn: string[] = [];
@@ -241,7 +248,7 @@ export class EditChat {
       signal.throwIfAborted();
       const pictures = answer.steps.filter((s) => s.do === 'picture' || s.do === 'edit').length;
       let nth = 0;
-      const sent = reference && pictures ? await toSend(reference) : undefined;
+      const sent = reference && answer.steps.some((s) => s.do === 'picture' || s.do === 'edit' || (s.do === 'animate' && s.brief)) ? await toSend(reference) : undefined;
       const saidAll = [...messages.flatMap((m) => (m.who === 'user' ? [m.text] : [])), say].join('\n');
       for (const step of answer.steps) {
         signal.throwIfAborted();
@@ -255,7 +262,7 @@ export class EditChat {
             nth++;
             this.set({ busy: `${step.do === 'edit' ? 'Changing' : 'Making'} the picture${pictures > 1 ? ` (${nth} of ${pictures})` : ''}` });
           }
-          const d = await this.take(step, { desk, place, signal, mark, frame, reference: sent, said: saidAll, warn });
+          const d = await this.take(step, { desk, place, signal, mark, frame, reference: sent, say, said: saidAll, warn });
           signal.throwIfAborted();
           if (d) {
             this.put(d);
@@ -264,6 +271,7 @@ export class EditChat {
           }
         } catch (err) {
           if (signal.aborted) throw err;
+          if (isOffline(err)) this.set({ offline: true });
           warn.push(problem(err, step.do === 'picture' || step.do === 'edit'));
         }
       }
@@ -284,7 +292,7 @@ export class EditChat {
         return rows.size > 0 || Boolean(format);
       }
       // Nothing came back: what was said goes back in the box.
-      this.set({ messages: this.state.messages.filter((m) => m !== mine), note: err instanceof Error ? err.message : String(err) });
+      this.set({ messages: this.state.messages.filter((m) => m !== mine), note: isOffline(err) ? OFFLINE : err instanceof Error ? err.message : String(err), offline: isOffline(err) });
       return false;
     } finally {
       if (this.asking === ctrl) {
@@ -319,7 +327,7 @@ export class EditChat {
   /** One step made: the draft it leaves, or null when it left none. */
   private async take(
     step: Exclude<ChatStep, { do: 'format' | 'formatOff' }>,
-    how: { desk: () => ChatDesk; place: () => ChatPlace; signal: AbortSignal; mark: Mark | null; frame: FrameShot | null; reference?: string; said: string; warn: string[] }
+    how: { desk: () => ChatDesk; place: () => ChatPlace; signal: AbortSignal; mark: Mark | null; frame: FrameShot | null; reference?: string; say: string; said: string; warn: string[] }
   ): Promise<ChatDraft | null> {
     const { desk, place, signal, mark, reference, said, warn } = how;
     const model = desk().model || undefined;
@@ -331,6 +339,43 @@ export class EditChat {
     if (step.do === 'picture') {
       const blob = await askPicture({ prompt: step.prompt, aspect, model, reference }, signal);
       return newPicture(await cutToShape(blob, aspect, step.name), step.name, step, this.state.drafts, place(), newId);
+    }
+    if (step.do === 'animate') {
+      const on = step.of ? (textsWithDrafts(this.state.drafts, place().texts).find((t) => t.id === step.of) ?? null) : null;
+      if (step.of && !on?.comp) throw new Error('That animation is not there any more.');
+      const baseOf = () => {
+        const was = this.draft(step.of);
+        return was?.kind === 'text' ? was.base : on;
+      };
+      const when = on ? animationMoved(on, step, place().length) : animationSpan(step, place());
+      if (on && !step.brief) return { kind: 'text', id: on.id, item: { ...on, ...when }, base: baseOf() };
+      const seconds = Math.round((when.end - when.start) * 1000) / 1000;
+      // The picture it lies on, so that it can be read there; an animation is made without it too.
+      const shot = how.frame ?? (await desk().takeFrame?.((when.start + when.end) / 2).catch(() => null)) ?? null;
+      signal.throwIfAborted();
+      const under = await openUnder(shot?.file ?? null);
+      try {
+        const { comp, warn: more } = await makeAnimation(
+          {
+            say: how.say,
+            brief: step.brief,
+            ...(on?.comp ? { w: on.comp.w, h: on.comp.h } : compSize(aspect)),
+            seconds,
+            spoken: place().lines.filter((l) => l.start < when.end && l.end > when.start).map((l) => l.text),
+            marked: mark ? markWords(mark) : '',
+            overVideo: Boolean(under) || place().clips.some((c) => c.start < when.end && videoInsertEnd(c, place().length) > when.start),
+            reference,
+          },
+          { was: on?.comp, said, under, signal, onBusy: (busy) => this.set({ busy }) }
+        );
+        warn.push(...more);
+        // As it is by now: its time or place may have been changed by hand meanwhile.
+        const now = on && (textsWithDrafts(this.state.drafts, place().texts).find((t) => t.id === on.id) ?? on);
+        const timed = step.start !== undefined || step.end !== undefined || !now;
+        return animationDraft({ ...comp, ...(!comp.name && step.name ? { name: step.name } : {}) }, timed ? when : { start: now.start, end: now.end }, place().length, now, baseOf());
+      } finally {
+        under?.close();
+      }
     }
     if (step.do === 'text') {
       const on = step.of ? (textsWithDrafts(this.state.drafts, place().texts).find((t) => t.id === step.of) ?? null) : null;
@@ -382,6 +427,7 @@ const REDRAWN = 'The rest of the picture changed a little too: look at it with C
 /** What went wrong with one step, in plain words. */
 const problem = (err: unknown, picture: boolean): string => {
   const said = err instanceof Error ? err.message : String(err);
+  if (isOffline(err)) return OFFLINE;
   if (err instanceof SayError || !picture) return said;
   // The gateway's own words after it are for the log.
   const cannot = /^This gateway cannot change pictures with .+? Pick another picture model under the chat box\./.exec(said);

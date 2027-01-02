@@ -530,7 +530,7 @@ type Focus = 'clip' | 'text' | 'caption' | 'look' | 'main' | 'audio' | null;
 type SectionId = 'chat' | 'script' | 'media' | 'titles' | 'effects' | 'captions' | 'color' | 'audio' | 'ai';
 type PageId = PanelId | 'chat' | 'script' | 'screen' | 'copy' | 'suggest' | 'say' | 'story' | 'format' | 'fix';
 const SECTIONS: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string }>; hint: string; pages: { id: PageId; label: string }[] }[] = [
-  { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line, or one of your formats', pages: [{ id: 'chat', label: 'Chat' }] },
+  { id: 'chat', label: 'Chat', icon: ChatIcon, hint: 'Say what should be on the video: new pictures, a picture changed, words over a line, an animation, or one of your formats', pages: [{ id: 'chat', label: 'Chat' }] },
   { id: 'script', label: 'Script', icon: ScrollText, hint: 'What is said, as text: pick words and press Delete to cut the video there', pages: [{ id: 'script', label: 'Script' }] },
   { id: 'media', label: 'Media', icon: MediaIcon, hint: 'Videos and pictures brought in: drag one onto the timeline', pages: [{ id: 'media', label: 'Media' }] },
   {
@@ -3770,6 +3770,7 @@ export const VideoEditWindow: React.FC<{
     },
   });
   pickChatDraft.current = chat.pick;
+  const hasOwnTitles = () => titleKindCounts().some((k) => k.id === TITLE_MINE);
   const chatDraft = panels.chat ? chat.picked : null;
   // Something of the project picked: the Inspector is for that again.
   const projectPick = focus === 'clip' ? `c${insertLane.picked?.id}` : focus === 'text' ? `t${selectedTextId}` : focus ? `${focus}${picked}${selectedLookId}` : '';
@@ -7468,7 +7469,7 @@ export const VideoEditWindow: React.FC<{
                 </div>
               )}
               <div className={`flex-1 min-h-0 flex ${pageOpen ? '' : 'flex-col'}`}>
-              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} aspect={pictureShape()} apply={(change, label) => whole?.apply(change, label)} /> : panels.fix ? <FixPicturePanel host={fixHost} fixing={fixing} /> : (
+              {panels.chat ? <EditChatPanel key={projectId ?? ''} host={chat} hasMine={hasOwnTitles} onMine={() => { openPage('titles'); if (hasOwnTitles()) setLibrarySub((was) => ({ ...was, titles: TITLE_MINE })); }} /> : panels.script ? scriptPanel : panels.captions ? captionsPanel : panels.screen ? screenPanel : panels.suggest ? suggestPanel : panels.say ? <SayItPanel sayIt={sayIt} /> : panels.story ? <StoryPanel story={story} onSwitch={timelines?.onSwitch} /> : panels.format ? <FormatPanel project={whole?.project ?? null} length={length} aspect={pictureShape()} apply={(change, label) => whole?.apply(change, label)} /> : panels.fix ? <FixPicturePanel host={fixHost} fixing={fixing} /> : (
               <>
               {pageOpen && subPage && subsShown === 'list' && (
                 effectsTree ? (
