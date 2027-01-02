@@ -141,6 +141,7 @@ import {
 } from '../services/srtService';
 import { aiSrtOptions, srtStats, type AiSrtAsk } from '../services/aiSubtitles';
 import { cuesForExport, editedSrt, fingerprint, subtitleEditKey } from '../services/subtitleEdits';
+import { captionFaults, captionsMeant, endedWithShots, joinCaptions, overChanges, recutCaptions, splitCaptionAfter, withOwnLook } from '../services/agentCaptions';
 import { reportError } from '../services/errorPopup';
 import { DavinciExportWindow } from './DavinciExportWindow';
 import { davinciInserts, davinciLeftOut } from '../services/davinciExport';
@@ -300,7 +301,7 @@ import { CrashGuard } from './CrashGuard';
 import { listenToTrack } from '../services/soundListen';
 import { roomOf, stripAudio } from '../services/roomListen';
 import { audioParts } from '../services/syncEditModel';
-import { captionsFromSrt, clampTrim, dragCaption, fitCaptionsToVoice, insertTrack, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
+import { captionsFromSrt, clampTrim, DEFAULT_BRIDGE_SECONDS, dragCaption, fitCaptionsToVoice, holdCaptionGaps, insertTrack, isMoved, mainKeys, mainTransform, normalizeVideoMix } from '../services/videoEdit';
 import { normalizeTextItems } from '../services/textOverlay';
 import type { ScriptPair } from '../services/screenText';
 import { scriptLinesOf } from '../services/scriptCuts';
@@ -2565,14 +2566,15 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /*
    * An AI app's caption change (dhvani_app_captions): read them, move or trim
    * one as Video edit's drag does (dragCaption, landing on the dub's words),
-   * change its words, or go back to the automatic cuts. Only the captions
-   * change: the dub stays where it is.
+   * cut, join or split them in the same words, give some a place and look of
+   * their own (services/agentCaptions.ts), change one's words, or go back to
+   * the automatic cuts. Only the captions change: the dub stays where it is.
    */
   aiCaptionsRef.current = async ({ jobId, args }) => {
     if (!activeJob || activeJob.id !== jobId) throw new Error('The project was not open when the captions were to change.');
     const auto = autoCaptionsNow();
     const cues: EditedSubtitle[] = captionEdit?.cues ?? auto.cues;
-    const list = (c: EditedSubtitle[]) => c.map((cue, i) => ({ index: i + 1, start: cue.start, end: cue.end, text: cue.text }));
+    const list = (c: EditedSubtitle[]) => c.map((cue, i) => ({ index: i + 1, start: cue.start, end: cue.end, text: cue.text, ...(cue.off && { off: true }) }));
     const action = String(args.action || 'read');
     if (action === 'read') return { handEdited: Boolean(captionEdit), captions: list(cues) };
     const save = (next: EditedSubtitle[] | null) => {
@@ -2584,6 +2586,36 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
     if (action === 'reset') {
       save(null);
       return { note: 'The captions are the automatic cuts from the dub again.' };
+    }
+    const limits = { maxChars: Math.max(10, srtOptions.maxCharsPerLine || 25), maxLines: Math.max(1, srtOptions.maxLinesPerCue || 1), maxCps: 0, fill: srtOptions.fillLines !== false };
+    if (action === 'cut' || action === 'join' || action === 'split') {
+      const cutAgain =
+        action === 'cut'
+          ? recutCaptions(cues, Array.isArray(args.texts) ? args.texts.map(String) : [], auto.words, limits, args.from, args.to)
+          : action === 'join'
+            ? joinCaptions(cues, auto.words, limits, args.index, args.to)
+            : splitCaptionAfter(cues, auto.words, limits, args.index, args.words);
+      save(cutAgain);
+      return { count: cutAgain.length, ...captionFaults(cutAgain, limits), captions: list(cutAgain), note: 'The same words, timed on the dub; the numbers may have moved.' };
+    }
+    if (action === 'look') {
+      if (args.trim === true && !(Array.isArray(args.spans) && args.spans.length)) throw new Error('trim needs spans: the stretches between shot changes the captions are to end with.');
+      if (args.look === undefined && args.trim !== true) throw new Error('Give look (a place, a size…), or null to take their own look off; or trim true to end them with their shots.');
+      // As Video edit shows them: on their words, and held over the silence after them.
+      const shown = (c: EditedSubtitle[]) => holdCaptionGaps(fitCaptionsToVoice(c, auto.words), { mode: srtOptions.captionHold ?? 'hold', bridgeSeconds: srtOptions.bridgeSeconds ?? DEFAULT_BRIDGE_SECONDS, gapSeconds: 0 });
+      const fitted = args.trim === true ? fitCaptionsToVoice(cues, auto.words) : cues;
+      const which = captionsMeant(fitted, args);
+      if (!which.length && args.trim !== true) return { changed: [], note: 'No caption is there.' };
+      const trimmed = args.trim === true ? endedWithShots(fitted, args.spans) : fitted;
+      const looked = args.look === undefined ? trimmed : withOwnLook(trimmed, which, args.look);
+      const over = Array.isArray(args.spans) && args.spans.length ? overChanges(shown(looked), args.spans) : [];
+      save(looked);
+      return {
+        changed: which.map((i) => i + 1),
+        ...(args.trim === true && { trimmed: looked.flatMap((c, i) => (c.start !== fitted[i].start || c.end !== fitted[i].end ? [i + 1] : [])) }),
+        ...(over.length && { overAShotChange: over, overNote: `These show on both sides of a change of shot. Look there with dhvani_app_frames; ${args.trim === true ? 'they cannot be trimmed without becoming too short, so cut them elsewhere (split, join or cut).' : 'trim true ends them with their shots.'}` }),
+        note: 'The look is on these captions only; the others keep the style for all.',
+      };
     }
     const index = Number(args.index) - 1;
     const cue = cues[index];
@@ -2597,9 +2629,13 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       const dt = action === 'move' ? Number(args.by) : Number(args.at) - (zone === 'start' ? cue.start : cue.end);
       if (!Number.isFinite(dt) || dt === 0) throw new Error(action === 'move' ? 'Give by: seconds to move it (+ later).' : 'Give edge and at: the new time of that edge.');
       const total = Math.max(activeJob.audioMetadata?.duration ?? 0, ...cues.map((c) => c.end)) + 30;
-      next = dragCaption(cues, index, zone, dt, { total, words: auto.words });
+      next = dragCaption(cues, index, zone, dt, { total, words: args.exact === true ? [] : auto.words });
       if (next === cues) throw new Error('It could not move there (a neighbour or the start is in the way).');
-    } else throw new Error('action is read, move, trim, text or reset.');
+      // Moved by itself, it stays there, as in Video edit's own window; one moved off its voice with Link off does already.
+      if (action === 'move') next = next.map((c, i) => (i === index && !c.voice ? { ...c, placed: true } : c));
+      // Set to the moment: it is not put back on its words' edges.
+      if (args.exact === true) next = next.map((c, i) => (i === index && zone !== 'move' ? { ...c, placed: true, ...(zone === 'end' && { endHeld: true }) } : c));
+    } else throw new Error('action is read, cut, join, split, look, move, trim, text or reset.');
     save(next);
     return { captions: list(next).slice(Math.max(0, index - 1), index + 2), note: 'Only the captions changed; the dub stays where it is.' };
   };

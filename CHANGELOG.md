@@ -7,6 +7,15 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### AI apps finish a reel without a click
+
+- **Captions cut into phrases** (`dhvani_app_captions` cut, join, split): an AI app gives the phrases, the words stay the same (only punctuation may differ), and each is timed on the dub's own words (`services/agentCaptions.ts`).
+- **A place for some captions only** (action look): by number or by stretches of the timeline, ending with their shot if asked, so none flashes on the next picture.
+- **The shots of the video** (`dhvani_app_shots`): where they change, how many people each shows and where their faces are, and where a picture is two, one over the other, with the place for a caption just over the seam (`services/agentShots.ts`, `services/reelLook.ts`).
+- **Laughter and applause of the original** (`dhvani_app_reactions`): found between the words by loudness, laid under the dub as clips of the original, and taken off again.
+- **A retake says which other lines it moved**, and `keepPlaces` puts them back where there is room (`services/agentLines.ts`).
+- One prompt that makes a whole reel: `docs/reel-prompt.md`.
+
 ### The picture and the playhead go together
 
 - **The playhead ran on and the video stood on one frame,** for seconds, after a jump or a cut in V1. In a big video, or one with few key frames, a jump is decoded from the last key frame on. Such videos now get a **light copy by themselves** while you work (720 lines, a key frame every half second), V1's first and then the clips', and every viewer plays from it. The MP4, DaVinci, transcription, the waveform and noise measuring still use the original. Viewer › ⋯ has "Light copies by themselves" and "Play the light copies"; the Media bin shows one being made (`services/lightCopies.ts`).

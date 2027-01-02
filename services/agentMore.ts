@@ -37,6 +37,7 @@ import { makeNest } from './nestMake';
 import { FORMAT_ROWS, findFormat, formatSummary, hasRow, partsOfSpec, putFormat, rowText, takeOffFormat, withLanguageFonts, withoutRows, type EditFormat, type FormatParts, type RowId } from './formats';
 import { cardOf, deleteFormat, findAnyFormat, formatOfProject, loadFormats, putContext, saveFormat, withCard, withLogo, withReady } from './formatStore';
 import { READY_FORMATS, aboutReady } from './readyFormats';
+import { reactions, shots } from './agentReel';
 import { projectName } from './projects';
 import { renderState, v1Ready, type V1Parts, type V1Render } from './rendered';
 import { readStick, stickV1Mask } from './agentFollow';
@@ -50,6 +51,7 @@ import { roomOf } from './roomListen';
 import { runStory, storyCost, withSeen, type Footage } from './storyRun';
 import { SUPER_LOOKS } from './superLooks';
 import { speakerOf } from './speakers';
+import type { SyncEdits } from './syncEditModel';
 import { syncedSegments } from './syncService';
 import { lineCuesOf, wordsOnTimeline } from './voiceWords';
 import { TEXT_INS } from './textOverlay';
@@ -75,6 +77,7 @@ export interface AiMoreLive {
   handleArrangeV1: (map: TimeMap, how: ArrangeHow, label: string) => void;
   handleWholeEdit: (change: (job: BatchJob) => { updates: Partial<BatchJob>; render?: boolean }, label: string) => void;
   handleVideoInsertsChange: ChangeVideoInserts;
+  handleSyncEditsChange: (edits: SyncEdits, label?: string) => void;
   handleVoiceChangerRun: (
     what: { voices: SpeakerVoices; settings: VoiceChangeSettings } | { effect: VoiceEffect },
     run: { keys: string[]; onLine: (key: string, progress: LineProgress) => void; signal: AbortSignal; step?: { label: string; key: string } }
@@ -1265,6 +1268,8 @@ export const AI_MORE: Record<string, (m: AiMore) => Promise<unknown>> = {
   timelines,
   script_cuts: scriptCuts,
   find_moments: findMoments,
+  shots,
+  reactions,
   comp_sound: compSound,
   story,
   my_style: myStyle,
