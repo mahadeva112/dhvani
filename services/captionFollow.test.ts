@@ -201,3 +201,14 @@ test('a word whose piece was taken out comes back with a retake: the captions sa
   // Captions that show it already stay as they are.
   assert.equal(rewordCaptions(rows, bank, null, '1', { from: 'one four', to: 'one two three four' }, limits), null);
 });
+
+test('a caption trimmed by hand stays so when its take only moves in the bank, and goes by its words in a new take', () => {
+  const mine = [{ start: 6, end: 8.8, text: 'by hand', placed: true, endHeld: true }];
+  const again = { ...bank, lines: [bank.lines[0], { ...bank.lines[1], bankStart: 9000 }] } as unknown as SyncBank;
+  const moved = followDubEdits(mine, bank, null, null, limits, again);
+  assert.deepEqual(moved ?? mine, mine);
+  const taken = { ...bank, lines: [bank.lines[0], { ...bank.lines[1], bankStart: 9000, hash: 'new', length: 2 * RATE, speech: 2 }] } as unknown as SyncBank;
+  const [cue] = followDubEdits(mine, bank, null, null, limits, taken)!;
+  assert.equal(cue.placed, undefined);
+  assert.equal(cue.endHeld, undefined);
+});
