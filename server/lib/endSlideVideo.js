@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { logger } from '../logger.js';
 import { leaves709, matrixOf, SAYS_709, tellsMatrix, to709 } from './colourMatrix.js';
 import { LOOK_BACK, LOOK_HEIGHT, LOOK_WIDTH, findEndSlide } from './endSlideFind.js';
-import { planEndSlide, slideFor } from './endSlidePlan.js';
+import { lengthForAll, planEndSlide, slideFor } from './endSlidePlan.js';
 import { readEndSlides, slidePath } from './endSlides.js';
 import { ffmpegBinary, mediaReport } from './media.js';
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
@@ -132,7 +132,7 @@ export const makeWithEndSlide = async ({ video, audio, out, language, cues, repo
     const file = pick && slidePath(pick.file.file);
     // A phone's turned video is laid out the other way round by ffmpeg: left as it is.
     if (!file || turned) return { made: false, ending };
-    const plan = planEndSlide({ ending, spoken: spokenIn(report, ending), aspect, file: pick.file });
+    const plan = planEndSlide({ ending, spoken: spokenIn(report, ending), aspect, own: lengthForAll(slides, aspect), file: pick.file });
     await muxWithSlide({ video, audio, out, slide: { path: file, file: pick.file, fills: pick.fills }, plan, ending });
     return { made: true, ending };
   } catch (err) {

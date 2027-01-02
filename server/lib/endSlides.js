@@ -1,8 +1,10 @@
 /**
  * The user's own end slides (services/endSlide.ts says how one goes on a
  * video): each a name, a dub language and its pictures or short videos, one
- * for each shape of video. Given once, they are on this computer for every
- * project, for AI apps and for Dub many.
+ * for each shape of video. `lengths`: the seconds every slide on a reel
+ * (`tall`) or a wide video has; without one it is as long as the original's.
+ * Given once, they are on this computer for every project, for AI apps and for
+ * Dub many.
  *
  * Until `openEndSlides` names the file nothing is kept, so tests never see
  * the user's.
@@ -30,7 +32,7 @@ export const keepSlide = (name, data) => files.keep(name, data);
 
 const text = (value, max) => (typeof value === 'string' ? value.normalize('NFC').trim().slice(0, max) : '');
 const number = (value, low, high) => (Number.isFinite(Number(value)) && Number(value) >= low && Number(value) <= high ? Number(value) : null);
-const empty = () => ({ rev: 0, on: true, sets: [], picked: {} });
+const empty = () => ({ rev: 0, on: true, sets: [], picked: {}, lengths: {} });
 
 const cleanFile = (raw) => {
   if (!isKeptFile(raw?.file)) return null;
@@ -58,7 +60,12 @@ export const cleanEndSlides = (raw) => {
   const sets = (Array.isArray(raw?.sets) ? raw.sets : []).map(cleanSet).filter(Boolean).filter((s, i, all) => all.findIndex((x) => x.id === s.id) === i).slice(0, MAX_SETS);
   const picked = {};
   for (const [language, id] of Object.entries(raw?.picked && typeof raw.picked === 'object' ? raw.picked : {})) if (sets.some((s) => s.id === id && s.language === language)) picked[language] = id;
-  return { rev: Math.max(0, Math.floor(Number(raw?.rev) || 0)), on: raw?.on !== false, sets, picked };
+  const lengths = {};
+  for (const kind of ['tall', 'wide']) {
+    const seconds = typeof raw?.lengths?.[kind] === 'number' ? number(raw.lengths[kind], 1, 60) : null;
+    if (seconds !== null) lengths[kind] = Math.round(seconds * 100) / 100;
+  }
+  return { rev: Math.max(0, Math.floor(Number(raw?.rev) || 0)), on: raw?.on !== false, sets, picked, lengths };
 };
 
 /** The slides as they are now; another Dhvani on this computer may have written them, so the file's time is checked. */

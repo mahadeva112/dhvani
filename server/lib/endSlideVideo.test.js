@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { keepSlide, openEndSlides, writeEndSlides } from './endSlides.js';
+import { keepSlide, openEndSlides, readEndSlides, writeEndSlides } from './endSlides.js';
 import { makeWithEndSlide, slideGraph } from './endSlideVideo.js';
 import { planEndSlide } from './endSlidePlan.js';
-import { ffmpegBinary } from './media.js';
+import { ffmpegBinary, mediaReport } from './media.js';
+import { readStreams } from './smallerVideo.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-slide-video-'));
 const binary = await ffmpegBinary();
@@ -36,6 +37,18 @@ test('the slide is over the original’s own in the MP4, from its frame to its e
   const held = colour(at('late.mp4'), 7.5);
   assert.ok(Math.abs(held[2] - 0xc0) > 20 || Math.abs(held[0] - 0x20) > 20, `the original’s slide shows: ${held}`);
   near(colour(at('late.mp4'), 8.3), [0xe0, 0x60, 0x10]);
+  // A length of the user's own for every wide video: the MP4 ends with it, and a late one starts later and stays as long.
+  const slides = readEndSlides();
+  const longOf = async (file) => readStreams(await mediaReport(at(file))).duration;
+  writeEndSlides({ ...slides, lengths: { wide: 1.6, tall: 9 } }, slides.rev);
+  const [short, shortLate] = await Promise.all([make('short.mp4', 6.5), make('shortLate.mp4', 7.9)]);
+  assert.deepEqual([short.made, shortLate.made], [true, true]);
+  assert.ok(Math.abs((await longOf('short.mp4')) - (short.ending.start + 1.6)) < 0.08, `${await longOf('short.mp4')} s`);
+  assert.ok(Math.abs((await longOf('shortLate.mp4')) - 9.6) < 0.08, `${await longOf('shortLate.mp4')} s`);
+  writeEndSlides({ ...slides, lengths: { wide: 5 } }, slides.rev + 1);
+  await make('long.mp4', 6.5);
+  assert.ok(Math.abs((await longOf('long.mp4')) - (short.ending.start + 5)) < 0.08, `${await longOf('long.mp4')} s`);
+  near(colour(at('long.mp4'), 11.5), [0xe0, 0x60, 0x10]);
   // None kept for the language: nothing is written, the plain MP4 is the one to make.
   assert.deepEqual([none.made, fs.existsSync(at('none.mp4'))], [false, false]);
   // A file that is there already is not touched.

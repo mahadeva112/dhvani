@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import type { BatchJob } from '../types';
 import { LOOK_HEIGHT, LOOK_WIDTH, findEndSlide } from '../server/lib/endSlideFind.js';
-import { SLIDE_SHAPES, shapeOf, slideFor } from '../server/lib/endSlidePlan.js';
+import { SLIDE_SHAPES, lengthForAll, shapeOf, slideFor } from '../server/lib/endSlidePlan.js';
 import { apiGet, apiGetBlob, apiJson, apiPutBlob } from './apiClient.ts';
-import { endSlideOn, endingOnTimeline, putEndSlide, slideByHand, type Ending, type EndingFound, type EndSlideOn, type EndSlides, type SlideFile, type SlideSet, type SlideShape, type SlideSound } from './endSlide.ts';
+import { endSlideOn, endingOnTimeline, putEndSlide, slideByHand, type Ending, type EndingFound, type EndSlideOn, type EndSlides, type SlideFile, type SlideKind, type SlideSet, type SlideShape, type SlideSound } from './endSlide.ts';
 import { asV1Lies } from './followPlace.ts';
 import { framePicture, readCardVideo, stillOf } from './formatStore.ts';
 import { loadTimelineAudio } from './originalAudio.ts';
@@ -20,7 +20,7 @@ import { normalizeFrame } from './videoFrame.ts';
  * does to a project is in services/endSlide.ts.
  */
 
-let kept: EndSlides = { rev: 0, on: true, sets: [], picked: {} };
+let kept: EndSlides = { rev: 0, on: true, sets: [], picked: {}, lengths: {} };
 const listeners = new Set<() => void>();
 const show = (next: EndSlides) => {
   kept = next;
@@ -107,6 +107,12 @@ export const pickSlide = (language: string, id: string) => changeEndSlides((now)
 export const renameSlide = (id: string, name: string) => changeEndSlides((now) => ({ ...now, sets: now.sets.map((s) => (s.id === id ? { ...s, name: name.trim().slice(0, 60) || s.name } : s)) }));
 export const deleteSlide = (id: string) => changeEndSlides((now) => ({ ...now, sets: now.sets.filter((s) => s.id !== id) }));
 export const switchEndSlides = (on: boolean) => changeEndSlides((now) => ({ ...now, on }));
+/** The seconds every slide on such a video has from now on; null for as long as the original's. Videos that have theirs stay as they are. */
+export const setSlideLength = (kind: SlideKind, seconds: number | null) =>
+  changeEndSlides((now) => {
+    const { [kind]: _was, ...rest } = now.lengths;
+    return { ...now, lengths: { ...rest, ...(seconds !== null && { [kind]: seconds }) } };
+  });
 
 /* ---------- how a video ends ---------- */
 
@@ -217,6 +223,7 @@ export const makeEndSlide = async (job: BatchJob, { video, found, aspect }: EndS
   const type = blob.type || (file.kind === 'video' ? 'video/mp4' : 'image/png');
   const slide = fills || file.kind === 'video' ? new File([blob], `${name}${ext}`, { type }) : await overItsBlur(blob, aspect, `${name}.png`);
   const own = file.w / file.h;
+  const all = lengthForAll(kept, aspect) as number | null;
   // The last picture before the original's slide, for when this one waits for the voice or the original's dissolves in.
   const talk = ending ? await frameOf(video, Math.max(0, found.start! - (found.out || 0) - 0.03), signal) : null;
   const moves = Boolean(job.videoTransform) || Boolean(job.videoFrame && job.videoFrame.ratio !== 'source');
@@ -233,6 +240,7 @@ export const makeEndSlide = async (job: BatchJob, { video, found, aspect }: EndS
       clips: { slide: crypto.randomUUID() },
       ending,
       after: job.videoRuns ? runsEnd(job.videoRuns) : found.length,
+      ...(all !== null && { own: all, every: true }),
       sound,
       aspect,
       zoom: fills ? Math.ceil(Math.max(own / aspect, aspect / own) * 1e4) / 1e4 : 1,

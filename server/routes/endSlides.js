@@ -5,10 +5,10 @@ import { keepSlide, readEndSlides, slidePath, writeEndSlides } from '../lib/endS
 /** The user's own end slides (server/lib/endSlides.js). */
 export const endSlidesRouter = Router();
 
-/** GET /api/end-slides → `{ rev, on, sets, picked }`. */
+/** GET /api/end-slides → `{ rev, on, sets, picked, lengths }`. */
 endSlidesRouter.get('/end-slides', (_req, res) => res.json(readEndSlides()));
 
-/** PUT /api/end-slides `{ rev, on, sets, picked }` → as kept; 409 when they were changed since `rev`. */
+/** PUT /api/end-slides `{ rev, on, sets, picked, lengths }` → as kept; 409 when they were changed since `rev`. */
 endSlidesRouter.put('/end-slides', (req, res) => {
   const kept = writeEndSlides(req.body, Number(req.body?.rev));
   if (!kept) throw new ApiError('The end slides were changed in another window.', { status: 409, code: 'end_slides_changed' });

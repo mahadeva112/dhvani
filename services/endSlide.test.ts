@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changeEndSlide, endSlideOn, endingOnTimeline, movedByHand, putEndSlide, slideByHand, soundsUnder, spokenBefore, takeOffEndSlide, withEndSlideFollowing, type EndSlideOn } from './endSlide.ts';
+import { changeEndSlide, endSlideOn, endingOnTimeline, lengthFrom, movedByHand, putEndSlide, slideByHand, soundsUnder, spokenBefore, takeOffEndSlide, withEndSlideFollowing, withLengthOf, type EndSlideOn } from './endSlide.ts';
 import { insertLength, insertTrack, stillClip, videoInsertEnd } from './videoEdit.ts';
 
 const file = (name: string) => new File(['x'], name, { type: 'image/png' });
@@ -68,6 +68,40 @@ test('its own length: shorter ends the video with it, longer goes past, and back
   const mine = on(cut, putEndSlide(cut, slide({ own: 3 })));
   assert.deepEqual(mine.videoTrim, { start: 2, end: 47.13 });
   assert.deepEqual(on(mine, takeOffEndSlide(mine)).videoTrim, { start: 2, end: 50.67 });
+});
+
+test('the length for every reel: kept as it was when put on, told from one of this video only, and given up for the original’s', () => {
+  const now = on(job(), putEndSlide(job(), slide({ own: 7, every: true })));
+  assert.equal(videoInsertEnd(clip(now, 'es'), Infinity), 51.13);
+  assert.deepEqual([lengthFrom(now.endSlide.on, 7), lengthFrom(now.endSlide.on, 8), lengthFrom(now.endSlide.on, null)], ['all', 'own', 'own']);
+  // A late last word moves it, and it stays as long.
+  const late = on(now, withEndSlideFollowing(now, { syncReport: report(line(38.9, 43.56, 45.33)) }));
+  assert.deepEqual([clip(late, 'es').start, insertLength(clip(late, 'es')), late.endSlide.on.every], [45.43, 7, true]);
+  // Its sound changed, it is still the one for all.
+  assert.equal(on(now, changeEndSlide(now, { sound: 'none' })).endSlide.on.every, true);
+  // The same seconds for this video only, and as the original's.
+  const only = on(now, changeEndSlide(now, { own: 7 }));
+  assert.deepEqual([lengthFrom(only.endSlide.on, 7), insertLength(clip(only, 'es'))], ['own', 7]);
+  const back = on(now, changeEndSlide(now, { own: null, every: true }));
+  assert.deepEqual([back.endSlide.on.own, back.endSlide.on.every, insertLength(clip(back, 'es'))], [undefined, undefined, 6.54]);
+  assert.equal(lengthFrom(back.endSlide.on, 7), 'original');
+});
+
+test('another slide, or another shape of picture: the length goes along unless it was the one for all reels', () => {
+  const was = (more: Partial<EndSlideOn>) => ({ ...slide(more), put: { start: 0, length: 0 } });
+  const lengthOf = (f: Omit<EndSlideOn, 'put'>, w: EndSlideOn | null) => {
+    const { own, every } = withLengthOf(f, w);
+    return [own, every];
+  };
+  const reelNow = slide({ own: 8, every: true });
+  assert.deepEqual(lengthOf(reelNow, null), [8, true]);
+  assert.deepEqual(lengthOf(reelNow, was({})), [undefined, undefined]);
+  assert.deepEqual(lengthOf(reelNow, was({ own: 5 })), [5, undefined]);
+  assert.deepEqual(lengthOf(reelNow, was({ own: 7, every: true })), [7, true]);
+  const wide = slide({ aspect: 16 / 9, own: 10, every: true });
+  assert.deepEqual(lengthOf(wide, was({ own: 7, every: true })), [10, true]);
+  assert.deepEqual(lengthOf(wide, was({})), [10, true]);
+  assert.deepEqual(lengthOf(wide, was({ own: 5 })), [5, undefined]);
 });
 
 const music = () => ({

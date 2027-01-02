@@ -17,8 +17,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ends with the original; on a wide video at least 5 seconds stay for YouTube's end screen.
 - **A moving logo at the end is never covered by itself**, and a video with no end slide gets none: Media › End slide
   says what it found, with one button to cover it or add yours after the end.
-- **In the Inspector**: as long as the original's or your own seconds, and what is heard with it. A video slide a
-  little shorter or longer is sped or slowed to fit; much shorter, its last picture stays.
+- **Or as long as you say.** Length, under the slides, has a box for reels (tall and square) and one for wide videos:
+  type 7 or 6.3, and every such slide is that long from the next dub on, in every language and in Dub many. Empty, it
+  is as long as the original's. The open video takes it at once; finished ones stay as they are.
+- **In the Inspector**: as long as the original's, as all reels (or wide videos), or your own seconds for this video
+  only, typed or by half a second, and what is heard with it. A video slide a little shorter or longer is sped or
+  slowed to fit; much shorter, its last picture stays.
 - **Dub many and the dubs AI apps ask for** have it in their MP4 as well.
 
 ### The player never stays stuck after a drag

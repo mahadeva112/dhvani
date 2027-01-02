@@ -24,6 +24,11 @@ export const slideFor = (slides, language, aspect) => {
   return { set, shape, file: set.files[shape], fills: fillsShape(set.files[shape], aspect) };
 };
 
+/** The two kinds of video a length of the user's own is kept for: wide ones, and reels (tall and square). */
+export const slideKind = (aspect) => (aspect > 1.2 ? 'wide' : 'tall');
+/** The seconds every slide on a video of this shape has, as the user set them; null for as long as the original's. */
+export const lengthForAll = (slides, aspect) => slides.lengths?.[slideKind(aspect)] ?? null;
+
 /** Seconds of a slide after the video's end, where the original has none. */
 export const AFTER_SECONDS = 5;
 /** A slide never gets shorter than this to wait for the voice; on a wide video YouTube's end screen needs its 5 s. */
@@ -56,7 +61,7 @@ export const planEndSlide = ({ ending, length, spoken = 0, aspect, own = null, f
     if (spoken > start + OVER) start = spoken + AFTER_WORD;
     late = start - ending.start;
     const whole = ending.end - ending.start;
-    long = Math.max(ending.end - start, Math.min(aspect > 1.2 ? LEAST_SECONDS.wide : LEAST_SECONDS.tall, whole));
+    long = Math.max(ending.end - start, Math.min(LEAST_SECONDS[slideKind(aspect)], whole));
     fade = ending.fade;
   } else {
     start = spoken > length + OVER ? spoken + AFTER_WORD : length;

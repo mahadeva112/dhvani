@@ -1,5 +1,5 @@
 import type { BatchJob } from '../types';
-import { planEndSlide } from '../server/lib/endSlidePlan.js';
+import { planEndSlide, slideKind } from '../server/lib/endSlidePlan.js';
 import { placeNewClip } from './agentClips.ts';
 import { isAudioClip, type AudioFileRecord, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
 import { timelineAt } from './v1Runs.ts';
@@ -43,8 +43,12 @@ export interface EndSlides {
   sets: SlideSet[];
   /** The one to use, by language. */
   picked: Record<string, string>;
+  /** Seconds every slide on a reel, or on a wide video, has; unset, each is as long as its original's. */
+  lengths: Partial<Record<SlideKind, number>>;
 }
 
+/** Reels (tall and square) and wide videos: a length of the user's own is kept for each. */
+export type SlideKind = 'tall' | 'wide';
 /** How the original ends, as found once in its video (`of`: which file that was): server/lib/endSlideFind.js. */
 export interface EndingFound {
   kind: 'slide' | 'moving' | 'none';
@@ -84,6 +88,8 @@ export interface EndSlideOn {
   after: number;
   /** The seconds the user gave it; unset, as long as the original's. */
   own?: number;
+  /** `own` is what the user set for every reel, or every wide video, when it was put on: a later change of that leaves a finished video as it is. */
+  every?: boolean;
   sound: SlideSound;
   /** The picture's shape it was put on, width / height. */
   aspect: number;
@@ -271,13 +277,24 @@ export const putEndSlide = (job: Job, fresh: Omit<EndSlideOn, 'put'>, sound: Aud
 };
 const pick = (now: Job, was: Job): Partial<BatchJob> => Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== was[k as keyof Job]));
 
-/** Changed in its Inspector: its own length (null: as the original's again) or its sound. What was moved by hand goes back to its place. */
-export const changeEndSlide = (job: Job, change: { own?: number | null; sound?: SlideSound }, sound: AudioFileRecord[] = []): Partial<BatchJob> => {
+/** One slide put on in the place of another: its seconds stay, unless the picture is of the other kind now and they were those for every video of the first. */
+export const withLengthOf = <T extends Omit<EndSlideOn, 'put'>>(fresh: T, was: EndSlideOn | null): T => {
+  if (!was || (slideKind(was.aspect) !== slideKind(fresh.aspect) && (was.own === undefined || was.every))) return fresh;
+  const { own: _own, every: _every, ...rest } = fresh;
+  return { ...rest, ...(was.own !== undefined && { own: was.own }), ...(was.every && { every: true }) } as T;
+};
+
+/** Where its seconds are from: the original, what every such video has (`all`, as it is set now), or this video only. */
+export const lengthFrom = (on: Pick<EndSlideOn, 'own' | 'every'>, all: number | null): 'original' | 'all' | 'own' => (on.own === undefined ? 'original' : on.every && all !== null && Math.abs(on.own - all) < 0.005 ? 'all' : 'own');
+
+/** Changed in its Inspector: its own length (null: as the original's again; `every`: it is the one for all) or its sound. What was moved by hand goes back to its place. */
+export const changeEndSlide = (job: Job, change: { own?: number | null; every?: boolean; sound?: SlideSound }, sound: AudioFileRecord[] = []): Partial<BatchJob> => {
   const on = endSlideOn(job);
   if (!on) return {};
-  const { own, ...rest } = on;
+  const { own, every, ...rest } = on;
   const next = change.own === undefined ? own : change.own ?? undefined;
-  return lay(job, { ...rest, ...(next !== undefined && { own: Math.min(60, Math.max(1, ms(next))) }), ...(change.sound && { sound: change.sound }) }, sound);
+  const all = next !== undefined && (change.own === undefined ? every : change.every);
+  return lay(job, { ...rest, ...(next !== undefined && { own: Math.min(60, Math.max(1, ms(next))) }), ...(all && { every: true }), ...(change.sound && { sound: change.sound }) }, sound);
 };
 
 /**

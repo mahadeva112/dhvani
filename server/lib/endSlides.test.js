@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { keepSlide, openEndSlides, readEndSlides, slidePath, writeEndSlides } from './endSlides.js';
-import { planEndSlide, shapeOf, slideFor } from './endSlidePlan.js';
+import { lengthForAll, planEndSlide, shapeOf, slideFor } from './endSlidePlan.js';
 
 const at = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-slides-')), 'end-slides.json');
 const pic = (file, w = 1080, h = 1920) => ({ file, name: 'a.png', kind: 'image', w, h, data: '' });
@@ -12,7 +12,7 @@ const pic = (file, w = 1080, h = 1920) => ({ file, name: 'a.png', kind: 'image',
 test('slides are kept with their files, once each, and a file goes with the last slide that has it', () => {
   const file = at();
   openEndSlides(file);
-  assert.deepEqual(readEndSlides(), { rev: 0, on: true, sets: [], picked: {} });
+  assert.deepEqual(readEndSlides(), { rev: 0, on: true, sets: [], picked: {}, lengths: {} });
   const id = keepSlide('4.PNG', Buffer.from('tall'));
   assert.match(id, /^[0-9a-f]{40}\.png$/);
   assert.equal(keepSlide('x.exe', Buffer.from('x')), null);
@@ -24,6 +24,18 @@ test('slides are kept with their files, once each, and a file goes with the last
   assert.ok(slidePath(id));
   writeEndSlides({ sets: [] }, 2);
   assert.equal(slidePath(id), null);
+  openEndSlides(null);
+});
+
+test('a length for every reel and one for every wide video are kept, each on its own', () => {
+  openEndSlides(at());
+  const kept = (lengths, rev) => writeEndSlides({ sets: [], lengths }, rev).lengths;
+  assert.deepEqual(kept({ tall: 6.304, wide: 8 }, 0), { tall: 6.3, wide: 8 });
+  const now = readEndSlides();
+  assert.deepEqual([9 / 16, 3 / 4, 4 / 5, 1, 16 / 9].map((a) => lengthForAll(now, a)), [6.3, 6.3, 6.3, 6.3, 8]);
+  // Nothing, and what is no length, is as the original's.
+  assert.deepEqual([kept({ tall: null, wide: 0.2 }, 1), kept({ tall: '7', wide: 61, odd: 5 }, 2), kept(undefined, 3)], [{}, {}, {}]);
+  assert.deepEqual([lengthForAll(readEndSlides(), 1), lengthForAll({ sets: [] }, 1)], [null, null]);
   openEndSlides(null);
 });
 

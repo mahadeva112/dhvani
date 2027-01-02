@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Film, Loader2, MoreHorizontal, PencilLine, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Film, Loader2, MoreHorizontal, PencilLine, Plus, Trash2, X } from 'lucide-react';
 import type { BatchJob } from '../types';
-import { changeEndSlide, endSlideOn, endingOnTimeline, movedByHand, putEndSlide, slideByHand, soundsUnder, takeOffEndSlide, type EndingFound, type SlideShape, type SlideSound } from '../services/endSlide';
-import { SHAPES, SLIDE_ACCEPT, deleteSlide, endSlidesNow, findEnding, giveSlideFiles, loadEndSlides, makeEndSlide, pickSlide, renameSlide, slideLanguage, slideSound, switchEndSlides, useEndSlides, withSlideId } from '../services/endSlideStore';
-import { aspectOfShape, shapeOf } from '../server/lib/endSlidePlan.js';
+import { changeEndSlide, endSlideOn, endingOnTimeline, lengthFrom, movedByHand, putEndSlide, slideByHand, soundsUnder, takeOffEndSlide, withLengthOf, type EndSlideOn, type EndingFound, type SlideKind, type SlideShape, type SlideSound } from '../services/endSlide';
+import { SHAPES, SLIDE_ACCEPT, deleteSlide, endSlidesNow, findEnding, giveSlideFiles, loadEndSlides, makeEndSlide, pickSlide, renameSlide, setSlideLength, slideLanguage, slideSound, switchEndSlides, useEndSlides, withSlideId } from '../services/endSlideStore';
+import { AFTER_SECONDS, aspectOfShape, lengthForAll, shapeOf, slideKind } from '../server/lib/endSlidePlan.js';
 import { insertSpeed, type VideoInsert } from '../services/videoEdit';
 import { reportError } from '../services/errorPopup';
 import { InspectorCard, InspectorToggle } from './InspectorCard';
@@ -15,6 +15,9 @@ import { PopupMenu } from './VideoInsertLane';
  * own slides, given once, over Media; and its card in the Inspector. Where
  * one goes and how long it is comes from the original's own ending, found in
  * the video's last seconds. After a dub it goes on by itself (App.tsx).
+ *
+ * The user may want every slide as long as they say instead: one length for
+ * reels, one for wide videos (docs/end-slide-length-mock.html, A).
  */
 
 export interface EndSlideDesk {
@@ -41,6 +44,17 @@ const clock = (t: number) => {
   return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${s.toFixed(2).padStart(5, '0')}`;
 };
 const seconds = (t: number) => `${t.toFixed(2)} s`;
+/** "7", "6.3": a length as it is typed. */
+const bare = (t: number) => String(Math.round(t * 100) / 100);
+/** What a video with a slide lasts on it, its last picture held and all. */
+const lengthOn = (project: BatchJob, on: EndSlideOn) => (project.videoInserts ?? []).reduce((sum, c) => sum + (c.id === on.clips.slide || c.id === on.clips.held ? c.length ?? 0 : 0), 0);
+/** The next half second up or down. */
+const halfStep = (t: number, by: 1 | -1) => Math.min(60, Math.max(1, by > 0 ? (Math.floor(t * 2 + 0.001) + 1) / 2 : (Math.ceil(t * 2 - 0.001) - 1) / 2));
+/** A length typed: 1 to 60 seconds, to a hundredth; Bangla and Hindi digits and a comma read too. Null for anything else. */
+const readSeconds = (typed: string) => {
+  const t = typed.trim().replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x9e6)).replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(',', '.').replace(/\s*(s|sec|seconds?)\.?$/i, '');
+  return /^(\d+\.?\d*|\.\d+)$/.test(t) ? Math.min(60, Math.max(1, Math.round(Number(t) * 100) / 100)) : null;
+};
 const button = 'h-6 px-2.5 rounded-[3px] text-[11px] whitespace-nowrap cursor-default disabled:opacity-40';
 const quiet = `${button} bg-white/[0.08] text-slate-200 hover:bg-white/[0.14]`;
 const lit = `${button} bg-indigo-500/35 text-white`;
@@ -73,7 +87,7 @@ const useEndSlideWork = (desk: EndSlideDesk) => {
       const was = endSlideOn(now.current.project);
       const made = await makeEndSlide(now.current.project, { video: seen.video, found: seen.got, aspect: now.current.aspect() }, { after, sound: was?.sound });
       if (!made || !sameOpen()) return;
-      now.current.apply((job) => ({ updates: putEndSlide(job, { ...made.fresh, ...(was?.own !== undefined && { own: was.own }) }, withSlideId(made.sound, made.fresh.clips.slide)) }), `End slide: ${made.fresh.name}`);
+      now.current.apply((job) => ({ updates: putEndSlide(job, withLengthOf(made.fresh, was), withSlideId(made.sound, made.fresh.clips.slide)) }), `End slide: ${made.fresh.name}`);
     } catch (err) {
       fail(err, 'The end slide could not be put on');
     } finally {
@@ -81,7 +95,7 @@ const useEndSlideWork = (desk: EndSlideDesk) => {
     }
   };
   const takeOff = () => now.current.apply((job) => ({ updates: takeOffEndSlide(job) }), 'End slide taken off');
-  const change = async (next: { own?: number | null; sound?: SlideSound }) => {
+  const change = async (next: { own?: number | null; every?: boolean; sound?: SlideSound }) => {
     const on = endSlideOn(now.current.project);
     if (!on) return;
     setBusy(true);
@@ -96,8 +110,119 @@ const useEndSlideWork = (desk: EndSlideDesk) => {
       setBusy(false);
     }
   };
-  return { busy, found, problem, setProblem, find, put, takeOff, change, now };
+  /**
+   * The length of every slide on such a video from now on (null: as the original's). The open video takes it at once;
+   * one that was moved by hand stays, and so does one with a length of its own when this is emptied.
+   */
+  const changeAll = async (kind: SlideKind, next: number | null) => {
+    const was = (endSlidesNow().lengths[kind] ?? null) as number | null;
+    await setSlideLength(kind, next);
+    const on = endSlideOn(now.current.project);
+    if (!sameOpen() || !on || slideKind(on.aspect) !== kind || slideKind(now.current.aspect()) !== kind || movedByHand(now.current.project, on)) return;
+    if (next === null ? lengthFrom(on, was) === 'all' : on.own !== next || !on.every) await change({ own: next, every: next !== null });
+  };
+  return { busy, found, problem, setProblem, find, put, takeOff, change, changeAll, now };
 };
+
+/** Seconds to type. Enter or leaving the box keeps them, Esc leaves it as it was, ↑ and ↓ go by half a second. */
+const SecondsBox: React.FC<{
+  label: string;
+  /** Before the number, in the box. */
+  says?: string;
+  value: number | null;
+  show: (t: number) => string;
+  /** Said where there is no number. With it the box can be emptied. */
+  none?: string;
+  /** Where ↑ and ↓ start from in an empty box. */
+  from: number;
+  title?: string;
+  /** It is the one for the video that is open. */
+  lit?: boolean;
+  low?: boolean;
+  disabled?: boolean;
+  onSave: (t: number | null) => Promise<unknown>;
+}> = ({ label, says, value, show, none, from, title, lit: inUse, low, disabled, onSave }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [typing, setTyping] = useState(false);
+  const drop = useRef(false);
+  const keep = async () => {
+    setTyping(false);
+    const typed = draft;
+    if (drop.current || typed === null) {
+      drop.current = false;
+      return setDraft(null);
+    }
+    const empty = typed.trim() === '';
+    const next = empty ? null : readSeconds(typed);
+    if ((empty && none === undefined) || (!empty && next === null) || next === value || (next !== null && value !== null && show(next) === show(value))) return setDraft(null);
+    // What was typed stays in the box while it is kept.
+    const kept = next === null ? '' : show(next);
+    setDraft(kept);
+    await onSave(next).finally(() => setDraft((d) => (d === kept ? null : d)));
+  };
+  return (
+    <label
+      title={title}
+      className={`group/box relative flex-1 min-w-0 h-7 px-2 flex items-center gap-1 rounded-lg border bg-slate-950 text-[11px] cursor-text transition-colors focus-within:border-indigo-500 focus-within:ring-2 focus-within:ring-indigo-500/20 ${inUse ? 'border-indigo-400/60' : 'border-edge hover:border-slate-600'} ${disabled ? 'opacity-50' : ''}`}
+    >
+      {says && <span className={`shrink-0 ${inUse ? 'text-slate-100' : 'text-slate-400'}`}>{says}</span>}
+      <input
+        aria-label={label}
+        inputMode="decimal"
+        spellCheck={false}
+        autoComplete="off"
+        disabled={disabled}
+        placeholder={none}
+        value={draft ?? (value === null ? '' : show(value))}
+        onFocus={(e) => {
+          setTyping(true);
+          e.currentTarget.select();
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void keep()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur();
+          else if (e.key === 'Escape') {
+            e.stopPropagation();
+            drop.current = true;
+            e.currentTarget.blur();
+          } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            setDraft(show(halfStep(readSeconds(draft ?? '') ?? value ?? from, e.key === 'ArrowUp' ? 1 : -1)));
+          }
+        }}
+        className={`flex-1 w-0 min-w-0 h-full bg-transparent text-right tabular-nums placeholder:text-slate-500 focus:outline-none ${low ? 'text-amber-300' : 'text-slate-100'}`}
+      />
+      {(value !== null || draft) && (
+        <span aria-hidden="true" className="shrink-0 w-2.5 text-right text-slate-500">
+          s
+        </span>
+      )}
+      {none !== undefined && value !== null && !typing && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.preventDefault();
+            void onSave(null);
+          }}
+          aria-label={`${label}: as the original again`}
+          title="As long as the original’s again"
+          className="absolute right-0.5 inset-y-0.5 w-[14px] hidden group-hover/box:grid place-items-center rounded-md bg-slate-950 text-slate-400 hover:text-white cursor-default"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      )}
+    </label>
+  );
+};
+const KINDS: { kind: SlideKind; says: string; whole: string; which: string }[] = [
+  { kind: 'tall', says: 'Reels', whole: 'reels', which: '9:16, 3:4, 4:5 and 1:1 videos' },
+  { kind: 'wide', says: 'Wide', whole: 'wide videos', which: '16:9 videos' },
+];
+/** YouTube's end screen needs this much of a wide video. */
+const tooShort = (kind: SlideKind, t: number | null) => kind === 'wide' && t !== null && t < 4.995;
+const TOO_SHORT = 'Under 5 s: no room for YouTube’s end screen';
 
 /** The card over Media: the slides of this dub language, and what this video has. */
 export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
@@ -139,6 +264,9 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
   const ending = found ? endingOnTimeline(found, project) : null;
   const byHand = ending ? slideByHand(project, ending) : null;
   const shape = shapeOf(desk.aspect()) as SlideShape;
+  const kind = slideKind(desk.aspect()) as SlideKind;
+  const all = lengthForAll(slides, desk.aspect()) as number | null;
+  const addTip = `Your slide for ${bare(all ?? AFTER_SECONDS)} seconds after the video’s end`;
   const empty = fresh || !set;
   const give = async (files: File[]) => {
     if (!files.length || giving) return;
@@ -191,10 +319,10 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
           ),
         };
       const clip = project.videoInserts!.find((c) => c.id === on.clips.slide)!;
-      const end = on.put.start + on.put.length;
+      const from = lengthFrom(on, all);
       return {
-        says: hand ? 'Moved by hand' : on.ending === null ? 'After the video’s end' : on.own !== undefined ? 'With your own length' : on.put.start > on.ending.start + 0.02 ? 'After the last word' : 'As long as the original’s',
-        more: go(clip.start, `${clock(clip.start)} to ${clock(hand ? clip.start + (clip.length ?? 0) : Math.max(end, on.own !== undefined || !on.ending ? end : Math.max(end, on.ending.end)))}`),
+        says: hand ? 'Moved by hand' : from === 'own' ? 'Only this video’s length' : from === 'all' ? `Your length for ${KINDS.find((k) => k.kind === kind)!.whole}` : on.ending === null ? 'After the video’s end' : on.put.start > on.ending.start + 0.02 ? 'After the last word' : 'As long as the original’s',
+        more: go(clip.start, `${clock(clip.start)} to ${clock(clip.start + lengthOn(project, on))}`),
         acts: (
           <button type="button" onClick={work.takeOff} disabled={work.busy} className={quiet}>
             Take it off
@@ -207,7 +335,7 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
       return {
         says: 'How the video ends could not be read',
         acts: (
-          <button type="button" onClick={() => void work.put(true)} title="Your slide for 5 seconds after the video’s end" className={quiet}>
+          <button type="button" onClick={() => void work.put(true)} title={addTip} className={quiet}>
             Add after it
           </button>
         ),
@@ -218,7 +346,7 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
       return {
         says: 'V1 is cut where the original’s was',
         acts: (
-          <button type="button" onClick={() => void work.put(true)} title="Your slide for 5 seconds after the video’s end" className={quiet}>
+          <button type="button" onClick={() => void work.put(true)} title={addTip} className={quiet}>
             Add after it
           </button>
         ),
@@ -227,7 +355,7 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
       return {
         says: 'The original has no end slide',
         acts: (
-          <button type="button" onClick={() => void work.put(true)} title="Your slide for 5 seconds after the video’s end" className={quiet}>
+          <button type="button" onClick={() => void work.put(true)} title={addTip} className={quiet}>
             Add after it
           </button>
         ),
@@ -376,6 +504,29 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
               })}
             </div>
           )}
+          <div className="@container h-7 flex items-center gap-1.5">
+            {/* In the narrowest panel the two boxes have its room: their tips say what they are. */}
+            <span className="hidden @min-[215px]:block shrink-0 text-[11px] text-slate-400">Length</span>
+            {KINDS.map((k) => {
+              const value = (slides.lengths[k.kind] ?? null) as number | null;
+              const low = tooShort(k.kind, value);
+              return (
+                <SecondsBox
+                  key={k.kind}
+                  label={`${k.says}: seconds of every end slide`}
+                  says={k.says}
+                  value={value}
+                  show={bare}
+                  none="Original"
+                  from={k.kind === kind && on ? lengthOn(project, on) : AFTER_SECONDS}
+                  lit={k.kind === kind}
+                  low={low}
+                  title={low ? TOO_SHORT : `${k.which}: the seconds of every end slide. Empty: as long as the original’s.`}
+                  onSave={(t) => work.changeAll(k.kind, t).catch((err) => fail(err, 'The length could not be kept'))}
+                />
+              );
+            })}
+          </div>
           <div role="status" className="h-[52px] px-2 rounded-[3px] bg-black/25 flex items-center gap-2">
             {shown ? (
               <>
@@ -417,14 +568,19 @@ const value = 'flex-1 min-w-0 truncate text-[11px] text-slate-200 tabular-nums';
 export const EndSlideCard: React.FC<{ desk: EndSlideDesk; clip: VideoInsert }> = ({ desk, clip }) => {
   const { project } = desk;
   const work = useEndSlideWork(desk);
+  const slides = useEndSlides();
+  useEffect(() => {
+    void loadEndSlides().catch((err) => console.warn('The end slides could not be read:', err));
+  }, []);
   const on = endSlideOn(project);
   if (!on || !Object.values(on.clips).includes(clip.id)) return null;
   const main = project.videoInserts!.find((c) => c.id === on.clips.slide)!;
   const hand = movedByHand(project, on);
   const held = project.videoInserts!.find((c) => c.id === on.clips.held);
-  const long = (main.length ?? 0) + (held?.length ?? 0);
-  const own = on.own !== undefined || hand;
-  const nudge = (by: number) => void work.change({ own: Math.max(1, Math.round((long + by) * 2) / 2) });
+  const long = lengthOn(project, on);
+  const kind = slideKind(on.aspect) as SlideKind;
+  const all = lengthForAll(slides, on.aspect) as number | null;
+  const own = (t: number) => work.change({ own: t });
   const speed = insertSpeed(main);
   const sounds: { value: SlideSound; label: string }[] = [
     { value: 'music', label: 'The music goes on' },
@@ -441,27 +597,24 @@ export const EndSlideCard: React.FC<{ desk: EndSlideDesk; clip: VideoInsert }> =
           ariaLabel="Length of the end slide"
           searchable={false}
           disabled={work.busy}
-          value={own ? 'own' : 'original'}
-          onChange={(v) => void work.change({ own: v === 'own' ? Math.max(1, Math.round(long * 2) / 2) : null })}
+          value={hand ? 'own' : lengthFrom(on, all)}
+          onChange={(v) => void (v === 'own' ? own(long) : work.change(v === 'all' ? { own: all, every: true } : { own: null }))}
           options={[
-            { value: 'original', label: on.ending ? 'As the original' : '5 s' },
-            { value: 'own', label: 'My own' },
+            { value: 'original', label: on.ending ? 'As the original' : `${AFTER_SECONDS} s` },
+            ...(all !== null ? [{ value: 'all', label: `As all ${KINDS.find((k) => k.kind === kind)!.whole}`, hint: `${bare(all)} s` }] : []),
+            { value: 'own', label: 'Only this video' },
           ]}
         />
       </div>
       <div className={row}>
         <span className={name}>Seconds</span>
-        {own && (
-          <button type="button" onClick={() => nudge(-0.5)} disabled={work.busy || long <= 1} aria-label="Half a second shorter" className={`${quiet} w-6 px-0`}>
-            −
-          </button>
-        )}
-        <span className={own ? 'min-w-[52px] text-center text-[11px] text-slate-200 tabular-nums' : value}>{seconds(long)}</span>
-        {own && (
-          <button type="button" onClick={() => nudge(0.5)} disabled={work.busy} aria-label="Half a second longer" className={`${quiet} w-6 px-0`}>
-            +
-          </button>
-        )}
+        <button type="button" onClick={() => void own(halfStep(long, -1))} disabled={work.busy || long <= 1} aria-label="Half a second shorter" className={`${quiet} w-6 px-0`}>
+          −
+        </button>
+        <SecondsBox label="Seconds of this video’s end slide" value={long} show={(t) => t.toFixed(2)} from={long} low={tooShort(kind, long)} title="Seconds, for this video only" onSave={(t) => own(t!)} />
+        <button type="button" onClick={() => void own(halfStep(long, 1))} disabled={work.busy || long >= 60} aria-label="Half a second longer" className={`${quiet} w-6 px-0`}>
+          +
+        </button>
       </div>
       <div className={row}>
         <span className={name}>Starts</span>
@@ -474,6 +627,7 @@ export const EndSlideCard: React.FC<{ desk: EndSlideDesk; clip: VideoInsert }> =
         <div className={row}>
           <span className={name}>Video</span>
           <span className={value}>
+            {!held && Math.abs(speed - 1) < 0.001 && long < (on.duration ?? 0) - 0.02 ? `First ${seconds(long)} of ` : ''}
             {seconds(on.duration ?? 0)}
             {held ? `, then held ${seconds(held.length ?? 0)}` : Math.abs(speed - 1) > 0.001 ? ` at ${Math.round(speed * 100)}% speed` : ''}
           </span>
@@ -484,9 +638,9 @@ export const EndSlideCard: React.FC<{ desk: EndSlideDesk; clip: VideoInsert }> =
         <Select size="sm" className="flex-1 min-w-0" ariaLabel="Sound with the end slide" searchable={false} disabled={work.busy || sounds.length < 2} value={on.sound} onChange={(v) => void work.change({ sound: v as SlideSound })} options={sounds} />
       </div>
       {/* On a wide video its line is always there, so nothing under it moves */}
-      {on.aspect > 1.2 && (
-        <p className={`min-h-[16px] text-[11px] leading-4 ${long < 4.995 ? 'text-amber-300' : 'text-transparent select-none'}`} aria-hidden={long >= 4.995}>
-          Under 5 s: no room for YouTube’s end screen
+      {kind === 'wide' && (
+        <p className={`min-h-[16px] text-[11px] leading-4 ${tooShort(kind, long) ? 'text-amber-300' : 'text-transparent select-none'}`} aria-hidden={!tooShort(kind, long)}>
+          {TOO_SHORT}
         </p>
       )}
     </InspectorCard>
