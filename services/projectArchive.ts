@@ -3,6 +3,7 @@ import type { JobSignoff } from './signoffService';
 import { compactBank } from './syncTakes.ts';
 import { hasEdits, withoutAudioClips } from './syncEditModel.ts';
 import { shareWithHistory } from './projectHistory.ts';
+import { trimWithout } from './endSlide.ts';
 import type { HistoryBank } from './storageService';
 import { readZip, writeZip } from './zipStore.ts';
 
@@ -169,6 +170,8 @@ export const lightJob = async (job: BatchJob, bankId = newBankId()): Promise<Bat
     syncAudioTracks: null,
     syncAudioFiles: null,
     videoInserts: null,
+    // The user's end slide is media too; V1 ends where it did without it.
+    ...(job.endSlide?.on && { endSlide: null, videoTrim: trimWithout(job, job.endSlide.on) }),
     videoGenerations: null,
     videoStory: null,
     videoTracks: null,

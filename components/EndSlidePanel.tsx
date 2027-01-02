@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Film, Loader2, MoreHorizontal, PencilLine, Plus, Trash2, X } from 'lucide-react';
 import type { BatchJob } from '../types';
-import { changeEndSlide, endSlideOn, endingOnTimeline, lengthFrom, movedByHand, putEndSlide, slideByHand, soundsUnder, takeOffEndSlide, withLengthOf, type EndSlideOn, type EndingFound, type SlideKind, type SlideShape, type SlideSound } from '../services/endSlide';
+import { changeEndSlide, endSlideOn, endingOnTimeline, freshNow, lengthFrom, movedByHand, putEndSlide, slideByHand, soundsUnder, takeOffEndSlide, withLengthOf, type EndSlideOn, type EndingFound, type SlideKind, type SlideShape, type SlideSound } from '../services/endSlide';
 import { SHAPES, SLIDE_ACCEPT, deleteSlide, endSlidesNow, findEnding, giveSlideFiles, loadEndSlides, makeEndSlide, pickSlide, renameSlide, setSlideLength, slideLanguage, slideSound, switchEndSlides, useEndSlides, withSlideId } from '../services/endSlideStore';
 import { AFTER_SECONDS, aspectOfShape, lengthForAll, shapeOf, slideKind } from '../server/lib/endSlidePlan.js';
 import { insertSpeed, type VideoInsert } from '../services/videoEdit';
+import { videoInsertClipKey } from '../services/videoInsertAudio';
 import { reportError } from '../services/errorPopup';
 import { InspectorCard, InspectorToggle } from './InspectorCard';
 import { Select } from './Select';
@@ -81,13 +82,18 @@ const useEndSlideWork = (desk: EndSlideDesk) => {
   const put = async (after = false) => {
     if (busy) return;
     setBusy(true);
+    const timeline = now.current.project.videoTimelines?.current;
     try {
       const seen = await find();
       if (!seen) throw new Error('This project has no video to put a slide on.');
       const was = endSlideOn(now.current.project);
       const made = await makeEndSlide(now.current.project, { video: seen.video, found: seen.got, aspect: now.current.aspect() }, { after, sound: was?.sound });
       if (!made || !sameOpen()) return;
-      now.current.apply((job) => ({ updates: putEndSlide(job, withLengthOf(made.fresh, was), withSlideId(made.sound, made.fresh.clips.slide)) }), `End slide: ${made.fresh.name}`);
+      now.current.apply((job) => {
+        // Another timeline was opened meanwhile, or V1 was cut where it was to go.
+        const fresh = job.videoTimelines?.current === timeline && freshNow(made.fresh, seen.got, job);
+        return { updates: fresh ? putEndSlide(job, withLengthOf(fresh, was), withSlideId(made.sound, fresh.clips.slide)) : {} };
+      }, `End slide: ${made.fresh.name}`);
     } catch (err) {
       fail(err, 'The end slide could not be put on');
     } finally {
@@ -100,8 +106,11 @@ const useEndSlideWork = (desk: EndSlideDesk) => {
     if (!on) return;
     setBusy(true);
     try {
-      const has = now.current.project.syncAudioFiles?.some((f) => f.id === on.clips.slide);
-      const sound = next.sound === 'own' && !has ? withSlideId(await slideSound(on.files.slide, on.duration ?? 0), on.clips.slide) : [];
+      const { syncEdits, syncAudioFiles } = now.current.project;
+      // Its file stays with the project when an undo takes its clip away: it is put there again, not read again.
+      const has = Boolean(syncEdits?.[videoInsertClipKey(on.clips.slide)]?.parts.length);
+      const file = syncAudioFiles?.find((f) => f.id === on.clips.slide);
+      const sound = next.sound !== 'own' || has ? [] : file ? [file] : withSlideId(await slideSound(on.files.slide, on.duration ?? 0), on.clips.slide);
       if (next.sound === 'own' && !has && sound.length === 0) throw new Error(`${on.files.slide.name} has no sound of its own.`);
       if (sameOpen()) now.current.apply((job) => ({ updates: changeEndSlide(job, next, sound) }), next.sound ? 'End slide: sound' : 'End slide: length');
     } catch (err) {

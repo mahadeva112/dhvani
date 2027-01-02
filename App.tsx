@@ -30,6 +30,7 @@ import { asksForIcon, changeCaptionStyle, changeText, iconOptions, newAgentText,
 import { aspectOfJob } from './services/pictureAspect';
 import { withEndSlideFollowing } from './services/endSlide';
 import { endSlideAfterDub } from './services/endSlideStore';
+import { outerOf } from './services/nested';
 import { laidItem } from './services/motionStore';
 import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
@@ -6778,14 +6779,17 @@ export default function App() {
   const putEndSlideAfterSync = async (id: string) => {
     const now = () => queueRef.current.find((j) => j.id === id);
     const job = now();
+    // Inside a nested timeline there is no end to put it on: Media has it, back in the one outside.
+    if (job && outerOf(job)) return;
     const video = job && ((await getReviewVideo(id).catch(() => null)) ?? (job.file && isVideoFile(job.file) ? job.file : null));
     if (!job || !video) return;
     const made = await endSlideAfterDub(job, video, () => aspectOfJob(now() ?? job));
-    // Another timeline was opened meanwhile: this one is not the one it was made for.
-    if (!made || now()?.videoTimelines?.current !== job.videoTimelines?.current) return;
+    // Another timeline was opened meanwhile, or this Sync undone (a step now would drop it from Redo): it is not the one it was made for.
+    const then = now();
+    if (!made || !then || then.videoTimelines?.current !== job.videoTimelines?.current || (then.syncEpoch ?? null) !== (job.syncEpoch ?? null) || (then.projectHistory && then.projectHistory.at < then.projectHistory.steps.length - 1)) return;
     // Worked out before the change goes in: one that cannot be made changes nothing.
-    const put = made.put?.(now() ?? job) ?? {};
-    updateJobWith(id, () => ({ endingFound: made.found, ...put }), { label: 'End slide' });
+    const put = made.put?.(then) ?? {};
+    updateJobWith(id, () => ({ ...(made.found && { endingFound: made.found }), ...put }), { label: 'End slide' });
   };
   useEffect(() => {
     for (const id of [...endSlideAfterSyncRef.current]) {

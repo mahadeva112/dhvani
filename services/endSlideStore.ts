@@ -3,7 +3,7 @@ import type { BatchJob } from '../types';
 import { LOOK_HEIGHT, LOOK_WIDTH, findEndSlide } from '../server/lib/endSlideFind.js';
 import { SLIDE_SHAPES, lengthForAll, shapeOf, slideFor } from '../server/lib/endSlidePlan.js';
 import { apiGet, apiGetBlob, apiJson, apiPutBlob } from './apiClient.ts';
-import { endSlideOn, endingOnTimeline, putEndSlide, slideByHand, type Ending, type EndingFound, type EndSlideOn, type EndSlides, type SlideFile, type SlideKind, type SlideSet, type SlideShape, type SlideSound } from './endSlide.ts';
+import { endSlideOn, endingOnTimeline, freshNow, movedByHand, putEndSlide, slideByHand, takeOffEndSlide, withLengthOf, type Ending, type EndingFound, type EndSlideOn, type EndSlides, type SlideFile, type SlideKind, type SlideSet, type SlideShape, type SlideSound } from './endSlide.ts';
 import { asV1Lies } from './followPlace.ts';
 import { framePicture, readCardVideo, stillOf } from './formatStore.ts';
 import { loadTimelineAudio } from './originalAudio.ts';
@@ -234,6 +234,7 @@ export const makeEndSlide = async (job: BatchJob, { video, found, aspect }: EndS
     fresh: {
       setId: set.id,
       name: set.name,
+      language: set.language,
       shape,
       kind: file.kind,
       ...(file.kind === 'video' && { duration: file.duration }),
@@ -262,17 +263,32 @@ export const withSlideId = (sound: AudioFileRecord[], id: string) => sound.map((
 /**
  * What a dub just made gets by itself: how the original ends, and the change
  * that puts the slide over it. No change where the user wants none, has put
- * one there already, or the ending is not surely a slide.
+ * one there already, or the ending is not surely a slide. A project dubbed
+ * again in another language has that one's slide in the place of the last.
  */
-export const endSlideAfterDub = async (job: BatchJob, video: File | Blob, aspect: () => Promise<number>, signal?: AbortSignal): Promise<{ found: EndingFound; put: ((now: BatchJob) => Partial<BatchJob>) | null } | null> => {
+export const endSlideAfterDub = async (job: BatchJob, video: File | Blob, aspect: () => Promise<number>, signal?: AbortSignal): Promise<{ found?: EndingFound; put: ((now: BatchJob) => Partial<BatchJob>) | null } | null> => {
   const { on, sets } = await loadEndSlides();
-  if (!on || !sets.some((s) => s.language === slideLanguage(job)) || job.endSlide?.off || job.endSlide?.on) return null;
+  const language = slideLanguage(job);
+  const has = sets.some((s) => s.language === language);
+  // One put on for the language the project was dubbed in before: this one's goes in its place, or none.
+  const before = endSlideOn(job);
+  const other = before && before.language !== language && !movedByHand(job, before) ? before : null;
+  const still = (now: BatchJob) => endSlideOn(now)?.clips.slide === other?.clips.slide;
+  if (other && !has) return { put: (now) => (still(now) ? takeOffEndSlide(now, false) : {}) };
+  if (!has || (!other && (!on || job.endSlide))) return null;
   const found = await findEnding(video, job, signal);
-  const ending = found.kind === 'slide' ? endingOnTimeline(found, job) : null;
-  if (!ending || slideByHand(job, ending)) return { found, put: null };
-  const made = await makeEndSlide(job, { video, found, aspect: await aspect() }, { signal });
+  const ending = found.kind === 'slide' || other ? endingOnTimeline(found, job) : null;
+  const after = Boolean(other && !other.ending);
+  if (!after && (!ending || slideByHand(job, ending))) return { found, put: null };
+  const made = await makeEndSlide(job, { video, found, aspect: await aspect() }, { after, signal });
   return {
     found,
-    put: made && ((now) => (now.endSlide || endSlideOn(now) || slideByHand(now, ending) ? {} : putEndSlide(now, made.fresh, made.sound))),
+    put:
+      made &&
+      ((now) => {
+        if (other ? !still(now) : now.endSlide) return {};
+        const fresh = freshNow(made.fresh, found, now);
+        return !fresh || (fresh.ending && slideByHand(now, fresh.ending)) ? {} : putEndSlide(now, other ? withLengthOf(fresh, other) : fresh, made.sound);
+      }),
   };
 };
