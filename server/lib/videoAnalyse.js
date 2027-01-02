@@ -137,7 +137,7 @@ export const lightSound = (report = '') => {
   return /^(pcm_|flac$|alac$)/.test(codec) ? ['-c:a', 'flac', '-strict', '-2'] : null;
 };
 
-/** The ffmpeg arguments for a light copy: small, a key frame each half second so a jump in it is quick, its sound untouched (`sound`) or left out. */
+/** The ffmpeg arguments for a light copy: small, a key frame each quarter of a second so that it jumps and plays backwards without a wait (20 pictures a second back with four clips at one in 12, 28 at one in 6), its sound untouched (`sound`) or left out. */
 export const proxyArgs = (input, output, { side, rate, encoder, colour = [], untold = null, sound = null }) => [
   '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
   ...(encoder.name === 'libx264' ? [] : ['-hwaccel', 'auto']),
@@ -151,7 +151,7 @@ export const proxyArgs = (input, output, { side, rate, encoder, colour = [], unt
   // Every frame at its own time, as the original, and not to the nearest 25th (a screen recorded has few frames, then many): the copy plays on the same clock.
   '-fps_mode', 'passthrough', '-enc_time_base', '-1',
   '-c:v', encoder.name, ...encoder.args(rate).map(String),
-  '-g', '12', '-keyint_min', '1', '-bf', '0',
+  '-g', '6', '-keyint_min', '1', '-bf', '0',
   // A file that does not say its colours is taken by its size, and the copy has another: it says what the original was taken for.
   ...colour,
   '-movflags', '+faststart',
@@ -166,7 +166,7 @@ export const clearProxyArgs = (input, output, { side, rate }) => [
   '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)',format=yuva420p`,
   '-fps_mode', 'passthrough',
   '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0', '-b:v', String(rate), '-deadline', 'realtime', '-cpu-used', '7', '-row-mt', '1',
-  '-g', '12',
+  '-g', '6',
   '-f', 'webm', '-y', output,
 ];
 

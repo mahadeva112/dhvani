@@ -190,7 +190,21 @@ interface Camera {
   /** A recorded value (0–1) as light, mid-grey 0.18. */
   light: (x: number) => number;
 }
-/** From the makers' own papers: Sony (S-Log3), Panasonic (V-Log), Canon (C-Log 3, version 1.2), ARRI (LogC3, EI 800). */
+const REC2020: Primaries = [[0.708, 0.292], [0.17, 0.797], [0.131, 0.046]];
+/** ARRI's LogC4 is one curve of its own numbers. */
+const LOGC4 = (() => {
+  const a = (2 ** 18 - 16) / 117.45;
+  const b = (1023 - 95) / 1023;
+  const c = 95 / 1023;
+  return { a, b, c, s: (7 * Math.LN2 * 2 ** (7 - (14 * c) / b)) / (a * b), t: (2 ** (14 * (-c / b) + 6) - 64) / a };
+})();
+/**
+ * From the makers' own papers: Sony (S-Log3), Panasonic (V-Log), Canon (C-Log 2
+ * and 3, version 1.2), ARRI (LogC3 at EI 800, LogC4), Apple (Log Profile),
+ * Blackmagic (Film Generation 5), DJI (D-Log), Fujifilm (F-Log, F-Log2), Nikon
+ * (N-Log), RED (Log3G10). DJI's D-Log M is not among them: its numbers were
+ * never published.
+ */
 export const CAMERAS: Camera[] = [
   {
     id: 'slog3', label: 'Sony S-Log3', hint: 'S-Gamut3.Cine', gamut: [[0.766, 0.275], [0.225, 0.8], [0.089, -0.087]],
@@ -202,6 +216,27 @@ export const CAMERAS: Camera[] = [
     light: (x) => 0.9 * (x < 0.097465473 ? -(10 ** ((0.12783901 - x) / 0.36726845) - 1) / 14.98325 : x <= 0.15277891 ? (x - 0.12512219) / 1.9754798 : (10 ** ((x - 0.12240537) / 0.36726845) - 1) / 14.98325),
   },
   { id: 'logc3', label: 'ARRI LogC3', hint: 'Wide Gamut 3', gamut: [[0.684, 0.313], [0.221, 0.848], [0.0861, -0.102]], light: (x) => (x > 5.367655 * 0.010591 + 0.092809 ? (10 ** ((x - 0.385537) / 0.24719) - 0.052272) / 5.555556 : (x - 0.092809) / 5.367655) },
+  { id: 'logc4', label: 'ARRI LogC4', hint: 'Wide Gamut 4', gamut: [[0.7347, 0.2653], [0.1424, 0.8576], [0.0991, -0.0308]], light: (x) => (x >= 0 ? (2 ** ((14 * (x - LOGC4.c)) / LOGC4.b + 6) - 64) / LOGC4.a : x * LOGC4.s + LOGC4.t) },
+  {
+    id: 'applelog', label: 'Apple Log', hint: 'iPhone 15 Pro and later', gamut: REC2020,
+    light: (x) => (x >= 47.28711236 * (0.01 + 0.05641088) ** 2 ? 2 ** ((x - 0.69336945) / 0.08550479) - 0.00964052 : Math.sqrt(Math.max(0, x) / 47.28711236) - 0.05641088),
+  },
+  {
+    id: 'bmdfilm5', label: 'Blackmagic Film', hint: 'Generation 5', gamut: [[0.7177215, 0.3171181], [0.228041, 0.861569], [0.1005841, -0.0820452]],
+    light: (x) => (x < 8.283605932402494 * 0.005 + 0.09246575342465753 ? (x - 0.09246575342465753) / 8.283605932402494 : Math.exp((x - 0.5300133392291939) / 0.08692876065491224) - 0.005494072432257808),
+  },
+  {
+    id: 'clog2', label: 'Canon C-Log 2', hint: 'Cinema Gamut', gamut: [[0.74, 0.27], [0.17, 1.14], [0.08, -0.1]],
+    light: (x) => 0.9 * (x < 0.092864125 ? -(10 ** ((0.092864125 - x) / 0.24136077) - 1) / 87.09937546 : (10 ** ((x - 0.092864125) / 0.24136077) - 1) / 87.09937546),
+  },
+  { id: 'dlog', label: 'DJI D-Log', hint: 'D-Gamut, not D-Log M', gamut: [[0.71, 0.31], [0.21, 0.88], [0.09, -0.08]], light: (x) => (x <= 0.14 ? (x - 0.0929) / 6.025 : (10 ** (3.89616 * x - 2.27752) - 0.0108) / 0.9892) },
+  { id: 'flog', label: 'Fujifilm F-Log', hint: 'F-Gamut', gamut: REC2020, light: (x) => (x < 0.100537775223865 ? (x - 0.092864) / 8.735631 : (10 ** ((x - 0.790453) / 0.344676) - 0.009468) / 0.555556) },
+  { id: 'flog2', label: 'Fujifilm F-Log2', hint: 'F-Gamut', gamut: REC2020, light: (x) => (x < 0.100686685370811 ? (x - 0.092864) / 8.799461 : (10 ** ((x - 0.384316) / 0.245281) - 0.064829) / 5.555556) },
+  { id: 'nlog', label: 'Nikon N-Log', hint: 'N-Gamut', gamut: REC2020, light: (x) => (x < 452 / 1023 ? ((x * 1023) / 650) ** 3 - 0.0075 : Math.exp((x * 1023 - 619) / 150)) },
+  {
+    id: 'log3g10', label: 'RED Log3G10', hint: 'REDWideGamutRGB', gamut: [[0.780308, 0.304253], [0.121595, 1.493994], [0.095612, -0.084589]],
+    light: (x) => (x < 0 ? x / 15.1927 : (10 ** (x / 0.224282) - 1) / 155.975327) - 0.01,
+  },
 ];
 export const cameraOf = (id: unknown): Camera | undefined => CAMERAS.find((c) => c.id === id);
 

@@ -57,9 +57,13 @@ test('saved wheels are made safe, and ones that do nothing are not kept', () => 
   assert.deepEqual(cleanHdr({ zones: { dark: { exposure: 99 }, nowhere: { exposure: 1 }, light: {} } }), { zones: { dark: { ...plainZone('dark'), exposure: 6 } }, global: { exposure: 0, color: '#ffffff', sat: 1 } });
 });
 
+/** Where an 18 % grey card is recorded: read off the makers' tables, or worked out from their formula by another hand (colour-science). */
+const EXACT = { logc4: 0.27839583654826527, applelog: 0.48827245852686763, bmdfilm5: 0.38356164383561653, clog2: 0.39825469256149191, dlog: 0.3987645561893306, flog: 0.45931845866162124, flog2: 0.39100724189123004, nlog: 0.36366777011713869, log3g10: 1 / 3 };
+const GREY: Record<string, number> = { slog3: 420 / 1023, vlog: 0.4233, clog3: 0.3434, logc3: 0.391, ...EXACT };
 test("a camera's grey card is mid-grey, by the makers' own numbers", () => {
   // Where each maker says an 18 % grey card is recorded.
-  for (const [id, code] of [['slog3', 420 / 1023], ['vlog', 0.4233], ['clog3', 0.3434], ['logc3', 0.391]] as const) near(cameraOf(id)!.light(code), 0.18, 0.004);
+  for (const [id, code] of Object.entries(GREY)) near(cameraOf(id)!.light(code), 0.18, id in EXACT ? 0.0001 : 0.004);
+  assert.deepEqual(CAMERAS.map((c) => c.id).sort(), Object.keys(GREY).sort(), 'every camera is checked');
   // Nothing recorded is no light, and brighter is brighter.
   for (const c of CAMERAS) for (let x = 0.05, last = -1; x <= 1; x += 0.01) {
     assert.ok(c.light(x) > last, c.id);
@@ -68,8 +72,8 @@ test("a camera's grey card is mid-grey, by the makers' own numbers", () => {
   // Sony's own table for S-Gamut3.Cine to XYZ.
   const xyz = toXyz(cameraOf('slog3')!.gamut);
   [0.5990839, 0.2489255, 0.1024465, 0.2150758, 0.8850685, -0.1001443, -0.0320658, -0.0276584, 1.148782].forEach((v, i) => near(xyz[i], v, 0.0005));
-  for (const id of ['slog3', 'vlog', 'clog3', 'logc3']) {
-    const [r, g, b] = px((buf) => runCamera(id, buf), { slog3: 420 / 1023, vlog: 0.4233, clog3: 0.3434, logc3: 0.391 }[id]!);
+  for (const id of Object.keys(GREY)) {
+    const [r, g, b] = px((buf) => runCamera(id, buf), GREY[id]);
     near(r, 0.41, 0.012);
     near(g, r, 0.003);
     near(b, r, 0.003);

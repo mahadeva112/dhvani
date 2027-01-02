@@ -5,7 +5,7 @@ import { needsLight, type VideoFacts } from './videoFacts.ts';
  * Light copies to edit with, made by themselves (Resolve's optimized media).
  * A jump in a big video, or in one with few key frames, is decoded from the
  * last key frame on, and until then the picture stands still while the
- * playhead runs. In a copy of 720 lines with a key frame every half second it
+ * playhead runs. In a copy of 720 lines with a key frame every quarter second it
  * is there at once. Every viewer plays the copy; exports, frames saved and
  * whatever reads a file read the original.
  *

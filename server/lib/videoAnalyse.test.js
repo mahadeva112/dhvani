@@ -25,7 +25,7 @@ test('scene detect and light copy: ffmpeg arguments', () => {
   assert.ok(sceneArgs('in.mp4', 0.32).join(' ').includes("select='gt(scene,0.32)',showinfo"));
   const args = proxyArgs('in.mp4', 'out.mp4', { side: 720, rate: 4e6, colour: ['-colorspace', 'bt709'], encoder: { name: 'libx264', pix: 'yuv420p', args: () => ['-crf', '26'] } });
   assert.ok(args.includes('-an'), 'no sound');
-  assert.equal(args[args.indexOf('-g') + 1], '12', 'quick to seek');
+  assert.equal(args[args.indexOf('-g') + 1], '6', 'quick to seek');
   // The shorter side, whichever way round the picture is.
   assert.ok(args.join(' ').includes("scale=w='if(gt(iw,ih),-2,720)':h='if(gt(iw,ih),720,-2)'"));
   assert.ok(args.indexOf('-colorspace') > args.indexOf('-i'), 'it says its colours');
