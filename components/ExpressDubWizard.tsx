@@ -613,6 +613,8 @@ interface ExpressDubWizardProps {
   onStepChange: (step: number) => void;
   activeJob: BatchJob | null;
   onFileSelect: (files: FileList | File[]) => void;
+  /** The project's own video could no longer be read (changed or moved on disk): the copy kept of it, to put in its place. */
+  onVideoFileBack?: (projectId: string, file: File) => void;
   /** A YouTube or Drive link's file, downloaded on the first page, and whether to transcribe it at once. */
   onLinkFile?: (file: File, transcribe: boolean) => void;
   onLoadSampleSession: () => void;
@@ -925,6 +927,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   onStepChange,
   activeJob,
   onFileSelect,
+  onVideoFileBack,
   onLinkFile,
   onLoadSampleSession,
   targetLanguage,
@@ -1266,7 +1269,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
   /** The dub line picked on Edit timing's lanes, shown in the line card under them. */
   const [timingPickedKey, setTimingPickedKey] = useState<string | null>(null);
   /** A local video to watch the dub against; it is only looked at, never part of the project. */
-  const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file);
+  const reviewVideo = useProjectReviewVideo(activeJob?.id, activeJob?.file, onVideoFileBack);
   useVideoTimecodeFps(reviewVideo.video?.url);
   /** An MP4 an AI app asked for (dhvani_app_export_video): Video edit opens and its Export window runs by itself. */
   // An export asked for from outside the window: an AI app's, or the render queue's (with its settings and item).

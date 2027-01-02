@@ -5,37 +5,80 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { AlertTriangle } from 'lucide-react';
 import { useLiveFrame } from './useLiveTime';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
-import { deleteReviewVideo, getReviewVideo, saveReviewVideo } from '../services/storageService';
+import { deleteReviewVideo, getKeptCopy, getReviewVideo, saveReviewVideo } from '../services/storageService';
 import { reportError } from '../services/errorPopup';
 import { isVideoFile } from '../services/davinciExport';
 import { noteVideo, noteVideoNotRead, videoErrorText } from '../services/videoWatch';
-import { revive } from '../services/mediaRevive';
+import { notTooOften, revive } from '../services/mediaRevive';
+import { useOpenAgain } from './useOpenAgain';
 import { useVideoWatch } from './useVideoWatch';
 
 /**
  * The video shown for review: one picked for it, kept with its project until
  * removed, or else the project's own upload when that is a video.
  */
-export type ReviewVideo = { url: string; name: string; fromUpload?: boolean };
+export type ReviewVideo = {
+  url: string;
+  name: string;
+  fromUpload?: boolean;
+  /**
+   * Gives it a new `url`, from the copy the app keeps when its own file cannot
+   * be read any more. False when it stays as it is: there is nothing else to
+   * try, or it was tried too often just now (unless the user `asked`).
+   */
+  reopen?: (asked?: boolean) => Promise<boolean>;
+};
+
+/** One reopening at a time, however many pictures of the video ask for it. */
+const useReopen = (run: () => Promise<boolean>) => {
+  const latest = useRef(run);
+  latest.current = run;
+  const busy = useRef<Promise<boolean> | null>(null);
+  return useCallback((asked = false) => {
+    if (!busy.current) {
+      if (!asked && !notTooOften(latest)) return Promise.resolve(false);
+      busy.current = latest.current().finally(() => {
+        busy.current = null;
+      });
+    }
+    return busy.current;
+  }, []);
+};
 
 /**
  * The review video: the one picked for it, or else the project's upload when
  * that is a video, so a video uploaded for transcription needs no Add video.
  * The upload plays from the file the project already keeps: no second copy.
+ * `onFileBack` is given the kept copy of an upload whose own file can no
+ * longer be read, to put in its place in the project.
  */
-export const useProjectReviewVideo = (projectId: string | undefined, upload: File | null | undefined) => {
+export const useProjectReviewVideo = (projectId: string | undefined, upload: File | null | undefined, onFileBack?: (projectId: string, file: File) => void) => {
   const picked = useReviewVideo(projectId);
   const uploadVideo = isVideoFile(upload) ? upload! : null;
   const [fromUpload, setFromUpload] = useState<ReviewVideo | null>(null);
+  const now = useRef(uploadVideo);
+  now.current = uploadVideo;
+  /** Counted up for a new address of the same file. */
+  const [turn, setTurn] = useState(0);
+  const reopen = useReopen(async () => {
+    const file = now.current;
+    if (!file) return false;
+    const copy = await getKeptCopy(file).catch(() => null);
+    // Another project, or another video in this one, while it was looked for.
+    if (now.current !== file) return true;
+    if (copy && projectId && onFileBack) onFileBack(projectId, copy);
+    else setTurn((n) => n + 1);
+    return true;
+  });
   useEffect(() => {
     if (!uploadVideo) {
       setFromUpload(null);
       return;
     }
     const url = URL.createObjectURL(uploadVideo);
-    setFromUpload({ url, name: uploadVideo.name, fromUpload: true });
+    setFromUpload({ url, name: uploadVideo.name, fromUpload: true, reopen });
     return () => URL.revokeObjectURL(url);
-  }, [uploadVideo]);
+  }, [uploadVideo, turn]);
   return {
     video: picked.video ?? fromUpload,
     pick: picked.pick,
@@ -60,10 +103,19 @@ export const useReviewVideo = (projectId: string | undefined) => {
   /** The project shown now; a video read or picked for another one is dropped. */
   const projectRef = useRef(projectId);
   projectRef.current = projectId;
+  const fileRef = useRef<File | null>(null);
+  const reopen = useReopen(async () => {
+    const file = fileRef.current;
+    if (!file || !projectId) return false;
+    const copy = await getReviewVideo(projectId).catch(() => null);
+    if (fileRef.current === file) show(copy && copy.size === file.size ? copy : file);
+    return true;
+  });
   const show = useCallback((file: File | null) => {
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+    fileRef.current = file;
     urlRef.current = file ? URL.createObjectURL(file) : null;
-    setVideo(file && urlRef.current ? { url: urlRef.current, name: file.name } : null);
+    setVideo(file && urlRef.current ? { url: urlRef.current, name: file.name, reopen } : null);
   }, []);
   /** Removes the video from the project: it is gone after a restart and from its project file. */
   const clear = useCallback(() => {
@@ -146,6 +198,11 @@ export const V1RunsContext = createContext<V1Runs | null>(null);
 /** The next piece is put ready on its first frame this long before it plays, seconds. */
 const READY_AHEAD = 4;
 
+/** Why the picture is not there, in its place. `again`: the file is at fault, so opening it again can help. */
+type NotShown = { text: string; hint: string; again?: boolean };
+const OTHER_FORMAT = 'Export it as an H.264 .mp4 or a .webm and choose Replace.';
+const NO_PICTURE: NotShown = { text: 'This file has no picture to show.', hint: OTHER_FORMAT };
+const NOT_READ: NotShown = { text: "The video file couldn't be read.", hint: 'It may have been moved, changed or deleted, or its drive is not connected. Your project is as it was.', again: true };
 const ERROR_TEXT: Record<number, string> = {
   3: "The video couldn't be decoded.",
   4: "This video's format can't play here.",
@@ -214,12 +271,25 @@ export const ReviewPicture: React.FC<
   const shown = useRef<V1Run | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const effects = useV1Effects(fx);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<NotShown | null>(null);
   /** The picture's own width and height, once the file says. */
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const followState = useRef(createFollowState());
   const lastTime = useRef(currentTime);
   const watch = useVideoWatch('the project\'s video', video.url, () => ref.current);
+  const opening = useOpenAgain(video.url, {
+    load: () => {
+      followState.current = createFollowState();
+      ready.current = null;
+      els.current.forEach((v) => v?.error && v.load());
+    },
+    reopen: video.reopen,
+    gaveUp: (readable) => {
+      const why = ref.current?.error;
+      // Only the one waiting for the next piece failed: the picture is there.
+      if (why) setError(readable ? { text: ERROR_TEXT[why.code] || "This video can't be opened.", hint: OTHER_FORMAT } : NOT_READ);
+    },
+  });
 
   useEffect(() => {
     setError(null);
@@ -305,6 +375,11 @@ export const ReviewPicture: React.FC<
     if (!isPlaying) spare.current?.pause();
   }, [isPlaying, error, video.url]);
 
+  // Play on a file that could not be read asks for it again.
+  useEffect(() => {
+    if (isPlaying && error?.again) opening.again();
+  }, [isPlaying]);
+
   useEffect(() => {
     // The frame loop nudges the rate around this while playing.
     if (ref.current) ref.current.playbackRate = playbackRate;
@@ -339,10 +414,12 @@ export const ReviewPicture: React.FC<
           v.muted = true;
           v.playbackRate = playbackRate;
           if (v !== ref.current) return;
+          if (opening.opened()) noteVideo("the project's video", video.url, 'it was opened again and plays', v);
+          setError(null);
           const start = runs ? runAt(runs, currentTime) : null;
           const at = start ? start.from + currentTime - start.at : currentTime;
           v.currentTime = Math.min(at, v.duration || at);
-          if (!v.videoWidth) setError('This file has no picture to show.');
+          if (!v.videoWidth) setError(NO_PICTURE);
           else {
             setSize({ width: v.videoWidth, height: v.videoHeight });
             onAspect?.(v.videoWidth / v.videoHeight);
@@ -364,15 +441,28 @@ export const ReviewPicture: React.FC<
             if (v !== ref.current) ready.current = null;
             return;
           }
-          if (v === ref.current) setError(ERROR_TEXT[v.error?.code ?? 0] || "This video can't be opened.");
+          // It never opened, or went on failing: tried again before anything is said of it.
+          opening.failed();
         }}
       />
       ))}
       {error && (
         <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center bg-slate-950">
           <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />
-          <p className="text-[13px] text-slate-200">{error}</p>
-          <p className="text-[11.5px] text-slate-500">Export it as an H.264 .mp4 or a .webm and choose Replace.</p>
+          <p className="text-[13px] text-slate-200">{error.text}</p>
+          <p className="text-[11.5px] text-slate-500">{error.hint}</p>
+          {error.again && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                opening.again();
+              }}
+              className="mt-1 h-8 px-3 shrink-0 whitespace-nowrap rounded-lg border border-slate-700 text-[12px] font-medium text-slate-200 hover:bg-slate-800 cursor-default"
+            >
+              Try again
+            </button>
+          )}
         </div>
       )}
       </div>

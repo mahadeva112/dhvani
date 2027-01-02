@@ -1,5 +1,5 @@
 import { BatchJob } from "../types";
-import { putFilesBack, takeFilesApart } from "./filesApart";
+import { fileIdOf, isFileById, putFilesBack, takeFilesApart } from "./filesApart";
 import { trackSave } from "./pendingSaves";
 import { isPackedHistory, packHistory, unpackHistory, type KnownPacks } from "./historyPacks";
 import { fromStoredHistory, isStoredHistory, shareWithHistory } from "./projectHistory";
@@ -224,6 +224,34 @@ export const getAllJobsFromStorage = async (): Promise<StoredJobs> => {
     }
   }
   return { jobs: await withLinkedFiles(jobs), unreadable };
+};
+
+/**
+ * The copy of a project's file kept on this computer, for when the file it
+ * was picked from can no longer be read: one exported again, moved or deleted
+ * while its project is open. Null when there is none (not saved yet, or a big
+ * video kept as a link only).
+ */
+export const getKeptCopy = async (file: File): Promise<File | null> => {
+  const id = fileIdOf(file);
+  if (!id) return null;
+  const db = await openDB();
+  try {
+    const read = <T>(run: (store: IDBObjectStore) => IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        const request = run(db.transaction([FILE_STORE], "readonly").objectStore(FILE_STORE));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const key = (await read((store) => store.getAllKeys())).find((k) => String(k).endsWith(`|${id}`));
+    const row = key === undefined ? undefined : await read((store) => store.get(key) as IDBRequest<{ file: Blob } | undefined>);
+    if (!(row?.file instanceof Blob) || row.file.size !== file.size) return null;
+    const copy = row.file instanceof File ? row.file : new File([row.file], file.name, { type: row.file.type || file.type });
+    isFileById(copy, id);
+    return copy;
+  } finally {
+    db.close();
+  }
 };
 
 /**

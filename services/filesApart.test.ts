@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { APART_MIN_BYTES, FILES_APART, putFilesBack, takeFilesApart } from './filesApart.ts';
+import { APART_MIN_BYTES, fileIdOf, FILES_APART, isFileById, putFilesBack, takeFilesApart } from './filesApart.ts';
 
 const big = (fill = 1) => new Blob([new Uint8Array(APART_MIN_BYTES).fill(fill)]);
 
@@ -68,4 +68,14 @@ test('a record from before, files inside it, is left alone', () => {
 test('a missing file is an error, never a project without it', () => {
   const { record } = takeFilesApart({ file: big() });
   assert.throws(() => putFilesBack(structuredClone(record), new Map()), /missing/);
+});
+
+test('the kept copy of a file put in its place is the same row on disk: a save does not write it again', () => {
+  const picked = new File([new Uint8Array(APART_MIN_BYTES)], 'talk.mp4');
+  assert.equal(fileIdOf(picked), undefined);
+  const [id] = takeFilesApart({ file: picked }).files.keys();
+  assert.equal(fileIdOf(picked), id);
+  const copy = new File([new Uint8Array(APART_MIN_BYTES)], 'talk.mp4');
+  isFileById(copy, id);
+  assert.deepEqual([...takeFilesApart({ file: copy }).files.keys()], [id]);
 });

@@ -7,6 +7,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### A video that did not open is opened again
+
+- **A video exported again, moved or deleted on disk while its project was open** left "This video's format can't play here" in its place until the project was opened again. Dhvani now opens it from the copy it keeps, by itself, within a second; clips on the tracks too (`components/useOpenAgain.ts`).
+- With no copy to open, it says that the file could not be read, with **Try again**; Play tries it again too. The log says when a picture was opened again.
+
 ### A line cut with V1 keeps its number
 
 - **Deleting more than half of a sentence from V1** left the rest of it playing, but the line counted as gone: it went last, so it and the next line changed numbers, and its original turned grey. A line now stays as long as a part of it is said, where that part is (`services/v1Arrange.ts`).
