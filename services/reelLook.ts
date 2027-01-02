@@ -26,6 +26,8 @@ export interface ShotSeen {
 
 /** A frame that does not come by then is not coming: the file is damaged there. */
 const FRAME_MS = 15_000;
+/** The face finder itself does not work here. */
+class NoFaces extends Error {}
 /** So many shots in a row that cannot be read, and the rest is not tried. */
 const GIVE_UP = 4;
 
@@ -61,7 +63,9 @@ export const seeShots = async <S extends { from: number; to: number; at: number 
       const { left, top } = cropOrigin(size, crop, centreAt(frame, at + into));
       ctx.drawImage(v, left, top, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
       frames.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
-      faces.push(await findFaces(canvas));
+      faces.push(await findFaces(canvas).catch((err) => {
+        throw new NoFaces(`Faces could not be looked for here: ${err instanceof Error ? err.message : String(err)}`);
+      }));
     }
     const seam = seamOf(frames, faces);
     const sure = faces.map(sureFaces);
@@ -77,7 +81,11 @@ export const seeShots = async <S extends { from: number; to: number; at: number 
     open = await openHiddenVideo(url);
     let failed = 0;
     for (const shot of shots) {
-      const seen = failed >= GIVE_UP ? undefined : await seeShot(shot).catch(() => undefined);
+      const seen = failed >= GIVE_UP ? undefined : await seeShot(shot).catch((err) => {
+            // Nobody knows who is in any shot then: that is an error, not a picture that could not be read.
+            if (err instanceof NoFaces) throw err;
+            return undefined;
+          });
       if (seen === null) return;
       failed = seen ? 0 : failed + 1;
       // A late answer to the seek that failed must not pass for the next one's.

@@ -8432,6 +8432,7 @@ export default function App() {
         const direction = (['same', 'faster', 'slower', 'calmer', 'energy'] as const).find((d) => d === args.direction) ?? 'same';
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const pushed: Pushed = new Map();
         runAiTask(job.id, 'retaking lines', () => holdingRender(job.id, async () => {
           // As Auto retake waits between takes: no take in flight, and the handlers see the project as the queue
           // has it. Without this the second line met the first one's busy flag and was skipped, and the count
@@ -8448,7 +8449,6 @@ export default function App() {
           };
           const placesWere = placesNow();
           const taken = new Set(units.map((u) => u.key));
-          const pushed: Pushed = new Map();
           pushedRef.current = { jobId: job.id, retaken: taken, pushed };
           const done: string[] = [];
           const skipped: string[] = [];
@@ -8471,7 +8471,7 @@ export default function App() {
               await new Promise((resolve) => setTimeout(resolve, 100));
             }
           }
-          pushedRef.current = null;
+          if (pushedRef.current?.pushed === pushed) pushedRef.current = null;
           const lineNumbers = (keys: string[]) =>
             keys.flatMap((key) => {
               const cueIds = units.find((u) => u.key === key)?.cueIds ?? [];
@@ -8501,6 +8501,8 @@ export default function App() {
               ? 'Some lines were not retaken (nothing was voiced for them): a line whose cues changed since the dub, or that is now said by more than one speaker, waits for Dub & sync. The app shows why.'
               : 'Each new take is in the dub.',
           };
+        }).finally(() => {
+          if (pushedRef.current?.pushed === pushed) pushedRef.current = null;
         }));
         return { ...summaryOf(job), next: `Retaking ${units.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
       }

@@ -87,7 +87,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
     { projectId, look: z.string().min(2).max(200) });
 
   plain('dhvani_app_shots', 'shots', 'The shots of the video and who is in them',
-    'Where the picture changes in the project\'s video, and what each shot shows: people (how many), faces (x, y, w, h as shares of the picture), and split when it is two pictures, one over the other (at: where they meet, ' +
+    'Where the picture changes in the project\'s video, and what each shot shows: people (how many), faces (x, y, w, h as shares of the picture), unread when its picture could not be read (then people says nothing: look with dhvani_app_frames), and split when it is two pictures, one over the other (at: where they meet, ' +
       'captionLook: the place for a caption just over the seam, near the upper person). splitScreen lists those stretches, ready for dhvani_app_captions {action: "look", spans, look}. Use it before placing captions or texts, ' +
       'so that none covers a face and each fits its shot; then check a few with dhvani_app_frames. from, to: a part of the timeline. look false: only the cuts. level: few, normal or many cuts. A minute of video takes some ten seconds; a long one answers working: true, and the same call again goes on. Free; changes nothing.',
     { projectId, from: secs, to: secs, look: z.boolean().optional(), level: z.enum(['few', 'normal', 'many']).optional() }, LOOK);

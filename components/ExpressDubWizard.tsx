@@ -2631,6 +2631,8 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       const total = Math.max(activeJob.audioMetadata?.duration ?? 0, ...cues.map((c) => c.end)) + 30;
       next = dragCaption(cues, index, zone, dt, { total, words: args.exact === true ? [] : auto.words });
       if (next === cues) throw new Error('It could not move there (a neighbour or the start is in the way).');
+      // Moved by itself, it stays there, as in Video edit's own window; one moved off its voice with Link off does already.
+      if (action === 'move') next = next.map((c, i) => (i === index && !c.voice ? { ...c, placed: true } : c));
       // Set to the moment: it is not put back on its words' edges.
       if (args.exact === true) next = next.map((c, i) => (i === index && zone !== 'move' ? { ...c, placed: true, ...(zone === 'end' && { endHeld: true }) } : c));
     } else throw new Error('action is read, cut, join, split, look, move, trim, text or reset.');
