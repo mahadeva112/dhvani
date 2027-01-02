@@ -219,7 +219,9 @@ export const followDubEdits = (
     let awaits: EditedSubtitle['awaits'];
     const wasSaid = remap ? voices?.was(key) ?? null : null;
     const nowSaid = remap ? voices?.now(key) ?? null : null;
-    if (remap && !(sameReading(oldLines.get(key)!, linesByKey.get(key)!, wasSaid, nowSaid) && !cue.awaits && !said?.has(cue))) {
+    /** Its line is read anew: not the same take at another place in the bank, or through the voice changer. */
+    const reread = remap && !(sameReading(oldLines.get(key)!, linesByKey.get(key)!, wasSaid, nowSaid) && !cue.awaits && !said?.has(cue));
+    if (reread) {
       const waiting = isWaiting(cue) && cue.awaits.line === key ? cue.awaits : null;
       let at: Stretch | null = said?.get(cue) ?? null;
       // Its place on the last take was only a guess: which words it says is what counts.
@@ -326,6 +328,11 @@ export const followDubEdits = (
       const placedCue = cut ? { ...kept, start: Math.max(0, start), end, text } : { ...cue, start: Math.max(0, start), end };
       if (placedCue.voice && (remap || (cut && n > 0))) delete placedCue.voice;
       if (remap) delete (placedCue as EditedSubtitle).awaits;
+      // A new take says its words at other times: where it was trimmed to was for the old one.
+      if (reread && placedCue.placed) {
+        delete placedCue.placed;
+        delete placedCue.endHeld;
+      }
       if (awaits) (placedCue as EditedSubtitle).awaits = awaits;
       placed.push({
         cue: placedCue,
@@ -353,7 +360,8 @@ export const followDubEdits = (
             ...a,
             start: Math.min(a.start, b.start),
             end: Math.max(a.end, b.end),
-            text: wrap(`${a.text} ${b.text}`, limits),
+            // One word cut in two is said by both halves.
+            text: a.twin && b.twin && a.text === b.text ? a.text : wrap(`${a.text} ${b.text}`, limits),
             ...(a.estimated || b.estimated ? { estimated: true } : {}),
           },
           key: item.key,
@@ -445,7 +453,7 @@ export const backOnVoice = (cue: EditedSubtitle, bank: SyncBank, edits: SyncEdit
   if (!cue.voice) return null;
   const at = voiceStart(cue.voice, bank, edits);
   if (at === null) return null;
-  const { voice: _voice, ...rest } = cue;
+  const { voice: _voice, placed: _placed, ...rest } = cue;
   const round = (t: number) => Math.round(t * 1000) / 1000;
   return { ...rest, start: round(at), end: round(at + (cue.end - cue.start)) };
 };

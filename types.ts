@@ -704,8 +704,10 @@ export interface EditedSubtitle {
   chunk?: import('./services/captionStyle').CaptionChunk;
   /** Its end was trimmed by hand short of the next caption: it does not run on to the next one (Video edit). */
   endHeld?: boolean;
-  /** Its start and end were set to the moment (a shot change): it is not put back on its words' edges. */
-  pinned?: boolean;
+  /** Trimmed, cut or put there by hand in Video edit: it stays at its times, and is not put back on its first and last word (services/videoEdit.ts fitCaptionsToVoice). */
+  placed?: boolean;
+  /** Half of a caption of one word cut in two: both halves say that word, and joined they say it once. */
+  twin?: boolean;
   /**
    * Where on the dub it belongs, kept once it or its line was moved apart
    * from the other with Link off (services/captionFollow.ts voiceAnchor): the

@@ -348,3 +348,13 @@ test('a step changes where the script comes from only when the script itself goe
 test('a step an AI app made is known by its key, a long run of work too', () => {
   assert.deepEqual(['ai-voices-1', 'run:ai-voice-changer-1', 'run:voice-changer-1', 'auto-fix-1', '', undefined].map(isAiStep), [true, true, false, false, false, false]);
 });
+
+test('captions: each trim, cut and join is a step of its own, words typed one after another are one', () => {
+  const at = (...cues: { start: number; end: number; text: string; placed?: boolean }[]) => ({ subtitleEdits: { 'target:synced': { cues, basis: '' } } }) as never;
+  const [a, b] = [{ start: 0, end: 2, text: 'a' }, { start: 2, end: 4, text: 'b' }];
+  assert.equal(describeProjectChange(at(a, b), at({ ...a, end: 1.5 }, b))?.key, undefined);
+  assert.equal(describeProjectChange(at(a, b), at(a, { ...b, end: 3 }, { ...b, start: 3 }))?.key, undefined);
+  assert.equal(describeProjectChange(at(a, b), at(a))?.key, undefined);
+  assert.equal(describeProjectChange({ subtitleEdits: null } as never, at({ ...a, placed: true }, b))?.key, undefined);
+  assert.equal(describeProjectChange(at(a, b), at({ ...a, text: 'ab' }, b))?.key, 'captions');
+});

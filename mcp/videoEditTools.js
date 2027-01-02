@@ -290,7 +290,7 @@ export function registerVideoEditTools(server, { tool, text, inApp, api, FREE, C
     'action read lists the captions (index, start, end, text). cut {texts, from?, to?}: the captions (or from..to of them) cut again into these phrases, one caption each; the words must stay the very same and in order (punctuation may differ), ' +
       'and each is timed on the dub\'s own words: the way to make every caption a phrase with a meaning of its own. join {index, to?}: that one and the next (or up to `to`) as one; split {index, words}: two, the first with that many words. ' +
       'look {indexes | spans: [{from, to}] in seconds, look: {place: bottom|middle|top, margin (% from that edge, 0-40), offsetX, size, font, color…} | null}: a place and look for these captions only, over the style for all ' +
-      '(null takes it off): for two people one over the other, give dhvani_app_shots\' splitScreen and captionLook; trim true ends each with its shot, so none flashes on the next one. ' +
+      '(null takes it off): for two people one over the other, give dhvani_app_shots\' splitScreen and captionLook; trim true (with spans) ends each caption there, and those beside, with its shot, so none shows over a change of picture. ' +
       'move {index, by}, trim {index, edge: start|end, at} (lands on the dub\'s word edges; exact true: right there, as at a shot change), ' +
       'text {index, text} (other words), reset (back to the automatic cuts: every cut and look made here is lost; the size of those is dhvani_app_export_srt\'s). ' +
       'The numbers move after cut, join and split. Only the captions change, not the dub. linked true/false: whether captions move with their dub lines (Link). Free.',

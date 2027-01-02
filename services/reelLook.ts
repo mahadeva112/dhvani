@@ -26,53 +26,66 @@ export interface ShotSeen {
 
 /** A frame that does not come by then is not coming: the file is damaged there. */
 const FRAME_MS = 15_000;
+/** So many shots in a row that cannot be read, and the rest is not tried. */
+const GIVE_UP = 4;
 
-/** Looks at `shots` of a video (seconds of its file), each near its start, middle and end, and tells what each shows as soon as it is seen. */
-export const seeShots = async <S extends { from: number; to: number; at: number }>(video: Blob, shots: S[], frame: VideoFrame, onSeen: (shot: S, seen: ShotSeen) => void): Promise<void> => {
+/**
+ * Looks at `shots` of a video (seconds of its file), each near its start,
+ * middle and end, and tells what each shows as soon as it is seen. It stops
+ * between two frames when `wanted` says nobody asks any more. A shot whose
+ * picture cannot be read is told as `unread`, and the video opened afresh.
+ */
+export const seeShots = async <S extends { from: number; to: number; at: number }>(video: Blob, shots: S[], frame: VideoFrame, onSeen: (shot: S, seen: ShotSeen) => void, wanted: () => boolean): Promise<void> => {
   const url = URL.createObjectURL(video);
-  const v = await openHiddenVideo(url).catch((err) => {
-    URL.revokeObjectURL(url);
-    throw err;
-  });
-  try {
+  let open: HTMLVideoElement | null = null;
+  const close = () => {
+    open?.removeAttribute('src');
+    open?.load();
+    open = null;
+  };
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const seeShot = async ({ from, to, at }: S): Promise<ShotSeen | null> => {
+    const v = (open ??= await openHiddenVideo(url));
     const size = { width: v.videoWidth, height: v.videoHeight };
     const crop = cropSize(size, frame.ratio);
     const k = Math.min(1, SIDE / Math.max(crop.width, crop.height));
-    const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(crop.width * k), height: Math.round(crop.height * k) });
-    const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+    canvas.width = Math.round(crop.width * k);
+    canvas.height = Math.round(crop.height * k);
+    const frames: Pixels[] = [];
+    const faces: FaceBox[][] = [];
+    for (const share of to - from < 1 ? [0.5] : [0.15, 0.5, 0.85]) {
+      if (!wanted()) return null;
+      const into = (to - from) * share;
+      await Promise.race([seekVideo(v, from + into), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('The picture did not come.')), FRAME_MS))]);
+      const { left, top } = cropOrigin(size, crop, centreAt(frame, at + into));
+      ctx.drawImage(v, left, top, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
+      frames.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      faces.push(await findFaces(canvas));
+    }
+    const seam = seamOf(frames, faces);
+    const sure = faces.map(sureFaces);
+    const clearest = sure.reduce((best, list) => (list.length > best.length ? list : best), sure[0]);
+    return {
+      people: peopleIn(faces),
+      faces: clearest.map(({ x, y, w, h }) => ({ x: r3(x), y: r3(y), w: r3(w), h: r3(h) })),
+      ...(seam !== null && { split: { at: seam, captionLook: overSeam(seam) } }),
+    };
+  };
+  try {
+    // The first must open: a video this computer cannot show at all is an error, not so many unread shots.
+    open = await openHiddenVideo(url);
+    let failed = 0;
     for (const shot of shots) {
-      const { from, to, at } = shot;
-      const frames: Pixels[] = [];
-      const faces: FaceBox[][] = [];
-      for (const share of to - from < 1 ? [0.5] : [0.15, 0.5, 0.85]) {
-        const into = (to - from) * share;
-        const stop = new AbortController();
-        const came = await Promise.race([seekVideo(v, from + into, stop.signal).then(() => true), new Promise<false>((done) => setTimeout(() => done(false), FRAME_MS))]);
-        if (!came) {
-          stop.abort();
-          break;
-        }
-        const { left, top } = cropOrigin(size, crop, centreAt(frame, at + into));
-        ctx.drawImage(v, left, top, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
-        frames.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
-        faces.push(await findFaces(canvas));
-      }
-      if (!frames.length) {
-        onSeen(shot, { people: 0, faces: [], unread: true });
-        continue;
-      }
-      const seam = seamOf(frames, faces);
-      const sure = faces.map(sureFaces);
-      const clearest = sure.reduce((best, list) => (list.length > best.length ? list : best), sure[0]);
-      onSeen(shot, {
-        people: peopleIn(faces),
-        faces: clearest.map(({ x, y, w, h }) => ({ x: r3(x), y: r3(y), w: r3(w), h: r3(h) })),
-        ...(seam !== null && { split: { at: seam, captionLook: overSeam(seam) } }),
-      });
+      const seen = failed >= GIVE_UP ? undefined : await seeShot(shot).catch(() => undefined);
+      if (seen === null) return;
+      failed = seen ? 0 : failed + 1;
+      // A late answer to the seek that failed must not pass for the next one's.
+      if (!seen) close();
+      onSeen(shot, seen ?? { people: 0, faces: [], unread: true });
     }
   } finally {
-    v.removeAttribute('src');
-    v.load();
+    close();
     URL.revokeObjectURL(url);
   }
 };

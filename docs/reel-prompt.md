@@ -1,7 +1,7 @@
 # Dhvani: one prompt for a finished reel
 
 Paste it into Claude with Dhvani open. Fill in the six lines at the top; the rest stays as it is.
-It needs a Dhvani that has `dhvani_app_shots` (newer than 1.7.20).
+It needs Dhvani 1.7.22 or newer.
 
 ```text
 Make this reel in the open Dhvani app, start to finish, with the Dhvani tools only (no clicking in its window). Answer me in Bangla.
@@ -29,7 +29,7 @@ STEPS
    a. dhvani_app_export_srt once, for the size: maxLinesPerCue 1, maxWordsPerLine 5, maxCharsPerLine 17, maxDurationSeconds 3, minGapFrames 0, includePunctuation true.
    b. dhvani_app_captions read. Write the whole text again as phrases that each mean something by themselves, 2 to 5 words, never a lone word left over, never a noun parted from its postposition or a verb from its helper; then action cut with all of them as texts. Put right what it lists under overTheSize and underAThirdOfASecond.
    c. dhvani_app_caption_style: font Vesper Libre, bold, size 3.4, white, soft shadow, no animation, place bottom, margin 21.
-   d. dhvani_app_shots. For splitScreen (two people, one over the other): dhvani_app_captions action look with spans splitScreen, look = split.captionLook, trim true. One person: they stay at the bottom.
+   d. dhvani_app_shots. For splitScreen (two people, one over the other): dhvani_app_captions action look with spans splitScreen, look = split.captionLook, trim true. One person: they stay at the bottom. What it lists under overAShotChange: cut those captions elsewhere and do this step again.
 7. Title and end slide, if I gave them.
 8. Look: dhvani_app_frames in every shot, and just before and after each change between one person and two. No face covered, no letter cut, every caption in its place. Fix and look again.
 9. dhvani_app_qa_report. Then into SAVE IN: dhvani_app_export_srt again in the same size, dhvani_app_export_video (high), dhvani_app_export_project. Look at a few frames of the MP4 itself (dhvani_video_frames) and check that it is as long as the video and has sound.

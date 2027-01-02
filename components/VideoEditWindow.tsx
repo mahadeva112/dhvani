@@ -140,7 +140,7 @@ import { useLightAuto, useLightClips, useLightCopy, useLightPlay, useLightPool, 
 import { setLightAuto, setLightPlay } from '../services/lightCopiesApp';
 import { ShotsCard, useReframer, useShotFinder, useTextTracker } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
-import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, dragCaption, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { MOTION_LABEL, PLACEMENT_LABEL, TITLE_ANIM_LABEL } from '../services/visualDirector';
 import type { ClipLook } from '../services/videoEdit';
@@ -154,8 +154,9 @@ import { cleanFades, fadesOf, placeFades, setFade, type PlacedFade, type V1Fade 
 import { Zap } from 'lucide-react';
 import { videoTimelineEnd } from '../services/videoEdit';
 import { TrimMode, trimLineStore, type TrimTarget } from './TrimMode';
-import { TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
-import { edgeKey } from '../services/edgePick';
+import { ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
+import { EdgeLight, TrimReach, TrimTip, useEdgePick, type TrimTold } from './TrimMarks';
+import { BIG_STEP, edgeKey, litSide, pickEdge } from '../services/edgePick';
 import { clipCuts, clipFrames, nearestCut, trimClips, trimV1, v1Cuts, type TrimCut, type TrimSide } from '../services/trimMode';
 import { V1Pieces } from './V1Pieces';
 import { cuesFromSrtText, cuesFromWords, lookOfText, secondSubtitles, type PlainCue } from '../services/secondSubtitles';
@@ -166,7 +167,8 @@ import type { PersonCut } from './CaptionLook';
 import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { BatchJob, EditedSubtitle, TimelineNote } from '../types';
-import { mergeSubtitles, splitSubtitleAt, subtitleStats, type WordTime } from '../services/subtitleEdits';
+import { subtitleStats, type WordTime } from '../services/subtitleEdits';
+import { captionGripAt, captionsMeet, joinCaptions, moveCaptions, onItsWords, pickedAgain, rollCaptions, splitCaptionAt, trimCaption, type CaptionGrip } from '../services/captionEdit';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
@@ -464,9 +466,32 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
   return index;
 };
 
-/** A caption being dragged on its lane. */
-/** `still`: from afar, a press that only picks. */
-type CaptionDrag = { still?: boolean; index: number; zone: CaptionZone; t0: number; x0: number; moved: boolean; snapWithin: number };
+/** A caption held on its lane. */
+interface CaptionDrag {
+  lane: HTMLElement;
+  index: number;
+  grip: CaptionGrip;
+  /** From afar, a press that only picks. */
+  still: boolean;
+  copy: boolean;
+  t0: number;
+  x0: number;
+  moved: boolean;
+  marks: SnapMark[];
+  /** What goes along when it is moved: every caption on the dub lines under it, and how far those lines can go. */
+  which: number[];
+  goes: ((by: number) => number) | null;
+  /** How far it has gone, as last drawn, and the captions then. */
+  by: number;
+  next: EditedSubtitle[] | null;
+}
+/** What a caption's drag tells beside the pointer and draws on its lane: where the edge is, and how far it can go. */
+interface CaptionTold {
+  told: TrimTold;
+  at: number | null;
+  reach: { from: number; to: number } | null;
+}
+const CAPTION_CURSOR: Record<CaptionGrip, string> = { move: '', start: TRIM_START_CURSOR, end: TRIM_END_CURSOR, rollStart: ROLL_CURSOR, rollEnd: ROLL_CURSOR };
 
 type PanelId = 'icons' | 'sfx' | 'media' | 'captions' | 'style' | 'text' | 'speech' | 'motion' | 'clipfx' | 'titles' | 'filters' | 'transitions' | 'mix' | 'audio' | 'generate';
 /** Top to bottom on the timeline: captions, then texts, then the video tracks, as titles sit over pictures in Resolve. */
@@ -1858,7 +1883,7 @@ export const VideoEditWindow: React.FC<{
   linkKeys.current = { linked: captionsLinked, change: onCaptionsLinkedChange };
   const editKeys = useRef({ swap: (_way: 1 | -1) => {}, blade: false, setBlade: (_on: boolean) => {}, split: (): boolean => false, join: (): boolean => false, mute: (): boolean => false, retake: (): boolean => false, remove: (_ripple: boolean): boolean => false, loop: () => {}, trimHere: (_edge: 'start' | 'end') => {}, switchPicked: (): boolean => false });
   /** Ctrl + A / C / V, , and . , Delete and Esc on what is picked: filled in further down. */
-  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: (_ripple?: boolean) => {}, duplicate: () => {}, clear: () => {}, count: (): number => 0 });
+  const groupKeys = useRef({ selectAll: () => {}, copy: () => {}, cut: () => {}, paste: () => {}, canPaste: (): boolean => false, nudge: (_frames: number) => {}, remove: (_ripple?: boolean) => {}, removePicked: () => {}, onCaption: (): boolean => false, duplicate: () => {}, clear: () => {}, count: (): number => 0 });
   /**
    * J/K/L as Resolve's shuttle (pack 2, 2026-12-17). L plays, and again 2×, 4×, 8× (on the player's own speed);
    * J plays backwards the same way, by putting the playhead back a little every frame (the sound stays quiet,
@@ -2013,6 +2038,13 @@ export const VideoEditWindow: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
+      // A caption held by the mouse: no key changes the list under it. Esc puts it back.
+      if (drag.current && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+        if (e.key === 'Escape') captionDragRef.current.end(false);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       // A sound track picked by its name was picked last: Delete, F2 and Esc are the timeline's, not a clip's picked before it.
       if (dubActions.current?.headKey(e)) return;
       // The edge picked on the timeline was pressed last: , . and, for a cut, Delete are its.
@@ -2050,6 +2082,8 @@ export const VideoEditWindow: React.FC<{
       else if (onGroup && mod && !e.shiftKey && !e.altKey && k === 'x') group.cut();
       else if (group.canPaste() && mod && !e.shiftKey && !e.altKey && k === 'v') group.paste();
       else if (onGroup && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) group.nudge((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? 10 : 1));
+      // One caption: a frame, or five, and its dub with it while Link is on.
+      else if (picking === 'caption' && !mod && !e.altKey && (e.key === ',' || e.key === '.' || e.key === '<' || e.key === '>')) nudgeCaption.current((e.key === ',' || e.key === '<' ? -1 : 1) * (e.shiftKey ? BIG_STEP : 1));
       else if (group.count() > 1 && !mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) group.remove(e.shiftKey);
       // Ctrl + D: a copy right after what is picked; Ctrl + /: play In to Out over and over, as Resolve's.
       else if (mod && !e.shiftKey && !e.altKey && k === 'd' && onVideoThings) group.duplicate();
@@ -2060,6 +2094,8 @@ export const VideoEditWindow: React.FC<{
       else if (!mod && !e.altKey && !e.shiftKey && !inSource && k === 'd' && (picking === 'clip' || picking === 'caption')) done = editKeys.current.switchPicked();
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
       else if (!mod && e.altKey && !e.shiftKey && k === 'x' && !inSource) rangeKeys.current.clear();
+      // A caption picked: that one, as Resolve cuts what is picked.
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && picking === 'caption' && group.onCaption()) done = editKeys.current.split();
       else if (mod && !e.shiftKey && !e.altKey && k === 'b') {
         // Every track at the playhead, as Resolve's Ctrl + B: the clips over V1, and V1 itself.
         const clipsCut = lane.cutAtPlayhead({ quiet: true });
@@ -2097,6 +2133,7 @@ export const VideoEditWindow: React.FC<{
       // Its clip just gone, a second Delete is for nothing: a dub line picked before the clip is not what the user sees picked.
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'clip') done = lane.picked ? lane.deletePicked(e.shiftKey) : true;
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'look') done = dropLook();
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'caption') group.removePicked();
       // V1, as Resolve's: Delete leaves the gap, Shift + Delete closes it, Delete on a gap closes that. A piece left out of the MP4 comes back.
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'main' && (v1Ops.current.picked || v1Ops.current.gap)) done = v1Ops.current.remove(e.shiftKey) || v1Ops.current.toggle();
       else if ((e.key === 'Delete' || e.key === 'Backspace') && picking === 'audio') done = editKeys.current.remove(e.shiftKey);
@@ -2664,10 +2701,10 @@ export const VideoEditWindow: React.FC<{
       const t = onFrame(asked);
       const list = captionsRef.current;
       const n = captionsOff ? -1 : list.findIndex((c) => t > c.start + 0.1 && t < c.end - 0.1);
-      const halves = n < 0 ? null : splitSubtitleAt(list[n], t, captionLimitsNow, captionWords);
+      const halves = n < 0 ? null : splitCaptionAt(list[n], t, captionLimitsNow, captionWords);
       const { cut } = cutEverything(whole.project, t, { source: duration, length }, insertLane.linked);
       if (cut === 0 && !halves) return setEditNote(`Nothing to cut at ${formatTimecode(t)}: it is on a cut already, or empty there.`);
-      whole.apply((job) => ({ updates: cutEverything(job, t, { source: duration, length }, insertLane.linked).updates }), 'Cut every track', halves ? [...list.slice(0, n), halves.first, halves.second, ...list.slice(n + 1)] : undefined);
+      whole.apply((job) => ({ updates: cutEverything(job, t, { source: duration, length }, insertLane.linked).updates }), 'Cut every track', halves ? [...list.slice(0, n), ...halves, ...list.slice(n + 1)] : undefined);
       setEditNote(`Every track cut at ${formatTimecode(t)}: ${cut + (halves ? 1 : 0)} in all. Locked tracks stay whole. Y holds everything after the playhead, to move it.`);
     },
     hold: (asked) => {
@@ -3111,7 +3148,52 @@ export const VideoEditWindow: React.FC<{
       });
       if (went) return;
     }
-    saveCaptions(next);
+    // No dub goes with them: they are where they are put, not where their words are said.
+    const alone = new Set(moved);
+    saveCaptions(next.map((c, n) => (alone.has(n) && !c.voice ? { ...c, placed: true } : c)));
+  };
+  /** Picks the caption at `index` of the list about to be saved, alone: the list on screen may be the old one for a moment. */
+  const pickCaption = (index: number, cue: EditedSubtitle | undefined) => {
+    pickToCome.current = cue ?? null;
+    setMulti([]);
+    setPicked(index);
+    setFocus('caption');
+  };
+  /** What goes with the caption at `index` when it is moved: with Link on the dub lines under it, and every caption on them. */
+  const captionAlong = (index: number): Pick<CaptionDrag, 'which' | 'goes'> & { spans: { start: number; end: number }[] } => {
+    const list = captionsRef.current;
+    const cue = list[index];
+    const under = captionsLinked && onCaptionsWithDub ? dubActions.current?.linesUnder([{ from: cue.start, to: cue.end }]) : null;
+    if (!under) return { which: [index], goes: null, spans: [] };
+    const on = (c: EditedSubtitle) => under.spans.reduce((sum, s) => sum + Math.max(0, Math.min(c.end, s.end) - Math.max(c.start, s.start)), 0);
+    return { which: list.flatMap((c, n) => (n === index || on(c) > (c.end - c.start) / 2 ? [n] : [])), goes: under.goes, spans: under.spans };
+  };
+  /** The caption at `index` moved by `by` seconds, with what goes along (captionAlong), or a copy of it put there: one step. */
+  const putCaption = (index: number, which: number[], by: number, { copy = false, alone = false } = {}) => {
+    const before = captionsRef.current;
+    const words = captionWordsRef.current;
+    const landed = (result: ReturnType<typeof moveCaptions>) => {
+      const to = result.moved[which.indexOf(index)] ?? -1;
+      pickCaption(to, result.cues[to]);
+      if (result.covered > 0) setEditNote(`${result.covered === 1 ? 'The caption' : `${result.covered} captions`} under it ${result.covered === 1 ? 'is' : 'are'} gone: Ctrl + Z brings ${result.covered === 1 ? 'it' : 'them'} back.`);
+      return result.cues;
+    };
+    if (copy) return saveCaptions(landed(moveCaptions(before, which, by, { copy, words })));
+    if (!captionsLinked) return saveCaptions(landed(moveCaptions(keepCaptionVoice ? keepCaptionVoice(before, before, which) : before, which, by, { placed: true, words })));
+    const cue = before[index];
+    if (!alone && dubActions.current?.shiftUnder([{ from: cue.start, to: cue.end }], by, (got) => onCaptionsWithDub?.(landed(moveCaptions(before, which, got, { words }))))) return;
+    saveCaptions(landed(moveCaptions(before, which, by, { placed: true, words })));
+  };
+  const nudgeCaption = useRef((_frames: number) => {});
+  nudgeCaption.current = (frames) => {
+    if (!captionsRef.current[picked] || drag.current) return;
+    const { which, goes } = captionAlong(picked);
+    // By keys it stops at the next caption; only a drag puts it over another.
+    const { lo, hi } = shiftRange(which.map((n) => `s:${n}`));
+    const asked = Math.max(lo, Math.min(hi, frames / timecodeFps()));
+    const by = goes ? goes(asked) : asked;
+    if (Math.abs(by) < 0.0005) return setEditNote(`The caption cannot go further that way: ${goes && Math.abs(asked) > 0.0005 ? 'another line of the dub' : frames < 0 && picked === 0 ? 'the timeline starts' : 'another caption'} is there.`);
+    putCaption(picked, which, by, { alone: !goes });
   };
 
   // A drag on the caption lane: kept in refs, since the lane is drawn again on every move.
@@ -3120,8 +3202,34 @@ export const VideoEditWindow: React.FC<{
   captionsRef.current = captions;
   const captionWordsRef = useRef(captionWords);
   captionWordsRef.current = captionWords;
-  const draftRef = useRef<EditedSubtitle[] | null>(null);
-  draftRef.current = draft;
+  // A caption has no name, only a place in the list: when the list changes, by Undo or from another track, what was picked is found again.
+  const pickToCome = useRef<EditedSubtitle | null>(null);
+  const pickedCue = useRef<EditedSubtitle | null>(null);
+  const listBefore = useRef(captions);
+  useEffect(() => {
+    if (drag.current) return;
+    pickedCue.current = pickToCome.current ?? captionsRef.current[picked] ?? null;
+  }, [picked]);
+  useEffect(() => {
+    const before = listBefore.current;
+    listBefore.current = captions;
+    if (before === captions) return;
+    const was = pickToCome.current ?? pickedCue.current;
+    pickToCome.current = null;
+    if (picked >= 0 && was) {
+      const at = pickedAgain(captions, was, picked);
+      pickedCue.current = captions[at] ?? null;
+      if (at !== picked) setPicked(at);
+    }
+    const keys = multiRef.current.map((key) => {
+      const was = key.startsWith('s:') ? before[Number(key.slice(2))] : undefined;
+      return was ? `s:${pickedAgain(captions, was, Number(key.slice(2)))}` : key;
+    });
+    if (keys.some((key, n) => key !== multiRef.current[n])) {
+      const kept = [...new Set(keys)].filter((key) => key !== 's:-1');
+      setMulti(kept.length > 1 ? kept : []);
+    }
+  }, [captions]);
   const playheadRef = useRef(clock.currentTime);
   playheadRef.current = clock.currentTime;
   /** Splitting and joining captions, for the Blade and the keys: always with the newest captions and limits. */
@@ -3140,6 +3248,168 @@ export const VideoEditWindow: React.FC<{
   // Read at a press, which may come from an older render's handler.
   const snapRef = useRef(snap);
   snapRef.current = snap;
+  /** What a caption's drag tells while it lasts. */
+  const [captionTold, setCaptionTold] = useState<CaptionTold | null>(null);
+  /** The press before this one on a caption, for a double-click: the lane holds the pointer, so the page sees none. */
+  const captionPress = useRef({ index: -1, at: 0 });
+  /** A caption held on its lane, as Resolve's: an edge or a cut by frames, the whole of it over whatever is there. */
+  const captionDrag = {
+    begin: (index: number, grip: CaptionGrip, e: React.PointerEvent<HTMLElement>, lane: Pick<LaneClock, 'timeAt'>, still: boolean) => {
+      const list = captionsRef.current;
+      const cue = list[index];
+      const box = e.currentTarget.parentElement;
+      if (!cue || !box) return;
+      const copy = grip === 'move' && e.altKey && !still;
+      const along = grip === 'move' && !copy ? captionAlong(index) : { which: [index], goes: null, spans: [] };
+      // Nothing sticks to where it was, nor to what moves along.
+      const stays = grip === 'move' ? [...along.which.flatMap((n) => [list[n].start, list[n].end]), ...along.spans.flatMap((s) => [s.start, s.end])] : [grip === 'start' || grip === 'rollStart' ? cue.start : cue.end];
+      const own = captionWordsRef.current.filter((w) => (w.start + w.end) / 2 > cue.start && (w.start + w.end) / 2 < cue.end);
+      const marks: SnapMark[] = [
+        { t: 0, name: 'start' },
+        { t: playheadRef.current, name: 'playhead' },
+        ...snapMarks.current(),
+        ...(grip !== 'move' && own.length > 0 ? [{ t: own[0].start, name: 'first word' }, { t: own[own.length - 1].end, name: 'last word' }] : []),
+      ].filter((m) => !stays.some((t) => Math.abs(t - m.t) < 0.002));
+      drag.current = { lane: box, index, grip, still, copy, t0: lane.timeAt(e.clientX), x0: e.clientX, moved: false, marks, which: along.which, goes: along.goes, by: 0, next: null };
+      box.setPointerCapture(e.pointerId);
+      box.style.cursor = CAPTION_CURSOR[grip];
+      // What is picked is this one, as it is now: the list may change under it when it is let go.
+      pickToCome.current = null;
+      pickedCue.current = cue;
+      setPicked(index);
+      setFocus('caption');
+      const [left, right] = [String(index), String(index + 1)];
+      pickEdge(
+        grip === 'start' ? { owner: 'caption', left: null, right: left }
+          : grip === 'end' ? { owner: 'caption', left, right: null }
+            : grip === 'rollEnd' ? { owner: 'caption', left, right }
+              : grip === 'rollStart' ? { owner: 'caption', left: String(index - 1), right: left }
+                : null
+      );
+    },
+    move: (e: React.PointerEvent<HTMLElement>, lane: Pick<LaneClock, 'timeAt'>) => {
+      const d = drag.current;
+      if (!d) return;
+      // Let go where nobody heard it.
+      if (!(e.buttons & 1)) return captionDragRef.current.end(false);
+      if (d.still) return;
+      if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
+      d.moved = true;
+      const list = captionsRef.current;
+      const cue = list[d.index];
+      if (!cue) return;
+      const fps = timecodeFps();
+      const dt = lane.timeAt(e.clientX) - d.t0;
+      const perPx = Math.abs(lane.timeAt(e.clientX + 1) - lane.timeAt(e.clientX)) || 0.01;
+      // Alt at an edge: no snap for now. On the whole caption it makes a copy.
+      const near = (edges: number[]) => (snapRef.current && !(e.altKey && d.grip !== 'move') ? nearestMark(edges, d.marks, SNAP_PX * perPx) : null);
+      if (d.grip === 'move') {
+        const hit = near([cue.start + dt, cue.end + dt]);
+        // Inside the timeline: past its end nobody would find it again.
+        const room = Math.max(0, total - Math.max(...d.which.map((n) => list[n].end)));
+        const asked = Math.max(-Math.min(...d.which.map((n) => list[n].start)), Math.min(room, hit ? dt + hit.by : Math.round(dt * fps) / fps));
+        const by = d.goes ? d.goes(asked) : asked;
+        const held = Math.abs(by - asked) > 0.5 / fps;
+        const result = moveCaptions(list, d.which, by, { copy: d.copy, words: captionWordsRef.current });
+        d.by = by;
+        setDraft(result.cues);
+        setPicked(result.moved[d.which.indexOf(d.index)] ?? d.index);
+        setCaptionTold({
+          told: {
+            x: e.clientX,
+            y: e.clientY,
+            side: 'cut',
+            by,
+            note: held ? 'another line of the dub is here' : result.covered > 0 ? `over ${result.covered === 1 ? 'a whole caption: it goes' : `${result.covered} whole captions: they go`}` : hit?.mark.name ?? (d.copy ? 'a copy' : null),
+            stuck: held || result.covered > 0,
+          },
+          at: hit && !held ? hit.mark.t : null,
+          reach: null,
+        });
+        return;
+      }
+      const edge = d.grip === 'start' || d.grip === 'rollStart' ? 'start' : 'end';
+      const rolls = d.grip === 'rollStart' || d.grip === 'rollEnd';
+      const was = cue[edge];
+      const hit = near([was + dt]);
+      const to = hit ? hit.mark.t : Math.abs(dt * fps) < 0.5 ? was : Math.round((was + dt) * fps) / fps;
+      const attempt = (t: number) => (rolls ? rollCaptions(list, edge === 'end' ? d.index : d.index - 1, t) : null) ?? trimCaption(list, d.index, edge, t, total);
+      const { cues: next, at } = attempt(to);
+      const short = Math.abs(at - to) > 0.5 / fps;
+      const out = edge === 'end' ? to > at : to < at;
+      const ends = rolls ? [attempt(-1e6).at, attempt(1e6).at] : [attempt(edge === 'end' ? 1e6 : -1e6).at, at];
+      d.by = at - was;
+      d.next = next;
+      setDraft(next);
+      setCaptionTold({
+        told: {
+          x: e.clientX,
+          y: e.clientY,
+          side: rolls ? 'cut' : edge,
+          by: at - was,
+          ...(!rolls && { length: next[d.index].end - next[d.index].start }),
+          note: !short ? hit?.mark.name ?? null : rolls || !out || captionsMeet(list, edge === 'end' ? d.index : d.index - 1) ? 'no shorter than this' : edge === 'end' ? (list[d.index + 1] ? 'the next caption is here' : 'the timeline ends here') : d.index > 0 ? 'the caption before is here' : 'the timeline starts here',
+          stuck: short,
+        },
+        at: short || hit ? at : null,
+        reach: Math.max(...ends) - Math.min(...ends) > 1e-3 ? { from: Math.min(...ends), to: Math.max(...ends) } : null,
+      });
+    },
+    end: (keep: boolean, now = 0) => {
+      const d = drag.current;
+      if (!d) return;
+      drag.current = null;
+      d.lane.style.cursor = '';
+      setDraft(null);
+      setCaptionTold(null);
+      if (!keep || !d.moved || Math.abs(d.by) < 0.0005) {
+        pickedCue.current = captionsRef.current[d.index] ?? null;
+        setPicked(d.index);
+        if (!keep || d.moved) return;
+        // A click only picks it, as Resolve's: the playhead stays where it is to be cut. Twice: the playhead goes to it.
+        const last = captionPress.current;
+        const twice = last.index === d.index && now - last.at < 400;
+        captionPress.current = { index: twice ? -1 : d.index, at: now };
+        if (twice) onSeek(captionsRef.current[d.index]?.start ?? 0);
+        return;
+      }
+      if (d.grip === 'move') putCaption(d.index, d.which, d.by, { copy: d.copy, alone: !d.goes });
+      else if (d.next && d.next !== captionsRef.current) saveCaptions(d.next);
+    },
+  };
+  const captionDragRef = useRef(captionDrag);
+  captionDragRef.current = captionDrag;
+  useEffect(() => {
+    // Another window in front, or the lane gone: nothing is held any more, and the keys are everyone's again.
+    const letGo = () => captionDragRef.current.end(false);
+    window.addEventListener('blur', letGo);
+    return () => window.removeEventListener('blur', letGo);
+  }, []);
+  /** The edge or cut picked on the captions, moved by frames or taken out. */
+  const captionEdge = useEdgePick('caption', {
+    step: ({ left, right }, frames) => {
+      const list = captionsRef.current;
+      const n = Number(left ?? right);
+      if (!list[n] || drag.current) return false;
+      const edge = left !== null ? 'end' : 'start';
+      const to = list[n][edge] + frames / timecodeFps();
+      const done = left !== null && right !== null ? rollCaptions(list, n, to) : trimCaption(list, n, edge, to, total);
+      if (!done) return false;
+      if (done.cues === list) setEditNote(`${left !== null && right !== null ? 'The cut' : edge === 'end' ? 'The end' : 'The start'} cannot go further that way.`);
+      else saveCaptions(done.cues);
+      return true;
+    },
+    join: ({ left }) => {
+      const n = Number(left);
+      if (!captionsMeet(captionsRef.current, n) || drag.current) return false;
+      captionOps.current.join(n);
+      // Nothing stays picked: a second Delete would take the whole caption.
+      pickCaption(-1, undefined);
+      dubActions.current?.unpick();
+      pickEdge(null);
+      return true;
+    },
+  });
 
   // The speed, from the keyboard (there is no speed button): [ slower, ] faster, \ back to 1×; never while typing.
   const rateKeys = useRef({ rate: playbackRate, set: onPlaybackRateChange });
@@ -3600,11 +3870,12 @@ export const VideoEditWindow: React.FC<{
     const captionLane = ({ pct, windowSeconds, onScreen, timeAt, dubHueAt, far: laneFar }: LaneClock) => {
       // From afar the captions are joined as the dub's lines under them are (Mock B, 2026-12-27), and one is only picked.
       const joined = laneFar?.view.far ? laneFar : null;
+      const gripOf = (n: number, x: number, width: number) => captionGripAt(x, width, { before: captionsMeet(captionsRef.current, n - 1), after: captionsMeet(captionsRef.current, n) });
       const press = (index: number) => (e: React.PointerEvent<HTMLDivElement>) => {
         if (e.button !== 0) return;
         e.stopPropagation();
         if (blade) {
-          if (!captionOps.current.split(index, bladeT.current ?? timeAt(e.clientX))) setEditNote('This caption has one word, or none on that side: it cannot be cut there.');
+          captionOps.current.split(index, bladeT.current ?? timeAt(e.clientX));
           return;
         }
         // Ctrl + click adds a caption to what is picked, or takes it out, as for clips and texts.
@@ -3613,43 +3884,9 @@ export const VideoEditWindow: React.FC<{
           return;
         }
         const box = e.currentTarget.getBoundingClientRect();
-        const zone = joined ? 'move' : captionZoneAt(e.clientX - box.left, box.width);
-        if (zone === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`s:${index}`, e, { timeAt, windowSeconds })) return;
-        const laneWidth = e.currentTarget.parentElement?.getBoundingClientRect().width || box.width || 1;
-        drag.current = {
-          index,
-          still: Boolean(joined),
-          zone,
-          t0: timeAt(e.clientX),
-          x0: e.clientX,
-          moved: false,
-          snapWithin: snapRef.current ? (SNAP_PX / laneWidth) * windowSeconds : 0,
-        };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      };
-      const move = (e: React.PointerEvent<HTMLDivElement>) => {
-        const d = drag.current;
-        if (!d || d.still) return;
-        if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX) return;
-        d.moved = true;
-        setDraft(dragCaption(captionsRef.current, d.index, d.zone, timeAt(e.clientX) - d.t0, { snaps: [playheadRef.current], snapWithin: d.snapWithin, total, words: captionWordsRef.current }));
-      };
-      const release = () => {
-        const d = drag.current;
-        drag.current = null;
-        if (!d) return;
-        const next = draftRef.current;
-        setDraft(null);
-        setPicked(d.index);
-        setFocus('caption');
-        if (!d.moved) actions.current.onSeek(captionsRef.current[d.index]?.start ?? 0);
-        else if (next && next !== captionsRef.current) {
-          // A caption moved whole takes the dub under it along; a trimmed edge moves only the caption.
-          const was = captionsRef.current[d.index];
-          const now = next[d.index];
-          if (d.zone === 'move' && was && now) actions.current.moveCaptionsWithDub(next, [d.index], now.start - was.start);
-          else actions.current.saveCaptions(next);
-        }
+        const grip = joined ? 'move' : gripOf(index, e.clientX - box.left, box.width);
+        if (grip === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`s:${index}`, e, { timeAt, windowSeconds })) return;
+        captionDragRef.current.begin(index, grip, e, { timeAt }, Boolean(joined));
       };
       const names = captionPresets(captionStyle, cues);
       // While the picked things are dragged together, the picked captions go with them.
@@ -3661,7 +3898,11 @@ export const VideoEditWindow: React.FC<{
       return (
         <div
           // A layer of its own: with an hour of captions on screen, the hatching was drawn again on every frame the playhead moved.
-          className="absolute inset-0 will-change-transform"
+          className="absolute inset-0 will-change-transform touch-none"
+          onPointerMove={(e) => captionDragRef.current.move(e, { timeAt })}
+          onPointerUp={(e) => captionDragRef.current.end(true, e.timeStamp)}
+          onPointerCancel={() => captionDragRef.current.end(false)}
+          onLostPointerCapture={() => captionDragRef.current.end(false)}
           onContextMenu={(e) => {
             e.preventDefault();
             openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'captions' });
@@ -3705,6 +3946,7 @@ export const VideoEditWindow: React.FC<{
             // The colour of its dub line, as the clip under it is drawn (Clip colours: By line).
             const hue = joined ? undefined : dubHueAt?.(cue.start, cue.end);
             const lit = n === active || n === picked || groupIds.captions.has(String(n));
+            const light = litSide(captionEdge, 'caption', String(n));
             return (
               <div
                 key={n}
@@ -3717,17 +3959,22 @@ export const VideoEditWindow: React.FC<{
                   e.stopPropagation();
                   openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'caption', index: n });
                 }}
-                onPointerMove={move}
-                onPointerUp={release}
-                onPointerCancel={() => {
-                  drag.current = null;
-                  setDraft(null);
+                onPointerMove={(e) => {
+                  // The cursor says what a press there would do; the lane's own while one is held, the Blade's with the Blade.
+                  if (joined || blade || drag.current) return;
+                  const box = e.currentTarget.getBoundingClientRect();
+                  e.currentTarget.style.cursor = CAPTION_CURSOR[gripOf(n, e.clientX - box.left, box.width)];
+                }}
+                onPointerLeave={(e) => {
+                  e.currentTarget.style.cursor = '';
                 }}
                 title={`${formatCaptionTime(cue.start)} – ${formatCaptionTime(cue.end)}\n${cue.text}\n\n${cue.off ? 'Turned off: not on the picture nor in the MP4 (right-click to turn it on)\n' : ''}${
                   off !== null
                     ? `${Math.abs(off).toFixed(2)} s ${off > 0 ? 'after' : 'before'} its voice`
-                    : 'On the voice: starts on its first word, ends on its last'
-                }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'} · drag an edge to go word by word · click to go there`}
+                    : cue.placed
+                      ? 'Placed by hand'
+                      : 'On the voice: starts on its first word, ends on its last'
+                }\n\n${captionsLinked ? 'Drag to move it with its voice' : 'Drag to move it on its own (Link is off)'}, Alt + drag for a copy · drag an edge to trim it, the middle of a cut to move the cut · double-click to go there`}
                 data-caption-box=""
                 className={joined ? `absolute top-1 bottom-1 rounded-[1px] cursor-default touch-none select-none ${lit ? 'min-w-[3px] bg-white/45 z-10' : off !== null ? 'min-w-[2px] bg-amber-400/60' : 'hover:bg-white/30'}` : `@container group absolute top-1 bottom-1 min-w-[3px] rounded-[3px] border px-1.5 text-[10.5px] ${moving ? 'leading-[15px] pt-0.5' : 'leading-[20px]'} truncate cursor-default touch-none select-none ${
                   hue
@@ -3743,11 +3990,12 @@ export const VideoEditWindow: React.FC<{
                 }}
               >
                 {!joined && <>
-                <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" style={{ cursor: TRIM_START_CURSOR }} />
+                <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" />
                 {/* Mock C: grey boxes as DaVinci's subtitles; the words only where a box has room for them (the tip always has them) */}
                 <span className="@max-[72px]:invisible">{cue.text.replace(/\n/g, ' ')}</span>
                 {moving && <span className="block truncate text-[9.5px] leading-[12px] text-violet-200/90">{names.get(cue) === OWN_MOTION ? 'Own animation' : (presetById(names.get(cue) ?? '')?.name ?? '')}</span>}
-                <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" style={{ cursor: TRIM_END_CURSOR }} />
+                <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-white/25" />
+                {light && <EdgeLight side={light} />}
                 {off !== null && (
                   <span
                     role="button"
@@ -3768,6 +4016,13 @@ export const VideoEditWindow: React.FC<{
               </div>
             );
           })}
+          {captionTold && (
+            <>
+              {captionTold.reach && <TrimReach className="top-1 bottom-1" style={{ left: `${pct(captionTold.reach.from)}%`, width: `${pct(captionTold.reach.to) - pct(captionTold.reach.from)}%` }} />}
+              {captionTold.at !== null && <span aria-hidden="true" className={`absolute inset-y-0 z-20 w-px pointer-events-none ${captionTold.told.stuck ? 'bg-rose-500' : 'bg-cyan-300'}`} style={{ left: `${pct(captionTold.at)}%` }} />}
+              <TrimTip {...captionTold.told} />
+            </>
+          )}
         </div>
       );
     };
@@ -4339,7 +4594,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, gaps, ownOnV1, insertLane.dest, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked]);
+  }, [pieces, gaps, ownOnV1, insertLane.dest, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked, captionEdge, captionTold, captionsLinked]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -4395,14 +4650,13 @@ export const VideoEditWindow: React.FC<{
     split: (index, at) => {
       const cue = captions[index];
       if (!cue) return false;
-      const halves = splitSubtitleAt(cue, at, captionLimitsNow, captionWords);
+      const halves = splitCaptionAt(cue, at, captionLimitsNow, captionWords);
       if (!halves) {
-        setEditNote('A caption of one word has nowhere to cut.');
+        setEditNote('Too close to the edge of the caption to cut there.');
         return true;
       }
-      saveCaptions([...captions.slice(0, index), halves.first, halves.second, ...captions.slice(index + 1)]);
-      setPicked(index + 1);
-      setFocus('caption');
+      saveCaptions([...captions.slice(0, index), ...halves, ...captions.slice(index + 1)]);
+      pickCaption(index + 1, halves[1]);
       return true;
     },
     join: (index) => {
@@ -4411,7 +4665,9 @@ export const VideoEditWindow: React.FC<{
         setEditNote('The last caption has no next one to join.');
         return true;
       }
-      saveCaptions([...captions.slice(0, index), mergeSubtitles(captions[index], captions[index + 1], captionLimitsNow), ...captions.slice(index + 2)]);
+      const joined = joinCaptions(captions[index], captions[index + 1], captionLimitsNow);
+      saveCaptions([...captions.slice(0, index), joined, ...captions.slice(index + 2)]);
+      pickCaption(index, joined);
       return true;
     },
   };
@@ -4440,7 +4696,7 @@ export const VideoEditWindow: React.FC<{
       const cue = focus === 'caption' ? captionsRef.current[picked] : undefined;
       if (cue) {
         if (at < cue.start + 0.1 || at > cue.end - 0.1) return setEditNote('Put the playhead inside the picked caption.');
-        return saveCaptions(dragCaption(captionsRef.current, picked, edge, at - (edge === 'start' ? cue.start : cue.end), { total }));
+        return saveCaptions(trimCaption(captionsRef.current, picked, edge, at, total).cues);
       }
       // A V1 piece picked: that. Else the clip under the playhead, and V1 where there is none.
       if (focus === 'main' && v1Ops.current.trim(edge)) return;
@@ -4695,7 +4951,9 @@ export const VideoEditWindow: React.FC<{
       setPicked(-1);
     }
     setMulti([]);
-    setFocus(null);
+    // Its caption just gone, a second Delete is for nothing: a dub line picked before it is not what the user sees picked.
+    if (m.captions.length > 0) dubActions.current?.unpick();
+    setFocus(m.captions.length > 0 ? 'caption' : null);
   };
   /** Every clip, text, look and caption picked (Ctrl + A). */
   const wholePicked = () => {
@@ -4725,10 +4983,12 @@ export const VideoEditWindow: React.FC<{
     const move = (ev: PointerEvent) => {
       if (!moved && Math.abs(ev.clientX - x0) < DRAG_PX) return;
       moved = true;
-      by = Math.max(lo, Math.min(hi, lane.timeAt(ev.clientX) - t0));
+      const dt = lane.timeAt(ev.clientX) - t0;
+      by = Math.max(lo, Math.min(hi, dt));
       // An edge of any of them lands on the playhead, or on anything a clip lands on, when near it.
       const near = snapWithin > 0 ? nearestMark(edges.map((edge) => edge + by), [{ t: playheadRef.current, name: 'playhead' }, ...others], snapWithin) : null;
-      if (near) by = Math.max(lo, Math.min(hi, by + near.by));
+      // Else by whole frames, as one thing alone goes.
+      by = Math.max(lo, Math.min(hi, near ? by + near.by : Math.round(dt * timecodeFps()) / timecodeFps()));
       setGroupShift(by);
     };
     const up = () => {
@@ -4843,8 +5103,13 @@ export const VideoEditWindow: React.FC<{
     cut: () => cutKeys(pickedKeys()),
     paste: pasteCopied,
     canPaste: () => copiedPicture() !== null,
-    nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames * FRAME_SECONDS),
+    nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames / timecodeFps()),
     remove: (ripple = false) => removeKeys(multiRef.current, ripple),
+    onCaption: () => Boolean(captionsRef.current[picked]),
+    removePicked: () => {
+      const keys = pickedKeys();
+      if (keys.length > 0) removeKeys(keys);
+    },
     duplicate: () => {
       const keys = pickedKeys();
       const m = membersOf(keys);
@@ -4877,8 +5142,7 @@ export const VideoEditWindow: React.FC<{
     const end = Math.min(start + 2, list[at]?.start ?? length, length);
     if (end - start < 0.3) return setEditNote('No room for a caption here: trim or move the one next to it first.');
     saveCaptions([...list.slice(0, at), { start, end, text: 'New caption' }, ...list.slice(at)]);
-    setPicked(at);
-    setFocus('caption');
+    pickCaption(at, { start, end, text: 'New caption' });
     setEditNote('Caption added: type its words in the Inspector.');
   };
   /** A new text at `t`, on T1 or behind the person (T2), picked for its words. */
@@ -4987,8 +5251,9 @@ export const VideoEditWindow: React.FC<{
         title: cue.text.replace(/\n/g, ' ') || 'Caption',
         groups: [
           [
-            { label: 'Split here', icon: Scissors, on: () => captionOps.current.split(menu.index, menu.t), disabled: !inside },
+            { label: 'Split here', icon: Scissors, on: () => captionOps.current.split(menu.index, onFrame(menu.t)), disabled: !inside },
             { label: 'Join with the next', icon: Merge, on: () => captionOps.current.join(menu.index), disabled: menu.index >= captionsRef.current.length - 1 },
+            ...(onItsWords(captionsRef.current, menu.index, captionWords) ? [{ label: 'Back on its words', icon: CaptionVoiceIcon, on: () => saveCaptions(captionsRef.current.map((c, n, all) => (n === menu.index ? onItsWords(all, n, captionWords) ?? c : c))) }] : []),
           ],
           [{ label: keys.length > 1 ? `Copy ${keys.length} picked, to paste as texts` : 'Copy, to paste as a text', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) }, paste],
           [
@@ -7690,7 +7955,7 @@ export const VideoEditWindow: React.FC<{
                     words={captionWordTimes(cues[selected], captionSaidWords)}
                     maxCps={maxCps}
                     roomUntil={captions[selected + 1]?.start ?? total}
-                    onStretch={(end) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, end } : c)))}
+                    onStretch={(end) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, end, placed: true } : c)))}
                     hasNext={selected + 1 < cues.length}
                     key={selected}
                     highlight={captionStyle.highlight}
@@ -7698,13 +7963,10 @@ export const VideoEditWindow: React.FC<{
                     onHighlight={(highlight) => onCaptionStyleChange({ ...captionStyle, highlight })}
                     onText={(text) => saveCaptions(captions.map((c, n) => (n === selected ? { ...c, text } : c)))}
                     onNudge={(edge, frames) => {
-                      const next = dragCaption(captions, selected, edge, frames * FRAME_SECONDS, { total });
+                      const next = trimCaption(captions, selected, edge, captions[selected][edge] + frames / timecodeFps(), total).cues;
                       if (next !== captions) saveCaptions(next);
                     }}
-                    onMerge={() => {
-                      const merged = mergeSubtitles(captions[selected], captions[selected + 1], { maxChars: captionLimits.maxChars || 25, maxLines: captionLimits.maxLines || 1, maxCps });
-                      saveCaptions([...captions.slice(0, selected), merged, ...captions.slice(selected + 2)]);
-                    }}
+                    onMerge={() => captionOps.current.join(selected)}
                     onSplit={() => {
                       const c = captions[selected];
                       if (!c) return;

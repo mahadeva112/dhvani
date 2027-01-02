@@ -73,8 +73,8 @@ export const recutCaptions = (cues: EditedSubtitle[], texts: string[], words: Wo
     const [first, last] = [from[0], from[from.length - 1]];
     // The very same words as one caption had: that caption, untouched.
     if (first.cue === last.cue && tokens(first.cue.text).join(' ') === tokens(piece).join(' ')) return first.cue;
-    const apart = from.find((w) => w.cue.voice || w.cue.awaits);
-    if (apart) throw new Error(`Caption ${numberOf(apart.cue)} ("${apart.cue.text}") ${apart.cue.awaits ? 'is still being timed after a retake: try again in a moment' : 'was moved away from its words by hand: leave it as a caption of its own'}.`);
+    const apart = from.find((w) => w.cue.voice || w.cue.twin);
+    if (apart) throw new Error(`Caption ${numberOf(apart.cue)} ("${apart.cue.text}") ${apart.cue.twin ? 'is half of one word cut in two by hand' : 'was moved away from its words by hand'}: leave it as a caption of its own.`);
     const mixed = from.find((w) => Boolean(w.cue.off) !== Boolean(first.cue.off));
     if (mixed) throw new Error(`"${piece}" joins a caption that is turned off with one that shows (captions ${numberOf(first.cue)} and ${numberOf(mixed.cue)}). Cut it where that changes.`);
     // Words with a look of their own keep it, wherever they come to stand.
@@ -87,7 +87,8 @@ export const recutCaptions = (cues: EditedSubtitle[], texts: string[], words: Wo
     });
     // A piece that ends inside a word said as one ("-सी" on its own) takes its share of it.
     const within = (w: (typeof said)[number], share: number) => w.start + (w.end - w.start) * share;
-    const pinned = (first.cue.pinned && first.index === 0) || (last.cue.pinned && last.ends);
+    // Only a cut inside a word, or an edge the user put there, is off the words' own edges.
+    const placed = a0.k > 0 || b0.end < 1 || (first.cue.placed && first.index === 0) || (last.cue.placed && last.ends);
     return wrapped(
       {
         start: ms(within(first, a0.k)),
@@ -96,7 +97,7 @@ export const recutCaptions = (cues: EditedSubtitle[], texts: string[], words: Wo
         ...ownOf(first.cue),
         ...(looks.length && { words: Object.fromEntries(looks) }),
         ...(last.cue.endHeld && last.ends && { endHeld: true }),
-        ...(pinned && { pinned: true }),
+        ...(placed && { placed: true }),
         ...(from.some((w) => w.estimated) && { estimated: true }),
       },
       piece,
@@ -106,7 +107,7 @@ export const recutCaptions = (cues: EditedSubtitle[], texts: string[], words: Wo
   const old = new Set(cues);
   for (let i = 0; i < made.length - 1; i++) {
     const gap = made[i + 1].start - made[i].end;
-    if (!old.has(made[i]) && gap < CLOSE) made[i] = { ...made[i], end: ms(Math.max(made[i].start + 0.001, made[i + 1].start - 0.001)) };
+    if (!old.has(made[i]) && (gap < 0.001 || (gap < CLOSE && !made[i].placed))) made[i] = { ...made[i], end: ms(Math.max(made[i].start + 0.001, made[i + 1].start - 0.001)) };
   }
   return [...cues.slice(0, a), ...made, ...cues.slice(b + 1)];
 };
@@ -133,59 +134,68 @@ export interface Stretch {
   from: number;
   to: number;
 }
-/** How much of a caption may hang out of its stretch before it is named. */
-const HANGS = 0.05;
+const stretchesOf = (spans: unknown): Stretch[] => {
+  const list = (Array.isArray(spans) ? (spans as Stretch[]) : []).map(({ from, to }) => ({ from: Number(from), to: Number(to) }));
+  if (!list.length) throw new Error('Give spans [{from, to}], in seconds of the timeline.');
+  if (list.some((s) => !(s.to > s.from))) throw new Error('Each of spans needs from and to, to after from.');
+  return list;
+};
 
-/**
- * Which captions `ask` means: by number (indexes), or every one that is
- * mostly inside one of the stretches (spans). `over`: the ones of them that
- * run past the end or start of their stretch, by how much.
- */
-export const captionsMeant = (cues: EditedSubtitle[], ask: { indexes?: unknown; spans?: unknown }): { which: number[]; over: { index: number; seconds: number }[] } => {
+/** Which captions `ask` means: by number (indexes), or every one that is mostly inside one of the stretches (spans). */
+export const captionsMeant = (cues: EditedSubtitle[], ask: { indexes?: unknown; spans?: unknown }): number[] => {
   if (Array.isArray(ask.indexes) && ask.indexes.length) {
     const which = [...new Set(ask.indexes.map(Number))].sort((x, y) => x - y);
     const wrong = which.find((n) => !Number.isInteger(n) || !cues[n - 1]);
     if (wrong !== undefined) throw new Error(`No caption ${wrong}; there are ${cues.length}.`);
-    return { which: which.map((n) => n - 1), over: [] };
+    return which.map((n) => n - 1);
   }
   if (!Array.isArray(ask.spans) || !ask.spans.length) throw new Error('Give indexes (caption numbers) or spans [{from, to}] in seconds of the timeline.');
-  const spans = (ask.spans as Stretch[]).map(({ from, to }) => ({ from: Number(from), to: Number(to) }));
-  if (spans.some((s) => !(s.to > s.from))) throw new Error('Each of spans needs from and to, to after from.');
-  const which: number[] = [];
-  const over: { index: number; seconds: number }[] = [];
-  cues.forEach((cue, i) => {
+  const spans = stretchesOf(ask.spans);
+  return cues.flatMap((cue, i) => {
     const inside = spans.reduce((sum, s) => sum + Math.max(0, Math.min(cue.end, s.to) - Math.max(cue.start, s.from)), 0);
-    const length = cue.end - cue.start;
-    if (inside < length / 2 || inside <= 0) return;
-    which.push(i);
-    if (length - inside > HANGS) over.push({ index: i + 1, seconds: Math.round((length - inside) * 100) / 100 });
+    return inside > 0 && inside >= (cue.end - cue.start) / 2 ? [i] : [];
   });
-  return { which, over };
+};
+
+/** The moments the stretches begin and end: the shot changes. */
+const changesOf = (spans: unknown) => [...new Set(stretchesOf(spans).flatMap(({ from, to }) => [from, to]))].sort((a, b) => a - b);
+/** How long a caption may show past a shot change before it is named. */
+const HANGS = 0.05;
+
+/** The captions, as they are `shown`, that are on the screen over a change of the stretches' shots, and for how long on the side with less of them. */
+export const overChanges = (shown: EditedSubtitle[], spans: unknown): { index: number; seconds: number }[] => {
+  const changes = changesOf(spans);
+  return shown.flatMap((cue, i) => {
+    const seconds = Math.max(0, ...changes.map((t) => Math.min(t - cue.start, cue.end - t)));
+    return seconds > HANGS ? [{ index: i + 1, seconds: Math.round(seconds * 100) / 100 }] : [];
+  });
 };
 
 /** A caption may lose this much to end or begin with its shot, and keeps at least that long: short is better than over a face. */
 const GIVES = 0.5;
 const KEEPS = 0.35;
 /**
- * Captions ended (or begun) at the shot change they hang over: a hair before
- * it, so they never flash on the next picture, and none of them runs on over
- * the silence into it. One that would become too short to read stays as it was.
+ * Captions that end and begin with the stretches' shots, those on either side
+ * of them too: each ends a hair before the change it hangs over, or begins at
+ * it, so none flashes on the other picture, and none waits over the change
+ * for the next one. One that would become too short to read stays as it was.
  */
-export const trimmedToSpans = (cues: EditedSubtitle[], which: number[], spans: unknown): EditedSubtitle[] => {
-  const list = (Array.isArray(spans) ? (spans as Stretch[]) : []).map(({ from, to }) => ({ from: Number(from), to: Number(to) }));
-  const set = new Set(which);
-  const share = (c: EditedSubtitle, s: Stretch) => Math.min(c.end, s.to) - Math.max(c.start, s.from);
-  return cues.map((cue, i) => {
-    if (!set.has(i) || !list.length) return cue;
-    const home = list.reduce((best, s) => (share(cue, s) > share(cue, best) ? s : best), list[0]);
-    let { start, end } = cue;
-    if (end > home.to - 0.02 && end - home.to <= GIVES) end = ms(home.to - 0.04);
-    if (start < home.from && home.from - start <= GIVES) start = ms(home.from);
-    const cut = (start !== cue.start || end !== cue.end) && end - start >= KEEPS;
-    const next = cut ? { ...cue, start, end, pinned: true } : cue;
-    // The next one is in another shot: this one does not wait on the screen for it.
-    const leaves = next.end <= home.to && (!cues[i + 1] || cues[i + 1].start > home.to - 0.02);
-    return leaves && !next.endHeld ? { ...next, endHeld: true } : next;
+export const endedWithShots = (cues: EditedSubtitle[], spans: unknown): EditedSubtitle[] => {
+  const changes = changesOf(spans);
+  const cut = cues.map((cue) => {
+    let next = cue;
+    for (const t of changes) {
+      const [before, after] = [t - next.start, next.end - t];
+      if (before <= 0.001 || after <= 0.001) continue;
+      if (after <= before) {
+        if (after <= GIVES && before - 0.04 >= KEEPS) next = { ...next, end: ms(t - 0.04), placed: true, endHeld: true };
+      } else if (before <= GIVES && after >= KEEPS) next = { ...next, start: ms(t), placed: true };
+    }
+    return next;
+  });
+  return cut.map((cue, i) => {
+    const after = cut[i + 1];
+    return after && !cue.endHeld && changes.some((t) => cue.end <= t + 0.001 && after.start > t + 0.02) ? { ...cue, endHeld: true } : cue;
   });
 };
 

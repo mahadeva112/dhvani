@@ -1,8 +1,8 @@
 // The one edge of a clip, or the cut, that is picked on the timeline (as DaVinci Resolve picks an edit point): lit
 // green until something else is pressed, moved a frame at a time by , and . and, a cut, taken out by Delete. Each kind
-// of lane (the dub and sounds, the clips over V1, V1, V1's own sound) says how its own edges move.
+// of lane (the dub and sounds, the clips over V1, V1, V1's own sound, the captions) says how its own edges move.
 
-export type EdgeOwner = 'dub' | 'clip' | 'v1' | 'v1Sound';
+export type EdgeOwner = 'dub' | 'clip' | 'v1' | 'v1Sound' | 'caption';
 export interface EdgePick {
   owner: EdgeOwner;
   /** The part whose end is picked, and the part whose start is: both at a cut that is picked in its middle. */

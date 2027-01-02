@@ -141,7 +141,7 @@ import {
 } from '../services/srtService';
 import { aiSrtOptions, srtStats, type AiSrtAsk } from '../services/aiSubtitles';
 import { cuesForExport, editedSrt, fingerprint, subtitleEditKey } from '../services/subtitleEdits';
-import { captionFaults, captionsMeant, joinCaptions, recutCaptions, splitCaptionAfter, trimmedToSpans, withOwnLook } from '../services/agentCaptions';
+import { captionFaults, captionsMeant, endedWithShots, joinCaptions, overChanges, recutCaptions, splitCaptionAfter, withOwnLook } from '../services/agentCaptions';
 import { reportError } from '../services/errorPopup';
 import { DavinciExportWindow } from './DavinciExportWindow';
 import { davinciInserts, davinciLeftOut } from '../services/davinciExport';
@@ -2599,20 +2599,22 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       return { count: cutAgain.length, ...captionFaults(cutAgain, limits), captions: list(cutAgain), note: 'The same words, timed on the dub; the numbers may have moved.' };
     }
     if (action === 'look') {
+      if (args.trim === true && !(Array.isArray(args.spans) && args.spans.length)) throw new Error('trim needs spans: the stretches between shot changes the captions are to end with.');
       if (args.look === undefined && args.trim !== true) throw new Error('Give look (a place, a size…), or null to take their own look off; or trim true to end them with their shots.');
       // As Video edit shows them: on their words, and held over the silence after them.
       const shown = (c: EditedSubtitle[]) => holdCaptionGaps(fitCaptionsToVoice(c, auto.words), { mode: srtOptions.captionHold ?? 'hold', bridgeSeconds: srtOptions.bridgeSeconds ?? DEFAULT_BRIDGE_SECONDS, gapSeconds: 0 });
       const fitted = args.trim === true ? fitCaptionsToVoice(cues, auto.words) : cues;
-      const { which } = captionsMeant(fitted, args);
-      if (!which.length) return { changed: [], note: 'No caption is there.' };
-      const trimmed = args.trim === true ? trimmedToSpans(fitted, which, args.spans) : fitted;
+      const which = captionsMeant(fitted, args);
+      if (!which.length && args.trim !== true) return { changed: [], note: 'No caption is there.' };
+      const trimmed = args.trim === true ? endedWithShots(fitted, args.spans) : fitted;
       const looked = args.look === undefined ? trimmed : withOwnLook(trimmed, which, args.look);
-      const over = Array.isArray(args.indexes) ? [] : captionsMeant(shown(looked), args).over;
+      const over = Array.isArray(args.spans) && args.spans.length ? overChanges(shown(looked), args.spans) : [];
       save(looked);
       return {
         changed: which.map((i) => i + 1),
-        ...(over.length && { runPastTheirStretch: over, overNote: 'These show on into the next shot (or begin before this one): look there with dhvani_app_frames, and give trim true, or cut them elsewhere.' }),
-        note: 'Only these captions; the others keep the style for all.',
+        ...(args.trim === true && { trimmed: looked.flatMap((c, i) => (c.start !== fitted[i].start || c.end !== fitted[i].end ? [i + 1] : [])) }),
+        ...(over.length && { overAShotChange: over, overNote: `These show on both sides of a change of shot. Look there with dhvani_app_frames; ${args.trim === true ? 'they cannot be trimmed without becoming too short, so cut them elsewhere (split, join or cut).' : 'trim true ends them with their shots.'}` }),
+        note: 'The look is on these captions only; the others keep the style for all.',
       };
     }
     const index = Number(args.index) - 1;
@@ -2630,7 +2632,7 @@ export const ExpressDubWizard: React.FC<ExpressDubWizardProps> = ({
       next = dragCaption(cues, index, zone, dt, { total, words: args.exact === true ? [] : auto.words });
       if (next === cues) throw new Error('It could not move there (a neighbour or the start is in the way).');
       // Set to the moment: it is not put back on its words' edges.
-      if (args.exact === true) next = next.map((c, i) => (i === index && zone !== 'move' ? { ...c, pinned: true, ...(zone === 'end' && { endHeld: true }) } : c));
+      if (args.exact === true) next = next.map((c, i) => (i === index && zone !== 'move' ? { ...c, placed: true, ...(zone === 'end' && { endHeld: true }) } : c));
     } else throw new Error('action is read, cut, join, split, look, move, trim, text or reset.');
     save(next);
     return { captions: list(next).slice(Math.max(0, index - 1), index + 2), note: 'Only the captions changed; the dub stays where it is.' };

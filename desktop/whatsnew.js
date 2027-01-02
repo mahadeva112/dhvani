@@ -5,12 +5,21 @@
  */
 window.WHATS_NEW = [
   {
-    version: '1.7.21',
+    version: '1.7.22',
     changes: [
       'AI apps such as Claude can finish a reel without clicking in the window: captions cut into phrases that mean something, each timed on the dub, in your words exactly.',
       'They see where the shots change and where two people are one over the other, and put the captions there near the upper one, for those shots only.',
       'The laughter and applause of the original can be laid under the dub, as clips you can move or delete.',
       'When an AI app reads a line again, it can put the other lines back where you had them.',
+    ],
+  },
+  {
+    version: '1.7.21',
+    changes: [
+      'Captions in Video edit are trimmed, moved and cut as in DaVinci. An edge goes frame by frame and stays where you put it. Beside it you see how many frames it moved and how long the caption is now.',
+      'Where two captions meet, drag the middle to move the cut, or a little to its side to trim one of them. The edge you press turns green: , and . move it a frame (Shift: 5), and Delete on a cut joins the two.',
+      'A moved caption leaves its place empty and covers what you put it over. Alt + drag makes a copy. With Link on, its dub line and the other captions on that line go along.',
+      'The Blade, S and Ctrl + B cut a caption exactly at the line. One click only picks a caption; a double-click takes the playhead to it. “Back on its words” in the right-click menu undoes a trim, and every trim, move and cut is an Undo step of its own.',
     ],
   },
   {

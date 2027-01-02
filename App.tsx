@@ -5883,8 +5883,10 @@ export default function App() {
    * puts the first of them in the dub at once (Review's Voice and use). A
    * locked line can be retaken: using a take keeps its lock.
    */
-  /** The last take put in the dub: its line, the project just before it went in, and when it has its place and room. */
-  const takePlacedRef = useRef<{ key: string; before: BatchJob; done: Promise<void> } | null>(null);
+  /** The last take put in the dub: its line, and when it has its place and room. */
+  const takePlacedRef = useRef<{ key: string; done: Promise<void> } | null>(null);
+  /** While an AI app retakes lines: the other lines its takes push, as they are pushed (makeRoomForTake). */
+  const pushedRef = useRef<{ jobId: string; retaken: Set<string>; pushed: Pushed } | null>(null);
   const handleVoiceSyncTakes = async (
     unit: SyncUnitReport,
     { direction, phrase, text, count, stability, continuous }: TakeAsk,
@@ -6073,7 +6075,7 @@ export default function App() {
             : placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
         });
         // Whoever asked for the take may wait until it has its room (retake_lines of an AI app).
-        takePlacedRef.current = { key: unit.key, before: now, done: placed.then(() => {}, () => {}) };
+        takePlacedRef.current = { key: unit.key, done: placed.then(() => {}, () => {}) };
       }
       refreshQuota();
       if (voiceError && changedVoice) {
@@ -6308,6 +6310,11 @@ export default function App() {
         room.pushed.length > 0 && `${room.pushed.length === 1 ? 'the next line' : `the next ${room.pushed.length} lines`} up to ${room.later.toFixed(2)} s later${room.pushedByHand > 0 ? `, ${room.pushedByHand} of them placed by hand` : ''}`,
         room.delayed > 0 && `${room.delayed.toFixed(2)} s later, clear of the line before`,
       ].filter(Boolean);
+      const noting = pushedRef.current;
+      if (noting?.jobId === jobId) {
+        const as = { bank: now.syncBank, report: base, sourceSeconds: sourceDuration };
+        notePushed(noting.pushed, { ...as, edits: now.syncEdits ?? {} }, { ...as, edits: room.edits }, noting.retaken);
+      }
       updateJob(jobId, { syncEdits: room.edits, syncReport: measureEdits(base, now.syncBank, room.edits) }, { label: `Line ${n + 1}: made room for the take (${did.join(', ')})` });
       scheduleSyncEditRender(jobId, { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: base, edits: room.edits, sourceDuration, source: now.audioBuffer }, 0);
     }
@@ -8435,12 +8442,14 @@ export default function App() {
             return !live.syncTakesBusy && live.activeId === job.id && live.activeBankId === (now?.syncBank?.bankId ?? null);
           };
           const takesOfKey = (key: string) => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[key]?.takes.length ?? 0;
-          const placesNow = (j = queueRef.current.find((q) => q.id === job.id)) => {
+          const placesNow = () => {
+            const j = queueRef.current.find((q) => q.id === job.id);
             return j?.syncBank && j.syncBaseReport ? { bank: j.syncBank, report: j.syncBaseReport, edits: j.syncEdits ?? {}, sourceSeconds: sourceDurationOf(j) } : null;
           };
           const placesWere = placesNow();
           const taken = new Set(units.map((u) => u.key));
           const pushed: Pushed = new Map();
+          pushedRef.current = { jobId: job.id, retaken: taken, pushed };
           const done: string[] = [];
           const skipped: string[] = [];
           for (const asked of units) {
@@ -8455,14 +8464,14 @@ export default function App() {
             if (takesOfKey(unit.key) > takesBefore) done.push(unit.key);
             else skipped.push(unit.key);
             // Its place and its room come after the voice: the next take, and where the others are now, wait for them.
-            const placing = takePlacedRef.current as { key: string; before: BatchJob; done: Promise<void> } | null;
+            const placing = takePlacedRef.current as { key: string; done: Promise<void> } | null;
+            takePlacedRef.current = null;
             if (placing?.key === unit.key) {
               await placing.done;
               await new Promise((resolve) => setTimeout(resolve, 100));
-              const [then, now] = [placesNow(placing.before), placesNow()];
-              if (then && now) notePushed(pushed, then, now, taken);
             }
           }
+          pushedRef.current = null;
           const lineNumbers = (keys: string[]) =>
             keys.flatMap((key) => {
               const cueIds = units.find((u) => u.key === key)?.cueIds ?? [];

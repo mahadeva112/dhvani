@@ -27,7 +27,12 @@ interface Looked {
   cuts: Promise<number[]>;
   seen: Map<string, ShotSeen>;
   looking: Promise<void> | null;
+  /** Stops the search for cuts when another level or video is asked for. */
+  stop: AbortController;
+  /** When it was last asked for: nobody asking for a while, the looking stops. */
+  asked: number;
 }
+const FORGOTTEN_MS = 90_000;
 const looked = new Map<string, Looked>();
 const soon = <T,>(work: Promise<T>, ms: number): Promise<{ value: T } | null> =>
   Promise.race([work.then((value) => ({ value })), new Promise<null>((done) => setTimeout(() => done(null), Math.max(0, ms)))]);
@@ -42,11 +47,17 @@ export const shots = async (m: AiMore) => {
   if (!(length > 0)) throw new Error('The project\'s video could not be read here.');
   let known = looked.get(job.id);
   if (!known || known.size !== video.size || known.level !== level) {
-    known = { size: video.size, level, cuts: findScenes(video, level), seen: new Map(), looking: null };
-    looked.set(job.id, known);
+    known?.stop.abort();
+    const stop = new AbortController();
+    const fresh: Looked = { size: video.size, level, cuts: findScenes(video, level, { signal: stop.signal }), seen: new Map(), looking: null, stop, asked: Date.now() };
+    known = fresh;
+    looked.set(job.id, fresh);
     // One that failed is tried again the next time it is asked for.
-    known.cuts.catch(() => looked.delete(job.id));
+    fresh.cuts.catch(() => {
+      if (looked.get(job.id) === fresh) looked.delete(job.id);
+    });
   }
+  known.asked = Date.now();
   const mine = known;
   const again = { working: true, next: 'Still looking through the video. Call dhvani_app_shots again with the same arguments; it goes on from here.' };
   const found = await soon(mine.cuts, until - Date.now());
@@ -64,7 +75,9 @@ export const shots = async (m: AiMore) => {
   if (m.args.look !== false) {
     while (list.some((s) => !mine.seen.has(keyOf(s)))) {
       // One look at a time, also when a call before this one is still at it.
-      mine.looking ??= seeShots(video, list.filter((s) => !mine.seen.has(keyOf(s))), frame, (s, seen) => mine.seen.set(keyOf(s as (typeof list)[number]), seen)).finally(() => {
+      const wanted = () => looked.get(job.id) === mine && Date.now() - mine.asked < FORGOTTEN_MS && Boolean(m.now(job.id));
+      if (!wanted()) throw new Error('The project was closed, or its shots were asked for in another way meanwhile. Ask again.');
+      mine.looking ??= seeShots(video, list.filter((s) => !mine.seen.has(keyOf(s))), frame, (s, seen) => mine.seen.set(keyOf(s), seen), wanted).finally(() => {
         mine.looking = null;
       });
       if (!(await soon(mine.looking, until - Date.now()))) return { ...again, shotsLookedAt: list.filter((s) => mine.seen.has(keyOf(s))).length, of: list.length };

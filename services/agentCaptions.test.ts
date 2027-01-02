@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { captionsMeant, joinCaptions, recutCaptions, splitCaptionAfter, trimmedToSpans, withOwnLook } from './agentCaptions.ts';
+import { captionsMeant, endedWithShots, joinCaptions, overChanges, recutCaptions, splitCaptionAfter, withOwnLook } from './agentCaptions.ts';
 import { fitCaptionsToVoice, holdCaptionGaps } from './videoEdit.ts';
 import type { EditedSubtitle } from '../types.ts';
 
@@ -68,13 +68,12 @@ test('Joined and split back, the words and the outer edges are as before', () =>
   assert.throws(() => joinCaptions(cues, words, limits, undefined), /There are 3/);
 });
 
-test('Captions mostly inside a stretch are meant, and those that run out of it are named', () => {
-  const { which, over } = captionsMeant(cues, { spans: [{ from: 0, to: 4 }] });
-  assert.deepEqual(which, [0]);
-  assert.deepEqual(over, [{ index: 1, seconds: 0.45 }]);
-  assert.deepEqual(captionsMeant(cues, { indexes: [3, 1, 3] }).which, [0, 2]);
+test('Captions mostly inside a stretch are meant', () => {
+  assert.deepEqual(captionsMeant(cues, { spans: [{ from: 0, to: 4 }] }), [0]);
+  assert.deepEqual(captionsMeant(cues, { indexes: [3, 1, 3] }), [0, 2]);
   assert.throws(() => captionsMeant(cues, { indexes: [4] }), /No caption 4/);
   assert.throws(() => captionsMeant(cues, {}), /indexes/);
+  assert.throws(() => captionsMeant(cues, { spans: [{ from: 4, to: 4 }] }), /to after from/);
 });
 
 test('A place for some captions leaves the others, and a cut later keeps it', () => {
@@ -93,23 +92,30 @@ test('Words with no measured times are shared out by length, and say so', () => 
   assert.ok(next[0].estimated && next[0].end <= next[1].start);
 });
 
-test('A caption ends and begins with its shot, as it is shown too; one too short to read stays', () => {
+const shownAs = (list: EditedSubtitle[], said: { start: number; end: number }[] = []) => holdCaptionGaps(fitCaptionsToVoice(list, said), { mode: 'hold' });
+
+test('Captions end and begin with the shots, on the screen too; one that would be too short stays and is named', () => {
+  const spans = [{ from: 8.8, to: 10.44 }, { from: 20.3, to: 30.2 }];
   const list: EditedSubtitle[] = [{ start: 9.6, end: 10.9, text: 'a' }, { start: 20, end: 21, text: 'b' }, { start: 24, end: 25, text: 'd' }, { start: 29.9, end: 30.6, text: 'c' }, { start: 33, end: 34, text: 'e' }];
-  const next = trimmedToSpans(list, [0, 1, 2, 3], [{ from: 8.8, to: 10.44 }, { from: 20.3, to: 30.2 }]);
-  assert.deepEqual([next[0].start, next[0].end, next[0].endHeld, next[0].pinned], [9.6, 10.4, true, true]);
-  assert.deepEqual([next[1].start, next[1].end, next[1].endHeld, next[1].pinned], [20.3, 21, undefined, true]);
+  const next = endedWithShots(list, spans);
+  assert.deepEqual([next[0].end, next[0].endHeld, next[0].placed], [10.4, true, true]);
+  assert.deepEqual([next[1].start, next[1].end, next[1].placed], [20.3, 21, true]);
   assert.equal(next[2], list[2]);
-  assert.equal(next[3], list[3]);
+  assert.deepEqual([next[3].start, next[3].end], [30.2, 30.6], 'more of it is after the change: it begins there');
   // Its word goes on to 10.9 and the next caption is far: neither takes it into the next shot.
-  const shown = holdCaptionGaps(fitCaptionsToVoice(next, [{ start: 9.6, end: 10.9 }]), { mode: 'hold' });
-  assert.equal(shown[0].end, 10.4);
+  assert.equal(shownAs(next, [{ start: 9.6, end: 10.9 }])[0].end, 10.4);
+  const short: EditedSubtitle[] = [{ start: 10.2, end: 10.7, text: 'x' }];
+  assert.equal(endedWithShots(short, spans)[0], short[0]);
+  assert.deepEqual(overChanges(short, spans), [{ index: 1, seconds: 0.24 }]);
 });
 
-test('One that ends before the change does not wait over it for the next', () => {
-  const list: EditedSubtitle[] = [{ start: 9, end: 9.7, text: 'a' }, { start: 11, end: 12, text: 'b' }];
-  const next = trimmedToSpans(list, [0], [{ from: 8, to: 10 }]);
-  assert.equal(holdCaptionGaps(next, { mode: 'hold' })[0].end, 9.7);
-  assert.equal(holdCaptionGaps(list, { mode: 'hold' })[0].end, 11);
+test('The captions of the shots beside do not show over the stretch either', () => {
+  const spans = [{ from: 10, to: 20 }];
+  const list: EditedSubtitle[] = [{ start: 9, end: 9.7, text: 'before' }, { start: 11, end: 12, text: 'in' }, { start: 19.8, end: 21, text: 'after' }, { start: 22, end: 23, text: 'far' }];
+  assert.deepEqual(overChanges(shownAs(list), spans).map((o) => o.index), [1, 3], 'held until the next, or begun too soon');
+  const shown = shownAs(endedWithShots(list, spans));
+  assert.deepEqual(shown.map((c) => [c.start, c.end]), [[9, 9.7], [11, 20], [20, 22], [22, 23]]);
+  assert.deepEqual(overChanges(shown, spans), []);
 });
 
 test('Cut again, what was set by hand is kept or the cut is refused, never lost in silence', () => {
