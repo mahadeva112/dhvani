@@ -10309,6 +10309,7 @@ export default function App() {
           onSyncOptionsChange={(projectId, options) => updateJob(projectId, { syncOptions: options })}
           syncSettingsRequest={syncSettingsRequest}
           onFileSelect={handleFilesUpload}
+          onVideoFileBack={(projectId, file) => updateJob(projectId, { file })}
           onLinkFile={handleLinkFile}
           onLoadSampleSession={handleLoadSampleSession}
           targetLanguage={activeJob?.language || selectedLanguage}

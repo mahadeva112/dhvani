@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arrangeV1, heldOnSource, mapTrim, placeOnRuns } from './v1Arrange.ts';
+import { arrangeV1, heldOnSource, mapTrim, placeOnRuns, sentenceParts } from './v1Arrange.ts';
 import { partsOf, spokenSpan } from './syncEditModel.ts';
 import { editEdge, insertMap, liftMap, piecesOf, rippleMap, runsOf, type EdgeEdit } from './v1Runs.ts';
 
@@ -206,4 +206,87 @@ test('the head of V1 rippled away: a line that began before it is heard from the
   assert.deepEqual(more.syncEdits.a.parts.map((p: any) => [p.start, p.from, p.to]), [[0, 2.5, 6]]);
   const back = drag(more, { kind: 'start', at: 0, ripple: true }, -3.5);
   assert.deepEqual([starts(back), back.syncEdits, cues(back)[0]], [{ a: 1, b: 11, c: 21 }, null, ['a', 1, 7]]);
+});
+
+/* A sentence V1 was cut in: the line is there while a part of it is said, and keeps its number. */
+/** Five lines over 30 s; line d (15.1–18.7) is the one cut into. */
+const five = (more = {}) => {
+  const at: [string, number, number][] = [['a', 1, 6], ['b', 7, 10], ['c', 11, 13.5], ['d', 15.1, 18.7], ['e', 20, 26]];
+  return project({ syncBank: { bankId: 'b', sampleRate: rate, float: false, speakerGains: {}, lines: at.map(([k, a, b]) => line(k, a, b - a)) }, syncBaseReport: base(at.map(([k, a, b]) => unit(k, a, b))), ...more });
+};
+const order = (job: any) => job.syncBaseReport.units.map((u: any) => u.key + (u.cutAway ? '×' : '')).join(' ');
+const of = (job: any, key: string) => job.syncReport.units.find((u: any) => u.key === key);
+const then = (job: any, map: any, more = {}) => ({ ...job, ...arrangeV1(job, map, { ...all, ...more }) }) as any;
+
+test('more than half of a sentence deleted: what is left is said, and the line keeps its number, its original and its sync', () => {
+  const ripple = then(five(), rippleMap(14, 17));
+  assert.equal(order(ripple), 'a b c d e');
+  const d = of(ripple, 'd');
+  assert.deepEqual([d.srcStart, d.srcEnd, d.placedStart, d.offset, d.inSync, d.silent, d.late], [14, 15.7, 14, 0, true, false, false]);
+  const gap = then(five(), liftMap(14, 17));
+  assert.equal(order(gap), 'a b c d e');
+  assert.deepEqual([of(gap, 'd').srcStart, of(gap, 'd').srcEnd, of(gap, 'd').offset], [17, 18.7, 0]);
+  // The same from its tail, and after a fresh Sync on V1 as it is now.
+  const tail = then(five(), rippleMap(16, 19));
+  assert.deepEqual([order(tail), of(tail, 'd').srcStart, of(tail, 'd').srcEnd], ['a b c d e', 15.1, 16]);
+  const job = five() as any;
+  const fresh = placeOnRuns({ bank: job.syncBank, base: job.syncBaseReport, edits: null, takes: null }, runsOf(ripple.videoRuns, 30)) as any;
+  assert.deepEqual(fresh.base.units.map((u: any) => [u.key, Boolean(u.cutAway)]), ['a', 'b', 'c', 'd', 'e'].map((k) => [k, false]));
+  // All but a breath of it gone: the line goes with it, last of all.
+  assert.equal(order(then(five(), rippleMap(14, 18.3))), 'a b c e d×');
+});
+
+test('the head of a sentence deleted: it does not change numbers with the line before, nor read as late', () => {
+  const out = then(five(), rippleMap(13.6, 16.2));
+  assert.equal(order(out), 'a b c d e');
+  assert.deepEqual([of(out, 'd').srcStart, of(out, 'd').offset, of(out, 'd').late], [13.6, 0, false]);
+  // By its edge, closed up: the line stays whole, and behind the one before it.
+  const cut = five({ videoTrim: { start: 0, end: 30, splits: [14] } });
+  assert.equal(order(drag(cut, { kind: 'start', at: 14, ripple: true }, 2.7)), 'a b c d e');
+});
+
+test('a stretch taken out of the middle of a sentence leaves one sentence', () => {
+  const out = then(five(), rippleMap(21, 22));
+  assert.deepEqual([order(out), of(out, 'e').srcStart, of(out, 'e').srcEnd, of(out, 'e').offset], ['a b c d e', 20, 25, 0]);
+  assert.deepEqual(sentenceParts(of(out, 'e'), out.videoRuns, 30), [{ start: 20, from: 20, to: 21 }, { start: 21, from: 22, to: 26 }]);
+  assert.deepEqual(sentenceParts(of(out, 'a'), out.videoRuns, 30), [{ start: 1, from: 1, to: 6 }]);
+});
+
+test('a line cut before goes on with what is left of it: cut again, moved, its gap closed, and brought back whole', () => {
+  const once = then(five(), rippleMap(14, 17));
+  const twice = then(once, rippleMap(14.8, 15.2), { length: 27 });
+  assert.deepEqual([order(twice), of(twice, 'd').srcStart, of(twice, 'd').srcEnd], ['a b c d e', 14, 15.3]);
+  // Its two halves apart, then together again: both parts of the dub come along, and the sentence is one.
+  const apart = then(five(), liftMap(22, 24));
+  const closed = then(apart, rippleMap(22, 24));
+  assert.deepEqual([of(closed, 'e').srcStart, of(closed, 'e').srcEnd], [20, 24]);
+  assert.deepEqual(closed.syncEdits.e.parts.map((p: any) => [p.start, p.from, p.to]), [[20, 0, 2], [22, 4, 6]]);
+  // The line before it trimmed by its edge: what is left of d goes along with its own piece.
+  const edge = drag(once, { kind: 'end', at: 0, ripple: true }, -1);
+  assert.deepEqual([order(edge), of(edge, 'd').srcStart, of(edge, 'd').placedStart], ['a b c d e', 13, 13]);
+  const back = drag(once, { kind: 'start', at: 14, ripple: true }, -3);
+  assert.deepEqual([order(back), of(back, 'd').srcStart, of(back, 'd').srcEnd, back.syncEdits], ['a b c d e', 15.1, 18.7, null]);
+});
+
+test('a caption that went with its half of a cut sentence waits for it, whatever else is trimmed', () => {
+  const captioned = five({ subtitleEdits: { [captions]: { basis: 'x', cues: [{ start: 15.1, end: 16.9, text: 'd1' }, { start: 17, end: 18.7, text: 'd2' }] } } });
+  const once = then(captioned, rippleMap(14, 17));
+  assert.deepEqual(cues(once), [['d2', 14, 15.7]]);
+  const other = drag(once, { kind: 'end', at: 14 }, -1);
+  assert.deepEqual(cues(other), [['d2', 14, 15.7]]);
+  assert.deepEqual(cues(drag(once, { kind: 'start', at: 14, ripple: true }, -3)), [['d1', 15.1, 16.9], ['d2', 17, 18.7]]);
+});
+
+test('Link off: half a sentence deleted changes no number and leaves the dub where it was', () => {
+  const out = then(five(), rippleMap(14, 17), { link: false });
+  assert.deepEqual([order(out), starts(out).d, out.syncEdits], ['a b c d e', 15.1, null]);
+  // All of it deleted: its dub is still said between the lines it was between, now and after the next change.
+  for (const map of [rippleMap(14, 19), liftMap(14, 19)]) {
+    const gone = then(five(), map, { link: false });
+    assert.deepEqual([order(gone), starts(gone).d], ['a b c d× e', 15.1]);
+    assert.equal(of(gone, 'd').srcStart, of(gone, 'e').srcStart, 'the line before it is measured to the next one that is there');
+    assert.equal(order(then(gone, liftMap(2, 2.5), { link: false })), 'a b c d× e');
+  }
+  // With it linked the line goes, and is counted last.
+  assert.equal(order(then(five(), rippleMap(14, 19))), 'a b c e d×');
 });

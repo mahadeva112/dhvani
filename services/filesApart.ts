@@ -35,6 +35,11 @@ const idOf = (blob: Blob) => {
   return id;
 };
 
+/** The id a file is on disk by; undefined when it was never saved apart. */
+export const fileIdOf = (blob: Blob) => ids.get(blob);
+/** Says that `copy` is the file on disk by `id`, so a save does not write it a second time. */
+export const isFileById = (copy: Blob, id: string) => void ids.set(copy, id);
+
 /**
  * Parts of a project seen to hold no file, so a save walks only what is new.
  * (One a file was put into afterwards keeps it in the record: saved all the

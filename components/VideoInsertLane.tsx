@@ -104,6 +104,8 @@ import { KeyEaseMenu } from './KeyedRange';
 import { blurBoxFile, solidFile } from '../services/stillFiles';
 import { clockStalled, createFollowState, followClock, seekLanded } from '../services/videoFollow';
 import { noteVideo, videoErrorText } from '../services/videoWatch';
+import { getKeptCopy } from '../services/storageService';
+import { useOpenAgain } from './useOpenAgain';
 import { revive } from '../services/mediaRevive';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
@@ -2492,6 +2494,19 @@ const useObjectUrl = (file: File) => {
   return url;
 };
 
+/** The same for a video, and a way to open it from the copy the project keeps when its own file can no longer be read. */
+const useVideoUrl = (file: File) => {
+  const [kept, setKept] = useState<{ of: File; copy: File } | null>(null);
+  const url = useObjectUrl(kept?.of === file ? kept.copy : file);
+  const reopen = async () => {
+    if (kept?.of === file) return false;
+    const copy = await getKeptCopy(file).catch(() => null);
+    if (copy) setKept({ of: file, copy });
+    return copy !== null;
+  };
+  return { url, reopen };
+};
+
 /**
  * A blur box: what is under it blurred, inside its box, moving with its
  * position keyframes and fading with its opacity and fades (as the MP4 draws it).
@@ -2718,9 +2733,10 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
 
 /** One clip's picture over the frame: fitted, cropped, zoomed, turned, moved, and faded as the clock goes. */
 const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
-  const url = useObjectUrl(layer.file);
+  const { url, reopen } = useVideoUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const opening = useOpenAgain(url, { load: () => video.current?.load(), reopen });
   // The video plays hidden; what is seen is its frames on a canvas (components/useFrameCanvas.ts), each styled the same.
   // While the graphics card draws the looks, a clip's own frames go through it; one with effects of its own is coloured by the page's filter, which comes near.
   const grade = useContext(GradeContext);
@@ -2830,6 +2846,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
         disablePictureInPicture
         onLoadedMetadata={(e) => {
           const v = e.currentTarget;
+          if (opening.opened()) noteVideo('a clip on a track', url, 'it was opened again and plays', v);
           v.muted = true;
           if (v.videoWidth) setSize({ w: v.videoWidth, h: v.videoHeight });
           follow(clock.getLiveTime?.() ?? clock.currentTime);
@@ -2842,6 +2859,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget);
           // It had opened, and a jump in it failed: opened again, it comes back to the clock by itself.
           if (revive(e.currentTarget)) followState.current = createFollowState();
+          else opening.failed();
         }}
         className="clip-video invisible block max-w-none"
         style={place}
