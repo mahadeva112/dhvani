@@ -140,7 +140,7 @@ import { useLightAuto, useLightClips, useLightCopy, useLightPlay, useLightPool, 
 import { setLightAuto, setLightPlay } from '../services/lightCopiesApp';
 import { ShotsCard, useReframer, useShotFinder, useTextTracker } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
-import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, captionZoneAt, clampTrim, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type CaptionZone, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
+import { DEFAULT_VIDEO_MIX, insertFileTime, insertFrom, insertLength, shiftKeys, insertSpeed, mediaName, type TransitionKind, mediaKey, captionIndexAt, captionWordTimes, holdCaptionGaps, DEFAULT_BRIDGE_SECONDS, type CaptionHold, fitCaptionsToVoice, captionsOutsideTrim, clampTrim, isTrimmed, isMoved, hasKeys, transformAt, MIN_TRIM_SECONDS, thumbTimes, insertTrack, videoInsertEnd, type ClipTransform, type ClipKeys, type MediaItem, type VideoInsert, type VideoMix, type VideoTracks, type VideoTrim } from '../services/videoEdit';
 import { PopupMenu, useVideoInsertLanes, VideoInsertPicture, type MenuItem } from './VideoInsertLane';
 import { MOTION_LABEL, PLACEMENT_LABEL, TITLE_ANIM_LABEL } from '../services/visualDirector';
 import type { ClipLook } from '../services/videoEdit';
@@ -168,6 +168,7 @@ import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { BatchJob, EditedSubtitle, TimelineNote } from '../types';
 import { subtitleStats, type WordTime } from '../services/subtitleEdits';
+import { joinTexts, MIN_TEXT, moveText, rollTexts, textMeeting, trimText } from '../services/textEdit';
 import { captionGripAt, captionsMeet, joinCaptions, moveCaptions, onItsWords, pickedAgain, rollCaptions, splitCaptionAt, trimCaption, type CaptionGrip } from '../services/captionEdit';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
@@ -490,6 +491,27 @@ interface CaptionTold {
   told: TrimTold;
   at: number | null;
   reach: { from: number; to: number } | null;
+}
+/** A text held on its lane. */
+interface TextDrag {
+  lane: HTMLElement;
+  id: string;
+  grip: CaptionGrip;
+  t0: number;
+  x0: number;
+  y0: number;
+  moved: boolean;
+  marks: SnapMark[];
+  /** The other text of the cut held, for its middle. */
+  mate: string | null;
+  /** The copy's id, with Alt. */
+  copy: string | null;
+  /** Whether it may go from T1 to T2 and back. */
+  lifts: boolean;
+  next: TextItem[] | null;
+  covered: number;
+  /** Which of `next` is picked when it is let go. */
+  pick: string;
 }
 const CAPTION_CURSOR: Record<CaptionGrip, string> = { move: '', start: TRIM_START_CURSOR, end: TRIM_END_CURSOR, rollStart: ROLL_CURSOR, rollEnd: ROLL_CURSOR };
 
@@ -1192,9 +1214,11 @@ export const VideoEditWindow: React.FC<{
   );
   const textsRef = useRef(texts);
   textsRef.current = texts;
-  const textDraftRef = useRef<TextItem[] | null>(null);
-  textDraftRef.current = textDraft;
-  const textDrag = useRef<{ id: string; zone: CaptionZone; t0: number; x0: number; y0: number; behind: boolean; moved: boolean } | null>(null);
+  const textDrag = useRef<TextDrag | null>(null);
+  /** What a text's drag tells beside the pointer and on its lane, while it lasts. */
+  const [textTold, setTextTold] = useState<(CaptionTold & { id: string }) | null>(null);
+  /** The press before this one on a text, for a double-click: the lane holds the pointer, so the page sees none. */
+  const textPress = useRef({ id: '', at: 0 });
   /** A text being dragged up or down between T1 and T2: how far, in px, and where it would land. */
   const [textLift, setTextLift] = useState<{ id: string; dy: number; behind: boolean } | null>(null);
   const onTextDrag = (id: string, seenX: number, seenY: number, done: boolean) => {
@@ -2038,9 +2062,12 @@ export const VideoEditWindow: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
-      // A caption held by the mouse: no key changes the list under it. Esc puts it back.
-      if (drag.current && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
-        if (e.key === 'Escape') captionDragRef.current.end(false);
+      // A caption or a text held by the mouse: no key changes the list under it. Esc puts it back.
+      if ((drag.current || textDrag.current) && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+        if (e.key === 'Escape') {
+          captionDragRef.current.end(false);
+          textDragRef.current.end(false);
+        }
         e.preventDefault();
         e.stopImmediatePropagation();
         return;
@@ -2094,8 +2121,8 @@ export const VideoEditWindow: React.FC<{
       else if (!mod && !e.altKey && !e.shiftKey && !inSource && k === 'd' && (picking === 'clip' || picking === 'caption')) done = editKeys.current.switchPicked();
       else if (group.count() > 1 && e.key === 'Escape') group.clear();
       else if (!mod && e.altKey && !e.shiftKey && k === 'x' && !inSource) rangeKeys.current.clear();
-      // A caption picked: that one, as Resolve cuts what is picked.
-      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && picking === 'caption' && group.onCaption()) done = editKeys.current.split();
+      // A caption or a text picked: that one, as Resolve cuts what is picked.
+      else if (mod && !e.shiftKey && !e.altKey && k === 'b' && (picking === 'text' || (picking === 'caption' && group.onCaption()))) done = editKeys.current.split();
       else if (mod && !e.shiftKey && !e.altKey && k === 'b') {
         // Every track at the playhead, as Resolve's Ctrl + B: the clips over V1, and V1 itself.
         const clipsCut = lane.cutAtPlayhead({ quiet: true });
@@ -3381,10 +3408,171 @@ export const VideoEditWindow: React.FC<{
   captionDragRef.current = captionDrag;
   useEffect(() => {
     // Another window in front, or the lane gone: nothing is held any more, and the keys are everyone's again.
-    const letGo = () => captionDragRef.current.end(false);
+    const letGo = () => {
+      captionDragRef.current.end(false);
+      textDragRef.current.end(false);
+    };
     window.addEventListener('blur', letGo);
     return () => window.removeEventListener('blur', letGo);
   }, []);
+  /** A text held on its lane, as the captions: an edge or a cut by frames, the whole of it in time and, on T1 and T2, up or down. */
+  const textDragNow = {
+    begin: (item: TextItem, grip: CaptionGrip, e: React.PointerEvent<HTMLElement>, lane: Pick<LaneClock, 'timeAt'>) => {
+      const box = e.currentTarget.parentElement;
+      if (!box) return;
+      const list = textsRef.current;
+      const mate = grip === 'rollStart' ? textMeeting(list, item, 'start') : grip === 'rollEnd' ? textMeeting(list, item, 'end') : null;
+      const stays = grip === 'move' ? [item.start, item.end] : [grip === 'start' || grip === 'rollStart' ? item.start : item.end];
+      const marks: SnapMark[] = [{ t: 0, name: 'start' }, { t: playheadRef.current, name: 'playhead' }, ...snapMarks.current()].filter((m) => !stays.some((t) => Math.abs(t - m.t) < 0.002));
+      const copy = grip === 'move' && e.altKey && !item.copy && !item.kinetic ? crypto.randomUUID() : null;
+      textDrag.current = { lane: box, id: item.id, grip, t0: lane.timeAt(e.clientX), x0: e.clientX, y0: e.clientY, moved: false, marks, mate: mate?.id ?? null, copy, lifts: grip === 'move' && !copy && !item.screen && !item.sub2 && !item.copy && !item.kinetic, next: null, covered: 0, pick: item.id };
+      box.setPointerCapture(e.pointerId);
+      box.style.cursor = CAPTION_CURSOR[grip];
+      setSelectedTextId(item.id);
+      setFocus('text');
+      pickEdge(
+        grip === 'start' ? { owner: 'text', left: null, right: item.id }
+          : grip === 'end' ? { owner: 'text', left: item.id, right: null }
+            : grip === 'rollEnd' ? { owner: 'text', left: item.id, right: mate?.id ?? null }
+              : grip === 'rollStart' ? { owner: 'text', left: mate?.id ?? null, right: item.id }
+                : null
+      );
+    },
+    move: (e: React.PointerEvent<HTMLElement>, lane: Pick<LaneClock, 'timeAt'>) => {
+      const d = textDrag.current;
+      if (!d) return;
+      // Let go where nobody heard it.
+      if (!(e.buttons & 1)) return textDragRef.current.end(false);
+      const dy = e.clientY - d.y0;
+      if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX && !(d.lifts && Math.abs(dy) >= DRAG_PX)) return;
+      d.moved = true;
+      const list = textsRef.current;
+      const item = list.find((t) => t.id === d.id);
+      if (!item) return;
+      const fps = timecodeFps();
+      const dt = lane.timeAt(e.clientX) - d.t0;
+      const perPx = Math.abs(lane.timeAt(e.clientX + 1) - lane.timeAt(e.clientX)) || 0.01;
+      // Alt at an edge: no snap for now. On the whole text it makes a copy.
+      const near = (edges: number[]) => (snapRef.current && !(e.altKey && d.grip !== 'move') ? nearestMark(edges, d.marks, SNAP_PX * perPx) : null);
+      if (d.grip === 'move') {
+        // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go.
+        const flip = d.lifts && (item.behind ? dy < -TEXT_LANE_HEIGHT * 0.8 : dy > TEXT_LANE_HEIGHT * 0.8);
+        if (d.lifts) setTextLift(Math.abs(dy) >= DRAG_PX ? { id: d.id, dy, behind: flip ? !item.behind : item.behind } : null);
+        const sideways = Math.abs(e.clientX - d.x0) >= DRAG_PX;
+        const hit = sideways ? near([item.start + dt, item.end + dt]) : null;
+        const by = Math.max(-item.start, Math.min(Math.max(0, length - item.end), !sideways ? 0 : hit ? dt + hit.by : Math.round(dt * fps) / fps));
+        const result = moveText(list, d.id, by, { ...(d.copy && { copy: d.copy }) });
+        // On the other lane only once it is let go: until then it is drawn lifted from its own.
+        d.next = flip ? moveText(result.texts, d.id, 0, { behind: !item.behind }).texts : result.texts;
+        d.covered = result.covered;
+        d.pick = d.copy && Math.abs(by) >= 0.0005 ? d.copy : d.id;
+        setTextDraft(result.texts);
+        setSelectedTextId(d.pick);
+        setTextTold({
+          id: d.pick,
+          told: { x: e.clientX, y: e.clientY, side: 'cut', by, note: result.covered > 0 ? `over ${result.covered === 1 ? 'a whole subtitle: it goes' : `${result.covered} whole subtitles: they go`}` : hit?.mark.name ?? (d.copy ? 'a copy' : null), stuck: result.covered > 0 },
+          at: hit ? hit.mark.t : null,
+          reach: null,
+        });
+        return;
+      }
+      const edge = d.grip === 'start' || d.grip === 'rollStart' ? 'start' : 'end';
+      const was = item[edge];
+      const hit = near([was + dt]);
+      const to = hit ? hit.mark.t : Math.abs(dt * fps) < 0.5 ? was : Math.round((was + dt) * fps) / fps;
+      const mate = d.mate ? list.find((t) => t.id === d.mate) : undefined;
+      const attempt = (t: number) => (mate ? (edge === 'end' ? rollTexts(list, item, mate, t) : rollTexts(list, mate, item, t)) : trimText(list, d.id, edge, t));
+      const { texts: next, at } = attempt(to);
+      const now = next.find((t) => t.id === d.id)!;
+      const short = Math.abs(at - to) > 0.5 / fps;
+      const out = edge === 'end' ? to > at : to < at;
+      const ends = mate ? [attempt(-1e6).at, attempt(1e6).at] : [attempt(edge === 'end' ? 1e6 : -1e6).at, at];
+      d.next = next;
+      setTextDraft(next);
+      setTextTold({
+        id: d.id,
+        told: {
+          x: e.clientX,
+          y: e.clientY,
+          side: mate ? 'cut' : edge,
+          by: at - was,
+          ...(!mate && { length: now.end - now.start }),
+          note: !short ? hit?.mark.name ?? null : mate || !out || textMeeting(list, item, edge) ? 'no shorter than this' : edge === 'start' && at < 0.001 ? 'the timeline starts here' : 'the next subtitle is here',
+          stuck: short,
+        },
+        at: short || hit ? at : null,
+        reach: Math.max(...ends) - Math.min(...ends) > 1e-3 ? { from: Math.min(...ends), to: Math.max(...ends) } : null,
+      });
+    },
+    end: (keep: boolean, now = 0) => {
+      const d = textDrag.current;
+      if (!d) return;
+      textDrag.current = null;
+      d.lane.style.cursor = '';
+      setTextDraft(null);
+      setTextLift(null);
+      setTextTold(null);
+      if (!keep || !d.moved || !d.next || d.next === textsRef.current) {
+        setSelectedTextId(d.id);
+        if (!keep || d.moved) return;
+        const twice = textPress.current.id === d.id && now - textPress.current.at < 400;
+        textPress.current = { id: twice ? '' : d.id, at: now };
+        if (twice && textsRef.current.find((t) => t.id === d.id)?.comp) openInMotion.current(d.id);
+        return;
+      }
+      setSelectedTextId(d.pick);
+      if (d.covered > 0) setEditNote(`${d.covered === 1 ? 'The subtitle' : `${d.covered} subtitles`} under it ${d.covered === 1 ? 'is' : 'are'} gone: Ctrl + Z brings ${d.covered === 1 ? 'it' : 'them'} back.`);
+      onTextsChange([...d.next].sort((a, b) => a.start - b.start));
+    },
+  };
+  const textDragRef = useRef(textDragNow);
+  textDragRef.current = textDragNow;
+  /** A text cut at `t`, its second half picked; says why when it cannot be. */
+  const splitTextAt = useRef((_id: string, _t: number) => {});
+  splitTextAt.current = (id, t) => {
+    const item = textsRef.current.find((x) => x.id === id);
+    if (!item) return;
+    const second = crypto.randomUUID();
+    const halves = splitText(item, t, second);
+    if (!halves) return setEditNote(!textCuts(item) ? 'This text has an animation that runs from its start, so it cannot be cut in two. Drag its edges instead.' : t <= item.start || t >= item.end ? 'Put the playhead inside the picked text to cut it there.' : 'Too close to the edge of the text to cut there.');
+    onTextsChange(textsRef.current.flatMap((x) => (x.id === id ? halves : [x])));
+    setMulti([]);
+    setSelectedTextId(second);
+    setFocus('text');
+  };
+  const joinTextAt = (id: string) => {
+    const next = joinTexts(textsRef.current, id);
+    if (!next) return setEditNote(textsRef.current.find((t) => t.id === id)?.sub2 ? 'The last subtitle has no next one to join.' : 'Only two halves of one cut join: no other half of this text starts where it ends.');
+    setMulti([]);
+    onTextsChange(next);
+  };
+  /** The edge or cut picked on the texts, moved by frames or taken out. */
+  const textEdge = useEdgePick('text', {
+    step: ({ left, right }, frames) => {
+      const list = textsRef.current;
+      const [a, b] = [list.find((t) => t.id === left), list.find((t) => t.id === right)];
+      if ((left && !a) || (right && !b) || textDrag.current) return false;
+      const d = frames / timecodeFps();
+      if (a && b && textMeeting(list, a, 'end')?.id !== b.id) return false;
+      const done = a && b ? rollTexts(list, a, b, b.start + d) : trimText(list, (a ?? b)!.id, a ? 'end' : 'start', (a ? a.end : b!.start) + d);
+      if (done.texts === list) setEditNote(`${a && b ? 'The cut' : a ? 'The end' : 'The start'} cannot go further that way.`);
+      else onTextsChange([...done.texts].sort((x, y) => x.start - y.start));
+      return true;
+    },
+    join: ({ left, right }) => {
+      const a = textsRef.current.find((t) => t.id === left);
+      if (!a || textMeeting(textsRef.current, a, 'end')?.id !== right || textDrag.current) return false;
+      const before = textsRef.current;
+      joinTextAt(a.id);
+      // Nothing stays picked: a second Delete would take the whole text.
+      if (joinTexts(before, a.id)) {
+        setSelectedTextId(null);
+        dubActions.current?.unpick();
+        pickEdge(null);
+      }
+      return true;
+    },
+  });
   /** The edge or cut picked on the captions, moved by frames or taken out. */
   const captionEdge = useEdgePick('caption', {
     step: ({ left, right }, frames) => {
@@ -3458,6 +3646,8 @@ export const VideoEditWindow: React.FC<{
     remove: (id) => {
       onTextsChange(textsRef.current.filter((t) => t.id !== id));
       setSelectedTextId(null);
+      // A second Delete is for nothing: a dub line picked before the text is not what the user sees picked.
+      dubActions.current?.unpick();
       setFocus(null);
     },
   };
@@ -4034,34 +4224,42 @@ export const VideoEditWindow: React.FC<{
       const behindLane = which === 'behind';
       // A copied text's lane (one per language) and a kinetic row move only in time, as Screen text does.
       const screenLane = which === 'screen' || which === 'sub2' || Boolean(copyLane) || kineticRow !== undefined;
+      const onThisLane = (item: TextItem | undefined) =>
+        Boolean(item) &&
+        (kineticRow !== undefined
+          ? item!.kinetic?.row === kineticRow
+          : copyLane
+            ? Boolean(item!.copy) && copyLaneOf(item!.copy!) === copyLane
+            : which === 'sub2'
+              ? Boolean(item!.sub2)
+              : which === 'screen'
+                ? Boolean(item!.screen)
+                : !item!.screen && !item!.sub2 && !item!.copy && !item!.kinetic && item!.behind === behindLane);
+      const gripOf = (item: TextItem, x: number, width: number) => captionGripAt(x, width, { before: Boolean(textMeeting(textsRef.current, item, 'start')), after: Boolean(textMeeting(textsRef.current, item, 'end')) });
       return (
       <div
-        className="absolute inset-0"
+        className="absolute inset-0 touch-none"
+        onPointerMove={(e) => textDragRef.current.move(e, { timeAt })}
+        onPointerUp={(e) => textDragRef.current.end(true, e.timeStamp)}
+        onPointerCancel={() => textDragRef.current.end(false)}
+        onLostPointerCapture={() => textDragRef.current.end(false)}
         onContextMenu={(e) => {
           e.preventDefault();
           openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'texts', lane: which, ...(copyLane ? { copy: copyLane } : {}) });
         }}
       >
         {textsNow.map((item) => {
-          const here =
-            kineticRow !== undefined
-              ? item.kinetic?.row === kineticRow
-              : copyLane
-                ? Boolean(item.copy) && copyLaneOf(item.copy!) === copyLane
-                : which === 'sub2'
-                  ? Boolean(item.sub2)
-                : which === 'screen'
-                  ? Boolean(item.screen)
-                  : !item.screen && !item.sub2 && !item.copy && !item.kinetic && item.behind === behindLane;
-          if (!here || !onScreen(item.start, item.end)) return null;
+          if (!onThisLane(item) || !onScreen(item.start, item.end)) return null;
           const lift = textLift?.id === item.id ? textLift : null;
+          const light = litSide(textEdge, 'text', item.id);
           return (
             <div
               key={item.id}
               role="button"
               data-blade={textCuts(item) ? '' : undefined}
+              data-text-box=""
               tabIndex={-1}
-              title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it · drag an edge to change when it shows · click to edit it${item.comp ? ' · double-click to open it in Motion' : ''}\n${
+              title={`${formatCaptionTime(item.start)} – ${formatCaptionTime(item.end)}\n${item.text}\n\nDrag to move it${item.copy || item.kinetic ? '' : ', Alt + drag for a copy'} · drag an edge to trim it, the middle of a cut to move the cut · click to edit it${item.comp ? ' · double-click to open it in Motion' : ''}\n${
                 copyLane ? `Copies ${item.copy?.graphic ? '' : 'the animation of '}"${item.copy?.from.replace(/\n/g, ' / ')}"${item.copy?.ref ? ` (${item.copy.ref})` : ''}${item.copy?.auto ? ' · Automatic words' : ''}` : screenLane ? 'Replaces words on the video (Screen page)' : behindLane ? 'Drag it up to T1 to bring it in front of the person' : 'Drag it down to T2 to put it behind the person'
               }`}
               onContextMenu={(e) => {
@@ -4069,18 +4267,12 @@ export const VideoEditWindow: React.FC<{
                 e.stopPropagation();
                 openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'text', id: item.id });
               }}
-              onDoubleClick={item.comp ? () => openInMotion.current(item.id) : undefined}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.stopPropagation();
                 if (blade) {
                   // The Blade cuts a text too: one half keeps its way in, the other its way out.
-                  const id = crypto.randomUUID();
-                  const halves = splitText(item, bladeT.current ?? timeAt(e.clientX), id);
-                  if (!halves) return setEditNote(textCuts(item) ? 'Too close to the edge of the text to cut there.' : 'This text has an animation that runs from its start, so it cannot be cut in two. Drag its edges instead.');
-                  onTextsChange(textsRef.current.flatMap((t) => (t.id === item.id ? halves : [t])));
-                  setSelectedTextId(id);
-                  setFocus('text');
+                  splitTextAt.current(item.id, bladeT.current ?? timeAt(e.clientX));
                   return;
                 }
                 if (e.ctrlKey || e.metaKey) {
@@ -4088,60 +4280,20 @@ export const VideoEditWindow: React.FC<{
                   return;
                 }
                 const box = e.currentTarget.getBoundingClientRect();
-                const zone = captionZoneAt(e.clientX - box.left, box.width);
-                if (zone === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`t:${item.id}`, e, { timeAt, windowSeconds })) return;
-                textDrag.current = { id: item.id, zone, t0: timeAt(e.clientX), x0: e.clientX, y0: e.clientY, behind: item.behind, moved: false };
-                e.currentTarget.setPointerCapture(e.pointerId);
+                const grip = gripOf(item, e.clientX - box.left, box.width);
+                if (grip === 'move' && !e.altKey && !e.shiftKey && groupApi.current.grab(`t:${item.id}`, e, { timeAt, windowSeconds })) return;
+                // As the project has it: the one drawn may be a draft's.
+                const saved = textsRef.current.find((t) => t.id === item.id);
+                if (saved) textDragRef.current.begin(saved, grip, e, { timeAt });
               }}
               onPointerMove={(e) => {
-                const d = textDrag.current;
-                if (!d) return;
-                const dy = e.clientY - d.y0;
-                if (!d.moved && Math.abs(e.clientX - d.x0) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
-                d.moved = true;
-                // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go. Screen text stays on its own lane.
-                if (d.zone === 'move' && !screenLane) {
-                  const flip = d.behind ? dy < -TEXT_LANE_HEIGHT * 0.8 : dy > TEXT_LANE_HEIGHT * 0.8;
-                  setTextLift(Math.abs(dy) >= DRAG_PX ? { id: d.id, dy, behind: flip ? !d.behind : d.behind } : null);
-                }
-                const dt = timeAt(e.clientX) - d.t0;
-                // An edge lands on the playhead, V1's end, a caption… near it, as a clip's does (Alt: no snap). Nothing holds it at the timeline's end.
-                const own = textsRef.current.find((t) => t.id === d.id);
-                const lane = e.currentTarget.parentElement?.getBoundingClientRect().width || 1;
-                const edgeTo = (at: number) => {
-                  const marks = e.altKey ? null : v1EdgeMarks.current();
-                  const near = marks && nearestMark([at + dt], marks.filter((m) => Math.abs(m.t - at) > 1e-3 && (!own || (Math.abs(m.t - own.start) > 1e-3 && Math.abs(m.t - own.end) > 1e-3))), (SNAP_PX / lane) * windowSeconds);
-                  return at + dt + (near?.by ?? 0);
-                };
-                setTextDraft(
-                  textsRef.current.map((t) => {
-                    if (t.id !== d.id) return t;
-                    const len = t.end - t.start;
-                    if (d.zone === 'start') return textFrom(t, Math.max(0, Math.min(t.end - 0.2, edgeTo(t.start))));
-                    if (d.zone === 'end') return { ...t, end: Math.max(t.start + 0.2, edgeTo(t.end)) };
-                    const start = Math.max(0, Math.min(length - len, t.start + dt));
-                    return { ...textFrom(t, start), end: start + len };
-                  })
-                );
+                // The cursor says what a press there would do; the lane's own while one is held, the Blade's with the Blade.
+                if (blade || textDrag.current) return;
+                const box = e.currentTarget.getBoundingClientRect();
+                e.currentTarget.style.cursor = CAPTION_CURSOR[gripOf(item, e.clientX - box.left, box.width)];
               }}
-              onPointerUp={() => {
-                const d = textDrag.current;
-                textDrag.current = null;
-                if (!d) return;
-                const landed = textLift?.id === d.id ? textLift.behind : d.behind;
-                setTextLift(null);
-                const draft = textDraftRef.current;
-                setTextDraft(null);
-                setSelectedTextId(d.id);
-                setFocus('text');
-                if (!d.moved) return;
-                const next = (draft ?? textsRef.current).map((t) => (t.id === d.id && t.behind !== landed ? { ...t, behind: landed } : t));
-                onTextsChange([...next].sort((a, b) => a.start - b.start));
-              }}
-              onPointerCancel={() => {
-                textDrag.current = null;
-                setTextDraft(null);
-                setTextLift(null);
+              onPointerLeave={(e) => {
+                e.currentTarget.style.cursor = '';
               }}
               className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-default touch-none select-none ${behindLane ? 'border-dashed' : ''} ${
                 lift && lift.behind !== item.behind
@@ -4156,15 +4308,23 @@ export const VideoEditWindow: React.FC<{
               }`}
               style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%`, transform: lift ? `translateY(${lift.dy}px)` : undefined }}
             >
-              <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" style={{ cursor: TRIM_START_CURSOR }} />
+              <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" />
               {lift && lift.behind !== item.behind && <span className="mr-1 font-semibold">{lift.behind ? '→ T2 · behind the person ·' : '→ T1 · in front ·'}</span>}
               {item.title !== 'none' && <span className="mr-1 opacity-70">{TEXT_TITLES.find((d) => d.id === item.title)?.label} ·</span>}
               {item.icon && <IconMark icon={item.icon} className="inline-block w-3 h-3 mr-1 align-[-2px]" />}
               {item.text.replace(/\n/g, ' ') || 'Empty'}
-              <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" style={{ cursor: TRIM_END_CURSOR }} />
+              <span aria-hidden="true" className="absolute right-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" />
+              {light && <EdgeLight side={light} />}
+              {textTold?.id === item.id && <TrimTip {...textTold.told} />}
             </div>
           );
         })}
+        {textTold && onThisLane(textsNow.find((t) => t.id === textTold.id)) && (
+          <>
+            {textTold.reach && <TrimReach className="top-1 bottom-1" style={{ left: `${pct(textTold.reach.from)}%`, width: `${pct(textTold.reach.to) - pct(textTold.reach.from)}%` }} />}
+            {textTold.at !== null && <span aria-hidden="true" className={`absolute inset-y-0 z-20 w-px pointer-events-none ${textTold.told.stuck ? 'bg-rose-500' : 'bg-cyan-300'}`} style={{ left: `${pct(textTold.at)}%` }} />}
+          </>
+        )}
         {/* Say it: the draft, over the text it changes or on its own; it takes no clicks, as it is not in the project yet */}
         {which === 'front' && !copyLane && kineticRow === undefined && sayDraft && onScreen(sayDraft.start, sayDraft.end) && (
           <div
@@ -4594,7 +4754,7 @@ export const VideoEditWindow: React.FC<{
     ];
     // The lanes read the texts' drag handlers through refs; these say when they are drawn again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieces, gaps, ownOnV1, insertLane.dest, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked, captionEdge, captionTold, captionsLinked]);
+  }, [pieces, gaps, ownOnV1, insertLane.dest, inPieces, v1CutTimes, cutFx, looks, v1, renders.now, gapPickNow, thumbs, duration, videoSize, laneView, cues, active, picked, video.name, total, length, trimNow.start, trimNow.end, trimmed, v1CutKey, v1Pick, focus, textsNow, selectedTextId, frame, textLift, anyBehind, anyScreen, personOn, personSpans, personChecks, looks, selectedLookId, v1, v1Keys, captionStyle, blade, groupIds, groupShift, holdWith, v1Off, captionsOff, toggleCaptionsTrack, allGraphics, copyG.graphic, copyG.part?.id, copyG.lang, copyPage, openCopies, sayDraft, storyOpen, chatTexts, chatPicked, captionEdge, captionTold, captionsLinked, textEdge, textTold]);
 
   // On the page's own layer, above the app's header, whatever the Dub step sits in.
   // The caption picked; else the one being said; else the next one after the playhead (or the last).
@@ -4674,6 +4834,7 @@ export const VideoEditWindow: React.FC<{
   // What the picked thing is: the keys act on it, as Resolve's do on the clip picked.
   const dubPicked = focus === 'audio' && dubLine !== null;
   const captionPicked = focus === 'caption' && picked >= 0 && picked < captions.length;
+  const textPicked = focus === 'text' && selectedTextId && texts.some((t) => t.id === selectedTextId) ? selectedTextId : null;
   editKeys.current = {
     swap: (way) => {
       if (focus === 'main' && v1PickNow && swapV1(way)) return;
@@ -4690,8 +4851,8 @@ export const VideoEditWindow: React.FC<{
       const at = clock.getLiveTime?.() ?? clock.currentTime;
       const text = focus === 'text' ? textsRef.current.find((x) => x.id === selectedTextId) : undefined;
       if (text) {
-        if (at < text.start + 0.1 || at > text.end - 0.1) return setEditNote('Put the playhead inside the picked text.');
-        return onTextsChange(textsRef.current.map((x) => (x.id === text.id ? { ...x, ...(edge === 'start' ? { start: msOf(at) } : { end: msOf(at) }) } : x)).sort((a, b) => a.start - b.start));
+        if (at < text.start + MIN_TEXT || at > text.end - MIN_TEXT) return setEditNote('Put the playhead inside the picked text.');
+        return onTextsChange([...trimText(textsRef.current, text.id, edge, at).texts].sort((a, b) => a.start - b.start));
       }
       const cue = focus === 'caption' ? captionsRef.current[picked] : undefined;
       if (cue) {
@@ -4716,6 +4877,7 @@ export const VideoEditWindow: React.FC<{
     split: () => {
       if (dubPicked) dubActions.current?.split();
       else if (focus === 'clip' && insertLane.picked) insertLane.splitPicked();
+      else if (textPicked) splitTextAt.current(textPicked, clock.getLiveTime?.() ?? clock.currentTime);
       else if (v1Ops.current.picked) {
         if (!v1Ops.current.split(clock.getLiveTime?.() ?? clock.currentTime)) setEditNote('Put the playhead inside V1, away from a cut, to cut it there.');
       }
@@ -4731,6 +4893,7 @@ export const VideoEditWindow: React.FC<{
     join: () => {
       if (dubPicked) dubActions.current?.join();
       else if (focus === 'clip' && insertLane.picked) insertLane.joinPicked();
+      else if (textPicked) joinTextAt(textPicked);
       else if (v1Ops.current.picked) v1Ops.current.join();
       else if (captionPicked) captionOps.current.join(picked);
       else return false;
@@ -5298,6 +5461,10 @@ export const VideoEditWindow: React.FC<{
             { label: 'Cut', icon: Scissors, shortcut: 'Ctrl X', on: () => cutKeys(keys) },
             { label: 'Copy', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) },
             paste,
+          ],
+          [
+            { label: 'Split here', icon: Scissors, on: () => splitTextAt.current(item.id, onFrame(menu.t)), disabled: !textCuts(item) || menu.t < item.start + MIN_TEXT || menu.t > item.end - MIN_TEXT },
+            { label: item.sub2 ? 'Join with the next' : 'Join with its other half', icon: Merge, on: () => joinTextAt(item.id), disabled: !joinTexts(textsRef.current, item.id) },
           ],
           ...(item.sub2 ? [[{ label: 'This look on every second subtitle', icon: Palette, on: () => sub2Look(item) }]] : []),
           ...(item.screen || item.sub2 || item.copy
