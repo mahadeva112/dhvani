@@ -145,7 +145,8 @@ test('insertPlan: a clip with every effect becomes one chain of filters ffmpeg k
   const plan = insertPlan(clip, { start: 0, end: 10, frame: { width: 1080, height: 1920 }, fps: 30 });
   const chain = plan.filters.join(',');
   assert.match(chain, /setpts='\(if\(/);
-  assert.match(chain, /geq=r=/);
+  assert.match(chain, /colorchannelmixer=rr=/);
+  assert.doesNotMatch(chain, /geq/);
   assert.match(chain, /perspective=/);
   assert.match(chain, /rgbashift=/);
   assert.match(chain, /tmix=frames=\d/);

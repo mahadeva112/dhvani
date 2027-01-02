@@ -142,7 +142,7 @@ export const grainScale = (size) => 1 + 2 * (size ?? 0);
 
 let chains = 0;
 /** Glow is worked out on a picture this many times smaller: what is blurred has nothing finer in it. */
-const smaller = (px) => (px >= 24 ? 8 : px >= 10 ? 4 : px >= 4 ? 2 : 1);
+const smaller = (px) => (px >= 24 ? 8 : px >= 8 ? 4 : px >= 4 ? 2 : 1);
 /**
  * Sharpen, a film's glow, grain and vignette as a chain of ffmpeg filters; ''
  * with none. `enable` is a timeline condition, or '' for all of it. `width`

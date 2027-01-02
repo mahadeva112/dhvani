@@ -45,6 +45,7 @@ const SCENES = [
   { name: 'clip, multiplied', put: async (a) => a.clip({ blend: 'multiply' }) },
   { name: 'clip, cropped', put: async (a) => a.clip({ crop: { left: 0.2, right: 0.1, top: 0.15, bottom: 0.25 } }) },
   { name: 'clip, oval mask', put: async (a) => a.clip({ mask: { shape: 'ellipse', x: 0.5, y: 0.5, w: 0.5, h: 0.6, feather: 0.1 } }) },
+  { name: 'clip, crop that moves', put: async (a) => a.clip({ keys: { cropLeft: [{ t: 1, v: 0 }, { t: 2.2, v: 0.4 }], cropBottom: [{ t: 1, v: 0 }, { t: 2.2, v: 0.4 }] } }) },
   { name: 'clip, tilted in depth', put: async (a) => a.clip({ transform: { zoom: 0.7, x: 0, y: 0, rotation: 0, tiltX: 20, tiltY: 30 } }) },
   { name: 'green screen', put: async (a) => a.clip({ chroma: { color: '#00c800', strength: 0.5, spill: 0.5 } }, a.files.green) },
   { name: 'ProRes clip', put: async (a) => a.clip({}, a.files.prores) },

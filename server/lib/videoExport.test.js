@@ -388,9 +388,9 @@ test('insertPlan brings a clip in with a wipe or iris on its alpha, and a slide 
   const frame = { width: 1920, height: 1080 };
   const base = { file: 'i.media', start: 4, end: 9, from: 0, width: 1920, height: 1080 };
   const wipe = insertPlan({ ...base, reveal: { seconds: 0.5, kind: 'wipeLeft' } }, { start: 0, end: 20, frame });
-  const geq = wipe.filters.find((f) => f.startsWith('geq='));
+  const geq = wipe.filters.find((f) => f.includes('geq='));
   assert.ok(geq, 'a wipe masks the alpha');
-  assert.match(geq, /lt\(\(X\+0\),1920\*clip\(T\/0\.5,0,1\)\)/);
+  assert.match(geq, /scale=1920:1:flags=neighbor.*lt\(\(X\+0\),1920\*clip\(T\/0\.5,0,1\)\)/);
   assert.match(geq, /enable='lt\(t,0\.5\)'/);
   const iris = insertPlan({ ...base, reveal: { seconds: 1, kind: 'iris' } }, { start: 0, end: 20, frame });
   assert.ok(iris.filters.some((f) => f.includes('hypot(')));
@@ -535,13 +535,13 @@ test('keyframe eases: ffmpeg expressions follow the same curve as the preview, a
   assert.ok(keyValue([{ t: 0, v: 0, e: 'in' }, { t: 2, v: 1 }], 1, 9) < 0.5, 'ease in starts slow');
   assert.equal(keyValue([{ t: 0, v: 0, e: 'hold' }, { t: 2, v: 1 }], 1.99, 9), 0, 'hold stays until the next keyframe');
   assert.deepEqual(keySettings({ zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 1, v: 2, e: 'nonsense' }], cropLeft: [{ t: 0, v: 0.9 }] }), { zoom: [{ t: 0, v: 1, e: 'inOut' }, { t: 1, v: 2 }], cropLeft: [{ t: 0, v: 0.45 }] });
-  assert.match(cropMask({ cropLeft: [{ t: 0, v: 0 }, { t: 1, v: 0.2 }] }, { left: 0, right: 0.1, top: 0, bottom: 0 }, 0.5), /^geq=r='r\(X,Y\)'.*a='alpha\(X,Y\)\*gte\(X,W\*\(if\(lt\(\(0\.5\+T\)/);
+  assert.match(cropMask({ cropLeft: [{ t: 0, v: 0 }, { t: 1, v: 0.2 }] }, { left: 0, right: 0.1, top: 0, bottom: 0 }, 0.5, 1080, 1920), /scale=1080:1:flags=neighbor.*geq=lum='255\*gte\(X,W\*\(if\(lt\(\(0\.5\+T\)/);
   // A clip with crop keys only goes the keyframed way: whole picture, cleared sides, moved by perspective.
   const plan = insertPlan(
     { id: 'c', start: 0, end: 4, from: 0, duration: 10, width: 1920, height: 1080, crop: { left: 0.1 }, keys: { cropLeft: [{ t: 0, v: 0 }, { t: 2, v: 0.3 }] } },
     { start: 0, end: 4, frame: { width: 1280, height: 720 }, fps: 25 }
   );
-  assert.ok(plan.filters.some((f) => f.startsWith('geq=')), 'crop mask');
+  assert.ok(plan.filters.some((f) => f.includes('geq=lum=')), 'crop mask');
   assert.ok(!plan.filters.some((f) => f.startsWith('crop=')), 'no fixed crop');
   assert.ok(plan.filters.some((f) => f.includes('perspective=')), 'drawn by perspective');
 });

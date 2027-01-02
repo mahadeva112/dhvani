@@ -18,9 +18,10 @@ import { arrangeSound, arrangeVideo, pictureFormat, runSettings } from './arrang
 import { readStreams, runWithProgress, workingEncoders } from './smallerVideo.js';
 import { safeFileName } from './davinciExport.js';
 import { EFFECT_NAME, clearFilter, passMatrix, passSize, throughPage } from './pageEffects.js';
+import { colourOut, movingMask, sidesMask, stillMask } from './quickMask.js';
 import { graph709, leaves709, matrixOf, tellsMatrix, to709 } from './colourMatrix.js';
 import { clipLook, keyValue, layerPlacement, visiblePart } from './clipPlacement.js';
-import { blurFrames, chromaGeq, chromaMatrix, cleanChroma, cleanRamp, glitchFilters, rampSetpts, rampSource, rampSteps, tiltExpr, TILT_DEPTH, windowMask } from './clipFx.js';
+import { blurFrames, chromaMatrix, cleanChroma, cleanRamp, glitchFilters, rampSetpts, rampSource, rampSteps, tiltExpr, TILT_DEPTH, windowMask } from './clipFx.js';
 
 export { keyValue };
 
@@ -278,17 +279,16 @@ export const keyExpr = (list, T, fallback) => {
 
 /**
  * Keyed crop on a picture stretched to the frame (`width` × `height`): its
- * cut sides made clear, frame by frame (geq's T is the filter's time, `from0`
+ * cut sides made clear, frame by frame (the sum's T is the filter's time, `from0`
  * seconds after the keyframes' clock's 0 here). `base` is the plain crop.
  */
-export const cropMask = (keys, base, from0) => {
+export const cropMask = (keys, base, from0, width, height) => {
   const T = `(${num(from0, 4)}+T)`;
   const L = keyExpr(keys?.cropLeft, T, base.left);
   const R = keyExpr(keys?.cropRight, T, base.right);
   const Tp = keyExpr(keys?.cropTop, T, base.top);
   const B = keyExpr(keys?.cropBottom, T, base.bottom);
-  const inside = `gte(X,W*(${L}))*lt(X,W*(1-(${R})))*gte(Y,H*(${Tp}))*lt(Y,H*(1-(${B})))`;
-  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${inside}'`;
+  return sidesMask({ across: `gte(X,W*(${L}))*lt(X,W*(1-(${R})))`, down: `gte(Y,H*(${Tp}))*lt(Y,H*(1-(${B})))`, width, height });
 };
 
 /**
@@ -384,7 +384,7 @@ export const motionRevealFilters = (kind, R, w, h, fps, frameWidth) => {
     out.push(`perspective=${args}:sense=destination:eval=frame:interpolation=linear`);
     const sigma = Math.max(1, frameWidth * 0.012);
     out.push(`gblur=sigma=${num(sigma, 2)}:enable='lt(t,${at(0.3)})'`, `gblur=sigma=${num(sigma / 2.5, 2)}:enable='between(t,${at(0.3)},${at(0.65)})'`);
-    out.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*min(1,2.5*T/${r})':enable='lt(t,${r})'`);
+    out.push(`fade=t=in:st=0:d=${at(0.4)}:alpha=1`);
     return out;
   }
   // Light leak: L rises to 1 by a third of the way, then falls to 0 at the end.
@@ -398,7 +398,7 @@ export const motionRevealFilters = (kind, R, w, h, fps, frameWidth) => {
 };
 
 /**
- * A wipe or iris as a mask on a layer's alpha (geq), in frame pixels: the
+ * A wipe or iris as a mask on a layer's alpha (quickMask.js), in frame pixels: the
  * piece sits at `x0`,`y0` in a `w`×`h` frame, and `P` is how far in it is.
  * Left, Right, Up (top), Down (bottom): the edge it comes from.
  */
@@ -441,7 +441,7 @@ export const maskSettings = (raw) => {
   return { shape: raw.shape, x: n(raw.x, -0.5, 1.5, 0.5), y: n(raw.y, -0.5, 1.5, 0.5), w: n(raw.w, 0.02, 3, 0.7), h: n(raw.h, 0.02, 3, 0.7), feather: n(raw.feather, 0, 0.5, 0.15), invert: raw.invert === true };
 };
 
-/** A mask on the clip's own frames (W×H of its file), as an alpha geq: the same shape as maskAlpha. */
+/** A mask on the clip's own frames (W×H of its file), on its alpha: the same shape as maskAlpha. */
 export const maskFilter = (m) => {
   const f = num(Math.max(0.001, m.feather), 4);
   const u = `(X+0.5)/W`;
@@ -450,7 +450,7 @@ export const maskFilter = (m) => {
     m.shape === 'ellipse'
       ? `clip((1-hypot((${u}-${num(m.x, 4)})/${num(m.w / 2, 4)},(${v}-${num(m.y, 4)})/${num(m.h / 2, 4)}))/${f},0,1)`
       : `clip(min(1-abs(${u}-${num(m.x, 4)})/${num(m.w / 2, 4)},1-abs(${v}-${num(m.y, 4)})/${num(m.h / 2, 4)})/${f},0,1)`;
-  return `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${m.invert ? `(1-${inside})` : inside}'`;
+  return stillMask(m.invert ? `(1-${inside})` : inside);
 };
 
 /** True for a picture file, read from its first bytes: PNG, JPEG, GIF, BMP or WebP (the clip files are all named .media). */
@@ -742,9 +742,9 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   }
   // A mask on the file's own frames, before it is cut to what lands in the frame (its shares are of the whole picture).
   const mask = clip.mask ? maskSettings(clip.mask) : null;
-  if (mask) filters.push('format=rgba', maskFilter(mask));
+  if (mask) filters.push(maskFilter(mask));
   // Green screen: the key colour made clear and its spill greyed, the same matrix the preview's SVG filter runs.
-  if (clip.chroma) filters.push('format=rgba', chromaGeq(chromaMatrix(cleanChroma(clip.chroma))));
+  if (clip.chroma) filters.push(colourOut(chromaMatrix(cleanChroma(clip.chroma))));
   if (clip.grade) filters.push('format=rgba', lookFilter(clip.grade, 0, { fx: false }), ...(clip.grade.fx ? [clearKept(clip.grade.fx, here)] : []));
 
   if (moving) {
@@ -755,7 +755,7 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
       filters.push(`crop=w=iw*${num(1 - left - right, 6)}:h=ih*${num(1 - top - bottom, 6)}:x=iw*${num(left, 6)}:y=ih*${num(top, 6)}:exact=1`);
     }
     filters.push(`scale=${frame.width}:${frame.height}:flags=lanczos`, 'setsar=1', 'format=rgba', `fps=${num(fps, 3)}`);
-    if (cropKeyed) filters.push(cropMask(keys, look.crop, from0));
+    if (cropKeyed) filters.push(cropMask(keys, look.crop, from0, frame.width, frame.height));
     const cropIn = cropKeyed ? null : look.crop;
     filters.push(movingCorners({ keys, base: look.transform, crop: cropIn, w: place.w, h: place.h, width: frame.width, height: frame.height, T: `(${num(from0, 4)}+in/${num(fps, 3)})` }));
   } else {
@@ -817,7 +817,11 @@ export const insertPlan = (clip, { start = 0, end, frame, fps = 30 }) => {
   })();
   if (reveal && revealIn > 0 && from0 === 0) {
     const mask = revealMask(reveal.kind, pieceAt.x, pieceAt.y, frame.width, frame.height, `clip(T/${num(revealIn, 4)},0,1)`);
-    if (mask) filters.push(`geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*${mask}':enable='lt(t,${num(revealIn, 4)})'`);
+    const coming = `enable='lt(t,${num(revealIn, 4)})'`;
+    // Turned, the picture is as large as ffmpeg makes it: then the sum is done on all of it.
+    const turned = !moving && Math.abs(look.transform.rotation % 360) > 0.0001;
+    if (mask && (reveal.kind === 'iris' || turned)) filters.push(movingMask(mask, coming));
+    else if (mask) filters.push(sidesMask({ [/Left|Right/.test(reveal.kind) ? 'across' : 'down']: mask, width: moving ? pieceW + 4 : pieceW, height: moving ? pieceH + 4 : pieceH, enable: coming }));
     filters.push(...motionRevealFilters(reveal.kind, revealIn, pieceW, pieceH, fps, frame.width));
   }
   // Glitch bursts and motion blur, on the layer as drawn (filter time 0 at from0).
@@ -955,7 +959,7 @@ export const mainFxFilters = (fx, at, { input, image = null, base, output, name,
   post.push(`setpts=PTS-STARTPTS+${(fx.madeFile ? shown - EARLY : shown).toFixed(3)}/TB`);
   if (fx.chroma) {
     // The colour taken out, over what is put behind it.
-    out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]format=rgba,${chromaGeq(chromaMatrix(fx.chroma))}[${name}k]`);
+    out.push(`${input}${pre.join(',')},split=2[${name}a][${name}b]`, `[${name}a]drawbox=c=0x${fx.color.slice(1)}:t=fill[${name}c]`, `[${name}b]${colourOut(chromaMatrix(fx.chroma), { opaque: true })}[${name}k]`);
     let behind = `[${name}c]`;
     if (image) {
       out.push(`${image}${matrix ? 'scale=in_color_matrix=bt601,format=gbrp,' : ''}scale=${size.width}:${size.height}:force_original_aspect_ratio=increase,crop=${size.width}:${size.height},setsar=1[${name}i]`, `${behind}[${name}i]overlay=0:0:eof_action=repeat[${name}d]`);
