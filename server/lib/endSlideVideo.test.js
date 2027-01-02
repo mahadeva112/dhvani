@@ -138,9 +138,10 @@ test('MP4s with a slide are made one at a time; stopped, one leaves nothing and 
   first.abort();
   const done = await Promise.allSettled(all);
   assert.deepEqual(done.map((d) => d.status), ['fulfilled', 'rejected', 'rejected', 'fulfilled']);
-  assert.deepEqual(order, ['a', 'd']);
+  // Which of the two comes first is the machine's own: each reads its video before it queues.
+  assert.deepEqual([...order].sort(), ['a', 'd']);
   // Stopped while they waited, they answer before the one that is made.
-  assert.deepEqual(answered.slice(2), ['a', 'd']);
+  assert.deepEqual(answered.slice(2), order);
   assert.deepEqual(['a', 'b', 'c', 'd'].map((n) => fs.existsSync(at(`line-${n}.mp4`))), [true, false, false, true]);
   // Stopped while it is made.
   const stop = new AbortController();
