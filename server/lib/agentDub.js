@@ -759,6 +759,7 @@ const runDub = async (job, { api }) => {
       const stop = new AbortController();
       writing.set(job.id, stop);
       try {
+        checkCancelled(job);
         const { made, why } = await makeWithEndSlide({
           video: plan.file, audio: job.files.audio, out, language: plan.targetLanguage, cues: job.translated, report: synced.report,
           signal: stop.signal, onProgress: (share) => (job.percent = Math.max(job.percent, Math.round(91 + share * 8))),

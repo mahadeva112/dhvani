@@ -97,12 +97,21 @@ export const seenSize = (report) => {
 let line = Promise.resolve();
 /** One after another: two at once take as long, and twice the memory. Stopped before its turn, it is not begun. */
 const inTurn = (work, signal) => {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  let begun = false;
   const mine = line.then(() => {
     signal?.throwIfAborted();
+    begun = true;
     return work();
   });
   line = mine.catch(() => {});
-  return mine;
+  if (!signal) return mine;
+  // Waiting, it says so at once; begun, once ffmpeg has let go of its files.
+  return new Promise((done, no) => {
+    const stop = () => !begun && no(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    mine.then(done, no).finally(() => signal.removeEventListener('abort', stop));
+  });
 };
 
 /** The video with the dub as its sound and the slide over its ending, as MP4. `onProgress`: the share made. */
@@ -150,7 +159,7 @@ const muxNow = async ({ video, audio, out, slide, plan, ending }, { signal, onPr
 /** What a dub whose MP4 was to have the user's slide and has not is told. */
 export const noSlideNote = (why) => ({
   moving: 'The original ends with a moving picture, so your end slide was not put over it. Open the dub to put it on.',
-  said: 'Something is said over the original’s ending, so your end slide was not put over it. Open the dub to put it on.',
+  said: 'The original is talked over to its end, so your end slide was not put there by itself. Open the dub to put it on.',
   hdr: 'This is an HDR video, so your end slide was not put on it here. Open the dub to put it on.',
   failed: 'Your end slide could not be put on this MP4. Open the dub to put it on.',
 })[why] ?? null;

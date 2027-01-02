@@ -376,7 +376,7 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
         ),
       };
     return {
-      says: byHand ? 'You put one there by hand' : found.kind === 'moving' ? (found.said ? 'Something is said over it' : 'Ends with a moving picture') : 'The original has one',
+      says: byHand ? 'You put one there by hand' : found.kind === 'moving' ? (found.said ? 'It is talked over to the end' : 'Ends with a moving picture') : 'The original has one',
       more: go(ending!.start, `${clock(ending!.start)}, ${seconds(long)} long`),
       acts: (
         <button type="button" onClick={() => void work.put()} className={found.kind === 'slide' && !byHand ? lit : quiet}>

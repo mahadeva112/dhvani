@@ -713,7 +713,17 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
 
   /** The MP4s being made, by dub: making one again with an end slide takes minutes, and can be stopped. */
   const writing = new Map();
+  /** Replies false when it was stopped on the way. */
   const writeFiles = async (dub, d, cues) => {
+    const stop = new AbortController();
+    writing.set(dub.id, stop);
+    try {
+      return await writeThem(dub, d, cues, stop);
+    } finally {
+      if (writing.get(dub.id) === stop) writing.delete(dub.id);
+    }
+  };
+  const writeThem = async (dub, d, cues, stop) => {
     const file = fileOf(dub);
     const mix = path.join(dubDir(dub), d.mix.file);
     if (!dub.folder || !fs.existsSync(dub.folder)) {
@@ -730,8 +740,8 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     if (kinds.has('srt')) await put(dub, 'srt', '.srt', (to) => fs.promises.writeFile(to, serializeSrt(syncedCues(cues, d.report), { field: 'translatedText' })));
     dub.note = null;
     if (kinds.has('mp4') && file.isVideo) {
-      const stop = new AbortController();
-      writing.set(dub.id, stop);
+      // Left out while its sound was written.
+      if (stop.signal.aborted) return false;
       try {
         await put(dub, 'mp4', '.mp4', async (to) => {
           // The user's end slide over the original's own, when one is kept for this language (endSlideVideo.js).
@@ -747,15 +757,14 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
         });
       } catch (err) {
         // Left out, or the whole of it let go: nothing went wrong.
-        if (stop.signal.aborted) return;
+        if (stop.signal.aborted) return false;
         logger.warn(`Dub many: the MP4 of ${file.name} → ${dub.language} could not be made: ${err.message}`);
         dub.note = `The MP4 could not be made: ${err.message}`;
-      } finally {
-        if (writing.get(dub.id) === stop) writing.delete(dub.id);
       }
     }
     // The window makes the project file (the app's own format) and hands it over: see projectTarget.
     dub.wantsProject = kinds.has('project');
+    return true;
   };
 
   /* ---------- What the user does ---------- */
@@ -1063,6 +1072,13 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     return state();
   };
 
+  /** The project file beside a dub's files is of the dub before: the window makes it again. */
+  const dropProject = async (dub) => {
+    if (!dub.files?.project) return;
+    await fs.promises.rm(dub.files.project.path, { force: true });
+    delete dub.files.project;
+  };
+
   /** One line of a finished dub read again, put in when it is better, and the files made anew. */
   const readFlagged = async (id, key) => {
     const dub = dubOf(id);
@@ -1085,13 +1101,13 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       measure(dub, d, words.cues);
       const still = dub.flags.find((f) => f.key === key);
       if (still) still.reads = reads;
+      // Closed on the way, they are made after the next start (open).
+      dub.filesDue = true;
+      await save();
       const files = (async () => {
-        await writeFiles(dub, d, words.cues);
-        // The project file beside them is of the dub before: the window makes it again.
-        if (dub.files.project) {
-          await fs.promises.rm(dub.files.project.path, { force: true });
-          delete dub.files.project;
-        }
+        if (!(await writeFiles(dub, d, words.cues))) return;
+        delete dub.filesDue;
+        await dropProject(dub);
       })();
       // The line is read; an MP4 with an end slide can take minutes more, or wait for another's. The dub stays busy until it is there.
       if (!(await Promise.race([files.then(() => true), new Promise((done) => setTimeout(done, FILES_WAIT_MS).unref?.())]))) {
@@ -1176,7 +1192,8 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     work.clear();
     S = null;
     await save();
-    await fs.promises.rm(path.join(dir, id), { recursive: true, force: true }).catch(() => {});
+    // An MP4 that was being made lets go of its sound a moment later.
+    await fs.promises.rm(path.join(dir, id), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
     return null;
   };
 
@@ -1190,6 +1207,12 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       for (const dub of S.dubs) {
         dub.busy = null;
         if (REDO[dub.state]) dub.state = REDO[dub.state];
+        // A line was read again, and not all of the files have it yet.
+        if (dub.filesDue && dub.state === 'done') {
+          dub.state = 'queued';
+          await dropProject(dub).catch(() => {});
+        }
+        delete dub.filesDue;
       }
       if (S.dubs.every((d) => ENDED.has(d.state))) return;
       logger.info(`Dub many: ${S.dubs.filter((d) => !ENDED.has(d.state)).length} dubs left from before${S.paused ? ', paused' : ' go on'}.`);

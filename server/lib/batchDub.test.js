@@ -512,3 +512,51 @@ test('a dub left out while its MP4 is made stops that at once, and nothing of it
   const now = queue.state().dubs[0];
   assert.deepEqual([stopped, now.state, now.note, fs.readdirSync(now.folder).filter((n) => n.endsWith('.mp4'))], [true, 'skip', null, []]);
 });
+
+test('a line read again while its MP4 takes long: let go, the project file stays; closed, the files are made after the next start', async () => {
+  const { files, root, api } = setup(['talk.mp4'], { good: false });
+  let hold = false;
+  let begun = () => {};
+  const tools = {
+    sound: async () => Buffer.alloc(32000), mux: async (_video, _audio, out) => fs.writeFileSync(out, 'plain'), probe: async () => 12, space: async () => null,
+    withSlide: async ({ out, signal }) => {
+      fs.writeFileSync(out, hold ? 'half' : 'with slide');
+      if (!hold) return { made: true, ending: { kind: 'slide', start: 9, end: 12 } };
+      begun();
+      return new Promise((_done, no) => signal.addEventListener('abort', () => no(signal.reason)));
+    },
+  };
+  const start = async (dir) => {
+    hold = false;
+    const queue = createBatchQueue({ dir: path.join(root, dir), api, extract: async () => null, defaults: { modelId: 'eleven_v4' }, tools });
+    made.push(queue);
+    await queue.start({ files: [{ path: files[0], languages: ['Hindi'] }], options: { kinds: ['mp4', 'project'], retake: false } });
+    await over(queue);
+    const [dub] = queue.state().dubs;
+    const project = await queue.keepProject(dub.id, async (to) => fs.writeFileSync(to, 'project'));
+    // The line read again, as far as its MP4.
+    hold = true;
+    const there = new Promise((go) => (begun = go));
+    void queue.readFlagged(dub.id, '2').catch(() => {});
+    await there;
+    return { queue, project, folder: dub.folder };
+  };
+
+  const one = await start('queue4');
+  await one.queue.clear();
+  await new Promise((go) => setTimeout(go, 50));
+  assert.equal(fs.readFileSync(one.project, 'utf8'), 'project');
+  assert.equal(fs.readFileSync(path.join(one.folder, 'talk.hi.mp4'), 'utf8'), 'with slide');
+
+  const two = await start('queue5');
+  await two.queue.settled();
+  hold = false;
+  fs.writeFileSync(path.join(two.folder, 'made.txt'), '');
+  const again = createBatchQueue({ dir: path.join(root, 'queue5'), api, extract: async () => null, defaults: { modelId: 'eleven_v4' }, tools });
+  made.push(again);
+  await again.open();
+  await over(again);
+  const [dub] = again.state().dubs;
+  assert.deepEqual([dub.state, dub.needsProject, dub.busy, fs.existsSync(two.project)], ['done', true, null, false]);
+  assert.equal(dub.flags.some((f) => f.key === '2'), false);
+});

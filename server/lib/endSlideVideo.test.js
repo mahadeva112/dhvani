@@ -104,7 +104,7 @@ test('a phone’s turned video, one of odd size and one frame for a whole slide 
   store('video', 'hd.mp4', 1280, 720, 3);
   talkAnd('flat.mp4', { size: '180x320' });
   ff('-display_rotation', '90', '-i', at('flat.mp4'), '-c', 'copy', at('turned.mp4'));
-  talkAnd('odd.mkv', { size: '321x181', more: ['-c:v', 'ffv1', '-pix_fmt', 'yuv444p'] });
+  talkAnd('odd.mkv', { size: '322x182', tail: ['format=yuv444p', 'crop=321:181:0:0'], more: ['-c:v', 'ffv1', '-pix_fmt', 'yuv444p'] });
   talkAnd('few.mkv', { tail: ["select='lt(t,7.02)'"], more: ['-fps_mode', 'passthrough', '-c:v', 'ffv1'] });
   ff('-i', at('few.mkv'), '-i', at('odd.wav'), '-c', 'copy', at('few-sound.mkv'));
   const cues = [{ startTime: 1, endTime: 6.6 }];
@@ -131,11 +131,16 @@ test('MP4s with a slide are made one at a time; stopped, one leaves nothing and 
     makeWithEndSlide({ video: at('line.mp4'), audio: at('line.wav'), out: at(`line-${n}.mp4`), language: 'Hindi', cues: [], report: { units: [] }, ending, signal, onProgress: () => order.at(-1) !== n && order.push(n) });
   const [first, waiting] = [new AbortController(), new AbortController()];
   const all = [make('a'), make('b', first.signal), make('c', waiting.signal), make('d')];
+  const answered = [];
+  all.forEach((one, n) => one.catch(() => {}).then(() => answered.push('abcd'[n])));
+  await new Promise((go) => setTimeout(go, 60));
   waiting.abort();
   first.abort();
   const done = await Promise.allSettled(all);
   assert.deepEqual(done.map((d) => d.status), ['fulfilled', 'rejected', 'rejected', 'fulfilled']);
   assert.deepEqual(order, ['a', 'd']);
+  // Stopped while they waited, they answer before the one that is made.
+  assert.deepEqual(answered.slice(2), ['a', 'd']);
   assert.deepEqual(['a', 'b', 'c', 'd'].map((n) => fs.existsSync(at(`line-${n}.mp4`))), [true, false, false, true]);
   // Stopped while it is made.
   const stop = new AbortController();

@@ -8,9 +8,9 @@ window.WHATS_NEW = [
     version: '1.7.19',
     changes: [
       'Your end slide goes on by itself. Give it once in Video edit › Media (9:16, 3:4, 1:1 and 16:9 together), and after every Dub & sync it covers the original’s own closing slide: from the same moment, and as long.',
-      'When the dub’s last line runs over, the slide waits for it, and the video still ends where the original did. Dub many puts it in its MP4s too.',
+      'When the dub’s last line runs over, the slide waits for it, and the video still ends where the original did. The voice is never cut off. Dub many puts the slide in its MP4s too.',
       'Want another length? Type it once under the slides: one box for reels, one for wide videos. Or change it for one video in the Inspector.',
-      'A video that ends on a moving logo, or has no end slide, is left as it is. One button there covers the logo, or adds your slide after the end.',
+      'A video that ends on a moving logo, is talked over to the end, or has no end slide is left as it is. One button there covers the logo, or adds your slide after the end.',
     ],
   },
   {
