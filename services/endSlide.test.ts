@@ -136,6 +136,20 @@ test('what is said over the original’s slide does not move it; a line taken aw
   assert.equal(spokenBefore(report(line(38, 43, 43.2), line(45, 49, 50), line(30, 31, 60, { cutAway: true }), line(40, 41, null)), reel), 43.2);
 });
 
+test('what is said over the slide keeps it there until it ends, and follows when that changes; not for seconds of this video’s own', () => {
+  const over = (end: number) => ({ syncReport: report(line(38.9, 43.56, 43.5), line(46, 49, end)) });
+  const was = job(over(49.2));
+  const now = on(was, putEndSlide(was, slide({ own: 3, every: true })));
+  assert.deepEqual([videoInsertEnd(clip(now, 'es'), Infinity), now.videoTrim.end], [49.3, 49.3]);
+  const longer = on(now, withEndSlideFollowing(now, over(52)));
+  assert.deepEqual([videoInsertEnd(clip(longer, 'es'), Infinity), longer.videoTrim], [52.1, null]);
+  assert.equal(videoInsertEnd(clip(on(now, changeEndSlide(now, { own: 3 })), 'es'), Infinity), 47.13);
+  // The user's Out leaves the last line out: it does not count.
+  const cut = job({ syncReport: report(line(38.9, 43.56, 43.5), line(55, 58, 58)), videoTrim: { start: 0, end: 52 } });
+  const there = on(cut, putEndSlide(cut, slide({ after: 65 })));
+  assert.deepEqual([videoInsertEnd(clip(there, 'es'), Infinity), there.videoTrim.end], [50.67, 52]);
+});
+
 test('a slide the user put there is seen, a picture under the whole video is not one', () => {
   const at = (start: number, seconds: number) => ({ videoInserts: [stillClip('x', file('x.png'), start, 2, 'image', seconds)] });
   assert.equal(slideByHand(at(44.27, 4.5), reel)?.id, 'x');
@@ -210,7 +224,8 @@ test('a part taken out before it: it goes along, is not by hand, and its Inspect
   for (const own of [undefined, 3]) {
     const was = { segments: [], ...job() };
     const now = on(was, putEndSlide(was, slide({ ...(own && { own }) })));
-    const cut = on(now, withEndSlideFollowing(now, arrangeV1(now, rippleMap(10, 20), { source: 50.67, length: 50.67, link: true, ripple: true })));
+    // The dub goes along too, in a project with its bank.
+    const cut = on(now, { ...withEndSlideFollowing(now, arrangeV1(now, rippleMap(10, 20), { source: 50.67, length: 50.67, link: true, ripple: true })), syncReport: report(line(28.9, 33.56, 33.5)) });
     const { on: there } = cut.endSlide;
     assert.ok(!movedByHand(cut, there));
     assert.deepEqual([there.ending.start, there.ending.end, there.after], [34.13, 40.67, 40.67]);

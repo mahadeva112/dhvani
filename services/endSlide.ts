@@ -61,6 +61,8 @@ export interface EndingFound {
   black: boolean;
   /** How long the picture before it took to go dark. */
   out: number;
+  /** `moving` because something is said over it. */
+  said?: boolean;
   /** The video's own length. */
   length: number;
   of: string;
@@ -219,12 +221,20 @@ export const soundsUnder = (job: Pick<BatchJob, 'syncEdits' | 'endSlide'>, from:
 
 /* ---------- on and off ---------- */
 
+/** Where the last word of all ends, what is said over the slide too: it stays until then. Not for seconds given to this video alone, nor for what the user's own Out (`out`) leaves out. */
+const saidUntil = (job: Pick<BatchJob, 'syncReport'>, on: EndSlideOn, out: number | null) => {
+  if (on.own !== undefined && !on.every) return 0;
+  const units = (job.syncReport?.units ?? []).filter((u) => !u.cutAway && u.placedStart !== null && (out === null || u.placedStart < out));
+  const last = units.reduce((end, u) => Math.max(end, u.placedEnd ?? 0), 0);
+  return out === null ? last : Math.min(last, out - 0.1);
+};
+
 /** The project with `on` lying where it goes now: put there, or moved there from where it was. `sound`: its own, when it was just added. */
 const lay = (job: Job, on: EndSlideOn, sound: AudioFileRecord[] = []): Partial<BatchJob> => {
   const free = trimWithout(job, on);
   // The user's own Out, before V1's end: the video is over there, and a slide after it begins there.
   const out = free && free.end < on.after - 0.05 ? free.end : null;
-  const plan = planEndSlide({ ending: on.ending, length: on.ending ? on.after : out ?? on.after, spoken: spokenBefore(job.syncReport, on.ending), aspect: on.aspect, own: on.own ?? null, file: { kind: on.kind, duration: on.duration } });
+  const plan = planEndSlide({ ending: on.ending, length: on.ending ? on.after : out ?? on.after, spoken: spokenBefore(job.syncReport, on.ending), said: saidUntil(job, on, out), aspect: on.aspect, own: on.own ?? null, file: { kind: on.kind, duration: on.duration } });
   const trim = trimFor(job, on, free, out, plan.end);
   // V1 goes on behind a slide that begins at the Out: black, as after its end, while the slide comes up.
   if (!on.ending && out !== null && plan.fade > 0) plan.under = { start: plan.start, length: plan.fade, black: true };
@@ -382,7 +392,8 @@ export const withEndSlideFollowing = (job: BatchJob, updates: Partial<BatchJob>)
   if (!switched && (!('syncReport' in updates) || 'endSlide' in updates || 'videoInserts' in updates)) return updates;
   const on = endSlideOn(now);
   if (!on || !now.syncReport || movedByHand(now, on)) return updates;
-  if (!switched && near(spokenBefore(job.syncReport, on.ending), spokenBefore(now.syncReport, on.ending))) return updates;
+  const same = (ending: Ending | null) => near(spokenBefore(job.syncReport, ending), spokenBefore(now.syncReport, ending));
+  if (!switched && same(on.ending) && same(null)) return updates;
   let moved: Partial<BatchJob>;
   try {
     moved = lay(now, on);

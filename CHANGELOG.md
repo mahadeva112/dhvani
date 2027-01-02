@@ -15,15 +15,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   found in its last seconds, on your computer, with no AI and no credits.
 - **It goes with the dub.** When the last line runs over, the slide waits for it on the talk's last picture, and still
   ends with the original; on a wide video at least 5 seconds stay for YouTube's end screen.
-- **A moving logo at the end is never covered by itself**, and a video with no end slide gets none: Media › End slide
-  says what it found, with one button to cover it or add yours after the end.
+- **The voice is never cut off.** Where something is said over the slide, it stays until the last word. V1's Out goes to
+  the slide's end, also with V1 cut or an In set, and is back where it was when the slide goes.
+- **A moving logo at the end, or a slide that is talked over, is never covered by itself**, and a video with no end slide
+  gets none: Media › End slide says what it found, with one button to cover it or add yours after the end.
+- **It goes along** when a part of V1 before it is taken out, and with the dub language: a project dubbed again in another
+  one gets that one's slide.
 - **Or as long as you say.** Length, under the slides, has a box for reels (tall and square) and one for wide videos:
   type 7 or 6.3, and every such slide is that long from the next dub on, in every language and in Dub many. Empty, it
   is as long as the original's. The open video takes it at once; finished ones stay as they are.
 - **In the Inspector**: as long as the original's, as all reels (or wide videos), or your own seconds for this video
   only, typed or by half a second, and what is heard with it. A video slide a little shorter or longer is sped or
   slowed to fit; much shorter, its last picture stays.
-- **Dub many and the dubs AI apps ask for** have it in their MP4 as well.
+- **Dub many and the dubs AI apps ask for** have it in their MP4 as well. The picture is made again for it, one MP4 at a
+  time; Leave this one out stops that at once. Where the slide could not go on, the dub says why.
 
 ### The player never stays stuck after a drag
 

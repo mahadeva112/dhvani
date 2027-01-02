@@ -10,7 +10,7 @@ export const isKeptFile = (id) => KEPT.test(id ?? '');
  * slides), each named by what is in it: one two things use is there once.
  * `folder()` is null until the caller has a place for them.
  */
-export const keptFiles = (folder) => ({
+export const keptFiles = (folder, left = new Set()) => ({
   /** Where the file is; null when it is not there, or is no such name. */
   path(id) {
     const dir = folder();
@@ -31,9 +31,18 @@ export const keptFiles = (folder) => ({
     fs.renameSync(temporary, target);
     return id;
   },
-  /** Those in `was` that `now` has no more go. */
+  /** Those in `was` that `now` has no more go. One that is open (Windows holds a file an MP4 is being made with) goes the next time. */
   drop(was, now) {
     const dir = folder();
-    if (dir) for (const id of was) if (!now.has(id)) fs.rmSync(path.join(dir, id), { force: true });
+    if (!dir) return;
+    for (const id of new Set([...left, ...was])) {
+      left.delete(id);
+      if (now.has(id)) continue;
+      try {
+        fs.rmSync(path.join(dir, id), { force: true });
+      } catch {
+        left.add(id);
+      }
+    }
   },
 });

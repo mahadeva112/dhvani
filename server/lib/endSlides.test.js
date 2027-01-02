@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { keepSlide, openEndSlides, readEndSlides, slidePath, writeEndSlides } from './endSlides.js';
+import { keptFiles } from './keptFiles.js';
 import { lengthForAll, planEndSlide, shapeOf, slideFor } from './endSlidePlan.js';
 
 const at = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-slides-')), 'end-slides.json');
@@ -93,4 +94,29 @@ test('a video slide is sped or slowed a little, held when it is much too short, 
 test('with none in the original it comes after the end', () => {
   const p = planEndSlide({ ending: null, length: 973.7, spoken: 973.2, aspect: 16 / 9, file: still });
   assert.deepEqual([p.start, p.length, p.under], [973.7, 5, null]);
+});
+
+test('the slide stays until the last word over it, whatever its length', () => {
+  const said = planEndSlide({ ending: reel, spoken: 43.5, said: 49, own: 3, aspect: 9 / 16, file: still });
+  assert.deepEqual([said.start, said.end], [44.13, 49.1]);
+  assert.equal(planEndSlide({ ending: reel, spoken: 43.5, said: 51.2, aspect: 9 / 16, file: still }).end, 51.3);
+  assert.equal(planEndSlide({ ending: reel, spoken: 43.5, said: 49, aspect: 9 / 16, file: still }).end, 50.67);
+});
+
+test('a file that is open when its slide goes is let be, and goes the next time', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dhvani-kept-'));
+  const files = keptFiles(() => dir);
+  const [a, b] = [files.keep('a.png', Buffer.from('a')), files.keep('b.png', Buffer.from('b'))];
+  const real = fs.rmSync;
+  fs.rmSync = () => {
+    throw Object.assign(new Error('busy'), { code: 'EPERM' });
+  };
+  try {
+    files.drop(new Set([a]), new Set([b]));
+  } finally {
+    fs.rmSync = real;
+  }
+  assert.ok(files.path(a));
+  files.drop(new Set([b]), new Set([b]));
+  assert.deepEqual([files.path(a), Boolean(files.path(b))], [null, true]);
 });

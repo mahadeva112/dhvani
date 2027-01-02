@@ -462,7 +462,7 @@ test('the MP4 is made with the user’s end slide where one goes on, how the ori
         asked.push([name, language, Boolean(ending)]);
         const made = endings[name].kind === 'slide';
         if (made) fs.writeFileSync(out, 'with slide');
-        return { made, ending: endings[name] };
+        return { made, ending: endings[name], ...(!made && language === 'Hindi' && { why: 'moving' }) };
       },
     },
   });
@@ -473,5 +473,42 @@ test('the MP4 is made with the user’s end slide where one goes on, how the ori
   const mp4 = (d) => fs.readFileSync(path.join(d.folder, fs.readdirSync(d.folder).find((n) => n.endsWith('.mp4'))), 'utf8');
   assert.deepEqual(dubs.map(mp4).sort(), ['plain', 'plain', 'with slide', 'with slide']);
   assert.deepEqual(asked.filter(([name]) => name === 'talk.mp4').map(([, , known]) => known).sort(), [false, true]);
-  assert.equal(dubs.filter((d) => /moving picture/.test(d.note ?? '')).length, 2);
+  // Only the language that has a slide is told it is not on.
+  assert.deepEqual(dubs.filter((d) => /moving picture/.test(d.note ?? '')).map((d) => d.language), ['Hindi']);
+});
+
+test('a dub left out while its MP4 is made stops that at once, and nothing of it is there', async () => {
+  const { files, root, api } = setup(['talk.mp4']);
+  let begun;
+  const started = new Promise((go) => (begun = go));
+  let stopped = false;
+  const queue = createBatchQueue({
+    dir: path.join(root, 'queue3'),
+    api,
+    extract: async () => null,
+    defaults: { modelId: 'eleven_v4' },
+    tools: {
+      sound: async () => Buffer.alloc(32000), mux: async (_video, _audio, out) => fs.writeFileSync(out, 'plain'), probe: async () => 12, space: async () => null,
+      withSlide: ({ out, signal, onProgress }) =>
+        new Promise((_done, no) => {
+          fs.writeFileSync(out, 'half');
+          onProgress(0.5);
+          signal.addEventListener('abort', () => {
+            stopped = true;
+            no(signal.reason);
+          });
+          begun();
+        }),
+    },
+  });
+  made.push(queue);
+  await queue.start({ files: [{ path: files[0], languages: ['Hindi'] }], options: { kinds: ['mp4'] } });
+  await started;
+  const [dub] = queue.state().dubs;
+  assert.deepEqual([dub.state, Math.round(dub.progress * 100)], ['writing', 65]);
+  queue.skip(dub.id);
+  await over(queue);
+  await new Promise((done) => setTimeout(done, 50));
+  const now = queue.state().dubs[0];
+  assert.deepEqual([stopped, now.state, now.note, fs.readdirSync(now.folder).filter((n) => n.endsWith('.mp4'))], [true, 'skip', null, []]);
 });

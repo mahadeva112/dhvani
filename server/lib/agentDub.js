@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import http from 'node:http';
 import { isSupportedMedia, isVideoFile, ffmpegBinary, probeDuration, extractAudioTrack } from './media.js';
 import { config } from '../env.js';
-import { makeWithEndSlide } from './endSlideVideo.js';
+import { makeWithEndSlide, noSlideNote } from './endSlideVideo.js';
 import { serializeSrt } from './srt.js';
 import { logger } from '../logger.js';
 
@@ -399,6 +399,7 @@ const publicJob = (job) => ({
   finishedAt: job.finishedAt,
   outputFolder: job.outputDir,
   files: job.files,
+  ...(job.note && { note: job.note }),
   summary: job.summary,
   error: job.error,
   imported: job.importedAs !== null,
@@ -493,10 +494,13 @@ export const startDub = ({ planId, voices, modelId, client, targetScript }, { ap
   return publicJob(job);
 };
 
+/** The dubs whose MP4 is being made, by job: it can be stopped. */
+const writing = new Map();
 export const cancelDub = async (id, { api }) => {
   const job = getJob(id);
   if (job.state !== 'running') return publicJob(job);
   job.cancelled = true;
+  writing.get(id)?.abort();
   job.message = 'Stopping…';
   await Promise.allSettled([
     api.json(`/pipeline/retranslate/${encodeURIComponent(job.translationJobId)}`, { method: 'DELETE' }),
@@ -752,13 +756,23 @@ const runDub = async (job, { api }) => {
     if (plan.isVideo) {
       job.message = 'Putting the dub on the video…';
       const out = path.join(job.outputDir, `${base}.mp4`);
+      const stop = new AbortController();
+      writing.set(job.id, stop);
       try {
-        const { made } = await makeWithEndSlide({ video: plan.file, audio: job.files.audio, out, language: plan.targetLanguage, cues: job.translated, report: synced.report });
+        const { made, why } = await makeWithEndSlide({
+          video: plan.file, audio: job.files.audio, out, language: plan.targetLanguage, cues: job.translated, report: synced.report,
+          signal: stop.signal, onProgress: (share) => (job.percent = Math.max(job.percent, Math.round(91 + share * 8))),
+        });
+        checkCancelled(job);
         if (!made) await muxVideo(plan.file, job.files.audio, out);
+        if (!made && why) job.note = noSlideNote(why);
         job.files.video = out;
       } catch (err) {
+        checkCancelled(job);
         logger.warn(`Agent dub ${job.id}: the MP4 could not be made: ${err.message}`);
         job.files.videoError = err.message;
+      } finally {
+        writing.delete(job.id);
       }
     }
 

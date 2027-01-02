@@ -68,3 +68,78 @@ test('the graph lets go of the original where the slide begins, and lays one of 
   assert.match(late, /^\[0:v\]trim=end=43\.8,tpad=stop_mode=clone/);
   assert.match(late, /gblur/);
 });
+
+/** A talk of 7 s and the original's blue slide to `end`, with `more` given to ffmpeg for the file. */
+const talkAnd = (name, { end = 10, size = '320x180', more = [], tail = [] } = {}) =>
+  ff('-f', 'lavfi', '-i', `testsrc2=s=${size}:r=25:d=7`, '-f', 'lavfi', '-i', `color=c=0x2040c0:s=${size}:r=25:d=${end - 7}`, '-filter_complex', `[0][1]concat=n=2:v=1${tail.length ? ',' + tail.join(',') : ''}[v]`, '-map', '[v]', '-pix_fmt', 'yuv420p', ...more, at(name));
+const orange = [0xe0, 0x60, 0x10];
+const store = (kind, name, w, h, duration) => {
+  openEndSlides(at(`${name}-slides.json`));
+  const file = { file: keepSlide(name, fs.readFileSync(at(name))), name, kind, w, h, data: '', ...(duration && { duration }) };
+  writeEndSlides({ sets: [{ id: 'a', name: 'Offer', language: 'Hindi', files: { '16:9': file } }], picked: {}, lengths: { wide: 2 } }, 0);
+};
+
+test('what is said over the original’s slide is never cut off; talked over for long, the slide is asked about', { skip: !binary && 'no ffmpeg' }, async () => {
+  talkAnd('said.mp4');
+  ff('-f', 'lavfi', '-i', 'sine=d=12', at('said.wav'));
+  ff('-f', 'lavfi', '-i', 'color=c=0xe06010:s=640x360', '-frames:v', '1', at('said.png'));
+  store('image', 'said.png', 640, 360);
+  const make = (out, units, cues) => makeWithEndSlide({ video: at('said.mp4'), audio: at('said.wav'), out: at(out), language: 'hindi ', cues, report: { units } });
+  const one = { srcStart: 1, srcEnd: 6.6, placedEnd: 6.5 };
+  // The voice over the slide ends at 10.6, past the 2 s asked for and the original's own end.
+  const got = await make('said-out.mp4', [one, { srcStart: 8, srcEnd: 8.9, placedEnd: 10.6 }], [{ startTime: 1, endTime: 6.6 }, { startTime: 8, endTime: 8.9 }]);
+  assert.equal(got.made, true);
+  const long = readStreams(await mediaReport(at('said-out.mp4'))).duration;
+  assert.ok(Math.abs(long - 10.7) < 0.09, `${long} s`);
+  near(colour(at('said-out.mp4'), 10.5), orange);
+  const over = await make('said-none.mp4', [one], [{ startTime: 1, endTime: 6.6 }, { startTime: 7.5, endTime: 9 }]);
+  assert.deepEqual([over.made, over.why, fs.existsSync(at('said-none.mp4'))], [false, 'said', false]);
+  openEndSlides(null);
+});
+
+test('a phone’s turned video, one of odd size and one frame for a whole slide get it too; an HD video slide keeps its colours', { skip: !binary && 'no ffmpeg' }, async () => {
+  ff('-f', 'lavfi', '-i', 'sine=d=10', at('odd.wav'));
+  // HD, and no word of its matrix in the file.
+  ff('-f', 'lavfi', '-i', 'color=c=0xe06010:s=1280x720:r=25:d=3', '-vf', 'scale=out_color_matrix=bt709,format=yuv420p', at('hd.mp4'));
+  store('video', 'hd.mp4', 1280, 720, 3);
+  talkAnd('flat.mp4', { size: '180x320' });
+  ff('-display_rotation', '90', '-i', at('flat.mp4'), '-c', 'copy', at('turned.mp4'));
+  talkAnd('odd.mkv', { size: '321x181', more: ['-c:v', 'ffv1', '-pix_fmt', 'yuv444p'] });
+  talkAnd('few.mkv', { tail: ["select='lt(t,7.02)'"], more: ['-fps_mode', 'passthrough', '-c:v', 'ffv1'] });
+  ff('-i', at('few.mkv'), '-i', at('odd.wav'), '-c', 'copy', at('few-sound.mkv'));
+  const cues = [{ startTime: 1, endTime: 6.6 }];
+  for (const [name, size] of [['turned.mp4', [320, 180]], ['odd.mkv', [320, 180]], ['few-sound.mkv', [320, 180]]]) {
+    const out = at(`${name}-out.mp4`);
+    const got = await makeWithEndSlide({ video: at(name), audio: at('odd.wav'), out, language: 'Hindi', cues, report: { units: [{ srcStart: 1, srcEnd: 6.6, placedEnd: 6.5 }] } });
+    assert.deepEqual([name, got.made, got.ending.kind, got.why], [name, true, 'slide', undefined]);
+    const { width, height, duration } = readStreams(await mediaReport(out));
+    assert.deepEqual([width, height], size);
+    assert.ok(Math.abs(duration - 9) < 0.1, `${name}: ${duration} s`);
+    near(colour(out, 8.5), orange, 5);
+  }
+  openEndSlides(null);
+});
+
+test('MP4s with a slide are made one at a time; stopped, one leaves nothing and the next goes on', { skip: !binary && 'no ffmpeg' }, async () => {
+  talkAnd('line.mp4', { size: '1280x720' });
+  ff('-f', 'lavfi', '-i', 'sine=d=10', at('line.wav'));
+  ff('-f', 'lavfi', '-i', 'color=c=0xe06010:s=640x360', '-frames:v', '1', at('line.png'));
+  store('image', 'line.png', 640, 360);
+  const ending = { kind: 'slide', start: 7, end: 10, fade: 0, black: false, out: 0 };
+  const order = [];
+  const make = (n, signal) =>
+    makeWithEndSlide({ video: at('line.mp4'), audio: at('line.wav'), out: at(`line-${n}.mp4`), language: 'Hindi', cues: [], report: { units: [] }, ending, signal, onProgress: () => order.at(-1) !== n && order.push(n) });
+  const [first, waiting] = [new AbortController(), new AbortController()];
+  const all = [make('a'), make('b', first.signal), make('c', waiting.signal), make('d')];
+  waiting.abort();
+  first.abort();
+  const done = await Promise.allSettled(all);
+  assert.deepEqual(done.map((d) => d.status), ['fulfilled', 'rejected', 'rejected', 'fulfilled']);
+  assert.deepEqual(order, ['a', 'd']);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map((n) => fs.existsSync(at(`line-${n}.mp4`))), [true, false, false, true]);
+  // Stopped while it is made.
+  const stop = new AbortController();
+  await assert.rejects(makeWithEndSlide({ video: at('line.mp4'), audio: at('line.wav'), out: at('line-e.mp4'), language: 'Hindi', cues: [], report: { units: [] }, ending, signal: stop.signal, onProgress: () => stop.abort() }));
+  assert.equal(fs.existsSync(at('line-e.mp4')), false);
+  openEndSlides(null);
+});

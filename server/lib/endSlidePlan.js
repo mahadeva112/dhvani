@@ -45,13 +45,14 @@ const ms = (t) => Math.round(t * 1000) / 1000;
 /**
  * Where the slide goes. `ending` is the original's own (`{ start, end, fade, black, out }`), null when it has
  * none and the slide comes after `length`, the video's end. `spoken`: where the dub's last word before it ends.
- * `own`: the seconds the user gave it.
+ * `own`: the seconds the user gave it. `said`: where the last word of all ends, over the slide too: it stays until
+ * then, as the video ends with it and the voice would be cut off.
  *
  * Replies `{ start, length, end, fade, under, pace, held, late }`: `under` is what lies under it while it comes up or
  * waits (`{ start, length, black }`, black or else the last picture of the talk), null with nothing; `pace` a video
  * slide's speed, and `held` how long its last frame stays after it has played.
  */
-export const planEndSlide = ({ ending, length, spoken = 0, aspect, own = null, file }) => {
+export const planEndSlide = ({ ending, length, spoken = 0, said = 0, aspect, own = null, file }) => {
   let start;
   let long;
   let fade = 0.4;
@@ -68,6 +69,7 @@ export const planEndSlide = ({ ending, length, spoken = 0, aspect, own = null, f
     long = AFTER_SECONDS;
   }
   if (own) long = own;
+  if (said > start + long) long = said + AFTER_WORD - start;
   fade = Math.min(fade, 1, long / 3);
   // Waiting, the talk's picture is held from before it went dark.
   const dark = late > 0 ? ending.out ?? 0 : 0;

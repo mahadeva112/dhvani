@@ -21,6 +21,10 @@ export const LOOK_HEIGHT = 48;
 export const SHORTEST_SLIDE = 1.2;
 /** A slide stands still at least this long. */
 const STANDS = 0.8;
+/** More said over it than this, seconds, and it may be the last shot of the talk; a caption may run on a little. */
+const MOST_SAID = 1;
+/** Half a second changes a slide by 0.004 of 255 on average (151 videos, 2027-01-02); one that moves this much is a film that stands, or someone sitting still. */
+const SWAYS = 0.6;
 const FINE = 0.04;
 
 const ms = (t) => Math.round(t * 1000) / 1000;
@@ -85,7 +89,7 @@ export const isBlack = (px) => {
  *
  * Replies `{ kind, start, end, fade, black, out }`:
  * - 'slide': it is sure, from `start` to `end`; `fade` is how long it takes to come up, 0 for a cut, out of `black` or of the picture before; `out`, how long the picture before took to go to that black.
- * - 'moving': after the last word comes a picture that moves, or the slide is talked over: ask.
+ * - 'moving': after the last word comes a picture that moves, or the slide is talked over (`said`): ask.
  * - 'none': the video ends as it goes.
  */
 export const findEndSlide = async ({ duration, speech = [], look: lookAll, why = null }) => {
@@ -116,7 +120,8 @@ export const findEndSlide = async ({ duration, speech = [], look: lookAll, why =
     const ending = { start: found.start, end, fade: found.fade, black: found.black, out: found.out };
     why?.({ share: found.stands / found.long });
     // One that changes more than it stands is a title that plays, names coming and going.
-    if (found.stands < found.long * 0.35 || saidIn(found.start, end) > length * 0.5) return { kind: 'moving', ...ending };
+    if (saidIn(found.start, end) > MOST_SAID) return { kind: 'moving', ...ending, said: true };
+    if (found.stands < found.long * 0.35 || (await swayOf(found.start + length * 0.4, end - 0.7, look)) >= SWAYS) return { kind: 'moving', ...ending };
     // Something else came on between the last word and it: a logo's own opening, which a slide over its second half would break.
     const quiet = lastWord !== null ? found.start - lastWord : 0;
     if (quiet > 0.4 && quiet < 3) {
@@ -165,6 +170,17 @@ const standing = async (until, first, look, loose = false) => {
   if (outside === null || at - still < STANDS) return null;
   const edge = await startOf(outside, inside, first, look);
   return { ...edge, stands: until - still, long: until - edge.start };
+};
+
+/** How much the picture changes in half a second, mostly: the middle one of a dozen looks. */
+const swayOf = async (from, to, look) => {
+  const steps = [];
+  const last = Math.max(from, to - 0.5);
+  for (let k = 0; k < 12; k++) {
+    const t = from + ((last - from) * k) / 11;
+    steps.push(apart(await look(t), await look(t + 0.5)));
+  }
+  return steps.sort((a, b) => a - b)[6];
 };
 
 /** A frame early rather than late: a late one would show the original's own slide for a moment. */

@@ -65,3 +65,14 @@ test('bars round a wide video do not make its pictures alike', async () => {
   assert.equal(got.kind, 'slide');
   near(got.start, 44, 0.09);
 });
+
+test('the last shot of a talk is not taken for a slide: what is said in it, or someone who sways', async () => {
+  // A picture that stands all but still, as a locked camera's does.
+  const shot = (t, sway) => card(20).map((v, i) => (i % 9 === 0 ? v + sway * Math.sin(t * 2.2 + i) : v));
+  const said = await find(60, (t) => (t < 48 ? talk(t) : shot(t, 2)), [[40, 47], [49, 53.5]]);
+  assert.deepEqual([said.kind, said.said], ['moving', true]);
+  const sways = await find(60, (t) => (t < 48 ? talk(t) : shot(t, 9)), [[40, 47.8]]);
+  assert.deepEqual([sways.kind, sways.said], ['moving', undefined]);
+  // A caption that runs on a little, and a slide with next to nothing moving on it, are as before.
+  assert.equal((await find(60, (t) => (t < 52 ? talk(t) : shot(t, 2)), [[40, 52.7]])).kind, 'slide');
+});

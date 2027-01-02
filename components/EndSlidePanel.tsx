@@ -329,8 +329,10 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
         };
       const clip = project.videoInserts!.find((c) => c.id === on.clips.slide)!;
       const from = lengthFrom(on, all);
+      // Longer than it was to be: something is said over it.
+      const held = !hand && from !== 'own' && lengthOn(project, on) > (on.own ?? Math.max(5, on.ending ? on.ending.end - clip.start : 0)) + 0.02;
       return {
-        says: hand ? 'Moved by hand' : from === 'own' ? 'Only this video’s length' : from === 'all' ? `Your length for ${KINDS.find((k) => k.kind === kind)!.whole}` : on.ending === null ? 'After the video’s end' : on.put.start > on.ending.start + 0.02 ? 'After the last word' : 'As long as the original’s',
+        says: hand ? 'Moved by hand' : held ? 'Until the last word' : from === 'own' ? 'Only this video’s length' : from === 'all' ? `Your length for ${KINDS.find((k) => k.kind === kind)!.whole}` : on.ending === null ? 'After the video’s end' : on.put.start > on.ending.start + 0.02 ? 'After the last word' : 'As long as the original’s',
         more: go(clip.start, `${clock(clip.start)} to ${clock(clip.start + lengthOn(project, on))}`),
         acts: (
           <button type="button" onClick={work.takeOff} disabled={work.busy} className={quiet}>
@@ -370,7 +372,7 @@ export const EndSlidePanel: React.FC<{ desk: EndSlideDesk }> = ({ desk }) => {
         ),
       };
     return {
-      says: byHand ? 'You put one there by hand' : found.kind === 'moving' ? 'Ends with a moving picture' : 'The original has one',
+      says: byHand ? 'You put one there by hand' : found.kind === 'moving' ? (found.said ? 'Something is said over it' : 'Ends with a moving picture') : 'The original has one',
       more: go(ending!.start, `${clock(ending!.start)}, ${seconds(long)} long`),
       acts: (
         <button type="button" onClick={() => void work.put()} className={found.kind === 'slide' && !byHand ? lit : quiet}>
