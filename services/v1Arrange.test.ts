@@ -322,3 +322,18 @@ test('Link off: a line is measured where V1 still says it, and its original is o
   // A project cut before the lines were measured so.
   assert.deepEqual(sentenceParts({ srcStart: 12.1, srcEnd: 15.7, moved: -3 }, out.videoRuns, 30), [{ start: 14, from: 17, to: 18.7 }]);
 });
+
+test('an edge in and back out: a line cut with Link off, or changed by hand after the cut, is as it was', () => {
+  const own = (job: any) => partsOf(job.syncEdits, job.syncBank.lines.find((l: any) => l.key === 'd'), rate).map((p) => [p.start, +p.from.toFixed(3), +p.to.toFixed(3), p.gainDb]);
+  const captioned = five({ subtitleEdits: { [captions]: { basis: 'x', cues: [{ start: 15.1, end: 18.7, text: 'd' }] } } });
+  const loose = then(captioned, rippleMap(14, 17), { link: false });
+  const cut = then(five(), rippleMap(14, 17));
+  const louder = { ...cut, syncEdits: { ...cut.syncEdits, d: { ...cut.syncEdits.d, parts: cut.syncEdits.d.parts.map((p: any) => ({ ...p, gainDb: 3 })) } } };
+  for (const was of [loose, louder]) {
+    const gone = drag(was, { kind: 'start', at: 14 }, 2);
+    assert.equal(order(gone), 'a b c e d×');
+    const back = drag(gone, { kind: 'start', at: 16 }, -2);
+    assert.deepEqual([order(back), own(back), of(back, 'd').srcStart, of(back, 'd').srcEnd], ['a b c d e', own(was), 14, 15.7]);
+  }
+  assert.deepEqual(cues(drag(drag(loose, { kind: 'start', at: 14 }, 2), { kind: 'start', at: 16 }, -2)), cues(loose));
+});

@@ -181,7 +181,6 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
   const colour = said.includes('-colorspace') ? said : ['-colorspace', taken, '-color_primaries', taken, '-color_trc', taken];
   const untold = !said.includes('-colorspace') && taken === 'bt709' ? taken : null;
   const sound = lightSound(report);
-  const begins = Number(/\bstart: (-?[\d.]+)/.exec(report)?.[1]) || 0;
   const encoders = await workingEncoders();
   if (encoders.length === 0) throw new ApiError('No video encoder works here.', { status: 503, code: 'no_encoder' });
   let lastError = null;
@@ -197,8 +196,8 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
         signal,
         quiet,
         onTime: (seconds) => {
-          begun ||= seconds - begins > 1;
-          if (streams.duration > 0) onProgress?.(Math.max(0, Math.min(0.999, (seconds - begins) / streams.duration)));
+          begun ||= seconds > 1;
+          if (streams.duration > 0) onProgress?.(Math.min(0.999, seconds / streams.duration));
         },
       });
       onProgress?.(1);

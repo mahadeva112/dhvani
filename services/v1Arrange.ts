@@ -56,6 +56,9 @@ export interface AwayLine {
   stays?: boolean;
   /** An edge dragged over it took it, not a piece deleted: back with most of its sentence, it is whole again. */
   trimmed?: boolean;
+  /** How much of its sentence V1 played until then, when a piece deleted had taken a part before: back with that much it is as it was, `before` its record until then. */
+  had?: number;
+  before?: AwayLine;
   /** The clip of the original that stood in for it. */
   clip?: { key: string; edit: SyncLineEdit };
 }
@@ -165,8 +168,9 @@ const inOrder = (base: SyncReport, bank: SyncBank, edits: SyncEdits, runs: V1Run
   return measureEdits({ ...base, units }, bank, null, units.map((u) => u.key));
 };
 
-/** The dub after a map, `runs` being V1 after it. `link` off: it stays, and only where its original is changes. */
-const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, runs: V1Runs, whole = false): Dub & { went: Went } => {
+/** The dub after a map, `runs` being V1 after it, and `trimmedFrom` V1 before an edge of it was dragged. `link` off: it stays, and only where its original is changes. */
+const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, runs: V1Runs, trimmedFrom: V1Runs | null = null): Dub & { went: Went } => {
+  const whole = trimmedFrom !== null;
   /** With an edge trimmed a line goes or stays whole, by where most of its sentence is; a piece cut or moved away can take a part of it. */
   const speech = (a: number, b: number) => (whole ? [mostlyIn(map, a, b)] : speechIn(map, a, b));
   const rate = bank.sampleRate;
@@ -256,7 +260,7 @@ const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, 
     const kept = unit.away && !unit.away.stays && unit.away.mark === partsMark(own, unit.srcStart) ? unit.away : null;
     const away =
       (by === null || left) && aside
-        ? { ...(kept ?? { ...aside, ...all, ...(whole && { trimmed: true }) }), mark: partsMark(left ?? [], by === null ? 0 : now.start) }
+        ? { ...(kept ?? { ...aside, ...all, ...(whole && { trimmed: true }), ...(trimmedFrom && unit.away && { had: onV1(trimmedFrom, all.start, all.end), before: { ...unit.away, before: undefined } }) }), mark: partsMark(left ?? [], by === null ? 0 : now.start) }
         : said && kept && link
           ? { ...kept, mark: partsMark(moveParts(own, by!), now.start) }
           : said && parted && aside && !unit.away
@@ -363,10 +367,10 @@ const settleLines = ({ bank, base, edits, takes }: Dub, runs: V1Runs, before: V1
     if (!away) return unit;
     const line = lines.get(unit.key);
     const { away: _away, cutAway: _cut, ...rest } = unit;
-    const run = runOver(runs, away.start, away.end);
+    const now = onV1(runs, away.start, away.end);
+    const run = runOver(runs, away.start, away.end) ?? (away.had && now > away.had - 0.02 ? runOver(runs, away.start, away.end, 0) : null);
     if (!away.trimmed) {
       // A piece deleted took a part of it. Only what comes back to V1 brings it back, and no more of it than that.
-      const now = onV1(runs, away.start, away.end);
       if (now < onV1(before, away.start, away.end) + 1e-3) return unit;
       if (!run || onV1([run], away.start, away.end) < away.end - away.start - FRAME) {
         if (link && line && !away.stays) return partsMark(ownOf(unit.key), unit.cutAway || unit.silent ? 0 : unit.srcStart) === away.mark ? again(unit, away, line) : unit;
@@ -377,7 +381,10 @@ const settleLines = ({ bank, base, edits, takes }: Dub, runs: V1Runs, before: V1
     }
     if (!run) return unit;
     const by = ms(run.at - run.from);
-    const back: SyncUnitReport = { ...rest, srcStart: ms(away.start + by), srcEnd: ms(away.end + by), moved: by };
+    const said = away.before && saidOn(runs, away.start, away.end, by);
+    const back: SyncUnitReport = said
+      ? { ...rest, srcStart: said.start, srcEnd: said.end, moved: said.by, away: away.before }
+      : { ...rest, srcStart: ms(away.start + by), srcEnd: ms(away.end + by), moved: by };
     if (away.stays || !line) return back;
     // Without Link the dub stays as it is, and what was kept waits for an edit with it.
     if (!link) return unit.cutAway ? { ...back, away, silent: true } : unit;
@@ -670,8 +677,9 @@ const backCaptions = (cues: EditedSubtitle[], away: AwayCaption[], runs: V1Runs,
     const unit = a.line === undefined ? undefined : byKey.get(a.line);
     // Of a line still cut, only what of it is said again comes back.
     // As it went: with the largest part of it, when no more than that is off V1.
-    const run = unit && !unit.away ? null : runOver(runs, a.cue.start, a.cue.end, Math.max(0.3, 1 - onV1(runs, a.cue.start, a.cue.end) / (a.cue.end - a.cue.start)));
-    const by = unit?.cutAway ? null : unit && !unit.away ? unit.moved ?? 0 : run ? run.at - run.from : null;
+    const whole = unit && (!unit.away || unit.away.stays);
+    const run = whole ? null : runOver(runs, a.cue.start, a.cue.end, Math.max(0.3, 1 - onV1(runs, a.cue.start, a.cue.end) / (a.cue.end - a.cue.start)));
+    const by = unit?.cutAway ? null : whole ? unit.moved ?? 0 : run ? run.at - run.from : null;
     if (by !== null) return [{ ...a.cue, start: ms(Math.max(0, a.cue.start + by)), end: ms(a.cue.end + by) }];
     waits.push(a);
     return [];
@@ -733,7 +741,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
   const withDub = link && !lanes.includes(DUB_LOCK);
   const movedWas = new Map((job.syncBaseReport?.units ?? []).map((u) => [u.key, { by: u.moved ?? 0, ...(u.away && !u.away.stays && { cut: u.away }) }]));
   if (job.syncBank && job.syncBaseReport) {
-    const mapped = mapDub({ bank: job.syncBank, base: job.syncBaseReport, edits: moved, takes: job.syncTakes }, map, withDub, runs, Boolean(edge));
+    const mapped = mapDub({ bank: job.syncBank, base: job.syncBaseReport, edits: moved, takes: job.syncTakes }, map, withDub, runs, edge ? before : null);
     const done = { ...mapped, ...(edge && settleLines(mapped, runs, before, withDub)) };
     ({ went, edits: dub } = done);
     Object.assign(out, { syncBank: done.bank, syncBaseReport: done.base, syncTakes: done.takes });
