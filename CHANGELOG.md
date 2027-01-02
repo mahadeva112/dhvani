@@ -7,6 +7,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Chat makes animations
+
+- **Say it in Video edit › Chat** ("a lamp lights up, golden sparks, the words “শুভ দীপাবলি”") and the AI draws it in layers: shapes, moving words, particles, 3D letters, a number that counts. Until now Chat could only put on ready texts and pictures.
+- **It looks at its own work**: Dhvani draws six moments over your video, and the AI puts right what is cut off, covered, broken or missing, up to two times. What the engine could not draw is told to it too (`services/chatAnimation.ts`, `server/lib/chatAnimation.js`).
+- It comes as a **draft**, as all in Chat: its words, fonts, colours and time change in the Inspector; say "make it redder" or "two seconds longer" to change it; **Keep** puts it in the project. Kept, it is an ordinary animation that plays and exports with no internet.
+- **Only your words are on it.** If the AI wrote a word you did not say, Chat names it before you keep it.
+- **When the AI cannot be reached**, Chat says that it needs the internet and opens your own animations, or the ready titles.
+
 ### AI apps finish a reel without a click
 
 - **Captions cut into phrases** (`dhvani_app_captions` cut, join, split): an AI app gives the phrases, the words stay the same (only punctuation may differ), and each is timed on the dub's own words (`services/agentCaptions.ts`).

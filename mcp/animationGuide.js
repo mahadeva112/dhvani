@@ -5,47 +5,8 @@
  * mcp/compTools.test.js holds it to what the engine really does.
  */
 
-/** Things nearly every animation is made of; each draws as it stands. */
-export const RECIPES = {
-  wordsRise: {
-    what: 'Words come up out of a blur, one after another. offset from -100 to 100 with shape rampUp is the wave: the longer it takes, the slower it reads.',
-    layer: {
-      id: 'title', type: 'text', motionBlur: true, transform: { position: [960, 560] },
-      text: {
-        text: 'আপনার কথা এখানে', font: 'Hind Siliguri', weight: 700, size: 150, fill: '#ffffff', justify: 'center', anchorGrouping: 'words',
-        animators: [{
-          props: { position: [0, 110], opacity: 0, blur: [22, 22] },
-          selectors: [{ type: 'range', basedOn: 'words', shape: 'rampUp', start: 0, end: 100, offset: { k: [{ t: 0.1, v: -100, e: 'easeInOut' }, { t: 1.4, v: 100 }] } }],
-        }],
-      },
-    },
-  },
-  numberCounts: {
-    what: 'A number counts up: the text itself is an expression.',
-    layer: {
-      id: 'number', type: 'text', transform: { position: [960, 600] },
-      text: { text: { x: 'Math.round(ease(time, 0.3, 1.8, 0, 96)) + "%"', v: '96%' }, font: 'Hind', weight: 700, size: 220, fill: '#ffcf6b', justify: 'center' },
-    },
-  },
-  lineDraws: {
-    what: 'A line draws itself out from its middle (trim).',
-    layer: {
-      id: 'line', type: 'shape', transform: { position: [960, 640] },
-      shapes: [
-        { ty: 'path', path: { v: [[-420, 0], [420, 0]], i: [[0, 0], [0, 0]], o: [[0, 0], [0, 0]], c: false } },
-        { ty: 'stroke', color: '#ff8a3d', width: 6, cap: 'round' },
-        { ty: 'trim', start: { k: [{ t: 0.6, v: 50, e: 'outExpo' }, { t: 1.4, v: 0 }] }, end: { k: [{ t: 0.6, v: 50, e: 'outExpo' }, { t: 1.4, v: 100 }] } },
-      ],
-    },
-  },
-  popsIn: {
-    what: 'A thing springs in and settles. The key to the next one says spring: 3 swings, strength 55; give it a second or so.',
-    layer: {
-      id: 'badge', type: 'shape', transform: { position: [960, 540], scale: { k: [{ t: 0.3, v: [0, 0], e: { spring: 3, strength: 55 } }, { t: 1.5, v: [100, 100] }] } },
-      shapes: [{ ty: 'path', path: { shape: 'star', size: 420 } }, { ty: 'fill', color: '#ffcf6b' }],
-    },
-  },
-};
+import { RECIPES } from '../server/lib/compGuide.js';
+export { RECIPES };
 
 export const STEPS = [
   'Understand it: what it says, to whom, how long, which shape (16:9, 9:16, 1:1, 4:5), and whether it goes over a video or stands alone. Ask only what you cannot decide. Never invent facts, figures, quotes or names: use the user\'s words, letter for letter.',

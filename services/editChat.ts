@@ -2,7 +2,7 @@
  * Chat (Video edit's rail, docs/chat-box-mock.html, Mock A): the user says
  * what should be on the video; the model answers with steps
  * (server/lib/editChat.js), and here they become drafts: pictures on V2 and
- * up, and ordinary texts. A picture is changed by sending the picture itself,
+ * up, ordinary texts, and animations (services/chatAnimation.ts). A picture is changed by sending the picture itself,
  * and every version of it stays.
  *
  * Nothing here touches the project. The drafts are laid over it for the
@@ -10,7 +10,9 @@
  */
 
 import { apiBlob, apiJson } from './apiClient.ts';
+import { ANIMATION_SECONDS, animationItem, animationName, canChange, SHORTEST_ANIMATION, withComp } from './chatAnimation.ts';
 import { MAX_TAKES, takesOf, type ClipTake } from './clipTakes.ts';
+import type { Comp } from './comp/model.ts';
 import { formatSummary, type EditFormat } from './formats.ts';
 import { aboutReady } from './readyFormats.ts';
 import { applySay, fitToPicture, keepDraft, sayBase, sayNow, sayOptions, SayError } from './sayIt.ts';
@@ -49,6 +51,8 @@ export type ChatStep =
   | { do: 'edit'; of: string; name: string; prompt: string }
   | { do: 'move'; of: string; zoom?: ChatZoom; start?: number; end?: number }
   | { do: 'text'; of: string | null; change: Record<string, unknown>; start?: number; end?: number }
+  /** An animation drawn, or (`of`) one changed; with no brief only its time changes. */
+  | { do: 'animate'; of: string | null; name: string; brief: string; start?: number; end?: number }
   | { do: 'remove'; of: string }
   /** A format put on the whole video, and the user's words for its title. */
   | { do: 'format'; of: string; title?: string; sub?: string }
@@ -124,6 +128,25 @@ export const spanFor = (step: { start?: number; end?: number }, lines: ChatLine[
   const start = msDown(Math.min(Math.max(0, given ?? line?.start ?? playhead), last));
   const wish = typeof step.end === 'number' && Number.isFinite(step.end) && step.end > start ? step.end : line && line.end > start ? line.end : start + NO_LINE_SECONDS;
   return { start, end: ms(Math.max(start + SHORTEST, Math.min(wish, Math.max(length, start + SHORTEST)))) };
+};
+
+/** Where a new animation goes: as spanFor, but longer where no line is said, as it has to come, be read and go. */
+export const animationSpan = (step: { start?: number; end?: number }, place: ChatPlace): { start: number; end: number } => {
+  const span = spanFor(step, place.lines, place.playhead, place.length);
+  const end = step.end !== undefined || lineAt(place.lines, step.start ?? place.playhead) ? span.end : ms(Math.min(Math.max(place.length, span.end), span.start + ANIMATION_SECONDS));
+  if (end - span.start < SHORTEST_ANIMATION) throw new Error('There is no room for an animation there. Move the playhead back, or say from when to when.');
+  return { start: span.start, end };
+};
+/** An animation's time changed by what was said: longer, shorter, or somewhere else. */
+export const animationMoved = (item: TextItem, step: { start?: number; end?: number }, length: number): { start: number; end: number } => {
+  const start = ms(Math.min(Math.max(0, step.start ?? item.start), Math.max(0, length - SHORTEST_ANIMATION)));
+  const wish = step.end !== undefined && step.end > start ? step.end : step.start !== undefined ? start + item.end - item.start : item.end;
+  return { start, end: ms(Math.max(start + SHORTEST_ANIMATION, Math.min(wish, Math.max(length, start + SHORTEST_ANIMATION)))) };
+};
+/** An animation as a draft; `on`: the one it changes, `base` what the project has of that one. */
+export const animationDraft = (comp: Comp, span: { start: number; end: number }, length: number, on: TextItem | null, base: TextItem | null): TextDraft => {
+  const item = on ? { ...withComp(on, comp), ...span } : animationItem(comp, span.start, span.end, length);
+  return { kind: 'text', id: item.id, item, base };
 };
 
 /** The clip a picture draft is now: the version's picture, with its movement over the clip's whole time. */
@@ -383,17 +406,18 @@ export const chatThings = (drafts: ChatDraft[], place: ChatPlace, pickedId: stri
   const own = new Set(drafts.map((d) => d.id));
   const picture = (c: VideoInsert, more: object) => ({ id: c.id, kind: 'picture', start: ms(c.start), end: ms(videoInsertEnd(c, place.length)), ...more });
   const text = (t: TextItem, more: object) => ({ id: t.id, kind: 'text', name: t.text.replace(/\s+/g, ' ').slice(0, 80), start: ms(t.start), end: ms(t.end), now: sayNow(t), ...more });
+  const animation = (t: TextItem, more: object) => ({ id: t.id, kind: 'animation', name: [...new Set([animationName(t), t.text.replace(/\s+/g, ' ')])].join(': ').slice(0, 120), start: ms(t.start), end: ms(t.end), ...more });
   const mark = (id: string) => (id === pickedId ? { picked: true } : {});
   return [
     ...drafts.map((d) =>
       d.kind === 'picture'
         ? picture(clipOf(d, place.length), { name: d.versions.map((v) => v.name).slice(0, d.at + 1).join(', then '), draft: true, ...(d.zoom ? { zoom: d.zoom } : {}), ...mark(d.id) })
-        : text(d.item, { draft: true, ...mark(d.id) })
+        : (d.item.comp ? animation : text)(d.item, { draft: true, ...mark(d.id) })
     ),
     ...place.clips
       .filter((c) => c.still === 'image' && !own.has(c.id) && !place.tracks?.locked?.includes(insertTrack(c)) && (c.id === pickedId || here(c.start, videoInsertEnd(c, place.length))))
       .map((c) => picture(c, { name: c.file.name.replace(/\.[^.]+$/, ''), ...mark(c.id) })),
-    ...place.texts.filter((t) => !own.has(t.id) && !t.comp && !t.lottie && !t.icon && t.text.trim() && (t.id === pickedId || here(t.start, t.end))).map((t) => text(t, mark(t.id))),
+    ...place.texts.filter((t) => !own.has(t.id) && (t.comp ? canChange(t.comp) : !t.lottie && !t.icon && t.text.trim()) && (t.id === pickedId || here(t.start, t.end))).map((t) => (t.comp ? animation : text)(t, mark(t.id))),
   ].slice(0, 40);
 };
 

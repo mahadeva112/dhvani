@@ -5,6 +5,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { parseJsonResponse } from '../providers/gemini/client.js';
 import { editGatewayImage, generateGatewayImage } from '../providers/mediaGateway.js';
 import { generateText } from '../providers/textModel.js';
+import { animationLookPrompt, animationPrompt, animationRequest, readAnimation } from '../lib/chatAnimation.js';
 import { chatPrompt, chatRequest, newPicturePrompt, picturePrompt, readChat } from '../lib/editChat.js';
 import { wishesBlock } from '../lib/memory.js';
 import { logger } from '../logger.js';
@@ -16,7 +17,7 @@ export const editChatRouter = Router();
 /**
  * POST /api/edit-chat
  * { say, before, line, lines, things, frame, marked, reference, aspect, playhead, length, options }
- * → { reply, steps: [{ do: 'picture' | 'edit' | 'move' | 'text' | 'remove', … }], not: [], ask, lost }
+ * → { reply, steps: [{ do: 'picture' | 'edit' | 'move' | 'text' | 'animate' | 'remove', … }], not: [], ask, lost }
  */
 editChatRouter.post(
   '/edit-chat',
@@ -32,6 +33,34 @@ editChatRouter.post(
     });
     const answer = readChat(parseJsonResponse(response.text, 'Chat'), asked);
     logger.info(`Chat: ${answer.steps.map((s) => s.do).join(', ') || 'no step'} in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+    res.json(answer);
+  })
+);
+
+/**
+ * POST /api/edit-chat/animation
+ * { say, brief, w, h, seconds, spoken, marked, overVideo, options, comp?, change?, reference?: the user's picture, look?: the comp's frames as one picture, moments?, faults? }
+ * → { ok, name, wrong, comp }: with `look`, ok says nothing is wrong and comp is the one put right.
+ */
+editChatRouter.post(
+  '/edit-chat/animation',
+  asyncHandler(async (req, res) => {
+    const asked = animationRequest(req.body);
+    if (!asked) throw badRequest('Say what the animation should show first.');
+    const look = typeof req.body?.look === 'string' && req.body.look ? req.body.look : null;
+    if (look && !asked.comp) throw badRequest('Send the animation with its frames.');
+    const reference = typeof req.body?.reference === 'string' && req.body.reference ? req.body.reference : null;
+    const pictures = [look, reference].filter(Boolean).map((data) => ({ inlineData: { data, mimeType: referenceImage(data).type } }));
+    const started = Date.now();
+    const words = [look ? animationLookPrompt(asked) : animationPrompt(asked), reference ? `THE ${look ? 'SECOND ' : ''}PICTURE IS THE USER'S OWN, to go by (its colours, its style, the thing in it): draw what fits it, as it cannot be put in.` : ''];
+    const { response } = await generateText({
+      contents: { role: 'user', parts: [...pictures, { text: `${wishesBlock('edit')}\n${words.join('\n\n')}`.trim() }] },
+      generationConfig: { responseMimeType: 'application/json', temperature: look ? 0.2 : 0.6 },
+      effort: 'medium',
+      apiKey: req.get('x-gemini-key') || undefined,
+    });
+    const answer = readAnimation(parseJsonResponse(response.text, 'The animation'));
+    logger.info(`Chat animation: ${look ? (answer.ok ? 'looked at, nothing wrong' : `looked at, put right (${answer.wrong || 'not said'})`) : `${answer.comp?.layers.length ?? 0} layer(s)`} in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
     res.json(answer);
   })
 );

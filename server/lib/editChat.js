@@ -3,7 +3,8 @@
  * video; the model turns one sentence into a list of steps the app can do.
  * It makes nothing itself: pictures are made and changed by the picture model
  * (routes/editChat.js), texts are ordinary text clips (services/sayIt.ts
- * checks their words again), and all of it stays a draft until it is kept.
+ * checks their words again), an animation is drawn by a request of its own
+ * (chatAnimation.js), and all of it stays a draft until it is kept.
  * A format (services/formats.ts) goes on the whole video, to be kept or taken
  * off the same way; one that was not named is picked by what it is for, and
  * asked about when that does not settle it.
@@ -16,10 +17,12 @@ import { SAY_FIELDS } from './sayIt.js';
 export const MAX_CHAT = 2000;
 /** The most one sentence may do at once. */
 export const MAX_STEPS = 8;
+/** Each is drawn, looked at and put right: several requests. */
+export const MAX_ANIMATIONS = 3;
 /** As many as the user can keep (server/lib/formats.js), and those that come with the app. */
 const MAX_FORMATS = 220;
 const ZOOMS = ['in', 'out', 'left', 'right', 'none'];
-/** An own animation in layers is Say it's work: here a text gets the ready ones. */
+/** A text gets the ready animations; one of its own is an "animate" step. */
 const TEXT_FIELDS = SAY_FIELDS.filter((k) => !['build', 'words', 'keys', 'start', 'end'].includes(k));
 
 const line = (value, max) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '');
@@ -48,7 +51,7 @@ export const chatRequest = (body) => {
     things: list(body?.things, 40)
       .map((t) => ({
         id: line(t?.id, 60),
-        kind: t?.kind === 'text' ? 'text' : 'picture',
+        kind: t?.kind === 'text' || t?.kind === 'animation' ? t.kind : 'picture',
         name: line(t?.name, 120),
         start: num(t?.start, 0),
         end: num(t?.end, 0),
@@ -73,7 +76,7 @@ export const chatRequest = (body) => {
   };
 };
 
-const FORMAT_STEP = `6. One of the FORMATS put on the whole video, at most one: {"do":"format","of":ID,"title":"…","sub":"…"}
+const FORMAT_STEP = `7. One of the FORMATS put on the whole video, at most one: {"do":"format","of":ID,"title":"…","sub":"…"}
    Which one:
    - The user names it, in any script or spelling: that one.
    - They do not name it but say what kind of video this is, or ask for the design that suits it: the one whose "for" says that kind. An empty "for" says nothing: then its name may. What is said in the lines may show the kind when the user does not say it. A "ready" one only when it is named, or when the user has none of their own.
@@ -117,6 +120,12 @@ STEPS you can give, in the order they should happen (at most ${MAX_STEPS}):
    - fontKind: ${named(r.options.fontKinds) || 'sans'}. bold: true or false. rotation: degrees. behind: true puts it behind the person.
    - animIn: ${named(r.options.animIn) || 'fade'}. animSeconds: 0.1 to 1.5. animOut: ${named(r.options.animOut) || 'fade'}. outSeconds: 0.1 to 1.5. loop: ${named(r.options.loops) || 'none'}. loopSpeed: 0.25 to 3.
 5. A draft above taken away: {"do":"remove","of":ID}. Only what has "draft":true; anything else goes in "not" (the user picks it and presses Delete).
+6. An animation (motion graphics, drawn by a motion designer after you): {"do":"animate","of":ID of an animation above, or null for a new one,"name":"1 to 3 words in the user's language","brief":"…","start":seconds,"end":seconds}
+   For anything drawn that moves (a lamp that lights, a sun that rises, sparks, confetti, a logo or title scene, a chart, a number that counts, arrows, 3D letters), or words that move in a way the ready animIn, loop and animOut cannot.
+   brief, in English: what is seen, in which order it comes, the colours and the mood, all the user asked for and no more. Put the user's words that are to show in it letter for letter, in quotes, in their own script; never words of your own.
+   One moment is ONE animation, with all its words and things in it: never a picture or text beside it for the same wish. At most ${MAX_ANIMATIONS}.
+   end: as long as it is said to last; left out, it lasts as the line does, or 6 seconds. To change one that is there give its id and what changes; only to move it or show it longer, leave brief out.
+   It cannot draw people, places or things that look real: those are a "picture".
 ${r.formats.length ? FORMAT_STEP : ''}${r.formatOn ? 'The format on this video taken off again: {"do":"formatOff"}\n' : ''}Z is "in" (slowly closer), "out" (slowly away), "left" or "right" (gliding across) or "none". Leave zoom out when it is not spoken of.
 Leave start and end out for the line at the playhead (or 4 seconds from the playhead when there is none); give them when another line or time is named.
 
@@ -126,6 +135,7 @@ RULES
 - Several changes of the same picture in one sentence are ONE "edit"; what a new picture should be like all goes in its one prompt.
 - People in a picture: never a change of anyone's face, body, age, clothes or pose, and never a picture of a real, named person. Put such a wish in "not" and say why. What is around them may change.
 - Cutting the video, its sound, its captions, the dub and exporting are not done here: put them in "not".${r.formats.length ? ` How the captions look changes here only with a format. Saving or changing a format is done on the Format page beside this chat ("Save as a format"): say so in "not".` : ' Formats (a whole design saved under a name) cannot be put on here now: put that in "not".'}
+- A plain text that only fades, drops or glows in is a "text", not an animation.
 - Every part of the sentence you did not turn into a step goes in "not", in the user's own words with a short reason. Nothing is left out in silence.
 - Fill "ask" (and give no steps) only when you cannot tell what is wanted.
 
@@ -149,6 +159,7 @@ export const readChat = (answer, request) => {
   const ask = line(raw?.ask, 300);
   const steps = [];
   let lost = 0;
+  let animations = 0;
   for (const s of list(raw?.steps, 40)) {
     const of = typeof s?.of === 'string' ? s.of.trim() : '';
     const prompt = typeof s?.prompt === 'string' ? s.prompt.trim().slice(0, 4000) : '';
@@ -164,6 +175,10 @@ export const readChat = (answer, request) => {
       const given = s.change && typeof s.change === 'object' && !Array.isArray(s.change) ? s.change : {};
       const change = Object.fromEntries(TEXT_FIELDS.filter((k) => Object.hasOwn(given, k) && given[k] !== undefined && given[k] !== null).map((k) => [k, given[k]]));
       if (!of || Object.keys(change).length || isNum(s.start) || isNum(s.end)) step = { do: 'text', of: of || null, change, ...spanOf(s) };
+    } else if (s?.do === 'animate' && (!of || kindOf.get(of) === 'animation')) {
+      const brief = typeof s.brief === 'string' ? s.brief.trim().slice(0, 4000) : '';
+      if (brief ? animations < MAX_ANIMATIONS : of && Object.keys(spanOf(s)).length) step = { do: 'animate', of: of || null, name, brief, ...spanOf(s) };
+      if (step && brief) animations++;
     } else if (s?.do === 'remove' && drafts.has(of)) step = { do: 'remove', of };
     else if (s?.do === 'format' && of && formatOf(of)) {
       // Still asking which one is meant: none goes on before the answer.
