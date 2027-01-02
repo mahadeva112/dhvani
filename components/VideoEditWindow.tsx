@@ -136,7 +136,7 @@ import { DubLineHeadActions, DubLineInspector } from './DubLineInspector';
 import { easeAt, keyTimes, moveKeyTime, withEase, visibleInserts, clipTransform, DEFAULT_TRANSFORM, keyBase } from '../services/videoEdit';
 import { joinV1, keptLength as keptSeconds, skipRemoved, splitV1, splitV1AtShots, toggleV1Piece, v1Pieces, compoundMembers, makeCompound, breakCompound, tidyCompounds, type VideoSpan } from '../services/videoEdit';
 import { useDetachedPanel } from './EditTools'
-import { useLightAuto, useLightClips, useLightCopy, useLightPlay, useLightPool } from './useLightCopy';
+import { useLightAuto, useLightClips, useLightCopy, useLightPlay, useLightPool, useLightSound } from './useLightCopy';
 import { setLightAuto, setLightPlay } from '../services/lightCopiesApp';
 import { ShotsCard, useReframer, useShotFinder, useTextTracker } from './AutoTools';
 import { openHiddenVideo, seekVideo } from '../services/personCutout';
@@ -1364,6 +1364,8 @@ export const VideoEditWindow: React.FC<{
   const lightAuto = useLightAuto();
   const lightPlay = useLightPlay();
   const lightUrl = lightPlay ? lightV1.url : null;
+  const sourceSound = useLightSound(source?.file ?? video.file);
+  const lightSource = lightPlay ? sourceSound : null;
   const lightClips = useLightClips();
   const pool = useLightPool(video.file, media);
   // The Program's zoom, like a grading viewer's: z times the fitted picture, moved x/y (shares of the stage) from the middle.
@@ -7222,7 +7224,8 @@ export const VideoEditWindow: React.FC<{
       const t = clock.currentTime >= pickedLook.start && clock.currentTime < pickedLook.end ? clock.currentTime : (pickedLook.start + pickedLook.end) / 2;
       const at = v1SourceTime(v1.fx, t).t;
       setColourNote('Reading the picture…');
-      void framePixels(lightUrl ?? video.url, v1SourceAt(runs, at) ?? at)
+      // From the video itself: a smaller copy has next to no noise left.
+      void framePixels(video.url, v1SourceAt(runs, at) ?? at)
         .then(({ px, w, h }) => {
           const noise = noiseSetFor(noiseLevel(px, w, h));
           setColourNote(noise ? null : 'This frame has next to no noise.');
@@ -8243,7 +8246,7 @@ export const VideoEditWindow: React.FC<{
             {dual&&!angles&&!soundPage&&<section aria-label="Source monitor"  className="vs-source" data-active={sourceShown} onPointerDownCapture={focusSource}>
               <div className="vs-source-title"><b>Source</b><span>{source?.file.name??video.name}</span>
               {source&&<button type="button" title="Return to original" onClick={()=>setSource(null)}><X/></button>}</div>
-              <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!motionItem} named file={source?.file} sourceUrl={video.url}
+              <div className="relative flex-1 min-h-0"><SourceViewer key={sourceId} active={sourceShown&&!motionItem} named file={source?.file} sourceUrl={video.url} light={lightSource}
                 marks={sourceMarks[sourceId]??{in:0,out:null}} onMarks={value=>setSourceMarks(m=>({...m,[sourceId]:value}))}
                 track={insertLane.dest??(insertLane.picked?insertTrack(insertLane.picked):2)} busy={insertLane.status==='Reading video and audio…'}
                 onPlace={placeSource} onPreview={insertLane.previewFill} at={sourceAt} onSubclip={(from,to)=>void makeSubclip(from,to)}/></div>
@@ -8712,7 +8715,7 @@ export const VideoEditWindow: React.FC<{
                         <span className={`w-4 h-4 rounded grid place-items-center border ${scopesOpen ? 'bg-violet-500 border-violet-500 text-white' : 'border-slate-600'}`}>{scopesOpen && <Check className="w-3 h-3" />}</span>
                       </button>
                       {viewerCheck(cacheOn, Zap, 'Heavy parts ready by themselves', 'What is heavy to play (a person cut out, a steadied or smoothed clip) is made into a file while you do nothing here, and plays from it. Red on the ruler: still to be made; blue: ready. The MP4 is always made from the originals.', () => setCacheOn((v) => !v))}
-                      {viewerCheck(lightAuto, Film, `Light copies by themselves${lightV1.state === 'making' ? ` · ${Math.round(lightV1.share * 100)}%` : ''}`, 'A big video, or one that is slow to jump in, gets a light copy while you work, and the viewer plays from it: the picture is there at once wherever the playhead goes. The MP4 is always made from the originals.', () => setLightAuto(!lightAuto))}
+                      {viewerCheck(lightAuto, Film, `Light copies by themselves${lightV1.state === 'making' ? ` · ${Math.round(lightV1.share * 100)}%` : lightV1.state === 'failed' ? ' · none of V1' : ''}`, lightV1.state === 'failed' ? `V1 plays from the video itself. ${lightV1.error ?? ''} Off and on again tries once more.` : 'A big video, or one that is slow to jump in, gets a light copy while you work, and the viewer plays from it: the picture is there at once wherever the playhead goes. The MP4 is always made from the originals.', () => setLightAuto(!lightAuto))}
                       {(lightV1.url || pool.ready > 0) && viewerCheck(lightPlay, Film, 'Play the light copies', 'Off: the viewer plays the videos themselves, at their full size', () => setLightPlay(!lightPlay))}
                     </div>
                   )}
@@ -8748,6 +8751,7 @@ export const VideoEditWindow: React.FC<{
                 <div className="absolute inset-0 z-[25]">
                   <SourceViewer
                     file={source.file}
+                    light={lightSource}
                     marks={sourceMarks[source.id] ?? { in: 0, out: null }}
                     onMarks={(marks) => setSourceMarks((all) => ({ ...all, [source.id]: marks }))}
                     track={insertLane.dest ?? (insertLane.picked ? insertTrack(insertLane.picked) : 2)}

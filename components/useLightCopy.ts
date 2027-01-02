@@ -5,6 +5,12 @@ import { deleteProxyVideo, getProxyVideo } from '../services/storageService';
 
 /** What is known of a file's light copy (services/lightCopies.ts), as it changes. */
 export const useLightCopy = (file: File | null | undefined): Light => useSyncExternalStore(lightCopies.subscribe, () => lightCopies.of(file));
+/** The address of a file's light copy when that has its sound too: what plays both can play it instead. */
+export const useLightSound = (file: File | null | undefined): string | null =>
+  useSyncExternalStore(lightCopies.subscribe, () => {
+    const light = lightCopies.of(file);
+    return light.sound ? light.url : null;
+  });
 export const useLightAuto = () => useSyncExternalStore(lightCopies.subscribe, lightCopies.auto);
 export const useLightPlay = () => useSyncExternalStore(lightCopies.subscribe, lightCopies.play);
 
@@ -27,7 +33,10 @@ export const useLightCopiesOf = (projectId: string | undefined, v1: File | null 
       }
       for (const file of files) void lightCopies.want(file);
     }, AFTER_OPENING);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      for (const file of v1 ? [v1, ...files] : files) lightCopies.leave(file);
+    };
   }, [projectId, v1, files]);
 };
 

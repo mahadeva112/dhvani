@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.20',
+    changes: [
+      'The picture no longer stands still while the playhead runs. Big videos get a light copy by themselves while you work, and the player plays from it: Play, jumps and cuts in V1 are quick, in 4K too. The MP4 is still made from your own video.',
+      'While a copy is being made, Video edit shows how far it is. The ⋯ menu of the video has “Light copies by themselves” to turn it off. The old Proxy button is gone.',
+      'A video exported again, moved or deleted on disk while its project was open comes back by itself, instead of “This video\'s format can\'t play here”.',
+      'When you cut part of a sentence out of V1, its dub line keeps its number, its place and its original.',
+    ],
+  },
+  {
     version: '1.7.19',
     changes: [
       'Your end slide goes on by itself. Give it once in Video edit › Media (9:16, 3:4, 1:1 and 16:9 together), and after every Dub & sync it covers the original’s own closing slide: from the same moment, and as long.',

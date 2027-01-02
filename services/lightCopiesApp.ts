@@ -42,7 +42,7 @@ export const lightCopies = createLightCopies(
     kept: getBinCopy,
     keep: saveBinCopy,
     drop: deleteBinCopy,
-    make: (file, facts, { signal, onShare }) => makeLightCopy(file, file.name, lightSide(facts, facts.seconds), { signal, onProgress: (p) => onShare(p.phase === 'work' ? p.share : 0) }),
+    make: (file, facts, { signal, asked, onShare }) => makeLightCopy(file, file.name, lightSide(facts, facts.seconds), { signal, quiet: !asked, onProgress: (p) => onShare(p.phase === 'work' ? p.share : 0) }),
     // As long as the video, to the frame: the playhead goes by it.
     sound: async (copy, seconds) => copy.name.endsWith(LIGHT_WITH_SOUND) && Math.abs(((await readVideoInfo(copy, 8000))?.duration ?? 0) - seconds) < 0.1,
     address: (file) => URL.createObjectURL(file),

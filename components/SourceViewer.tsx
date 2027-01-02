@@ -18,6 +18,8 @@ export type SourceMarks = { in: number; out: number | null };
 export const SourceViewer: React.FC<{
   file?: File;
   sourceUrl?: string;
+  /** A light copy of it with its sound, to jump in it at once; the one there is when it opens. */
+  light?: string | null;
   marks: SourceMarks;
   onMarks: (marks: SourceMarks) => void;
   /** The track Insert and Overwrite go to. */
@@ -34,16 +36,21 @@ export const SourceViewer: React.FC<{
   onSubclip?: (from: number, to: number) => void;
   /** The file's name is shown above the viewer already (Turbo's dual viewer), so not on the picture. */
   named?: boolean;
-}> = ({ file, sourceUrl, marks, onMarks, track, busy, onPlace, onPreview, active = true, named = false, at = null, onSubclip }) => {
+}> = ({ file, sourceUrl, light = null, marks, onMarks, track, busy, onPlace, onPreview, active = true, named = false, at = null, onSubclip }) => {
   const [url, setUrl] = useState<string | null>(null);
   const video = useRef<HTMLVideoElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const lightNow = useRef(light);
+  lightNow.current = light;
+  /** The file itself. */
+  const own = useRef<string | null>(null);
   useEffect(() => {
     const made = file ? URL.createObjectURL(file) : sourceUrl ?? null;
-    setUrl(made);
+    own.current = made;
+    setUrl(lightNow.current ?? made);
     setTime(0);
     setPlaying(false);
     return () => { if(file&&made) URL.revokeObjectURL(made); };
@@ -131,7 +138,11 @@ export const SourceViewer: React.FC<{
             preload="auto"
             disablePictureInPicture
             className="absolute inset-0 w-full h-full object-contain"
-            onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
+            onLoadedMetadata={(e) => {
+              setDuration(e.currentTarget.duration || 0);
+              if (url === own.current && time > 0) e.currentTarget.currentTime = time;
+            }}
+            onError={() => url !== own.current && setUrl(own.current)}
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}

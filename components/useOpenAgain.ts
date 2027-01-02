@@ -14,11 +14,12 @@ const fresh = (tries = 0): Opening => ({ tries, busy: false, renewed: false, tim
  *
  * `reopen` gives the file a new address, from the copy the app keeps when it
  * has one; the video then loads from there. `gaveUp` is told whether the file
- * could be read: then its format is at fault, else the file is.
+ * could be read: then its format is at fault, else the file is; and whether it
+ * had opened: then a part of it is damaged.
  */
 export const useOpenAgain = (
   url: string | null | undefined,
-  act: { load: () => void; reopen?: (asked?: boolean) => Promise<boolean>; gaveUp?: (readable: boolean) => void }
+  act: { load: () => void; reopen?: (asked?: boolean) => Promise<boolean>; gaveUp?: (readable: boolean, opened: boolean) => void }
 ) => {
   const now = useRef<Opening>(fresh());
   const latest = useRef(act);
@@ -47,17 +48,18 @@ export const useOpenAgain = (
   };
 
   return {
-    /** Call on the element's `error`, when it had not opened. */
-    failed: () => {
+    /** Call on the element's `error`, when it had not opened; `opened` when it had, and went on failing. */
+    failed: (opened = false) => {
       const opening = now.current;
       if (!url || opening.busy) return;
       opening.busy = true;
       void canRead(url).then((readable) => {
         if (opening !== now.current) return;
-        const after = openAgainAfter(opening.tries, readable);
+        // Opened again it would fail there again, for ever.
+        const after = opened && readable ? null : openAgainAfter(opening.tries, readable);
         if (after === null) {
           opening.busy = false;
-          latest.current.gaveUp?.(readable);
+          latest.current.gaveUp?.(readable, opened);
           return;
         }
         opening.tries += 1;

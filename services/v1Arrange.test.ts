@@ -290,3 +290,35 @@ test('Link off: half a sentence deleted changes no number and leaves the dub whe
   // With it linked the line goes, and is counted last.
   assert.equal(order(then(five(), rippleMap(14, 19))), 'a b c e d×');
 });
+
+test('an edge in and back out: a cut line is as it was, and no deleted word of it comes back', () => {
+  const said = (job: any, key: string) => partsOf(job.syncEdits, job.syncBank.lines.find((l: any) => l.key === key), rate).map((p) => [p.start, +p.from.toFixed(3), +p.to.toFixed(3)]);
+  // Less than half of d is left: its piece dragged in over most of that, and out again.
+  const once = then(five(), rippleMap(14, 17));
+  const gone = drag(once, { kind: 'start', at: 14 }, 2);
+  assert.equal(order(gone), 'a b c e d×');
+  const back = drag(gone, { kind: 'start', at: 16 }, -2);
+  assert.deepEqual([order(back), of(back, 'd').srcStart, said(back, 'd')], ['a b c d e', 14, said(once, 'd')]);
+  // All of it out again: the line is whole.
+  assert.deepEqual(said(drag(back, { kind: 'start', at: 14, ripple: true }, -3), 'd'), [[15.1, 0, 3.6]]);
+  // An edge elsewhere brings nothing of it back.
+  const other = then(five(), rippleMap(13.6, 16.2));
+  assert.deepEqual(said(drag(other, { kind: 'end', at: 13.6 }, -1), 'd'), said(other, 'd'));
+});
+
+test('the captions of a sentence cut in its middle come back each with its own half', () => {
+  const captioned = five({ subtitleEdits: { [captions]: { basis: 'x', cues: [{ start: 20, end: 21, text: 'e1' }, { start: 22, end: 24, text: 'e2' }, { start: 24, end: 26, text: 'e3' }] } } });
+  const once = then(captioned, rippleMap(21, 22));
+  assert.deepEqual(cues(once), [['e1', 20, 21], ['e2', 21, 23], ['e3', 23, 25]]);
+  const gone = drag(once, { kind: 'end', at: 21 }, -7.5);
+  assert.deepEqual(cues(gone), [['e1', 20, 21]]);
+  assert.deepEqual(cues(drag(gone, { kind: 'end', at: 21 }, 7.5)), cues(once));
+});
+
+test('Link off: a line is measured where V1 still says it, and its original is only what is left', () => {
+  const out = then(five(), rippleMap(14, 17), { link: false });
+  assert.deepEqual([of(out, 'd').srcStart, of(out, 'd').srcEnd, +of(out, 'd').offset.toFixed(3)], [14, 15.7, 1.1]);
+  assert.deepEqual(sentenceParts(of(out, 'd'), out.videoRuns, 30), [{ start: 14, from: 17, to: 18.7 }]);
+  // A project cut before the lines were measured so.
+  assert.deepEqual(sentenceParts({ srcStart: 12.1, srcEnd: 15.7, moved: -3 }, out.videoRuns, 30), [{ start: 14, from: 17, to: 18.7 }]);
+});

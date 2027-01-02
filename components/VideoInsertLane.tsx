@@ -106,6 +106,7 @@ import { clockStalled, createFollowState, followClock, seekLanded } from '../ser
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { getKeptCopy } from '../services/storageService';
 import { useOpenAgain } from './useOpenAgain';
+import { lightCopies } from '../services/lightCopiesApp';
 import { revive } from '../services/mediaRevive';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
@@ -2736,7 +2737,8 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
   const { url, reopen } = useVideoUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
-  const opening = useOpenAgain(url, { load: () => video.current?.load(), reopen });
+  // Its light copy, when that is what plays, is let go: then the clip itself plays.
+  const opening = useOpenAgain(url, { load: () => video.current?.load(), reopen, gaveUp: () => void lightCopies.refuse(layer.file) });
   // The video plays hidden; what is seen is its frames on a canvas (components/useFrameCanvas.ts), each styled the same.
   // While the graphics card draws the looks, a clip's own frames go through it; one with effects of its own is coloured by the page's filter, which comes near.
   const grade = useContext(GradeContext);
@@ -2859,7 +2861,7 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
           noteVideo('a clip on a track', url, videoErrorText(e.currentTarget.error), e.currentTarget);
           // It had opened, and a jump in it failed: opened again, it comes back to the clock by itself.
           if (revive(e.currentTarget)) followState.current = createFollowState();
-          else opening.failed();
+          else opening.failed(e.currentTarget.readyState >= 1);
         }}
         className="clip-video invisible block max-w-none"
         style={place}

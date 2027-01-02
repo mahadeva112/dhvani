@@ -47,7 +47,8 @@ export interface LightWork {
   kept: (key: string) => Promise<File | null>;
   keep: (key: string, copy: File) => Promise<void>;
   drop: (key: string) => Promise<void>;
-  make: (file: File, facts: VideoFacts & { seconds: number }, how: { signal: AbortSignal; onShare: (share: number) => void }) => Promise<File>;
+  /** `asked` by the user, who waits for it, rather than made by itself. */
+  make: (file: File, facts: VideoFacts & { seconds: number }, how: { signal: AbortSignal; asked: boolean; onShare: (share: number) => void }) => Promise<File>;
   /** Whether a copy has the sound of its video, which is `seconds` long. */
   sound: (copy: File, seconds: number) => Promise<boolean>;
   address: (file: File) => string;
@@ -93,8 +94,10 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
     try {
       const copy = await work.make(file, facts!, {
         signal: stop.signal,
+        asked: all.get(key)?.asked ?? false,
         onShare: (share) => {
-          if (!stop.signal.aborted && share - (all.get(key)?.share ?? 0) >= 0.01) set(key, { share });
+          // Each step draws the whole editor again.
+          if (!stop.signal.aborted && share - (all.get(key)?.share ?? 0) >= 0.05) set(key, { share });
         },
       });
       if (stop.signal.aborted) throw new DOMException('Stopped', 'AbortError');
@@ -158,12 +161,21 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
       queue = queue.filter((k) => k !== key);
       set(key, { state: 'heavy' });
     },
-    /** Deletes the copy: the original plays. */
-    remove: async (file: File) => {
+    /** Its project was closed, or it was taken out of it: not worth a copy any more when it still waits for one. */
+    leave: (file: File) => {
       const key = lightKey(file);
-      const { url } = all.get(key) ?? NONE;
+      if (!queue.includes(key) || all.get(key)?.asked) return;
+      queue = queue.filter((k) => k !== key);
+      all.delete(key);
+      files.delete(key);
+      tell();
+    },
+    /** Deletes the copy of `file` (or the copy that `file` is), as it does not play: the original plays. */
+    refuse: async (file: File) => {
+      const key = [...all].find(([k, light]) => light.copy === file || k === lightKey(file))?.[0];
+      const url = key && all.get(key)!.url;
       if (!url) return;
-      set(key, { state: 'heavy', share: 0, copy: null, url: null, sound: false });
+      set(key, { state: 'failed', share: 0, copy: null, url: null, sound: false, error: 'Its light copy did not play.' });
       // After the viewers let it go.
       setTimeout(() => work.letGo(url), 1000);
       await work.drop(key).catch(() => {});
@@ -180,7 +192,7 @@ export const createLightCopies = (work: LightWork, start = { auto: true, play: t
     auto: () => auto,
     setAuto: (on: boolean) => {
       auto = on;
-      if (on) for (const [key, light] of all) if (light.state === 'heavy') enqueue(key, false);
+      if (on) for (const [key, light] of all) if (light.state === 'heavy' || light.state === 'failed') enqueue(key, false);
       if (!on) {
         for (const key of queue) set(key, { state: 'heavy' });
         queue = [];
