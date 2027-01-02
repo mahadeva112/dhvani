@@ -163,8 +163,9 @@ export const captionsMeant = (cues: EditedSubtitle[], ask: { indexes?: unknown; 
   return { which, over };
 };
 
-/** A caption may lose this much to end or begin with its shot, and keeps at least this long. */
+/** A caption may lose this much to end or begin with its shot, and keeps at least that long: short is better than over a face. */
 const GIVES = 0.5;
+const KEEPS = 0.35;
 /**
  * Captions ended (or begun) at the shot change they hang over: a hair before
  * it, so they never flash on the next picture, and none of them runs on over
@@ -180,7 +181,7 @@ export const trimmedToSpans = (cues: EditedSubtitle[], which: number[], spans: u
     let { start, end } = cue;
     if (end > home.to - 0.02 && end - home.to <= GIVES) end = ms(home.to - 0.04);
     if (start < home.from && home.from - start <= GIVES) start = ms(home.from);
-    const cut = (start !== cue.start || end !== cue.end) && end - start >= GIVES;
+    const cut = (start !== cue.start || end !== cue.end) && end - start >= KEEPS;
     const next = cut ? { ...cue, start, end, pinned: true } : cue;
     // The next one is in another shot: this one does not wait on the screen for it.
     const leaves = next.end <= home.to && (!cues[i + 1] || cues[i + 1].start > home.to - 0.02);
