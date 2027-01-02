@@ -150,20 +150,34 @@ export const proxyArgs = (input, output, { side, rate, encoder, colour = [], sou
   '-y', output,
 ];
 
+/** The same for a picture with clear parts, as a WebM that keeps them; without its sound, which such a picture hardly ever has. */
+export const clearProxyArgs = (input, output, { side, rate }) => [
+  '-hide_banner', '-loglevel', 'error', '-nostats', '-progress', 'pipe:1',
+  '-i', input,
+  '-map', '0:v:0', '-an', '-sn', '-dn',
+  '-vf', `scale=w='if(gt(iw,ih),-2,${side})':h='if(gt(iw,ih),${side},-2)',format=yuva420p`,
+  '-fps_mode', 'passthrough',
+  '-c:v', 'libvpx-vp9', '-auto-alt-ref', '0', '-b:v', String(rate), '-deadline', 'realtime', '-cpu-used', '7', '-row-mt', '1',
+  '-g', '12',
+  '-f', 'webm', '-y', output,
+];
+
 /**
  * Makes `output` a light copy of `input` to edit with: the same picture, its
  * shorter side `side` lines, its sound as it is where that can be. Exports
  * always read the original.
  * `quiet`: made by itself while the user works, so after everything else on
- * the computer. Refuses (422) a picture with clear parts.
+ * the computer. A picture with clear parts is refused (422), unless the page
+ * has nothing else to show of it (`only`): then the copy is a WebM.
  */
-export const makeProxyVideo = async (input, output, { side = 720, quiet = false, signal, onProgress, onEncoder } = {}) => {
+export const makeProxyVideo = async (input, output, { side = 720, quiet = false, only = false, signal, onProgress, onEncoder } = {}) => {
   const binary = await ffmpegBinary();
   if (!binary) throw new ApiError('Making a light copy needs ffmpeg.', { status: 503, code: 'ffmpeg_missing' });
   const report = (await mediaReport(input)) || '';
   const streams = readStreams(report);
   if (!streams.videoCodec || !streams.height) throw new ApiError('This file has no picture to make a light copy of.', { status: 422, code: 'no_video' });
-  if (hasClearParts(report)) throw new ApiError('This picture has clear parts, which a light copy would lose.', { status: 422, code: 'has_alpha' });
+  const clear = hasClearParts(report);
+  if (clear && !only) throw new ApiError('This picture has clear parts, which a light copy would lose.', { status: 422, code: 'has_alpha' });
   const lines = Math.round(Math.min(side, streams.width, streams.height) / 2) * 2;
   const share = lines / Math.min(streams.width, streams.height);
   const fps = Number(/, ([\d.]+) fps/.exec(report)?.[1]) || 25;
@@ -171,6 +185,14 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
   const said = pictureFormat(report).colour;
   const taken = matrixOf(report, streams.height) === 'bt709' ? 'bt709' : 'smpte170m';
   const colour = said.includes('-colorspace') ? said : ['-colorspace', taken, '-color_primaries', taken, '-color_trc', taken];
+  const source = { width: streams.width, height: streams.height };
+  if (clear) {
+    onEncoder?.('Processor');
+    onProgress?.(0);
+    await runWithProgress(binary, clearProxyArgs(input, output, { side: lines, rate }), { signal, quiet, onTime: (seconds) => streams.duration > 0 && onProgress?.(Math.min(0.999, seconds / streams.duration)) });
+    onProgress?.(1);
+    return { encoder: 'Processor', side: lines, sound: false, clear: true, duration: streams.duration, source };
+  }
   const sound = lightSound(report);
   const encoders = await workingEncoders();
   if (encoders.length === 0) throw new ApiError('No video encoder works here.', { status: 503, code: 'no_encoder' });
@@ -187,7 +209,7 @@ export const makeProxyVideo = async (input, output, { side = 720, quiet = false,
         },
       });
       onProgress?.(1);
-      return { encoder: encoder.label, side: lines, sound: sound !== null, duration: streams.duration, source: { width: streams.width, height: streams.height } };
+      return { encoder: encoder.label, side: lines, sound: sound !== null, duration: streams.duration, source };
     } catch (err) {
       if (signal?.aborted) throw err;
       lastError = err;

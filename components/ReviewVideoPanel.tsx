@@ -49,6 +49,12 @@ const useReopen = (run: () => Promise<boolean>) => {
   }, []);
 };
 
+/** `video` as the page can show it: by its light copy, at the address everything here reads, where its format cannot be shown (services/playFile.ts). */
+const useShown = (video: ReviewVideo | null): ReviewVideo | null => {
+  const { only, url } = useLightCopy(video?.file);
+  return useMemo(() => (video && only && url ? { ...video, url } : video), [video, only, url]);
+};
+
 /**
  * The review video: the one picked for it, or else the project's upload when
  * that is a video, so a video uploaded for transcription needs no Add video.
@@ -83,8 +89,9 @@ export const useProjectReviewVideo = (projectId: string | undefined, upload: Fil
     setFromUpload({ url, name: uploadVideo.name, fromUpload: true, file: uploadVideo, reopen });
     return () => URL.revokeObjectURL(url);
   }, [uploadVideo, turn]);
+  const video = useShown(picked.video ?? fromUpload);
   return {
-    video: picked.video ?? fromUpload,
+    video,
     pick: picked.pick,
     /** Takes a video file dropped on the app, as the picker would. */
     add: picked.add,
@@ -285,7 +292,8 @@ export const ReviewPicture: React.FC<
 
   // What plays: the light copy when there is one, else the file itself.
   const light = useLightCopy(video.file);
-  const best = useLightPlay() && light.url ? light.url : video.url;
+  const played = useLightPlay();
+  const best = (played || light.only) && light.url ? light.url : video.url;
   const [using, setUsing] = useState({ of: video.url, url: best });
   const url = using.of === video.url ? using.url : best;
   /** The file's own picture fell behind while its copy was there: the copy does not wait for a stop any more. */
@@ -314,8 +322,12 @@ export const ReviewPicture: React.FC<
     setUsing({ of: video.url, url: best });
   }, [video.url, best, isPlaying, behind]);
   /** The picture's size as the file has it: its copy is smaller, to the nearest even line. */
-  const sizeOf = (v: HTMLVideoElement) => (url !== video.url && light.width ? { width: light.width, height: light.height } : { width: v.videoWidth, height: v.videoHeight });
+  const sizeOf = (v: HTMLVideoElement) => ((url !== video.url || light.only) && light.width ? { width: light.width, height: light.height } : { width: v.videoWidth, height: v.videoHeight });
 
+  /** Its format may be one only a light copy can show: looked at now, not when the copies' turn comes. */
+  const askForCopy = () => {
+    if (video.file) void lightCopies.want(video.file, { first: true });
+  };
   const watch = useVideoWatch('the project\'s video', url, () => ref.current);
   const opening = useOpenAgain(url, {
     load: () => {
@@ -324,7 +336,7 @@ export const ReviewPicture: React.FC<
       els.current.forEach((v) => v?.error && v.load());
     },
     reopen:
-      url === video.url
+      url === video.url && !light.only
         ? video.reopen
         : async () => {
             // The copy itself cannot be read: the file plays again.
@@ -334,6 +346,7 @@ export const ReviewPicture: React.FC<
     gaveUp: (readable) => {
       const why = ref.current?.error;
       // Only the one waiting for the next piece failed: the picture is there.
+      if (why && readable) askForCopy();
       if (why) setError(readable ? { text: ERROR_TEXT[why.code] || "This video can't be opened.", hint: OTHER_FORMAT } : NOT_READ);
     },
   });
@@ -454,6 +467,14 @@ export const ReviewPicture: React.FC<
 
   // Until the file says its shape (or when it has none), the box fills the room.
   const fitted = size && !error;
+  const making = light.only && !light.url && light.state !== 'failed';
+  const trouble: NotShown | null = making
+    ? { text: `Making a light copy to show it with · ${Math.round(light.share * 100)}%`, hint: 'This format cannot be shown here itself. The MP4 is made from the file as it is.' }
+    : light.only && light.state === 'failed'
+      ? { text: 'A light copy to show it with could not be made.', hint: light.error ?? '' }
+      : error && light.state === 'asking'
+        ? null
+        : error;
   return (
     <div className={`relative grid place-items-center [container-type:size] ${className}`} style={style}>
       {effects.defs}
@@ -485,8 +506,10 @@ export const ReviewPicture: React.FC<
           const start = runs ? runAt(runs, currentTime) : null;
           const at = start ? start.from + currentTime - start.at : currentTime;
           v.currentTime = Math.min(at, v.duration || at);
-          if (!v.videoWidth) setError(NO_PICTURE);
-          else {
+          if (!v.videoWidth) {
+            askForCopy();
+            setError(NO_PICTURE);
+          } else {
             const own = sizeOf(v);
             setSize(own);
             onAspect?.(own.width / own.height);
@@ -516,12 +539,12 @@ export const ReviewPicture: React.FC<
       />
       ))}
       <canvas ref={still} aria-hidden="true" className="absolute inset-0 w-full h-full object-contain pointer-events-none" style={{ visibility: 'hidden' }} />
-      {error && (
-        <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center bg-slate-950">
-          <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />
-          <p className="text-[13px] text-slate-200">{error.text}</p>
-          <p className="text-[11.5px] text-slate-500">{error.hint}</p>
-          {error.again && (
+      {trouble && (
+        <div role={making ? 'status' : 'alert'} className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center bg-slate-950">
+          {!making && <AlertTriangle className="w-6 h-6 text-amber-400" aria-hidden="true" />}
+          <p className="text-[13px] text-slate-200">{trouble.text}</p>
+          <p className="text-[11.5px] text-slate-500">{trouble.hint}</p>
+          {trouble.again && (
             <button
               type="button"
               onClick={(e) => {

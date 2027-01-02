@@ -1,3 +1,4 @@
+import { playFile } from '../services/playFile';
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronLeft, ChevronRight, Pause } from 'lucide-react';
 import type { LaneClock } from './SyncEditTimeline';
@@ -75,7 +76,7 @@ const Pane: React.FC<{ pane: TrimPane; t: number; label: string; on: boolean }> 
   want.current = t;
   useEffect(() => {
     if (typeof pane.source === 'string') return setUrl(pane.source);
-    const made = URL.createObjectURL(pane.source);
+    const made = URL.createObjectURL(playFile(pane.source));
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [pane.source]);

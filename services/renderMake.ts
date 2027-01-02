@@ -1,3 +1,4 @@
+import { ownSize, playFile } from './playFile.ts';
 import type { DavinciInserts } from './davinciExport';
 import { DEFAULT_CAPTION_STYLE } from './captionStyle';
 import { floatWav } from './backgroundStems';
@@ -24,14 +25,14 @@ const sized = ({ width: w, height: h }: { width: number; height: number }) => {
 const pictureOf = (file: Blob) =>
   new Promise<{ width: number; height: number }>((resolve, reject) => {
     const v = document.createElement('video');
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(playFile(file));
     const done = () => {
       URL.revokeObjectURL(url);
       v.removeAttribute('src');
     };
     v.preload = 'metadata';
     v.onloadedmetadata = () => {
-      const size = { width: v.videoWidth, height: v.videoHeight };
+      const size = ownSize(file, { width: v.videoWidth, height: v.videoHeight });
       done();
       if (size.width) resolve(size);
       else reject(new Error('This file has no picture.'));
@@ -121,7 +122,7 @@ export const makeMaskedClip = async (clip: VideoInsert, { signal, onProgress }: 
   const { transform: _t, crop: _c, keys: _k, fadeIn: _i, fadeOut: _o, opacity: _a, dissolve: _d, dip: _p, wipe: _w, blend: _b, off: _f, track: _n, rendered: _r, takes: _s, nest: _e, compound: _m, ownColor: _q, ...own } = clip;
   let fps = 25;
   if (!clip.still) {
-    const url = URL.createObjectURL(clip.file);
+    const url = URL.createObjectURL(playFile(clip.file));
     try {
       const video = await openHiddenVideo(url);
       fps = await readFps(video);

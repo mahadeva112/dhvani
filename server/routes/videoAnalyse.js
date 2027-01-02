@@ -172,6 +172,7 @@ videoAnalyseRouter.put(
     const side = Number(req.query.side);
     if (!(side >= LIGHT_SIDES.least && side <= LIGHT_SIDES.most)) throw new ApiError(`Pick ${LIGHT_SIDES.least} to ${LIGHT_SIDES.most} lines.`, { status: 400, code: 'bad_side' });
     const quiet = req.query.quiet === '1';
+    const only = req.query.only === '1';
     // The video is written once more while its copy is made, and the copy is kept by the page.
     const disk = await diskSpace(os.tmpdir());
     const needs = Number(req.headers['content-length'] || 0) + (quiet ? 8 : 1) * 1024 ** 3;
@@ -180,7 +181,7 @@ videoAnalyseRouter.put(
     try {
       const made = await storeSmallerCopy(req, {
         signal: reply.signal,
-        make: (input, output, how) => makeProxyVideo(input, output, { ...how, side, quiet }),
+        make: (input, output, how) => makeProxyVideo(input, output, { ...how, side, quiet, only }),
         onUploaded: () => reply.send({ uploaded: true }),
         onEncoder: (encoder) => reply.send({ encoder }),
         onProgress: reply.progress,

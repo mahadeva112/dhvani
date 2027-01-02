@@ -1,3 +1,5 @@
+import { playFile } from './playFile.ts';
+
 /** Reading one frame of a video, small, for what is measured on it (Auto balance, Match a shot). */
 
 const wait = (el: HTMLVideoElement, event: string, ms = 8000) =>
@@ -22,7 +24,7 @@ const wait = (el: HTMLVideoElement, event: string, ms = 8000) =>
 
 /** The frame at `t` seconds of `source` (a file or its address), `width` across, as RGBA. */
 export const readFramePixels = async (source: Blob | string, t: number, width = 160): Promise<Uint8ClampedArray> => {
-  const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+  const url = typeof source === 'string' ? source : URL.createObjectURL(playFile(source));
   try {
     const canvas = document.createElement('canvas');
     let drawn: CanvasImageSource;

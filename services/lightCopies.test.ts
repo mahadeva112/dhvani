@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLightCopies, type LightWork } from './lightCopies.ts';
-import { factsInMoov, lightSide, needsLight } from './videoFacts.ts';
+import { ownSize, playFile, whenStandIn, setStandIn } from './playFile.ts';
+import { factsInMoov, formatAtFault, lightSide, needsLight } from './videoFacts.ts';
 
 const video = (name: string, size = 10) => new File([new Uint8Array(size)], name, { type: 'video/mp4', lastModified: 1 });
 const heavy = { width: 1080, height: 1920, codec: 'H.264', keyGap: 250, clear: false, seconds: 60 };
@@ -15,14 +16,14 @@ const store = (start = { auto: true, play: true }, more: Partial<LightWork> = {}
   const lights = createLightCopies(
     {
       facts: async (file) => (file.name.startsWith('small') ? { ...heavy, keyGap: 12, width: 640, height: 360 } : heavy),
-      kept: async (key) => disk.get(key) ?? null,
-      keep: async (key, copy) => void disk.set(key, copy),
+      kept: async (key) => (disk.has(key) ? { copy: disk.get(key)! } : null),
+      keep: async (key, { copy }) => void disk.set(key, copy),
       drop: async (key) => void disk.delete(key),
       make: (file, _facts, { signal }) =>
         new Promise((ok, no) => {
           log.push(file.name);
           signal.addEventListener('abort', () => no(new DOMException('Stopped', 'AbortError')));
-          done[file.name] = (err) => (err ? no(err) : ok(video(`${file.name} (light)`, 2)));
+          done[file.name] = (err) => (err ? no(err) : ok({ copy: video(`${file.name} (light)`, 2) }));
         }),
       sound: async (copy) => copy.name.startsWith('a'),
       address: (file) => `blob:${file.name}`,
@@ -148,4 +149,96 @@ test('the widest gap between key frames is read from the headers', () => {
   assert.equal(factsInMoov(moov(500, null))?.keyGap, 1, 'no list: every frame is one');
   assert.equal(factsInMoov(moov(0, null))?.keyGap, null, 'in fragments the headers do not say');
   assert.equal(factsInMoov(new Uint8Array([0, 0, 0, 1, 2, 3])), null);
+});
+
+/** A store that knows `camera…` files as ones the page cannot show, and what ffmpeg read of them. */
+const cameras = (start = { auto: true, play: true }) => {
+  const done: Record<string, (err?: unknown) => void> = {};
+  return {
+    done,
+    ...store(start, {
+      facts: async (file) => (file.name.startsWith('camera') ? { ...heavy, width: 0, height: 0, codec: 'ProRes', seconds: 0, plays: false } : heavy),
+      make: (file, _facts, { signal, onShare }) =>
+        new Promise((ok, no) => {
+          onShare(0.5);
+          signal.addEventListener('abort', () => no(new DOMException('Stopped', 'AbortError')));
+          done[file.name] = (err) => (err ? no(err) : ok({ copy: video(`${file.name} (light)`, 2), about: { width: 3840, height: 2160, seconds: 9 } }));
+        }),
+      standIn: setStandIn,
+    }),
+    made: done,
+  };
+};
+
+test('a file the page cannot show is edited by its copy: made first, whatever the settings, and told to every reader', async () => {
+  const { lights, made } = cameras({ auto: false, play: false });
+  const [a, camera] = [video('a'), video('camera 1')];
+  await lights.want(a, { asked: true });
+  assert.equal(lights.of(a).state, 'making');
+  const told: number[] = [];
+  let strip = 0;
+  void whenStandIn(camera).then(() => (strip += 1));
+  const ready = lights.ready(camera, { onShare: (s) => told.push(s) });
+  await tick();
+  await tick();
+  // What only makes things quicker waits for it, and is made afterwards.
+  assert.deepEqual([lights.of(camera).state, lights.of(camera).only, lights.of(a).state], ['making', true, 'waiting']);
+  assert.equal(playFile(camera), camera, 'nothing stands in for it yet');
+  lights.setAuto(false);
+  await tick();
+  assert.equal(lights.of(camera).state, 'making', 'not stopped with the others');
+  made['camera 1']();
+  const copy = await ready;
+  await tick();
+  assert.equal(copy?.name, 'camera 1 (light)');
+  assert.equal(playFile(camera), copy);
+  assert.equal(playFile(video('camera 1')), copy, 'the same file read again');
+  assert.deepEqual(ownSize(camera, { width: 1280, height: 720 }), { width: 3840, height: 2160 });
+  assert.deepEqual([lights.of(camera).width, lights.of(camera).height, strip], [3840, 2160, 1]);
+  assert.ok(told.includes(0.5));
+  // One the page shows itself is not waited for, and is its own.
+  assert.equal(await lights.ready(video('b')), null);
+  assert.equal(playFile(a), a);
+  assert.deepEqual(ownSize(a, { width: 5, height: 4 }), { width: 5, height: 4 });
+});
+
+test('a copy that stands in and cannot be read is made once more, not round and round; one that cannot be made says why', async () => {
+  const { lights, made } = cameras();
+  const camera = video('camera 2');
+  void lights.ready(camera);
+  await tick();
+  made['camera 2']();
+  await tick();
+  await lights.remove(camera);
+  assert.equal(lights.of(camera).state, 'making');
+  assert.equal(playFile(camera), camera);
+  made['camera 2']();
+  await tick();
+  await lights.remove(camera);
+  assert.equal(lights.of(camera).state, 'heavy');
+
+  const other = video('camera 3');
+  const ready = lights.ready(other);
+  await tick();
+  made['camera 3'](new Error('no room'));
+  await assert.rejects(ready, /no room/);
+  // Asked for again, it is tried again.
+  const again = lights.ready(other);
+  await tick();
+  made['camera 3']();
+  assert.equal((await again)?.name, 'camera 3 (light)');
+  // Given up by who asked: stopped.
+  const stop = new AbortController();
+  const left = lights.ready(video('camera 4'), { signal: stop.signal });
+  await tick();
+  stop.abort();
+  assert.equal(await left, null);
+});
+
+test('only a format is a reason to edit by a copy, not any failure', () => {
+  assert.deepEqual(['ProRes', 'DNxHR', 'HEVC 10-bit', 'H.264 10-bit', null].map(formatAtFault), [true, true, true, true, true]);
+  assert.deepEqual(['H.264', 'VP9', 'VP8'].map(formatAtFault), [false, false, false]);
+  assert.equal(needsLight({ ...heavy, width: 0, height: 0, plays: false }), true);
+  assert.equal(needsLight({ ...heavy, clear: true, plays: false }), true, 'there is nothing else to show');
+  assert.equal(lightSide({ width: 0, height: 0 }, 60), 720, 'its size is not known');
 });

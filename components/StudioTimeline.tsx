@@ -1,3 +1,4 @@
+import { playFile } from '../services/playFile';
 import { useLiveFrame } from './useLiveTime';
 import { useEffect, useRef, useState } from 'react';
 import { soundOutline } from '../services/videoAnalyse';
@@ -40,7 +41,7 @@ function Angle({
   const el = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const v = el.current!,
-      url = URL.createObjectURL(item.file);
+      url = URL.createObjectURL(playFile(item.file));
     v.src = url;
     return () => {
       v.pause();

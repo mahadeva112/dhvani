@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { findFaces } from './faceFinder';
 import { looksAt, pickCameras, type Guess, type Turn } from './smartSwitch';
 import type { FaceBox } from './textPlace';
@@ -35,7 +36,7 @@ const reader = async (file: File, signal: AbortSignal) => {
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(playFile(file));
   const ready = event(video, 'loadeddata', signal);
   video.src = url;
   await ready;

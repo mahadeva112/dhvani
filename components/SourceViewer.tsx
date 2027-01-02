@@ -1,3 +1,4 @@
+import { playFile } from '../services/playFile';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, Gauge, Layers, Pause, Play, Replace, ReplaceAll, Scissors } from 'lucide-react';
 
@@ -42,7 +43,7 @@ export const SourceViewer: React.FC<{
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
-    const made = file ? URL.createObjectURL(file) : sourceUrl ?? null;
+    const made = file ? URL.createObjectURL(playFile(file)) : sourceUrl ?? null;
     setUrl(made);
     setTime(0);
     setPlaying(false);

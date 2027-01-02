@@ -31,18 +31,17 @@ export const useLightCopiesOf = (projectId: string | undefined, v1: File | null 
   }, [projectId, v1, files]);
 };
 
-/** `clips` with the light copy of each in its place, where there is one and copies are played: for the viewer, never for an export. */
+/** `clips` with the light copy of each in its place, where there is one and copies are played (or the page can show nothing else of it): for the viewer, never for an export. */
 export const useLightClips = () => {
   const play = useLightPlay();
   // Any copy made or let go draws the viewer again.
   const made = useSyncExternalStore(lightCopies.subscribe, lightCopies.version);
   return useCallback(
     <T extends { file: File }>(clips: T[]): T[] => {
-      if (!play) return clips;
       let changed = false;
       const out = clips.map((clip) => {
-        const { copy } = lightCopies.of(clip.file);
-        if (!copy) return clip;
+        const { copy, only } = lightCopies.of(clip.file);
+        if (!copy || !(play || only)) return clip;
         changed = true;
         return { ...clip, file: copy };
       });

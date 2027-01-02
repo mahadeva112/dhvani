@@ -106,6 +106,9 @@ import { clockStalled, createFollowState, followClock, seekLanded } from '../ser
 import { noteVideo, videoErrorText } from '../services/videoWatch';
 import { getKeptCopy } from '../services/storageService';
 import { useOpenAgain } from './useOpenAgain';
+import { useLightCopy } from './useLightCopy';
+import { playFile } from '../services/playFile';
+import { cannotPlay, makingCopy, readPlayable } from '../services/readPlayable';
 import { revive } from '../services/mediaRevive';
 import { useVideoWatch } from './useVideoWatch';
 import { useFrameCanvas } from './useFrameCanvas';
@@ -113,7 +116,7 @@ import { GradeContext, type GradeNow } from './GradePicture';
 import { gradeGl } from '../services/gradeGl';
 import { ownPassOf, placeIn } from '../services/gradePreview';
 
-export const readDuration = (file: File, signal: AbortSignal) =>
+const pageDuration = (file: Blob, signal: AbortSignal) =>
   new Promise<number>((resolve) => {
     const url = URL.createObjectURL(file);
     const video = document.createElement('video');
@@ -134,6 +137,12 @@ export const readDuration = (file: File, signal: AbortSignal) =>
     video.preload = 'metadata';
     video.src = url;
   });
+/** A video's length, 0 when it cannot be edited here. One the page cannot show gets its light copy first (services/playFile.ts). */
+export const readDuration = async (file: File, signal: AbortSignal, onShare?: (share: number) => void) =>
+  (await readPlayable(file, async (from) => (await pageDuration(from, signal)) || null, { signal, onShare }).catch((err) => {
+    console.warn(`No light copy of ${file.name}:`, err);
+    return null;
+  })) ?? 0;
 
 export const readInsertAudio = async ({ id, file, duration }: VideoInsert, signal: AbortSignal): Promise<VideoInsertAudio | null> => {
   const extracted = await loadTimelineAudio(file, duration, signal);
@@ -416,10 +425,10 @@ export const useVideoInsertLanes = (
           track = onTrack;
           continue;
         }
-        const duration = await readDuration(file, task.signal);
+        const duration = await readDuration(file, task.signal, (share) => setMessage(makingCopy(file, share)));
         if (task.signal.aborted) return;
         if (!(duration > 0)) {
-          errors.push(`${file.name} cannot play here. Try an H.264 MP4 or WebM.`);
+          errors.push(cannotPlay(file));
           continue;
         }
         const { clips: current } = latest.current;
@@ -555,10 +564,11 @@ export const useVideoInsertLanes = (
     setImporting(true);
     setMessage('');
     try {
-      const duration = await readDuration(file, task.signal);
+      const duration = await readDuration(file, task.signal, (share) => setMessage(makingCopy(file, share)));
       if (task.signal.aborted) return;
+      setMessage('');
       if (!(duration > 0)) {
-        setMessage(`${file.name} cannot play here. Try an H.264 MP4 or WebM.`);
+        setMessage(cannotPlay(file));
         return;
       }
       const at = ms(now());
@@ -963,13 +973,14 @@ export const useVideoInsertLanes = (
         pick(fresh.id);
         return fresh.id;
       }
-      const duration = await readDuration(file, task.signal);
+      const duration = await readDuration(file, task.signal, (share) => setMessage(makingCopy(file, share)));
       if (task.signal.aborted) return null;
+      setMessage('');
       const { clips: current, limit: end } = latest.current;
       const old = current.find((c) => c.id === id);
       if (!old) return null;
       if (!(duration > 0)) {
-        setMessage(`${file.name} cannot play here. Try an H.264 MP4 or WebM.`);
+        setMessage(cannotPlay(file));
         return null;
       }
       const length = videoInsertEnd(old, end) - old.start;
@@ -1096,14 +1107,14 @@ export const useVideoInsertLanes = (
   /** Files added to a clip as takes; what plays does not change. */
   const addTakeFiles = async (id: string, files: File[], from: number[]) => {
     const found: ClipTake[] = [];
-    const bad: string[] = [];
+    const bad: File[] = [];
     const signal = new AbortController().signal;
     for (const [n, file] of files.entries()) {
       if (isImageFile(file)) found.push({ file, duration: STILL_FILE_SECONDS, from: 0, still: 'image' });
       else {
-        const duration = await readDuration(file, signal);
+        const duration = await readDuration(file, signal, (share) => setMessage(makingCopy(file, share)));
         if (duration > 0) found.push({ file, duration, from: Math.min(from[n] ?? 0, Math.max(0, duration - 0.1)) });
-        else bad.push(file.name);
+        else bad.push(file);
       }
     }
     const { clips: now, limit: end, onChange: save } = latest.current;
@@ -1112,7 +1123,7 @@ export const useVideoInsertLanes = (
       found.forEach((t) => bin?.keepFile(t.file));
       setMessage(`${found.length === 1 ? `${found[0].file.name} is` : `${found.length} files are`} kept as ${found.length === 1 ? 'a take' : 'takes'} here: click one to play it.`);
     }
-    if (bad.length) setMessage(`${bad.join(', ')} cannot play here. Try an H.264 MP4 or WebM.`);
+    if (bad.length) setMessage(bad.map(cannotPlay).join(' '));
   };
   /** Alt + T: the takes of a clip open under it, or closed again. */
   const openTakes = (id: string | null = picked): boolean => {
@@ -1157,7 +1168,7 @@ export const useVideoInsertLanes = (
   const urlOf = (file: File) => {
     let url = fileUrls.current.get(file);
     if (!url) {
-      url = URL.createObjectURL(file);
+      url = URL.createObjectURL(playFile(file));
       fileUrls.current.set(file, url);
     }
     return url;
@@ -2497,14 +2508,18 @@ const useObjectUrl = (file: File) => {
 /** The same for a video, and a way to open it from the copy the project keeps when its own file can no longer be read. */
 const useVideoUrl = (file: File) => {
   const [kept, setKept] = useState<{ of: File; copy: File } | null>(null);
-  const url = useObjectUrl(kept?.of === file ? kept.copy : file);
+  // One the page cannot show is seen by its light copy, in every viewer.
+  const light = useLightCopy(file);
+  const standIn = light.only ? light.copy : null;
+  const url = useObjectUrl(standIn ?? (kept?.of === file ? kept.copy : file));
   const reopen = async () => {
     if (kept?.of === file) return false;
     const copy = await getKeptCopy(file).catch(() => null);
     if (copy) setKept({ of: file, copy });
     return copy !== null;
   };
-  return { url, reopen };
+  const making = light.only && !standIn && (light.state === 'waiting' || light.state === 'making');
+  return { url, reopen, making: making ? light.share : null };
 };
 
 /**
@@ -2733,7 +2748,7 @@ const StillLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ laye
 
 /** One clip's picture over the frame: fitted, cropped, zoomed, turned, moved, and faded as the clock goes. */
 const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer, clock }) => {
-  const { url, reopen } = useVideoUrl(layer.file);
+  const { url, reopen, making } = useVideoUrl(layer.file);
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const opening = useOpenAgain(url, { load: () => video.current?.load(), reopen });
@@ -2865,6 +2880,11 @@ const ClipLayer: React.FC<{ layer: InsertLayer; clock: ReviewClock }> = ({ layer
         style={place}
       />
       <canvas ref={picture} data-clip-frame="" aria-hidden="true" className="block max-w-none" style={place} />
+      {making !== null && (
+        <p role="status" className="[grid-area:1/1] max-w-full truncate rounded bg-black/80 px-3 py-1.5 text-[12px] text-slate-200">
+          Making a light copy to show it · {Math.round(making * 100)}%
+        </p>
+      )}
       {spans && <VideoEffects ref={drawn} spans={spans} clock={clock} video={() => video.current} follow />}
       {passes && <PersonGrade passes={passes} clock={clock} video={() => video.current} over={() => drawn.current?.picture() ?? null} follow aspect={size ? size.w / size.h : undefined} />}
     </div>

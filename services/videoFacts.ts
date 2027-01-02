@@ -16,7 +16,14 @@ export interface VideoFacts {
   keyGap: number | null;
   /** It has clear parts (a WebM with alpha): a copy of it would lose them. */
   clear: boolean;
+  /** False: the page was asked and cannot show it. Not said where it can, or where it did not answer. */
+  plays?: boolean;
 }
+
+/** Codecs every page shows: one of these that did not open failed for another reason. */
+const ALWAYS_PLAYS = /^(H\.264|VP8|VP9)$/;
+/** Whether the page's own "no" to a file is about its format. */
+export const formatAtFault = (codec: string | null) => !codec || !ALWAYS_PLAYS.test(codec);
 
 type Box = { type: string; start: number; end: number };
 const KIDS = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
@@ -127,7 +134,8 @@ const SLOW_CODECS = /^(HEVC|AV1|Dolby|ProRes|DNx|H\.264 (10|4))/;
  * one with few key frames, or one in a codec slow to jump in. `facts` with no
  * key frames known goes by the size alone.
  */
-export const needsLight = ({ width, height, codec, keyGap, clear }: VideoFacts): boolean => {
+export const needsLight = ({ width, height, codec, keyGap, clear, plays }: VideoFacts): boolean => {
+  if (plays === false) return true;
   const short = Math.min(width, height);
   if (clear || short < 240) return false;
   if (short > 1080) return true;
@@ -135,5 +143,5 @@ export const needsLight = ({ width, height, codec, keyGap, clear }: VideoFacts):
   return keyGap === null ? short >= 720 : keyGap * width * height > JUMP_PIXELS;
 };
 
-/** How many lines its shorter side has in the copy: 720, 540 in a long film so that it stays small, never more than it has. */
-export const lightSide = ({ width, height }: Pick<VideoFacts, 'width' | 'height'>, seconds: number): number => Math.min(Math.min(width, height), seconds > 30 * 60 ? 540 : 720);
+/** How many lines its shorter side has in the copy: 720, 540 in a long film so that it stays small, never more than it has (where that is known). */
+export const lightSide = ({ width, height }: Pick<VideoFacts, 'width' | 'height'>, seconds: number): number => Math.min(Math.min(width, height) || Infinity, seconds > 30 * 60 ? 540 : 720);

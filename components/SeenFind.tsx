@@ -1,3 +1,4 @@
+import { playFile } from '../services/playFile';
 import React, { useEffect, useRef, useState } from 'react';
 import { Eye } from 'lucide-react';
 import { ModelGate, gateButton as button, useModel } from './ModelGate';
@@ -28,7 +29,7 @@ const stillsOf = async (file: Blob, times: number[], onStill: (t: number, src: s
     const img = await createImageBitmap(file);
     return put(img, img.width, img.height, times[0]);
   }
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(playFile(file));
   const video = await openHiddenVideo(url);
   try {
     for (const t of times) {

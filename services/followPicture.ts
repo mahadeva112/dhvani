@@ -1,3 +1,4 @@
+import { ownSize, playFile } from './playFile.ts';
 import { rampSource, rampSteps } from '../server/lib/clipFx.js';
 import type { FollowJob } from './followRun.ts';
 import { layClip, layV1, onPicture, viewKey, type Lay } from './followPlace.ts';
@@ -34,10 +35,10 @@ export const pictureSize = (file: File): Promise<Size | null> => {
         picture?.close();
         return size;
       }
-      const url = URL.createObjectURL(file);
+      const url = URL.createObjectURL(playFile(file));
       try {
         const v = await openHiddenVideo(url);
-        const size = v.videoWidth ? { width: v.videoWidth, height: v.videoHeight } : null;
+        const size = v.videoWidth ? ownSize(file, { width: v.videoWidth, height: v.videoHeight }) : null;
         v.removeAttribute('src');
         v.load();
         return size;

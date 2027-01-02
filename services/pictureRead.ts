@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { findFaces } from './faceFinder';
 import { cutPerson, loadPersonCutout } from './personCutout';
 import type { SeenFile } from './story';
@@ -32,7 +33,7 @@ export const momentsUnder = (item: Pick<TextItem, 'start' | 'end'>, clips: Video
 };
 
 const openVideo = async (file: File, signal: AbortSignal) => {
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(playFile(file));
   const video = Object.assign(document.createElement('video'), { muted: true, preload: 'auto', playsInline: true, src: url });
   const once = (event: string) =>
     new Promise<void>((resolve, reject) => {

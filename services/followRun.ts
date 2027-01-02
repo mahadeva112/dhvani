@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { makeFollow, MOST_CORNERS, MOST_FRAMES, type Follow, type Found } from './follow.ts';
 import { onFrame, onPicture, type Lay } from './followPlace.ts';
 import { FrameReader } from './frameReader.ts';
@@ -54,7 +55,7 @@ const breathe = () =>
 
 /** The path of the thing in `job`, or why there is none, in words. */
 export const runFollow = async (job: FollowJob, { signal, onProgress }: { signal: AbortSignal; onProgress?: (share: number) => void }): Promise<{ follow: Follow; short?: true; /** In the scene, but nothing flat was found to lie on. */ stood?: true } | { why: string }> => {
-  const made = 'file' in job.source ? URL.createObjectURL(job.source.file) : null;
+  const made = 'file' in job.source ? URL.createObjectURL(playFile(job.source.file)) : null;
   const url = made ?? (job.source as { url: string }).url;
   let video: HTMLVideoElement | null = null;
   let reader: FrameReader | null = null;

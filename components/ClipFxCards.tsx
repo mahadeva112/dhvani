@@ -1,3 +1,4 @@
+import { playFile } from '../services/playFile';
 import React, { useEffect, useState } from 'react';
 import { Activity, Columns2, Gauge, Scan, Vibrate, Wind, Zap } from 'lucide-react';
 import { InspectorCard, InspectorRange, InspectorRow, InspectorToggle } from './InspectorCard';
@@ -29,7 +30,7 @@ const useAspect = (clip: VideoInsert | null) => {
   useEffect(() => {
     if (!clip) return;
     let gone = false;
-    const url = URL.createObjectURL(clip.file);
+    const url = URL.createObjectURL(playFile(clip.file));
     const done = (w: number, h: number) => {
       if (!gone && w > 0 && h > 0) setAspect(w / h);
       URL.revokeObjectURL(url);

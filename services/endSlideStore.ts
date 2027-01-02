@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { useSyncExternalStore } from 'react';
 import type { BatchJob } from '../types';
 import { LOOK_HEIGHT, LOOK_WIDTH, findEndSlide } from '../server/lib/endSlideFind.js';
@@ -130,7 +131,7 @@ const speechOf = (job: Pick<BatchJob, 'segments' | 'videoRuns'>): [number, numbe
 export const findEnding = async (video: File | Blob, job: Pick<BatchJob, 'segments' | 'videoRuns' | 'endingFound'>, signal?: AbortSignal): Promise<EndingFound> => {
   const of = video instanceof File ? mediaKey(video) : `${video.size}`;
   if (job.endingFound?.of === of) return job.endingFound;
-  const url = URL.createObjectURL(video);
+  const url = URL.createObjectURL(playFile(video));
   let el: HTMLVideoElement | null = null;
   try {
     el = await openHiddenVideo(url);
@@ -165,7 +166,7 @@ const canvasFile = (canvas: HTMLCanvasElement, name: string, type: string) =>
 
 /** The picture of `video` at `t`, whole. */
 const frameOf = async (video: Blob, t: number, signal?: AbortSignal): Promise<{ file: File; width: number; height: number }> => {
-  const url = URL.createObjectURL(video);
+  const url = URL.createObjectURL(playFile(video));
   try {
     const el = await openHiddenVideo(url);
     await seekVideo(el, t, signal);

@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { makeCanvas } from './comp/canvas';
 import type { Effect } from './comp/model';
 import { openHiddenVideo, seekVideo } from './personCutout';
@@ -46,7 +47,7 @@ const videoOf = async (from: HeldFrom, name: string) => {
     open.push(found);
     return found.video;
   }
-  const own = from.file ? URL.createObjectURL(from.file) : undefined;
+  const own = from.file ? URL.createObjectURL(playFile(from.file)) : undefined;
   const video = await openHiddenVideo(own ?? from.url!);
   open.push({ name, video, own });
   while (open.length > 3) {

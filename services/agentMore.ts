@@ -9,6 +9,7 @@
  * changes is one step of Undo with the AI app's name on it.
  */
 
+import { ownSize, playFile } from './playFile.ts';
 import type { BatchJob } from '../types';
 import { readDuration, readInsertAudio } from '../components/VideoInsertLane';
 import { readMedia } from '../components/MediaBin';
@@ -517,7 +518,7 @@ const timelines = async (m: AiMore) => {
 const sizeOf = (file: Blob) =>
   new Promise<{ width: number; height: number }>((resolve, reject) => {
     const v = document.createElement('video');
-    const url = URL.createObjectURL(file);
+    const url = URL.createObjectURL(playFile(file));
     const end = (then: () => void) => {
       v.onloadedmetadata = v.onerror = null;
       then();
@@ -525,7 +526,7 @@ const sizeOf = (file: Blob) =>
       URL.revokeObjectURL(url);
     };
     v.preload = 'metadata';
-    v.onloadedmetadata = () => end(() => (v.videoWidth ? resolve({ width: v.videoWidth, height: v.videoHeight }) : reject(new Error('The video has no picture.'))));
+    v.onloadedmetadata = () => end(() => (v.videoWidth ? resolve(ownSize(file, { width: v.videoWidth, height: v.videoHeight })) : reject(new Error('The video has no picture.'))));
     v.onerror = () => end(() => reject(new Error('The video could not be read.')));
     v.src = url;
   });

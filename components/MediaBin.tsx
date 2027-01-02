@@ -10,6 +10,8 @@ import { SmartBinWindow } from './SmartBinWindow';
 import { inSmartBin, isUsed, newRule, readSmartBins, saveSmartBins, sayRules, type SmartBin } from '../services/smartBins';
 import { STILL_SECONDS, mediaKey, mediaLength, mediaName, type MediaItem, type VideoInsert } from '../services/videoEdit';
 
+import { ownSize, playFile } from '../services/playFile';
+import { cannotPlay, makingCopy, readPlayable } from '../services/readPlayable';
 import { AUDIO_ACCEPT, VIDEO_ACCEPT, MEDIA_DRAG_TYPE, draggedMedia, droppedFiles, kindOf } from '../services/timelineMedia';
 export { MEDIA_DRAG_TYPE, kindOf };
 
@@ -90,8 +92,16 @@ const readImage = (file: File): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> 
   });
 
 /** Reads a file's length (and, for a video, its size and one small still); null when it cannot play here. */
-export const readMedia = (file: File, kind: MediaItem['kind']): Promise<Omit<MediaItem, 'id' | 'file' | 'kind'> | null> =>
-  kind === 'image' ? readImage(file) : new Promise((resolve) => {
+export const readMedia = async (file: File, kind: MediaItem['kind'], onShare?: (share: number) => void): Promise<MediaRead | null> => {
+  if (kind === 'image') return readImage(file);
+  if (kind === 'audio') return readPlayed(file, kind);
+  const read = await readPlayable(file, (from) => readPlayed(from, kind), { onShare });
+  // A light copy is smaller than the file it stands in for.
+  return read?.width && read.height ? { ...read, ...ownSize(file, { width: read.width, height: read.height }) } : read;
+};
+type MediaRead = Omit<MediaItem, 'id' | 'file' | 'kind'>;
+const readPlayed = (file: Blob, kind: 'audio' | 'video'): Promise<MediaRead | null> =>
+  new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const el = document.createElement(kind === 'audio' ? 'audio' : 'video');
     let settled = false;
@@ -170,7 +180,7 @@ const MediaSkim: React.FC<{ file: File; duration: number; from?: number }> = ({ 
         const box = e.currentTarget.getBoundingClientRect();
         const x = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
         setShare(x);
-        if (!url) setUrl(URL.createObjectURL(file));
+        if (!url) setUrl(URL.createObjectURL(playFile(file)));
         want.current = from + Math.min(duration - 0.05, x * duration);
         seek();
       }}
@@ -295,9 +305,9 @@ export const MediaBin: React.FC<{
         notes.push(`${file.name} is in the bin already.`);
         continue;
       }
-      const read = await readMedia(file, kind).catch(() => null);
+      const read = await readMedia(file, kind, (share) => setMessage(makingCopy(file, share))).catch(() => null);
       if (!read) {
-        notes.push(`${file.name} cannot play here.${kind === 'video' ? ' Try an H.264 MP4 or WebM.' : ''}`);
+        notes.push(kind === 'video' ? cannotPlay(file) : `${file.name} cannot play here.`);
         continue;
       }
       held.add(mediaKey(file));

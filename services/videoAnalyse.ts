@@ -48,32 +48,38 @@ export const findScenes = async (
 /** How the name of a light copy ends that has its video's sound, unchanged. */
 export const LIGHT_WITH_SOUND = ' (light, with sound).mp4';
 
-/** A light copy of `video` to edit with, `side` lines on its shorter side, as a File. `quiet`: made by itself, after other work on the computer. */
+/**
+ * A light copy of `video` to edit with, `side` lines on its shorter side, and what ffmpeg read of the video.
+ * `quiet`: made by itself, after other work on the computer. `only`: the page cannot show the video itself, so
+ * its clear parts are kept too.
+ */
 export const makeLightCopy = async (
   video: Blob,
   name: string,
   side: number,
-  { signal, onProgress, quiet = true }: { signal?: AbortSignal; onProgress?: (p: AnalyseProgress) => void; quiet?: boolean } = {}
-): Promise<File> => {
-  let finished: { id: string; sound?: boolean } | null = null;
+  { signal, onProgress, quiet = true, only = false }: { signal?: AbortSignal; onProgress?: (p: AnalyseProgress) => void; quiet?: boolean; only?: boolean } = {}
+): Promise<{ copy: File; about: { width: number; height: number; seconds: number } }> => {
+  type Made = { id: string; sound?: boolean; clear?: boolean; duration?: number | null; source?: { width: number; height: number } };
+  let finished: Made | null = null;
   let failure: DhvaniApiError | null = null;
   onProgress?.({ phase: 'upload', share: 0 });
   await apiPutBlobLines(
-    `/media/proxy?side=${Math.round(side)}${quiet ? '&quiet=1' : ''}`,
+    `/media/proxy?side=${Math.round(side)}${quiet ? '&quiet=1' : ''}${only ? '&only=1' : ''}`,
     video,
     (line) => {
       if (line.uploaded || line.encoder) onProgress?.({ phase: 'work', share: 0 });
       if (typeof line.progress === 'number') onProgress?.({ phase: 'work', share: line.progress });
-      if (line.done) finished = line;
+      if (line.done) finished = line as unknown as Made;
       if (line.error) failure = new DhvaniApiError(line.error.message, { code: line.error.code });
     },
     { signal }
   );
   if (failure) throw failure;
   if (!finished) throw new DhvaniApiError('The light copy stopped before it was finished.', { code: 'proxy_failed' });
-  const { id, sound } = finished as { id: string; sound?: boolean };
+  const { id, sound, clear, duration, source } = finished as Made;
   const blob = await apiGetAudio(`/media/smaller/${encodeURIComponent(id)}`, { signal, retry: false });
-  return new File([blob], `${name.replace(/\.[^.]+$/, '')}${sound ? LIGHT_WITH_SOUND : ' (light).mp4'}`, { type: 'video/mp4' });
+  const copy = new File([blob], `${name.replace(/\.[^.]+$/, '')}${clear ? ' (light).webm' : sound ? LIGHT_WITH_SOUND : ' (light).mp4'}`, { type: clear ? 'video/webm' : 'video/mp4' });
+  return { copy, about: { width: source?.width ?? 0, height: source?.height ?? 0, seconds: duration ?? 0 } };
 };
 
 /** The stretch [from, to] of `video` backwards, its sound too, as a File; and the stretch it took. */

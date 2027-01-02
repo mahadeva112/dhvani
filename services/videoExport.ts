@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { pngMaker } from './pngFrames';
 import { loadPictures, shadePictures } from './textDeco';
 import { DhvaniApiError, apiGetBlob, apiJson, apiPutBlob, apiPutBlobLines, apiPutBlobWithProgress } from './apiClient';
@@ -244,7 +245,7 @@ export const exportVideoMp4 = async ({
   /** V1 off screen for the cuts, opened once for the looks and the texts that need the person. */
   const openCutter = async () => {
     if (cutter) return cutter;
-    const url = URL.createObjectURL(video);
+    const url = URL.createObjectURL(playFile(video));
     try {
       const hidden = await openHiddenVideo(url);
       const fps = await readFps(hidden);
@@ -324,7 +325,7 @@ export const exportVideoMp4 = async ({
           let moment: (t: number) => number | null;
           if (c.layer) {
             const layer = c.layer;
-            const url = URL.createObjectURL(layer.file);
+            const url = URL.createObjectURL(playFile(layer.file));
             own = { video: await openHiddenVideo(url), url };
             source = own.video;
             const rate = layer.still ? 1 : await readFps(source);

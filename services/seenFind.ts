@@ -1,3 +1,4 @@
+import { playFile } from './playFile.ts';
 import { apiJson } from './apiClient';
 import { openModel, runModel } from './aiModel';
 import { clipReader, type WordList } from './clipWords';
@@ -175,7 +176,7 @@ export const lookThrough = async (file: Blob, { onShare, signal }: { onShare?: (
   const was = await seenIn(file);
   if (was) return was;
   await openModel('find', 'clip-vision.onnx');
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(playFile(file));
   const stopped = () => new DOMException('Stopped', 'AbortError');
   const room = SIDE * SIDE * 3;
   let seen: Seen;

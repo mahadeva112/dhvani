@@ -1,4 +1,5 @@
 
+import { ownSize, playFile } from '../services/playFile';
 import { useWarmUp } from './useWarmUp';
 import { Maximize2, Redo2, Scan, Settings2, Spline, Undo2, Workflow, Mic, Crosshair, LayoutGrid, List } from 'lucide-react';
 import {Angles,CompoundTimeline} from './StudioTimeline'
@@ -1356,11 +1357,13 @@ export const VideoEditWindow: React.FC<{
   /** An AI app at work on this project: its track under the dub, and the picture going where it works. */
   const aiFollow = useAiFollow(aiProject?.id, onSeek, clock.isPlaying);
   const aiLane = useAiLane(aiProject, aiFollow.hand, onSeek);
-  const { thumbs, duration, size: videoSize } = useVideoThumbs(video.url);
+  const { thumbs, duration, size: seenSize } = useVideoThumbs(video.url);
   const detachedInspector=useDetachedPanel('Inspector')
   const detachedLibrary=useDetachedPanel('Library')
   /** The light copies the viewer plays in place of big videos (services/lightCopies.ts); exports read the originals. */
   const lightV1 = useLightCopy(video.file);
+  /** V1's own size: what is shown of a file the page cannot show itself is its light copy, which is smaller. */
+  const videoSize = useMemo(() => (seenSize && video.file ? ownSize(video.file, seenSize) : seenSize), [seenSize, video.file, lightV1]);
   const lightAuto = useLightAuto();
   const lightPlay = useLightPlay();
   const lightUrl = lightPlay ? lightV1.url : null;
@@ -3251,7 +3254,7 @@ export const VideoEditWindow: React.FC<{
   const takeChatFrame = async (t: number): Promise<FrameShot> => {
     const top = shownOver(t);
     if (top) {
-      const url = URL.createObjectURL(top.file);
+      const url = URL.createObjectURL(playFile(top.file));
       try {
         return { file: await frameFromVideo(url, insertFileTime(top, t), 1920), t, look: { transform: transformAt(clipTransform(top), top.keys, t - keyBase(top)), ...(top.crop ? { crop: top.crop } : {}) } };
       } finally {

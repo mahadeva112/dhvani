@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanSceneCuts, hasClearParts, lightRate, lightSound, proxyArgs, sceneArgs, showinfoTimes } from './videoAnalyse.js';
+import { clearProxyArgs, cleanSceneCuts, hasClearParts, lightRate, lightSound, proxyArgs, sceneArgs, showinfoTimes } from './videoAnalyse.js';
 
 test('scene detect: frame times read from showinfo lines', () => {
   const text = [
@@ -43,4 +43,12 @@ test('light copy: clear parts are seen in the report, and the rate goes by the s
   assert.equal(hasClearParts('Stream #0:0: Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709), 1080x1920, 25 fps'), false);
   assert.equal(lightRate(1280, 720, 25), 4_000_000);
   assert.ok(lightRate(1280, 720, 60) > 5_000_000 && lightRate(960, 540, 25) < 2_500_000);
+});
+
+test('a picture with clear parts the page has nothing else to show of is copied as a WebM that keeps them', () => {
+  const args = clearProxyArgs('in.mov', 'out.mp4', { side: 720, rate: 4e6 });
+  assert.ok(args.some((a) => a.endsWith('format=yuva420p')));
+  assert.equal(args[args.indexOf('-f') + 1], 'webm');
+  assert.equal(args[args.indexOf('-fps_mode') + 1], 'passthrough');
+  assert.equal(args.at(-1), 'out.mp4');
 });

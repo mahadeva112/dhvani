@@ -1,3 +1,4 @@
+import { playFile } from '../services/playFile';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Images, Plus, X } from 'lucide-react';
@@ -19,7 +20,7 @@ const useStill = (take: ClipTake): string | null => {
     const known = stills.get(key);
     if (known) return setUrl(known);
     let gone = false;
-    const source = URL.createObjectURL(take.file);
+    const source = URL.createObjectURL(playFile(take.file));
     const keep = (picture: CanvasImageSource, w: number, h: number) => {
       const canvas = document.createElement('canvas');
       canvas.width = 144;

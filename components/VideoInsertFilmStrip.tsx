@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { playFile, whenStandIn } from '../services/playFile';
 import { thumbTimes } from '../services/videoEdit';
 import type { LaneClock } from './SyncEditTimeline';
 
@@ -34,7 +35,7 @@ const store = new WeakMap<File, { value: FileThumbs; subs: Set<(value: FileThumb
 let queue: Promise<void> = Promise.resolve();
 
 const takeStills = async (file: File, publish: (value: FileThumbs) => void) => {
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(playFile(file));
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
@@ -75,12 +76,17 @@ const useFileThumbs = (file: File): FileThumbs => {
       const made = { value: EMPTY, subs: new Set<(value: FileThumbs) => void>() };
       entry = made;
       store.set(file, made);
-      queue = queue.then(() =>
-        takeStills(file, (next) => {
-          made.value = next;
-          made.subs.forEach((sub) => sub(next));
-        })
-      );
+      const take = () => {
+        queue = queue.then(() =>
+          takeStills(file, (next) => {
+            made.value = next;
+            made.subs.forEach((sub) => sub(next));
+          })
+        );
+      };
+      take();
+      // One the page cannot show: from its light copy, once that is there.
+      if (playFile(file) === file) void whenStandIn(file).then(take);
     }
     const subs = entry.subs;
     subs.add(setValue);

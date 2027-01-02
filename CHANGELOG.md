@@ -7,6 +7,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Camera files as they come
+
+- **ProRes, DNxHR, MXF, MPEG-2 and other videos the page cannot show** were refused ("cannot play here"), or came as a black V1. Dhvani now makes a light copy and edits with it: it says how much is made, puts the clip where you dropped it, and every viewer, film strip, still and tracker goes by the copy. **The MP4 and DaVinci export are made from the file itself**, at its full size (`services/playFile.ts`, `services/readPlayable.ts`).
+- **ProRes 4444 with clear parts keeps them:** its copy is a see-through WebM.
+- Such a copy is made before any other, also with "Light copies by themselves" off, as there is nothing else to show. It is kept on this computer, so the project opens with it again.
+- Remove a thing and Enlarge need the file's own pixels, so they still do not take such a file.
+
+### The MP4 against the viewer
+
+- `npm run same-picture` puts 17 things (clips moved, masked, multiplied, green screen, looks, a title, ProRes) on a timeline in the real app, takes the viewer's picture of each, makes the MP4 and compares the two (`bench/same-picture.mjs`).
+
 ### The picture and the playhead go together
 
 - **The playhead ran on and the video stood on one frame,** for seconds, after a jump or a cut in V1. In a big video, or one with few key frames, a jump is decoded from the last key frame on. Such videos now get a **light copy by themselves** while you work (720 lines, a key frame every half second), V1's first and then the clips', and every viewer plays from it. The MP4 and everything that reads the video still use the original. Viewer › ⋯ has "Light copies by themselves" and "Play the light copies"; the Media bin shows one being made (`services/lightCopies.ts`).
