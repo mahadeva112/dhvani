@@ -69,7 +69,8 @@ const makeApi = ({ good = true, failLanguage = null, holdSync = null, tier = 'en
         try {
           if (json.language === api.failLanguage) throw Object.assign(new Error('ElevenLabs stopped answering.'), { code: 'upstream' });
           if (holdSync) await Promise.race([holdSync(), new Promise((_, no) => held.set(json.jobId, () => no(Object.assign(new Error('stopped'), { code: 'cancelled' }))))]);
-          else await new Promise((r) => setTimeout(r, 15));
+          // A voice takes longer than what else is done for a dub: the next one is always there before it is over.
+          else await new Promise((r) => setTimeout(r, api.voiceTakes ?? 15));
         } finally {
           seen.now -= 1;
           held.delete(json.jobId);
@@ -194,6 +195,7 @@ test('small rules', () => {
 
 test('two files into three languages: each file is transcribed once, two dubs voiced at a time, files beside the source', async () => {
   const { root, files, api, queue } = setup(['talk.mp4', 'song.wav']);
+  api.voiceTakes = 400;
   await queue.start({ files: [{ path: files[0], languages: ['Hindi', 'Tamil'] }, { path: files[1], languages: ['Hindi'] }], options: {} });
   await over(queue);
   const state = queue.state();
