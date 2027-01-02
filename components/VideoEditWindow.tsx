@@ -1220,7 +1220,7 @@ export const VideoEditWindow: React.FC<{
   /** The press before this one on a text, for a double-click: the lane holds the pointer, so the page sees none. */
   const textPress = useRef({ id: '', at: 0 });
   /** A text being dragged up or down between T1 and T2: how far, in px, and where it would land. */
-  const [textLift, setTextLift] = useState<{ id: string; dy: number; behind: boolean } | null>(null);
+  const [textLift, setTextLift] = useState<{ id: string; behind: boolean } | null>(null);
   const onTextDrag = (id: string, seenX: number, seenY: number, done: boolean) => {
     // A text with place keyframes: the drag sets its keyframes at the playhead, not its place for all time.
     const at = (t: TextItem) => Math.round(Math.min(t.end - t.start, Math.max(0, (clock.getLiveTime?.() ?? clock.currentTime) - t.start)) * 1000) / 1000;
@@ -3457,7 +3457,7 @@ export const VideoEditWindow: React.FC<{
       if (d.grip === 'move') {
         // Past most of a lane's height down from T1 (or up from T2), it lands on the other lane when let go.
         const flip = d.lifts && (item.behind ? dy < -TEXT_LANE_HEIGHT * 0.8 : dy > TEXT_LANE_HEIGHT * 0.8);
-        if (d.lifts) setTextLift(Math.abs(dy) >= DRAG_PX ? { id: d.id, dy, behind: flip ? !item.behind : item.behind } : null);
+        if (d.lifts) setTextLift(flip ? { id: d.id, behind: !item.behind } : null);
         const sideways = Math.abs(e.clientX - d.x0) >= DRAG_PX;
         const hit = sideways ? near([item.start + dt, item.end + dt]) : null;
         const by = Math.max(-item.start, Math.min(Math.max(0, length - item.end), !sideways ? 0 : hit ? dt + hit.by : Math.round(dt * fps) / fps));
@@ -3470,7 +3470,7 @@ export const VideoEditWindow: React.FC<{
         setSelectedTextId(d.pick);
         setTextTold({
           id: d.pick,
-          told: { x: e.clientX, y: e.clientY, side: 'cut', by, note: result.covered > 0 ? `over ${result.covered === 1 ? 'a whole subtitle: it goes' : `${result.covered} whole subtitles: they go`}` : hit?.mark.name ?? (d.copy ? 'a copy' : null), stuck: result.covered > 0 },
+          told: { x: e.clientX, y: e.clientY, side: 'cut', by, note: result.covered > 0 ? `over ${result.covered === 1 ? 'a whole subtitle: it goes' : `${result.covered} whole subtitles: they go`}` : flip ? (item.behind ? 'to T1: in front' : 'to T2: behind the person') : hit?.mark.name ?? (d.copy ? 'a copy' : null), stuck: result.covered > 0 },
           at: hit ? hit.mark.t : null,
           reach: null,
         });
@@ -4297,7 +4297,7 @@ export const VideoEditWindow: React.FC<{
               }}
               className={`group absolute top-1 bottom-1 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] truncate cursor-default touch-none select-none ${behindLane ? 'border-dashed' : ''} ${
                 lift && lift.behind !== item.behind
-                  ? 'bg-violet-500/45 border-violet-200 text-white z-20 shadow-lg shadow-black/50'
+                  ? 'bg-fuchsia-500/10 border-dashed border-fuchsia-300/50 text-fuchsia-100/50'
                   : item.id === selectedTextId || groupIds.texts.has(item.id)
                     ? screenLane
                       ? 'bg-teal-400/35 border-teal-200 text-white'
@@ -4306,10 +4306,9 @@ export const VideoEditWindow: React.FC<{
                       ? 'bg-teal-500/15 border-teal-400/40 text-teal-100 hover:bg-teal-500/25'
                       : 'bg-fuchsia-500/15 border-fuchsia-400/40 text-fuchsia-100 hover:bg-fuchsia-500/25'
               }`}
-              style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%`, transform: lift ? `translateY(${lift.dy}px)` : undefined }}
+              style={{ left: `${pct(item.start)}%`, width: `${((item.end - item.start) / windowSeconds) * 100}%` }}
             >
               <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1.5 group-hover:bg-fuchsia-200/40" />
-              {lift && lift.behind !== item.behind && <span className="mr-1 font-semibold">{lift.behind ? '→ T2 · behind the person ·' : '→ T1 · in front ·'}</span>}
               {item.title !== 'none' && <span className="mr-1 opacity-70">{TEXT_TITLES.find((d) => d.id === item.title)?.label} ·</span>}
               {item.icon && <IconMark icon={item.icon} className="inline-block w-3 h-3 mr-1 align-[-2px]" />}
               {item.text.replace(/\n/g, ' ') || 'Empty'}
@@ -4325,6 +4324,17 @@ export const VideoEditWindow: React.FC<{
             {textTold.at !== null && <span aria-hidden="true" className={`absolute inset-y-0 z-20 w-px pointer-events-none ${textTold.told.stuck ? 'bg-rose-500' : 'bg-cyan-300'}`} style={{ left: `${pct(textTold.at)}%` }} />}
           </>
         )}
+        {/* Taken up or down: drawn where it lands when let go, as Resolve draws a clip on the track under the pointer */}
+        {(which === 'front' || which === 'behind') && !copyLane && kineticRow === undefined && textLift && textLift.behind === behindLane && textsNow.filter((t) => t.id === textLift.id && t.behind !== behindLane).map((t) => (
+          <div
+            key="lift"
+            data-text-lift=""
+            className={`absolute top-1 bottom-1 z-20 min-w-[3px] rounded-[4px] border px-1.5 text-[10.5px] leading-[18px] text-white truncate pointer-events-none bg-violet-500/60 border-violet-200 ${behindLane ? 'border-dashed' : ''}`}
+            style={{ left: `${pct(t.start)}%`, width: `${((t.end - t.start) / windowSeconds) * 100}%` }}
+          >
+            {t.text.replace(/\n/g, ' ') || 'Empty'}
+          </div>
+        ))}
         {/* Say it: the draft, over the text it changes or on its own; it takes no clicks, as it is not in the project yet */}
         {which === 'front' && !copyLane && kineticRow === undefined && sayDraft && onScreen(sayDraft.start, sayDraft.end) && (
           <div
