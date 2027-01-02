@@ -197,7 +197,7 @@ const estimatedWords = (cue: EditedSubtitle): WordTime[] => {
 };
 
 /** Each word's time in a caption: as measured in the dub, else shared out by its length. */
-export const captionWordTimes = (cue: EditedSubtitle, words: WordTime[]): { words: WordTime[]; estimated: boolean } => {
+export const wordTimesOf = (cue: EditedSubtitle, words: WordTime[]): { words: WordTime[]; estimated: boolean } => {
   const measured = measuredWordsFor(cue, words);
   return { words: measured ?? estimatedWords(cue), estimated: !measured || Boolean(cue.estimated) };
 };

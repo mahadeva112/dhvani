@@ -5,6 +5,15 @@
  */
 window.WHATS_NEW = [
   {
+    version: '1.7.21',
+    changes: [
+      'AI apps such as Claude can finish a reel without clicking in the window: captions cut into phrases that mean something, each timed on the dub, in your words exactly.',
+      'They see where the shots change and where two people are one over the other, and put the captions there near the upper one, for those shots only.',
+      'The laughter and applause of the original can be laid under the dub, as clips you can move or delete.',
+      'When an AI app reads a line again, it can put the other lines back where you had them.',
+    ],
+  },
+  {
     version: '1.7.20',
     changes: [
       'The picture no longer stands still while the playhead runs. Big videos get a light copy by themselves while you work, and the player plays from it: Play, jumps and cuts in V1 are quick, in 4K too. The MP4 is still made from your own video.',

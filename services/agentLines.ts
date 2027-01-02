@@ -20,6 +20,7 @@ import {
   type SyncBank,
   type SyncEditPart,
   type SyncEdits,
+  type SyncLineEdit,
 } from './syncEditModel.ts';
 import type { SyncReport } from './syncService.ts';
 import type { TimelineNote } from '../types.ts';
@@ -194,48 +195,81 @@ const TOUCH = 0.02;
 const placeOf = (edits: SyncEdits, line: SyncBank['lines'][number], rate: number) => partsOf(edits, line, rate).filter((p) => !p.copy);
 
 /** The lines other than `retaken` that do not start where they did: their number, and from when to when. */
-export const movedLines = (was: Ctx, now: Ctx, retaken: Set<string>): { line: number; from: number; to: number }[] =>
-  now.report.units.flatMap((unit, i) => {
-    if (retaken.has(unit.key)) return [];
-    const [a, b] = [was, now].map((ctx) => {
-      const line = ctx.bank.lines.find((l) => l.key === unit.key);
-      return line && placeOf(ctx.edits, line, ctx.bank.sampleRate)[0]?.start;
-    });
-    return a !== undefined && b !== undefined && Math.abs(a - b) > 0.01 ? [{ line: i + 1, from: ms(a), to: ms(b) }] : [];
+export const movedLines = (was: Ctx, now: Ctx, retaken: Set<string>): { line: number; from: number; to: number }[] => {
+  const [a, b] = [was, now].map((ctx) => new Map(ctx.bank.lines.map((l) => [l.key, l])));
+  return now.report.units.flatMap(({ key }, i) => {
+    const [x, y] = [a.get(key), b.get(key)];
+    if (retaken.has(key) || !x || !y) return [];
+    const [from, to] = [placeOf(was.edits, x, was.bank.sampleRate)[0]?.start, placeOf(now.edits, y, now.bank.sampleRate)[0]?.start];
+    return from !== undefined && to !== undefined && Math.abs(from - to) > 0.01 ? [{ line: i + 1, from: ms(from), to: ms(to) }] : [];
   });
+};
+
+/** Lines a take pushed while it was being placed: their edit before the first push, and after the last. */
+export type Pushed = Map<string, { edit: SyncLineEdit | undefined; left: string }>;
+
+/** Adds to `pushed` the lines that moved between `before` and `after` a take was placed. What the user does outside that is not in it. */
+export const notePushed = (pushed: Pushed, before: Ctx, after: Ctx, retaken: Set<string>) => {
+  for (const { line } of movedLines(before, after, retaken)) {
+    const { key } = after.report.units[line - 1];
+    const had = pushed.get(key);
+    // Changed by the user between two takes: where they put it is where it belongs.
+    const edit = had && had.left === JSON.stringify(before.edits[key] ?? null) ? had.edit : before.edits[key];
+    pushed.set(key, { edit, left: JSON.stringify(after.edits[key] ?? null) });
+  }
+};
 
 /**
- * After a retake, every other line back where it was, pieces, speeds and all.
- * One whose old place a new take now fills stays where it was moved to, so no
- * two lines talk over each other that did not before.
+ * After a retake, the lines it pushed back where they were, pieces, speeds
+ * and all. One the user has changed since keeps that; one whose old place a
+ * new take now fills stays where it was pushed to, so no two lines talk over
+ * each other that did not before (`was`).
  */
-export const putOthersBack = (was: Ctx, now: Ctx, retaken: Set<string>): { edits: SyncEdits; back: number[]; moved: { line: number; from: number; to: number }[] } => {
+export const putOthersBack = (was: Ctx, now: Ctx, retaken: Set<string>, pushed: Pushed): { edits: SyncEdits; back: number[]; moved: { line: number; from: number; to: number }[] } => {
   const rate = now.bank.sampleRate;
-  const changed = movedLines(was, now, retaken).map(({ line }) => now.report.units[line - 1].key);
-  const lineOf = (ctx: Ctx, key: string) => ctx.bank.lines.find((l) => l.key === key)!;
-  const staying = new Set<string>();
-  const build = () => {
-    const edits: SyncEdits = { ...now.edits };
-    for (const key of changed) {
-      if (staying.has(key)) continue;
-      if (was.edits[key]) edits[key] = was.edits[key];
-      else edits[key] = { parts: partsOf(was.edits, lineOf(was, key), rate), locked: false };
-    }
-    return edits;
-  };
-  const clash = (edits: SyncEdits, a: string, b: string, ctx: Ctx) => {
-    const [x, y] = [a, b].map((key) => placeOf(edits, lineOf(ctx, key), rate).filter((p) => !p.muted));
-    return x.reduce((sum, p) => sum + y.reduce((s, q) => s + Math.max(0, Math.min(partEnd(p), partEnd(q)) - Math.max(p.start, q.start)), 0), 0);
-  };
-  const keys = now.report.units.map((u) => u.key).filter((key) => lineOf(now, key));
-  for (let edits = build(); ; edits = build()) {
-    const stuck = changed.find((key) => !staying.has(key) && keys.some((other) => other !== key && clash(edits, key, other, now) > TOUCH + (lineOf(was, other) ? clash(was.edits, key, other, was) : 0)));
-    if (!stuck) {
-      const moved = movedLines(was, { ...now, edits }, retaken);
-      return { edits, back: changed.filter((key) => !staying.has(key)).map((key) => now.report.units.findIndex((u) => u.key === key) + 1), moved };
-    }
-    staying.add(stuck);
+  const lines = new Map(now.bank.lines.map((l) => [l.key, l]));
+  const keys = now.report.units.map((u) => u.key).filter((key) => lines.has(key));
+  const edits: SyncEdits = { ...now.edits };
+  const back = new Set<string>();
+  for (const [key, { edit, left }] of pushed) {
+    if (retaken.has(key) || !lines.has(key) || JSON.stringify(now.edits[key] ?? null) !== left) continue;
+    back.add(key);
+    // As Sync placed it, it has no edit of its own, so it does not count as placed by hand.
+    if (edit) edits[key] = edit;
+    else delete edits[key];
   }
+  type Span = { parts: SyncEditPart[]; start: number; end: number };
+  const spanOf = (from: SyncEdits, line: SyncBank['lines'][number], per: number): Span => {
+    const parts = placeOf(from, line, per).filter((p) => !p.muted);
+    return { parts, start: Math.min(...parts.map((p) => p.start)), end: Math.max(...parts.map(partEnd)) };
+  };
+  const over = (x: Span, y: Span) =>
+    x.end <= y.start || y.end <= x.start ? 0 : x.parts.reduce((sum, p) => sum + y.parts.reduce((s, q) => s + Math.max(0, Math.min(partEnd(p), partEnd(q)) - Math.max(p.start, q.start)), 0), 0);
+  const spans = new Map(keys.map((key) => [key, spanOf(edits, lines.get(key)!, rate)]));
+  const before = new Map(was.bank.lines.map((l) => [l.key, spanOf(was.edits, l, was.bank.sampleRate)]));
+  const clashes = (key: string) =>
+    keys.filter((other) => {
+      const talk = other === key ? 0 : over(spans.get(key)!, spans.get(other)!);
+      if (talk <= TOUCH) return false;
+      const [a, b] = [before.get(key), before.get(other)];
+      return talk > TOUCH + (a && b ? over(a, b) : 0);
+    });
+  // One that stays pushed may be in the way of the next: those are looked at again.
+  const look = [...back];
+  for (let key = look.shift(); key !== undefined; key = look.shift()) {
+    if (!back.has(key) || !clashes(key).length) continue;
+    back.delete(key);
+    if (now.edits[key]) edits[key] = now.edits[key];
+    else delete edits[key];
+    spans.set(key, spanOf(edits, lines.get(key)!, rate));
+    look.push(...clashes(key).filter((other) => back.has(other)));
+  }
+  const notPushed = keys.filter((key) => !pushed.has(key) || JSON.stringify(now.edits[key] ?? null) !== pushed.get(key)!.left);
+  return {
+    edits,
+    back: now.report.units.flatMap((u, i) => (back.has(u.key) ? [i + 1] : [])),
+    moved: movedLines(was, { ...now, edits }, new Set([...retaken, ...notPushed])),
+  };
 };
 
 /** Audio tracks with their levels (dB, −24…12) and, for a video clip's own sound, mute. */

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { captionsMeant, joinCaptions, recutCaptions, splitCaptionAfter, trimmedToSpans, withOwnLook } from './agentCaptions.ts';
+import { fitCaptionsToVoice, holdCaptionGaps } from './videoEdit.ts';
 import type { EditedSubtitle } from '../types.ts';
 
 const limits = { maxChars: 20, maxLines: 1, maxCps: 0 };
@@ -92,11 +93,40 @@ test('Words with no measured times are shared out by length, and say so', () => 
   assert.ok(next[0].estimated && next[0].end <= next[1].start);
 });
 
-test('A caption ends and begins with its shot, unless it would be too short to read', () => {
-  const list: EditedSubtitle[] = [{ start: 9.6, end: 10.9, text: 'a' }, { start: 20, end: 21, text: 'b' }, { start: 29.9, end: 30.6, text: 'c' }, { start: 24, end: 25, text: 'd' }];
+test('A caption ends and begins with its shot, as it is shown too; one too short to read stays', () => {
+  const list: EditedSubtitle[] = [{ start: 9.6, end: 10.9, text: 'a' }, { start: 20, end: 21, text: 'b' }, { start: 24, end: 25, text: 'd' }, { start: 29.9, end: 30.6, text: 'c' }, { start: 33, end: 34, text: 'e' }];
   const next = trimmedToSpans(list, [0, 1, 2, 3], [{ from: 8.8, to: 10.44 }, { from: 20.3, to: 30.2 }]);
-  assert.deepEqual([next[0].start, next[0].end, next[0].endHeld], [9.6, 10.4, true]);
-  assert.deepEqual([next[1].start, next[1].end, next[1].endHeld], [20.3, 21, undefined]);
+  assert.deepEqual([next[0].start, next[0].end, next[0].endHeld, next[0].pinned], [9.6, 10.4, true, true]);
+  assert.deepEqual([next[1].start, next[1].end, next[1].endHeld, next[1].pinned], [20.3, 21, undefined, true]);
   assert.equal(next[2], list[2]);
   assert.equal(next[3], list[3]);
+  // Its word goes on to 10.9 and the next caption is far: neither takes it into the next shot.
+  const shown = holdCaptionGaps(fitCaptionsToVoice(next, [{ start: 9.6, end: 10.9 }]), { mode: 'hold' });
+  assert.equal(shown[0].end, 10.4);
+});
+
+test('One that ends before the change does not wait over it for the next', () => {
+  const list: EditedSubtitle[] = [{ start: 9, end: 9.7, text: 'a' }, { start: 11, end: 12, text: 'b' }];
+  const next = trimmedToSpans(list, [0], [{ from: 8, to: 10 }]);
+  assert.equal(holdCaptionGaps(next, { mode: 'hold' })[0].end, 9.7);
+  assert.equal(holdCaptionGaps(list, { mode: 'hold' })[0].end, 11);
+});
+
+test('Cut again, what was set by hand is kept or the cut is refused, never lost in silence', () => {
+  const own: EditedSubtitle[] = [{ ...cues[0], words: { '2': { color: '#ff0000' } } }, { ...cues[1], endHeld: true }, cues[2]];
+  const next = recutCaptions(own, ['फिर तो', 'मेरा काम ही चला जाएगा यार!', 'पता है आपको?'], words, { ...limits, maxChars: 40 });
+  assert.equal(next[0].words, undefined);
+  assert.deepEqual(next[1].words, { '0': { color: '#ff0000' } });
+  assert.equal(next[1].endHeld, true);
+  const all = ['फिर तो मेरा काम ही चला जाएगा यार!', 'पता है आपको?'];
+  assert.throws(() => recutCaptions([cues[0], { ...cues[1], off: true }, cues[2]], all, words, limits), /turned off with one that shows \(captions 1 and 2\)/);
+  assert.throws(() => recutCaptions([cues[0], { ...cues[1], voice: { line: 'x', at: 0, hash: 'h' } }, cues[2]], all, words, limits), /moved away from its words/);
+  const kept = recutCaptions([cues[0], { ...cues[1], off: true }, cues[2]], ['फिर तो मेरा', 'काम ही चला जाएगा', 'यार!', 'पता है आपको?'], words, limits);
+  assert.deepEqual(kept.map((c) => Boolean(c.off)), [false, false, true, false]);
+});
+
+test('Marks standing alone keep the time they had', () => {
+  const list: EditedSubtitle[] = [{ start: 0, end: 1, text: 'हाँ है ।' }, { start: 1, end: 2, text: '…' }];
+  const [one] = recutCaptions(list, ['हाँ है । …'], [], limits);
+  assert.deepEqual([one.start, one.end], [0, 2]);
 });

@@ -89,7 +89,7 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
   plain('dhvani_app_shots', 'shots', 'The shots of the video and who is in them',
     'Where the picture changes in the project\'s video, and what each shot shows: people (how many), faces (x, y, w, h as shares of the picture), and split when it is two pictures, one over the other (at: where they meet, ' +
       'captionLook: the place for a caption just over the seam, near the upper person). splitScreen lists those stretches, ready for dhvani_app_captions {action: "look", spans, look}. Use it before placing captions or texts, ' +
-      'so that none covers a face and each fits its shot; then check a few with dhvani_app_frames. from, to: a part of the timeline. look false: only the cuts. level: few, normal or many cuts. A minute of video takes a few seconds. Free; changes nothing.',
+      'so that none covers a face and each fits its shot; then check a few with dhvani_app_frames. from, to: a part of the timeline. look false: only the cuts. level: few, normal or many cuts. A minute of video takes some ten seconds; a long one answers working: true, and the same call again goes on. Free; changes nothing.',
     { projectId, from: secs, to: secs, look: z.boolean().optional(), level: z.enum(['few', 'normal', 'many']).optional() }, LOOK);
   plain('dhvani_app_reactions', 'reactions', 'Laughter and applause of the original',
     'The audience\'s laughter and applause in the original, which a dub leaves out. action read: each stretch found between the spoken words, how loud against the speech, how much of it is under the dub, and what is laid; ' +

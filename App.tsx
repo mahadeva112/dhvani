@@ -36,7 +36,7 @@ import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
 import { changeTracks as changeSoundTracks, fitAsked, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
-import { changeLine, movedLines, putOthersBack, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
+import { changeLine, movedLines, notePushed, putOthersBack, type Pushed, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
 import { kindOf as mediaKindOf, readMedia } from './components/MediaBin';
@@ -5883,6 +5883,8 @@ export default function App() {
    * puts the first of them in the dub at once (Review's Voice and use). A
    * locked line can be retaken: using a take keeps its lock.
    */
+  /** The last take put in the dub: its line, the project just before it went in, and when it has its place and room. */
+  const takePlacedRef = useRef<{ key: string; before: BatchJob; done: Promise<void> } | null>(null);
   const handleVoiceSyncTakes = async (
     unit: SyncUnitReport,
     { direction, phrase, text, count, stability, continuous }: TakeAsk,
@@ -6064,12 +6066,14 @@ export default function App() {
         showStage(allChanged ? 'ready' : 'changeIncomplete', voicedTakes.bankId);
       }
       if (put) {
-        void holdingRender(job.id, () => {
+        const placed = holdingRender(job.id, () => {
           scheduleSyncEditRender(job.id, put.render, 0);
           return put.placed
             ? makeRoomForTake(job.id, unit.key, added[0].id, (j) => j.syncEdits === put.updates.syncEdits)
             : placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
         });
+        // Whoever asked for the take may wait until it has its room (retake_lines of an AI app).
+        takePlacedRef.current = { key: unit.key, before: now, done: placed.then(() => {}, () => {}) };
       }
       refreshQuota();
       if (voiceError && changedVoice) {
@@ -8431,11 +8435,12 @@ export default function App() {
             return !live.syncTakesBusy && live.activeId === job.id && live.activeBankId === (now?.syncBank?.bankId ?? null);
           };
           const takesOfKey = (key: string) => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[key]?.takes.length ?? 0;
-          const placesNow = () => {
-            const j = queueRef.current.find((q) => q.id === job.id);
+          const placesNow = (j = queueRef.current.find((q) => q.id === job.id)) => {
             return j?.syncBank && j.syncBaseReport ? { bank: j.syncBank, report: j.syncBaseReport, edits: j.syncEdits ?? {}, sourceSeconds: sourceDurationOf(j) } : null;
           };
           const placesWere = placesNow();
+          const taken = new Set(units.map((u) => u.key));
+          const pushed: Pushed = new Map();
           const done: string[] = [];
           const skipped: string[] = [];
           for (const asked of units) {
@@ -8444,10 +8449,19 @@ export default function App() {
             // The unit as the project has it now (its words may have changed since the call came in).
             const unit = queueRef.current.find((j) => j.id === job.id)?.syncBaseReport?.units.find((u) => u.key === asked.key) ?? asked;
             const takesBefore = takesOfKey(unit.key);
+            takePlacedRef.current = null;
             await aiLiveRef.current.handleVoiceSyncTakes(unit, { direction, count: 1 }, { use: true });
             await waitFor(() => settled() && takesOfKey(unit.key) > takesBefore, 15000);
             if (takesOfKey(unit.key) > takesBefore) done.push(unit.key);
             else skipped.push(unit.key);
+            // Its place and its room come after the voice: the next take, and where the others are now, wait for them.
+            const placing = takePlacedRef.current as { key: string; before: BatchJob; done: Promise<void> } | null;
+            if (placing?.key === unit.key) {
+              await placing.done;
+              await new Promise((resolve) => setTimeout(resolve, 100));
+              const [then, now] = [placesNow(placing.before), placesNow()];
+              if (then && now) notePushed(pushed, then, now, taken);
+            }
           }
           const lineNumbers = (keys: string[]) =>
             keys.flatMap((key) => {
@@ -8455,16 +8469,18 @@ export default function App() {
               return job.segments.flatMap((seg, i) => (cueIds.some((id) => String(id) === String(seg.id)) ? [i + 1] : []));
             });
           // The other lines a longer take pushed aside: back where they were when asked, and named either way.
-          await waitFor(settled, 15000);
           const places = placesNow();
-          let others: { moved?: { line: number; from: number; to: number }[]; backInPlace?: number[] } = {};
-          if (placesWere && places && done.length && aiLiveRef.current.activeId === job.id) {
-            const taken = new Set(units.map((u) => u.key));
-            if (args.keepPlaces === true) {
-              const put = putOthersBack(placesWere, places, taken);
+          let others: { moved?: { line: number; from: number; to: number }[]; backInPlace?: number[]; placesNote?: string } = {};
+          if (placesWere && places && pushed.size) {
+            const put = putOthersBack(placesWere, places, taken, pushed);
+            const locked = queueRef.current.find((j) => j.id === job.id)?.syncLockedLanes?.includes(DUB_LOCK);
+            if (args.keepPlaces !== true || locked || aiLiveRef.current.activeId !== job.id) {
+              const notPushed = places.report.units.map((u) => u.key).filter((key) => !pushed.has(key));
+              others = { moved: movedLines(placesWere, places, new Set([...taken, ...notPushed])), ...(args.keepPlaces === true && { placesNote: locked ? 'The dub is locked in the app, so they were left there.' : 'Another project was opened meanwhile, so they were left there.' }) };
+            } else {
               if (put.back.length) aiLiveRef.current.handleSyncEditsChange(put.edits, `${client}: the other lines back in place`);
               others = { backInPlace: put.back, moved: put.moved };
-            } else others = { moved: movedLines(placesWere, places, taken) };
+            }
           }
           return {
             ...others,

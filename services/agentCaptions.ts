@@ -7,7 +7,7 @@
 
 import type { EditedSubtitle } from '../types.ts';
 import { normalizeLookPatch, type CaptionLookPatch } from './captionStyle.ts';
-import { captionWordTimes, subtitleStats, wrapSubtitle, type SubtitleLimits, type WordTime } from './subtitleEdits.ts';
+import { subtitleStats, wordTimesOf, wrapSubtitle, type SubtitleLimits, type WordTime } from './subtitleEdits.ts';
 
 const tokens = (text: string) => text.split(/\s+/).filter(Boolean);
 /** A word's letters alone: captions may have been cut with the punctuation left out, which makes two words of a hyphened one. */
@@ -38,11 +38,13 @@ export const recutCaptions = (cues: EditedSubtitle[], texts: string[], words: Wo
   const pieces = texts.map((t) => String(t ?? '').trim()).filter(Boolean);
   if (!pieces.length) throw new Error('Give texts: the captions\' words, one entry for each caption.');
   const said = cues.slice(a, b + 1).flatMap((cue) => {
-    const times = captionWordTimes(cue, words);
+    const times = wordTimesOf(cue, words);
     const list = tokens(cue.text);
     return list.map((word, i) => ({
       word,
       cue,
+      index: i,
+      ends: i === list.length - 1,
       // The outer edges stay where they are: they may have been trimmed by hand.
       start: i === 0 ? cue.start : times.words[i].start,
       end: i === list.length - 1 ? cue.end : times.words[i].end,
@@ -58,18 +60,45 @@ export const recutCaptions = (cues: EditedSubtitle[], texts: string[], words: Wo
     const near = said.slice(Math.max(0, at - 3), at + 4).map((w) => w.word).join(' ');
     throw new Error(`The words must stay as they are (action text changes them). They differ at word ${at + 1}${bad >= 0 ? ` ("${given[bad].word}")` : ', where yours end'}; the captions say "… ${near} …" there.`);
   }
+  const numberOf = (cue: EditedSubtitle) => cues.indexOf(cue) + 1;
   let at = 0;
-  const made = pieces.map((piece): EditedSubtitle => {
+  const made = pieces.map((piece, nth): EditedSubtitle => {
     const own = letters.slice(at, (at += bare(piece.replace(/\s+/g, '')).length));
     if (!own.length) throw new Error(`"${piece}" has no words in it.`);
     const [a0, b0] = [own[0], own[own.length - 1]];
-    const [first, last] = [said[a0.n], said[b0.n]];
+    // Marks standing alone after its last word ("है ।") are its own, and their time with them.
+    let end = b0.n;
+    while (b0.end === 1 && said[end + 1] && !bare(said[end + 1].word).length && (said[end + 1].cue === said[b0.n].cue || nth === pieces.length - 1)) end++;
+    const from = said.slice(a0.n, end + 1);
+    const [first, last] = [from[0], from[from.length - 1]];
     // The very same words as one caption had: that caption, untouched.
     if (first.cue === last.cue && tokens(first.cue.text).join(' ') === tokens(piece).join(' ')) return first.cue;
+    const apart = from.find((w) => w.cue.voice || w.cue.awaits);
+    if (apart) throw new Error(`Caption ${numberOf(apart.cue)} ("${apart.cue.text}") ${apart.cue.awaits ? 'is still being timed after a retake: try again in a moment' : 'was moved away from its words by hand: leave it as a caption of its own'}.`);
+    const mixed = from.find((w) => Boolean(w.cue.off) !== Boolean(first.cue.off));
+    if (mixed) throw new Error(`"${piece}" joins a caption that is turned off with one that shows (captions ${numberOf(first.cue)} and ${numberOf(mixed.cue)}). Cut it where that changes.`);
+    // Words with a look of their own keep it, wherever they come to stand.
+    let k = 0;
+    const looks = tokens(piece).flatMap((word, i) => {
+      const w = own[k] && said[own[k].n];
+      k += bare(word).length;
+      const look = w?.cue.words?.[String(w.index)];
+      return look ? [[String(i), look] as const] : [];
+    });
     // A piece that ends inside a word said as one ("-सी" on its own) takes its share of it.
     const within = (w: (typeof said)[number], share: number) => w.start + (w.end - w.start) * share;
+    const pinned = (first.cue.pinned && first.index === 0) || (last.cue.pinned && last.ends);
     return wrapped(
-      { start: ms(within(first, a0.k)), end: ms(within(last, b0.end)), text: piece, ...ownOf(first.cue), ...(said.slice(a0.n, b0.n + 1).some((w) => w.estimated) && { estimated: true }) },
+      {
+        start: ms(within(first, a0.k)),
+        end: ms(end > b0.n ? last.end : within(last, b0.end)),
+        text: piece,
+        ...ownOf(first.cue),
+        ...(looks.length && { words: Object.fromEntries(looks) }),
+        ...(last.cue.endHeld && last.ends && { endHeld: true }),
+        ...(pinned && { pinned: true }),
+        ...(from.some((w) => w.estimated) && { estimated: true }),
+      },
       piece,
       limits
     );
@@ -137,9 +166,9 @@ export const captionsMeant = (cues: EditedSubtitle[], ask: { indexes?: unknown; 
 /** A caption may lose this much to end or begin with its shot, and keeps at least this long. */
 const GIVES = 0.5;
 /**
- * Captions that hang a little out of their stretch, ended (or begun) at the
- * shot change instead: a hair before it, so they never flash on the next
- * picture. One that would become too short to read stays as it was.
+ * Captions ended (or begun) at the shot change they hang over: a hair before
+ * it, so they never flash on the next picture, and none of them runs on over
+ * the silence into it. One that would become too short to read stays as it was.
  */
 export const trimmedToSpans = (cues: EditedSubtitle[], which: number[], spans: unknown): EditedSubtitle[] => {
   const list = (Array.isArray(spans) ? (spans as Stretch[]) : []).map(({ from, to }) => ({ from: Number(from), to: Number(to) }));
@@ -151,8 +180,11 @@ export const trimmedToSpans = (cues: EditedSubtitle[], which: number[], spans: u
     let { start, end } = cue;
     if (end > home.to - 0.02 && end - home.to <= GIVES) end = ms(home.to - 0.04);
     if (start < home.from && home.from - start <= GIVES) start = ms(home.from);
-    if (end - start < GIVES || (start === cue.start && end === cue.end)) return cue;
-    return { ...cue, start, end, ...(end < cue.end && { endHeld: true }) };
+    const cut = (start !== cue.start || end !== cue.end) && end - start >= GIVES;
+    const next = cut ? { ...cue, start, end, pinned: true } : cue;
+    // The next one is in another shot: this one does not wait on the screen for it.
+    const leaves = next.end <= home.to && (!cues[i + 1] || cues[i + 1].start > home.to - 0.02);
+    return leaves && !next.endHeld ? { ...next, endHeld: true } : next;
   });
 };
 
