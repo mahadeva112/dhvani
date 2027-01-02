@@ -36,7 +36,7 @@ import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
 import { changeTracks as changeSoundTracks, fitAsked, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
-import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
+import { changeLine, movedLines, putOthersBack, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
 import { kindOf as mediaKindOf, readMedia } from './components/MediaBin';
@@ -8431,6 +8431,11 @@ export default function App() {
             return !live.syncTakesBusy && live.activeId === job.id && live.activeBankId === (now?.syncBank?.bankId ?? null);
           };
           const takesOfKey = (key: string) => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[key]?.takes.length ?? 0;
+          const placesNow = () => {
+            const j = queueRef.current.find((q) => q.id === job.id);
+            return j?.syncBank && j.syncBaseReport ? { bank: j.syncBank, report: j.syncBaseReport, edits: j.syncEdits ?? {}, sourceSeconds: sourceDurationOf(j) } : null;
+          };
+          const placesWere = placesNow();
           const done: string[] = [];
           const skipped: string[] = [];
           for (const asked of units) {
@@ -8449,7 +8454,21 @@ export default function App() {
               const cueIds = units.find((u) => u.key === key)?.cueIds ?? [];
               return job.segments.flatMap((seg, i) => (cueIds.some((id) => String(id) === String(seg.id)) ? [i + 1] : []));
             });
+          // The other lines a longer take pushed aside: back where they were when asked, and named either way.
+          await waitFor(settled, 15000);
+          const places = placesNow();
+          let others: { moved?: { line: number; from: number; to: number }[]; backInPlace?: number[] } = {};
+          if (placesWere && places && done.length && aiLiveRef.current.activeId === job.id) {
+            const taken = new Set(units.map((u) => u.key));
+            if (args.keepPlaces === true) {
+              const put = putOthersBack(placesWere, places, taken);
+              if (put.back.length) aiLiveRef.current.handleSyncEditsChange(put.edits, `${client}: the other lines back in place`);
+              others = { backInPlace: put.back, moved: put.moved };
+            } else others = { moved: movedLines(placesWere, places, taken) };
+          }
           return {
+            ...others,
+            ...(others.moved?.length ? { movedNote: 'The other lines that moved, in seconds, numbered as dhvani_app_dub_lines has them (its move {line, to} puts one back).' } : {}),
             retaken: done.length,
             of: units.length,
             ...(skipped.length ? { notRetakenLines: lineNumbers(skipped) } : {}),
@@ -9823,6 +9842,7 @@ export default function App() {
   };
 
   aiMoreLiveRef.current = {
+    handleSyncEditsChange,
     handleArrangeV1,
     handleWholeEdit,
     handleVideoInsertsChange,

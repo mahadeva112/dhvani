@@ -86,6 +86,17 @@ export function registerMoreTools(server, { tool, text, inApp, api, charged, bud
       'Each moment: fileTime (seconds in the file), the stretch from-to, and timelineTime for the main video. A video is looked through once, about a second for ten seconds of it; then every search is at once. All on this computer, free.',
     { projectId, look: z.string().min(2).max(200) });
 
+  plain('dhvani_app_shots', 'shots', 'The shots of the video and who is in them',
+    'Where the picture changes in the project\'s video, and what each shot shows: people (how many), faces (x, y, w, h as shares of the picture), and split when it is two pictures, one over the other (at: where they meet, ' +
+      'captionLook: the place for a caption just over the seam, near the upper person). splitScreen lists those stretches, ready for dhvani_app_captions {action: "look", spans, look}. Use it before placing captions or texts, ' +
+      'so that none covers a face and each fits its shot; then check a few with dhvani_app_frames. from, to: a part of the timeline. look false: only the cuts. level: few, normal or many cuts. A minute of video takes a few seconds. Free; changes nothing.',
+    { projectId, from: secs, to: secs, look: z.boolean().optional(), level: z.enum(['few', 'normal', 'many']).optional() }, LOOK);
+  plain('dhvani_app_reactions', 'reactions', 'Laughter and applause of the original',
+    'The audience\'s laughter and applause in the original, which a dub leaves out. action read: each stretch found between the spoken words, how loud against the speech, how much of it is under the dub, and what is laid; ' +
+      'lay {reactions? (their numbers; all when left out), gainDb?}: puts them under the dub as clips of the original, where they were, fading in and out, as one step of Undo; laying again replaces the ones laid before; ' +
+      'remove: takes those off. They are found by loudness, not by listening: ask the user to hear them. Free.',
+    { projectId, action: z.enum(['read', 'lay', 'remove']).optional(), reactions: z.array(z.number().int().min(1)).min(1).optional(), gainDb: z.number().min(-24).max(12).optional() });
+
   /* ---------- Story, My style, Memory, Say it ---------- */
 
   plain('dhvani_app_story', 'story', 'A story from raw footage',

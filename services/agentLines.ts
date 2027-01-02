@@ -189,6 +189,55 @@ export const changeLine = (ctx: Ctx, op: LineOp): { edits: SyncEdits; label: str
   }
 };
 
+/** Two voices over each other by less than this are not heard as such. */
+const TOUCH = 0.02;
+const placeOf = (edits: SyncEdits, line: SyncBank['lines'][number], rate: number) => partsOf(edits, line, rate).filter((p) => !p.copy);
+
+/** The lines other than `retaken` that do not start where they did: their number, and from when to when. */
+export const movedLines = (was: Ctx, now: Ctx, retaken: Set<string>): { line: number; from: number; to: number }[] =>
+  now.report.units.flatMap((unit, i) => {
+    if (retaken.has(unit.key)) return [];
+    const [a, b] = [was, now].map((ctx) => {
+      const line = ctx.bank.lines.find((l) => l.key === unit.key);
+      return line && placeOf(ctx.edits, line, ctx.bank.sampleRate)[0]?.start;
+    });
+    return a !== undefined && b !== undefined && Math.abs(a - b) > 0.01 ? [{ line: i + 1, from: ms(a), to: ms(b) }] : [];
+  });
+
+/**
+ * After a retake, every other line back where it was, pieces, speeds and all.
+ * One whose old place a new take now fills stays where it was moved to, so no
+ * two lines talk over each other that did not before.
+ */
+export const putOthersBack = (was: Ctx, now: Ctx, retaken: Set<string>): { edits: SyncEdits; back: number[]; moved: { line: number; from: number; to: number }[] } => {
+  const rate = now.bank.sampleRate;
+  const changed = movedLines(was, now, retaken).map(({ line }) => now.report.units[line - 1].key);
+  const lineOf = (ctx: Ctx, key: string) => ctx.bank.lines.find((l) => l.key === key)!;
+  const staying = new Set<string>();
+  const build = () => {
+    const edits: SyncEdits = { ...now.edits };
+    for (const key of changed) {
+      if (staying.has(key)) continue;
+      if (was.edits[key]) edits[key] = was.edits[key];
+      else edits[key] = { parts: partsOf(was.edits, lineOf(was, key), rate), locked: false };
+    }
+    return edits;
+  };
+  const clash = (edits: SyncEdits, a: string, b: string, ctx: Ctx) => {
+    const [x, y] = [a, b].map((key) => placeOf(edits, lineOf(ctx, key), rate).filter((p) => !p.muted));
+    return x.reduce((sum, p) => sum + y.reduce((s, q) => s + Math.max(0, Math.min(partEnd(p), partEnd(q)) - Math.max(p.start, q.start)), 0), 0);
+  };
+  const keys = now.report.units.map((u) => u.key).filter((key) => lineOf(now, key));
+  for (let edits = build(); ; edits = build()) {
+    const stuck = changed.find((key) => !staying.has(key) && keys.some((other) => other !== key && clash(edits, key, other, now) > TOUCH + (lineOf(was, other) ? clash(was.edits, key, other, was) : 0)));
+    if (!stuck) {
+      const moved = movedLines(was, { ...now, edits }, retaken);
+      return { edits, back: changed.filter((key) => !staying.has(key)).map((key) => now.report.units.findIndex((u) => u.key === key) + 1), moved };
+    }
+    staying.add(stuck);
+  }
+};
+
 /** Audio tracks with their levels (dB, −24…12) and, for a video clip's own sound, mute. */
 export const changeTrackLevel = (tracks: AudioTrack[], trackId: string, change: { gainDb?: number; muted?: boolean }): AudioTrack[] => {
   const track = tracks.find((t) => t.id === trackId || t.name.toLowerCase() === trackId.toLowerCase());
