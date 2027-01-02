@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isAiStep,
+import { catchUpProject,
+  isAiStep,
+  isAt,
   describeProjectChange,
   epochsIn,
   fromReviewHistory,
@@ -284,6 +286,20 @@ test('a step from before Video edit took part leaves it as it is, and the projec
   // Texts made since don't make the old step "Other changes": redo stays.
   const h2 = recordProjectStep(h, withTexts, { ...withTexts, segments: s0.segments }, { label: 'Edit line 1' });
   assert.deepEqual(historyEntries(h2).map((e) => e.label), ['Before your first change', 'Edit line 1', 'Edit line 1']);
+});
+
+test('a step from before the end slide counts as where the project is, so the first undo undoes; going back to it leaves no slide', () => {
+  const words = (text: string) => synced('e1', { segments: [cue('1', text)] });
+  let history = recordProjectStep(null, words('one'), words('two'), { label: 'A' });
+  history = recordProjectStep(history, words('two'), words('three'), { label: 'B' });
+  const old = { ...history, steps: history.steps.map((s) => ({ ...s, dub: { ...s.dub!, extra: Object.fromEntries(Object.entries(s.dub!.extra!).filter(([field]) => field !== 'endSlide')) } })) } as typeof history;
+  assert.equal(isAt(old, words('three')), true);
+  assert.equal(catchUpProject(old, words('three')), old);
+  // One put on since is a change, and a step back takes it off.
+  const slide = { ...words('three'), endSlide: { on: { setId: 's' } } } as unknown as HistoryState;
+  assert.equal(isAt(old, slide), false);
+  const { state } = stateAt(old, 1);
+  assert.ok('endSlide' in state && state.endSlide === undefined);
 });
 
 test('Undo stops at the first dub, and at the first script before there is a dub', () => {

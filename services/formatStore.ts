@@ -130,7 +130,7 @@ export const logoFile = (parts: FormatParts): File | null => {
 
 /** Biggest end card, bytes: they are a few seconds long. */
 const CARD_BYTES = 100_000_000;
-const stillOf = (picture: CanvasImageSource, w: number, h: number) => {
+export const stillOf = (picture: CanvasImageSource, w: number, h: number) => {
   const canvas = document.createElement('canvas');
   const share = Math.min(1, 320 / Math.max(w, h));
   canvas.width = Math.max(1, Math.round(w * share));
@@ -138,12 +138,12 @@ const stillOf = (picture: CanvasImageSource, w: number, h: number) => {
   canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/png');
 };
-/** A video's length and a still from its middle; null when it cannot be read here. */
-const readCardVideo = (file: File) =>
-  new Promise<{ duration: number; data: string } | null>((resolve) => {
+/** A video's length, size and a still from its middle; null when it cannot be read here. */
+export const readCardVideo = (file: File) =>
+  new Promise<{ duration: number; data: string; w: number; h: number } | null>((resolve) => {
     const url = URL.createObjectURL(file);
     const el = document.createElement('video');
-    const done = (v: { duration: number; data: string } | null) => {
+    const done = (v: { duration: number; data: string; w: number; h: number } | null) => {
       clearTimeout(timer);
       el.onloadeddata = el.onseeked = el.onerror = null;
       el.removeAttribute('src');
@@ -157,7 +157,7 @@ const readCardVideo = (file: File) =>
     el.onerror = () => done(null);
     el.onloadeddata = () => {
       if (!(el.duration > 0) || !Number.isFinite(el.duration) || !el.videoWidth) return done(null);
-      el.onseeked = () => done({ duration: el.duration, data: stillOf(el, el.videoWidth, el.videoHeight) });
+      el.onseeked = () => done({ duration: el.duration, data: stillOf(el, el.videoWidth, el.videoHeight), w: el.videoWidth, h: el.videoHeight });
       el.currentTime = el.duration / 2;
     };
     el.src = url;
@@ -203,7 +203,7 @@ export const paintFade = (ctx: CanvasRenderingContext2D, height: number, strengt
   ctx.fillRect(0, h * (1 - height), w, h * height);
 };
 /** A picture in the video's own shape, so it goes from edge to edge. */
-const framePicture = (name: string, aspect: number, paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): File => {
+export const framePicture = (name: string, aspect: number, paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): File => {
   const canvas = document.createElement('canvas');
   canvas.height = aspect < 1 ? 1280 : 720;
   canvas.width = Math.max(2, Math.round(canvas.height * aspect));

@@ -43,6 +43,7 @@ export const HISTORY_FIELDS = [
   'syncMarkers',
   'syncSeed',
   'syncEpoch',
+  'endSlide',
   'subtitleEdits',
   'captionStyle',
   'videoRuns',
@@ -89,6 +90,7 @@ const OTHER_FIELDS = [
  * them as they are.
  */
 const EXTRA_FIELDS = [
+  'endSlide',
   'subtitleEdits',
   'captionStyle',
   'videoRuns',
@@ -263,6 +265,8 @@ export const stateAt = (history: ProjectHistory, index = history.at): { state: P
       else if (field === 'videoTimelines') state.videoTimelines = undefined;
       // One from before V1 could be rearranged has it whole.
       else if (field === 'videoRuns') state.videoRuns = undefined;
+      // One from before the end slide has none.
+      else if (field === 'endSlide') state.endSlide = undefined;
     }
   }
   return { state, scriptOnly: false };
@@ -340,10 +344,8 @@ export const isAt = (history: ProjectHistory, state: HistoryState) => {
   // A step from before Video edit and the rest took part in Undo says nothing about them.
   const { extra: nowExtra, ...nowDub } = packed.dub!;
   const { extra: stepExtra, ...stepDub } = step.dub;
-  // Nor does one from before V1 could be rearranged, while V1 is whole.
-  const { videoRuns, ...restExtra } = nowExtra!;
-  const extraNow = stepExtra && !('videoRuns' in stepExtra) && (state.videoRuns ?? null) === null ? restExtra : { ...nowExtra };
-  void videoRuns;
+  // Nor does one from before something the project could have since (V1 rearranged, an end slide), while it has none.
+  const extraNow = stepExtra && Object.fromEntries(Object.entries(nowExtra!).filter(([field]) => field in stepExtra || (state[field as HistoryField] ?? null) !== null));
   return sameRefs({ ...nowDub, seed: null }, { ...stepDub, seed: null }) && (!stepExtra || sameRefs(extraNow, stepExtra));
 };
 
@@ -701,6 +703,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
     if (keys.length > 0) return { label: `Retake ${lines(keys)} at the next Sync` };
   }
   if (changed.includes('videoTimelines')) return { label: 'Timeline' };
+  if (changed.includes('endSlide') && before.endSlide?.on !== after.endSlide?.on && !changed.includes('syncBank')) return { label: after.endSlide?.on ? 'End slide' : 'End slide taken off' };
   if (changed.includes('syncTakeChoices')) return { label: `Take chosen for ${lines(changedKeys(before.syncTakeChoices, after.syncTakeChoices))}` };
   if (changed.includes('syncEdits')) return { label: 'Audio edit' };
   if (changed.includes('syncSpeakerLevels')) return { label: 'Speaker level', key: 'levels' };

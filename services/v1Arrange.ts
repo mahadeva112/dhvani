@@ -8,6 +8,7 @@ import { centreAt, type FrameKey, type VideoFrame } from './videoFrame.ts';
 import { cleanV1Fx, later, type V1Fx } from './v1Fx.ts';
 import { cleanFades, moveFades } from './v1Fades.ts';
 import type { TimelineFields } from './timelines.ts';
+import { mapEndSlide } from './endSlide.ts';
 import { cutByMap, mapRuns, mostlyIn, movedTime, piecesOf, placesOf, regionAt, runEnd, runsEnd, runsOf, savedRuns, sourceAt, type EdgeResult, type Grown, type Region, type TimeMap, type V1Run, type V1Runs } from './v1Runs.ts';
 
 /*
@@ -567,6 +568,8 @@ const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: 
     if ('syncEdits' in change) out.sounds = change.syncEdits;
     if ('syncAudioTracks' in change) out.tracks = change.syncAudioTracks;
   }
+  if (fields.endSlide?.on && v1)
+    out.endSlide = mapEndSlide(fields.endSlide, fields, out, { moved: (t) => movedTime(map, t), outNow: (t) => mapTrim({ start: 0, end: t }, map, length)?.end, runs: v1.after });
   return out;
 };
 
@@ -615,7 +618,7 @@ const backCaptions = (cues: EditedSubtitle[], away: AwayCaption[], runs: V1Runs,
 export type ArrangeJob = Pick<
   BatchJob,
   | 'syncBank' | 'syncBaseReport' | 'syncReport' | 'syncEdits' | 'syncTakes' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes' | 'syncMarkers' | 'subtitleEdits' | 'videoGenerations'
-  | 'videoRuns' | 'videoTimelines' | 'videoTrim' | 'leadIn' | 'videoInserts' | 'videoTracks' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'captionStyle'
+  | 'videoRuns' | 'videoTimelines' | 'videoTrim' | 'leadIn' | 'videoInserts' | 'videoTracks' | 'videoMix' | 'videoTexts' | 'videoFrame' | 'videoLooks' | 'videoCutFx' | 'videoTransform' | 'captionStyle' | 'endSlide'
 >;
 
 /** How V1 changed besides the map, and the clocks it is on. */
@@ -651,6 +654,7 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
     {
       videoTrim: job.videoTrim, videoInserts: job.videoInserts, videoTracks: job.videoTracks, videoTexts: job.videoTexts, videoFrame: job.videoFrame,
       videoLooks: job.videoLooks, videoCutFx: job.videoCutFx, videoTransform: job.videoTransform, sounds, tracks: job.syncAudioTracks,
+      ...(job.endSlide && { endSlide: job.endSlide }),
     },
     map, over, length, job.syncAudioFiles, lanes, grew, { before, after: runs, edge, follow: !edge || ripple }
   );

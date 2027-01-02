@@ -8,10 +8,10 @@
  * user's.
  */
 
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '../logger.js';
+import { isKeptFile, keptFiles } from './keptFiles.js';
 
 const MAX_FORMATS = 200;
 /** One format, its logo's picture in it. */
@@ -71,27 +71,12 @@ export const readFormats = () => {
 
 /* ---------- the end cards' files ---------- */
 
-/** Beside formats.json, each named by what is in it: a card two formats have is kept once. */
-const cardsFolder = () => path.join(path.dirname(file), 'format-cards');
-const CARD_FILE = /^[0-9a-f]{40}\.(png|jpg|webp|mp4|mov|webm)$/;
-export const cardPath = (id) => {
-  if (!file || !CARD_FILE.test(id)) return null;
-  const target = path.join(cardsFolder(), id);
-  return fs.existsSync(target) ? target : null;
-};
+/** Beside formats.json. */
+const cards = keptFiles(() => file && path.join(path.dirname(file), 'format-cards'));
+export const cardPath = (id) => cards.path(id);
 /** Keeps a card's picture or video; null when it is not a kind that can be one. */
-export const keepCard = (name, data) => {
-  const id = `${crypto.createHash('sha1').update(data).digest('hex')}${path.extname(String(name)).toLowerCase().replace('.jpeg', '.jpg').replace('.m4v', '.mp4')}`;
-  if (!file || !data.length || !CARD_FILE.test(id)) return null;
-  const target = path.join(cardsFolder(), id);
-  if (fs.existsSync(target)) return id;
-  fs.mkdirSync(cardsFolder(), { recursive: true });
-  const temporary = `${target}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, data);
-  fs.renameSync(temporary, target);
-  return id;
-};
-const cardsOf = (data) => new Set(data.formats.map((f) => f.parts.card?.file).filter((id) => CARD_FILE.test(id ?? '')));
+export const keepCard = (name, data) => cards.keep(name, data);
+const cardsOf = (data) => new Set(data.formats.map((f) => f.parts.card?.file).filter(isKeptFile));
 
 /** Keeps `next`, made of the formats at `rev`. Null when they were changed since: the caller reads them again and makes its change on those. */
 export const writeFormats = (next, rev) => {
@@ -106,8 +91,7 @@ export const writeFormats = (next, rev) => {
   fs.renameSync(temporary, file);
   cache = { mtime: null, data: null };
   // A card no format has any more goes; a video it was put on has its own copy.
-  const used = cardsOf(data);
-  for (const id of cardsOf(was)) if (!used.has(id)) fs.rmSync(path.join(cardsFolder(), id), { force: true });
+  cards.drop(cardsOf(was), cardsOf(data));
   return data;
 };
 

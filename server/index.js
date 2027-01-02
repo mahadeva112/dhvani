@@ -42,9 +42,11 @@ import { memoryContext, memoryRouter } from './routes/memory.js';
 import { openMemory } from './lib/memory.js';
 import { aiModelsRouter } from './routes/aiModels.js';
 import { formatsRouter } from './routes/formats.js';
+import { endSlidesRouter } from './routes/endSlides.js';
 import { madeEffectsRouter } from './routes/madeEffects.js';
 import { myMotionsRouter } from './routes/myMotions.js';
 import { openFormats } from './lib/formats.js';
+import { openEndSlides } from './lib/endSlides.js';
 import { openEffects } from './lib/madeEffects.js';
 import { openMotions } from './lib/myMotions.js';
 import { openLearnedLines } from './lib/learnedLines.js';
@@ -242,6 +244,7 @@ app.use('/api', stylesRouter);
 app.use('/api', memoryRouter);
 app.use('/api', aiModelsRouter);
 app.use('/api', formatsRouter);
+app.use('/api', endSlidesRouter);
 app.use('/api', madeEffectsRouter);
 app.use('/api', myMotionsRouter);
 app.use('/api', davinciRouter);
@@ -307,6 +310,8 @@ openOwnStyles(path.join(CONFIG_DIR, 'own-styles.json'));
 openMemory(path.join(CONFIG_DIR, 'memory.json'));
 // How whole videos are edited, by name (lib/formats.js).
 openFormats(path.join(CONFIG_DIR, 'formats.json'));
+// The user's own end slides, by dub language (lib/endSlides.js).
+openEndSlides(path.join(CONFIG_DIR, 'end-slides.json'));
 openEffects(path.join(CONFIG_DIR, 'effects.json'));
 // The animations the user kept to use again (lib/myMotions.js).
 openMotions(path.join(CONFIG_DIR, 'my-motions'));

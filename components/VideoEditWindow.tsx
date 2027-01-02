@@ -171,6 +171,7 @@ import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
 import { USE_FORMAT_EVENT, formatPageAsked } from '../services/formatStore';
+import { EndSlideCard, EndSlidePanel, type EndSlideDesk } from './EndSlidePanel';
 import { FormatPanel } from './FormatPanel';
 import { SayItPanel, useSayIt } from './SayItPanel';
 import { ChatDraftInspector, comparable, EditChatPanel, NewChatButton, useEditChat } from './EditChatPanel';
@@ -6022,12 +6023,16 @@ export const VideoEditWindow: React.FC<{
     const at = clock.currentTime;
     showLibPreview({ label: icon.name, text: { ...newIconItem(icon, at, length, textsRef.current), id: 'library-preview', start: at - 1, end: at + 2 } });
   };
+  /** The user's end slide on this timeline; none inside a nested one, or with no video of the project's own. */
+  const endSlideDesk: EndSlideDesk | null = whole && videoFile ? { project: whole.project, video: videoFile, aspect: pictureShape, apply: whole.apply, onSeek } : null;
   /** A kind's page; with `extra`, only its tiles: those a search finds, or those in Favourites or Recently used. */
   const libraryPage = (id: PanelId, extra?: { query?: string; only?: string[]; sectioned?: boolean }): React.ReactNode => {
     switch (id) {
       case 'media':
       case 'audio':
         return (
+          <>
+          {id === 'media' && !extra?.query && endSlideDesk && <EndSlidePanel key={endSlideDesk.project.id} desk={endSlideDesk} />}
           <MediaBin
             optimize={pool}
             items={media}
@@ -6068,6 +6073,7 @@ export const VideoEditWindow: React.FC<{
               void insertLane.addMade(kind).then(() => setFocus('clip'));
             }}
           />
+          </>
         );
       case 'transitions':
         return (
@@ -7549,6 +7555,7 @@ export const VideoEditWindow: React.FC<{
                       onDelete={() => insertLane.deletePicked(false)}
                     />
                   )}
+                  {tabNow === 'video' && insertLane.picked && endSlideDesk && <EndSlideCard desk={endSlideDesk} clip={insertLane.picked} />}
                   {tabNow === 'file' && insertLane.picked && insertLane.picked.still !== 'blur' && insertLane.picked.still !== 'solid' && (
                     <TakesCard host={insertLane.pickedTakes} onStart={() => insertLane.openTakes()} locked={Boolean(videoTracks?.locked?.includes(insertTrack(insertLane.picked)))} />
                   )}

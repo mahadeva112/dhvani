@@ -28,6 +28,7 @@ import {
   takesOf,
   usualLimit,
 } from './batchShared.js';
+import { makeWithEndSlide, noSlideNote } from './endSlideVideo.js';
 import { ffmpegBinary, isSupportedMedia, isVideoFile, probeDuration } from './media.js';
 import { pcmToWav } from './wav.js';
 import { diskSpace } from './diskSpace.js';
@@ -58,6 +59,8 @@ import { memoryVoices } from './memory.js';
 /** Files listened to, and dubs translated, at the same time. */
 const LISTEN_LANES = 2;
 const TRANSLATE_LANES = 2;
+/** A line read again answers after this long at the latest; its files go on being made. */
+const FILES_WAIT_MS = 20_000;
 /** Plans that allow few requests at once voice one dub at a time (each reads two lines at once). */
 const SMALL_TIERS = new Set(['free', 'starter', 'creator']);
 const VOICE_LANES = 2;
@@ -225,7 +228,7 @@ const floats = (pcm) => {
 /* ---------- The queue ---------- */
 
 export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} }) => {
-  const { sound = readSound, mux = muxVideo, probe = probeDuration, space = diskSpace } = tools;
+  const { sound = readSound, mux = muxVideo, withSlide = makeWithEndSlide, probe = probeDuration, space = diskSpace } = tools;
   /** The batch as it is on disk (state.json), or null. */
   let S = null;
   /** What each dub and file is doing now, to tell stale work from its successor. */
@@ -708,7 +711,19 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     dub.files[kind] = { path: target, size: made.size, time: made.mtimeMs };
   };
 
+  /** The MP4s being made, by dub: making one again with an end slide takes minutes, and can be stopped. */
+  const writing = new Map();
+  /** Replies false when it was stopped on the way. */
   const writeFiles = async (dub, d, cues) => {
+    const stop = new AbortController();
+    writing.set(dub.id, stop);
+    try {
+      return await writeThem(dub, d, cues, stop);
+    } finally {
+      if (writing.get(dub.id) === stop) writing.delete(dub.id);
+    }
+  };
+  const writeThem = async (dub, d, cues, stop) => {
     const file = fileOf(dub);
     const mix = path.join(dubDir(dub), d.mix.file);
     if (!dub.folder || !fs.existsSync(dub.folder)) {
@@ -725,15 +740,31 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     if (kinds.has('srt')) await put(dub, 'srt', '.srt', (to) => fs.promises.writeFile(to, serializeSrt(syncedCues(cues, d.report), { field: 'translatedText' })));
     dub.note = null;
     if (kinds.has('mp4') && file.isVideo) {
+      // Left out while its sound was written.
+      if (stop.signal.aborted) return false;
       try {
-        await put(dub, 'mp4', '.mp4', (to) => mux(file.path, mix, to));
+        await put(dub, 'mp4', '.mp4', async (to) => {
+          // The user's end slide over the original's own, when one is kept for this language (endSlideVideo.js).
+          const { made, ending, why } = await withSlide({
+            video: file.path, audio: mix, out: to, language: dub.language, cues, report: d.report, ending: file.ending ?? null,
+            signal: stop.signal, onProgress: (share) => (dub.progress = Math.max(dub.progress, 0.3 + share * 0.7)),
+          });
+          // How it ends is the same in every language: found once.
+          if (ending) file.ending = ending;
+          stop.signal.throwIfAborted();
+          if (!made) await mux(file.path, mix, to);
+          if (!made && why) dub.note = noSlideNote(why);
+        });
       } catch (err) {
+        // Left out, or the whole of it let go: nothing went wrong.
+        if (stop.signal.aborted) return false;
         logger.warn(`Dub many: the MP4 of ${file.name} → ${dub.language} could not be made: ${err.message}`);
         dub.note = `The MP4 could not be made: ${err.message}`;
       }
     }
     // The window makes the project file (the app's own format) and hands it over: see projectTarget.
     dub.wantsProject = kinds.has('project');
+    return true;
   };
 
   /* ---------- What the user does ---------- */
@@ -762,6 +793,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
 
   const stopWork = (dub) => {
     const state = dub.state;
+    writing.get(dub.id)?.abort();
     if (state === 'translating' && dub.jobId) void api.json(`/pipeline/retranslate/${encodeURIComponent(dub.jobId)}`, { method: 'DELETE' }).catch(() => {});
     if (state === 'voicing' && dub.jobId) void cancelSync(dub.jobId);
   };
@@ -1040,6 +1072,13 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     return state();
   };
 
+  /** The project file beside a dub's files is of the dub before: the window makes it again. */
+  const dropProject = async (dub) => {
+    if (!dub.files?.project) return;
+    await fs.promises.rm(dub.files.project.path, { force: true });
+    delete dub.files.project;
+  };
+
   /** One line of a finished dub read again, put in when it is better, and the files made anew. */
   const readFlagged = async (id, key) => {
     const dub = dubOf(id);
@@ -1049,6 +1088,7 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     const flag = dub.flags.find((f) => f.key === key);
     if (!flag?.read) throw fail('This line cannot be read again here. Open the dub in Dhvani.', 409);
     dub.busy = key;
+    let later = false;
     try {
       const words = await readJson(path.join(dubDir(dub), 'words.json'));
       const d = await openDub(dub);
@@ -1061,14 +1101,26 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       measure(dub, d, words.cues);
       const still = dub.flags.find((f) => f.key === key);
       if (still) still.reads = reads;
-      await writeFiles(dub, d, words.cues);
-      // The project file beside them is of the dub before: the window makes it again.
-      if (dub.files.project) {
-        await fs.promises.rm(dub.files.project.path, { force: true });
-        delete dub.files.project;
+      // Closed on the way, they are made after the next start (open).
+      dub.filesDue = true;
+      await save();
+      const files = (async () => {
+        if (!(await writeFiles(dub, d, words.cues))) return;
+        delete dub.filesDue;
+        await dropProject(dub);
+      })();
+      // The line is read; an MP4 with an end slide can take minutes more, or wait for another's. The dub stays busy until it is there.
+      if (!(await Promise.race([files.then(() => true), new Promise((done) => setTimeout(done, FILES_WAIT_MS).unref?.())]))) {
+        later = true;
+        files
+          .catch((err) => logger.warn(`Dub many: the files of ${fileOf(dub).name} → ${dub.language} could not be made again: ${err.message}`))
+          .finally(() => {
+            dub.busy = null;
+            void save();
+          });
       }
     } finally {
-      dub.busy = null;
+      if (!later) dub.busy = null;
       void save();
     }
     return state();
@@ -1140,7 +1192,8 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
     work.clear();
     S = null;
     await save();
-    await fs.promises.rm(path.join(dir, id), { recursive: true, force: true }).catch(() => {});
+    // An MP4 that was being made lets go of its sound a moment later.
+    await fs.promises.rm(path.join(dir, id), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
     return null;
   };
 
@@ -1154,6 +1207,12 @@ export const createBatchQueue = ({ dir, api, extract, defaults = {}, tools = {} 
       for (const dub of S.dubs) {
         dub.busy = null;
         if (REDO[dub.state]) dub.state = REDO[dub.state];
+        // A line was read again, and not all of the files have it yet.
+        if (dub.filesDue && dub.state === 'done') {
+          dub.state = 'queued';
+          await dropProject(dub).catch(() => {});
+        }
+        delete dub.filesDue;
       }
       if (S.dubs.every((d) => ENDED.has(d.state))) return;
       logger.info(`Dub many: ${S.dubs.filter((d) => !ENDED.has(d.state)).length} dubs left from before${S.paused ? ', paused' : ' go on'}.`);

@@ -80,6 +80,8 @@ export interface SyncEditPart {
   muted: boolean;
   /** Muted because its video clip was turned off (D): heard again when that comes back on. */
   offWith?: boolean;
+  /** Muted for the end slide over it (services/endSlide.ts): heard again when the slide goes, or its sound is set back. */
+  quietFor?: 'endSlide';
   /** An Alt + drag copy in Edit timing: it plays, but the line is measured where its own parts are. */
   copy?: boolean;
   /** Its volume line (pack 6): points at times of the line (an audio clip's: of its file), on top of `gainDb`; unset plays as it is. */
