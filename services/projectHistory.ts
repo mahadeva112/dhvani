@@ -653,6 +653,19 @@ const listChange = (
   return { label: Cap(many), key };
 };
 
+/** Words and looks being typed or tried join into one step; each trim, move, cut and join on the timeline is its own, as in Resolve. */
+const captionChange = (before: HistoryState['subtitleEdits'], after: HistoryState['subtitleEdits']): { label: string; key?: string } => {
+  for (const [name, edit] of Object.entries(after ?? {})) {
+    const was = before?.[name]?.cues;
+    if (!was && edit.cues.some((cue) => cue.placed || cue.voice)) return { label: 'Caption timing' };
+    if (!was || was === edit.cues) continue;
+    if (edit.cues.length > was.length) return { label: 'Caption cut or added' };
+    if (edit.cues.length < was.length) return { label: 'Caption joined or removed' };
+    if (edit.cues.some((cue, n) => cue.start !== was[n].start || cue.end !== was[n].end)) return { label: 'Caption timing' };
+  }
+  return { label: 'Captions', key: 'captions' };
+};
+
 /**
  * What a change did, in a few words, and the key that joins it with the next
  * one like it; null when it changed nothing a step puts back.
@@ -720,7 +733,7 @@ export const describeProjectChange = (before: HistoryState, after: HistoryState)
   if (changed.includes('videoLooks')) return listChange(before.videoLooks, after.videoLooks, 'look', 'looks', 'look');
   if (changed.includes('videoCutFx')) return listChange(before.videoCutFx, after.videoCutFx, 'cut effect', 'cut effects', 'cut effect');
   if (changed.includes('videoMedia')) return listChange(before.videoMedia, after.videoMedia, 'media', 'media', 'media');
-  if (changed.includes('subtitleEdits')) return { label: 'Captions', key: 'captions' };
+  if (changed.includes('subtitleEdits')) return captionChange(before.subtitleEdits, after.subtitleEdits);
   if (changed.includes('captionStyle')) return { label: 'Caption look', key: 'captionStyle' };
   if (changed.includes('videoTransform')) {
     // Only its fades, or something else of V1's too.

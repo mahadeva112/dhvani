@@ -168,7 +168,7 @@ import type { ChangeVideoInserts } from '../services/videoInsertAudio';
 import { SubtitleEditor, loadMaxCps } from './SubtitleEditor';
 import type { BatchJob, EditedSubtitle, TimelineNote } from '../types';
 import { subtitleStats, type WordTime } from '../services/subtitleEdits';
-import { captionGripAt, captionsMeet, joinCaptions, moveCaptions, rollCaptions, splitCaptionAt, trimCaption, type CaptionGrip } from '../services/captionEdit';
+import { captionGripAt, captionsMeet, joinCaptions, moveCaptions, onItsWords, pickedAgain, rollCaptions, splitCaptionAt, trimCaption, type CaptionGrip } from '../services/captionEdit';
 import { CaptionOverlay, SAFE_PLATFORMS, type SafePlatform, type WordTimingState } from './CaptionLook';
 import { ScreenBoxes, ScreenTextInspector, ScreenTextPanel, useScreenText } from './ScreenTextPanel';
 import { CopyAnimationCard, languageName } from './CopyAnimationCard';
@@ -468,6 +468,7 @@ const useCaptionAt = (captions: EditedSubtitle[], clock: ReviewClock) => {
 
 /** A caption held on its lane. */
 interface CaptionDrag {
+  lane: HTMLElement;
   index: number;
   grip: CaptionGrip;
   /** From afar, a press that only picks. */
@@ -2037,6 +2038,13 @@ export const VideoEditWindow: React.FC<{
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-label="Video edit"])')) return;
+      // A caption held by the mouse: no key changes the list under it. Esc puts it back.
+      if (drag.current && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) {
+        if (e.key === 'Escape') captionDragRef.current.end(false);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
       // A sound track picked by its name was picked last: Delete, F2 and Esc are the timeline's, not a clip's picked before it.
       if (dubActions.current?.headKey(e)) return;
       // The edge picked on the timeline was pressed last: , . and, for a cut, Delete are its.
@@ -3144,11 +3152,12 @@ export const VideoEditWindow: React.FC<{
     const alone = new Set(moved);
     saveCaptions(next.map((c, n) => (alone.has(n) && !c.voice ? { ...c, placed: true } : c)));
   };
-  /** The caption put back on its first and last word, as it was before it was trimmed by hand; null when it is there, or its words are not known. */
-  const onItsWords = (cue: EditedSubtitle): EditedSubtitle | null => {
-    if (!cue.placed || cue.voice) return null;
-    const { placed: _placed, endHeld: _held, ...free } = cue;
-    return fitCaptionsToVoice([free], captionWords)[0] === free ? null : free;
+  /** Picks the caption at `index` of the list about to be saved, alone: the list on screen may be the old one for a moment. */
+  const pickCaption = (index: number, cue: EditedSubtitle | undefined) => {
+    pickToCome.current = cue ?? null;
+    setMulti([]);
+    setPicked(index);
+    setFocus('caption');
   };
   /** What goes with the caption at `index` when it is moved: with Link on the dub lines under it, and every caption on them. */
   const captionAlong = (index: number): Pick<CaptionDrag, 'which' | 'goes'> & { spans: { start: number; end: number }[] } => {
@@ -3164,7 +3173,8 @@ export const VideoEditWindow: React.FC<{
     const before = captionsRef.current;
     const words = captionWordsRef.current;
     const landed = (result: ReturnType<typeof moveCaptions>) => {
-      setPicked(result.moved[which.indexOf(index)] ?? -1);
+      const to = result.moved[which.indexOf(index)] ?? -1;
+      pickCaption(to, result.cues[to]);
       if (result.covered > 0) setEditNote(`${result.covered === 1 ? 'The caption' : `${result.covered} captions`} under it ${result.covered === 1 ? 'is' : 'are'} gone: Ctrl + Z brings ${result.covered === 1 ? 'it' : 'them'} back.`);
       return result.cues;
     };
@@ -3192,6 +3202,34 @@ export const VideoEditWindow: React.FC<{
   captionsRef.current = captions;
   const captionWordsRef = useRef(captionWords);
   captionWordsRef.current = captionWords;
+  // A caption has no name, only a place in the list: when the list changes, by Undo or from another track, what was picked is found again.
+  const pickToCome = useRef<EditedSubtitle | null>(null);
+  const pickedCue = useRef<EditedSubtitle | null>(null);
+  const listBefore = useRef(captions);
+  useEffect(() => {
+    if (drag.current) return;
+    pickedCue.current = pickToCome.current ?? captionsRef.current[picked] ?? null;
+  }, [picked]);
+  useEffect(() => {
+    const before = listBefore.current;
+    listBefore.current = captions;
+    if (before === captions) return;
+    const was = pickToCome.current ?? pickedCue.current;
+    pickToCome.current = null;
+    if (picked >= 0 && was) {
+      const at = pickedAgain(captions, was, picked);
+      pickedCue.current = captions[at] ?? null;
+      if (at !== picked) setPicked(at);
+    }
+    const keys = multiRef.current.map((key) => {
+      const was = key.startsWith('s:') ? before[Number(key.slice(2))] : undefined;
+      return was ? `s:${pickedAgain(captions, was, Number(key.slice(2)))}` : key;
+    });
+    if (keys.some((key, n) => key !== multiRef.current[n])) {
+      const kept = [...new Set(keys)].filter((key) => key !== 's:-1');
+      setMulti(kept.length > 1 ? kept : []);
+    }
+  }, [captions]);
   const playheadRef = useRef(clock.currentTime);
   playheadRef.current = clock.currentTime;
   /** Splitting and joining captions, for the Blade and the keys: always with the newest captions and limits. */
@@ -3232,7 +3270,7 @@ export const VideoEditWindow: React.FC<{
         ...snapMarks.current(),
         ...(grip !== 'move' && own.length > 0 ? [{ t: own[0].start, name: 'first word' }, { t: own[own.length - 1].end, name: 'last word' }] : []),
       ].filter((m) => !stays.some((t) => Math.abs(t - m.t) < 0.002));
-      drag.current = { index, grip, still, copy, t0: lane.timeAt(e.clientX), x0: e.clientX, moved: false, marks, which: along.which, goes: along.goes, by: 0, next: null };
+      drag.current = { lane: box, index, grip, still, copy, t0: lane.timeAt(e.clientX), x0: e.clientX, moved: false, marks, which: along.which, goes: along.goes, by: 0, next: null };
       box.setPointerCapture(e.pointerId);
       box.style.cursor = CAPTION_CURSOR[grip];
       setPicked(index);
@@ -3311,11 +3349,11 @@ export const VideoEditWindow: React.FC<{
         reach: Math.max(...ends) - Math.min(...ends) > 1e-3 ? { from: Math.min(...ends), to: Math.max(...ends) } : null,
       });
     },
-    end: (e: React.PointerEvent<HTMLElement>, keep: boolean) => {
+    end: (keep: boolean, now = 0) => {
       const d = drag.current;
       if (!d) return;
       drag.current = null;
-      e.currentTarget.style.cursor = '';
+      d.lane.style.cursor = '';
       setDraft(null);
       setCaptionTold(null);
       if (!keep || !d.moved || Math.abs(d.by) < 0.0005) {
@@ -3323,8 +3361,8 @@ export const VideoEditWindow: React.FC<{
         if (!keep || d.moved) return;
         // A click only picks it, as Resolve's: the playhead stays where it is to be cut. Twice: the playhead goes to it.
         const last = captionPress.current;
-        const twice = last.index === d.index && e.timeStamp - last.at < 400;
-        captionPress.current = { index: twice ? -1 : d.index, at: e.timeStamp };
+        const twice = last.index === d.index && now - last.at < 400;
+        captionPress.current = { index: twice ? -1 : d.index, at: now };
         if (twice) onSeek(captionsRef.current[d.index]?.start ?? 0);
         return;
       }
@@ -3352,7 +3390,8 @@ export const VideoEditWindow: React.FC<{
       const n = Number(left);
       if (!captionsMeet(captionsRef.current, n) || drag.current) return false;
       captionOps.current.join(n);
-      setPicked(n);
+      // Nothing stays picked: a second Delete would take the whole caption.
+      pickCaption(-1, undefined);
       pickEdge(null);
       return true;
     },
@@ -3847,8 +3886,8 @@ export const VideoEditWindow: React.FC<{
           // A layer of its own: with an hour of captions on screen, the hatching was drawn again on every frame the playhead moved.
           className="absolute inset-0 will-change-transform touch-none"
           onPointerMove={(e) => captionDragRef.current.move(e, { timeAt })}
-          onPointerUp={(e) => captionDragRef.current.end(e, true)}
-          onPointerCancel={(e) => captionDragRef.current.end(e, false)}
+          onPointerUp={(e) => captionDragRef.current.end(true, e.timeStamp)}
+          onPointerCancel={() => captionDragRef.current.end(false)}
           onContextMenu={(e) => {
             e.preventDefault();
             openLaneMenu.current({ x: e.clientX, y: e.clientY, t: timeAt(e.clientX), kind: 'captions' });
@@ -4602,8 +4641,7 @@ export const VideoEditWindow: React.FC<{
         return true;
       }
       saveCaptions([...captions.slice(0, index), ...halves, ...captions.slice(index + 1)]);
-      setPicked(index + 1);
-      setFocus('caption');
+      pickCaption(index + 1, halves[1]);
       return true;
     },
     join: (index) => {
@@ -4612,7 +4650,9 @@ export const VideoEditWindow: React.FC<{
         setEditNote('The last caption has no next one to join.');
         return true;
       }
-      saveCaptions([...captions.slice(0, index), joinCaptions(captions[index], captions[index + 1], captionLimitsNow), ...captions.slice(index + 2)]);
+      const joined = joinCaptions(captions[index], captions[index + 1], captionLimitsNow);
+      saveCaptions([...captions.slice(0, index), joined, ...captions.slice(index + 2)]);
+      pickCaption(index, joined);
       return true;
     },
   };
@@ -4896,7 +4936,8 @@ export const VideoEditWindow: React.FC<{
       setPicked(-1);
     }
     setMulti([]);
-    setFocus(null);
+    // Its caption just gone, a second Delete is for nothing: a dub line picked before it is not what the user sees picked.
+    setFocus(m.captions.length > 0 ? 'caption' : null);
   };
   /** Every clip, text, look and caption picked (Ctrl + A). */
   const wholePicked = () => {
@@ -5048,7 +5089,10 @@ export const VideoEditWindow: React.FC<{
     canPaste: () => copiedPicture() !== null,
     nudge: (frames: number) => shiftKeysBy(pickedKeys(), frames / timecodeFps()),
     remove: (ripple = false) => removeKeys(multiRef.current, ripple),
-    removePicked: () => removeKeys(pickedKeys()),
+    removePicked: () => {
+      const keys = pickedKeys();
+      if (keys.length > 0) removeKeys(keys);
+    },
     duplicate: () => {
       const keys = pickedKeys();
       const m = membersOf(keys);
@@ -5081,8 +5125,7 @@ export const VideoEditWindow: React.FC<{
     const end = Math.min(start + 2, list[at]?.start ?? length, length);
     if (end - start < 0.3) return setEditNote('No room for a caption here: trim or move the one next to it first.');
     saveCaptions([...list.slice(0, at), { start, end, text: 'New caption' }, ...list.slice(at)]);
-    setPicked(at);
-    setFocus('caption');
+    pickCaption(at, { start, end, text: 'New caption' });
     setEditNote('Caption added: type its words in the Inspector.');
   };
   /** A new text at `t`, on T1 or behind the person (T2), picked for its words. */
@@ -5193,7 +5236,7 @@ export const VideoEditWindow: React.FC<{
           [
             { label: 'Split here', icon: Scissors, on: () => captionOps.current.split(menu.index, onFrame(menu.t)), disabled: !inside },
             { label: 'Join with the next', icon: Merge, on: () => captionOps.current.join(menu.index), disabled: menu.index >= captionsRef.current.length - 1 },
-            ...(onItsWords(cue) ? [{ label: 'Back on its words', icon: CaptionVoiceIcon, on: () => saveCaptions(captionsRef.current.map((c, n) => (n === menu.index ? onItsWords(c) ?? c : c))) }] : []),
+            ...(onItsWords(captionsRef.current, menu.index, captionWords) ? [{ label: 'Back on its words', icon: CaptionVoiceIcon, on: () => saveCaptions(captionsRef.current.map((c, n, all) => (n === menu.index ? onItsWords(all, n, captionWords) ?? c : c))) }] : []),
           ],
           [{ label: keys.length > 1 ? `Copy ${keys.length} picked, to paste as texts` : 'Copy, to paste as a text', icon: Copy, shortcut: 'Ctrl C', on: () => copyKeys(keys) }, paste],
           [

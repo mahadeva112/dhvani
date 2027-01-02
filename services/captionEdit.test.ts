@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { captionGripAt, captionsMeet, joinCaptions, MIN_CAPTION, moveCaptions, rollCaptions, splitCaptionAt, trimCaption } from './captionEdit.ts';
+import { captionGripAt, captionsMeet, joinCaptions, MIN_CAPTION, moveCaptions, onItsWords, pickedAgain, rollCaptions, splitCaptionAt, trimCaption } from './captionEdit.ts';
 import { backOnVoice } from './captionFollow.ts';
 import { fitCaptionsToVoice } from './videoEdit.ts';
 import type { EditedSubtitle } from '../types.ts';
@@ -145,4 +145,34 @@ test('a caption put back on its voice goes by its words again', () => {
   const back = backOnVoice({ start: 9, end: 10, text: 'a', placed: true, voice: { line: 'u1', at: 0, hash: 'h' } }, bank, null);
   assert.ok(back);
   assert.equal(back!.placed, undefined);
+});
+
+test('joining: one turned off does not hide the other, and two real words stay two', () => {
+  const [a, b]: EditedSubtitle[] = [{ start: 0, end: 1, text: 'yes', off: true }, { start: 1, end: 2, text: 'yes' }];
+  const rolled = rollCaptions([a, b], 0, 1.2)!.cues;
+  const one = joinCaptions(rolled[0], rolled[1], LIMITS);
+  assert.equal(one.text, 'yes yes');
+  assert.equal(one.off, undefined);
+});
+
+test('a caption put inside one of two lines leaves its lines as they were', () => {
+  const out = moveCaptions([{ start: 0, end: 1, text: 'x' }, { start: 2, end: 10, text: 'a b c\nd e f\ng h' }], [0], 4).cues;
+  assert.deepEqual(out.map((c) => c.text), ['a b c', 'x', 'd e f\ng h']);
+});
+
+test('what was picked is found again after Undo, a cut elsewhere, and a cut of itself', () => {
+  assert.equal(pickedAgain(CUES, { start: 4.5, end: 6.5, text: 'd d' }, 2), 3);
+  assert.equal(pickedAgain([{ start: -2, end: -1, text: 'new' }, ...CUES], CUES[1], 1), 2);
+  assert.equal(pickedAgain(CUES, { ...CUES[1], start: 2.4, end: 4.4 }, 1), 1);
+  assert.equal(pickedAgain(CUES, { ...CUES[1], text: 'other words' }, 1), 1);
+  assert.equal(pickedAgain(CUES, { start: 5, end: 7.5, text: 'c c and more' }, 2), 2);
+  assert.equal(pickedAgain(CUES, { start: 4.2, end: 4.6, text: 'gone' }, 2), -1);
+});
+
+test('back on its words, also when a word was trimmed off it', () => {
+  const words = [0, 1, 2, 3].map((n) => ({ start: n + 0.1, end: n + 0.9 }));
+  const list: EditedSubtitle[] = [{ start: 0.1, end: 0.6, text: 'a a', placed: true, endHeld: true }, { start: 2.1, end: 3.9, text: 'b b' }];
+  assert.deepEqual(onItsWords(list, 0, words), { start: 0.1, end: 1.9, text: 'a a' });
+  assert.equal(onItsWords(list, 1, words), null);
+  assert.equal(onItsWords([{ ...list[0], start: 0.1, end: 1.9 }, list[1]], 0, words), null);
 });

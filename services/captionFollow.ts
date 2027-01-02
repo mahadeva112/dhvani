@@ -219,7 +219,9 @@ export const followDubEdits = (
     let awaits: EditedSubtitle['awaits'];
     const wasSaid = remap ? voices?.was(key) ?? null : null;
     const nowSaid = remap ? voices?.now(key) ?? null : null;
-    if (remap && !(sameReading(oldLines.get(key)!, linesByKey.get(key)!, wasSaid, nowSaid) && !cue.awaits && !said?.has(cue))) {
+    /** Its line is read anew: not the same take at another place in the bank, or through the voice changer. */
+    const reread = remap && !(sameReading(oldLines.get(key)!, linesByKey.get(key)!, wasSaid, nowSaid) && !cue.awaits && !said?.has(cue));
+    if (reread) {
       const waiting = isWaiting(cue) && cue.awaits.line === key ? cue.awaits : null;
       let at: Stretch | null = said?.get(cue) ?? null;
       // Its place on the last take was only a guess: which words it says is what counts.
@@ -325,10 +327,11 @@ export const followDubEdits = (
       // Where it belongs on the voice holds for the line's take and the caption's start: not for new audio or a later piece.
       const placedCue = cut ? { ...kept, start: Math.max(0, start), end, text } : { ...cue, start: Math.max(0, start), end };
       if (placedCue.voice && (remap || (cut && n > 0))) delete placedCue.voice;
-      if (remap) {
-        delete (placedCue as EditedSubtitle).awaits;
-        // A new take says its words at other times: where it was trimmed to was for the old one.
-        delete (placedCue as EditedSubtitle).placed;
+      if (remap) delete (placedCue as EditedSubtitle).awaits;
+      // A new take says its words at other times: where it was trimmed to was for the old one.
+      if (reread && placedCue.placed) {
+        delete placedCue.placed;
+        delete placedCue.endHeld;
       }
       if (awaits) (placedCue as EditedSubtitle).awaits = awaits;
       placed.push({
@@ -357,7 +360,8 @@ export const followDubEdits = (
             ...a,
             start: Math.min(a.start, b.start),
             end: Math.max(a.end, b.end),
-            text: wrap(`${a.text} ${b.text}`, limits),
+            // One word cut in two is said by both halves.
+            text: a.twin && b.twin && a.text === b.text ? a.text : wrap(`${a.text} ${b.text}`, limits),
             ...(a.estimated || b.estimated ? { estimated: true } : {}),
           },
           key: item.key,

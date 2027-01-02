@@ -146,13 +146,14 @@ const tokens = (text: string) => text.split(/\s+/).filter(Boolean);
 export const splitCaptionAt = (cue: EditedSubtitle, at: number, limits: Pick<SubtitleLimits, 'maxChars' | 'maxLines' | 'fill'> | null, words: WordTime[]): [EditedSubtitle, EditedSubtitle] | null => {
   const t = ms(at);
   if (t < cue.start + MIN_CAPTION - SAME || t > cue.end - MIN_CAPTION + SAME) return null;
-  const said = tokens(cue.text);
+  const found = [...cue.text.matchAll(/\S+/g)];
+  const said = found.map((m) => m[0]);
   const measured = measuredWordsFor(cue, words);
   let left = measured ? measured.filter((w) => (w.start + w.end) / 2 < t).length : Math.round((said.length * (t - cue.start)) / (cue.end - cue.start));
   left = Math.min(said.length - 1, Math.max(1, left));
-  const { auto: _auto, words: looks, awaits: _awaits, endHeld, voice, ...own } = cue;
+  const { auto: _auto, words: looks, awaits: _awaits, twin: _twin, endHeld, voice, ...own } = cue;
   const half = (from: number, to: number, times: { start: number; end: number }): EditedSubtitle => {
-    const text = said.slice(from, to).join(' ');
+    const text = limits ? said.slice(from, to).join(' ') : cue.text.slice(found[from]?.index ?? 0, to > 0 ? found[to - 1].index + found[to - 1][0].length : 0);
     // A word's own look goes with it: words are counted from each half's first.
     const mine = Object.entries(looks ?? {}).filter(([k]) => Number(k) >= from && Number(k) < to).map(([k, look]) => [String(Number(k) - from), look] as const);
     return { ...own, ...times, text: limits ? wrapBalanced(text, limits.maxChars, limits.maxLines, { fill: limits.fill !== false }) : text, placed: true, ...(mine.length > 0 && { words: Object.fromEntries(mine) }) };
@@ -160,6 +161,7 @@ export const splitCaptionAt = (cue: EditedSubtitle, at: number, limits: Pick<Sub
   const one = said.length < 2;
   const first = half(0, one ? said.length : left, { start: cue.start, end: t });
   const second = half(one ? 0 : left, said.length, { start: t, end: cue.end });
+  if (one) first.twin = second.twin = true;
   if (endHeld) second.endHeld = true;
   if (voice) {
     first.voice = voice;
@@ -170,11 +172,46 @@ export const splitCaptionAt = (cue: EditedSubtitle, at: number, limits: Pick<Sub
 
 /** The captions `a` and `b`, one after the other, as one: its words in the lines they fit, and every look kept. */
 export const joinCaptions = (a: EditedSubtitle, b: EditedSubtitle, limits: SubtitleLimits): EditedSubtitle => {
-  const { auto: _auto, words: looks, awaits: _awaits, endHeld: _held, ...own } = a;
+  const { auto: _auto, words: looks, awaits: _awaits, endHeld: _held, off: _off, twin: _twin, ...own } = a;
   const merged = mergeSubtitles(a, b, limits);
   // One word cut in two is on both sides: joined, it is that word again.
-  const same = a.placed && b.placed && tokens(a.text).length === 1 && a.text === b.text && Math.abs(b.start - a.end) < MEET;
+  const same = Boolean(a.twin && b.twin && a.text === b.text);
   const count = tokens(a.text).length;
   const all = { ...looks, ...(!same && Object.fromEntries(Object.entries(b.words ?? {}).map(([k, look]) => [String(Number(k) + count), look]))) };
-  return { ...own, ...merged, ...(same && { text: a.text }), ...((a.placed || b.placed) && { placed: true }), ...(b.endHeld && { endHeld: true }), ...(Object.keys(all).length > 0 && { words: all }) };
+  return { ...own, ...merged, ...(same && { text: a.text, twin: true }), ...(a.off && b.off && { off: true }), ...((a.placed || b.placed) && { placed: true }), ...(b.endHeld && { endHeld: true }), ...(Object.keys(all).length > 0 && { words: all }) };
+};
+
+/**
+ * Where the caption picked (`was`, at place `at`) is in a list changed from elsewhere: Undo, a cut of every track, the
+ * dub moved. Itself where it was; else the one with its words nearest it; else what is there now. -1: gone.
+ */
+export const pickedAgain = (list: EditedSubtitle[], was: EditedSubtitle, at: number): number => {
+  const same = list.findIndex((c) => c.text === was.text && Math.abs(c.start - was.start) < SAME);
+  if (same >= 0) return same;
+  const here = list[at];
+  if (here && (here.text === was.text || (Math.abs(here.start - was.start) < SAME && Math.abs(here.end - was.end) < SAME))) return at;
+  let best = -1;
+  list.forEach((c, n) => {
+    if (c.text === was.text && (best < 0 || Math.abs(c.start - was.start) < Math.abs(list[best].start - was.start))) best = n;
+  });
+  return best >= 0 ? best : list.findIndex((c) => c.start <= was.start + SAME && was.start < c.end - SAME);
+};
+
+/**
+ * The caption at `n`, trimmed or cut by hand, put back on its words: its own among the dub's `words` when the captions
+ * say all of them, one for one. It never goes over the captions beside it. Null when it is there, or that is not known.
+ */
+export const onItsWords = (cues: EditedSubtitle[], n: number, words: WordTime[]): EditedSubtitle | null => {
+  const cue = cues[n];
+  if (!cue?.placed || cue.voice) return null;
+  const counts = cues.map((c) => tokens(c.text).length);
+  const measured = measuredWordsFor(cue, words);
+  const from = counts.slice(0, n).reduce((a, b) => a + b, 0);
+  const own = counts.reduce((a, b) => a + b, 0) === words.length ? words.slice(from, from + counts[n]) : measured;
+  if (!own?.length) return null;
+  const start = ms(Math.max(own[0].start, cues[n - 1]?.end ?? 0));
+  const end = ms(Math.min(own[own.length - 1].end, cues[n + 1]?.start ?? Infinity));
+  if (end - start < MIN_CAPTION || (Math.abs(start - cue.start) < SAME && Math.abs(end - cue.end) < SAME)) return null;
+  const { placed: _placed, endHeld: _held, ...free } = cue;
+  return { ...free, start, end };
 };

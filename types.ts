@@ -706,6 +706,8 @@ export interface EditedSubtitle {
   endHeld?: boolean;
   /** Trimmed, cut or put there by hand in Video edit: it stays at its times, and is not put back on its first and last word (services/videoEdit.ts fitCaptionsToVoice). */
   placed?: boolean;
+  /** Half of a caption of one word cut in two: both halves say that word, and joined they say it once. */
+  twin?: boolean;
   /**
    * Where on the dub it belongs, kept once it or its line was moved apart
    * from the other with Link off (services/captionFollow.ts voiceAnchor): the
