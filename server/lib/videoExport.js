@@ -1411,7 +1411,7 @@ export const buildExportArgs = ({ video, videoFrom = 0, still = null, matrix = n
       for (const [k, part] of (fx.smooth ?? []).entries()) {
         args.push('-framerate', num(fps, 3), '-start_number', String(part.first), '-t', num(part.count / fps, 4), '-i', part.files);
         const [seq, output] = [`[sm${n}_${k}]`, `[v1s${n}_${k}]`];
-        filters.push(`[${next++}:v]${startsAt(part.at - start)}${room ? `,${(hdr ? [inRoom] : intoRoom).join(',')}` : ''}${seq}`, `${mainIn}${seq}overlay=eof_action=pass:repeatlast=0:format=${depth}${output}`);
+        filters.push(`[${next++}:v]${startsAt(part.at - start)}${room ? `,${(hdr ? [inRoom] : intoRoom).join(',')}` : ''}${seq}`, `${mainIn}${seq}overlay=eof_action=repeat:format=${depth}:enable='gte(t,${num(part.at - start - 0.5 / fps, 4)})*lt(t,${num(part.at - start + (part.count - 0.5) / fps, 4)})'${output}`);
         mainIn = output;
       }
     }

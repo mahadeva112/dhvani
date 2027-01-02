@@ -302,6 +302,10 @@ try {
   clearTimeout(late);
   end();
   await wait(500);
-  fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  try {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 300 });
+  } catch (err) {
+    console.warn(`${work} is still in use and stays: ${err.code}`);
+  }
 }
 process.exitCode = bad ? 1 : 0;
