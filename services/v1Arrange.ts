@@ -1,6 +1,6 @@
 import type { AwayCaption, BatchJob, EditedSubtitle } from '../types';
 import type { SyncReport, SyncUnitReport } from './syncService';
-import { autoMark, DUB_LOCK, isAudioClip, isClip, isOriginalClip, measureEdits, partEnd, partsOf, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
+import { autoMark, DUB_LOCK, isAudioClip, isClip, isOriginalClip, measureEdits, partEnd, partsOf, spokenSpan, type SyncBank, type SyncBankLine, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
 import { subtitleEditKey } from './subtitleEdits.ts';
 import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
 import { freeVideoTrack, insertFrom, insertSpeed, insertTrack, keyValue, videoInsertEnd, type ClipKeys, type KeyParam, type VideoInsert, type VideoTrim } from './videoEdit.ts';
@@ -8,7 +8,7 @@ import { centreAt, type FrameKey, type VideoFrame } from './videoFrame.ts';
 import { cleanV1Fx, later, type V1Fx } from './v1Fx.ts';
 import { cleanFades, moveFades } from './v1Fades.ts';
 import type { TimelineFields } from './timelines.ts';
-import { cutByMap, mapRuns, mostlyIn, movedTime, piecesOf, regionAt, runEnd, runsEnd, runsOf, savedRuns, sourceAt, type EdgeResult, type Grown, type Region, type TimeMap, type V1Run, type V1Runs } from './v1Runs.ts';
+import { cutByMap, mapRuns, mostlyIn, movedTime, piecesOf, placesOf, regionAt, runEnd, runsEnd, runsOf, savedRuns, sourceAt, type EdgeResult, type Grown, type Region, type TimeMap, type V1Run, type V1Runs } from './v1Runs.ts';
 
 /*
  * What goes along when V1's pieces are moved, taken off or closed up
@@ -103,14 +103,67 @@ const shiftLine = (line: SyncBankLine, by: number, rate: number): SyncBankLine =
   return { ...line, startSample: Math.max(0, line.startSample + d), ...(line.chunks && { chunks: line.chunks.map((c) => ({ ...c, startSample: Math.max(0, c.startSample + d) })) }) };
 };
 
-/** The report's lines in the timeline's order, those whose original was taken off last; each measured again where it is now. */
-const inOrder = (base: SyncReport, bank: SyncBank, end: number): SyncReport => {
-  const units = base.units.map((u) => (u.cutAway ? { ...u, srcStart: end, srcEnd: end } : u)).sort((a, b) => Number(Boolean(a.cutAway)) - Number(Boolean(b.cutAway)) || a.srcStart - b.srcStart);
+/**
+ * Where V1 says what is left of a sentence, `start`–`end` of the video's file:
+ * its stretch that plays `by` later, and what of it follows on there, in order
+ * (a word cut out of its middle leaves one sentence). Null when that stretch
+ * is not on V1.
+ */
+const saidOn = (runs: V1Runs, start: number, end: number, by: number): { start: number; end: number; by: number } | null => {
+  const places = placesOf(runs, start, end);
+  const later = (n: number) => places[n].start - start - places[n].from;
+  let first = -1;
+  places.forEach((p, n) => {
+    if (Math.abs(later(n) - by) < 0.002 && (first < 0 || p.length > places[first].length)) first = n;
+  });
+  if (first < 0) return null;
+  let last = first;
+  /** One after the other as they were said, with no more between them than was taken off there. */
+  const follows = (n: number) => {
+    const taken = places[n + 1].from - places[n].from - places[n].length;
+    return taken > -1e-3 && places[n + 1].start - places[n].start - places[n].length <= taken + 1e-3;
+  };
+  while (first > 0 && follows(first - 1)) first--;
+  while (last < places.length - 1 && follows(last)) last++;
+  return { start: places[first].start, end: ms(places[last].start + places[last].length), by: ms(later(first)) };
+};
+
+/**
+ * The report's lines in the timeline's order, each measured again where it is
+ * now. Those taken off with their original come last; one whose dub is still
+ * said without it (Link off) stays behind the line it was behind.
+ */
+const inOrder = (base: SyncReport, bank: SyncBank, edits: SyncEdits, runs: V1Runs): SyncReport => {
+  const end = runsEnd(runs);
+  /** By the first moment of it V1 still says: a head trimmed off would lie over the line before, and the two change numbers. */
+  const from = new Map(
+    base.units.map((u) => {
+      const moved = u.moved ?? 0;
+      return [u.key, Math.max(u.srcStart, (u.cutAway ? null : saidOn(runs, u.srcStart - moved, u.srcEnd - moved, moved))?.start ?? u.srcStart)];
+    })
+  );
+  const now = base.units.map((u) => (u.cutAway ? { ...u, srcStart: end, srcEnd: end } : u));
+  const units = now.filter((u) => !u.cutAway).sort((a, b) => from.get(a.key)! - from.get(b.key)!);
+  const lines = new Map(bank.lines.map((line) => [line.key, line]));
+  const gone: SyncUnitReport[] = [];
+  let behind: string | null = null;
+  for (const unit of now) {
+    const line = unit.cutAway ? lines.get(unit.key) : undefined;
+    if (line && spokenSpan(line, partsOf(edits, line, bank.sampleRate))) units.splice(units.findIndex((u) => u.key === behind) + 1, 0, unit);
+    else if (unit.cutAway) {
+      gone.push(unit);
+      continue;
+    }
+    behind = unit.key;
+  }
+  // With nothing of its own on V1 it is where the next line starts, so the one before it has as much room as it really has.
+  for (let n = units.length - 2; n >= 0; n--) if (units[n].cutAway) units[n] = { ...units[n], srcStart: units[n + 1].srcStart, srcEnd: units[n + 1].srcStart };
+  units.push(...gone);
   return measureEdits({ ...base, units }, bank, null, units.map((u) => u.key));
 };
 
-/** The dub after a map. `link` off: it stays, and only where its original is changes. */
-const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, end: number, whole = false): Dub & { went: Went } => {
+/** The dub after a map, `runs` being V1 after it. `link` off: it stays, and only where its original is changes. */
+const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, runs: V1Runs, whole = false): Dub & { went: Went } => {
   /** With an edge trimmed a line goes or stays whole, by where most of its sentence is; a piece cut or moved away can take a part of it. */
   const speech = (a: number, b: number) => (whole ? [mostlyIn(map, a, b)] : speechIn(map, a, b));
   const rate = bank.sampleRate;
@@ -129,6 +182,8 @@ const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, 
     const was = unit.moved ?? 0;
     let aside: Omit<AwayLine, 'start' | 'end' | 'mark'> | null = line ? { bank: line.startSample / rate - was, edit: null, own: [], stays: true } : null;
     let left: SyncEditPart[] | null = null;
+    /** Cut with its sentence before: what is left of it may be with more than one piece, so each part goes by its own place. */
+    const cut = Boolean(unit.away && !unit.away.stays && !unit.cutAway);
     if (link && line) {
       const parts = partsOf(edits, line, rate);
       const own = parts.filter((p) => !p.copy);
@@ -140,11 +195,15 @@ const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, 
       if (own.length > 0) {
         const start = Math.min(...own.map((p) => p.start));
         const finish = Math.max(...own.map(partEnd));
-        const regions = regionsFor(unit, start, finish);
-        const by = regions[0].by;
-        for (const p of own) if (!p.muted) went.push(...(regions.length > 1 ? map.map((r) => ({ start: Math.max(p.start, r.start), end: Math.min(partEnd(p), r.end), by: r.by, line: unit.key })).filter((r) => r.end > r.start) : [{ start: p.start, end: partEnd(p), by, line: unit.key }]));
-        if (regions.length > 1 || by === null) {
-          const kept = regions.length > 1 ? own.flatMap((p) => cutPart(p, map)) : [];
+        const together = cut ? null : regionsFor(unit, start, finish);
+        const ways = own.map((p) => together ?? speech(p.start, partEnd(p)));
+        const by = ways[0][0].by;
+        const parted = ways.some((regions) => regions.length > 1 || regions[0].by !== by);
+        own.forEach((p, n) => {
+          if (!p.muted) went.push(...(ways[n].length > 1 ? map.map((r) => ({ start: Math.max(p.start, r.start), end: Math.min(partEnd(p), r.end), by: r.by, line: unit.key })).filter((r) => r.end > r.start) : [{ start: p.start, end: partEnd(p), by: ways[n][0].by, line: unit.key }]));
+        });
+        if (parted || by === null) {
+          const kept = own.flatMap((p, n) => (ways[n].length > 1 ? cutPart(p, map) : ways[n][0].by === null ? [] : moveParts([p], ways[n][0].by!)));
           left = kept;
           aside = { bank: line.startSample / rate - was, edit: edit ? moveEdit({ ...edit, parts: own }, -was) : null, own: moveParts(own, -was) };
           next[unit.key] = { ...(edit ?? { locked: false }), parts: [...kept, ...copies], trim: undefined };
@@ -168,13 +227,36 @@ const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, 
       } else if (edit && copies.length !== parts.length) next[unit.key] = { ...edit, parts: copies };
     }
     if (unit.cutAway) return unit;
-    const { by } = mostlyIn(map, unit.srcStart, unit.srcEnd);
-    // Cut short before and not touched since: what it was before that is what comes back.
     const own = line ? partsOf(edits, line, rate).filter((p) => !p.copy) : [];
+    const regions = speech(unit.srcStart, unit.srcEnd);
+    /** Where most of what stays of its sentence goes. */
+    const stays = cutByMap(map, unit.srcStart, unit.srcEnd).reduce<Region | null>((most, r) => (most && most.end - most.start >= r.end - r.start ? most : r), null);
+    let by = regions.length > 1 ? stays!.by : regions[0].by;
+    // Its sentence, all of it, on the video's own clock.
+    const all = { start: unit.away?.start ?? ms(unit.srcStart - was), end: unit.away?.end ?? ms(unit.srcEnd - was) };
+    // The line is there as long as a part of it is said, and gone with its last word: never one without the other.
+    let elsewhere = false;
+    if (left && line) {
+      if (by === null && spokenSpan(line, left)) {
+        // What of it was apart from the rest (a gap opened in it, a piece moved) is all there is now.
+        const other = placesOf(runs, all.start, all.end).reduce<{ start: number; from: number; length: number } | null>((most, p) => (most && most.length >= p.length ? most : p), null);
+        by = other && ms(other.start - all.start - other.from - was);
+        elsewhere = other !== null;
+      } else if (!spokenSpan(line, left) && spokenSpan(line, own)) by = null;
+    }
+    /** Cut with it, the sentence is what of it is still said. With an edge trimmed it stays as it was: settleLines cuts there, where it has to. */
+    const said = (!whole || elsewhere) && by !== null && (left || cut) ? saidOn(runs, all.start, all.end, was + by) : null;
+    const now = said ?? { start: ms(unit.srcStart + (by ?? 0)), end: ms(unit.srcEnd + (by ?? 0)), by: ms(was + (by ?? 0)) };
+    // Cut short before and not touched since: what it was before that is what comes back.
     const kept = unit.away && !unit.away.stays && unit.away.mark === partsMark(own, unit.srcStart) ? unit.away : null;
-    const away = (by === null || left) && aside ? { ...(kept ?? { ...aside, start: ms(unit.srcStart - was), end: ms(unit.srcEnd - was) }), mark: partsMark(left ?? [], by === null ? 0 : unit.srcStart + by) } : unit.away;
+    const away =
+      (by === null || left) && aside
+        ? { ...(kept ?? { ...aside, ...all }), mark: partsMark(left ?? [], by === null ? 0 : now.start) }
+        : said && kept && link
+          ? { ...kept, mark: partsMark(moveParts(own, by!), now.start) }
+          : unit.away;
     if (by === null) return { ...unit, cutAway: true, ...(away && { away }) };
-    return by === 0 && away === unit.away ? unit : { ...unit, srcStart: ms(unit.srcStart + by), srcEnd: ms(unit.srcEnd + by), ...((by !== 0 || unit.moved !== undefined) && { moved: ms(was + by) }), ...(away && { away }) };
+    return by === 0 && away === unit.away && now.start === unit.srcStart && now.end === unit.srcEnd ? unit : { ...unit, srcStart: now.start, srcEnd: now.end, ...((now.by !== 0 || unit.moved !== undefined) && { moved: now.by }), ...(away && { away }) };
   });
   // Clips of the original on the dub: one standing in for a line goes with that line's sentence.
   const clips = new Map<string, AwayLine['clip']>();
@@ -195,7 +277,7 @@ const mapDub = ({ bank, base, edits, takes }: Dub, map: TimeMap, link: boolean, 
       else if (parts.some((p, n) => p !== edit.parts[n]) || parts.length !== edit.parts.length) next[key] = { ...edit, parts };
     }
   const newBank = { ...bank, lines: bank.lines.map((line) => lines.get(line.key)!) };
-  return { bank: newBank, base: inOrder({ ...base, units: clips.size ? units.map((u) => (u.away && clips.has(u.key) ? { ...u, away: { ...u.away, clip: clips.get(u.key) } } : u)) : units }, newBank, end), edits: Object.keys(next).length > 0 ? next : null, takes: takes ? nextTakes : takes, went };
+  return { bank: newBank, base: inOrder({ ...base, units: clips.size ? units.map((u) => (u.away && clips.has(u.key) ? { ...u, away: { ...u.away, clip: clips.get(u.key) } } : u)) : units }, newBank, next, runs), edits: Object.keys(next).length > 0 ? next : null, takes: takes ? nextTakes : takes, went };
 };
 
 /** The run that plays most of `start`–`end` of the video's file, at least half of it. */
@@ -218,7 +300,7 @@ const runOver = (runs: V1Runs, start: number, end: number): V1Run | null => {
  * cut there with it, but only where it would talk over a line of the next
  * piece (two voices at once only where the original has them).
  */
-const settleLines = ({ bank, base, edits, takes }: Dub, runs: V1Runs, link: boolean, end: number): Dub => {
+const settleLines = ({ bank, base, edits, takes }: Dub, runs: V1Runs, link: boolean): Dub => {
   const rate = bank.sampleRate;
   const lines = new Map(bank.lines.map((line) => [line.key, line]));
   const next: SyncEdits = { ...edits };
@@ -278,7 +360,7 @@ const settleLines = ({ bank, base, edits, takes }: Dub, runs: V1Runs, link: bool
     }
   }
   const newBank = { ...bank, lines: bank.lines.map((line) => lines.get(line.key)!) };
-  return { bank: newBank, base: inOrder({ ...base, units }, newBank, end), edits: Object.keys(next).length > 0 ? next : null, takes: nextTakes };
+  return { bank: newBank, base: inOrder({ ...base, units }, newBank, next, runs), edits: Object.keys(next).length > 0 ? next : null, takes: nextTakes };
 };
 
 /** The background follows an edge that went out: the part that ended (or started) there plays on with it. */
@@ -520,8 +602,9 @@ const backCaptions = (cues: EditedSubtitle[], away: AwayCaption[], runs: V1Runs,
   const waits: AwayCaption[] = [];
   const back = away.flatMap((a) => {
     const unit = a.line === undefined ? undefined : byKey.get(a.line);
-    const run = unit ? null : runOver(runs, a.cue.start, a.cue.end);
-    const by = unit ? (unit.cutAway ? null : unit.moved ?? 0) : run ? run.at - run.from : null;
+    // Of a line still cut, only what of it is said again comes back.
+    const run = unit && !unit.away ? null : runOver(runs, a.cue.start, a.cue.end);
+    const by = unit?.cutAway ? null : unit && !unit.away ? unit.moved ?? 0 : run ? run.at - run.from : null;
     if (by !== null) return [{ ...a.cue, start: ms(Math.max(0, a.cue.start + by)), end: ms(a.cue.end + by) }];
     waits.push(a);
     return [];
@@ -582,8 +665,8 @@ export const arrangeV1 = (job: ArrangeJob, map: TimeMap, { source, length, link,
   const withDub = link && !lanes.includes(DUB_LOCK);
   const movedWas = new Map((job.syncBaseReport?.units ?? []).map((u) => [u.key, u.moved ?? 0]));
   if (job.syncBank && job.syncBaseReport) {
-    const mapped = mapDub({ bank: job.syncBank, base: job.syncBaseReport, edits: moved, takes: job.syncTakes }, map, withDub, runsEnd(runs), Boolean(edge));
-    const done = { ...mapped, ...(edge && settleLines(mapped, runs, withDub, runsEnd(runs))) };
+    const mapped = mapDub({ bank: job.syncBank, base: job.syncBaseReport, edits: moved, takes: job.syncTakes }, map, withDub, runs, Boolean(edge));
+    const done = { ...mapped, ...(edge && settleLines(mapped, runs, withDub)) };
     ({ went, edits: dub } = done);
     Object.assign(out, { syncBank: done.bank, syncBaseReport: done.base, syncTakes: done.takes });
   }
@@ -636,9 +719,25 @@ export const placeOnRuns = (dub: Dub, runs: V1Runs): Dub => {
   map.push({ start: at, end: Infinity, by: null });
   const clips = Object.fromEntries(Object.entries(dub.edits ?? {}).filter(([key]) => isClip(key)));
   const lines = Object.fromEntries(Object.entries(dub.edits ?? {}).filter(([key]) => !isClip(key)));
-  const { bank, base, edits, takes } = mapDub({ ...dub, edits: lines }, map, true, runsEnd(runs));
+  const { bank, base, edits, takes } = mapDub({ ...dub, edits: lines }, map, true, runs);
   const all = { ...edits, ...clips };
   return { bank, base, edits: Object.keys(all).length > 0 ? all : null, takes };
+};
+
+/**
+ * A line's sentence as the video's file (`seconds` long) says it, for a clip of
+ * the original in its place: one stretch, or, of a sentence V1 was cut in, each
+ * one still on V1, where it is.
+ */
+export const sentenceParts = (unit: Pick<SyncUnitReport, 'srcStart' | 'srcEnd' | 'moved' | 'away'>, runs: V1Runs | null | undefined, seconds: number): { start: number; from: number; to: number }[] => {
+  const { away, srcStart, srcEnd, moved = 0 } = unit;
+  const inFile = (t: number) => Math.min(seconds, Math.max(0, t));
+  const cut = (away && !away.stays ? placesOf(runs, away.start, away.end) : []).flatMap((p) => {
+    const [a, b] = [Math.max(p.start, srcStart), Math.min(p.start + p.length, srcEnd)];
+    const from = away!.start + p.from - p.start;
+    return b - a > FRAME ? [{ start: a, from: inFile(from + a), to: inFile(from + b) }] : [];
+  });
+  return cut.length > 0 ? cut : [{ start: inFile(srcStart - moved) + moved, from: inFile(srcStart - moved), to: Math.max(inFile(srcStart - moved), inFile(srcEnd - moved)) }];
 };
 
 /** Seconds a line of the report was moved with its piece: its place on the video's clock is that much earlier. */

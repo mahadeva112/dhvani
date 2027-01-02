@@ -167,6 +167,7 @@ import { flipView, isTrackShown, onlyTracks, shownTracks, withoutSight, withSigh
 import { clipCount, duplicateTrack, emptyTracks, pickTracks, withoutTracks } from '../services/trackActions';
 import { arrangePeaks } from '../services/waveform';
 import { nextRun, playedOf, runAt, runEnd, runsEnd, soundRuns, type V1Runs } from '../services/v1Runs';
+import { sentenceParts } from '../services/v1Arrange';
 import { videoInsertClipKey } from '../services/videoInsertAudio';
 import { rippleShifts } from '../services/rippleDelete';
 import { BLADE_CURSOR, FADE_CURSOR, ROLL_CURSOR, TRIM_END_CURSOR, TRIM_START_CURSOR } from './trimCursors';
@@ -5571,17 +5572,15 @@ export const SyncEditTimeline: React.FC<{
       if (!unit || !line) continue;
       if (unit.cutAway) continue;
       // In the original's own file its sentence is where it was before its piece of V1 moved.
-      const moved = unit.moved ?? 0;
-      const from = clamp(unit.srcStart - moved, 0, sourceSeconds);
-      const to = clamp(unit.srcEnd - moved, from, sourceSeconds);
-      if (to - from < MIN_PART_SECONDS) continue;
+      const said = sentenceParts(unit, runs, sourceSeconds).filter(({ from, to }) => to - from >= MIN_PART_SECONDS);
+      if (said.length === 0) continue;
       const parts = partsOf(next, line, rate);
       const stand = { line: key, muted: parts.filter((p) => !p.muted).map((p) => p.id), hadEdit: Boolean(next[key]), locked: next[key]?.locked ?? false };
       next = withParts(next, key, parts.map((p) => ({ ...p, muted: true })));
       const clipKey = `${ORIGINAL_CLIP_PREFIX}${Date.now().toString(36)}${(partCounter++).toString(36)}`;
-      const part: SyncEditPart = { id: newPartId(clipKey), start: from + moved, from, to, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false };
-      next = { ...next, [clipKey]: { parts: [part], locked: true, standsFor: stand } };
-      made.push(part.id);
+      const clip = said.map((s): SyncEditPart => ({ id: newPartId(clipKey), ...s, rate: 1, gainDb: 0, fadeIn: 0, fadeOut: 0, muted: false }));
+      next = { ...next, [clipKey]: { parts: clip, locked: true, standsFor: stand } };
+      made.push(...clip.map((p) => p.id));
       names.push(lineNumber(key));
     }
     if (made.length === 0) return say('This line has no stretch of the original to use.');

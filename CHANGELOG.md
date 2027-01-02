@@ -7,6 +7,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### A line cut with V1 keeps its number
+
+- **Deleting more than half of a sentence from V1** left the rest of it playing, but the line counted as gone: it went last, so it and the next line changed numbers, and its original turned grey. A line now stays as long as a part of it is said, where that part is (`services/v1Arrange.ts`).
+- **The head of a sentence deleted, or V1 deleted with Link off,** changed the numbers too, and a line cut at its head read as late. Both are right now.
+- "Use original" on such a line plays only what V1 still has of its sentence.
+- A project cut before keeps the numbers it has until that cut is undone and made again.
+
 ### The player never stays stuck after a drag
 
 - **A jump that fails no longer stops the player for good.** Dragging the playhead quickly could make a jump in the original's sound fail ("demuxer seek failed"). That sound is the player's clock, so Space then did nothing until the page was loaded again. The sound is now opened again and plays on from the same place (`services/mediaRevive.ts`); the videos on V1 and the tracks do the same. Each time is written in the log, and a file that keeps failing stops the player rather than showing it as playing.
