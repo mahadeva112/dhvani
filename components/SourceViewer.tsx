@@ -18,7 +18,7 @@ export type SourceMarks = { in: number; out: number | null };
 export const SourceViewer: React.FC<{
   file?: File;
   sourceUrl?: string;
-  /** A light copy of it with its sound, to jump in it at once; the one there is when it opens. */
+  /** A light copy of it with its sound, to jump in it at once; it takes over when this stands still. */
   light?: string | null;
   marks: SourceMarks;
   onMarks: (marks: SourceMarks) => void;
@@ -45,16 +45,27 @@ export const SourceViewer: React.FC<{
   const [playing, setPlaying] = useState(false);
   const lightNow = useRef(light);
   lightNow.current = light;
-  /** The file itself. */
+  /** The file itself; a copy that did not play; and where it stood when the other took over. */
   const own = useRef<string | null>(null);
+  const bad = useRef<string | null>(null);
+  const kept = useRef<number | null>(null);
+  const change = (to: string | null) => {
+    kept.current = time;
+    setUrl(to);
+  };
   useEffect(() => {
     const made = file ? URL.createObjectURL(file) : sourceUrl ?? null;
     own.current = made;
+    kept.current = null;
     setUrl(lightNow.current ?? made);
     setTime(0);
     setPlaying(false);
     return () => { if(file&&made) URL.revokeObjectURL(made); };
   }, [file,sourceUrl]);
+  useEffect(() => {
+    const best = light && light !== bad.current ? light : own.current;
+    if (!playing && duration && url && best && url !== best) change(best);
+  }, [light, playing, duration]);
   useEffect(()=>{if(!active)video.current?.pause()},[active]);
   const out = marks.out ?? duration;
   const seek = (t: number) => {
@@ -139,10 +150,17 @@ export const SourceViewer: React.FC<{
             disablePictureInPicture
             className="absolute inset-0 w-full h-full object-contain"
             onLoadedMetadata={(e) => {
-              setDuration(e.currentTarget.duration || 0);
-              if (url === own.current && time > 0) e.currentTarget.currentTime = time;
+              const at = kept.current;
+              kept.current = null;
+              // The same video as before: it stands where it stood.
+              if (at !== null && duration) e.currentTarget.currentTime = at;
+              else setDuration(e.currentTarget.duration || 0);
             }}
-            onError={() => url !== own.current && setUrl(own.current)}
+            onError={() => {
+              if (url === own.current) return;
+              bad.current = url;
+              change(own.current);
+            }}
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
