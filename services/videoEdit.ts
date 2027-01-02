@@ -1513,7 +1513,8 @@ type TimedCue = { start: number; end: number; endHeld?: boolean };
  * Captions put on the voice: each one starts on its first said word and ends
  * on its last, read from the dub's measured `words` (in time order). A caption
  * whose words can't be matched one for one (retyped, or cut by hand mid-word)
- * keeps its own times. Returns the list unchanged when nothing moved.
+ * keeps its own times, and so does one put there by hand (`placed`). Returns
+ * the list unchanged when nothing moved.
  */
 export const fitCaptionsToVoice = <T extends TimedCue & { text: string; voice?: unknown; placed?: boolean }>(cues: T[], words: { start: number; end: number }[]): T[] => {
   if (words.length === 0) return cues;

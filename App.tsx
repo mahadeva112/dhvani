@@ -36,7 +36,7 @@ import { loadIcons } from './services/iconLibrary';
 import { kineticTexts, type KineticLine } from './services/kineticText';
 import { changeClip, changeTracks, clipsState, cutV1, leadPatch, placeNewClip, type ClipOp } from './services/agentClips';
 import { changeTracks as changeSoundTracks, fitAsked, layClips, openTrack, overlapsOn, trackOf, tracksState, type TrackOp } from './services/agentTracks';
-import { changeLine, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
+import { changeLine, movedLines, notePushed, putOthersBack, type Pushed, changeMarkers, changeTrackLevel, linesState, type LineOp } from './services/agentLines';
 import { applyFinds, changeFind, changeLooks, copyAnimations, copyState, lookOptions, refKeyOf, screenState, type LookChange } from './services/agentScreen';
 import { readDuration, readInsertAudio } from './components/VideoInsertLane';
 import { kindOf as mediaKindOf, readMedia } from './components/MediaBin';
@@ -5884,6 +5884,10 @@ export default function App() {
    * puts the first of them in the dub at once (Review's Voice and use). A
    * locked line can be retaken: using a take keeps its lock.
    */
+  /** The last take put in the dub: its line, and when it has its place and room. */
+  const takePlacedRef = useRef<{ key: string; done: Promise<void> } | null>(null);
+  /** While an AI app retakes lines: the other lines its takes push, as they are pushed (makeRoomForTake). */
+  const pushedRef = useRef<{ jobId: string; retaken: Set<string>; pushed: Pushed } | null>(null);
   const handleVoiceSyncTakes = async (
     unit: SyncUnitReport,
     { direction, phrase, text, count, stability, continuous }: TakeAsk,
@@ -6065,12 +6069,14 @@ export default function App() {
         showStage(allChanged ? 'ready' : 'changeIncomplete', voicedTakes.bankId);
       }
       if (put) {
-        void holdingRender(job.id, () => {
+        const placed = holdingRender(job.id, () => {
           scheduleSyncEditRender(job.id, put.render, 0);
           return put.placed
             ? makeRoomForTake(job.id, unit.key, added[0].id, (j) => j.syncEdits === put.updates.syncEdits)
             : placeUsedTake({ ...voiced, ...put.updates }, unit.key, added[0].id, now);
         });
+        // Whoever asked for the take may wait until it has its room (retake_lines of an AI app).
+        takePlacedRef.current = { key: unit.key, done: placed.then(() => {}, () => {}) };
       }
       refreshQuota();
       if (voiceError && changedVoice) {
@@ -6305,6 +6311,11 @@ export default function App() {
         room.pushed.length > 0 && `${room.pushed.length === 1 ? 'the next line' : `the next ${room.pushed.length} lines`} up to ${room.later.toFixed(2)} s later${room.pushedByHand > 0 ? `, ${room.pushedByHand} of them placed by hand` : ''}`,
         room.delayed > 0 && `${room.delayed.toFixed(2)} s later, clear of the line before`,
       ].filter(Boolean);
+      const noting = pushedRef.current;
+      if (noting?.jobId === jobId) {
+        const as = { bank: now.syncBank, report: base, sourceSeconds: sourceDuration };
+        notePushed(noting.pushed, { ...as, edits: now.syncEdits ?? {} }, { ...as, edits: room.edits }, noting.retaken);
+      }
       updateJob(jobId, { syncEdits: room.edits, syncReport: measureEdits(base, now.syncBank, room.edits) }, { label: `Line ${n + 1}: made room for the take (${did.join(', ')})` });
       scheduleSyncEditRender(jobId, { bank: now.syncBank, bankBlob: now.syncBankBlob, baseReport: base, edits: room.edits, sourceDuration, source: now.audioBuffer }, 0);
     }
@@ -8422,6 +8433,7 @@ export default function App() {
         const direction = (['same', 'faster', 'slower', 'calmer', 'energy'] as const).find((d) => d === args.direction) ?? 'same';
         await openForAi(job);
         await waitFor(() => aiLiveRef.current.activeId === job.id);
+        const pushed: Pushed = new Map();
         runAiTask(job.id, 'retaking lines', () => holdingRender(job.id, async () => {
           // As Auto retake waits between takes: no take in flight, and the handlers see the project as the queue
           // has it. Without this the second line met the first one's busy flag and was skipped, and the count
@@ -8432,6 +8444,13 @@ export default function App() {
             return !live.syncTakesBusy && live.activeId === job.id && live.activeBankId === (now?.syncBank?.bankId ?? null);
           };
           const takesOfKey = (key: string) => queueRef.current.find((j) => j.id === job.id)?.syncTakes?.[key]?.takes.length ?? 0;
+          const placesNow = () => {
+            const j = queueRef.current.find((q) => q.id === job.id);
+            return j?.syncBank && j.syncBaseReport ? { bank: j.syncBank, report: j.syncBaseReport, edits: j.syncEdits ?? {}, sourceSeconds: sourceDurationOf(j) } : null;
+          };
+          const placesWere = placesNow();
+          const taken = new Set(units.map((u) => u.key));
+          pushedRef.current = { jobId: job.id, retaken: taken, pushed };
           const done: string[] = [];
           const skipped: string[] = [];
           for (const asked of units) {
@@ -8440,17 +8459,42 @@ export default function App() {
             // The unit as the project has it now (its words may have changed since the call came in).
             const unit = queueRef.current.find((j) => j.id === job.id)?.syncBaseReport?.units.find((u) => u.key === asked.key) ?? asked;
             const takesBefore = takesOfKey(unit.key);
+            takePlacedRef.current = null;
             await aiLiveRef.current.handleVoiceSyncTakes(unit, { direction, count: 1 }, { use: true });
             await waitFor(() => settled() && takesOfKey(unit.key) > takesBefore, 15000);
             if (takesOfKey(unit.key) > takesBefore) done.push(unit.key);
             else skipped.push(unit.key);
+            // Its place and its room come after the voice: the next take, and where the others are now, wait for them.
+            const placing = takePlacedRef.current as { key: string; done: Promise<void> } | null;
+            takePlacedRef.current = null;
+            if (placing?.key === unit.key) {
+              await placing.done;
+              await new Promise((resolve) => setTimeout(resolve, 100));
+            }
           }
+          if (pushedRef.current?.pushed === pushed) pushedRef.current = null;
           const lineNumbers = (keys: string[]) =>
             keys.flatMap((key) => {
               const cueIds = units.find((u) => u.key === key)?.cueIds ?? [];
               return job.segments.flatMap((seg, i) => (cueIds.some((id) => String(id) === String(seg.id)) ? [i + 1] : []));
             });
+          // The other lines a longer take pushed aside: back where they were when asked, and named either way.
+          const places = placesNow();
+          let others: { moved?: { line: number; from: number; to: number }[]; backInPlace?: number[]; placesNote?: string } = {};
+          if (placesWere && places && pushed.size) {
+            const put = putOthersBack(placesWere, places, taken, pushed);
+            const locked = queueRef.current.find((j) => j.id === job.id)?.syncLockedLanes?.includes(DUB_LOCK);
+            if (args.keepPlaces !== true || locked || aiLiveRef.current.activeId !== job.id) {
+              const notPushed = places.report.units.map((u) => u.key).filter((key) => !pushed.has(key));
+              others = { moved: movedLines(placesWere, places, new Set([...taken, ...notPushed])), ...(args.keepPlaces === true && { placesNote: locked ? 'The dub is locked in the app, so they were left there.' : 'Another project was opened meanwhile, so they were left there.' }) };
+            } else {
+              if (put.back.length) aiLiveRef.current.handleSyncEditsChange(put.edits, `${client}: the other lines back in place`);
+              others = { backInPlace: put.back, moved: put.moved };
+            }
+          }
           return {
+            ...others,
+            ...(others.moved?.length ? { movedNote: 'The other lines that moved, in seconds, numbered as dhvani_app_dub_lines has them (its move {line, to} puts one back).' } : {}),
             retaken: done.length,
             of: units.length,
             ...(skipped.length ? { notRetakenLines: lineNumbers(skipped) } : {}),
@@ -8458,6 +8502,8 @@ export default function App() {
               ? 'Some lines were not retaken (nothing was voiced for them): a line whose cues changed since the dub, or that is now said by more than one speaker, waits for Dub & sync. The app shows why.'
               : 'Each new take is in the dub.',
           };
+        }).finally(() => {
+          if (pushedRef.current?.pushed === pushed) pushedRef.current = null;
         }));
         return { ...summaryOf(job), next: `Retaking ${units.length} line(s). Ask dhvani_app_project_status until task.state is done.` };
       }
@@ -9826,6 +9872,7 @@ export default function App() {
   };
 
   aiMoreLiveRef.current = {
+    handleSyncEditsChange,
     handleArrangeV1,
     handleWholeEdit,
     handleVideoInsertsChange,
