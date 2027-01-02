@@ -487,7 +487,7 @@ const mapFields = (fields: TimelineFields, map: TimeMap, link: boolean, length: 
     if ('syncAudioTracks' in change) out.tracks = change.syncAudioTracks;
   }
   if (fields.endSlide?.on && v1)
-    out.endSlide = mapEndSlide(fields.endSlide, fields, out, { moved: (t) => movedTime(map, t), outNow: (t) => mapTrim({ start: 0, end: t }, map, length)?.end, after: runsEnd(v1.after) });
+    out.endSlide = mapEndSlide(fields.endSlide, fields, out, { moved: (t) => movedTime(map, t), outNow: (t) => mapTrim({ start: 0, end: t }, map, length)?.end, runs: v1.after });
   return out;
 };
 

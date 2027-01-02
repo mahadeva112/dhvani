@@ -223,6 +223,7 @@ export const makeEndSlide = async (job: BatchJob, { video, found, aspect }: EndS
   const type = blob.type || (file.kind === 'video' ? 'video/mp4' : 'image/png');
   const slide = fills || file.kind === 'video' ? new File([blob], `${name}${ext}`, { type }) : await overItsBlur(blob, aspect, `${name}.png`);
   const own = file.w / file.h;
+  const heard = sound === 'own' && file.kind !== 'video' ? 'music' : sound;
   const all = lengthForAll(kept, aspect) as number | null;
   // The last picture before the original's slide, for when this one waits for the voice or the original's dissolves in.
   const talk = ending ? await frameOf(video, Math.max(0, found.start! - (found.out || 0) - 0.03), signal) : null;
@@ -242,14 +243,14 @@ export const makeEndSlide = async (job: BatchJob, { video, found, aspect }: EndS
       ending,
       after: job.videoRuns ? runsEnd(job.videoRuns) : found.length,
       ...(all !== null && { own: all, every: true }),
-      sound,
+      sound: heard,
       aspect,
       zoom: fills ? Math.ceil(Math.max(own / aspect, aspect / own) * 1e4) / 1e4 : 1,
       backed: !fills && file.kind === 'video',
       ...(talkLies && { talkLies: { transform: talkLies.transform as never, ...(talkLies.keys && { keys: talkLies.keys }) } }),
       files: { slide, talk: talk?.file ?? null, black: framePicture('Black.png', aspect, (ctx, w, h) => ctx.fillRect(0, 0, w, h)) },
     },
-    sound: sound === 'own' ? await slideSound(slide, file.duration ?? 0) : [],
+    sound: heard === 'own' ? await slideSound(slide, file.duration ?? 0) : [],
   };
 };
 /** A video slide's own sound, for the timeline; none when it has none. */
@@ -280,7 +281,7 @@ export const endSlideAfterDub = async (job: BatchJob, video: File | Blob, aspect
   const ending = found.kind === 'slide' || other ? endingOnTimeline(found, job) : null;
   const after = Boolean(other && !other.ending);
   if (!after && (!ending || slideByHand(job, ending))) return { found, put: null };
-  const made = await makeEndSlide(job, { video, found, aspect: await aspect() }, { after, signal });
+  const made = await makeEndSlide(job, { video, found, aspect: await aspect() }, { after, sound: other?.sound, signal });
   return {
     found,
     put:

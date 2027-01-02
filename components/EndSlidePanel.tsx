@@ -154,8 +154,11 @@ const SecondsBox: React.FC<{
   const [draft, setDraft] = useState<string | null>(null);
   const [typing, setTyping] = useState(false);
   const drop = useRef(false);
+  // A new box each time it is left: Ctrl + Z on the timeline is the browser's too, which takes back what was last typed in one.
+  const [times, setTimes] = useState(0);
   const keep = async () => {
     setTyping(false);
+    setTimes((n) => n + 1);
     const typed = draft;
     if (drop.current || typed === null) {
       drop.current = false;
@@ -176,6 +179,7 @@ const SecondsBox: React.FC<{
     >
       {says && <span className={`shrink-0 ${inUse ? 'text-slate-100' : 'text-slate-400'}`}>{says}</span>}
       <input
+        key={times}
         aria-label={label}
         inputMode="decimal"
         spellCheck={false}

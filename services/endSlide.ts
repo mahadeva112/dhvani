@@ -2,7 +2,7 @@ import type { BatchJob } from '../types';
 import { planEndSlide, slideKind } from '../server/lib/endSlidePlan.js';
 import { placeNewClip } from './agentClips.ts';
 import { isAudioClip, type AudioFileRecord, type SyncEditPart, type SyncEdits } from './syncEditModel.ts';
-import { runsEnd, timelineAt } from './v1Runs.ts';
+import { runsEnd, timelineAt, type V1Runs } from './v1Runs.ts';
 import { insertLength, insertTrack, stillClip, topVideoTrack, videoInsertEnd, type VideoInsert, type VideoTrim } from './videoEdit.ts';
 import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
 
@@ -118,7 +118,7 @@ export interface EndSlideState {
   off?: boolean;
 }
 
-type Job = Pick<BatchJob, 'endSlide' | 'videoInserts' | 'videoTracks' | 'videoTrim' | 'videoRuns' | 'syncReport' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes'>;
+type Job = Pick<BatchJob, 'endSlide' | 'endingFound' | 'videoInserts' | 'videoTracks' | 'videoTrim' | 'videoRuns' | 'syncReport' | 'syncEdits' | 'syncAudioTracks' | 'syncAudioFiles' | 'syncLockedLanes'>;
 
 const ms = (t: number) => Math.round(t * 1000) / 1000;
 const near = (a: number, b: number) => Math.abs(a - b) < 0.02;
@@ -136,14 +136,28 @@ export const movedByHand = (job: Pick<BatchJob, 'videoInserts'>, on: EndSlideOn)
   return !clip || !near(clip.start, on.put.start) || !near(insertLength(clip), on.put.length);
 };
 
-/** The original's ending where it is on the timeline; null when V1 was cut so that it is not there whole. */
+/** Where the video goes on to from `t` on V1 without a cut. */
+const playsTo = (runs: V1Runs, t: number) => {
+  let end = t;
+  let from: number | null = null;
+  for (const run of [...runs].sort((a, b) => a.at - b.at)) {
+    const stop = run.at + run.to - run.from;
+    if (from === null ? run.at <= t + 1e-6 && stop > t : near(run.at, end) && near(run.from, from)) [end, from] = [stop, run.to];
+  }
+  return end;
+};
+/** The original's ending where it is on the timeline, to where V1 ends when its edge was brought in; null when V1 was cut so that it does not begin there, or not go on. */
 export const endingOnTimeline = (found: Pick<EndingFound, 'start' | 'end' | 'fade' | 'black'> & { out?: number }, job: Pick<BatchJob, 'videoRuns' | 'videoTrim' | 'endSlide'>): Ending | null => {
   if (found.start === null || found.end === null) return null;
   const long = found.end - found.start;
   const start = job.videoRuns ? timelineAt(job.videoRuns, found.start + 0.05) : found.start + 0.05;
   const last = job.videoRuns ? timelineAt(job.videoRuns, found.end - 0.1) : found.end - 0.1;
-  if (start === null || last === null || Math.abs(last - start - (long - 0.15)) > 0.05) return null;
+  if (start === null || (last !== null && Math.abs(last - start - (long - 0.15)) > 0.05)) return null;
   const at = ms(start - 0.05);
+  if (last === null) {
+    const end = ms(playsTo(job.videoRuns!, start));
+    return end - at < 1 || (job.videoTrim && job.videoTrim.end < end - 0.1) || job.videoTrim?.removed?.some((r) => r.end > at + 0.05 && r.start < end - 0.05) ? null : { start: at, end, fade: found.fade, black: found.black, ...(found.out && { out: found.out }) };
+  }
   // Cut off by the user's own trim; the one made for a shorter slide is not theirs.
   const trim = job.videoTrim?.end;
   const ours = job.endSlide?.on?.trimmed;
@@ -230,7 +244,10 @@ const saidUntil = (job: Pick<BatchJob, 'syncReport'>, on: EndSlideOn, out: numbe
 };
 
 /** The project with `on` lying where it goes now: put there, or moved there from where it was. `sound`: its own, when it was just added. */
-const lay = (job: Job, on: EndSlideOn, sound: AudioFileRecord[] = []): Partial<BatchJob> => {
+const lay = (job: Job, given: EndSlideOn, sound: AudioFileRecord[] = []): Partial<BatchJob> => {
+  // V1's edge may have been brought in or out since.
+  const found = given.ending && job.endingFound ? endingOnTimeline(job.endingFound, { videoRuns: job.videoRuns }) : null;
+  const on = found ? { ...given, ending: found } : given;
   const free = trimWithout(job, on);
   // The user's own Out, before V1's end: the video is over there, and a slide after it begins there.
   const out = free && free.end < on.after - 0.05 ? free.end : null;
@@ -279,7 +296,12 @@ const lay = (job: Job, on: EndSlideOn, sound: AudioFileRecord[] = []): Partial<B
   if (on.kind === 'video' && plan.length - plays > 0.02) {
     made.held = add({ ...look, id: ids.held ?? `${ids.slide}-held`, file: on.files.slide, start: ms(plan.start + plays), duration: on.duration!, from: Math.max(0, on.duration! - 0.08), freeze: true, length: ms(plan.length - plays) });
   }
-  const soundJob = { ...job, syncEdits: heardAgain(job.syncEdits ?? {}), ...(sound.length > 0 && { syncAudioFiles: (job.syncAudioFiles ?? []).filter((f) => !sound.some((s) => s.id === f.id)) }) };
+  const soundJob = {
+    ...job,
+    syncEdits: heardAgain(job.syncEdits ?? {}),
+    // Its own sound put there again: once, whatever is left of it.
+    ...(sound.length > 0 && { syncAudioFiles: (job.syncAudioFiles ?? []).filter((f) => !sound.some((s) => s.id === f.id)), syncAudioTracks: (job.syncAudioTracks ?? []).filter((t) => t.videoInsertId !== ids.slide) }),
+  };
   const updates: Partial<BatchJob> = { ...updateVideoInserts(soundJob, clips, Infinity, sound) };
   const edits = updates.syncEdits ?? soundJob.syncEdits;
   const key = videoInsertClipKey(ids.slide);
@@ -295,7 +317,7 @@ const sameTrim = (a: VideoTrim | null | undefined, b: VideoTrim | null | undefin
 /** V1's trim with the slide ending at `end`: `free` is the one without it, `out` the user's own Out in it. */
 const trimFor = (job: Job, on: EndSlideOn, free: VideoTrim | null, out: number | null, end: number): { trim: VideoTrim | null; ours?: boolean } => {
   // Set over the slide since it was put there: the video is to end in it.
-  if (out !== null && on.put.until !== undefined && out < on.put.until - 0.05 && !(on.trimmed !== undefined && near(job.videoTrim?.end ?? 0, on.trimmed))) return { trim: free };
+  if (free && on.put.until !== undefined && free.end < on.put.until - 0.05 && !(on.trimmed !== undefined && near(job.videoTrim?.end ?? 0, on.trimmed))) return { trim: free };
   // Shorter than the original's: the video ends with it, and the original's own never shows after it.
   if (on.ending && end < on.ending.end - 0.04 && (!free || free.end > end + 0.02)) return { trim: { ...free, start: free?.start ?? 0, end }, ours: true };
   if (!free || free.end >= end - 0.02) return { trim: free };
@@ -353,28 +375,29 @@ export const changeEndSlide = (job: Job, change: { own?: number | null; every?: 
 /**
  * V1 was rearranged (services/v1Arrange.ts): where the slide and the original's
  * ending are goes along. `moved`: where a time of before is now, null when it
- * is gone; `outNow`: the same for an Out point; `after`: V1's end now.
+ * is gone; `outNow`: the same for an Out point; `runs`: V1 as it is now.
  */
 export const mapEndSlide = (
   state: EndSlideState,
   was: Pick<BatchJob, 'videoInserts' | 'videoTrim'>,
   now: Pick<BatchJob, 'videoInserts' | 'videoTrim'>,
-  { moved, outNow, after }: { moved: (t: number) => number | null; outNow: (t: number) => number | undefined; after: number }
+  { moved, outNow, runs }: { moved: (t: number) => number | null; outNow: (t: number) => number | undefined; runs: V1Runs }
 ): EndSlideState => {
   const on = state.on;
   const clip = on && now.videoInserts?.find((c) => c.id === on.clips.slide);
   if (!on || !clip) return state;
   let ending = on.ending;
   if (ending) {
+    // Its end cut off, or a part in it: still the one to cover, as far as it goes now. Only one that does not begin any more is gone.
     const [a, b] = [moved(ending.start + 0.05), moved(ending.end - 0.1)];
-    ending = a !== null && b !== null && Math.abs(b - a - (ending.end - ending.start - 0.15)) < 0.05 ? { ...ending, start: ms(a - 0.05), end: ms(b + 0.1) } : null;
+    ending = a === null ? null : { ...ending, start: ms(a - 0.05), end: ms(b !== null && b > a ? b + 0.1 : playsTo(runs, a)) };
   }
   const { trimmed, outWas, ...rest } = on;
   const ours = trimmed !== undefined && was.videoTrim && near(was.videoTrim.end, trimmed) && now.videoTrim;
   const out = outWas === undefined ? undefined : outNow(outWas);
   // By hand before, it is so after; cut shorter with V1, it is from now on.
   const put = movedByHand(was, on) ? on.put : { start: clip.start, length: on.put.length, ...(on.put.until !== undefined && { until: ms(clip.start + on.put.until - on.put.start) }) };
-  return { ...state, on: { ...rest, ending, after: ms(after), put, ...(ours && { trimmed: now.videoTrim!.end, ...(out !== undefined && { outWas: out }) }) } };
+  return { ...state, on: { ...rest, ending, after: ms(runsEnd(runs)), put, ...(ours && { trimmed: now.videoTrim!.end, ...(out !== undefined && { outWas: out }) }) } };
 };
 
 /**

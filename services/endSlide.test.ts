@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { changeEndSlide, endSlideOn, endingOnTimeline, freshNow, lengthFrom, movedByHand, putEndSlide, slideByHand, soundsUnder, spokenBefore, takeOffEndSlide, withEndSlideFollowing, withLengthOf, type EndSlideOn } from './endSlide.ts';
 import { lightJob, packJob } from './projectArchive.ts';
-import { rippleMap } from './v1Runs.ts';
+import { editEdge, piecesOf, rippleMap } from './v1Runs.ts';
+import { afterTime, moveAfter } from './wholeTimeline.ts';
 import { arrangeV1 } from './v1Arrange.ts';
 import { clampTrim, insertLength, insertTrack, stillClip, videoInsertEnd } from './videoEdit.ts';
 
@@ -161,7 +162,10 @@ test('a slide the user put there is seen, a picture under the whole video is not
 
 test('V1 moved takes the ending with it; cut in it or off, there is none to cover', () => {
   assert.equal(endingOnTimeline(reel, { videoRuns: [{ at: 10, from: 0, to: 50.67 }] } as never)?.start, 54.13);
-  assert.equal(endingOnTimeline(reel, { videoRuns: [{ at: 0, from: 0, to: 46 }] } as never), null);
+  // Its edge brought in, it is there as far as V1 goes; with next to nothing left, or its beginning gone, it is not.
+  assert.equal(endingOnTimeline(reel, { videoRuns: [{ at: 0, from: 0, to: 46 }] } as never)?.end, 46);
+  assert.equal(endingOnTimeline(reel, { videoRuns: [{ at: 0, from: 0, to: 45 }] } as never), null);
+  assert.equal(endingOnTimeline(reel, { videoRuns: [{ at: 0, from: 0, to: 43 }, { at: 43, from: 45, to: 50.67 }] } as never), null);
   assert.equal(endingOnTimeline(reel, { videoTrim: { start: 0, end: 44 } } as never), null);
   assert.equal(endingOnTimeline({ ...reel, start: null }, {}), null);
 });
@@ -200,6 +204,10 @@ test('the user’s own Out: a slide after the video begins there, over black, an
   assert.deepEqual([on(short, changeEndSlide(short, { own: null })).videoTrim, on(short, takeOffEndSlide(short)).videoTrim], [{ start: 0, end: 52 }, { start: 0, end: 52 }]);
   // Set over the slide, it ends the video there until another length is asked for.
   const on2 = on(job(), putEndSlide(job(), slide()));
+  // One past V1's end is kept as well.
+  const nine = on(on2, changeEndSlide(on2, { own: 9 }));
+  const past = { ...nine, videoTrim: { start: 0, end: 52 } };
+  assert.equal(on(past, withEndSlideFollowing(past, { syncReport: report(line(38.9, 43.56, 45.33)) })).videoTrim.end, 52);
   const set = on(on2, { videoTrim: { start: 0, end: 48 } });
   const late = on(set, withEndSlideFollowing(set, { syncReport: report(line(38.9, 43.56, 45.33)) }));
   assert.deepEqual([clip(late, 'es').start, late.videoTrim.end], [45.43, 48]);
@@ -236,6 +244,28 @@ test('a part taken out before it: it goes along, is not by hand, and its Inspect
   }
 });
 
+test('V1’s end brought in, and everything after a place moved on: the slide stays over the original’s and goes with the dub', () => {
+  const source = 50.67;
+  const was = { segments: [], ...job(), endingFound: { kind: 'slide', ...reel, out: 0, length: source, of: 'x' } } as any;
+  const now = on(was, putEndSlide(was, slide()));
+  for (const link of [true, false]) {
+    const edge = editEdge(piecesOf([{ at: 0, from: 0, to: source }], null), source, { kind: 'end', at: 0, ripple: false }, -0.3)!;
+    const cut = on(now, withEndSlideFollowing(now, arrangeV1(now, edge.map, { source, length: source, link, edge })));
+    assert.ok(!movedByHand(cut, cut.endSlide.on));
+    assert.deepEqual([cut.endSlide.on.ending.start, cut.endSlide.on.ending.end], [44.13, 50.37]);
+    assert.equal(clip(on(cut, changeEndSlide(cut, { sound: 'none' })), 'es').start, 44.13);
+    assert.equal(clip(on(cut, withEndSlideFollowing(cut, { syncReport: report(line(38.9, 43.56, 45.33)) })), 'es').start, 45.43);
+    const back = { ...cut, videoRuns: null };
+    assert.equal(videoInsertEnd(clip(on(back, changeEndSlide(back, { sound: 'none' })), 'es'), Infinity), 50.67);
+  }
+  const split = { ...now, videoTrim: { start: 0, end: source, splits: [20] } };
+  const after = afterTime(split, 19.9, { source })!;
+  const { updates } = moveAfter(split, after, 5, { source, length: source })!;
+  const later = on(split, { ...withEndSlideFollowing(split, updates), syncReport: report(line(43.9, 48.56, 48.5)) });
+  assert.deepEqual([clip(later, 'es').start, later.endSlide.on.ending.start, movedByHand(later, later.endSlide.on)], [49.13, 49.13, false]);
+  assert.equal(clip(on(later, changeEndSlide(later, { sound: 'none' })), 'es').start, 49.13);
+});
+
 test('its own sound is heard only when asked for; laid again it stays under what is over it', () => {
   const sound = [{ id: 'es', name: 'a.mp4', blob: new Blob(['x']), duration: 6, sampleRate: 48000, channels: 2 }] as any;
   const now = on(job(), putEndSlide(job(), slide({ kind: 'video', duration: 6, sound: 'own' }), sound));
@@ -247,6 +277,9 @@ test('its own sound is heard only when asked for; laid again it stays under what
   const again = on(undone, changeEndSlide(undone, { sound: 'own' }, sound));
   assert.ok(heard(again));
   assert.equal(again.syncAudioFiles.length, 1);
+  // Only its clip gone, the track still there.
+  const bare = on({ ...now, syncEdits: null }, changeEndSlide({ ...now, syncEdits: null }, { sound: 'own' }, sound));
+  assert.deepEqual([heard(bare), bare.syncAudioTracks.length], [true, 1]);
   const put = on(job(), putEndSlide(job(), slide()));
   const logo = on(put, { videoInserts: [...put.videoInserts, stillClip('logo', file('logo.png'), 40, 5, 'image', 11)] });
   assert.equal(insertTrack(clip(on(logo, changeEndSlide(logo, { own: 8 })), 'es')), insertTrack(clip(put, 'es')));

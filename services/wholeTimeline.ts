@@ -2,8 +2,9 @@ import type { BatchJob } from '../types';
 import { splitLook, splitText } from './clipEdit.ts';
 import { DUB_LOCK, isAudioClip, isOriginalClip, measureEdits, MIN_PART_SECONDS, partEnd, partsOf, trackLane, type SyncEditPart, type SyncEdits, type SyncLineEdit } from './syncEditModel.ts';
 import { subtitleEditKey } from './subtitleEdits.ts';
-import { arrangeV1, SPLIT_SPEECH, type ArrangeJob } from './v1Arrange.ts';
-import { openMap, piecesOf, rippleMap, runsOf } from './v1Runs.ts';
+import { mapEndSlide } from './endSlide.ts';
+import { arrangeV1, mapTrim, SPLIT_SPEECH, type ArrangeJob } from './v1Arrange.ts';
+import { movedTime, openMap, piecesOf, rippleMap, runsOf } from './v1Runs.ts';
 import { clampTrim, insertTrack, isTrimmed, splitV1, splitVideoInsert, videoInsertEnd, videoTimelineEnd, type VideoInsert } from './videoEdit.ts';
 import { updateVideoInserts, videoInsertClipKey } from './videoInsertAudio.ts';
 
@@ -217,6 +218,8 @@ export const moveAfter = (job: WholeJob, after: After, d: number, { source, leng
     const clips = job.videoInserts.map((c) => (held(c.start) && !lockedVideo(job, c) ? { ...c, start: ms(c.start + by) } : c));
     Object.assign(updates, updateVideoInserts({ ...job, syncEdits: updates.syncEdits }, clips, videoTimelineEnd(clips, length), [], { linked: true }));
   }
+  // Its clips went just now, after V1: what is known of it goes with both.
+  if (job.endSlide?.on) updates.endSlide = mapEndSlide(job.endSlide, job, updates, { moved: (t) => movedTime(map, t), outNow: (t) => mapTrim({ start: 0, end: t }, map, length)?.end, runs: runsOf(updates.videoRuns, source) });
   if (job.syncMarkers?.length) updates.syncMarkers = job.syncMarkers.map((m) => (held(m.time) ? { ...m, time: ms(m.time + by) } : m));
   if (job.videoGenerations?.boxes?.length) updates.videoGenerations = { ...job.videoGenerations, boxes: shift(job.videoGenerations.boxes)! };
   else delete updates.videoGenerations;
